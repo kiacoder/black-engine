@@ -71,6 +71,42 @@ Inherited from the verified discipline of Blackout Kit and Blackout Kit Mobile (
 
 ---
 
+## SUBSYSTEM RESEARCH DOCTRINE
+
+**We do not follow Epic. Every subsystem is an open research question.**
+
+Epic's choices are 30 years of accumulated constraints (backward compatibility, editor legacy, PS4-era targets). For each engine part, the loop is:
+
+1. **Read** — study UE's actual source (`C:\Program Files\Epic Games\UE_5.8\Engine`, viewable under EULA — ideas legal, code never taken, Article Zero anyway)
+2. **Question** — ask "what did they *not* try? what constraint are they obeying that we aren't?"
+3. **Spike** — test the alternative with a measurable prototype in `research/`
+4. **Verdict** — adopt only what the numbers prove; write the spike report either way
+
+Prior art already banked (2026-10-17 research, `memory/projects/black-series/`): wavefront-aggregated atomics (`WaveOpUtil.ush`), Surrogate Components + async PSO precaching (FastGeoStreaming), lock-free async message store, UE 5.7/5.8/6 feature audits, Unity 6 benchmark.
+
+### Per-subsystem open questions
+
+| Subsystem | Epic's way | Our open question (candidate better ways) |
+|---|---|---|
+| **3D Mesh (BM)** | Nanite: triangle clusters → DAG, software raster visibility buffer | Can we go *beyond* triangles — quadric/implicit field clusters, wave-aggregated raster atomics (−97% contention, from `WaveOpUtil.ush` study)? |
+| **Textures / Materials** | Virtual texturing, BC7, material graphs | Continuous neural fields for extreme cases? Own micro-codec? Material model simple enough for the "afternoon" pillar |
+| **Lighting / GI (BH)** | Lumen: SDF tracing + surface cache + probe hierarchy | Lumen Probes (5.8) target low-end — can probe occlusion be replaced with something analytic? Final-gather caching tricks Epic abandoned? |
+| **Shadows** | Virtual shadow maps per-light | One shadow structure for ALL light types? SDF soft shadows merged with BH's structure (share the data — zero extra cost) |
+| **Physics (BR)** | Chaos: rigid bodies, destruction | Stress-solver-first fracture (breaks where forces actually go), deterministic replay, GPU-only path? |
+| **Audio / SFX** | Audio mixer, DSP graph, convolution reverb | SIMD/wave-summed mixing (Epic's own trick, applied to audio), per-listener spatial solve, zero-copy from BMD/TTS |
+| **Particles (BX)** | Niagara: event-driven GPU sim | Fixed-function "energy archetypes" instead of graph complexity? 1M particles on integrated GPUs (potato-first) |
+| **AI (in-engine)** | Behavior trees, EQS, Mass AI | LLM-affective driven agents (NKI), autonomic nervous system model — invented tech, no Epic equivalent |
+| **Animation** | Control Rig, IK chains, blend trees | IK as optimization on a physical pendulum model? Muscle-strain tensors instead of keyframe stacks |
+| **Terrain** | 5.8 Mesh Terrain (Nanite sculpt) | Mesh terrain is brand-new to Epic — we can design BM-native terrain from day one, no heightmap legacy to carry |
+| **Asset pipeline** | uAsset binary +cook step | Live-loadable `.bsx` format: no cook, no editor round-trip, streaming-friendly, text-diffable where possible |
+| **Frame orchestration** | Task graph + tick groups | Frame graph as *data* (passes declare, scheduler resolves) + async PSO precache pattern from FastGeoStreaming study |
+| **Shader compile** | Offline DDC, thousands of permutations | Few permutations by design (afternoon pillar), OS d3dcompiler, precache on background pipes — zero stutter budget |
+| **Networking** | Iris replication (UE6 direction) | Out of scope Year 1; revisit for WormholeSync era |
+
+Rule: this table is a living document. Every spike that answers a question updates it with the measured verdict — including verdicts that say *"Epic's way wins."* We are not contrarian for its own sake; we are **open** where Epic is constrained.
+
+---
+
 ## YEARS ROADMAP
 
 > Granularity rule: only the current phase is detailed to tasks. Later phases stay high-level and get re-planned with what we learned.
