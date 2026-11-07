@@ -60,6 +60,7 @@ Inherited from the verified discipline of Blackout Kit and Blackout Kit Mobile (
 |:---:|:---|:---|:---|
 | **BM** | Black-Mesh | Virtualized micro-mesh geometry & continuous cluster LOD (our Nanite) | 🎯 Phase 1 target |
 | **BH** | Black-Horizon | Dynamic real-time global illumination (our Lumen) | Phase 2 |
+| **BU** | Black-Upscale | Native temporal upscaler (our DLSS/FSR replacement) + universal upscaler substrate (jitter, motion vectors, variance-clipped history) shared with BM's subpixel LOD hiding | Phase 2, substrate in Phase 1 |
 | **BR** | Black-Rupture | Physics: stress solver, fracture, collision | Future |
 | **BX** | Black-Matter | GPU particles & volumetric VFX | Future |
 | **BT** | Black-Track | Neural face tracking / visemes | Lives in Blackstream |
@@ -137,6 +138,7 @@ One spike = one question answered by measurement, written up in `research/`. Pro
 - [ ] ⛳ **THE FIRST "HOLY CRAP" DEMO** — this is the public-launch asset. Screenshot-able, recordable, undeniable.
 
 ### YEAR 2 — Black-Horizon (the second crown)
+> Phase 2 also births **BU (Black-Upscale)**: the universal upscaler substrate (Halton jitter, unjittered motion vectors, variance-clipped history, mip bias) is built alongside Phase 1's renderer — BM needs it for subpixel-LOD hiding — and Phase 2 ships the self-developed temporal upscaler on top of it. DLSS/FSR remain excluded by Article Zero (fenced optional plug-ins only if the Director ever grants an exception). Armilary evolution path: Neural-Chrono Warp.
 - SDF scene representation built from BM clusters (the two systems must share structures — contracts decided in Phase 1.0)
 - SDF tracing: soft shadows, AO, single-bounce diffuse gather
 - Surface-cache radiance atlas for multi-bounce; probe fallback tier for integrated GPUs
