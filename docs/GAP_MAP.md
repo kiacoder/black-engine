@@ -102,6 +102,37 @@ Massive homogeneous secondary effects only (3K-30K objects / one cloth, GPU-resi
 
 ---
 
+## MAT / LIGHT OPENINGS (briefs 07/08)
+
+### G-MAT-1. Unified residency brain: geometry + texture pages *(brief 07, rank #1 — extends G1)*
+Hardware sparse-VT's documented weakness (Richermoz 2025: fast sampling, "totally underperforms in tile management"; NVIDIA forum: 1000-page binds taking seconds) + Nanite paging = one scheduler owning cluster pages AND texture tiles. Unshipped. **Stop:** if no win vs two independent systems.
+### G-MAT-2. BM-native OIT riding the vis-buffer dispatch *(brief 07)*
+Moment-based OIT accumulation inside BM's raster dispatch, shared buffers — vs standalone WBOIT/MBOIT passes. **Stop:** if separate-pass wins.
+### G-LIGHT-1. Screen→SDF specular chain *(brief 08, rank #1)*
+SSR → BH SDF trace → cubemap → HWRT. SSR reflects the "photo" (disocclusion seams are physical); the SDF knows off-screen geometry. Unshipped on potato tier. **Stop:** if >~1ms or quality indistinguishable.
+### G-LIGHT-2. RIS direct lights with SDF shadow rays *(brief 08, rank #2 — high risk, behind G3)*
+MegaLights-class stochastic direct lighting (proven: >190 lights, 5× vs deferred per ARM 2026; useless below ~5 overlapping lights) with shadow rays vs SDF — shadow-map-free tier. **Stop:** if SDF shadow rays too slow at 1650 or variance unmanageable.
+
+## SHADOWS / TERRAIN OPENINGS (brief 09)
+
+### G-SHAD-1. Analytic-quadric character SDF *(brief 09, rank #2)*
+Lightning's rigid armor = exact closed-form quadric SDFs blended into BH's field → character shadows/AO with ZERO field regeneration (UE skips DF shadows for deforming characters; we have rigid robot parts — the loophole). **Stop:** blending artifacts or >0.5ms.
+### G-SHAD-2. VSM-lite fallback tier with invalidation budgets *(brief 09, rank #3)*
+Evidence: fully invalidated local VSM ≈ 0.4–0.8ms/light. G1 scheduler owns shadow pages; SDF shadows are the shared foundation, VSM the fallback — not UE's order. **Stop:** cache misses dominate.
+### G-TERR-1. Terrain-as-BM-clusters: one representation, three consumers *(brief 09, rank #1)*
+Terrain = BM clusters (render) + BH SDF (light) + BR proxies (collide) + G-BR-4 edit commands (destruct). UE keeps Landscape/Nanite separate; nobody ships the unified claim. **Test:** dig-cave demo, per-consumer update cost. **Stop:** if updates cost >3× separate systems.
+
+## AUDIO / VFX OPENINGS (brief 10 — thinner-evidenced, re-verify before spikes)
+
+### G-AUD-1. Zero-copy audio fabric *(brief 10, rank #1)*
+WASAPI ring as single destination; TTS streams tokens→synth→ring with no file passes; buffers timestamped for G-CHAR-1 viseme sync. BE target <80ms latency = design goal. **Stop:** >100ms or CPU budget blown.
+### G-AUD-2. SDF-occluded spatial audio *(brief 10)*
+Per-source SDF raycast occlusion + HRTF binaural (open MIT HRTF datasets; Steam Audio excluded — license). **Stop:** 32+ sources break budget.
+### G-VFX-1. Particles as BM/BH clients *(brief 10)*
+SDF collision queries + BH probe lighting + sort-free additive tier; energy-archetype fixed-function model (no graph editor — anti-pillar). **Stop:** SDF queries dominate frame at 1M particles.
+
+---
+
 ## TIER 3 — Exploratory (measure before believing)
 
 ### G9. Static sparse-DAG pages + writable brick overlay *(brief 04)* — destructible shared geometry; measure TOTAL bytes incl. attributes, not node compression alone.
