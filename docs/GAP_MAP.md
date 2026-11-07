@@ -61,6 +61,47 @@ Karis names previous-frame-HZB a top deficiency; prediction-based vertex compres
 
 ---
 
+### G-CHAR-1. CPU-first VTuber control bus *(brief 06, rank #1 — most product-aligned opening)*
+Webcam 720p → MediaPipe CPU face controls (478 landmarks / 52 blendshapes, CPU execution path proven) → selected smoothed subset (head pose, blink, brows, eye aim, jaw/smile) → **precomputed viseme timing from known TTS text** (Black-Echo knows its own script!) + live audio-visemes only for user mic → confidence/smoothing → render. Audio2Face-3D excluded (needs CUDA 12.8+/TensorRT/4GB competing with our renderer); MetaHuman excluded (16 cores + RTX 3070 editor tier). **Test:** 10-min end-to-end run incl. OBS; measure inference p50/p95, audio-to-mouth delay, missed frames; fallback = jaw envelope.
+
+### G-CHAR-2. Seven-quill hybrid secondary motion *(brief 06)*
+Authored rest/pose + velocity skinning (Rohmer 2021) **only on quills** — full-mesh velocity skinning doubles cost (150K tris: 3.9→8.0ms on Quadro P3200), but 7 quills = few hundred verts ≈ free. Alternative: 7×(2-4)-point verlet/XPBD chains, capsule contacts at head/shoulders, teleport reset. Proposed budget <0.2ms CPU (test target). **Test:** idle/turn/jump/teleport comparisons, authored vs velocity-skin vs chains.
+
+### G-CHAR-3. Selective DQS skinning *(brief 06)*
+LBS default; DQS only where candy-wrapper collapse is visible (neck, jaw, quill roots) — 2007 evidence: 0.32→0.39ms (GeForce 6600 GT, 54 joints), ~20% cost for artifact removal, 8 floats/joint vs 12. DQS cannot do scale/shear — armor stays LBS. **Test:** mascot extreme poses, 4/8 influences, total skin+render ms.
+
+### G-CHAR-4. Analytic IK before full-body *(brief 06)*
+Two-bone IK (hands/feet), head aim, optional low-iteration FBIK for balance only. FABRIK's "10×/1000×" ratios are study-specific, not budgets. **Stop:** if solve fights base animation or costs > quality gain.
+
+### G-CHAR-5. Motion matching only when earned *(brief 06)*
+Mascot talks: idle/listen/turn/gesture → small authored state graph likely wins. Learned MM compresses 590MB→17MB (70×) but publishes NO inference timing. Revisit if locomotion repertoire grows.
+
+---
+
+## BR — PHYSICS OPENINGS (brief 05)
+
+### G-BR-1. Streaming-safe low-stall CPU physics *(brief 05 rank #1 — Jolt lesson: integration beats solver math)*
+Layered static/dynamic broadphase (Jolt: four-way AABB quadtree for 4-wide SIMD), conservative AABB widening (queries never miss, atomically widened ancestors rebuilt later), batched insertions (one-at-a-time degenerates the tree), island building via compare-exchange union-find w/ deterministic min-index roots (0.07μs/call, single-thread −80%), island sleeping, background body creation, lock-free concurrent read-only queries. Guerrilla evidence: 20K bodies/28 tiles, main-thread stalls 5-10ms → Jolt shipped 3.3ms/21ms-spike → 2.1ms/10ms-spike, memory −25%. **Test:** streamed scene (~20K mixed bodies, ragdolls, concurrent raycasts, add/remove bursts) vs Jolt baseline, same assets/tick; p50/p95/p99 + stall tracking. **Stop:** if not measurably better than tuned Jolt.
+
+### G-BR-2. Bond-graph destruction + deferred debris materialization *(brief 05 rank #2)*
+Pre-authored fracture with bond/support graph carrying structural damage (Blast stress model: tension/compression/shear thresholds); **only separated components exceeding size/energy thresholds spawn rigid bodies**; small debris instanced/pooled, sleeps, coalesces back to static clusters. Scope stress-propagation where break position matters. Evidence: APEX/Chaos ship authored fracture; Blast graph-reduction experimental; Smash Hit = 5-plane procedural cuts (3 solver runs cap); no one ships real stress-fracture → opening. **Test:** impulse collapse scenarios vs authored-only + per-fragment baselines; track spawned body count, broadphase pairs, p99, network command bytes. **Stop:** if break location no better than simple bond thresholds or body count/p99 unbounded.
+
+### G-BR-3. Small-step XPBD secondary/cloth with force extraction *(brief 05 rank #3)*
+XPBD compliant constraints; **more small substeps beats more iterations at equal cost** (150K-particle cloth: 12.4ms one-substep-30-iter vs 13.5ms 30×1-iter substeps, better stiffness); expose Lagrange multipliers as force estimates to breakable joints/bonds (the BR bridge). Start 5-20K verts, 1-8 substeps, CPU SIMD. **Stop:** if p95 > ~2ms/tick target or quality indistinguishable from tuned PBD.
+
+### G-BR-4. Deterministic edit-command log + float-state correction *(brief 05 rank #4)*
+Teardown lesson: replicate **ordered fixed-point commands** (cut/reassign/reconnect) ~1Mbit/client, sync rigid transforms eventually-consistently; determinism only where cost buys something (Jolt: conditional float determinism = same binary + /fp:precise + controlled FPU; NOT fixed-point everywhere). **Test:** seeded blast replay, state-hash comparison across builds; event bytes vs snapshots.
+
+### G-BR-5. Hybrid broadphase dispatcher *(brief 05 rank #5)*
+Tree for variable-size/queries/streaming + grid/SAP for homogeneous debris clusters, deterministic pair ordering. GPU Gems 8800 GTX: 30,720 objects @79fps, 450M pairs → ~203K, "26×" vs 2007 CPU (era-specific). **Stop:** if selection overhead outweighs single broadphase.
+
+### G-BR-6. GPU physics tier — conditional only *(brief 05 rank #6)*
+Massive homogeneous secondary effects only (3K-30K objects / one cloth, GPU-resident). PhysX's own docs: CCD, triggers, contact modification, joint projection STAY CPU. GTX 1650 4GB + transfer/sync costs are the gate. **Stop:** if full-frame p95 worsens or CPU already meets tick.
+
+
+
+---
+
 ## TIER 3 — Exploratory (measure before believing)
 
 ### G9. Static sparse-DAG pages + writable brick overlay *(brief 04)* — destructible shared geometry; measure TOTAL bytes incl. attributes, not node compression alone.
@@ -84,6 +125,21 @@ Karis names previous-frame-HZB a top deficiency; prediction-based vertex compres
   **aspirational fiction until measured** — per the refuse-don't-fake standard, they never appear
   in any Black Engine doc or README as fact.
 
+### Physics & character dead ends *(briefs 05/06)*
+- ❌ Building "a new Jolt/PhysX" before benchmarking integration/stalls/broadphase — HFW's win was concurrency, not solver math.
+- ❌ Fixed-point everywhere for determinism; only discrete edit commands (Teardown) earn fixed-point.
+- ❌ "GPU physics is faster": count copies, CPU-fallback pairs (PhysX keeps CCD/triggers/contact-mod on CPU), sync, render contention.
+- ❌ GPU Gems "26×" broadphase = vs a 2007 CPU; 3090 cloth research = 4.8 fps at 340K verts.
+- ❌ Fracturing everything into uncapped rigid chunks — debris eats broadphase/render/shadows/network together.
+- ❌ Calling pre-fractured Voronoi "runtime physical fracture" — label honestly.
+- ❌ XPBD timestep-independent stiffness ≠ timestep-independent accuracy; substeps cost linearly.
+- ❌ "KilliInstability" / "Mechdyne cloth solver" — unverified names, do not cite as prior art.
+- ❌ 52 blendshapes ≠ a face rig; MediaPipe "real-time on mobile" ≠ Windows-laptop timing measured.
+- ❌ Audio2Face-3D on the reference tier (CUDA 12.8+/TensorRT + 4GB VRAM competes with our renderer); MetaHuman tier = 16 cores + RTX 3070.
+- ❌ DQS is NOT faster than LBS (~20% slower, buys artifact removal); velocity skinning on the full mesh doubles skin cost (150K tris: 3.9→8.0ms) — quills only.
+- ❌ Learned motion matching "70×" is storage compression, not runtime speedup — no inference timing published.
+- ❌ FABRIK "10×/1000×" = study-specific ratios, not budgets.
+
 ---
 
 ## SEQUENCE RECOMMENDATION (research-side, Phase 1.1 ordering)
@@ -92,6 +148,14 @@ Karis names previous-frame-HZB a top deficiency; prediction-based vertex compres
 3. **G2** animated virtual geometry spike — the BM crown jewel
 4. **G5** foliage hybrid clusters — second BM spike
 5. **G4** BU substrate — built alongside the renderer from day one
-6. Tier 2/3 openings re-ranked after Tier 1 evidence exists.
+6. **G-BR-1** physics architecture spike (broadphase/islands/budgets vs Jolt baseline) — before any BR invention
+7. **G-CHAR-1** VTuber control bus — highest product value; lives in Blackstream's Black-Track but the measurement protocol is shared
+8. Tier 2/3 + BR/CHAR openings re-ranked after Tier 1 evidence exists.
+
+## EVALUATION PROTOCOL *(mandatory in every spike report — from briefs 04/05)*
+Disclose exact GPU variant, OS/driver, CPU, RAM, PCIe, SSD, scene, resolution, quality, warm/cold state.
+Capture: GPU pass times, full-frame p50/p95/p99, CPU time, VRAM resident/peak, transient allocations,
+data transfer, image/temporal error. Multiple camera paths/edits/lighting changes. FPS derived from
+the SAME timing scope as frame time. A 4GB board never offers a full 4GB budget — OS overhead first.
 
 > Living document. Each spike verdict (adopted/abandoned/measured) updates this map with numbers.
