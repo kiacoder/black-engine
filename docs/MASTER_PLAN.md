@@ -1,0 +1,166 @@
+# ⬛ BLACK ENGINE — MASTER PLAN
+> The first truly open-source engine with virtualized geometry and dynamic global illumination.
+> Zero dependencies. Potato-first. Learnable in an afternoon. Open to the last byte.
+>
+> **Director:** Kiacoder (Kiarash Zare) · **Builder fleet:** ZCode agent fleet
+> **Status:** Constitution ratified 2026-11-07 · **Home:** `C:\Users\kiacoder\black-engine\`
+
+---
+
+## ARTICLE ZERO — THE DEPENDENCY RULE
+
+**Black Engine contains no third-party code. Ever.**
+
+- The dependency graph has exactly **one node**: the engine itself.
+- The only permitted externals are the **platform**: Windows OS APIs, D3D12/Vulkan, the GPU driver, and the OS-provided shader compiler (`d3dcompiler_47.dll` — already on every Windows machine, we ship nothing).
+- Everything between the OS and the pixels is **Black-native**: math, memory, mesh processing, asset formats, compression, audio, UI data structures.
+- Every file in the repo is either written by the Black fleet or it does not get merged. No exceptions, no "just for now."
+- Consequence: megabyte-scale binaries, instant startup, no CVE treadmill, no license headers, no supply chain to audit — **because the supply chain is the fleet.**
+
+---
+
+## THE FIVE PILLARS
+
+### 1. Invented, not assembled
+We do not clone Nanite or Lumen. We build **original technology** and publish it. When real-time graphics is discussed in 2030, Black papers get cited. Ideas may be studied from public sources (UE source is viewable — studying ideas is legal; taking one line of code is forbidden and will never happen under Article Zero anyway).
+
+### 2. Potato-first
+The **default optimization target** is the 4GB VRAM / integrated GPU / low-TDP laptop tier (reference machine: GTX 1650 / ThinkBook 16p), grading *up* to high-end. Epic optimizes for the 4090 and degrades down; we optimize the other direction. Nobody else in the industry does this. Low-end capability is a first-class feature, tested per release on the reference tier.
+
+### 3. Lighter than the lightest
+The engine feels like the Blackout Kit daemon: small, sharp, supervised. Target envelope for the full rendering core: **< 5 MB compiled**, **< 100 ms cold init**, RAM/VRAM usage reported and budgeted per subsystem, every allocation owned by a Black allocator.
+
+### 4. Learnable in an afternoon
+If a concept needs a tutorial video, the API failed. Rules:
+- Count nothing, hide nothing, name things clearly.
+- One obvious way to do each thing.
+- Sensible defaults that produce something beautiful with zero configuration.
+- API surface measured per release: **the number of public entry points only ever shrinks or stays flat unless the Director approves growth.**
+
+### 5. Open to the last byte
+MIT license. All of it — engine, inventions, tooling, formats. The moat is not secrecy; the moat is being **first + smallest + easiest + lowest-end-capable simultaneously.**
+
+---
+
+## THE META-STANDARD: BUILT THE KIACODER WAY
+
+Inherited from the verified discipline of Blackout Kit and Blackout Kit Mobile (audited 2026-11-07):
+
+- **Refuse, don't fake.** An unimplemented feature reports its absence. A number we cannot measure is not displayed. The speed-test incident (fake number derived from a config hash → feature *removed rather than faked*) is the founding precedent.
+- **Verified, not promised.** Every public claim in docs ships with a measurement. A README table that says "Verified on: [hardware, date, numbers]" or the claim comes out.
+- **War-story comments.** Every non-obvious constant and every defensive pattern carries the *failure that motivated it*, not a description of the code.
+- **Contracts first.** Subsystem boundaries are written as ABI/format contracts *before* subsystems are built. The contracts are the engine; the subsystems are plug-ins to them.
+- **Hardware verification is separate from implementation.** "Implemented" means code exists. "Verified" means it ran end-to-end on the reference machine. The two words are never conflated, in code or in docs.
+
+---
+
+## SYSTEM TAXONOMY (Black Series canonical)
+
+| Abbrev | Codename | Domain | Status |
+|:---:|:---|:---|:---|
+| **BM** | Black-Mesh | Virtualized micro-mesh geometry & continuous cluster LOD (our Nanite) | 🎯 Phase 1 target |
+| **BH** | Black-Horizon | Dynamic real-time global illumination (our Lumen) | Phase 2 |
+| **BR** | Black-Rupture | Physics: stress solver, fracture, collision | Future |
+| **BX** | Black-Matter | GPU particles & volumetric VFX | Future |
+| **BT** | Black-Track | Neural face tracking / visemes | Lives in Blackstream |
+| **BE** | Black-Echo | Neural TTS | Lives in Blackstream |
+| **BMD** | Black-Mind | Autonomous co-host cognition | Lives in Blackstream |
+| **BC** | Black-Canvas | Broadcast compositor | Lives in Blackstream |
+
+> Naming rule: **BE** = Black *Engine* (the foundation), **BS** = Blackstream (the studio app), **BK** = Blackout Kit. Products and branches are never conflated.
+
+---
+
+## YEARS ROADMAP
+
+> Granularity rule: only the current phase is detailed to tasks. Later phases stay high-level and get re-planned with what we learned.
+
+### YEAR 1 — Foundation & Black-Mesh (the crown)
+
+**Phase 1.0 — Engine skeleton (weeks, not months)**
+- [ ] Repo structure: `engine/` (C++23 core) · `docs/` · `research/` (spike reports & benchmarks) · `tools/` (build & verification scripts)
+- [ ] Build system: CMake, C++23, single static core + thin DLL export layer; build time tracked as a metric
+- [ ] `BlackMath`: vectors/matrices/quats/SIMD — no DirectXMath (Article Zero)
+- [ ] D3D12 device layer + frame graph skeleton (frame graph written contract-first: passes declare resources, scheduler resolves)
+- [ ] Allocator suite: frame-linear, pool, general — all VRAM/CPU allocations flow through them
+- [ ] `BlackEngine_Diagnose()`: the "blackout doctor" of the engine — dumps device caps, budgets, timings, verification state
+
+**Phase 1.1 — BM research spikes (the science)**
+One spike = one question answered by measurement, written up in `research/`. Proposed order:
+- [ ] Spike A — Cluster builder: mesh → clusters of N triangles with bounds + error metrics (CPU, verified with visualizer)
+- [ ] Spike B — Cluster DAG: merge clusters bottom-up with error bounds; measure DAG size vs source mesh
+- [ ] Spike C — GPU cluster culling + indirect draw: occlusion via depth pyramid, measure worst-case draw overhead
+- [ ] Spike D — Visibility buffer + deferred material resolve: the software-raster core question, on-cluster triangles
+- [ ] Spike E — Virtual memory paging: cluster residency in a virtual address space, page-in cost measured
+- Gate for Phase 1.1 exit: a demo scene of ≥ 10M triangles rendered with zero manual LODs, stable frame time on the reference tier, all five spike reports written.
+
+**Phase 1.2 — BM integration**
+- [ ] Mesh import (own `.bsx` Black-native container), clusterizer behind it
+- [ ] Streaming: background cluster paging with VRAM budget
+- [ ] LOD visualization modes (cluster debug view — make the tech *seeable*, this doubles as marketing)
+- [ ] ⛳ **THE FIRST "HOLY CRAP" DEMO** — this is the public-launch asset. Screenshot-able, recordable, undeniable.
+
+### YEAR 2 — Black-Horizon (the second crown)
+- SDF scene representation built from BM clusters (the two systems must share structures — contracts decided in Phase 1.0)
+- SDF tracing: soft shadows, AO, single-bounce diffuse gather
+- Surface-cache radiance atlas for multi-bounce; probe fallback tier for integrated GPUs
+- Specular reflections screen-space → SDF fallback chain
+- ⛳ Demo: fully dynamic lighting, no lightmaps, stable on GTX 1650 tier
+
+### YEAR 3 — BR + BX + the ecosystem
+- Black-Rupture physics (stress/fracture solver — deterministic, multithreaded)
+- Black-Matter VFX
+- Tooling: asset CLI, hot-reload, the "afternoon learning curve" API polish pass
+- Public launch strategy executes (below)
+
+### BEYOND — The Armilary toys
+ChronoGhost, NeuralCrowd, WormholeSync, AegisBond, NeuroDirector, Neuro-Surface VTX, Collapse-GI, Neuro-Kinematic Instinct, Neural-Chrono Warp — each becomes a standalone research demo when the foundation can carry it. These are the papers that make history.
+
+---
+
+## ORG: THE AGENT FLEET
+
+| Role | Owner | Scope |
+|---|---|---|
+| **Director** | Kiacoder | Vision, taste, demo reviews, priority calls, "this feels wrong" veto. Full-time job — the scarcest resource |
+| **Contract Owner** | Lead session (this agent) | Owns all ABI/format/frame-graph contracts; arbitrates collisions between parallel agents; merges to main |
+| **BM Agent** | Parallel agent | Phases 1.1–1.2 spikes & integration, inside the BM contract |
+| **BH Agent** | Parallel agent (starts Year 2, or early if BM contracts freeze) | Horizon spikes |
+| **Verification Agent** | Parallel agent | Benchmarks, `BlackEngine_Diagnose` reports, claim-testing — runs against every merge |
+
+**Fleet rules:**
+1. Agents never edit outside their contract boundary; contract changes go through the Contract Owner.
+2. Every agent merge ships with benchmarks + a verification table row.
+3. Small verified increments. A huge unverified batch is a rejection, not a merge.
+4. Spike work writes a *report* (question, method, measurement, verdict), not just code.
+
+---
+
+## VERIFICATION STANDARD (every phase)
+
+- Reference tier: ThinkBook 16p (RTX, 4GB VRAM class) — every milestone verified there first
+- Stretch tier: GTX 1650 / integrated — potato-first proof
+- Metrics tracked per commit: frame time (p50/p99), VRAM, RAM, binary size, cold init, build time, API surface count
+- Every public-facing number in docs must reproduce via `BlackEngine_Diagnose` output or the claim comes out (Refuse-don't-fake applies to ourselves)
+- Before any major implementation: challenge assumptions — identity, licensing, format, and whether it was *measured* or merely *believed*
+
+---
+
+## OPEN-SOURCE LAUNCH STRATEGY
+
+- **Private until the Phase 1.2 demo.** Hype with evidence beats hype with promises. The repo goes public with a working ≥10M-triangle demo, spike reports, and benchmark tables — not with a skeleton.
+- Name & identity: "Black Engine" is the codename; the public launch deserves its own brand decision (Director's call, closer to launch).
+- License: MIT, from the first public commit.
+- Positioning sentence (final form): **"The first truly open-source engine with virtualized geometry and dynamic global illumination."** Unreal is source-available, not open. Godot is open but has neither system (proposal #2793 open since 2021). The intersection is empty. We fill it.
+- Built the unprecedented way, stated openly: *the first AAA-class engine built by an AI fleet under one human director.* That's not a secret to hide — it's a second first.
+
+---
+
+## NON-GOALS (protected by this constitution)
+
+- ❌ Overtaking UE/Godot in general adoption this decade. We take the crown (tech), dominate the niche (VTubing/streaming via Blackstream), and let the flywheel turn.
+- ❌ Third-party middleware, ever (Article Zero).
+- ❌ Feature growth beyond contracts before the current crown is verified.
+- ❌ Claiming anything is "production-ready" based on a viewer render alone.
+
+*This document is the constitution. When in doubt, the Article, the Pillars, and the Standard decide.*
