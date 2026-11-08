@@ -105,7 +105,7 @@ Massive homogeneous secondary effects only (3K-30K objects / one cloth, GPU-resi
 ## MAT / LIGHT OPENINGS (briefs 07/08)
 
 ### G-MAT-1. Unified residency brain: geometry + texture pages *(brief 07, rank #1 — extends G1)*
-Hardware sparse-VT's documented weakness (Richermoz 2025: fast sampling, "totally underperforms in tile management"; NVIDIA forum: 1000-page binds taking seconds) + Nanite paging = one scheduler owning cluster pages AND texture tiles. Unshipped. **Stop:** if no win vs two independent systems.
+Hardware sparse-VT's documented weakness (Richermoz 2025: fast sampling, "totally underperforms in tile management"; up to 100ms/1000 binds, ~300× driver disparity; NV/AMD Windows "not commercially usable") + Nanite paging = one scheduler owning cluster pages AND texture tiles. User-managed tile-map API is the paper's proposed direction. **GigaVoxels DP correction (brief 16):** DP paper is about CUDA on-demand voxel-brick GENERATION (not sparse-texture tile binding); use as scheduler/occupancy case study only, not proof the texture-page idea is solved. **Stop:** if no win vs two independent systems.
 ### G-MAT-2. BM-native OIT riding the vis-buffer dispatch *(brief 07)*
 Moment-based OIT accumulation inside BM's raster dispatch, shared buffers — vs standalone WBOIT/MBOIT passes. **Stop:** if separate-pass wins.
 ### G-LIGHT-1. Screen→SDF specular chain *(brief 08, rank #1)*
