@@ -1,0 +1,101 @@
+{
+  "year": 2012,
+  "page": "https://advances.realtimerendering.com/s2012/index.html",
+  "title": "Advances in Real-Time Rendering in 3D Graphics and Games - SIGGRAPH 2012",
+  "description": "Course Description\n\nAdvances in real-time graphics research and the ever-increasing power of mainstream GPUs and consoles continue to generate an explosion of innovative algorithms suitable for fast, interactive rendering of complex and engaging virtual worlds. Every year, the latest video games employ a vast variety of sophisticated algorithms to produce ground-breaking 3D rendering that pushes the visual boundaries and interactive experience of rich environments.\n\n \n\nThis course is the next installment in the established series of SIGGRAPH courses on real-time rendering. It presents the best graphics practices and research from the game-development community and provides practical and production-proven algorithms. The focus of the course is on the intersection between the game-development community and state-of-the-art 3D graphics research, and the potential for cross-pollination of knowledge in future games and other interactive applications.\n\n \n\nThe first part of the course includes speakers from the makers of several innovative game companies, such as Bungie, Activision Blizzard, Insomniac Games, CCP, Vicarious Visions and Gobo Games, as well as R&D from Bosch and Disney Research. Topics covered in the first part include practical methods of real game-rendering pipelines and shipping game engines, global illumination and reflections in real-time, high quality motion blur and ambient occlusion, complex lighting techniques, subsurface scattering and character rendering, practical approaches to shadows rendering in production scenarios and other exciting production-proven techniques.\n\n \n\nThe second part of the course includes speakers from state-of-the-art games, such as Epic, Ubisoft, Firaxis, thatgamecompany, and Avalanche Studios, among some. Topics covered in the second part of the course include practical methods of real game-rendering pipelines and shipping game engines, improvements to deferred shading and global illumination, new material models, particle rendering and simulation, post-processing pipelines, shader antialiasing, dynamic sand simulation and rendering and other exciting production-proven techniques.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\n\t\t\n\n \n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2012.siggraph.org/attendees/sessions/advances-real-time-rendering-games-part-i"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2012.siggraph.org/attendees/sessions/advances-real-time-rendering-games-part-ii"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2012.siggraph.org/attendees/sessions/advances-real-time-rendering-games-part-i"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2012.siggraph.org/attendees/sessions/advances-real-time-rendering-games-part-ii"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2012/Vicarious%20Visions/Vicarious%20Visions%20Siggraph%202012.pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2012/Vicarious%20Visions/Vicarious%20Visions%20Siggraph%202012.pdf"
+    },
+    {
+      "text": "Video 1",
+      "url": "https://advances.realtimerendering.com/s2012/Vicarious%20Visions/Motion%20Blur%20Gears.mp4"
+    },
+    {
+      "text": "Video 2",
+      "url": "https://advances.realtimerendering.com/s2012/Vicarious%20Visions/Motion%20Blur%20Character.mp4"
+    },
+    {
+      "text": "PPT Slides",
+      "url": "https://advances.realtimerendering.com/s2012/CCP/Malan-Dust_514_GI_reflections(Siggraph2012).pptx"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2012/activision/Jimenez-Separable_Subsurface_Scattering_and_Eye_Rendering(Siggraph2012).pptx"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2012/bosch/Bidirectional%20Iterative%20Reprojection(Siggraph2012).pptx"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2012/insomniac/Acton-CSM_Scrolling(Siggraph2012).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2012/insomniac/Acton-CSM_Scrolling(Siggraph2012).pdf"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2012/Epic/The%20Technology%20Behind%20the%20Elemental%20Demo%2016x9.pptx"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2012/Ubisoft/Rock-Solid%20Shading.pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2012/Ubisoft/Rock-Solid%20Shading.pdf"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2012/thatgamecompany/SandRenderingInJourney_thatgamecompany.pptx"
+    },
+    {
+      "text": "Video 1",
+      "url": "https://advances.realtimerendering.com/s2012/thatgamecompany/093-Pismo-FluidSand.MOV"
+    },
+    {
+      "text": "Video 2",
+      "url": "https://advances.realtimerendering.com/s2012/thatgamecompany/068-VideoCapture-RealSpec2.mp4"
+    },
+    {
+      "text": "Video 3",
+      "url": "https://advances.realtimerendering.com/s2012/thatgamecompany/070-VideoCapture-FakeSpec2.mp4"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2012/Avalanche/Persson_GraphicsGemsForGames.pptx"
+    },
+    {
+      "text": "ceruleite.bsky.social",
+      "url": "https://bsky.app/profile/ceruleite.bsky.social"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

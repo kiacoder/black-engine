@@ -1,0 +1,85 @@
+{
+  "year": 2021,
+  "page": "https://advances.realtimerendering.com/s2021/index.html",
+  "title": "",
+  "description": "Course Description\n\n \n\nModern video games employ a variety of sophisticated algorithms to produce groundbreaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\n \n\nThis year the course includes speakers from the makers of several innovative games and game engines, such as Sucker Punch Productions, Epic Games, Activision, EA | SEED and Unity Technologies. The course will cover a variety of topics relevant to the practitioners of real-time rendering in games and other real-time 3D applications. The topics will cover diverse subjects such as real-time global illumination, atmospheric rendering and dynamic time of day management, advances in physically-based rendering, novel skylight model, improvements for spatial upscaling, and several approaches for handling large geometric complexities in real-time scenarios.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in the real-time rendering domain!\n\n \n\nPrevious years’ Advances course slides: go here\n\n \n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2021.siggraph.org/presentation/?id=gensubcur_108&sess=sess411"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2021.siggraph.org/presentation/?id=gensubcur_109&sess=sess412"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2021.siggraph.org/presentation/?id=gensubcur_108&sess=sess411"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2021.siggraph.org/presentation/?id=gensubcur_109&sess=sess412"
+    },
+    {
+      "text": "Advances in Real-time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time Rendering",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "PPTX - 23 MB",
+      "url": "https://advances.realtimerendering.com/s2021/Unity%20AMD%20FSR%20-%20SIGGRAPH%202021.pptx"
+    },
+    {
+      "text": "PDF 3.5 MB",
+      "url": "https://advances.realtimerendering.com/s2021/Unity%20AMD%20FSR%20-%20SIGGRAPH%202021.pdf"
+    },
+    {
+      "text": "PDF 5 MB",
+      "url": "https://advances.realtimerendering.com/s2021/Siggraph21%20Terrain%20Tessellation.pdf"
+    },
+    {
+      "text": "Slides",
+      "url": "https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf"
+    },
+    {
+      "text": "PPTX – 237 MB",
+      "url": "https://advances.realtimerendering.com/s2021/Silvennoinen%20-%20SIGGRAPH%202021%20Advances_slim.pptx"
+    },
+    {
+      "text": "PDF - 66 MB",
+      "url": "https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf"
+    },
+    {
+      "text": "HTML",
+      "url": "https://advances.realtimerendering.com/s2021/jpatry_advances2021/index.html"
+    },
+    {
+      "text": "PPTX – 122 MB",
+      "url": "https://advances.realtimerendering.com/s2021/Radiance%20Caching%20for%20real-time%20Global%20Illumination%20(SIGGRAPH%202021).pptx"
+    },
+    {
+      "text": "PPTX – 315 MB",
+      "url": "https://advances.realtimerendering.com/s2021/SIGGRAPH%20Advances%202021%20-%20Surfel%20GI.pptx"
+    },
+    {
+      "text": "PDF – 16 MB",
+      "url": "https://advances.realtimerendering.com/s2021/SIGGRAPH%20Advances%202021%20-%20Surfel%20GI.pdf"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}

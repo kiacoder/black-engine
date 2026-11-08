@@ -1,0 +1,149 @@
+{
+  "year": 2024,
+  "page": "https://advances.realtimerendering.com/s2024/index.html",
+  "title": "Advances in Real-Time Rendering in Games course SIGGRAPH 2024",
+  "description": "Course Description\n\n\nModern video games employ a variety of sophisticated algorithms to produce groundbreaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\nThis year the course includes speakers from the makers of several innovative games and game engines, such as Activision, EA | Frostbite, Tencent Games, Intel, and even independent engine developers, for the first time in the Advances’ history! The course will cover a wide range of topics, this year diving deeply into improvements for GPU-driven pipeline rendering with visibility buffer and related techniques, and mobile-friendly cluster rendering; delve into the design of shader language for AAA games; and cover global illumination topics with practical innovations for runtime surfels-based GI, as well as a neural network-based GI, and advances in hemispherical lighting. We will also explore improvements for dense geometry rendering, and more.\n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in the real-time rendering domain!\n\nPrevious years’ Advances course slides: go here\n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2024.conference-program.org/presentation/?id=gensubcur_109&sess=sess330"
+    },
+    {
+      "text": "Welcome and Introduction to Part I",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#intro"
+    },
+    {
+      "text": "Neural Light Grid: Modernizing Irradiance Volumes with Machine Learning",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#neural_light_grid"
+    },
+    {
+      "text": "Seamless Rendering on Mobile: The Magic of Adaptive LOD Pipeline",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#tencent"
+    },
+    {
+      "text": "Flexible and Extensible Shader Authoring in Frostbite with Serac",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#serac"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2024.conference-program.org/presentation/?id=gensubcur_110&sess=sess331"
+    },
+    {
+      "text": "Announcing The Call of Duty Open-Source USD Caldera Data Set",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#caldera"
+    },
+    {
+      "text": "Variable Rate Shading with Visibility Buffer Rendering",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#hable"
+    },
+    {
+      "text": "Shipping Dynamic Global Illumination in Frostbite",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#gibs2"
+    },
+    {
+      "text": "Hemispherical Lighting Insights from the Call of Duty Production Lessons",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#roughton"
+    },
+    {
+      "text": "Achieving scalable performances for large scale components with CBTs",
+      "url": "https://advances.realtimerendering.com/s2024/index.html#cbt2"
+    },
+    {
+      "text": "Advances in Real-time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time Rendering",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "Rendering Engine Architecture",
+      "url": "http://enginearchitecture.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time Rendering",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "Rendering Engine Architecture",
+      "url": "http://enginearchitecture.realtimerendering.com/"
+    },
+    {
+      "text": "PDF (Slides + Notes, 5MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/Tatarchuk-Intro/Tatarchuk-PartI-Intro-SIGGRAPH_Advances_2024.pdf"
+    },
+    {
+      "text": "PPTX (151 MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/Iwanicki/Advances_SIGGRAPH_2024_Neural_LightGrid%20-%2029.07.pptx"
+    },
+    {
+      "text": "PDF (Slides + Notes, 6MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/Iwanicki/Advances_SIGGRAPH_2024_Neural_LightGrid.pdf"
+    },
+    {
+      "text": "PDF (2.6 MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/Cao-NanoMesh/AdavanceRealtimeRendering_NanoMesh0810.pdf"
+    },
+    {
+      "text": "PPTX (78.3MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/EA-Serac/Flexible%20and%20Extensible%20Shader%20Authoring%20in%20Frostbite%20with%20Serac-SIGGRAPH2024Advances_8.2.2024.pptx"
+    },
+    {
+      "text": "Mastodon",
+      "url": "https://mastodon.gamedev.place/@mtothevizzah"
+    },
+    {
+      "text": "PPTX (142 MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/Vance/Advances_2024_Caldera_Atvi_new_template.pptx"
+    },
+    {
+      "text": "Activision Releases Call of Duty®: Warzone Caldera Data Set for Academic Use",
+      "url": "https://blog.activision.com/activision/2024/activision-releases-call-of-duty-warzone-caldera-data-set"
+    },
+    {
+      "text": "Download the Call of Duty Data Set Now",
+      "url": "https://github.com/Activision/caldera"
+    },
+    {
+      "text": "PPTX (35 MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/Hable/Advances_SIGGRAPH_2024_VisibilityVRS-SIGGRAPH_Advances_2024.pptx"
+    },
+    {
+      "text": "GIBS at Advances in 2021",
+      "url": "https://advances.realtimerendering.com/s2021/index.html"
+    },
+    {
+      "text": "PDF (7 MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/EA-GIBS2/Apers_Advances-s2024_Shipping-Dynamic-GI.pdf"
+    },
+    {
+      "text": "PDF (48 MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/Roughton/SIGGRAPH%20Advances%202024%20-%20Hemispheres%20Presentation%20Notes.pdf"
+    },
+    {
+      "text": "PlayStation®5",
+      "url": "https://www.googleadservices.com/pagead/aclk?sa=L&ai=DChcSEwj-0ZydsMGHAxUMWf8BHSb4B3wYABBCGgJtZA&co=1&ase=2&gclid=CjwKCAjwzIK1BhAuEiwAHQmU3n8fZsQS0geJN8eBypj73uwbyTK_BpNz3K6fLTxoOMa3v4xT5qQKPxoCDSwQAvD_BwE&ei=ktehZsyiOJ-g5NoPnbmWuAU&ohost=www.google.com&cid=CAESV-D2zfq5yF_MOZZcg3evrXybL1BVHc6fIc9CW8O_YqW-6lW1SiMH0niFwsvg921PVNGXvpOyhHn-KDLHaWk-K9F2Q_IC6iHZmMMsVmb6imD5wRkaixuoUQ&sig=AOD64_2z0lHbRo7ff-7EszOAElcehBHTDA&q&sqi=2&nis=6&adurl&ved=2ahUKEwjMs5adsMGHAxUfEFkFHZ2cBVcQ0Qx6BAgMEAE"
+    },
+    {
+      "text": "PDF (12.5 MB)",
+      "url": "https://advances.realtimerendering.com/s2024/content/Intel/large_scale_cbt_slides_siggraph_advances_2024.pdf"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "year": 2025,
+  "page": "https://advances.realtimerendering.com/s2025/index.html",
+  "title": "Advances in Real-Time Rendering in Games, SIGGRAPH 2025 - Celebrating 20 years!",
+  "description": "Course Description\n\n\nModern video games employ a variety of sophisticated algorithms to produce groundbreaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games. \n\nIn 2025, SIGGRAPH will celebrate the 20th anniversary of the Advances in Real-Time Rendering in Games program - one of the most enduring and influential research innovation forums in computer graphics. Since its inception in 2006, the program has served as a launchpad for groundbreaking rendering techniques that have fundamentally reshaped how artists, rendering engineers and game developers simulate lighting, geometry, and motion in real-time applications, especially in video games.\n\nFrom the introduction of physically based shading models and temporal antialiasing to breakthroughs in ray tracing and neural-enhanced image quality, the Advances in Real-Time Rendering in Games course has consistently spotlighted state-of-the-art techniques shaping the evolution of video games, virtual productions, architectural visualization, and interactive experiences at scale.\n\nThe 2025 program will feature speakers from leading studios and engine teams including Activision, Ubisoft, Epic Games, id Software, MachineGames, HypeHype, and NVIDIA. As the 20th anniversary of the course, this year will also include a special retrospective honoring two decades of innovation, impact and shared technical progress in the real-time graphics community.\n\nThe presenters will cover a wide range of topics, from innovations in subsurface scattering and real-time path tracing, new methods for performant order-independent transparency, practical ray tracing for large-scale dynamic open worlds, efficient multi-platform strand-based hair and fur rendering methods, and multiple real-time stochastic direct lighting approaches for many lights rendering, targeted from high-end to low-end mobile GPUs, and other real-time performance global illumination methods. \n\nWhether you’re a rendering engineer, a game developer, or simply passionate about real-time visuals, this is the course to attend, if you want to see the latest and greatest rendering techniques in production today.\n\nPrevious years’ Advances course slides: go here\n\n \n\nSyllabus",
+  "talks": [
+    "ADAPTIVE VOXEL-BASED ORDER-INDEPENDENT TRANSPARENCY",
+    "RAY TRACING THE WORLD OF ASSASSIN'S CREED SHADOWS",
+    "STRAND-BASED HAIR AND FUR RENDERING IN INDIANA JONES AND THE GREAT CIRCLE",
+    "FAST AS HELL: IDTECH8 GLOBAL ILLUMINATION",
+    "STOCHASTIC TILE-BASED LIGHTING IN HYPEHYPE",
+    "REAL-TIME SUBSURFACE SCATTERING VIA HYBRID RESTIR-PATH-TRACING AND DIFFUSION",
+    "MEGALIGHTS: STOCHASTIC DIRECT LIGHTING IN UNREAL ENGINE 5"
+  ],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2025.conference-schedule.org/presentation/?id=gensubcur_112&sess=sess352"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games - a 20th Year Retrospective, and a Look Ahead",
+      "url": "https://advances.realtimerendering.com/s2025/index.html#intro"
+    },
+    {
+      "text": "Adaptive Voxel-Based Order-Independent Transparency",
+      "url": "https://advances.realtimerendering.com/s2025/index.html#avoit"
+    },
+    {
+      "text": "Ray Tracing the World of Assassin's Creed Shadows",
+      "url": "https://advances.realtimerendering.com/s2025/index.html#anvil"
+    },
+    {
+      "text": "Strand-based hair and fur rendering in Indiana Jones and the Great Circle",
+      "url": "https://advances.realtimerendering.com/s2025/index.html#hair"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2025.conference-schedule.org/presentation/?id=gensubcur_113&sess=sess351"
+    },
+    {
+      "text": "Fast as Hell: idTech8 Global Illumination",
+      "url": "https://advances.realtimerendering.com/s2025/index.html#doom"
+    },
+    {
+      "text": "Stochastic Tile-Based Lighting in HypeHype",
+      "url": "https://advances.realtimerendering.com/s2025/index.html#hypehype"
+    },
+    {
+      "text": "Real-Time Subsurface Scattering via Hybrid ReSTIR-Path-Tracing and Diffusion",
+      "url": "https://advances.realtimerendering.com/s2025/index.html#nvidia"
+    },
+    {
+      "text": "MegaLights: Stochastic Direct Lighting in Unreal Engine 5",
+      "url": "https://advances.realtimerendering.com/s2025/index.html#megalights"
+    },
+    {
+      "text": "Advances in Real-Time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time Rendering",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "Rendering Engine Architecture conferences",
+      "url": "https://enginearchitecture.org/org.htm"
+    },
+    {
+      "text": "Advances in Real-Time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time Rendering",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "Rendering Engine Architecture conferences",
+      "url": "https://enginearchitecture.org/org.htm"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2025/content/Advances_s2025_Tatarchuk_partI.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2025/content/AVBOIT_SIG2025_MDROBOT-final.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf"
+    },
+    {
+      "text": "PPTX",
+      "url": "https://advances.realtimerendering.com/s2025/content/Strand%20Hair%20in%20IJGC%20-%20Final%20Slides%20(Post-Conference).pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2025/content/Strand%20Hair%20in%20IJGC%20-%20Final%20Slides%20(Post-Conference).pdf"
+    },
+    {
+      "text": "PPTX",
+      "url": "https://advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf"
+    },
+    {
+      "text": "PPTX",
+      "url": "https://advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1.pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1_notes.pdf"
+    },
+    {
+      "text": "PPTX",
+      "url": "https://advances.realtimerendering.com/s2025/content/sss-siggraph-2025-advances-published.pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2025/content/sss-siggraph-2025-advances-published.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2025/content/MegaLights_Stochastic_Direct_Lighting_2025.pdf"
+    },
+    {
+      "text": "ceruleite.bsky.social",
+      "url": "https://bsky.app/profile/ceruleite.bsky.social"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "year": 2016,
+  "page": "https://advances.realtimerendering.com/s2016/index.html",
+  "title": "Advances in Real-Time Rendering- SIGGRAPH 2016",
+  "description": "Course Description\n\nModern video games employ a variety of sophisticated algorithms to produce ground-breaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\n \n\nThis year the course includes speakers from the makers of several innovative game companies, such as Ubisoft, Naughty Dog, Treyarch, id Software, Activision. Topics range from a variations on the latest techniques for temporal anti-aliasing and postprocessing methods for morphological and temporal antialiasing, precomputed global illumination for higher quality lighting, extending deferred lighting pipelines, new area lighting primitives for real-time rendering, rendering rapids in real-time, and volumetric techniques for character rendering.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\nPrevious years’ Advances course slides: go here.\n\n\n\t\t\n\n \n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here.",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2016.siggraph.org/courses/events/advances-real-time-rendering-part-i"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2016.siggraph.org/courses/events/advances-real-time-rendering-part-ii"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2016.siggraph.org/courses/events/advances-real-time-rendering-part-i"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2016.siggraph.org/courses/events/advances-real-time-rendering-part-ii"
+    },
+    {
+      "text": "(@mirror2mask",
+      "url": "http://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Slides (PPTX, 36 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/Volumetric%20Global%20Illumination%20at%20Treyarch.pptx"
+    },
+    {
+      "text": "@ramyhg",
+      "url": "https://twitter.com/ramyhg"
+    },
+    {
+      "text": "Slides (PPTX, 46 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/s16_ramy_final.pptx"
+    },
+    {
+      "text": "@self_shadow",
+      "url": "http://twitter.com/self_shadow"
+    },
+    {
+      "text": "@eric_heitz",
+      "url": "http://twitter.com/eric_heitz"
+    },
+    {
+      "text": "Slides",
+      "url": "https://advances.realtimerendering.com/s2016/s2016_ltc_rnd.pdf"
+    },
+    {
+      "text": "Notes on LTC Fresnel Approximation",
+      "url": "https://advances.realtimerendering.com/s2016/s2016_ltc_fresnel.pdf"
+    },
+    {
+      "text": "Project Page",
+      "url": "http://blog.selfshadow.com/publications/s2016-advances/"
+    },
+    {
+      "text": "Slides (PPTX, 143 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/Rendering%20rapids%20in%20Uncharted%204.pptx"
+    },
+    {
+      "text": "@LouisBavoil",
+      "url": "https://twitter.com/LouisBavoil"
+    },
+    {
+      "text": "@Icare3D",
+      "url": "https://twitter.com/Icare3D"
+    },
+    {
+      "text": "Slides (PPTX, 66 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/AGAA_UE4_SG2016_6.pptx"
+    },
+    {
+      "text": "Slides (PDF, 4 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/AGAA_UE4_SG2016_6.pdf"
+    },
+    {
+      "text": "@idSoftwareTiago",
+      "url": "http://twitter.com/idSoftwareTiago"
+    },
+    {
+      "text": "Slides (PPTX, 48 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/Siggraph2016_idTech6.pptx"
+    },
+    {
+      "text": "Slides (PDF, 15 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/Siggraph2016_idTech6.pdf"
+    },
+    {
+      "text": "Slides (PPTX, 200 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/s16_Ke.pptx"
+    },
+    {
+      "text": "@iryoku1",
+      "url": "https://twitter.com/iryoku1"
+    },
+    {
+      "text": "Slides (PPTX, 230 MB)",
+      "url": "https://advances.realtimerendering.com/s2016/Filmic%20SMAA%20v7.pptx"
+    },
+    {
+      "text": "Slides (PPTX, 99MB)",
+      "url": "https://advances.realtimerendering.com/s2016/The%20Process%20of%20Creating%20Volumetric-based%20Materials%20in%20Uncharted%204.pptx"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}

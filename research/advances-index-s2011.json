@@ -1,0 +1,81 @@
+{
+  "year": 2011,
+  "page": "https://advances.realtimerendering.com/s2011/index.html",
+  "title": "Advances in Real-Time Rendering in 3D Graphics and Games - SIGGRAPH 2011",
+  "description": "Course Description\n\nAdvances in the real-time graphics research and the ever-increasing power of mainstream GPUs and consoles continues generating an explosion of innovative algorithms suitable for fast, interactive rendering of complex and engaging virtual worlds. Every year the latest video games display a vast variety of sophisticated algorithms resulting in ground-breaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. The focus of this course lies in bridging the game development community and the state-of-the-art 3D graphics research, encouraging cross-pollination of knowledge for future games and other interactive applications.  This course is the next installment in the now-established series of SIGGRAPH courses on real-time rendering, bringing the best of graphics practices and research from the game development community, and providing practical and production-proven algorithms.\n\n \n\nThe first part of this course will include speakers from the makers of several award-winning games, such as Bungie, Media Molecule, Crytek, EA and DICE. The topics will include practical methods of real games’ rendering pipeline breakdown, deferred rendering improvements, complex lighting techniques, scene voxelization and participating media, and other exciting production secrets!\n\n \n\nThe second part of this course includes speakers from the makers of several award-winning games, such as Electronic Arts (DICE, Black Box and EA Vancouver), Treyarch, Sony Online, and CCP Games.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\n\t\t\n\n \n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Halo Reach",
+      "url": "http://www.bungie.net/News/content.aspx?type=news&cid=26642"
+    },
+    {
+      "text": "Bungie",
+      "url": "http://www.bungie.net/"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2011/Tatarchuk%20-%20Introduction%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2011/Chen,%20Silvennoinen,%20Tatarchuk%20-%20Polygon%20Soup%20Worlds%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PPT Slides",
+      "url": "https://advances.realtimerendering.com/s2011/Hall,%20Hall%20and%20Edwards%20-%20Rendering%20in%20Cars%202%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "Video",
+      "url": "https://advances.realtimerendering.com/s2011/Hall,%20Hall%20and%20Edwards%20-%20Rendering%20in%20Cars%202%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).wmv"
+    },
+    {
+      "text": "Slides and videos",
+      "url": "https://advances.realtimerendering.com/s2011/SousaSchulzKazyan%20-%20CryEngine%203%20Rendering%20Secrets%20((Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).zip"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2011/SousaSchulzKazyan%20-%20CryEngine%203%20Rendering%20Secrets%20((Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).ppt"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2011/Evans,%20Kirczenow%20-%20Voxels%20in%20LBP2%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2011/White,%20BarreBrisebois-%20Rendering%20in%20BF3%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2011/White,%20BarreBrisebois-%20Rendering%20in%20BF3%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2011/Lazarov-Physically-Based-Lighting-in-Black-Ops%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2011/Malan%20-%20Real-time%20Texture%20Quilting%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2011/Filipov%20-%20Dynamic%20Lights%20in%20GOW3%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "Video",
+      "url": "https://advances.realtimerendering.com/s2011/Filipov%20-%20Dynamic%20Lights%20in%20GOW3%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).mp4"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2011/Penner%20-%20Pre-Integrated%20Skin%20Rendering%20(Siggraph%202011%20Advances%20in%20Real-Time%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "ceruleite.bsky.social",
+      "url": "https://bsky.app/profile/ceruleite.bsky.social"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

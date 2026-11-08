@@ -1,0 +1,105 @@
+{
+  "year": 2006,
+  "page": "https://advances.realtimerendering.com/s2006/index.html",
+  "title": "",
+  "description": "Course Description\n\n \n\nAdvances in real-time graphics research and the increasing power of mainstream GPUs has generated an explosion of innovative algorithms suitable for rendering complex virtual worlds at interactive rates. This course will focus on recent innovations in real-time rendering algorithms used in shipping commercial games and high end graphics demos. Many of these techniques are derived from academic work which has been presented at SIGGRAPH in the past and we seek to give back to the SIGGRAPH community by sharing what we have learned while deploying advanced real-time rendering techniques into the mainstream marketplace.\n\n \n\nAdditional years' Advances course slides: go here\n\n \n\nTopics\n\n \n\nExamples of practical real-time solutions to complex rendering problems:\n\n●        Increasing apparent detail in interactive environments\n\n●        Inverse displacement mapping on the GPU with parallax occlusion mapping\n\n●        Out-of-core rendering of large datasets\n\n●        Environmental effects such as volumetric clouds and rain\n\n●        Translucent biological materials\n\n●        Single scattering illumination and approximations to global illumination\n\n●        High dynamic range rendering and post-processing effects in game engines\n\n \n\nPrerequisites\n\n \n\nThis course is intended for graphics researchers, game developers and technical directors. Thorough knowledge of 3D image synthesis, computer graphics illumination models, the DirectX and OpenGL API Interface and high level shading languages and C/C++ programming are assumed.\n\nIntended Audience\n\n \n\nTechnical practitioners and developers of graphics engines for visualization, games, or effects rendering who are interested in interactive rendering.\n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Additional years' Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Full Course Notes PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Course_26_SIGGRAPH_2006.pdf"
+    },
+    {
+      "text": "Introduction Chapter PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter0-Introduction.pdf"
+    },
+    {
+      "text": "Introduction Slides PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Tatarchuk-Introduction.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter1-Out-of-Core_Rendering_of_Large_Meshes_with_Progressive_Buffers.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Sander-Parthenon.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter2-Animated_skybox_rendering_and_lighting_techniques.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Sander-Parthenon.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter3-Artist-Directable_Real-Time_Rain_Rendering_in_City_Environments.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Tatarchuk-Rain.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter4-Rendering_gooey_materials_with_multiple_layers.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Oat-RenderingGooeyMaterials.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter5-Parallax_Occlusion_Mapping_for_detailed_surface_rendering.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Tatarchuk-POM.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter6-Real-time%20Atmospheric%20Effects%20in%20Games.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Wenzel-Real-time_Atmospheric_Effects_in_Games.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter7-Shading_in_Valve's_Source_Engine.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Mitchell-ShadingInValvesSourceEngine.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter8-Ambient_Aperture_Lighting.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Oat-AmbientApetureLighting.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Chapter9-Fast_Approximations_for_Global_Illumination_on_Dynamic_Scenes.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2006/Evans-Fast_Approximations_for_Lighting_of_Dynamic_Scenes-print.pdf"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}

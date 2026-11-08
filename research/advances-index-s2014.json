@@ -1,0 +1,171 @@
+{
+  "year": 2014,
+  "page": "https://advances.realtimerendering.com/s2014/index.html",
+  "title": "Advances in Real-Time Rendering in 3D Graphics and Games - SIGGRAPH 2014",
+  "description": "Course Description\n\nModern video games employ a variety of sophisticated algorithms to produce ground-breaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\n \n\nThis year the course includes speakers from the makers of several innovative game companies, such as Bungie, Epic, Crytek, Guerrilla Games, Insomniac Games, Eidos Montreal, Ubisoft Montreal and Activision.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\nPrevious Advances course slides: go here.\n\n\n\t\t\n\n \n\nSyllabus",
+  "talks": [
+    "NEXT GENERATION POST PROCESSING IN CALL OF DUTY: ADVANCED WARFARE",
+    "HIGH-QUALITY TEMPORAL SUPERSAMPLING",
+    "RENDERING TECHNIQUES IN RYSE: SON OF ROME",
+    "HYBRID RECONSTRUCTION ANTI-ALIASING",
+    "VOLUMETRIC FOG: UNIFIED COMPUTE SHADER-BASED SOLUTION TO ATMOSPHERIC SCATTERING",
+    "REAL-TIME LIGHTING VIA LIGHT LINKED LIST",
+    "REFLECTION SYSTEM IN THIEF",
+    "TESSELLATION IN CALL OF DUTY: GHOSTS",
+    "REFLECTIONS AND VOLUMETRICS OF KILLZONE SHADOW FALL"
+  ],
+  "links": [
+    {
+      "text": "Previous Advances course slides: go here.",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2014.siggraph.org/attendees/courses/events/advances-real-time-rendering-games-part-i"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2014.siggraph.org/attendees/courses/events/advances-real-time-rendering-games-part-ii"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2014.siggraph.org/attendees/courses/events/advances-real-time-rendering-games-part-i"
+    },
+    {
+      "text": "Jorge Jimenez (Activision Blizzard)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_NEXT_GENERATION_POST"
+    },
+    {
+      "text": "Next Generation Post Processing in Call of Duty: Advanced Warfare",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_NEXT_GENERATION_POST"
+    },
+    {
+      "text": "Brian Karis (Epic Games, Inc.)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_HIGH-QUALITY_TEMPORAL_SUPERSAMPLING"
+    },
+    {
+      "text": "High-Quality Temporal Supersampling",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_HIGH-QUALITY_TEMPORAL_SUPERSAMPLING"
+    },
+    {
+      "text": "Nicolas Schulz and Theodor Made (Crytek GmbH)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_RENDERING_TECHNIQUES_IN"
+    },
+    {
+      "text": "Rendering Techniques in Ryse: Son of Rome",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_RENDERING_TECHNIQUES_IN"
+    },
+    {
+      "text": "Michal Drobot (Ubisoft Montreal)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_HYBRID_RECONSTRUCTION_ANTI-ALIASING"
+    },
+    {
+      "text": "Hybrid Reconstruction Anti-Aliasing",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_HYBRID_RECONSTRUCTION_ANTI-ALIASING"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2014.siggraph.org/attendees/courses/events/advances-real-time-rendering-games-part-ii"
+    },
+    {
+      "text": "Bartlomiej Wronski (Ubisoft Montreal)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_VOLUMETRIC_FOG:_UNIFIED"
+    },
+    {
+      "text": "Volumetric Fog: Unified Compute Shader-Based Solution to Atmospheric Scattering",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_VOLUMETRIC_FOG:_UNIFIED"
+    },
+    {
+      "text": "Abdul Bezrati (Insomniac Games)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_REAL-TIME_LIGHTING_VIA"
+    },
+    {
+      "text": "Real-time Lighting via Light Linked List",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_REAL-TIME_LIGHTING_VIA"
+    },
+    {
+      "text": "Petr Sikachev and Nicolas Longchamps (Eidos Montreal)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_REFLECTION_SYSTEM_IN"
+    },
+    {
+      "text": "Reflection System in Thief",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_REFLECTION_SYSTEM_IN"
+    },
+    {
+      "text": "Wade Brainerd (Activision Blizzard)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_TESSELLATION_IN_CALL"
+    },
+    {
+      "text": "Tessellation in Call of Duty: Ghosts",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_TESSELLATION_IN_CALL"
+    },
+    {
+      "text": "Michal Valient (Guerilla Games)",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_REFLECTIONS_AND_VOLUMETRICS"
+    },
+    {
+      "text": "Reflections and Volumetrics of Killzone Shadow Fall",
+      "url": "https://advances.realtimerendering.com/s2014/index.html#_REFLECTIONS_AND_VOLUMETRICS"
+    },
+    {
+      "text": "PowerPoint slides (426 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/sledgehammer/Next-Generation-Post-Processing-in-Call-of-Duty-Advanced-Warfare-v17.pptx"
+    },
+    {
+      "text": "PowerPoint Slides (27 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/epic/TemporalAA.pptx"
+    },
+    {
+      "text": "Video (90 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/epic/TemporalAA_Compare.mov"
+    },
+    {
+      "text": "PowerPoint Slides (12 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/crytek/Sigg14_Schulz_Mader_Ryse_Rendering_Techniques.pptx"
+    },
+    {
+      "text": "PowerPoint Slides (13 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/drobot/hraa.pptx"
+    },
+    {
+      "text": "PDF Slides (10 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/drobot/HRAA_notes_final.pdf"
+    },
+    {
+      "text": "PowerPoint Slides (85 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/wronski/bwronski_volumetric_fog_siggraph2014.pptx"
+    },
+    {
+      "text": "PDF Slides (5 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/wronski/bwronski_volumetric_fog_siggraph2014.pdf"
+    },
+    {
+      "text": "PowerPoint Slides (13 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/insomniac/Light%20Linked%20List.pptx"
+    },
+    {
+      "text": "Video (73 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/insomniac/Light%20Linked%20List.avi"
+    },
+    {
+      "text": "PowerPoint Slides (46 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/eidos/eidos_siggraph_2014.pptx"
+    },
+    {
+      "text": "PDF Slides (10 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/wade/siggraph_2014_tessellation_in_call_of_duty_ghosts.pdf"
+    },
+    {
+      "text": "PDF Slides (236 MB)",
+      "url": "https://advances.realtimerendering.com/s2014/valient/Valient_Siggraph14_Killzone.pptx"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}

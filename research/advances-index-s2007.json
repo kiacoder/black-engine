@@ -1,0 +1,157 @@
+{
+  "year": 2007,
+  "page": "https://advances.realtimerendering.com/s2007/index.html",
+  "title": "Advances in Real-Time Rendering in Games, SIGGRAPH 2007",
+  "description": "Course Description\n\n\nAdvances in real-time graphics research and the increasing power of mainstream GPUs has generated an explosion of innovative algorithms suitable for rendering complex virtual worlds at interactive rates. This course will focus on the interchange of ideas from game development and graphics research, demonstrating converging algorithms enabling unprecedented visual quality in real-time. This course will focus on recent innovations in real-time rendering algorithms used in shipping commercial games and high-end graphics demos. Many of these techniques are derived from academic work which has been presented at SIGGRAPH in the past and we seek to give back to the SIGGRAPH community by sharing what we have learned while deploying advanced real-time rendering techniques into the mainstream marketplace.\n\nThis course was introduced to SIGGRAPH community last year and it was extremely well received. Our lecturers have presented several innovative rendering techniques – and you will be able to find many of those techniques shine in the upcoming state-of-the-art games shipping this year and even see the previews of those games in this year’s Electronic Theater. This year we will bring an entirely new set of techniques to the table, and even more of them are coming directly from the game development community, along with industry and academia presenters.\n\nThe second-year version of this course will include state-of[1]the-art real-time rendering research as well as algorithms implemented in several award[1]winning games and will focus on general, optimized methods applicable in variety of applications including scientific visualization, offline and cinematic rendering, and game rendering. Some of the topics covered will include rendering face wrinkles in real-time; surface detail maps with soft self-shadowing and fast vector texture maps rendering in Valve’s SourceTM engine; interactive illustrative rendering in Valve’s Team Fortress 2. This course will cover terrain rendering and shader network design in the latest Frostbite rendering engine from DICE, and the architectural design and framework for direct and indirect illumination from the upcoming CryEngine 2.0 by Crytek. We will also introduce the idea of using GPU for direct computation of non-rigid body deformations at interactive rates, along with advanced particle dynamics using DirectX10 API.\n\nWe will provide an updated version of these course notes with more materials about real-time tessellation and noise computation on GPU in real-time, downloadable from ACM Digital Library and from AMD ATI developer website prior to SIGGRAPH.\n\n \n\nPrevious years’ Advances course slides: go here\n\n \n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "PowerPoint Slides (5.6 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Drone-Real-Time_Particles_Systems_on_the_GPU_in_Dynamic_Environments(Siggraph07).ppt"
+    },
+    {
+      "text": "PDF Slides (3.3 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Drone-Real-Time_Particles_Systems_on_the_GPU_in_Dynamic_Environments(Siggraph07).pdf"
+    },
+    {
+      "text": "Course Notes (1.9 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Drone-Real-Time_Particles_Systems_on_the_GPU_in_Dynamic_Environments(Siggraph07%20Course%20Notes).pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1281500.1281670",
+      "url": "https://doi.org/10.1145/1281500.1281670"
+    },
+    {
+      "text": "Course Notes (0.98 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Galoppo%20-%20Dynamic%20deformation%20textures%20-%20GPU-accelerated%20simulation%20of%20deformable%20models%20in%20contact%20(SIGGRAPH%202007%20Course%20Notes).pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1281500.1281669",
+      "url": "https://doi.org/10.1145/1281500.1281669"
+    },
+    {
+      "text": "PDF Slides (0.5MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Green-Surface_Detail_Maps_with_Soft_Self-Shadowing(Siggraph07).pdf"
+    },
+    {
+      "text": "Course Notes (0.15 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Green-Surface_Detail_Maps_with_Soft_Self-Shadowing(Siggraph07%20Course%20Notes).pdf"
+    },
+    {
+      "text": "PowerPoint Slides (5.3 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Green-Improved_Alpha-Tested_Magnification_for_Vector_Textures_and_Special_Effects(Siggraph07).ppt"
+    },
+    {
+      "text": "PDF Slides (0.9MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Green-Improved_Alpha-Tested_Magnification_for_Vector_Textures_and_Special_Effects(Siggraph07).pdf"
+    },
+    {
+      "text": "Course Notes (0.25 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Green-Improved_Alpha-Tested_Magnification_for_Vector_Textures_and_Special_Effects(Siggraph07%20Course%20Notes).pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1281500.1281665",
+      "url": "https://doi.org/10.1145/1281500.1281665"
+    },
+    {
+      "text": "PowerPoint Slides (20 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Tatarchuk-Tessellation-Print(Siggraph07).ppt"
+    },
+    {
+      "text": "PDF Slides (14.8 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Tatarchuk-Tessellation(Siggraph07).pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1281500.1361219",
+      "url": "https://doi.org/10.1145/1281500.1361219"
+    },
+    {
+      "text": "PowerPoint Slides (4 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Boulton-PinataTessellation(Siggraph07).ppt"
+    },
+    {
+      "text": "PDF Slides (0.8 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Boulton-PinataTessellation(Siggraph07).pdf"
+    },
+    {
+      "text": "video (25 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Boulton-PinataTessellation(Siggraph07).wmv"
+    },
+    {
+      "text": "https://doi.org/10.1145/1281500.1361219",
+      "url": "https://doi.org/10.1145/1281500.1361219"
+    },
+    {
+      "text": "PowerPoint Slides (10.2 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Mitchell-IllustrativeRenderingInTF2-Print(Siggraph07).ppt"
+    },
+    {
+      "text": "PDF Slides (2.8 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Mitchell-IllustrativeRenderingInTF2(Siggraph07).pdf"
+    },
+    {
+      "text": "Course Notes (0.4 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Mitchell-IllustrativeRenderingInTF2(Siggraph07%20Course%20Notes).pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1274871.1274883",
+      "url": "https://doi.org/10.1145/1274871.1274883"
+    },
+    {
+      "text": "PowerPoint Slides (18.2 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Andersson-TerrainRendering(Siggraph07).ppt"
+    },
+    {
+      "text": "PDF Slides (8.4 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Andersson-TerrainRendering(Siggraph07).pdf"
+    },
+    {
+      "text": "Course Notes (1.6 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Andersson-TerrainRendering(Siggraph07)-CourseNotes.pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1281500.128166",
+      "url": "https://doi.org/10.1145/1281500.1281668"
+    },
+    {
+      "text": "PowerPoint Slides (13 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Oat-Wrinkles-PRINT-READY.ppt"
+    },
+    {
+      "text": "PDF Slides (2.8 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Oat-Wrinkles(Siggraph07).pdf"
+    },
+    {
+      "text": "Course Notes (0.15 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Oat%20-%20Wrinkles%20-%20Course%20notes%20(SIGGRAPH%202007).pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1281500.128166",
+      "url": "https://doi.org/10.1145/1281500.1281667"
+    },
+    {
+      "text": "PowerPoint Slides (13 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Mittring-Finding_NextGen_CryEngine2(Siggraph07).ppt"
+    },
+    {
+      "text": "PDF Slides (2.3 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Mittring-Finding_NextGen_CryEngine2(Siggraph07).pdf"
+    },
+    {
+      "text": "Course Notes (1.5 MB)",
+      "url": "https://advances.realtimerendering.com/s2007/Mittring-Finding_NextGen_CryEngine2(Siggraph07%20Course%20Notes).pdf"
+    },
+    {
+      "text": "ceruleite.bsky.social",
+      "url": "https://bsky.app/profile/ceruleite.bsky.social"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

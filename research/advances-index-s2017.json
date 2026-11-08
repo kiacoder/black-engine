@@ -1,0 +1,113 @@
+{
+  "year": 2017,
+  "page": "https://advances.realtimerendering.com/s2017/index.html",
+  "title": "Advances in Real-Time Rendering- SIGGRAPH 2017",
+  "description": "Course Description\n\nModern video games employ a variety of sophisticated algorithms to produce ground-breaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\n \n\nThis year the course includes speakers from the makers of several innovative game companies, such as Guerrilla Games, Bungie, Studio Gobo, Activision, Infinity Ward, Microsoft and Unity Technologies. Topics range from variations on the latest techniques for improved antialiasing, improvements for tiled and clustered rendering methods, particle and FX system design for AAA game engines, rendering shippable volumetric cloudscapes on current generation of commodity hardware, approximations to spherical area lights, atmospheric scattering and checkerboard rendering methods for 4K resolutions, real-time ocean rendering, global illumination improvements for indirect illumination, and an accelerated technique for screen-space reflections for planar reflection receivers.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\nPrevious years’ Advances course slides: go here.\n\n\n\t\t\n\n \n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here.",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2017.siggraph.org/courses/events/advances-real-time-rendering-part-i"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2017.siggraph.org/courses/events/advances-real-time-rendering-part-ii"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2017.siggraph.org/courses/events/advances-real-time-rendering-part-i"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2017.siggraph.org/courses/events/advances-real-time-rendering-part-ii"
+    },
+    {
+      "text": "@mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Advances in Real-time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering Course",
+      "url": "http://advances.realtimerendering.com/s2015/index.html"
+    },
+    {
+      "text": "Powerpoint slides (808 MB)",
+      "url": "https://advances.realtimerendering.com/s2017/Nubis%20-%20Authoring%20Realtime%20Volumetric%20Cloudscapes%20with%20the%20Decima%20Engine%20-%20Final.pptx"
+    },
+    {
+      "text": "PDF Slides (13MB)",
+      "url": "https://advances.realtimerendering.com/s2017/Nubis%20-%20Authoring%20Realtime%20Volumetric%20Cloudscapes%20with%20the%20Decima%20Engine%20-%20Final%20.pdf"
+    },
+    {
+      "text": "PowerPoint slides",
+      "url": "https://advances.realtimerendering.com/s2017/Ocean_SIGGRAPH17_Final.pptx"
+    },
+    {
+      "text": "GitHub link",
+      "url": "https://github.com/huwb/crest-oceanrender"
+    },
+    {
+      "text": "http://www.ppsloan.org/publications/",
+      "url": "http://www.ppsloan.org/publications/"
+    },
+    {
+      "text": "PowerPoint slides",
+      "url": "https://advances.realtimerendering.com/s2017/Precomputed%20Lighting%20in%20CoD%20IW_20_PPS.pptx"
+    },
+    {
+      "text": "PDF slides",
+      "url": "https://advances.realtimerendering.com/s2017/Precomputed%20Lighting%20in%20CoD%20IW_20_PPS.pdf"
+    },
+    {
+      "text": "PowerPoint Slides (~485MB)",
+      "url": "https://advances.realtimerendering.com/s2017/Destiny_Particle_Architecture_Siggraph_Advances_2017.pptx"
+    },
+    {
+      "text": "Powerpoint slides",
+      "url": "https://advances.realtimerendering.com/s2017/DecimaSiggraph2017-final.pptx"
+    },
+    {
+      "text": "PDF slides",
+      "url": "https://advances.realtimerendering.com/s2017/DecimaSiggraph2017.pdf"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2017/PixelProjectedReflectionsAC_v_1.92.pptx"
+    },
+    {
+      "text": "PDF Slides (No Notes)",
+      "url": "https://advances.realtimerendering.com/s2017/PixelProjectedReflectionsAC_v_1.92.pdf"
+    },
+    {
+      "text": "PDF Slides (With Notes)",
+      "url": "https://advances.realtimerendering.com/s2017/PixelProjectedReflectionsAC_v_1.92_withNotes.pdf"
+    },
+    {
+      "text": "Powerpoint Slides,",
+      "url": "https://advances.realtimerendering.com/s2017/2017_Sig_Improved_Culling_final.pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2017/2017_Sig_Improved_Culling_final.pdf"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}

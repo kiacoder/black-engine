@@ -1,0 +1,153 @@
+{
+  "year": 2010,
+  "page": "https://advances.realtimerendering.com/s2010/index.html",
+  "title": "Advances in Real-Time Rendering in 3D Graphics and Games - SIGGRAPH 2010",
+  "description": "Course Description\n\nAdvances in the real-time graphics research and the ever-increasing power of mainstream GPUs and consoles continues generating an explosion of innovative algorithms suitable for fast, interactive rendering of complex and engaging virtual worlds.\n\n \n\nEvery year the latest video games display a vast variety of sophisticated algorithms resulting in ground-breaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. The focus of this course lies in bridging the game development community and state-of-the-art 3D graphics research, encouraging cross-pollination of knowledge for future games and other interactive applications. \n\n \n\nThis course is the next installment in the now-established series of SIGGRAPH courses on real-time rendering, bringing the newest and best of graphics practices and research from the game development community, and providing practical and production-proven algorithms.\n\n \n\nThis year the course includes speakers from the makers of award-winning games, such as Bungie, Valve, DICE, Crytek, Avalanche / Disney, Naughty Dog; middleware providers such as Geomerics; and the leading IHVs such as AMD and Intel. The talks will cover wide range of relevant topics such as character rendering and shading models, global illumination, shadowing solutions, a plethora of practical production systems for game development, such as artist-directable water flow pipeline, destructible environments, and particle effects.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\nHalo Reach (Xbox 360) Developed by Bungie, Published by Microsoft (Fall 2010)\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Halo Reach",
+      "url": "http://www.bungie.net/News/content.aspx?type=news&cid=26642"
+    },
+    {
+      "text": "Bungie",
+      "url": "http://www.bungie.net/"
+    },
+    {
+      "text": "Bungie, LLC",
+      "url": "http://www.bungie.net/"
+    },
+    {
+      "text": "ATI’s demo",
+      "url": "http://developer.amd.com/samples/demos/Pages/default.aspx"
+    },
+    {
+      "text": "papers and articles",
+      "url": "http://developer.amd.com/DOCUMENTATION/PRESENTATIONS/GPUTECHNICALPUBLICATIONS/Pages/default.aspx"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Tatarchuk-Intro(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Tatarchuk-Intro(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Ownby,Hall%20and%20Hall%20-%20Toystory3%20(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).ppt"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Ownby,Hall%20and%20Hall%20-%20Toystory3%20(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "Video",
+      "url": "https://advances.realtimerendering.com/s2010/Ownby,Hall%20and%20Hall%20-%20Toystory3%20(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).avi"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Martin-Einarsson-RadiosityArchitecture(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "Video",
+      "url": "https://advances.realtimerendering.com/s2010/Martin-Einarsson-RadiosityArchitecture(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).avi"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Yang,%20McKee%20-%20OIT%20and%20Indirect%20Shadows(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Yang,%20McKee%20-%20OIT%20and%20Indirect%20Shadows(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Kaplanyan-CryEngine3(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Kaplanyan-CryEngine3(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "Video",
+      "url": "https://advances.realtimerendering.com/s2010/Kaplanyan-CryEngine3(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).avi"
+    },
+    {
+      "text": "Normals Fitting Texture",
+      "url": "https://advances.realtimerendering.com/s2010/Kaplanyan-CryEngine3(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course)-NormalsFittingTexture.dds"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Lauritzen-SDSM(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Lauritzen-SDSM(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "Video",
+      "url": "https://advances.realtimerendering.com/s2010/Lauritzen-SDSM(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).mp4"
+    },
+    {
+      "text": "Project page",
+      "url": "http://visual-computing.intel-research.net/art/publications/sdsm/"
+    },
+    {
+      "text": "Demo ZIP",
+      "url": "http://visual-computing.intel-research.net/art/publications/sdsm/sdsm.zip"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Salvi-AVSM(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Salvi-AVSM(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "Video",
+      "url": "https://advances.realtimerendering.com/s2010/Salvi-AVSM(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).wmv"
+    },
+    {
+      "text": "Project Page",
+      "url": "http://visual-computing.intel-research.net/art/publications/avsm/"
+    },
+    {
+      "text": "Demo ZIP",
+      "url": "http://visual-computing.intel-research.net/art/publications/avsm/avsm.zip"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Hable-Uncharted2(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Hable-Uncharted2(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Kihl-Destruction%20in%20Frostbite(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Kihl-Destruction%20in%20Frostbite(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "http://alex.vlachos.com",
+      "url": "http://alex.vlachos.com/"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2010/Vlachos-Waterflow(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf"
+    },
+    {
+      "text": "ceruleite.bsky.social",
+      "url": "https://bsky.app/profile/ceruleite.bsky.social"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

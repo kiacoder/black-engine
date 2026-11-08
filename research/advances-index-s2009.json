@@ -1,0 +1,85 @@
+{
+  "year": 2009,
+  "page": "https://advances.realtimerendering.com/s2009/index.html",
+  "title": "Advances in Real-Time Rendering in 3D Graphics and Games - SIGGRAPH 2009",
+  "description": "Course Description\n\nWelcome to the fourth generation of this course, presented at SIGGRAPH 2009 on Monday, August 3rd, 2009!  (Previous years’ course contents can be found here for those who are interested). The course was presented as a two-part course (Part I and Part II), covering a series of topics on the best innovations and practical techniques prevalent in state-of-the-art rendering of several award-winning games and forward-thinking rendering research that will be found in the games of tomorrow.\n\n \n\nAdvances in the real-time graphics research and the ever-increasing power of mainstream GPUs and consoles continue to generate an explosion of innovative algorithms suitable for fast, interactive rendering of complex and engaging virtual worlds. Every year the latest video games display a vast variety of sophisticated algorithms resulting in ground-breaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. The focus of this course lies in bridging the game development community and state-of-the-art 3D graphics research, encouraging cross-pollination of knowledge for future games and other interactive applications.\n\n\nThis course is the fourth installment in the now-established series of SIGGRAPH courses on real-time rendering, bringing the best of graphics practices and research from the game development community, and providing practical and production-proven algorithms. This year, the course includes speakers from the makers of several award-winning games, such as Bungie, Media Molecule, Crytek, Black Rock Studio; as well as representative from leading graphics IHVs. The topics cover practical methods of global illumination, postmortem on lessons learned throughout development of an award-winning game, designing pipelines for rendering thousands of lights in real-time, techniques for effective foliage and shadow rendering and many other ‘bleeding-edge’ production secrets!\n\n \n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "here",
+      "url": "http://ati.amd.com/developer/techreports.html"
+    },
+    {
+      "text": "Part I",
+      "url": "http://www.siggraph.org/s2009/sessions/courses/details/?type=course&id=12"
+    },
+    {
+      "text": "Part II",
+      "url": "http://www.siggraph.org/s2009/sessions/courses/details/?type=course&id=15"
+    },
+    {
+      "text": "Slides",
+      "url": "https://advances.realtimerendering.com/s2009/SIGGRAPH%202009%20-%20Lighting%20Research%20at%20Bungie.pdf"
+    },
+    {
+      "text": "Slides",
+      "url": "https://advances.realtimerendering.com/s2009/Light_propagation_volumes.ppt"
+    },
+    {
+      "text": "Course Notes Chapter PDF",
+      "url": "https://advances.realtimerendering.com/s2009/Light_Propagation_Volumes.pdf"
+    },
+    {
+      "text": "Video: Global Illumination (Download AVI)",
+      "url": "https://advances.realtimerendering.com/s2009/Global%20Illumination.avi"
+    },
+    {
+      "text": "Video: Massive Lighting (Download AVI)",
+      "url": "https://advances.realtimerendering.com/s2009/Massive%20Lighting.avi"
+    },
+    {
+      "text": "PowerPoint Slides",
+      "url": "https://advances.realtimerendering.com/s2009/LightPrePass.ppt"
+    },
+    {
+      "text": "Slides",
+      "url": "https://advances.realtimerendering.com/s2009/Siggraph2009-BlackRock.pptx"
+    },
+    {
+      "text": "Video: Pure (No Foliage)",
+      "url": "https://advances.realtimerendering.com/s2009/Pure_No_Foliage.wmv"
+    },
+    {
+      "text": "Video: Split / Second",
+      "url": "https://advances.realtimerendering.com/s2009/SplitSecond_Sigraph_v5_HD.mov"
+    },
+    {
+      "text": "Slides",
+      "url": "https://advances.realtimerendering.com/s2009/Yang-AMD(Siggraph2009).pptx"
+    },
+    {
+      "text": "Video: Raytracing",
+      "url": "https://advances.realtimerendering.com/s2009/raytracing.mov"
+    },
+    {
+      "text": "Video: Summed Area Tables",
+      "url": "https://advances.realtimerendering.com/s2009/SAT.mov"
+    },
+    {
+      "text": "Slides",
+      "url": "https://advances.realtimerendering.com/s2009/final_alex_siggraph.ppt"
+    },
+    {
+      "text": "Video 1",
+      "url": "https://advances.realtimerendering.com/s2009/spritelight1.mp4"
+    },
+    {
+      "text": "ceruleite.bsky.social",
+      "url": "https://bsky.app/profile/ceruleite.bsky.social"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

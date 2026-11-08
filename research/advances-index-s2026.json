@@ -1,0 +1,116 @@
+{
+  "year": 2026,
+  "page": "https://advances.realtimerendering.com/s2026/index.html",
+  "title": "SIGGRAPH 2026 Advances in Real-Time Rendering in Games course",
+  "courseDescription": "Course Description\n\nModern video games employ a variety of sophisticated algorithms to produce groundbreaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\nThis year the course includes speakers from the makers of several innovative games and game engines, such as Activision, Electronic Arts, Sony, IO Interactive, Roblox, Meta, and more. The presenters will cover a wide range of topics, from innovations in real-time ray tracing and path tracing techniques for multiplatform AAA games, to demystification of development of machine-learning based algorithms for upscaling, adaptive tessellation improvements on GPU, real-time volumetric effects, as well as efficient approaches for rendering kit-based UGC representations in dynamic worlds, and more.\n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in the real-time rendering domain!\n\n \n\nPrevious years’ Advances course slides: go here\n\n \n\nSyllabus",
+  "talks": [
+    "SPEEDING UP PATH TRACING VIA ORCA (ONLINE RADIANCE CACHE ACCELERATION)",
+    "UPGRADING PSSR ON PLAYSTATION5 PRO",
+    "VARIABLE RATE RAY TRACING IN CALL OF DUTY: MODERN WARFARE 4",
+    "SMOLDER — REAL-TIME VOLUMETRIC EFFECT RENDERING IN GLACIER AND 007 FIRST LIGHT",
+    "SLIM: SCALING USER-GENERATED 3D WORLDS ON ROBLOX",
+    "ADAPTIVE TESSELLATION AND SUBDIVISION"
+  ],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2026.conference-schedule.org/presentation/?id=gensubcur109&sess=sess418"
+    },
+    {
+      "text": "Speeding up Path Tracing via ORCA (Online Radiance Cache Acceleration)",
+      "url": "https://advances.realtimerendering.com/s2026/index.html#orca_ea_seed"
+    },
+    {
+      "text": "Upgrading PSSR on PlayStation5 Pro",
+      "url": "https://advances.realtimerendering.com/s2026/index.html#pssr"
+    },
+    {
+      "text": "Variable Rate Ray Tracing in Call of Duty: Modern Warfare 4",
+      "url": "https://advances.realtimerendering.com/s2026/index.html#vrrt"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2026.conference-schedule.org/presentation/?id=gensubcur110&sess=sess417"
+    },
+    {
+      "text": "Smolder — Real-Time Volumetric Effect Rendering in Glacier and 007 First Light",
+      "url": "https://advances.realtimerendering.com/s2026/index.html#smolder"
+    },
+    {
+      "text": "SLIM: Scaling User-Generated 3D Worlds on Roblox",
+      "url": "https://advances.realtimerendering.com/s2026/index.html#slim"
+    },
+    {
+      "text": "Adaptive Tessellation and Subdivision",
+      "url": "https://advances.realtimerendering.com/s2026/index.html#adaptive_tess"
+    },
+    {
+      "text": "Advances in Real-Time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time Rendering",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "Rendering Engine Architecture conferences",
+      "url": "https://enginearchitecture.org/org.htm"
+    },
+    {
+      "text": "PPTX (436 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/ORCA%20Siggraph%20r3.4_%20Advances.pptx"
+    },
+    {
+      "text": "PPTX (54 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/siggraph2026_advances_dcraig_v1_0_publish.pptx"
+    },
+    {
+      "text": "PDF with speaker notes (5.3 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/siggraph2026_advances_dcraig_v1_0_publish.pdf"
+    },
+    {
+      "text": "PPTX (387 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/SIGGRAPH2026%20-%20Micha%C5%82%20Olejnik%20-%20Variable%20Rate%20Ray%20Tracing%20in%20COD%20MW4.pptx"
+    },
+    {
+      "text": "PDF with speaker notes (12.3 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/SIGGRAPH2026%20-%20Micha%C5%82%20Olejnik%20-%20Variable%20Rate%20Ray%20Tracing%20in%20COD%20MW4.pdf"
+    },
+    {
+      "text": "PPTX (265 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/AlexanderMueller_Smolder_Siggraph26.pptx"
+    },
+    {
+      "text": "PDF with speaker notes (30 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/AlexanderMueller_Smolder_Siggraph26.pdf"
+    },
+    {
+      "text": "PPTX (469 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/SMAK_SIG26_SLIM-Scaling_User-Generated_3D_Worlds_on_Roblox_8_Aug_2026.pptx"
+    },
+    {
+      "text": "PDF with speaker notes (20 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/SMAK_SIG26_SLIM-Scaling_User-Generated_3D_Worlds_on_Roblox_8_Aug_2026.pdf"
+    },
+    {
+      "text": "PPTX (40 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/Adaptive%20Tessellation%20and%20Subdivision_7.pptx"
+    },
+    {
+      "text": "PDF with speaker notes (8.5 MB)",
+      "url": "https://advances.realtimerendering.com/s2026/content/Adaptive%20Tessellation%20and%20Subdivision_7.pdf"
+    },
+    {
+      "text": "ceruleite.bsky.social",
+      "url": "https://bsky.app/profile/ceruleite.bsky.social"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

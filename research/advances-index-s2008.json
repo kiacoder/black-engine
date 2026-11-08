@@ -1,0 +1,81 @@
+{
+  "year": 2008,
+  "page": "https://advances.realtimerendering.com/s2008/index.html",
+  "title": "Advances in Real-Time Rendering in Games, SIGGRAPH 2007",
+  "description": "Course Description\n\n\nAdvances in real‐time graphics research and the increasing power of mainstream GPUs have resulted in an explosion of innovative algorithms suitable for rendering complex virtual worlds at interactive rates. Every year the latest video games display a vast variety of sophisticated algorithms resulting in ground‐breaking 3D graphics that push the visual boundaries of interactive experience.   \n\nThis course will cover several topics ranging from the best practices and techniques prevalent in current state‐of‐the‐art rendering in many award‐winning games all the way up to innovative 3D rendering research that will be found in the games of tomorrow. This will include examples from recent games from Crytek, Rare, Bungie as well as upcoming titles from Blizzard Entertainment, and graphics research from AMD’s Game Computing Applications Group.\n\n \n\nPrevious years’ Advances course slides: go here\n\n \n\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Full Course Notes",
+      "url": "https://advances.realtimerendering.com/s2008/Siggraph2008-AdvancesInRealTimeRendering-CourseNotes.pdf"
+    },
+    {
+      "text": "Chapter 1",
+      "url": "https://advances.realtimerendering.com/s2008/SIGGRAPH-Lighting%20of%20Halo%203.pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1404435.1404437",
+      "url": "https://doi.org/10.1145/1404435.1404437"
+    },
+    {
+      "text": "Full Course Notes",
+      "url": "https://advances.realtimerendering.com/s2008/Siggraph2008-AdvancesInRealTimeRendering-CourseNotes.pdf"
+    },
+    {
+      "text": "Chapter 2",
+      "url": "https://advances.realtimerendering.com/s2008/SIGGRAPH%202008%20-%20Advanced%20virtual%20texture%20topics.pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1404435.1404438",
+      "url": "https://doi.org/10.1145/1404435.1404438"
+    },
+    {
+      "text": "joshbarczak.com",
+      "url": "https://www.joshbarczak.com/?utm_source=chatgpt.com"
+    },
+    {
+      "text": "Full Course Notes",
+      "url": "https://advances.realtimerendering.com/s2008/Siggraph2008-AdvancesInRealTimeRendering-CourseNotes.pdf"
+    },
+    {
+      "text": "Chapter 3",
+      "url": "https://advances.realtimerendering.com/s2008/SIGGRAPH2008%20-%20March%20of%20the%20Froblins.pdf"
+    },
+    {
+      "text": "Full Course Notes",
+      "url": "https://advances.realtimerendering.com/s2008/Siggraph2008-AdvancesInRealTimeRendering-CourseNotes.pdf"
+    },
+    {
+      "text": "Chapter 4",
+      "url": "https://advances.realtimerendering.com/s2008/SIGGRAPH%202008%20-%20Using%20wavelets%20with%20current%20and%20future%20hardware.pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1404435.1404440",
+      "url": "https://doi.org/10.1145/1404435.1404440"
+    },
+    {
+      "text": "Full Course Notes",
+      "url": "https://advances.realtimerendering.com/s2008/Siggraph2008-AdvancesInRealTimeRendering-CourseNotes.pdf"
+    },
+    {
+      "text": "Chapter 5",
+      "url": "https://advances.realtimerendering.com/s2008/SIGGRAPH2008%20-%20StarCraftII.pdf"
+    },
+    {
+      "text": "https://doi.org/10.1145/1404435.1404441",
+      "url": "https://doi.org/10.1145/1404435.1404441"
+    },
+    {
+      "text": "ceruleite.bsky.social",
+      "url": "https://bsky.app/profile/ceruleite.bsky.social"
+    },
+    {
+      "text": "Mastodon @mirror2mask",
+      "url": "https://mastodon.gamedev.place/@mirror2mask"
+    }
+  ]
+}

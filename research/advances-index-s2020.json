@@ -1,0 +1,89 @@
+{
+  "year": 2020,
+  "page": "https://advances.realtimerendering.com/s2020/index.html",
+  "title": "Advances in Real-time rendering, SIGGRAPH 2020",
+  "description": "Course Description\n\n \n\nModern video games employ a variety of sophisticated algorithms to produce groundbreaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\n \n\nThis year the course includes speakers from the makers of several innovative game companies, such as Infinity Ward, id Software, Activision, Naughty Dog and Unity Technologies. The course will cover a variety of topics relevant to the practitioners of real-time rendering in games and other real-time 3D applications.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\nPrevious years’ Advances course slides: go here\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2020.siggraph.org/presentation/?id=gensubcur_106&sess=sess251"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2020.siggraph.org/presentation/?id=gensubcur_107&sess=sess252"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2020.siggraph.org/presentation/?id=gensubcur_106&sess=sess251"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2020.siggraph.org/presentation/?id=gensubcur_107&sess=sess252"
+    },
+    {
+      "text": "@mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Advances in Real-time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "PPTX Slides (129MB)",
+      "url": "https://advances.realtimerendering.com/s2020/Drobot-SIGGRAPH_2020_VRS_Final.pptx"
+    },
+    {
+      "text": "PPTX Slides (200MB)",
+      "url": "https://advances.realtimerendering.com/s2020/RenderingDoomEternal_compressed.pptx"
+    },
+    {
+      "text": "PDF Slides",
+      "url": "https://advances.realtimerendering.com/s2020/RenderingDoomEternal.pdf"
+    },
+    {
+      "text": "PPTX Slides",
+      "url": "https://advances.realtimerendering.com/s2020/Turquin%20-%20From%20Ray%20to%20Path%20Tracing%20-%20SIGGRAPH%202020%20Presentation.pptx"
+    },
+    {
+      "text": "http://www.ppsloan.org/publications/",
+      "url": "http://www.ppsloan.org/publications/"
+    },
+    {
+      "text": "https://arisilvennoinen.github.io/",
+      "url": "https://arisilvennoinen.github.io/"
+    },
+    {
+      "text": "PPTX Slides",
+      "url": "https://advances.realtimerendering.com/s2020/Sloan-Sig20_V20_crop.pptx"
+    },
+    {
+      "text": "Waylon Brinck",
+      "url": "http://www.waylon-art.com/"
+    },
+    {
+      "text": "Steven Tang",
+      "url": "https://www.artstation.com/corphamy"
+    },
+    {
+      "text": "PPTX Slides",
+      "url": "https://advances.realtimerendering.com/s2020/NaughtyDog_TechArt_TLOU2-final.pptx"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "year": 2019,
+  "page": "https://advances.realtimerendering.com/s2019/index.htm",
+  "title": "SIGGRAPH 2019 Advances in Real-Time Rendering course",
+  "description": "Course Description\n\n \n\nModern video games employ a variety of sophisticated algorithms to produce groundbreaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\n \n\nThis year the course includes speakers from the makers of several innovative game companies, such as Rockstar, Ubisoft, EA | Frostbite, NVIDIA, Electric Square, Sony Santa Monica and Unity Technologies. The course will cover a variety of topics such as atmospheric rendering in games, multi-resolution ocean rendering, practical multi-scattering physically-based materials for games, real-time ray tracing with hybrid engine pipelines, rendering strand-based hair in real-time in production settings, art-directable wind and vegetation in games, and improvements for geometry processing with mesh shaders.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\nPrevious years’ Advances course slides: go here\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2019.siggraph.org/?post_type=page&p=4920&id=gensubcur_120&sess=sess344"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2019.siggraph.org/?post_type=page&p=4920&id=gensubcur_121&sess=sess343"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2019.siggraph.org/?post_type=page&p=4920&id=gensubcur_120&sess=sess344"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2019.siggraph.org/?post_type=page&p=4920&id=gensubcur_121&sess=sess343"
+    },
+    {
+      "text": "@mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Advances in Real-time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "Slides (PPTX,42 MB)",
+      "url": "https://advances.realtimerendering.com/s2019/A%20Journey%20Through%20Implementing%20Multiscattering%20BRDFs%20and%20Area%20Lights.pptx"
+    },
+    {
+      "text": "Slides (PDF,10 MB)",
+      "url": "https://advances.realtimerendering.com/s2019/Benyoub-DXR%20Ray%20tracing-%20SIGGRAPH2019-final.pdf"
+    },
+    {
+      "text": "Slides (PPTX,150 MB)",
+      "url": "https://advances.realtimerendering.com/s2019/hair_presentation_final.pptx"
+    },
+    {
+      "text": "Slides (PDF,1.5 MB)",
+      "url": "https://advances.realtimerendering.com/s2019/hair_presentation_final.pdf"
+    },
+    {
+      "text": "Slides (PPTX,13 MB)",
+      "url": "https://advances.realtimerendering.com/s2019/Mesh_shading_SIG2019.pptx"
+    },
+    {
+      "text": "Slides (PPTX, 349 MB)",
+      "url": "https://advances.realtimerendering.com/s2019/Feeley-Advances_in_RTR-Interactive_Wind_in_God_of_War-web.pptx"
+    },
+    {
+      "text": "Slides (PPTX,280 MB)",
+      "url": "https://advances.realtimerendering.com/s2019/CrestSIGGRAPH2019-Final-for_web.pptx"
+    },
+    {
+      "text": "Slides (PPTX, 232 MB)",
+      "url": "https://advances.realtimerendering.com/s2019/slides_public_release.pptx"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}

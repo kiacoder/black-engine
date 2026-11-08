@@ -1,0 +1,113 @@
+{
+  "year": 2018,
+  "page": "https://advances.realtimerendering.com/s2018/index.htm",
+  "title": "Advances in Real-Time Rendering in Games, SIGGRAPH 2018",
+  "description": "Course Description\n\n \n\nModern video games employ a variety of sophisticated algorithms to produce groundbreaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\n \n\nThis year the course includes speakers from the makers of several innovative game companies, such as Ubisoft, Sledgehammer Games, Activision, NVIDIA, Unity Technologies, Lucasfilm,  and Epic Games. Topics range from variations on the latest techniques for modern rendering pipelines, high-quality depth-of-field post processing, advances in material representation for deferred rendering pipelines, including improvements in subsurface scattering and PBR material representations, improvements to diffuse multi-scattering BRDFs, volumetric rendering techniques, using ray tracing techniques for accurate soft shadows in real-time, and many more.\n\n \n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\nPrevious years’ Advances course slides: go here\nSyllabus",
+  "talks": [],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2018.siggraph.org/presentation/?id=gensubcur_139&sess=sess475"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2018.siggraph.org/presentation/?id=gensubcur_140&sess=sess476"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "https://s2018.siggraph.org/presentation/?id=gensubcur_139&sess=sess475"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "https://s2018.siggraph.org/presentation/?id=gensubcur_140&sess=sess476"
+    },
+    {
+      "text": "@mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Advances in Real-time Rendering",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Open Problems in Real-Time",
+      "url": "http://openproblems.realtimerendering.com/"
+    },
+    {
+      "text": "PPTX",
+      "url": "https://advances.realtimerendering.com/s2018/The%20Challenges%20of%20Rendering%20an%20Open%20World%20in%20Far%20Cry%205.pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2018/The%20Challenges%20of%20Rendering%20an%20Open%20World%20in%20Far%20Cry%205%20(With%20Notes).pdf"
+    },
+    {
+      "text": "PPTX",
+      "url": "https://advances.realtimerendering.com/s2018/MaterialAdvancesInWWII.pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2018/MaterialAdvancesInWWII.pdf"
+    },
+    {
+      "text": "Course Notes PDF",
+      "url": "https://advances.realtimerendering.com/s2018/MaterialAdvancesInWWII-course_notes.pdf"
+    },
+    {
+      "text": "PPTX",
+      "url": "https://advances.realtimerendering.com/s2018/2018-08-13-SIGGRAPH-A-Life-of-a-Bokeh.pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2018/Siggraph%202018%20HDRP%20talk_with%20notes.pdf"
+    },
+    {
+      "text": "Book of the Dead HD RP Video",
+      "url": "https://www.youtube.com/watch?v=DDsRfbfnC_A"
+    },
+    {
+      "text": "Automotive HD RP Video",
+      "url": "https://www.youtube.com/watch?v=ojPmPeNcFyU"
+    },
+    {
+      "text": "Volumetrics in HD RP Video",
+      "url": "https://advances.realtimerendering.com/s2018/SIGGRAPH%202018%20HD%20RP%20volumetrics.mp4"
+    },
+    {
+      "text": "HD RP Participating Media Authoring Video",
+      "url": "https://advances.realtimerendering.com/s2018/SIGGRAPH%202018%20HD%20RP%20volumetrics%20participating%20media%20authoring.mp4"
+    },
+    {
+      "text": "Spotlight with highly forward-scattering fog GIF",
+      "url": "https://advances.realtimerendering.com/s2018/SIGGRAPH%202018%20HDRP%20talk%20-%20spotlight%20with%20forward%20scatter%20fog.gif"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2018/Efficient%20screen%20space%20subsurface%20scattering%20Siggraph%202018.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2018/Pharr%20-%20Advances%20in%20RTR%20-%20Real-time%20Ray%20Tracing.pdf"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2018/s2018_real_time_correct_soft_shadows.pdf"
+    },
+    {
+      "text": "Video",
+      "url": "https://www.youtube.com/watch?v=4ex2nrO7jgE"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}

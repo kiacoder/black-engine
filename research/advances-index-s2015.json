@@ -1,0 +1,121 @@
+{
+  "year": 2015,
+  "page": "https://advances.realtimerendering.com/s2015/index.html",
+  "title": "Advances in Real-Time Rendering- SIGGRAPH 2015",
+  "description": "Course Description\n\nModern video games employ a variety of sophisticated algorithms to produce ground-breaking 3D rendering pushing the visual boundaries and interactive experience of rich environments. This course brings state-of-the-art and production-proven rendering techniques for fast, interactive rendering of complex and engaging virtual worlds of video games.\n\n \n\nThis year the course includes speakers from the makers of several innovative game companies, such as Bungie, Electronic Arts / Frostbite, Guerrilla Games, Studio Gobo, Remedy, Ready at Dawn, MediaMolecule, Epic Games, and Ubisoft Entertainment.\n\n \n\nThis is the course to attend if you are in the game development industry or want to learn the latest and greatest techniques in real-time rendering domain!\n\n \n\nPrevious years’ Advances course slides: go here.\n\n\n\t\t\n\n \n\nSyllabus",
+  "talks": [
+    "PPT (944 MB), PDF (5 MB)",
+    "PPT (23 MB), PDF (5 MB)",
+    "PPT (13 MB), PDF (4 MB)"
+  ],
+  "links": [
+    {
+      "text": "Previous years’ Advances course slides: go here.",
+      "url": "http://advances.realtimerendering.com/"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2015.siggraph.org/attendees/courses/events/advances-real-time-rendering-part-i"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2015.siggraph.org/attendees/courses/events/advances-real-time-rendering-part-ii"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part I",
+      "url": "http://s2015.siggraph.org/attendees/courses/events/advances-real-time-rendering-part-ii"
+    },
+    {
+      "text": "Advances in Real-Time Rendering in Games: Part II",
+      "url": "http://s2015.siggraph.org/attendees/courses/events/advances-real-time-rendering-part-ii"
+    },
+    {
+      "text": "PPT with embedded videos (158 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/Frostbite%20PB%20and%20unified%20volumetrics.pptx"
+    },
+    {
+      "text": "PPT (58 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/Stochastic%20Screen-Space%20Reflections.pptx"
+    },
+    {
+      "text": "Video (87 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/Stochastic%20Screen-Space%20Reflections.mp4"
+    },
+    {
+      "text": "PPT",
+      "url": "https://advances.realtimerendering.com/s2015/Siggraph15_Schneider_Real-Time_Volumetric_Cloudscapes_of_Horizon_Zero_Dawn.pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2015/The%20Real-time%20Volumetric%20Cloudscapes%20of%20Horizon%20-%20Zero%20Dawn%20-%20ARTR.pdf"
+    },
+    {
+      "text": "PPT (with embedded videos)",
+      "url": "https://advances.realtimerendering.com/s2015/siggraph15_volsampling.pptx"
+    },
+    {
+      "text": "https://github.com/huwb/volsample",
+      "url": "https://github.com/huwb/volsample"
+    },
+    {
+      "text": "PPT",
+      "url": "https://advances.realtimerendering.com/s2015/siggraph15_sparkly.pptx"
+    },
+    {
+      "text": "install link",
+      "url": "http://developer.amd.com/tools-and-sdks/archive/legacy-cpu-gpu-tools/rendermonkey-toolsuite/"
+    },
+    {
+      "text": "shader example",
+      "url": "https://advances.realtimerendering.com/s2015/sparkle_release.rfx"
+    },
+    {
+      "text": "workspace",
+      "url": "https://advances.realtimerendering.com/s2015/sparkle_release.rfx"
+    },
+    {
+      "text": "Hi-res PDF (110 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/SIGGRAPH_2015_Remedy.pdf"
+    },
+    {
+      "text": "Low-Res PDF with Slide Notes (14 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/SIGGRAPH_2015_Remedy_Notes.pdf"
+    },
+    {
+      "text": "PPT (70 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/rad_siggraph_advances_2015.pptx"
+    },
+    {
+      "text": "PDF (230 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/mmalex_siggraph2015_hires_final.pdf"
+    },
+    {
+      "text": "here",
+      "url": "https://advances.realtimerendering.com/s2015/AlexEvans_SIGGRAPH-2015-sml.pdf"
+    },
+    {
+      "text": "PPT (23 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/DynamicOcclusionWithSignedDistanceFields.ppt"
+    },
+    {
+      "text": "PDF (5 MB)",
+      "url": "https://advances.realtimerendering.com/s2015/DynamicOcclusionWithSignedDistanceFields.pdf"
+    },
+    {
+      "text": "PPT",
+      "url": "https://advances.realtimerendering.com/s2015/aaltonenhaar_siggraph2015_combined_final_footer_220dpi.pptx"
+    },
+    {
+      "text": "PDF",
+      "url": "https://advances.realtimerendering.com/s2015/aaltonenhaar_siggraph2015_combined_final_footer_220dpi.pdf"
+    },
+    {
+      "text": "Follow @mirror2mask",
+      "url": "https://twitter.com/mirror2mask"
+    },
+    {
+      "text": "Tweet",
+      "url": "https://twitter.com/share"
+    }
+  ]
+}
