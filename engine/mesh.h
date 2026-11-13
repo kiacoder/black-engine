@@ -12,6 +12,11 @@ struct MeshVertex {
     float color[3];
 };
 
+// CPU mesh data. Contract (deliberate, enforced by Scene::ValidateMeshData and
+// the renderer's upload path): indexed triangle lists only — indices must be
+// present, divisible by three, and in bounds; non-indexed meshes are rejected
+// before they can reach the GPU. Supporting non-indexed rendering is a future
+// decision and must be made explicitly in both the scene and renderer paths.
 struct MeshData {
     std::vector<MeshVertex> vertices;
     std::vector<std::uint32_t> indices;

@@ -1,0 +1,3 @@
+// Black Engine application resources.
+// ID 1: application icon (taskbar, title bar, explorer).
+1 ICON "black_engine.ico"

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(BlackEngine VERSION 0.1.0 LANGUAGES CXX)
+project(BlackEngine VERSION 0.1.0 LANGUAGES CXX RC)
 
 add_library(black_geometry_validation STATIC
     engine/geometry_validation.cpp
@@ -65,6 +65,7 @@ endif()
 if(WIN32)
     add_executable(black_engine WIN32
         apps/engine/main.cpp
+        apps/engine/app.rc
     )
     target_compile_features(black_engine PRIVATE cxx_std_23)
     target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

@@ -27,6 +27,10 @@ struct RendererDiagnostics {
 // camera and input; the renderer only reads the scene when its revision
 // changes. All methods must be called from the application thread.
 //
+// Mesh contract: indexed triangle lists only. The Scene rejects non-indexed
+// or invalid meshes at Add/Update time (see mesh.h), so the renderer's
+// upload path can assume validated indexed data.
+//
 // Article Zero: no third-party runtime code; Windows/D3D12/DXGI/OS compiler
 // APIs are the platform boundary behind this interface.
 class Renderer {

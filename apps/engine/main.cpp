@@ -255,6 +255,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     wc.lpfnWndProc = WindowProc; wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = cls;
     wc.hbrBackground = nullptr;
+    // Application icon: embedded Black Cube logo (resource ID 1, app.rc).
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    wc.hIconSm = wc.hIcon;
     if (!RegisterClassExW(&wc)) return 1;
     RECT rect{0, 0, 1280, 720};
     AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
