@@ -3,7 +3,9 @@
 #include "mesh.h"
 #include "rhi/rhi_device.h"
 
+#if !defined(BLACK_PLATFORM_WASM)
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -119,10 +121,31 @@ void main() {
     outColor = vec4(fragColor, 1.0);
 }
 )";
+    // WebGL2 (ESSL 300) dialect — v1 Classic tier. WASm target only.
+    static constexpr char kGlslEsVertex[] = R"(#version 300 es
+precision highp float;
+layout(std140) uniform Transform { mat4 worldViewProjection; };
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 color;
+out vec3 fragColor;
+void main() {
+    gl_Position = worldViewProjection * vec4(position, 1.0);
+    fragColor = color;
+}
+)";
+    static constexpr char kGlslEsPixel[] = R"(#version 300 es
+precision highp float;
+in vec3 fragColor;
+out vec4 outColor;
+void main() {
+    outColor = vec4(fragColor, 1.0);
+}
+)";
     static constexpr ShaderSource kShaderSources[] = {
         {"hlsl", kHlslVertex, kHlslPixel},
         {"glsl", kGlslVertex, kGlslPixel},
         {"glsl-gl", kGlslOglVertex, kGlslOglPixel},
+        {"glsl-es", kGlslEsVertex, kGlslEsPixel},
     };
 
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api) {
@@ -284,6 +307,9 @@ void main() {
     // Fatal failures show one dialog (app-facing UX); runtime errors return
     // false and the app stops rendering, exactly like the verified build.
     bool Fail(const std::string& message) const {
+#if defined(BLACK_PLATFORM_WASM)
+        (void)message; // errors are data (LastError); no dialogs in the browser
+#else
         const int length = MultiByteToWideChar(CP_UTF8, 0, message.c_str(),
                                                static_cast<int>(message.size()), nullptr, 0);
         std::wstring wide;
@@ -293,6 +319,7 @@ void main() {
                                 wide.data(), length);
         }
         MessageBoxW(nullptr, wide.c_str(), L"Black Engine — startup/runtime error", MB_OK | MB_ICONERROR);
+#endif
         return false;
     }
 };
@@ -320,6 +347,9 @@ RendererDiagnostics Renderer::Diagnostics() const {
     diagnostics.height = impl_->height;
     diagnostics.backendName = impl_->device ? std::string(impl_->device->BackendName()) : "none";
     const std::string& narrow = impl_->adapterName;
+#if defined(BLACK_PLATFORM_WASM)
+    for (unsigned char c : narrow) diagnostics.adapterName.push_back(static_cast<wchar_t>(c));
+#else
     const int length = MultiByteToWideChar(CP_UTF8, 0, narrow.c_str(),
                                            static_cast<int>(narrow.size()), nullptr, 0);
     if (length > 0) {
@@ -327,6 +357,7 @@ RendererDiagnostics Renderer::Diagnostics() const {
         MultiByteToWideChar(CP_UTF8, 0, narrow.c_str(), static_cast<int>(narrow.size()),
                             diagnostics.adapterName.data(), length);
     }
+#endif
     return diagnostics;
 }
 

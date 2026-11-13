@@ -1,15 +1,28 @@
 #include "rhi_device.h"
 
 #include "rhi/rhi_capabilities.h"
+#if !defined(BLACK_RHI_WEBGL_ONLY)
 #include "rhi/rhi_d3d12.h"
 #include "rhi/rhi_opengl.h"
 #include "rhi/rhi_vulkan.h"
+#else
+#include "rhi/rhi_webgl.h"
+#endif
 
 namespace black::rhi {
 
 // Backends #1 (Direct3D) and #2 (Vulkan) are migrated; the remaining families
 // report their absence honestly until their migration increments.
 std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::string& outError) {
+#if defined(BLACK_RHI_WEBGL_ONLY)
+    if (api == Api::WebGL) return CreateWebGLDevice(desc, outError);
+    outError = "backend not compiled into the WASM target: " + std::string(NameOf(api));
+    return nullptr;
+#else
+    if (api == Api::WebGL) {
+        outError = "WebGL backend is compiled only in the WASM target (tools/browser/build_wasm.ps1)";
+        return nullptr;
+    }
     if (api == Api::Direct3D) {
         std::unique_ptr<IDevice> device = CreateD3D12Device();
         if (!device) outError = "Direct3D 12 device creation failed on this machine";
@@ -24,14 +37,19 @@ std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::stri
     }
     outError = "backend not yet migrated behind the RHI contract: " + std::string(NameOf(api));
     return nullptr;
+#endif
 }
 
 std::vector<BackendInfo> CompiledBackends() {
     // Shipping truth: only the migrated backends are listed.
     std::vector<BackendInfo> compiled;
     for (const BackendInfo& backend : AllBackends()) {
+#if defined(BLACK_RHI_WEBGL_ONLY)
+        if (backend.api == Api::WebGL) compiled.push_back(backend);
+#else
         if (backend.api == Api::Direct3D || backend.api == Api::Vulkan || backend.api == Api::OpenGL)
             compiled.push_back(backend);
+#endif
     }
     return compiled;
 }

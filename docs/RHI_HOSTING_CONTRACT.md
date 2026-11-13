@@ -59,10 +59,12 @@ Produced `be_wasm_smoke.wasm` (1,204 bytes) + generated JS glue (64,745 bytes) w
 - **Shading:** WGSL authored first-party; validation via a browser `createShaderModule` compile check (no naga/tint CLI present). Sources are **drafts until validated** — no unverified shader may be called "working".
 - **Verification gate:** first-party shim + WGSL compile check → Chromium headless smoke test with pixel readback → manual browser check. Unblocked on tooling; blocked pending first-party shim implementation.
 
-### 4.3 WebGL (priority 6 — Classic on 2.0 / Minimal on 1.0)
+### 4.3 WebGL (priority 6 — Classic on 2.0 / Minimal on 1.0) — ✅ **backend #4 MIGRATED & headless-verified**
 - **Host:** browser `WebGL2RenderingContext` / `WebGLRenderingContext` via the same first-party harness. WebGL is a browser-provided projection of GLES; no compute shaders ever (registry says so).
 - **Shading:** ESSL 300 (WebGL 2) / ESSL 100 (WebGL 1) authored first-party; no validation tool on this machine yet — drafts until a browser compile check exists.
-- **Verification gate:** same harness as WebGPU + a browser compile check of all shader variants. **UNBLOCKED**: emcc 7.0.0 + sysroot GLES2/GLES3 headers + `-sMAX_WEBGL_VERSION=2` + WASM smoke test (§2.1) prove the first-party build path. Remaining: implement the backend and run headless Chromium.
+- **Implementation:** `engine/rhi/rhi_webgl.cpp` (first-party GLES3 calls, ESSL 300 dialect `glsl-es`, UBO push-constant emulation, binary-fence emulation via `glFinish` reported honestly by Classic tier), `apps/wasm/wasm_main.cpp` (flat C ABI host entry with explicit `emscripten_webgl_create_context` — Emscripten 7 no longer auto-creates the context), `tools/browser/harness.html` (first-party JS host), `tools/browser/build_wasm.ps1` (`em++`, `-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2`, no ports, no libraries).
+- **✅ Verification evidence (2026-11-13):** WASM build produced 56,589-byte `.wasm` + 25,847-byte toolchain glue. Headless Chromium (SwiftShader) ran the harness: `Black Engine [WebGL 2.0] | 754x480 | 3 frames rendered`; pixel readback at (294,240) = (113,109,244) vs clear (6,9,14), delta=437, `glGetError()=0` → **`BE_VERIFY: PASS`**. Native Windows CTest remained 11/11 in Debug and Release after the conditional-compilation changes.
+- **Remaining:** user visual check in a normal browser (serve `build/wasm` and open the page). WebGL 1.0 (Minimal tier) and pixel-readback assertions for the three native backends are later increments.
 
 ### 4.4 Legacy D3D tier (later, priorities implicit)
 - D3D11 fallback and the ancient D3D9/10 tier remain on the roadmap (Director: "everything"). Each gets its own honest feature tier (Minimal/Classic), its own shader-dialect ingestion, and never constrains modern backend contracts. Contract drafted when its milestone opens.
@@ -82,14 +84,14 @@ Produced `be_wasm_smoke.wasm` (1,204 bytes) + generated JS glue (64,745 bytes) w
 | 1 | This contract + validated ESSL 320 sources (shipped this session) | ✅ done |
 | 2 | ✅ Emscripten 7.0.0 installed/activated; WASM smoke test + glue review (this session) | WebGL unblocked; WebGPU port rejected by Article Zero |
 | 3 | Android device/emulator available (`adb devices` non-empty) | GLES verification unblocked |
-| 4 | **WebGL backend** (emcc + first-party GLES2/3 C++ → WASM) — now the first implementable family | headless Chromium + pixel readback |
+| 4 | ✅ **WebGL backend migrated** (first-party C++ → WASM) | headless Chromium pixel readback PASS; user browser pass pending |
 | 5 | WebGPU backend + first-party WebGPU C ABI/JS shim (no emdawnwebgpu port) | WGSL compile check + headless Chromium |
 | 6 | GLES backend (Android/EGL target) — when the Director connects a device | 30-frame suite on device |
 | 7 | D3D11 / ancient tier | later milestone |
 
 ## 7. WHAT THIS SESSION CLAIMS — AND DOES NOT
 
-- ✅ Claims: hosting contract with evidence-backed blockers; emsdk 7.0.0 installed/activated; first-party WASM+WebGL smoke build validated; ESSL 320 canonical sources validated; registry/documentation honest.
+- ✅ Claims: hosting contract with evidence-backed blockers; emsdk 7.0.0 installed/activated; **WebGL backend #4 migrated and headless-verified with pixel readback**; ESSL 320 canonical sources validated; native CTest 11/11 unaffected; registry/documentation honest.
 - ❌ Does **not** claim: any new backend migrated, any browser build, any Android/GLES device run, any WGSL/WebGL shader working. Those are gated on the tooling/devices above.
 
 *Owner: Contract Owner (lead session). Amendment rules: same as `RHI_CONTRACT.md` §11 — tests updated in the same commit, no unilateral widening.*

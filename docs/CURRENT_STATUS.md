@@ -10,7 +10,8 @@
   - **Direct3D 12 (backend #1, priority 1)** — user-verified through the RHI path ("tested. working. amazing").
   - **Vulkan (backend #2, priority 2)** — Vulkan 1.3 dynamic rendering, loader loaded dynamically, GLSL-to-SPIR-V via build-time glslc (DDC model). Headless-verified: 30 frames, hidden window, RTX 4060.
   - **OpenGL (backend #3, priority 3)** — GL 4.6 core via first-party WGL bootstrap (3.3 fallback / legacy-1.1 floor reported honestly by tier), driver-compiled GLSL, default-framebuffer rendering. Headless-verified: 30 frames, RTX 4060.
-- **Registry:** six families — Direct3D, Vulkan, OpenGL, OpenGL ES (4), WebGPU (5), WebGL (6; 2.0 = Classic, no compute). Metal dropped by Director directive. OpenGL ES / WebGPU / WebGL report absence honestly (unmigrated).
+  - **WebGL 2.0 (backend #4, priority 6)** — first-party C++ → WASM via emcc 7.0, ESSL 300, browser canvas as surface; **headless Chromium pixel readback PASS** (`glError=0`, drawn pixel differs from clear color). User browser pass pending.
+- **Registry:** six families — Direct3D, Vulkan, OpenGL, WebGL (migrated, WASM target only), OpenGL ES (4), WebGPU (5). Metal dropped by Director directive. OpenGL ES / WebGPU report absence honestly (unmigrated); WebGL reports absence honestly in the native build (compiled only in the WASM target).
 - Renderer (`black::Renderer`, pimpl) is backend-agnostic; the app selects the family at `Initialize` (default Direct3D); the demo honors `BLACK_ENGINE_BACKEND=vulkan|opengl`.
 - Per-process diagnostics in the title: backend name, window size, fps (0 when idle — dirty-gated render), BE-only GPU utilization/VRAM (PDH, PID-filtered), private-commit RAM. Inverted-Y look toggle (I key) with title marker.
 - Application icon embedded from the Black Cube logo; per-frame diagnostics title; GetAsyncKeyState polling with IME detached.
@@ -22,7 +23,8 @@
 | Direct3D 12 | ✅ 30-frame suite | ✅ RHI build verified (Debug); Release spot-checked |
 | Vulkan | ✅ 30-frame suite | ✅ user-verified (2026-11-13 evening) |
 | OpenGL | ✅ 30-frame suite | ✅ user-verified (2026-11-13 evening) |
-| OpenGL ES / WebGPU / WebGL | ❌ unmigrated | ❌ |
+| WebGL 2.0 (WASM) | ✅ headless Chromium pixel readback | ⬜ pending browser visit |
+| OpenGL ES / WebGPU | ❌ unmigrated | ❌ |
 
 - Last CTest report: **11/11 passed in both Debug and Release** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
 - Git history: multi-backend milestone series `daf5141` → `96b45ab` → `9b4514e` → `29887ba` → `a9e0046` → `fcd1f4e`.
