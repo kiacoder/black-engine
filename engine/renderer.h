@@ -17,6 +17,7 @@ namespace black {
 // Immutable diagnostics snapshot for the window title and future MCP surfaces.
 struct RendererDiagnostics {
     std::wstring adapterName;
+    std::string backendName;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };

@@ -318,6 +318,7 @@ RendererDiagnostics Renderer::Diagnostics() const {
     RendererDiagnostics diagnostics;
     diagnostics.width = impl_->width;
     diagnostics.height = impl_->height;
+    diagnostics.backendName = impl_->device ? std::string(impl_->device->BackendName()) : "none";
     const std::string& narrow = impl_->adapterName;
     const int length = MultiByteToWideChar(CP_UTF8, 0, narrow.c_str(),
                                            static_cast<int>(narrow.size()), nullptr, 0);

@@ -331,12 +331,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
             wchar_t title[300]{};
             if (process.gpuCountersAvailable) {
-                swprintf_s(title, L"Black Engine | %ux%u | %.0f fps | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls",
+                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %.0f fps | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls",
+                    diagnostics.backendName.c_str(),
                     diagnostics.width, diagnostics.height, gFramesPerSecond,
                     process.gpuUtilizationPercent, process.gpuDedicatedBytes / 1048576.0,
                     process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str());
             } else {
-                swprintf_s(title, L"Black Engine | %ux%u | %.0f fps | GPU counters unavailable | RAM %.0f MiB (BE) | %ls",
+                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %.0f fps | GPU counters unavailable | RAM %.0f MiB (BE) | %ls",
+                    diagnostics.backendName.c_str(),
                     diagnostics.width, diagnostics.height, gFramesPerSecond,
                     process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str());
             }
