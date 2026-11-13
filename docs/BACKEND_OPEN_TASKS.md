@@ -10,7 +10,7 @@
 | Backend #2 Vulkan 1.3 | `engine/rhi/rhi_vulkan.cpp`; user-verified |
 | Backend #3 OpenGL 4.6 core | `engine/rhi/rhi_opengl.cpp`; user-verified |
 | Backend #4 WebGL 2.0 (WASM) | `engine/rhi/rhi_webgl.cpp`; headless Chromium pixel-readback PASS + user browser pass |
-| Backend #5 WebGPU 1.0 (WASM) | `engine/rhi/rhi_webgpu.cpp` + first-party C ABI (`rhi_webgpu_abi.h`) + `--js-library` shim (`tools/browser/webgpu_shim.js`); CDP-driven headless Chromium pixel-readback PASS (`tools/browser/verify_webgpu.mjs`, delta=436, deviceErrors=0); Director browser flight pass pending |
+| Backend #5 WebGPU 1.0 (WASM) | `engine/rhi/rhi_webgpu.cpp` + first-party C ABI (`rhi_webgpu_abi.h`) + `--js-library` shim (`tools/browser/webgpu_shim.js`); CDP-driven headless Chromium pixel-readback PASS (`tools/browser/verify_webgpu.mjs`, delta=436, deviceErrors=0) + Director browser flight pass (2026-11-13, "works good") |
 | Native CTest | 11/11 in Debug and Release |
 | emsdk 7.0 install/activation, Article Zero verdict on emdawnwebgpu, first-party WASM build | `docs/RHI_HOSTING_CONTRACT.md`, `tools/browser/` |
 
