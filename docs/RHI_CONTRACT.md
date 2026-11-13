@@ -1,0 +1,99 @@
+# BLACK ENGINE — RHI CONTRACT
+> **Status:** FROZEN v1.0 — 2026-11-13 · Contracts are the engine; subsystems are plug-ins to them.
+> Implementation state: contract + capability registry shipped and CPU-tested (8/8). Backends migrate one at a time behind this contract; none are migrated yet, and nothing claims otherwise.
+
+---
+
+## 1. PURPOSE
+
+The RHI (Render Hardware Interface) is the single backend-agnostic contract between Black Engine's renderer and every graphics API family. Its purpose is to make the Director's deployment floor — *"everything: Direct3D, Vulkan, OpenGL, OpenGL ES, WebGPU, all versions"* — achievable without diluting any backend's correctness.
+
+Design stance: **the contract is data-first.** Capabilities are a registry, not a runtime negotiation. A backend never "self-reports" features; it implements a tier, and the tier's meaning is fixed here and tested in `rhi_capabilities_tests.cpp`.
+
+## 2. NON-GOALS
+
+- ❌ A lowest-common-denominator API: the contract exposes tiers honestly; modern backends are never constrained by the ancient tier.
+- ❌ Speculative abstraction: no virtual method exists without a concrete consumer in the engine today. (Rule enforced by the Contract Owner.)
+- ❌ Hiding the platform: backends may use every platform capability (Article Zero boundary), they just speak this contract outward.
+
+## 3. API FAMILIES AND DEPLOYMENT PRIORITY
+
+Director directive 2026-11-13. Metal dropped by the same directive.
+
+| Priority | Family | Purpose | Highest tier |
+|:---:|:---|:---|:---:|
+| 1 | **Direct3D** | Windows (founding backend) | Crown (12) |
+| 2 | **Vulkan** | Windows, Linux, Android | Crown (1.2+) |
+| 3 | **OpenGL** | Older desktop hardware | Advanced (4.3+) |
+| 4 | **OpenGL ES** | Older mobile hardware | Advanced (3.2) |
+| 5 | **WebGPU** | Browser deployment | Modern |
+
+## 4. CAPABILITY TIERS (normative)
+
+| Tier | Name | Features (cumulative) | Realized by |
+|:---:|:---|:---|:---|
+| 1 | Minimal | indexed triangles, present | D3D9, GLES 2.0, GL ≤1.x |
+| 2 | Classic | + instancing, multiple render targets | D3D10, GL 2.1–3.0 |
+| 3 | Modern | + compute shaders, offscreen render chains | D3D11.0, GL 3.1–4.2, GLES 3.0/3.1, WebGPU |
+| 4 | Advanced | + indirect draw, async compute, timeline fences | D3D11.1+, GL 4.3+, GLES 3.2 |
+| 5 | Crown | + bindless resources, virtual/sparse memory | D3D12, Vulkan 1.2+ |
+
+**Crown features are the prerequisite set for Black-Mesh (BM) and full Black-Horizon (BH).** Tier ≤ 4 backends run the engine with honestly reduced rendering paths (classic cascaded LODs, probe-based GI) — they never fake the crown systems. Version→tier mapping is normative in `engine/rhi/rhi_capabilities.cpp` and locked by tests.
+
+## 5. RESOURCE MODEL
+
+- **Handles are generation-checked** (`rhi::Handle`): a stale handle can never address a reused slot — same discipline as `black::Scene`.
+- **Creation validates or fails.** Every create call returns a null handle plus a diagnostic string on failure. Backends never assert, never show dialogs (errors are data for `BlackEngine_Diagnose` and the MCP server).
+- **Destruction is deferred and fence-safe by contract.** A destroyed resource lives until submitted GPU work that referenced it provably completed. The engine's `DeferredRetirement` policy is the reference implementation of the semantics; each backend implements the same guarantee (timeline fences natively on Tier 4+; emulated queues on lower tiers, reported honestly).
+- **Memory residency** is explicit: `DeviceLocal` (default), `HostVisible` (upload/readback), `Sparse` (Tier 5 only — Black-Mesh page tables).
+- **Formats validate per backend.** A backend that cannot represent a requested format rejects the request; it never silently substitutes.
+
+## 6. SYNCHRONIZATION MODEL
+
+- Every device exposes a **monotonically increasing fence value**: `Submit()` returns the value the work will signal; callers poll `CompletedValue()` or host-wait via `WaitForValue()`.
+- **Tier 4+** maps this onto native timeline semaphores/fences. **Tier ≤ 3** emulates with an internal event queue and *reports the emulation* in diagnostics. This is the seam that lets the engine's non-blocking scene-update pipeline (already verified on D3D12) work identically on every backend.
+- Swap chain: one swap chain per device in v1 (current engine scope); the frame-graph contract generalizes presentation later without breaking device code.
+
+## 7. COMMAND ENCODING
+
+- Tier 3+ records into native command lists. Tier 1–2 backends implement the same `IDevice` interface over immediate-mode calls and report their emulation tier honestly. The engine's draw loop (record → submit → present → signal) is identical on every tier; only the encoder's internals differ.
+
+## 8. FRAME GRAPH (data, not code — per the Master Plan)
+
+Passes *declare* resource usage (reads/writes); the scheduler resolves barriers, aliases, and render-pass merges. The RHI contract supplies the vocabulary (`BufferUsage`, `TextureUsage`, residency) and the fence semantics the scheduler plans against. The frame-graph contract document is a Phase 1.0 deliverable and will amend, not break, this document.
+
+## 9. SHADER STRATEGY (open questions — tracked, not hidden)
+
+Article Zero forbids third-party runtime code, so shader ingestion is a real research question per backend:
+
+| Backend | v1 approach | Open question |
+|---|---|---|
+| Direct3D | OS `d3dcompiler_47.dll` (already shipped by Windows; **zero bytes shipped by us**) — verified in the prototype | — |
+| Vulkan | needs SPIR-V: own first-party translator vs. text GLSL→SPIR-V pipeline — **unresolved** | Can a minimal HLSL-subset→SPIR-V translator live inside Article Zero? |
+| OpenGL | GLSL source strings | Version-specific dialect per tier |
+| OpenGL ES | GLSL ES source | Precision qualifiers per tier |
+| WebGPU | WGSL or SPIR-V module; the *browser* is the platform boundary (Article Zero compliant) | Emscripten-class toolchain: toolchain ok, runtime parts are an Article Zero review item |
+
+Permutation budget stays tiny by design (afternoon pillar): fewer shader permutations than any competitor, precached on background pipes.
+
+## 10. MIGRATION PLAN (one verified increment per backend)
+
+| Step | Work | Gate |
+|:---:|:---|:---|
+| 1 | **D3D12 re-home**: move the verified renderer's device/queue/fence/swap-chain/pipeline/upload behind `IDevice`; app behavior bit-identical | user visual re-verification + 8/8+ tests |
+| 2 | **Vulkan backend**: device/swapchain/pipeline/encoder over Vulkan 1.2+; targets Linux same session if driver available | renders the same demo on RTX 4060 + any Linux box we can reach |
+| 3 | **OpenGL 4.6 backend**: encoder-over-immediate | same demo, same title diagnostics |
+| 4 | **GLES 3.2 / WebGPU**: emulated/mobile paths; WebGPU needs the browser-host decision | demo per platform |
+| 5 | **Ancient tiers (D3D9/10, GL 2.1, GLES 2.0)**: reduced-path renderer tier | honest capability table in `BlackEngine_Diagnose` |
+
+Each step lands as its own commit with benchmarks and a verification-table row. Hardware gates are real: Metal was dropped; Android/iOS-class verification needs devices; the browser tier needs the hosting decision.
+
+## 11. CONTRACT CHANGE RULES
+
+1. Only the Contract Owner amends this document; backends never widen it unilaterally.
+2. Every amendment updates `rhi_capabilities_tests.cpp` in the same commit.
+3. The public RHI surface only ever shrinks or stays flat unless the Director approves growth (Pillar 4).
+4. When in doubt: Article Zero, the honesty rule, and the tiers decide.
+
+---
+*Frozen 2026-11-13 by the Contract Owner under Director Kiacoder. Files: `engine/rhi/rhi_types.h` (types) · `engine/rhi/rhi_capabilities.{h,cpp}` (registry) · `engine/rhi/rhi_device.{h,cpp}` (device contract + honest factory) · `tests/rhi_capabilities_tests.cpp` (lock).*

@@ -111,15 +111,17 @@ Rule: this table is a living document. Every spike that answers a question updat
 
 ## GRAPHICS API STRATEGY
 
-> Director directive, 2026-11-13: **the API support floor is "everything"** — no platform or API era is out of scope in principle. Sequencing is deliberate, not accidental breadth:
+> Director directives, 2026-11-13: **the API support floor is "everything."** Metal is dropped. The deployment table:
 
-1. **D3D12 (now, verified prototype)** — the founding backend; correctness-first.
-2. **RHI contract (next structural task)** — `black::Renderer` is already pimpl-isolated from the app; extract a backend-agnostic RenderDevice/frame-graph contract *while the renderer is small*, re-home D3D12 as backend #1 behind it.
-3. **Vulkan (backend #2)** — the cross-platform key: Linux, Steam Deck, the open-source homeland.
-4. **D3D11 fallback tier** — for machines whose drivers never got modern D3D12/Vulkan paths.
-5. **Ancient tier — D3D9/10** — a deliberate long-tail goal: potato-first taken to its logical extreme, so the engine runs on hardware everyone else abandoned. Treated as a separate legacy backend with its own small feature tier, never allowed to constrain the modern backends' contracts.
+| Priority | Family | Purpose |
+|:---:|:---|:---|
+| 1 | **Direct3D** | Windows (founding backend) |
+| 2 | **Vulkan** | Windows, Linux, Android |
+| 3 | **OpenGL** | Older desktop hardware |
+| 4 | **OpenGL ES** | Older mobile hardware |
+| 5 | **WebGPU** | Browser deployment |
 
-Rule: breadth must never dilute the contracts. Each backend implements the same RHI contract or documents its feature tier honestly (Refuse-don't-fake applies to backend capability tables).
+**The RHI contract is FROZEN (2026-11-13)** — see [`RHI_CONTRACT.md`](RHI_CONTRACT.md) and `engine/rhi/`. Capability tiers are normative and CPU-tested: D3D12/Vulkan 1.2+ reach Crown (Black-Mesh/Black-Horizon prerequisites); D3D11/GL 4.x/GLES 3.2 run Advanced; WebGPU/D3D11.0/GL 3.x run Modern; D3D9/GLES 2.0 run the Minimal ancient tier with honestly reduced paths. Backends migrate one verified increment at a time behind the frozen contract — the verified D3D12 renderer re-homes first, then each family in priority order. Breadth never dilutes the contracts: every backend implements the same contract or documents its feature tier honestly (Refuse-don't-fake applies to backend capability tables).
 
 ---
 

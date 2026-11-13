@@ -29,6 +29,14 @@ target_compile_definitions(black_diagnostics PRIVATE UNICODE _UNICODE WIN32_LEAN
 target_compile_options(black_diagnostics PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
 target_link_libraries(black_diagnostics PUBLIC black_math PRIVATE pdh)
 
+add_library(black_rhi STATIC
+    engine/rhi/rhi_capabilities.cpp
+    engine/rhi/rhi_device.cpp
+)
+target_compile_features(black_rhi PUBLIC cxx_std_23)
+target_include_directories(black_rhi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+set_target_properties(black_rhi PROPERTIES CXX_EXTENSIONS OFF)
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(geometry_validation_tests
@@ -60,6 +68,10 @@ if(BUILD_TESTING)
     add_executable(process_diagnostics_tests tests/process_diagnostics_tests.cpp)
     target_link_libraries(process_diagnostics_tests PRIVATE black_diagnostics)
     add_test(NAME process_diagnostics COMMAND process_diagnostics_tests)
+
+    add_executable(rhi_capabilities_tests tests/rhi_capabilities_tests.cpp)
+    target_link_libraries(rhi_capabilities_tests PRIVATE black_rhi)
+    add_test(NAME rhi_capabilities COMMAND rhi_capabilities_tests)
 endif()
 
 if(WIN32)

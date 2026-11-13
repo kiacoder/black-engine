@@ -1,0 +1,102 @@
+#pragma once
+
+// Black Engine RHI — device interface and backend factory.
+//
+// This is the frozen contract every graphics backend implements. It is
+// platform-free (no windows.h) and deliberately small (afternoon pillar).
+//
+// IMPORTANT (honesty rule): as of 2026-11-13 this contract is FROZEN but no
+// backend is migrated behind it yet. The existing verified D3D12 renderer
+// (engine/renderer.h) becomes backend #1 in a follow-up increment. Until a
+// backend is migrated, CreateDevice reports its absence honestly — it never
+// returns a fake or half-working device.
+
+#include "rhi_capabilities.h"
+#include "rhi_types.h"
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct HWND__; // opaque; keeps windows.h out of the RHI
+using HWND = HWND__*;
+
+namespace black::rhi {
+
+// ---------------------------------------------------------------------------
+// Device creation. `nativeWindow` is a platform window handle (HWND on
+// Windows). Backends validate everything and fail with data, not dialogs.
+// ---------------------------------------------------------------------------
+struct DeviceDesc {
+    void* nativeWindow = nullptr;   // HWND on Windows backends
+    std::uint32_t surfaceWidth = 0;
+    std::uint32_t surfaceHeight = 0;
+    bool vsync = true;
+    const wchar_t* debugName = nullptr;
+};
+
+class IDevice {
+public:
+    virtual ~IDevice() = default;
+
+    // --- identity -----------------------------------------------------------
+    virtual Api Api() const noexcept = 0;
+    virtual std::string_view BackendName() const noexcept = 0;
+    virtual Tier CapabilityTier() const noexcept = 0; // tier the device actually delivers
+
+    // --- errors as data (never dialogs) ------------------------------------
+    virtual std::string LastError() const = 0;
+
+    // --- resources ----------------------------------------------------------
+    // Creation returns a null handle on failure; LastError() explains. Every
+    // resource is generation-checked: destroying it invalidates all handles.
+    virtual BufferHandle CreateBuffer(const BufferDesc& desc) = 0;
+    virtual TextureHandle CreateTexture(const TextureDesc& desc) = 0;
+    virtual PipelineHandle CreatePipeline(const PipelineDesc& desc) = 0;
+
+    // Destruction is deferred and fence-safe by contract: the device holds
+    // retired resources until submitted work provably no longer references
+    // them (the engine's DeferredRetirement policy, per backend).
+    virtual void Destroy(BufferHandle handle) = 0;
+    virtual void Destroy(TextureHandle handle) = 0;
+    virtual void Destroy(PipelineHandle handle) = 0;
+
+    // --- swap chain ---------------------------------------------------------
+    // One swap chain per device for now (the engine's current scope); the
+    // frame-graph contract generalizes this later without breaking this one.
+    virtual SwapChainHandle CreateSwapChain(const DeviceDesc& desc) = 0;
+    virtual bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) = 0;
+
+    // --- command encoding ---------------------------------------------------
+    // Tier 3+ backends record into native command lists. Tier 1-2 backends
+    // (D3D9, GLES 2.0) implement the same interface over immediate calls and
+    // report that emulation honestly via CapabilityTier().
+    virtual CommandListHandle BeginCommandList() = 0;
+    virtual void EndCommandList(CommandListHandle handle) = 0;
+
+    // --- submission & synchronization ---------------------------------------
+    // Submit returns the fence value the completed work will signal. Callers
+    // use it with the engine's retirement queue; TimelineFences backends map
+    // it onto native timeline semaphores, binary-fence backends emulate.
+    virtual std::uint64_t Submit(CommandListHandle handle) = 0;
+    virtual std::uint64_t Signal() = 0;
+    virtual std::uint64_t CompletedValue() const = 0;
+    virtual bool WaitForValue(std::uint64_t fenceValue) = 0; // host wait
+
+    // --- presentation -------------------------------------------------------
+    virtual bool Present(SwapChainHandle handle) = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Backend factory. Returns nullptr (with reason in `outError`) when the
+// requested backend is not yet migrated behind this contract, is not compiled
+// into the binary, or cannot initialize on this machine.
+// ---------------------------------------------------------------------------
+std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::string& outError);
+
+// Which families are compiled into this binary (may be fewer than the
+// registry lists — the registry is the roadmap, this is the shipping truth).
+std::vector<BackendInfo> CompiledBackends();
+
+} // namespace black::rhi

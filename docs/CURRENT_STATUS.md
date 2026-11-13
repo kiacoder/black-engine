@@ -13,7 +13,8 @@
 - **Deferred-retirement build fully verified by the user on 2026-11-13:** M/N live scene updates, camera look, and movement all smooth (vertical Space/Ctrl lag was diagnosed as IME interference and fixed via IME detach + `GetAsyncKeyState` polling).
 - **Renderer extracted into `engine/renderer.h/.cpp` (pimpl):** the D3D12 renderer is no longer housed in `apps/engine/main.cpp`. The renderer owns all GPU state (device, swap chain, queue, fences, pipeline, mesh cache, retirement); the application owns the window, input, camera and the `black::Scene`, and hands it to `Renderer::Render(const Scene&)`. View/projection are application state passed via `SetView`/`SetProjection`. The public header stays free of `windows.h`.
 - **Per-process diagnostics in the title** (`engine/process_diagnostics.h/.cpp`): frames presented per second, GPU utilization + dedicated GPU memory from PDH counters filtered to the BE process id (never other apps), and private-commit RAM via `GetProcessMemoryInfo`. FPS is 0 when idle because rendering is dirty-gated.
-- Last build succeeded; last CTest report: **7/7 passed** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics).
+- **RHI contract frozen (2026-11-13):** `engine/rhi/` + [`RHI_CONTRACT.md`](RHI_CONTRACT.md). Five backend families registered with honest capability tiers (Direct3D, Vulkan, OpenGL, OpenGL ES, WebGPU — Metal dropped by Director directive). No backend migrated yet; the factory reports that absence honestly. The verified D3D12 renderer re-homes behind the contract as the first increment.
+- Last build succeeded; last CTest report: **8/8 passed** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities).
 
 ## Hardware and claims
 
