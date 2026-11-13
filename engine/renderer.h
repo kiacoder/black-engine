@@ -15,8 +15,6 @@ namespace black {
 // Immutable diagnostics snapshot for the window title and future MCP surfaces.
 struct RendererDiagnostics {
     std::wstring adapterName;
-    std::uint64_t localBudget = 0;
-    std::uint64_t localUsage = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
 };
@@ -56,9 +54,6 @@ public:
     // frame. Call again after Resize when the aspect ratio changed.
     void SetView(const math::Mat4& view) noexcept;
     void SetProjection(const math::Mat4& projection) noexcept;
-
-    // Refreshes adapter memory usage/budget for Diagnostics().
-    void RefreshMemoryInfo();
 
     RendererDiagnostics Diagnostics() const;
 

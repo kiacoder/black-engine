@@ -1,6 +1,6 @@
 # BLACK ENGINE — RHI CONTRACT
-> **Status:** FROZEN v1.0 — 2026-11-13 · Contracts are the engine; subsystems are plug-ins to them.
-> Implementation state: contract + capability registry shipped and CPU-tested (8/8). Backends migrate one at a time behind this contract; none are migrated yet, and nothing claims otherwise.
+> **Status:** v1.1 — 2026-11-13 (v1.0 frozen same day; v1.1 amends during the D3D12 re-home, changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
+> Implementation state: **Direct3D 12 is migrated behind this contract** (backend #1, user-verified demo pending final visual pass). Other families report their absence honestly through the factory. Capability registry CPU-tested (9/9 suites).
 
 ---
 
@@ -95,5 +95,16 @@ Each step lands as its own commit with benchmarks and a verification-table row. 
 3. The public RHI surface only ever shrinks or stays flat unless the Director approves growth (Pillar 4).
 4. When in doubt: Article Zero, the honesty rule, and the tiers decide.
 
+## 12. CHANGELOG
+
+- **v1.1 (2026-11-13, during the D3D12 re-home).** Gaps found by auditing the frozen v1.0 against the verified renderer — not by speculation:
+  - Added shader ingestion: `ShaderHandle`, `ShaderStage`, `IDevice::CreateShader` (engine ships source in its canonical language; Direct3D ingests via the OS compiler — zero bytes shipped by us).
+  - `PipelineDesc` now references `ShaderHandle`s (raw blob pointers removed).
+  - Added the command-encoder surface: `BeginRenderPass`/`EndRenderPass`, `SetViewport`, `SetPipeline`, `SetPushConstants` (one 64-byte block — the verified demo's exact surface), `BindVertexBuffer`, `BindIndexBuffer` (R32_UINT), `DrawIndexed`.
+  - Added `BufferDesc::initialData` (host-visible upload path, the verified renderer's upload-heap semantics).
+  - Added `IDevice::AdapterName()` for diagnostics surfaces.
+  - v1 scope documented honestly: upload-heap buffers only, single depth-stencil texture, single swap chain per device, fixed vertex layout and root-constant block. All generalizations are explicit future amendments.
+- **v1.0 (2026-11-13).** Initial freeze: families, tiers, resource model, sync model, factory honesty.
+
 ---
-*Frozen 2026-11-13 by the Contract Owner under Director Kiacoder. Files: `engine/rhi/rhi_types.h` (types) · `engine/rhi/rhi_capabilities.{h,cpp}` (registry) · `engine/rhi/rhi_device.{h,cpp}` (device contract + honest factory) · `tests/rhi_capabilities_tests.cpp` (lock).*
+*Frozen 2026-11-13 by the Contract Owner under Director Kiacoder. Files: `engine/rhi/rhi_types.h` (types) · `engine/rhi/rhi_capabilities.{h,cpp}` (registry) · `engine/rhi/rhi_device.{h,cpp}` (device contract + factory) · `engine/rhi/rhi_d3d12.{h,cpp}` (backend #1) · `tests/rhi_capabilities_tests.cpp` + `tests/rhi_d3d12_tests.cpp` (locks).*

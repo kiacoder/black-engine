@@ -12,6 +12,9 @@ add_library(black_math STATIC engine/black_math.cpp engine/camera.cpp engine/sce
 target_compile_features(black_math PUBLIC cxx_std_23)
 target_include_directories(black_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_math PROPERTIES CXX_EXTENSIONS OFF)
+# scene.cpp validates meshes via black_geometry_validation; the dependency
+# belongs to the library, not to its consumers.
+target_link_libraries(black_math PUBLIC black_geometry_validation)
 
 add_library(black_renderer STATIC engine/renderer.cpp)
 target_compile_features(black_renderer PUBLIC cxx_std_23)
@@ -19,7 +22,7 @@ target_include_directories(black_renderer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/eng
 set_target_properties(black_renderer PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(black_renderer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(black_renderer PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
-target_link_libraries(black_renderer PUBLIC black_math PRIVATE black_geometry_validation d3d12 dxgi dxguid d3dcompiler user32)
+target_link_libraries(black_renderer PUBLIC black_math PRIVATE black_rhi)
 
 add_library(black_diagnostics STATIC engine/process_diagnostics.cpp)
 target_compile_features(black_diagnostics PUBLIC cxx_std_23)
@@ -32,10 +35,14 @@ target_link_libraries(black_diagnostics PUBLIC black_math PRIVATE pdh)
 add_library(black_rhi STATIC
     engine/rhi/rhi_capabilities.cpp
     engine/rhi/rhi_device.cpp
+    engine/rhi/rhi_d3d12.cpp
 )
 target_compile_features(black_rhi PUBLIC cxx_std_23)
 target_include_directories(black_rhi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_rhi PROPERTIES CXX_EXTENSIONS OFF)
+target_compile_definitions(black_rhi PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(black_rhi PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
+target_link_libraries(black_rhi PRIVATE d3d12 dxgi dxguid d3dcompiler)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -72,6 +79,10 @@ if(BUILD_TESTING)
     add_executable(rhi_capabilities_tests tests/rhi_capabilities_tests.cpp)
     target_link_libraries(rhi_capabilities_tests PRIVATE black_rhi)
     add_test(NAME rhi_capabilities COMMAND rhi_capabilities_tests)
+
+    add_executable(rhi_d3d12_tests tests/rhi_d3d12_tests.cpp)
+    target_link_libraries(rhi_d3d12_tests PRIVATE black_rhi)
+    add_test(NAME rhi_d3d12 COMMAND rhi_d3d12_tests)
 endif()
 
 if(WIN32)

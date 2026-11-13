@@ -109,12 +109,36 @@ struct Handle {
     friend constexpr bool operator==(Handle, Handle) = default;
 };
 
-struct BufferHandle : Handle {};
-struct TextureHandle : Handle {};
-struct PipelineHandle : Handle {};
-struct SwapChainHandle : Handle {};
-struct FenceHandle : Handle {};
-struct CommandListHandle : Handle {};
+// Typed handle wrappers. Implicitly constructible from a base Handle so
+// backend-internal helpers can return failures uniformly.
+struct BufferHandle : Handle {
+    BufferHandle() = default;
+    constexpr BufferHandle(Handle h) noexcept : Handle(h) {}
+};
+struct TextureHandle : Handle {
+    TextureHandle() = default;
+    constexpr TextureHandle(Handle h) noexcept : Handle(h) {}
+};
+struct ShaderHandle : Handle {
+    ShaderHandle() = default;
+    constexpr ShaderHandle(Handle h) noexcept : Handle(h) {}
+};
+struct PipelineHandle : Handle {
+    PipelineHandle() = default;
+    constexpr PipelineHandle(Handle h) noexcept : Handle(h) {}
+};
+struct SwapChainHandle : Handle {
+    SwapChainHandle() = default;
+    constexpr SwapChainHandle(Handle h) noexcept : Handle(h) {}
+};
+struct FenceHandle : Handle {
+    FenceHandle() = default;
+    constexpr FenceHandle(Handle h) noexcept : Handle(h) {}
+};
+struct CommandListHandle : Handle {
+    CommandListHandle() = default;
+    constexpr CommandListHandle(Handle h) noexcept : Handle(h) {}
+};
 
 // ---------------------------------------------------------------------------
 // Resource descriptions. Deliberately minimal (afternoon pillar): every field
@@ -141,6 +165,9 @@ struct BufferDesc {
     std::uint64_t sizeBytes = 0;
     std::uint16_t usage = 0;              // bitmask of BufferUsage
     MemoryResidency residency = MemoryResidency::DeviceLocal;
+    // Optional initial contents, copied at creation time (host-visible upload
+    // path). Size must not exceed sizeBytes. Null = zero-initialized/unset.
+    const void* initialData = nullptr;
     const wchar_t* debugName = nullptr;
 };
 
@@ -172,17 +199,22 @@ struct TextureDesc {
     const wchar_t* debugName = nullptr;
 };
 
+// Shader ingestion is per-backend (contract §9): the engine supplies source
+// in its canonical shading language; the backend ingests with its own
+// strategy (Direct3D: the OS D3D compiler — zero bytes shipped by us).
+enum class ShaderStage : std::uint8_t {
+    Vertex,
+    Pixel,
+};
+
 // Pipelines are described, not assembled: one obvious way, few permutations
-// (afternoon pillar). Shader bytecodes are backend-authored (see the contract
-// document's shader strategy; per-backend shader ingestion is an open
-// question tracked in docs/RHI_CONTRACT.md).
+// (afternoon pillar). v1 pipelines use the engine's fixed vertex layout
+// ({ float3 position, float3 color }) and a single 64-byte root-constant
+// block — the exact verified demo surface; generalization is a later,
+// explicit contract change.
 struct PipelineDesc {
-    // Shader stages as pre-compiled backend-native blobs at first; the
-    // source-level strategy is decided per backend under Article Zero.
-    const void* vertexShader = nullptr;
-    std::uint64_t vertexShaderSize = 0;
-    const void* pixelShader = nullptr;
-    std::uint64_t pixelShaderSize = 0;
+    ShaderHandle vertexShader;
+    ShaderHandle pixelShader;
     std::uint8_t renderTargetCount = 1;
     TextureFormat renderTargetFormats[4] = {};
     TextureFormat depthFormat = TextureFormat::Unknown;

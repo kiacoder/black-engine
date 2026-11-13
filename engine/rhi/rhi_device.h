@@ -44,6 +44,7 @@ public:
     virtual Api Api() const noexcept = 0;
     virtual std::string_view BackendName() const noexcept = 0;
     virtual Tier CapabilityTier() const noexcept = 0; // tier the device actually delivers
+    virtual std::string AdapterName() const = 0;      // for diagnostics surfaces
 
     // --- errors as data (never dialogs) ------------------------------------
     virtual std::string LastError() const = 0;
@@ -53,6 +54,12 @@ public:
     // resource is generation-checked: destroying it invalidates all handles.
     virtual BufferHandle CreateBuffer(const BufferDesc& desc) = 0;
     virtual TextureHandle CreateTexture(const TextureDesc& desc) = 0;
+    // Ingests shading-language source (Direct3D backend: HLSL via the OS
+    // compiler). Returns a null handle plus LastError() on compile failure;
+    // the compiler diagnostic text is part of the error.
+    virtual ShaderHandle CreateShader(ShaderStage stage, const void* source,
+                                      std::uint64_t sourceSize, const char* entryPoint,
+                                      const char* stageTarget) = 0;
     virtual PipelineHandle CreatePipeline(const PipelineDesc& desc) = 0;
 
     // Destruction is deferred and fence-safe by contract: the device holds
@@ -60,6 +67,7 @@ public:
     // them (the engine's DeferredRetirement policy, per backend).
     virtual void Destroy(BufferHandle handle) = 0;
     virtual void Destroy(TextureHandle handle) = 0;
+    virtual void Destroy(ShaderHandle handle) = 0;
     virtual void Destroy(PipelineHandle handle) = 0;
 
     // --- swap chain ---------------------------------------------------------
@@ -72,7 +80,24 @@ public:
     // Tier 3+ backends record into native command lists. Tier 1-2 backends
     // (D3D9, GLES 2.0) implement the same interface over immediate calls and
     // report that emulation honestly via CapabilityTier().
+    //
+    // One frame = Begin → BeginRenderPass → encode → EndRenderPass →
+    // End → Submit → Present. The encoder surface is the verified demo's
+    // exact draw loop: clear, viewport, pipeline, one 64-byte root-constant
+    // block (world-view-projection), indexed draws.
     virtual CommandListHandle BeginCommandList() = 0;
+    virtual bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target,
+                                 TextureHandle depth, const float clearColor[4]) = 0;
+    virtual void SetViewport(CommandListHandle handle, std::uint32_t width, std::uint32_t height) = 0;
+    virtual void SetPipeline(CommandListHandle handle, PipelineHandle pipeline) = 0;
+    // One root-constant block per draw; byteSize must be 64 (16 floats).
+    virtual void SetPushConstants(CommandListHandle handle, const void* data,
+                                  std::uint32_t byteSize) = 0;
+    virtual void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer,
+                                  std::uint32_t stride) = 0;
+    virtual void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) = 0; // R32_UINT
+    virtual void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) = 0;
+    virtual void EndRenderPass(CommandListHandle handle) = 0;
     virtual void EndCommandList(CommandListHandle handle) = 0;
 
     // --- submission & synchronization ---------------------------------------
