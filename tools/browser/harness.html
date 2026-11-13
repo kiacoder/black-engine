@@ -112,7 +112,11 @@
       module = m;
       resize();
       if (m._BE_Init && !m._BE_Init(canvas.width, canvas.height)) {
-        verify.textContent = "BE_VERIFY: FAIL (BE_Init)";
+        // Report the engine's own failure string (e.g. "WebGL2 context
+        // creation failed") instead of pretending to be initializing.
+        const reason = (m._BE_Status && m.UTF8ToString) ? m.UTF8ToString(m._BE_Status()) : "BE_Init failed";
+        status.textContent = reason;
+        verify.textContent = "BE_VERIFY: FAIL (" + reason + ") — WebGL2 unavailable in this host; open in Chrome/Edge";
         return;
       }
       requestAnimationFrame(frame);
