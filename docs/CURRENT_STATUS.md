@@ -23,7 +23,7 @@
 | Direct3D 12 | ✅ 30-frame suite | ✅ RHI build verified (Debug); Release spot-checked |
 | Vulkan | ✅ 30-frame suite | ✅ user-verified (2026-11-13 evening) |
 | OpenGL | ✅ 30-frame suite | ✅ user-verified (2026-11-13 evening) |
-| WebGL 2.0 (WASM) | ✅ headless Chromium pixel readback | ⬜ pending browser visit |
+| WebGL 2.0 (WASM) | ✅ headless Chromium pixel readback | ✅ user-verified in browser (2026-11-13, "working perfectly") |
 | OpenGL ES / WebGPU | ❌ unmigrated | ❌ |
 
 - Last CTest report: **11/11 passed in both Debug and Release** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
