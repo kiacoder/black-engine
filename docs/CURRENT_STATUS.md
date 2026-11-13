@@ -6,11 +6,11 @@
 
 - Windows C++23 / CMake; CPU-tested engine layer (BlackMath, geometry validation, camera, scene with generation-checked handles, fence-tagged deferred retirement).
 - **RHI contract v1.3** ([`RHI_CONTRACT.md`](RHI_CONTRACT.md), `engine/rhi/`): six registered families, five capability tiers, version-to-tier mapping normative and CPU-tested; factory reports unmigrated families honestly.
-- **Three backends migrated behind the contract:**
+- **Four backends migrated behind the contract:**
   - **Direct3D 12 (backend #1, priority 1)** — user-verified through the RHI path ("tested. working. amazing").
   - **Vulkan (backend #2, priority 2)** — Vulkan 1.3 dynamic rendering, loader loaded dynamically, GLSL-to-SPIR-V via build-time glslc (DDC model). Headless-verified: 30 frames, hidden window, RTX 4060.
   - **OpenGL (backend #3, priority 3)** — GL 4.6 core via first-party WGL bootstrap (3.3 fallback / legacy-1.1 floor reported honestly by tier), driver-compiled GLSL, default-framebuffer rendering. Headless-verified: 30 frames, RTX 4060.
-  - **WebGL 2.0 (backend #4, priority 6)** — first-party C++ → WASM via emcc 7.0, ESSL 300, browser canvas as surface; **headless Chromium pixel readback PASS** (`glError=0`, drawn pixel differs from clear color). User browser pass pending.
+  - **WebGL 2.0 (backend #4, priority 6)** — first-party C++ → WASM via emcc 7.0, ESSL 300, browser canvas as surface; **headless Chromium pixel readback PASS** (`glError=0`) and **user-verified in a browser**.
 - **Registry:** six families — Direct3D, Vulkan, OpenGL, WebGL (migrated, WASM target only), OpenGL ES (4), WebGPU (5). Metal dropped by Director directive. OpenGL ES / WebGPU report absence honestly (unmigrated); WebGL reports absence honestly in the native build (compiled only in the WASM target).
 - Renderer (`black::Renderer`, pimpl) is backend-agnostic; the app selects the family at `Initialize` (default Direct3D); the demo honors `BLACK_ENGINE_BACKEND=vulkan|opengl`.
 - Per-process diagnostics in the title: backend name, window size, fps (0 when idle — dirty-gated render), BE-only GPU utilization/VRAM (PDH, PID-filtered), private-commit RAM. Inverted-Y look toggle (I key) with title marker.
@@ -27,7 +27,7 @@
 | OpenGL ES / WebGPU | ❌ unmigrated | ❌ |
 
 - Last CTest report: **11/11 passed in both Debug and Release** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
-- Git history: multi-backend milestone series `daf5141` → `96b45ab` → `9b4514e` → `29887ba` → `a9e0046` → `fcd1f4e`.
+- Git history: milestone series `daf5141` → `96b45ab` → `9b4514e` → `29887ba` → `a9e0046` → `fcd1f4e` → `960d5f7` → `e0b7551` → `36d64be` → `7b9c9d9` → `079e6cd`.
 
 ## Hardware and claims
 
@@ -35,12 +35,14 @@
 - Headless 30-frame tests verify device/swap-chain/pipeline/draw/present paths execute and sync — they do not yet read pixels back; pixel-readback verification is the planned hardening step.
 - No GTX 1650/iGPU run yet (potato-first reference tier), no formal performance benchmark.
 
-## Immediate next actions
+## Immediate next actions (open backend tasks — see docs/BACKEND_OPEN_TASKS.md)
 
-1. **User visual pass on Vulkan and OpenGL** via `BLACK_ENGINE_BACKEND` (controls, M/N, resize, diagnostics title).
-2. Pixel-readback verification inside the backend suites (render → read → assert), closing the last verification gap.
-3. OpenGL ES / WebGPU / WebGL backends — **hosting contract** ([`RHI_HOSTING_CONTRACT.md`](RHI_HOSTING_CONTRACT.md)). emsdk 7.0.0 installed/activated; first-party WASM+WebGL smoke build validated → **WebGL is the first implementable family**. WebGPU's emdawnwebgpu port rejected by Article Zero (third-party runtime); a first-party C-ABI/JS shim is the compliant path. GLES still needs the Android device the Director will connect.
-4. The Director's optimization pass (staging uploads, frame graph, async compute) with before/after measurements; asset import; Black-Mesh spikes per `MASTER_PLAN.md`.
+1. **Unmigrated families:** WebGPU (first-party C ABI + JS shim, no Dawn port) and OpenGL ES (Android/EGL — device pending from the Director).
+2. **Remaining versions/tiers:** WebGL 1.0 (Minimal), D3D11 fallback tier, ancient D3D9/10 tier, GLES 3.0/2.0 tiers, Vulkan/GL older-version reduced paths. The registry maps versions; each reduced tier still needs a real backend path.
+3. **Verification hardening:** pixel-readback assertions for D3D12/Vulkan/OpenGL; non-RTX/AMD/Intel and Linux Vulkan runs; potato-tier (GTX 1650 / iGPU) run; formal performance benchmark.
+4. **Architecture debt:** deduplicate SlotTable and canonical shader strings; replace WebGL's glFinish binary-fence emulation; lift v1 limits (upload-heap-only buffers, single depth target/swap chain/encoder).
+5. **The promised measured optimization rewrite:** staging uploads, frame graph as data, async compute, barrier batching, command-buffer reuse, PSO precaching — each with before/after measurements.
+6. Then asset import and Black-Mesh spikes per `MASTER_PLAN.md`.
 
 ## Project-wide requirement
 

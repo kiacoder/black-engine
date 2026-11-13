@@ -1,0 +1,72 @@
+# BLACK ENGINE — BACKEND OPEN TASKS
+> Snapshot: 2026-11-13 night. This is the authoritative open-task list for the multi-backend campaign. Status words are used strictly: *implemented* = code exists; *verified* = ran end-to-end on hardware; *planned* = neither.
+
+## 0. CLOSED (do not reopen)
+
+| Item | Evidence |
+|---|---|
+| RHI contract v1.0→v1.3, six families, five tiers, factory honesty | `docs/RHI_CONTRACT.md`, `tests/rhi_capabilities_tests.cpp` |
+| Backend #1 Direct3D 12 | `engine/rhi/rhi_d3d12.cpp`; user-verified |
+| Backend #2 Vulkan 1.3 | `engine/rhi/rhi_vulkan.cpp`; user-verified |
+| Backend #3 OpenGL 4.6 core | `engine/rhi/rhi_opengl.cpp`; user-verified |
+| Backend #4 WebGL 2.0 (WASM) | `engine/rhi/rhi_webgl.cpp`; headless Chromium pixel-readback PASS + user browser pass |
+| Native CTest | 11/11 in Debug and Release |
+| emsdk 7.0 install/activation, Article Zero verdict on emdawnwebgpu, first-party WASM build | `docs/RHI_HOSTING_CONTRACT.md`, `tools/browser/` |
+
+## 1. UNMIGRATED FAMILIES (the Director's top priority)
+
+| # | Task | Blocker / gate | Notes |
+|:---:|---|---|---|
+| 1.1 | **WebGPU backend** | No tooling blocker now; needs a **first-party C ABI + `--js-library` shim** on `navigator.gpu` | `--use-port=emdawnwebgpu` downloads Dawn-derived third-party runtime → forbidden by Article Zero. WGSL sources need a browser `createShaderModule` compile check (no naga/tint CLI installed). Modern tier: no indirect/async/timeline/sparse — reduced path, reported honestly. |
+| 1.2 | **OpenGL ES backend** | **Android device pending** from Director (`adb devices` empty) | NDK 28.2 has GLES3/EGL headers; ESSL 320 canonical sources validated (`engine/shaders/demo_es.*`, glslc + spirv-val). Target Android/EGL; 30-frame hidden-surface suite + user flight on device. No native Windows EGL exists — ANGLE is third-party runtime, forbidden. |
+| 1.3 | **WebGL 1.0 tier** | Needs an ESSL 100 dialect + reduced draw path | WebGL 2.0 done; 1.0 = Minimal tier (no VAO/UBO/uint indices). Browser harness already host-ready. |
+| 1.4 | **D3D11 fallback tier** | Legacy-platform contract not drafted | Director's "everything, even older versions" directive. Own feature tier, own shader ingestion. |
+| 1.5 | **Ancient D3D9/10 tier** | Same | Potato-first long tail; must never constrain modern backend contracts. |
+| 1.6 | **Older-version reduced paths** within migrated families | Registry maps versions; backends do not yet implement reduced tiers | Vulkan 1.0/1.1 (Advanced), GL 3.3/2.1 (Modern/Classic), GLES 3.0/2.0 (Modern/Minimal). Capability table is a design claim until each path runs. |
+
+## 2. VERIFICATION HARDENING
+
+| # | Task | Why |
+|:---:|---|---|
+| 2.1 | Pixel-readback assertions in `rhi_d3d12` / `rhi_vulkan` / `rhi_opengl` suites | WebGL already has one; native suites currently prove execution+sync but not pixels. |
+| 2.2 | Non-RTX hosts: AMD, Intel iGPU, Vulkan on Linux | All verification so far is one RTX 4060 laptop. |
+| 2.3 | Potato-first reference tier (GTX 1650 / 4GB VRAM / iGPU) | Constitution: reference tier is the default optimization target — never assumed. |
+| 2.4 | Formal performance benchmark (p50/p99 frame time, VRAM, RAM, binary size, cold init, build time) | Required before any performance claim; `BlackEngine_Diagnose()` still unimplemented. |
+| 2.5 | Pixel-readback + full user visual pass for browser/mobile hosts once they exist | Same standard as native. |
+
+## 3. ARCHITECTURE DEBT (known, documented, not disguised)
+
+| # | Task | Evidence |
+|:---:|---|---|
+| 3.1 | Graduate `SlotTable<T>` from per-backend copies into a shared engine container | Duplicated in `rhi_d3d12.cpp`, `rhi_vulkan.cpp`, `rhi_opengl.cpp`, `rhi_webgl.cpp`. |
+| 3.2 | Single source of truth for canonical shader strings | Duplicated between `renderer.cpp` and each backend; a drift once broke Vulkan (`a9e0046`). A content-hash registry is the fix. |
+| 3.3 | Replace WebGL's `glFinish`-per-destroy binary-fence emulation with a real deferred policy | Honest Classic-tier emulation today, but slow. |
+| 3.4 | Lift v1 limits deliberately: upload-heap-only buffers, single depth target, single swap chain, single command encoder, one 64-byte push-constant block | Each is documented as v1 scope in the contract; generalize only with measurements. |
+| 3.5 | General shader ingestion (Vulkan build-time DDC, GL/WebGL driver compile, WGSL future) | Identity-matching canonical sources is honest but not a shader system. |
+| 3.6 | Frame-graph contract (passes declare resources; scheduler resolves barriers) | Phase 1.0 deliverable in `MASTER_PLAN.md`; prerequisite for the optimization rewrite. |
+| 3.7 | `BlackEngine_Diagnose()` — device caps, budgets, timings, verification state | Phase 1.0 deliverable; also feeds the future MCP server. |
+
+## 4. THE PROMISED REWRITE — measured optimization pass
+
+**What was actually promised:** after the user asked "if rewriting makes the engine faster, please rewrite", the Contract Owner answered honestly that *retyping identical GPU calls gains zero fps* — real gains are structural. The promise is a **measured optimization rewrite**, not a blind rewrite: each change ships with before/after numbers. The Director scheduled it "in the end... all the optimizations... all of them", after the backend campaign.
+
+| # | Optimization | Baseline | Success gate |
+|:---:|---|---|---|
+| 4.1 | Default-heap + staging-copy uploads (replace HOST_VISIBLE/upload-heap path) | Current buffer creation copies on the CPU into upload heaps in all four backends | Lower CPU frame cost, measured p50/p99 |
+| 4.2 | Barrier batching + frame-graph scheduling (§3.6 first) | Per-pass barriers in D3D12/Vulkan/WebGL backends | Fewer GPU stalls, measured |
+| 4.3 | Async compute queues / multithreaded command recording | Single encoder per device | Sustained fps under load, measured |
+| 4.4 | Command-buffer reuse patterns + PSO precaching | One-time pipeline creation at init; no reuse policy | Reduced stutter on scene mutation (M/N), measured |
+| 4.5 | Fewer redundant state changes per draw | Per-draw binds of the same pipeline/UBO | CPU-side frame-time reduction, measured |
+| 4.6 | Per-subsystem RAM/VRAM budgeting + Black allocators | `GetProcessMemoryInfo`/PDH totals only | `BlackEngine_Diagnose()` proves budgets |
+| 4.7 | Binary size / cold-init / build-time tracking in CI-style verification | ad-hoc measurements | Reproducible table per commit |
+
+**Rule (non-negotiable):** "Refuse, don't fake" + "Verified, not promised". No optimization is claimed without a before/after measurement on the reference tier. A rewrite that cannot be measured does not merge.
+
+## 5. AFTER THE BACKEND CAMPAIGN
+
+- Asset import (first-party `.bsx` / OBJ loader) — prerequisite for Black-Mesh.
+- Black-Mesh Spike A (cluster builder) → Spikes B–E → the ≥10M-triangle "holy crap" demo.
+- Black Engine MCP server (every editor capability accessible to AI agents) — future requirement, not implemented.
+
+---
+*Owner: Contract Owner. Amend this file in the same commit as any status change. When in doubt: Article Zero, the Pillars, and the Verification Standard decide.*
