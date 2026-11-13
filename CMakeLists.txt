@@ -21,6 +21,14 @@ target_compile_definitions(black_renderer PRIVATE UNICODE _UNICODE WIN32_LEAN_AN
 target_compile_options(black_renderer PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
 target_link_libraries(black_renderer PUBLIC black_math PRIVATE black_geometry_validation d3d12 dxgi dxguid d3dcompiler user32)
 
+add_library(black_diagnostics STATIC engine/process_diagnostics.cpp)
+target_compile_features(black_diagnostics PUBLIC cxx_std_23)
+target_include_directories(black_diagnostics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+set_target_properties(black_diagnostics PROPERTIES CXX_EXTENSIONS OFF)
+target_compile_definitions(black_diagnostics PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(black_diagnostics PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
+target_link_libraries(black_diagnostics PUBLIC black_math PRIVATE pdh)
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(geometry_validation_tests
@@ -48,6 +56,10 @@ if(BUILD_TESTING)
     add_executable(retirement_tests tests/retirement_tests.cpp)
     target_link_libraries(retirement_tests PRIVATE black_math)
     add_test(NAME retirement COMMAND retirement_tests)
+
+    add_executable(process_diagnostics_tests tests/process_diagnostics_tests.cpp)
+    target_link_libraries(process_diagnostics_tests PRIVATE black_diagnostics)
+    add_test(NAME process_diagnostics COMMAND process_diagnostics_tests)
 endif()
 
 if(WIN32)
@@ -57,6 +69,6 @@ if(WIN32)
     target_compile_features(black_engine PRIVATE cxx_std_23)
     target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(black_engine PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
-    target_link_libraries(black_engine PRIVATE black_renderer black_math imm32 user32 gdi32)
+    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics imm32 user32 gdi32)
     set_target_properties(black_engine PROPERTIES CXX_EXTENSIONS OFF)
 endif()

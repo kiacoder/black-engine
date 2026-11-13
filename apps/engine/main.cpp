@@ -1,6 +1,7 @@
 #include "black_math.h"
 #include "camera.h"
 #include "mesh.h"
+#include "process_diagnostics.h"
 #include "renderer.h"
 #include "scene.h"
 #include <windowsx.h>
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <iterator>
 #include <memory>
 #include <utility>
@@ -29,6 +31,8 @@ bool gToggleLook = false;
 bool gLegacyMouse = false;
 bool gRenderDirty = true;
 POINT gLastMouse{};
+std::uint32_t gFramesSinceSample = 0;
+float gFramesPerSecond = 0.0f;
 
 // Movement keys are polled with GetAsyncKeyState rather than tracked from
 // window messages. Space and Control interact with the Windows input method
@@ -302,20 +306,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             UpdateCameraView(hwnd);
         }
         if (!gMinimized && !gResizeFailed && gRenderDirty) {
-            gResizeFailed = !gRenderer->Render(gScene);
+            if (gRenderer->Render(gScene)) ++gFramesSinceSample;
+            else gResizeFailed = true;
             gRenderDirty = false;
         }
         if (!gMinimized && !gResizeFailed && now - lastDiagnostics >= std::chrono::seconds(1)) {
-            gRenderer->RefreshMemoryInfo();
+            const float sampleSeconds = std::chrono::duration<float>(now - lastDiagnostics).count();
+            gFramesPerSecond = sampleSeconds > 0.0f
+                ? static_cast<float>(gFramesSinceSample) / sampleSeconds : 0.0f;
+            gFramesSinceSample = 0;
+            const black::ProcessDiagnostics process = black::QueryProcessDiagnostics();
             const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
-            wchar_t title[256]{};
-            if (diagnostics.localBudget) {
-                swprintf_s(title, L"Black Engine | %ux%u | no frame-time sample | local GPU memory %.0f / %.0f MiB (usage/budget) | %ls",
-                    diagnostics.width, diagnostics.height, diagnostics.localUsage / 1048576.0,
-                    diagnostics.localBudget / 1048576.0, diagnostics.adapterName.c_str());
+            wchar_t title[300]{};
+            if (process.gpuCountersAvailable) {
+                swprintf_s(title, L"Black Engine | %ux%u | %.0f fps | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls",
+                    diagnostics.width, diagnostics.height, gFramesPerSecond,
+                    process.gpuUtilizationPercent, process.gpuDedicatedBytes / 1048576.0,
+                    process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str());
             } else {
-                swprintf_s(title, L"Black Engine | %ux%u | no frame-time sample | GPU memory budget unavailable | %ls",
-                    diagnostics.width, diagnostics.height, diagnostics.adapterName.c_str());
+                swprintf_s(title, L"Black Engine | %ux%u | %.0f fps | GPU counters unavailable | RAM %.0f MiB (BE) | %ls",
+                    diagnostics.width, diagnostics.height, gFramesPerSecond,
+                    process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str());
             }
             SetWindowTextW(hwnd, title);
             lastDiagnostics = clock::now();
