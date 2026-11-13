@@ -42,15 +42,33 @@ Everything below is implemented, committed, and tested. The project distinguishe
 - **Geometry validation** — shared CPU-only validation: vertex data, triangle-list counts, buffer-size limits, index bounds. Runs before any GPU upload. CPU-tested.
 - **Scene system** — validated scene container with **generation-checked entity handles** (stale handles can never mutate the wrong slot), add/update/remove/enumerate, and a **revision counter** for cheap change detection. CPU-tested.
 - **Deferred GPU retirement** — a dependency-free, CPU-testable policy module: GPU mesh buffers a scene change stops using are *retired* (fence-tagged) and released lazily once the GPU fence proves submitted command lists no longer reference them. **Scene updates never stall the frame.**
-- **Extracted renderer module** — `black::Renderer` behind a pimpl interface: the application owns window/input/camera/scene and calls `Render(const Scene&)`. The public engine header contains zero Windows/D3D includes. GPU state (device, swap chain, command queue, fences, pipeline, mesh cache, retirement) is fully encapsulated.
+- **Extracted renderer module** — `black::Renderer` behind a pimpl interface: the application owns window/input/camera/scene and calls `Render(const Scene&)`. The public engine header contains zero platform-GPU includes.
+- **The RHI contract (v1.3, frozen and CPU-tested)** — `engine/rhi/`: a backend-agnostic device/encoder/retirement interface with generation-checked handles, six registered API families, five honest capability tiers, and a version-to-tier mapping locked by tests. Unmigrated families report their absence through the factory — never a fake device.
+- **Three GPU backends migrated and verified against the same contract:**
+  - **Direct3D 12** (backend #1): user-verified through the RHI path.
+  - **Vulkan 1.3** (backend #2): dynamic rendering (no legacy render passes), loader loaded dynamically, **GLSL→SPIR-V compiled at build time via glslc** (offline DDC model — the tool is build-time only; nothing third-party ships or runs inside the engine). Win32-surface ABI subset declared first-party.
+  - **OpenGL 4.6 core** (backend #3): first-party WGL bootstrap with honest version fallback, driver-compiled GLSL, default-framebuffer rendering, UBO push-constant emulation.
+  - Every backend implements the identical semantics: fence-tagged deferred retirement inside the backend, generation-checked slot tables, one command-encoder surface. Registered but unmigrated (reporting absence honestly): OpenGL ES, WebGPU, WebGL.
+- **Multi-backend verification matrix (all green):**
+
+| Backend | Automated (headless 30-frame suite, hidden window) | Human visual flight test |
+|---|---|---|
+| Direct3D 12 | ✅ | ✅ Director-verified |
+| Vulkan | ✅ | ✅ Director-verified |
+| OpenGL | ✅ | ✅ Director-verified |
+
+- **Per-process diagnostics** — the window title reports the backend name, window size, frames presented per second (0 when idle: the render is dirty-gated, by design), and **GPU utilization + dedicated VRAM from Windows PDH counters filtered to the engine's own process ID**, plus private-commit RAM. No other process's usage is ever included.
+- **Brand identity** — the Black Cube logo (director-chosen from generated concepts) exists as a hand-traced exact SVG (99.89% pixel-verified) and is embedded as a multi-size application icon via Win32 resources.
+- **Comfort features as contracts** — inverted-Y look toggle (I key, announced in the title), backend selection via `BLACK_ENGINE_BACKEND` environment variable, Release and Debug builds verified. GPU state (device, swap chain, command queue, fences, pipeline, mesh cache, retirement) is fully encapsulated.
 - **Per-process diagnostics** — the window title reports FPS (frames actually presented — honest 0 when idle) plus **GPU utilization and dedicated VRAM from Windows PDH counters filtered to the engine's own process ID**, and private-commit RAM. Other apps' usage is never included.
 - **Process-lifetime correctness** — fence-safe resource retirement on resize/shutdown; non-blocking sweeps during normal frames.
 
-### Verification state (as of 2026-11-13)
-- **7/7 CPU test suites passing** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics).
-- Debug build clean under `/W4 /permissive-`.
-- **User visually verified on hardware**: live scene updates (move/add/remove objects at runtime), camera look, all movement — no stutter, no artifacts. (Diagnostics title build pending one final user glance.)
-- Hardware so far: NVIDIA RTX 4060 Laptop GPU. The potato-first reference tier (GTX 1650 / iGPU) is a *verification requirement for later milestones*, never assumed.
+### Verification state (as of 2026-11-13, night)
+- **11/11 test suites passing in both Debug and Release** — including per-backend suites that create real devices and render 30 frames through the full acquire/render/present path in a hidden window.
+- Release build clean under `/W4 /permissive-`.
+- **The Director visually flew the demo on all three backends** — live scene updates (M/N), camera look, movement, resize — on the same machine, same window, same renderer.
+- Hardware so far: NVIDIA RTX 4060 Laptop GPU. The potato-first reference tier (GTX 1650 / iGPU) is a *verification requirement for later milestones*, never assumed. Pixel-readback assertions inside the backend suites are the next hardening step.
+- Debugging culture on display: a "laggy vertical movement" report was root-caused to **Windows IME interference** (Ctrl+Space toggles IMEs; Space commits candidates) — fixed by detaching the IME and polling `GetAsyncKeyState`; an "inverted controls" report turned out to be Unreal-muscle-memory, and became a preference toggle instead of a "fix".
 
 ### Working demo
 A native D3D12 window rendering vertex-colored indexed cube meshes with **live scene mutation** — press M to move an object, N to add/remove a third instance, full free-fly camera, VSync'd, event-driven idle (zero busy-waiting). One GPU mesh shared across multiple transforms; scene→GPU reconciliation on revision change.
