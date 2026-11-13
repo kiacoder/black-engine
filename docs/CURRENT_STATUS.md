@@ -20,8 +20,8 @@
 | Backend | Automated (headless, hidden window) | User visual verification |
 |---|---|---|
 | Direct3D 12 | ✅ 30-frame suite | ✅ RHI build verified (Debug); Release spot-checked |
-| Vulkan | ✅ 30-frame suite | ⬜ **pending** (`BLACK_ENGINE_BACKEND=vulkan`) |
-| OpenGL | ✅ 30-frame suite | ⬜ **pending** (`BLACK_ENGINE_BACKEND=opengl`) |
+| Vulkan | ✅ 30-frame suite | ✅ user-verified (2026-11-13 evening) |
+| OpenGL | ✅ 30-frame suite | ✅ user-verified (2026-11-13 evening) |
 | OpenGL ES / WebGPU / WebGL | ❌ unmigrated | ❌ |
 
 - Last CTest report: **11/11 passed in both Debug and Release** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).

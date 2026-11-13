@@ -116,8 +116,8 @@ Rule: this table is a living document. Every spike that answers a question updat
 | Priority | Family | Purpose |
 |:---:|:---|:---|
 | 1 | **Direct3D** | Windows (founding backend) — ✅ migrated, user-verified |
-| 2 | **Vulkan** | Windows, Linux, Android — ✅ migrated, headless-verified |
-| 3 | **OpenGL** | Older desktop hardware — ✅ migrated, headless-verified |
+| 2 | **Vulkan** | Windows, Linux, Android — ✅ migrated, user-verified |
+| 3 | **OpenGL** | Older desktop hardware — ✅ migrated, user-verified |
 | 4 | **OpenGL ES** | Older mobile hardware — unmigrated |
 | 5 | **WebGPU** | Browser deployment — unmigrated |
 | 6 | **WebGL** | Browser deployment (legacy) — registered, unmigrated |
