@@ -5,7 +5,7 @@ illumination (**Black-Horizon**). Zero dependencies. Potato-first. Learnable in 
 
 - **Constitution:** [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md)
 - **Handoff:** [docs/HANDOFF-2026-11-13.md](docs/HANDOFF-2026-11-13.md) · [current status](docs/CURRENT_STATUS.md)
-- **Status:** D3D12 + Vulkan + OpenGL backends behind one RHI contract (OpenGL ES / WebGPU / WebGL registered, unmigrated); see [RHI contract](docs/RHI_CONTRACT.md), [current status](docs/CURRENT_STATUS.md) and [2026-11-13 handoff](docs/HANDOFF-2026-11-13.md)
+- **Status:** D3D12 + Vulkan + OpenGL + WebGL + WebGPU backends behind one RHI contract (OpenGL ES registered, unmigrated — Android device pending); see [RHI contract](docs/RHI_CONTRACT.md), [current status](docs/CURRENT_STATUS.md) and [2026-11-13 handoff](docs/HANDOFF-2026-11-13.md)
 - **Director:** Kiacoder · built by an AI fleet under one director
 
 ## Build the foundation (Windows)
@@ -21,7 +21,7 @@ ctest --test-dir build -C Debug --output-on-failure
 
 The CPU-only CTest suites do not create a window or require a GPU. Backend suites (`rhi_d3d12`, `rhi_vulkan`, `rhi_opengl`) create real devices and render 30 frames through a hidden window; they require the corresponding driver.
 
-The same scene also runs in a browser through the WebGL 2.0 backend: build with `tools/browser/build_wasm.ps1` (emsdk 7.0 required), then serve `build/wasm` and open `index.html`. No third-party runtime code — Emscripten is build-time only.
+The same scene also runs in a browser: **WebGL 2.0** via `tools/browser/build_wasm.ps1` (serve `build/wasm`) and **WebGPU 1.0** via `tools/browser/build_wasm_webgpu.ps1` (serve `build/wasm-webgpu`). WebGPU uses a first-party C ABI + `--js-library` shim on `navigator.gpu` — the Dawn-derived emdawnwebgpu port is forbidden by Article Zero and not used. Headless verification: `node tools/browser/verify_webgpu.mjs "<chrome path>" http://127.0.0.1:8766/`. Emscripten is build-time only; no third-party runtime code.
 
 The native demo runs the same scene on every migrated backend — select with the `BLACK_ENGINE_BACKEND` environment variable (`vulkan`, `opengl`; default Direct3D 12). The title bar reports the backend, window size, frames presented per second (0 when idle — the render is dirty-gated), and per-process GPU/RAM diagnostics of Black Engine itself. Press **I** to toggle inverted-Y look.
 

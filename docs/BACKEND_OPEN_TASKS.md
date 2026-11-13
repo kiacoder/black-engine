@@ -10,6 +10,7 @@
 | Backend #2 Vulkan 1.3 | `engine/rhi/rhi_vulkan.cpp`; user-verified |
 | Backend #3 OpenGL 4.6 core | `engine/rhi/rhi_opengl.cpp`; user-verified |
 | Backend #4 WebGL 2.0 (WASM) | `engine/rhi/rhi_webgl.cpp`; headless Chromium pixel-readback PASS + user browser pass |
+| Backend #5 WebGPU 1.0 (WASM) | `engine/rhi/rhi_webgpu.cpp` + first-party C ABI (`rhi_webgpu_abi.h`) + `--js-library` shim (`tools/browser/webgpu_shim.js`); CDP-driven headless Chromium pixel-readback PASS (`tools/browser/verify_webgpu.mjs`, delta=436, deviceErrors=0); Director browser flight pass pending |
 | Native CTest | 11/11 in Debug and Release |
 | emsdk 7.0 install/activation, Article Zero verdict on emdawnwebgpu, first-party WASM build | `docs/RHI_HOSTING_CONTRACT.md`, `tools/browser/` |
 
@@ -17,12 +18,11 @@
 
 | # | Task | Blocker / gate | Notes |
 |:---:|---|---|---|
-| 1.1 | **WebGPU backend** | No tooling blocker now; needs a **first-party C ABI + `--js-library` shim** on `navigator.gpu` | `--use-port=emdawnwebgpu` downloads Dawn-derived third-party runtime → forbidden by Article Zero. WGSL sources need a browser `createShaderModule` compile check (no naga/tint CLI installed). Modern tier: no indirect/async/timeline/sparse — reduced path, reported honestly. |
-| 1.2 | **OpenGL ES backend** | **Android device pending** from Director (`adb devices` empty) | NDK 28.2 has GLES3/EGL headers; ESSL 320 canonical sources validated (`engine/shaders/demo_es.*`, glslc + spirv-val). Target Android/EGL; 30-frame hidden-surface suite + user flight on device. No native Windows EGL exists — ANGLE is third-party runtime, forbidden. |
-| 1.3 | **WebGL 1.0 tier** | Needs an ESSL 100 dialect + reduced draw path | WebGL 2.0 done; 1.0 = Minimal tier (no VAO/UBO/uint indices). Browser harness already host-ready. |
-| 1.4 | **D3D11 fallback tier** | Legacy-platform contract not drafted | Director's "everything, even older versions" directive. Own feature tier, own shader ingestion. |
-| 1.5 | **Ancient D3D9/10 tier** | Same | Potato-first long tail; must never constrain modern backend contracts. |
-| 1.6 | **Older-version reduced paths** within migrated families | Registry maps versions; backends do not yet implement reduced tiers | Vulkan 1.0/1.1 (Advanced), GL 3.3/2.1 (Modern/Classic), GLES 3.0/2.0 (Modern/Minimal). Capability table is a design claim until each path runs. |
+| 1.1 | **OpenGL ES backend** | **Android device pending** from Director (`adb devices` empty) | NDK 28.2 has GLES3/EGL headers; ESSL 320 canonical sources validated (`engine/shaders/demo_es.*`, glslc + spirv-val). Target Android/EGL; 30-frame hidden-surface suite + user flight on device. No native Windows EGL exists — ANGLE is third-party runtime, forbidden. |
+| 1.2 | **WebGL 1.0 tier** | Needs an ESSL 100 dialect + reduced draw path | WebGL 2.0 done; 1.0 = Minimal tier (no VAO/UBO/uint indices). Browser harness already host-ready. |
+| 1.3 | **D3D11 fallback tier** | Legacy-platform contract not drafted | Director's "everything, even older versions" directive. Own feature tier, own shader ingestion. |
+| 1.4 | **Ancient D3D9/10 tier** | Same | Potato-first long tail; must never constrain modern backend contracts. |
+| 1.5 | **Older-version reduced paths** within migrated families | Registry maps versions; backends do not yet implement reduced tiers | Vulkan 1.0/1.1 (Advanced), GL 3.3/2.1 (Modern/Classic), GLES 3.0/2.0 (Modern/Minimal). Capability table is a design claim until each path runs. |
 
 ## 2. VERIFICATION HARDENING
 
@@ -44,7 +44,7 @@
 | 3.4 | Lift v1 limits deliberately: upload-heap-only buffers, single depth target, single swap chain, single command encoder, one 64-byte push-constant block | Each is documented as v1 scope in the contract; generalize only with measurements. |
 | 3.5 | General shader ingestion (Vulkan build-time DDC, GL/WebGL driver compile, WGSL future) | Identity-matching canonical sources is honest but not a shader system. |
 | 3.6 | Frame-graph contract (passes declare resources; scheduler resolves barriers) | Phase 1.0 deliverable in `MASTER_PLAN.md`; prerequisite for the optimization rewrite. |
-| 3.7 | `BlackEngine_Diagnose()` — device caps, budgets, timings, verification state | Phase 1.0 deliverable; also feeds the future MCP server. |
+| 3.7 | `BlackEngine_Diagnose()` — device caps, budgets, timings, verification state | Phase 1.0 deliverable; also feeds the future MCP server. First step shipped: `Renderer::LastError()` + per-process diagnostics (errors are data). |
 
 ## 4. THE PROMISED REWRITE — measured optimization pass
 

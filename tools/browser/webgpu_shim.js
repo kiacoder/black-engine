@@ -1,0 +1,446 @@
+// Black Engine — first-party WebGPU JS shim (--js-library, Article Zero).
+//
+// Implements the C ABI declared in engine/rhi/rhi_webgpu_abi.h directly on
+// navigator.gpu. The hosting contract forbids the emdawnwebgpu port (Dawn-
+// derived third-party runtime); this file is the compliant path. Zero
+// libraries: everything here is first-party and the only toolchain output is
+// emcc's own glue.
+//
+// Asynchrony policy: adapter/device acquisition (BE_WGPU_Startup) and pixel
+// readback (mapAsync) are promise-based in JS; the C surface is poll-based so
+// the engine stays synchronous. Fence completion uses queue.onSubmittedWorkDone
+// — real async retirement, no host blocking (stronger than the WebGL
+// glFinish emulation, still honest per RHI contract §5/§6).
+
+mergeInto(LibraryManager.library, {
+
+  $BE_WGPU: {
+    adapter: null,
+    device: null,
+    ready: 0, // -1 permanent failure, 0 pending, 1 ready
+    lastError: '',
+    deviceErrors: 0,
+    nextId: 1, // resource ids; 0 means "invalid"
+    canvas: null,
+    context: null,
+    format: 'rgba8unorm', // matches the v1 pipeline target (RGBA8_Unorm)
+    buffers: {},
+    shaders: {},
+    pipelines: {},
+    depths: {},
+    uniformBufferId: 0,
+    bindGroup: null,
+    encoder: null,
+    pass: null,
+    currentPipeline: null,
+    vertexBufferId: 0,
+    indexBufferId: 0,
+    drawIndex: 0,
+    submits: 0,
+    completed: 0,
+    readBuf: null,
+    readPending: false,
+    readResult: -1,
+    snapshot: null, // persistent copy of the last submitted frame (readback source)
+    snapshotW: 0,
+    snapshotH: 0,
+  },
+
+  // JS-side async startup, awaited by the harness BEFORE BE_Init. Exported.
+  BE_WGPU_Startup__async: true,
+  BE_WGPU_Startup: function() {
+    var s = BE_WGPU;
+    return new Promise(function(resolve) {
+      if (!navigator.gpu) {
+        s.ready = -1;
+        s.lastError = 'navigator.gpu unavailable in this browser (WebGPU not enabled)';
+        resolve('fail');
+        return;
+      }
+      navigator.gpu.requestAdapter().then(function(adapter) {
+        if (!adapter) {
+          s.ready = -1;
+          s.lastError = 'navigator.gpu.requestAdapter returned no adapter';
+          resolve('fail');
+          return;
+        }
+        return adapter.requestDevice().then(function(device) {
+          s.adapter = adapter;
+          s.device = device;
+          device.addEventListener('uncapturederror', function(event) {
+            s.deviceErrors++;
+            s.lastError = (event.error && event.error.message) ? String(event.error.message) : 'uncaptured WebGPU device error';
+          });
+          device.lost.then(function(info) {
+            s.ready = -1;
+            s.lastError = 'WebGPU device lost: ' + String(info.reason || 'unknown');
+          });
+          s.ready = 1;
+          resolve('ready');
+        });
+      }).catch(function(error) {
+        s.ready = -1;
+        s.lastError = 'WebGPU startup failed: ' + String(error && error.message ? error.message : error);
+        resolve('fail');
+      });
+    });
+  },
+
+  BE_WGPU_Ready: function() {
+    return BE_WGPU.ready;
+  },
+
+  BE_WGPU_Configure: function(width, height) {
+    var s = BE_WGPU;
+    if (s.ready !== 1) { s.lastError = 'BE_WGPU_Configure: device not ready'; return 0; }
+    s.canvas = document.getElementById('be-canvas');
+    if (!s.canvas) { s.lastError = 'BE_WGPU_Configure: #be-canvas not found'; return 0; }
+    s.canvas.width = width;
+    s.canvas.height = height;
+    s.context = s.canvas.getContext('webgpu');
+    if (!s.context) { s.lastError = 'canvas.getContext("webgpu") returned null'; return 0; }
+    try {
+      // COPY_SRC so the verification readback can copy from the canvas texture.
+      s.context.configure({
+        device: s.device,
+        format: s.format,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        alphaMode: 'opaque',
+      });
+    } catch (error) {
+      s.lastError = 'context.configure failed: ' + String(error && error.message ? error.message : error);
+      return 0;
+    }
+    s.snapshotW = width;
+    s.snapshotH = height;
+    s.snapshot = s.device.createTexture({
+      size: [width, height],
+      format: s.format,
+      usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+    });
+    return 1;
+  },
+
+  BE_WGPU_CopyLastError: function(out, capacity) {
+    var s = BE_WGPU;
+    if (!s.lastError || !out || capacity <= 0) return 0;
+    stringToUTF8(s.lastError, out, capacity);
+    return Math.min(lengthBytesUTF8(s.lastError) + 1, capacity);
+  },
+
+  BE_WGPU_DeviceErrorCount: function() {
+    return BE_WGPU.deviceErrors;
+  },
+
+  // Verification/debug export: returns the shim's last error as a JS string.
+  BE_WGPU_GetLastError: function() {
+    return BE_WGPU.lastError;
+  },
+
+  BE_WGPU_CreateBuffer: function(sizeBytes, usageFlags) {
+    var s = BE_WGPU;
+    if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateBuffer: device not ready'; return 0; }
+    if (usageFlags & 16 /* IndirectArgs */) { s.lastError = 'BE_WGPU_CreateBuffer: IndirectArgs exceeds the Modern tier'; return 0; }
+    var usage = GPUBufferUsage.COPY_DST;
+    if (usageFlags & 1) usage |= GPUBufferUsage.VERTEX;
+    if (usageFlags & 2) usage |= GPUBufferUsage.INDEX;
+    if (usageFlags & 4) usage |= GPUBufferUsage.UNIFORM;
+    if (usageFlags & 8) usage |= GPUBufferUsage.STORAGE;
+    if (usageFlags & 32) usage |= GPUBufferUsage.COPY_SRC;
+    if (usageFlags & 64) usage |= GPUBufferUsage.COPY_DST;
+    var id = s.nextId++;
+    try {
+      s.buffers[id] = s.device.createBuffer({ size: sizeBytes, usage: usage });
+    } catch (error) {
+      s.lastError = 'createBuffer failed: ' + String(error && error.message ? error.message : error);
+      return 0;
+    }
+    return id;
+  },
+
+  BE_WGPU_WriteBuffer: function(bufferId, ptr, sizeBytes) {
+    var s = BE_WGPU;
+    var buffer = s.buffers[bufferId];
+    if (!buffer || !s.device) { s.lastError = 'BE_WGPU_WriteBuffer: invalid buffer'; return; }
+    // queue.writeBuffer is enqueued before the next submit, which is exactly
+    // when the device writes its push-constant staging (contract ordering).
+    s.device.queue.writeBuffer(buffer, 0, HEAPU8.subarray(ptr, ptr + sizeBytes));
+  },
+
+  BE_WGPU_CreateShaderModule: function(codePtr) {
+    var s = BE_WGPU;
+    if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateShaderModule: device not ready'; return 0; }
+    var code = UTF8ToString(codePtr);
+    var id = s.nextId++;
+    try {
+      var module = s.device.createShaderModule({ code: code });
+      s.shaders[id] = module;
+      // WGSL compilation is asynchronous: surface compilationInfo errors via
+      // the device-error path so the harness can assert on them (contract §9:
+      // sources are drafts until the browser compile check passes).
+      if (module.compilationInfo) {
+        module.compilationInfo().then(function(info) {
+          for (var i = 0; i < info.messages.length; ++i) {
+            if (info.messages[i].severity === 'error') {
+              s.deviceErrors++;
+              s.lastError = 'WGSL compile error: ' + info.messages[i].message + ' (line ' + info.messages[i].lineNum + ')';
+            }
+          }
+        });
+      }
+    } catch (error) {
+      s.lastError = 'createShaderModule failed: ' + String(error && error.message ? error.message : error);
+      return 0;
+    }
+    return id;
+  },
+
+  BE_WGPU_CreatePipeline: function(shaderModuleId) {
+    var s = BE_WGPU;
+    if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreatePipeline: device not ready'; return 0; }
+    var module = s.shaders[shaderModuleId];
+    if (!module) { s.lastError = 'BE_WGPU_CreatePipeline: invalid shader module'; return 0; }
+    var layout = s.device.createBindGroupLayout({
+      entries: [{
+        binding: 0,
+        visibility: GPUShaderStage.VERTEX,
+        buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 64 },
+      }],
+    });
+    var id = s.nextId++;
+    s.device.pushErrorScope('validation');
+    try {
+      s.pipelines[id] = s.device.createRenderPipeline({
+        layout: s.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        vertex: {
+          module: module,
+          entryPoint: 'VSMain',
+          buffers: [{
+            arrayStride: 24,
+            attributes: [
+              { shaderLocation: 0, format: 'float32x3', offset: 0 },
+              { shaderLocation: 1, format: 'float32x3', offset: 12 },
+            ],
+          }],
+        },
+        fragment: {
+          module: module,
+          entryPoint: 'FSMain',
+          targets: [{ format: s.format }],
+        },
+        primitive: { topology: 'triangle-list' },
+        depthStencil: {
+          format: 'depth32float',
+          depthWriteEnabled: true,
+          depthCompare: 'less',
+        },
+        multisample: { count: 1 },
+      });
+    } catch (error) {
+      s.lastError = 'createRenderPipeline failed: ' + String(error && error.message ? error.message : error);
+      return 0;
+    }
+    s.device.popErrorScope().then(function(error) {
+      if (error) {
+        s.deviceErrors++;
+        s.lastError = 'pipeline validation error: ' + String(error.message);
+      }
+    });
+    return id;
+  },
+
+  BE_WGPU_DestroyDepth: function(depthId) {
+    var depth = BE_WGPU.depths[depthId];
+    if (depth) { depth.destroy(); delete BE_WGPU.depths[depthId]; }
+  },
+
+  BE_WGPU_DestroyBuffer: function(bufferId) {
+    var buffer = BE_WGPU.buffers[bufferId];
+    if (buffer) { buffer.destroy(); delete BE_WGPU.buffers[bufferId]; }
+  },
+
+  BE_WGPU_DestroyShaderModule: function(shaderModuleId) {
+    var module = BE_WGPU.shaders[shaderModuleId];
+    if (module) { module.destroy(); delete BE_WGPU.shaders[shaderModuleId]; }
+  },
+
+  BE_WGPU_DestroyPipeline: function(pipelineId) {
+    var pipeline = BE_WGPU.pipelines[pipelineId];
+    if (pipeline) { delete BE_WGPU.pipelines[pipelineId]; }
+  },
+
+  BE_WGPU_CreateDepth: function(width, height) {
+    var s = BE_WGPU;
+    if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateDepth: device not ready'; return 0; }
+    var id = s.nextId++;
+    try {
+      s.depths[id] = s.device.createTexture({
+        size: [width, height],
+        format: 'depth32float',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+    } catch (error) {
+      s.lastError = 'createTexture(depth) failed: ' + String(error && error.message ? error.message : error);
+      return 0;
+    }
+    return id;
+  },
+
+  BE_WGPU_SetUniformBuffer: function(bufferId) {
+    var s = BE_WGPU;
+    if (s.ready !== 1) { s.lastError = 'BE_WGPU_SetUniformBuffer: device not ready'; return; }
+    var buffer = s.buffers[bufferId];
+    if (!buffer) { s.lastError = 'BE_WGPU_SetUniformBuffer: invalid buffer'; return; }
+    s.uniformBufferId = bufferId;
+    s.bindGroup = s.device.createBindGroup({
+      layout: s.device.createBindGroupLayout({
+        entries: [{
+          binding: 0,
+          visibility: GPUShaderStage.VERTEX,
+          buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 64 },
+        }],
+      }),
+      entries: [{ binding: 0, resource: { buffer: buffer, offset: 0, size: 64 } }],
+    });
+  },
+
+  BE_WGPU_BeginFrame: function(clearColorPtr, depthId, width, height) {
+    var s = BE_WGPU;
+    if (s.ready !== 1) { s.lastError = 'BE_WGPU_BeginFrame: device not ready'; return; }
+    var depth = s.depths[depthId];
+    if (!depth) { s.lastError = 'BE_WGPU_BeginFrame: invalid depth texture'; return; }
+    var r = HEAPF32[clearColorPtr >> 2];
+    var g = HEAPF32[(clearColorPtr >> 2) + 1];
+    var b = HEAPF32[(clearColorPtr >> 2) + 2];
+    var a = HEAPF32[(clearColorPtr >> 2) + 3];
+    s.encoder = s.device.createCommandEncoder();
+    s.pass = s.encoder.beginRenderPass({
+      colorAttachments: [{
+        view: s.context.getCurrentTexture().createView(),
+        clearValue: { r: r, g: g, b: b, a: a },
+        loadOp: 'clear',
+        storeOp: 'store',
+      }],
+      depthStencilAttachment: {
+        view: depth.createView(),
+        depthClearValue: 1.0,
+        depthLoadOp: 'clear',
+        depthStoreOp: 'store',
+      },
+    });
+    s.drawIndex = 0;
+  },
+
+  BE_WGPU_SetPipeline: function(pipelineId) {
+    var s = BE_WGPU;
+    var pipeline = s.pipelines[pipelineId];
+    if (!s.pass || !pipeline) { s.lastError = 'BE_WGPU_SetPipeline: invalid pass or pipeline'; return; }
+    s.pass.setPipeline(pipeline);
+    s.currentPipeline = pipeline;
+    if (s.bindGroup) s.pass.setBindGroup(0, s.bindGroup, [0]);
+  },
+
+  BE_WGPU_SetVertexBuffer: function(bufferId) {
+    var s = BE_WGPU;
+    var buffer = s.buffers[bufferId];
+    if (!s.pass || !buffer) { s.lastError = 'BE_WGPU_SetVertexBuffer: invalid pass or buffer'; return; }
+    s.pass.setVertexBuffer(0, buffer);
+  },
+
+  BE_WGPU_SetIndexBuffer: function(bufferId) {
+    var s = BE_WGPU;
+    var buffer = s.buffers[bufferId];
+    if (!s.pass || !buffer) { s.lastError = 'BE_WGPU_SetIndexBuffer: invalid pass or buffer'; return; }
+    s.pass.setIndexBuffer(buffer, 'uint32');
+  },
+
+  BE_WGPU_DrawIndexed: function(indexCount) {
+    var s = BE_WGPU;
+    if (!s.pass) { s.lastError = 'BE_WGPU_DrawIndexed: no render pass'; return; }
+    if (s.bindGroup) {
+      // One 256-byte-aligned uniform slot per draw (WebGPU dynamic-offset
+      // alignment); the device wrote the blocks before submit.
+      s.pass.setBindGroup(0, s.bindGroup, [s.drawIndex * 256]);
+    }
+    s.pass.drawIndexed(indexCount);
+    s.drawIndex++;
+  },
+
+  BE_WGPU_EndFrame: function() {
+    var s = BE_WGPU;
+    if (!s.pass) { s.lastError = 'BE_WGPU_EndFrame: no render pass'; return; }
+    s.pass.end();
+    s.pass = null;
+  },
+
+  BE_WGPU_Submit: function() {
+    var s = BE_WGPU;
+    if (!s.encoder) { s.lastError = 'BE_WGPU_Submit: no command encoder'; return 0; }
+    if (s.snapshot) {
+      s.encoder.copyTextureToTexture(
+        { texture: s.context.getCurrentTexture() },
+        { texture: s.snapshot },
+        [s.snapshotW, s.snapshotH, 1]);
+    }
+    s.device.queue.submit([s.encoder.finish()]);
+    s.encoder = null;
+    s.submits++;
+    // Real async completion: resolved count drives fence semantics and the
+    // device-side deferred-destroy policy (no glFinish-style host stall).
+    s.device.queue.onSubmittedWorkDone().then(function() {
+      s.completed++;
+    });
+    return s.submits;
+  },
+
+  BE_WGPU_CompletedFrames: function() {
+    return BE_WGPU.completed;
+  },
+
+  BE_WGPU_RequestReadback: function(x, y) {
+    var s = BE_WGPU;
+    if (s.ready !== 1 || !s.context) { s.lastError = 'BE_WGPU_RequestReadback: context not configured'; return 0; }
+    if (s.readPending) { s.lastError = 'BE_WGPU_RequestReadback: readback already pending'; return 0; }
+    try {
+      if (!s.readBuf) {
+        s.readBuf = s.device.createBuffer({
+          size: 256, // one texel + bytesPerRow alignment
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        });
+      }
+      var encoder = s.device.createCommandEncoder();
+      encoder.copyTextureToBuffer(
+        { texture: s.snapshot, origin: { x: x, y: y } },
+        { buffer: s.readBuf, bytesPerRow: 256, rowsPerImage: 1 },
+        { width: 1, height: 1, depthOrArrayLayers: 1 });
+      s.device.queue.submit([encoder.finish()]);
+      s.readPending = true;
+      s.readResult = -1;
+      s.readBuf.mapAsync(GPUMapMode.READ).then(function() {
+        var data = new Uint8Array(s.readBuf.getMappedRange());
+        s.readResult = (data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3];
+        s.readBuf.unmap();
+        s.readPending = false;
+      }).catch(function(error) {
+        s.deviceErrors++;
+        s.lastError = 'readback mapAsync failed: ' + String(error && error.message ? error.message : error);
+        s.readResult = -2;
+        s.readPending = false;
+      });
+      return 1;
+    } catch (error) {
+      s.lastError = 'readback failed: ' + String(error && error.message ? error.message : error);
+      return 0;
+    }
+  },
+
+  BE_WGPU_ReadbackResult: function() {
+    var s = BE_WGPU;
+    if (s.readPending) return -1;
+    return s.readResult;
+  },
+
+});
+
+// Dependency note for emcc: the library uses HEAPU8/HEAPF32/UTF8ToString/
+// stringToUTF8/lengthBytesUTF8 and needs the canvas element from the DOM.

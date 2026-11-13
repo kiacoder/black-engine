@@ -63,6 +63,11 @@ public:
 
     RendererDiagnostics Diagnostics() const;
 
+    // Last initialization/render failure diagnostic (errors are data —
+    // contract: consumed by BlackEngine_Diagnose and the future MCP server).
+    // Empty when nothing has failed.
+    const std::string& LastError() const;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

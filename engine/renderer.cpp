@@ -51,6 +51,7 @@ struct Renderer::Impl {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::string adapterName = "Unknown adapter";
+    mutable std::string lastError; // written by const Fail (errors are data)
     bool initialized = false;
 
     // Canonical engine shading sources, one per backend-ingested language
@@ -141,11 +142,36 @@ void main() {
     outColor = vec4(fragColor, 1.0);
 }
 )";
+    // WebGPU (WGSL) dialect — v1 Modern tier. WASM target only. One module
+    // serves both stages (VSMain/FSMain): the vertex and pixel entries carry
+    // the same text, and the WebGPU backend enforces that. The matrix/column-
+    // major derivation matches the std140 GL rows.
+    static constexpr char kWgslModule[] = R"(struct Transform {
+    worldViewProjection : mat4x4<f32>,
+}
+@group(0) @binding(0) var<uniform> transform : Transform;
+struct VertexOutput {
+    @builtin(position) position : vec4<f32>,
+    @location(0) color : vec3<f32>,
+}
+@vertex
+fn VSMain(@location(0) position : vec3<f32>, @location(1) color : vec3<f32>) -> VertexOutput {
+    var output : VertexOutput;
+    output.position = transform.worldViewProjection * vec4<f32>(position, 1.0);
+    output.color = color;
+    return output;
+}
+@fragment
+fn FSMain(@location(0) color : vec3<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(color, 1.0);
+}
+)";
     static constexpr ShaderSource kShaderSources[] = {
         {"hlsl", kHlslVertex, kHlslPixel},
         {"glsl", kGlslVertex, kGlslPixel},
         {"glsl-gl", kGlslOglVertex, kGlslOglPixel},
         {"glsl-es", kGlslEsVertex, kGlslEsPixel},
+        {"wgsl", kWgslModule, kWgslModule},
     };
 
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api) {
@@ -307,8 +333,9 @@ void main() {
     // Fatal failures show one dialog (app-facing UX); runtime errors return
     // false and the app stops rendering, exactly like the verified build.
     bool Fail(const std::string& message) const {
+        lastError = message; // errors are data (LastError), on every platform
 #if defined(BLACK_PLATFORM_WASM)
-        (void)message; // errors are data (LastError); no dialogs in the browser
+        // No dialogs in the browser; the host reads LastError().
 #else
         const int length = MultiByteToWideChar(CP_UTF8, 0, message.c_str(),
                                                static_cast<int>(message.size()), nullptr, 0);
@@ -336,6 +363,8 @@ bool Renderer::Resize(std::uint32_t width, std::uint32_t height) {
 }
 
 bool Renderer::Render(const Scene& scene) { return impl_->Render(scene); }
+
+const std::string& Renderer::LastError() const { return impl_->lastError; }
 
 void Renderer::SetView(const math::Mat4& view) noexcept { impl_->view = view; }
 

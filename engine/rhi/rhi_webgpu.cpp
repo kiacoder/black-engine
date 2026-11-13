@@ -1,0 +1,473 @@
+// Black Engine RHI — WebGPU backend (backend #5, WASM-only target).
+//
+// Article Zero: the browser platform surface is the FIRST-PARTY C ABI
+// (rhi_webgpu_abi.h) implemented by tools/browser/webgpu_shim.js on
+// navigator.gpu. The emdawnwebgpu Emscripten port is forbidden by the hosting
+// contract (§4.2 — it downloads Dawn-derived third-party runtime); this
+// backend touches no third-party code.
+//
+// v1 scope (honest, Modern tier): indexed triangles + present, plus the
+// tier's compute/offscreen potential — none of which the current renderer
+// drives. No indirect draw (refused in the shim), no timeline fences (Tier 4
+// feature): fence completion is the shim's queue.onSubmittedWorkDone counter,
+// a real async emulation — stronger than WebGL's glFinish, never blocking.
+// Destroyed resources are retired fence-tagged device-side and released only
+// when completion provably passes their tag (same discipline as
+// engine/deferred_retirement.h, implemented against the async counter).
+//
+// Push constants: the contract's single 64-byte block per draw is realized as
+// one engine-owned uniform buffer with 256-byte-aligned dynamic offsets —
+// WebGPU's dynamic-offset alignment. Blocks accumulate device-side during
+// encoding and are written with queue.writeBuffer before submit (ordered).
+
+#include "rhi_webgpu.h"
+
+#include "rhi_webgpu_abi.h"
+#include "rhi_capabilities.h"
+
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace black::rhi {
+namespace {
+
+// Canonical v1 WebGPU/WGSL module. MUST stay byte-identical to the "wgsl"
+// entries in Renderer::Impl::kShaderSources (engine/renderer.cpp). Both
+// stages live in one module (VSMain/FSMain) — WGSL pipelines bind one module.
+// The engine uploads a row-major 64-byte WVP block; uniform storage reads it
+// column-major, i.e. transposed — exactly like the std140 GL rows — so
+// `M * v` reproduces the engine's row-vector semantics.
+constexpr char kCanonicalWgsl[] = R"(struct Transform {
+    worldViewProjection : mat4x4<f32>,
+}
+@group(0) @binding(0) var<uniform> transform : Transform;
+struct VertexOutput {
+    @builtin(position) position : vec4<f32>,
+    @location(0) color : vec3<f32>,
+}
+@vertex
+fn VSMain(@location(0) position : vec3<f32>, @location(1) color : vec3<f32>) -> VertexOutput {
+    var output : VertexOutput;
+    output.position = transform.worldViewProjection * vec4<f32>(position, 1.0);
+    output.color = color;
+    return output;
+}
+@fragment
+fn FSMain(@location(0) color : vec3<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(color, 1.0);
+}
+)";
+
+// Generation-checked slot storage (index 0 = null handle) — same pattern as
+// the shipped backends (contract §3.1 tracks graduating this shared type).
+template <typename T>
+class SlotTable {
+public:
+    Handle Add(T&& value) {
+        std::uint32_t slotIndex;
+        if (!freeList_.empty()) {
+            slotIndex = freeList_.back();
+            freeList_.pop_back();
+        } else {
+            slotIndex = static_cast<std::uint32_t>(slots_.size());
+            slots_.emplace_back();
+        }
+        Slot& slot = slots_[slotIndex];
+        slot.value = std::move(value);
+        slot.occupied = true;
+        return Handle{slotIndex + 1, slot.generation};
+    }
+
+    T* Get(Handle handle) {
+        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
+        Slot& slot = slots_[handle.index - 1];
+        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
+        return &slot.value;
+    }
+
+    bool Take(Handle handle, T& out) {
+        T* value = Get(handle);
+        if (!value) return false;
+        out = std::move(*value);
+        Slot& slot = slots_[handle.index - 1];
+        slot.occupied = false;
+        slot.value = T{};
+        ++slot.generation;
+        freeList_.push_back(handle.index - 1);
+        return true;
+    }
+
+private:
+    struct Slot {
+        T value{};
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+    std::vector<Slot> slots_;
+    std::vector<std::uint32_t> freeList_;
+};
+
+// Uniform-buffer budget: 256-byte-aligned slots per frame (WebGPU dynamic
+// offset alignment). Exceeding it is an honest error, not silent clipping.
+constexpr std::uint32_t kPushSlotBytes = 256;
+constexpr std::uint32_t kMaxDrawsPerFrame = 16;
+constexpr std::uint32_t kUniformBufferBytes = kPushSlotBytes * kMaxDrawsPerFrame;
+
+class WebGPUDevice final : public IDevice {
+public:
+    ~WebGPUDevice() override {
+        // Shutdown policy: release everything whose fence provably completed;
+        // leave the rest alive — the browser page teardown reclaims them (the
+        // device must not destroy GPU objects still referenced by submitted
+        // work, and a synchronous wait is impossible on the main thread).
+        FlushCompletedDestroys();
+    }
+
+    bool Initialize(const DeviceDesc& desc) {
+        width_ = desc.surfaceWidth;
+        height_ = desc.surfaceHeight;
+        if (BE_WGPU_Ready() != 1) {
+            CopyShimError();
+            if (lastError_.empty()) lastError_ = "WebGPU device not ready (startup pending or failed)";
+            return false;
+        }
+        initialized_ = true;
+        // Engine-owned uniform buffer for the 64-byte push-constant blocks
+        // (one 256-byte-aligned slot per draw, dynamic offsets).
+        BufferDesc uniformDesc;
+        uniformDesc.sizeBytes = kUniformBufferBytes;
+        uniformDesc.usage = static_cast<std::uint16_t>(BufferUsage::Uniform) |
+                            static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+        uniformDesc.residency = MemoryResidency::HostVisible;
+        const BufferHandle uniform = CreateBuffer(uniformDesc);
+        if (!uniform) {
+            initialized_ = false;
+            return false;
+        }
+        const BufferEntry* uniformEntry = buffers_.Get(uniform);
+        uniformShimId_ = uniformEntry->shimId;
+        BE_WGPU_SetUniformBuffer(static_cast<int>(uniformShimId_));
+        return true;
+    }
+
+    // --- IDevice: identity ---------------------------------------------------
+    black::rhi::Api Api() const noexcept override { return Api::WebGPU; }
+    std::string_view BackendName() const noexcept override { return "WebGPU"; }
+    Tier CapabilityTier() const noexcept override { return Tier::Modern; }
+    std::string AdapterName() const override {
+        // navigator.gpu keeps adapter names private (fingerprinting); the
+        // honest diagnostic is the platform, not a made-up GPU string.
+        return std::string("WebGPU (browser adapter name withheld by platform)");
+    }
+    std::string_view ShaderLanguage() const noexcept override { return "wgsl"; }
+    std::string LastError() const override { return lastError_; }
+
+    // --- IDevice: swap chain -------------------------------------------------
+    SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        width_ = desc.surfaceWidth;
+        height_ = desc.surfaceHeight;
+        if (!BE_WGPU_Configure(static_cast<int>(width_), static_cast<int>(height_))) {
+            CopyShimError();
+            return Handle{};
+        }
+        return SwapChainHandle(Handle{1, 1}); // the configured canvas IS the surface
+    }
+
+    bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
+        width_ = width;
+        height_ = height;
+        // Canvas size is owned by the harness; the context auto-resizes.
+        return true;
+    }
+
+    // --- IDevice: resources --------------------------------------------------
+    BufferHandle CreateBuffer(const BufferDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
+        const int flags = static_cast<int>(desc.usage);
+        const int id = BE_WGPU_CreateBuffer(static_cast<int>(desc.sizeBytes), flags);
+        if (!id) {
+            CopyShimError();
+            return Handle{};
+        }
+        if (desc.initialData) {
+            BE_WGPU_WriteBuffer(id, static_cast<int>(reinterpret_cast<std::uintptr_t>(desc.initialData)),
+                                static_cast<int>(desc.sizeBytes));
+        }
+        return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id)});
+    }
+
+    TextureHandle CreateTexture(const TextureDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (!(desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)))
+            return FailHandle("CreateTexture: only DepthStencil supported in v1");
+        if (desc.format != TextureFormat::Depth32_Float)
+            return FailHandle("CreateTexture: only Depth32_Float supported in v1");
+        const int id = BE_WGPU_CreateDepth(static_cast<int>(desc.width), static_cast<int>(desc.height));
+        if (!id) {
+            CopyShimError();
+            return Handle{};
+        }
+        return textures_.Add(TextureEntry{static_cast<std::uint32_t>(id)});
+    }
+
+    ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
+                              const char* entryPoint, const char* stageTarget) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        (void)entryPoint; (void)stageTarget; (void)stage;
+        if (!source || !sourceSize) return FailHandle("CreateShader: missing source");
+        const char* text = static_cast<const char*>(source);
+        const std::uint64_t length = std::strlen(text);
+        if (length != sourceSize && length + 1 != sourceSize)
+            return FailHandle("CreateShader: source size mismatch");
+        if (length != std::strlen(kCanonicalWgsl) || std::memcmp(text, kCanonicalWgsl, length) != 0) {
+            lastError_ = "CreateShader: source is not the canonical WebGPU WGSL v1 module";
+            return Handle{};
+        }
+        const int id = BE_WGPU_CreateShaderModule(static_cast<int>(reinterpret_cast<std::uintptr_t>(text)));
+        if (!id) {
+            CopyShimError();
+            return Handle{};
+        }
+        // WGSL compilation is asynchronous in WebGPU: the module handle is
+        // live, but errors surface via the device-error path and the harness
+        // verification (contract §9 — sources are drafts until validated).
+        return shaders_.Add(ShaderEntry{static_cast<std::uint32_t>(id)});
+    }
+
+    PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
+        const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
+        if (!vertex || !pixel) return FailHandle("CreatePipeline: invalid shader handles");
+        // v1: one WGSL module serves both stages (enforced at CreateShader).
+        const int id = BE_WGPU_CreatePipeline(static_cast<int>(vertex->shimId));
+        if (!id) {
+            CopyShimError();
+            return Handle{};
+        }
+        return pipelines_.Add(PipelineEntry{static_cast<std::uint32_t>(id)});
+    }
+
+    // Fence-tagged deferred destruction: the GPU object is released only when
+    // the shim's completion counter passes the tag of the frame that last
+    // referenced it (no host blocking — WebGPU's async retirement).
+    void Destroy(BufferHandle handle) override {
+        BufferEntry entry;
+        if (buffers_.Take(handle, entry)) pendingDestroys_.push_back({Kind::Buffer, entry.shimId, submittedFrames_});
+        FlushCompletedDestroys();
+    }
+    void Destroy(TextureHandle handle) override {
+        TextureEntry entry;
+        if (textures_.Take(handle, entry)) pendingDestroys_.push_back({Kind::Depth, entry.shimId, submittedFrames_});
+        FlushCompletedDestroys();
+    }
+    void Destroy(ShaderHandle handle) override {
+        ShaderEntry entry;
+        if (shaders_.Take(handle, entry)) pendingDestroys_.push_back({Kind::Shader, entry.shimId, submittedFrames_});
+        FlushCompletedDestroys();
+    }
+    void Destroy(PipelineHandle handle) override {
+        PipelineEntry entry;
+        if (pipelines_.Take(handle, entry)) pendingDestroys_.push_back({Kind::Pipeline, entry.shimId, submittedFrames_});
+        FlushCompletedDestroys();
+    }
+
+    // --- IDevice: command encoding ------------------------------------------
+    CommandListHandle BeginCommandList() override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
+        encoderOpen_ = true;
+        pushStaging_.clear();
+        return CommandListHandle(Handle{1, 1});
+    }
+
+    bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
+                         const float clearColor[4]) override {
+        if (!ValidCommandList(handle) || target != SwapChainHandle(Handle{1, 1}) || !depth)
+            return FailText("BeginRenderPass: invalid command list or targets");
+        const TextureEntry* depthEntry = textures_.Get(depth);
+        if (!depthEntry) return FailText("BeginRenderPass: invalid depth texture");
+        const int depthId = static_cast<int>(depthEntry->shimId);
+        BE_WGPU_BeginFrame(reinterpret_cast<int>(clearColor), depthId,
+                           static_cast<int>(width_), static_cast<int>(height_));
+        return true;
+    }
+
+    void SetViewport(CommandListHandle handle, std::uint32_t width, std::uint32_t height) override {
+        if (!ValidCommandList(handle)) return;
+        // WebGPU renders to the full attachment; the harness sizes the canvas.
+        (void)width; (void)height;
+    }
+
+    void SetPipeline(CommandListHandle handle, PipelineHandle pipelineHandle) override {
+        if (!ValidCommandList(handle)) return;
+        const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
+        if (!entry) { lastError_ = "SetPipeline: invalid pipeline"; return; }
+        BE_WGPU_SetPipeline(static_cast<int>(entry->shimId));
+    }
+
+    void SetPushConstants(CommandListHandle handle, const void* data, std::uint32_t byteSize) override {
+        if (!ValidCommandList(handle)) return;
+        if (!data || byteSize != 64) { lastError_ = "SetPushConstants: expected 64 bytes"; return; }
+        if (pushStaging_.size() >= kUniformBufferBytes) {
+            lastError_ = "SetPushConstants: uniform slots exhausted for this frame";
+            return;
+        }
+        // One 256-byte-aligned slot per draw (WebGPU dynamic-offset alignment);
+        // the draw consumes the next slot in submission order.
+        const auto* bytes = static_cast<const std::uint8_t*>(data);
+        pushStaging_.insert(pushStaging_.end(), bytes, bytes + byteSize);
+        pushStaging_.resize(((pushStaging_.size() + kPushSlotBytes - 1) / kPushSlotBytes) * kPushSlotBytes);
+    }
+
+    void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
+        if (!ValidCommandList(handle)) return;
+        if (stride != sizeof(float) * 6) { lastError_ = "BindVertexBuffer: fixed 24-byte layout expected"; return; }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindVertexBuffer: invalid handle"; return; }
+        BE_WGPU_SetVertexBuffer(static_cast<int>(entry->shimId));
+    }
+
+    void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
+        if (!ValidCommandList(handle)) return;
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindIndexBuffer: invalid handle"; return; }
+        BE_WGPU_SetIndexBuffer(static_cast<int>(entry->shimId));
+    }
+
+    void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
+        if (!ValidCommandList(handle)) return;
+        BE_WGPU_DrawIndexed(static_cast<int>(indexCount));
+    }
+
+    void EndRenderPass(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) return;
+        BE_WGPU_EndFrame();
+    }
+
+    void EndCommandList(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) return;
+        encoderOpen_ = false;
+    }
+
+    // --- IDevice: submission & synchronization -------------------------------
+    std::uint64_t Submit(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
+        if (!pushStaging_.empty()) {
+            BE_WGPU_WriteBuffer(uniformShimId_, static_cast<int>(reinterpret_cast<std::uintptr_t>(pushStaging_.data())),
+                                static_cast<int>(pushStaging_.size()));
+        }
+        const int ordinal = BE_WGPU_Submit();
+        if (!ordinal) {
+            CopyShimError();
+            return 0;
+        }
+        ++submittedFrames_;
+        FlushCompletedDestroys();
+        return submittedFrames_;
+    }
+
+    std::uint64_t Signal() override { return ++submittedFrames_; }
+
+    std::uint64_t CompletedValue() const override {
+        // Real async completion: the shim's onSubmittedWorkDone counter, read
+        // through a const-cast because completion advances from JS callbacks.
+        return const_cast<WebGPUDevice*>(this)->ReadCompleted();
+    }
+
+    bool WaitForValue(std::uint64_t fenceValue) override {
+        // Honest emulation (Modern tier does not claim timeline fences): the
+        // WebGPU main thread cannot block on a promise. Report current
+        // completion; callers poll — the engine's retirement sweeps already do.
+        FlushCompletedDestroys();
+        if (ReadCompleted() >= fenceValue) return true;
+        lastError_ = "WaitForValue: synchronous host wait unavailable on the WebGPU main thread; poll CompletedValue instead";
+        return false;
+    }
+
+    // --- IDevice: presentation ----------------------------------------------
+    bool Present(SwapChainHandle handle) override {
+        if (handle != SwapChainHandle(Handle{1, 1})) return FailText("Present: invalid swap chain");
+        // The browser presents the configured canvas after the JS task ends.
+        return true;
+    }
+
+private:
+    enum class Kind { Buffer, Depth, Shader, Pipeline };
+    struct PendingDestroy { Kind kind; std::uint32_t shimId; std::uint64_t fenceTag; };
+
+    struct BufferEntry { std::uint32_t shimId = 0; };
+    struct TextureEntry { std::uint32_t shimId = 0; };
+    struct ShaderEntry { std::uint32_t shimId = 0; };
+    struct PipelineEntry { std::uint32_t shimId = 0; };
+
+    bool ValidCommandList(CommandListHandle handle) const {
+        return initialized_ && handle == CommandListHandle(Handle{1, 1});
+    }
+    bool FailText(const char* text) { lastError_ = text; return false; }
+    Handle FailHandle(const char* text) { lastError_ = text; return Handle{}; }
+
+    void CopyShimError() {
+        char buffer[512]{};
+        const int written = BE_WGPU_CopyLastError(buffer, sizeof(buffer));
+        if (written > 0) lastError_ = std::string(buffer, static_cast<std::size_t>(written - 1));
+    }
+
+    std::uint64_t ReadCompleted() {
+        const int completed = BE_WGPU_CompletedFrames();
+        return submittedFrames_ < static_cast<std::uint64_t>(completed)
+                   ? submittedFrames_ // defensive: never claim beyond submitted
+                   : static_cast<std::uint64_t>(completed);
+    }
+
+    void FlushCompletedDestroys() {
+        const std::uint64_t completed = ReadCompleted();
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < pendingDestroys_.size(); ++i) {
+            const PendingDestroy& item = pendingDestroys_[i];
+            if (item.fenceTag > completed) {
+                pendingDestroys_[kept++] = item;
+                continue;
+            }
+            switch (item.kind) {
+            case Kind::Buffer: BE_WGPU_DestroyBuffer(static_cast<int>(item.shimId)); break;
+            case Kind::Depth: BE_WGPU_DestroyDepth(static_cast<int>(item.shimId)); break;
+            case Kind::Shader: BE_WGPU_DestroyShaderModule(static_cast<int>(item.shimId)); break;
+            case Kind::Pipeline: BE_WGPU_DestroyPipeline(static_cast<int>(item.shimId)); break;
+            }
+        }
+        pendingDestroys_.resize(kept);
+    }
+
+    std::uint32_t width_ = 0;
+    std::uint32_t height_ = 0;
+    bool initialized_ = false;
+    bool encoderOpen_ = false;
+    std::uint32_t uniformShimId_ = 0;
+    std::uint64_t submittedFrames_ = 0;
+    friend std::unique_ptr<IDevice> CreateWebGPUDevice(const DeviceDesc&, std::string&);
+    std::vector<std::uint8_t> pushStaging_;
+    std::vector<PendingDestroy> pendingDestroys_;
+    std::string lastError_;
+
+    SlotTable<BufferEntry> buffers_;
+    SlotTable<TextureEntry> textures_;
+    SlotTable<ShaderEntry> shaders_;
+    SlotTable<PipelineEntry> pipelines_;
+};
+
+} // namespace
+
+std::unique_ptr<IDevice> CreateWebGPUDevice(const DeviceDesc& desc, std::string& outError) {
+    auto device = std::make_unique<WebGPUDevice>();
+    if (!device->Initialize(desc)) {
+        outError = device->LastError();
+        return nullptr;
+    }
+    return device;
+}
+
+} // namespace black::rhi

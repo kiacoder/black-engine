@@ -3,7 +3,10 @@
 // The Win32 wWinMain cannot compile to WASM, so this flat C ABI is the host
 // contract between the browser harness and the engine. It owns the same
 // Scene/Camera/Renderer stack as the native demo and renders through the
-// WebGL backend of the RHI. No third-party runtime code.
+// browser backend of the RHI selected at build time:
+//   - BLACK_RHI_WEBGL_ONLY  → WebGL 2.0  (backend #4)
+//   - BLACK_RHI_WEBGPU_ONLY → WebGPU     (backend #5, first-party C ABI shim)
+// No third-party runtime code.
 
 #include "black_math.h"
 #include "camera.h"
@@ -11,14 +14,21 @@
 #include "renderer.h"
 #include "scene.h"
 
+#if defined(BLACK_RHI_WEBGPU_ONLY)
+#include "rhi/rhi_webgpu_abi.h"
+#else
 #include <GLES3/gl3.h>
-#include <emscripten.h>
 #include <emscripten/html5_webgl.h>
+#endif
+
+#include <emscripten.h>
 
 #include <algorithm>
+#include <string>
 #include <cstdio>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 namespace {
 
@@ -26,12 +36,25 @@ black::Scene gScene;
 black::Camera gCamera;
 std::unique_ptr<black::Renderer> gRenderer;
 black::EntityHandle gMovableCube;
+#if !defined(BLACK_RHI_WEBGPU_ONLY)
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gContext = 0;
+#endif
 std::uint32_t gWidth = 0;
 std::uint32_t gHeight = 0;
 std::uint32_t gFrames = 0;
 bool gKeys[256]{};
 char gStatus[256]{};
+char gLastError[512]{};
+#if defined(BLACK_RHI_WEBGPU_ONLY)
+bool gReadbackRequested = false;
+#endif
+
+constexpr const char* kBackendName =
+#if defined(BLACK_RHI_WEBGPU_ONLY)
+    "WebGPU";
+#else
+    "WebGL 2.0";
+#endif
 
 void UpdateProjection() {
     if (!gRenderer || !gHeight) return;
@@ -67,13 +90,30 @@ bool CreateSampleScene() {
 
 extern "C" {
 
-// Host contract (see tools/browser/harness.html):
+// Host contract (see tools/browser/harness.html / harness_webgpu.html):
 //   BE_Init(w,h), BE_Frame(dt), BE_Resize(w,h), BE_Key(code,down),
-//   BE_Look(dx,dy), BE_Status(), BE_ReadPixel(x,y), BE_BackendName().
+//   BE_Look(dx,dy), BE_Status(), BE_ReadPixel(x,y), BE_BackendName(),
+//   plus one backend-error hook (BE_GlError on WebGL, BE_DeviceError on
+//   WebGPU). WebGPU builds additionally expose BE_WGPU_Startup (shim).
 
 EMSCRIPTEN_KEEPALIVE int BE_Init(int width, int height) {
     gWidth = static_cast<std::uint32_t>(width);
     gHeight = static_cast<std::uint32_t>(height);
+#if defined(BLACK_RHI_WEBGPU_ONLY)
+    // The harness awaits BE_WGPU_Startup() (adapter/device acquisition)
+    // before calling here; this is the defensive path for early callers.
+    if (BE_WGPU_Ready() != 1) {
+        std::snprintf(gStatus, sizeof(gStatus), "WebGPU device not ready (%s)",
+                      BE_WGPU_Ready() == 0 ? "startup pending" : "startup failed");
+        return 0;
+    }
+    gRenderer = std::make_unique<black::Renderer>();
+    if (!gRenderer->Initialize(nullptr, gWidth, gHeight, black::rhi::Api::WebGPU)) {
+        std::snprintf(gStatus, sizeof(gStatus), "WebGPU init failed: %s [deviceErrors=%u]",
+                      gRenderer->LastError().c_str(), BE_WGPU_DeviceErrorCount());
+        return 0;
+    }
+#else
     // Emscripten 7 no longer creates a GL context automatically. Create the
     // WebGL2 context first-party; preserveDrawingBuffer allows the harness's
     // pixel readback assertion to run in a later frame.
@@ -99,13 +139,14 @@ EMSCRIPTEN_KEEPALIVE int BE_Init(int width, int height) {
         std::snprintf(gStatus, sizeof(gStatus), "WebGL init failed");
         return 0;
     }
+#endif
     UpdateProjection();
     gRenderer->SetView(gCamera.View());
     if (!CreateSampleScene()) {
         std::snprintf(gStatus, sizeof(gStatus), "sample scene rejected");
         return 0;
     }
-    std::snprintf(gStatus, sizeof(gStatus), "Black Engine [WebGL 2.0] | %ux%u | initializing", gWidth, gHeight);
+    std::snprintf(gStatus, sizeof(gStatus), "Black Engine [%s] | %ux%u | initializing", kBackendName, gWidth, gHeight);
     return 1;
 }
 
@@ -147,17 +188,44 @@ EMSCRIPTEN_KEEPALIVE void BE_Frame(double dtSeconds) {
     }
     ++gFrames;
     const auto diagnostics = gRenderer->Diagnostics();
-    std::snprintf(gStatus, sizeof(gStatus), "Black Engine [WebGL 2.0] | %ux%u | %u frames rendered",
-                  diagnostics.width, diagnostics.height, gFrames);
+    std::snprintf(gStatus, sizeof(gStatus), "Black Engine [%s] | %ux%u | %u frames rendered",
+                  kBackendName, diagnostics.width, diagnostics.height, gFrames);
 }
 
 EMSCRIPTEN_KEEPALIVE const char* BE_Status() { return gStatus; }
 
-EMSCRIPTEN_KEEPALIVE const char* BE_BackendName() { return "WebGL 2.0"; }
+// Last renderer failure diagnostic (errors are data). Empty when nothing has
+// failed; populated by the renderer's own LastError contract.
+EMSCRIPTEN_KEEPALIVE const char* BE_LastError() {
+    if (gRenderer) {
+        const std::string& error = gRenderer->LastError();
+        if (!error.empty()) std::snprintf(gLastError, sizeof(gLastError), "%s", error.c_str());
+    }
+    return gLastError;
+}
 
-// Verification hook: reads one pixel from the default framebuffer. Called by
-// the harness in the SAME JS task as BE_Frame (before browser compositing).
-// Returns 0xRRGGBBAA as an int32 (signedness irrelevant for the harness).
+EMSCRIPTEN_KEEPALIVE const char* BE_BackendName() { return kBackendName; }
+
+#if defined(BLACK_RHI_WEBGPU_ONLY)
+
+// WebGPU verification hooks. Pixel readback is asynchronous (copyTextureToBuffer
+// + mapAsync): the first BE_ReadPixel call starts the copy, subsequent calls
+// poll — -1 = pending, -2 = failed, otherwise 0xRRGGBBAA.
+EMSCRIPTEN_KEEPALIVE int BE_DeviceError() { return BE_WGPU_DeviceErrorCount(); }
+
+EMSCRIPTEN_KEEPALIVE int BE_ReadPixel(int x, int y) {
+    if (!gReadbackRequested) {
+        gReadbackRequested = true;
+        if (!BE_WGPU_RequestReadback(x, y)) return -2;
+        return -1;
+    }
+    return BE_WGPU_ReadbackResult();
+}
+
+#else
+
+// WebGL verification hooks (synchronous glReadPixels on the default
+// framebuffer, called by the harness in the SAME JS task as BE_Frame).
 EMSCRIPTEN_KEEPALIVE int BE_GlError() { return static_cast<int>(glGetError()); }
 
 EMSCRIPTEN_KEEPALIVE int BE_ReadPixel(int x, int y) {
@@ -166,5 +234,7 @@ EMSCRIPTEN_KEEPALIVE int BE_ReadPixel(int x, int y) {
     return (static_cast<int>(pixel[0]) << 24) | (static_cast<int>(pixel[1]) << 16) |
            (static_cast<int>(pixel[2]) << 8) | static_cast<int>(pixel[3]);
 }
+
+#endif
 
 } // extern "C"
