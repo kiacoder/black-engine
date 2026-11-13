@@ -115,12 +115,12 @@ Rule: this table is a living document. Every spike that answers a question updat
 
 | Priority | Family | Purpose |
 |:---:|:---|:---|
-| 1 | **Direct3D** | Windows (founding backend) |
-| 2 | **Vulkan** | Windows, Linux, Android |
-| 3 | **OpenGL** | Older desktop hardware |
-| 4 | **OpenGL ES** | Older mobile hardware |
-| 5 | **WebGPU** | Browser deployment |
-| 6 | **WebGL** | Browser deployment (legacy) |
+| 1 | **Direct3D** | Windows (founding backend) — ✅ migrated, user-verified |
+| 2 | **Vulkan** | Windows, Linux, Android — ✅ migrated, headless-verified |
+| 3 | **OpenGL** | Older desktop hardware — ✅ migrated, headless-verified |
+| 4 | **OpenGL ES** | Older mobile hardware — unmigrated |
+| 5 | **WebGPU** | Browser deployment — unmigrated |
+| 6 | **WebGL** | Browser deployment (legacy) — registered, unmigrated |
 
 **The RHI contract is FROZEN (2026-11-13)** — see [`RHI_CONTRACT.md`](RHI_CONTRACT.md) and `engine/rhi/`. Capability tiers are normative and CPU-tested: D3D12/Vulkan 1.2+ reach Crown (Black-Mesh/Black-Horizon prerequisites); D3D11/GL 4.x/GLES 3.2 run Advanced; WebGPU/D3D11.0/GL 3.x run Modern; D3D9/GLES 2.0 run the Minimal ancient tier with honestly reduced paths. Backends migrate one verified increment at a time behind the frozen contract — the verified D3D12 renderer re-homes first, then each family in priority order. Breadth never dilutes the contracts: every backend implements the same contract or documents its feature tier honestly (Refuse-don't-fake applies to backend capability tables).
 

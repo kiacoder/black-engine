@@ -73,11 +73,11 @@ A native D3D12 window rendering vertex-colored indexed cube meshes with **live s
 
 Sequenced deliberately, never accidentally broad:
 
-1. **D3D12** — founding backend, working today.
-2. **RHI contract (next structural task)** — extract a backend-agnostic RenderDevice/frame-graph contract *now, while the renderer is ~1,300 lines*, and re-home D3D12 as backend #1 behind it.
-3. **Vulkan** — backend #2; the cross-platform key (Linux, Steam Deck, the open-source homeland).
-4. **D3D11 fallback tier** — for machines whose drivers never received modern paths.
-5. **Ancient tier — D3D9/10** — the long-tail goal: potato-first taken to its logical extreme, so the engine runs on hardware everyone else abandoned. A separate legacy backend with its own honest feature tier, never allowed to constrain the modern backends' contracts.
+1. **D3D12** — founding backend, migrated and user-verified.
+2. **RHI contract — DONE (v1.3, frozen and CPU-tested)**: the backend-agnostic device/encoder/retirement contract, re-homing D3D12 as backend #1.
+3. **Vulkan 1.3 — migrated** (dynamic rendering, build-time GLSL→SPIR-V via glslc, headless-verified on hardware).
+4. **OpenGL 4.6 — migrated** (first-party WGL bootstrap, driver-compiled GLSL, headless-verified).
+5. **Still queued**: OpenGL ES, WebGPU, WebGL (registry entries with honest tiers; hosting decisions pending), D3D11 fallback tier, and the ancient D3D9/10 long-tail tier — potato-first taken to its logical extreme.
 
 Rule: each backend implements the same RHI contract or documents its feature tier honestly. Breadth never dilutes the contracts.
 
@@ -87,7 +87,7 @@ Rule: each backend implements the same RHI contract or documents its feature tie
 
 | Codename | Domain | Status |
 |:---|:---|:---|
-| **Black-Mesh (BM)** | Virtualized micro-mesh geometry, continuous cluster LOD — *our Nanite* | 🎯 Year 1 crown |
+| **Black-Mesh (BM)** | Virtualized micro-mesh geometry, continuous cluster LOD — *our Nanite* | 🎯 Year 1 crown (RHI Crown-tier prerequisites shipped) |
 | **Black-Horizon (BH)** | Dynamic real-time global illumination — *our Lumen* | Year 2 crown |
 | **Black-Upscale (BU)** | Native temporal upscaler (DLSS/FSR replacement, excluded by Article Zero) + universal upscaler substrate shared with BM's subpixel LOD hiding | Substrate Year 1, upscaler Year 2 |
 | **Black-Rupture (BR)** | Physics: stress-solver-first fracture, deterministic replay | Year 3 |

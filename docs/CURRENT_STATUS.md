@@ -1,33 +1,45 @@
 # Black Engine current status
 
-**Snapshot:** 2026-11-13. Detailed continuation context: [`HANDOFF-2026-11-13.md`](HANDOFF-2026-11-13.md).
+**Snapshot:** 2026-11-13 (evening, post multi-backend milestone). Continuation context: [`HANDOFF-2026-11-13.md`](HANDOFF-2026-11-13.md).
 
 ## Verified implementation
 
-- Windows C++23 / CMake prototype; D3D12 swap chain, depth target, inline OS-compiled shader.
-- First-party BlackMath, perspective camera and free-fly camera state.
-- CPU geometry validation, mesh ownership, generation-safe scene handles, scene revision tracking.
-- Scene mutations reconcile a renderer snapshot; M moves a cube and N adds/removes one.
-- **Live scene updates were visually verified by the user on 2026-11-13:** M/N behavior correct, no visible stutter or rendering error.
-- Scene reconciliation no longer performs a full GPU wait. Retired mesh buffers are held by a fence-tagged deferred retirement queue (`engine/deferred_retirement.h`, CPU-tested) and released once the fence proves submitted work no longer references them.
-- **Deferred-retirement build fully verified by the user on 2026-11-13:** M/N live scene updates, camera look, and movement all smooth (vertical Space/Ctrl lag was diagnosed as IME interference and fixed via IME detach + `GetAsyncKeyState` polling).
-- **Renderer extracted into `engine/renderer.h/.cpp` (pimpl):** the D3D12 renderer is no longer housed in `apps/engine/main.cpp`. The renderer owns all GPU state (device, swap chain, queue, fences, pipeline, mesh cache, retirement); the application owns the window, input, camera and the `black::Scene`, and hands it to `Renderer::Render(const Scene&)`. View/projection are application state passed via `SetView`/`SetProjection`. The public header stays free of `windows.h`.
-- **Per-process diagnostics in the title** (`engine/process_diagnostics.h/.cpp`): frames presented per second, GPU utilization + dedicated GPU memory from PDH counters filtered to the BE process id (never other apps), and private-commit RAM via `GetProcessMemoryInfo`. FPS is 0 when idle because rendering is dirty-gated.
-- **D3D12 re-home verified by the user on 2026-11-13:** the demo runs through the RHI contract (`IDevice`) — the renderer is backend-agnostic and the Direct3D 12 backend is backend #1.
-- **RHI contract frozen (2026-11-13, v1.1):** `engine/rhi/` + [`RHI_CONTRACT.md`](RHI_CONTRACT.md). Five backend families registered with honest capability tiers (Direct3D, Vulkan, OpenGL, OpenGL ES, WebGPU — Metal dropped by Director directive). Direct3D migrated; others report their absence honestly through the factory.
-- **OpenGL backend migrated (backend #3):** GL 4.6 core via first-party WGL bootstrap, driver-compiled GLSL, default-framebuffer rendering. Headless-verified: 30 frames on the RTX 4060. **WebGL added to the registry** (family 6, honest no-compute tiers).
-- Last build succeeded; last CTest report: **11/11 passed** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
+- Windows C++23 / CMake; CPU-tested engine layer (BlackMath, geometry validation, camera, scene with generation-checked handles, fence-tagged deferred retirement).
+- **RHI contract v1.3** ([`RHI_CONTRACT.md`](RHI_CONTRACT.md), `engine/rhi/`): six registered families, five capability tiers, version-to-tier mapping normative and CPU-tested; factory reports unmigrated families honestly.
+- **Three backends migrated behind the contract:**
+  - **Direct3D 12 (backend #1, priority 1)** — user-verified through the RHI path ("tested. working. amazing").
+  - **Vulkan (backend #2, priority 2)** — Vulkan 1.3 dynamic rendering, loader loaded dynamically, GLSL-to-SPIR-V via build-time glslc (DDC model). Headless-verified: 30 frames, hidden window, RTX 4060.
+  - **OpenGL (backend #3, priority 3)** — GL 4.6 core via first-party WGL bootstrap (3.3 fallback / legacy-1.1 floor reported honestly by tier), driver-compiled GLSL, default-framebuffer rendering. Headless-verified: 30 frames, RTX 4060.
+- **Registry:** six families — Direct3D, Vulkan, OpenGL, OpenGL ES (4), WebGPU (5), WebGL (6; 2.0 = Classic, no compute). Metal dropped by Director directive. OpenGL ES / WebGPU / WebGL report absence honestly (unmigrated).
+- Renderer (`black::Renderer`, pimpl) is backend-agnostic; the app selects the family at `Initialize` (default Direct3D); the demo honors `BLACK_ENGINE_BACKEND=vulkan|opengl`.
+- Per-process diagnostics in the title: backend name, window size, fps (0 when idle — dirty-gated render), BE-only GPU utilization/VRAM (PDH, PID-filtered), private-commit RAM. Inverted-Y look toggle (I key) with title marker.
+- Application icon embedded from the Black Cube logo; per-frame diagnostics title; GetAsyncKeyState polling with IME detached.
+
+## Verification matrix (the honest one)
+
+| Backend | Automated (headless, hidden window) | User visual verification |
+|---|---|---|
+| Direct3D 12 | ✅ 30-frame suite | ✅ RHI build verified (Debug); Release spot-checked |
+| Vulkan | ✅ 30-frame suite | ⬜ **pending** (`BLACK_ENGINE_BACKEND=vulkan`) |
+| OpenGL | ✅ 30-frame suite | ⬜ **pending** (`BLACK_ENGINE_BACKEND=opengl`) |
+| OpenGL ES / WebGPU / WebGL | ❌ unmigrated | ❌ |
+
+- Last CTest report: **11/11 passed in both Debug and Release** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
+- Git history: multi-backend milestone series `daf5141` → `96b45ab` → `9b4514e` → `29887ba` → `a9e0046` → `fcd1f4e`.
 
 ## Hardware and claims
 
-- Most recent host identity: NVIDIA GeForce RTX 4060 Laptop GPU + Intel UHD Graphics; functional validation on the RTX 4060 path.
-- No GTX 1650/iGPU rendering test, no formal CPU/GPU performance benchmark, and no measured camera latency comparison.
-- Do not equate CPU CTest success with D3D12 or GPU visual validation. The deferred-retirement change has CPU tests and a successful build but the GPU-visible behavior after it has **not** been re-verified by the user yet.
+- Host: NVIDIA GeForce RTX 4060 Laptop GPU. All backend verification so far runs on this one machine — **no AMD/Intel-GPU/Vulkan-on-Linux runs yet**; the contract's tier table is a design claim until then.
+- Headless 30-frame tests verify device/swap-chain/pipeline/draw/present paths execute and sync — they do not yet read pixels back; pixel-readback verification is the planned hardening step.
+- No GTX 1650/iGPU run yet (potato-first reference tier), no formal performance benchmark.
 
-## Immediate next action
+## Immediate next actions
 
-No pending user verification of behavior. The renderer-extraction refactor has CPU tests and a successful build but **has not been GPU-visually re-verified by the user** (expected: identical behavior). After that: decide the non-indexed mesh contract, then asset import / frame-graph contract per `MASTER_PLAN.md`. A first git commit of this state is recommended (the repo still has none).
+1. **User visual pass on Vulkan and OpenGL** via `BLACK_ENGINE_BACKEND` (controls, M/N, resize, diagnostics title).
+2. Pixel-readback verification inside the backend suites (render → read → assert), closing the last verification gap.
+3. OpenGL ES / WebGPU / WebGL backends — each needs its hosting decision (Android/NDK, browser embed) before implementation.
+4. The Director's optimization pass (staging uploads, frame graph, async compute) with before/after measurements; asset import; Black-Mesh spikes per `MASTER_PLAN.md`.
 
 ## Project-wide requirement
 
-Everything in the future editor must be controllable and inspectable via MCP; the MCP server is a future roadmap task, not implemented. Preserve Article Zero: no third-party runtime code. See `MASTER_PLAN.md` and `HANDOFF-2026-11-13.md`.
+Everything in the future editor must be controllable and inspectable via MCP; the MCP server is a future roadmap task, not implemented. Article Zero stands: no third-party runtime code — platform APIs only. See `MASTER_PLAN.md`, `RHI_CONTRACT.md`, `HANDOFF-2026-11-13.md`.
