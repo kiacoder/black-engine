@@ -1,0 +1,96 @@
+<!-- Black Engine first-party browser host (DRAFT — not yet built or verified).
+     Article Zero: zero runtime libraries. This harness must never import a
+     third-party script. It loads the fleet-built WASM module from emcc,
+     owns a canvas, forwards resize/input, and drives the RHI backend.
+     Status: scaffold only; verified once emcc produces the WASM module. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Black Engine — browser host (draft)</title>
+<style>
+  html, body { margin: 0; background: #050609; color: #e8e8e8; font-family: monospace; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #status { position: fixed; top: 8px; left: 8px; font-size: 12px; opacity: .8; }
+</style>
+</head>
+<body>
+<div id="status">Black Engine — initializing…</div>
+<canvas id="be-canvas"></canvas>
+<script>
+"use strict";
+// The contract between the harness and the WASM module (to be frozen when
+// the emcc build exists):
+//   Module.canvas           — the render surface
+//   BE_Init(w, h)           — create the RHI device + swap chain
+//   BE_Frame(dt)            — encode + submit + present one frame
+//   BE_Resize(w, h)         — resize the surface
+//   BE_Key(code, down)      — forward key state
+//   BE_Look(dx, dy)         — forward mouse deltas
+// No third-party code: all DOM work below is written by the Black fleet.
+(() => {
+  const canvas = document.getElementById("be-canvas");
+  const status = document.getElementById("status");
+  let module = null;
+  let lastTime = 0;
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.floor(canvas.clientWidth * dpr);
+    const h = Math.floor(canvas.clientHeight * dpr);
+    if (canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
+    if (module && module._BE_Resize) module._BE_Resize(w, h);
+  }
+
+  function frame(now) {
+    const dt = lastTime ? (now - lastTime) / 1000 : 0;
+    lastTime = now;
+    resize();
+    if (module && module._BE_Frame) {
+      module._BE_Frame(dt);
+      status.textContent = "Black Engine — " + wgpuOrGl() + " | " + canvas.width + "x" + canvas.height;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function wgpuOrGl() {
+    // Set by the module once the backend is chosen; honest default.
+    return (module && module._BE_BackendName) ? module._BE_BackendName() : "backend pending";
+  }
+
+  window.addEventListener("keydown", e => {
+    if (module && module._BE_Key) module._BE_Key(e.code, 1);
+  });
+  window.addEventListener("keyup", e => {
+    if (module && module._BE_Key) module._BE_Key(e.code, 0);
+  });
+  canvas.addEventListener("mousemove", e => {
+    if (module && module._BE_Look) module._BE_Look(e.movementX, e.movementY);
+  });
+  window.addEventListener("resize", resize);
+
+  // Module factory name comes from emcc -sMODULARIZE -sEXPORT_NAME=createBlackEngine.
+  // Nothing here assumes a library exists: if the module is absent, the
+  // harness reports absence honestly instead of faking a frame.
+  const script = document.createElement("script");
+  script.src = "black_engine.js";
+  script.onerror = () => { status.textContent = "Black Engine — WASM module not built yet (draft harness)"; };
+  script.onload = () => {
+    if (typeof createBlackEngine !== "function") {
+      status.textContent = "Black Engine — WASM factory missing (draft harness)";
+      return;
+    }
+    createBlackEngine({ canvas }).then(m => {
+      module = m;
+      resize();
+      if (m._BE_Init) m._BE_Init(canvas.width, canvas.height);
+      requestAnimationFrame(frame);
+    }).catch(err => { status.textContent = "Black Engine init failed: " + err; });
+  };
+  document.body.appendChild(script);
+})();
+</script>
+</body>
+</html>

@@ -37,7 +37,7 @@
 
 1. **User visual pass on Vulkan and OpenGL** via `BLACK_ENGINE_BACKEND` (controls, M/N, resize, diagnostics title).
 2. Pixel-readback verification inside the backend suites (render → read → assert), closing the last verification gap.
-3. OpenGL ES / WebGPU / WebGL backends — **hosting contract drafted** ([`RHI_HOSTING_CONTRACT.md`](RHI_HOSTING_CONTRACT.md)) with evidence-backed blockers: Emscripten not installed, no Android device attached, no native EGL on Windows. ESSL 320 canonical sources validated. Next: install emsdk + connect an Android device, then implement GLES first.
+3. OpenGL ES / WebGPU / WebGL backends — **hosting contract** ([`RHI_HOSTING_CONTRACT.md`](RHI_HOSTING_CONTRACT.md)). emsdk 7.0.0 installed/activated; first-party WASM+WebGL smoke build validated → **WebGL is the first implementable family**. WebGPU's emdawnwebgpu port rejected by Article Zero (third-party runtime); a first-party C-ABI/JS shim is the compliant path. GLES still needs the Android device the Director will connect.
 4. The Director's optimization pass (staging uploads, frame graph, async compute) with before/after measurements; asset import; Black-Mesh spikes per `MASTER_PLAN.md`.
 
 ## Project-wide requirement

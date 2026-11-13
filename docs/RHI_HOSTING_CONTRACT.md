@@ -22,7 +22,12 @@ The Director's directive is "support everything": six registered families with d
 | WebGPU-capable browsers | ✅ present | Chrome + Edge installed |
 | ESSL 320 shader validation | ✅ working | `glslc --target-env=opengl` + `spirv-val` on `engine/shaders/demo_es.*` |
 
-**Consequences (honest):** GLES cannot be verified on this Windows desktop without ANGLE (a third-party runtime, forbidden by Article Zero); it must target Android/EGL with a device or emulator. WebGPU/WebGL cannot be compiled at all until a WASM toolchain exists. Both blockers are real, evidenced above, and must not be papered over with fake backends.
+**Consequences (honest):** GLES cannot be verified on this Windows desktop without ANGLE (a third-party runtime, forbidden by Article Zero); it must target Android/EGL with a device or emulator — still blocked (no device attached). WebGL is now UNBLOCKED (emcc + first-party GLES2 headers). WebGPU remains blocked by an Article Zero verdict in §4.2, not by tooling.
+
+### 2.1 WASM smoke test (2026-11-13, verified)
+First-party `tools/browser/wasm_smoke.cpp` (only `<GLES2/gl2.h>` + `<emscripten.h>`) compiled with:
+`emcc -sMAX_WEBGL_VERSION=2 -sWASM=1 -sMODULARIZE=1 -sEXPORT_NAME=createBlackEngine -o ...`
+Produced `be_wasm_smoke.wasm` (1,204 bytes) + generated JS glue (64,745 bytes) with **no third-party library imports**. Glue review checklist 1–3: emitted JS is Emscripten toolchain output (dual MIT/NCSA-licensed toolchain code, same category as a compiler runtime), no bundled libraries — verdict recorded; checklist item 4 (headless-browser run) remains open.
 
 ## 3. ARTICLE ZERO BOUNDARY ANALYSIS
 
@@ -32,6 +37,12 @@ The Director's directive is "support everything": six registered families with d
 - **Shader strategies must be first-party:** ESSL compiled by the driver; WGSL authored by the fleet and validated by a build-time tool if one becomes available. No third-party runtime translation layer.
 
 ## 4. PER-FAMILY CONTRACT
+
+### 4.0 WASM host architecture (WebGPU + WebGL shared)
+- emcc builds the engine (or a thin host target) to WASM with `-sMODULARIZE -sEXPORT_NAME=createBlackEngine`; the engine's C++ WebGPU backend calls Emscripten's **C WebGPU header** (`<webgpu/webgpu.h>`, toolchain-provided platform ABI) — no JS graphics library, no Dawn/wgpu runtime shipped.
+- The **first-party JS harness** (`tools/browser/harness-draft.html`, DRAFT until emcc builds it) owns the canvas, drives `requestAnimationFrame`, forwards resize/key/mouse events through an explicit flat C ABI (`BE_Init`, `BE_Frame`, `BE_Resize`, `BE_Key`, `BE_Look`), and reports module absence honestly instead of faking a frame.
+- **Article Zero review checklist for generated glue** (before any browser family can be called verified): (1) identify every byte emcc emits that executes at runtime; (2) classify toolchain glue vs third-party runtime code; (3) confirm no bundled libraries; (4) record the verdict here with evidence.
+- The Win32 `wWinMain`/window path cannot compile to WASM; a host-agnostic entry point (flat ABI above) is required. That entry point is a contract change and goes through the Contract Owner.
 
 ### 4.1 OpenGL ES (priority 4 — Advanced tier on 3.2)
 - **Host:** Android NDK + EGL surface (`ANativeWindow`). Native Windows verification is blocked (§2).
@@ -43,13 +54,15 @@ The Director's directive is "support everything": six registered families with d
 ### 4.2 WebGPU (priority 5 — Modern tier)
 - **Host:** browser (`navigator.gpu`) via a first-party JS/HTML harness + WASM engine module. No native WebGPU runtime is permitted.
 - **Features:** compute + offscreen chains; no indirect draw, no async-compute queues, no timeline fences, no sparse residency (normative registry). Reduced render path, never a claimed Crown.
-- **Shading:** WGSL authored first-party; validation tooling decision open (no naga/tint CLI present). Sources are **drafts until validated** — no unverified shader may be called "working".
-- **Verification gate:** Emscripten installed + Article Zero review of JS glue → Chromium headless smoke test with pixel readback → manual browser check. **Blocked until Emscripten exists** (evidence §2).
+- **⚖️ Article Zero verdict (evidence-backed):** Emscripten's WebGPU path is `--use-port=emdawnwebgpu`, which downloads **Dawn-derived third-party runtime code** (Emscripten port list: "Some files: BSD 3-Clause License"; `tools/ports/emdawnwebgpu.py` fetches an external `emdawnwebgpu_pkg` archive). Third-party runtime code is forbidden — **this port must not be used**.
+- **Compliant path:** write first-party C ABI declarations for the small WebGPU surface we need (adapter/device, buffer, WGSL shader module, render pipeline, command encoder, canvas context, queue submit) plus a **first-party `--js-library` shim** mapping those calls to `navigator.gpu`. Emitted glue remains toolchain output. This is a Contract Owner decision, now recorded.
+- **Shading:** WGSL authored first-party; validation via a browser `createShaderModule` compile check (no naga/tint CLI present). Sources are **drafts until validated** — no unverified shader may be called "working".
+- **Verification gate:** first-party shim + WGSL compile check → Chromium headless smoke test with pixel readback → manual browser check. Unblocked on tooling; blocked pending first-party shim implementation.
 
 ### 4.3 WebGL (priority 6 — Classic on 2.0 / Minimal on 1.0)
 - **Host:** browser `WebGL2RenderingContext` / `WebGLRenderingContext` via the same first-party harness. WebGL is a browser-provided projection of GLES; no compute shaders ever (registry says so).
 - **Shading:** ESSL 300 (WebGL 2) / ESSL 100 (WebGL 1) authored first-party; no validation tool on this machine yet — drafts until a browser compile check exists.
-- **Verification gate:** same harness as WebGPU + a browser compile check of all shader variants. **Blocked on the same toolchain.**
+- **Verification gate:** same harness as WebGPU + a browser compile check of all shader variants. **UNBLOCKED**: emcc 7.0.0 + sysroot GLES2/GLES3 headers + `-sMAX_WEBGL_VERSION=2` + WASM smoke test (§2.1) prove the first-party build path. Remaining: implement the backend and run headless Chromium.
 
 ### 4.4 Legacy D3D tier (later, priorities implicit)
 - D3D11 fallback and the ancient D3D9/10 tier remain on the roadmap (Director: "everything"). Each gets its own honest feature tier (Minimal/Classic), its own shader-dialect ingestion, and never constrains modern backend contracts. Contract drafted when its milestone opens.
@@ -67,16 +80,16 @@ The Director's directive is "support everything": six registered families with d
 | Step | Work | Gate / blocker |
 |:---:|---|---|
 | 1 | This contract + validated ESSL 320 sources (shipped this session) | ✅ done |
-| 2 | Emscripten install + Article Zero review of generated JS glue (Director decision) | browser families unblocked |
+| 2 | ✅ Emscripten 7.0.0 installed/activated; WASM smoke test + glue review (this session) | WebGL unblocked; WebGPU port rejected by Article Zero |
 | 3 | Android device/emulator available (`adb devices` non-empty) | GLES verification unblocked |
-| 4 | GLES backend (Android/EGL target) | 30-frame suite on device |
-| 5 | WebGPU backend + first-party browser harness | headless Chromium + pixel readback |
-| 6 | WebGL backend (2.0 then 1.0) | browser compile check per variant |
+| 4 | **WebGL backend** (emcc + first-party GLES2/3 C++ → WASM) — now the first implementable family | headless Chromium + pixel readback |
+| 5 | WebGPU backend + first-party WebGPU C ABI/JS shim (no emdawnwebgpu port) | WGSL compile check + headless Chromium |
+| 6 | GLES backend (Android/EGL target) — when the Director connects a device | 30-frame suite on device |
 | 7 | D3D11 / ancient tier | later milestone |
 
 ## 7. WHAT THIS SESSION CLAIMS — AND DOES NOT
 
-- ✅ Claims: hosting contract frozen with evidence-backed blockers; ESSL 320 canonical sources authored and validated (glslc compile + spirv-val); registry/documentation honest.
+- ✅ Claims: hosting contract with evidence-backed blockers; emsdk 7.0.0 installed/activated; first-party WASM+WebGL smoke build validated; ESSL 320 canonical sources validated; registry/documentation honest.
 - ❌ Does **not** claim: any new backend migrated, any browser build, any Android/GLES device run, any WGSL/WebGL shader working. Those are gated on the tooling/devices above.
 
 *Owner: Contract Owner (lead session). Amendment rules: same as `RHI_CONTRACT.md` §11 — tests updated in the same commit, no unilateral widening.*
