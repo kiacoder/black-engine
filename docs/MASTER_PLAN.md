@@ -109,6 +109,20 @@ Rule: this table is a living document. Every spike that answers a question updat
 
 ---
 
+## GRAPHICS API STRATEGY
+
+> Director directive, 2026-11-13: **the API support floor is "everything"** — no platform or API era is out of scope in principle. Sequencing is deliberate, not accidental breadth:
+
+1. **D3D12 (now, verified prototype)** — the founding backend; correctness-first.
+2. **RHI contract (next structural task)** — `black::Renderer` is already pimpl-isolated from the app; extract a backend-agnostic RenderDevice/frame-graph contract *while the renderer is small*, re-home D3D12 as backend #1 behind it.
+3. **Vulkan (backend #2)** — the cross-platform key: Linux, Steam Deck, the open-source homeland.
+4. **D3D11 fallback tier** — for machines whose drivers never got modern D3D12/Vulkan paths.
+5. **Ancient tier — D3D9/10** — a deliberate long-tail goal: potato-first taken to its logical extreme, so the engine runs on hardware everyone else abandoned. Treated as a separate legacy backend with its own small feature tier, never allowed to constrain the modern backends' contracts.
+
+Rule: breadth must never dilute the contracts. Each backend implements the same RHI contract or documents its feature tier honestly (Refuse-don't-fake applies to backend capability tables).
+
+---
+
 ## YEARS ROADMAP
 
 > Granularity rule: only the current phase is detailed to tasks. Later phases stay high-level and get re-planned with what we learned.
