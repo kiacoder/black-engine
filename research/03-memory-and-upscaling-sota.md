@@ -180,7 +180,7 @@ Any temporal upscaler (DLSS/FSR3/XeSS/TSR or self-developed) requires these engi
 2. **Self-developed TAAU-grade upscaler as the default path** (satisfies zero-third-party-code): variance-clip history reprojection, guided by UE TSR and FSR 2 as study references. Realistic target: FSR-2-grade quality. This is the only path with zero external code.
 3. **Optional, clearly-fenced vendor path (requires a rule exception):** FSR 3.1 upscaler vendored under its permissive license as a build-time option behind the engine's upscaler interface; DLSS only if the zero-third-party rule admits NVIDIA's licensed redistributable DLLs (gate: NVIDIA developer program, closed DLL, NVIDIA-GPU-only).
 4. **Frame generation:** defer entirely. Open path (FSR3-FG) is heavy AMD framework code; DLSS-FG requires Ada+ + closed NGX. Neither fits the rule now; the substrate (MVs, jitter) already anticipates it.
-5. **Do not** attempt to re-implement DLSS-class neural upscaling — transformer-era models need training infrastructure; shader-based temporal upscaling is the realistic ceiling for a solo project.
+5. **Neural upscaling remains an open research question:** start by measuring a first-party non-neural baseline; assess training data, compute, inference cost and legal constraints before deciding whether a small first-party model is practical. Neither DLSS-class quality nor a shader-only ceiling is established. See the PSSR primary-source analysis in `18-pssr-deep.md`.
 
 ---
 

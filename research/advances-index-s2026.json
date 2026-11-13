@@ -11,6 +11,14 @@
     "SLIM: SCALING USER-GENERATED 3D WORLDS ON ROBLOX",
     "ADAPTIVE TESSELLATION AND SUBDIVISION"
   ],
+  "talkDetails": {
+    "title": "Upgrading PSSR on PlayStation 5 Pro",
+    "speaker": "Daniel Craig (Sony Interactive Entertainment)",
+    "abstract": "The launch version framed almost the entire reconstruction pipeline as a single Color-Predicting Network, implicitly asking the model to solve disparate problems with efficient closed-form solutions. The upgrade restores explicit closed-form solutions where possible and focuses the model on pattern recognition, improving visual quality and temporal stability while reducing runtime, memory, and training cost.",
+    "materialsUpdated": "2026-08-13",
+    "pptx": {"label": "PPTX (54 MB)", "url": "https://advances.realtimerendering.com/s2026/content/siggraph2026_advances_dcraig_v1_0_publish.pptx"},
+    "pdfWithSpeakerNotes": {"label": "PDF with speaker notes (5.3 MB)", "url": "https://advances.realtimerendering.com/s2026/content/siggraph2026_advances_dcraig_v1_0_publish.pdf"}
+  },
   "links": [
     {
       "text": "Previous years’ Advances course slides: go here",
