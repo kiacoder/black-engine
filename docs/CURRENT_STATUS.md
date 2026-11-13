@@ -11,6 +11,7 @@
 - **Live scene updates were visually verified by the user on 2026-11-13:** M/N behavior correct, no visible stutter or rendering error.
 - Scene reconciliation no longer performs a full GPU wait. Retired mesh buffers are held by a fence-tagged deferred retirement queue (`engine/deferred_retirement.h`, CPU-tested) and released once the fence proves submitted work no longer references them.
 - **Deferred-retirement build fully verified by the user on 2026-11-13:** M/N live scene updates, camera look, and movement all smooth (vertical Space/Ctrl lag was diagnosed as IME interference and fixed via IME detach + `GetAsyncKeyState` polling).
+- **Renderer extracted into `engine/renderer.h/.cpp` (pimpl):** the D3D12 renderer is no longer housed in `apps/engine/main.cpp`. The renderer owns all GPU state (device, swap chain, queue, fences, pipeline, mesh cache, retirement); the application owns the window, input, camera and the `black::Scene`, and hands it to `Renderer::Render(const Scene&)`. View/projection are application state passed via `SetView`/`SetProjection`. The public header stays free of `windows.h`.
 - Last build succeeded; last CTest report: **6/6 passed** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement).
 
 ## Hardware and claims
@@ -21,7 +22,7 @@
 
 ## Immediate next action
 
-No pending user verification. Next structural work: extract the renderer out of `apps/engine/main.cpp` into an engine-side module, or decide the non-indexed mesh contract. A first git commit is recommended (the repo still has none).
+No pending user verification of behavior. The renderer-extraction refactor has CPU tests and a successful build but **has not been GPU-visually re-verified by the user** (expected: identical behavior). After that: decide the non-indexed mesh contract, then asset import / frame-graph contract per `MASTER_PLAN.md`. A first git commit of this state is recommended (the repo still has none).
 
 ## Project-wide requirement
 

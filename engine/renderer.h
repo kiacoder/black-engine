@@ -1,0 +1,66 @@
+#pragma once
+
+#include "black_math.h"
+#include "scene.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+struct HWND__; // Forward declaration so the public header stays free of windows.h.
+using HWND = HWND__*;
+
+namespace black {
+
+// Immutable diagnostics snapshot for the window title and future MCP surfaces.
+struct RendererDiagnostics {
+    std::wstring adapterName;
+    std::uint64_t localBudget = 0;
+    std::uint64_t localUsage = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+// Owns all GPU state (D3D12 device, swap chain, command queue, fences,
+// pipeline, uploaded meshes and their fence-tagged retirement) and renders a
+// black::Scene snapshot. The application owns the Scene, the window, the
+// camera and input; the renderer only reads the scene when its revision
+// changes. All methods must be called from the application thread.
+//
+// Article Zero: no third-party runtime code; Windows/D3D12/DXGI/OS compiler
+// APIs are the platform boundary behind this interface.
+class Renderer {
+public:
+    Renderer();
+    ~Renderer();
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    // Creates the device, swap chain and pipeline for the given window.
+    // Does not draw until the first Render call.
+    bool Initialize(HWND hwnd, std::uint32_t width, std::uint32_t height);
+
+    // Resizes the swap chain and depth target. No-op for zero sizes.
+    bool Resize(std::uint32_t width, std::uint32_t height);
+
+    // Renders the current scene state. Reconciles the draw snapshot when the
+    // scene revision changed; retired GPU meshes are released fence-safely
+    // without blocking.
+    bool Render(const Scene& scene);
+
+    // View and projection are application state; the renderer reads them per
+    // frame. Call again after Resize when the aspect ratio changed.
+    void SetView(const math::Mat4& view) noexcept;
+    void SetProjection(const math::Mat4& projection) noexcept;
+
+    // Refreshes adapter memory usage/budget for Diagnostics().
+    void RefreshMemoryInfo();
+
+    RendererDiagnostics Diagnostics() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace black
