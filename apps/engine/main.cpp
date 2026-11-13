@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <iterator>
 #include <memory>
 #include <utility>
@@ -272,8 +273,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     ImmAssociateContext(hwnd, nullptr);
     black::Renderer renderer;
     gRenderer = &renderer;
+    // Backend selection: Direct3D is the founding default; set
+    // BLACK_ENGINE_BACKEND=vulkan to run the demo through the Vulkan backend.
+    black::rhi::Api backend = black::rhi::Api::Direct3D;
+    if (const wchar_t* requested = _wgetenv(L"BLACK_ENGINE_BACKEND")) {
+        if (_wcsicmp(requested, L"vulkan") == 0) backend = black::rhi::Api::Vulkan;
+    }
     RECT client{}; GetClientRect(hwnd, &client);
-    if (!renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom))) return 2;
+    if (!renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend)) return 2;
     UpdateProjection();
     renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
     if (!CreateSampleScene()) return 2;

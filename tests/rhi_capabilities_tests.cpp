@@ -59,16 +59,19 @@ int main() {
     check(!Supports(Api::WebGPU, {1, 0}, Feature::VirtualMemory), "WebGPU supports no sparse residency");
 
     // --- factory honesty -------------------------------------------------------
-    // Backend #1 (Direct3D) is migrated and may create a real device here;
-    // every still-unmigrated family must report its absence honestly.
+    // Backends #1 (Direct3D) and #2 (Vulkan) are migrated and may create real
+    // devices here; every still-unmigrated family must report its absence
+    // honestly.
     std::string error;
-    auto unmigrated = CreateDevice(Api::Vulkan, {}, error);
+    auto unmigrated = CreateDevice(Api::OpenGL, {}, error);
     check(!unmigrated && !error.empty(), "unmigrated backend reports absence honestly, never a fake device");
+    unmigrated = CreateDevice(Api::OpenGL_ES, {}, error);
+    check(!unmigrated && !error.empty(), "OpenGL ES reports absence honestly");
     unmigrated = CreateDevice(Api::WebGPU, {}, error);
     check(!unmigrated && !error.empty(), "WebGPU reports absence honestly");
     const auto compiled = CompiledBackends();
-    check(compiled.size() == 1 && compiled[0].api == Api::Direct3D,
-          "CompiledBackends lists exactly the migrated backend");
+    check(compiled.size() == 2 && compiled[0].api == Api::Direct3D && compiled[1].api == Api::Vulkan,
+          "CompiledBackends lists exactly the migrated backends");
 
     std::cout << (failures ? "RHI contract tests FAILED\n" : "RHI contract tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

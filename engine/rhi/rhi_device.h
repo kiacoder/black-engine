@@ -45,6 +45,10 @@ public:
     virtual std::string_view BackendName() const noexcept = 0;
     virtual Tier CapabilityTier() const noexcept = 0; // tier the device actually delivers
     virtual std::string AdapterName() const = 0;      // for diagnostics surfaces
+    // The shading language this backend ingests via CreateShader ("hlsl",
+    // "glsl", "wgsl", ...). The renderer keeps one source per language and
+    // supplies the matching variant.
+    virtual std::string_view ShaderLanguage() const noexcept = 0;
 
     // --- errors as data (never dialogs) ------------------------------------
     virtual std::string LastError() const = 0;

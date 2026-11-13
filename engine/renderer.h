@@ -7,6 +7,8 @@
 #include <memory>
 #include <string>
 
+#include "rhi/rhi_types.h"
+
 struct HWND__; // Forward declaration so the public header stays free of windows.h.
 using HWND = HWND__*;
 
@@ -38,9 +40,12 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    // Creates the device, swap chain and pipeline for the given window.
-    // Does not draw until the first Render call.
-    bool Initialize(HWND hwnd, std::uint32_t width, std::uint32_t height);
+    // Creates the device, swap chain and pipeline for the given window, on the
+    // requested backend family (default: the founding Direct3D backend).
+    // Does not draw until the first Render call. Fails with a diagnostic if
+    // the family is unmigrated or cannot initialize on this machine.
+    bool Initialize(HWND hwnd, std::uint32_t width, std::uint32_t height,
+                    rhi::Api api = rhi::Api::Direct3D);
 
     // Resizes the swap chain and depth target. No-op for zero sizes.
     bool Resize(std::uint32_t width, std::uint32_t height);

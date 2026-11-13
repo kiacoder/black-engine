@@ -189,6 +189,7 @@ public:
     std::string_view BackendName() const noexcept override { return "Direct3D 12"; }
     Tier CapabilityTier() const noexcept override { return Tier::Crown; }
     std::string AdapterName() const override { return adapterName_; }
+    std::string_view ShaderLanguage() const noexcept override { return "hlsl"; }
     std::string LastError() const override { return lastError_; }
 
     // --- IDevice: swap chain -------------------------------------------------

@@ -97,6 +97,11 @@ Each step lands as its own commit with benchmarks and a verification-table row. 
 
 ## 12. CHANGELOG
 
+- **v1.2 (2026-11-13, Vulkan backend migration).**
+  - Added `IDevice::ShaderLanguage()` ("hlsl", "glsl", ...) — the renderer keeps one canonical source per language and supplies the matching variant.
+  - **Vulkan backend migrated** (`engine/rhi/rhi_vulkan.cpp`): Vulkan 1.3 dynamic rendering (no legacy render passes), loader loaded dynamically (`vulkan-1.dll` — platform component), two frames in flight, fence-tagged deferred retirement inside the backend.
+  - **Shader strategy for Vulkan resolved (§9):** GLSL sources compile to SPIR-V at BUILD time via `glslc` (from the Android NDK toolchain — a build tool, same constitutional category as the C++ compiler; nothing third-party ships or runs inside the engine). `CreateShader` matches the canonical source by exact content and serves the compiled module; other sources are rejected honestly. The Khronos loader-ABI header (`vulkan_core.h`) is a platform header, staged into the build dir (never the repo).
+  - Win32-surface ABI subset declared first-party (values are frozen Vulkan ABI).
 - **v1.1 (2026-11-13, during the D3D12 re-home).** Gaps found by auditing the frozen v1.0 against the verified renderer — not by speculation:
   - Added shader ingestion: `ShaderHandle`, `ShaderStage`, `IDevice::CreateShader` (engine ships source in its canonical language; Direct3D ingests via the OS compiler — zero bytes shipped by us).
   - `PipelineDesc` now references `ShaderHandle`s (raw blob pointers removed).

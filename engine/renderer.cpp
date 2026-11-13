@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
@@ -50,9 +51,16 @@ struct Renderer::Impl {
     std::string adapterName = "Unknown adapter";
     bool initialized = false;
 
-    // Canonical engine shading source; the backend ingests it (Direct3D:
-    // OS compiler). Keeping it here keeps shader knowledge engine-side.
-    static constexpr char shaderSource[] = R"(
+    // Canonical engine shading sources, one per backend-ingested language
+    // (IDevice::ShaderLanguage). Same transform semantics on every backend:
+    // the engine uploads a row-major 64-byte WVP block and the draw draws
+    // colored triangles with depth-test LESS.
+    struct ShaderSource {
+        std::string_view language;
+        const char* vertex;
+        const char* pixel;
+    };
+    static constexpr char kHlslVertex[] = R"(
 struct VertexInput { float3 position : POSITION; float3 color : COLOR; };
 struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
 cbuffer Transform : register(b0) { row_major float4x4 worldViewProjection; }
@@ -66,8 +74,38 @@ float4 PSMain(PixelInput input) : SV_TARGET {
     return float4(input.color, 1.0);
 }
 )";
+    static constexpr char kHlslPixel[] = R"(
+struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
+float4 PSMain(PixelInput input) : SV_TARGET {
+    return float4(input.color, 1.0);
+}
+)";
+    // GLSL variants compiled to SPIR-V at build time (engine/shaders/*.vert
+    // must stay in sync with these strings — the Vulkan backend matches them
+    // by content to its build-time-compiled modules).
+    static constexpr char kGlslVertex[] = R"(#version 450
+layout(push_constant) uniform Push { mat4 worldViewProjection; } pushConstants;
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 color;
+layout(location = 0) out vec3 fragColor;
+void main() {
+    gl_Position = pushConstants.worldViewProjection * vec4(position, 1.0);
+    fragColor = color;
+}
+)";
+    static constexpr char kGlslPixel[] = R"(#version 450
+layout(location = 0) in vec3 color;
+layout(location = 0) out vec4 outColor;
+void main() {
+    outColor = vec4(color, 1.0);
+}
+)";
+    static constexpr ShaderSource kShaderSources[] = {
+        {"hlsl", kHlslVertex, kHlslPixel},
+        {"glsl", kGlslVertex, kGlslPixel},
+    };
 
-    bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h) {
+    bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api) {
         width = w;
         height = h;
         rhi::DeviceDesc desc;
@@ -77,7 +115,7 @@ float4 PSMain(PixelInput input) : SV_TARGET {
         desc.vsync = true;
         desc.debugName = L"BlackEngine";
         std::string error;
-        device = rhi::CreateDevice(rhi::Api::Direct3D, desc, error);
+        device = rhi::CreateDevice(api, desc, error);
         if (!device) return Fail(error);
         adapterName = device->AdapterName();
 
@@ -91,10 +129,16 @@ float4 PSMain(PixelInput input) : SV_TARGET {
         depth = device->CreateTexture(depthDesc);
         if (!depth) return Fail(device->LastError());
 
-        vertexShader = device->CreateShader(rhi::ShaderStage::Vertex, shaderSource,
-                                            sizeof(shaderSource) - 1, "VSMain", "vs_5_0");
-        pixelShader = device->CreateShader(rhi::ShaderStage::Pixel, shaderSource,
-                                           sizeof(shaderSource) - 1, "PSMain", "ps_5_0");
+        const std::string_view language = device->ShaderLanguage();
+        const ShaderSource* source = nullptr;
+        for (const auto& candidate : kShaderSources) {
+            if (candidate.language == language) { source = &candidate; break; }
+        }
+        if (!source) return Fail("backend requested an unknown shading language: " + std::string(language));
+        vertexShader = device->CreateShader(rhi::ShaderStage::Vertex, source->vertex,
+                                            std::strlen(source->vertex), "VSMain", "vs_5_0");
+        pixelShader = device->CreateShader(rhi::ShaderStage::Pixel, source->pixel,
+                                           std::strlen(source->pixel), "PSMain", "ps_5_0");
         if (!vertexShader || !pixelShader) return Fail(device->LastError());
         rhi::PipelineDesc pipelineDesc;
         pipelineDesc.vertexShader = vertexShader;
@@ -236,8 +280,8 @@ float4 PSMain(PixelInput input) : SV_TARGET {
 Renderer::Renderer() : impl_(std::make_unique<Impl>()) {}
 Renderer::~Renderer() = default;
 
-bool Renderer::Initialize(HWND hwnd, std::uint32_t width, std::uint32_t height) {
-    return impl_->Init(hwnd, width, height);
+bool Renderer::Initialize(HWND hwnd, std::uint32_t width, std::uint32_t height, rhi::Api api) {
+    return impl_->Init(hwnd, width, height, api);
 }
 
 bool Renderer::Resize(std::uint32_t width, std::uint32_t height) {

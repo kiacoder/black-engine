@@ -58,6 +58,25 @@ public:
         return released;
     }
 
+    // Callback variant: each released item is passed to `release` (for
+    // backends whose items need explicit destruction, e.g. Vulkan handles).
+    template <typename F>
+    std::size_t Sweep(std::uint64_t completedFenceValue, F&& release) {
+        std::size_t released = 0;
+        std::vector<Entry> kept;
+        kept.reserve(entries_.size());
+        for (auto& entry : entries_) {
+            if (entry.fenceValue != kPendingFence && entry.fenceValue <= completedFenceValue) {
+                release(std::move(entry.item));
+                ++released;
+            } else {
+                kept.push_back(std::move(entry));
+            }
+        }
+        entries_.swap(kept);
+        return released;
+    }
+
     // Number of items currently held (pending or awaiting fence completion).
     std::size_t Size() const noexcept { return entries_.size(); }
 
