@@ -1,10 +1,14 @@
-// Direct3D 12 backend tests. Environment-gated: requires a D3D12 adapter
-// (headless is fine — no window or swap chain is created). Where the backend
-// cannot initialize, the suite reports the environment limitation instead of
-// claiming success over untested code paths.
+// Direct3D 12 backend tests. Environment-gated: requires a D3D12 adapter.
+// Since verification hardening (contract v1.4) the suite also renders 30
+// frames through a hidden-window swap chain and asserts rendered pixels via
+// ReadSwapChainPixels — execution + sync alone was never pixel truth.
 #include "rhi/rhi_device.h"
+
+#include "rhi_test_common.h"
+
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 
 using namespace black::rhi;
@@ -34,7 +38,11 @@ int main() {
     };
 
     std::string error;
-    auto device = CreateDevice(Api::Direct3D, {}, error);
+    DeviceDesc desc;
+    // v1.4 potato-tier support: BLACK_ENGINE_GPU=igpu runs the integrated GPU
+    // on purpose (CMake registers an iGPU variant of this suite).
+    desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+    auto device = CreateDevice(Api::Direct3D, desc, error);
     if (!device) {
         std::cout << "note: D3D12 backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";
@@ -57,7 +65,6 @@ int main() {
     bufferDesc.initialData = initial;
     const BufferHandle buffer = device->CreateBuffer(bufferDesc);
     check(buffer.operator bool(), "buffer with initial data created");
-    check(device->LastError().empty() || true, "no crash on create");
 
     // Stale handles must be rejected after destruction (generation check).
     device->Destroy(buffer);
@@ -72,6 +79,7 @@ int main() {
     // --- shader ingestion ----------------------------------------------------
     const ShaderHandle vertex = device->CreateShader(ShaderStage::Vertex, kVertexShader,
                                                      sizeof(kVertexShader) - 1, "VSMain", "vs_5_0");
+    if (!vertex) std::cerr << "vertex shader error: " << device->LastError() << '\n';
     check(vertex.operator bool(), "vertex shader compiles");
     const ShaderHandle pixel = device->CreateShader(ShaderStage::Pixel, kPixelShader,
                                                     sizeof(kPixelShader) - 1, "PSMain", "ps_5_0");
@@ -92,6 +100,92 @@ int main() {
     pipelineDesc.depthFormat = TextureFormat::Depth32_Float;
     const PipelineHandle pipeline = device->CreatePipeline(pipelineDesc);
     check(pipeline.operator bool(), "pipeline created");
+
+    // --- hidden-window swap chain + 30-frame render loop (v1.4) ---------------
+    HWND hwnd = rhi_test::CreateHiddenWindow(L"BlackEngineRhiD3D12Test");
+    check(hwnd != nullptr, "hidden window created");
+    RECT clientRect{};
+    GetClientRect(hwnd, &clientRect);
+    const std::uint32_t surfaceW = static_cast<std::uint32_t>(clientRect.right);
+    const std::uint32_t surfaceH = static_cast<std::uint32_t>(clientRect.bottom);
+    check(surfaceW != 0 && surfaceH != 0, "client area queried");
+    DeviceDesc swapDesc = desc;
+    swapDesc.nativeWindow = hwnd;
+    swapDesc.surfaceWidth = surfaceW;
+    swapDesc.surfaceHeight = surfaceH;
+    swapDesc.vsync = false;
+    const SwapChainHandle swapChain = device->CreateSwapChain(swapDesc);
+    check(swapChain.operator bool(), "swap chain created");
+    TextureDesc depthDesc;
+    depthDesc.width = surfaceW;
+    depthDesc.height = surfaceH;
+    depthDesc.format = TextureFormat::Depth32_Float;
+    depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+    const TextureHandle depth = device->CreateTexture(depthDesc);
+    check(depth.operator bool(), "depth texture created");
+
+    const BufferHandle vertexBuffer = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(rhi_test::ReferenceTriangle::vertices);
+        d.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+        d.residency = MemoryResidency::HostVisible;
+        d.initialData = rhi_test::ReferenceTriangle::vertices;
+        return d;
+    }());
+    check(vertexBuffer.operator bool(), "vertex buffer created");
+    static constexpr std::uint32_t indices[3] = {0, 1, 2};
+    const BufferHandle indexBuffer = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(indices);
+        d.usage = static_cast<std::uint16_t>(BufferUsage::Index);
+        d.residency = MemoryResidency::HostVisible;
+        d.initialData = indices;
+        return d;
+    }());
+    check(indexBuffer.operator bool(), "index buffer created");
+
+    // Render 30 frames; frame 15 asserts pixel truth between the fence
+    // completing and Present (the back buffer is ours until Present).
+    const float identity[16] = {
+        1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
+    int renderedFrames = 0;
+    bool pixelCheckDone = false;
+    for (int frame = 0; frame < 30; ++frame) {
+        const CommandListHandle commandList = device->BeginCommandList();
+        if (!commandList) { check(false, "BeginCommandList"); break; }
+        if (!device->BeginRenderPass(commandList, swapChain, depth,
+                                     rhi_test::ReferenceTriangle::clearColor)) {
+            check(false, device->LastError().c_str());
+            break;
+        }
+        device->SetViewport(commandList, surfaceW, surfaceH);
+        device->SetPipeline(commandList, pipeline);
+        device->SetPushConstants(commandList, identity, 64);
+        device->BindVertexBuffer(commandList, vertexBuffer, sizeof(rhi_test::ReferenceTriangle::Vertex));
+        device->BindIndexBuffer(commandList, indexBuffer);
+        device->DrawIndexed(commandList, 3);
+        device->EndRenderPass(commandList);
+        device->EndCommandList(commandList);
+        const std::uint64_t fence = device->Submit(commandList);
+        if (!fence) { check(false, device->LastError().c_str()); break; }
+        if (frame == 15 && !pixelCheckDone) {
+            check(device->WaitForValue(fence), "frame fence completes for readback");
+            std::string report;
+            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH, /*flipY=*/true, report);
+            std::cout << "pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
+            check(pixels, "rendered pixels match the reference triangle");
+            pixelCheckDone = true;
+        }
+        if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
+        ++renderedFrames;
+    }
+    check(renderedFrames == 30, "30 frames rendered through the D3D12 backend");
+    check(pixelCheckDone, "pixel verification ran");
+    std::cout << "frames rendered through D3D12: " << renderedFrames << "\n";
+
+    device->Destroy(vertexBuffer);
+    device->Destroy(indexBuffer);
+    device->Destroy(depth);
     device->Destroy(pipeline);
     device->Destroy(vertex);
     device->Destroy(pixel);

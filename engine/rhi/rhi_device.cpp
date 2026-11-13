@@ -34,9 +34,9 @@ std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::stri
         return nullptr;
     }
     if (api == Api::Direct3D) {
-        std::unique_ptr<IDevice> device = CreateD3D12Device();
-        if (!device) outError = "Direct3D 12 device creation failed on this machine";
-        return device;
+        // The backend reports its own failure reason (adapter hint, feature
+        // level, driver) — the factory no longer invents a generic message.
+        return CreateD3D12Device(desc, outError);
     }
     if (api == Api::Vulkan) {
         // The Vulkan backend reports its own detailed failure reason.

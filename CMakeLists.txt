@@ -120,9 +120,31 @@ if(BUILD_TESTING)
     add_executable(rhi_opengl_tests tests/rhi_opengl_tests.cpp)
     target_link_libraries(rhi_opengl_tests PRIVATE black_rhi)
     add_test(NAME rhi_opengl COMMAND rhi_opengl_tests)
+
+    # Potato-tier variants (verification hardening §2.2/2.3): the same suites
+    # run with BLACK_ENGINE_GPU=igpu so the integrated GPU is exercised on
+    # purpose. Suites exit SUCCESS with a note when no iGPU matches.
+    add_test(NAME rhi_d3d12_igpu COMMAND rhi_d3d12_tests)
+    set_tests_properties(rhi_d3d12_igpu PROPERTIES ENVIRONMENT "BLACK_ENGINE_GPU=igpu")
+    # DISABLED with evidence: the Intel UHD (RaptorLake-S) Vulkan driver
+    # segfaults at first acquire/render on this host (device creation, swap
+    # chain and pipeline all succeed; the crash is driver-internal, exit 139,
+    # frame 0, before any draw). Re-enable when Intel drivers are updated.
+    add_test(NAME rhi_vulkan_igpu COMMAND rhi_vulkan_tests)
+    set_tests_properties(rhi_vulkan_igpu PROPERTIES
+        ENVIRONMENT "BLACK_ENGINE_GPU=igpu"
+        DISABLED TRUE)
+    add_test(NAME rhi_opengl_igpu COMMAND rhi_opengl_tests)
+    set_tests_properties(rhi_opengl_igpu PROPERTIES ENVIRONMENT "BLACK_ENGINE_GPU=igpu")
 endif()
 
 if(WIN32)
+    add_executable(black_bench tools/benchmark/bench.cpp)
+    target_compile_features(black_bench PRIVATE cxx_std_23)
+    target_compile_definitions(black_bench PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(black_bench PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
+    target_link_libraries(black_bench PRIVATE black_renderer black_rhi black_diagnostics user32 gdi32)
+
     add_executable(black_engine WIN32
         apps/engine/main.cpp
         apps/engine/app.rc

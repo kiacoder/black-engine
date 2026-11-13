@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <iterator>
 #include <memory>
+#include <string>
 #include <utility>
 
 namespace {
@@ -287,6 +288,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (const wchar_t* requested = _wgetenv(L"BLACK_ENGINE_BACKEND")) {
         if (_wcsicmp(requested, L"vulkan") == 0) backend = black::rhi::Api::Vulkan;
         if (_wcsicmp(requested, L"opengl") == 0) backend = black::rhi::Api::OpenGL;
+    }
+    // GPU selection (v1.4): BLACK_ENGINE_GPU=igpu runs the potato tier on
+    // purpose — the title bar's adapter name shows which GPU actually ran.
+    if (const wchar_t* gpu = _wgetenv(L"BLACK_ENGINE_GPU")) {
+        const int narrow = WideCharToMultiByte(CP_UTF8, 0, gpu, -1, nullptr, 0, nullptr, nullptr);
+        if (narrow > 0) {
+            std::string gpuHint;
+            gpuHint.resize(static_cast<size_t>(narrow - 1));
+            WideCharToMultiByte(CP_UTF8, 0, gpu, -1, gpuHint.data(), narrow, nullptr, nullptr);
+            renderer.SetGpuHint(gpuHint.c_str());
+        }
     }
     RECT client{}; GetClientRect(hwnd, &client);
     if (!renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend)) return 2;

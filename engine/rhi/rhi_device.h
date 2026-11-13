@@ -34,6 +34,12 @@ struct DeviceDesc {
     std::uint32_t surfaceHeight = 0;
     bool vsync = true;
     const wchar_t* debugName = nullptr;
+    // Optional adapter hint (v1.4): null = backend default (discrete-first).
+    // Values: "igpu"/"intel"/"nvidia"/"amd" (vendor/type match) or "index:N"
+    // (ordinal in the backend's own enumeration). A backend that cannot honor
+    // the hint fails with LastError — it never silently uses another GPU
+    // (errors-are-data; the potato-tier verification depends on this honesty).
+    const char* gpuHint = nullptr;
 };
 
 class IDevice {
@@ -115,6 +121,18 @@ public:
 
     // --- presentation -------------------------------------------------------
     virtual bool Present(SwapChainHandle handle) = 0;
+
+    // --- verification readback (v1.4) ----------------------------------------
+    // Copies a region of the swap chain's current image to host memory as
+    // 8-bit RGBA (top-left origin, tightly packed, w*h*4 bytes). Call after
+    // Submit (work complete via WaitForValue where the backend requires it)
+    // and before Present where the backend's surface semantics demand it.
+    // Verification consumers: the per-backend test suites assert rendered
+    // pixels; browser-hosted backends may refuse honestly (their verification
+    // reads pixels through the harness).
+    virtual bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t x, std::uint32_t y,
+                                     std::uint32_t width, std::uint32_t height,
+                                     std::vector<std::uint8_t>& outRgba) = 0;
 };
 
 // ---------------------------------------------------------------------------

@@ -28,13 +28,13 @@
 | WebGPU (WASM) | ✅ CDP-driven headless Chromium pixel readback | ✅ Director-verified in browser (2026-11-13, "works good") |
 | OpenGL ES | ❌ unmigrated (Android device pending) | ❌ |
 
-- Last CTest report: **11/11 passed in both Debug and Release** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
+- Last CTest report: **13 passed + 1 disabled in Release** (14 registered; `rhi_vulkan_igpu` disabled — Intel Vulkan driver segfault, evidence in CMakeLists). Debug spot-checked. (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
 - Git history: milestone series `daf5141` → `96b45ab` → `9b4514e` → `29887ba` → `a9e0046` → `fcd1f4e` → `960d5f7` → `e0b7551` → `36d64be` → `7b9c9d9` → `079e6cd`.
 
 ## Hardware and claims
 
 - Host: NVIDIA GeForce RTX 4060 Laptop GPU. All backend verification so far runs on this one machine — **no AMD/Intel-GPU/Vulkan-on-Linux runs yet**; the contract's tier table is a design claim until then.
-- Headless 30-frame tests verify device/swap-chain/pipeline/draw/present paths execute and sync — they do not yet read pixels back; pixel-readback verification is the planned hardening step (WebGPU's CDP driver already does pixel readback and is the template).
+- **Pixel verification (contract v1.4): all three native backends assert rendered pixels** (centroid + corner) inside the suites. Found and fixed 3 real bugs (broken suite identity matrix, wait-any-older fence race, GL subregion flip). Baselines recorded in `docs/benchmarks/2026-11-13.jsonl`.
 - No GTX 1650/iGPU run yet (potato-first reference tier), no formal performance benchmark.
 
 ## Immediate next actions (open backend tasks — see docs/BACKEND_OPEN_TASKS.md)

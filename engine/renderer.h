@@ -61,6 +61,11 @@ public:
     void SetView(const math::Mat4& view) noexcept;
     void SetProjection(const math::Mat4& projection) noexcept;
 
+    // Optional adapter hint ("igpu"/"intel"/"nvidia"/"amd"/"index:N"); call
+    // before Initialize. Null/empty restores the backend default. The string
+    // is copied.
+    void SetGpuHint(const char* gpuHint);
+
     RendererDiagnostics Diagnostics() const;
 
     // Last initialization/render failure diagnostic (errors are data —

@@ -24,15 +24,15 @@
 | 1.4 | **Ancient D3D9/10 tier** | Same | Potato-first long tail; must never constrain modern backend contracts. |
 | 1.5 | **Older-version reduced paths** within migrated families | Registry maps versions; backends do not yet implement reduced tiers | Vulkan 1.0/1.1 (Advanced), GL 3.3/2.1 (Modern/Classic), GLES 3.0/2.0 (Modern/Minimal). Capability table is a design claim until each path runs. |
 
-## 2. VERIFICATION HARDENING
+## 2. VERIFICATION HARDENING (2.1/2.2/2.3/2.4 DONE 2026-11-13 night; 2.5 partially)
 
-| # | Task | Why |
+| # | Task | Status + evidence |
 |:---:|---|---|
-| 2.1 | Pixel-readback assertions in `rhi_d3d12` / `rhi_vulkan` / `rhi_opengl` suites | WebGL already has one; native suites currently prove execution+sync but not pixels. |
-| 2.2 | Non-RTX hosts: AMD, Intel iGPU, Vulkan on Linux | All verification so far is one RTX 4060 laptop. |
-| 2.3 | Potato-first reference tier (GTX 1650 / 4GB VRAM / iGPU) | Constitution: reference tier is the default optimization target — never assumed. |
-| 2.4 | Formal performance benchmark (p50/p99 frame time, VRAM, RAM, binary size, cold init, build time) | Required before any performance claim; `BlackEngine_Diagnose()` still unimplemented. |
-| 2.5 | Pixel-readback + full user visual pass for browser/mobile hosts once they exist | Same standard as native. |
+| 2.1 | Pixel-readback assertions in native suites | ✅ `IDevice::ReadSwapChainPixels` (contract v1.4) implemented on D3D12/Vulkan/OpenGL; all three suites assert centroid+corner pixels. **Found 3 real bugs:** Vulkan suite's uint64-hex identity matrix was half-zero (triangle clipped away since day one); `WaitForValue` waited any-older fence (host wait raced the live frame); GL readback flip used region height instead of framebuffer height (subregion reads unflipped). |
+| 2.2 | Non-RTX hosts: AMD, Intel iGPU, Vulkan on Linux | ⚠️ partial — **Intel UHD (RaptorLake-S) verified for D3D12 + OpenGL** (`rhi_d3d12_igpu`, `rhi_opengl_igpu`, GL runs on the iGPU natively via WGL). Vulkan iGPU: Intel driver segfaults at first acquire/render (device creation + swap chain + pipeline all succeed; crash is driver-internal) — test DISABLED with evidence in CMakeLists. AMD/Linux: still open. |
+| 2.3 | Potato-first reference tier | ⚠️ partial — Intel UHD iGPU now runs D3D12 + GL with pixel verification (first potato-tier data); GTX 1650 discrete still untested. |
+| 2.4 | Formal performance benchmark | ✅ `tools/benchmark/bench.cpp` + `run_bench.ps1`: p50/p95/p99 CPU frame time, GPU/RAM PDH samples, binary size, build time; baselines in `docs/benchmarks/2026-11-13.jsonl`. Caveat recorded there: D3D12/Vulkan present-path throttles at the display cadence (~165 Hz) with vsync off — the rewrite's timing needs present-queue analysis. |
+| 2.5 | Pixel-readback + full user visual pass for browser/mobile hosts once they exist | WebGL/WebGPU: browser harness readback already PASSes; Director browser pass done for both. |
 
 ## 3. ARCHITECTURE DEBT (known, documented, not disguised)
 

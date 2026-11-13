@@ -2,6 +2,8 @@
 // (hidden window; every Windows machine with a GPU driver has one).
 #include "rhi/rhi_device.h"
 
+#include "rhi_test_common.h"
+
 #include <windows.h>
 
 #include <chrono>
@@ -52,12 +54,21 @@ int main() {
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Black Engine OpenGL Test", WS_OVERLAPPEDWINDOW,
                                 0, 0, 640, 480, nullptr, nullptr, wc.hInstance, nullptr);
     check(hwnd != nullptr, "hidden window created");
+    RECT clientRect{};
+    GetClientRect(hwnd, &clientRect);
+    const std::uint32_t surfaceW = static_cast<std::uint32_t>(clientRect.right);
+    const std::uint32_t surfaceH = static_cast<std::uint32_t>(clientRect.bottom);
+    check(surfaceW != 0 && surfaceH != 0, "client area queried");
 
     std::string error;
     DeviceDesc desc;
     desc.nativeWindow = hwnd;
-    desc.surfaceWidth = 640;
-    desc.surfaceHeight = 480;
+    desc.surfaceWidth = surfaceW;
+    desc.surfaceHeight = surfaceH;
+    // v1.4: WGL cannot select an adapter — the backend refuses a gpuHint
+    // honestly, so the iGPU variant of this suite is expected to report that
+    // limitation (documented, not hidden).
+    desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
     auto device = CreateDevice(Api::OpenGL, desc, error);
     if (!device) {
         std::cout << "note: OpenGL backend unavailable in this environment (" << error
@@ -105,8 +116,8 @@ int main() {
     check(indexBuffer.operator bool(), "index buffer created");
 
     TextureDesc depthDesc;
-    depthDesc.width = 640;
-    depthDesc.height = 480;
+    depthDesc.width = surfaceW;
+    depthDesc.height = surfaceH;
     depthDesc.format = TextureFormat::Depth32_Float;
     depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil);
     const TextureHandle depth = device->CreateTexture(depthDesc);
@@ -122,8 +133,11 @@ int main() {
     if (!pipeline) std::cerr << "pipeline error: " << device->LastError() << '\n';
     check(pipeline.operator bool(), "pipeline created");
 
-    const std::uint64_t identity[16] = {
-        0x3F800000, 0, 0, 0,  0, 0x3F800000, 0, 0,  0, 0, 0x3F800000, 0,  0, 0, 0, 0x3F800000};
+    // Correct float identity (the earlier uint64-hex array produced a
+    // half-zero matrix — w column zero — which clipped the triangle away;
+    // found by the pixel-readback verification, v1.4).
+    const float identity[16] = {
+        1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
     for (int frame = 0; frame < 30; ++frame) {
         const CommandListHandle commandList = device->BeginCommandList();
@@ -133,7 +147,7 @@ int main() {
             check(false, device->LastError().c_str());
             break;
         }
-        device->SetViewport(commandList, 640, 480);
+        device->SetViewport(commandList, surfaceW, surfaceH);
         device->SetPipeline(commandList, pipeline);
         device->SetPushConstants(commandList, identity, 64);
         device->BindVertexBuffer(commandList, vertexBuffer, sizeof(Vertex));
@@ -143,6 +157,14 @@ int main() {
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) { check(false, device->LastError().c_str()); break; }
+        if (frame == 15) {
+            // Pixel truth (v1.4): the back buffer is valid between Submit and
+            // Present (double-buffer swap invalidates it afterwards).
+            std::string report;
+            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH, /*flipY=*/true, report);
+            std::cout << "pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
+            check(pixels, "rendered pixels match the reference triangle");
+        }
         if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
         ++renderedFrames;
     }

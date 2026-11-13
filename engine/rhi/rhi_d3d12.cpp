@@ -140,27 +140,75 @@ public:
         if (fenceEvent_) CloseHandle(fenceEvent_);
     }
 
-    bool Initialize() {
+    bool Initialize(const DeviceDesc& initDesc) {
+        gpuHint_ = initDesc.gpuHint ? initDesc.gpuHint : "";
         HRESULT hr = CreateDXGIFactory2(0, IID_PPV_ARGS(&factory_));
         if (FAILED(hr)) return Fail("CreateDXGIFactory2", hr);
 
+        // v1.4 adapter selection: null hint keeps the verified discrete-first
+        // behavior; a hint filters candidates and fails honestly on no match —
+        // potato-tier verification must run the iGPU on purpose, never fall
+        // back silently to the discrete GPU.
+        const bool wantIntel = gpuHint_ == "intel" || gpuHint_ == "igpu";
+        const bool wantNvidia = gpuHint_ == "nvidia";
+        const bool wantAmd = gpuHint_ == "amd";
+        const bool vendorHint = wantIntel || wantNvidia || wantAmd;
+        constexpr UINT kIntelVendorId = 0x8086;
+        constexpr UINT kNvidiaVendorId = 0x10DE;
+        constexpr UINT kAmdVendorId = 0x1002;
+        const DXGI_GPU_PREFERENCE preference = gpuHint_ == "igpu"
+                                                   ? DXGI_GPU_PREFERENCE_MINIMUM_POWER
+                                                   : DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
+        bool adapterFound = false;
         for (UINT i = 0;
-             factory_->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+             factory_->EnumAdapterByGpuPreference(i, preference,
                                                   IID_PPV_ARGS(&adapter_)) != DXGI_ERROR_NOT_FOUND;
              ++i) {
             DXGI_ADAPTER_DESC1 desc{};
             adapter_->GetDesc1(&desc);
-            if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0 &&
-                SUCCEEDED(D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_11_0,
-                                            __uuidof(ID3D12Device), nullptr))) {
-                adapterName_ = WideToUtf8(desc.Description);
-                break;
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) { adapter_.Reset(); continue; }
+            if (!SUCCEEDED(D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_11_0,
+                                             __uuidof(ID3D12Device), nullptr))) {
+                adapter_.Reset();
+                continue;
             }
-            adapter_.Reset();
+            if (vendorHint) {
+                const UINT vendor = desc.VendorId;
+                const bool match = (wantIntel && vendor == kIntelVendorId) ||
+                                   (wantNvidia && vendor == kNvidiaVendorId) ||
+                                   (wantAmd && vendor == kAmdVendorId);
+                if (!match) { adapter_.Reset(); continue; }
+            } else if (gpuHint_.rfind("index:", 0) == 0) {
+                // Deduplicated hardware ordinal in enumeration order.
+                bool seen = false;
+                for (const LUID& luid : usedLuids_)
+                    if (luid.LowPart == desc.AdapterLuid.LowPart &&
+                        luid.HighPart == desc.AdapterLuid.HighPart) { seen = true; break; }
+                if (seen) { adapter_.Reset(); continue; }
+                const int ordinal = std::atoi(gpuHint_.c_str() + 6);
+                if (ordinal != static_cast<int>(usedLuids_.size())) { adapter_.Reset(); continue; }
+            }
+            usedLuids_.push_back(desc.AdapterLuid);
+            adapterName_ = WideToUtf8(desc.Description);
+            adapterFound = true;
+            break;
         }
-        if (!adapter_) return FailText("No hardware D3D12 adapter found");
+        if (!adapterFound) {
+            adapter_.Reset();
+            if (gpuHint_.empty()) return FailText("No hardware D3D12 adapter found");
+            const std::string hintError = "No D3D12 adapter matches gpuHint \"" + gpuHint_ + "\"";
+            return FailText(hintError.c_str());
+        }
+        // Optional debug layer (BLACK_ENGINE_D3D12_DEBUG=1): device-level
+        // validation messages land in LastError — errors are data.
+        if (::GetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_DEBUG", nullptr, 0) != 0 || GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+            ComPtr<ID3D12Debug> debug;
+            if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) debug->EnableDebugLayer();
+        }
         if (FAILED(hr = D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device_))))
             return Fail("D3D12CreateDevice", hr);
+        if (FAILED(device_.As(&infoQueue_))) infoQueue_.Reset(); // diagnostics optional
+        if (!infoQueue_) lastError_ += " | note: D3D12 debug layer unavailable (install the Graphics Tools optional feature)";
 
         D3D12_COMMAND_QUEUE_DESC queueDesc{};
         queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -609,6 +657,105 @@ public:
         return true;
     }
 
+    // Verification readback (v1.4): records PRESENT -> COPY_SOURCE ->
+    // CopyTextureRegion -> PRESENT on the shared command list using the next
+    // frame allocator's fence discipline (same wait pattern as
+    // BeginCommandList), then maps the READBACK texture with row-pitch
+    // handling. Called after Submit's fence completes and before Present.
+    bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t x, std::uint32_t y,
+                             std::uint32_t width, std::uint32_t height,
+                             std::vector<std::uint8_t>& outRgba) override {
+        SwapChainEntry* swap = swapChains_.Get(handle);
+        if (!swap) return FailText("ReadSwapChainPixels: invalid swap chain");
+        if (!width || !height) return FailText("ReadSwapChainPixels: empty region");
+
+        if (fence_->GetCompletedValue() < frameFenceValues_[allocatorFrame_]) {
+            HRESULT hr = fence_->SetEventOnCompletion(frameFenceValues_[allocatorFrame_], fenceEvent_);
+            if (FAILED(hr)) return FailText("Wait for readback allocator");
+            WaitForSingleObject(fenceEvent_, INFINITE);
+        }
+        if (FAILED(allocators_[allocatorFrame_]->Reset()))
+            return FailText("Reset allocator (readback)");
+        if (FAILED(commandList_->Reset(allocators_[allocatorFrame_].Get(), nullptr)))
+            return FailText("Reset command list (readback)");
+
+        ID3D12Resource* source = swap->targets[swap->frameIndex].Get();
+        // Flip-model back buffers may only transition between COMMON and
+        // PRESENT — and PRESENT == COMMON (0), which copy commands can read
+        // via implicit decay. No barrier: a PRESENT -> COPY_SOURCE transition
+        // is invalid here and Close() rejected the list.
+
+        // Buffer-based readback (the standard pattern): a READBACK buffer
+        // with the region's placed footprint — CopyTextureRegion writes the
+        // rows at the runtime-computed RowPitch (256-byte aligned).
+        const UINT64 rowPitch = ((width * 4 + 255) / 256) * 256; // D3D12 row alignment
+        D3D12_HEAP_PROPERTIES readbackHeap{D3D12_HEAP_TYPE_READBACK};
+        D3D12_RESOURCE_DESC readbackDesc{};
+        readbackDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        readbackDesc.Width = rowPitch * height;
+        readbackDesc.Height = 1;
+        readbackDesc.DepthOrArraySize = 1;
+        readbackDesc.MipLevels = 1;
+        readbackDesc.Format = DXGI_FORMAT_UNKNOWN;
+        readbackDesc.SampleDesc.Count = 1;
+        readbackDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        ComPtr<ID3D12Resource> readback;
+        HRESULT hr = device_->CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE,
+                                                      &readbackDesc, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                      nullptr, IID_PPV_ARGS(&readback));
+        if (FAILED(hr)) {
+            char code[16]{};
+            sprintf_s(code, "0x%08X", static_cast<unsigned>(hr));
+            const std::string message = "Create readback buffer (hr=" + std::string(code) + ")";
+            return FailText(message.c_str());
+        }
+
+        D3D12_TEXTURE_COPY_LOCATION sourceLocation{source, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
+        sourceLocation.SubresourceIndex = 0;
+        D3D12_TEXTURE_COPY_LOCATION destinationLocation{readback.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+        destinationLocation.PlacedFootprint.Offset = 0;
+        destinationLocation.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        destinationLocation.PlacedFootprint.Footprint.Width = width;
+        destinationLocation.PlacedFootprint.Footprint.Height = height;
+        destinationLocation.PlacedFootprint.Footprint.Depth = 1;
+        destinationLocation.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(rowPitch);
+        D3D12_BOX box{static_cast<UINT>(x), static_cast<UINT>(y), 0,
+                      static_cast<UINT>(x + width), static_cast<UINT>(y + height), 1};
+        commandList_->CopyTextureRegion(&destinationLocation, 0, 0, 0, &sourceLocation, &box);
+        if (FAILED(commandList_->Close())) {
+            FailText("Close command list (readback)");
+            FlushInfoQueue(); // appends validation messages after the base text
+            return false;
+        }
+
+        ID3D12CommandList* lists[] = {commandList_.Get()};
+        queue_->ExecuteCommandLists(1, lists);
+        const std::uint64_t readbackFence = ++fenceValue_;
+        frameFenceValues_[allocatorFrame_] = readbackFence;
+        if (FAILED(queue_->Signal(fence_.Get(), readbackFence)))
+            return FailText("Signal readback fence");
+        if (fence_->GetCompletedValue() < readbackFence) {
+            if (FAILED(fence_->SetEventOnCompletion(readbackFence, fenceEvent_)))
+                return FailText("Set readback fence event");
+            WaitForSingleObject(fenceEvent_, INFINITE);
+        }
+
+        D3D12_RANGE mapRange{0, static_cast<SIZE_T>(rowPitch * height)};
+        void* mapped = nullptr;
+        if (FAILED(readback->Map(0, &mapRange, &mapped)))
+            return FailText("Map readback buffer");
+        outRgba.assign(static_cast<std::size_t>(width) * height * 4, 0);
+        const auto* base = static_cast<const std::uint8_t*>(mapped);
+        for (std::uint32_t row = 0; row < height; ++row) {
+            std::memcpy(outRgba.data() + static_cast<std::size_t>(row) * width * 4,
+                        base + static_cast<std::size_t>(row) * rowPitch,
+                        static_cast<std::size_t>(width) * 4);
+        }
+        const D3D12_RANGE written{0, 0};
+        readback->Unmap(0, &written);
+        return true;
+    }
+
     // --- IDevice: presentation ----------------------------------------------
     bool Present(SwapChainHandle handle) override {
         SwapChainEntry* entry = swapChains_.Get(handle);
@@ -648,6 +795,22 @@ private:
     bool Fail(const char* what, HRESULT hr) {
         lastError_ = std::string(what) + " failed (HRESULT 0x" + Hex(hr) + ")";
         return false;
+    }
+
+    void FlushInfoQueue() {
+        if (!infoQueue_) return;
+        const UINT64 total = infoQueue_->GetNumStoredMessages();
+        for (; infoQueueRead_ < total; ++infoQueueRead_) {
+            SIZE_T length = 0;
+            if (FAILED(infoQueue_->GetMessage(static_cast<UINT64>(infoQueueRead_), nullptr, &length)) || !length) continue;
+            std::vector<char> buffer(length);
+            if (FAILED(infoQueue_->GetMessage(static_cast<UINT64>(infoQueueRead_),
+                                              reinterpret_cast<D3D12_MESSAGE*>(buffer.data()), &length))) continue;
+            const auto* message = reinterpret_cast<const D3D12_MESSAGE*>(buffer.data());
+            if (message->pDescription && message->DescriptionByteLength)
+                lastError_ += std::string(" | debug: ") + std::string(message->pDescription,
+                                                                      std::min<size_t>(message->DescriptionByteLength, 600));
+        }
     }
 
     bool FailText(const char* text) {
@@ -695,6 +858,10 @@ private:
     SwapChainHandle swapChainHandle_;
     std::string lastError_;
     std::string adapterName_ = "Unknown adapter";
+    std::string gpuHint_; // v1.4 adapter hint (empty = backend default)
+    ComPtr<ID3D12InfoQueue> infoQueue_; // debug-layer messages (optional)
+    UINT64 infoQueueRead_ = 0;
+    std::vector<LUID> usedLuids_; // dedup for index:N selection
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
     bool vsync_ = true;
@@ -703,9 +870,12 @@ private:
 
 } // namespace
 
-std::unique_ptr<IDevice> CreateD3D12Device() {
+std::unique_ptr<IDevice> CreateD3D12Device(const DeviceDesc& desc, std::string& outError) {
     auto device = std::make_unique<D3D12Device>();
-    if (!device->Initialize()) return nullptr;
+    if (!device->Initialize(desc)) {
+        outError = device->LastError();
+        return nullptr;
+    }
     return device;
 }
 

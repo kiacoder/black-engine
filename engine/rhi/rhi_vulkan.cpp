@@ -193,7 +193,8 @@ public:
         if (vulkanLibrary_) FreeLibrary(vulkanLibrary_);
     }
 
-    bool Initialize() {
+    bool Initialize(const DeviceDesc& desc) {
+        gpuHint_ = desc.gpuHint ? desc.gpuHint : "";
         if (!LoadLibraryProcs()) return false;
         if (!CreateInstance()) return false;
         if (!PickPhysicalDevice()) return false;
@@ -704,6 +705,7 @@ public:
             lastError_ = "vkQueueSubmit failed";
             return 0;
         }
+
         lastSubmitted_[encoderSlot_] = fenceValue;
         return fenceValue;
     }
@@ -723,13 +725,161 @@ public:
     }
 
     bool WaitForValue(std::uint64_t fenceValue) override {
+        // Wait the fence that actually carries this value — the earlier
+        // wait-any-older behavior returned on an already-signaled older fence
+        // while the requested frame was still rendering (found by the pixel
+        // verification: the readback raced the live frame and read clear-only
+        // content).
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
-            if (lastSubmitted_[i] != 0 && lastSubmitted_[i] <= fenceValue) {
+            if (lastSubmitted_[i] == fenceValue) {
                 if (vkWaitForFences_(device_, 1, &inFlight_[i], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
                     return FailText("vkWaitForFences failed");
                 return true;
             }
         }
+        return true; // not in the in-flight ring anymore: already completed
+    }
+
+    // Verification readback (v1.4): the swap chain image sits in
+    // PRESENT_SRC_KHR after the frame fence completes and Present has not yet
+    // run, so a one-shot TRANSFER pass can legally flip it
+    // PRESENT_SRC -> TRANSFER_SRC -> copy -> TRANSFER_SRC -> PRESENT_SRC.
+    // Called between Submit(+fence wait) and Present by the test suites.
+    bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t x, std::uint32_t y,
+                             std::uint32_t width, std::uint32_t height,
+                             std::vector<std::uint8_t>& outRgba) override {
+        if (!initialized_ || handle != swapChainHandle_)
+            return FailText("ReadSwapChainPixels: invalid swap chain");
+        if (!width || !height) return FailText("ReadSwapChainPixels: empty region");
+        if (vkCmdCopyImageToBuffer_ == nullptr)
+            return FailText("ReadSwapChainPixels: vkCmdCopyImageToBuffer unavailable");
+
+        const VkDeviceSize stagingSize = static_cast<VkDeviceSize>(width) * height * 4;
+        VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bufferInfo.size = stagingSize;
+        bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        VkBuffer staging = VK_NULL_HANDLE;
+        if (vkCreateBuffer_(device_, &bufferInfo, nullptr, &staging) != VK_SUCCESS)
+            return FailText("ReadSwapChainPixels: vkCreateBuffer failed");
+        VkMemoryRequirements requirements{};
+        vkGetBufferMemoryRequirements_(device_, staging, &requirements);
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        if (!AllocateMemory(requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory)) {
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: no host-visible memory type");
+        }
+        if (vkBindBufferMemory_(device_, staging, memory, 0) != VK_SUCCESS) {
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: vkBindBufferMemory failed");
+        }
+
+        VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        VkFence fence = VK_NULL_HANDLE;
+        if (vkCreateFence_(device_, &fenceInfo, nullptr, &fence) != VK_SUCCESS) {
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: vkCreateFence failed");
+        }
+
+        VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        allocate.commandPool = commandPool_;
+        allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocate.commandBufferCount = 1;
+        VkCommandBuffer readback = VK_NULL_HANDLE;
+        if (vkAllocateCommandBuffers_(device_, &allocate, &readback) != VK_SUCCESS) {
+            vkDestroyFence_(device_, fence, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: vkAllocateCommandBuffers failed");
+        }
+
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (vkBeginCommandBuffer_(readback, &begin) != VK_SUCCESS) {
+            vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
+            vkDestroyFence_(device_, fence, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: vkBeginCommandBuffer failed");
+        }
+
+        SwapChainEntry& swap = swapChainObjects_;
+        VkImageMemoryBarrier toTransfer{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        toTransfer.srcAccessMask = 0;
+        toTransfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        toTransfer.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        toTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toTransfer.image = swap.images[acquiredImage_];
+        toTransfer.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier_(readback, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                              VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1,
+                              &toTransfer);
+
+        VkBufferImageCopy region{};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0; // tightly packed rows
+        region.bufferImageHeight = 0;
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageOffset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0};
+        region.imageExtent = {width, height, 1};
+        vkCmdCopyImageToBuffer_(readback, swap.images[acquiredImage_],
+                                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging, 1, &region);
+
+        VkImageMemoryBarrier backToPresent = toTransfer;
+        backToPresent.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        backToPresent.dstAccessMask = 0;
+        backToPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        backToPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        vkCmdPipelineBarrier_(readback, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                              VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1,
+                              &backToPresent);
+        if (vkEndCommandBuffer_(readback) != VK_SUCCESS) {
+            vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
+            vkDestroyFence_(device_, fence, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: vkEndCommandBuffer failed");
+        }
+
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &readback;
+        if (vkQueueSubmit_(queue_, 1, &submit, fence) != VK_SUCCESS) {
+            vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
+            vkDestroyFence_(device_, fence, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: vkQueueSubmit failed");
+        }
+        if (vkWaitForFences_(device_, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
+            vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
+            vkDestroyFence_(device_, fence, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: vkWaitForFences failed");
+        }
+
+        void* mapped = nullptr;
+        if (vkMapMemory_(device_, memory, 0, stagingSize, 0, &mapped) != VK_SUCCESS) {
+            vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
+            vkDestroyFence_(device_, fence, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, staging, nullptr);
+            return FailText("ReadSwapChainPixels: vkMapMemory failed");
+        }
+        outRgba.assign(static_cast<std::uint8_t*>(mapped),
+                       static_cast<std::uint8_t*>(mapped) + stagingSize);
+        vkUnmapMemory_(device_, memory);
+
+        vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
+        vkDestroyFence_(device_, fence, nullptr);
+        vkFreeMemory_(device_, memory, nullptr);
+        vkDestroyBuffer_(device_, staging, nullptr);
         return true;
     }
 
@@ -865,6 +1015,35 @@ private:
         std::vector<VkPhysicalDevice> devices(count);
         if (vkEnumeratePhysicalDevices_(instance_, &count, devices.data()) != VK_SUCCESS)
             return FailText("vkEnumeratePhysicalDevices failed");
+        // v1.4 gpuHint: "igpu"/"intel"/"nvidia"/"amd"/"index:N" pre-filters the
+        // candidate list (potato-tier verification must run the iGPU on
+        // purpose — a silent fallback to the discrete GPU would lie).
+        if (!gpuHint_.empty()) {
+            std::vector<VkPhysicalDevice> filtered;
+            if (gpuHint_.rfind("index:", 0) == 0) {
+                const int ordinal = std::atoi(gpuHint_.c_str() + 6);
+                if (ordinal >= 0 && static_cast<std::size_t>(ordinal) < devices.size())
+                    filtered.push_back(devices[static_cast<std::size_t>(ordinal)]);
+            } else {
+                const bool wantIntel = gpuHint_ == "intel" || gpuHint_ == "igpu";
+                const bool wantIntegrated = gpuHint_ == "igpu";
+                const bool wantNvidia = gpuHint_ == "nvidia";
+                const bool wantAmd = gpuHint_ == "amd";
+                for (VkPhysicalDevice candidate : devices) {
+                    VkPhysicalDeviceProperties properties{};
+                    vkGetPhysicalDeviceProperties_(candidate, &properties);
+                    const bool vendorMatch = (wantIntel && properties.vendorID == 0x8086) ||
+                                             (wantNvidia && properties.vendorID == 0x10DE) ||
+                                             (wantAmd && properties.vendorID == 0x1002);
+                    const bool typeMatch = wantIntegrated &&
+                        properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+                    if (vendorMatch || typeMatch) filtered.push_back(candidate);
+                }
+            }
+            if (filtered.empty())
+                return FailText("PickPhysicalDevice: no Vulkan device matches gpuHint "" + gpuHint_ + """);
+            devices = filtered;
+        }
         for (VkPhysicalDevice candidate : devices) {
             VkPhysicalDeviceProperties properties{};
             vkGetPhysicalDeviceProperties_(candidate, &properties);
@@ -917,7 +1096,9 @@ private:
         vkCreateCommandPool_ = DeviceProc<PFN_vkCreateCommandPool>("vkCreateCommandPool");
         vkDestroyCommandPool_ = DeviceProc<PFN_vkDestroyCommandPool>("vkDestroyCommandPool");
         vkAllocateCommandBuffers_ = DeviceProc<PFN_vkAllocateCommandBuffers>("vkAllocateCommandBuffers");
+        vkFreeCommandBuffers_ = DeviceProc<PFN_vkFreeCommandBuffers>("vkFreeCommandBuffers");
         vkCreateBuffer_ = DeviceProc<PFN_vkCreateBuffer>("vkCreateBuffer");
+        vkCmdCopyImageToBuffer_ = DeviceProc<PFN_vkCmdCopyImageToBuffer>("vkCmdCopyImageToBuffer");
         vkDestroyBuffer_ = DeviceProc<PFN_vkDestroyBuffer>("vkDestroyBuffer");
         vkGetBufferMemoryRequirements_ =
             DeviceProc<PFN_vkGetBufferMemoryRequirements>("vkGetBufferMemoryRequirements");
@@ -1215,6 +1396,7 @@ private:
     HWND hwnd_ = nullptr;
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
+    std::string gpuHint_; // v1.4 adapter hint (empty = backend default)
     bool vsync_ = true;
     std::string adapterName_ = "Unknown adapter";
     std::string lastError_;
@@ -1311,15 +1493,16 @@ private:
     PFN_vkCmdBindIndexBuffer vkCmdBindIndexBuffer_ = nullptr;
     PFN_vkCmdDrawIndexed vkCmdDrawIndexed_ = nullptr;
     PFN_vkCmdPipelineBarrier vkCmdPipelineBarrier_ = nullptr;
+    PFN_vkCmdCopyImageToBuffer vkCmdCopyImageToBuffer_ = nullptr;
+    PFN_vkFreeCommandBuffers vkFreeCommandBuffers_ = nullptr;
     PFN_vkDeviceWaitIdle vkDeviceWaitIdle_ = nullptr;
 };
 
 } // namespace
 
 std::unique_ptr<IDevice> CreateVulkanDevice(const DeviceDesc& desc, std::string& outError) {
-    (void)desc;
     auto device = std::make_unique<VulkanDevice>();
-    if (!device->Initialize()) {
+    if (!device->Initialize(desc)) {
         outError = device->LastError();
         return nullptr;
     }

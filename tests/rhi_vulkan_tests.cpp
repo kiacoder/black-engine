@@ -4,6 +4,8 @@
 // claiming success over untested code paths.
 #include "rhi/rhi_device.h"
 
+#include "rhi_test_common.h"
+
 #include <windows.h>
 
 #include <chrono>
@@ -55,26 +57,35 @@ int main() {
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Black Engine Vulkan Test", WS_OVERLAPPEDWINDOW,
                                 0, 0, 640, 480, nullptr, nullptr, wc.hInstance, nullptr);
     check(hwnd != nullptr, "hidden window created");
+    RECT clientRect{};
+    GetClientRect(hwnd, &clientRect);
+    const std::uint32_t surfaceW = static_cast<std::uint32_t>(clientRect.right);
+    const std::uint32_t surfaceH = static_cast<std::uint32_t>(clientRect.bottom);
+    check(surfaceW != 0 && surfaceH != 0, "client area queried");
 
     std::string error;
     DeviceDesc desc;
     desc.nativeWindow = hwnd;
-    desc.surfaceWidth = 640;
-    desc.surfaceHeight = 480;
+    desc.surfaceWidth = surfaceW;
+    desc.surfaceHeight = surfaceH;
     desc.vsync = false;
+    // v1.4 potato-tier support: BLACK_ENGINE_GPU=igpu runs the integrated GPU
+    // on purpose (CMake registers an iGPU variant of this suite).
+    desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
     auto device = CreateDevice(Api::Vulkan, desc, error);
     if (!device) {
         std::cout << "note: Vulkan backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";
         return EXIT_SUCCESS;
     }
-    std::cout << "adapter: " << device->AdapterName() << "\n";
+    std::cout << "adapter: " << device->AdapterName() << "\n" << std::flush;
     check(device->Api() == Api::Vulkan, "device reports its family");
     check(device->CapabilityTier() == Tier::Crown, "Vulkan 1.3 backend delivers Crown tier");
     check(device->ShaderLanguage() == "glsl", "Vulkan ingests GLSL");
 
     const SwapChainHandle swapChain = device->CreateSwapChain(desc);
     check(swapChain.operator bool(), "swap chain created");
+    std::cout << "stage: swap chain\n" << std::flush;
 
     const ShaderHandle vertex = device->CreateShader(ShaderStage::Vertex, kVertexShader,
                                                      sizeof(kVertexShader) - 1, "VSMain", "vs_5_0");
@@ -111,12 +122,13 @@ int main() {
     check(indexBuffer.operator bool(), "index buffer created");
 
     TextureDesc depthDesc;
-    depthDesc.width = 640;
-    depthDesc.height = 480;
+    depthDesc.width = surfaceW;
+    depthDesc.height = surfaceH;
     depthDesc.format = TextureFormat::Depth32_Float;
     depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil);
     const TextureHandle depth = device->CreateTexture(depthDesc);
     check(depth.operator bool(), "depth texture created");
+    std::cout << "stage: depth\n" << std::flush;
 
     PipelineDesc pipelineDesc;
     pipelineDesc.vertexShader = vertex;
@@ -126,21 +138,25 @@ int main() {
     pipelineDesc.depthFormat = TextureFormat::Depth32_Float;
     const PipelineHandle pipeline = device->CreatePipeline(pipelineDesc);
     check(pipeline.operator bool(), "pipeline created");
+    std::cout << "stage: pipeline\n" << std::flush;
 
     // Render 30 frames through the two-frame ring (exercises acquisition,
     // retirement sweep, and both sync slots).
-    const std::uint64_t identity[16] = {
-        0x3F800000, 0, 0, 0,  0, 0x3F800000, 0, 0,  0, 0, 0x3F800000, 0,  0, 0, 0, 0x3F800000};
+    // Correct float identity (the earlier uint64-hex array produced a
+    // half-zero matrix — w column zero — which clipped the triangle away;
+    // found by the pixel-readback verification, v1.4).
+    const float identity[16] = {
+        1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
     for (int frame = 0; frame < 30; ++frame) {
         const CommandListHandle commandList = device->BeginCommandList();
-        if (!commandList) { check(false, "BeginCommandList"); break; }
+        if (!commandList) { check(false, (std::string("BeginCommandList: ") + device->LastError()).c_str()); break; }
         const float clearColor[4] = {0.02f, 0.03f, 0.05f, 1.0f};
         if (!device->BeginRenderPass(commandList, swapChain, depth, clearColor)) {
             check(false, device->LastError().c_str());
             break;
         }
-        device->SetViewport(commandList, 640, 480);
+        device->SetViewport(commandList, surfaceW, surfaceH);
         device->SetPipeline(commandList, pipeline);
         device->SetPushConstants(commandList, identity, 64);
         device->BindVertexBuffer(commandList, vertexBuffer, sizeof(Vertex));
@@ -150,6 +166,14 @@ int main() {
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) { check(false, device->LastError().c_str()); break; }
+        if (frame == 15) {
+            // Pixel truth (v1.4): read back between the fence completing and
+            // Present — the swap chain image is ours until vkQueuePresentKHR.
+            check(device->WaitForValue(fence), "frame fence completes for readback");
+            std::string report;
+            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH, /*flipY=*/false, report);
+            std::cout << "pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
+        }
         if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
         ++renderedFrames;
     }

@@ -48,6 +48,7 @@ struct Renderer::Impl {
 
     math::Mat4 view = math::Identity();
     math::Mat4 projection = math::Identity();
+    std::string gpuHint; // v1.4 adapter hint, applied at Initialize
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::string adapterName = "Unknown adapter";
@@ -178,6 +179,7 @@ fn FSMain(@location(0) color : vec3<f32>) -> @location(0) vec4<f32> {
         width = w;
         height = h;
         rhi::DeviceDesc desc;
+        desc.gpuHint = gpuHint.empty() ? nullptr : gpuHint.c_str();
         desc.nativeWindow = hwnd;
         desc.surfaceWidth = w;
         desc.surfaceHeight = h;
@@ -365,6 +367,8 @@ bool Renderer::Resize(std::uint32_t width, std::uint32_t height) {
 bool Renderer::Render(const Scene& scene) { return impl_->Render(scene); }
 
 const std::string& Renderer::LastError() const { return impl_->lastError; }
+
+void Renderer::SetGpuHint(const char* gpuHint) { impl_->gpuHint = gpuHint ? gpuHint : ""; }
 
 void Renderer::SetView(const math::Mat4& view) noexcept { impl_->view = view; }
 

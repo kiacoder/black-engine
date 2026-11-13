@@ -154,6 +154,10 @@ public:
         height_ = desc.surfaceHeight;
         if (!hwnd_) return FailText("OpenGL backend requires a native window");
         if (!CreateContext()) return false;
+        // v1.4: the driver identifies the GPU that actually renders — the
+        // honest diagnostic WGL itself does not provide (potato-tier checks).
+        if (const char* rendererString = reinterpret_cast<const char*>(glGetString(GL_RENDERER)))
+            rendererString_ = rendererString;
         initialized_ = true;
         return true;
     }
@@ -163,10 +167,12 @@ public:
     std::string_view BackendName() const noexcept override { return "OpenGL"; }
     Tier CapabilityTier() const noexcept override { return capabilityTier_; }
     std::string AdapterName() const override {
-        // WGL does not expose the adapter; the honest diagnostic is the
-        // context tier. Full renderer strings arrive with Diagnose().
+        // WGL does not expose adapter selection, but the driver does identify
+        // itself: GL_RENDERER names the GPU that actually renders (v1.4 —
+        // potato-tier verification depends on this honesty).
+        const char* renderer = rendererString_.empty() ? nullptr : rendererString_.c_str();
         return "OpenGL " + std::to_string(contextMajor_) + "." + std::to_string(contextMinor_) +
-               " core context";
+               " core context | " + (renderer ? renderer : "renderer unknown");
     }
     std::string_view ShaderLanguage() const noexcept override { return "glsl-gl"; }
     std::string LastError() const override { return lastError_; }
@@ -413,6 +419,37 @@ public:
         return true;
     }
 
+    // Verification readback: the back buffer is valid between Submit and
+    // Present (PFD_DOUBLEBUFFER swaps invalidate it), so tests must call this
+    // in the same frame — glReadPixels drains the GL pipeline itself.
+    bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t x, std::uint32_t y,
+                             std::uint32_t width, std::uint32_t height,
+                             std::vector<std::uint8_t>& outRgba) override {
+        if (!ValidSwap(handle)) return FailText("ReadSwapChainPixels: invalid swap chain");
+        if (!width || !height) return FailText("ReadSwapChainPixels: empty region");
+        outRgba.assign(static_cast<std::size_t>(width) * height * 4, 0);
+        glFinish(); // ensure the frame's commands reached the framebuffer
+        while (glGetError() != GL_NO_ERROR) {} // drain stale flags: the check below reports only readback errors
+        glReadBuffer(GL_BACK);
+        // GL origin is bottom-left; the swap-chain contract is top-left. The
+        // flip converts visual rows to GL rows using the FRAMEBUFFER height —
+        // using the region height silently disables the flip for subregion
+        // reads (found by the potato-tier pixel verification, v1.4).
+        std::vector<std::uint8_t> row(static_cast<std::size_t>(width) * 4);
+        for (std::uint32_t row_ = 0; row_ < height; ++row_) {
+            const GLint sourceY = static_cast<GLint>(height_ - 1 - (y + row_));
+            glReadPixels(static_cast<GLint>(x), sourceY, static_cast<GLsizei>(width), 1,
+                         GL_RGBA, GL_UNSIGNED_BYTE, row.data());
+            std::memcpy(outRgba.data() + static_cast<std::size_t>(row_) * width * 4,
+                        row.data(), static_cast<std::size_t>(width) * 4);
+        }
+        if (GLenum error = glGetError(); error != GL_NO_ERROR) {
+            lastError_ = "ReadSwapChainPixels: glReadPixels failed (GL error " + std::to_string(error) + ")";
+            return false;
+        }
+        return true;
+    }
+
     // --- IDevice: presentation ----------------------------------------------
     bool Present(SwapChainHandle handle) override {
         if (!ValidSwap(handle)) return FailText("Present: invalid swap chain");
@@ -589,6 +626,7 @@ private:
     GLuint ubo_ = 0;
     GLuint boundProgram_ = 0;
     std::string lastError_;
+    std::string rendererString_; // GL_RENDERER at context creation (v1.4 diagnostics)
 
     // WGL (opengl32.dll exports)
     using PFN_wglCreateContext = HGLRC(WINAPI*)(HDC);
@@ -697,3 +735,4 @@ std::unique_ptr<IDevice> CreateOpenGLDevice(const DeviceDesc& desc, std::string&
 }
 
 } // namespace black::rhi
+

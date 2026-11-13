@@ -1,5 +1,5 @@
 # BLACK ENGINE — RHI CONTRACT
-> **Status:** v1.3 — 2026-11-13 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
+> **Status:** v1.4 — 2026-11-13 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
 > Implementation state: **Direct3D 12 and Vulkan are migrated** (backends #1/#2, demo user-verified on D3D12; Vulkan headless-verified). OpenGL migrated (backend #3, headless-verified). Capability registry CPU-tested (11/11 suites).
 
 ---
@@ -96,6 +96,17 @@ Each step lands as its own commit with benchmarks and a verification-table row. 
 4. When in doubt: Article Zero, the honesty rule, and the tiers decide.
 
 ## 12. CHANGELOG
+
+### v1.4 (2026-11-13 — verification hardening)
+- `IDevice::ReadSwapChainPixels` added: per-region host readback of the swap
+  chain image (8-bit RGBA, top-left origin). Consumers: the native test
+  suites' pixel assertions (§2 verification hardening). WebGL/WebGPU refuse
+  honestly (browser-hosted verification reads through the harness).
+- `DeviceDesc.gpuHint` added: "igpu"/"intel"/"nvidia"/"amd"/"index:N" — a
+  backend that cannot honor the hint fails with LastError, never silently
+  uses another GPU (the potato-tier verification depends on this honesty).
+  WGL cannot select adapters; the OpenGL backend captures GL_RENDERER into
+  AdapterName instead and refuses hints honestly.
 
 - **v1.3 (2026-11-13, OpenGL backend migration + WebGL family).**
   - Added the **WebGL** family (priority 6): WebGL 2.0 = Classic tier (GLES 3.0-class features minus compute — WebGL has no compute shaders), WebGL 1.0 = Minimal. Honest tier note: no compute ever in WebGL.

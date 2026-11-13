@@ -395,6 +395,16 @@ public:
         return true;
     }
 
+    // Verification readback runs through the first-party CDP driver
+    // (tools/browser/verify_webgpu.mjs) against the shim's snapshot texture;
+    // the synchronous C++ surface refuses honestly (contract v1.4).
+    bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t, std::uint32_t,
+                             std::uint32_t, std::uint32_t,
+                             std::vector<std::uint8_t>&) override {
+        if (handle != SwapChainHandle(Handle{1, 1})) return FailText("ReadSwapChainPixels: invalid swap chain");
+        return FailText("ReadSwapChainPixels: WebGPU verification runs through the browser CDP driver");
+    }
+
 private:
     enum class Kind { Buffer, Depth, Shader, Pipeline };
     struct PendingDestroy { Kind kind; std::uint32_t shimId; std::uint64_t fenceTag; };

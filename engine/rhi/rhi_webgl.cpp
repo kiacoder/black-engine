@@ -353,6 +353,15 @@ public:
         return true;
     }
 
+    // Verification readback happens browser-side (harness pixel assertion);
+    // the C++ surface refuses honestly rather than pretending (contract v1.4).
+    bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t, std::uint32_t,
+                             std::uint32_t, std::uint32_t,
+                             std::vector<std::uint8_t>&) override {
+        if (handle != SwapChainHandle(Handle{1, 1})) return FailText("ReadSwapChainPixels: invalid swap chain");
+        return FailText("ReadSwapChainPixels: WebGL verification runs through the browser harness");
+    }
+
 private:
     struct BufferEntry { GLuint buffer = 0; GLenum target = 0; };
     struct TextureEntry { GLuint renderbuffer = 0; };
