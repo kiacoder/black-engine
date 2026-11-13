@@ -3,7 +3,8 @@
 > Zero dependencies. Potato-first. Learnable in an afternoon. Open to the last byte.
 >
 > **Director:** Kiacoder (Kiarash Zare) · **Builder fleet:** ZCode agent fleet
-> **Status:** Constitution ratified 2026-11-07 · **Home:** `C:\Users\kiacoder\black-engine\`
+> **Status:** Constitution ratified 2026-11-07 · **Home:** `C:\Users\kiacoder\black-engine\`  
+> **Current handoff:** [docs/HANDOFF-2026-11-13.md](HANDOFF-2026-11-13.md) · [docs/CURRENT_STATUS.md](CURRENT_STATUS.md)
 
 ---
 
@@ -149,6 +150,7 @@ One spike = one question answered by measurement, written up in `research/`. Pro
 - Black-Rupture physics (stress/fracture solver — deterministic, multithreaded)
 - Black-Matter VFX
 - Tooling: asset CLI, hot-reload, the "afternoon learning curve" API polish pass
+- **Future task — Black Engine MCP server:** give AI agents full access to control and interact with the editor. **Everything in the editor must be accessible through MCP**, including inspecting and changing scenes, objects, assets, materials, lighting, camera, editor state, running and testing experiences, and reading diagnostics. Every new editor capability must have a corresponding MCP-accessible operation or resource; do not design AI access as an afterthought. Define the complete capability contract, permissions/confirmation for destructive or external actions, error reporting, and verification before implementation. This is a future requirement, not an implemented feature; design the server consistently with Article Zero and the platform boundary.
 - Public launch strategy executes (below)
 
 ### BEYOND — The Armilary toys

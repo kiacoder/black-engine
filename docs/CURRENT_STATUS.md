@@ -1,0 +1,28 @@
+# Black Engine current status
+
+**Snapshot:** 2026-11-13. Detailed continuation context: [`HANDOFF-2026-11-13.md`](HANDOFF-2026-11-13.md).
+
+## Verified implementation
+
+- Windows C++23 / CMake prototype; D3D12 swap chain, depth target, inline OS-compiled shader.
+- First-party BlackMath, perspective camera and free-fly camera state.
+- CPU geometry validation, mesh ownership, generation-safe scene handles, scene revision tracking.
+- Scene mutations reconcile a renderer snapshot; M moves a cube and N adds/removes one.
+- **Live scene updates were visually verified by the user on 2026-11-13:** M/N behavior correct, no visible stutter or rendering error.
+- Scene reconciliation no longer performs a full GPU wait. Retired mesh buffers are held by a fence-tagged deferred retirement queue (`engine/deferred_retirement.h`, CPU-tested) and released once the fence proves submitted work no longer references them.
+- **Deferred-retirement build fully verified by the user on 2026-11-13:** M/N live scene updates, camera look, and movement all smooth (vertical Space/Ctrl lag was diagnosed as IME interference and fixed via IME detach + `GetAsyncKeyState` polling).
+- Last build succeeded; last CTest report: **6/6 passed** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement).
+
+## Hardware and claims
+
+- Most recent host identity: NVIDIA GeForce RTX 4060 Laptop GPU + Intel UHD Graphics; functional validation on the RTX 4060 path.
+- No GTX 1650/iGPU rendering test, no formal CPU/GPU performance benchmark, and no measured camera latency comparison.
+- Do not equate CPU CTest success with D3D12 or GPU visual validation. The deferred-retirement change has CPU tests and a successful build but the GPU-visible behavior after it has **not** been re-verified by the user yet.
+
+## Immediate next action
+
+No pending user verification. Next structural work: extract the renderer out of `apps/engine/main.cpp` into an engine-side module, or decide the non-indexed mesh contract. A first git commit is recommended (the repo still has none).
+
+## Project-wide requirement
+
+Everything in the future editor must be controllable and inspectable via MCP; the MCP server is a future roadmap task, not implemented. Preserve Article Zero: no third-party runtime code. See `MASTER_PLAN.md` and `HANDOFF-2026-11-13.md`.

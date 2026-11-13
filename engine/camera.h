@@ -1,0 +1,20 @@
+#pragma once
+#include "black_math.h"
+
+namespace black {
+
+struct Camera {
+    math::Vec3 position{0.0f, 0.0f, 4.0f};
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+
+    math::Vec3 Forward() const noexcept;
+    math::Mat4 View() const noexcept;
+    void Look(float yawDelta, float pitchDelta) noexcept;
+    // Apply device-independent raw relative mouse counts while look is active.
+    void LookRaw(int deltaX, int deltaY, float radiansPerCount = 0.003f) noexcept;
+    // Inputs are local horizontal strafe/forward and world vertical; diagonal motion is normalized.
+    void Move(float strafe, float vertical, float forward, float seconds) noexcept;
+};
+
+} // namespace black

@@ -1,0 +1,5 @@
+# Local build products
+/build/
+/out/
+*.user
+*.suo

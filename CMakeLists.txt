@@ -1,0 +1,54 @@
+cmake_minimum_required(VERSION 3.25)
+project(BlackEngine VERSION 0.1.0 LANGUAGES CXX)
+
+add_library(black_geometry_validation STATIC
+    engine/geometry_validation.cpp
+)
+target_compile_features(black_geometry_validation PUBLIC cxx_std_23)
+target_include_directories(black_geometry_validation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+set_target_properties(black_geometry_validation PROPERTIES CXX_EXTENSIONS OFF)
+
+add_library(black_math STATIC engine/black_math.cpp engine/camera.cpp engine/scene.cpp)
+target_compile_features(black_math PUBLIC cxx_std_23)
+target_include_directories(black_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+set_target_properties(black_math PROPERTIES CXX_EXTENSIONS OFF)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(geometry_validation_tests
+        tests/geometry_validation_tests.cpp
+    )
+    target_link_libraries(geometry_validation_tests PRIVATE black_geometry_validation)
+    add_test(NAME geometry_validation COMMAND geometry_validation_tests)
+
+    add_executable(black_math_tests tests/black_math_tests.cpp)
+    target_link_libraries(black_math_tests PRIVATE black_math)
+    add_test(NAME black_math COMMAND black_math_tests)
+
+    add_executable(camera_tests tests/camera_tests.cpp)
+    target_link_libraries(camera_tests PRIVATE black_math)
+    add_test(NAME camera COMMAND camera_tests)
+
+    add_executable(mesh_tests tests/mesh_tests.cpp)
+    target_link_libraries(mesh_tests PRIVATE black_math)
+    add_test(NAME mesh_ownership COMMAND mesh_tests)
+
+    add_executable(scene_tests tests/scene_tests.cpp)
+    target_link_libraries(scene_tests PRIVATE black_math black_geometry_validation)
+    add_test(NAME scene COMMAND scene_tests)
+
+    add_executable(retirement_tests tests/retirement_tests.cpp)
+    target_link_libraries(retirement_tests PRIVATE black_math)
+    add_test(NAME retirement COMMAND retirement_tests)
+endif()
+
+if(WIN32)
+    add_executable(black_engine WIN32
+        apps/engine/main.cpp
+    )
+    target_compile_features(black_engine PRIVATE cxx_std_23)
+    target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(black_engine PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
+    target_link_libraries(black_engine PRIVATE black_geometry_validation black_math d3d12 dxgi dxguid d3dcompiler user32 gdi32 imm32)
+    set_target_properties(black_engine PROPERTIES CXX_EXTENSIONS OFF)
+endif()

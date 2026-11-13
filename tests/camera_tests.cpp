@@ -1,0 +1,43 @@
+#include "camera.h"
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+
+int main() {
+    int failures = 0;
+    auto check = [&](bool condition, const char* name) {
+        if (!condition) { std::cerr << "FAIL: " << name << '\n'; ++failures; }
+    };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+    black::Camera camera;
+    auto forward = camera.Forward();
+    check(near(forward.x, 0.0f) && near(forward.y, 0.0f) && near(forward.z, -1.0f), "default forward");
+    camera.Move(0, 0, 1, 1.0f);
+    check(near(camera.position.z, 1.0f), "forward movement");
+    black::Camera split;
+    for (int i = 0; i < 10; ++i) split.Move(0, 0, 1, 0.1f);
+    check(near(split.position.z, camera.position.z), "time-step independent movement");
+    black::Camera diagonal;
+    diagonal.Move(1, 0, 1, 1.0f);
+    const float dx = diagonal.position.x;
+    const float dz = diagonal.position.z - 4.0f;
+    check(near(std::sqrt(dx * dx + dz * dz), 3.0f), "diagonal speed normalized");
+    camera.Look(1.5707963268f, 100.0f);
+    check(camera.pitch < 1.5707963268f && camera.pitch > 1.5f, "pitch clamped");
+    camera.Look(0.0f, -200.0f);
+    check(camera.pitch > -1.5707963268f && camera.pitch < -1.5f, "negative pitch clamped");
+    black::Camera raw;
+    raw.LookRaw(10, 5, 0.01f);
+    check(near(raw.yaw, 0.1f) && near(raw.pitch, -0.05f), "raw relative mouse deltas preserve sign and scale");
+    black::Camera rawSplit;
+    rawSplit.LookRaw(4, 2, 0.01f);
+    rawSplit.LookRaw(6, 3, 0.01f);
+    check(near(rawSplit.yaw, raw.yaw) && near(rawSplit.pitch, raw.pitch), "raw relative deltas accumulate");
+    black::Camera turned;
+    turned.Look(1.5707963268f, 0.0f);
+    forward = turned.Forward();
+    check(near(forward.x, 1.0f) && near(forward.z, 0.0f), "yaw rotates forward");
+    if (failures) return EXIT_FAILURE;
+    std::cout << "All camera checks passed\n";
+    return EXIT_SUCCESS;
+}
