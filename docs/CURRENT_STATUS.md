@@ -37,7 +37,7 @@
 
 1. **User visual pass on Vulkan and OpenGL** via `BLACK_ENGINE_BACKEND` (controls, M/N, resize, diagnostics title).
 2. Pixel-readback verification inside the backend suites (render → read → assert), closing the last verification gap.
-3. OpenGL ES / WebGPU / WebGL backends — each needs its hosting decision (Android/NDK, browser embed) before implementation.
+3. OpenGL ES / WebGPU / WebGL backends — **hosting contract drafted** ([`RHI_HOSTING_CONTRACT.md`](RHI_HOSTING_CONTRACT.md)) with evidence-backed blockers: Emscripten not installed, no Android device attached, no native EGL on Windows. ESSL 320 canonical sources validated. Next: install emsdk + connect an Android device, then implement GLES first.
 4. The Director's optimization pass (staging uploads, frame graph, async compute) with before/after measurements; asset import; Black-Mesh spikes per `MASTER_PLAN.md`.
 
 ## Project-wide requirement
