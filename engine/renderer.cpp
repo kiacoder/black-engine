@@ -94,15 +94,35 @@ void main() {
 }
 )";
     static constexpr char kGlslPixel[] = R"(#version 450
-layout(location = 0) in vec3 color;
+layout(location = 0) in vec3 fragColor;
 layout(location = 0) out vec4 outColor;
 void main() {
-    outColor = vec4(color, 1.0);
+    outColor = vec4(fragColor, 1.0);
+}
+)";
+    // OpenGL dialect: std140 uniform block instead of push constants; the
+    // matrix/column-major derivation matches the Vulkan variant.
+    static constexpr char kGlslOglVertex[] = R"(#version 460 core
+layout(std140, binding = 0) uniform Transform { mat4 worldViewProjection; };
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 color;
+layout(location = 0) out vec3 fragColor;
+void main() {
+    gl_Position = worldViewProjection * vec4(position, 1.0);
+    fragColor = color;
+}
+)";
+    static constexpr char kGlslOglPixel[] = R"(#version 460 core
+layout(location = 0) in vec3 fragColor;
+out vec4 outColor;
+void main() {
+    outColor = vec4(fragColor, 1.0);
 }
 )";
     static constexpr ShaderSource kShaderSources[] = {
         {"hlsl", kHlslVertex, kHlslPixel},
         {"glsl", kGlslVertex, kGlslPixel},
+        {"glsl-gl", kGlslOglVertex, kGlslOglPixel},
     };
 
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api) {

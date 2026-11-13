@@ -2,6 +2,7 @@
 
 #include "rhi/rhi_capabilities.h"
 #include "rhi/rhi_d3d12.h"
+#include "rhi/rhi_opengl.h"
 #include "rhi/rhi_vulkan.h"
 
 namespace black::rhi {
@@ -18,6 +19,9 @@ std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::stri
         // The Vulkan backend reports its own detailed failure reason.
         return CreateVulkanDevice(desc, outError);
     }
+    if (api == Api::OpenGL) {
+        return CreateOpenGLDevice(desc, outError);
+    }
     outError = "backend not yet migrated behind the RHI contract: " + std::string(NameOf(api));
     return nullptr;
 }
@@ -26,7 +30,8 @@ std::vector<BackendInfo> CompiledBackends() {
     // Shipping truth: only the migrated backends are listed.
     std::vector<BackendInfo> compiled;
     for (const BackendInfo& backend : AllBackends()) {
-        if (backend.api == Api::Direct3D || backend.api == Api::Vulkan) compiled.push_back(backend);
+        if (backend.api == Api::Direct3D || backend.api == Api::Vulkan || backend.api == Api::OpenGL)
+            compiled.push_back(backend);
     }
     return compiled;
 }

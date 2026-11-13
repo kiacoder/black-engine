@@ -274,10 +274,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     black::Renderer renderer;
     gRenderer = &renderer;
     // Backend selection: Direct3D is the founding default; set
-    // BLACK_ENGINE_BACKEND=vulkan to run the demo through the Vulkan backend.
+    // BLACK_ENGINE_BACKEND=vulkan or =opengl to run the demo through the
+    // other migrated backends.
     black::rhi::Api backend = black::rhi::Api::Direct3D;
     if (const wchar_t* requested = _wgetenv(L"BLACK_ENGINE_BACKEND")) {
         if (_wcsicmp(requested, L"vulkan") == 0) backend = black::rhi::Api::Vulkan;
+        if (_wcsicmp(requested, L"opengl") == 0) backend = black::rhi::Api::OpenGL;
     }
     RECT client{}; GetClientRect(hwnd, &client);
     if (!renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend)) return 2;

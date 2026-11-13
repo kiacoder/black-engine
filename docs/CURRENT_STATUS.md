@@ -15,7 +15,8 @@
 - **Per-process diagnostics in the title** (`engine/process_diagnostics.h/.cpp`): frames presented per second, GPU utilization + dedicated GPU memory from PDH counters filtered to the BE process id (never other apps), and private-commit RAM via `GetProcessMemoryInfo`. FPS is 0 when idle because rendering is dirty-gated.
 - **D3D12 re-home verified by the user on 2026-11-13:** the demo runs through the RHI contract (`IDevice`) — the renderer is backend-agnostic and the Direct3D 12 backend is backend #1.
 - **RHI contract frozen (2026-11-13, v1.1):** `engine/rhi/` + [`RHI_CONTRACT.md`](RHI_CONTRACT.md). Five backend families registered with honest capability tiers (Direct3D, Vulkan, OpenGL, OpenGL ES, WebGPU — Metal dropped by Director directive). Direct3D migrated; others report their absence honestly through the factory.
-- Last build succeeded; last CTest report: **8/8 passed** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities).
+- **OpenGL backend migrated (backend #3):** GL 4.6 core via first-party WGL bootstrap, driver-compiled GLSL, default-framebuffer rendering. Headless-verified: 30 frames on the RTX 4060. **WebGL added to the registry** (family 6, honest no-compute tiers).
+- Last build succeeded; last CTest report: **11/11 passed** (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
 
 ## Hardware and claims
 

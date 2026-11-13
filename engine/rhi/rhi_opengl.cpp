@@ -1,0 +1,699 @@
+// Black Engine RHI — OpenGL backend (backend #3).
+//
+// Platform boundary note (Article Zero): opengl32.dll (WGL + GL 1.1) and the
+// driver-provided modern GL entry points are platform components — the same
+// category as d3dcompiler_47.dll. <GL/gl.h> is a Windows SDK platform header.
+// All declarations in this file are first-party.
+//
+// v1 scope (honest): renders to the default framebuffer (window surface; its
+// depth comes from the pixel format), GL 4.6 core context with 3.3 fallback
+// via WGL_ARB_create_context, one VAO (fixed vertex layout), UBO push-constant
+// emulation (64-byte block, binding 0), a depth renderbuffer created for
+// contract compliance but v1 renders with the window depth buffer. Swap chain
+// = the window surface; Present = SwapBuffers.
+
+#include "rhi_device.h"
+
+#include "rhi_capabilities.h"
+
+#include <windows.h>
+#include <GL/gl.h>
+
+#include <cstring>
+#include <string>
+
+namespace black::rhi {
+namespace {
+
+// --- first-party GL constants (subset actually used) ------------------------
+constexpr GLenum kGlArrayBuffer = 0x8892;
+constexpr GLenum kGlElementArrayBuffer = 0x8893;
+constexpr GLenum kGlStaticDraw = 0x88E4;
+constexpr GLenum kGlDynamicDraw = 0x88E8;
+constexpr GLenum kGlFloat = 0x1406;
+constexpr GLenum kGlUnsignedInt = 0x1405;
+constexpr GLenum kGlTriangles = 0x0004;
+constexpr GLenum kGlDepthTest = 0x0B71;
+constexpr GLenum kGlLess = 0x0201;
+constexpr GLenum kGlFragmentShader = 0x8B30;
+constexpr GLenum kGlVertexShader = 0x8B31;
+constexpr GLenum kGlCompileStatus = 0x8B81;
+constexpr GLenum kGlLinkStatus = 0x8B82;
+constexpr GLenum kGlUniformBuffer = 0x8A11;
+constexpr GLenum kGlRenderbuffer = 0x84D6;
+constexpr GLenum kGlDepthComponent32F = 0x8CAC;
+constexpr GLenum kGlColorBufferBit = 0x4000;
+constexpr GLenum kGlDepthBufferBit = 0x0100;
+
+// GL 2.0-era types <GL/gl.h> (GL 1.1) does not declare.
+using GLsizeiptrT = ptrdiff_t;
+using GLintptrT = ptrdiff_t;
+using GLchar = char;
+
+#define BLACK_GL_APIENTRY APIENTRY
+
+// ---------------------------------------------------------------------------
+// Generation-checked slot storage. Index 0 is reserved as the null handle.
+// (Same policy as the other backends; each backend file owns its copy until
+// the slot tables graduate into a shared engine container.)
+// ---------------------------------------------------------------------------
+template <typename T>
+class SlotTable {
+public:
+    Handle Add(T&& value) {
+        std::uint32_t slotIndex;
+        if (!freeList_.empty()) {
+            slotIndex = freeList_.back();
+            freeList_.pop_back();
+        } else {
+            slotIndex = static_cast<std::uint32_t>(slots_.size());
+            slots_.emplace_back();
+        }
+        Slot& slot = slots_[slotIndex];
+        slot.value = std::move(value);
+        slot.occupied = true;
+        return Handle{slotIndex + 1, slot.generation};
+    }
+
+    T* Get(Handle handle) {
+        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
+        Slot& slot = slots_[handle.index - 1];
+        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
+        return &slot.value;
+    }
+
+    bool Take(Handle handle, T& out) {
+        T* value = Get(handle);
+        if (!value) return false;
+        out = std::move(*value);
+        Slot& slot = slots_[handle.index - 1];
+        slot.occupied = false;
+        slot.value = T{};
+        ++slot.generation;
+        freeList_.push_back(handle.index - 1);
+        return true;
+    }
+
+private:
+    struct Slot {
+        T value{};
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+    std::vector<Slot> slots_;
+    std::vector<std::uint32_t> freeList_;
+};
+
+// --- first-party WGL bootstrap declarations ---------------------------------
+using PFN_wglCreateContextAttribsARB = HGLRC(WINAPI*)(HDC hdc, HGLRC hShareContext,
+                                                      const int* attribList);
+constexpr int kWglContextMajorVersionArb = 0x2091;
+constexpr int kWglContextMinorVersionArb = 0x2092;
+constexpr int kWglContextProfileMaskArb = 0x9126;
+constexpr int kWglContextCoreProfileBitArb = 0x0001;
+
+// Canonical v1 shader sources. MUST stay byte-identical to the "glsl-gl"
+// entries in Renderer::Impl::kShaderSources (engine/renderer.cpp).
+constexpr char kCanonicalVertex[] = R"(#version 460 core
+layout(std140, binding = 0) uniform Transform { mat4 worldViewProjection; };
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 color;
+layout(location = 0) out vec3 fragColor;
+void main() {
+    gl_Position = worldViewProjection * vec4(position, 1.0);
+    fragColor = color;
+}
+)";
+constexpr char kCanonicalPixel[] = R"(#version 460 core
+layout(location = 0) in vec3 fragColor;
+out vec4 outColor;
+void main() {
+    outColor = vec4(fragColor, 1.0);
+}
+)";
+
+class OpenGLDevice final : public IDevice {
+public:
+    ~OpenGLDevice() override {
+        if (context_) {
+            wglMakeCurrent_(dc_, context_);
+            if (glDeleteVertexArrays_) glDeleteVertexArrays_(1, &vao_);
+            glDeleteBuffers_(1, &ubo_);
+            wglMakeCurrent_(dc_, nullptr);
+            wglDeleteContext_(context_);
+        }
+        if (dc_) ReleaseDC(hwnd_, dc_);
+    }
+
+    bool Initialize(const DeviceDesc& desc) {
+        // Context bootstrap requires the target window up front (GL's swap
+        // chain IS the window surface); CreateSwapChain re-enters with the
+        // same description and only validates.
+        hwnd_ = static_cast<HWND>(desc.nativeWindow);
+        width_ = desc.surfaceWidth;
+        height_ = desc.surfaceHeight;
+        if (!hwnd_) return FailText("OpenGL backend requires a native window");
+        if (!CreateContext()) return false;
+        initialized_ = true;
+        return true;
+    }
+
+    // --- IDevice: identity ---------------------------------------------------
+    black::rhi::Api Api() const noexcept override { return Api::OpenGL; }
+    std::string_view BackendName() const noexcept override { return "OpenGL"; }
+    Tier CapabilityTier() const noexcept override { return capabilityTier_; }
+    std::string AdapterName() const override {
+        // WGL does not expose the adapter; the honest diagnostic is the
+        // context tier. Full renderer strings arrive with Diagnose().
+        return "OpenGL " + std::to_string(contextMajor_) + "." + std::to_string(contextMinor_) +
+               " core context";
+    }
+    std::string_view ShaderLanguage() const noexcept override { return "glsl-gl"; }
+    std::string LastError() const override { return lastError_; }
+
+    // --- IDevice: swap chain -------------------------------------------------
+    SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (desc.nativeWindow != hwnd_)
+            return FailHandle("CreateSwapChain: GL context is bound to the bootstrap window");
+        width_ = desc.surfaceWidth;
+        height_ = desc.surfaceHeight;
+        // v1 honesty: wglSwapIntervalEXT vsync toggling is future work; the
+        // driver default applies (the D3D12/Vulkan paths own vsync control).
+        return SwapChainHandle(Handle{1, 1});
+    }
+
+    bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
+        if (!width || !height) return true;
+        width_ = width;
+        height_ = height;
+        return true; // the default framebuffer tracks the window automatically
+    }
+
+    // --- IDevice: resources --------------------------------------------------
+    BufferHandle CreateBuffer(const BufferDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (!desc.sizeBytes) return FailHandle("CreateBuffer: zero size");
+        if (!desc.usage) return FailHandle("CreateBuffer: no usage");
+        GLuint buffer = 0;
+        glGenBuffers_(1, &buffer);
+        const GLenum target = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index))
+                                  ? kGlElementArrayBuffer
+                                  : kGlArrayBuffer;
+        glBindBuffer_(target, buffer);
+        glBufferData_(target, static_cast<GLsizeiptrT>(desc.sizeBytes), desc.initialData, kGlStaticDraw);
+        glBindBuffer_(target, 0);
+        return buffers_.Add(BufferEntry{buffer, target});
+    }
+
+    TextureHandle CreateTexture(const TextureDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (!(desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)))
+            return FailHandle("CreateTexture: only DepthStencil textures are supported in v1");
+        if (desc.format != TextureFormat::Depth32_Float)
+            return FailHandle("CreateTexture: only D32_FLOAT is supported in v1");
+        // v1 honesty: the default framebuffer carries window depth from the
+        // pixel format; this renderbuffer is created for contract compliance
+        // (attach-able later) but does not participate in v1 rendering.
+        GLuint renderbuffer = 0;
+        glGenRenderbuffers_(1, &renderbuffer);
+        glBindRenderbuffer_(kGlRenderbuffer, renderbuffer);
+        glRenderbufferStorage_(kGlRenderbuffer, kGlDepthComponent32F,
+                               static_cast<GLsizei>(desc.width), static_cast<GLsizei>(desc.height));
+        glBindRenderbuffer_(kGlRenderbuffer, 0);
+        return textures_.Add(TextureEntry{renderbuffer});
+    }
+
+    ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
+                              const char* entryPoint, const char* stageTarget) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        (void)entryPoint; // the driver compiles GLSL; entry is always main()
+        (void)stageTarget;
+        if (!source || !sourceSize) return FailHandle("CreateShader: missing source");
+        const char* text = static_cast<const char*>(source);
+        const std::uint64_t length = std::strlen(text);
+        if (length != sourceSize && length + 1 != sourceSize)
+            return FailHandle("CreateShader: source size does not match the NUL-terminated source");
+
+        // v1 ingests exactly the canonical pair (identity by content); the
+        // general shader-cache contract arrives later.
+        const char* canonical = stage == ShaderStage::Vertex ? kCanonicalVertex : kCanonicalPixel;
+        if (length != std::strlen(canonical) || std::memcmp(text, canonical, length) != 0) {
+            lastError_ = "CreateShader: source is not the canonical OpenGL v1 shader";
+            return Handle{};
+        }
+        const GLuint shader = glCreateShader_(stage == ShaderStage::Vertex ? kGlVertexShader
+                                                                           : kGlFragmentShader);
+        glShaderSource_(shader, 1, &text, nullptr);
+        glCompileShader_(shader);
+        GLint compiled = 0;
+        glGetShaderiv_(shader, kGlCompileStatus, &compiled);
+        if (!compiled) {
+            char log[1024]{};
+            GLsizei logLength = 0;
+            glGetShaderInfoLog_(shader, sizeof(log), &logLength, log);
+            lastError_ = std::string("Shader compile failed: ") + std::string(log, logLength);
+            glDeleteShader_(shader);
+            return Handle{};
+        }
+        return shaders_.Add(ShaderEntry{shader});
+    }
+
+    PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
+        const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
+        if (!vertex || !pixel) return FailHandle("CreatePipeline: invalid shader handles");
+        if (desc.renderTargetCount != 1) return FailHandle("CreatePipeline: v1 supports one render target");
+
+        const GLuint program = glCreateProgram_();
+        glAttachShader_(program, vertex->shader);
+        glAttachShader_(program, pixel->shader);
+        glLinkProgram_(program);
+        GLint linked = 0;
+        glGetProgramiv_(program, kGlLinkStatus, &linked);
+        if (!linked) {
+            char log[1024]{};
+            GLsizei logLength = 0;
+            glGetProgramInfoLog_(program, sizeof(log), &logLength, log);
+            lastError_ = std::string("Program link failed: ") + std::string(log, logLength);
+            glDeleteProgram_(program);
+            return Handle{}; // keep the driver link log in LastError()
+        }
+        // The 64-byte WVP block lives in UBO binding 0; each draw re-uploads.
+        glUseProgram_(program);
+        glUniformBlockBinding_(program, glGetUniformBlockIndex_(program, "Transform"), 0);
+        glUseProgram_(0);
+        glGenBuffers_(1, &ubo_);
+        glBindBuffer_(kGlUniformBuffer, ubo_);
+        glBufferData_(kGlUniformBuffer, 64, nullptr, kGlDynamicDraw);
+        glBindBuffer_(kGlUniformBuffer, 0);
+        return pipelines_.Add(PipelineEntry{program});
+    }
+
+    void Destroy(BufferHandle handle) override {
+        BufferEntry entry;
+        if (buffers_.Take(handle, entry)) glDeleteBuffers_(1, &entry.buffer);
+    }
+
+    void Destroy(TextureHandle handle) override {
+        TextureEntry entry;
+        if (textures_.Take(handle, entry)) glDeleteRenderbuffers_(1, &entry.renderbuffer);
+    }
+
+    void Destroy(ShaderHandle handle) override {
+        ShaderEntry entry;
+        if (shaders_.Take(handle, entry)) glDeleteShader_(entry.shader);
+    }
+
+    void Destroy(PipelineHandle handle) override {
+        PipelineEntry entry;
+        if (pipelines_.Take(handle, entry)) glDeleteProgram_(entry.program);
+    }
+
+    // --- IDevice: command encoding ------------------------------------------
+    CommandListHandle BeginCommandList() override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
+        wglMakeCurrent_(dc_, context_);
+        encoderOpen_ = true;
+        return CommandListHandle(Handle{1, 1});
+    }
+
+    bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
+                         const float clearColor[4]) override {
+        if (!ValidCommandList(handle)) return FailText("BeginRenderPass: invalid command list");
+        if (target != SwapChainHandle(Handle{1, 1}) || !depth)
+            return FailText("BeginRenderPass: invalid targets");
+        (void)depth; // window depth from the pixel format in v1
+        glClearColor_(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
+        glClear_(kGlColorBufferBit | kGlDepthBufferBit);
+        return true;
+    }
+
+    void SetViewport(CommandListHandle handle, std::uint32_t width, std::uint32_t height) override {
+        if (!ValidCommandList(handle)) return;
+        glViewport_(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+    }
+
+    void SetPipeline(CommandListHandle handle, PipelineHandle pipelineHandle) override {
+        if (!ValidCommandList(handle)) return;
+        const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
+        if (!entry) { lastError_ = "SetPipeline: invalid pipeline handle"; return; }
+        glUseProgram_(entry->program);
+        boundProgram_ = entry->program;
+        glBindVertexArray_(vao_);
+    }
+
+    void SetPushConstants(CommandListHandle handle, const void* data, std::uint32_t byteSize) override {
+        if (!ValidCommandList(handle)) return;
+        if (!data || byteSize != 64) { lastError_ = "SetPushConstants: expected 64 bytes (16 floats)"; return; }
+        if (!boundProgram_) { lastError_ = "SetPushConstants: no pipeline bound"; return; }
+        glBindBuffer_(kGlUniformBuffer, ubo_);
+        glBufferSubData_(kGlUniformBuffer, 0, byteSize, data);
+        glBindBufferBase_(kGlUniformBuffer, 0, ubo_);
+    }
+
+    void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
+        if (!ValidCommandList(handle)) return;
+        if (stride != sizeof(float) * 6) {
+            lastError_ = "BindVertexBuffer: v1 expects the fixed 24-byte vertex layout";
+            return;
+        }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindVertexBuffer: invalid buffer handle"; return; }
+        glBindBuffer_(kGlArrayBuffer, entry->buffer);
+        // Fixed v1 vertex layout (position + color), matching the pipeline.
+        glVertexAttribPointer_(0, 3, kGlFloat, GL_FALSE, static_cast<GLsizei>(stride), nullptr);
+        glEnableVertexAttribArray_(0);
+        glVertexAttribPointer_(1, 3, kGlFloat, GL_FALSE, static_cast<GLsizei>(stride),
+                               reinterpret_cast<const void*>(sizeof(float) * 3));
+        glEnableVertexAttribArray_(1);
+    }
+
+    void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
+        if (!ValidCommandList(handle)) return;
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindIndexBuffer: invalid buffer handle"; return; }
+        glBindBuffer_(kGlElementArrayBuffer, entry->buffer);
+    }
+
+    void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
+        if (!ValidCommandList(handle)) return;
+        glDrawElements_(kGlTriangles, static_cast<GLsizei>(indexCount), kGlUnsignedInt, nullptr);
+    }
+
+    void EndRenderPass(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) return;
+        // v1: nothing to close on the default framebuffer.
+    }
+
+    void EndCommandList(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) return;
+        glFlush_();
+        encoderOpen_ = false;
+    }
+
+    // --- IDevice: submission & synchronization -------------------------------
+    std::uint64_t Submit(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
+        // GL presents through the window system; there is no separate queue
+        // submit. Fence values advance monotonically for retirement callers.
+        return ++submittedFrames_;
+    }
+
+    std::uint64_t Signal() override { return ++submittedFrames_; }
+
+    std::uint64_t CompletedValue() const override { return submittedFrames_; }
+
+    bool WaitForValue(std::uint64_t fenceValue) override {
+        // GL commands are already ordered; the host wait drains the driver.
+        (void)fenceValue;
+        glFinish();
+        return true;
+    }
+
+    // --- IDevice: presentation ----------------------------------------------
+    bool Present(SwapChainHandle handle) override {
+        if (!ValidSwap(handle)) return FailText("Present: invalid swap chain");
+        if (!::SwapBuffers(dc_)) return FailText("SwapBuffers failed");
+        return true;
+    }
+
+private:
+    struct BufferEntry {
+        GLuint buffer = 0;
+        GLenum target = 0;
+    };
+    struct TextureEntry {
+        GLuint renderbuffer = 0;
+    };
+    struct ShaderEntry {
+        GLuint shader = 0;
+    };
+    struct PipelineEntry {
+        GLuint program = 0;
+    };
+
+    bool ValidCommandList(CommandListHandle handle) const {
+        return initialized_ && handle == CommandListHandle(Handle{1, 1});
+    }
+
+    bool ValidSwap(SwapChainHandle handle) const {
+        return initialized_ && handle == SwapChainHandle(Handle{1, 1});
+    }
+
+    bool FailText(const char* text) {
+        lastError_ = text;
+        return false;
+    }
+
+    Handle FailHandle(const char* text) {
+        lastError_ = text;
+        return Handle{};
+    }
+
+    template <typename T>
+    bool LoadProc(T& target, const char* name) {
+        // Modern GL entry points come from the driver via wglGetProcAddress;
+        // GL 1.x-era exports live in opengl32.dll itself.
+        const PROC address = wglGetProcAddress_(name);
+        if (address) {
+            target = reinterpret_cast<T>(address);
+            return true;
+        }
+        target = reinterpret_cast<T>(GetProcAddress(opengl32_, name));
+        return target != nullptr;
+    }
+
+    bool CreateContext() {
+        opengl32_ = LoadLibraryW(L"opengl32.dll");
+        if (!opengl32_) return FailText("opengl32.dll not found");
+        wglCreateContext_ = reinterpret_cast<PFN_wglCreateContext>(
+            reinterpret_cast<void*>(GetProcAddress(opengl32_, "wglCreateContext")));
+        wglDeleteContext_ = reinterpret_cast<PFN_wglDeleteContext>(
+            reinterpret_cast<void*>(GetProcAddress(opengl32_, "wglDeleteContext")));
+        wglMakeCurrent_ = reinterpret_cast<PFN_wglMakeCurrent>(
+            reinterpret_cast<void*>(GetProcAddress(opengl32_, "wglMakeCurrent")));
+        wglGetProcAddress_ = reinterpret_cast<PFN_wglGetProcAddress>(
+            reinterpret_cast<void*>(GetProcAddress(opengl32_, "wglGetProcAddress")));
+        if (!wglCreateContext_ || !wglDeleteContext_ || !wglMakeCurrent_ || !wglGetProcAddress_)
+            return FailText("opengl32.dll missing WGL entry points");
+        dc_ = GetDC(hwnd_);
+        if (!dc_) return FailText("GetDC failed");
+
+        PIXELFORMATDESCRIPTOR pfd{};
+        pfd.nSize = sizeof(pfd);
+        pfd.nVersion = 1;
+        pfd.dwFlags = 0x00000022 /*PFD_DRAW_TO_WINDOW*/ | 0x00000020 /*PFD_SUPPORT_OPENGL*/ |
+                      0x00000001 /*PFD_DOUBLEBUFFER*/;
+        pfd.iPixelType = 0 /*PFD_TYPE_RGBA*/;
+        pfd.cColorBits = 32;
+        pfd.cDepthBits = 32;
+        pfd.iLayerType = 0 /*PFD_MAIN_PLANE*/;
+        const int pixelFormat = ChoosePixelFormat(dc_, &pfd);
+        if (!pixelFormat) return FailText("ChoosePixelFormat failed");
+        if (!SetPixelFormat(dc_, pixelFormat, &pfd)) return FailText("SetPixelFormat failed");
+
+        const HGLRC legacy = wglCreateContext_(dc_);
+        if (!legacy) return FailText("wglCreateContext failed");
+        if (!wglMakeCurrent_(dc_, legacy)) return FailText("wglMakeCurrent (legacy) failed");
+        const auto createContextAttribs =
+            reinterpret_cast<PFN_wglCreateContextAttribsARB>(wglGetProcAddress_("wglCreateContextAttribsARB"));
+        if (!createContextAttribs) {
+            // Legacy path: keep the legacy context and cap the tier honestly.
+            context_ = legacy;
+            capabilityTier_ = Tier::Minimal;
+            contextMajor_ = 1;
+            contextMinor_ = 1;
+            lastError_ = "note: WGL_ARB_create_context unavailable; using legacy context";
+            return true;
+        }
+        int attribs[] = {kWglContextMajorVersionArb, 4, kWglContextMinorVersionArb, 6,
+                         kWglContextProfileMaskArb, kWglContextCoreProfileBitArb, 0};
+        HGLRC modern = createContextAttribs(dc_, nullptr, attribs);
+        if (modern) {
+            contextMajor_ = 4;
+            contextMinor_ = 6;
+            capabilityTier_ = Tier::Advanced;
+        } else {
+            attribs[1] = 3;
+            attribs[3] = 3;
+            modern = createContextAttribs(dc_, nullptr, attribs);
+            if (!modern) {
+                context_ = legacy;
+                capabilityTier_ = Tier::Minimal;
+                contextMajor_ = 1;
+                contextMinor_ = 1;
+                lastError_ = "note: modern GL context unavailable; using legacy context";
+                return true;
+            }
+            contextMajor_ = 3;
+            contextMinor_ = 3;
+            capabilityTier_ = Tier::Modern;
+        }
+        wglMakeCurrent_(dc_, nullptr);
+        wglDeleteContext_(legacy);
+        context_ = modern;
+        if (!wglMakeCurrent_(dc_, context_)) return FailText("wglMakeCurrent failed");
+
+        if (!LoadGlProcs()) return false;
+        glGenVertexArrays_(1, &vao_);
+        glBindVertexArray_(vao_);
+        glEnable_(kGlDepthTest);
+        glDepthFunc_(kGlLess);
+        return true;
+    }
+
+    bool LoadGlProcs() {
+        const bool ok =
+            LoadProc(glGenBuffers_, "glGenBuffers") && LoadProc(glBindBuffer_, "glBindBuffer") &&
+            LoadProc(glBufferData_, "glBufferData") && LoadProc(glBufferSubData_, "glBufferSubData") &&
+            LoadProc(glBindBufferBase_, "glBindBufferBase") && LoadProc(glDeleteBuffers_, "glDeleteBuffers") &&
+            LoadProc(glGenVertexArrays_, "glGenVertexArrays") && LoadProc(glDeleteVertexArrays_, "glDeleteVertexArrays") &&
+            LoadProc(glBindVertexArray_, "glBindVertexArray") &&
+            LoadProc(glVertexAttribPointer_, "glVertexAttribPointer") &&
+            LoadProc(glEnableVertexAttribArray_, "glEnableVertexAttribArray") &&
+            LoadProc(glCreateShader_, "glCreateShader") && LoadProc(glShaderSource_, "glShaderSource") &&
+            LoadProc(glCompileShader_, "glCompileShader") && LoadProc(glGetShaderiv_, "glGetShaderiv") &&
+            LoadProc(glGetShaderInfoLog_, "glGetShaderInfoLog") && LoadProc(glDeleteShader_, "glDeleteShader") &&
+            LoadProc(glCreateProgram_, "glCreateProgram") && LoadProc(glAttachShader_, "glAttachShader") &&
+            LoadProc(glLinkProgram_, "glLinkProgram") && LoadProc(glGetProgramiv_, "glGetProgramiv") &&
+            LoadProc(glGetProgramInfoLog_, "glGetProgramInfoLog") && LoadProc(glDeleteProgram_, "glDeleteProgram") &&
+            LoadProc(glUseProgram_, "glUseProgram") && LoadProc(glGetUniformBlockIndex_, "glGetUniformBlockIndex") &&
+            LoadProc(glUniformBlockBinding_, "glUniformBlockBinding") &&
+            LoadProc(glGenRenderbuffers_, "glGenRenderbuffers") &&
+            LoadProc(glDeleteRenderbuffers_, "glDeleteRenderbuffers") &&
+            LoadProc(glBindRenderbuffer_, "glBindRenderbuffer") &&
+            LoadProc(glRenderbufferStorage_, "glRenderbufferStorage") && LoadProc(glEnable_, "glEnable") &&
+            LoadProc(glDepthFunc_, "glDepthFunc") && LoadProc(glViewport_, "glViewport") &&
+            LoadProc(glClear_, "glClear") && LoadProc(glClearColor_, "glClearColor") &&
+            LoadProc(glDrawElements_, "glDrawElements") && LoadProc(glFlush_, "glFlush");
+        if (!ok) return FailText("One or more GL entry points could not be loaded");
+        return true;
+    }
+
+    HMODULE opengl32_ = nullptr;
+    HDC dc_ = nullptr;
+    HWND hwnd_ = nullptr;
+    HGLRC context_ = nullptr;
+    int contextMajor_ = 0;
+    int contextMinor_ = 0;
+    Tier capabilityTier_ = Tier::Advanced;
+    std::uint32_t width_ = 0;
+    std::uint32_t height_ = 0;
+    bool initialized_ = false;
+    bool encoderOpen_ = false;
+    std::uint64_t submittedFrames_ = 0;
+    GLuint vao_ = 0;
+    GLuint ubo_ = 0;
+    GLuint boundProgram_ = 0;
+    std::string lastError_;
+
+    // WGL (opengl32.dll exports)
+    using PFN_wglCreateContext = HGLRC(WINAPI*)(HDC);
+    using PFN_wglDeleteContext = BOOL(WINAPI*)(HGLRC);
+    using PFN_wglMakeCurrent = BOOL(WINAPI*)(HDC, HGLRC);
+    using PFN_wglGetProcAddress = PROC(WINAPI*)(LPCSTR);
+    PFN_wglCreateContext wglCreateContext_ = nullptr;
+    PFN_wglDeleteContext wglDeleteContext_ = nullptr;
+    PFN_wglMakeCurrent wglMakeCurrent_ = nullptr;
+    PFN_wglGetProcAddress wglGetProcAddress_ = nullptr;
+
+    // GL entry points (first-party typedefs, driver-loaded)
+    using PFN_glGenVertexArrays = void(BLACK_GL_APIENTRY*)(GLsizei, GLuint*);
+    using PFN_glDeleteVertexArrays = void(BLACK_GL_APIENTRY*)(GLsizei, const GLuint*);
+    using PFN_glGenBuffers = void(BLACK_GL_APIENTRY*)(GLsizei, GLuint*);
+    using PFN_glDeleteBuffers = void(BLACK_GL_APIENTRY*)(GLsizei, const GLuint*);
+    using PFN_glBindBuffer = void(BLACK_GL_APIENTRY*)(GLenum, GLuint);
+    using PFN_glBufferData = void(BLACK_GL_APIENTRY*)(GLenum, GLsizeiptrT, const void*, GLenum);
+    using PFN_glBufferSubData = void(BLACK_GL_APIENTRY*)(GLenum, GLintptrT, GLsizeiptrT, const void*);
+    using PFN_glBindBufferBase = void(BLACK_GL_APIENTRY*)(GLenum, GLuint, GLuint);
+    using PFN_glGenVertexArrays = void(BLACK_GL_APIENTRY*)(GLsizei, GLuint*);
+    using PFN_glBindVertexArray = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glVertexAttribPointer = void(BLACK_GL_APIENTRY*)(GLuint, GLint, GLenum, GLboolean, GLsizei,
+                                                               const void*);
+    using PFN_glEnableVertexAttribArray = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glCreateShader = GLuint(BLACK_GL_APIENTRY*)(GLenum);
+    using PFN_glShaderSource = void(BLACK_GL_APIENTRY*)(GLuint, GLsizei, const GLchar* const*, const GLint*);
+    using PFN_glCompileShader = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glGetShaderiv = void(BLACK_GL_APIENTRY*)(GLuint, GLenum, GLint*);
+    using PFN_glGetShaderInfoLog = void(BLACK_GL_APIENTRY*)(GLuint, GLsizei, GLsizei*, GLchar*);
+    using PFN_glDeleteShader = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glCreateProgram = GLuint(BLACK_GL_APIENTRY*)(void);
+    using PFN_glAttachShader = void(BLACK_GL_APIENTRY*)(GLuint, GLuint);
+    using PFN_glLinkProgram = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glGetProgramiv = void(BLACK_GL_APIENTRY*)(GLuint, GLenum, GLint*);
+    using PFN_glGetProgramInfoLog = void(BLACK_GL_APIENTRY*)(GLuint, GLsizei, GLsizei*, GLchar*);
+    using PFN_glDeleteProgram = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glUseProgram = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glGetUniformBlockIndex = GLuint(BLACK_GL_APIENTRY*)(GLuint, const GLchar*);
+    using PFN_glUniformBlockBinding = void(BLACK_GL_APIENTRY*)(GLuint, GLuint, GLuint);
+    using PFN_glGenRenderbuffers = void(BLACK_GL_APIENTRY*)(GLsizei, GLuint*);
+    using PFN_glDeleteRenderbuffers = void(BLACK_GL_APIENTRY*)(GLsizei, const GLuint*);
+    using PFN_glBindRenderbuffer = void(BLACK_GL_APIENTRY*)(GLenum, GLuint);
+    using PFN_glRenderbufferStorage = void(BLACK_GL_APIENTRY*)(GLenum, GLenum, GLsizei, GLsizei);
+    using PFN_glEnable = void(BLACK_GL_APIENTRY*)(GLenum);
+    using PFN_glDepthFunc = void(BLACK_GL_APIENTRY*)(GLenum);
+    using PFN_glViewport = void(BLACK_GL_APIENTRY*)(GLint, GLint, GLsizei, GLsizei);
+    using PFN_glClear = void(BLACK_GL_APIENTRY*)(GLbitfield);
+    using PFN_glClearColor = void(BLACK_GL_APIENTRY*)(GLfloat, GLfloat, GLfloat, GLfloat);
+    using PFN_glDrawElements = void(BLACK_GL_APIENTRY*)(GLenum, GLsizei, GLenum, const void*);
+    using PFN_glFlush = void(BLACK_GL_APIENTRY*)(void);
+
+    PFN_glDeleteVertexArrays glDeleteVertexArrays_ = nullptr;
+    PFN_glGenBuffers glGenBuffers_ = nullptr;
+    PFN_glBindBuffer glBindBuffer_ = nullptr;
+    PFN_glBufferData glBufferData_ = nullptr;
+    PFN_glBufferSubData glBufferSubData_ = nullptr;
+    PFN_glBindBufferBase glBindBufferBase_ = nullptr;
+    PFN_glDeleteBuffers glDeleteBuffers_ = nullptr;
+    PFN_glGenVertexArrays glGenVertexArrays_ = nullptr;
+    PFN_glBindVertexArray glBindVertexArray_ = nullptr;
+    PFN_glVertexAttribPointer glVertexAttribPointer_ = nullptr;
+    PFN_glEnableVertexAttribArray glEnableVertexAttribArray_ = nullptr;
+    PFN_glCreateShader glCreateShader_ = nullptr;
+    PFN_glShaderSource glShaderSource_ = nullptr;
+    PFN_glCompileShader glCompileShader_ = nullptr;
+    PFN_glGetShaderiv glGetShaderiv_ = nullptr;
+    PFN_glGetShaderInfoLog glGetShaderInfoLog_ = nullptr;
+    PFN_glDeleteShader glDeleteShader_ = nullptr;
+    PFN_glCreateProgram glCreateProgram_ = nullptr;
+    PFN_glAttachShader glAttachShader_ = nullptr;
+    PFN_glLinkProgram glLinkProgram_ = nullptr;
+    PFN_glGetProgramiv glGetProgramiv_ = nullptr;
+    PFN_glGetProgramInfoLog glGetProgramInfoLog_ = nullptr;
+    PFN_glDeleteProgram glDeleteProgram_ = nullptr;
+    PFN_glUseProgram glUseProgram_ = nullptr;
+    PFN_glGetUniformBlockIndex glGetUniformBlockIndex_ = nullptr;
+    PFN_glUniformBlockBinding glUniformBlockBinding_ = nullptr;
+    PFN_glGenRenderbuffers glGenRenderbuffers_ = nullptr;
+    PFN_glDeleteRenderbuffers glDeleteRenderbuffers_ = nullptr;
+    PFN_glBindRenderbuffer glBindRenderbuffer_ = nullptr;
+    PFN_glRenderbufferStorage glRenderbufferStorage_ = nullptr;
+    PFN_glEnable glEnable_ = nullptr;
+    PFN_glDepthFunc glDepthFunc_ = nullptr;
+    PFN_glViewport glViewport_ = nullptr;
+    PFN_glClear glClear_ = nullptr;
+    PFN_glClearColor glClearColor_ = nullptr;
+    PFN_glDrawElements glDrawElements_ = nullptr;
+    PFN_glFlush glFlush_ = nullptr;
+
+    SlotTable<BufferEntry> buffers_;
+    SlotTable<TextureEntry> textures_;
+    SlotTable<ShaderEntry> shaders_;
+    SlotTable<PipelineEntry> pipelines_;
+};
+
+} // namespace
+
+std::unique_ptr<IDevice> CreateOpenGLDevice(const DeviceDesc& desc, std::string& outError) {
+    auto device = std::make_unique<OpenGLDevice>();
+    if (!device->Initialize(desc)) {
+        outError = device->LastError();
+        return nullptr;
+    }
+    return device;
+}
+
+} // namespace black::rhi

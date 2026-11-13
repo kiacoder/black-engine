@@ -14,10 +14,10 @@ FeatureSet TierFeaturesImpl(Tier tier) {
     if (tier >= Tier::Classic) {
         set = WithFeature(set, Feature::Instancing);
         set = WithFeature(set, Feature::MultipleRenderTargets);
+        set = WithFeature(set, Feature::OffscreenRenderChains);
     }
     if (tier >= Tier::Modern) {
         set = WithFeature(set, Feature::ComputeShaders);
-        set = WithFeature(set, Feature::OffscreenRenderChains);
     }
     if (tier >= Tier::Advanced) {
         set = WithFeature(set, Feature::IndirectDraw);
@@ -41,6 +41,7 @@ const std::vector<BackendInfo>& BackendTable() {
         {Api::OpenGL,    "OpenGL",    "Older desktop hardware",                  3},
         {Api::OpenGL_ES, "OpenGL ES", "Older mobile hardware",                   4},
         {Api::WebGPU,    "WebGPU",    "Browser deployment",                      5},
+        {Api::WebGL,     "WebGL",     "Browser deployment (legacy)",             6},
     };
     return table;
 }
@@ -80,6 +81,13 @@ const std::vector<BackendTierEntry>& TierTable() {
         // indirect/async-compute/timeline no; sparse no. The browser is the
         // platform boundary (Article Zero compliant).
         {Api::WebGPU,    {1, 0},   kApiVersionMax, Tier::Modern},
+
+        // WebGL — legacy browser deployment. WebGL 2.0 carries GLES 3.0-class
+        // features minus compute (no compute shaders in WebGL), capping it at
+        // Classic plus offscreen render chains; WebGL 1.0 is the GLES 2.0
+        // Minimal tier.
+        {Api::WebGL,     {2, 0},   kApiVersionMax, Tier::Classic},
+        {Api::WebGL,     {1, 0},   {1, 255},       Tier::Minimal},
     };
     return table;
 }

@@ -37,13 +37,14 @@ add_library(black_rhi STATIC
     engine/rhi/rhi_device.cpp
     engine/rhi/rhi_d3d12.cpp
     engine/rhi/rhi_vulkan.cpp
+    engine/rhi/rhi_opengl.cpp
 )
 target_compile_features(black_rhi PUBLIC cxx_std_23)
 target_include_directories(black_rhi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_rhi PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(black_rhi PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(black_rhi PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
-target_link_libraries(black_rhi PRIVATE d3d12 dxgi dxguid d3dcompiler)
+target_link_libraries(black_rhi PRIVATE d3d12 dxgi dxguid d3dcompiler opengl32)
 
 # Vulkan platform header (the loader ABI definition) is a platform component —
 # same category as the Windows SDK headers. Searched from known locations and
@@ -115,6 +116,10 @@ if(BUILD_TESTING)
     add_executable(rhi_vulkan_tests tests/rhi_vulkan_tests.cpp)
     target_link_libraries(rhi_vulkan_tests PRIVATE black_rhi)
     add_test(NAME rhi_vulkan COMMAND rhi_vulkan_tests)
+
+    add_executable(rhi_opengl_tests tests/rhi_opengl_tests.cpp)
+    target_link_libraries(rhi_opengl_tests PRIVATE black_rhi)
+    add_test(NAME rhi_opengl COMMAND rhi_opengl_tests)
 endif()
 
 if(WIN32)

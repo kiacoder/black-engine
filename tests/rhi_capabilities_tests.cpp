@@ -11,13 +11,14 @@ int main() {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
     };
 
-    // --- deployment priorities (Director's table, Metal dropped) -----------
+    // --- deployment priorities (Director's table, Metal dropped, WebGL added)
     check(Priority(Api::Direct3D) == 1, "Direct3D priority 1");
     check(Priority(Api::Vulkan) == 2, "Vulkan priority 2");
     check(Priority(Api::OpenGL) == 3, "OpenGL priority 3");
     check(Priority(Api::OpenGL_ES) == 4, "OpenGL ES priority 4");
     check(Priority(Api::WebGPU) == 5, "WebGPU priority 5");
-    check(AllBackends().size() == 5, "exactly five families registered");
+    check(Priority(Api::WebGL) == 6, "WebGL priority 6");
+    check(AllBackends().size() == 6, "exactly six families registered");
     for (const auto& backend : AllBackends()) {
         check(backend.name.size() > 0 && backend.purpose.size() > 0, "every family has name and purpose");
     }
@@ -43,11 +44,17 @@ int main() {
     check(TierForVersion(Api::OpenGL_ES, {3, 2}) == Tier::Advanced, "GLES 3.2 is Advanced");
     check(TierForVersion(Api::OpenGL_ES, {2, 0}) == Tier::Minimal, "GLES 2.0 is Minimal");
     check(TierForVersion(Api::WebGPU, {1, 0}) == Tier::Modern, "WebGPU is Modern");
+    check(TierForVersion(Api::WebGL, {2, 0}) == Tier::Classic, "WebGL 2.0 is Classic (no compute)");
+    check(TierForVersion(Api::WebGL, {1, 0}) == Tier::Minimal, "WebGL 1.0 is Minimal");
+    check(!Supports(Api::WebGL, {2, 0}, Feature::ComputeShaders), "WebGL 2.0 supports no compute");
+    check(Supports(Api::WebGL, {2, 0}, Feature::OffscreenRenderChains), "WebGL 2.0 has offscreen chains");
 
     // --- feature mapping ------------------------------------------------------
     check(HasFeature(TierFeatures(Tier::Minimal), Feature::IndexedTriangles), "Minimal has indexed triangles");
     check(!HasFeature(TierFeatures(Tier::Minimal), Feature::ComputeShaders), "Minimal has no compute");
     check(HasFeature(TierFeatures(Tier::Modern), Feature::ComputeShaders), "Modern has compute");
+    check(HasFeature(TierFeatures(Tier::Classic), Feature::OffscreenRenderChains),
+          "Classic has offscreen render chains (MRT/FBO era)");
     check(!HasFeature(TierFeatures(Tier::Modern), Feature::IndirectDraw), "Modern has no indirect draw");
     check(HasFeature(TierFeatures(Tier::Crown), Feature::VirtualMemory), "Crown has virtual memory");
     check(HasFeature(TierFeatures(Tier::Crown), Feature::BindlessResources), "Crown has bindless");
@@ -70,8 +77,8 @@ int main() {
     unmigrated = CreateDevice(Api::WebGPU, {}, error);
     check(!unmigrated && !error.empty(), "WebGPU reports absence honestly");
     const auto compiled = CompiledBackends();
-    check(compiled.size() == 2 && compiled[0].api == Api::Direct3D && compiled[1].api == Api::Vulkan,
-          "CompiledBackends lists exactly the migrated backends");
+    check(compiled.size() == 3 && compiled[0].api == Api::Direct3D && compiled[1].api == Api::Vulkan &&
+          compiled[2].api == Api::OpenGL, "CompiledBackends lists exactly the migrated backends");
 
     std::cout << (failures ? "RHI contract tests FAILED\n" : "RHI contract tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

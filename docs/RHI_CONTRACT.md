@@ -1,6 +1,6 @@
 # BLACK ENGINE — RHI CONTRACT
-> **Status:** v1.1 — 2026-11-13 (v1.0 frozen same day; v1.1 amends during the D3D12 re-home, changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
-> Implementation state: **Direct3D 12 is migrated behind this contract** (backend #1, user-verified demo pending final visual pass). Other families report their absence honestly through the factory. Capability registry CPU-tested (9/9 suites).
+> **Status:** v1.3 — 2026-11-13 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
+> Implementation state: **Direct3D 12 and Vulkan are migrated** (backends #1/#2, demo user-verified on D3D12; Vulkan headless-verified). OpenGL migrated (backend #3, headless-verified). Capability registry CPU-tested (11/11 suites).
 
 ---
 
@@ -96,6 +96,11 @@ Each step lands as its own commit with benchmarks and a verification-table row. 
 4. When in doubt: Article Zero, the honesty rule, and the tiers decide.
 
 ## 12. CHANGELOG
+
+- **v1.3 (2026-11-13, OpenGL backend migration + WebGL family).**
+  - Added the **WebGL** family (priority 6): WebGL 2.0 = Classic tier (GLES 3.0-class features minus compute — WebGL has no compute shaders), WebGL 1.0 = Minimal. Honest tier note: no compute ever in WebGL.
+  - Tier model correction: `OffscreenRenderChains` moved from Modern to Classic (MRT/FBO-era capability; WebGL 2.0 and D3D10-class hardware have it, none have compute).
+  - **OpenGL backend migrated** (`engine/rhi/rhi_opengl.cpp`): first-party WGL/GL declarations, GL 4.6 core context via WGL_ARB_create_context (3.3 fallback, legacy-1.1 honest floor), GLSL ingested as source compiled by the **driver** (the GL compiler is the platform compiler — same boundary as d3dcompiler), default-framebuffer rendering, UBO push-constant emulation (64-byte block, binding 0), depth from the pixel format. Capability tier reported honestly per the actual context created (Advanced on 4.3+).
 
 - **v1.2 (2026-11-13, Vulkan backend migration).**
   - Added `IDevice::ShaderLanguage()` ("hlsl", "glsl", ...) — the renderer keeps one canonical source per language and supplies the matching variant.
