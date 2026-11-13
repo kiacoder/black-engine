@@ -30,6 +30,7 @@ bool gResizeFailed = false;
 bool gLooking = false;
 bool gToggleLook = false;
 bool gLegacyMouse = false;
+bool gInvertLookY = false; // flight-sim style vertical look (I toggles it)
 bool gRenderDirty = true;
 POINT gLastMouse{};
 std::uint32_t gFramesSinceSample = 0;
@@ -168,6 +169,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetWindowTextW(hwnd, gLegacyMouse ? L"Black Engine | Mouse: compatibility" : L"Black Engine | Mouse: raw");
             return 0;
         }
+        if (wp == 'I' && (lp & (1LL << 30)) == 0) {
+            gInvertLookY = !gInvertLookY;
+            return 0;
+        }
         if (wp == 'T' && (lp & (1LL << 30)) == 0) {
             if (gLooking) { EndLook(hwnd); gToggleLook = false; }
             else { BeginLook(hwnd); gToggleLook = gLooking; }
@@ -214,7 +219,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) == size &&
                 input.header.dwType == RIM_TYPEMOUSE && !(input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) &&
                 (input.data.mouse.lLastX || input.data.mouse.lLastY)) {
-                gCamera.LookRaw(input.data.mouse.lLastX, input.data.mouse.lLastY);
+                gCamera.LookRaw(input.data.mouse.lLastX,
+                                gInvertLookY ? -input.data.mouse.lLastY : input.data.mouse.lLastY);
                 UpdateCameraView(hwnd);
             }
         }
@@ -223,7 +229,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (gLooking && gLegacyMouse) {
             const POINT current{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             constexpr float radiansPerPixel = 0.003f;
-            gCamera.LookRaw(current.x - gLastMouse.x, current.y - gLastMouse.y, radiansPerPixel);
+            const LONG rawY = current.y - gLastMouse.y;
+            gCamera.LookRaw(current.x - gLastMouse.x, gInvertLookY ? -rawY : rawY, radiansPerPixel);
             gLastMouse = current;
             UpdateCameraView(hwnd);
         }
@@ -331,16 +338,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
             wchar_t title[300]{};
             if (process.gpuCountersAvailable) {
-                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %.0f fps | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls",
+                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %.0f fps | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls%ls",
                     diagnostics.backendName.c_str(),
                     diagnostics.width, diagnostics.height, gFramesPerSecond,
                     process.gpuUtilizationPercent, process.gpuDedicatedBytes / 1048576.0,
-                    process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str());
+                    process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str(),
+                    gInvertLookY ? L" | look: inverted-Y" : L"");
             } else {
-                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %.0f fps | GPU counters unavailable | RAM %.0f MiB (BE) | %ls",
+                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %.0f fps | GPU counters unavailable | RAM %.0f MiB (BE) | %ls%ls",
                     diagnostics.backendName.c_str(),
                     diagnostics.width, diagnostics.height, gFramesPerSecond,
-                    process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str());
+                    process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str(),
+                    gInvertLookY ? L" | look: inverted-Y" : L"");
             }
             SetWindowTextW(hwnd, title);
             lastDiagnostics = clock::now();
