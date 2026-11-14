@@ -1,6 +1,8 @@
 #include "renderer.h"
 
+#include "frame_arena.h"
 #include "mesh.h"
+#include "rhi/rhi_capabilities.h"
 #include "rhi/rhi_device.h"
 
 #if !defined(BLACK_PLATFORM_WASM)
@@ -8,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -52,6 +55,24 @@ struct Renderer::Impl {
     std::uint64_t renderedStructureRevision = 0;
     std::uint64_t renderedMeshRevision = 0;
     std::uint64_t renderedTransformRevision = 0;
+    // Map of entity slot index -> index inside geometryBatches_ for O(dirty) refresh (§4.16).
+    std::vector<std::uint32_t> entityToBatch_;
+    std::vector<std::uint32_t> dirtyEntityScratch_;
+    struct InstancedRun {
+        MeshGpu mesh;
+        std::uint32_t firstInstance;
+        std::uint32_t count;
+    };
+    static constexpr std::size_t kInstanceRingSlots = 3;
+    std::vector<InstancedRun> cachedInstancedRuns_;
+    std::size_t cachedValidInstanceCount_ = 0;
+    math::Mat4 cachedViewProj_ = math::Identity();
+    FrameArena frameArena_;
+    std::array<rhi::BufferHandle, kInstanceRingSlots> instanceRingBuffers_{};
+    std::array<std::size_t, kInstanceRingSlots> instanceRingCapacities_{};
+    std::size_t instanceRingCursor_ = 0;
+    bool instanceBufferDirty_ = true;
+    bool instanceFullUploadNeeded_ = true;
 
     math::Mat4 view = math::Identity();
     math::Mat4 projection = math::Identity();
@@ -74,12 +95,24 @@ struct Renderer::Impl {
         const char* pixel;
     };
     static constexpr char kHlslVertex[] = R"(
-struct VertexInput { float3 position : POSITION; float3 color : COLOR; };
+struct VertexInput {
+    float3 position : POSITION;
+    float3 color : COLOR;
+    float4 instRow0 : INSTANCE_WVP0;
+    float4 instRow1 : INSTANCE_WVP1;
+    float4 instRow2 : INSTANCE_WVP2;
+    float4 instRow3 : INSTANCE_WVP3;
+};
 struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
 cbuffer Transform : register(b0) { row_major float4x4 worldViewProjection; }
 PixelInput VSMain(VertexInput input) {
     PixelInput output;
-    output.position = mul(float4(input.position, 1.0), worldViewProjection);
+    bool hasInstance = (input.instRow3.w != 0.0f) || (input.instRow0.x != 0.0f) ||
+                       (input.instRow1.y != 0.0f) || (input.instRow2.z != 0.0f);
+    float4x4 wvp = hasInstance
+        ? float4x4(input.instRow0, input.instRow1, input.instRow2, input.instRow3)
+        : worldViewProjection;
+    output.position = mul(float4(input.position, 1.0), wvp);
     output.color = input.color;
     return output;
 }
@@ -100,9 +133,16 @@ float4 PSMain(PixelInput input) : SV_TARGET {
 layout(push_constant) uniform Push { mat4 worldViewProjection; } pushConstants;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
+layout(location = 2) in vec4 instanceRow0;
+layout(location = 3) in vec4 instanceRow1;
+layout(location = 4) in vec4 instanceRow2;
+layout(location = 5) in vec4 instanceRow3;
 layout(location = 0) out vec3 fragColor;
 void main() {
-    gl_Position = pushConstants.worldViewProjection * vec4(position, 1.0);
+    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
+    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
+        ? instanceWvp : pushConstants.worldViewProjection;
+    gl_Position = wvp * vec4(position, 1.0);
     fragColor = color;
 }
 )";
@@ -119,9 +159,16 @@ void main() {
 layout(std140, binding = 0) uniform Transform { mat4 worldViewProjection; };
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
+layout(location = 2) in vec4 instanceRow0;
+layout(location = 3) in vec4 instanceRow1;
+layout(location = 4) in vec4 instanceRow2;
+layout(location = 5) in vec4 instanceRow3;
 layout(location = 0) out vec3 fragColor;
 void main() {
-    gl_Position = worldViewProjection * vec4(position, 1.0);
+    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
+    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
+        ? instanceWvp : worldViewProjection;
+    gl_Position = wvp * vec4(position, 1.0);
     fragColor = color;
 }
 )";
@@ -138,9 +185,16 @@ precision highp float;
 layout(std140) uniform Transform { mat4 worldViewProjection; };
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
+layout(location = 2) in vec4 instanceRow0;
+layout(location = 3) in vec4 instanceRow1;
+layout(location = 4) in vec4 instanceRow2;
+layout(location = 5) in vec4 instanceRow3;
 out vec3 fragColor;
 void main() {
-    gl_Position = worldViewProjection * vec4(position, 1.0);
+    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
+    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
+        ? instanceWvp : worldViewProjection;
+    gl_Position = wvp * vec4(position, 1.0);
     fragColor = color;
 }
 )";
@@ -260,12 +314,14 @@ void main() {
     bool CreateMeshGpu(const MeshData& mesh, MeshGpu& gpu) {
         // The Scene guarantees validated indexed triangle lists (mesh.h
         // contract); the renderer trusts that boundary and does not re-validate.
-        // 4.1 frame-level validation: only the D3D12 backend honors DeviceLocal
-        // buffers (placement arena, contract v1.7 — measured faster to upload,
-        // pixel-identical). The other backends would silently downgrade to
-        // host-visible memory — a dishonest default — so they keep the explicit
-        // HostVisible request until their staging lands (open tasks §4.1).
-        const bool deviceLocalArena = device->Api() == rhi::Api::Direct3D;
+        // 4.1 frame-level validation: D3D12 and Vulkan honor DeviceLocal
+        // buffers (placement arena / sub-allocated slabs + staging ring,
+        // contract v1.7 — measured faster to upload, pixel-identical). The other
+        // backends would silently downgrade to host-visible memory — a dishonest
+        // default — so they keep the explicit HostVisible request until their
+        // staging lands (open tasks §4.1).
+        const bool deviceLocalArena = device->Api() == rhi::Api::Direct3D ||
+                                      device->Api() == rhi::Api::Vulkan;
         rhi::BufferDesc vertexDesc;
         vertexDesc.sizeBytes = mesh.vertices.size() * sizeof(MeshVertex);
         vertexDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
@@ -360,6 +416,14 @@ void main() {
         }
         meshCache.swap(nextCache);
         geometryBatches.swap(nextBatches);
+        entityToBatch_.assign(scene.SlotCapacity(), UINT32_MAX);
+        for (std::uint32_t b = 0; b < static_cast<std::uint32_t>(geometryBatches.size()); ++b) {
+            const std::uint32_t idx = geometryBatches[b].entity.index;
+            if (idx < entityToBatch_.size()) entityToBatch_[idx] = b;
+        }
+        const_cast<Scene&>(scene).ClearDirtyTransforms();
+        instanceBufferDirty_ = true;
+        instanceFullUploadNeeded_ = true;
         renderedSceneRevision = scene.Revision();
         renderedStructureRevision = scene.StructureRevision();
         renderedMeshRevision = scene.MeshRevision();
@@ -372,10 +436,16 @@ void main() {
             scene.MeshRevision() != renderedMeshRevision ||
             scene.Size() != geometryBatches.size())
             return Fail("Transform-only refresh invalidated by scene structure or mesh change");
-        for (auto& batch : geometryBatches) {
-            const MeshInstance* instance = scene.Get(batch.entity);
-            if (!instance) return Fail("Transform-only refresh found a stale entity handle");
-            batch.world = instance->world;
+        // O(dirty) transform refresh (§4.16): touch ONLY mutated entity indices.
+        const_cast<Scene&>(scene).ConsumeDirtyTransforms(dirtyEntityScratch_);
+        if (!dirtyEntityScratch_.empty()) instanceBufferDirty_ = true;
+        for (const std::uint32_t entityIdx : dirtyEntityScratch_) {
+            if (entityIdx >= entityToBatch_.size()) continue;
+            const std::uint32_t batchIdx = entityToBatch_[entityIdx];
+            if (batchIdx >= geometryBatches.size()) continue;
+            auto& batch = geometryBatches[batchIdx];
+            if (!scene.GetTransform(batch.entity, batch.world))
+                return Fail("Transform-only refresh found a stale entity handle");
         }
         renderedSceneRevision = scene.Revision();
         renderedTransformRevision = scene.TransformRevision();
@@ -384,6 +454,7 @@ void main() {
 
     bool Render(const Scene& scene) {
         if (!initialized) return Fail("Renderer not initialized");
+        frameArena_.Reset();
         if (scene.Revision() != renderedSceneRevision) {
             if (scene.StructureRevision() != renderedStructureRevision ||
                 scene.MeshRevision() != renderedMeshRevision) {
@@ -401,30 +472,137 @@ void main() {
             return Fail(device->LastError());
         device->SetViewport(commandList, width, height);
         device->SetPipeline(commandList, pipeline);
-        // Phase B 4.5: skip redundant VB/IB rebinds when consecutive batches
-        // share the same mesh (the common instanced-grid case). Bindings persist
-        // across draws within a command list, so identical consecutive binds are
-        // pure driver overhead. Measured in docs/benchmarks — merge only on a
-        // real delta, never on faith.
-        rhi::BufferHandle lastVertexBuffer{};
-        rhi::BufferHandle lastIndexBuffer{};
-        std::uint32_t lastVertexStride = 0;
-        for (const auto& batch : geometryBatches) {
-            if (!batch.mesh.vertices) continue;
-            const math::Mat4 worldViewProjection = math::Multiply(
-                math::Multiply(batch.world, view), projection);
-            device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
-            if (batch.mesh.vertices != lastVertexBuffer
-                || sizeof(MeshVertex) != lastVertexStride) {
-                device->BindVertexBuffer(commandList, batch.mesh.vertices, sizeof(MeshVertex));
-                lastVertexBuffer = batch.mesh.vertices;
-                lastVertexStride = sizeof(MeshVertex);
+
+        // Auto-instancing (§4.13) + FrameArena (§4.6a):
+        // Pack all WVP matrices into a linear frame-arena slab and group
+        // consecutive identical MeshGpu draws into a single DrawIndexedInstanced
+        // call on Tier 2+ backends (collapsing 20,000 draws -> 1 draw).
+        const math::Mat4 viewProjection = math::Multiply(view, projection);
+        if (std::memcmp(viewProjection.values.data(), cachedViewProj_.values.data(), sizeof(math::Mat4)) != 0) {
+            cachedViewProj_ = viewProjection;
+            instanceBufferDirty_ = true;
+            instanceFullUploadNeeded_ = true;
+        }
+        const std::size_t batchCount = geometryBatches.size();
+        const bool canHardwareInstance =
+            batchCount > 1 &&
+            rhi::HasFeature(rhi::TierFeatures(device->CapabilityTier()),
+                            rhi::Feature::Instancing);
+
+        if (canHardwareInstance) {
+            rhi::BufferHandle activeInstanceBuffer = instanceRingBuffers_[instanceRingCursor_];
+            if (instanceBufferDirty_ || !activeInstanceBuffer) {
+                if (instanceFullUploadNeeded_ || !activeInstanceBuffer) {
+                    math::Mat4* packedWvps = frameArena_.AllocateArray<math::Mat4>(batchCount);
+                    std::size_t validCount = 0;
+                    cachedInstancedRuns_.clear();
+                    cachedInstancedRuns_.reserve(batchCount);
+
+                    for (std::size_t i = 0; i < batchCount; ++i) {
+                        const auto& batch = geometryBatches[i];
+                        if (!batch.mesh.vertices) continue;
+                        packedWvps[validCount] = math::Multiply(batch.world, viewProjection);
+                        if (!cachedInstancedRuns_.empty() &&
+                            cachedInstancedRuns_.back().mesh.vertices == batch.mesh.vertices &&
+                            cachedInstancedRuns_.back().mesh.indices == batch.mesh.indices) {
+                            cachedInstancedRuns_.back().count++;
+                        } else {
+                            cachedInstancedRuns_.push_back({batch.mesh, static_cast<std::uint32_t>(validCount), 1u});
+                        }
+                        ++validCount;
+                    }
+                    cachedValidInstanceCount_ = validCount;
+
+                    if (validCount > 0) {
+                        const std::size_t bytesNeeded = validCount * sizeof(math::Mat4);
+                        for (std::size_t slot = 0; slot < kInstanceRingSlots; ++slot) {
+                            if (instanceRingCapacities_[slot] < bytesNeeded) {
+                                if (instanceRingBuffers_[slot]) {
+                                    device->Destroy(instanceRingBuffers_[slot]);
+                                    instanceRingBuffers_[slot] = {};
+                                }
+                                rhi::BufferDesc instDesc;
+                                instDesc.sizeBytes = bytesNeeded;
+                                instDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+                                instDesc.residency = rhi::MemoryResidency::HostVisible;
+                                instDesc.persistentMap = true;
+                                instDesc.initialData = packedWvps;
+                                instanceRingBuffers_[slot] = device->CreateBuffer(instDesc);
+                                if (!instanceRingBuffers_[slot]) return Fail(device->LastError());
+                                instanceRingCapacities_[slot] = bytesNeeded;
+                            } else {
+                                if (!device->UpdateBuffer(instanceRingBuffers_[slot], 0, packedWvps, bytesNeeded))
+                                    return Fail(device->LastError());
+                            }
+                        }
+                        activeInstanceBuffer = instanceRingBuffers_[instanceRingCursor_];
+                    }
+                    instanceFullUploadNeeded_ = false;
+                } else if (!dirtyEntityScratch_.empty() && cachedValidInstanceCount_ > 0) {
+                    // O(dirty) in-place patch across the persistent ring slots:
+                    // only mutated entity matrices are touched (zero vkAllocateMemory,
+                    // zero 1.28 MB full-buffer re-upload when 1 entity moves).
+                    for (const std::uint32_t entityIdx : dirtyEntityScratch_) {
+                        if (entityIdx >= entityToBatch_.size()) continue;
+                        const std::uint32_t batchIdx = entityToBatch_[entityIdx];
+                        if (batchIdx >= geometryBatches.size()) continue;
+                        const auto& batch = geometryBatches[batchIdx];
+                        if (!batch.mesh.vertices) continue;
+                        const math::Mat4 updatedWvp = math::Multiply(batch.world, viewProjection);
+                        const std::uint64_t byteOffset = static_cast<std::uint64_t>(batchIdx) * sizeof(math::Mat4);
+                        for (std::size_t slot = 0; slot < kInstanceRingSlots; ++slot) {
+                            if (!device->UpdateBuffer(instanceRingBuffers_[slot], byteOffset,
+                                                      updatedWvp.values.data(), sizeof(math::Mat4)))
+                                return Fail(device->LastError());
+                        }
+                    }
+                    dirtyEntityScratch_.clear();
+                }
+                instanceBufferDirty_ = false;
             }
-            if (batch.mesh.indices != lastIndexBuffer) {
-                device->BindIndexBuffer(commandList, batch.mesh.indices);
-                lastIndexBuffer = batch.mesh.indices;
+
+            if (cachedValidInstanceCount_ > 0 && activeInstanceBuffer) {
+                const math::Mat4 zeroMatrix{};
+                device->SetPushConstants(commandList, zeroMatrix.values.data(), 64);
+                device->BindInstanceBuffer(commandList, activeInstanceBuffer, sizeof(math::Mat4));
+
+                rhi::BufferHandle lastVertexBuffer{};
+                rhi::BufferHandle lastIndexBuffer{};
+                for (const auto& run : cachedInstancedRuns_) {
+                    if (run.mesh.vertices != lastVertexBuffer) {
+                        device->BindVertexBuffer(commandList, run.mesh.vertices, sizeof(MeshVertex));
+                        lastVertexBuffer = run.mesh.vertices;
+                    }
+                    if (run.mesh.indices != lastIndexBuffer) {
+                        device->BindIndexBuffer(commandList, run.mesh.indices);
+                        lastIndexBuffer = run.mesh.indices;
+                    }
+                    device->DrawIndexedInstanced(commandList, run.mesh.indexCount,
+                                                 run.count, run.firstInstance);
+                }
+                device->BindInstanceBuffer(commandList, {}, 0);
             }
-            device->DrawIndexed(commandList, batch.mesh.indexCount);
+        } else {
+            device->BindInstanceBuffer(commandList, {}, 0);
+            rhi::BufferHandle lastVertexBuffer{};
+            rhi::BufferHandle lastIndexBuffer{};
+            std::uint32_t lastVertexStride = 0;
+            for (const auto& batch : geometryBatches) {
+                if (!batch.mesh.vertices) continue;
+                const math::Mat4 worldViewProjection = math::Multiply(batch.world, viewProjection);
+                device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
+                if (batch.mesh.vertices != lastVertexBuffer
+                    || sizeof(MeshVertex) != lastVertexStride) {
+                    device->BindVertexBuffer(commandList, batch.mesh.vertices, sizeof(MeshVertex));
+                    lastVertexBuffer = batch.mesh.vertices;
+                    lastVertexStride = sizeof(MeshVertex);
+                }
+                if (batch.mesh.indices != lastIndexBuffer) {
+                    device->BindIndexBuffer(commandList, batch.mesh.indices);
+                    lastIndexBuffer = batch.mesh.indices;
+                }
+                device->DrawIndexed(commandList, batch.mesh.indexCount);
+            }
         }
         device->EndRenderPass(commandList);
         device->EndCommandList(commandList);

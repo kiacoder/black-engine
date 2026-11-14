@@ -62,9 +62,16 @@ constexpr char kCanonicalVertex[] = R"(#version 450
 layout(push_constant) uniform Push { mat4 worldViewProjection; } pushConstants;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
+layout(location = 2) in vec4 instanceRow0;
+layout(location = 3) in vec4 instanceRow1;
+layout(location = 4) in vec4 instanceRow2;
+layout(location = 5) in vec4 instanceRow3;
 layout(location = 0) out vec3 fragColor;
 void main() {
-    gl_Position = pushConstants.worldViewProjection * vec4(position, 1.0);
+    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
+    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
+        ? instanceWvp : pushConstants.worldViewProjection;
+    gl_Position = wvp * vec4(position, 1.0);
     fragColor = color;
 }
 )";
@@ -179,8 +186,13 @@ public:
     ~VulkanDevice() override {
         if (device_) {
             vkDeviceWaitIdle_(device_);
+            SavePipelineCacheToDisk();
             SweepRetired(UINT64_MAX);
             for (auto& object : liveObjects_) ReleaseObject(object);
+        }
+        if (pipelineCache_ && vkDestroyPipelineCache_) {
+            vkDestroyPipelineCache_(device_, pipelineCache_, nullptr);
+            pipelineCache_ = VK_NULL_HANDLE;
         }
         // 4.1: device-owned slabs and the staging ring outlive per-buffer
         // tracking; free them explicitly here (device still valid above).
@@ -208,6 +220,7 @@ public:
         if (!CreateInstance()) return false;
         if (!PickPhysicalDevice()) return false;
         if (!CreateLogicalDevice()) return false;
+        LoadPipelineCacheFromDisk();
         if (!CreateFrameResources()) return false;
         if (!CreateStagingRing()) return false;
         initialized_ = true;
@@ -350,26 +363,9 @@ public:
     }
 
     // Records every queued copy into the freshly begun command buffer, grouped
-    // per touched slab: copies, then one TRANSFER→VERTEX_INPUT buffer barrier
-    // per slab. Copies precede every draw by command-buffer order. Recorded
-    // copies are kept until Submit succeeds — a skipped frame re-queues them.
-    // Records every queued copy into the freshly begun command buffer, grouped
     // per touched slab: copies, then one TRANSFER->VERTEX_INPUT buffer barrier
     // per slab. Copies precede every draw by command-buffer order. Recorded
     // copies are kept until Submit succeeds — a skipped frame re-queues them.
-    //
-    // KNOWN ISSUE (2026-11-14, open tasks §4.1): this vkCmdPipelineBarrier call
-    // segfaults on the RTX 4060 / Vulkan loader when recorded at the START of
-    // the command buffer (i.e. before vkCmdBeginRendering), although an
-    // identical vkCmdPipelineBarrier_ call inside EndRenderPass — made AFTER
-    // vkCmdBeginRendering — executes fine. The crash reproduces for global,
-    // per-buffer, and even zero-barrier pipeline barriers, so it is not the
-    // barrier struct; it is the call position / dynamic-rendering command-
-    // buffer state. The barrier is required for correctness (without it the
-    // device-local copy is not visible to the vertex/index fetch and the
-    // triangle renders as clear color). Until this is resolved, the renderer
-    // keeps Vulkan buffers HostVisible (see renderer.cpp Api() gate) and the
-    // device-local Vulkan path is not exercised in production.
     void RecordPendingCopies() {
         if (pendingCopies_.empty()) return;
         recordedCopies_ = pendingCopies_;
@@ -458,6 +454,25 @@ public:
             vkDestroyBuffer_(device_, buffer, nullptr);
             return FailHandle("vkBindBufferMemory failed");
         }
+        if (desc.persistentMap) {
+            void* mapped = nullptr;
+            if (vkMapMemory_(device_, memory, 0, desc.sizeBytes, 0, &mapped) != VK_SUCCESS) {
+                vkFreeMemory_(device_, memory, nullptr);
+                vkDestroyBuffer_(device_, buffer, nullptr);
+                return FailHandle("vkMapMemory (persistent) failed");
+            }
+            if (desc.initialData) {
+                std::memcpy(mapped, desc.initialData, static_cast<size_t>(desc.sizeBytes));
+            }
+            GpuObject object;
+            object.buffer = buffer;
+            object.memory = memory;
+            BufferEntry entry{buffer, memory, desc.sizeBytes};
+            entry.persistentMapped = static_cast<std::uint8_t*>(mapped);
+            const BufferHandle handle = buffers_.Add(std::move(entry));
+            Track(std::move(object));
+            return handle;
+        }
         if (desc.initialData) {
             void* mapped = nullptr;
             if (vkMapMemory_(device_, memory, 0, desc.sizeBytes, 0, &mapped) != VK_SUCCESS) {
@@ -474,6 +489,18 @@ public:
         const BufferHandle handle = buffers_.Add(BufferEntry{buffer, memory, desc.sizeBytes});
         Track(std::move(object));
         return handle;
+    }
+
+    bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
+                      const void* data, std::uint64_t sizeBytes) override {
+        if (!initialized_) return FailText("Device not initialized");
+        BufferEntry* entry = buffers_.Get(handle);
+        if (!entry || !entry->persistentMapped)
+            return FailText("UpdateBuffer: buffer is not persistently mapped");
+        if (!data || offsetBytes + sizeBytes > entry->sizeBytes)
+            return FailText("UpdateBuffer: invalid range");
+        std::memcpy(entry->persistentMapped + offsetBytes, data, static_cast<size_t>(sizeBytes));
+        return true;
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -538,6 +565,7 @@ public:
     ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
                               const char* entryPoint, const char* stageTarget) override {
         if (!initialized_) return FailHandle("Device not initialized");
+        (void)stage;
         (void)entryPoint; // SPIR-V entry point is fixed at build time ("main").
         (void)stageTarget;
         if (!source || !sourceSize) return FailHandle("CreateShader: missing source");
@@ -604,15 +632,22 @@ public:
         stages[1].module = pixel->module;
         stages[1].pName = "main";
 
-        VkVertexInputBindingDescription binding{0, sizeof(float) * 6, VK_VERTEX_INPUT_RATE_VERTEX};
-        VkVertexInputAttributeDescription attributes[2] = {
+        VkVertexInputBindingDescription bindings[2] = {
+            {0, sizeof(float) * 6, VK_VERTEX_INPUT_RATE_VERTEX},
+            {1, sizeof(float) * 16, VK_VERTEX_INPUT_RATE_INSTANCE},
+        };
+        VkVertexInputAttributeDescription attributes[6] = {
             {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
             {1, 0, VK_FORMAT_R32G32B32_SFLOAT, sizeof(float) * 3},
+            {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
+            {3, 1, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(float) * 4},
+            {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(float) * 8},
+            {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(float) * 12},
         };
         VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        vertexInput.vertexBindingDescriptionCount = 1;
-        vertexInput.pVertexBindingDescriptions = &binding;
-        vertexInput.vertexAttributeDescriptionCount = 2;
+        vertexInput.vertexBindingDescriptionCount = 2;
+        vertexInput.pVertexBindingDescriptions = bindings;
+        vertexInput.vertexAttributeDescriptionCount = 6;
         vertexInput.pVertexAttributeDescriptions = attributes;
 
         VkPipelineInputAssemblyStateCreateInfo inputAssembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -671,10 +706,11 @@ public:
         info.pDynamicState = &dynamicState;
         info.layout = layout;
         VkPipeline pipeline = VK_NULL_HANDLE;
-        if (vkCreateGraphicsPipelines_(device_, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
+        if (vkCreateGraphicsPipelines_(device_, pipelineCache_, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
             vkDestroyPipelineLayout_(device_, layout, nullptr);
             return FailHandle("vkCreateGraphicsPipelines failed");
         }
+        pipelineCacheDirty_ = true;
         GpuObject object;
         object.pipeline = pipeline;
         object.layout = layout;
@@ -686,6 +722,10 @@ public:
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (!buffers_.Take(handle, entry)) return;
+        if (entry.persistentMapped && entry.memory) {
+            vkUnmapMemory_(device_, entry.memory);
+            entry.persistentMapped = nullptr;
+        }
         if (entry.slab >= 0) {
             // Shared slab: free the range (tagged at the next Submit); never
             // retire the slab buffer/memory other buffers are using.
@@ -727,11 +767,11 @@ public:
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         if (vkBeginCommandBuffer_(commandBuffers_[slot], &begin) != VK_SUCCESS)
             return FailHandle("vkBeginCommandBuffer failed");
+        encoderOpen_ = true;
+        encoderSlot_ = slot;
         // 4.1: batched staging copies ride this frame's command buffer, ahead
         // of any draw.
         RecordPendingCopies();
-        encoderOpen_ = true;
-        encoderSlot_ = slot;
         return CommandListHandle(Handle{1, 1});
     }
 
@@ -813,7 +853,7 @@ public:
         if (!ValidCommandList(handle) || skipFrame_) return;
         const VkViewport viewport{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height),
                                   0.0f, 1.0f};
-        const VkRect2D scissor{{0, 0}, {static_cast<std::int32_t>(width), static_cast<std::int32_t>(height)}};
+        const VkRect2D scissor{{0, 0}, {width, height}};
         vkCmdSetViewport_(commandBuffers_[encoderSlot_], 0, 1, &viewport);
         vkCmdSetScissor_(commandBuffers_[encoderSlot_], 0, 1, &scissor);
     }
@@ -860,6 +900,26 @@ public:
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle) || skipFrame_) return;
         vkCmdDrawIndexed_(commandBuffers_[encoderSlot_], indexCount, 1, 0, 0, 0);
+    }
+
+    void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer,
+                            std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || skipFrame_) return;
+        (void)stride;
+        if (!buffer) return;
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindInstanceBuffer: invalid buffer handle"; return; }
+        const VkDeviceSize offset = entry->slab >= 0
+                                        ? static_cast<VkDeviceSize>(entry->slabOffset)
+                                        : static_cast<VkDeviceSize>(0);
+        vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_], 1, 1, &entry->buffer, &offset);
+    }
+
+    void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
+                              std::uint32_t instanceCount,
+                              std::uint32_t firstInstance = 0) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !instanceCount) return;
+        vkCmdDrawIndexed_(commandBuffers_[encoderSlot_], indexCount, instanceCount, 0, 0, firstInstance);
     }
 
     void EndRenderPass(CommandListHandle handle) override {
@@ -1140,6 +1200,7 @@ private:
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         std::uint64_t sizeBytes = 0;
+        std::uint8_t* persistentMapped = nullptr;
         // 4.1: device-local sub-allocated slab range (slab < 0 = dedicated,
         // e.g. legacy HostVisible buffers). Destroy frees the range and never
         // retires the shared slab buffer/memory.
@@ -1346,6 +1407,9 @@ private:
         vkCreateShaderModule_ = DeviceProc<PFN_vkCreateShaderModule>("vkCreateShaderModule");
         vkDestroyShaderModule_ = DeviceProc<PFN_vkDestroyShaderModule>("vkDestroyShaderModule");
         vkCreateGraphicsPipelines_ = DeviceProc<PFN_vkCreateGraphicsPipelines>("vkCreateGraphicsPipelines");
+        vkCreatePipelineCache_ = DeviceProc<PFN_vkCreatePipelineCache>("vkCreatePipelineCache");
+        vkDestroyPipelineCache_ = DeviceProc<PFN_vkDestroyPipelineCache>("vkDestroyPipelineCache");
+        vkGetPipelineCacheData_ = DeviceProc<PFN_vkGetPipelineCacheData>("vkGetPipelineCacheData");
         vkDestroyPipeline_ = DeviceProc<PFN_vkDestroyPipeline>("vkDestroyPipeline");
         vkCreatePipelineLayout_ = DeviceProc<PFN_vkCreatePipelineLayout>("vkCreatePipelineLayout");
         vkDestroyPipelineLayout_ = DeviceProc<PFN_vkDestroyPipelineLayout>("vkDestroyPipelineLayout");
@@ -1723,6 +1787,71 @@ private:
     PFN_vkCreateShaderModule vkCreateShaderModule_ = nullptr;
     PFN_vkDestroyShaderModule vkDestroyShaderModule_ = nullptr;
     PFN_vkCreateGraphicsPipelines vkCreateGraphicsPipelines_ = nullptr;
+    PFN_vkCreatePipelineCache vkCreatePipelineCache_ = nullptr;
+    PFN_vkDestroyPipelineCache vkDestroyPipelineCache_ = nullptr;
+    PFN_vkGetPipelineCacheData vkGetPipelineCacheData_ = nullptr;
+    VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
+    std::wstring pipelineCachePath_;
+    bool pipelineCacheDirty_ = false;
+
+    void LoadPipelineCacheFromDisk() {
+        if (!vkCreatePipelineCache_) return;
+        wchar_t localAppData[MAX_PATH]{};
+        if (!GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH)) return;
+        std::wstring dir = std::wstring(localAppData) + L"\\BlackEngine";
+        CreateDirectoryW(dir.c_str(), nullptr);
+        dir += L"\\pso_cache";
+        CreateDirectoryW(dir.c_str(), nullptr);
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties_(physicalDevice_, &props);
+        wchar_t fileName[128]{};
+        swprintf_s(fileName, L"\\vulkan_%04x_%04x.bin", props.vendorID, props.deviceID);
+        pipelineCachePath_ = dir + fileName;
+
+        std::vector<std::uint8_t> initialData;
+        HANDLE file = CreateFileW(pipelineCachePath_.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER size{};
+            if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart < (32ll << 20)) {
+                initialData.resize(static_cast<std::size_t>(size.QuadPart));
+                DWORD read = 0;
+                if (!ReadFile(file, initialData.data(), static_cast<DWORD>(size.QuadPart), &read, nullptr) ||
+                    read != static_cast<DWORD>(size.QuadPart)) {
+                    initialData.clear();
+                }
+            }
+            CloseHandle(file);
+        }
+        VkPipelineCacheCreateInfo cacheInfo{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+        if (!initialData.empty()) {
+            cacheInfo.initialDataSize = initialData.size();
+            cacheInfo.pInitialData = initialData.data();
+        }
+        if (vkCreatePipelineCache_(device_, &cacheInfo, nullptr, &pipelineCache_) != VK_SUCCESS &&
+            !initialData.empty()) {
+            // Incompatible or corrupt disk cache: fall back cleanly to an empty cache.
+            VkPipelineCacheCreateInfo emptyInfo{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+            vkCreatePipelineCache_(device_, &emptyInfo, nullptr, &pipelineCache_);
+        }
+    }
+
+    void SavePipelineCacheToDisk() {
+        if (!pipelineCache_ || !vkGetPipelineCacheData_ || !pipelineCacheDirty_ || pipelineCachePath_.empty()) return;
+        std::size_t bytes = 0;
+        if (vkGetPipelineCacheData_(device_, pipelineCache_, &bytes, nullptr) != VK_SUCCESS ||
+            bytes == 0 || bytes > (32ull << 20)) return;
+        std::vector<std::uint8_t> data(bytes);
+        if (vkGetPipelineCacheData_(device_, pipelineCache_, &bytes, data.data()) != VK_SUCCESS) return;
+        HANDLE file = CreateFileW(pipelineCachePath_.c_str(), GENERIC_WRITE, 0, nullptr,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(file, data.data(), static_cast<DWORD>(bytes), &written, nullptr);
+            CloseHandle(file);
+        }
+        pipelineCacheDirty_ = false;
+    }
     PFN_vkDestroyPipeline vkDestroyPipeline_ = nullptr;
     PFN_vkCreatePipelineLayout vkCreatePipelineLayout_ = nullptr;
     PFN_vkDestroyPipelineLayout vkDestroyPipelineLayout_ = nullptr;

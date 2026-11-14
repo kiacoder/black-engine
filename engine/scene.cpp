@@ -26,72 +26,135 @@ bool Scene::ValidateMeshData(const MeshData& mesh) noexcept {
     return static_cast<bool>(geometry::ValidateMesh(input));
 }
 
+void Scene::MarkTransformDirty(std::uint32_t index) {
+    const std::size_t wordIndex = index >> 6;
+    const std::uint64_t bit = 1ull << (index & 63u);
+    if (wordIndex >= dirtyBits_.size()) {
+        dirtyBits_.resize(wordIndex + 1, 0ull);
+    }
+    if ((dirtyBits_[wordIndex] & bit) == 0ull) {
+        dirtyBits_[wordIndex] |= bit;
+        dirtyIndices_.push_back(index);
+    }
+}
+
+void Scene::ConsumeDirtyTransforms(std::vector<std::uint32_t>& outIndices) {
+    outIndices.clear();
+    outIndices.reserve(dirtyIndices_.size());
+    for (const std::uint32_t idx : dirtyIndices_) {
+        const std::size_t wordIndex = idx >> 6;
+        if (wordIndex < dirtyBits_.size()) {
+            dirtyBits_[wordIndex] &= ~(1ull << (idx & 63u));
+        }
+        if (idx < occupied_.size() && occupied_[idx]) {
+            outIndices.push_back(idx);
+        }
+    }
+    dirtyIndices_.clear();
+}
+
+void Scene::ClearDirtyTransforms() noexcept {
+    for (const std::uint32_t idx : dirtyIndices_) {
+        const std::size_t wordIndex = idx >> 6;
+        if (wordIndex < dirtyBits_.size()) {
+            dirtyBits_[wordIndex] &= ~(1ull << (idx & 63u));
+        }
+    }
+    dirtyIndices_.clear();
+}
+
 EntityHandle Scene::Add(MeshInstance instance) {
     if (!instance.mesh || !ValidateMeshData(*instance.mesh)) return {};
     for (float value : instance.world.values) if (!std::isfinite(value)) return {};
     std::uint32_t index;
     if (free_.empty()) {
-        if (slots_.size() >= UINT32_MAX) return {};
-        index = static_cast<std::uint32_t>(slots_.size());
-        slots_.emplace_back();
-    } else { index = free_.back(); free_.pop_back(); }
-    auto& slot = slots_[index]; slot.instance = std::move(instance); slot.occupied = true;
+        if (generations_.size() >= UINT32_MAX) return {};
+        index = static_cast<std::uint32_t>(generations_.size());
+        worlds_.emplace_back();
+        meshes_.emplace_back();
+        generations_.push_back(1u);
+        occupied_.push_back(0u);
+    } else {
+        index = free_.back();
+        free_.pop_back();
+    }
+    worlds_[index] = instance.world;
+    meshes_[index] = std::move(instance.mesh);
+    occupied_[index] = 1u;
     ++liveCount_;
     ++revision_;
     ++structureRevision_;
     ++meshRevision_;
-    return {index, slot.generation};
+    return {index, generations_[index]};
 }
 
 bool Scene::Update(EntityHandle h, MeshInstance instance) {
-    if (h.index >= slots_.size() || !instance.mesh || !ValidateMeshData(*instance.mesh)) return false;
+    if (h.index >= generations_.size() || !instance.mesh || !ValidateMeshData(*instance.mesh)) return false;
     for (float value : instance.world.values) if (!std::isfinite(value)) return false;
-    auto& slot = slots_[h.index];
-    if (!slot.occupied || slot.generation != h.generation) return false;
-    const bool meshChanged = !same_owner(slot.instance.mesh, instance.mesh);
-    slot.instance = std::move(instance);
+    if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;
+    const bool meshChanged = !same_owner(meshes_[h.index], instance.mesh);
+    worlds_[h.index] = instance.world;
+    meshes_[h.index] = std::move(instance.mesh);
     ++revision_;
     ++transformRevision_;
-    if (meshChanged) ++meshRevision_;
+    if (meshChanged) {
+        ++meshRevision_;
+    } else {
+        MarkTransformDirty(h.index);
+    }
     return true;
 }
 
 bool Scene::UpdateTransform(EntityHandle h, const math::Mat4& world) {
     for (float value : world.values) if (!std::isfinite(value)) return false;
-    if (h.index >= slots_.size()) return false;
-    auto& slot = slots_[h.index];
-    if (!slot.occupied || slot.generation != h.generation) return false;
-    slot.instance.world = world;
+    if (h.index >= generations_.size()) return false;
+    if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;
+    worlds_[h.index] = world;
+    MarkTransformDirty(h.index);
     ++revision_;
     ++transformRevision_;
     return true;
 }
 
 bool Scene::Remove(EntityHandle h) {
-    if (h.index >= slots_.size()) return false;
-    auto& slot = slots_[h.index];
-    if (!slot.occupied || slot.generation != h.generation) return false;
+    if (h.index >= generations_.size()) return false;
+    if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;
     // Allocate the free-list entry before changing the slot so allocation failure leaves it intact.
     free_.push_back(h.index);
-    slot.instance = {}; slot.occupied = false;
+    worlds_[h.index] = math::Identity();
+    meshes_[h.index].reset();
+    occupied_[h.index] = 0u;
     --liveCount_;
-    if (++slot.generation == 0) ++slot.generation;
+    if (++generations_[h.index] == 0) ++generations_[h.index];
     ++revision_;
     ++structureRevision_;
     ++meshRevision_;
     return true;
 }
 
-const MeshInstance* Scene::Get(EntityHandle h) const noexcept {
-    if (h.index >= slots_.size()) return nullptr;
-    const auto& slot = slots_[h.index];
-    return slot.occupied && slot.generation == h.generation ? &slot.instance : nullptr;
+bool Scene::IsAlive(EntityHandle h) const noexcept {
+    return h.index < generations_.size() && occupied_[h.index] && generations_[h.index] == h.generation;
+}
+
+bool Scene::GetTransform(EntityHandle h, math::Mat4& outWorld) const noexcept {
+    if (!IsAlive(h)) return false;
+    outWorld = worlds_[h.index];
+    return true;
+}
+
+std::shared_ptr<const MeshData> Scene::GetMesh(EntityHandle h) const noexcept {
+    if (!IsAlive(h)) return nullptr;
+    return meshes_[h.index];
 }
 
 std::vector<SceneEntity> Scene::Enumerate() const {
     std::vector<SceneEntity> result;
-    for (std::uint32_t i = 0; i < slots_.size(); ++i)
-        if (slots_[i].occupied) result.push_back({{i, slots_[i].generation}, slots_[i].instance});
+    result.reserve(liveCount_);
+    for (std::uint32_t i = 0; i < generations_.size(); ++i) {
+        if (occupied_[i]) {
+            result.push_back({{i, generations_[i]}, MeshInstance{meshes_[i], worlds_[i]}});
+        }
+    }
     return result;
 }
 

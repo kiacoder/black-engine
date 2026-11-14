@@ -12,6 +12,9 @@ struct ProcessDiagnostics {
     std::uint64_t gpuSharedBytes = 0;      // Shared GPU memory used by this process.
     std::uint64_t ramPrivateBytes = 0;     // Private commit charged to this process.
     std::uint64_t ramWorkingSetBytes = 0;  // Physical RAM mapped into this process.
+    std::uint64_t dxgiVramBudgetBytes = 0; // OS-granted local VRAM budget (IDXGIAdapter3).
+    std::uint64_t dxgiVramUsageBytes = 0;  // Current local VRAM usage reported by DXGI.
+    bool vramPressureWarning = false;      // True when usage > 85% of budget or OS budget event fired.
     bool gpuCountersAvailable = false;     // False when the GPU performance counters are absent.
 };
 

@@ -96,6 +96,7 @@ struct BufferEntry {
     ComPtr<ID3D12Resource> resource;
     D3D12_GPU_VIRTUAL_ADDRESS gpuAddress = 0;
     std::uint64_t sizeBytes = 0;
+    std::uint8_t* persistentMapped = nullptr;
     // Device-local arena bookkeeping (open tasks §4.1): sub-allocated range of
     // a shared slab; destroy frees the range (fence-tagged), never the slab.
     int arenaSlab = -1;
@@ -140,6 +141,7 @@ public:
     D3D12Device() = default;
     ~D3D12Device() override {
         if (initialized_) WaitAll();
+        SavePipelineLibraryToDisk();
         retired_.Sweep(fence_ ? fence_->GetCompletedValue() : 0);
         retired_.Clear();
         if (fenceEvent_) CloseHandle(fenceEvent_);
@@ -247,6 +249,7 @@ public:
         if (FAILED(hr = staging_->Map(0, &stagingNoRead, reinterpret_cast<void**>(&stagingMapped_))))
             return Fail("Map staging ring", hr);
         // Device-local slabs are created lazily on the first DeviceLocal buffer.
+        LoadPipelineLibraryFromDisk();
         initialized_ = true;
         return true;
     }
@@ -486,7 +489,16 @@ public:
                                               D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
                                               IID_PPV_ARGS(&entry.resource));
         if (FAILED(hr)) return FailHandle("CreateBuffer resource", hr);
-        if (desc.initialData) {
+        if (desc.persistentMap) {
+            void* mapped = nullptr;
+            const D3D12_RANGE readRange{0, 0};
+            if (FAILED(hr = entry.resource->Map(0, &readRange, &mapped)))
+                return FailHandle("Map persistent buffer", hr);
+            entry.persistentMapped = static_cast<std::uint8_t*>(mapped);
+            if (desc.initialData) {
+                std::memcpy(entry.persistentMapped, desc.initialData, static_cast<size_t>(desc.sizeBytes));
+            }
+        } else if (desc.initialData) {
             void* mapped = nullptr;
             const D3D12_RANGE readRange{0, 0};
             if (FAILED(hr = entry.resource->Map(0, &readRange, &mapped)))
@@ -496,6 +508,18 @@ public:
         }
         entry.gpuAddress = entry.resource->GetGPUVirtualAddress();
         return buffers_.Add(std::move(entry));
+    }
+
+    bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
+                      const void* data, std::uint64_t sizeBytes) override {
+        if (!initialized_) return FailText("Device not initialized");
+        BufferEntry* entry = buffers_.Get(handle);
+        if (!entry || !entry->persistentMapped)
+            return FailText("UpdateBuffer: buffer is not persistently mapped");
+        if (!data || offsetBytes + sizeBytes > entry->sizeBytes)
+            return FailText("UpdateBuffer: invalid range");
+        std::memcpy(entry->persistentMapped + offsetBytes, data, static_cast<size_t>(sizeBytes));
+        return true;
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -595,6 +619,10 @@ public:
         const D3D12_INPUT_ELEMENT_DESC inputLayout[] = {
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
             {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"INSTANCE_WVP", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"INSTANCE_WVP", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"INSTANCE_WVP", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"INSTANCE_WVP", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
         };
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pso{};
         pso.InputLayout = {inputLayout, static_cast<UINT>(std::size(inputLayout))};
@@ -632,14 +660,31 @@ public:
         pso.DSVFormat = ToDxgiFormat(desc.depthFormat);
         pso.NodeMask = 0;
         pso.Flags = D3D12_PIPELINE_STATE_FLAG_NONE;
-        hr = device_->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&entry.pipelineState));
-        if (FAILED(hr)) return FailHandle("CreateGraphicsPipelineState", hr);
+        const std::wstring psoKey = ComputePsoCacheKey(pso);
+        if (pipelineLibrary_) {
+            hr = pipelineLibrary_->LoadGraphicsPipeline(psoKey.c_str(), &pso, IID_PPV_ARGS(&entry.pipelineState));
+        } else {
+            hr = E_FAIL;
+        }
+        if (FAILED(hr)) {
+            hr = device_->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&entry.pipelineState));
+            if (FAILED(hr)) return FailHandle("CreateGraphicsPipelineState", hr);
+            if (pipelineLibrary_) {
+                if (SUCCEEDED(pipelineLibrary_->StorePipeline(psoKey.c_str(), entry.pipelineState.Get()))) {
+                    pipelineLibraryDirty_ = true;
+                }
+            }
+        }
         return pipelines_.Add(std::move(entry));
     }
 
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (buffers_.Take(handle, entry)) {
+            if (entry.persistentMapped && entry.resource) {
+                entry.resource->Unmap(0, nullptr);
+                entry.persistentMapped = nullptr;
+            }
             if (entry.arenaSlab >= 0) {
                 // Shared slab: free the range (fence-tagged at Submit); never
                 // retire the slab resource other buffers are using.
@@ -757,6 +802,27 @@ public:
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle)) return;
         commandList_->DrawIndexedInstanced(indexCount, 1, 0, 0, 0);
+    }
+
+    void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer,
+                            std::uint32_t stride) override {
+        if (!ValidCommandList(handle)) return;
+        if (!buffer) {
+            D3D12_VERTEX_BUFFER_VIEW nullView{};
+            commandList_->IASetVertexBuffers(1, 1, &nullView);
+            return;
+        }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry || !stride) { lastError_ = "BindInstanceBuffer: invalid buffer or stride"; return; }
+        const D3D12_VERTEX_BUFFER_VIEW view{entry->gpuAddress, static_cast<UINT>(entry->sizeBytes), stride};
+        commandList_->IASetVertexBuffers(1, 1, &view);
+    }
+
+    void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
+                              std::uint32_t instanceCount,
+                              std::uint32_t firstInstance = 0) override {
+        if (!ValidCommandList(handle) || !instanceCount) return;
+        commandList_->DrawIndexedInstanced(indexCount, instanceCount, 0, 0, firstInstance);
     }
 
     void EndRenderPass(CommandListHandle handle) override {
@@ -1074,6 +1140,90 @@ private:
     std::uint32_t height_ = 0;
     bool vsync_ = true;
     bool initialized_ = false;
+    ComPtr<ID3D12PipelineLibrary> pipelineLibrary_;
+    std::vector<std::uint8_t> pipelineLibraryBlob_;
+    std::wstring pipelineCachePath_;
+    bool pipelineLibraryDirty_ = false;
+
+    static std::uint64_t Fnv1a64(const void* data, std::size_t bytes, std::uint64_t seed = 14695981039346656037ull) noexcept {
+        const auto* p = static_cast<const std::uint8_t*>(data);
+        std::uint64_t h = seed;
+        for (std::size_t i = 0; i < bytes; ++i) {
+            h ^= p[i];
+            h *= 1099511628211ull;
+        }
+        return h;
+    }
+
+    std::wstring ComputePsoCacheKey(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pso) const {
+        std::uint64_t h = Fnv1a64(pso.VS.pShaderBytecode, pso.VS.BytecodeLength);
+        h = Fnv1a64(pso.PS.pShaderBytecode, pso.PS.BytecodeLength, h);
+        h = Fnv1a64(&pso.NumRenderTargets, sizeof(pso.NumRenderTargets), h);
+        h = Fnv1a64(pso.RTVFormats, sizeof(pso.RTVFormats), h);
+        h = Fnv1a64(&pso.DSVFormat, sizeof(pso.DSVFormat), h);
+        h = Fnv1a64(&pso.DepthStencilState, sizeof(pso.DepthStencilState), h);
+        wchar_t buf[32]{};
+        swprintf_s(buf, L"PSO_%016llX", static_cast<unsigned long long>(h));
+        return buf;
+    }
+
+    void LoadPipelineLibraryFromDisk() {
+        ComPtr<ID3D12Device1> device1;
+        if (FAILED(device_.As(&device1))) return;
+        wchar_t localAppData[MAX_PATH]{};
+        if (!GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH)) return;
+        std::wstring dir = std::wstring(localAppData) + L"\\BlackEngine";
+        CreateDirectoryW(dir.c_str(), nullptr);
+        dir += L"\\pso_cache";
+        CreateDirectoryW(dir.c_str(), nullptr);
+        DXGI_ADAPTER_DESC1 ad{};
+        adapter_->GetDesc1(&ad);
+        wchar_t fileName[128]{};
+        swprintf_s(fileName, L"\\d3d12_%04x_%04x.bin", ad.VendorId, ad.DeviceId);
+        pipelineCachePath_ = dir + fileName;
+
+        HANDLE file = CreateFileW(pipelineCachePath_.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER size{};
+            if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart < (32ll << 20)) {
+                pipelineLibraryBlob_.resize(static_cast<std::size_t>(size.QuadPart));
+                DWORD read = 0;
+                if (!ReadFile(file, pipelineLibraryBlob_.data(), static_cast<DWORD>(size.QuadPart), &read, nullptr) ||
+                    read != static_cast<DWORD>(size.QuadPart)) {
+                    pipelineLibraryBlob_.clear();
+                }
+            }
+            CloseHandle(file);
+        }
+        if (!pipelineLibraryBlob_.empty()) {
+            if (FAILED(device1->CreatePipelineLibrary(pipelineLibraryBlob_.data(),
+                                                      pipelineLibraryBlob_.size(),
+                                                      IID_PPV_ARGS(&pipelineLibrary_)))) {
+                pipelineLibrary_.Reset();
+                pipelineLibraryBlob_.clear();
+            }
+        }
+        if (!pipelineLibrary_) {
+            device1->CreatePipelineLibrary(nullptr, 0, IID_PPV_ARGS(&pipelineLibrary_));
+        }
+    }
+
+    void SavePipelineLibraryToDisk() {
+        if (!pipelineLibrary_ || !pipelineLibraryDirty_ || pipelineCachePath_.empty()) return;
+        const SIZE_T bytes = pipelineLibrary_->GetSerializedSize();
+        if (bytes == 0 || bytes > (32ull << 20)) return;
+        std::vector<std::uint8_t> serialized(bytes);
+        if (FAILED(pipelineLibrary_->Serialize(serialized.data(), bytes))) return;
+        HANDLE file = CreateFileW(pipelineCachePath_.c_str(), GENERIC_WRITE, 0, nullptr,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(file, serialized.data(), static_cast<DWORD>(bytes), &written, nullptr);
+            CloseHandle(file);
+        }
+        pipelineLibraryDirty_ = false;
+    }
 };
 
 } // namespace

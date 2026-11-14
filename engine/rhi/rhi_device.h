@@ -67,6 +67,11 @@ public:
     // Creation returns a null handle on failure; LastError() explains. Every
     // resource is generation-checked: destroying it invalidates all handles.
     virtual BufferHandle CreateBuffer(const BufferDesc& desc) = 0;
+    // Updates a byte sub-range of a persistently mapped HostVisible buffer
+    // in-place (zero allocation, zero command-list overhead). Returns false
+    // if the buffer was not created with persistentMap = true or is out of bounds.
+    virtual bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
+                              const void* data, std::uint64_t sizeBytes) = 0;
     virtual TextureHandle CreateTexture(const TextureDesc& desc) = 0;
     // Ingests shading-language source (Direct3D backend: HLSL via the OS
     // compiler). Returns a null handle plus LastError() on compile failure;
@@ -111,6 +116,14 @@ public:
                                   std::uint32_t stride) = 0;
     virtual void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) = 0; // R32_UINT
     virtual void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) = 0;
+    // Hardware instanced draw (Tier 2+ Classic and above; Tier 1 Minimal may
+    // loop or refuse honestly). Instance transforms live in a vertex-stream
+    // slot 1 buffer (4x float4 rows = 64 bytes per instance) or bound storage.
+    virtual void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer,
+                                    std::uint32_t stride) = 0;
+    virtual void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
+                                      std::uint32_t instanceCount,
+                                      std::uint32_t firstInstance = 0) = 0;
     virtual void EndRenderPass(CommandListHandle handle) = 0;
     virtual void EndCommandList(CommandListHandle handle) = 0;
 

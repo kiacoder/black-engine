@@ -1,8 +1,10 @@
 #include "process_diagnostics.h"
 
 #include <windows.h>
+#include <dxgi1_4.h>
 #include <pdh.h>
 #include <psapi.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <string>
@@ -11,6 +13,68 @@
 namespace black {
 
 namespace {
+
+// OS VRAM budget listener (open tasks §4.6b): registers a kernel event with
+// IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent so Windows
+// wakes us whenever available VRAM shrinks on 4 GB cards.
+struct DxgiVramWatcher {
+    Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter3;
+    HANDLE budgetEvent = nullptr;
+    DWORD cookie = 0;
+    bool initialized = false;
+
+    ~DxgiVramWatcher() {
+        if (adapter3 && cookie) {
+            adapter3->UnregisterVideoMemoryBudgetChangeNotification(cookie);
+        }
+        if (budgetEvent) {
+            CloseHandle(budgetEvent);
+        }
+    }
+
+    void EnsureInit() {
+        if (initialized) return;
+        initialized = true;
+        Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return;
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter1;
+        for (UINT i = 0; factory->EnumAdapters1(i, &adapter1) != DXGI_ERROR_NOT_FOUND; ++i) {
+            DXGI_ADAPTER_DESC1 desc{};
+            adapter1->GetDesc1(&desc);
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) {
+                adapter1.Reset();
+                continue;
+            }
+            if (SUCCEEDED(adapter1.As(&adapter3))) {
+                budgetEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+                if (budgetEvent) {
+                    if (FAILED(adapter3->RegisterVideoMemoryBudgetChangeNotificationEvent(
+                            budgetEvent, &cookie))) {
+                        CloseHandle(budgetEvent);
+                        budgetEvent = nullptr;
+                        cookie = 0;
+                    }
+                }
+                break;
+            }
+            adapter1.Reset();
+        }
+    }
+
+    void Query(std::uint64_t& outBudget, std::uint64_t& outUsage, bool& outPressure) {
+        EnsureInit();
+        if (!adapter3) return;
+        const bool eventSignaled = budgetEvent &&
+                                   (WaitForSingleObject(budgetEvent, 0) == WAIT_OBJECT_0);
+        DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+        if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
+            outBudget = info.Budget;
+            outUsage = info.CurrentUsage;
+            outPressure = eventSignaled ||
+                          (info.Budget > 0 && info.CurrentUsage * 100 >= info.Budget * 85);
+        }
+    }
+};
 
 // Rate counters (GPU utilization) need two samples over an interval, so the
 // PDH query is kept alive across calls. When the set of GPU engine instances
@@ -169,6 +233,10 @@ ProcessDiagnostics QueryProcessDiagnostics() {
         result.gpuSharedBytes = SumFormattedLarge(sampler.shared);
         result.gpuCountersAvailable = true;
     }
+
+    static DxgiVramWatcher vramWatcher;
+    vramWatcher.Query(result.dxgiVramBudgetBytes, result.dxgiVramUsageBytes,
+                      result.vramPressureWarning);
     return result;
 }
 

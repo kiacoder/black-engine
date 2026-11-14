@@ -118,9 +118,16 @@ constexpr char kCanonicalVertex[] = R"(#version 460 core
 layout(std140, binding = 0) uniform Transform { mat4 worldViewProjection; };
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
+layout(location = 2) in vec4 instanceRow0;
+layout(location = 3) in vec4 instanceRow1;
+layout(location = 4) in vec4 instanceRow2;
+layout(location = 5) in vec4 instanceRow3;
 layout(location = 0) out vec3 fragColor;
 void main() {
-    gl_Position = worldViewProjection * vec4(position, 1.0);
+    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
+    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
+        ? instanceWvp : worldViewProjection;
+    gl_Position = wvp * vec4(position, 1.0);
     fragColor = color;
 }
 )";
@@ -207,9 +214,23 @@ public:
                                   ? kGlElementArrayBuffer
                                   : kGlArrayBuffer;
         glBindBuffer_(target, buffer);
-        glBufferData_(target, static_cast<GLsizeiptrT>(desc.sizeBytes), desc.initialData, kGlStaticDraw);
+        glBufferData_(target, static_cast<GLsizeiptrT>(desc.sizeBytes), desc.initialData,
+                      desc.persistentMap ? kGlDynamicDraw : kGlStaticDraw);
         glBindBuffer_(target, 0);
-        return buffers_.Add(BufferEntry{buffer, target});
+        return buffers_.Add(BufferEntry{buffer, target, desc.sizeBytes, desc.persistentMap});
+    }
+
+    bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
+                      const void* data, std::uint64_t sizeBytes) override {
+        if (!initialized_) return FailText("Device not initialized");
+        BufferEntry* entry = buffers_.Get(handle);
+        if (!entry || !entry->dynamic || !data || offsetBytes + sizeBytes > entry->sizeBytes)
+            return FailText("UpdateBuffer: invalid dynamic buffer or range");
+        glBindBuffer_(entry->target, entry->buffer);
+        glBufferSubData_(entry->target, static_cast<GLintptrT>(offsetBytes),
+                         static_cast<GLsizeiptrT>(sizeBytes), data);
+        glBindBuffer_(entry->target, 0);
+        return true;
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -389,6 +410,43 @@ public:
         glDrawElements_(kGlTriangles, static_cast<GLsizei>(indexCount), kGlUnsignedInt, nullptr);
     }
 
+    void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer,
+                            std::uint32_t stride) override {
+        if (!ValidCommandList(handle)) return;
+        if (!buffer) {
+            if (glDisableVertexAttribArray_) {
+                for (GLuint loc = 2; loc <= 5; ++loc) {
+                    glDisableVertexAttribArray_(loc);
+                    if (glVertexAttrib4f_) glVertexAttrib4f_(loc, 0.0f, 0.0f, 0.0f, 0.0f);
+                }
+            }
+            return;
+        }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindInstanceBuffer: invalid buffer handle"; return; }
+        glBindBuffer_(kGlArrayBuffer, entry->buffer);
+        for (GLuint row = 0; row < 4; ++row) {
+            const GLuint loc = 2 + row;
+            glVertexAttribPointer_(loc, 4, kGlFloat, GL_FALSE, static_cast<GLsizei>(stride),
+                                   reinterpret_cast<const void*>(static_cast<std::uintptr_t>(row * 16)));
+            glEnableVertexAttribArray_(loc);
+            if (glVertexAttribDivisor_) glVertexAttribDivisor_(loc, 1);
+        }
+    }
+
+    void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
+                              std::uint32_t instanceCount,
+                              std::uint32_t firstInstance = 0) override {
+        if (!ValidCommandList(handle) || !instanceCount) return;
+        (void)firstInstance;
+        if (glDrawElementsInstanced_) {
+            glDrawElementsInstanced_(kGlTriangles, static_cast<GLsizei>(indexCount),
+                                     kGlUnsignedInt, nullptr, static_cast<GLsizei>(instanceCount));
+        } else {
+            glDrawElements_(kGlTriangles, static_cast<GLsizei>(indexCount), kGlUnsignedInt, nullptr);
+        }
+    }
+
     void EndRenderPass(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
         // v1: nothing to close on the default framebuffer.
@@ -461,6 +519,8 @@ private:
     struct BufferEntry {
         GLuint buffer = 0;
         GLenum target = 0;
+        std::uint64_t sizeBytes = 0;
+        bool dynamic = false;
     };
     struct TextureEntry {
         GLuint renderbuffer = 0;
@@ -577,6 +637,9 @@ private:
         if (!LoadGlProcs()) return false;
         glGenVertexArrays_(1, &vao_);
         glBindVertexArray_(vao_);
+        if (glVertexAttrib4f_) {
+            for (GLuint loc = 2; loc <= 5; ++loc) glVertexAttrib4f_(loc, 0.0f, 0.0f, 0.0f, 0.0f);
+        }
         glEnable_(kGlDepthTest);
         glDepthFunc_(kGlLess);
         return true;
@@ -591,6 +654,10 @@ private:
             LoadProc(glBindVertexArray_, "glBindVertexArray") &&
             LoadProc(glVertexAttribPointer_, "glVertexAttribPointer") &&
             LoadProc(glEnableVertexAttribArray_, "glEnableVertexAttribArray") &&
+            LoadProc(glDisableVertexAttribArray_, "glDisableVertexAttribArray") &&
+            LoadProc(glVertexAttrib4f_, "glVertexAttrib4f") &&
+            LoadProc(glVertexAttribDivisor_, "glVertexAttribDivisor") &&
+            LoadProc(glDrawElementsInstanced_, "glDrawElementsInstanced") &&
             LoadProc(glCreateShader_, "glCreateShader") && LoadProc(glShaderSource_, "glShaderSource") &&
             LoadProc(glCompileShader_, "glCompileShader") && LoadProc(glGetShaderiv_, "glGetShaderiv") &&
             LoadProc(glGetShaderInfoLog_, "glGetShaderInfoLog") && LoadProc(glDeleteShader_, "glDeleteShader") &&
@@ -652,6 +719,10 @@ private:
     using PFN_glVertexAttribPointer = void(BLACK_GL_APIENTRY*)(GLuint, GLint, GLenum, GLboolean, GLsizei,
                                                                const void*);
     using PFN_glEnableVertexAttribArray = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glDisableVertexAttribArray = void(BLACK_GL_APIENTRY*)(GLuint);
+    using PFN_glVertexAttrib4f = void(BLACK_GL_APIENTRY*)(GLuint, GLfloat, GLfloat, GLfloat, GLfloat);
+    using PFN_glVertexAttribDivisor = void(BLACK_GL_APIENTRY*)(GLuint, GLuint);
+    using PFN_glDrawElementsInstanced = void(BLACK_GL_APIENTRY*)(GLenum, GLsizei, GLenum, const void*, GLsizei);
     using PFN_glCreateShader = GLuint(BLACK_GL_APIENTRY*)(GLenum);
     using PFN_glShaderSource = void(BLACK_GL_APIENTRY*)(GLuint, GLsizei, const GLchar* const*, const GLint*);
     using PFN_glCompileShader = void(BLACK_GL_APIENTRY*)(GLuint);
@@ -690,6 +761,10 @@ private:
     PFN_glBindVertexArray glBindVertexArray_ = nullptr;
     PFN_glVertexAttribPointer glVertexAttribPointer_ = nullptr;
     PFN_glEnableVertexAttribArray glEnableVertexAttribArray_ = nullptr;
+    PFN_glDisableVertexAttribArray glDisableVertexAttribArray_ = nullptr;
+    PFN_glVertexAttrib4f glVertexAttrib4f_ = nullptr;
+    PFN_glVertexAttribDivisor glVertexAttribDivisor_ = nullptr;
+    PFN_glDrawElementsInstanced glDrawElementsInstanced_ = nullptr;
     PFN_glCreateShader glCreateShader_ = nullptr;
     PFN_glShaderSource glShaderSource_ = nullptr;
     PFN_glCompileShader glCompileShader_ = nullptr;

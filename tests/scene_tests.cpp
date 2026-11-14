@@ -3,6 +3,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <vector>
 
 int main() {
  int failures=0; auto check=[&](bool v,const char*m){if(!v){std::cerr<<"FAIL: "<<m<<'\n';++failures;}};
@@ -14,14 +15,22 @@ int main() {
  check(scene.StructureRevision()==2 && scene.MeshRevision()==2 && scene.TransformRevision()==0,"second add increments classified revisions");
  check(a && b && a!=b,"unique handles"); check(scene.Enumerate().size()==2,"enumerates live entities");
  auto changed=black::MeshInstance{mesh}; changed.world.at(3,0)=2;
- check(scene.Update(a,changed) && scene.Get(a)->world.at(3,0)==2 && scene.Revision()==3,"update increments revision");
+ black::math::Mat4 worldOut{};
+ check(scene.Update(a,changed) && scene.GetTransform(a,worldOut) && worldOut.at(3,0)==2 && scene.Revision()==3,"update increments revision");
  check(scene.TransformRevision()==1 && scene.MeshRevision()==2 && scene.StructureRevision()==2,"transform-only update classification");
  auto moved=changed.world; moved.at(3,0)=4;
- check(scene.UpdateTransform(a,moved) && scene.Revision()==4 && scene.TransformRevision()==2 && scene.Get(a)->world.at(3,0)==4,"direct transform update classification");
- check(scene.Remove(a) && !scene.Get(a) && !scene.Remove(a) && scene.Revision()==5,"remove increments revision; stale removal does not");
+ check(scene.UpdateTransform(a,moved) && scene.Revision()==4 && scene.TransformRevision()==2 && scene.GetTransform(a,worldOut) && worldOut.at(3,0)==4,"direct transform update classification");
+
+ std::vector<std::uint32_t> dirty;
+ scene.ConsumeDirtyTransforms(dirty);
+ check(dirty.size()==1 && dirty[0]==a.index,"dirty-bitset deduplicates repeated updates to same entity");
+ scene.ConsumeDirtyTransforms(dirty);
+ check(dirty.empty(),"ConsumeDirtyTransforms clears dirty state");
+
+ check(scene.Remove(a) && !scene.IsAlive(a) && !scene.Remove(a) && scene.Revision()==5,"remove increments revision; stale removal does not");
  check(scene.StructureRevision()==3 && scene.MeshRevision()==3 && scene.TransformRevision()==2,"remove classification");
- auto c=scene.Add({mesh}); check(c.index==a.index && c.generation!=a.generation && !scene.Get(a),"slot reuse checks generation");
- check(scene.Enumerate().size()==2 && scene.Get(b),"other entity survives");
+ auto c=scene.Add({mesh}); check(c.index==a.index && c.generation!=a.generation && !scene.IsAlive(a),"slot reuse checks generation");
+ check(scene.Enumerate().size()==2 && scene.IsAlive(b),"other entity survives");
  auto bad=std::make_shared<black::MeshData>(*mesh); bad->indices={0,1,3}; check(!scene.Add({bad}),"reject out of range index");
  bad=std::make_shared<black::MeshData>(*mesh); bad->indices={0,1}; check(!scene.Add({bad}),"reject partial triangle");
  bad=std::make_shared<black::MeshData>(*mesh); bad->vertices[0].position[0]=std::numeric_limits<float>::infinity(); check(!scene.Add({bad}),"reject nonfinite vertex");
@@ -36,21 +45,20 @@ int main() {
  auto alternateMesh=std::make_shared<black::MeshData>(*mesh);
  black::MeshInstance replacement{alternateMesh}; replacement.world.at(3,1)=3.0f;
  check(scene.Update(b,replacement),"revision: update entity to replacement mesh");
- const auto* updated=scene.Get(b);
- check(updated && updated->mesh==alternateMesh && updated->world.at(3,1)==3.0f,"revision: updated snapshot owns current mesh and transform");
- check(scene.Get(c) && scene.Get(c)->mesh==mesh,"revision: unrelated entity snapshot remains unchanged");
+ check(scene.IsAlive(b) && scene.GetMesh(b)==alternateMesh && scene.GetTransform(b,worldOut) && worldOut.at(3,1)==3.0f,"revision: updated snapshot owns current mesh and transform");
+ check(scene.IsAlive(c) && scene.GetMesh(c)==mesh,"revision: unrelated entity snapshot remains unchanged");
  auto invalidReplacement=black::MeshInstance{bad};
  const auto beforeInvalid = scene.Revision();
  const auto structureBeforeInvalid = scene.StructureRevision();
  const auto transformBeforeInvalid = scene.TransformRevision();
  const auto meshBeforeInvalid = scene.MeshRevision();
- check(!scene.Update(b,invalidReplacement) && scene.Get(b)->mesh==alternateMesh && scene.Revision()==beforeInvalid,"rejected update preserves state and revision");
+ check(!scene.Update(b,invalidReplacement) && scene.GetMesh(b)==alternateMesh && scene.Revision()==beforeInvalid,"rejected update preserves state and revision");
  check(scene.StructureRevision()==structureBeforeInvalid && scene.TransformRevision()==transformBeforeInvalid && scene.MeshRevision()==meshBeforeInvalid,"rejected update preserves classified revisions");
  auto added=scene.Add({mesh});
  check(added && scene.Enumerate().size()==3,"revision: add changes enumerated snapshot");
  check(scene.StructureRevision()==5 && scene.MeshRevision()==6,"revision: add changes structural revisions");
  check(scene.Remove(added) && scene.Enumerate().size()==2,"revision: remove changes enumerated snapshot");
  check(scene.StructureRevision()==6 && scene.MeshRevision()==7,"revision: remove changes structural revisions");
- check(scene.Get(b) && scene.Get(c),"revision: add/remove preserves pre-existing handles");
+ check(scene.IsAlive(b) && scene.IsAlive(c),"revision: add/remove preserves pre-existing handles");
  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -132,12 +132,14 @@ Rule: this table is a living document. Every spike that answers a question updat
 
 ### YEAR 1 — Foundation & Black-Mesh (the crown)
 
-**Phase 1.0 — Engine skeleton (weeks, not months)**
-- [ ] Repo structure: `engine/` (C++23 core) · `docs/` · `research/` (spike reports & benchmarks) · `tools/` (build & verification scripts)
-- [ ] Build system: CMake, C++23, single static core + thin DLL export layer; build time tracked as a metric
-- [ ] `BlackMath`: vectors/matrices/quats/SIMD — no DirectXMath (Article Zero)
-- [ ] D3D12 device layer + frame graph skeleton (frame graph written contract-first: passes declare resources, scheduler resolves)
-- [ ] Allocator suite: frame-linear, pool, general — all VRAM/CPU allocations flow through them
+**Phase 1.0 — Engine skeleton & architectural speed foundations (weeks, not months)**
+- [x] Repo structure: `engine/` (C++23 core) · `docs/` · `research/` (spike reports & benchmarks) · `tools/` (build & verification scripts)
+- [x] Build system: CMake, C++23, single static core + thin DLL export layer; build time tracked as a metric (`4.7`)
+- [x] `BlackMath`: vectors/matrices/quats/SIMD — no DirectXMath (Article Zero)
+- [ ] D3D12 device layer + frame graph skeleton (frame graph written contract-first: passes declare resources, scheduler resolves barriers + transient `CreatePlacedResource` VRAM aliasing `4.2a`)
+- [ ] Allocator & memory pressure suite (`4.6`, `4.6a`, `4.6b`): per-frame linear bump arena, `VirtualAlloc` reserve/commit pools, all VRAM/CPU allocations flow through Black allocators, and DXGI `RegisterVideoMemoryBudgetChangeNotificationEvent` listener for 4 GB VRAM safety
+- [ ] Sub-100 ms cold boot & zero-parse pipeline (`4.10`–`4.12`): zero static C++ constructors before `main()`, `/LTCG /OPT:REF /OPT:ICF`, `/DELAYLOAD` RHI backends overlapped with Win32 `HWND` creation, disk-serialized binary PSO cache (`ID3D12PipelineLibrary` / `VkPipelineCache`), and memory-mapped `.bsx` structs (`MapViewOfFile` + `PrefetchVirtualMemory`)
+- [ ] Draw & scene fast-path foundation (`4.13`–`4.18`): auto-instancing / `ExecuteIndirect` batching, Tier 5 bindless descriptor indexing, SoA `Scene` arrays without per-frame `shared_ptr` ref-counting, dirty-bitset $O(\text{dirty})$ transform refresh, quantized 16-bit/10-10-10-2 vertex formats, and Early-Z front-to-back opaque sorting
 - [ ] `BlackEngine_Diagnose()`: the "blackout doctor" of the engine — dumps device caps, budgets, timings, verification state
 
 **Phase 1.1 — BM research spikes (the science)**

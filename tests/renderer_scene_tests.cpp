@@ -62,7 +62,10 @@ int main() {
     black::Renderer renderer;
     if (const char* gpuHint = std::getenv("BLACK_ENGINE_GPU")) renderer.SetGpuHint(gpuHint);
     renderer.SetVsync(false);
-    const bool initialized = renderer.Initialize(hwnd, width, height);
+    black::rhi::Api api = black::rhi::Api::Direct3D;
+    if (const char* backend = std::getenv("BLACK_ENGINE_BACKEND"); backend && std::string(backend) == "vulkan")
+        api = black::rhi::Api::Vulkan;
+    const bool initialized = renderer.Initialize(hwnd, width, height, api);
     check(initialized, "renderer initializes");
     if (!initialized) {
         std::cerr << "renderer init error: " << renderer.LastError() << '\\n';
@@ -120,7 +123,7 @@ int main() {
     check(renderer.Render(scene), "many unique owners reconcile");
     auto replacedUnique = Triangle(0.03f);
     black::MeshInstance uniqueReplacement{replacedUnique};
-    uniqueReplacement.world = scene.Get(uniqueHandles.front())->world;
+    check(scene.GetTransform(uniqueHandles.front(), uniqueReplacement.world), "GetTransform for unique replacement");
     check(scene.Update(uniqueHandles.front(), uniqueReplacement), "unique owner replaced");
     check(renderer.Render(scene), "unique mesh replacement reconciles");
     for (const auto handle : uniqueHandles) check(scene.Remove(handle), "remove unique-owner entity");
@@ -129,8 +132,8 @@ int main() {
     const std::uint64_t initialStructure = scene.StructureRevision();
     const std::uint64_t initialMesh = scene.MeshRevision();
     const std::uint64_t initialTransform = scene.TransformRevision();
-    const auto* initial = scene.Get(first);
-    auto moved = initial->world;
+    black::math::Mat4 moved{};
+    check(scene.GetTransform(first, moved), "GetTransform succeeds for live entity");
     moved.at(3, 0) += 0.25f;
     check(scene.UpdateTransform(first, moved), "transform-only scene update accepted");
     check(scene.StructureRevision() == initialStructure && scene.MeshRevision() == initialMesh &&

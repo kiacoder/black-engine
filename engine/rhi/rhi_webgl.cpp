@@ -30,9 +30,16 @@ precision highp float;
 layout(std140) uniform Transform { mat4 worldViewProjection; };
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
+layout(location = 2) in vec4 instanceRow0;
+layout(location = 3) in vec4 instanceRow1;
+layout(location = 4) in vec4 instanceRow2;
+layout(location = 5) in vec4 instanceRow3;
 out vec3 fragColor;
 void main() {
-    gl_Position = worldViewProjection * vec4(position, 1.0);
+    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
+    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
+        ? instanceWvp : worldViewProjection;
+    gl_Position = wvp * vec4(position, 1.0);
     fragColor = color;
 }
 )";
@@ -165,6 +172,10 @@ public:
         glBufferData(target, static_cast<GLsizeiptr>(desc.sizeBytes), desc.initialData, GL_STATIC_DRAW);
         glBindBuffer(target, 0);
         return buffers_.Add(BufferEntry{buffer, target});
+    }
+
+    bool UpdateBuffer(BufferHandle, std::uint64_t, const void*, std::uint64_t) override {
+        return FailText("UpdateBuffer: not wired on WebGL 2.0");
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -320,6 +331,34 @@ public:
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle)) return;
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_INT, nullptr);
+    }
+
+    void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer,
+                            std::uint32_t stride) override {
+        if (!ValidCommandList(handle)) return;
+        if (!buffer) {
+            for (GLuint loc = 2; loc <= 5; ++loc) glDisableVertexAttribArray(loc);
+            return;
+        }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindInstanceBuffer: invalid handle"; return; }
+        glBindBuffer(GL_ARRAY_BUFFER, entry->buffer);
+        for (GLuint row = 0; row < 4; ++row) {
+            const GLuint loc = 2 + row;
+            glVertexAttribPointer(loc, 4, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(stride),
+                                  reinterpret_cast<const void*>(static_cast<std::uintptr_t>(row * 16)));
+            glEnableVertexAttribArray(loc);
+            glVertexAttribDivisor(loc, 1);
+        }
+    }
+
+    void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
+                              std::uint32_t instanceCount,
+                              std::uint32_t firstInstance = 0) override {
+        if (!ValidCommandList(handle) || !instanceCount) return;
+        (void)firstInstance;
+        glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(indexCount),
+                                GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(instanceCount));
     }
 
     void EndRenderPass(CommandListHandle handle) override {

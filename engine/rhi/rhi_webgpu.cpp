@@ -199,6 +199,10 @@ public:
         return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id)});
     }
 
+    bool UpdateBuffer(BufferHandle, std::uint64_t, const void*, std::uint64_t) override {
+        return FailText("UpdateBuffer: not wired on WebGPU");
+    }
+
     TextureHandle CreateTexture(const TextureDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!(desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)))
@@ -341,6 +345,18 @@ public:
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle)) return;
         BE_WGPU_DrawIndexed(static_cast<int>(indexCount));
+    }
+
+    void BindInstanceBuffer(CommandListHandle handle, BufferHandle, std::uint32_t) override {
+        if (!ValidCommandList(handle)) return;
+    }
+
+    void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
+                              std::uint32_t instanceCount,
+                              std::uint32_t firstInstance = 0) override {
+        if (!ValidCommandList(handle) || !instanceCount) return;
+        (void)firstInstance;
+        for (std::uint32_t i = 0; i < instanceCount; ++i) DrawIndexed(handle, indexCount);
     }
 
     void EndRenderPass(CommandListHandle handle) override {

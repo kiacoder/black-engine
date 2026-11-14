@@ -22,9 +22,16 @@ constexpr char kVertexShader[] = R"(#version 450
 layout(push_constant) uniform Push { mat4 worldViewProjection; } pushConstants;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
+layout(location = 2) in vec4 instanceRow0;
+layout(location = 3) in vec4 instanceRow1;
+layout(location = 4) in vec4 instanceRow2;
+layout(location = 5) in vec4 instanceRow3;
 layout(location = 0) out vec3 fragColor;
 void main() {
-    gl_Position = pushConstants.worldViewProjection * vec4(position, 1.0);
+    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
+    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
+        ? instanceWvp : pushConstants.worldViewProjection;
+    gl_Position = wvp * vec4(position, 1.0);
     fragColor = color;
 }
 )";
@@ -181,9 +188,27 @@ int main() {
             ++renderedFrames;
         }
         check(renderedFrames == 30, label);
+        renderedFrames = 0;
     };
 
     runTrianglePass(vertexBuffer, indexBuffer, "host-visible render");
+
+    BufferDesc vertexDescDL;
+    vertexDescDL.sizeBytes = sizeof(vertices);
+    vertexDescDL.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+    vertexDescDL.residency = MemoryResidency::DeviceLocal;
+    vertexDescDL.initialData = vertices;
+    const BufferHandle vertexBufferDL = device->CreateBuffer(vertexDescDL);
+    check(vertexBufferDL.operator bool(), "vertex buffer DL created");
+    BufferDesc indexDescDL;
+    indexDescDL.sizeBytes = sizeof(indices);
+    indexDescDL.usage = static_cast<std::uint16_t>(BufferUsage::Index);
+    indexDescDL.residency = MemoryResidency::DeviceLocal;
+    indexDescDL.initialData = indices;
+    const BufferHandle indexBufferDL = device->CreateBuffer(indexDescDL);
+    check(indexBufferDL.operator bool(), "index buffer DL created");
+
+    runTrianglePass(vertexBufferDL, indexBufferDL, "device-local render");
 
     // Fence semantics + benchmark (reported, not gated).
     const std::uint64_t signaled = device->Signal();
@@ -198,6 +223,8 @@ int main() {
 
     device->Destroy(vertexBuffer);
     device->Destroy(indexBuffer);
+    device->Destroy(vertexBufferDL);
+    device->Destroy(indexBufferDL);
     device->Destroy(depth);
     device->Destroy(vertex);
     device->Destroy(pixel);

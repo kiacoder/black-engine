@@ -287,7 +287,12 @@ public:
         if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
         D3D11_BUFFER_DESC bufferDesc{};
         bufferDesc.ByteWidth = static_cast<UINT>(desc.sizeBytes);
-        bufferDesc.Usage = D3D11_USAGE_DEFAULT;
+        if (desc.persistentMap) {
+            bufferDesc.Usage = D3D11_USAGE_DYNAMIC;
+            bufferDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        } else {
+            bufferDesc.Usage = D3D11_USAGE_DEFAULT;
+        }
         bufferDesc.BindFlags = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index))
                                    ? D3D11_BIND_INDEX_BUFFER
                                    : D3D11_BIND_VERTEX_BUFFER;
@@ -296,7 +301,25 @@ public:
         ID3D11Buffer* buffer = nullptr;
         HRESULT hr = device_->CreateBuffer(&bufferDesc, desc.initialData ? &data : nullptr, &buffer);
         if (FAILED(hr)) return FailHandle("CreateBuffer", hr);
-        return buffers_.Add(BufferEntry{buffer});
+        return buffers_.Add(BufferEntry{buffer, desc.sizeBytes, desc.persistentMap});
+    }
+
+    bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
+                      const void* data, std::uint64_t sizeBytes) override {
+        if (!initialized_) return FailText("Device not initialized");
+        BufferEntry* entry = buffers_.Get(handle);
+        if (!entry || !entry->dynamic || !data || offsetBytes + sizeBytes > entry->sizeBytes)
+            return FailText("UpdateBuffer: invalid dynamic buffer or range");
+        const D3D11_MAP mapType = (offsetBytes == 0 && sizeBytes == entry->sizeBytes)
+                                      ? D3D11_MAP_WRITE_DISCARD
+                                      : D3D11_MAP_WRITE_NO_OVERWRITE;
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context_->Map(entry->buffer.Get(), 0, mapType, 0, &mapped)))
+            return FailText("UpdateBuffer: Map failed");
+        std::memcpy(static_cast<std::uint8_t*>(mapped.pData) + offsetBytes, data,
+                    static_cast<size_t>(sizeBytes));
+        context_->Unmap(entry->buffer.Get(), 0);
+        return true;
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -366,9 +389,13 @@ public:
         const D3D11_INPUT_ELEMENT_DESC layout[] = {
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"INSTANCE_WVP", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+            {"INSTANCE_WVP", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+            {"INSTANCE_WVP", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D11_INPUT_PER_INSTANCE_DATA, 1},
+            {"INSTANCE_WVP", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D11_INPUT_PER_INSTANCE_DATA, 1},
         };
         ComPtr<ID3D11InputLayout> inputLayout;
-        HRESULT hr = device_->CreateInputLayout(layout, 2, vertex->blob->GetBufferPointer(),
+        HRESULT hr = device_->CreateInputLayout(layout, 6, vertex->blob->GetBufferPointer(),
                                                 vertex->blob->GetBufferSize(), &inputLayout);
         if (FAILED(hr)) return FailHandle("CreateInputLayout", hr);
 
@@ -501,6 +528,30 @@ public:
         context_->DrawIndexed(indexCount, 0, 0);
     }
 
+    void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer,
+                            std::uint32_t stride) override {
+        if (!ValidCommandList(handle)) return;
+        if (!buffer) {
+            ID3D11Buffer* nullBuf = nullptr;
+            const UINT zero = 0;
+            context_->IASetVertexBuffers(1, 1, &nullBuf, &zero, &zero);
+            return;
+        }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry || !stride) { lastError_ = "BindInstanceBuffer: invalid handle"; return; }
+        const UINT offset = 0;
+        ID3D11Buffer* instanceBuffer = entry->buffer.Get();
+        context_->IASetVertexBuffers(1, 1, &instanceBuffer, &stride, &offset);
+    }
+
+    void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
+                              std::uint32_t instanceCount,
+                              std::uint32_t firstInstance = 0) override {
+        if (!ValidCommandList(handle) || !instanceCount) return;
+        context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context_->DrawIndexedInstanced(indexCount, instanceCount, 0, 0, firstInstance);
+    }
+
     void EndRenderPass(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
         renderTargetView_.Reset();
@@ -576,7 +627,7 @@ public:
     }
 
 private:
-    struct BufferEntry { ComPtr<ID3D11Buffer> buffer; };
+    struct BufferEntry { ComPtr<ID3D11Buffer> buffer; std::uint64_t sizeBytes = 0; bool dynamic = false; };
     struct TextureEntry { ComPtr<ID3D11Texture2D> texture; ComPtr<ID3D11DepthStencilView> view; };
     struct ShaderEntry { ComPtr<ID3DBlob> blob; ShaderStage stage; };
     struct PipelineEntry {

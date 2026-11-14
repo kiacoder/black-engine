@@ -170,6 +170,10 @@ struct BufferDesc {
     // Optional initial contents, copied at creation time (host-visible upload
     // path). Size must not exceed sizeBytes. Null = zero-initialized/unset.
     const void* initialData = nullptr;
+    // When true on HostVisible buffers, the backend retains a persistent CPU
+    // mapping so UpdateBuffer can patch sub-ranges in-place with zero buffer
+    // recreation or vkAllocateMemory churn (open tasks §4.1 / Wave 3).
+    bool persistentMap = false;
     const wchar_t* debugName = nullptr;
 };
 

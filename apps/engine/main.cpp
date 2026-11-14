@@ -180,11 +180,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if ((lp & (1LL << 30)) == 0 && wp == 'M') {
-            const auto* current = gScene.Get(gMovableCube);
-            if (current) {
-                auto moved = *current;
-                moved.world.at(3, 0) += 0.25f;
-                if (gScene.Update(gMovableCube, std::move(moved))) {
+            black::math::Mat4 moved{};
+            if (gScene.GetTransform(gMovableCube, moved)) {
+                moved.at(3, 0) += 0.25f;
+                if (gScene.UpdateTransform(gMovableCube, moved)) {
                     gRenderDirty = true;
                     InvalidateRect(hwnd, nullptr, FALSE);
                 }
@@ -258,6 +257,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    LARGE_INTEGER qpcFreq{}, qpcStart{}, qpcWindowShown{}, qpcFirstFrame{};
+    QueryPerformanceFrequency(&qpcFreq);
+    QueryPerformanceCounter(&qpcStart);
     SetProcessDPIAware();
     const wchar_t* cls = L"BlackEngineFoundationWindow";
     WNDCLASSEXW wc{sizeof(wc)};
@@ -274,6 +276,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
         nullptr, nullptr, instance, nullptr);
     if (!hwnd) { MessageBoxW(nullptr, L"CreateWindowExW failed.", L"Black Engine", MB_OK | MB_ICONERROR); return 1; }
+    // Show the native window immediately before delay-loaded RHI DLLs initialize (Task 4.10).
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
+    QueryPerformanceCounter(&qpcWindowShown);
     // Detach the input method editor from the game window: Ctrl+Space is the
     // common IME toggle and Space participates in candidate commit, so an
     // active IME interferes with vertical movement keys. Games routinely
@@ -312,8 +318,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     UpdateProjection();
     renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
     if (!CreateSampleScene()) return 2;
-    ShowWindow(hwnd, SW_SHOW);
-    UpdateWindow(hwnd);
+    if (gRenderer->Render(gScene)) {
+        ++gFramesSinceSample;
+        gRenderDirty = false;
+    }
+    QueryPerformanceCounter(&qpcFirstFrame);
+    const double windowBootMs = static_cast<double>(qpcWindowShown.QuadPart - qpcStart.QuadPart) * 1000.0 /
+                                static_cast<double>(qpcFreq.QuadPart);
+    const double firstFrameBootMs = static_cast<double>(qpcFirstFrame.QuadPart - qpcStart.QuadPart) * 1000.0 /
+                                    static_cast<double>(qpcFreq.QuadPart);
+    {
+        const black::RendererDiagnostics bootDiag = gRenderer->Diagnostics();
+        wchar_t bootTitle[300]{};
+        swprintf_s(bootTitle, L"Black Engine [%hs] | Boot %.1f ms (HWND %.1f ms) | %ls",
+                   bootDiag.backendName.c_str(), firstFrameBootMs, windowBootMs,
+                   bootDiag.adapterName.c_str());
+        SetWindowTextW(hwnd, bootTitle);
+    }
     using clock = std::chrono::steady_clock;
     auto lastDiagnostics = clock::now();
     auto lastUpdate = clock::time_point{};

@@ -255,6 +255,10 @@ public:
         return buffers_.Add(std::move(entry));
     }
 
+    bool UpdateBuffer(BufferHandle, std::uint64_t, const void*, std::uint64_t) override {
+        return FailText("UpdateBuffer: not supported on Tier 1 Minimal D3D9");
+    }
+
     TextureHandle CreateTexture(const TextureDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!(desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)))
@@ -428,6 +432,19 @@ public:
                                                    vertexData_, vertexStride_))) {
             lastError_ = "DrawIndexedPrimitiveUP failed";
         }
+    }
+
+    void BindInstanceBuffer(CommandListHandle handle, BufferHandle, std::uint32_t) override {
+        if (!ValidCommandList(handle)) return;
+        // Tier 1 Minimal: D3D9 UP path does not use stream-1 instance buffers.
+    }
+
+    void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
+                              std::uint32_t instanceCount,
+                              std::uint32_t firstInstance = 0) override {
+        if (!ValidCommandList(handle) || !instanceCount) return;
+        (void)firstInstance;
+        for (std::uint32_t i = 0; i < instanceCount; ++i) DrawIndexed(handle, indexCount);
     }
 
     void EndRenderPass(CommandListHandle handle) override {

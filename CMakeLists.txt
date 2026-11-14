@@ -8,7 +8,7 @@ target_compile_features(black_geometry_validation PUBLIC cxx_std_23)
 target_include_directories(black_geometry_validation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_geometry_validation PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(black_math STATIC engine/black_math.cpp engine/camera.cpp engine/scene.cpp)
+add_library(black_math STATIC engine/black_math.cpp engine/camera.cpp engine/scene.cpp engine/bsx_asset.cpp)
 target_compile_features(black_math PUBLIC cxx_std_23)
 target_include_directories(black_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_math PROPERTIES CXX_EXTENSIONS OFF)
@@ -30,7 +30,7 @@ target_include_directories(black_diagnostics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/
 set_target_properties(black_diagnostics PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(black_diagnostics PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(black_diagnostics PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
-target_link_libraries(black_diagnostics PUBLIC black_math PRIVATE pdh)
+target_link_libraries(black_diagnostics PUBLIC black_math PRIVATE pdh dxgi)
 
 add_library(black_rhi STATIC
     engine/rhi/rhi_capabilities.cpp
@@ -101,6 +101,10 @@ if(BUILD_TESTING)
     add_executable(scene_tests tests/scene_tests.cpp)
     target_link_libraries(scene_tests PRIVATE black_math black_geometry_validation)
     add_test(NAME scene COMMAND scene_tests)
+
+    add_executable(bsx_asset_tests tests/bsx_asset_tests.cpp)
+    target_link_libraries(bsx_asset_tests PRIVATE black_math black_geometry_validation)
+    add_test(NAME bsx_asset COMMAND bsx_asset_tests)
 
     if(WIN32)
         add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
@@ -177,7 +181,18 @@ if(WIN32)
     )
     target_compile_features(black_engine PRIVATE cxx_std_23)
     target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(black_engine PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
-    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics imm32 user32 gdi32)
+    target_compile_options(black_engine PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc
+        $<$<CONFIG:Release>:/GL>)
+    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics imm32 user32 gdi32 delayimp)
+    target_link_options(black_engine PRIVATE
+        $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
+        "/DELAYLOAD:d3d12.dll"
+        "/DELAYLOAD:d3d11.dll"
+        "/DELAYLOAD:d3d9.dll"
+        "/DELAYLOAD:dxgi.dll"
+        "/DELAYLOAD:d3dcompiler_47.dll"
+        "/DELAYLOAD:opengl32.dll"
+        "/DELAYLOAD:pdh.dll"
+        "/DELAYLOAD:imm32.dll")
     set_target_properties(black_engine PROPERTIES CXX_EXTENSIONS OFF)
 endif()

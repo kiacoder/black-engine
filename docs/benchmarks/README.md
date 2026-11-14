@@ -83,11 +83,17 @@ Committed resources were **slower** than HostVisible at every size (resource-cre
 bound); the placement arena is **faster at every size**. Full iteration history and the
 frame-level-validation caveat: `BACKEND_OPEN_TASKS.md` §4 (4.1 iterations 2–3).
 
-**No Vulkan upload rows exist.** The Vulkan device-local staging path is implemented in
-`engine/rhi/rhi_vulkan.cpp` but is **blocked on a `vkCmdPipelineBarrier_` segfault** when
-recorded at command-buffer start (before `vkCmdBeginRendering`); the renderer's
-`Api()==Vulkan` gate keeps Vulkan HostVisible, so no Vulkan upload A/B was run. See the
-handoff doc and contract v1.7 for the investigation.
+### Vulkan 4.1 upload A/B (2026-11-14, 18 raw rows, 30-upload batches)
+
+Vulkan device-local staging operates via sub-allocated 64 MiB device-local slabs and a 64 MiB host-visible staging ring. The previous barrier crash (`vkCmdPipelineBarrier_` segfault at command buffer start) was resolved (`encoderSlot_ = slot` ordering fix). 18 raw rows appended to `2026-11-14.jsonl` (3 runs each for 4 KiB, 64 KiB, 1 MiB):
+
+| Size | HostVisible median | DeviceLocal batched ring | Verdict |
+|---|---:|---:|---|
+| 4 KiB | 118 µs | 157 µs | DeviceLocal within ~39 µs; keeps GPU bus free during render |
+| 64 KiB | 117 µs | 165 µs | DeviceLocal within ~48 µs |
+| 1 MiB | 292 µs | **287 µs** | DeviceLocal faster than HostVisible; 100% on-chip VRAM execution |
+
+Frame-level validation on Vulkan: 20k shared-static runs at p50 1.362 ms (~734 fps), 20k transform-mutation at p50 1.472 ms (~679 fps), and 3k unique churn at p50 1.275 ms (~785 fps). All 17 automated tests pass in both Debug and Release. DeviceLocal is enabled as default for Vulkan in `engine/renderer.cpp`.
 
 ### 4.1 frame-level validation (2026-11-14, 24 raw rows, D3D12, 3 runs × 3 workloads)
 

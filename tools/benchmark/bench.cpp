@@ -125,6 +125,10 @@ double Percentile(std::vector<double>& samples, double fraction) {
 } // namespace
 
 int main() {
+    LARGE_INTEGER qpcFreq{}, qpcStart{}, qpcInitDone{};
+    QueryPerformanceFrequency(&qpcFreq);
+    QueryPerformanceCounter(&qpcStart);
+
     const char* backendName = "d3d12";
     if (const char* requested = std::getenv("BLACK_ENGINE_BACKEND")) backendName = requested;
     const char* gpuHint = std::getenv("BLACK_ENGINE_GPU");
@@ -199,8 +203,9 @@ int main() {
             return 2;
         }
         const bool deviceLocal = residency == "device-local";
-        if (deviceLocal && std::string_view(backendName) != "d3d12") {
-            std::fprintf(stderr, "DeviceLocal staging is implemented on d3d12 only (open tasks 4.1); "
+        if (deviceLocal && std::string_view(backendName) != "d3d12" &&
+            std::string_view(backendName) != "vulkan") {
+            std::fprintf(stderr, "DeviceLocal staging is implemented on d3d12 and vulkan only (open tasks 4.1); "
                                  "refusing to time a silent host-visible downgrade on %s\n", backendName);
             return 2;
         }
@@ -280,6 +285,20 @@ int main() {
         std::fprintf(stderr, "renderer init failed: %s\n", renderer.LastError().c_str());
         return 2;
     }
+    QueryPerformanceCounter(&qpcInitDone);
+    const double coldInitMs = static_cast<double>(qpcInitDone.QuadPart - qpcStart.QuadPart) * 1000.0 /
+                              static_cast<double>(qpcFreq.QuadPart);
+    double binaryMiB = 0.0;
+    {
+        wchar_t exePath[MAX_PATH]{};
+        if (GetModuleFileNameW(nullptr, exePath, MAX_PATH)) {
+            WIN32_FILE_ATTRIBUTE_DATA fad{};
+            if (GetFileAttributesExW(exePath, GetFileExInfoStandard, &fad)) {
+                const std::uint64_t bytes = (static_cast<std::uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
+                binaryMiB = static_cast<double>(bytes) / 1048576.0;
+            }
+        }
+    }
     int instances = 2;
     char label[64] = "baseline";
     if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_LABEL")) {
@@ -317,14 +336,14 @@ int main() {
     std::shared_ptr<black::MeshData> replacementBMutable;
     std::shared_ptr<const black::MeshData> replacementB;
     if (meshReplacement || structuralChurn) {
-        const auto* initialEntity = scene.Get(movable);
-        if (!initialEntity) {
+        const auto initialMesh = scene.GetMesh(movable);
+        if (!initialMesh) {
             std::fprintf(stderr, "structural workload initial entity missing\n");
             return 2;
         }
-        replacementA = initialEntity->mesh;
-        if (uniqueMeshes) replacementA = std::make_shared<black::MeshData>(*initialEntity->mesh);
-        replacementBMutable = std::make_shared<black::MeshData>(*initialEntity->mesh);
+        replacementA = initialMesh;
+        if (uniqueMeshes) replacementA = std::make_shared<black::MeshData>(*initialMesh);
+        replacementBMutable = std::make_shared<black::MeshData>(*initialMesh);
         replacementB = replacementBMutable;
     }
     if (meshReplacement) {
@@ -369,12 +388,11 @@ int main() {
         const auto frameStart = std::chrono::steady_clock::now();
         // Isolate ordinary rendering from explicit scene reconciliation cost.
         if (mutation) {
-            const auto* current = scene.Get(movable);
-            if (!current) {
+            black::math::Mat4 moved{};
+            if (!scene.GetTransform(movable, moved)) {
                 std::fprintf(stderr, "transform workload lost its entity handle\n");
                 return 2;
             }
-            black::math::Mat4 moved = current->world;
             moved.at(3, 0) += 0.002f;
             if (moved.at(3, 0) > 1.0f) moved.at(3, 0) = -1.0f;
             if (!scene.UpdateTransform(movable, moved)) {
@@ -382,12 +400,11 @@ int main() {
                 return 2;
             }
         } else if (structuralChurn) {
-            const auto* current = scene.Get(movable);
-            if (!current) {
+            black::math::Mat4 retainedWorld{};
+            if (!scene.GetTransform(movable, retainedWorld)) {
                 std::fprintf(stderr, "structural churn lost its entity handle\n");
                 return 2;
             }
-            const auto retainedWorld = current->world;
             if (!scene.Remove(movable)) {
                 std::fprintf(stderr, "structural churn remove failed\n");
                 return 2;
@@ -404,12 +421,13 @@ int main() {
                 return 2;
             }
         } else if (meshReplacement) {
-            const auto* current = scene.Get(movable);
-            if (!current) {
+            black::math::Mat4 currentWorld{};
+            if (!scene.GetTransform(movable, currentWorld)) {
                 std::fprintf(stderr, "mesh replacement lost its entity handle\n");
                 return 2;
             }
-            black::MeshInstance changed = *current;
+            black::MeshInstance changed{};
+            changed.world = currentWorld;
             changed.mesh = (frame & 1) ? replacementA : replacementB;
             if (!scene.Update(movable, std::move(changed))) {
                 std::fprintf(stderr, "mesh replacement update failed\n");
@@ -504,20 +522,25 @@ int main() {
     // One JSON record per line — grep-able, committed as the baseline.
     std::printf("{\"type\":\"bench\",\"backend\":\"%s\",\"gpuHint\":\"%s\",\"adapter\":\"%s\","
                 "\"surface\":\"%ux%u\",\"vsync\":false,\"workload\":\"%s\",\"instances\":%d,\"opt\":\"%s\","
-                "\"warmupFrames\":%d,\"measuredFrames\":%zu,"
+                "\"warmupFrames\":%d,\"measuredFrames\":%zu,\"coldInitMs\":%.2f,\"binaryMiB\":%.2f,"
                 "\"cpuRenderMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
                 "\"cpuTotalMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
                 "\"fpsEquivalent\":%.1f,\"wallSeconds\":%.2f,\"processCpuCores\":%.3f,\"processCpuPercent\":%.2f,"
                 "\"gpuCountersAvailable\":%s,\"gpuPercentAvg\":%.1f,\"vramPeakMiB\":%.1f,"
+                "\"dxgiVramBudgetMiB\":%.1f,\"dxgiVramUsageMiB\":%.1f,\"vramPressureWarning\":%s,"
                 "\"ramPrivateMiB\":%.1f,\"ramPrivateDeltaMiB\":%.1f,\"ramPrivatePeakMiB\":%.1f,"
                 "\"ramWorkingSetMiB\":%.1f,\"ramWorkingSetDeltaMiB\":%.1f,\"ramWorkingSetPeakMiB\":%.1f,"
                 "\"timestamp\":\"%s\"}\n",
                 backendName, gpuHint ? gpuHint : "", adapter.c_str(), surfaceW, surfaceH,
-                workload.c_str(), instances, label, warmupFrames, samples.size(), p50, p95, p99,
-                totalP50, totalP95, totalP99,
+                workload.c_str(), instances, label, warmupFrames, samples.size(), coldInitMs, binaryMiB,
+                p50, p95, p99, totalP50, totalP95, totalP99,
                 p50 > 0.0 ? 1000.0 / p50 : 0.0, wallSeconds, cpuCoresUsed,
                 cpuPercent, gpuCountersAvailable ? "true" : "false", gpuPercentAvg,
-                gpuDedicatedPeakMiB, privateMiB, privateDeltaMiB, privatePeakMiB,
+                gpuDedicatedPeakMiB,
+                static_cast<double>(processAfter.dxgiVramBudgetBytes) / 1048576.0,
+                static_cast<double>(processAfter.dxgiVramUsageBytes) / 1048576.0,
+                processAfter.vramPressureWarning ? "true" : "false",
+                privateMiB, privateDeltaMiB, privatePeakMiB,
                 workingSetMiB, workingSetDeltaMiB, workingSetPeakMiB, timestamp);
     return 0;
 }
