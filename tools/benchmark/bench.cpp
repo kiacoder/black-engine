@@ -110,6 +110,7 @@ int main() {
 
     black::Renderer renderer;
     if (gpuHint) renderer.SetGpuHint(gpuHint);
+    renderer.SetVsync(false); // measure the engine, not the compositor cadence
     if (!renderer.Initialize(hwnd, surfaceW, surfaceH, api)) {
         std::fprintf(stderr, "renderer init failed: %s\n", renderer.LastError().c_str());
         return 2;

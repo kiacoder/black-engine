@@ -70,6 +70,11 @@ public:
     // tier, {9,0} ancient tier. Call before Initialize.
     void SetDirect3DGeneration(rhi::ApiVersion generation);
 
+    // VSync preference (default true for the demo). Call before Initialize.
+    // The benchmark forces false so frame times measure the engine, not the
+    // compositor cadence.
+    void SetVsync(bool vsync);
+
     RendererDiagnostics Diagnostics() const;
 
     // Last initialization/render failure diagnostic (errors are data —

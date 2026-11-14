@@ -50,6 +50,7 @@ struct Renderer::Impl {
     math::Mat4 projection = math::Identity();
     std::string gpuHint; // v1.4 adapter hint, applied at Initialize
     rhi::ApiVersion d3dGeneration = {12, 0}; // v1.5 D3D generation selector
+    bool vsync = true; // v1.5 vsync preference, applied at Initialize
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::string adapterName = "Unknown adapter";
@@ -207,7 +208,7 @@ void main() {
         desc.nativeWindow = hwnd;
         desc.surfaceWidth = w;
         desc.surfaceHeight = h;
-        desc.vsync = true;
+        desc.vsync = vsync;
         desc.debugName = L"BlackEngine";
         std::string error;
         device = rhi::CreateDevice(api, desc, error);
@@ -395,6 +396,8 @@ const std::string& Renderer::LastError() const { return impl_->lastError; }
 void Renderer::SetGpuHint(const char* gpuHint) { impl_->gpuHint = gpuHint ? gpuHint : ""; }
 
 void Renderer::SetDirect3DGeneration(rhi::ApiVersion generation) { impl_->d3dGeneration = generation; }
+
+void Renderer::SetVsync(bool vsync) { impl_->vsync = vsync; }
 
 void Renderer::SetView(const math::Mat4& view) noexcept { impl_->view = view; }
 
