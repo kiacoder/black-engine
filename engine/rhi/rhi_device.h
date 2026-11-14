@@ -34,6 +34,10 @@ struct DeviceDesc {
     std::uint32_t surfaceHeight = 0;
     bool vsync = true;
     const wchar_t* debugName = nullptr;
+    // Direct3D generation selector (v1.5): which D3D generation the Direct3D
+    // backend realizes. Default {12,0}; the factory refuses honestly when the
+    // requested generation cannot initialize (never silent fallback).
+    ApiVersion direct3DGeneration = {12, 0};
     // Optional adapter hint (v1.4): null = backend default (discrete-first).
     // Values: "igpu"/"intel"/"nvidia"/"amd" (vendor/type match) or "index:N"
     // (ordinal in the backend's own enumeration). A backend that cannot honor

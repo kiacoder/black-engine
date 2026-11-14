@@ -35,16 +35,21 @@ target_link_libraries(black_diagnostics PUBLIC black_math PRIVATE pdh)
 add_library(black_rhi STATIC
     engine/rhi/rhi_capabilities.cpp
     engine/rhi/rhi_device.cpp
+    engine/rhi/rhi_d3d11.cpp
+    engine/rhi/rhi_d3d9.cpp
     engine/rhi/rhi_d3d12.cpp
     engine/rhi/rhi_vulkan.cpp
     engine/rhi/rhi_opengl.cpp
+    # The WebGL/WebGL1/WebGPU backends compile only in the WASM targets
+    # (tools/browser/build_wasm*.ps1) — GLES/gl3 + emscripten headers live in
+    # the emscripten sysroot, not the native SDK include path.
 )
 target_compile_features(black_rhi PUBLIC cxx_std_23)
 target_include_directories(black_rhi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_rhi PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(black_rhi PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(black_rhi PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
-target_link_libraries(black_rhi PRIVATE d3d12 dxgi dxguid d3dcompiler opengl32)
+target_link_libraries(black_rhi PRIVATE d3d12 d3d11 d3d9 dxgi dxguid d3dcompiler opengl32)
 
 # Vulkan platform header (the loader ABI definition) is a platform component —
 # same category as the Windows SDK headers. Searched from known locations and
@@ -124,6 +129,16 @@ if(BUILD_TESTING)
     # Potato-tier variants (verification hardening §2.2/2.3): the same suites
     # run with BLACK_ENGINE_GPU=igpu so the integrated GPU is exercised on
     # purpose. Suites exit SUCCESS with a note when no iGPU matches.
+    add_executable(rhi_d3d9_tests tests/rhi_d3d9_tests.cpp)
+    target_link_libraries(rhi_d3d9_tests PRIVATE black_rhi)
+    add_test(NAME rhi_d3d9 COMMAND rhi_d3d9_tests)
+
+    add_executable(rhi_d3d11_tests tests/rhi_d3d11_tests.cpp)
+    target_link_libraries(rhi_d3d11_tests PRIVATE black_rhi)
+    add_test(NAME rhi_d3d11 COMMAND rhi_d3d11_tests)
+    add_test(NAME rhi_d3d11_igpu COMMAND rhi_d3d11_tests)
+    set_tests_properties(rhi_d3d11_igpu PROPERTIES ENVIRONMENT "BLACK_ENGINE_GPU=igpu")
+
     add_test(NAME rhi_d3d12_igpu COMMAND rhi_d3d12_tests)
     set_tests_properties(rhi_d3d12_igpu PROPERTIES ENVIRONMENT "BLACK_ENGINE_GPU=igpu")
     # DISABLED with evidence: the Intel UHD (RaptorLake-S) Vulkan driver

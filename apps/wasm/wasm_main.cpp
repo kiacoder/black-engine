@@ -52,6 +52,8 @@ bool gReadbackRequested = false;
 constexpr const char* kBackendName =
 #if defined(BLACK_RHI_WEBGPU_ONLY)
     "WebGPU";
+#elif defined(BLACK_RHI_WEBGL1_ONLY)
+    "WebGL 1.0";
 #else
     "WebGL 2.0";
 #endif

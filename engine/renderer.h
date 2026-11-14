@@ -66,6 +66,10 @@ public:
     // is copied.
     void SetGpuHint(const char* gpuHint);
 
+    // Direct3D generation selector (v1.5): {12,0} default, {11,0} fallback
+    // tier, {9,0} ancient tier. Call before Initialize.
+    void SetDirect3DGeneration(rhi::ApiVersion generation);
+
     RendererDiagnostics Diagnostics() const;
 
     // Last initialization/render failure diagnostic (errors are data —

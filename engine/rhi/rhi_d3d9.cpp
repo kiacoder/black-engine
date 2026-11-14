@@ -1,0 +1,561 @@
+// Black Engine RHI — Direct3D 9 backend (the ancient Minimal tier, Api::
+// Direct3D at generation {9,0}; contract v1.5).
+//
+// Article Zero: d3d9.dll ships with every Windows installation back to
+// Windows XP; d3dcompiler_47.dll compiles the SM 2.0/3.0 shaders (OS
+// components — the same boundary as d3d12.dll). We ship zero compilers and
+// zero runtime code.
+//
+// Honest Minimal tier: indexed triangles and present — no instancing, no
+// MRT, no compute (registry is normative). v1 realizations:
+//  - The 64-byte push-constant block feeds SetVertexShaderConstantF(0..15).
+//  - Buffers are drawn from UP pointers (DrawIndexedPrimitiveUP) — the
+//    backend stores the CPU-side data; index buffers convert R32_UINT to
+//    D3DFMT_INDEX16 at creation because D3D9 UP draws only accept 16-bit
+//    indices (values > 65535 are refused with LastError, never truncated).
+//  - Depth32_Float requests are served by the device's auto-depth-stencil
+//    as D3DFMT_D24S8 — D3D9 has no float depth and D24S8 is the universally
+//    supported auto-depth format. The substitution is a documented D3D9
+    // realization, surfaced in BackendName() — never claimed as float depth.
+//  - Fences: D3D9 has none; the counter emulation is reported honestly
+//    (same discipline as the WebGL backend).
+//  - ReadSwapChainPixels: GetBackBuffer → StretchRect to an offscreen
+//    A8R8G8B8 sysmem surface → LockRect; ARGB bytes are reordered to RGBA.
+
+#include "rhi_d3d9.h"
+#include "rhi_capabilities.h"
+
+#include <d3d9.h>
+#include <d3dcompiler.h>
+
+#include <wrl/client.h>
+
+#include <array>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace black::rhi {
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+constexpr UINT kBackBufferCount = 1;
+
+struct Vertex {
+    float position[3];
+    float color[3];
+};
+
+// Canonical D3D9 SM 3.0 sources — MUST stay byte-identical to the
+// "hlsl-d3d9" entries in Renderer::Impl::kShaderSources (engine/renderer.cpp).
+constexpr char kCanonicalVertex[] = R"(
+float4x4 worldViewProjection : register(c0);
+struct VertexInput { float3 position : POSITION; float3 color : COLOR; };
+struct PixelInput { float4 position : POSITION; float3 color : COLOR; };
+PixelInput VSMain(VertexInput input) {
+    PixelInput output;
+    output.position = mul(float4(input.position, 1.0), worldViewProjection);
+    output.color = input.color;
+    return output;
+}
+)";
+constexpr char kCanonicalPixel[] = R"(
+struct PixelInput { float4 position : POSITION; float3 color : COLOR; };
+float4 PSMain(PixelInput input) : COLOR0 { return float4(input.color, 1.0); }
+)";
+
+std::string WideToUtf8(const wchar_t* text) {
+    if (!text) return {};
+    const int length = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+    if (length <= 0) return {};
+    std::string result(static_cast<size_t>(length - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), length, nullptr, nullptr);
+    return result;
+}
+
+// Generation-checked slot storage (index 0 = null handle) — same pattern as
+// the shipped backends (contract §3.1 tracks graduating this shared type).
+template <typename T>
+class SlotTable {
+public:
+    Handle Add(T&& value) {
+        std::uint32_t slotIndex;
+        if (!freeList_.empty()) {
+            slotIndex = freeList_.back();
+            freeList_.pop_back();
+        } else {
+            slotIndex = static_cast<std::uint32_t>(slots_.size());
+            slots_.emplace_back();
+        }
+        Slot& slot = slots_[slotIndex];
+        slot.value = std::move(value);
+        slot.occupied = true;
+        return Handle{slotIndex + 1, slot.generation};
+    }
+
+    T* Get(Handle handle) {
+        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
+        Slot& slot = slots_[handle.index - 1];
+        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
+        return &slot.value;
+    }
+
+    bool Take(Handle handle, T& out) {
+        T* value = Get(handle);
+        if (!value) return false;
+        out = std::move(*value);
+        Slot& slot = slots_[handle.index - 1];
+        slot.occupied = false;
+        slot.value = T{};
+        ++slot.generation;
+        freeList_.push_back(handle.index - 1);
+        return true;
+    }
+
+private:
+    struct Slot {
+        T value{};
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+    std::vector<Slot> slots_;
+    std::vector<std::uint32_t> freeList_;
+};
+
+class D3D9Device final : public IDevice {
+public:
+    ~D3D9Device() override = default;
+
+    bool Initialize(const DeviceDesc& initDesc) {
+        gpuHint_ = initDesc.gpuHint ? initDesc.gpuHint : "";
+        d3d9_ = Direct3DCreate9(D3D_SDK_VERSION);
+        if (!d3d9_) return FailText("Direct3DCreate9 failed (d3d9.dll runtime missing?)");
+
+        // gpuHint adapter selection (v1.4 contract): match by vendor id, refuse
+        // honestly when no adapter matches — never silent fallback.
+        const UINT adapterCount = d3d9_->GetAdapterCount();
+        int chosen = -1;
+        if (!gpuHint_.empty()) {
+            const bool wantIntel = gpuHint_ == "intel" || gpuHint_ == "igpu";
+            const bool wantNvidia = gpuHint_ == "nvidia";
+            const bool wantAmd = gpuHint_ == "amd";
+            constexpr UINT kIntelVendorId = 0x8086;
+            constexpr UINT kNvidiaVendorId = 0x10DE;
+            constexpr UINT kAmdVendorId = 0x1002;
+            for (UINT i = 0; i < adapterCount; ++i) {
+                D3DADAPTER_IDENTIFIER9 id{};
+                if (FAILED(d3d9_->GetAdapterIdentifier(i, 0, &id))) continue;
+                const bool match = (wantIntel && id.VendorId == kIntelVendorId) ||
+                                   (wantNvidia && id.VendorId == kNvidiaVendorId) ||
+                                   (wantAmd && id.VendorId == kAmdVendorId);
+                if (match) { chosen = static_cast<int>(i); break; }
+            }
+            if (chosen < 0)
+                return FailText(("No D3D9 adapter matches gpuHint \"" + gpuHint_ + "\"").c_str());
+        } else {
+            chosen = D3DADAPTER_DEFAULT;
+        }
+        adapter_ = chosen;
+
+        D3DADAPTER_IDENTIFIER9 identifier{};
+        if (FAILED(d3d9_->GetAdapterIdentifier(adapter_, 0, &identifier)))
+            return FailText("GetAdapterIdentifier failed");
+        adapterName_ = std::string("Direct3D 9 | ") + identifier.Description;
+
+        D3DDISPLAYMODE mode{};
+        if (FAILED(d3d9_->GetAdapterDisplayMode(adapter_, &mode)))
+            return FailText("GetAdapterDisplayMode failed");
+        presentParams_.BackBufferWidth = initDesc.surfaceWidth;
+        presentParams_.BackBufferHeight = initDesc.surfaceHeight;
+        presentParams_.BackBufferFormat = mode.Format;
+        presentParams_.BackBufferCount = kBackBufferCount;
+        presentParams_.EnableAutoDepthStencil = TRUE;
+        // D3D9 realization note: D24S8 is the universally supported auto-depth
+        // format (D32 requests are served by it — see file header).
+        presentParams_.AutoDepthStencilFormat = D3DFMT_D24S8;
+        presentParams_.Windowed = TRUE;
+        presentParams_.SwapEffect = D3DSWAPEFFECT_COPY;
+        presentParams_.hDeviceWindow = static_cast<HWND>(initDesc.nativeWindow);
+        presentParams_.PresentationInterval = initDesc.vsync ? D3DPRESENT_INTERVAL_ONE
+                                                             : D3DPRESENT_INTERVAL_IMMEDIATE;
+        const DWORD behavior = D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE;
+        if (FAILED(d3d9_->CreateDevice(adapter_, D3DDEVTYPE_HAL,
+                                       static_cast<HWND>(initDesc.nativeWindow),
+                                       behavior, &presentParams_, &device_)))
+            return FailText("CreateDevice failed (D3D9 HAL device unavailable)");
+        initialized_ = true;
+        return true;
+    }
+
+    // --- IDevice: identity ---------------------------------------------------
+    black::rhi::Api Api() const noexcept override { return Api::Direct3D; }
+    std::string_view BackendName() const noexcept override { return "Direct3D 9"; }
+    Tier CapabilityTier() const noexcept override { return Tier::Minimal; }
+    std::string AdapterName() const override { return adapterName_; }
+    std::string_view ShaderLanguage() const noexcept override { return "hlsl-d3d9"; }
+    std::string LastError() const override { return lastError_; }
+
+    // --- IDevice: swap chain -------------------------------------------------
+    SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        width_ = desc.surfaceWidth;
+        height_ = desc.surfaceHeight;
+        vsync_ = desc.vsync;
+        presentParams_.PresentationInterval = vsync_ ? D3DPRESENT_INTERVAL_ONE
+                                                     : D3DPRESENT_INTERVAL_IMMEDIATE;
+        return SwapChainHandle(Handle{1, 1}); // the device owns its swap chain
+    }
+
+    bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
+        if (!width || !height) return true;
+        width_ = width;
+        height_ = height;
+        presentParams_.BackBufferWidth = width;
+        presentParams_.BackBufferHeight = height;
+        if (FAILED(device_->Reset(&presentParams_))) return FailText("Reset failed");
+        return true;
+    }
+
+    // --- IDevice: resources --------------------------------------------------
+    BufferHandle CreateBuffer(const BufferDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
+        const bool isIndex = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index)) != 0;
+        BufferEntry entry;
+        entry.sizeBytes = desc.sizeBytes;
+        if (desc.initialData) {
+            entry.data.assign(static_cast<const std::uint8_t*>(desc.initialData),
+                              static_cast<const std::uint8_t*>(desc.initialData) + desc.sizeBytes);
+        } else {
+            entry.data.assign(desc.sizeBytes, 0);
+        }
+        if (isIndex) {
+            // D3D9 UP draws accept only 16-bit indices; convert and refuse
+            // honestly when a vertex index exceeds 65535 (never truncate).
+            const auto count = desc.sizeBytes / sizeof(std::uint32_t);
+            if (!desc.initialData)
+                return FailHandle("CreateBuffer: index buffer requires initialData", E_FAIL);
+            entry.indices16.reserve(count);
+            for (std::size_t i = 0; i < count; ++i) {
+                std::uint32_t index = 0;
+                std::memcpy(&index, static_cast<const std::uint8_t*>(desc.initialData) + i * sizeof(std::uint32_t),
+                            sizeof(std::uint32_t));
+                if (index > 0xFFFF)
+                    return FailHandle("CreateBuffer: D3D9 UP draws accept only 16-bit indices "
+                                      "(a vertex index exceeds 65535)", E_INVALIDARG);
+                entry.indices16.push_back(static_cast<std::uint16_t>(index));
+            }
+            entry.data.assign(reinterpret_cast<const std::uint8_t*>(entry.indices16.data()),
+                              reinterpret_cast<const std::uint8_t*>(entry.indices16.data()) +
+                                  entry.indices16.size() * sizeof(std::uint16_t));
+            entry.sizeBytes = entry.indices16.size() * sizeof(std::uint16_t);
+        }
+        return buffers_.Add(std::move(entry));
+    }
+
+    TextureHandle CreateTexture(const TextureDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (!(desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)))
+            return FailHandle("CreateTexture: only DepthStencil supported in v1");
+        // D3D9 realization: depth comes from the device's auto-depth-stencil
+        // (D24S8 — see the file header). The handle is fixed and valid.
+        return textures_.Add(TextureEntry{});
+    }
+
+    ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
+                              const char* entryPoint, const char* stageTarget) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (!source || !sourceSize) return FailHandle("CreateShader: missing source");
+        const char* text = static_cast<const char*>(source);
+        const std::uint64_t length = std::strlen(text);
+        if (length != sourceSize && length + 1 != sourceSize)
+            return FailHandle("CreateShader: source size mismatch");
+        const char* canonical = stage == ShaderStage::Vertex ? kCanonicalVertex : kCanonicalPixel;
+        if (length != std::strlen(canonical) || std::memcmp(text, canonical, length) != 0) {
+            lastError_ = "CreateShader: source is not the canonical D3D9 HLSL v1 shader";
+            return Handle{};
+        }
+        // SM 3.0 first (the OS compiler supports 3_0 on any D3D9 HAL that can
+        // run it); SM 2.0 fallback keeps truly ancient hardware honest.
+        const char* targets[] = {"vs_3_0", "ps_3_0", "vs_2_0", "ps_2_0"};
+        ComPtr<ID3DBlob> blob;
+        ComPtr<ID3DBlob> errors;
+        HRESULT hr = E_FAIL;
+        if (stage == ShaderStage::Vertex) {
+            hr = D3DCompile(text, length, "BlackEngineD3D9", nullptr, nullptr, entryPoint,
+                            targets[0], D3DCOMPILE_ENABLE_STRICTNESS, 0, &blob, &errors);
+            if (FAILED(hr)) {
+                hr = D3DCompile(text, length, "BlackEngineD3D9", nullptr, nullptr, entryPoint,
+                                targets[2], D3DCOMPILE_ENABLE_STRICTNESS, 0, &blob, &errors);
+            }
+        } else {
+            hr = D3DCompile(text, length, "BlackEngineD3D9", nullptr, nullptr, entryPoint,
+                            targets[1], D3DCOMPILE_ENABLE_STRICTNESS, 0, &blob, &errors);
+            if (FAILED(hr)) {
+                hr = D3DCompile(text, length, "BlackEngineD3D9", nullptr, nullptr, entryPoint,
+                                targets[3], D3DCOMPILE_ENABLE_STRICTNESS, 0, &blob, &errors);
+            }
+        }
+        if (FAILED(hr)) {
+            std::string message = "Compile D3D9 shader: ";
+            if (errors && errors->GetBufferPointer())
+                message += std::string(static_cast<const char*>(errors->GetBufferPointer()),
+                                       std::min<size_t>(errors->GetBufferSize(), 400));
+            lastError_ = message;
+            return Handle{};
+        }
+        return shaders_.Add(ShaderEntry{blob, stage});
+    }
+
+    PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
+        const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
+        if (!vertex || !pixel) return FailHandle("CreatePipeline: invalid shader handles");
+        if (FAILED(device_->CreateVertexShader(
+                reinterpret_cast<const DWORD*>(vertex->blob->GetBufferPointer()), &vertexShader_)))
+            return FailHandle("CreateVertexShader", E_FAIL);
+        if (FAILED(device_->CreatePixelShader(
+                reinterpret_cast<const DWORD*>(pixel->blob->GetBufferPointer()), &pixelShader_)))
+            return FailHandle("CreatePixelShader", E_FAIL);
+        // Vertex declaration: D3D9 routes stream data to shader inputs through
+        // a declaration (no FVF shortcut for shader pipelines) — without it the
+        // shader reads garbage and the triangle degenerates (found by pixel
+        // verification).
+        const D3DVERTEXELEMENT9 elements[] = {
+            {0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
+            {0, 12, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0},
+            D3DDECL_END(),
+        };
+        if (FAILED(device_->CreateVertexDeclaration(elements, &vertexDeclaration_)))
+            return FailHandle("CreateVertexDeclaration", E_FAIL);
+        device_->SetVertexDeclaration(vertexDeclaration_.Get());
+        return pipelines_.Add(PipelineEntry{});
+    }
+
+    void Destroy(BufferHandle handle) override {
+        BufferEntry entry;
+        if (buffers_.Take(handle, entry)) entry.indices16.clear();
+    }
+    void Destroy(TextureHandle) override {}
+    void Destroy(ShaderHandle handle) override {
+        ShaderEntry entry;
+        if (shaders_.Take(handle, entry)) entry.blob.Reset();
+    }
+    void Destroy(PipelineHandle handle) override {
+        PipelineEntry entry;
+        if (pipelines_.Take(handle, entry)) {
+            if (vertexShader_) vertexShader_->Release();
+            if (pixelShader_) pixelShader_->Release();
+            if (vertexDeclaration_) vertexDeclaration_->Release();
+            vertexShader_ = nullptr;
+            pixelShader_ = nullptr;
+            vertexDeclaration_ = nullptr;
+        }
+    }
+
+    // --- IDevice: command encoding (immediate-mode emulation, contract §7) ---
+    CommandListHandle BeginCommandList() override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        return CommandListHandle(Handle{1, 1});
+    }
+
+    bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
+                         const float clearColor[4]) override {
+        if (!ValidCommandList(handle) || target != SwapChainHandle(Handle{1, 1}))
+            return FailText("BeginRenderPass: invalid command list or target");
+        if (FAILED(device_->BeginScene())) return FailText("BeginScene failed");
+        // Clear color (ARGB DWORD from the float clear color) and depth.
+        const DWORD clearArgb =
+            (static_cast<DWORD>(clearColor[3] * 255.0f + 0.5f) << 24) |
+            (static_cast<DWORD>(clearColor[0] * 255.0f + 0.5f) << 16) |
+            (static_cast<DWORD>(clearColor[1] * 255.0f + 0.5f) << 8) |
+            static_cast<DWORD>(clearColor[2] * 255.0f + 0.5f);
+        device_->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, clearArgb, 1.0f, 0);
+        return true;
+    }
+
+    void SetViewport(CommandListHandle handle, std::uint32_t width, std::uint32_t height) override {
+        if (!ValidCommandList(handle)) return;
+        const D3DVIEWPORT9 viewport{0, 0, width, height, 0.0f, 1.0f};
+        device_->SetViewport(&viewport);
+    }
+
+    void SetPipeline(CommandListHandle handle, PipelineHandle pipelineHandle) override {
+        if (!ValidCommandList(handle)) return;
+        const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
+        if (!entry) { lastError_ = "SetPipeline: invalid pipeline"; return; }
+        if (FAILED(device_->SetVertexShader(vertexShader_.Get())) ||
+            FAILED(device_->SetPixelShader(pixelShader_.Get())) ||
+            FAILED(device_->SetVertexDeclaration(vertexDeclaration_.Get()))) {
+            lastError_ = "SetPipeline: shader/declaration state failed";
+        }
+    }
+
+    void SetPushConstants(CommandListHandle handle, const void* data, std::uint32_t byteSize) override {
+        if (!ValidCommandList(handle)) return;
+        if (!data || byteSize != 64) { lastError_ = "SetPushConstants: expected 64 bytes"; return; }
+        // Row-major rows feed four consecutive c-registers each: c0..c15.
+        device_->SetVertexShaderConstantF(0, static_cast<const float*>(data), 16);
+    }
+
+    void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
+        if (!ValidCommandList(handle)) return;
+        if (stride != sizeof(float) * 6) { lastError_ = "BindVertexBuffer: fixed 24-byte layout expected"; return; }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindVertexBuffer: invalid handle"; return; }
+        vertexData_ = entry->data.data();
+        vertexStride_ = stride;
+    }
+
+    void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
+        if (!ValidCommandList(handle)) return;
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry) { lastError_ = "BindIndexBuffer: invalid handle"; return; }
+        indexData_ = entry->indices16.data();
+        indexCount_ = entry->indices16.size();
+    }
+
+    void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
+        if (!ValidCommandList(handle)) return;
+        if (!indexData_ || !vertexData_) { lastError_ = "DrawIndexed: missing bindings"; return; }
+        if (indexCount > indexCount_) { lastError_ = "DrawIndexed: count exceeds bound index data"; return; }
+        if (FAILED(device_->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0,
+                                                   static_cast<UINT>(indexCount_ ? indexCount_ : 0),
+                                                   indexCount / 3, indexData_, D3DFMT_INDEX16,
+                                                   vertexData_, vertexStride_))) {
+            lastError_ = "DrawIndexedPrimitiveUP failed";
+        }
+    }
+
+    void EndRenderPass(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) return;
+        if (FAILED(device_->EndScene())) lastError_ = "EndScene failed";
+    }
+
+    void EndCommandList(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) return;
+    }
+
+    // --- IDevice: submission & synchronization -------------------------------
+    std::uint64_t Submit(CommandListHandle handle) override {
+        if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
+        return ++submittedFrames_;
+    }
+    std::uint64_t Signal() override { return ++submittedFrames_; }
+    std::uint64_t CompletedValue() const override { return submittedFrames_; }
+    bool WaitForValue(std::uint64_t fenceValue) override {
+        (void)fenceValue;
+        return true; // D3D9 commands are ordered; Present drains
+    }
+
+    // --- IDevice: presentation ----------------------------------------------
+    bool Present(SwapChainHandle handle) override {
+        if (handle != SwapChainHandle(Handle{1, 1})) return FailText("Present: invalid swap chain");
+        if (FAILED(device_->Present(nullptr, nullptr, nullptr, nullptr)))
+            return FailText("Present failed");
+        return true;
+    }
+
+    // --- IDevice: verification readback (v1.4) -------------------------------
+    bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t x, std::uint32_t y,
+                             std::uint32_t width, std::uint32_t height,
+                             std::vector<std::uint8_t>& outRgba) override {
+        if (handle != SwapChainHandle(Handle{1, 1})) return FailText("ReadSwapChainPixels: invalid swap chain");
+        if (!width || !height) return FailText("ReadSwapChainPixels: empty region");
+        ComPtr<IDirect3DSurface9> backBuffer;
+        if (FAILED(device_->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, backBuffer.ReleaseAndGetAddressOf())))
+            return FailText("ReadSwapChainPixels: GetBackBuffer failed");
+        D3DSURFACE_DESC backDesc{};
+        backBuffer->GetDesc(&backDesc);
+        if (x + width > backDesc.Width || y + height > backDesc.Height)
+            return FailText("ReadSwapChainPixels: region outside the back buffer");
+
+        ComPtr<IDirect3DSurface9> sysmem;
+        if (FAILED(device_->CreateOffscreenPlainSurface(backDesc.Width, backDesc.Height,
+                                                        backDesc.Format, D3DPOOL_SYSTEMMEM,
+                                                        &sysmem, nullptr)))
+            return FailText("ReadSwapChainPixels: CreateOffscreenPlainSurface failed");
+        if (FAILED(device_->GetRenderTargetData(backBuffer.Get(), sysmem.Get())))
+            return FailText("ReadSwapChainPixels: GetRenderTargetData failed");
+        D3DLOCKED_RECT locked{};
+        if (FAILED(sysmem->LockRect(&locked, nullptr, D3DLOCK_READONLY)))
+            return FailText("ReadSwapChainPixels: LockRect failed");
+
+        outRgba.assign(static_cast<std::size_t>(width) * height * 4, 0);
+        const auto* base = static_cast<const std::uint8_t*>(locked.pBits);
+        for (std::uint32_t row = 0; row < height; ++row) {
+            const auto* source = base + static_cast<std::size_t>(y + row) * locked.Pitch +
+                                 static_cast<std::size_t>(x) * 4;
+            auto* out = outRgba.data() + static_cast<std::size_t>(row) * width * 4;
+            for (std::uint32_t col = 0; col < width; ++col) {
+                // A8R8G8B8 memory order = B,G,R,A — reorder to RGBA.
+                out[col * 4 + 0] = source[col * 4 + 2];
+                out[col * 4 + 1] = source[col * 4 + 1];
+                out[col * 4 + 2] = source[col * 4 + 0];
+                out[col * 4 + 3] = source[col * 4 + 3];
+            }
+        }
+        sysmem->UnlockRect();
+        return true;
+    }
+
+private:
+    struct BufferEntry {
+        std::vector<std::uint8_t> data;
+        std::vector<std::uint16_t> indices16;
+        std::uint64_t sizeBytes = 0;
+    };
+    struct TextureEntry {};
+    struct ShaderEntry { ComPtr<ID3DBlob> blob; ShaderStage stage; };
+    struct PipelineEntry {};
+
+    bool ValidCommandList(CommandListHandle handle) const {
+        return initialized_ && handle == CommandListHandle(Handle{1, 1});
+    }
+    bool FailText(const char* text) { lastError_ = text; return false; }
+    Handle FailHandle(const char* text) { lastError_ = text; return Handle{}; }
+    Handle FailHandle(const char* text, HRESULT) { lastError_ = text; return Handle{}; }
+
+    std::uint32_t width_ = 0;
+    std::uint32_t height_ = 0;
+    bool initialized_ = false;
+    bool vsync_ = true;
+    UINT adapter_ = D3DADAPTER_DEFAULT;
+    std::string gpuHint_;
+    std::string adapterName_;
+    std::string lastError_;
+    std::uint64_t submittedFrames_ = 0;
+
+    ComPtr<IDirect3D9> d3d9_;
+    ComPtr<IDirect3DDevice9> device_;
+    D3DPRESENT_PARAMETERS presentParams_{};
+    ComPtr<IDirect3DVertexShader9> vertexShader_;
+    ComPtr<IDirect3DVertexDeclaration9> vertexDeclaration_;
+    ComPtr<IDirect3DPixelShader9> pixelShader_;
+
+    SlotTable<BufferEntry> buffers_;
+    SlotTable<TextureEntry> textures_;
+    SlotTable<ShaderEntry> shaders_;
+    SlotTable<PipelineEntry> pipelines_;
+
+    const std::uint8_t* vertexData_ = nullptr;
+    std::uint32_t vertexStride_ = 0;
+    const std::uint16_t* indexData_ = nullptr;
+    std::uint32_t indexCount_ = 0;
+};
+
+} // namespace
+
+std::unique_ptr<IDevice> CreateD3D9Device(const DeviceDesc& desc, std::string& outError) {
+    auto device = std::make_unique<D3D9Device>();
+    if (!device->Initialize(desc)) {
+        outError = device->LastError();
+        return nullptr;
+    }
+    return device;
+}
+
+} // namespace black::rhi

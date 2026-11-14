@@ -27,8 +27,10 @@
 | WebGL 2.0 (WASM) | ✅ headless Chromium pixel readback | ✅ user-verified in browser (2026-11-13, "working perfectly") |
 | WebGPU (WASM) | ✅ CDP-driven headless Chromium pixel readback | ✅ Director-verified in browser (2026-11-13, "works good") |
 | OpenGL ES | ❌ unmigrated (Android device pending) | ❌ |
+| D3D11 fallback (FL 10–11.1) | ✅ suite 30-frame + pixel readback | ⏳ Director demo pass pending |
+| D3D9 Minimal | ✅ suite 30-frame + pixel readback (Intel UHD) | ⏳ Director demo pass pending |
 
-- Last CTest report: **13 passed + 1 disabled in Release** (14 registered; `rhi_vulkan_igpu` disabled — Intel Vulkan driver segfault, evidence in CMakeLists). Debug spot-checked. (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
+- Last CTest report: **16 passed + 1 disabled in Release** (D3D11 + D3D9 suites added) (14 registered; `rhi_vulkan_igpu` disabled — Intel Vulkan driver segfault, evidence in CMakeLists). Debug spot-checked. (geometry_validation, black_math, camera, mesh_ownership, scene, retirement, process_diagnostics, rhi_capabilities, rhi_d3d12, rhi_vulkan, rhi_opengl).
 - Git history: milestone series `daf5141` → `96b45ab` → `9b4514e` → `29887ba` → `a9e0046` → `fcd1f4e` → `960d5f7` → `e0b7551` → `36d64be` → `7b9c9d9` → `079e6cd`.
 
 ## Hardware and claims

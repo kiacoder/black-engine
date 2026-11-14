@@ -285,10 +285,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // BLACK_ENGINE_BACKEND=vulkan or =opengl to run the demo through the
     // other migrated backends.
     black::rhi::Api backend = black::rhi::Api::Direct3D;
+    black::rhi::ApiVersion d3dGeneration{12, 0};
     if (const wchar_t* requested = _wgetenv(L"BLACK_ENGINE_BACKEND")) {
         if (_wcsicmp(requested, L"vulkan") == 0) backend = black::rhi::Api::Vulkan;
         if (_wcsicmp(requested, L"opengl") == 0) backend = black::rhi::Api::OpenGL;
+        // Direct3D generation selection (v1.5): the fallback and ancient tiers
+        // are explicitly requested, never silent fallbacks.
+        if (_wcsicmp(requested, L"d3d11") == 0) d3dGeneration = {11, 0};
+        if (_wcsicmp(requested, L"d3d9") == 0) d3dGeneration = {9, 0};
+        if (_wcsicmp(requested, L"d3d12") == 0) d3dGeneration = {12, 0};
     }
+    renderer.SetDirect3DGeneration(d3dGeneration);
     // GPU selection (v1.4): BLACK_ENGINE_GPU=igpu runs the potato tier on
     // purpose — the title bar's adapter name shows which GPU actually ran.
     if (const wchar_t* gpu = _wgetenv(L"BLACK_ENGINE_GPU")) {

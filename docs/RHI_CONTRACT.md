@@ -1,5 +1,5 @@
 # BLACK ENGINE — RHI CONTRACT
-> **Status:** v1.4 — 2026-11-13 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
+> **Status:** v1.5 — 2026-11-14 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
 > Implementation state: **Direct3D 12 and Vulkan are migrated** (backends #1/#2, demo user-verified on D3D12; Vulkan headless-verified). OpenGL migrated (backend #3, headless-verified). Capability registry CPU-tested (11/11 suites).
 
 ---
@@ -97,7 +97,35 @@ Each step lands as its own commit with benchmarks and a verification-table row. 
 
 ## 12. CHANGELOG
 
-### v1.4 (2026-11-13 — verification hardening)
+
+
+### v1.5 (2026-11-14 — the legacy long tail)
+- **Direct3D 11 backend (the fallback tier)**: generation {11,0} selected
+  explicitly via `DeviceDesc::direct3DGeneration` (`BLACK_ENGINE_BACKEND=d3d11`);
+  feature-level cascade 11_1 → 10_0 with tier honesty (11_1+ Advanced, 11_0
+  Modern, 10_x Classic); push constants map to a dynamic constant buffer
+  (Map/WRITE_DISCARD); event-free immediate-mode submission reported honestly;
+  legacy DISCARD swap chain (FLIP upgrade deferred to the optimization
+  rewrite — D3D11CreateDeviceAndSwapChain rejects FLIP effects with
+  E_INVALIDARG, and factory-created FLIP chains reject GetBuffer(0) with
+  DXGI_ERROR_INVALID_CALL before first present; both evidenced during
+  bring-up). D3D10 hardware is served by D3D11 at FL 10_x (no standalone
+  D3D10 runtime ships on modern Windows).
+- **Direct3D 9 backend (the ancient Minimal tier)**: generation {9,0};
+  `DrawIndexedPrimitiveUP` user-pointer draws; 16-bit indices only (R32_UINT
+  converts at creation, values > 65535 refused with LastError); the 64-byte
+  block feeds SetVertexShaderConstantF; SM 3.0 with SM 2.0 fallback via the
+  OS d3dcompiler; Depth32_Float requests served by the device's auto-depth
+  D24S8 (D3D9 has no float depth — substitution documented in the backend
+  header, never claimed); pixel-verified on the Intel UHD.
+- **WebGL 1.0 backend (Minimal tier)**: generation {1,0} of the WebGL family;
+  ESSL 100 canonical shaders (`glsl-es-100` row in the renderer), no VAO, no
+  UBO (per-draw uniform matrix), 16-bit indices converted at creation,
+  `glFinish` binary-fence emulation reported honestly. Pixel-verified via the
+  CDP driver (`tools/browser/verify_webgl1.mjs`); Director browser pass is
+  the remaining gate.
+- All three: minimal honest reduced paths — the registry's tier table is now
+  verified reality for every registered family.
 - `IDevice::ReadSwapChainPixels` added: per-region host readback of the swap
   chain image (8-bit RGBA, top-left origin). Consumers: the native test
   suites' pixel assertions (§2 verification hardening). WebGL/WebGPU refuse

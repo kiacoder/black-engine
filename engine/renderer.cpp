@@ -49,6 +49,7 @@ struct Renderer::Impl {
     math::Mat4 view = math::Identity();
     math::Mat4 projection = math::Identity();
     std::string gpuHint; // v1.4 adapter hint, applied at Initialize
+    rhi::ApiVersion d3dGeneration = {12, 0}; // v1.5 D3D generation selector
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::string adapterName = "Unknown adapter";
@@ -167,11 +168,33 @@ fn FSMain(@location(0) color : vec3<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(color, 1.0);
 }
 )";
+    // WebGL1 (ESSL 100) dialect — v1 Minimal tier. WASM target only. One
+    // module serves both stages; the vertex and pixel entries carry the same
+    // text (the shader pair is compiled per stage from the same module).
+    static constexpr char kGlslEs100Vertex[] = R"(
+precision highp float;
+uniform mat4 worldViewProjection;
+attribute vec3 position;
+attribute vec3 color;
+varying vec3 fragColor;
+void main() {
+    gl_Position = worldViewProjection * vec4(position, 1.0);
+    fragColor = color;
+}
+)";
+    static constexpr char kGlslEs100Pixel[] = R"(
+precision highp float;
+varying vec3 fragColor;
+void main() {
+    gl_FragColor = vec4(fragColor, 1.0);
+}
+)";
     static constexpr ShaderSource kShaderSources[] = {
         {"hlsl", kHlslVertex, kHlslPixel},
         {"glsl", kGlslVertex, kGlslPixel},
         {"glsl-gl", kGlslOglVertex, kGlslOglPixel},
         {"glsl-es", kGlslEsVertex, kGlslEsPixel},
+        {"glsl-es-100", kGlslEs100Vertex, kGlslEs100Pixel},
         {"wgsl", kWgslModule, kWgslModule},
     };
 
@@ -180,6 +203,7 @@ fn FSMain(@location(0) color : vec3<f32>) -> @location(0) vec4<f32> {
         height = h;
         rhi::DeviceDesc desc;
         desc.gpuHint = gpuHint.empty() ? nullptr : gpuHint.c_str();
+        desc.direct3DGeneration = d3dGeneration;
         desc.nativeWindow = hwnd;
         desc.surfaceWidth = w;
         desc.surfaceHeight = h;
@@ -369,6 +393,8 @@ bool Renderer::Render(const Scene& scene) { return impl_->Render(scene); }
 const std::string& Renderer::LastError() const { return impl_->lastError; }
 
 void Renderer::SetGpuHint(const char* gpuHint) { impl_->gpuHint = gpuHint ? gpuHint : ""; }
+
+void Renderer::SetDirect3DGeneration(rhi::ApiVersion generation) { impl_->d3dGeneration = generation; }
 
 void Renderer::SetView(const math::Mat4& view) noexcept { impl_->view = view; }
 

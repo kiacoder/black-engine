@@ -3,9 +3,13 @@
 #include "rhi/rhi_capabilities.h"
 #if defined(BLACK_RHI_WEBGPU_ONLY)
 #include "rhi/rhi_webgpu.h"
+#elif defined(BLACK_RHI_WEBGL1_ONLY)
+#include "rhi/rhi_webgl1.h"
 #elif defined(BLACK_RHI_WEBGL_ONLY)
 #include "rhi/rhi_webgl.h"
 #else
+#include "rhi/rhi_d3d9.h"
+#include "rhi/rhi_d3d11.h"
 #include "rhi/rhi_d3d12.h"
 #include "rhi/rhi_opengl.h"
 #include "rhi/rhi_vulkan.h"
@@ -18,6 +22,10 @@ namespace black::rhi {
 std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::string& outError) {
 #if defined(BLACK_RHI_WEBGPU_ONLY)
     if (api == Api::WebGPU) return CreateWebGPUDevice(desc, outError);
+    outError = "backend not compiled into the WASM target: " + std::string(NameOf(api));
+    return nullptr;
+#elif defined(BLACK_RHI_WEBGL1_ONLY)
+    if (api == Api::WebGL) return CreateWebGL1Device(desc, outError);
     outError = "backend not compiled into the WASM target: " + std::string(NameOf(api));
     return nullptr;
 #elif defined(BLACK_RHI_WEBGL_ONLY)
@@ -34,6 +42,10 @@ std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::stri
         return nullptr;
     }
     if (api == Api::Direct3D) {
+        // Generation dispatch (v1.5): explicit selection, never silent
+        // fallback — each backend reports its own failure reason.
+        if (desc.direct3DGeneration.major == 11) return CreateD3D11Device(desc, outError);
+        if (desc.direct3DGeneration.major == 9) return CreateD3D9Device(desc, outError);
         // The backend reports its own failure reason (adapter hint, feature
         // level, driver) — the factory no longer invents a generic message.
         return CreateD3D12Device(desc, outError);
@@ -56,6 +68,8 @@ std::vector<BackendInfo> CompiledBackends() {
     for (const BackendInfo& backend : AllBackends()) {
 #if defined(BLACK_RHI_WEBGPU_ONLY)
         if (backend.api == Api::WebGPU) compiled.push_back(backend);
+#elif defined(BLACK_RHI_WEBGL1_ONLY)
+        if (backend.api == Api::WebGL) compiled.push_back(backend);
 #elif defined(BLACK_RHI_WEBGL_ONLY)
         if (backend.api == Api::WebGL) compiled.push_back(backend);
 #else

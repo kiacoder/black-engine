@@ -19,9 +19,10 @@
 | # | Task | Blocker / gate | Notes |
 |:---:|---|---|---|
 | 1.1 | **OpenGL ES backend** | **Android device pending** from Director (`adb devices` empty) | NDK 28.2 has GLES3/EGL headers; ESSL 320 canonical sources validated (`engine/shaders/demo_es.*`, glslc + spirv-val). Target Android/EGL; 30-frame hidden-surface suite + user flight on device. No native Windows EGL exists — ANGLE is third-party runtime, forbidden. |
+| 1.1b | **WebGL 1.0 tier** | ✅ DONE 2026-11-14 — `engine/rhi/rhi_webgl1.cpp` (ESSL 100, no VAO/UBO, 16-bit indices converted, Minimal tier); headless CDP pixel-readback PASS; Director browser pass pending. |
 | 1.2 | **WebGL 1.0 tier** | Needs an ESSL 100 dialect + reduced draw path | WebGL 2.0 done; 1.0 = Minimal tier (no VAO/UBO/uint indices). Browser harness already host-ready. |
-| 1.3 | **D3D11 fallback tier** | Legacy-platform contract not drafted | Director's "everything, even older versions" directive. Own feature tier, own shader ingestion. |
-| 1.4 | **Ancient D3D9/10 tier** | Same | Potato-first long tail; must never constrain modern backend contracts. |
+| 1.3 | **D3D11 fallback tier** | ✅ DONE 2026-11-14 — `engine/rhi/rhi_d3d11.cpp` (FL cascade 11_1→10_0, tier honesty, constant-buffer push emulation, DISCARD swap chain — FLIP deferred to optimization rewrite); pixel-verified RTX 4060; Director demo pass pending. |
+| 1.4 | **Ancient D3D9/10 tier** | ✅ D3D9 DONE 2026-11-14 — `engine/rhi/rhi_d3d9.cpp` (Minimal tier, UP draws, 16-bit index conversion, SM 3.0→2.0 fallback, D24S8 depth substitution documented); pixel-verified on Intel UHD. D3D10: no standalone runtime ships on modern Windows — served by D3D11 FL 10_x (recorded in the contract). |
 | 1.5 | **Older-version reduced paths** within migrated families | Registry maps versions; backends do not yet implement reduced tiers | Vulkan 1.0/1.1 (Advanced), GL 3.3/2.1 (Modern/Classic), GLES 3.0/2.0 (Modern/Minimal). Capability table is a design claim until each path runs. |
 
 ## 2. VERIFICATION HARDENING (2.1/2.2/2.3/2.4 DONE 2026-11-13 night; 2.5 partially)

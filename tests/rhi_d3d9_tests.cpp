@@ -1,0 +1,175 @@
+// Direct3D 9 backend tests (the ancient Minimal tier, contract v1.5). Environment-
+// gated: requires a D3D11 adapter. The suite renders 30 frames through a
+// hidden-window swap chain and asserts rendered pixels via
+// ReadSwapChainPixels — execution alone was never pixel truth.
+#include "rhi/rhi_device.h"
+
+#include "rhi_test_common.h"
+
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+
+using namespace black::rhi;
+
+namespace {
+constexpr char kVertexShader[] = R"(
+float4x4 worldViewProjection : register(c0);
+struct VertexInput { float3 position : POSITION; float3 color : COLOR; };
+struct PixelInput { float4 position : POSITION; float3 color : COLOR; };
+PixelInput VSMain(VertexInput input) {
+    PixelInput output;
+    output.position = mul(float4(input.position, 1.0), worldViewProjection);
+    output.color = input.color;
+    return output;
+}
+)";
+constexpr char kPixelShader[] = R"(
+struct PixelInput { float4 position : POSITION; float3 color : COLOR; };
+float4 PSMain(PixelInput input) : COLOR0 { return float4(input.color, 1.0); }
+)";
+} // namespace
+
+int main() {
+    int failures = 0;
+    auto check = [&](bool v, const char* m) {
+        if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
+    };
+
+    HWND hwnd = rhi_test::CreateHiddenWindow(L"BlackEngineRhiD3D9Test");
+    check(hwnd != nullptr, "hidden window created");
+    RECT clientRect{};
+    GetClientRect(hwnd, &clientRect);
+    const std::uint32_t surfaceW = static_cast<std::uint32_t>(clientRect.right);
+    const std::uint32_t surfaceH = static_cast<std::uint32_t>(clientRect.bottom);
+    check(surfaceW != 0 && surfaceH != 0, "client area queried");
+
+    std::string error;
+    DeviceDesc desc;
+    desc.nativeWindow = hwnd;
+    desc.surfaceWidth = surfaceW;
+    desc.surfaceHeight = surfaceH;
+    desc.vsync = false;
+    // The fallback tier is requested explicitly (v1.5: never silent fallback);
+    // BLACK_ENGINE_GPU=igpu runs the integrated GPU on purpose.
+    desc.direct3DGeneration = {9, 0};
+    desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+    auto device = CreateDevice(Api::Direct3D, desc, error);
+    if (!device) {
+        std::cout << "note: D3D11 backend unavailable in this environment (" << error
+                  << "); backend suite skipped\n";
+        return EXIT_SUCCESS;
+    }
+
+    check(device->Api() == Api::Direct3D, "device reports its family");
+    check(device->BackendName() == "Direct3D 9", "device reports its backend name");
+    check(device->ShaderLanguage() == "hlsl-d3d9", "D3D9 ingests its own HLSL dialect");
+    check(!device->AdapterName().empty(), "adapter name is reported");
+    std::cout << "adapter: " << device->AdapterName() << "\n";
+    std::cout << "backend: " << device->BackendName() << " (tier "
+              << static_cast<int>(device->CapabilityTier()) << ")\n";
+    check(device->CapabilityTier() == Tier::Minimal, "D3D9 delivers Minimal tier");
+
+    const SwapChainHandle swapChain = device->CreateSwapChain(desc);
+    if (!swapChain.operator bool()) std::cerr << "swap chain error: " << device->LastError() << '\\n';
+    check(swapChain.operator bool(), "swap chain created");
+
+    const ShaderHandle vertex = device->CreateShader(ShaderStage::Vertex, kVertexShader,
+                                                     sizeof(kVertexShader) - 1, "VSMain", "vs_2_0");
+    if (!vertex) std::cerr << "vertex shader error: " << device->LastError() << '\n';
+    check(vertex.operator bool(), "vertex shader compiles");
+    const ShaderHandle pixel = device->CreateShader(ShaderStage::Pixel, kPixelShader,
+                                                    sizeof(kPixelShader) - 1, "PSMain", "ps_2_0");
+    check(pixel.operator bool(), "pixel shader compiles");
+
+    const BufferHandle vertexBuffer = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(rhi_test::ReferenceTriangle::vertices);
+        d.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+        d.residency = MemoryResidency::HostVisible;
+        d.initialData = rhi_test::ReferenceTriangle::vertices;
+        return d;
+    }());
+    check(vertexBuffer.operator bool(), "vertex buffer created");
+    static constexpr std::uint32_t indices[3] = {0, 1, 2};
+    const BufferHandle indexBuffer = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(indices);
+        d.usage = static_cast<std::uint16_t>(BufferUsage::Index);
+        d.residency = MemoryResidency::HostVisible;
+        d.initialData = indices;
+        return d;
+    }());
+    check(indexBuffer.operator bool(), "index buffer created");
+
+    TextureDesc depthDesc;
+    depthDesc.width = surfaceW;
+    depthDesc.height = surfaceH;
+    depthDesc.format = TextureFormat::Depth32_Float;
+    depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+    const TextureHandle depth = device->CreateTexture(depthDesc);
+    check(depth.operator bool(), "depth texture created");
+
+    PipelineDesc pipelineDesc;
+    pipelineDesc.vertexShader = vertex;
+    pipelineDesc.pixelShader = pixel;
+    pipelineDesc.renderTargetCount = 1;
+    pipelineDesc.renderTargetFormats[0] = TextureFormat::RGBA8_Unorm;
+    pipelineDesc.depthFormat = TextureFormat::Depth32_Float;
+    pipelineDesc.depthTest = true;
+    pipelineDesc.depthWrite = true;
+    const PipelineHandle pipeline = device->CreatePipeline(pipelineDesc);
+    check(pipeline.operator bool(), "pipeline created");
+
+    const float identity[16] = {
+        1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
+    int renderedFrames = 0;
+    bool pixelCheckDone = false;
+    for (int frame = 0; frame < 30; ++frame) {
+        const CommandListHandle commandList = device->BeginCommandList();
+        if (!commandList) {
+            check(false, (std::string("BeginCommandList: ") + device->LastError()).c_str());
+            break;
+        }
+        if (!device->BeginRenderPass(commandList, swapChain, depth,
+                                     rhi_test::ReferenceTriangle::clearColor)) {
+            check(false, device->LastError().c_str());
+            break;
+        }
+        device->SetViewport(commandList, surfaceW, surfaceH);
+        device->SetPipeline(commandList, pipeline);
+        device->SetPushConstants(commandList, identity, 64);
+        device->BindVertexBuffer(commandList, vertexBuffer, sizeof(rhi_test::ReferenceTriangle::Vertex));
+        device->BindIndexBuffer(commandList, indexBuffer);
+        device->DrawIndexed(commandList, 3);
+        device->EndRenderPass(commandList);
+        device->EndCommandList(commandList);
+        const std::uint64_t fence = device->Submit(commandList);
+        if (!fence) { check(false, device->LastError().c_str()); break; }
+        if (frame == 15 && !pixelCheckDone) {
+            check(device->WaitForValue(fence), "frame fence completes for readback");
+            std::string report;
+            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH,
+                                                              /*flipY=*/true, report);
+            std::cout << "pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
+            check(pixels, "rendered pixels match the reference triangle");
+            pixelCheckDone = true;
+        }
+        if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
+        ++renderedFrames;
+    }
+    check(renderedFrames == 30, "30 frames rendered through the D3D9 backend");
+    check(pixelCheckDone, "pixel verification ran");
+    std::cout << "frames rendered through D3D9: " << renderedFrames << "\n";
+
+    device->Destroy(vertexBuffer);
+    device->Destroy(indexBuffer);
+    device->Destroy(depth);
+    device->Destroy(pipeline);
+    device->Destroy(vertex);
+    device->Destroy(pixel);
+
+    std::cout << (failures ? "D3D11 backend tests FAILED\n" : "D3D11 backend tests passed\n");
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

@@ -1,0 +1,119 @@
+<!-- Black Engine first-party browser host (WebGL1 target, Minimal tier).
+     Article Zero: zero runtime libraries. Loads the fleet-built WASM module
+     (black_engine_webgl1.js), owns the canvas, forwards resize/key/mouse,
+     drives BE_Frame, and reports a pixel-readback verification result in the
+     DOM (so --dump-dom headless checks can assert real rendering). -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Black Engine — WebGL 1.0</title>
+<style>
+  html, body { margin: 0; background: #050609; color: #e8e8e8; font-family: monospace; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #status { position: fixed; top: 8px; left: 8px; font-size: 12px; opacity: .9; }
+  #verify { position: fixed; bottom: 8px; left: 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="status">Black Engine — initializing…</div>
+<div id="verify">BE_VERIFY: pending</div>
+<canvas id="be-canvas"></canvas>
+<script>
+"use strict";
+(() => {
+  const canvas = document.getElementById("be-canvas");
+  const status = document.getElementById("status");
+  const verify = document.getElementById("verify");
+  let module = null;
+  let lastTime = 0;
+  let frameCount = 0;
+  let verified = false;
+  window.addEventListener("error", e => {
+    verify.textContent = "BE_VERIFY: FAIL " + e.message + " @ " + (e.filename || "") + ":" + (e.lineno || 0);
+  });
+  window.addEventListener("unhandledrejection", e => {
+    verify.textContent = "BE_VERIFY: FAIL promise: " + (e.reason && e.reason.stack ? e.reason.stack.substring(0, 400) : e.reason);
+  });
+
+  function keyCode(e) {
+    if (e.code === "Space") return 32;
+    if (e.code === "ControlLeft" || e.code === "ControlRight") return 17;
+    if (e.code.startsWith("Key") && e.code.length === 4) return e.code.charCodeAt(3);
+    if (e.code.startsWith("Digit") && e.code.length === 6) return e.code.charCodeAt(5);
+    return 0;
+  }
+
+  function resize() {
+    const dpr = 1; // deterministic verification size
+    const w = Math.floor(canvas.clientWidth * dpr);
+    const h = Math.floor(canvas.clientHeight * dpr);
+    if (canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
+    if (module && module._BE_Resize) module._BE_Resize(w, h);
+  }
+
+  function frame(now) {
+    const dt = lastTime ? (now - lastTime) / 1000 : 0;
+    lastTime = now;
+    resize();
+    if (module && module._BE_Frame) {
+      module._BE_Frame(dt);
+      if (module._BE_Status) status.textContent = module.UTF8ToString(module._BE_Status());
+      ++frameCount;
+      // Pixel readback in the SAME task as the draw, before compositing.
+      if (!verified && frameCount === 2 && module._BE_ReadPixel) {
+        const x = Math.floor(canvas.width * 0.39);
+        const y = Math.floor(canvas.height * 0.5);
+        const rgba = module._BE_ReadPixel(x, y) >>> 0;
+        const r = (rgba >>> 24) & 255, g = (rgba >>> 16) & 255, b = (rgba >>> 8) & 255;
+        const clearR = 6, clearG = 9, clearB = 14;
+        const delta = Math.abs(r - clearR) + Math.abs(g - clearG) + Math.abs(b - clearB);
+        const glErr = module._BE_GlError ? module._BE_GlError() : -1;
+        const ok = delta > 60 && glErr === 0;
+        verify.textContent = "BE_VERIFY: " + (ok ? "PASS" : "FAIL") +
+          " | pixel(" + x + "," + y + ")=" + r + "," + g + "," + b +
+          " | delta=" + delta + " | glError=" + glErr + " | frames=" + frameCount;
+        verified = true;
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("keydown", e => {
+    if (module && module._BE_Key) module._BE_Key(keyCode(e), 1);
+  });
+  window.addEventListener("keyup", e => {
+    if (module && module._BE_Key) module._BE_Key(keyCode(e), 0);
+  });
+  canvas.addEventListener("mousemove", e => {
+    if (module && module._BE_Look) module._BE_Look(e.movementX, e.movementY);
+  });
+  window.addEventListener("resize", resize);
+
+  const script = document.createElement("script");
+  script.src = "black_engine_webgl1.js";
+  script.onerror = () => { verify.textContent = "BE_VERIFY: FAIL (WASM module not built)"; };
+  script.onload = () => {
+    if (typeof createBlackEngine !== "function") {
+      verify.textContent = "BE_VERIFY: FAIL (WASM factory missing)";
+      return;
+    }
+    createBlackEngine({ canvas }).then(m => {
+      module = m;
+      resize();
+      if (m._BE_Init && !m._BE_Init(canvas.width, canvas.height)) {
+        const reason = (m._BE_Status && m.UTF8ToString) ? m.UTF8ToString(m._BE_Status()) : "BE_Init failed";
+        status.textContent = reason;
+        verify.textContent = "BE_VERIFY: FAIL (" + reason + ") — WebGL1 unavailable in this host";
+        return;
+      }
+      requestAnimationFrame(frame);
+    }).catch(err => { verify.textContent = "BE_VERIFY: FAIL (" + err + ")"; });
+  };
+  document.body.appendChild(script);
+})();
+</script>
+</body>
+</html>
