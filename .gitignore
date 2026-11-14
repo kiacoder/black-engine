@@ -3,3 +3,6 @@
 /out/
 *.user
 *.suo
+
+# Local tool/agent marker (not engine source)
+/.video_agent/

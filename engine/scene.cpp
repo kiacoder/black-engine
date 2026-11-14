@@ -4,6 +4,14 @@
 #include <limits>
 
 namespace black {
+namespace {
+
+template <typename T>
+bool same_owner(const std::shared_ptr<T>& a, const std::shared_ptr<T>& b) noexcept {
+    return !a.owner_before(b) && !b.owner_before(a);
+}
+
+} // namespace
 
 bool Scene::ValidateMeshData(const MeshData& mesh) noexcept {
     if (mesh.vertices.size() > std::numeric_limits<std::uint32_t>::max() ||
@@ -28,7 +36,10 @@ EntityHandle Scene::Add(MeshInstance instance) {
         slots_.emplace_back();
     } else { index = free_.back(); free_.pop_back(); }
     auto& slot = slots_[index]; slot.instance = std::move(instance); slot.occupied = true;
+    ++liveCount_;
     ++revision_;
+    ++structureRevision_;
+    ++meshRevision_;
     return {index, slot.generation};
 }
 
@@ -37,7 +48,23 @@ bool Scene::Update(EntityHandle h, MeshInstance instance) {
     for (float value : instance.world.values) if (!std::isfinite(value)) return false;
     auto& slot = slots_[h.index];
     if (!slot.occupied || slot.generation != h.generation) return false;
-    slot.instance = std::move(instance); ++revision_; return true;
+    const bool meshChanged = !same_owner(slot.instance.mesh, instance.mesh);
+    slot.instance = std::move(instance);
+    ++revision_;
+    ++transformRevision_;
+    if (meshChanged) ++meshRevision_;
+    return true;
+}
+
+bool Scene::UpdateTransform(EntityHandle h, const math::Mat4& world) {
+    for (float value : world.values) if (!std::isfinite(value)) return false;
+    if (h.index >= slots_.size()) return false;
+    auto& slot = slots_[h.index];
+    if (!slot.occupied || slot.generation != h.generation) return false;
+    slot.instance.world = world;
+    ++revision_;
+    ++transformRevision_;
+    return true;
 }
 
 bool Scene::Remove(EntityHandle h) {
@@ -47,8 +74,11 @@ bool Scene::Remove(EntityHandle h) {
     // Allocate the free-list entry before changing the slot so allocation failure leaves it intact.
     free_.push_back(h.index);
     slot.instance = {}; slot.occupied = false;
+    --liveCount_;
     if (++slot.generation == 0) ++slot.generation;
     ++revision_;
+    ++structureRevision_;
+    ++meshRevision_;
     return true;
 }
 

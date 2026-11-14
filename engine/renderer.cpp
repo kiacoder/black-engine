@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -28,6 +29,7 @@ struct Renderer::Impl {
         std::uint32_t indexCount = 0;
     };
     struct GeometryBatch {
+        EntityHandle entity;
         MeshGpu mesh;
         math::Mat4 world = math::Identity();
     };
@@ -42,9 +44,14 @@ struct Renderer::Impl {
     rhi::ShaderHandle vertexShader;
     rhi::ShaderHandle pixelShader;
     rhi::PipelineHandle pipeline;
+    using OwnerMap = std::map<std::shared_ptr<const MeshData>, MeshGpu,
+                              std::owner_less<std::shared_ptr<const MeshData>>>;
     std::vector<MeshCacheEntry> meshCache;
     std::vector<GeometryBatch> geometryBatches;
     std::uint64_t renderedSceneRevision = 0;
+    std::uint64_t renderedStructureRevision = 0;
+    std::uint64_t renderedMeshRevision = 0;
+    std::uint64_t renderedTransformRevision = 0;
 
     math::Mat4 view = math::Identity();
     math::Mat4 projection = math::Identity();
@@ -266,7 +273,12 @@ void main() {
         indexDesc.residency = rhi::MemoryResidency::HostVisible;
         indexDesc.initialData = mesh.indices.data();
         gpu.indices = device->CreateBuffer(indexDesc);
-        if (!gpu.indices) return Fail(device->LastError());
+        if (!gpu.indices) {
+            const std::string error = device->LastError();
+            device->Destroy(gpu.vertices);
+            gpu.vertices = {};
+            return Fail(error);
+        }
         gpu.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
         return true;
     }
@@ -277,44 +289,103 @@ void main() {
         nextBatches.reserve(entities.size());
         std::vector<MeshCacheEntry> nextCache;
         nextCache.reserve(entities.size());
-        for (const auto& entity : entities) {
-            auto found = std::find_if(meshCache.begin(), meshCache.end(), [&](const auto& entry) {
-                return !entry.owner.owner_before(entity.instance.mesh) &&
-                       !entity.instance.mesh.owner_before(entry.owner);
-            });
-            MeshGpu gpuMesh;
-            if (found != meshCache.end()) gpuMesh = found->gpu;
-            else {
-                auto pending = std::find_if(nextCache.begin(), nextCache.end(), [&](const auto& entry) {
-                    return !entry.owner.owner_before(entity.instance.mesh) &&
-                           !entity.instance.mesh.owner_before(entry.owner);
-                });
-                if (pending != nextCache.end()) gpuMesh = pending->gpu;
-                else if (!CreateMeshGpu(*entity.instance.mesh, gpuMesh)) return false;
+        std::vector<MeshGpu> createdMeshes;
+        createdMeshes.reserve(entities.size());
+        std::vector<MeshGpu> expiredExistingMeshes;
+        expiredExistingMeshes.reserve(meshCache.size());
+        OwnerMap existingByOwner;
+        OwnerMap nextByOwner;
+        for (const auto& entry : meshCache) {
+            if (auto owner = entry.owner.lock()) {
+                auto [existing, inserted] = existingByOwner.emplace(std::move(owner), entry.gpu);
+                if (!inserted && entry.gpu.vertices != existing->second.vertices) {
+                    expiredExistingMeshes.push_back(entry.gpu);
+                }
+            } else if (entry.gpu.vertices) {
+                // Expired weak owners cannot be looked up by ownership key, but
+                // their GPU buffers still belong to the old cache and must retire.
+                expiredExistingMeshes.push_back(entry.gpu);
             }
-            nextCache.push_back({entity.instance.mesh, gpuMesh});
-            nextBatches.push_back({gpuMesh, entity.instance.world});
         }
-        // Meshes no longer referenced by any upcoming batch are destroyed at
-        // the device, which retires them fence-safely (contract §5) — the
-        // renderer never waits and never frees GPU memory directly.
-        for (auto& entry : meshCache) {
-            const bool stillUsed = std::any_of(nextCache.begin(), nextCache.end(),
-                [&](const auto& next) { return next.gpu.vertices == entry.gpu.vertices; });
-            if (entry.gpu.vertices && !stillUsed) {
-                device->Destroy(entry.gpu.vertices);
-                device->Destroy(entry.gpu.indices);
+        auto rollbackCreatedMeshes = [&] {
+            for (const auto& gpu : createdMeshes) {
+                device->Destroy(gpu.vertices);
+                device->Destroy(gpu.indices);
             }
+        };
+        for (const auto& entity : entities) {
+            const auto& owner = entity.instance.mesh;
+            MeshGpu gpuMesh;
+            auto existing = existingByOwner.find(owner);
+            if (existing != existingByOwner.end()) {
+                gpuMesh = existing->second;
+                auto [candidate, inserted] = nextByOwner.emplace(owner, gpuMesh);
+                if (inserted) nextCache.push_back({owner, candidate->second});
+            } else {
+                auto pending = nextByOwner.find(owner);
+                if (pending != nextByOwner.end()) {
+                    gpuMesh = pending->second;
+                } else {
+                    if (!CreateMeshGpu(*owner, gpuMesh)) {
+                        rollbackCreatedMeshes();
+                        return false;
+                    }
+                    createdMeshes.push_back(gpuMesh);
+                    nextByOwner.emplace(owner, gpuMesh);
+                    nextCache.push_back({owner, gpuMesh});
+                }
+            }
+            nextBatches.push_back({entity.handle, gpuMesh, entity.instance.world});
+        }
+        // Both maps are keyed by shared ownership identity, matching the cache's
+        // existing owner_before semantics. Only resources absent from the fully
+        // prepared next map are retired, and only after all new uploads succeed.
+        for (const auto& [owner, gpu] : existingByOwner) {
+            if (nextByOwner.find(owner) == nextByOwner.end()) {
+                device->Destroy(gpu.vertices);
+                device->Destroy(gpu.indices);
+            }
+        }
+        for (const auto& gpu : expiredExistingMeshes) {
+            device->Destroy(gpu.vertices);
+            device->Destroy(gpu.indices);
         }
         meshCache.swap(nextCache);
         geometryBatches.swap(nextBatches);
         renderedSceneRevision = scene.Revision();
+        renderedStructureRevision = scene.StructureRevision();
+        renderedMeshRevision = scene.MeshRevision();
+        renderedTransformRevision = scene.TransformRevision();
+        return true;
+    }
+
+    bool RefreshTransforms(const Scene& scene) {
+        if (scene.StructureRevision() != renderedStructureRevision ||
+            scene.MeshRevision() != renderedMeshRevision ||
+            scene.Size() != geometryBatches.size())
+            return Fail("Transform-only refresh invalidated by scene structure or mesh change");
+        for (auto& batch : geometryBatches) {
+            const MeshInstance* instance = scene.Get(batch.entity);
+            if (!instance) return Fail("Transform-only refresh found a stale entity handle");
+            batch.world = instance->world;
+        }
+        renderedSceneRevision = scene.Revision();
+        renderedTransformRevision = scene.TransformRevision();
         return true;
     }
 
     bool Render(const Scene& scene) {
         if (!initialized) return Fail("Renderer not initialized");
-        if (scene.Revision() != renderedSceneRevision && !ReconcileScene(scene)) return false;
+        if (scene.Revision() != renderedSceneRevision) {
+            if (scene.StructureRevision() != renderedStructureRevision ||
+                scene.MeshRevision() != renderedMeshRevision) {
+                if (!ReconcileScene(scene)) return false;
+            } else if (scene.TransformRevision() != renderedTransformRevision) {
+                if (!RefreshTransforms(scene)) return false;
+            } else {
+                return Fail("Scene revision changed without a classified change");
+            }
+        }
         const rhi::CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) return Fail(device->LastError());
         const float clearColor[4] = {0.025f, 0.035f, 0.055f, 1.0f};

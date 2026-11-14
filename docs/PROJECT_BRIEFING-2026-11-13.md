@@ -1,11 +1,11 @@
 # ⬛ BLACK ENGINE — FULL PROJECT BRIEFING
-> Prepared 2026-11-13 for the Director. Self-contained: everything a reader needs to understand what Black Engine is, what is **real and verified today**, and where it is going.
+> Strategy briefing prepared 2026-11-13; **implementation and verification sections refreshed 2026-11-14** and cross-checked against the worktree, git history, and CTest. Vision, pillars, research doctrine, and roadmap below are strategy, not shipped-feature claims. Live state: [`CURRENT_STATUS.md`](CURRENT_STATUS.md), [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md), [`HANDOFF-2026-11-14.md`](HANDOFF-2026-11-14.md).
 
 ---
 
 ## THE ONE-PARAGRAPH PITCH
 
-**Black Engine (BE)** is the first truly open-source engine with **virtualized geometry** (Black-Mesh) and **dynamic global illumination** (Black-Horizon). It contains **zero third-party code** — ever. It is built **potato-first**: the default optimization target is 4GB-VRAM / integrated-GPU laptops, not the RTX 4090. It targets **< 5 MB compiled** for the full rendering core, is designed to be **learnable in an afternoon**, and is MIT-licensed **to the last byte**. And it is being built the unprecedented way: **by an AI agent fleet under one human Director** — the first AAA-class engine constructed that way, stated openly.
+**Black Engine (BE)** is an open-source engine *foundation* researching **virtualized geometry** (Black-Mesh) and **dynamic global illumination** (Black-Horizon) — those two systems are roadmap goals, not shipped features. It ships **zero third-party runtime code** (Article Zero). It is built **potato-first**: the default optimization target is 4GB-VRAM / integrated-GPU laptops, not the RTX 4090. It targets **< 5 MB compiled** for the full rendering core, is designed to be **learnable in an afternoon**, and is MIT-licensed **to the last byte**. And it is being built the unprecedented way: **by an AI agent fleet under one human Director** — the first AAA-class engine constructed that way, stated openly.
 
 **The positioning:** Unreal is source-available, not open. Godot is open but has *neither* virtualized geometry (proposal #2793 open since 2021) nor dynamic GI. **The intersection of "truly open-source" and "Nanite/Lumen-class technology" is empty. Black Engine fills it.**
 
@@ -32,46 +32,34 @@
 
 ---
 
-## WHAT IS REAL TODAY (verified, not promised)
+## WHAT IS REAL (current implementation, refreshed 2026-11-14)
 
-Everything below is implemented, committed, and tested. The project distinguishes ruthlessly between *implemented* (code exists), *verified* (ran end-to-end), and *planned*. Nothing in this section is aspirational.
+Status words are strict: *implemented* = code exists; *verified* = ran end-to-end; *planned* = neither. Everything below is implemented and verified to the degree stated.
 
 ### Core engine (C++23, CMake, Visual Studio 2026 toolchain)
-- **BlackMath** — first-party row-major linear algebra (vectors, matrices, right-handed view space, D3D [0,1] depth projection). No DirectXMath. CPU-tested.
-- **Free-fly camera** — perspective camera state, WASD/Space/Ctrl movement, raw-input and compatibility mouse-look, touchpad toggle. CPU-tested; user-verified live.
-- **Geometry validation** — shared CPU-only validation: vertex data, triangle-list counts, buffer-size limits, index bounds. Runs before any GPU upload. CPU-tested.
-- **Scene system** — validated scene container with **generation-checked entity handles** (stale handles can never mutate the wrong slot), add/update/remove/enumerate, and a **revision counter** for cheap change detection. CPU-tested.
-- **Deferred GPU retirement** — a dependency-free, CPU-testable policy module: GPU mesh buffers a scene change stops using are *retired* (fence-tagged) and released lazily once the GPU fence proves submitted command lists no longer reference them. **Scene updates never stall the frame.**
-- **Extracted renderer module** — `black::Renderer` behind a pimpl interface: the application owns window/input/camera/scene and calls `Render(const Scene&)`. The public engine header contains zero platform-GPU includes.
-- **The RHI contract (v1.3, frozen and CPU-tested)** — `engine/rhi/`: a backend-agnostic device/encoder/retirement interface with generation-checked handles, six registered API families, five honest capability tiers, and a version-to-tier mapping locked by tests. Unmigrated families report their absence through the factory — never a fake device.
-- **Three GPU backends migrated and verified against the same contract:**
-  - **Direct3D 12** (backend #1): user-verified through the RHI path.
-  - **Vulkan 1.3** (backend #2): dynamic rendering (no legacy render passes), loader loaded dynamically, **GLSL→SPIR-V compiled at build time via glslc** (offline DDC model — the tool is build-time only; nothing third-party ships or runs inside the engine). Win32-surface ABI subset declared first-party.
-  - **OpenGL 4.6 core** (backend #3): first-party WGL bootstrap with honest version fallback, driver-compiled GLSL, default-framebuffer rendering, UBO push-constant emulation.
-  - Every backend implements the identical semantics: fence-tagged deferred retirement inside the backend, generation-checked slot tables, one command-encoder surface. Registered but unmigrated (reporting absence honestly): OpenGL ES, WebGPU, WebGL.
-- **Multi-backend verification matrix (all green):**
+- **BlackMath** — first-party row-major linear algebra (vectors, matrices, right-handed view space, D3D [0,1] depth projection). CPU-tested.
+- **Free-fly camera** — perspective state, WASD/Space/Ctrl movement, raw-input and compatibility mouse-look, inverted-Y toggle (I key). CPU-tested; user-verified live.
+- **Geometry validation** — shared CPU-only validation of vertex data, triangle-list counts, buffer-size limits and index bounds before any GPU upload. CPU-tested.
+- **Scene system** — generation-checked entity handles, add/update/remove/enumerate, and **classified revisions** (overall, structure, mesh, transform) with a dedicated `UpdateTransform`. Transform-only changes refresh cached transforms without full reconciliation; structural/mesh changes reconcile GPU resources by `shared_ptr` ownership identity. CPU-tested plus a dedicated renderer-scene regression suite.
+- **Deferred GPU retirement** — a dependency-free CPU-testable policy module. On the verified native paths retired GPU buffers are fence-tagged and released lazily; lower-tier/browser backends use documented lifetime mechanisms instead (contract v1.6). Never a silent substitute.
+- **Extracted renderer module** — `black::Renderer` behind a pimpl interface; the public engine header contains zero platform-GPU includes.
+- **The RHI contract (v1.6, 2026-11-14)** — `engine/rhi/`: a backend-agnostic device/encoder surface with generation-checked handles, six registered API families, five honest capability tiers, and a version→tier mapping locked by tests. Unmigrated families report absence through the factory — never a fake device. v1.6 is a documentation clarification; no device surface changed.
+- **Eight backend implementations across five of six registered families:**
+  - Native Windows: **Direct3D 12** (founding, user-verified), **Direct3D 11** (FL 11_1→10_0 cascade), **Direct3D 9** (Minimal reduced path), **Vulkan 1.3** (dynamic rendering, build-time GLSL→SPIR-V), **OpenGL 4.6 core** (driver-compiled GLSL).
+  - Browser/WASM: **WebGL 2.0** (Classic), **WebGL 1.0** (Minimal), **WebGPU** (Modern; first-party C ABI + `--js-library` shim on `navigator.gpu` — the Dawn-derived emdawnwebgpu port is forbidden and unused).
+  - **OpenGL ES remains unmigrated** (Android/EGL device verification pending). D3D10-class hardware is served by the D3D11 feature-level fallback; there is no standalone D3D10 runtime backend.
+  - All backends implement the same `IDevice` surface; retirement/sync mechanisms vary by backend and are documented honestly rather than assumed identical.
+- **Per-process diagnostics** — title reports backend, size, presented FPS (0 when idle: dirty-gated), plus process-filtered GPU utilization/VRAM where Windows counters are available and private-commit RAM. These are process counters, not GPU timestamps.
 
-| Backend | Automated (headless 30-frame suite, hidden window) | Human visual flight test |
-|---|---|---|
-| Direct3D 12 | ✅ | ✅ Director-verified |
-| Vulkan | ✅ | ✅ Director-verified |
-| OpenGL | ✅ | ✅ Director-verified |
-
-- **Per-process diagnostics** — the window title reports the backend name, window size, frames presented per second (0 when idle: the render is dirty-gated, by design), and **GPU utilization + dedicated VRAM from Windows PDH counters filtered to the engine's own process ID**, plus private-commit RAM. No other process's usage is ever included.
-- **Brand identity** — the Black Cube logo (director-chosen from generated concepts) exists as a hand-traced exact SVG (99.89% pixel-verified) and is embedded as a multi-size application icon via Win32 resources.
-- **Comfort features as contracts** — inverted-Y look toggle (I key, announced in the title), backend selection via `BLACK_ENGINE_BACKEND` environment variable, Release and Debug builds verified. GPU state (device, swap chain, command queue, fences, pipeline, mesh cache, retirement) is fully encapsulated.
-- **Per-process diagnostics** — the window title reports FPS (frames actually presented — honest 0 when idle) plus **GPU utilization and dedicated VRAM from Windows PDH counters filtered to the engine's own process ID**, and private-commit RAM. Other apps' usage is never included.
-- **Process-lifetime correctness** — fence-safe resource retirement on resize/shutdown; non-blocking sweeps during normal frames.
-
-### Verification state (as of 2026-11-13, night)
-- **11/11 test suites passing in both Debug and Release** — including per-backend suites that create real devices and render 30 frames through the full acquire/render/present path in a hidden window.
-- Release build clean under `/W4 /permissive-`.
-- **The Director visually flew the demo on all three backends** — live scene updates (M/N), camera look, movement, resize — on the same machine, same window, same renderer.
-- Hardware so far: NVIDIA RTX 4060 Laptop GPU. The potato-first reference tier (GTX 1650 / iGPU) is a *verification requirement for later milestones*, never assumed. Pixel-readback assertions inside the backend suites are the next hardening step.
-- Debugging culture on display: a "laggy vertical movement" report was root-caused to **Windows IME interference** (Ctrl+Space toggles IMEs; Space commits candidates) — fixed by detaching the IME and polling `GetAsyncKeyState`; an "inverted controls" report turned out to be Unreal-muscle-memory, and became a preference toggle instead of a "fix".
+### Verification state (2026-11-14)
+- **CTest: 18 registered, 17 enabled passed, 1 disabled in both Debug and Release** (`rhi_vulkan_igpu` disabled with evidence: Intel Vulkan driver segfault). Debug and Release builds clean under `/W4 /permissive-`.
+- Native suites assert **rendered pixels** (centroid + corner); browser hosts verify pixels through first-party CDP drivers. Director visual passes recorded for D3D12, Vulkan, OpenGL, WebGL 2.0 and WebGPU; D3D11, D3D9 and WebGL 1.0 demo passes remain open.
+- Hardware: NVIDIA RTX 4060 Laptop GPU primarily, plus Intel UHD functional pixel verification for D3D12/OpenGL/D3D9. GTX 1650, AMD, Linux Vulkan, and GPU-timestamp performance remain unverified.
+- **Measured optimization work (Phase B):** 4.5 redundant VB/IB bind skip merged with mixed verdict; **4.8 transform-only fast path** (D3D12 20k mutation p50 4.309 → 1.740 ms, ~59.6% lower); **4.9 owner-keyed reconciliation** (3k unique-mesh churn 3.175 → 1.633 ms, ~48.6% lower); the synchronous 4.1 staging experiment was measured slower and **reverted**. Numbers are CPU wall time only — no GPU-time claim. See [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md) for methodology and limits.
+- Debugging culture on display: a "laggy vertical movement" report was root-caused to **Windows IME interference** (Ctrl+Space toggles IMEs; Space commits candidates) — fixed by detaching the IME and polling `GetAsyncKeyState`; an "inverted controls" report turned out to be Unreal muscle memory and became a preference toggle instead of a "fix".
 
 ### Working demo
-A native D3D12 window rendering vertex-colored indexed cube meshes with **live scene mutation** — press M to move an object, N to add/remove a third instance, full free-fly camera, VSync'd, event-driven idle (zero busy-waiting). One GPU mesh shared across multiple transforms; scene→GPU reconciliation on revision change.
+A native window rendering vertex-colored indexed cube meshes through the selected backend (`BLACK_ENGINE_BACKEND=d3d12|d3d11|d3d9|vulkan|opengl`), with **live scene mutation** (M moves an object, N adds/removes a third), free-fly camera, event-driven idle (zero busy-waiting), and resize handling. The same scene runs in a browser via separate WebGL 2 / WebGL 1 / WebGPU WASM builds. This remains a small prototype: no general scene graph, materials, non-indexed scene draw path, asset import, or shipped Black-Mesh/Black-Horizon system.
 
 ### Research arsenal (already banked)
 - **20+ state-of-the-art research briefs** in `research/`: virtualized geometry SOTA, dynamic GI SOTA, memory/upscaling, physics, characters, materials, reflections, shadows/terrain, audio/VFX.
@@ -89,13 +77,14 @@ A native D3D12 window rendering vertex-colored indexed cube meshes with **live s
 
 ## THE GRAPHICS API ROADMAP (Director directive: the floor is "everything")
 
-Sequenced deliberately, never accidentally broad:
+Current state, not the original plan:
 
-1. **D3D12** — founding backend, migrated and user-verified.
-2. **RHI contract — DONE (v1.3, frozen and CPU-tested)**: the backend-agnostic device/encoder/retirement contract, re-homing D3D12 as backend #1.
-3. **Vulkan 1.3 — migrated** (dynamic rendering, build-time GLSL→SPIR-V via glslc, headless-verified on hardware).
-4. **OpenGL 4.6 — migrated** (first-party WGL bootstrap, driver-compiled GLSL, headless-verified).
-5. **Still queued**: OpenGL ES, WebGPU, WebGL (registry entries with honest tiers; hosting decisions pending), D3D11 fallback tier, and the ancient D3D9/10 long-tail tier — potato-first taken to its logical extreme.
+1. **D3D12** — founding backend, migrated and Director-verified.
+2. **RHI contract — v1.6**: the backend-agnostic device/encoder surface; every backend plugs into it, and unmigrated families report absence honestly.
+3. **Vulkan 1.3, OpenGL 4.6, WebGL 2.0, WebGPU** — migrated and verified (browser families via WASM).
+4. **Legacy long tail (contract v1.5)** — D3D11 fallback (FL 11_1→10_0), D3D9 Minimal, WebGL 1.0 Minimal shipped; their Director demo/browser passes remain open. D3D10-class hardware uses the D3D11 feature-level path.
+5. **Still open**: OpenGL ES (Android device pending), older-version reduced paths for Vulkan/GL/GLES, broader hardware verification (AMD, Linux, GTX 1650), and GPU-timestamp measurements.
+6. **After the backend campaign**: asset import, Black-Mesh spikes, and the MCP editor-control surface. The Director scheduled the full measured optimization pass last; Phase B (4.5/4.8/4.9, 4.1 reverted) has begun with before/after numbers.
 
 Rule: each backend implements the same RHI contract or documents its feature tier honestly. Breadth never dilutes the contracts.
 
@@ -105,7 +94,7 @@ Rule: each backend implements the same RHI contract or documents its feature tie
 
 | Codename | Domain | Status |
 |:---|:---|:---|
-| **Black-Mesh (BM)** | Virtualized micro-mesh geometry, continuous cluster LOD — *our Nanite* | 🎯 Year 1 crown (RHI Crown-tier prerequisites shipped) |
+| **Black-Mesh (BM)** | Virtualized micro-mesh geometry, continuous cluster LOD — *our Nanite* | 🎯 Year 1 research crown; not shipped (Crown-tier prerequisites partially present on D3D12/Vulkan) |
 | **Black-Horizon (BH)** | Dynamic real-time global illumination — *our Lumen* | Year 2 crown |
 | **Black-Upscale (BU)** | Native temporal upscaler (DLSS/FSR replacement, excluded by Article Zero) + universal upscaler substrate shared with BM's subpixel LOD hiding | Substrate Year 1, upscaler Year 2 |
 | **Black-Rupture (BR)** | Physics: stress-solver-first fracture, deterministic replay | Year 3 |
@@ -139,7 +128,7 @@ Samples from the open-questions table:
 - **Year 2 — Black-Horizon.** SDF scene representation shared with BM's clusters (contract decided in Phase 1.0 so the two systems share structures), soft shadows + AO + single-bounce gather, surface-cache radiance for multi-bounce, probe fallback tier for integrated GPUs. ⛳ Fully dynamic lighting, no lightmaps, stable on GTX 1650.
 - **Year 3 — Physics, VFX, tooling, ecosystem.** Black-Rupture, Black-Matter, asset CLI, hot-reload, the API-polish pass — and the **Black Engine MCP server**: *every editor capability accessible to AI agents* (inspect/change scenes, assets, materials, lighting, camera, run/test experiences, read diagnostics). AI access designed into the editor from the start, not bolted on.
 - **Beyond — the Armilary toys.** Each a standalone research demo, each a paper that makes history.
-- **Graphics backends** — per the API strategy above: RHI → Vulkan → D3D11 → ancient tier, threaded through the years.
+- **Graphics backends** — five of six registered families now have implementations (eight backends total); OpenGL ES remains gated on an Android device.
 
 ---
 

@@ -1,6 +1,6 @@
 # BLACK ENGINE — RHI CONTRACT
-> **Status:** v1.5 — 2026-11-14 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
-> Implementation state: **Direct3D 12 and Vulkan are migrated** (backends #1/#2, demo user-verified on D3D12; Vulkan headless-verified). OpenGL migrated (backend #3, headless-verified). Capability registry CPU-tested (11/11 suites).
+> **Status:** v1.6 — 2026-11-14 (documentation clarification; changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
+> Current implementation summary: native backends include D3D12, D3D11, D3D9, Vulkan, and OpenGL; browser/WASM backends include WebGL 2, WebGL 1, and WebGPU. OpenGL ES remains unmigrated. Backend tier claims are contract mappings; verification coverage and known exceptions are tracked in [`CURRENT_STATUS.md`](CURRENT_STATUS.md) and [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md). The current CTest snapshot (Debug and Release, 2026-11-14) is 18 registered: 17 enabled passed, one Vulkan-iGPU test disabled.
 
 ---
 
@@ -27,15 +27,16 @@ Director directive 2026-11-13. Metal dropped by the same directive.
 | 3 | **OpenGL** | Older desktop hardware | Advanced (4.3+) |
 | 4 | **OpenGL ES** | Older mobile hardware | Advanced (3.2) |
 | 5 | **WebGPU** | Browser deployment | Modern |
+| 6 | **WebGL** | Browser deployment (legacy) | Classic (2.0), Minimal (1.0) |
 
 ## 4. CAPABILITY TIERS (normative)
 
 | Tier | Name | Features (cumulative) | Realized by |
 |:---:|:---|:---|:---|
-| 1 | Minimal | indexed triangles, present | D3D9, GLES 2.0, GL ≤1.x |
-| 2 | Classic | + instancing, multiple render targets | D3D10, GL 2.1–3.0 |
-| 3 | Modern | + compute shaders, offscreen render chains | D3D11.0, GL 3.1–4.2, GLES 3.0/3.1, WebGPU |
-| 4 | Advanced | + indirect draw, async compute, timeline fences | D3D11.1+, GL 4.3+, GLES 3.2 |
+| 1 | Minimal | indexed triangles, present | D3D9, WebGL 1.0; GLES 2.0/GL ≤1.x are target mappings, not implemented backends |
+| 2 | Classic | + instancing, multiple render targets | D3D10-class via D3D11 FL 10_x, GL 2.1–3.0; WebGL 2.0 has browser-specific restrictions |
+| 3 | Modern | + compute shaders, offscreen render chains | D3D11.0, GL 3.1–4.2, WebGPU; GLES 3.0/3.1 target mapping |
+| 4 | Advanced | + indirect draw, async compute, timeline fences | D3D11.1+, GL 4.3+; GLES 3.2 target mapping |
 | 5 | Crown | + bindless resources, virtual/sparse memory | D3D12, Vulkan 1.2+ |
 
 **Crown features are the prerequisite set for Black-Mesh (BM) and full Black-Horizon (BH).** Tier ≤ 4 backends run the engine with honestly reduced rendering paths (classic cascaded LODs, probe-based GI) — they never fake the crown systems. Version→tier mapping is normative in `engine/rhi/rhi_capabilities.cpp` and locked by tests.
@@ -44,14 +45,14 @@ Director directive 2026-11-13. Metal dropped by the same directive.
 
 - **Handles are generation-checked** (`rhi::Handle`): a stale handle can never address a reused slot — same discipline as `black::Scene`.
 - **Creation validates or fails.** Every create call returns a null handle plus a diagnostic string on failure. Backends never assert, never show dialogs (errors are data for `BlackEngine_Diagnose` and the MCP server).
-- **Destruction is deferred and fence-safe by contract.** A destroyed resource lives until submitted GPU work that referenced it provably completed. The engine's `DeferredRetirement` policy is the reference implementation of the semantics; each backend implements the same guarantee (timeline fences natively on Tier 4+; emulated queues on lower tiers, reported honestly).
+- **Destruction is required to respect in-flight GPU use; implementation mechanism varies by backend.** D3D12/Vulkan use fence-tagged retirement for supported resources. Immediate-mode, CPU-backed, and browser paths may use different documented completion/lifetime mechanisms; do not infer a native timeline fence or deferred-retirement implementation solely from a tier label.
 - **Memory residency** is explicit: `DeviceLocal` (default), `HostVisible` (upload/readback), `Sparse` (Tier 5 only — Black-Mesh page tables).
 - **Formats validate per backend.** A backend that cannot represent a requested format rejects the request; it never silently substitutes.
 
 ## 6. SYNCHRONIZATION MODEL
 
 - Every device exposes a **monotonically increasing fence value**: `Submit()` returns the value the work will signal; callers poll `CompletedValue()` or host-wait via `WaitForValue()`.
-- **Tier 4+** maps this onto native timeline semaphores/fences. **Tier ≤ 3** emulates with an internal event queue and *reports the emulation* in diagnostics. This is the seam that lets the engine's non-blocking scene-update pipeline (already verified on D3D12) work identically on every backend.
+- Fence semantics are normative; the current mechanism is backend-specific and is not uniformly implemented as native timeline synchronization. Some lower-tier/browser backends use emulation or immediate-mode completion paths; consult each backend implementation and the current status ledger. Do not assume non-blocking scene-update behavior is identical on every backend.
 - Swap chain: one swap chain per device in v1 (current engine scope); the frame-graph contract generalizes presentation later without breaking device code.
 
 ## 7. COMMAND ENCODING
@@ -66,27 +67,30 @@ Passes *declare* resource usage (reads/writes); the scheduler resolves barriers,
 
 Article Zero forbids third-party runtime code, so shader ingestion is a real research question per backend:
 
-| Backend | v1 approach | Open question |
+| Backend | Current v1 approach | Remaining scope |
 |---|---|---|
-| Direct3D | OS `d3dcompiler_47.dll` (already shipped by Windows; **zero bytes shipped by us**) — verified in the prototype | — |
-| Vulkan | needs SPIR-V: own first-party translator vs. text GLSL→SPIR-V pipeline — **unresolved** | Can a minimal HLSL-subset→SPIR-V translator live inside Article Zero? |
-| OpenGL | GLSL source strings | Version-specific dialect per tier |
-| OpenGL ES | GLSL ES source | Precision qualifiers per tier |
-| WebGPU | WGSL or SPIR-V module; the *browser* is the platform boundary (Article Zero compliant) | Emscripten-class toolchain: toolchain ok, runtime parts are an Article Zero review item |
+| Direct3D | OS `d3dcompiler_47.dll` (Windows-provided; zero bytes shipped by us) | Broader shader ingestion/permutation system is future work |
+| Vulkan | Canonical GLSL compiled to SPIR-V at build time via `glslc`; backend matches canonical source | General source ingestion beyond the canonical modules remains open |
+| OpenGL | GLSL source strings compiled by the driver | Version-specific dialect/reduced-path coverage per tier |
+| OpenGL ES | Intended GLSL ES source path | Backend is unmigrated; Android/EGL device verification remains open |
+| WebGL | ESSL 300 (WebGL 2) and ESSL 100 (WebGL 1) canonical sources | Broader shader/material system remains open |
+| WebGPU | Canonical WGSL through the browser platform boundary | Broader shader/material system remains open |
 
 Permutation budget stays tiny by design (afternoon pillar): fewer shader permutations than any competitor, precached on background pipes.
 
-## 10. MIGRATION PLAN (one verified increment per backend)
+## 10. ORIGINAL MIGRATION PLAN (historical; see current status links above)
 
-| Step | Work | Gate |
+The table below records the original 2026-11-13 sequencing proposal. Implemented-family status and remaining platform/version verification are maintained in `CURRENT_STATUS.md` and `BACKEND_OPEN_TASKS.md`; do not treat this historical sequence as a current task list.
+
+| Step | Original planned work | Gate recorded at planning time |
 |:---:|:---|:---|
-| 1 | **D3D12 re-home**: move the verified renderer's device/queue/fence/swap-chain/pipeline/upload behind `IDevice`; app behavior bit-identical | user visual re-verification + 8/8+ tests |
-| 2 | **Vulkan backend**: device/swapchain/pipeline/encoder over Vulkan 1.2+; targets Linux same session if driver available | renders the same demo on RTX 4060 + any Linux box we can reach |
-| 3 | **OpenGL 4.6 backend**: encoder-over-immediate | same demo, same title diagnostics |
-| 4 | **GLES 3.2 / WebGPU**: emulated/mobile paths; WebGPU needs the browser-host decision | demo per platform |
-| 5 | **Ancient tiers (D3D9/10, GL 2.1, GLES 2.0)**: reduced-path renderer tier | honest capability table in `BlackEngine_Diagnose` |
+| 1 | D3D12 renderer re-home behind `IDevice` | user visual re-verification + 8/8+ tests |
+| 2 | Vulkan device/swapchain/pipeline/encoder | same demo on RTX 4060 and Linux if available |
+| 3 | OpenGL 4.6 encoder | same demo and diagnostics |
+| 4 | GLES 3.2 / WebGPU host paths | per-platform demo |
+| 5 | Ancient reduced tiers | honest capability table |
 
-Each step lands as its own commit with benchmarks and a verification-table row. Hardware gates are real: Metal was dropped; Android/iOS-class verification needs devices; the browser tier needs the hosting decision.
+Metal was dropped by Director directive. OpenGL ES remains unmigrated pending mobile device verification.
 
 ## 11. CONTRACT CHANGE RULES
 
@@ -98,6 +102,12 @@ Each step lands as its own commit with benchmarks and a verification-table row. 
 ## 12. CHANGELOG
 
 
+
+### v1.6 (2026-11-14 — documentation clarification only)
+- No `IDevice` surface, capability tier, or normative requirement changed. Rule 2 (tests updated in the same commit) therefore does not require a `rhi_capabilities_tests.cpp` change for this amendment.
+- §5 and §6 now state the truth precisely: destruction must respect in-flight GPU use, but the **mechanism varies by backend** (fence-tagged retirement on D3D12/Vulkan; immediate-mode, CPU-backed, or documented browser lifetime paths elsewhere). A tier label no longer implies a native timeline fence or identical non-blocking behavior on every backend.
+- §3 gained the WebGL family row (Classic 2.0 / Minimal 1.0); §9 refresh lists the actual shader-ingestion strategy per backend; §10 is explicitly marked as the historical 2026-11-13 migration proposal, with live status delegated to `CURRENT_STATUS.md` and `BACKEND_OPEN_TASKS.md`.
+- The implementation summary in the header now reflects all shipped backends and the current CTest snapshot.
 
 ### v1.5 (2026-11-14 — the legacy long tail)
 - **Direct3D 11 backend (the fallback tier)**: generation {11,0} selected
@@ -124,12 +134,10 @@ Each step lands as its own commit with benchmarks and a verification-table row. 
   `glFinish` binary-fence emulation reported honestly. Pixel-verified via the
   CDP driver (`tools/browser/verify_webgl1.mjs`); Director browser pass is
   the remaining gate.
-- All three: minimal honest reduced paths — the registry's tier table is now
-  verified reality for every registered family.
-- `IDevice::ReadSwapChainPixels` added: per-region host readback of the swap
-  chain image (8-bit RGBA, top-left origin). Consumers: the native test
-  suites' pixel assertions (§2 verification hardening). WebGL/WebGPU refuse
-  honestly (browser-hosted verification reads through the harness).
+- These three additions realize their documented reduced paths; other registered families/versions remain subject to their own implementation and verification gates.
+- `IDevice::ReadSwapChainPixels` is used by native pixel-test suites for per-region
+  8-bit RGBA readback. Browser WebGL/WebGPU validation reads through their host
+  harnesses rather than exposing native swap-chain readback.
 - `DeviceDesc.gpuHint` added: "igpu"/"intel"/"nvidia"/"amd"/"index:N" — a
   backend that cannot honor the hint fails with LastError, never silently
   uses another GPU (the potato-tier verification depends on this honesty).
@@ -156,4 +164,4 @@ Each step lands as its own commit with benchmarks and a verification-table row. 
 - **v1.0 (2026-11-13).** Initial freeze: families, tiers, resource model, sync model, factory honesty.
 
 ---
-*Frozen 2026-11-13 by the Contract Owner under Director Kiacoder. Files: `engine/rhi/rhi_types.h` (types) · `engine/rhi/rhi_capabilities.{h,cpp}` (registry) · `engine/rhi/rhi_device.{h,cpp}` (device contract + factory) · `engine/rhi/rhi_d3d12.{h,cpp}` (backend #1) · `tests/rhi_capabilities_tests.cpp` + `tests/rhi_d3d12_tests.cpp` (locks).*
+*Initially frozen 2026-11-13 by the Contract Owner under Director Kiacoder; v1.6 is a documentation clarification of the same contract. Files: `engine/rhi/rhi_types.h` (types) · `engine/rhi/rhi_capabilities.{h,cpp}` (registry) · `engine/rhi/rhi_device.{h,cpp}` (device contract + factory) · `engine/rhi/rhi_d3d12.{h,cpp}` (backend #1) · `tests/rhi_capabilities_tests.cpp` + `tests/rhi_d3d12_tests.cpp` (locks).*

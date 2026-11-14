@@ -14,6 +14,7 @@
 #include "black_math.h"
 #include "camera.h"
 #include "mesh.h"
+#include "rhi/rhi_device.h"
 #include "process_diagnostics.h"
 #include "renderer.h"
 #include "scene.h"
@@ -27,16 +28,31 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
 
 struct FrameSample {
     double cpuFrameMs;   // wall time around Render(scene)
+    double totalFrameMs; // scene update + render
     double gpuPercent = 0.0;
     double vramMiB = 0.0;
-    double ramMiB = 0.0;
+    double ramPrivateMiB = 0.0;
+    double ramWorkingSetMiB = 0.0;
+    bool gpuCountersAvailable = false;
 };
+
+std::uint64_t ProcessCpu100ns() {
+    FILETIME creation{}, exit{}, kernel{}, user{};
+    if (!GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user)) return 0;
+    ULARGE_INTEGER kernelValue{}, userValue{};
+    kernelValue.LowPart = kernel.dwLowDateTime;
+    kernelValue.HighPart = kernel.dwHighDateTime;
+    userValue.LowPart = user.dwLowDateTime;
+    userValue.HighPart = user.dwHighDateTime;
+    return kernelValue.QuadPart + userValue.QuadPart;
+}
 
 bool CreateSampleScene(black::Scene& scene, black::EntityHandle& movable) {
     using Vertex = black::MeshVertex;
@@ -61,7 +77,8 @@ bool CreateSampleScene(black::Scene& scene, black::EntityHandle& movable) {
     return static_cast<bool>(scene.Add(right));
 }
 
-bool CreateGridScene(black::Scene& scene, int instances) {
+bool CreateGridScene(black::Scene& scene, int instances, bool uniqueMeshes,
+                     black::EntityHandle* firstEntity = nullptr) {
     using Vertex = black::MeshVertex;
     constexpr Vertex cube[] = {
         {{-0.5f, -0.5f, -0.5f}, {1.0f, 0.15f, 0.12f}}, {{0.5f, -0.5f, -0.5f}, {1.0f, 0.55f, 0.12f}},
@@ -71,9 +88,9 @@ bool CreateGridScene(black::Scene& scene, int instances) {
     };
     constexpr std::uint32_t indices[] = {0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1,
                                          3, 2, 6, 3, 6, 7, 1, 5, 6, 1, 6, 2, 0, 3, 7, 0, 7, 4};
-    auto mesh = std::make_shared<black::MeshData>();
-    for (const auto& vertex : cube) mesh->vertices.push_back(vertex);
-    for (const auto index : indices) mesh->indices.push_back(index);
+    auto sharedMesh = std::make_shared<black::MeshData>();
+    for (const auto& vertex : cube) sharedMesh->vertices.push_back(vertex);
+    for (const auto index : indices) sharedMesh->indices.push_back(index);
     // Grid layout: camera sits above the grid center; instances stay on
     // screen at the default FOV.
     const int side = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(instances))));
@@ -82,10 +99,16 @@ bool CreateGridScene(black::Scene& scene, int instances) {
     int placed = 0;
     for (int gx = 0; gx < side && placed < instances; ++gx) {
         for (int gz = 0; gz < side && placed < instances; ++gz) {
+            auto mesh = sharedMesh;
+            if (uniqueMeshes) {
+                mesh = std::make_shared<black::MeshData>(*sharedMesh);
+            }
             black::MeshInstance instance{mesh};
             instance.world.at(3, 0) = offset + static_cast<float>(gx) * spacing;
             instance.world.at(3, 2) = offset + static_cast<float>(gz) * spacing;
-            if (!scene.Add(instance)) return false;
+            const auto handle = scene.Add(instance);
+            if (!handle) return false;
+            if (placed == 0 && firstEntity) *firstEntity = handle;
             ++placed;
         }
     }
@@ -105,11 +128,16 @@ int main() {
     const char* backendName = "d3d12";
     if (const char* requested = std::getenv("BLACK_ENGINE_BACKEND")) backendName = requested;
     const char* gpuHint = std::getenv("BLACK_ENGINE_GPU");
-
     constexpr UINT kWidth = 1280;
     constexpr UINT kHeight = 720;
-    constexpr int kWarmupFrames = 120;
-    constexpr int kMeasuredFrames = 600;
+    int warmupFrames = 120;
+    int measuredFrames = 600;
+    if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_WARMUP")) {
+        warmupFrames = std::clamp(std::atoi(requested), 1, 10000);
+    }
+    if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_FRAMES")) {
+        measuredFrames = std::clamp(std::atoi(requested), 1, 100000);
+    }
 
     SetProcessDPIAware();
     const wchar_t* cls = L"BlackEngineBenchWindow";
@@ -140,6 +168,75 @@ int main() {
     if (std::string(backendName) == "vulkan") api = black::rhi::Api::Vulkan;
     if (std::string(backendName) == "opengl") api = black::rhi::Api::OpenGL;
 
+    if (const char* mode = std::getenv("BLACK_ENGINE_BENCH_MODE"); mode &&
+        std::string(mode) == "upload") {
+        black::rhi::DeviceDesc desc;
+        desc.nativeWindow = hwnd;
+        desc.surfaceWidth = surfaceW;
+        desc.surfaceHeight = surfaceH;
+        desc.gpuHint = gpuHint;
+        desc.vsync = false;
+        std::string error;
+        auto device = black::rhi::CreateDevice(api, desc, error);
+        if (!device) {
+            std::fprintf(stderr, "upload benchmark device init failed: %s\n", error.c_str());
+            return 2;
+        }
+        int iterations = 1000;
+        if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_UPLOADS")) {
+            iterations = std::atoi(requested);
+            if (iterations < 1) iterations = 1;
+        }
+        std::uint64_t bytes = 4096;
+        if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_UPLOAD_BYTES")) {
+            const auto parsed = std::strtoull(requested, nullptr, 10);
+            if (parsed) bytes = parsed;
+        }
+        const char* residencyName = std::getenv("BLACK_ENGINE_BENCH_RESIDENCY");
+        const std::string residency = residencyName ? residencyName : "host-visible";
+        if (residency != "host-visible" && residency != "device-local") {
+            std::fprintf(stderr, "BLACK_ENGINE_BENCH_RESIDENCY must be host-visible or device-local\n");
+            return 2;
+        }
+        const bool deviceLocal = residency == "device-local";
+        if (deviceLocal) {
+            std::fprintf(stderr, "DeviceLocal upload timing is unavailable: staging is not implemented in the current backends\n");
+            return 2;
+        }
+        std::vector<std::uint8_t> payload(static_cast<std::size_t>(bytes), 0x5a);
+        char timestamp[32]{};
+        std::time_t now = std::time(nullptr);
+        struct tm local{};
+        localtime_s(&local, &now);
+        std::strftime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%S", &local);
+        black::rhi::BufferDesc bufferDesc;
+        bufferDesc.sizeBytes = bytes;
+        bufferDesc.usage = static_cast<std::uint16_t>(black::rhi::BufferUsage::Vertex) |
+                           static_cast<std::uint16_t>(black::rhi::BufferUsage::CopyDestination);
+        bufferDesc.residency = black::rhi::MemoryResidency::HostVisible;
+        bufferDesc.initialData = payload.data();
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < iterations; ++i) {
+            const auto buffer = device->CreateBuffer(bufferDesc);
+            if (!buffer) {
+                std::fprintf(stderr, "upload benchmark CreateBuffer failed at %d: %s\n",
+                             i, device->LastError().c_str());
+                return 2;
+            }
+            device->Destroy(buffer);
+        }
+        const auto end = std::chrono::steady_clock::now();
+        const double totalMs = std::chrono::duration<double, std::milli>(end - start).count();
+        std::printf("{\"type\":\"upload-bench\",\"backend\":\"%s\","
+                    "\"residency\":\"host-visible\",\"bytesPerUpload\":%llu,"
+                    "\"iterations\":%d,\"totalMs\":%.3f,\"usPerUpload\":%.3f,"
+                    "\"timestamp\":\"%s\"}\n",
+                    backendName,
+                    static_cast<unsigned long long>(bytes), iterations, totalMs,
+                    totalMs * 1000.0 / iterations, timestamp);
+        return 0;
+    }
+
     black::Renderer renderer;
     if (gpuHint) renderer.SetGpuHint(gpuHint);
     renderer.SetVsync(false); // measure the engine, not the compositor cadence
@@ -154,17 +251,53 @@ int main() {
     }
     if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_INSTANCES")) {
         instances = std::atoi(requested);
-        if (instances < 2) instances = 2;
+        if (instances < 1) instances = 1;
+    }
+    const char* workloadEnv = std::getenv("BLACK_ENGINE_BENCH_WORKLOAD");
+    const std::string workload = workloadEnv ? workloadEnv : "shared-static";
+    const bool mutation = workload == "transform-mutation";
+    const bool uniqueMeshes = workload == "unique-static" || workload == "unique-mutation" ||
+                              workload == "structural-churn-unique" || workload == "mesh-replacement-unique";
+    const bool uniqueMutation = workload == "unique-mutation";
+    const bool structuralChurn = workload == "structural-churn-shared" ||
+                                 workload == "structural-churn-unique";
+    const bool meshReplacement = workload == "mesh-replacement-shared" ||
+                                 workload == "mesh-replacement-unique";
+    const bool needsMovable = mutation || uniqueMutation || structuralChurn || meshReplacement;
+    if (workload != "shared-static" && workload != "transform-mutation" &&
+        workload != "unique-static" && workload != "unique-mutation" &&
+        !structuralChurn && !meshReplacement) {
+        std::fprintf(stderr, "BLACK_ENGINE_BENCH_WORKLOAD must be shared-static, transform-mutation, unique-static, unique-mutation, structural-churn-shared/unique, or mesh-replacement-shared/unique\n");
+        return 2;
     }
     black::Scene scene;
     black::EntityHandle movable;
-    const bool grid = instances > 2;
-    if (grid ? !CreateGridScene(scene, instances) : !CreateSampleScene(scene, movable)) {
+    if (!CreateGridScene(scene, instances, uniqueMeshes,
+                         needsMovable ? &movable : nullptr)) {
         std::fprintf(stderr, "scene rejected\n");
         return 2;
     }
+    std::shared_ptr<const black::MeshData> replacementA;
+    std::shared_ptr<black::MeshData> replacementBMutable;
+    std::shared_ptr<const black::MeshData> replacementB;
+    if (meshReplacement || structuralChurn) {
+        const auto* initialEntity = scene.Get(movable);
+        if (!initialEntity) {
+            std::fprintf(stderr, "structural workload initial entity missing\n");
+            return 2;
+        }
+        replacementA = initialEntity->mesh;
+        if (uniqueMeshes) replacementA = std::make_shared<black::MeshData>(*initialEntity->mesh);
+        replacementBMutable = std::make_shared<black::MeshData>(*initialEntity->mesh);
+        replacementB = replacementBMutable;
+    }
+    if (meshReplacement) {
+        // Different vertices but identical topology; construction is excluded
+        // from the measured loop so this workload isolates mesh-cache changes.
+        replacementBMutable->vertices[0].color[0] = 0.75f;
+    }
     black::Camera camera;
-    black::math::Vec3 eye{0.0f, 2.0f, grid ? 8.0f + static_cast<float>(instances) * 0.1f : 4.0f};
+    black::math::Vec3 eye{0.0f, 2.0f, instances > 2 ? 8.0f + static_cast<float>(instances) * 0.1f : 4.0f};
     camera.position = eye;
     renderer.SetView(camera.View());
     renderer.SetProjection(black::math::PerspectiveFovRH(1.0471975512f,
@@ -173,26 +306,79 @@ int main() {
     const auto adapter = renderer.Diagnostics().backendName;
 
     // Warmup: shader/PSO creation, swap chain acquisition, retirement settling.
-    for (int frame = 0; frame < kWarmupFrames; ++frame) {
+    for (int frame = 0; frame < warmupFrames; ++frame) {
         if (!renderer.Render(scene)) {
             std::fprintf(stderr, "render failed during warmup: %s\n", renderer.LastError().c_str());
             return 2;
         }
     }
 
+    // Capture memory and CPU counters after setup/warmup so steady-state
+    // changes are separated from device and scene initialization.
+    const auto processBefore = black::QueryProcessDiagnostics();
+    const std::uint64_t cpuBefore100ns = ProcessCpu100ns();
+    std::uint64_t privatePeak = processBefore.ramPrivateBytes;
+    std::uint64_t workingSetPeak = processBefore.ramWorkingSetBytes;
+    double gpuPercentSum = 0.0;
+    std::uint64_t gpuSamples = 0;
+    bool gpuCountersAvailable = processBefore.gpuCountersAvailable;
+    double gpuDedicatedPeakMiB = static_cast<double>(processBefore.gpuDedicatedBytes) / 1048576.0;
     // Measured run: CPU wall time around the render call, GPU/RAM sampled
     // once per second (the PDH contract).
     std::vector<FrameSample> samples;
-    samples.reserve(kMeasuredFrames);
+    samples.reserve(static_cast<std::size_t>(measuredFrames));
     const auto runStart = std::chrono::steady_clock::now();
     auto lastSample = runStart;
-    for (int frame = 0; frame < kMeasuredFrames; ++frame) {
-        // Exercise live scene mutation: the left cube drifts each frame.
-        if (const auto* current = scene.Get(movable)) {
-            black::MeshInstance moved = *current;
-            moved.world.at(3, 0) += 0.002f;
-            if (moved.world.at(3, 0) > 1.0f) moved.world.at(3, 0) = -1.0f;
-            scene.Update(movable, std::move(moved));
+    for (int frame = 0; frame < measuredFrames; ++frame) {
+        const auto frameStart = std::chrono::steady_clock::now();
+        // Isolate ordinary rendering from explicit scene reconciliation cost.
+        if (mutation) {
+            const auto* current = scene.Get(movable);
+            if (!current) {
+                std::fprintf(stderr, "transform workload lost its entity handle\n");
+                return 2;
+            }
+            black::math::Mat4 moved = current->world;
+            moved.at(3, 0) += 0.002f;
+            if (moved.at(3, 0) > 1.0f) moved.at(3, 0) = -1.0f;
+            if (!scene.UpdateTransform(movable, moved)) {
+                std::fprintf(stderr, "transform workload update failed\n");
+                return 2;
+            }
+        } else if (structuralChurn) {
+            const auto* current = scene.Get(movable);
+            if (!current) {
+                std::fprintf(stderr, "structural churn lost its entity handle\n");
+                return 2;
+            }
+            const auto retainedWorld = current->world;
+            if (!scene.Remove(movable)) {
+                std::fprintf(stderr, "structural churn remove failed\n");
+                return 2;
+            }
+            // Shared churn keeps the same owner as the other entities. Unique
+            // churn alternates between two prebuilt owners so each operation
+            // changes one cache owner without timing mesh construction.
+            const auto churnMesh = uniqueMeshes && (frame & 1) ? replacementB : replacementA;
+            black::MeshInstance recycled{churnMesh};
+            recycled.world = retainedWorld;
+            movable = scene.Add(std::move(recycled));
+            if (!movable) {
+                std::fprintf(stderr, "structural churn add failed\n");
+                return 2;
+            }
+        } else if (meshReplacement) {
+            const auto* current = scene.Get(movable);
+            if (!current) {
+                std::fprintf(stderr, "mesh replacement lost its entity handle\n");
+                return 2;
+            }
+            black::MeshInstance changed = *current;
+            changed.mesh = (frame & 1) ? replacementA : replacementB;
+            if (!scene.Update(movable, std::move(changed))) {
+                std::fprintf(stderr, "mesh replacement update failed\n");
+                return 2;
+            }
         }
         const auto start = std::chrono::steady_clock::now();
         if (!renderer.Render(scene)) {
@@ -202,37 +388,76 @@ int main() {
         const auto end = std::chrono::steady_clock::now();
         FrameSample sample;
         sample.cpuFrameMs = std::chrono::duration<double, std::milli>(end - start).count();
+        sample.totalFrameMs = std::chrono::duration<double, std::milli>(end - frameStart).count();
+        sample.ramPrivateMiB = samples.empty()
+            ? static_cast<double>(processBefore.ramPrivateBytes) / 1048576.0
+            : samples.back().ramPrivateMiB;
+        sample.ramWorkingSetMiB = samples.empty()
+            ? static_cast<double>(processBefore.ramWorkingSetBytes) / 1048576.0
+            : samples.back().ramWorkingSetMiB;
+        sample.vramMiB = static_cast<double>(processBefore.gpuDedicatedBytes) / 1048576.0;
+        sample.gpuCountersAvailable = processBefore.gpuCountersAvailable;
         if (end - lastSample >= std::chrono::seconds(1)) {
             const auto diagnostics = black::QueryProcessDiagnostics();
             sample.gpuPercent = diagnostics.gpuUtilizationPercent;
             sample.vramMiB = static_cast<double>(diagnostics.gpuDedicatedBytes) / 1048576.0;
-            sample.ramMiB = static_cast<double>(diagnostics.ramPrivateBytes) / 1048576.0;
+            sample.ramPrivateMiB = static_cast<double>(diagnostics.ramPrivateBytes) / 1048576.0;
+            sample.ramWorkingSetMiB = static_cast<double>(diagnostics.ramWorkingSetBytes) / 1048576.0;
+            sample.gpuCountersAvailable = diagnostics.gpuCountersAvailable;
+            privatePeak = std::max(privatePeak, diagnostics.ramPrivateBytes);
+            workingSetPeak = std::max(workingSetPeak, diagnostics.ramWorkingSetBytes);
+            gpuDedicatedPeakMiB = std::max(gpuDedicatedPeakMiB, sample.vramMiB);
+            gpuPercentSum += sample.gpuPercent;
+            ++gpuSamples;
+            gpuCountersAvailable = gpuCountersAvailable && diagnostics.gpuCountersAvailable;
             lastSample = end;
         } else if (!samples.empty()) {
             sample.gpuPercent = samples.back().gpuPercent;
             sample.vramMiB = samples.back().vramMiB;
-            sample.ramMiB = samples.back().ramMiB;
+            sample.ramPrivateMiB = samples.back().ramPrivateMiB;
+            sample.ramWorkingSetMiB = samples.back().ramWorkingSetMiB;
+            sample.gpuCountersAvailable = samples.back().gpuCountersAvailable;
         }
         samples.push_back(sample);
     }
     const auto runEnd = std::chrono::steady_clock::now();
     const double wallSeconds = std::chrono::duration<double>(runEnd - runStart).count();
+    const auto processAfter = black::QueryProcessDiagnostics();
+    const std::uint64_t cpuAfter100ns = ProcessCpu100ns();
+    const double cpuCoresUsed = wallSeconds > 0.0
+        ? static_cast<double>(cpuAfter100ns - cpuBefore100ns) / 10000000.0 / wallSeconds
+        : 0.0;
+    const double cpuPercent = cpuCoresUsed * 100.0 / static_cast<double>(std::max(1u, std::thread::hardware_concurrency()));
+    privatePeak = std::max(privatePeak, processAfter.ramPrivateBytes);
+    workingSetPeak = std::max(workingSetPeak, processAfter.ramWorkingSetBytes);
+    gpuDedicatedPeakMiB = std::max(gpuDedicatedPeakMiB,
+        static_cast<double>(processAfter.gpuDedicatedBytes) / 1048576.0);
+    gpuCountersAvailable = gpuCountersAvailable && processAfter.gpuCountersAvailable;
 
     std::vector<double> frameTimes;
+    std::vector<double> totalFrameTimes;
     frameTimes.reserve(samples.size());
-    double gpuPercentSum = 0.0;
-    double vramPeak = 0.0;
-    double ramPeak = 0.0;
+    totalFrameTimes.reserve(samples.size());
     for (const auto& sample : samples) {
         frameTimes.push_back(sample.cpuFrameMs);
-        gpuPercentSum += sample.gpuPercent;
-        vramPeak = std::max(vramPeak, sample.vramMiB);
-        ramPeak = std::max(ramPeak, sample.ramMiB);
+        totalFrameTimes.push_back(sample.totalFrameMs);
     }
     const double p50 = Percentile(frameTimes, 0.50);
     const double p95 = Percentile(frameTimes, 0.95);
     const double p99 = Percentile(frameTimes, 0.99);
-    const double gpuPercentAvg = frameTimes.empty() ? 0.0 : gpuPercentSum / static_cast<double>(frameTimes.size());
+    const double totalP50 = Percentile(totalFrameTimes, 0.50);
+    const double totalP95 = Percentile(totalFrameTimes, 0.95);
+    const double totalP99 = Percentile(totalFrameTimes, 0.99);
+    const double gpuPercentAvg = gpuSamples
+        ? gpuPercentSum / static_cast<double>(gpuSamples) : 0.0;
+    const double privateMiB = static_cast<double>(processAfter.ramPrivateBytes) / 1048576.0;
+    const double workingSetMiB = static_cast<double>(processAfter.ramWorkingSetBytes) / 1048576.0;
+    const double privateDeltaMiB = (static_cast<double>(processAfter.ramPrivateBytes) -
+                                    static_cast<double>(processBefore.ramPrivateBytes)) / 1048576.0;
+    const double workingSetDeltaMiB = (static_cast<double>(processAfter.ramWorkingSetBytes) -
+                                       static_cast<double>(processBefore.ramWorkingSetBytes)) / 1048576.0;
+    const double privatePeakMiB = static_cast<double>(privatePeak) / 1048576.0;
+    const double workingSetPeakMiB = static_cast<double>(workingSetPeak) / 1048576.0;
 
     char timestamp[32]{};
     std::time_t now = std::time(nullptr);
@@ -242,14 +467,21 @@ int main() {
 
     // One JSON record per line — grep-able, committed as the baseline.
     std::printf("{\"type\":\"bench\",\"backend\":\"%s\",\"gpuHint\":\"%s\",\"adapter\":\"%s\","
-                "\"surface\":\"%ux%u\",\"vsync\":false,\"instances\":%d,\"opt\":\"%s\",\"warmupFrames\":%d,\"measuredFrames\":%zu,"
-                "\"cpuFrameMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
-                "\"fpsEquivalent\":%.1f,\"wallSeconds\":%.2f,"
-                "\"gpuPercentAvg\":%.1f,\"vramPeakMiB\":%.1f,\"ramPeakMiB\":%.1f,"
+                "\"surface\":\"%ux%u\",\"vsync\":false,\"workload\":\"%s\",\"instances\":%d,\"opt\":\"%s\","
+                "\"warmupFrames\":%d,\"measuredFrames\":%zu,"
+                "\"cpuRenderMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
+                "\"cpuTotalMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
+                "\"fpsEquivalent\":%.1f,\"wallSeconds\":%.2f,\"processCpuCores\":%.3f,\"processCpuPercent\":%.2f,"
+                "\"gpuCountersAvailable\":%s,\"gpuPercentAvg\":%.1f,\"vramPeakMiB\":%.1f,"
+                "\"ramPrivateMiB\":%.1f,\"ramPrivateDeltaMiB\":%.1f,\"ramPrivatePeakMiB\":%.1f,"
+                "\"ramWorkingSetMiB\":%.1f,\"ramWorkingSetDeltaMiB\":%.1f,\"ramWorkingSetPeakMiB\":%.1f,"
                 "\"timestamp\":\"%s\"}\n",
                 backendName, gpuHint ? gpuHint : "", adapter.c_str(), surfaceW, surfaceH,
-                instances, label, kWarmupFrames, samples.size(), p50, p95, p99,
-                p50 > 0.0 ? 1000.0 / p50 : 0.0, wallSeconds,
-                gpuPercentAvg, vramPeak, ramPeak, timestamp);
+                workload.c_str(), instances, label, warmupFrames, samples.size(), p50, p95, p99,
+                totalP50, totalP95, totalP99,
+                p50 > 0.0 ? 1000.0 / p50 : 0.0, wallSeconds, cpuCoresUsed,
+                cpuPercent, gpuCountersAvailable ? "true" : "false", gpuPercentAvg,
+                gpuDedicatedPeakMiB, privateMiB, privateDeltaMiB, privatePeakMiB,
+                workingSetMiB, workingSetDeltaMiB, workingSetPeakMiB, timestamp);
     return 0;
 }

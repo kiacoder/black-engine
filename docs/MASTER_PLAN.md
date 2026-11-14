@@ -1,10 +1,10 @@
 # ⬛ BLACK ENGINE — MASTER PLAN
-> The first truly open-source engine with virtualized geometry and dynamic global illumination.
-> Zero dependencies. Potato-first. Learnable in an afternoon. Open to the last byte.
+> Constitution and long-range strategy for researching an open-source engine with virtualized geometry and dynamic global illumination; these rendering systems remain roadmap goals, not shipped features.
+> Zero third-party runtime dependencies. Potato-first is a target, not a verified low-end performance claim. Learnable in an afternoon. Open to the last byte.
 >
 > **Director:** Kiacoder (Kiarash Zare) · **Builder fleet:** ZCode agent fleet
 > **Status:** Constitution ratified 2026-11-07 · **Home:** `C:\Users\kiacoder\black-engine\`  
-> **Current handoff:** [docs/HANDOFF-2026-11-13.md](HANDOFF-2026-11-13.md) · [docs/CURRENT_STATUS.md](CURRENT_STATUS.md)
+> **Current status:** [docs/CURRENT_STATUS.md](CURRENT_STATUS.md) · [active tasks and measurements](BACKEND_OPEN_TASKS.md)
 
 ---
 
@@ -111,18 +111,18 @@ Rule: this table is a living document. Every spike that answers a question updat
 
 ## GRAPHICS API STRATEGY
 
-> Director directives, 2026-11-13: **the API support floor is "everything."** Metal is dropped. The deployment table:
+> Director directives, 2026-11-13: **the API support floor is "everything."** Metal is dropped. The table below is the deployment strategy; current implementation and verification state is summarized in [`CURRENT_STATUS.md`](CURRENT_STATUS.md) and [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md).
 
 | Priority | Family | Purpose |
 |:---:|:---|:---|
-| 1 | **Direct3D** | Windows (founding backend) — ✅ migrated, user-verified |
+| 1 | **Direct3D** | Windows (founding backend) — ✅ D3D12/11/9 implementations; D3D12 user-verified, D3D11/D3D9 Director demo passes pending |
 | 2 | **Vulkan** | Windows, Linux, Android — ✅ migrated, user-verified |
 | 3 | **OpenGL** | Older desktop hardware — ✅ migrated, user-verified |
 | 4 | **OpenGL ES** | Older mobile hardware — unmigrated |
-| 5 | **WebGPU** | Browser deployment — unmigrated |
-| 6 | **WebGL** | Browser deployment (legacy) — ✅ migrated (WASM target, headless-verified) |
+| 5 | **WebGPU** | Browser deployment — ✅ migrated (WASM target); CDP pixel verification + Director browser pass recorded |
+| 6 | **WebGL** | Browser deployment (legacy) — ✅ WebGL 2.0 and 1.0 migrated (WASM targets; WebGL 1.0 Director pass pending) |
 
-**The RHI contract is FROZEN (2026-11-13)** — see [`RHI_CONTRACT.md`](RHI_CONTRACT.md) and `engine/rhi/`. Capability tiers are normative and CPU-tested: D3D12/Vulkan 1.2+ reach Crown (Black-Mesh/Black-Horizon prerequisites); D3D11/GL 4.x/GLES 3.2 run Advanced; WebGPU/D3D11.0/GL 3.x run Modern; D3D9/GLES 2.0 run the Minimal ancient tier with honestly reduced paths. Backends migrate one verified increment at a time behind the frozen contract — the verified D3D12 renderer re-homes first, then each family in priority order. Breadth never dilutes the contracts: every backend implements the same contract or documents its feature tier honestly (Refuse-don't-fake applies to backend capability tables).
+**The RHI contract is v1.6 (2026-11-14; v1.6 is a documentation clarification, not a new device surface)** — see [`RHI_CONTRACT.md`](RHI_CONTRACT.md) and `engine/rhi/`. Capability tiers are normative; backend implementation and verification vary by API/version. Current implementations include D3D12, D3D11, D3D9, Vulkan, OpenGL, WebGL 2/1, and WebGPU; OpenGL ES remains unmigrated. Older-version reduced paths remain open. Tier labels describe contract targets and must not be read as proof every mapped version is implemented or hardware-verified. Backends report limitations honestly (Refuse-don't-fake applies to capability claims).
 
 ---
 
