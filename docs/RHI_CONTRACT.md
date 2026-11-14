@@ -1,5 +1,5 @@
 # BLACK ENGINE — RHI CONTRACT
-> **Status:** v1.6 — 2026-11-14 (documentation clarification; changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
+> **Status:** v1.7 — 2026-11-14 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
 > Current implementation summary: native backends include D3D12, D3D11, D3D9, Vulkan, and OpenGL; browser/WASM backends include WebGL 2, WebGL 1, and WebGPU. OpenGL ES remains unmigrated. Backend tier claims are contract mappings; verification coverage and known exceptions are tracked in [`CURRENT_STATUS.md`](CURRENT_STATUS.md) and [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md). The current CTest snapshot (Debug and Release, 2026-11-14) is 18 registered: 17 enabled passed, one Vulkan-iGPU test disabled.
 
 ---
@@ -102,6 +102,13 @@ Metal was dropped by Director directive. OpenGL ES remains unmigrated pending mo
 ## 12. CHANGELOG
 
 
+
+### v1.7 (2026-11-14 — D3D12 device-local buffers via batched staging ring)
+- No handle, enum, or desc surface changed: `BufferDesc.residency` already declared `DeviceLocal`; D3D12 now **honors** it instead of silently serving the upload heap. This deliberately lifts part of the §-listed v1 "upload-heap-only buffers" limit, measured first per the open-tasks rule.
+- Mechanism (D3D12 only): one 64 MiB upload-heap staging ring; `CreateBuffer(DeviceLocal, initialData)` copies into the ring and queues a pending copy; copies are recorded into the next `BeginCommandList` ahead of any draw (COMMON→COPY_DEST→COMMON barriers; buffers decay to COMMON and implicitly promote for VB/IB use). Ring spans are fence-tagged at Submit and reused only after the fence proves consumption. No CPU wait is taken per buffer.
+- **Measured verdict (3-run medians, 30-upload batch, RTX 4060):** device-local via committed default-heap resources is **slower** than the HostVisible path at 4 KiB (275 vs 169 µs/upload), 64 KiB (408 vs 237) and 1 MiB (451 vs 332). Committed-resource creation dominates, not the copies. Therefore **`DeviceLocal` does not become the default residency**; the renderer keeps explicit HostVisible buffers, and the named follow-up is a placed-resource heap arena (`CreatePlacedResource` from one pre-created heap). The functional path is pixel-verified (identical reference-triangle pixels host-visible vs device-local) and stays available.
+- Vulkan and the browser backends remain v1 host-visible/silent-downgrade behavior, reported honestly; their staging is future work.
+- Tests updated in the same commit (rule 2): `rhi_d3d12_tests` renders the reference triangle twice — HostVisible and DeviceLocal — with identical pixel assertions.
 
 ### v1.6 (2026-11-14 — documentation clarification only)
 - No `IDevice` surface, capability tier, or normative requirement changed. Rule 2 (tests updated in the same commit) therefore does not require a `rhi_capabilities_tests.cpp` change for this amendment.

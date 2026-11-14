@@ -138,6 +138,8 @@ public:
         retired_.Sweep(fence_ ? fence_->GetCompletedValue() : 0);
         retired_.Clear();
         if (fenceEvent_) CloseHandle(fenceEvent_);
+        if (staging_ && stagingMapped_) staging_->Unmap(0, nullptr);
+        stagingMapped_ = nullptr;
     }
 
     bool Initialize(const DeviceDesc& initDesc) {
@@ -227,6 +229,18 @@ public:
                                                    nullptr, IID_PPV_ARGS(&commandList_))))
             return Fail("CreateCommandList", hr);
         commandList_->Close();
+        // Staging ring for device-local buffer uploads (open tasks §4.1).
+        D3D12_HEAP_PROPERTIES stagingHeap{D3D12_HEAP_TYPE_UPLOAD};
+        D3D12_RESOURCE_DESC stagingDesc{D3D12_RESOURCE_DIMENSION_BUFFER, 0, kStagingBytes, 1, 1, 1,
+                                        DXGI_FORMAT_UNKNOWN, {1, 0}, D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                                        D3D12_RESOURCE_FLAG_NONE};
+        if (FAILED(hr = device_->CreateCommittedResource(&stagingHeap, D3D12_HEAP_FLAG_NONE, &stagingDesc,
+                                                         D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                         IID_PPV_ARGS(&staging_))))
+            return Fail("Create staging ring", hr);
+        const D3D12_RANGE stagingNoRead{0, 0};
+        if (FAILED(hr = staging_->Map(0, &stagingNoRead, reinterpret_cast<void**>(&stagingMapped_))))
+            return Fail("Map staging ring", hr);
         initialized_ = true;
         return true;
     }
@@ -312,22 +326,97 @@ public:
         return true;
     }
 
+    // --- staging ring helpers (open tasks §4.1) ------------------------------
+    // Returns a staging offset for `bytes`, or kStagingInvalid on honest
+    // exhaustion: wrapping is only allowed once every outstanding span has
+    // been provably consumed by the GPU. A queued (fence 0) span blocks the
+    // wrap — refusing here beats faking progress.
+    std::uint64_t AllocStaging(std::uint64_t bytes) {
+        const std::uint64_t completed = fence_->GetCompletedValue();
+        while (!stagingSpans_.empty() && stagingSpans_.front().fence &&
+               stagingSpans_.front().fence <= completed) {
+            stagingSpans_.erase(stagingSpans_.begin());
+        }
+        if (stagingHead_ + bytes > kStagingBytes) {
+            for (const StagingSpan& span : stagingSpans_) {
+                if (span.fence == 0) return kStagingInvalid;
+                if (span.fence > completed) {
+                    if (FAILED(fence_->SetEventOnCompletion(span.fence, fenceEvent_)))
+                        return kStagingInvalid;
+                    WaitForSingleObject(fenceEvent_, INFINITE);
+                }
+            }
+            stagingSpans_.clear();
+            stagingHead_ = 0;
+        }
+        const std::uint64_t offset = stagingHead_;
+        stagingHead_ += (bytes + 15ull) & ~15ull; // 16-byte alignment
+        stagingSpans_.push_back({offset, stagingHead_, 0});
+        return offset;
+    }
+
+    // Records every queued copy into the freshly reset command list. Same-list
+    // ordering puts the copies before any draw; COMMON<->COPY_DEST barriers
+    // bracket each copy and buffers implicitly promote from COMMON for VB/IB
+    // use afterwards.
+    void RecordPendingCopies() {
+        for (const PendingCopy& copy : pendingCopies_) {
+            D3D12_RESOURCE_BARRIER toCopyDest{};
+            toCopyDest.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            toCopyDest.Transition.pResource = copy.dst;
+            toCopyDest.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
+            toCopyDest.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+            toCopyDest.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            commandList_->ResourceBarrier(1, &toCopyDest);
+            commandList_->CopyBufferRegion(copy.dst, 0, staging_.Get(), copy.src, copy.bytes);
+            D3D12_RESOURCE_BARRIER toCommon = toCopyDest;
+            toCommon.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+            toCommon.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+            commandList_->ResourceBarrier(1, &toCommon);
+        }
+        pendingCopies_.clear();
+    }
+
     // --- IDevice: resources --------------------------------------------------
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes) return FailHandle("CreateBuffer: zero size");
         if (!desc.usage) return FailHandle("CreateBuffer: no usage");
-        // v1 honesty: all buffers use the upload heap exactly like the verified
-        // renderer; default-heap/staging strategy is separate measured work.
-        D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_UPLOAD};
         D3D12_RESOURCE_DESC resourceDesc{D3D12_RESOURCE_DIMENSION_BUFFER, 0, desc.sizeBytes, 1, 1,
                                          1, DXGI_FORMAT_UNKNOWN, {1, 0},
                                          D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE};
         BufferEntry entry;
         entry.sizeBytes = desc.sizeBytes;
-        HRESULT hr = device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &resourceDesc,
-                                                      D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                                      IID_PPV_ARGS(&entry.resource));
+        HRESULT hr;
+        if (desc.residency == MemoryResidency::DeviceLocal) {
+            // 4.1 (open tasks §4.1): default-heap buffer fed by the batched
+            // staging ring. Copies are recorded into the next command list
+            // before any draw; buffers decay to COMMON after
+            // ExecuteCommandLists and implicitly promote for VB/IB use, so no
+            // CPU wait is ever taken per buffer.
+            D3D12_HEAP_PROPERTIES defaultHeap{D3D12_HEAP_TYPE_DEFAULT};
+            if (FAILED(hr = device_->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE,
+                                                             &resourceDesc,
+                                                             D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                                             IID_PPV_ARGS(&entry.resource))))
+                return FailHandle("CreateBuffer device-local resource", hr);
+            entry.gpuAddress = entry.resource->GetGPUVirtualAddress();
+            if (desc.initialData) {
+                const std::uint64_t src = AllocStaging(desc.sizeBytes);
+                if (src == kStagingInvalid)
+                    return FailHandle("CreateBuffer: staging ring exhausted (pending copies not yet "
+                                      "submitted or mid-encode overflow)", E_OUTOFMEMORY);
+                std::memcpy(stagingMapped_ + src, desc.initialData, static_cast<size_t>(desc.sizeBytes));
+                pendingCopies_.push_back({entry.resource.Get(), src, desc.sizeBytes});
+            }
+            return buffers_.Add(std::move(entry));
+        }
+        // v1 honesty (HostVisible path): the upload heap exactly like the
+        // verified renderer.
+        D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_UPLOAD};
+        hr = device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &resourceDesc,
+                                              D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                              IID_PPV_ARGS(&entry.resource));
         if (FAILED(hr)) return FailHandle("CreateBuffer resource", hr);
         if (desc.initialData) {
             void* mapped = nullptr;
@@ -518,6 +607,8 @@ public:
         if (FAILED(hr)) return FailHandle("Reset allocator", hr);
         if (FAILED(hr = commandList_->Reset(allocators_[allocatorFrame_].Get(), nullptr)))
             return FailHandle("Reset command list", hr);
+        // 4.1: batched staging copies ride this frame's list, ahead of any draw.
+        RecordPendingCopies();
         commandListOpen_ = true;
         return CommandListHandle(Handle{1, 1});
     }
@@ -619,6 +710,10 @@ public:
         ID3D12CommandList* lists[] = {commandList_.Get()};
         queue_->ExecuteCommandLists(1, lists);
         const std::uint64_t submittedFence = ++fenceValue_;
+        // 4.1: staging spans recorded into this list become reusable once this
+        // fence completes.
+        for (StagingSpan& span : stagingSpans_)
+            if (!span.fence) span.fence = submittedFence;
         // Retired resources are only referenced by submissions older than this
         // frame's list, so this fence value proves they are releasable — the
         // verified engine retirement policy, now inside the backend.
@@ -848,6 +943,19 @@ private:
     UINT allocatorFrame_ = 0;
     ComPtr<ID3D12GraphicsCommandList> commandList_;
     bool commandListOpen_ = false;
+    // 4.1 batched staging ring (open tasks §4.1): one upload-heap buffer
+    // sub-allocated linearly; spans are fence-tagged at Submit and reused only
+    // after the fence proves the GPU consumed them. Copies ride the frame's
+    // command list (same-queue ordering) — never a CPU wait per buffer.
+    static constexpr std::uint64_t kStagingBytes = 64ull << 20; // 64 MiB
+    static constexpr std::uint64_t kStagingInvalid = ~std::uint64_t{0};
+    ComPtr<ID3D12Resource> staging_;
+    std::uint8_t* stagingMapped_ = nullptr;
+    std::uint64_t stagingHead_ = 0;
+    struct StagingSpan { std::uint64_t begin = 0, end = 0, fence = 0; }; // fence 0 = queued, not yet submitted
+    std::vector<StagingSpan> stagingSpans_;
+    struct PendingCopy { ID3D12Resource* dst = nullptr; std::uint64_t src = 0, bytes = 0; };
+    std::vector<PendingCopy> pendingCopies_;
     ComPtr<ID3D12DescriptorHeap> dsvHeap_;
     SlotTable<BufferEntry> buffers_;
     SlotTable<TextureEntry> textures_;

@@ -122,7 +122,7 @@ Rule: this table is a living document. Every spike that answers a question updat
 | 5 | **WebGPU** | Browser deployment — ✅ migrated (WASM target); CDP pixel verification + Director browser pass recorded |
 | 6 | **WebGL** | Browser deployment (legacy) — ✅ WebGL 2.0 and 1.0 migrated (WASM targets; WebGL 1.0 Director pass pending) |
 
-**The RHI contract is v1.6 (2026-11-14; v1.6 is a documentation clarification, not a new device surface)** — see [`RHI_CONTRACT.md`](RHI_CONTRACT.md) and `engine/rhi/`. Capability tiers are normative; backend implementation and verification vary by API/version. Current implementations include D3D12, D3D11, D3D9, Vulkan, OpenGL, WebGL 2/1, and WebGPU; OpenGL ES remains unmigrated. Older-version reduced paths remain open. Tier labels describe contract targets and must not be read as proof every mapped version is implemented or hardware-verified. Backends report limitations honestly (Refuse-don't-fake applies to capability claims).
+**The RHI contract is v1.7 (2026-11-14; v1.6 was a documentation clarification, v1.7 lifts the D3D12 upload-heap-only limit via a pixel-verified batched staging ring — measured slower than HostVisible, so not the default residency)** — see [`RHI_CONTRACT.md`](RHI_CONTRACT.md) and `engine/rhi/`. Capability tiers are normative; backend implementation and verification vary by API/version. Current implementations include D3D12, D3D11, D3D9, Vulkan, OpenGL, WebGL 2/1, and WebGPU; OpenGL ES remains unmigrated. Older-version reduced paths remain open. Tier labels describe contract targets and must not be read as proof every mapped version is implemented or hardware-verified. Backends report limitations honestly (Refuse-don't-fake applies to capability claims).
 
 ---
 

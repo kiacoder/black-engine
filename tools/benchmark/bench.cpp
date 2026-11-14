@@ -199,8 +199,9 @@ int main() {
             return 2;
         }
         const bool deviceLocal = residency == "device-local";
-        if (deviceLocal) {
-            std::fprintf(stderr, "DeviceLocal upload timing is unavailable: staging is not implemented in the current backends\n");
+        if (deviceLocal && std::string_view(backendName) != "d3d12") {
+            std::fprintf(stderr, "DeviceLocal staging is implemented on d3d12 only (open tasks 4.1); "
+                                 "refusing to time a silent host-visible downgrade on %s\n", backendName);
             return 2;
         }
         std::vector<std::uint8_t> payload(static_cast<std::size_t>(bytes), 0x5a);
@@ -213,25 +214,60 @@ int main() {
         bufferDesc.sizeBytes = bytes;
         bufferDesc.usage = static_cast<std::uint16_t>(black::rhi::BufferUsage::Vertex) |
                            static_cast<std::uint16_t>(black::rhi::BufferUsage::CopyDestination);
-        bufferDesc.residency = black::rhi::MemoryResidency::HostVisible;
+        bufferDesc.residency = deviceLocal ? black::rhi::MemoryResidency::DeviceLocal
+                                           : black::rhi::MemoryResidency::HostVisible;
         bufferDesc.initialData = payload.data();
         const auto start = std::chrono::steady_clock::now();
-        for (int i = 0; i < iterations; ++i) {
-            const auto buffer = device->CreateBuffer(bufferDesc);
-            if (!buffer) {
-                std::fprintf(stderr, "upload benchmark CreateBuffer failed at %d: %s\n",
-                             i, device->LastError().c_str());
+        double totalMs = 0.0;
+        if (!deviceLocal) {
+            // HostVisible methodology unchanged from the archived experiment
+            // rows: create+destroy per iteration, no submit in the loop.
+            for (int i = 0; i < iterations; ++i) {
+                const auto buffer = device->CreateBuffer(bufferDesc);
+                if (!buffer) {
+                    std::fprintf(stderr, "upload benchmark CreateBuffer failed at %d: %s\n",
+                                 i, device->LastError().c_str());
+                    return 2;
+                }
+                device->Destroy(buffer);
+            }
+        } else {
+            // 4.1 batched path: create all, then the copies ride ONE command
+            // list (BeginCommandList records them ahead of any draw), one
+            // submit, one fence wait. The timed unit is the whole batch.
+            std::vector<black::rhi::BufferHandle> buffers;
+            buffers.reserve(static_cast<size_t>(iterations));
+            for (int i = 0; i < iterations; ++i) {
+                const auto buffer = device->CreateBuffer(bufferDesc);
+                if (!buffer) {
+                    std::fprintf(stderr, "upload benchmark CreateBuffer failed at %d: %s\n",
+                                 i, device->LastError().c_str());
+                    return 2;
+                }
+                buffers.push_back(buffer);
+            }
+            const auto list = device->BeginCommandList();
+            if (!list) {
+                std::fprintf(stderr, "upload benchmark encode failed: %s\n", device->LastError().c_str());
                 return 2;
             }
-            device->Destroy(buffer);
+            device->EndCommandList(list);
+            const std::uint64_t fence = device->Submit(list);
+            if (!fence || !device->WaitForValue(fence)) {
+                std::fprintf(stderr, "upload benchmark submit failed: %s\n", device->LastError().c_str());
+                return 2;
+            }
+            for (const auto buffer : buffers) device->Destroy(buffer);
         }
         const auto end = std::chrono::steady_clock::now();
-        const double totalMs = std::chrono::duration<double, std::milli>(end - start).count();
+        totalMs = std::chrono::duration<double, std::milli>(end - start).count();
         std::printf("{\"type\":\"upload-bench\",\"backend\":\"%s\","
-                    "\"residency\":\"host-visible\",\"bytesPerUpload\":%llu,"
+                    "\"residency\":\"%s\",\"uploadMode\":\"%s\",\"bytesPerUpload\":%llu,"
                     "\"iterations\":%d,\"totalMs\":%.3f,\"usPerUpload\":%.3f,"
                     "\"timestamp\":\"%s\"}\n",
                     backendName,
+                    deviceLocal ? "device-local" : "host-visible",
+                    deviceLocal ? "batched-ring" : "per-create",
                     static_cast<unsigned long long>(bytes), iterations, totalMs,
                     totalMs * 1000.0 / iterations, timestamp);
         return 0;

@@ -9,15 +9,18 @@ human summary.
 
 | File | What it contains | Status |
 |---|---|---|
-| `2026-11-14.jsonl` | Baseline (no `opt`) rows, the **4.5 redundant-VB/IB-bind-skip** rows (`opt:"4.5-rebind-skip"`), and the **4.8/4.9 after-side workload rows appended 2026-11-14** (5 runs each: `opt:"4.8-fastpath-after"`, `opt:"4.9-ownermap-after"`). | Appended from real harness runs. Two row schemas coexist (see below). |
+| `2026-11-14.jsonl` | Baseline (no `opt`) rows, the **4.5 redundant-VB/IB-bind-skip** rows (`opt:"4.5-rebind-skip"`), the **4.8/4.9 after-side workload rows** (5 runs each), and **18 `upload-bench` rows** (3-run × {host-visible, device-local} × {4 KiB, 64 KiB, 1 MiB}, D3D12). | Appended from real harness runs. Multiple row types/schemas coexist (see below). |
 | `2026-11-13-vsync-throttled.jsonl` | Older rows captured while the compositor was vsync-throttled. | **Archived / historical.** Not comparable to the free-running baseline; kept for reference only. |
 | `README.md` | This file. | — |
 
 ## Row schemas (`2026-11-14.jsonl`)
 
-**Two schemas coexist.** Baseline/4.5 rows (pre-workload harness) use `cpuFrameMs`;
-workload-mode rows (4.8/4.9 after-side) use `cpuRenderMs` + `cpuTotalMs` plus the
-extra fields below. Do not compare across schemas without checking field names.
+**Two bench-row schemas plus a third row type coexist.** Baseline/4.5 rows (pre-workload
+harness) use `cpuFrameMs`; workload-mode rows (4.8/4.9 after-side) use `cpuRenderMs` +
+`cpuTotalMs` plus the extra fields below; upload rows are `"type":"upload-bench"` with
+`residency`, `uploadMode` (`per-create` vs `batched-ring`), `bytesPerUpload`,
+`iterations`, `totalMs`, `usPerUpload`. Do not compare across schemas without checking
+field names.
 
 One JSON object per line (UTF-8 with BOM). Fields:
 
@@ -59,6 +62,23 @@ One JSON object per line (UTF-8 with BOM). Fields:
   frame; the original A/B's exact scoping could not be reconstructed. **Discrepancy
   flagged for re-verification — do not cite 1.633 ms without this caveat.** Raw rows
   appended either way; both figures are real measurements.
+
+### 4.1 upload A/B (2026-11-14, 18 raw rows, D3D12, 30-upload batches)
+
+HostVisible methodology is unchanged from the archived experiment rows (create+destroy
+per iteration, no submit). DeviceLocal rows use the batched staging ring (create all,
+copies ride one command list, one submit, one fence wait — timed as a whole batch).
+
+| Size | HostVisible µs/upload | DeviceLocal+ring µs/upload | Verdict |
+|---|---:|---:|---|
+| 4 KiB | 169 | 275 | ring slower |
+| 64 KiB | 237 | 408 | ring slower |
+| 1 MiB | 332 | 451 | ring slower |
+
+**DeviceLocal via committed default-heap resources is slower at every size** —
+committed-resource creation dominates, not the copies. DeviceLocal is therefore not
+the default residency; the follow-up is a placed-resource heap arena
+(`CreatePlacedResource`). Full verdict: `BACKEND_OPEN_TASKS.md` §4 (4.1 iteration 2).
 
 ### How to close the gap legitimately
 

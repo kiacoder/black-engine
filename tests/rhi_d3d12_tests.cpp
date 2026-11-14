@@ -150,41 +150,76 @@ int main() {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
     bool pixelCheckDone = false;
-    for (int frame = 0; frame < 30; ++frame) {
-        const CommandListHandle commandList = device->BeginCommandList();
-        if (!commandList) { check(false, "BeginCommandList"); break; }
-        if (!device->BeginRenderPass(commandList, swapChain, depth,
-                                     rhi_test::ReferenceTriangle::clearColor)) {
-            check(false, device->LastError().c_str());
-            break;
+    auto runTrianglePass = [&](BufferHandle vertexBuffer, BufferHandle indexBuffer,
+                               int frames, int checkAt, const char* label) {
+        renderedFrames = 0;
+        pixelCheckDone = false;
+        for (int frame = 0; frame < frames; ++frame) {
+            const CommandListHandle commandList = device->BeginCommandList();
+            if (!commandList) { check(false, "BeginCommandList"); break; }
+            if (!device->BeginRenderPass(commandList, swapChain, depth,
+                                         rhi_test::ReferenceTriangle::clearColor)) {
+                check(false, device->LastError().c_str());
+                break;
+            }
+            device->SetViewport(commandList, surfaceW, surfaceH);
+            device->SetPipeline(commandList, pipeline);
+            device->SetPushConstants(commandList, identity, 64);
+            device->BindVertexBuffer(commandList, vertexBuffer, sizeof(rhi_test::ReferenceTriangle::Vertex));
+            device->BindIndexBuffer(commandList, indexBuffer);
+            device->DrawIndexed(commandList, 3);
+            device->EndRenderPass(commandList);
+            device->EndCommandList(commandList);
+            const std::uint64_t fence = device->Submit(commandList);
+            if (!fence) { check(false, device->LastError().c_str()); break; }
+            if (frame == checkAt && !pixelCheckDone) {
+                check(device->WaitForValue(fence), "frame fence completes for readback");
+                std::string report;
+                const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH, /*flipY=*/true, report);
+                std::cout << label << " pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
+                check(pixels, label);
+                pixelCheckDone = true;
+            }
+            if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
+            ++renderedFrames;
         }
-        device->SetViewport(commandList, surfaceW, surfaceH);
-        device->SetPipeline(commandList, pipeline);
-        device->SetPushConstants(commandList, identity, 64);
-        device->BindVertexBuffer(commandList, vertexBuffer, sizeof(rhi_test::ReferenceTriangle::Vertex));
-        device->BindIndexBuffer(commandList, indexBuffer);
-        device->DrawIndexed(commandList, 3);
-        device->EndRenderPass(commandList);
-        device->EndCommandList(commandList);
-        const std::uint64_t fence = device->Submit(commandList);
-        if (!fence) { check(false, device->LastError().c_str()); break; }
-        if (frame == 15 && !pixelCheckDone) {
-            check(device->WaitForValue(fence), "frame fence completes for readback");
-            std::string report;
-            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH, /*flipY=*/true, report);
-            std::cout << "pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
-            check(pixels, "rendered pixels match the reference triangle");
-            pixelCheckDone = true;
-        }
-        if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
-        ++renderedFrames;
-    }
-    check(renderedFrames == 30, "30 frames rendered through the D3D12 backend");
-    check(pixelCheckDone, "pixel verification ran");
+        check(renderedFrames == frames, label);
+        check(pixelCheckDone, "pixel verification ran");
+    };
+
+    runTrianglePass(vertexBuffer, indexBuffer, 30, 15, "host-visible render");
+
+    // --- 4.1 device-local staging path (open tasks §4.1) ----------------------
+    // Same triangle, buffers created as DeviceLocal with initialData: the
+    // contents ride the batched staging ring into default-heap resources.
+    // Identical pixels prove the copies actually landed before the draws.
+    static constexpr std::uint32_t deviceLocalIndices[3] = {0, 1, 2};
+    const BufferHandle deviceLocalVertexBuffer = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(rhi_test::ReferenceTriangle::vertices);
+        d.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+        d.residency = MemoryResidency::DeviceLocal;
+        d.initialData = rhi_test::ReferenceTriangle::vertices;
+        return d;
+    }());
+    check(deviceLocalVertexBuffer.operator bool(), "device-local vertex buffer created via staging ring");
+    const BufferHandle deviceLocalIndexBuffer = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(deviceLocalIndices);
+        d.usage = static_cast<std::uint16_t>(BufferUsage::Index);
+        d.residency = MemoryResidency::DeviceLocal;
+        d.initialData = deviceLocalIndices;
+        return d;
+    }());
+    check(deviceLocalIndexBuffer.operator bool(), "device-local index buffer created via staging ring");
+    runTrianglePass(deviceLocalVertexBuffer, deviceLocalIndexBuffer, 30, 15,
+                    "device-local (staging) render");
     std::cout << "frames rendered through D3D12: " << renderedFrames << "\n";
 
     device->Destroy(vertexBuffer);
     device->Destroy(indexBuffer);
+    device->Destroy(deviceLocalVertexBuffer);
+    device->Destroy(deviceLocalIndexBuffer);
     device->Destroy(depth);
     device->Destroy(pipeline);
     device->Destroy(vertex);
