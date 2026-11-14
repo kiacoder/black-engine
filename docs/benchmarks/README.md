@@ -9,11 +9,15 @@ human summary.
 
 | File | What it contains | Status |
 |---|---|---|
-| `2026-11-14.jsonl` | Baseline (no `opt`) rows plus the **4.5 redundant-VB/IB-bind-skip** rows (`opt:"4.5-rebind-skip"`) on D3D12 and Vulkan at 20 000 instances. Rows end at `2026-11-14T09:01`. | Appended from real harness runs. `type":"bench"`. |
+| `2026-11-14.jsonl` | Baseline (no `opt`) rows, the **4.5 redundant-VB/IB-bind-skip** rows (`opt:"4.5-rebind-skip"`), and the **4.8/4.9 after-side workload rows appended 2026-11-14** (5 runs each: `opt:"4.8-fastpath-after"`, `opt:"4.9-ownermap-after"`). | Appended from real harness runs. Two row schemas coexist (see below). |
 | `2026-11-13-vsync-throttled.jsonl` | Older rows captured while the compositor was vsync-throttled. | **Archived / historical.** Not comparable to the free-running baseline; kept for reference only. |
 | `README.md` | This file. | — |
 
-## Row schema (`2026-11-14.jsonl`)
+## Row schemas (`2026-11-14.jsonl`)
+
+**Two schemas coexist.** Baseline/4.5 rows (pre-workload harness) use `cpuFrameMs`;
+workload-mode rows (4.8/4.9 after-side) use `cpuRenderMs` + `cpuTotalMs` plus the
+extra fields below. Do not compare across schemas without checking field names.
 
 One JSON object per line (UTF-8 with BOM). Fields:
 
@@ -23,9 +27,12 @@ One JSON object per line (UTF-8 with BOM). Fields:
 - `adapter` / `surface` — human-readable adapter name and render size (`1280x720`).
 - `vsync` — always `false` for these runs.
 - `instances` — entity count (omitted on baseline clear-screen rows).
-- `opt` — optimization label; **absent** on baseline rows, `4.5-rebind-skip` on the 4.5 rows.
+- `opt` — optimization label; **absent** on baseline rows, `4.5-rebind-skip` / `4.8-fastpath-after` / `4.9-ownermap-after` on optimization rows.
 - `warmupFrames` / `measuredFrames` — 120 / 600 in these runs.
-- `cpuFrameMs` — `{ p50, p95, p99 }` in **milliseconds of CPU wall time**.
+- `cpuFrameMs` — `{ p50, p95, p99 }` in **milliseconds of CPU wall time** (baseline/4.5 rows).
+- `cpuRenderMs` / `cpuTotalMs` — same shape, on workload rows (render-only and update-plus-render).
+- `workload` — workload-mode rows only: `transform-mutation`, `structural-churn-unique`, …
+- `processCpuPercent` / `processCpuCores` / `ramPrivate*` / `ramWorkingSet*` — workload rows only.
 - `fpsEquivalent` — `1000 / p50`.
 - `wallSeconds` — total measured wall time.
 - `gpuPercentAvg` / `vramPeakMiB` — **0.0 / 0.0**: GPU counters are not read by the harness. GPU execution time is **not** measured.
@@ -34,18 +41,24 @@ One JSON object per line (UTF-8 with BOM). Fields:
 
 ## What is NOT in the machine-readable log
 
-The Phase B ledger in `BACKEND_OPEN_TASKS.md` §4 reports before/after numbers for:
+- **Before-side rows for 4.8/4.9.** The pre-change harness (commit `ab393a8`) predates
+  the workload modes entirely — it exposes only `BLACK_ENGINE_BENCH_LABEL` and
+  `BLACK_ENGINE_BENCH_INSTANCES` (`git show ab393a8:tools/benchmark/bench.cpp`), so the
+  "before" side of the A/B cannot be regenerated as harness rows. The original A/B
+  numbers live only as the human-recorded summary in `BACKEND_OPEN_TASKS.md` §4
+  (methodology: 5 alternating runs in isolated build trees, CPU wall time only).
+- **The reverted 4.1 staging experiment and scratch-capacity-reuse rows.** Measured in
+  temporary trees; never appended.
 
-- **4.8** transform-only scene fast path (D3D12 20k mutation p50 4.309 → 1.740 ms, ~59.6% lower),
-- **4.9** owner-keyed structural reconciliation (D3D12 3k unique-mesh churn 3.175 → 1.633 ms, ~48.6% lower),
-- **4.1** synchronous per-buffer staging (measured slower, reverted),
-- scratch-capacity reuse (reverted, within noise).
+### Re-measurement on the merged tree (2026-11-14 afternoon, 5 runs each, D3D12)
 
-**These rows were not appended to `2026-11-14.jsonl`.** The JSONL ends at 09:01 with
-the 4.5 run. The 4.8/4.9/4.1 figures live only as the human-recorded summary in
-`BACKEND_OPEN_TASKS.md` §4 (methodology: 5 alternating runs in isolated build trees,
-CPU wall time only). Do **not** cite the ledger numbers as if raw per-frame JSONL
-rows exist — they do not yet.
+- **4.8 transform-mutation 20k: median p50 1.650 ms** (`cpuTotalMs`) — consistent with
+  the recorded 1.740 ms; the fast path reproduces. Raw rows appended.
+- **4.9 structural-churn-unique 3k: median p50 2.425 ms** — **higher than the recorded
+  1.633 ms**. The workload measures whole-frame p50 including one add/remove pair per
+  frame; the original A/B's exact scoping could not be reconstructed. **Discrepancy
+  flagged for re-verification — do not cite 1.633 ms without this caveat.** Raw rows
+  appended either way; both figures are real measurements.
 
 ### How to close the gap legitimately
 
