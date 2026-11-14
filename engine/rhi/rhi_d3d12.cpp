@@ -96,6 +96,11 @@ struct BufferEntry {
     ComPtr<ID3D12Resource> resource;
     D3D12_GPU_VIRTUAL_ADDRESS gpuAddress = 0;
     std::uint64_t sizeBytes = 0;
+    // Device-local arena bookkeeping (open tasks §4.1): block freed back to
+    // the heap's free list on destroy, fence-tagged for reuse.
+    bool arenaBacked = false;
+    std::uint64_t arenaOffset = 0;
+    std::uint64_t arenaBytes = 0;
 };
 
 struct TextureEntry {
@@ -241,6 +246,13 @@ public:
         const D3D12_RANGE stagingNoRead{0, 0};
         if (FAILED(hr = staging_->Map(0, &stagingNoRead, reinterpret_cast<void**>(&stagingMapped_))))
             return Fail("Map staging ring", hr);
+        // Device-local buffer arena (open tasks §4.1): one heap, placed buffers.
+        D3D12_HEAP_DESC arenaDesc{};
+        arenaDesc.SizeInBytes = kBufferArenaBytes;
+        arenaDesc.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+        arenaDesc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+        if (FAILED(hr = device_->CreateHeap(&arenaDesc, IID_PPV_ARGS(&bufferArena_))))
+            return Fail("Create device-local buffer arena", hr);
         initialized_ = true;
         return true;
     }
@@ -377,6 +389,29 @@ public:
         pendingCopies_.clear();
     }
 
+    // --- device-local arena helpers (open tasks §4.1) ------------------------
+    // Returns an arena offset for a placed buffer of `aligned` bytes, or
+    // kStagingInvalid on honest exhaustion. Freed blocks are reusable only
+    // once their proving fence has completed; a freed-but-unsubmitted block
+    // (fence 0) is never reused.
+    std::uint64_t AllocArena(std::uint64_t aligned) {
+        const std::uint64_t completed = fence_->GetCompletedValue();
+        for (size_t i = 0; i < arenaBlocks_.size(); ++i) {
+            if (arenaBlocks_[i].bytes >= aligned && arenaBlocks_[i].fenceFree &&
+                arenaBlocks_[i].fenceFree <= completed) {
+                const std::uint64_t offset = arenaBlocks_[i].offset;
+                arenaBlocks_.erase(arenaBlocks_.begin() + i);
+                return offset;
+            }
+        }
+        if (arenaHead_ + aligned <= kBufferArenaBytes) {
+            const std::uint64_t offset = arenaHead_;
+            arenaHead_ += aligned;
+            return offset;
+        }
+        return kStagingInvalid;
+    }
+
     // --- IDevice: resources --------------------------------------------------
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
@@ -389,17 +424,29 @@ public:
         entry.sizeBytes = desc.sizeBytes;
         HRESULT hr;
         if (desc.residency == MemoryResidency::DeviceLocal) {
-            // 4.1 (open tasks §4.1): default-heap buffer fed by the batched
-            // staging ring. Copies are recorded into the next command list
-            // before any draw; buffers decay to COMMON after
+            // 4.1 iteration 3 (open tasks §4.1): placed buffer in ONE
+            // pre-created default heap. Placement is near-free; iteration 2's
+            // committed default-heap creation was the measured bottleneck.
+            // Initial contents ride the batched staging ring into the next
+            // command list before any draw; buffers decay to COMMON after
             // ExecuteCommandLists and implicitly promote for VB/IB use, so no
             // CPU wait is ever taken per buffer.
-            D3D12_HEAP_PROPERTIES defaultHeap{D3D12_HEAP_TYPE_DEFAULT};
-            if (FAILED(hr = device_->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE,
-                                                             &resourceDesc,
-                                                             D3D12_RESOURCE_STATE_COMMON, nullptr,
-                                                             IID_PPV_ARGS(&entry.resource))))
-                return FailHandle("CreateBuffer device-local resource", hr);
+            const std::uint64_t aligned =
+                (desc.sizeBytes + kArenaAlign - 1) & ~(kArenaAlign - 1);
+            const std::uint64_t offset = AllocArena(aligned);
+            if (offset == kStagingInvalid)
+                return FailHandle("CreateBuffer: device-local buffer arena exhausted "
+                                  "(64 MiB, fence-tagged reuse)", E_OUTOFMEMORY);
+            if (FAILED(hr = device_->CreatePlacedResource(bufferArena_.Get(), offset, &resourceDesc,
+                                                          D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                                          IID_PPV_ARGS(&entry.resource)))) {
+                // Reservation returned, never used by the GPU: instantly free.
+                arenaBlocks_.push_back({offset, aligned, fence_->GetCompletedValue()});
+                return FailHandle("CreateBuffer placed resource", hr);
+            }
+            entry.arenaBacked = true;
+            entry.arenaOffset = offset;
+            entry.arenaBytes = aligned;
             entry.gpuAddress = entry.resource->GetGPUVirtualAddress();
             if (desc.initialData) {
                 const std::uint64_t src = AllocStaging(desc.sizeBytes);
@@ -571,7 +618,10 @@ public:
 
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
-        if (buffers_.Take(handle, entry) && entry.resource) RetireResource(entry.resource);
+        if (buffers_.Take(handle, entry)) {
+            if (entry.resource) RetireResource(entry.resource);
+            if (entry.arenaBacked) arenaBlocks_.push_back({entry.arenaOffset, entry.arenaBytes, 0});
+        }
     }
 
     void Destroy(TextureHandle handle) override {
@@ -711,9 +761,12 @@ public:
         queue_->ExecuteCommandLists(1, lists);
         const std::uint64_t submittedFence = ++fenceValue_;
         // 4.1: staging spans recorded into this list become reusable once this
-        // fence completes.
+        // fence completes; arena blocks freed since the last submit are proven
+        // reusable by the same fence.
         for (StagingSpan& span : stagingSpans_)
             if (!span.fence) span.fence = submittedFence;
+        for (ArenaBlock& block : arenaBlocks_)
+            if (!block.fenceFree) block.fenceFree = submittedFence;
         // Retired resources are only referenced by submissions older than this
         // frame's list, so this fence value proves they are releasable — the
         // verified engine retirement policy, now inside the backend.
@@ -956,6 +1009,17 @@ private:
     std::vector<StagingSpan> stagingSpans_;
     struct PendingCopy { ID3D12Resource* dst = nullptr; std::uint64_t src = 0, bytes = 0; };
     std::vector<PendingCopy> pendingCopies_;
+    // 4.1 iteration 3: device-local arena — ONE pre-created default heap;
+    // CreatePlacedResource placement is near-free (no per-buffer heap commit,
+    // the cost that made committed device-local buffers slower). Freed blocks
+    // are fence-tagged at Submit and reused first-fit once the fence proves
+    // the GPU no longer references them.
+    static constexpr std::uint64_t kBufferArenaBytes = 64ull << 20; // 64 MiB
+    static constexpr std::uint64_t kArenaAlign = 0x10000;          // D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT (64 KiB)
+    ComPtr<ID3D12Heap> bufferArena_;
+    std::uint64_t arenaHead_ = 0;
+    struct ArenaBlock { std::uint64_t offset = 0, bytes = 0, fenceFree = 0; }; // fence 0 = freed, not yet submitted
+    std::vector<ArenaBlock> arenaBlocks_;
     ComPtr<ID3D12DescriptorHeap> dsvHeap_;
     SlotTable<BufferEntry> buffers_;
     SlotTable<TextureEntry> textures_;

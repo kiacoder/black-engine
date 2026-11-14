@@ -50,8 +50,9 @@ One JSON object per line (UTF-8 with BOM). Fields:
   "before" side of the A/B cannot be regenerated as harness rows. The original A/B
   numbers live only as the human-recorded summary in `BACKEND_OPEN_TASKS.md` §4
   (methodology: 5 alternating runs in isolated build trees, CPU wall time only).
-- **The reverted 4.1 staging experiment and scratch-capacity-reuse rows.** Measured in
-  temporary trees; never appended.
+- **The archived per-buffer synchronous staging experiment rows** (586 µs vs 130 µs etc.)
+  were measured in a temporary tree that was reverted; the iteration-2/3 `upload-bench`
+  rows below supersede them as machine-readable evidence.
 
 ### Re-measurement on the merged tree (2026-11-14 afternoon, 5 runs each, D3D12)
 
@@ -63,22 +64,25 @@ One JSON object per line (UTF-8 with BOM). Fields:
   flagged for re-verification — do not cite 1.633 ms without this caveat.** Raw rows
   appended either way; both figures are real measurements.
 
-### 4.1 upload A/B (2026-11-14, 18 raw rows, D3D12, 30-upload batches)
+### 4.1 upload A/B (2026-11-14, 30 raw rows, D3D12, 30-upload batches)
 
 HostVisible methodology is unchanged from the archived experiment rows (create+destroy
-per iteration, no submit). DeviceLocal rows use the batched staging ring (create all,
-copies ride one command list, one submit, one fence wait — timed as a whole batch).
+per iteration, no submit). DeviceLocal rows use the batched staging ring; two device-local
+mechanisms were measured — committed default-heap resources (iteration 2, first 18 rows)
+and placed resources in one pre-created heap (iteration 3, final 12 rows). The committed
+medians are paired with a 3-run set; the arena medians with the 2 fresh HostVisible
+controls from the same session window.
 
-| Size | HostVisible µs/upload | DeviceLocal+ring µs/upload | Verdict |
-|---|---:|---:|---|
-| 4 KiB | 169 | 275 | ring slower |
-| 64 KiB | 237 | 408 | ring slower |
-| 1 MiB | 332 | 451 | ring slower |
+| Size | HostVisible (controls) | DeviceLocal committed (iter 2) | DeviceLocal arena (iter 3) | Verdict |
+|---|---:|---:|---:|---|
+| 4 KiB | 142 µs | 275 µs | **47 µs** | arena 3.0× faster than HostVisible |
+| 64 KiB | 155 µs | 408 µs | **49 µs** | arena 3.2× faster |
+| 1 MiB | 349 µs | 451 µs | **166 µs** | arena 2.1× faster |
 
-**DeviceLocal via committed default-heap resources is slower at every size** —
-committed-resource creation dominates, not the copies. DeviceLocal is therefore not
-the default residency; the follow-up is a placed-resource heap arena
-(`CreatePlacedResource`). Full verdict: `BACKEND_OPEN_TASKS.md` §4 (4.1 iteration 2).
+Committed resources were **slower** than HostVisible at every size (resource-creation
+bound); the placement arena is **faster at every size**. Full iteration history and the
+frame-level-validation caveat: `BACKEND_OPEN_TASKS.md` §4 (4.1 iterations 2–3). The
+renderer's default residency stays HostVisible pending frame-level validation.
 
 ### How to close the gap legitimately
 

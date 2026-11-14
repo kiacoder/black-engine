@@ -40,3 +40,15 @@
 {"type":"upload-bench","backend":"d3d12","residency":"device-local","uploadMode":"batched-ring","bytesPerUpload":65536,"iterations":30,"totalMs":12.940,"usPerUpload":431.320,"timestamp":"2026-11-14T13:47:45"}
 {"type":"upload-bench","backend":"d3d12","residency":"host-visible","uploadMode":"per-create","bytesPerUpload":1048576,"iterations":30,"totalMs":14.656,"usPerUpload":488.523,"timestamp":"2026-11-14T13:47:46"}
 {"type":"upload-bench","backend":"d3d12","residency":"device-local","uploadMode":"batched-ring","bytesPerUpload":1048576,"iterations":30,"totalMs":13.537,"usPerUpload":451.250,"timestamp":"2026-11-14T13:47:46"}
+{"type":"upload-bench","backend":"d3d12","residency":"host-visible","uploadMode":"per-create","bytesPerUpload":4096,"iterations":30,"totalMs":4.560,"usPerUpload":151.997,"timestamp":"2026-11-14T14:18:41"}
+{"type":"upload-bench","backend":"d3d12","residency":"device-local","uploadMode":"batched-ring","bytesPerUpload":4096,"iterations":30,"totalMs":1.360,"usPerUpload":45.323,"timestamp":"2026-11-14T14:18:41"}
+{"type":"upload-bench","backend":"d3d12","residency":"host-visible","uploadMode":"per-create","bytesPerUpload":65536,"iterations":30,"totalMs":4.274,"usPerUpload":142.463,"timestamp":"2026-11-14T14:18:42"}
+{"type":"upload-bench","backend":"d3d12","residency":"device-local","uploadMode":"batched-ring","bytesPerUpload":65536,"iterations":30,"totalMs":1.180,"usPerUpload":39.330,"timestamp":"2026-11-14T14:18:42"}
+{"type":"upload-bench","backend":"d3d12","residency":"host-visible","uploadMode":"per-create","bytesPerUpload":1048576,"iterations":30,"totalMs":10.113,"usPerUpload":337.083,"timestamp":"2026-11-14T14:18:43"}
+{"type":"upload-bench","backend":"d3d12","residency":"device-local","uploadMode":"batched-ring","bytesPerUpload":1048576,"iterations":30,"totalMs":4.292,"usPerUpload":143.060,"timestamp":"2026-11-14T14:18:43"}
+{"type":"upload-bench","backend":"d3d12","residency":"host-visible","uploadMode":"per-create","bytesPerUpload":4096,"iterations":30,"totalMs":3.989,"usPerUpload":132.960,"timestamp":"2026-11-14T14:18:43"}
+{"type":"upload-bench","backend":"d3d12","residency":"device-local","uploadMode":"batched-ring","bytesPerUpload":4096,"iterations":30,"totalMs":1.453,"usPerUpload":48.430,"timestamp":"2026-11-14T14:18:44"}
+{"type":"upload-bench","backend":"d3d12","residency":"host-visible","uploadMode":"per-create","bytesPerUpload":65536,"iterations":30,"totalMs":5.048,"usPerUpload":168.263,"timestamp":"2026-11-14T14:18:44"}
+{"type":"upload-bench","backend":"d3d12","residency":"device-local","uploadMode":"batched-ring","bytesPerUpload":65536,"iterations":30,"totalMs":1.775,"usPerUpload":59.153,"timestamp":"2026-11-14T14:18:45"}
+{"type":"upload-bench","backend":"d3d12","residency":"host-visible","uploadMode":"per-create","bytesPerUpload":1048576,"iterations":30,"totalMs":10.850,"usPerUpload":361.670,"timestamp":"2026-11-14T14:18:45"}
+{"type":"upload-bench","backend":"d3d12","residency":"device-local","uploadMode":"batched-ring","bytesPerUpload":1048576,"iterations":30,"totalMs":5.659,"usPerUpload":188.633,"timestamp":"2026-11-14T14:18:46"}
