@@ -322,13 +322,29 @@ void main() {
             return Fail(device->LastError());
         device->SetViewport(commandList, width, height);
         device->SetPipeline(commandList, pipeline);
+        // Phase B 4.5: skip redundant VB/IB rebinds when consecutive batches
+        // share the same mesh (the common instanced-grid case). Bindings persist
+        // across draws within a command list, so identical consecutive binds are
+        // pure driver overhead. Measured in docs/benchmarks — merge only on a
+        // real delta, never on faith.
+        rhi::BufferHandle lastVertexBuffer{};
+        rhi::BufferHandle lastIndexBuffer{};
+        std::uint32_t lastVertexStride = 0;
         for (const auto& batch : geometryBatches) {
             if (!batch.mesh.vertices) continue;
             const math::Mat4 worldViewProjection = math::Multiply(
                 math::Multiply(batch.world, view), projection);
             device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
-            device->BindVertexBuffer(commandList, batch.mesh.vertices, sizeof(MeshVertex));
-            device->BindIndexBuffer(commandList, batch.mesh.indices);
+            if (batch.mesh.vertices != lastVertexBuffer
+                || sizeof(MeshVertex) != lastVertexStride) {
+                device->BindVertexBuffer(commandList, batch.mesh.vertices, sizeof(MeshVertex));
+                lastVertexBuffer = batch.mesh.vertices;
+                lastVertexStride = sizeof(MeshVertex);
+            }
+            if (batch.mesh.indices != lastIndexBuffer) {
+                device->BindIndexBuffer(commandList, batch.mesh.indices);
+                lastIndexBuffer = batch.mesh.indices;
+            }
             device->DrawIndexed(commandList, batch.mesh.indexCount);
         }
         device->EndRenderPass(commandList);

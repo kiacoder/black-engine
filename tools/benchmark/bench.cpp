@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -58,6 +59,37 @@ bool CreateSampleScene(black::Scene& scene, black::EntityHandle& movable) {
     right.world.at(3, 0) = 0.8f;
     right.world.at(3, 2) = -0.6f;
     return static_cast<bool>(scene.Add(right));
+}
+
+bool CreateGridScene(black::Scene& scene, int instances) {
+    using Vertex = black::MeshVertex;
+    constexpr Vertex cube[] = {
+        {{-0.5f, -0.5f, -0.5f}, {1.0f, 0.15f, 0.12f}}, {{0.5f, -0.5f, -0.5f}, {1.0f, 0.55f, 0.12f}},
+        {{0.5f, 0.5f, -0.5f}, {0.95f, 0.9f, 0.15f}},   {{-0.5f, 0.5f, -0.5f}, {0.2f, 0.85f, 0.25f}},
+        {{-0.5f, -0.5f, 0.5f}, {0.1f, 0.75f, 0.95f}},  {{0.5f, -0.5f, 0.5f}, {0.25f, 0.3f, 1.0f}},
+        {{0.5f, 0.5f, 0.5f}, {0.75f, 0.2f, 0.95f}},    {{-0.5f, 0.5f, 0.5f}, {1.0f, 0.25f, 0.65f}},
+    };
+    constexpr std::uint32_t indices[] = {0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1,
+                                         3, 2, 6, 3, 6, 7, 1, 5, 6, 1, 6, 2, 0, 3, 7, 0, 7, 4};
+    auto mesh = std::make_shared<black::MeshData>();
+    for (const auto& vertex : cube) mesh->vertices.push_back(vertex);
+    for (const auto index : indices) mesh->indices.push_back(index);
+    // Grid layout: camera sits above the grid center; instances stay on
+    // screen at the default FOV.
+    const int side = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(instances))));
+    const float spacing = 1.4f;
+    const float offset = -static_cast<float>(side - 1) * spacing * 0.5f;
+    int placed = 0;
+    for (int gx = 0; gx < side && placed < instances; ++gx) {
+        for (int gz = 0; gz < side && placed < instances; ++gz) {
+            black::MeshInstance instance{mesh};
+            instance.world.at(3, 0) = offset + static_cast<float>(gx) * spacing;
+            instance.world.at(3, 2) = offset + static_cast<float>(gz) * spacing;
+            if (!scene.Add(instance)) return false;
+            ++placed;
+        }
+    }
+    return true;
 }
 
 double Percentile(std::vector<double>& samples, double fraction) {
@@ -115,13 +147,25 @@ int main() {
         std::fprintf(stderr, "renderer init failed: %s\n", renderer.LastError().c_str());
         return 2;
     }
+    int instances = 2;
+    char label[64] = "baseline";
+    if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_LABEL")) {
+        std::snprintf(label, sizeof(label), "%.63s", requested);
+    }
+    if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_INSTANCES")) {
+        instances = std::atoi(requested);
+        if (instances < 2) instances = 2;
+    }
     black::Scene scene;
     black::EntityHandle movable;
-    if (!CreateSampleScene(scene, movable)) {
+    const bool grid = instances > 2;
+    if (grid ? !CreateGridScene(scene, instances) : !CreateSampleScene(scene, movable)) {
         std::fprintf(stderr, "scene rejected\n");
         return 2;
     }
     black::Camera camera;
+    black::math::Vec3 eye{0.0f, 2.0f, grid ? 8.0f + static_cast<float>(instances) * 0.1f : 4.0f};
+    camera.position = eye;
     renderer.SetView(camera.View());
     renderer.SetProjection(black::math::PerspectiveFovRH(1.0471975512f,
         surfaceH ? static_cast<float>(surfaceW) / static_cast<float>(surfaceH) : 1.0f, 0.1f, 100.0f));
@@ -198,13 +242,13 @@ int main() {
 
     // One JSON record per line — grep-able, committed as the baseline.
     std::printf("{\"type\":\"bench\",\"backend\":\"%s\",\"gpuHint\":\"%s\",\"adapter\":\"%s\","
-                "\"surface\":\"%ux%u\",\"vsync\":false,\"warmupFrames\":%d,\"measuredFrames\":%zu,"
+                "\"surface\":\"%ux%u\",\"vsync\":false,\"instances\":%d,\"opt\":\"%s\",\"warmupFrames\":%d,\"measuredFrames\":%zu,"
                 "\"cpuFrameMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
                 "\"fpsEquivalent\":%.1f,\"wallSeconds\":%.2f,"
                 "\"gpuPercentAvg\":%.1f,\"vramPeakMiB\":%.1f,\"ramPeakMiB\":%.1f,"
                 "\"timestamp\":\"%s\"}\n",
                 backendName, gpuHint ? gpuHint : "", adapter.c_str(), surfaceW, surfaceH,
-                kWarmupFrames, samples.size(), p50, p95, p99,
+                instances, label, kWarmupFrames, samples.size(), p50, p95, p99,
                 p50 > 0.0 ? 1000.0 / p50 : 0.0, wallSeconds,
                 gpuPercentAvg, vramPeak, ramPeak, timestamp);
     return 0;
