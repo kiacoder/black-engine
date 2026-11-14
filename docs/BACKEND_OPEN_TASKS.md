@@ -49,6 +49,8 @@
 
 ## 4. THE PROMISED REWRITE — measured optimization pass
 
+**4.5/4.1 first attempts (2026-11-14): UNMEASURABLE at the current 2-cube demo scale.** The unthrottled bench's run-to-run noise (identical builds measured p50 = 2.0, 2.9, 6.3 ms) exceeds any plausible effect of skipping one redundant bind pair per frame or staging two small buffer uploads. Verdicts recorded per the merge rule: **not merged** (4.5 reverted). Required next: a scene-scale knob in the bench (e.g. BLACK_ENGINE_BENCH_INSTANCES=N — N cube instances across N meshes) to amplify per-draw effects above the noise floor, THEN re-attempt 4.5/4.1/4.4 with statistically valid comparisons (min-of-runs or fixed multi-run medians).
+
 **What was actually promised:** after the user asked "if rewriting makes the engine faster, please rewrite", the Contract Owner answered honestly that *retyping identical GPU calls gains zero fps* — real gains are structural. The promise is a **measured optimization rewrite**, not a blind rewrite: each change ships with before/after numbers. The Director scheduled it "in the end... all the optimizations... all of them", after the backend campaign.
 
 | # | Optimization | Baseline | Success gate |
