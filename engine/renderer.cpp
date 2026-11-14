@@ -260,17 +260,25 @@ void main() {
     bool CreateMeshGpu(const MeshData& mesh, MeshGpu& gpu) {
         // The Scene guarantees validated indexed triangle lists (mesh.h
         // contract); the renderer trusts that boundary and does not re-validate.
+        // 4.1 frame-level validation: only the D3D12 backend honors DeviceLocal
+        // buffers (placement arena, contract v1.7 — measured faster to upload,
+        // pixel-identical). The other backends would silently downgrade to
+        // host-visible memory — a dishonest default — so they keep the explicit
+        // HostVisible request until their staging lands (open tasks §4.1).
+        const bool deviceLocalArena = device->Api() == rhi::Api::Direct3D;
         rhi::BufferDesc vertexDesc;
         vertexDesc.sizeBytes = mesh.vertices.size() * sizeof(MeshVertex);
         vertexDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
-        vertexDesc.residency = rhi::MemoryResidency::HostVisible;
+        vertexDesc.residency = deviceLocalArena ? rhi::MemoryResidency::DeviceLocal
+                                                : rhi::MemoryResidency::HostVisible;
         vertexDesc.initialData = mesh.vertices.data();
         gpu.vertices = device->CreateBuffer(vertexDesc);
         if (!gpu.vertices) return Fail(device->LastError());
         rhi::BufferDesc indexDesc;
         indexDesc.sizeBytes = mesh.indices.size() * sizeof(std::uint32_t);
         indexDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Index);
-        indexDesc.residency = rhi::MemoryResidency::HostVisible;
+        indexDesc.residency = deviceLocalArena ? rhi::MemoryResidency::DeviceLocal
+                                               : rhi::MemoryResidency::HostVisible;
         indexDesc.initialData = mesh.indices.data();
         gpu.indices = device->CreateBuffer(indexDesc);
         if (!gpu.indices) {

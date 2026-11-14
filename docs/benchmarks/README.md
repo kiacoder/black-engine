@@ -81,8 +81,25 @@ controls from the same session window.
 
 Committed resources were **slower** than HostVisible at every size (resource-creation
 bound); the placement arena is **faster at every size**. Full iteration history and the
-frame-level-validation caveat: `BACKEND_OPEN_TASKS.md` §4 (4.1 iterations 2–3). The
-renderer's default residency stays HostVisible pending frame-level validation.
+frame-level-validation caveat: `BACKEND_OPEN_TASKS.md` §4 (4.1 iterations 2–3).
+
+### 4.1 frame-level validation (2026-11-14, 24 raw rows, D3D12, 3 runs × 3 workloads)
+
+The live renderer's mesh buffers (label `4.1-frame-*`): HostVisible baseline vs the
+final sub-allocated slab arena. Static/mutation deltas are within session noise; churn
+wins big because mesh GPU creation is far cheaper through the arena.
+
+| Workload | HostVisible median p50 | Arena slabs median p50 | Delta |
+|---|---:|---:|---:|
+| shared-static 20k | 1.613 ms | 1.704 ms | +5.6% (noise) |
+| transform-mutation 20k | 1.706 ms | 1.757 ms | +3.0% (noise) |
+| structural-churn-unique 3k | 2.143 ms | 1.548 ms | **−27.8%** |
+
+All churn runs completed 600/600 frames with the arena (the 64 KiB-per-buffer variant
+had exhausted honestly at scene creation). Note: with the arena, churn lands at
+1.548 ms — consistent with the original 4.9 claim of 1.633 ms; the earlier 2.425 ms
+re-measurement was HostVisible mesh-creation cost, now explained. Verdict: the renderer
+keeps DeviceLocal on D3D12.
 
 ### How to close the gap legitimately
 
