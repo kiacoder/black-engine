@@ -43,6 +43,7 @@ struct Vertex {
 } // namespace
 
 int main() {
+    std::cout << std::unitbuf; // unbuffered: survive crashes with full context
     int failures = 0;
     auto check = [&](bool v, const char* m) {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
@@ -148,37 +149,41 @@ int main() {
     const float identity[16] = {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
-    for (int frame = 0; frame < 30; ++frame) {
-        const CommandListHandle commandList = device->BeginCommandList();
-        if (!commandList) { check(false, (std::string("BeginCommandList: ") + device->LastError()).c_str()); break; }
-        const float clearColor[4] = {0.02f, 0.03f, 0.05f, 1.0f};
-        if (!device->BeginRenderPass(commandList, swapChain, depth, clearColor)) {
-            check(false, device->LastError().c_str());
-            break;
+    auto runTrianglePass = [&](BufferHandle vertexBuffer, BufferHandle indexBuffer, const char* label) {
+        for (int frame = 0; frame < 30; ++frame) {
+            const CommandListHandle commandList = device->BeginCommandList();
+            if (!commandList) { check(false, (std::string("BeginCommandList: ") + device->LastError()).c_str()); break; }
+            const float clearColor[4] = {0.02f, 0.03f, 0.05f, 1.0f};
+            if (!device->BeginRenderPass(commandList, swapChain, depth, clearColor)) {
+                check(false, device->LastError().c_str());
+                break;
+            }
+            device->SetViewport(commandList, surfaceW, surfaceH);
+            device->SetPipeline(commandList, pipeline);
+            device->SetPushConstants(commandList, identity, 64);
+            device->BindVertexBuffer(commandList, vertexBuffer, sizeof(Vertex));
+            device->BindIndexBuffer(commandList, indexBuffer);
+            device->DrawIndexed(commandList, 3);
+            device->EndRenderPass(commandList);
+            device->EndCommandList(commandList);
+            const std::uint64_t fence = device->Submit(commandList);
+            if (!fence) { check(false, device->LastError().c_str()); break; }
+            if (frame == 15) {
+                // Pixel truth (v1.4): read back between the fence completing and
+                // Present — the swap chain image is ours until vkQueuePresentKHR.
+                check(device->WaitForValue(fence), "frame fence completes for readback");
+                std::string report;
+                const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH, /*flipY=*/false, report);
+                std::cout << label << " pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
+                check(pixels, label);
+            }
+            if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
+            ++renderedFrames;
         }
-        device->SetViewport(commandList, surfaceW, surfaceH);
-        device->SetPipeline(commandList, pipeline);
-        device->SetPushConstants(commandList, identity, 64);
-        device->BindVertexBuffer(commandList, vertexBuffer, sizeof(Vertex));
-        device->BindIndexBuffer(commandList, indexBuffer);
-        device->DrawIndexed(commandList, 3);
-        device->EndRenderPass(commandList);
-        device->EndCommandList(commandList);
-        const std::uint64_t fence = device->Submit(commandList);
-        if (!fence) { check(false, device->LastError().c_str()); break; }
-        if (frame == 15) {
-            // Pixel truth (v1.4): read back between the fence completing and
-            // Present — the swap chain image is ours until vkQueuePresentKHR.
-            check(device->WaitForValue(fence), "frame fence completes for readback");
-            std::string report;
-            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH, /*flipY=*/false, report);
-            std::cout << "pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
-        }
-        if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
-        ++renderedFrames;
-    }
-    check(renderedFrames == 30, "30 frames rendered through the Vulkan backend");
-    std::cout << "frames rendered through Vulkan: " << renderedFrames << "\n";
+        check(renderedFrames == 30, label);
+    };
+
+    runTrianglePass(vertexBuffer, indexBuffer, "host-visible render");
 
     // Fence semantics + benchmark (reported, not gated).
     const std::uint64_t signaled = device->Signal();

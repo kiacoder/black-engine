@@ -83,6 +83,12 @@ Committed resources were **slower** than HostVisible at every size (resource-cre
 bound); the placement arena is **faster at every size**. Full iteration history and the
 frame-level-validation caveat: `BACKEND_OPEN_TASKS.md` §4 (4.1 iterations 2–3).
 
+**No Vulkan upload rows exist.** The Vulkan device-local staging path is implemented in
+`engine/rhi/rhi_vulkan.cpp` but is **blocked on a `vkCmdPipelineBarrier_` segfault** when
+recorded at command-buffer start (before `vkCmdBeginRendering`); the renderer's
+`Api()==Vulkan` gate keeps Vulkan HostVisible, so no Vulkan upload A/B was run. See the
+handoff doc and contract v1.7 for the investigation.
+
 ### 4.1 frame-level validation (2026-11-14, 24 raw rows, D3D12, 3 runs × 3 workloads)
 
 The live renderer's mesh buffers (label `4.1-frame-*`): HostVisible baseline vs the

@@ -182,6 +182,15 @@ public:
             SweepRetired(UINT64_MAX);
             for (auto& object : liveObjects_) ReleaseObject(object);
         }
+        // 4.1: device-owned slabs and the staging ring outlive per-buffer
+        // tracking; free them explicitly here (device still valid above).
+        for (ArenaSlab& slab : arenaSlabs_) {
+            if (slab.buffer) vkDestroyBuffer_(device_, slab.buffer, nullptr);
+            if (slab.memory) vkFreeMemory_(device_, slab.memory, nullptr);
+        }
+        if (stagingMapped_ && stagingMemory_) vkUnmapMemory_(device_, stagingMemory_);
+        if (stagingBuffer_) vkDestroyBuffer_(device_, stagingBuffer_, nullptr);
+        if (stagingMemory_) vkFreeMemory_(device_, stagingMemory_, nullptr);
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             if (renderDone_[i]) vkDestroySemaphore_(device_, renderDone_[i], nullptr);
             if (imageAvailable_[i]) vkDestroySemaphore_(device_, imageAvailable_[i], nullptr);
@@ -200,6 +209,7 @@ public:
         if (!PickPhysicalDevice()) return false;
         if (!CreateLogicalDevice()) return false;
         if (!CreateFrameResources()) return false;
+        if (!CreateStagingRing()) return false;
         initialized_ = true;
         return true;
     }
@@ -235,6 +245,159 @@ public:
         return true;
     }
 
+    // --- 4.1 staging ring + arena helpers (open tasks §4.1) ------------------
+    bool CreateStagingRing() {
+        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        info.size = kStagingBytes;
+        info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        if (vkCreateBuffer_(device_, &info, nullptr, &stagingBuffer_) != VK_SUCCESS) {
+            lastError_ = "vkCreateBuffer (staging ring) failed";
+            return false;
+        }
+        VkMemoryRequirements requirements{};
+        vkGetBufferMemoryRequirements_(device_, stagingBuffer_, &requirements);
+        if (!AllocateMemory(requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                            stagingMemory_)) {
+            lastError_ = "CreateBuffer: no host-visible memory type for staging ring";
+            return false;
+        }
+        if (vkBindBufferMemory_(device_, stagingBuffer_, stagingMemory_, 0) != VK_SUCCESS) {
+            lastError_ = "vkBindBufferMemory (staging ring) failed";
+            return false;
+        }
+        if (vkMapMemory_(device_, stagingMemory_, 0, kStagingBytes, 0, &stagingMapped_) != VK_SUCCESS) {
+            lastError_ = "vkMapMemory (staging ring) failed";
+            return false;
+        }
+        return true;
+    }
+
+    // Returns a staging offset for `bytes`, or kTagInvalid on honest
+    // exhaustion: a queued (tag 0) span blocks the wrap — refusing beats
+    // faking progress. Completed spans are consumed by the same conservative
+    // CompletedValue() rule the backend's retirement already uses.
+    std::uint64_t AllocStaging(std::uint64_t bytes) {
+        const std::uint64_t completed = CompletedValue();
+        while (!stagingSpans_.empty() && stagingSpans_.front().tag &&
+               stagingSpans_.front().tag <= completed) {
+            stagingSpans_.erase(stagingSpans_.begin());
+        }
+        if (stagingHead_ + bytes > kStagingBytes) {
+            for (const StagingSpan& span : stagingSpans_) {
+                if (span.tag == 0) return kTagInvalid;
+                if (span.tag > completed) return kTagInvalid;
+            }
+            stagingSpans_.clear();
+            stagingHead_ = 0;
+        }
+        const std::uint64_t offset = stagingHead_;
+        stagingHead_ += (bytes + 15ull) & ~15ull;
+        stagingSpans_.push_back({offset, stagingHead_, 0});
+        return offset;
+    }
+
+    // Sub-allocated range from a device-local slab; grows the arena by one
+    // slab when all current slabs are full. Freed ranges are reusable only
+    // once their proving tag has completed.
+    struct ArenaRange { int slab = -1; std::uint64_t offset = 0; };
+    ArenaRange AllocArena(std::uint64_t aligned) {
+        const std::uint64_t completed = CompletedValue();
+        for (size_t s = 0; s < arenaSlabs_.size(); ++s) {
+            ArenaSlab& slab = arenaSlabs_[s];
+            for (size_t i = 0; i < slab.freeBlocks.size(); ++i) {
+                if (slab.freeBlocks[i].bytes >= aligned && slab.freeBlocks[i].tag &&
+                    slab.freeBlocks[i].tag <= completed) {
+                    const std::uint64_t offset = slab.freeBlocks[i].offset;
+                    slab.freeBlocks.erase(slab.freeBlocks.begin() + i);
+                    return {static_cast<int>(s), offset};
+                }
+            }
+            if (slab.head + aligned <= kArenaSlabBytes) {
+                const std::uint64_t offset = slab.head;
+                slab.head += aligned;
+                return {static_cast<int>(s), offset};
+            }
+        }
+        // Grow: one device-local slab (heap allocation amortized over 64 MiB).
+        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        info.size = kArenaSlabBytes;
+        info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                     VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        if (vkCreateBuffer_(device_, &info, nullptr, &buffer) != VK_SUCCESS) return {};
+        VkMemoryRequirements requirements{};
+        vkGetBufferMemoryRequirements_(device_, buffer, &requirements);
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        if (!AllocateMemory(requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory)) {
+            vkDestroyBuffer_(device_, buffer, nullptr);
+            return {};
+        }
+        if (vkBindBufferMemory_(device_, buffer, memory, 0) != VK_SUCCESS) {
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, buffer, nullptr);
+            return {};
+        }
+        ArenaSlab slab;
+        slab.buffer = buffer;
+        slab.memory = memory;
+        const std::uint64_t offset = slab.head; // 0
+        slab.head += aligned;
+        arenaSlabs_.push_back(std::move(slab));
+        return {static_cast<int>(arenaSlabs_.size()) - 1, offset};
+    }
+
+    // Records every queued copy into the freshly begun command buffer, grouped
+    // per touched slab: copies, then one TRANSFER→VERTEX_INPUT buffer barrier
+    // per slab. Copies precede every draw by command-buffer order. Recorded
+    // copies are kept until Submit succeeds — a skipped frame re-queues them.
+    // Records every queued copy into the freshly begun command buffer, grouped
+    // per touched slab: copies, then one TRANSFER->VERTEX_INPUT buffer barrier
+    // per slab. Copies precede every draw by command-buffer order. Recorded
+    // copies are kept until Submit succeeds — a skipped frame re-queues them.
+    //
+    // KNOWN ISSUE (2026-11-14, open tasks §4.1): this vkCmdPipelineBarrier call
+    // segfaults on the RTX 4060 / Vulkan loader when recorded at the START of
+    // the command buffer (i.e. before vkCmdBeginRendering), although an
+    // identical vkCmdPipelineBarrier_ call inside EndRenderPass — made AFTER
+    // vkCmdBeginRendering — executes fine. The crash reproduces for global,
+    // per-buffer, and even zero-barrier pipeline barriers, so it is not the
+    // barrier struct; it is the call position / dynamic-rendering command-
+    // buffer state. The barrier is required for correctness (without it the
+    // device-local copy is not visible to the vertex/index fetch and the
+    // triangle renders as clear color). Until this is resolved, the renderer
+    // keeps Vulkan buffers HostVisible (see renderer.cpp Api() gate) and the
+    // device-local Vulkan path is not exercised in production.
+    void RecordPendingCopies() {
+        if (pendingCopies_.empty()) return;
+        recordedCopies_ = pendingCopies_;
+        pendingCopies_.clear();
+        std::vector<VkBuffer> touched;
+        for (const PendingCopy& copy : recordedCopies_) {
+            if (std::find(touched.begin(), touched.end(), copy.dst) == touched.end())
+                touched.push_back(copy.dst);
+        }
+        for (const PendingCopy& copy : recordedCopies_) {
+            VkBufferCopy region{copy.src, copy.dstOffset, copy.bytes};
+            vkCmdCopyBuffer_(commandBuffers_[encoderSlot_], stagingBuffer_, copy.dst, 1, &region);
+        }
+        VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.size = VK_WHOLE_SIZE;
+        for (VkBuffer slab : touched) {
+            barrier.buffer = slab;
+            vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_],
+                                  VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                  VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0,
+                                  0, nullptr, 1, &barrier, 0, nullptr);
+        }
+    }
+
     // --- IDevice: resources --------------------------------------------------
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
@@ -242,6 +405,36 @@ public:
         if (!desc.usage) return FailHandle("CreateBuffer: no usage");
         if (desc.residency == MemoryResidency::Sparse)
             return FailHandle("CreateBuffer: sparse residency is not wired in v1");
+
+        if (desc.residency == MemoryResidency::DeviceLocal) {
+            // 4.1 Vulkan parity (open tasks §4.1): a sub-allocated range of a
+            // device-local slab; initial contents ride the staging ring into
+            // the next command buffer before any draw. Same discipline as the
+            // D3D12 backend (contract v1.7).
+            const std::uint64_t aligned =
+                (desc.sizeBytes + kArenaAllocAlign - 1) & ~(kArenaAllocAlign - 1);
+            const ArenaRange range = AllocArena(aligned);
+            if (range.slab < 0)
+                return FailHandle("CreateBuffer: device-local arena slab creation failed");
+            ArenaSlab& slab = arenaSlabs_[static_cast<size_t>(range.slab)];
+            BufferEntry entry;
+            entry.buffer = slab.buffer;
+            entry.memory = slab.memory;
+            entry.sizeBytes = desc.sizeBytes;
+            entry.slab = range.slab;
+            entry.slabOffset = range.offset;
+            entry.slabBytes = aligned;
+            if (desc.initialData) {
+                const std::uint64_t src = AllocStaging(desc.sizeBytes);
+                if (src == kTagInvalid)
+                    return FailHandle("CreateBuffer: staging ring exhausted (pending copies not "
+                                      "yet submitted or mid-encode overflow)");
+                std::memcpy(static_cast<std::uint8_t*>(stagingMapped_) + src, desc.initialData,
+                            static_cast<size_t>(desc.sizeBytes));
+                pendingCopies_.push_back({slab.buffer, range.offset, src, desc.sizeBytes});
+            }
+            return buffers_.Add(std::move(entry));
+        }
 
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         info.size = desc.sizeBytes;
@@ -492,7 +685,15 @@ public:
 
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
-        if (buffers_.Take(handle, entry)) Retire(entry);
+        if (!buffers_.Take(handle, entry)) return;
+        if (entry.slab >= 0) {
+            // Shared slab: free the range (tagged at the next Submit); never
+            // retire the slab buffer/memory other buffers are using.
+            ArenaSlab& slab = arenaSlabs_[static_cast<size_t>(entry.slab)];
+            slab.freeBlocks.push_back({entry.slabOffset, entry.slabBytes, 0});
+        } else {
+            Retire(entry);
+        }
     }
 
     void Destroy(TextureHandle handle) override {
@@ -526,6 +727,9 @@ public:
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         if (vkBeginCommandBuffer_(commandBuffers_[slot], &begin) != VK_SUCCESS)
             return FailHandle("vkBeginCommandBuffer failed");
+        // 4.1: batched staging copies ride this frame's command buffer, ahead
+        // of any draw.
+        RecordPendingCopies();
         encoderOpen_ = true;
         encoderSlot_ = slot;
         return CommandListHandle(Handle{1, 1});
@@ -636,7 +840,10 @@ public:
         (void)stride; // stride is fixed by the pipeline vertex-input state in v1
         const BufferEntry* entry = buffers_.Get(buffer);
         if (!entry) { lastError_ = "BindVertexBuffer: invalid buffer handle"; return; }
-        const VkDeviceSize offset = 0;
+        // 4.1: slab-backed buffers bind at their sub-allocation offset.
+        const VkDeviceSize offset = entry->slab >= 0
+                                        ? static_cast<VkDeviceSize>(entry->slabOffset)
+                                        : static_cast<VkDeviceSize>(0);
         vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_], 0, 1, &entry->buffer, &offset);
     }
 
@@ -644,7 +851,10 @@ public:
         if (!ValidCommandList(handle) || skipFrame_) return;
         const BufferEntry* entry = buffers_.Get(buffer);
         if (!entry) { lastError_ = "BindIndexBuffer: invalid buffer handle"; return; }
-        vkCmdBindIndexBuffer_(commandBuffers_[encoderSlot_], entry->buffer, 0, VK_INDEX_TYPE_UINT32);
+        const VkDeviceSize offset = entry->slab >= 0
+                                        ? static_cast<VkDeviceSize>(entry->slabOffset)
+                                        : static_cast<VkDeviceSize>(0);
+        vkCmdBindIndexBuffer_(commandBuffers_[encoderSlot_], entry->buffer, offset, VK_INDEX_TYPE_UINT32);
     }
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
@@ -686,8 +896,12 @@ public:
         const std::uint64_t fenceValue = ++submittedFrames_;
         if (skipFrame_) {
             // Honestly empty frame (swap chain recreated this cycle): nothing
-            // was recorded, so there is nothing to submit. Retirements tagged
-            // for this frame are complete the moment the next real frame is.
+            // was submitted, so the copies recorded into the reset command
+            // buffer were lost — re-queue them for the next real frame.
+            for (const PendingCopy& copy : recordedCopies_) pendingCopies_.push_back(copy);
+            recordedCopies_.clear();
+            // Retirements tagged for this frame are complete the moment the
+            // next real frame is.
             lastSubmitted_[encoderSlot_] = 0;
             skipFrame_ = false;
             return fenceValue;
@@ -707,6 +921,15 @@ public:
         }
 
         lastSubmitted_[encoderSlot_] = fenceValue;
+        // 4.1: staging spans recorded into this buffer and arena ranges freed
+        // since the last submit become reusable once this frame completes
+        // (consumed via the conservative CompletedValue() rule).
+        for (StagingSpan& span : stagingSpans_)
+            if (!span.tag) span.tag = fenceValue;
+        for (ArenaSlab& slab : arenaSlabs_)
+            for (ArenaSlab::Block& block : slab.freeBlocks)
+                if (!block.tag) block.tag = fenceValue;
+        recordedCopies_.clear();
         return fenceValue;
     }
 
@@ -917,6 +1140,12 @@ private:
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         std::uint64_t sizeBytes = 0;
+        // 4.1: device-local sub-allocated slab range (slab < 0 = dedicated,
+        // e.g. legacy HostVisible buffers). Destroy frees the range and never
+        // retires the shared slab buffer/memory.
+        int slab = -1;
+        std::uint64_t slabOffset = 0;
+        std::uint64_t slabBytes = 0;
     };
     struct TextureEntry {
         VkImage image = VK_NULL_HANDLE;
@@ -1141,6 +1370,7 @@ private:
         vkCmdPushConstants_ = DeviceProc<PFN_vkCmdPushConstants>("vkCmdPushConstants");
         vkCmdBindVertexBuffers_ = DeviceProc<PFN_vkCmdBindVertexBuffers>("vkCmdBindVertexBuffers");
         vkCmdBindIndexBuffer_ = DeviceProc<PFN_vkCmdBindIndexBuffer>("vkCmdBindIndexBuffer");
+        vkCmdCopyBuffer_ = DeviceProc<PFN_vkCmdCopyBuffer>("vkCmdCopyBuffer");
         vkCmdDrawIndexed_ = DeviceProc<PFN_vkCmdDrawIndexed>("vkCmdDrawIndexed");
         vkCmdPipelineBarrier_ = DeviceProc<PFN_vkCmdPipelineBarrier>("vkCmdPipelineBarrier");
         vkDeviceWaitIdle_ = DeviceProc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle");
@@ -1417,6 +1647,32 @@ private:
     bool skipFrame_ = false;
 
     SlotTable<BufferEntry> buffers_;
+    // 4.1 Vulkan parity (open tasks §4.1, contract v1.7): device-local
+    // sub-allocated slab + staging ring, mirroring the D3D12 design. Reuse
+    // tags ride submittedFrames_ / the conservative CompletedValue() rule —
+    // the same discipline SweepRetired already trusts for destruction.
+    static constexpr std::uint64_t kArenaSlabBytes = 64ull << 20; // 64 MiB
+    static constexpr std::uint64_t kArenaAllocAlign = 256;
+    static constexpr std::uint64_t kStagingBytes = 64ull << 20;   // 64 MiB
+    static constexpr std::uint64_t kTagInvalid = ~std::uint64_t{0};
+    struct ArenaSlab {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        std::uint64_t head = 0;
+        struct Block { std::uint64_t offset = 0, bytes = 0, tag = 0; }; // tag 0 = freed, not yet submitted
+        std::vector<Block> freeBlocks;
+    };
+    std::vector<ArenaSlab> arenaSlabs_;
+    VkBuffer stagingBuffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMemory_ = VK_NULL_HANDLE;
+    void* stagingMapped_ = nullptr;
+    std::uint64_t stagingHead_ = 0;
+    struct StagingSpan { std::uint64_t begin = 0, end = 0, tag = 0; }; // tag 0 = queued, not yet submitted
+    std::vector<StagingSpan> stagingSpans_;
+    struct PendingCopy { VkBuffer dst = VK_NULL_HANDLE; std::uint64_t dstOffset = 0, src = 0, bytes = 0; };
+    std::vector<PendingCopy> pendingCopies_;    // queued, not yet recorded
+    std::vector<PendingCopy> recordedCopies_;   // recorded into the open command buffer
+    PFN_vkCmdCopyBuffer vkCmdCopyBuffer_ = nullptr;
     SlotTable<TextureEntry> textures_;
     SlotTable<ShaderEntry> shaders_;
     SlotTable<PipelineEntry> pipelines_;
