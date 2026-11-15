@@ -127,6 +127,9 @@ public:
     }
     std::string_view ShaderLanguage() const noexcept override { return "glsl-es-100"; }
     std::string LastError() const override { return lastError_; }
+    bool SupportsBufferUpdates() const noexcept override { return false; }
+    bool SupportsInstanceStream() const noexcept override { return false; }
+    bool SupportsCompletionWait() const noexcept override { return true; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -146,6 +149,8 @@ public:
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
+        if (desc.persistentMap)
+            return FailHandle("CreateBuffer: WebGL1 does not support updateable buffers");
         BufferEntry entry;
         if (desc.initialData) {
             entry.data.assign(static_cast<const std::uint8_t*>(desc.initialData),
@@ -259,7 +264,7 @@ public:
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (buffers_.Take(handle, entry)) {
-            glFinish(); // binary-fence emulation, reported honestly by Minimal tier
+            glFinish(); // blocking completion drain; WebGL1 has no native fence
             glDeleteBuffers(1, &entry.buffer);
         }
     }
@@ -378,10 +383,16 @@ public:
         return ++submittedFrames_;
     }
     std::uint64_t Signal() override { return ++submittedFrames_; }
-    std::uint64_t CompletedValue() const override { return submittedFrames_; }
+    std::uint64_t CompletedValue() const override {
+        // WebGL1 has no native timeline query. Drain the context before
+        // reporting a submitted value as complete; never equate submit with GPU completion.
+        glFinish();
+        return submittedFrames_;
+    }
     bool WaitForValue(std::uint64_t fenceValue) override {
-        (void)fenceValue;
-        glFinish(); // binary-fence emulation, reported honestly by Minimal tier
+        if (fenceValue > submittedFrames_)
+            return FailText("WaitForValue: requested fence has not been submitted");
+        glFinish(); // blocking completion proof for the submitted context work
         return true;
     }
 

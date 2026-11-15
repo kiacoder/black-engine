@@ -63,6 +63,9 @@ int main() {
     }
 
     check(device->Api() == Api::Direct3D, "device reports its family");
+    check(!device->SupportsBufferUpdates(), "D3D9 rejects buffer updates");
+    check(!device->SupportsInstanceStream(), "D3D9 uses direct UP draws");
+    check(!device->SupportsCompletionWait(), "D3D9 emulated counter is not a GPU completion wait");
     check(device->BackendName() == "Direct3D 9", "device reports its backend name");
     check(device->ShaderLanguage() == "hlsl-d3d9", "D3D9 ingests its own HLSL dialect");
     check(!device->AdapterName().empty(), "adapter name is reported");
@@ -102,6 +105,16 @@ int main() {
         return d;
     }());
     check(indexBuffer.operator bool(), "index buffer created");
+    check(!device->SupportsBufferUpdates(), "D3D9 reports UpdateBuffer unsupported");
+    check(!device->SupportsInstanceStream(), "D3D9 reports instance stream unsupported");
+    check(!device->UpdateBuffer(vertexBuffer, 0, indices, sizeof(std::uint32_t)),
+          "D3D9 refuses UpdateBuffer explicitly");
+    BufferDesc unsupportedDynamic;
+    unsupportedDynamic.sizeBytes = sizeof(std::uint32_t) * 4;
+    unsupportedDynamic.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+    unsupportedDynamic.residency = MemoryResidency::HostVisible;
+    unsupportedDynamic.persistentMap = true;
+    check(!device->CreateBuffer(unsupportedDynamic), "D3D9 refuses persistentMap requests");
 
     TextureDesc depthDesc;
     depthDesc.width = surfaceW;
@@ -148,7 +161,9 @@ int main() {
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) { check(false, device->LastError().c_str()); break; }
         if (frame == 15 && !pixelCheckDone) {
-            check(device->WaitForValue(fence), "frame fence completes for readback");
+            check(!device->SupportsCompletionWait(), "D3D9 does not advertise a host completion wait");
+            check(device->CompletedValue() < fence, "D3D9 does not equate submission with completion");
+            check(!device->WaitForValue(fence), "D3D9 refuses to fake a GPU-completion fence");
             std::string report;
             const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH,
                                                               /*flipY=*/true, report);

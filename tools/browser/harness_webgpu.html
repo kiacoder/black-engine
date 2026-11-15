@@ -115,6 +115,10 @@
     }
     createBlackEngine({ canvas }).then(async m => {
       module = m;
+      // Expose the harness-owned instance to CDP. The verifier must not create
+      // a second module/device against this same canvas.
+      window.__be = m;
+      window.__beInitialized = false;
       if (!m._BE_WGPU_Startup) {
         verify.textContent = "BE_VERIFY: FAIL (WebGPU shim startup missing)";
         return;
@@ -122,6 +126,7 @@
       // Async adapter/device acquisition lives in the first-party shim
       // (navigator.gpu). Await it before initializing the engine.
       const startup = await m._BE_WGPU_Startup();
+      window.__beStartup = startup;
       if (startup !== "ready") {
         const reason = (m._BE_Status && m.UTF8ToString) ? m.UTF8ToString(m._BE_Status()) : "WebGPU startup failed";
         verify.textContent = "BE_VERIFY: FAIL (navigator.gpu unavailable: " + reason + ") — open in a WebGPU-capable Chrome/Edge";
@@ -135,6 +140,7 @@
         verify.textContent = "BE_VERIFY: FAIL (" + reason + ")";
         return;
       }
+      window.__beInitialized = true;
       requestAnimationFrame(frame);
     }).catch(err => { verify.textContent = "BE_VERIFY: FAIL (" + err + ")"; });
   };

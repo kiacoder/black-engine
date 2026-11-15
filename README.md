@@ -1,30 +1,49 @@
 # ⬛ Black Engine
 
-Black Engine is an open-source engine foundation for researching virtualized geometry (**Black-Mesh**) and dynamic global illumination (**Black-Horizon**); those systems are roadmap goals, not shipped features. Zero third-party runtime dependencies (Article Zero). Potato-first is a target, not a verified GTX 1650 performance claim. Learnable in an afternoon.
+Black Engine is an open-source, multi-backend engine foundation for researching **Black-Mesh** (the Nanite-equivalent virtualized-geometry crown system) and **Black-Horizon** (dynamic global illumination). These are strategic product goals, not shipped production systems. Article Zero: no third-party runtime code ships with the engine. Potato-first is a design target, not a verified GTX 1650 performance claim.
 
-- **Constitution:** [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md)
-- **Current status:** [docs/CURRENT_STATUS.md](docs/CURRENT_STATUS.md) · [open tasks and Phase B measurements](docs/BACKEND_OPEN_TASKS.md)
-- **Historical handoff:** [docs/HANDOFF-2026-11-13.md](docs/HANDOFF-2026-11-13.md) (dated continuation; not a live worktree report)
-- **Backend status:** Native D3D12, D3D11, D3D9, Vulkan, and OpenGL; browser/WASM WebGL 2, WebGL 1, and WebGPU. OpenGL ES remains unmigrated. See [RHI contract](docs/RHI_CONTRACT.md).
-- **Director:** Kiacoder · built by an AI fleet under one director
+## Project truth and current status
 
-## Build the foundation (Windows)
+- **Constitution and architecture:** [MASTER_PLAN.md](docs/MASTER_PLAN.md)
+- **Current implementation and verification snapshot:** [CURRENT_STATUS.md](docs/CURRENT_STATUS.md)
+- **Authoritative open-task and measurement ledger:** [BACKEND_OPEN_TASKS.md](docs/BACKEND_OPEN_TASKS.md)
+- **RHI contract:** [RHI_CONTRACT.md](docs/RHI_CONTRACT.md)
+- **Frame Graph contract:** [FRAME_GRAPH_CONTRACT.md](docs/FRAME_GRAPH_CONTRACT.md)
+- **Black-Mesh product vision and completion gates:** [BLACK_MESH_VISION.md](research/BLACK_MESH_VISION.md)
+- **Black-Mesh research index:** [research/README.md](research/README.md)
+- **Competitor intelligence:** [Unreal, Unity, and Godot engineering techniques](research/19-competitor-cheat-codes-unity-godot-unreal.md)
+- **Latest engineering handoff:** [2026-11-15 Wave 10 RHI hardening](docs/HANDOFF-2026-11-15-wave10-rhi.md)
+- **Wave 9 GPU hierarchy renderer baseline:** [Wave 9 handoff](docs/HANDOFF-2026-11-15-wave9.md)
+
+The current verified Black-Mesh renderer performs level-synchronous top-down hierarchy visibility propagation on D3D12 and Vulkan. Nodes are packed root-to-leaf and dispatched one depth at a time; a leaf pass consumes parent visibility and emits fixed-count indexed-indirect commands. Integration tests verify GPU command readback against CPU flat and hierarchy oracles, repeated frames, scene-transform rebuilds, and presented pixels. This avoids repeated per-leaf ancestor walks, but it is not yet a compacted visible frontier: every node in each level is dispatched, including nodes whose parent was rejected. Visible-ID compaction/count-buffer indirect, visibility-buffer rasterization and material resolve, HZB occlusion, continuous LOD, shared-child DAG deduplication, virtualized residency/streaming, general multi-material submission, production asset tooling, and GPU performance/VRAM proof remain open. See the vision and live ledger rather than treating a spike as product completion.
+
+The RHI has native implementations for D3D12, D3D11, D3D9, Vulkan, and OpenGL, plus browser/WASM WebGL 2, WebGL 1, and WebGPU paths. The complete compute/storage/fixed-count indexed-indirect path is implemented only on D3D12 and Vulkan. OpenGL ES remains unimplemented. See [CURRENT_STATUS](docs/CURRENT_STATUS.md) for backend-specific verification and limitations.
+
+## Build and test (Windows)
 
 Prerequisites: Visual Studio C++ build tools, Windows SDK, and CMake. From a Visual Studio Developer PowerShell:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Debug
+cmake --build build --config Debug --parallel
 ctest --test-dir build -C Debug --output-on-failure
-.\build\Debug\black_engine.exe
+
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-CPU-only CTest suites do not require a GPU. Native RHI suites create real devices and render through hidden windows; they require the corresponding drivers. Verification on 2026-11-14: **18 CTest tests registered, 17 enabled passed, 1 disabled (`rhi_vulkan_igpu`, documented Intel Vulkan driver crash) in both Debug and Release**. Check [CURRENT_STATUS](docs/CURRENT_STATUS.md) for the dated verification snapshot.
+CPU-only suites do not require a GPU. Native RHI and renderer integration suites create real devices and render through hidden windows; they require corresponding drivers. The 2026-11-15 verification snapshot records **29 registered tests, 28 enabled and passing, and one disabled Intel Vulkan-iGPU test** due to a documented driver crash. Re-run the commands above for the current machine; the live result belongs in [CURRENT_STATUS](docs/CURRENT_STATUS.md).
 
-The browser scene is built separately for **WebGL 2.0**, **WebGL 1.0**, and **WebGPU** with the scripts under `tools/browser/`. WebGPU uses a first-party C ABI and `--js-library` shim over `navigator.gpu`; the Dawn-derived emdawnwebgpu port is forbidden by Article Zero and is not used. Emscripten is build-time only; no third-party runtime code ships.
+Browser targets are built separately for WebGL 2.0, WebGL 1.0, and WebGPU using scripts under `tools/browser/`. WebGPU uses a first-party C ABI and JS-library shim over `navigator.gpu`; no third-party runtime is bundled. Emscripten is build-time only.
 
-The native demo runs the scene on supported native backends; select with `BLACK_ENGINE_BACKEND` (`vulkan`, `opengl`, `d3d11`, `d3d9`; default D3D12). The title bar reports backend, window size, presented FPS (0 when idle because rendering is dirty-gated), and per-process RAM/GPU diagnostics when counters are available. Press **I** to toggle inverted-Y look.
+## Benchmarks and evidence
 
-The native demo opens a window and draws instances of an indexed, vertex-colored cube through the selected backend. A CPU-side scene validates mesh data and provides generation-checked handles. M moves the left cube; N adds/removes a third cube. Live scene updates were visually verified in the dated handoff. The renderer caches GPU meshes by shared ownership identity, refreshes transforms separately from structural changes, and retires stale resources through each backend's lifetime policy. This remains a small prototype: no general scene graph, materials, non-indexed scene draw path, or asynchronous/batched staging-upload architecture is shipped. `BlackMath` provides row-major matrices with row-vector multiplication, right-handed view space, and D3D [0,1] perspective depth. The free-fly camera uses aspect-correct perspective and D32_FLOAT depth with LESS; W/A/S/D move horizontally, Space/Control vertically, right mouse looks, L switches raw/cursor compatibility, and T toggles look. Process diagnostics report RAM and, where Windows counters are available, process-filtered GPU utilization/dedicated memory. They are not GPU timestamps. The benchmark measures CPU wall time around render/update workloads; GPU execution time has not been measured. Current CPU optimization measurements and hardware limits are in [BACKEND_OPEN_TASKS](docs/BACKEND_OPEN_TASKS.md). GTX 1650 performance and broad vendor coverage remain unverified.
+Benchmark source and raw evidence live under [tools/benchmark](tools/benchmark/) and [docs/benchmarks](docs/benchmarks/). The final 2026-11-15 paired Release 20k direct-versus-Frame-Graph campaign reports native GPU timestamps as well as CPU timing. In that workload, Frame Graph GPU p50 was **7.5% higher on D3D12 and 3.1% higher on Vulkan**; CPU differences were small and within run-to-run noise. No frame-time speedup or VRAM-saving claim is made. Raw JSONL rows and methodology are documented in [the benchmark README](docs/benchmarks/README.md).
 
-> Black Series taxonomy: **BE** = Black Engine (this repo) · **BS** = Blackstream (studio) · **BK** = Blackout Kit
+GPU culling correctness is verified by comparing GPU-generated indirect commands with CPU flat and hierarchy oracles. The 20-visible/11-rejected cluster fixture is a correctness/workload observation, not a performance claim. Black-Mesh compute-only duration and end-to-end VRAM impact remain to be measured.
+
+## Demo
+
+Run `build\Debug\black_engine.exe` or `build\Release\black_engine.exe`. Select a native backend with `BLACK_ENGINE_BACKEND` (`d3d12` default, `vulkan`, `opengl`, `d3d11`, or `d3d9`). Browser demos use the scripts in `tools/browser/`.
+
+Black Engine is part of the Black Series: **BE** = Black Engine · **BS** = Blackstream · **BK** = Blackout Kit.

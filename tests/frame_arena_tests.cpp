@@ -1,0 +1,96 @@
+#include "frame_arena.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <limits>
+#include <type_traits>
+
+namespace {
+struct alignas(128) WideValue {
+    std::uint64_t words[16]{};
+};
+}
+
+int main() {
+    int failures = 0;
+    auto check = [&](bool condition, const char* message) {
+        if (!condition) {
+            std::cerr << "FAIL: " << message << '\n';
+            ++failures;
+        }
+    };
+
+    black::FrameArena arena(32);
+    check(arena.UsedBytes() == 0 && arena.CapacityBytes() == 32,
+          "initial capacity and offset are reported");
+    check(arena.AllocateBytes(0) == nullptr && arena.UsedBytes() == 0,
+          "zero-byte allocation returns null without consuming space");
+    check(arena.AllocateArray<std::uint32_t>(0) == nullptr && arena.UsedBytes() == 0,
+          "zero-count array returns null without consuming space");
+
+    auto* first = static_cast<std::uint8_t*>(arena.AllocateBytes(7, 1));
+    check(first != nullptr && reinterpret_cast<std::uintptr_t>(first) % alignof(std::uint8_t) == 0,
+          "one-byte alignment is accepted");
+    if (first) std::memset(first, 0x3a, 7);
+
+    auto* aligned = static_cast<std::uint8_t*>(arena.AllocateBytes(3, 16));
+    check(aligned != nullptr && reinterpret_cast<std::uintptr_t>(aligned) % 16 == 0,
+          "requested power-of-two alignment is honored");
+    if (aligned) std::memset(aligned, 0x5c, 3);
+
+    check(arena.AllocateBytes(1, 0) == nullptr, "zero alignment is rejected");
+    check(arena.AllocateBytes(1, 3) == nullptr, "non-power-of-two alignment is rejected");
+    const std::size_t usedBeforeOverflow = arena.UsedBytes();
+    check(arena.AllocateBytes((std::numeric_limits<std::size_t>::max)(), 64) == nullptr,
+          "overflow-sized allocation is rejected");
+    check(arena.UsedBytes() == usedBeforeOverflow, "rejected allocations preserve arena offset");
+    check(arena.AllocateArray<WideValue>((std::numeric_limits<std::size_t>::max)()) == nullptr,
+          "typed-array multiplication overflow is rejected");
+
+    auto* wide = arena.AllocateArray<WideValue>(2);
+    check(wide != nullptr && reinterpret_cast<std::uintptr_t>(wide) % alignof(WideValue) == 0,
+          "typed arrays honor over-64-byte element alignment");
+    if (wide) {
+        wide[0].words[0] = 0x12345678u;
+        wide[1].words[15] = 0xabcdefu;
+    }
+    check(arena.CapacityBytes() >= arena.UsedBytes(), "capacity grows to cover allocations");
+    check(first && first[0] == 0x3a && first[6] == 0x3a,
+          "growth preserves earlier allocations");
+    check(aligned && aligned[0] == 0x5c && aligned[2] == 0x5c,
+          "growth preserves later prior allocations");
+
+    const auto capacityBeforeReset = arena.CapacityBytes();
+    arena.Reset();
+    check(arena.UsedBytes() == 0 && arena.CapacityBytes() == capacityBeforeReset,
+          "reset clears offset and retains backing capacity");
+    auto* reused = arena.AllocateBytes(16, 64);
+    check(reused != nullptr && reinterpret_cast<std::uintptr_t>(reused) % 64 == 0,
+          "reset storage can be reused with default alignment");
+
+    // Deterministic large-size rejection: this must fail before attempting a
+    // huge allocation and leave the arena in a valid reusable state.
+    arena.Reset();
+    const std::size_t max = (std::numeric_limits<std::size_t>::max)();
+    check(arena.AllocateBytes(max - 63, 64) == nullptr,
+          "round-up overflow near SIZE_MAX is rejected");
+    check(arena.UsedBytes() == 0, "near-overflow rejection is transactional");
+
+    // A later block allocation must not invalidate pointers from earlier blocks.
+    black::FrameArena stableArena(32);
+    auto* retained = static_cast<std::uint8_t*>(stableArena.AllocateBytes(24, 8));
+    check(retained != nullptr, "first stable block allocation succeeds");
+    if (retained) retained[0] = 0x6d;
+    auto* forceNextBlock = static_cast<std::uint8_t*>(stableArena.AllocateBytes(64, 16));
+    check(forceNextBlock != nullptr && stableArena.CapacityBytes() > 32,
+          "oversized request allocates an additional stable block");
+    check(retained && retained[0] == 0x6d,
+          "adding another block preserves prior allocation pointers and data");
+
+    check(std::is_move_constructible_v<black::FrameArena>, "arena remains movable");
+    std::cout << (failures ? "FrameArena tests FAILED\n" : "FrameArena tests passed\n");
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

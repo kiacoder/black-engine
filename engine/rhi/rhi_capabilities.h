@@ -45,8 +45,9 @@ Tier TierForVersion(Api api, ApiVersion version);
 // Feature set implied by a tier. Normative in rhi_capabilities.cpp.
 FeatureSet TierFeatures(Tier tier);
 
-// Convenience: does this family at this version support a feature?
+// Convenience: does this family at this version support a contract feature?
 bool Supports(Api api, ApiVersion version, Feature feature);
+
 
 // Deployment priority of a family; 0 if unknown.
 std::uint8_t Priority(Api api);

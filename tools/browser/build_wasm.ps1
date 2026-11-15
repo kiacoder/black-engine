@@ -10,7 +10,8 @@ param(
 $ErrorActionPreference = "Stop"
 $root = "C:\Users\kiacoder\black-engine"
 $emcc = Join-Path $Emsdk "upstream\emscripten\em++.bat"
-if (-not (Test-Path $emcc)) { throw "emcc not found: $emcc" }
+if (-not (Test-Path $emcc)) { $emcc = Join-Path $Emsdk "upstream\emscripten\em++.exe" } # newer emsdk layout
+if (-not (Test-Path $emcc)) { throw "emcc not found under: $Emsdk" }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 
 $sources = @(
@@ -20,6 +21,7 @@ $sources = @(
     "engine\scene.cpp",
     "engine\geometry_validation.cpp",
     "engine\renderer.cpp",
+    "engine\frame_graph.cpp",
     "engine\rhi\rhi_capabilities.cpp",
     "engine\rhi\rhi_device.cpp",
     "engine\rhi\rhi_webgl.cpp"

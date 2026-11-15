@@ -1,0 +1,360 @@
+#include "frame_graph.h"
+#include "rhi/rhi_device.h"
+
+#include <algorithm>
+#include <queue>
+#include <utility>
+
+namespace black {
+namespace {
+
+bool Reads(FrameGraphUsage usage) noexcept {
+    return usage == FrameGraphUsage::ShaderRead ||
+           usage == FrameGraphUsage::StorageRead ||
+           usage == FrameGraphUsage::CopySource ||
+           usage == FrameGraphUsage::Present;
+}
+
+bool Writes(FrameGraphUsage usage) noexcept {
+    return usage == FrameGraphUsage::ColorAttachmentWrite ||
+           usage == FrameGraphUsage::DepthAttachmentWrite ||
+           usage == FrameGraphUsage::StorageWrite ||
+           usage == FrameGraphUsage::CopyDestination;
+}
+
+bool SupportsUsage(const rhi::TextureDesc& desc, FrameGraphUsage usage) noexcept {
+    const auto has = [&](rhi::TextureUsage flag) {
+        return (desc.usage & static_cast<std::uint16_t>(flag)) != 0;
+    };
+    switch (usage) {
+    case FrameGraphUsage::ColorAttachmentWrite: return has(rhi::TextureUsage::RenderTarget);
+    case FrameGraphUsage::DepthAttachmentWrite: return has(rhi::TextureUsage::DepthStencil);
+    case FrameGraphUsage::ShaderRead: return has(rhi::TextureUsage::Sampled);
+    case FrameGraphUsage::StorageRead:
+    case FrameGraphUsage::StorageWrite: return has(rhi::TextureUsage::Storage);
+    case FrameGraphUsage::CopySource: return has(rhi::TextureUsage::CopySource);
+    case FrameGraphUsage::CopyDestination: return has(rhi::TextureUsage::CopyDestination);
+    case FrameGraphUsage::Present: return true; // Swap-chain presentation is executor-owned.
+    }
+    return false;
+}
+
+bool Compatible(const rhi::TextureDesc& a, const rhi::TextureDesc& b) noexcept {
+    return a.width == b.width && a.height == b.height && a.format == b.format &&
+           a.usage == b.usage && a.residency == b.residency;
+}
+
+bool ValidDesc(const FrameGraphResourceDesc& desc) noexcept {
+    const bool validInitialUsage = Reads(desc.initialUsage) || Writes(desc.initialUsage);
+    return desc.texture.width != 0 && desc.texture.height != 0 &&
+           desc.texture.format != rhi::TextureFormat::Unknown && desc.texture.usage != 0 &&
+           (!desc.imported || (desc.hasInitialUsage && validInitialUsage &&
+                                  SupportsUsage(desc.texture, desc.initialUsage)));
+}
+
+} // namespace
+
+FrameGraphResource FrameGraph::CreateResource(std::string name, const FrameGraphResourceDesc& desc) {
+    if (name.empty() || !ValidDesc(desc)) return {};
+    for (const auto& resource : resources_) if (resource.name == name) return {};
+    const auto index = static_cast<std::uint32_t>(resources_.size());
+    resources_.push_back({std::move(name), desc});
+    return {index};
+}
+
+FrameGraphPass FrameGraph::AddPass(std::string name, std::vector<FrameGraphUse> uses,
+                                   std::vector<FrameGraphPass> dependsOn) {
+    if (name.empty()) return {};
+    for (const auto& pass : passes_) if (pass.name == name) return {};
+    const auto index = static_cast<std::uint32_t>(passes_.size());
+    passes_.push_back({std::move(name), std::move(uses), std::move(dependsOn)});
+    return {index};
+}
+
+bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
+    out = {};
+    error.clear();
+    const std::size_t passCount = passes_.size();
+    const std::size_t resourceCount = resources_.size();
+    if (passCount > UINT32_MAX || resourceCount > UINT32_MAX) {
+        error = "FrameGraph exceeds 32-bit handle capacity";
+        return false;
+    }
+
+    std::vector<std::vector<std::uint32_t>> edges(passCount);
+    std::vector<std::uint32_t> indegree(passCount, 0);
+    auto addEdge = [&](std::uint32_t from, std::uint32_t to) {
+        auto& list = edges[from];
+        if (std::find(list.begin(), list.end(), to) == list.end()) {
+            list.push_back(to);
+            ++indegree[to];
+        }
+    };
+
+    for (std::uint32_t p = 0; p < passCount; ++p) {
+        for (const auto dependency : passes_[p].dependsOn) {
+            if (!dependency || dependency.index >= passCount || dependency.index == p) {
+                error = "FrameGraph pass has an invalid/self dependency";
+                return false;
+            }
+            addEdge(dependency.index, p);
+        }
+    }
+
+    struct History {
+        std::uint32_t writer = UINT32_MAX;
+        std::vector<std::uint32_t> readers;
+        bool initialized = false;
+    };
+    std::vector<History> history(resourceCount);
+    for (std::uint32_t r = 0; r < resourceCount; ++r)
+        history[r].initialized = resources_[r].desc.imported;
+
+    // Hazards are inferred in declaration order. A read depends on the latest
+    // writer; a write depends on that writer and every reader since it.
+    for (std::uint32_t p = 0; p < passCount; ++p) {
+        const auto& pass = passes_[p];
+        for (std::size_t i = 0; i < pass.uses.size(); ++i) {
+            const auto& use = pass.uses[i];
+            if (!use.resource || use.resource.index >= resourceCount) {
+                error = "FrameGraph pass references an invalid resource";
+                return false;
+            }
+            for (std::size_t j = 0; j < i; ++j) {
+                if (pass.uses[j].resource == use.resource) {
+                    error = "FrameGraph pass declares the same resource more than once";
+                    return false;
+                }
+            }
+            if (!Reads(use.usage) && !Writes(use.usage)) {
+                error = "FrameGraph resource use has no read/write semantics";
+                return false;
+            }
+            if (!SupportsUsage(resources_[use.resource.index].desc.texture, use.usage)) {
+                error = "FrameGraph resource description does not support the declared usage";
+                return false;
+            }
+            History& h = history[use.resource.index];
+            if (Reads(use.usage) && !h.initialized) {
+                error = "FrameGraph reads a transient resource before its first write";
+                return false;
+            }
+            if (h.writer != UINT32_MAX) addEdge(h.writer, p);
+            if (Writes(use.usage)) {
+                for (const auto reader : h.readers) addEdge(reader, p);
+                h.readers.clear();
+                h.writer = p;
+                h.initialized = true;
+            } else {
+                h.readers.push_back(p);
+            }
+        }
+    }
+
+    // Stable Kahn sort: independent passes retain declaration order.
+    std::priority_queue<std::uint32_t, std::vector<std::uint32_t>, std::greater<>> ready;
+    for (std::uint32_t p = 0; p < passCount; ++p)
+        if (indegree[p] == 0) ready.push(p);
+    std::vector<std::uint32_t> order;
+    order.reserve(passCount);
+    while (!ready.empty()) {
+        const auto p = ready.top();
+        ready.pop();
+        order.push_back(p);
+        for (const auto next : edges[p])
+            if (--indegree[next] == 0) ready.push(next);
+    }
+    if (order.size() != passCount) {
+        error = "FrameGraph contains a dependency cycle";
+        return false;
+    }
+
+    std::vector<std::uint32_t> position(passCount);
+    out.executionOrder.reserve(passCount);
+    for (std::uint32_t i = 0; i < order.size(); ++i) {
+        position[order[i]] = i;
+        out.executionOrder.push_back({order[i]});
+    }
+
+    out.resources.resize(resourceCount);
+    for (std::uint32_t r = 0; r < resourceCount; ++r)
+        out.resources[r].imported = resources_[r].desc.imported;
+    for (std::uint32_t p = 0; p < passCount; ++p) {
+        const auto at = position[p];
+        for (const auto& use : passes_[p].uses) {
+            auto& plan = out.resources[use.resource.index];
+            if (plan.firstUse == UINT32_MAX || at < plan.firstUse) plan.firstUse = at;
+            if (plan.lastUse == UINT32_MAX || at > plan.lastUse) plan.lastUse = at;
+        }
+    }
+
+    // Greedy interval coloring. Only exactly compatible transient textures
+    // alias; inclusive lifetimes that touch the same pass overlap.
+    struct Slot { rhi::TextureDesc desc; std::uint32_t lastUse; std::uint32_t lastResource; };
+    std::vector<std::uint32_t> candidates;
+    for (std::uint32_t r = 0; r < resourceCount; ++r) {
+        const auto& plan = out.resources[r];
+        if (resources_[r].desc.imported || !resources_[r].desc.transient ||
+            plan.firstUse == UINT32_MAX) continue;
+        candidates.push_back(r);
+    }
+    std::stable_sort(candidates.begin(), candidates.end(), [&](auto a, auto b) {
+        return out.resources[a].firstUse < out.resources[b].firstUse;
+    });
+
+    std::vector<Slot> slots;
+    std::vector<FrameGraphBarrier> aliasBarriers;
+    for (const auto r : candidates) {
+        auto& plan = out.resources[r];
+        std::uint32_t chosen = UINT32_MAX;
+        for (std::uint32_t s = 0; s < slots.size(); ++s) {
+            if (slots[s].lastUse < plan.firstUse &&
+                Compatible(slots[s].desc, resources_[r].desc.texture)) {
+                chosen = s;
+                break;
+            }
+        }
+        if (chosen == UINT32_MAX) {
+            chosen = static_cast<std::uint32_t>(slots.size());
+            slots.push_back({resources_[r].desc.texture, plan.lastUse, r});
+        } else {
+            const auto previous = slots[chosen].lastResource;
+            const auto firstPass = out.executionOrder[plan.firstUse];
+            aliasBarriers.push_back({{r}, firstPass, FrameGraphUsage::Present,
+                                     FrameGraphUsage::Present, false, true, {previous}});
+            slots[chosen].lastUse = plan.lastUse;
+            slots[chosen].lastResource = r;
+        }
+        plan.aliasSlot = chosen;
+    }
+    out.transientAllocationCount = static_cast<std::uint32_t>(slots.size());
+
+    std::vector<FrameGraphUsage> previousUsage(resourceCount, FrameGraphUsage::Present);
+    std::vector<bool> seen(resourceCount, false);
+    for (std::uint32_t r = 0; r < resourceCount; ++r) {
+        if (!resources_[r].desc.imported) continue;
+        seen[r] = true;
+        previousUsage[r] = resources_[r].desc.initialUsage;
+    }
+    for (std::uint32_t at = 0; at < order.size(); ++at) {
+        const auto p = order[at];
+        for (const auto& use : passes_[p].uses) {
+            const auto r = use.resource.index;
+            if (!seen[r] || previousUsage[r] != use.usage ||
+                (seen[r] && (Writes(previousUsage[r]) || Writes(use.usage)))) {
+                out.barriers.push_back({use.resource, {p}, previousUsage[r], use.usage,
+                                        !seen[r], false, {}});
+            }
+            seen[r] = true;
+            previousUsage[r] = use.usage;
+        }
+    }
+    out.barriers.insert(out.barriers.end(), aliasBarriers.begin(), aliasBarriers.end());
+    std::stable_sort(out.barriers.begin(), out.barriers.end(), [&](const auto& a, const auto& b) {
+        const auto aPosition = position[a.beforePass.index];
+        const auto bPosition = position[b.beforePass.index];
+        if (aPosition != bPosition) return aPosition < bPosition;
+        return a.aliasing && !b.aliasing;
+    });
+    return true;
+}
+
+bool ValidateFrameGraphResourceBindings(
+    const CompiledFrameGraph& graph,
+    const std::vector<rhi::TextureHandle>& resources,
+    std::string& error) {
+    error.clear();
+    if (resources.size() != graph.resources.size()) {
+        error = "FrameGraphExecution: resource handle table size does not match compiled graph";
+        return false;
+    }
+    for (std::size_t i = 0; i < graph.resources.size(); ++i) {
+        const FrameGraphResourcePlan& plan = graph.resources[i];
+        if (plan.firstUse == UINT32_MAX) continue; // unused resources need no runtime binding
+        if (!resources[i] && !plan.imported) {
+            error = "FrameGraphExecution: used engine-owned resource " + std::to_string(i) +
+                    " has no runtime texture handle";
+            return false;
+        }
+    }
+    error.clear();
+    return true;
+}
+
+FrameGraphExecution::FrameGraphExecution(
+    rhi::IDevice& device, rhi::CommandListHandle command,
+    const CompiledFrameGraph& graph, std::vector<rhi::TextureHandle> resources)
+    : device_(&device), command_(command), graph_(&graph), resources_(std::move(resources)) {}
+
+bool FrameGraphExecution::BeginPass(FrameGraphPass pass, std::string& error) {
+    error.clear();
+    if (!device_ || !graph_ || !command_ || activePass_ ||
+        nextPass_ >= graph_->executionOrder.size() ||
+        graph_->executionOrder[nextPass_] != pass) {
+        error = "FrameGraphExecution: pass is invalid, nested, or out of compiled order";
+        return false;
+    }
+    if (!ValidateFrameGraphResourceBindings(*graph_, resources_, error)) return false;
+    const auto textureFor = [&](FrameGraphResource resource) -> rhi::TextureHandle {
+        return resource && resource.index < resources_.size() ? resources_[resource.index]
+                                                               : rhi::TextureHandle{};
+    };
+    const auto stateFor = [](FrameGraphUsage usage) {
+        switch (usage) {
+        case FrameGraphUsage::ColorAttachmentWrite: return rhi::TextureState::ColorAttachment;
+        case FrameGraphUsage::DepthAttachmentWrite: return rhi::TextureState::DepthAttachment;
+        case FrameGraphUsage::ShaderRead: return rhi::TextureState::ShaderRead;
+        case FrameGraphUsage::StorageRead:
+        case FrameGraphUsage::StorageWrite: return rhi::TextureState::Storage;
+        case FrameGraphUsage::CopySource: return rhi::TextureState::CopySource;
+        case FrameGraphUsage::CopyDestination: return rhi::TextureState::CopyDestination;
+        case FrameGraphUsage::Present: return rhi::TextureState::Present;
+        }
+        return rhi::TextureState::Undefined;
+    };
+    for (const FrameGraphBarrier& barrier : graph_->barriers) {
+        if (barrier.beforePass != pass) continue;
+        const rhi::TextureHandle target = textureFor(barrier.resource);
+        if (barrier.aliasing) {
+            const rhi::TextureHandle previous = textureFor(barrier.previousOccupant);
+            if (!target || !previous || !device_->AliasingBarrier(command_, previous, target)) {
+                error = "FrameGraphExecution: native alias barrier failed: " + device_->LastError();
+                return false;
+            }
+        } else if (target && !device_->TransitionTexture(command_, target, stateFor(barrier.after))) {
+            error = "FrameGraphExecution: native resource transition failed: " + device_->LastError();
+            return false;
+        }
+        // A null binding denotes an imported API-owned resource (e.g. the
+        // swap-chain image); its transition remains owned by the backend.
+    }
+    activePass_ = pass;
+    return true;
+}
+
+bool FrameGraphExecution::EndPass(FrameGraphPass pass, std::string& error) {
+    error.clear();
+    if (!activePass_ || activePass_ != pass) {
+        error = "FrameGraphExecution: ending a pass that is not active";
+        return false;
+    }
+    activePass_ = {};
+    ++nextPass_;
+    return true;
+}
+
+bool FrameGraphExecution::Complete(std::string& error) const {
+    error.clear();
+    if (activePass_ || !graph_ || nextPass_ != graph_->executionOrder.size()) {
+        error = "FrameGraphExecution: not every compiled pass was executed";
+        return false;
+    }
+    return true;
+}
+
+void FrameGraph::Clear() noexcept {
+    resources_.clear();
+    passes_.clear();
+}
+
+} // namespace black

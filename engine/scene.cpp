@@ -53,6 +53,14 @@ void Scene::ConsumeDirtyTransforms(std::vector<std::uint32_t>& outIndices) {
     dirtyIndices_.clear();
 }
 
+void Scene::GetDirtyTransforms(std::vector<std::uint32_t>& outIndices) const {
+    outIndices.clear();
+    outIndices.reserve(dirtyIndices_.size());
+    for (const std::uint32_t idx : dirtyIndices_) {
+        if (idx < occupied_.size() && occupied_[idx]) outIndices.push_back(idx);
+    }
+}
+
 void Scene::ClearDirtyTransforms() noexcept {
     for (const std::uint32_t idx : dirtyIndices_) {
         const std::size_t wordIndex = idx >> 6;

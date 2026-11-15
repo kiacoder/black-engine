@@ -4,6 +4,7 @@
 #include "scene.h"
 
 #include <cstdint>
+#include <cstddef>
 #include <memory>
 #include <string>
 
@@ -20,6 +21,32 @@ struct RendererDiagnostics {
     std::string backendName;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::uint64_t frameSerial = 0;
+    std::uint32_t directDrawCalls = 0;
+    std::uint32_t instancedDrawCalls = 0;
+    std::uint64_t instancesSubmitted = 0;
+    std::uint64_t bufferUpdateBytes = 0;
+    std::uint32_t sceneReconciliations = 0;
+    std::uint32_t transformRefreshes = 0;
+    std::size_t frameArenaUsedBytes = 0;
+    std::size_t frameArenaCapacityBytes = 0;
+    std::size_t frameArenaHighWaterBytes = 0;
+    std::uint64_t transientTextureBytes = 0;
+    std::uint64_t transientTexturePerSlotBytes = 0;
+    std::uint64_t transientTextureAlignmentBytes = 0;
+    std::uint32_t transientTextureSlots = 0;
+    std::uint64_t gpuTimeNanoseconds = 0;
+    std::uint64_t gpuTimestampSerial = 0;
+    std::uint64_t lastSubmittedSerial = 0;
+    std::array<rhi::GpuTimestampResult, 4> gpuTimestampResults{};
+    std::uint32_t gpuTimestampCount = 0;
+    bool gpuTimingAvailable = false;
+    bool frameGraphEnabled = false;
+    bool gpuCullingEnabled = false;
+    bool gpuCullingOracleValidated = false;
+    std::uint32_t gpuCullingClusterCount = 0;
+    std::uint32_t gpuCullingVisibleClusters = 0;
+    std::uint32_t gpuIndirectDrawCalls = 0;
 };
 
 // Owns all GPU state (D3D12 device, swap chain, command queue, fences,

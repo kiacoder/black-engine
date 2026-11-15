@@ -36,11 +36,13 @@ namespace {
 struct FrameSample {
     double cpuFrameMs;   // wall time around Render(scene)
     double totalFrameMs; // scene update + render
+    double gpuFrameMs = 0.0;
     double gpuPercent = 0.0;
     double vramMiB = 0.0;
     double ramPrivateMiB = 0.0;
     double ramWorkingSetMiB = 0.0;
     bool gpuCountersAvailable = false;
+    bool gpuTimingAvailable = false;
 };
 
 std::uint64_t ProcessCpu100ns() {
@@ -381,7 +383,13 @@ int main() {
     // Measured run: CPU wall time around the render call, GPU/RAM sampled
     // once per second (the PDH contract).
     std::vector<FrameSample> samples;
+    std::vector<black::rhi::GpuTimestampResult> gpuTimestampResults;
+    std::vector<double> gpuFrameTimes;
     samples.reserve(static_cast<std::size_t>(measuredFrames));
+    gpuTimestampResults.reserve(static_cast<std::size_t>(measuredFrames) + 8);
+    gpuFrameTimes.reserve(static_cast<std::size_t>(measuredFrames));
+    const std::uint64_t warmupEndSerial = renderer.Diagnostics().lastSubmittedSerial;
+    bool gpuTimingAvailable = false;
     const auto runStart = std::chrono::steady_clock::now();
     auto lastSample = runStart;
     for (int frame = 0; frame < measuredFrames; ++frame) {
@@ -443,6 +451,12 @@ int main() {
         FrameSample sample;
         sample.cpuFrameMs = std::chrono::duration<double, std::milli>(end - start).count();
         sample.totalFrameMs = std::chrono::duration<double, std::milli>(end - frameStart).count();
+        const auto frameDiagnostics = renderer.Diagnostics();
+        sample.gpuTimingAvailable = frameDiagnostics.gpuTimingAvailable;
+        sample.gpuFrameMs = static_cast<double>(frameDiagnostics.gpuTimeNanoseconds) / 1000000.0;
+        gpuTimingAvailable = gpuTimingAvailable || frameDiagnostics.gpuTimingAvailable;
+        for (std::uint32_t gpuIndex = 0; gpuIndex < frameDiagnostics.gpuTimestampCount; ++gpuIndex)
+            gpuTimestampResults.push_back(frameDiagnostics.gpuTimestampResults[gpuIndex]);
         sample.ramPrivateMiB = samples.empty()
             ? static_cast<double>(processBefore.ramPrivateBytes) / 1048576.0
             : samples.back().ramPrivateMiB;
@@ -476,6 +490,40 @@ int main() {
     }
     const auto runEnd = std::chrono::steady_clock::now();
     const double wallSeconds = std::chrono::duration<double>(runEnd - runStart).count();
+    // Snapshot measured-frame counters before the two drain frames below.
+    const auto rendererDiagnostics = renderer.Diagnostics();
+    const std::uint64_t measuredEndSerial = rendererDiagnostics.lastSubmittedSerial;
+    // Two extra frames force both in-flight slots to complete. They are outside
+    // the CPU timing window and their timestamps are excluded by the serial
+    // boundary, but ensure final measured frames enter the GPU sample set.
+    for (int drain = 0; drain < 2 && gpuTimingAvailable; ++drain) {
+        if (!renderer.Render(scene)) {
+            std::fprintf(stderr, "GPU timestamp drain failed: %s\\n", renderer.LastError().c_str());
+            return 2;
+        }
+        const auto drainDiagnostics = renderer.Diagnostics();
+        for (std::uint32_t i = 0; i < drainDiagnostics.gpuTimestampCount; ++i)
+            gpuTimestampResults.push_back(drainDiagnostics.gpuTimestampResults[i]);
+    }
+    if (gpuTimingAvailable) {
+        std::sort(gpuTimestampResults.begin(), gpuTimestampResults.end(),
+            [](const auto& a, const auto& b) { return a.submissionSerial < b.submissionSerial; });
+        gpuTimestampResults.erase(std::remove_if(gpuTimestampResults.begin(), gpuTimestampResults.end(),
+            [&](const auto& result) {
+                return result.submissionSerial <= warmupEndSerial ||
+                       result.submissionSerial > measuredEndSerial;
+            }), gpuTimestampResults.end());
+        gpuTimestampResults.erase(std::unique(gpuTimestampResults.begin(), gpuTimestampResults.end(),
+            [](const auto& a, const auto& b) { return a.submissionSerial == b.submissionSerial; }),
+            gpuTimestampResults.end());
+        for (const auto& result : gpuTimestampResults)
+            gpuFrameTimes.push_back(static_cast<double>(result.durationNanoseconds) / 1000000.0);
+    }
+    if (gpuTimingAvailable && gpuFrameTimes.size() != static_cast<std::size_t>(measuredFrames)) {
+        std::fprintf(stderr, "GPU timestamp sample mismatch: expected %d measured frames, collected %zu\\n",
+                     measuredFrames, gpuFrameTimes.size());
+        return 3;
+    }
     const auto processAfter = black::QueryProcessDiagnostics();
     const std::uint64_t cpuAfter100ns = ProcessCpu100ns();
     const double cpuCoresUsed = wallSeconds > 0.0
@@ -502,6 +550,9 @@ int main() {
     const double totalP50 = Percentile(totalFrameTimes, 0.50);
     const double totalP95 = Percentile(totalFrameTimes, 0.95);
     const double totalP99 = Percentile(totalFrameTimes, 0.99);
+    const double gpuTimeP50 = Percentile(gpuFrameTimes, 0.50);
+    const double gpuTimeP95 = Percentile(gpuFrameTimes, 0.95);
+    const double gpuTimeP99 = Percentile(gpuFrameTimes, 0.99);
     const double gpuPercentAvg = gpuSamples
         ? gpuPercentSum / static_cast<double>(gpuSamples) : 0.0;
     const double privateMiB = static_cast<double>(processAfter.ramPrivateBytes) / 1048576.0;
@@ -530,6 +581,16 @@ int main() {
                 "\"dxgiVramBudgetMiB\":%.1f,\"dxgiVramUsageMiB\":%.1f,\"vramPressureWarning\":%s,"
                 "\"ramPrivateMiB\":%.1f,\"ramPrivateDeltaMiB\":%.1f,\"ramPrivatePeakMiB\":%.1f,"
                 "\"ramWorkingSetMiB\":%.1f,\"ramWorkingSetDeltaMiB\":%.1f,\"ramWorkingSetPeakMiB\":%.1f,"
+                "\"rendererFrameSerial\":%llu,\"lastFrameDirectDrawCalls\":%u,"
+                "\"lastFrameInstancedDrawCalls\":%u,\"lastFrameInstancesSubmitted\":%llu,"
+                "\"lastFrameBufferUpdateBytes\":%llu,\"totalSceneReconciliations\":%u,"
+                "\"totalTransformRefreshes\":%u,\"lastFrameArenaUsedBytes\":%llu,"
+                "\"frameArenaCapacityBytes\":%llu,\"frameArenaHighWaterBytes\":%llu,"
+                "\"transientTextureSlots\":%u,\"transientTexturePerSlotBytes\":%llu,"
+                "\"transientTextureBytes\":%llu,\"transientTextureAlignmentBytes\":%llu,"
+                "\"gpuTimestampAvailable\":%s,\"gpuTimestampSamples\":%zu,"
+                "\"gpuFrameMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
+                "\"frameGraphEnabled\":%s,"
                 "\"timestamp\":\"%s\"}\n",
                 backendName, gpuHint ? gpuHint : "", adapter.c_str(), surfaceW, surfaceH,
                 workload.c_str(), instances, label, warmupFrames, samples.size(), coldInitMs, binaryMiB,
@@ -541,6 +602,22 @@ int main() {
                 static_cast<double>(processAfter.dxgiVramUsageBytes) / 1048576.0,
                 processAfter.vramPressureWarning ? "true" : "false",
                 privateMiB, privateDeltaMiB, privatePeakMiB,
-                workingSetMiB, workingSetDeltaMiB, workingSetPeakMiB, timestamp);
+                workingSetMiB, workingSetDeltaMiB, workingSetPeakMiB,
+                static_cast<unsigned long long>(rendererDiagnostics.frameSerial),
+                rendererDiagnostics.directDrawCalls, rendererDiagnostics.instancedDrawCalls,
+                static_cast<unsigned long long>(rendererDiagnostics.instancesSubmitted),
+                static_cast<unsigned long long>(rendererDiagnostics.bufferUpdateBytes),
+                rendererDiagnostics.sceneReconciliations, rendererDiagnostics.transformRefreshes,
+                static_cast<unsigned long long>(rendererDiagnostics.frameArenaUsedBytes),
+                static_cast<unsigned long long>(rendererDiagnostics.frameArenaCapacityBytes),
+                static_cast<unsigned long long>(rendererDiagnostics.frameArenaHighWaterBytes),
+                rendererDiagnostics.transientTextureSlots,
+                static_cast<unsigned long long>(rendererDiagnostics.transientTexturePerSlotBytes),
+                static_cast<unsigned long long>(rendererDiagnostics.transientTextureBytes),
+                static_cast<unsigned long long>(rendererDiagnostics.transientTextureAlignmentBytes),
+                gpuTimingAvailable ? "true" : "false", gpuFrameTimes.size(),
+                gpuTimeP50, gpuTimeP95, gpuTimeP99,
+                rendererDiagnostics.frameGraphEnabled ? "true" : "false",
+                timestamp);
     return 0;
 }

@@ -16,6 +16,7 @@
 // chain, two frames in flight, one command encoder.
 
 #include "rhi_vulkan.h"
+#include "../shaders/black_mesh_topdown_sources.h"
 
 #ifndef VK_USE_PLATFORM_WIN32_KHR
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -49,6 +50,7 @@ static constexpr VkStructureType kVkStructureTypeWin32SurfaceCreateInfoKHR =
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -82,16 +84,77 @@ void main() {
     outColor = vec4(fragColor, 1.0);
 }
 )";
+constexpr char kCanonicalCompute[] = R"(#version 450
+// Black-Mesh: conservative GPU hierarchy + leaf frustum culling.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+struct ClusterCullInput { vec4 boundsMin; vec4 boundsMax; uvec4 draw; };
+struct HierarchyNodeInput { vec4 boundsMin; vec4 boundsMax; uvec4 meta; };
+struct DrawIndexedArgs {
+    uint indexCountPerInstance; uint instanceCount; uint firstIndex;
+    int vertexOffset; uint firstInstance;
+};
+layout(std430, set = 0, binding = 0) readonly buffer Clusters { ClusterCullInput clusters[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 2) writeonly buffer Arguments { DrawIndexedArgs args[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Params { uint counts[2]; };
+layout(std430, set = 0, binding = 4) readonly buffer Hierarchy { HierarchyNodeInput nodes[]; };
+bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
+    for (uint p = 0; p < 6; ++p) {
+        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(planes[p].xyz, vec3(0.0)));
+        if (dot(planes[p].xyz, positive) + planes[p].w < 0.0) return false;
+    }
+    return true;
+}
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= counts[0]) return;
+    ClusterCullInput cluster = clusters[id];
+    bool visible = true;
+    uint parent = cluster.draw.w;
+    uint visited = 0;
+    while (parent != 0xffffffffu && visited < counts[1]) {
+        uint safeParent = parent < counts[1] ? parent : 0u;
+        if (parent >= counts[1]) { visible = false; break; }
+        HierarchyNodeInput node = nodes[safeParent];
+        if (!intersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) {
+            visible = false;
+            break;
+        }
+        parent = node.meta.x;
+        ++visited;
+    }
+    if (parent != 0xffffffffu && visited >= counts[1]) visible = false;
+    if (visible) visible = intersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz);
+    args[id].indexCountPerInstance = visible ? cluster.draw.x : 0u;
+    args[id].instanceCount = visible ? 1u : 0u;
+    args[id].firstIndex = cluster.draw.y;
+    args[id].vertexOffset = int(cluster.draw.z);
+    args[id].firstInstance = 0u;
+})";
 
-// Build-time-compiled SPIR-V (engine/shaders/*.vert|frag -> glslc -mfmt=c).
+// Build-time-compiled SPIR-V (engine/shaders/*.vert|frag|comp -> compiler-generated uint arrays).
 static const std::uint32_t kDemoVertSpirv[] =
 #include "generated/demo_vert.h"
 ;
 static const std::uint32_t kDemoFragSpirv[] =
 #include "generated/demo_frag.h"
 ;
+static const std::uint32_t kBlackMeshCullSpirv[] =
+#include "generated/black_mesh_cull_comp.h"
+;
+
+static const std::uint32_t kBlackMeshHierarchyCullSpirv[] =
+#include "generated/black_mesh_hierarchy_cull_comp.h"
+;
+static const std::uint32_t kBlackMeshLeafCullSpirv[] =
+#include "generated/black_mesh_leaf_cull_comp.h"
+;
 
 constexpr std::uint32_t kFramesInFlight = 2;
+// Each BindComputePipeline starts an immutable descriptor snapshot for one
+// dispatch sequence. Reserve a bounded per-frame set ring; reuse only after
+// the owning frame slot's fence has completed.
+constexpr std::uint32_t kMaxComputeDispatchesPerFrame = 256;
 
 // ---------------------------------------------------------------------------
 // Generation-checked slot storage. Index 0 is reserved as the null handle.
@@ -153,6 +216,8 @@ struct GpuObject {
     VkShaderModule shaderModule = VK_NULL_HANDLE;
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
 };
 
 struct BufferEntry {
@@ -190,6 +255,9 @@ public:
             SweepRetired(UINT64_MAX);
             for (auto& object : liveObjects_) ReleaseObject(object);
         }
+        if (timestampQueryPool_ && vkDestroyQueryPool_)
+            vkDestroyQueryPool_(device_, timestampQueryPool_, nullptr);
+        timestampQueryPool_ = VK_NULL_HANDLE;
         if (pipelineCache_ && vkDestroyPipelineCache_) {
             vkDestroyPipelineCache_(device_, pipelineCache_, nullptr);
             pipelineCache_ = VK_NULL_HANDLE;
@@ -203,6 +271,9 @@ public:
         if (stagingMapped_ && stagingMemory_) vkUnmapMemory_(device_, stagingMemory_);
         if (stagingBuffer_) vkDestroyBuffer_(device_, stagingBuffer_, nullptr);
         if (stagingMemory_) vkFreeMemory_(device_, stagingMemory_, nullptr);
+        for (const SignalFence& signal : signalFences_)
+            if (signal.fence) vkDestroyFence_(device_, signal.fence, nullptr);
+        signalFences_.clear();
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             if (renderDone_[i]) vkDestroySemaphore_(device_, renderDone_[i], nullptr);
             if (imageAvailable_[i]) vkDestroySemaphore_(device_, imageAvailable_[i], nullptr);
@@ -222,6 +293,7 @@ public:
         if (!CreateLogicalDevice()) return false;
         LoadPipelineCacheFromDisk();
         if (!CreateFrameResources()) return false;
+        if (!CreateTimestampQueries()) lastError_ += " | note: Vulkan timestamp queries unavailable";
         if (!CreateStagingRing()) return false;
         initialized_ = true;
         return true;
@@ -234,6 +306,57 @@ public:
     std::string AdapterName() const override { return adapterName_; }
     std::string_view ShaderLanguage() const noexcept override { return "glsl"; }
     std::string LastError() const override { return lastError_; }
+    bool SupportsBufferUpdates() const noexcept override { return true; }
+    bool SupportsInstanceStream() const noexcept override { return true; }
+    bool SupportsCompletionWait() const noexcept override { return true; }
+    bool SupportsGpuTimestamps() const noexcept override {
+        return timestampQueryPool_ != VK_NULL_HANDLE && timestampPeriodNs_ > 0.0f &&
+               timestampValidBits_ != 0 && vkCmdWriteTimestamp_ && vkGetQueryPoolResults_;
+    }
+    bool BeginGpuTimestamp(CommandListHandle handle) override {
+        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) || timestampRecording_)
+            return FailText("BeginGpuTimestamp: timestamp queries unavailable or command list invalid");
+        timestampSlot_ = encoderSlot_;
+        const std::uint32_t first = timestampSlot_ * 2;
+        vkCmdResetQueryPool_(commandBuffers_[encoderSlot_], timestampQueryPool_, first, 2);
+        vkCmdWriteTimestamp_(commandBuffers_[encoderSlot_], VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                             timestampQueryPool_, first);
+        timestampRecording_ = true;
+        timestampRecorded_[timestampSlot_] = false;
+        return true;
+    }
+    bool EndGpuTimestamp(CommandListHandle handle) override {
+        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) || !timestampRecording_)
+            return FailText("EndGpuTimestamp: no active timestamp pair");
+        if (!skipFrame_) {
+            vkCmdWriteTimestamp_(commandBuffers_[encoderSlot_], VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                                 timestampQueryPool_, timestampSlot_ * 2 + 1);
+            timestampRecorded_[timestampSlot_] = true;
+        }
+        timestampRecording_ = false;
+        return true;
+    }
+    std::uint64_t LastGpuTimeNanoseconds() const noexcept override {
+        HarvestGpuTimestamps();
+        return lastGpuTimeNanoseconds_;
+    }
+    std::uint64_t LastGpuTimestampSerial() const noexcept override {
+        HarvestGpuTimestamps();
+        return lastGpuTimestampSerial_;
+    }
+    std::uint64_t LastSubmittedSerial() const noexcept override {
+        return submittedFrames_;
+    }
+    std::size_t CollectGpuTimestamps(GpuTimestampResult* out, std::size_t capacity) override {
+        if (!out || !capacity) return 0;
+        HarvestGpuTimestamps();
+        const std::size_t count = std::min(capacity, timestampResultCount_);
+        for (std::size_t i = 0; i < count; ++i)
+            out[i] = timestampResults_[(timestampResultHead_ + i) % kTimestampResultCapacity];
+        timestampResultHead_ = (timestampResultHead_ + count) % kTimestampResultCapacity;
+        timestampResultCount_ -= count;
+        return count;
+    }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -337,7 +460,8 @@ public:
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         info.size = kArenaSlabBytes;
         info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-                     VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                     VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VkBuffer buffer = VK_NULL_HANDLE;
         if (vkCreateBuffer_(device_, &info, nullptr, &buffer) != VK_SUCCESS) return {};
@@ -381,7 +505,9 @@ public:
         }
         VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+        barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT |
+                               VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                               VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.size = VK_WHOLE_SIZE;
@@ -389,7 +515,8 @@ public:
             barrier.buffer = slab;
             vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_],
                                   VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                  VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0,
+                                  VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                      VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0,
                                   0, nullptr, 1, &barrier, 0, nullptr);
         }
     }
@@ -399,8 +526,22 @@ public:
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes) return FailHandle("CreateBuffer: zero size");
         if (!desc.usage) return FailHandle("CreateBuffer: no usage");
+        if (desc.sizeBytes > static_cast<std::uint64_t>((std::numeric_limits<size_t>::max)()))
+            return FailHandle("CreateBuffer: size exceeds host addressable range");
+        if (desc.persistentMap && desc.residency != MemoryResidency::HostVisible)
+            return FailHandle("CreateBuffer: persistentMap requires HostVisible residency");
+        if (desc.persistentMap &&
+            (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index)))
+            return FailHandle("CreateBuffer: Vulkan updateable buffers are restricted to the vertex-stream path");
         if (desc.residency == MemoryResidency::Sparse)
             return FailHandle("CreateBuffer: sparse residency is not wired in v1");
+        if (desc.residency == MemoryResidency::Readback &&
+            ((desc.usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) == 0 ||
+             (desc.usage & static_cast<std::uint16_t>(BufferUsage::Storage)) || desc.initialData || desc.persistentMap))
+            return FailHandle("CreateBuffer: Readback requires CopyDestination and forbids storage/initialData/persistentMap");
+        if (desc.residency == MemoryResidency::HostVisible &&
+            (desc.usage & static_cast<std::uint16_t>(BufferUsage::Storage)))
+            return FailHandle("CreateBuffer: storage buffers require DeviceLocal residency");
 
         if (desc.residency == MemoryResidency::DeviceLocal) {
             // 4.1 Vulkan parity (open tasks §4.1): a sub-allocated range of a
@@ -417,6 +558,9 @@ public:
             entry.buffer = slab.buffer;
             entry.memory = slab.memory;
             entry.sizeBytes = desc.sizeBytes;
+            entry.usage = desc.usage;
+            entry.residency = desc.residency;
+            entry.state = BufferState::Undefined;
             entry.slab = range.slab;
             entry.slabOffset = range.offset;
             entry.slabBytes = aligned;
@@ -434,8 +578,14 @@ public:
 
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         info.size = desc.sizeBytes;
-        info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-                     VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        info.usage = 0;
+        if (desc.usage & static_cast<std::uint16_t>(BufferUsage::Vertex)) info.usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index)) info.usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(BufferUsage::Uniform)) info.usage |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(BufferUsage::Storage)) info.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) info.usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(BufferUsage::CopySource)) info.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) info.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VkBuffer buffer = VK_NULL_HANDLE;
         if (vkCreateBuffer_(device_, &info, nullptr, &buffer) != VK_SUCCESS)
@@ -468,6 +618,9 @@ public:
             object.buffer = buffer;
             object.memory = memory;
             BufferEntry entry{buffer, memory, desc.sizeBytes};
+            entry.usage = desc.usage;
+            entry.residency = desc.residency;
+            entry.state = BufferState::Undefined;
             entry.persistentMapped = static_cast<std::uint8_t*>(mapped);
             const BufferHandle handle = buffers_.Add(std::move(entry));
             Track(std::move(object));
@@ -486,7 +639,11 @@ public:
         GpuObject object;
         object.buffer = buffer;
         object.memory = memory;
-        const BufferHandle handle = buffers_.Add(BufferEntry{buffer, memory, desc.sizeBytes});
+        BufferEntry entry{buffer, memory, desc.sizeBytes};
+        entry.usage = desc.usage;
+        entry.residency = desc.residency;
+        entry.state = desc.residency == MemoryResidency::Readback ? BufferState::CopyDestination : BufferState::Undefined;
+        const BufferHandle handle = buffers_.Add(std::move(entry));
         Track(std::move(object));
         return handle;
     }
@@ -495,45 +652,62 @@ public:
                       const void* data, std::uint64_t sizeBytes) override {
         if (!initialized_) return FailText("Device not initialized");
         BufferEntry* entry = buffers_.Get(handle);
-        if (!entry || !entry->persistentMapped)
-            return FailText("UpdateBuffer: buffer is not persistently mapped");
-        if (!data || offsetBytes + sizeBytes > entry->sizeBytes)
-            return FailText("UpdateBuffer: invalid range");
-        std::memcpy(entry->persistentMapped + offsetBytes, data, static_cast<size_t>(sizeBytes));
+        if (!entry || !data || !sizeBytes || offsetBytes > entry->sizeBytes ||
+            sizeBytes > entry->sizeBytes - offsetBytes)
+            return FailText("UpdateBuffer: invalid buffer or range");
+        if (entry->persistentMapped) {
+            std::memcpy(entry->persistentMapped + static_cast<size_t>(offsetBytes), data,
+                        static_cast<size_t>(sizeBytes));
+            return true;
+        }
+        if (entry->residency != MemoryResidency::DeviceLocal ||
+            !(entry->usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) ||
+            entry->state != BufferState::Undefined)
+            return FailText("UpdateBuffer: non-mapped updates require an idle DeviceLocal CopyDestination buffer in Undefined state");
+        const std::uint64_t src = AllocStaging(sizeBytes);
+        if (src == kTagInvalid) return FailText("UpdateBuffer: staging ring exhausted");
+        std::memcpy(static_cast<std::uint8_t*>(stagingMapped_) + src, data, static_cast<size_t>(sizeBytes));
+        pendingCopies_.push_back({entry->buffer, entry->slabOffset + offsetBytes, src, sizeBytes});
         return true;
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (!(desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)))
-            return FailHandle("CreateTexture: only DepthStencil textures are supported in v1");
-        if (desc.format != TextureFormat::Depth32_Float)
-            return FailHandle("CreateTexture: only D32_FLOAT is supported in v1");
-        if (desc.residency != MemoryResidency::DeviceLocal)
-            return FailHandle("CreateTexture: depth target must be DeviceLocal");
-        if (!desc.width || !desc.height) return FailHandle("CreateTexture: zero extent");
-
+        if (!desc.width || !desc.height || desc.residency != MemoryResidency::DeviceLocal)
+            return FailHandle("CreateTexture: invalid extent or residency");
+        const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
+        const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
+        if (depth == color) return FailHandle("CreateTexture: exactly one of DepthStencil or RenderTarget is required");
+        if (depth && desc.format != TextureFormat::Depth32_Float)
+            return FailHandle("CreateTexture: only D32 depth is supported");
+        if (color && desc.format != TextureFormat::RGBA8_Unorm)
+            return FailHandle("CreateTexture: only RGBA8 render targets are supported");
+        const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         info.imageType = VK_IMAGE_TYPE_2D;
-        info.format = VK_FORMAT_D32_SFLOAT;
+        info.format = format;
         info.extent = {desc.width, desc.height, 1};
         info.mipLevels = 1;
         info.arrayLayers = 1;
         info.samples = VK_SAMPLE_COUNT_1_BIT;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
-        info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        info.usage = depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::Storage)) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopyDestination)) info.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (color) info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VkImage image = VK_NULL_HANDLE;
         if (vkCreateImage_(device_, &info, nullptr, &image) != VK_SUCCESS)
             return FailHandle("vkCreateImage failed");
-
         VkMemoryRequirements requirements{};
         vkGetImageMemoryRequirements_(device_, image, &requirements);
         VkDeviceMemory memory = VK_NULL_HANDLE;
         if (!AllocateMemory(requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory)) {
             vkDestroyImage_(device_, image, nullptr);
-            return FailHandle("CreateTexture: no device-local memory type");
+            return FailHandle("CreateTexture: no compatible device-local memory type");
         }
         if (vkBindImageMemory_(device_, image, memory, 0) != VK_SUCCESS) {
             vkFreeMemory_(device_, memory, nullptr);
@@ -543,8 +717,8 @@ public:
         VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         viewInfo.image = image;
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        viewInfo.format = VK_FORMAT_D32_SFLOAT;
-        viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        viewInfo.format = format;
+        viewInfo.subresourceRange.aspectMask = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
         viewInfo.subresourceRange.levelCount = 1;
         viewInfo.subresourceRange.layerCount = 1;
         VkImageView view = VK_NULL_HANDLE;
@@ -557,39 +731,360 @@ public:
         object.image = image;
         object.memory = memory;
         object.view = view;
-        const TextureHandle handle = textures_.Add(TextureEntry{image, memory, view});
+        TextureEntry entry;
+        entry.image = image;
+        entry.memory = memory;
+        entry.view = view;
+        entry.width = desc.width;
+        entry.height = desc.height;
+        entry.depthStencil = depth;
+        entry.state = TextureState::Undefined;
+        const TextureHandle result = textures_.Add(std::move(entry));
         Track(std::move(object));
-        return handle;
+        return result;
+    }
+
+    bool GetTextureMemoryRequirements(const TextureDesc& desc, TextureMemoryRequirements& out) override {
+        if (!initialized_ || !desc.width || !desc.height) return FailText("GetTextureMemoryRequirements: invalid device or extent");
+        const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
+        const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
+        if (depth == color || (depth && desc.format != TextureFormat::Depth32_Float) ||
+            (color && desc.format != TextureFormat::RGBA8_Unorm))
+            return FailText("GetTextureMemoryRequirements: unsupported texture description");
+        VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        info.flags = VK_IMAGE_CREATE_ALIAS_BIT;
+        info.imageType = VK_IMAGE_TYPE_2D;
+        info.format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        info.extent = {desc.width, desc.height, 1};
+        info.mipLevels = 1;
+        info.arrayLayers = 1;
+        info.samples = VK_SAMPLE_COUNT_1_BIT;
+        info.tiling = VK_IMAGE_TILING_OPTIMAL;
+        info.usage = depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::Storage)) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopyDestination)) info.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (color) info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        VkImage image = VK_NULL_HANDLE;
+        if (vkCreateImage_(device_, &info, nullptr, &image) != VK_SUCCESS)
+            return FailText("GetTextureMemoryRequirements: vkCreateImage failed");
+        if (!vkGetImageMemoryRequirements2_) {
+            vkDestroyImage_(device_, image, nullptr);
+            return FailText("GetTextureMemoryRequirements: vkGetImageMemoryRequirements2 unavailable");
+        }
+        VkMemoryDedicatedRequirements dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+        VkMemoryRequirements2 requirements2{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
+        requirements2.pNext = &dedicated;
+        VkImageMemoryRequirementsInfo2 requirementsInfo{VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2};
+        requirementsInfo.image = image;
+        vkGetImageMemoryRequirements2_(device_, &requirementsInfo, &requirements2);
+        vkDestroyImage_(device_, image, nullptr);
+        out = {};
+        out.sizeBytes = requirements2.memoryRequirements.size;
+        out.alignmentBytes = requirements2.memoryRequirements.alignment;
+        out.memoryTypeBits = requirements2.memoryRequirements.memoryTypeBits;
+        out.dedicatedAllocationRequired = dedicated.requiresDedicatedAllocation == VK_TRUE;
+        return true;
+    }
+
+    TextureHeapHandle CreateTextureHeap(const TextureHeapDesc& desc) override {
+        if (!initialized_ || !desc.sizeBytes || !desc.alignmentBytes || !desc.memoryTypeBits)
+            return FailHandle("CreateTextureHeap: invalid size/alignment/memory type mask");
+        for (std::uint32_t i = 0; i < memoryProperties_.memoryTypeCount; ++i) {
+            if ((desc.memoryTypeBits & (1u << i)) == 0) continue;
+            if ((memoryProperties_.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0)
+                continue;
+            VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+            allocation.allocationSize = desc.sizeBytes;
+            allocation.memoryTypeIndex = i;
+            TextureHeapEntry entry;
+            if (vkAllocateMemory_(device_, &allocation, nullptr, &entry.memory) != VK_SUCCESS)
+                continue;
+            entry.sizeBytes = desc.sizeBytes;
+            entry.alignmentBytes = desc.alignmentBytes;
+            entry.memoryTypeBits = desc.memoryTypeBits;
+            entry.memoryTypeIndex = i;
+            return textureHeaps_.Add(std::move(entry));
+        }
+        return FailHandle("CreateTextureHeap: no compatible device-local memory type");
+    }
+
+    TextureHandle CreatePlacedTexture(const TextureDesc& desc, TextureHeapHandle heapHandle,
+                                      std::uint64_t offsetBytes) override {
+        if (!initialized_) return FailHandle("CreatePlacedTexture: device not initialized");
+        TextureHeapEntry* heap = textureHeaps_.Get(heapHandle);
+        if (!heap) return FailHandle("CreatePlacedTexture: invalid heap");
+        const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
+        const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
+        if (!desc.width || !desc.height || depth == color ||
+            (depth && desc.format != TextureFormat::Depth32_Float) ||
+            (color && desc.format != TextureFormat::RGBA8_Unorm) ||
+            desc.residency != MemoryResidency::DeviceLocal)
+            return FailHandle("CreatePlacedTexture: unsupported texture description");
+        const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        info.flags = VK_IMAGE_CREATE_ALIAS_BIT;
+        info.imageType = VK_IMAGE_TYPE_2D;
+        info.format = format;
+        info.extent = {desc.width, desc.height, 1};
+        info.mipLevels = 1;
+        info.arrayLayers = 1;
+        info.samples = VK_SAMPLE_COUNT_1_BIT;
+        info.tiling = VK_IMAGE_TILING_OPTIMAL;
+        info.usage = depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::Storage)) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopyDestination)) info.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        VkImage image = VK_NULL_HANDLE;
+        if (vkCreateImage_(device_, &info, nullptr, &image) != VK_SUCCESS)
+            return FailHandle("CreatePlacedTexture: vkCreateImage failed");
+        if (!vkGetImageMemoryRequirements2_) {
+            vkDestroyImage_(device_, image, nullptr);
+            return FailHandle("CreatePlacedTexture: vkGetImageMemoryRequirements2 unavailable");
+        }
+        VkMemoryDedicatedRequirements dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+        VkMemoryRequirements2 requirements2{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
+        requirements2.pNext = &dedicated;
+        VkImageMemoryRequirementsInfo2 requirementsInfo{VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2};
+        requirementsInfo.image = image;
+        vkGetImageMemoryRequirements2_(device_, &requirementsInfo, &requirements2);
+        const VkMemoryRequirements& requirements = requirements2.memoryRequirements;
+        if (dedicated.requiresDedicatedAllocation ||
+            (requirements.memoryTypeBits & (1u << heap->memoryTypeIndex)) == 0 ||
+            offsetBytes % requirements.alignment != 0 ||
+            offsetBytes > heap->sizeBytes || requirements.size > heap->sizeBytes - offsetBytes) {
+            vkDestroyImage_(device_, image, nullptr);
+            return FailHandle("CreatePlacedTexture: native image requirements do not fit shared memory");
+        }
+        if (vkBindImageMemory_(device_, image, heap->memory, offsetBytes) != VK_SUCCESS) {
+            vkDestroyImage_(device_, image, nullptr);
+            return FailHandle("CreatePlacedTexture: vkBindImageMemory failed");
+        }
+        VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        viewInfo.image = image;
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = format;
+        viewInfo.subresourceRange.aspectMask = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.layerCount = 1;
+        VkImageView view = VK_NULL_HANDLE;
+        if (vkCreateImageView_(device_, &viewInfo, nullptr, &view) != VK_SUCCESS) {
+            vkDestroyImage_(device_, image, nullptr);
+            return FailHandle("CreatePlacedTexture: vkCreateImageView failed");
+        }
+        TextureEntry entry;
+        entry.image = image;
+        entry.view = view;
+        entry.width = desc.width;
+        entry.height = desc.height;
+        entry.depthStencil = depth;
+        entry.heap = heapHandle;
+        entry.state = TextureState::Undefined;
+        const TextureHandle result = textures_.Add(std::move(entry));
+        ++heap->liveTextures;
+        Track(GpuObject{.image = image, .view = view});
+        return result;
+    }
+
+    bool AliasingBarrier(CommandListHandle handle, TextureHandle beforeHandle,
+                         TextureHandle afterHandle) override {
+        if (!ValidCommandList(handle)) return FailText("AliasingBarrier: invalid command list");
+        TextureEntry* before = textures_.Get(beforeHandle);
+        TextureEntry* after = textures_.Get(afterHandle);
+        if (!before || !after || !before->heap || before->heap != after->heap ||
+            beforeHandle == afterHandle)
+            return FailText("AliasingBarrier: textures must be distinct occupants of the same shared allocation");
+        VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_],
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            0, 1, &barrier, 0, nullptr, 0, nullptr);
+        after->state = TextureState::Undefined;
+        after->laidOut = false;
+        return true;
+    }
+
+    bool TransitionTexture(CommandListHandle handle, TextureHandle texture, TextureState after) override {
+        if (!ValidCommandList(handle) || skipFrame_) return FailText("TransitionTexture: invalid command list/frame");
+        TextureEntry* entry = textures_.Get(texture);
+        if (!entry)
+            return FailText("TransitionTexture: invalid texture");
+        const TextureState before = entry->state;
+        // Same-layout write-after-write still needs an execution/memory dependency
+        // on Vulkan (notably the depth attachment reused by consecutive frames).
+        const bool sameStateWrite = before == after &&
+            (after == TextureState::ColorAttachment || after == TextureState::DepthAttachment ||
+             after == TextureState::Storage);
+        if (before == after && !sameStateWrite) return true;
+        struct StateInfo { VkImageLayout layout; VkAccessFlags access; VkPipelineStageFlags stage; };
+        const auto stateInfo = [](TextureState state, bool depth) -> StateInfo {
+            switch (state) {
+            case TextureState::Undefined: return {VK_IMAGE_LAYOUT_UNDEFINED, 0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+            case TextureState::ColorAttachment: return {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
+            case TextureState::DepthAttachment: return {VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT};
+            case TextureState::ShaderRead: return {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT};
+            case TextureState::Storage: return {VK_IMAGE_LAYOUT_GENERAL,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
+            case TextureState::CopySource: return {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT};
+            case TextureState::CopyDestination: return {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT};
+            case TextureState::Present: return {VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT};
+            }
+            (void)depth;
+            return {VK_IMAGE_LAYOUT_UNDEFINED, 0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+        };
+        const StateInfo src = stateInfo(before, entry->depthStencil);
+        const StateInfo dst = stateInfo(after, entry->depthStencil);
+        VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        barrier.srcAccessMask = src.access;
+        barrier.dstAccessMask = dst.access;
+        barrier.oldLayout = src.layout;
+        barrier.newLayout = dst.layout;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = entry->image;
+        barrier.subresourceRange = {static_cast<VkImageAspectFlags>(entry->depthStencil ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, 1, 0, 1};
+        vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_], src.stage, dst.stage, 0,
+                              0, nullptr, 0, nullptr, 1, &barrier);
+        entry->state = after;
+        entry->laidOut = true;
+        return true;
+    }
+
+    bool BeginTextureRenderPass(CommandListHandle handle, TextureHandle color,
+                                TextureHandle depth, const float clearColor[4]) override {
+        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_ || !clearColor)
+            return FailText("BeginTextureRenderPass: invalid command list or nested pass");
+        TextureEntry* colorEntry = textures_.Get(color);
+        TextureEntry* depthEntry = textures_.Get(depth);
+        if (!colorEntry || colorEntry->depthStencil || colorEntry->state != TextureState::ColorAttachment ||
+            !depthEntry || !depthEntry->depthStencil || depthEntry->state != TextureState::DepthAttachment)
+            return FailText("BeginTextureRenderPass: invalid attachment or state");
+        VkRenderingAttachmentInfo colorAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        colorAttachment.imageView = colorEntry->view;
+        colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        colorAttachment.clearValue.color = {clearColor[0], clearColor[1], clearColor[2], clearColor[3]};
+        VkRenderingAttachmentInfo depthAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        depthAttachment.imageView = depthEntry->view;
+        depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depthAttachment.clearValue.depthStencil = {1.0f, 0};
+        VkRenderingInfo renderingInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        renderingInfo.renderArea = {{0, 0}, {colorEntry->width, colorEntry->height}};
+        renderingInfo.layerCount = 1;
+        renderingInfo.colorAttachmentCount = 1;
+        renderingInfo.pColorAttachments = &colorAttachment;
+        renderingInfo.pDepthAttachment = &depthAttachment;
+        vkCmdBeginRendering_(commandBuffers_[encoderSlot_], &renderingInfo);
+        renderingActive_ = true;
+        renderingOffscreen_ = true;
+        return true;
+    }
+
+    bool CopyTextureToSwapChain(CommandListHandle handle, TextureHandle source,
+                                SwapChainHandle target) override {
+        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_ || !ValidSwap(target))
+            return FailText("CopyTextureToSwapChain: invalid command list/frame/pass or swap chain");
+        TextureEntry* src = textures_.Get(source);
+        if (!src || src->depthStencil || src->state != TextureState::CopySource ||
+            src->width != width_ || src->height != height_)
+            return FailText("CopyTextureToSwapChain: source must be matching RGBA8 CopySource texture");
+        SwapChainEntry& swap = swapChainObjects_;
+        const VkResult acquired = vkAcquireNextImageKHR_(device_, swap.swapChain, UINT64_MAX,
+                                                         imageAvailable_[encoderSlot_], VK_NULL_HANDLE, &acquiredImage_);
+        if (acquired == VK_ERROR_OUT_OF_DATE_KHR || acquired == VK_SUBOPTIMAL_KHR) {
+            if (!DestroySwapChainObjects() || !CreateSwapChainObjects(width_, height_)) return false;
+            skipFrame_ = true;
+            return true;
+        }
+        if (acquired != VK_SUCCESS) return FailText("CopyTextureToSwapChain: acquire failed");
+        swapImageAcquired_ = true;
+        VkImageMemoryBarrier toCopy{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        toCopy.srcAccessMask = 0;
+        toCopy.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toCopy.oldLayout = swap.firstUse[acquiredImage_] ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        toCopy.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toCopy.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toCopy.image = swap.images[acquiredImage_];
+        toCopy.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_],
+            swap.firstUse[acquiredImage_] ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toCopy);
+        VkImageCopy region{};
+        region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.extent = {width_, height_, 1};
+        vkCmdCopyImage_(commandBuffers_[encoderSlot_], src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        swap.images[acquiredImage_], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        VkImageMemoryBarrier toPresent{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        toPresent.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toPresent.dstAccessMask = 0;
+        toPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        toPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toPresent.image = swap.images[acquiredImage_];
+        toPresent.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_], VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &toPresent);
+        swap.firstUse[acquiredImage_] = VK_FALSE;
+        return true;
     }
 
     ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
                               const char* entryPoint, const char* stageTarget) override {
         if (!initialized_) return FailHandle("Device not initialized");
-        (void)stage;
         (void)entryPoint; // SPIR-V entry point is fixed at build time ("main").
         (void)stageTarget;
         if (!source || !sourceSize) return FailHandle("CreateShader: missing source");
         const char* text = static_cast<const char*>(source);
         const std::uint64_t length = std::strlen(text);
-        // Callers pass either the exact source length or length+1 (explicit NUL).
         if (length != sourceSize && length + 1 != sourceSize)
             return FailHandle("CreateShader: source size does not match the NUL-terminated source");
-
-        // Build-time DDC: serve the SPIR-V module compiled from the canonical
-        // source; anything else is rejected honestly (contract §9).
         const std::uint32_t* spirv = nullptr;
         std::uint64_t spirvWords = 0;
-        if (length == std::strlen(kCanonicalVertex) &&
+        if (stage == ShaderStage::Vertex && length == std::strlen(kCanonicalVertex) &&
             std::memcmp(text, kCanonicalVertex, length) == 0) {
             spirv = kDemoVertSpirv;
             spirvWords = sizeof(kDemoVertSpirv) / sizeof(std::uint32_t);
-        } else if (length == std::strlen(kCanonicalPixel) &&
+        } else if (stage == ShaderStage::Pixel && length == std::strlen(kCanonicalPixel) &&
                    std::memcmp(text, kCanonicalPixel, length) == 0) {
             spirv = kDemoFragSpirv;
             spirvWords = sizeof(kDemoFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute && length == std::strlen(kCanonicalCompute) &&
+            std::memcmp(text, kCanonicalCompute, length) == 0) {
+            spirv = kBlackMeshCullSpirv;
+            spirvWords = sizeof(kBlackMeshCullSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kHierarchyCullGlsl) &&
+                   std::memcmp(text, black::shaders::kHierarchyCullGlsl, length) == 0) {
+            spirv = kBlackMeshHierarchyCullSpirv;
+            spirvWords = sizeof(kBlackMeshHierarchyCullSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kLeafCullGlsl) &&
+                   std::memcmp(text, black::shaders::kLeafCullGlsl, length) == 0) {
+            spirv = kBlackMeshLeafCullSpirv;
+            spirvWords = sizeof(kBlackMeshLeafCullSpirv) / sizeof(std::uint32_t);
         } else {
-            lastError_ = "CreateShader: source is not in the build-time-compiled Vulkan "
-                         "shader set (v1 ingests only the canonical demo pair)";
+            lastError_ = "CreateShader: source/stage is not in the build-time-compiled Vulkan shader set";
             return Handle{};
         }
         VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -600,7 +1095,7 @@ public:
             return FailHandle("vkCreateShaderModule failed");
         GpuObject object;
         object.shaderModule = module;
-        const ShaderHandle handle = shaders_.Add(ShaderEntry{module});
+        const ShaderHandle handle = shaders_.Add(ShaderEntry{module, stage});
         Track(std::move(object));
         return handle;
     }
@@ -609,7 +1104,8 @@ public:
         if (!initialized_) return FailHandle("Device not initialized");
         const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
-        if (!vertex || !pixel) return FailHandle("CreatePipeline: invalid shader handles");
+        if (!vertex || !pixel || vertex->stage != ShaderStage::Vertex || pixel->stage != ShaderStage::Pixel)
+            return FailHandle("CreatePipeline: invalid vertex/pixel shader handles or stages");
         if (desc.renderTargetCount != 1) return FailHandle("CreatePipeline: v1 supports one render target");
         if (desc.depthFormat != TextureFormat::Depth32_Float)
             return FailHandle("CreatePipeline: v1 requires a D32_FLOAT depth attachment");
@@ -719,6 +1215,264 @@ public:
         return handle;
     }
 
+    bool SupportsCompute() const noexcept override {
+        return initialized_ && vkCreateComputePipelines_ && vkCmdDispatch_ &&
+               vkCreateDescriptorSetLayout_ && vkDestroyDescriptorSetLayout_ &&
+               vkCreateDescriptorPool_ && vkDestroyDescriptorPool_ && vkAllocateDescriptorSets_ &&
+               vkUpdateDescriptorSets_ && vkCmdBindDescriptorSets_ && vkCreatePipelineLayout_ &&
+               vkDestroyPipelineLayout_ && vkCmdPipelineBarrier_ && vkCmdCopyBuffer_;
+    }
+    bool SupportsStorageBuffers() const noexcept override { return SupportsCompute(); }
+    bool SupportsIndirectDraw() const noexcept override { return initialized_ && vkCmdDrawIndexedIndirect_; }
+
+    ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc& desc) override {
+        if (!SupportsCompute()) return FailHandle("CreateComputePipeline: Vulkan compute entry points unavailable");
+        const ShaderEntry* shader = shaders_.Get(desc.computeShader);
+        if (!shader || shader->stage != ShaderStage::Compute)
+            return FailHandle("CreateComputePipeline: shader handle is not a compute shader");
+        if (!desc.storageBindings || !desc.storageBindingCount || desc.storageBindingCount > 24)
+            return FailHandle("CreateComputePipeline: storage binding layout must contain 1..24 entries");
+        ComputePipelineEntry entry;
+        entry.bindings.assign(desc.storageBindings, desc.storageBindings + desc.storageBindingCount);
+        for (auto& frameBound : entry.bound) frameBound.assign(desc.storageBindingCount, 0);
+        std::vector<VkDescriptorSetLayoutBinding> layoutBindings(desc.storageBindingCount);
+        for (std::uint32_t i = 0; i < desc.storageBindingCount; ++i) {
+            for (std::uint32_t j = 0; j < i; ++j)
+                if (entry.bindings[i].binding == entry.bindings[j].binding)
+                    return FailHandle("CreateComputePipeline: duplicate logical binding");
+            layoutBindings[i].binding = entry.bindings[i].binding;
+            layoutBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            layoutBindings[i].descriptorCount = 1;
+            layoutBindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        }
+        VkDescriptorSetLayoutCreateInfo setLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        setLayoutInfo.bindingCount = static_cast<std::uint32_t>(layoutBindings.size());
+        setLayoutInfo.pBindings = layoutBindings.data();
+        if (vkCreateDescriptorSetLayout_(device_, &setLayoutInfo, nullptr, &entry.setLayout) != VK_SUCCESS)
+            return FailHandle("CreateComputePipeline: vkCreateDescriptorSetLayout failed");
+        constexpr std::uint32_t descriptorSetCount =
+            kFramesInFlight * kMaxComputeDispatchesPerFrame;
+        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                       desc.storageBindingCount * descriptorSetCount};
+        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        poolInfo.maxSets = descriptorSetCount;
+        poolInfo.poolSizeCount = 1;
+        poolInfo.pPoolSizes = &poolSize;
+        if (vkCreateDescriptorPool_(device_, &poolInfo, nullptr, &entry.descriptorPool) != VK_SUCCESS) {
+            vkDestroyDescriptorSetLayout_(device_, entry.setLayout, nullptr);
+            return FailHandle("CreateComputePipeline: vkCreateDescriptorPool failed");
+        }
+        std::vector<VkDescriptorSetLayout> layouts(descriptorSetCount, entry.setLayout);
+        entry.descriptorSets.resize(descriptorSetCount);
+        VkDescriptorSetAllocateInfo setAlloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        setAlloc.descriptorPool = entry.descriptorPool;
+        setAlloc.descriptorSetCount = descriptorSetCount;
+        setAlloc.pSetLayouts = layouts.data();
+        if (vkAllocateDescriptorSets_(device_, &setAlloc, entry.descriptorSets.data()) != VK_SUCCESS) {
+            vkDestroyDescriptorPool_(device_, entry.descriptorPool, nullptr);
+            vkDestroyDescriptorSetLayout_(device_, entry.setLayout, nullptr);
+            return FailHandle("CreateComputePipeline: vkAllocateDescriptorSets failed");
+        }
+        VkPipelineLayoutCreateInfo pipelineLayoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        pipelineLayoutInfo.setLayoutCount = 1;
+        pipelineLayoutInfo.pSetLayouts = &entry.setLayout;
+        if (vkCreatePipelineLayout_(device_, &pipelineLayoutInfo, nullptr, &entry.layout) != VK_SUCCESS) {
+            vkDestroyDescriptorPool_(device_, entry.descriptorPool, nullptr);
+            vkDestroyDescriptorSetLayout_(device_, entry.setLayout, nullptr);
+            return FailHandle("CreateComputePipeline: vkCreatePipelineLayout failed");
+        }
+        VkPipelineShaderStageCreateInfo stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        stage.module = shader->module;
+        stage.pName = "main";
+        VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        pipelineInfo.stage = stage;
+        pipelineInfo.layout = entry.layout;
+        if (vkCreateComputePipelines_(device_, pipelineCache_, 1, &pipelineInfo, nullptr, &entry.pipeline) != VK_SUCCESS) {
+            vkDestroyPipelineLayout_(device_, entry.layout, nullptr);
+            vkDestroyDescriptorPool_(device_, entry.descriptorPool, nullptr);
+            vkDestroyDescriptorSetLayout_(device_, entry.setLayout, nullptr);
+            return FailHandle("CreateComputePipeline: vkCreateComputePipelines failed");
+        }
+        pipelineCacheDirty_ = true;
+        GpuObject object;
+        object.pipeline = entry.pipeline;
+        object.layout = entry.layout;
+        object.descriptorSetLayout = entry.setLayout;
+        object.descriptorPool = entry.descriptorPool;
+        const ComputePipelineHandle handle = computePipelines_.Add(std::move(entry));
+        Track(std::move(object));
+        return handle;
+    }
+
+    bool BindComputePipeline(CommandListHandle handle, ComputePipelineHandle pipeline) override {
+        if (!ValidCommandList(handle) || renderingActive_)
+            return FailText("BindComputePipeline: invalid command list or active graphics pass");
+        ComputePipelineEntry* entry = computePipelines_.Get(pipeline);
+        if (!entry) return FailText("BindComputePipeline: invalid pipeline handle");
+        const std::uint32_t slot = encoderSlot_;
+        if (entry->descriptorEpoch[slot] != descriptorFrameEpoch_[slot]) {
+            entry->descriptorEpoch[slot] = descriptorFrameEpoch_[slot];
+            entry->descriptorCursor[slot] = 0;
+        }
+        if (entry->descriptorCursor[slot] >= kMaxComputeDispatchesPerFrame)
+            return FailText("BindComputePipeline: per-frame descriptor snapshot capacity exhausted");
+        const std::uint32_t setIndex = slot * kMaxComputeDispatchesPerFrame +
+                                       entry->descriptorCursor[slot]++;
+        entry->activeDescriptorSets[slot] = entry->descriptorSets[setIndex];
+        entry->descriptorDispatched[slot] = false;
+        vkCmdBindPipeline_(commandBuffers_[slot], VK_PIPELINE_BIND_POINT_COMPUTE, entry->pipeline);
+        std::fill(entry->bound[slot].begin(), entry->bound[slot].end(), std::uint8_t{0});
+        activeComputePipeline_ = pipeline;
+        return true;
+    }
+
+    bool BindStorageBuffer(CommandListHandle handle, std::uint32_t binding, BufferHandle buffer,
+                           std::uint64_t offsetBytes, std::uint64_t sizeBytes) override {
+        if (!ValidCommandList(handle) || renderingActive_)
+            return FailText("BindStorageBuffer: invalid command list or active graphics pass");
+        ComputePipelineEntry* pipeline = computePipelines_.Get(activeComputePipeline_);
+        BufferEntry* entry = buffers_.Get(buffer);
+        if (!pipeline || pipeline->activeDescriptorSets[encoderSlot_] == VK_NULL_HANDLE ||
+            pipeline->descriptorDispatched[encoderSlot_])
+            return FailText("BindStorageBuffer: rebind the compute pipeline before changing bindings after a dispatch");
+        if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::Storage)) ||
+            !sizeBytes || offsetBytes > entry->sizeBytes || sizeBytes > entry->sizeBytes - offsetBytes ||
+            (offsetBytes & 3u) || (entry->slabOffset + offsetBytes) % physicalStorageAlignment_ != 0)
+            return FailText("BindStorageBuffer: invalid pipeline, storage buffer, or range/alignment");
+        const auto found = std::find_if(pipeline->bindings.begin(), pipeline->bindings.end(),
+            [binding](const ComputeStorageBindingDesc& desc) { return desc.binding == binding; });
+        if (found == pipeline->bindings.end()) return FailText("BindStorageBuffer: binding is not declared by the pipeline");
+        const std::size_t bindingIndex = static_cast<std::size_t>(found - pipeline->bindings.begin());
+        const bool writable = found->access != StorageBufferAccess::ReadOnly;
+        if (writable && entry->state != BufferState::StorageWrite && entry->state != BufferState::StorageReadWrite)
+            return FailText("BindStorageBuffer: writable binding requires StorageWrite/StorageReadWrite state");
+        if (!writable && entry->state != BufferState::StorageRead && entry->state != BufferState::StorageReadWrite)
+            return FailText("BindStorageBuffer: read-only binding requires StorageRead/StorageReadWrite state");
+        VkDescriptorBufferInfo bufferInfo{};
+        bufferInfo.buffer = entry->buffer;
+        bufferInfo.offset = entry->slabOffset + offsetBytes;
+        bufferInfo.range = sizeBytes;
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = pipeline->activeDescriptorSets[encoderSlot_];
+        write.dstBinding = binding;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        write.pBufferInfo = &bufferInfo;
+        vkUpdateDescriptorSets_(device_, 1, &write, 0, nullptr);
+        pipeline->bound[encoderSlot_][bindingIndex] = 1;
+        if (writable && std::find(pendingBufferWrites_.begin(), pendingBufferWrites_.end(), buffer) == pendingBufferWrites_.end())
+            pendingBufferWrites_.push_back(buffer);
+        return true;
+    }
+
+    bool Dispatch(CommandListHandle handle, std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
+        if (!ValidCommandList(handle) || renderingActive_ || !computePipelines_.Get(activeComputePipeline_) ||
+            !x || !y || !z || x > 65535 || y > 65535 || z > 65535)
+            return FailText("Dispatch: invalid command list/pipeline/dimensions or active graphics pass");
+        ComputePipelineEntry* pipeline = computePipelines_.Get(activeComputePipeline_);
+        if (!pipeline || std::find(pipeline->bound[encoderSlot_].begin(), pipeline->bound[encoderSlot_].end(), 0) != pipeline->bound[encoderSlot_].end())
+            return FailText("Dispatch: every declared storage binding must be populated");
+        const VkDescriptorSet set = pipeline->activeDescriptorSets[encoderSlot_];
+        if (set == VK_NULL_HANDLE) return FailText("Dispatch: BindComputePipeline must establish a descriptor snapshot");
+        vkCmdBindDescriptorSets_(commandBuffers_[encoderSlot_], VK_PIPELINE_BIND_POINT_COMPUTE,
+                                 pipeline->layout, 0, 1, &set, 0, nullptr);
+        vkCmdDispatch_(commandBuffers_[encoderSlot_], x, y, z);
+        pipeline->descriptorDispatched[encoderSlot_] = true;
+        return true;
+    }
+
+    bool TransitionBuffer(CommandListHandle handle, BufferHandle buffer, BufferState after) override {
+        if (!ValidCommandList(handle)) return FailText("TransitionBuffer: invalid command list");
+        BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry || !entry->buffer) return FailText("TransitionBuffer: invalid buffer");
+        struct StateInfo { VkAccessFlags access; VkPipelineStageFlags stage; };
+        const auto info = [](BufferState state) -> StateInfo {
+            switch (state) {
+            case BufferState::Undefined: return {0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+            case BufferState::VertexRead: return {VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT};
+            case BufferState::IndexRead: return {VK_ACCESS_INDEX_READ_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT};
+            case BufferState::UniformRead: return {VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
+            case BufferState::StorageRead: return {VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
+            case BufferState::StorageWrite: return {VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
+            case BufferState::StorageReadWrite: return {VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
+            case BufferState::IndirectArgument: return {VK_ACCESS_INDIRECT_COMMAND_READ_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT};
+            case BufferState::CopySource: return {VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT};
+            case BufferState::CopyDestination: return {VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT};
+            case BufferState::HostRead: return {VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT};
+            }
+            return {0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+        };
+        const StateInfo src = info(entry->state), dst = info(after);
+        if (entry->state == after && after != BufferState::StorageWrite && after != BufferState::StorageReadWrite)
+            return true;
+        VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        barrier.srcAccessMask = src.access;
+        barrier.dstAccessMask = dst.access;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.buffer = entry->buffer;
+        barrier.offset = entry->slabOffset;
+        barrier.size = entry->sizeBytes;
+        vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_], src.stage, dst.stage, 0,
+                              0, nullptr, 1, &barrier, 0, nullptr);
+        entry->state = after;
+        return true;
+    }
+
+    bool CopyBuffer(CommandListHandle handle, BufferHandle source, std::uint64_t sourceOffset,
+                    BufferHandle destination, std::uint64_t destinationOffset, std::uint64_t bytes) override {
+        if (!ValidCommandList(handle) || !bytes) return FailText("CopyBuffer: invalid command list or size");
+        BufferEntry* src = buffers_.Get(source);
+        BufferEntry* dst = buffers_.Get(destination);
+        if (!src || !dst || !(src->usage & static_cast<std::uint16_t>(BufferUsage::CopySource)) ||
+            !(dst->usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) ||
+            sourceOffset > src->sizeBytes || bytes > src->sizeBytes - sourceOffset ||
+            destinationOffset > dst->sizeBytes || bytes > dst->sizeBytes - destinationOffset ||
+            src->state != BufferState::CopySource || dst->state != BufferState::CopyDestination)
+            return FailText("CopyBuffer: usage, range, or state mismatch");
+        VkBufferCopy region{src->slabOffset + sourceOffset, dst->slabOffset + destinationOffset, bytes};
+        vkCmdCopyBuffer_(commandBuffers_[encoderSlot_], src->buffer, dst->buffer, 1, &region);
+        if (std::find(pendingBufferWrites_.begin(), pendingBufferWrites_.end(), destination) == pendingBufferWrites_.end())
+            pendingBufferWrites_.push_back(destination);
+        return true;
+    }
+
+    bool ReadBuffer(BufferHandle buffer, std::uint64_t offset, void* destination, std::uint64_t bytes) override {
+        BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry || entry->residency != MemoryResidency::Readback || entry->state != BufferState::HostRead ||
+            !destination || !bytes || offset > entry->sizeBytes || bytes > entry->sizeBytes - offset ||
+            entry->lastWriteFence > CompletedValue())
+            return FailText("ReadBuffer: requires a completed HostRead Readback buffer and valid range");
+        void* mapped = nullptr;
+        if (vkMapMemory_(device_, entry->memory, 0, entry->sizeBytes, 0, &mapped) != VK_SUCCESS)
+            return FailText("ReadBuffer: vkMapMemory failed");
+        std::memcpy(destination, static_cast<const std::uint8_t*>(mapped) + offset, static_cast<size_t>(bytes));
+        vkUnmapMemory_(device_, entry->memory);
+        return true;
+    }
+
+    bool DrawIndexedIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
+                             std::uint32_t count, std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || !renderingActive_ || !vkCmdDrawIndexedIndirect_ || !count ||
+            stride != sizeof(DrawIndexedIndirectArgs))
+            return FailText("DrawIndexedIndirect: invalid pass/count/stride");
+        BufferEntry* entry = buffers_.Get(args);
+        const std::uint64_t bytes = static_cast<std::uint64_t>(count - 1) * stride + sizeof(DrawIndexedIndirectArgs);
+        if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
+            entry->state != BufferState::IndirectArgument || (offset & 3u) ||
+            offset > entry->sizeBytes || bytes > entry->sizeBytes - offset)
+            return FailText("DrawIndexedIndirect: invalid indirect buffer/range/state");
+        vkCmdDrawIndexedIndirect_(commandBuffers_[encoderSlot_], entry->buffer,
+                                  entry->slabOffset + offset, count, stride);
+        return true;
+    }
+
+    void Destroy(ComputePipelineHandle handle) override {
+        ComputePipelineEntry entry;
+        if (computePipelines_.Take(handle, entry)) Retire(entry);
+    }
+
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (!buffers_.Take(handle, entry)) return;
@@ -738,7 +1492,27 @@ public:
 
     void Destroy(TextureHandle handle) override {
         TextureEntry entry;
-        if (textures_.Take(handle, entry)) Retire(entry);
+        if (textures_.Take(handle, entry)) {
+            if (entry.heap) {
+                if (TextureHeapEntry* heap = textureHeaps_.Get(entry.heap); heap && heap->liveTextures)
+                    --heap->liveTextures;
+            }
+            Retire(entry);
+        }
+    }
+
+    void Destroy(TextureHeapHandle handle) override {
+        TextureHeapEntry entry;
+        if (!textureHeaps_.Get(handle)) return;
+        if (textureHeaps_.Get(handle)->liveTextures != 0) {
+            lastError_ = "Destroy(TextureHeap): placed textures are still live";
+            return;
+        }
+        if (textureHeaps_.Take(handle, entry) && entry.memory) {
+            GpuObject object;
+            object.memory = entry.memory;
+            Retire(object);
+        }
     }
 
     void Destroy(ShaderHandle handle) override {
@@ -756,11 +1530,14 @@ public:
         if (!initialized_) return FailHandle("Device not initialized");
         if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
         const std::uint32_t slot = currentFrame_;
+        activeComputePipeline_ = {};
         if (vkWaitForFences_(device_, 1, &inFlight_[slot], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
             return FailHandle("vkWaitForFences failed");
+        LastGpuTimeNanoseconds(); // harvest the completed pair before resetting this slot's queries
         vkResetFences_(device_, 1, &inFlight_[slot]);
         // Everything retired with a tag up to this slot's last submitted frame
         // is provably complete now — same policy as the D3D12 backend.
+        completedValue_ = (std::max)(completedValue_, lastSubmitted_[slot]);
         SweepRetired(lastSubmitted_[slot]);
         if (vkResetCommandBuffer_(commandBuffers_[slot], 0) != VK_SUCCESS)
             return FailHandle("vkResetCommandBuffer failed");
@@ -769,6 +1546,8 @@ public:
             return FailHandle("vkBeginCommandBuffer failed");
         encoderOpen_ = true;
         encoderSlot_ = slot;
+        ++descriptorFrameEpoch_[slot];
+        if (descriptorFrameEpoch_[slot] == 0) ++descriptorFrameEpoch_[slot];
         // 4.1: batched staging copies ride this frame's command buffer, ahead
         // of any draw.
         RecordPendingCopies();
@@ -797,6 +1576,7 @@ public:
         }
         if (acquired != VK_SUCCESS) return FailText("vkAcquireNextImageKHR failed");
         acquiredImage_ = imageIndex;
+        swapImageAcquired_ = true;
 
         VkImageMemoryBarrier toColor{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         toColor.srcAccessMask = 0;
@@ -825,6 +1605,7 @@ public:
                               barrierCount, barriers);
         swap.firstUse[imageIndex] = false;
         depthEntry->laidOut = true;
+        depthEntry->state = TextureState::DepthAttachment;
 
         VkRenderingAttachmentInfo colorAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         colorAttachment.imageView = swap.views[imageIndex];
@@ -926,6 +1707,7 @@ public:
         if (!ValidCommandList(handle) || skipFrame_) return;
         if (!renderingActive_) { lastError_ = "EndRenderPass: no active render pass"; return; }
         vkCmdEndRendering_(commandBuffers_[encoderSlot_]);
+        if (renderingOffscreen_) { renderingOffscreen_ = false; renderingActive_ = false; return; }
         if (!swapChainPopulated_) { lastError_ = "EndRenderPass: no swap chain"; return; }
         SwapChainEntry& swap = swapChainObjects_;
         VkImageMemoryBarrier toPresent{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -953,20 +1735,24 @@ public:
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
-        const std::uint64_t fenceValue = ++submittedFrames_;
+        const std::uint64_t fenceValue = submittedFrames_ + 1;
         if (skipFrame_) {
-            // Honestly empty frame (swap chain recreated this cycle): nothing
-            // was submitted, so the copies recorded into the reset command
-            // buffer were lost — re-queue them for the next real frame.
+            // Preserve queue ordering even for an intentionally empty frame:
+            // its fence must not jump ahead of earlier in-flight submissions.
+            VkSubmitInfo emptySubmit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            if (vkQueueSubmit_(queue_, 1, &emptySubmit, inFlight_[encoderSlot_]) != VK_SUCCESS) {
+                lastError_ = "Submit: empty Vulkan queue submission failed";
+                return 0;
+            }
+            submittedFrames_ = fenceValue;
+            lastSubmitted_[encoderSlot_] = fenceValue;
+            timestampRecorded_[encoderSlot_] = false;
             for (const PendingCopy& copy : recordedCopies_) pendingCopies_.push_back(copy);
             recordedCopies_.clear();
-            // Retirements tagged for this frame are complete the moment the
-            // next real frame is.
-            lastSubmitted_[encoderSlot_] = 0;
             skipFrame_ = false;
             return fenceValue;
         }
-        VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         info.waitSemaphoreCount = 1;
         info.pWaitSemaphores = &imageAvailable_[encoderSlot_];
@@ -980,7 +1766,14 @@ public:
             return 0;
         }
 
+        submittedFrames_ = fenceValue;
         lastSubmitted_[encoderSlot_] = fenceValue;
+        for (BufferHandle written : pendingBufferWrites_)
+            if (BufferEntry* buffer = buffers_.Get(written)) buffer->lastWriteFence = fenceValue;
+        pendingBufferWrites_.clear();
+        if (timestampRecorded_[encoderSlot_]) {
+            gpuTimestampFenceValues_[encoderSlot_] = fenceValue;
+        }
         // 4.1: staging spans recorded into this buffer and arena ranges freed
         // since the last submit become reusable once this frame completes
         // (consumed via the conservative CompletedValue() rule).
@@ -994,33 +1787,73 @@ public:
     }
 
     std::uint64_t Signal() override {
-        // v1: Vulkan retirement is driven by per-frame fences; a standalone
-        // host-side signal has no direct equivalent. The submission counter
-        // advances so callers observe monotonic progress.
-        return ++submittedFrames_;
+        if (!device_ || !queue_ || !vkCreateFence_ || !vkQueueSubmit_) {
+            lastError_ = "Signal: Vulkan device/queue unavailable";
+            return 0;
+        }
+        VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        VkFence fence = VK_NULL_HANDLE;
+        if (vkCreateFence_(device_, &fenceInfo, nullptr, &fence) != VK_SUCCESS) {
+            lastError_ = "Signal: vkCreateFence failed";
+            return 0;
+        }
+        // An empty queue submission is ordered after all earlier work on this queue.
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        if (vkQueueSubmit_(queue_, 1, &submit, fence) != VK_SUCCESS) {
+            vkDestroyFence_(device_, fence, nullptr);
+            lastError_ = "Signal: empty vkQueueSubmit failed";
+            return 0;
+        }
+        const std::uint64_t value = submittedFrames_ + 1;
+        submittedFrames_ = value;
+        signalFences_.push_back({value, fence});
+        return value;
     }
 
     std::uint64_t CompletedValue() const override {
-        // Conservative: everything before the oldest in-flight frame.
-        std::uint64_t oldest = UINT64_MAX;
-        for (std::uint32_t i = 0; i < kFramesInFlight; ++i) oldest = std::min(oldest, lastSubmitted_[i]);
-        return oldest == UINT64_MAX ? submittedFrames_ : oldest;
+        if (!vkGetFenceStatus_ || !device_) return completedValue_;
+        for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
+            if (lastSubmitted_[i] && vkGetFenceStatus_(device_, inFlight_[i]) == VK_SUCCESS)
+                completedValue_ = (std::max)(completedValue_, lastSubmitted_[i]);
+        }
+        for (auto it = signalFences_.begin(); it != signalFences_.end();) {
+            if (vkGetFenceStatus_(device_, it->fence) == VK_SUCCESS) {
+                completedValue_ = (std::max)(completedValue_, it->value);
+                vkDestroyFence_(device_, it->fence, nullptr);
+                it = signalFences_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return completedValue_;
     }
 
     bool WaitForValue(std::uint64_t fenceValue) override {
-        // Wait the fence that actually carries this value — the earlier
-        // wait-any-older behavior returned on an already-signaled older fence
-        // while the requested frame was still rendering (found by the pixel
-        // verification: the readback raced the live frame and read clear-only
-        // content).
+        if (fenceValue == 0 || fenceValue > submittedFrames_) {
+            lastError_ = "WaitForValue: unknown or future submission value";
+            return false;
+        }
+        if (CompletedValue() >= fenceValue) return true;
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             if (lastSubmitted_[i] == fenceValue) {
                 if (vkWaitForFences_(device_, 1, &inFlight_[i], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
                     return FailText("vkWaitForFences failed");
+                completedValue_ = (std::max)(completedValue_, fenceValue);
                 return true;
             }
         }
-        return true; // not in the in-flight ring anymore: already completed
+        for (auto it = signalFences_.begin(); it != signalFences_.end(); ++it) {
+            if (it->value == fenceValue) {
+                if (vkWaitForFences_(device_, 1, &it->fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+                    return FailText("vkWaitForFences (Signal) failed");
+                completedValue_ = (std::max)(completedValue_, fenceValue);
+                vkDestroyFence_(device_, it->fence, nullptr);
+                signalFences_.erase(it);
+                return true;
+            }
+        }
+        lastError_ = "WaitForValue: known value is not tracked and completion was not proven";
+        return false;
     }
 
     // Verification readback (v1.4): the swap chain image sits in
@@ -1174,7 +2007,7 @@ public:
             AdvanceFrame();
             return true;
         }
-        if (!swapChainPopulated_) return FailText("Present: no swap chain");
+        if (!swapChainPopulated_ || !swapImageAcquired_) return FailText("Present: no acquired swap chain image");
         SwapChainEntry& swap = swapChainObjects_;
         VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
         info.waitSemaphoreCount = 1;
@@ -1191,6 +2024,7 @@ public:
         }
         if (presented != VK_SUCCESS && presented != VK_SUBOPTIMAL_KHR)
             return FailText("vkQueuePresentKHR failed");
+        swapImageAcquired_ = false;
         AdvanceFrame();
         return true;
     }
@@ -1200,6 +2034,10 @@ private:
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         std::uint64_t sizeBytes = 0;
+        std::uint16_t usage = 0;
+        MemoryResidency residency = MemoryResidency::DeviceLocal;
+        BufferState state = BufferState::Undefined;
+        std::uint64_t lastWriteFence = 0;
         std::uint8_t* persistentMapped = nullptr;
         // 4.1: device-local sub-allocated slab range (slab < 0 = dedicated,
         // e.g. legacy HostVisible buffers). Destroy frees the range and never
@@ -1213,13 +2051,43 @@ private:
         VkDeviceMemory memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
         bool laidOut = false;
+        TextureState state = TextureState::Undefined;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        bool depthStencil = false;
+        TextureHeapHandle heap{};
+    };
+    struct TextureHeapEntry {
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        std::uint64_t sizeBytes = 0;
+        std::uint64_t alignmentBytes = 0;
+        std::uint32_t memoryTypeBits = 0;
+        std::uint32_t memoryTypeIndex = UINT32_MAX;
+        std::uint32_t liveTextures = 0;
     };
     struct ShaderEntry {
         VkShaderModule module = VK_NULL_HANDLE;
+        ShaderStage stage = ShaderStage::Pixel;
     };
     struct PipelineEntry {
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
+    };
+    struct ComputePipelineEntry {
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        VkPipelineLayout layout = VK_NULL_HANDLE;
+        VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+        VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+        // Descriptor contents are immutable after a dispatch has recorded a
+        // command using the set. Each pipeline bind takes the next set in the
+        // current frame slot's ring; the slot is recycled only after its fence.
+        std::vector<VkDescriptorSet> descriptorSets;
+        std::array<VkDescriptorSet, kFramesInFlight> activeDescriptorSets{};
+        std::array<std::uint64_t, kFramesInFlight> descriptorEpoch{};
+        std::array<std::uint32_t, kFramesInFlight> descriptorCursor{};
+        std::array<bool, kFramesInFlight> descriptorDispatched{};
+        std::array<std::vector<std::uint8_t>, kFramesInFlight> bound{};
+        std::vector<ComputeStorageBindingDesc> bindings;
     };
     struct SwapChainEntry {
         VkSwapchainKHR swapChain = VK_NULL_HANDLE;
@@ -1346,6 +2214,9 @@ private:
                 if ((flags & VK_QUEUE_GRAPHICS_BIT) && (flags & VK_QUEUE_COMPUTE_BIT)) {
                     physicalDevice_ = candidate;
                     queueFamily_ = family;
+                    timestampValidBits_ = families[family].timestampValidBits;
+                    timestampPeriodNs_ = properties.limits.timestampPeriod;
+                    physicalStorageAlignment_ = (std::max)(VkDeviceSize{1}, properties.limits.minStorageBufferOffsetAlignment);
                     if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) break;
                 }
             }
@@ -1401,12 +2272,21 @@ private:
         vkDestroyImage_ = DeviceProc<PFN_vkDestroyImage>("vkDestroyImage");
         vkGetImageMemoryRequirements_ =
             DeviceProc<PFN_vkGetImageMemoryRequirements>("vkGetImageMemoryRequirements");
+        vkGetImageMemoryRequirements2_ =
+            DeviceProc<PFN_vkGetImageMemoryRequirements2>("vkGetImageMemoryRequirements2");
         vkBindImageMemory_ = DeviceProc<PFN_vkBindImageMemory>("vkBindImageMemory");
         vkCreateImageView_ = DeviceProc<PFN_vkCreateImageView>("vkCreateImageView");
         vkDestroyImageView_ = DeviceProc<PFN_vkDestroyImageView>("vkDestroyImageView");
         vkCreateShaderModule_ = DeviceProc<PFN_vkCreateShaderModule>("vkCreateShaderModule");
         vkDestroyShaderModule_ = DeviceProc<PFN_vkDestroyShaderModule>("vkDestroyShaderModule");
         vkCreateGraphicsPipelines_ = DeviceProc<PFN_vkCreateGraphicsPipelines>("vkCreateGraphicsPipelines");
+        vkCreateComputePipelines_ = DeviceProc<PFN_vkCreateComputePipelines>("vkCreateComputePipelines");
+        vkCreateDescriptorSetLayout_ = DeviceProc<PFN_vkCreateDescriptorSetLayout>("vkCreateDescriptorSetLayout");
+        vkDestroyDescriptorSetLayout_ = DeviceProc<PFN_vkDestroyDescriptorSetLayout>("vkDestroyDescriptorSetLayout");
+        vkCreateDescriptorPool_ = DeviceProc<PFN_vkCreateDescriptorPool>("vkCreateDescriptorPool");
+        vkDestroyDescriptorPool_ = DeviceProc<PFN_vkDestroyDescriptorPool>("vkDestroyDescriptorPool");
+        vkAllocateDescriptorSets_ = DeviceProc<PFN_vkAllocateDescriptorSets>("vkAllocateDescriptorSets");
+        vkUpdateDescriptorSets_ = DeviceProc<PFN_vkUpdateDescriptorSets>("vkUpdateDescriptorSets");
         vkCreatePipelineCache_ = DeviceProc<PFN_vkCreatePipelineCache>("vkCreatePipelineCache");
         vkDestroyPipelineCache_ = DeviceProc<PFN_vkDestroyPipelineCache>("vkDestroyPipelineCache");
         vkGetPipelineCacheData_ = DeviceProc<PFN_vkGetPipelineCacheData>("vkGetPipelineCacheData");
@@ -1422,8 +2302,14 @@ private:
         vkCreateSemaphore_ = DeviceProc<PFN_vkCreateSemaphore>("vkCreateSemaphore");
         vkCreateFence_ = DeviceProc<PFN_vkCreateFence>("vkCreateFence");
         vkWaitForFences_ = DeviceProc<PFN_vkWaitForFences>("vkWaitForFences");
+        vkGetFenceStatus_ = DeviceProc<PFN_vkGetFenceStatus>("vkGetFenceStatus");
         vkResetFences_ = DeviceProc<PFN_vkResetFences>("vkResetFences");
         vkResetCommandBuffer_ = DeviceProc<PFN_vkResetCommandBuffer>("vkResetCommandBuffer");
+        vkCreateQueryPool_ = DeviceProc<PFN_vkCreateQueryPool>("vkCreateQueryPool");
+        vkDestroyQueryPool_ = DeviceProc<PFN_vkDestroyQueryPool>("vkDestroyQueryPool");
+        vkCmdResetQueryPool_ = DeviceProc<PFN_vkCmdResetQueryPool>("vkCmdResetQueryPool");
+        vkCmdWriteTimestamp_ = DeviceProc<PFN_vkCmdWriteTimestamp>("vkCmdWriteTimestamp");
+        vkGetQueryPoolResults_ = DeviceProc<PFN_vkGetQueryPoolResults>("vkGetQueryPoolResults");
         vkBeginCommandBuffer_ = DeviceProc<PFN_vkBeginCommandBuffer>("vkBeginCommandBuffer");
         vkEndCommandBuffer_ = DeviceProc<PFN_vkEndCommandBuffer>("vkEndCommandBuffer");
         vkCmdBeginRendering_ = DeviceProc<PFN_vkCmdBeginRendering>("vkCmdBeginRendering");
@@ -1431,15 +2317,67 @@ private:
         vkCmdSetViewport_ = DeviceProc<PFN_vkCmdSetViewport>("vkCmdSetViewport");
         vkCmdSetScissor_ = DeviceProc<PFN_vkCmdSetScissor>("vkCmdSetScissor");
         vkCmdBindPipeline_ = DeviceProc<PFN_vkCmdBindPipeline>("vkCmdBindPipeline");
+        vkCmdBindDescriptorSets_ = DeviceProc<PFN_vkCmdBindDescriptorSets>("vkCmdBindDescriptorSets");
+        vkCmdDispatch_ = DeviceProc<PFN_vkCmdDispatch>("vkCmdDispatch");
+        vkCmdDrawIndexedIndirect_ = DeviceProc<PFN_vkCmdDrawIndexedIndirect>("vkCmdDrawIndexedIndirect");
         vkCmdPushConstants_ = DeviceProc<PFN_vkCmdPushConstants>("vkCmdPushConstants");
         vkCmdBindVertexBuffers_ = DeviceProc<PFN_vkCmdBindVertexBuffers>("vkCmdBindVertexBuffers");
         vkCmdBindIndexBuffer_ = DeviceProc<PFN_vkCmdBindIndexBuffer>("vkCmdBindIndexBuffer");
         vkCmdCopyBuffer_ = DeviceProc<PFN_vkCmdCopyBuffer>("vkCmdCopyBuffer");
+        vkCmdCopyImage_ = DeviceProc<PFN_vkCmdCopyImage>("vkCmdCopyImage");
         vkCmdDrawIndexed_ = DeviceProc<PFN_vkCmdDrawIndexed>("vkCmdDrawIndexed");
         vkCmdPipelineBarrier_ = DeviceProc<PFN_vkCmdPipelineBarrier>("vkCmdPipelineBarrier");
         vkDeviceWaitIdle_ = DeviceProc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle");
-        if (!vkQueueSubmit_ || !vkQueuePresentKHR_ || !vkAcquireNextImageKHR_ || !vkCmdBeginRendering_)
+        if (!vkQueueSubmit_ || !vkQueuePresentKHR_ || !vkAcquireNextImageKHR_ || !vkCmdBeginRendering_ || !vkCmdCopyImage_)
             return FailText("Vulkan loader missing device entry points");
+        return true;
+    }
+
+    void HarvestGpuTimestamps() const noexcept {
+        if (!SupportsGpuTimestamps() || timestampResultCount_ >= kTimestampResultCapacity) return;
+        const std::uint64_t completed = CompletedValue();
+        while (timestampResultCount_ < kTimestampResultCapacity) {
+            std::uint32_t candidateSlot = UINT32_MAX;
+            std::uint64_t candidateFence = UINT64_MAX;
+            for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot) {
+                const std::uint64_t value = gpuTimestampFenceValues_[slot];
+                if (value > lastGpuTimestampSerial_ && value <= completed && value < candidateFence) {
+                    candidateFence = value;
+                    candidateSlot = slot;
+                }
+            }
+            if (candidateSlot == UINT32_MAX) break;
+            std::uint64_t timestamps[2]{};
+            const VkResult result = vkGetQueryPoolResults_(device_, timestampQueryPool_,
+                candidateSlot * 2, 2, sizeof(timestamps), timestamps, sizeof(std::uint64_t),
+                VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+            if (result != VK_SUCCESS) break;
+            std::uint64_t ticks = timestamps[1] - timestamps[0];
+            if (timestampValidBits_ < 64)
+                ticks &= (std::uint64_t{1} << timestampValidBits_) - 1;
+            const long double ns = static_cast<long double>(ticks) *
+                                   static_cast<long double>(timestampPeriodNs_);
+            const std::uint64_t duration = static_cast<std::uint64_t>(ns);
+            const std::size_t tail = (timestampResultHead_ + timestampResultCount_) % kTimestampResultCapacity;
+            timestampResults_[tail] = {candidateFence, duration};
+            ++timestampResultCount_;
+            lastGpuTimeNanoseconds_ = duration;
+            lastGpuTimestampSerial_ = candidateFence;
+        }
+    }
+
+    bool CreateTimestampQueries() {
+        if (!timestampValidBits_ || timestampPeriodNs_ <= 0.0f ||
+            !vkCreateQueryPool_ || !vkDestroyQueryPool_ || !vkCmdResetQueryPool_ ||
+            !vkCmdWriteTimestamp_ || !vkGetQueryPoolResults_)
+            return false;
+        VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        info.queryCount = kFramesInFlight * 2;
+        if (vkCreateQueryPool_(device_, &info, nullptr, &timestampQueryPool_) != VK_SUCCESS) {
+            timestampQueryPool_ = VK_NULL_HANDLE;
+            return false;
+        }
         return true;
     }
 
@@ -1516,6 +2454,8 @@ private:
             }
         }
 
+        if ((capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) == 0)
+            return FailText("Vulkan surface images do not support transfer-destination usage required by offscreen composite");
         VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
         info.surface = surface_;
         info.minImageCount = std::max<std::uint32_t>(2, capabilities.minImageCount);
@@ -1523,7 +2463,7 @@ private:
         info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
         info.imageExtent = {width, height};
         info.imageArrayLayers = 1;
-        info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
         info.preTransform = capabilities.currentTransform;
         info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -1588,6 +2528,8 @@ private:
     void ReleaseObject(const GpuObject& object) {
         if (object.pipeline) vkDestroyPipeline_(device_, object.pipeline, nullptr);
         if (object.layout) vkDestroyPipelineLayout_(device_, object.layout, nullptr);
+        if (object.descriptorPool) vkDestroyDescriptorPool_(device_, object.descriptorPool, nullptr);
+        if (object.descriptorSetLayout) vkDestroyDescriptorSetLayout_(device_, object.descriptorSetLayout, nullptr);
         if (object.shaderModule) vkDestroyShaderModule_(device_, object.shaderModule, nullptr);
         if (object.view) vkDestroyImageView_(device_, object.view, nullptr);
         if (object.image) vkDestroyImage_(device_, object.image, nullptr);
@@ -1604,12 +2546,15 @@ private:
         copy.shaderModule = object.shaderModule;
         copy.pipeline = object.pipeline;
         copy.layout = object.layout;
+        copy.descriptorSetLayout = object.descriptorSetLayout;
+        copy.descriptorPool = object.descriptorPool;
         retired_.Retire(copy);
         // Drop it from the live table so shutdown does not double-destroy.
         for (auto& live : liveObjects_) {
             if (live.buffer == copy.buffer && live.memory == copy.memory &&
                 live.view == copy.view && live.shaderModule == copy.shaderModule &&
-                live.pipeline == copy.pipeline && live.layout == copy.layout) {
+                live.pipeline == copy.pipeline && live.layout == copy.layout &&
+                live.descriptorSetLayout == copy.descriptorSetLayout && live.descriptorPool == copy.descriptorPool) {
                 live = GpuObject{};
                 break;
             }
@@ -1640,13 +2585,22 @@ private:
         object.layout = entry.layout;
         RetireObject(object);
     }
+    void Retire(const ComputePipelineEntry& entry) {
+        GpuObject object;
+        object.pipeline = entry.pipeline;
+        object.layout = entry.layout;
+        object.descriptorSetLayout = entry.setLayout;
+        object.descriptorPool = entry.descriptorPool;
+        RetireObject(object);
+    }
     void RetireObject(const GpuObject& object) {
         retired_.Retire(object);
         // Drop it from the live table so shutdown does not double-destroy.
         for (auto& live : liveObjects_) {
             if (live.buffer == object.buffer && live.memory == object.memory &&
                 live.view == object.view && live.shaderModule == object.shaderModule &&
-                live.pipeline == object.pipeline && live.layout == object.layout) {
+                live.pipeline == object.pipeline && live.layout == object.layout &&
+                live.descriptorSetLayout == object.descriptorSetLayout && live.descriptorPool == object.descriptorPool) {
                 live = GpuObject{};
                 break;
             }
@@ -1702,12 +2656,32 @@ private:
     std::array<VkSemaphore, kFramesInFlight> renderDone_{};
     std::array<VkFence, kFramesInFlight> inFlight_{};
     std::array<std::uint64_t, kFramesInFlight> lastSubmitted_{};
+    VkQueryPool timestampQueryPool_ = VK_NULL_HANDLE;
+    std::uint32_t timestampValidBits_ = 0;
+    float timestampPeriodNs_ = 0.0f;
+    VkDeviceSize physicalStorageAlignment_ = 1;
+    std::array<std::uint64_t, kFramesInFlight> gpuTimestampFenceValues_{};
+    std::array<bool, kFramesInFlight> timestampRecorded_{};
+    std::uint32_t timestampSlot_ = 0;
+    bool timestampRecording_ = false;
+    static constexpr std::size_t kTimestampResultCapacity = 256;
+    mutable std::array<GpuTimestampResult, kTimestampResultCapacity> timestampResults_{};
+    mutable std::size_t timestampResultHead_ = 0;
+    mutable std::size_t timestampResultCount_ = 0;
+    mutable std::uint64_t lastGpuTimeNanoseconds_ = 0;
+    mutable std::uint64_t lastGpuTimestampSerial_ = 0;
+    struct SignalFence { std::uint64_t value = 0; VkFence fence = VK_NULL_HANDLE; };
+    mutable std::vector<SignalFence> signalFences_;
+    mutable std::uint64_t completedValue_ = 0;
     std::uint64_t submittedFrames_ = 0;
     std::uint32_t currentFrame_ = 0;
     std::uint32_t encoderSlot_ = 0;
+    std::array<std::uint64_t, kFramesInFlight> descriptorFrameEpoch_{};
     std::uint32_t acquiredImage_ = 0;
     bool encoderOpen_ = false;
     bool renderingActive_ = false;
+    bool renderingOffscreen_ = false;
+    bool swapImageAcquired_ = false;
     bool skipFrame_ = false;
 
     SlotTable<BufferEntry> buffers_;
@@ -1737,9 +2711,14 @@ private:
     std::vector<PendingCopy> pendingCopies_;    // queued, not yet recorded
     std::vector<PendingCopy> recordedCopies_;   // recorded into the open command buffer
     PFN_vkCmdCopyBuffer vkCmdCopyBuffer_ = nullptr;
+    PFN_vkCmdCopyImage vkCmdCopyImage_ = nullptr;
     SlotTable<TextureEntry> textures_;
+    SlotTable<TextureHeapEntry> textureHeaps_;
     SlotTable<ShaderEntry> shaders_;
     SlotTable<PipelineEntry> pipelines_;
+    SlotTable<ComputePipelineEntry> computePipelines_;
+    ComputePipelineHandle activeComputePipeline_{};
+    std::vector<BufferHandle> pendingBufferWrites_;
     SwapChainEntry swapChainObjects_;
     bool swapChainPopulated_ = false;
     SwapChainHandle swapChainHandle_;
@@ -1781,12 +2760,20 @@ private:
     PFN_vkCreateImage vkCreateImage_ = nullptr;
     PFN_vkDestroyImage vkDestroyImage_ = nullptr;
     PFN_vkGetImageMemoryRequirements vkGetImageMemoryRequirements_ = nullptr;
+    PFN_vkGetImageMemoryRequirements2 vkGetImageMemoryRequirements2_ = nullptr;
     PFN_vkBindImageMemory vkBindImageMemory_ = nullptr;
     PFN_vkCreateImageView vkCreateImageView_ = nullptr;
     PFN_vkDestroyImageView vkDestroyImageView_ = nullptr;
     PFN_vkCreateShaderModule vkCreateShaderModule_ = nullptr;
     PFN_vkDestroyShaderModule vkDestroyShaderModule_ = nullptr;
     PFN_vkCreateGraphicsPipelines vkCreateGraphicsPipelines_ = nullptr;
+    PFN_vkCreateComputePipelines vkCreateComputePipelines_ = nullptr;
+    PFN_vkCreateDescriptorSetLayout vkCreateDescriptorSetLayout_ = nullptr;
+    PFN_vkDestroyDescriptorSetLayout vkDestroyDescriptorSetLayout_ = nullptr;
+    PFN_vkCreateDescriptorPool vkCreateDescriptorPool_ = nullptr;
+    PFN_vkDestroyDescriptorPool vkDestroyDescriptorPool_ = nullptr;
+    PFN_vkAllocateDescriptorSets vkAllocateDescriptorSets_ = nullptr;
+    PFN_vkUpdateDescriptorSets vkUpdateDescriptorSets_ = nullptr;
     PFN_vkCreatePipelineCache vkCreatePipelineCache_ = nullptr;
     PFN_vkDestroyPipelineCache vkDestroyPipelineCache_ = nullptr;
     PFN_vkGetPipelineCacheData vkGetPipelineCacheData_ = nullptr;
@@ -1864,8 +2851,14 @@ private:
     PFN_vkCreateSemaphore vkCreateSemaphore_ = nullptr;
     PFN_vkCreateFence vkCreateFence_ = nullptr;
     PFN_vkWaitForFences vkWaitForFences_ = nullptr;
+    PFN_vkGetFenceStatus vkGetFenceStatus_ = nullptr;
     PFN_vkResetFences vkResetFences_ = nullptr;
     PFN_vkResetCommandBuffer vkResetCommandBuffer_ = nullptr;
+    PFN_vkCreateQueryPool vkCreateQueryPool_ = nullptr;
+    PFN_vkDestroyQueryPool vkDestroyQueryPool_ = nullptr;
+    PFN_vkCmdResetQueryPool vkCmdResetQueryPool_ = nullptr;
+    PFN_vkCmdWriteTimestamp vkCmdWriteTimestamp_ = nullptr;
+    PFN_vkGetQueryPoolResults vkGetQueryPoolResults_ = nullptr;
     PFN_vkBeginCommandBuffer vkBeginCommandBuffer_ = nullptr;
     PFN_vkEndCommandBuffer vkEndCommandBuffer_ = nullptr;
     PFN_vkCmdBeginRendering vkCmdBeginRendering_ = nullptr;
@@ -1873,6 +2866,9 @@ private:
     PFN_vkCmdSetViewport vkCmdSetViewport_ = nullptr;
     PFN_vkCmdSetScissor vkCmdSetScissor_ = nullptr;
     PFN_vkCmdBindPipeline vkCmdBindPipeline_ = nullptr;
+    PFN_vkCmdBindDescriptorSets vkCmdBindDescriptorSets_ = nullptr;
+    PFN_vkCmdDispatch vkCmdDispatch_ = nullptr;
+    PFN_vkCmdDrawIndexedIndirect vkCmdDrawIndexedIndirect_ = nullptr;
     PFN_vkCmdPushConstants vkCmdPushConstants_ = nullptr;
     PFN_vkCmdBindVertexBuffers vkCmdBindVertexBuffers_ = nullptr;
     PFN_vkCmdBindIndexBuffer vkCmdBindIndexBuffer_ = nullptr;

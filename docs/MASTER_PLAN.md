@@ -52,6 +52,7 @@ Inherited from the verified discipline of Blackout Kit and Blackout Kit Mobile (
 - **War-story comments.** Every non-obvious constant and every defensive pattern carries the *failure that motivated it*, not a description of the code.
 - **Contracts first.** Subsystem boundaries are written as ABI/format contracts *before* subsystems are built. The contracts are the engine; the subsystems are plug-ins to them.
 - **Hardware verification is separate from implementation.** "Implemented" means code exists. "Verified" means it ran end-to-end on the reference machine. The two words are never conflated, in code or in docs.
+- **No stranded partial capabilities.** We do not implement one visible slice of a subsystem, call the task done, and abandon the rest. A spike or milestone may be intentionally narrow, but it must name the complete capability it advances, record its limits, and remain on the active roadmap until the integrated end-to-end capability is finished. Completion requires production-path integration, correctness and failure-path tests, reference-hardware verification, performance/memory measurements, diagnostics/tooling, and accurate documentation. The goal is not merely "works"; it is exceptional quality within the project's constraints.
 
 ---
 
@@ -59,7 +60,7 @@ Inherited from the verified discipline of Blackout Kit and Blackout Kit Mobile (
 
 | Abbrev | Codename | Domain | Status |
 |:---:|:---|:---|:---|
-| **BM** | Black-Mesh | Virtualized micro-mesh geometry & continuous cluster LOD (our Nanite) | 🎯 Phase 1 target |
+| **BM** | Black-Mesh | Complete virtualized micro-mesh geometry system: clustering, hierarchy, GPU visibility/rasterization, continuous LOD, occlusion, streaming/residency, materials, and tooling (our Nanite-equivalent crown system) | 🎯 Year 1 crown / Phase 1 target |
 | **BH** | Black-Horizon | Dynamic real-time global illumination (our Lumen) | Phase 2 |
 | **BU** | Black-Upscale | Native temporal upscaler (our DLSS/FSR replacement) + universal upscaler substrate (jitter, motion vectors, variance-clipped history) shared with BM's subpixel LOD hiding | Phase 2, substrate in Phase 1 |
 | **BR** | Black-Rupture | Physics: stress solver, fracture, collision | Future |
@@ -79,9 +80,10 @@ Inherited from the verified discipline of Blackout Kit and Blackout Kit Mobile (
 
 Epic's choices are 30 years of accumulated constraints (backward compatibility, editor legacy, PS4-era targets). For each engine part, the loop is:
 
-1. **Read** — study UE's actual source (`C:\Program Files\Epic Games\UE_5.8\Engine`, viewable under EULA — ideas legal, code never taken, Article Zero anyway)
+1. **Read** — study public technical documentation and permitted source-level behavior across Unreal, Unity, Godot, and relevant graphics research; source inspection is for understanding architecture only, never copying code (Article Zero).
 2. **Question** — ask "what did they *not* try? what constraint are they obeying that we aren't?"
 3. **Spike** — test the alternative with a measurable prototype in `research/`
+The first cross-engine synthesis is [Competitor Intelligence — Unreal, Unity, and Godot](../research/19-competitor-cheat-codes-unity-godot-unreal.md). Its proposals are research priorities, not implementation claims; adopt them only through contracts, measured spikes, and the verification standard.
 4. **Verdict** — adopt only what the numbers prove; write the spike report either way
 
 Prior art already banked (2026-10-17 research, `memory/projects/black-series/`): wavefront-aggregated atomics (`WaveOpUtil.ush`), Surrogate Components + async PSO precaching (FastGeoStreaming), lock-free async message store, UE 5.7/5.8/6 feature audits, Unity 6 benchmark.
@@ -132,21 +134,23 @@ Rule: this table is a living document. Every spike that answers a question updat
 
 ### YEAR 1 — Foundation & Black-Mesh (the crown)
 
+**Black-Mesh product contract:** Black-Mesh is the engine's Nanite-equivalent virtualized geometry system—not a culling feature or a finite research spike. Its complete scope and non-negotiable completion gates are defined in [`research/BLACK_MESH_VISION.md`](../research/BLACK_MESH_VISION.md). Phase 1.1 spikes are staged engineering milestones toward that integrated product; the ≥10M-triangle demonstration is a minimum exit proof, not the system's ultimate scope. A capability is not complete until integrated, correctness-verified, measured, tooled, and documented end-to-end.
+
 **Phase 1.0 — Engine skeleton & architectural speed foundations (weeks, not months)**
 - [x] Repo structure: `engine/` (C++23 core) · `docs/` · `research/` (spike reports & benchmarks) · `tools/` (build & verification scripts)
 - [x] Build system: CMake, C++23, single static core + thin DLL export layer; build time tracked as a metric (`4.7`)
 - [x] `BlackMath`: vectors/matrices/quats/SIMD — no DirectXMath (Article Zero)
-- [ ] D3D12 device layer + frame graph skeleton (frame graph written contract-first: passes declare resources, scheduler resolves barriers + transient `CreatePlacedResource` VRAM aliasing `4.2a`)
+- [ ] D3D12 device layer + frame graph (CPU compiler v0.3; D3D12/Vulkan native transitions, compiled-pass executor, physical placed-resource/shared-memory aliasing, offscreen scene/copy-composite, and fence-aware 3-slot transient ring implemented and hardware-tested; sampled post-process/material sampling and broader multi-resource production use remain open — see FRAME_GRAPH_CONTRACT.md)
 - [ ] Allocator & memory pressure suite (`4.6`, `4.6a`, `4.6b`): per-frame linear bump arena, `VirtualAlloc` reserve/commit pools, all VRAM/CPU allocations flow through Black allocators, and DXGI `RegisterVideoMemoryBudgetChangeNotificationEvent` listener for 4 GB VRAM safety
 - [ ] Sub-100 ms cold boot & zero-parse pipeline (`4.10`–`4.12`): zero static C++ constructors before `main()`, `/LTCG /OPT:REF /OPT:ICF`, `/DELAYLOAD` RHI backends overlapped with Win32 `HWND` creation, disk-serialized binary PSO cache (`ID3D12PipelineLibrary` / `VkPipelineCache`), and memory-mapped `.bsx` structs (`MapViewOfFile` + `PrefetchVirtualMemory`)
 - [ ] Draw & scene fast-path foundation (`4.13`–`4.18`): auto-instancing / `ExecuteIndirect` batching, Tier 5 bindless descriptor indexing, SoA `Scene` arrays without per-frame `shared_ptr` ref-counting, dirty-bitset $O(\text{dirty})$ transform refresh, quantized 16-bit/10-10-10-2 vertex formats, and Early-Z front-to-back opaque sorting
 - [ ] `BlackEngine_Diagnose()`: the "blackout doctor" of the engine — dumps device caps, budgets, timings, verification state
 
-**Phase 1.1 — BM research spikes (the science)**
+**Phase 1.1 — Black-Mesh architecture and GPU pipeline milestones (the science toward the crown)**
 One spike = one question answered by measurement, written up in `research/`. Proposed order:
-- [ ] Spike A — Cluster builder: mesh → clusters of N triangles with bounds + error metrics (CPU, verified with visualizer)
-- [ ] Spike B — Cluster DAG: merge clusters bottom-up with error bounds; measure DAG size vs source mesh
-- [ ] Spike C — GPU cluster culling + indirect draw: occlusion via depth pyramid, measure worst-case draw overhead
+- [x] Spike A — Cluster builder: deterministic Morton/source-order partitioning, local 16-bit indices, conservative bounds, zero lossless error, CPU + payload-memory A/B; visualizer and GPU use remain open ([research report](../research/black-mesh-spike-a-cluster-builder.md))
+- [x] Spike B — Bottom-up cluster hierarchy: deterministic tree-shaped DAG over immutable Spike-A leaves; exact union AABBs, outward-rounded conservative spheres, child-sphere reach separated from inherited geometric error; fanout 2/3/4/8/16 CPU + metadata A/B. The D3D12/Vulkan renderer now packs hierarchy nodes root-to-leaf and performs level-synchronous top-down visibility propagation; compacted visible-frontier scheduling, shared-child DAG deduplication, simplification, and GPU visible-ID/count-buffer indirect remain open ([research report](../research/black-mesh-spike-b-cluster-hierarchy.md), [GPU renderer report](../research/black-mesh-spike-d-gpu-driven-culling.md))
+- [x] Spike C — GPU cluster culling + indirect draw: RHI v2.1 compute/storage/buffer-transition/readback/indirect APIs and native D3D12/Vulkan dispatch are implemented; the renderer packs hierarchy nodes root-to-leaf, dispatches one visibility kernel per depth, then runs a leaf kernel that writes one 20-byte command per cluster; renderer executes one indexed-indirect draw. GPU command readback matches the CPU flat oracle and the CPU hierarchy oracle must agree; repeated-frame reuse, transform rebuild, stress fixture, and presented pixels pass on RTX 4060. This campaign was called “GPU Spike D” in the working handoff. Compacted visible-frontier scheduling and visible-ID/count-buffer, depth-pyramid occlusion, buffer-aware FrameGraph, multi-material/multi-mesh metadata, and GPU/VRAM performance measurement remain open ([CPU reference](../research/black-mesh-spike-c-culling.md), [GPU implementation](../research/black-mesh-spike-d-gpu-driven-culling.md))
 - [ ] Spike D — Visibility buffer + deferred material resolve: the software-raster core question, on-cluster triangles
 - [ ] Spike E — Virtual memory paging: cluster residency in a virtual address space, page-in cost measured
 - Gate for Phase 1.1 exit: a demo scene of ≥ 10M triangles rendered with zero manual LODs, stable frame time on the reference tier, all five spike reports written.

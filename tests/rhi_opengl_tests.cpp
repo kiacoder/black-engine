@@ -84,6 +84,9 @@ int main() {
     }
     std::cout << "adapter: " << device->AdapterName() << " (" << device->BackendName() << ")\n";
     check(device->Api() == Api::OpenGL, "device reports its family");
+    check(device->SupportsBufferUpdates(), "OpenGL supports buffer subrange updates");
+    check(!device->SupportsInstanceStream(), "OpenGL v1 disables runs needing unsupported base-instance offsets");
+    check(device->SupportsCompletionWait(), "OpenGL glFinish wait drains submitted work");
     check(device->ShaderLanguage() == "glsl-gl", "OpenGL ingests the glsl-gl dialect");
 
     const SwapChainHandle swapChain = device->CreateSwapChain(desc);
@@ -122,6 +125,38 @@ int main() {
     const BufferHandle indexBuffer = device->CreateBuffer(indexDesc);
     check(indexBuffer.operator bool(), "index buffer created");
 
+    check(device->SupportsBufferUpdates(), "OpenGL advertises buffer update support");
+    check(!device->SupportsInstanceStream(), "OpenGL v1 excludes multi-run base-instance mismatch");
+    std::uint32_t updateWords[4] = {1, 2, 3, 4};
+    BufferDesc updateDesc;
+    updateDesc.sizeBytes = sizeof(updateWords);
+    updateDesc.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+    updateDesc.residency = MemoryResidency::HostVisible;
+    updateDesc.persistentMap = true;
+    updateDesc.initialData = updateWords;
+    const BufferHandle updateBuffer = device->CreateBuffer(updateDesc);
+    check(static_cast<bool>(updateBuffer), "OpenGL dynamic update buffer created");
+    const std::uint32_t patch = 41;
+    check(device->UpdateBuffer(updateBuffer, sizeof(std::uint32_t), &patch, sizeof(patch)),
+          "OpenGL partial buffer update succeeds");
+    check(!device->UpdateBuffer(updateBuffer, 0, nullptr, sizeof(patch)), "OpenGL null update rejected");
+    check(!device->UpdateBuffer(updateBuffer, 0, updateWords, 0), "OpenGL zero-size update rejected");
+    check(!device->UpdateBuffer(updateBuffer, sizeof(updateWords), updateWords, sizeof(patch)),
+          "OpenGL out-of-range update rejected");
+    check(!device->UpdateBuffer(updateBuffer, UINT64_MAX - 3, updateWords, 8),
+          "OpenGL overflow-shaped update rejected");
+    BufferDesc notUpdateable = updateDesc;
+    notUpdateable.persistentMap = false;
+    const BufferHandle staticBuffer = device->CreateBuffer(notUpdateable);
+    check(static_cast<bool>(staticBuffer), "static OpenGL buffer created");
+    check(!device->UpdateBuffer(staticBuffer, 0, updateWords, sizeof(patch)),
+          "static OpenGL buffer rejects updates");
+    device->Destroy(staticBuffer);
+    BufferDesc invalidResidency = updateDesc;
+    invalidResidency.residency = MemoryResidency::DeviceLocal;
+    check(!device->CreateBuffer(invalidResidency), "OpenGL rejects persistentMap on DeviceLocal");
+    device->Destroy(updateBuffer);
+
     TextureDesc depthDesc;
     depthDesc.width = surfaceW;
     depthDesc.height = surfaceH;
@@ -146,6 +181,7 @@ int main() {
     const float identity[16] = {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
+    std::uint64_t lastSubmittedFence = 0;
     for (int frame = 0; frame < 30; ++frame) {
         const CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) { check(false, "BeginCommandList"); break; }
@@ -164,6 +200,7 @@ int main() {
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) { check(false, device->LastError().c_str()); break; }
+        lastSubmittedFence = fence;
         if (frame == 15) {
             // Pixel truth (v1.4): the back buffer is valid between Submit and
             // Present (double-buffer swap invalidates it afterwards).
@@ -176,6 +213,11 @@ int main() {
         ++renderedFrames;
     }
     check(renderedFrames == 30, "30 frames rendered through the OpenGL backend");
+    check(lastSubmittedFence != 0 && device->CompletedValue() >= lastSubmittedFence,
+          "OpenGL completion query drains the driver before reporting the fence complete");
+    check(device->WaitForValue(lastSubmittedFence), "OpenGL wait accepts a submitted fence");
+    check(!device->WaitForValue(lastSubmittedFence + 1),
+          "OpenGL wait rejects a fence value that was never submitted");
     std::cout << "frames rendered through OpenGL: " << renderedFrames << "\n";
 
     device->Destroy(vertexBuffer);

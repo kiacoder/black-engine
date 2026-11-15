@@ -10,8 +10,18 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <string>
 
 namespace {
+
+std::string EnvironmentVariable(const char* name) {
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, name) != 0 || !value) return {};
+    std::string result(value);
+    std::free(value);
+    return result;
+}
 
 struct MeshOwner {
     black::MeshData mesh;
@@ -60,11 +70,18 @@ int main() {
     const std::uint32_t height = static_cast<std::uint32_t>(client.bottom);
 
     black::Renderer renderer;
-    if (const char* gpuHint = std::getenv("BLACK_ENGINE_GPU")) renderer.SetGpuHint(gpuHint);
+    const std::string gpuHint = EnvironmentVariable("BLACK_ENGINE_GPU");
+    if (!gpuHint.empty()) renderer.SetGpuHint(gpuHint.c_str());
     renderer.SetVsync(false);
     black::rhi::Api api = black::rhi::Api::Direct3D;
-    if (const char* backend = std::getenv("BLACK_ENGINE_BACKEND"); backend && std::string(backend) == "vulkan")
+    const std::string backend = EnvironmentVariable("BLACK_ENGINE_BACKEND");
+    if (backend == "vulkan") {
         api = black::rhi::Api::Vulkan;
+    } else if (backend == "opengl") {
+        api = black::rhi::Api::OpenGL;
+    } else if (backend == "d3d11") {
+        renderer.SetDirect3DGeneration({11, 0});
+    }
     const bool initialized = renderer.Initialize(hwnd, width, height, api);
     check(initialized, "renderer initializes");
     if (!initialized) {
@@ -79,6 +96,28 @@ int main() {
         height ? static_cast<float>(width) / static_cast<float>(height) : 1.0f, 0.1f, 100.0f));
 
     check(renderer.Render(scene), "initial structure reconciliation renders");
+    auto diagnostics = renderer.Diagnostics();
+    if (diagnostics.frameGraphEnabled) {
+        check(diagnostics.transientTextureSlots == 3,
+              "D3D12/Vulkan renderer creates a three-slot transient color target ring");
+        check(diagnostics.transientTexturePerSlotBytes > 0 &&
+              diagnostics.transientTextureBytes == diagnostics.transientTexturePerSlotBytes * 3 &&
+              diagnostics.transientTextureAlignmentBytes > 0,
+              "transient pool reports native allocation size and alignment");
+    } else {
+        check(diagnostics.transientTextureSlots == 0,
+              "backends without native offscreen barriers retain the direct swap-chain path");
+    }
+    check(diagnostics.instancesSubmitted == kInstances, "initial frame submits every scene instance");
+    const bool expectsInstancing =
+        (api == black::rhi::Api::Vulkan) ||
+        (api == black::rhi::Api::Direct3D && diagnostics.backendName == "Direct3D 12");
+    if (expectsInstancing)
+        check(diagnostics.instancedDrawCalls == 1 && diagnostics.directDrawCalls == 0,
+              "shared mesh grid batches into one instance draw");
+    else
+        check(diagnostics.directDrawCalls == kInstances && diagnostics.instancedDrawCalls == 0,
+              "backend without a safe instance update path uses direct draws");
 
     // A distinct control block with an aliasing pointer to the same MeshData
     // address is a distinct cache owner, matching owner_before semantics.
@@ -154,6 +193,36 @@ int main() {
     check(renderer.Render(scene), "entity addition triggers full reconciliation");
     check(scene.Remove(extra), "entity removal accepted");
     check(renderer.Render(scene), "entity removal triggers full reconciliation");
+
+    // Exercise several transform-only frames across the renderer's three-slot
+    // instance buffer ring. A repeated edit to the same entity forces the dirty
+    // history to deduplicate while inactive slots still have to catch up.
+    for (int frame = 0; frame < 8; ++frame) {
+        black::math::Mat4 ringWorld{};
+        check(scene.GetTransform(first, ringWorld), "ring test reads live transform");
+        ringWorld.at(3, 0) += (frame & 1) ? -0.03125f : 0.0625f;
+        check(scene.UpdateTransform(first, ringWorld), "ring test transform mutation accepted");
+        if ((frame & 1) == 0) {
+            ringWorld.at(3, 1) += 0.015625f;
+            check(scene.UpdateTransform(first, ringWorld), "ring test repeated same-entity mutation accepted");
+        }
+        check(renderer.Render(scene), "ring slot catches up to current transform snapshot");
+        diagnostics = renderer.Diagnostics();
+        check(diagnostics.instancesSubmitted == scene.Size(), "ring frame submits all live scene instances");
+        if (expectsInstancing) {
+            check(diagnostics.instancedDrawCalls == 2 && diagnostics.directDrawCalls == 0,
+                  "D3D12/Vulkan ring frame keeps both distinct mesh runs instanced");
+            if (frame >= 3) {
+                check(diagnostics.bufferUpdateBytes == sizeof(black::math::Mat4),
+                      "one dirty entity uploads exactly one matrix after ring warm-up");
+            }
+        } else {
+            check(diagnostics.directDrawCalls == scene.Size() && diagnostics.instancedDrawCalls == 0,
+                  "backend without a safe instance path keeps using direct draws");
+            check(diagnostics.bufferUpdateBytes == 0,
+                  "direct-draw fallback does not update instance buffers");
+        }
+    }
 
     check(renderer.LastError().empty(), "renderer has no recorded failures");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

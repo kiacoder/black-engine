@@ -1,4 +1,9 @@
 #include "renderer.h"
+#include "frame_graph.h"
+#include "transient_texture_allocator.h"
+#include "black_mesh_clusters.h"
+#include "black_mesh_culling.h"
+#include "shaders/black_mesh_topdown_sources.h"
 
 #include "frame_arena.h"
 #include "mesh.h"
@@ -12,6 +17,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <cstdlib>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <string>
@@ -40,13 +47,54 @@ struct Renderer::Impl {
         std::weak_ptr<const MeshData> owner;
         MeshGpu gpu;
     };
+    struct GpuClusterCullInput {
+        float boundsMin[4]{};
+        float boundsMax[4]{};
+        std::uint32_t draw[4]{};
+    };
+    static_assert(sizeof(GpuClusterCullInput) == 48);
+    struct GpuHierarchyNodeInput {
+        float boundsMin[4]{};
+        float boundsMax[4]{};
+        std::uint32_t meta[4]{}; // packed parent index, level, packed node index, reserved
+    };
+    static_assert(sizeof(GpuHierarchyNodeInput) == 48);
+    struct GpuDrivenScene {
+        MeshGpu mesh;
+        mesh::ClusteredMesh clustered;
+        mesh::ClusterHierarchy hierarchy;
+        rhi::BufferHandle clusterBuffer{};
+        std::vector<rhi::BufferHandle> hierarchyLevelBuffers;
+        std::vector<rhi::BufferHandle> hierarchyLevelParamsBuffers;
+        std::vector<std::uint32_t> hierarchyLevelCounts;
+        rhi::BufferHandle nodeVisibilityBuffer{};
+        rhi::BufferHandle frustumBuffer{};
+        rhi::BufferHandle paramsBuffer{};
+        rhi::BufferHandle argumentsBuffer{};
+        rhi::BufferHandle readbackBuffer{};
+        std::uint64_t sceneRevision = 0;
+        std::uint32_t clusterCount = 0;
+        std::uint32_t lastVisibleCount = 0;
+        bool ready = false;
+        bool oracleValidated = false;
+    };
 
     std::unique_ptr<rhi::IDevice> device;
+    TransientTextureAllocator transientTextures;
+    bool offscreenFrameGraphEnabled = false;
     rhi::SwapChainHandle swapChain;
     rhi::TextureHandle depth;
     rhi::ShaderHandle vertexShader;
     rhi::ShaderHandle pixelShader;
+    rhi::ShaderHandle computeShader;
+    rhi::ShaderHandle hierarchyComputeShader;
+    rhi::ShaderHandle leafComputeShader;
     rhi::PipelineHandle pipeline;
+    rhi::ComputePipelineHandle computePipeline;
+    rhi::ComputePipelineHandle hierarchyComputePipeline;
+    rhi::ComputePipelineHandle leafComputePipeline;
+    GpuDrivenScene gpuDrivenScene;
+    bool gpuDrivenSupported = false;
     using OwnerMap = std::map<std::shared_ptr<const MeshData>, MeshGpu,
                               std::owner_less<std::shared_ptr<const MeshData>>>;
     std::vector<MeshCacheEntry> meshCache;
@@ -70,9 +118,27 @@ struct Renderer::Impl {
     FrameArena frameArena_;
     std::array<rhi::BufferHandle, kInstanceRingSlots> instanceRingBuffers_{};
     std::array<std::size_t, kInstanceRingSlots> instanceRingCapacities_{};
+    std::array<std::uint64_t, kInstanceRingSlots> instanceRingFenceValues_{};
+    std::array<std::uint64_t, kInstanceRingSlots> instanceRingStructureRevisions_{};
+    std::array<std::uint64_t, kInstanceRingSlots> instanceRingMeshRevisions_{};
+    std::array<std::uint64_t, kInstanceRingSlots> instanceRingTransformRevisions_{};
+    std::array<std::uint64_t, kInstanceRingSlots> instanceRingViewRevisions_{};
+    std::array<bool, kInstanceRingSlots> instanceRingInitialized_{};
+    std::array<std::vector<std::uint8_t>, kInstanceRingSlots> instanceRingDirtyMasks_{};
+    std::uint64_t viewProjectionRevision_ = 0;
     std::size_t instanceRingCursor_ = 0;
     bool instanceBufferDirty_ = true;
     bool instanceFullUploadNeeded_ = true;
+    std::uint64_t frameSerial_ = 0;
+    RendererDiagnostics frameDiagnostics_{};
+    std::uint32_t directDrawCalls_ = 0;
+    std::uint32_t instancedDrawCalls_ = 0;
+    std::uint32_t gpuIndirectDrawCalls_ = 0;
+    std::uint64_t instancesSubmitted_ = 0;
+    std::uint64_t bufferUpdateBytes_ = 0;
+    std::uint32_t sceneReconciliations_ = 0;
+    std::uint32_t transformRefreshes_ = 0;
+    std::size_t frameArenaHighWaterBytes_ = 0;
 
     math::Mat4 view = math::Identity();
     math::Mat4 projection = math::Identity();
@@ -93,6 +159,9 @@ struct Renderer::Impl {
         std::string_view language;
         const char* vertex;
         const char* pixel;
+        const char* compute;
+        const char* computeHierarchy;
+        const char* computeLeaf;
     };
     static constexpr char kHlslVertex[] = R"(
 struct VertexInput {
@@ -126,6 +195,54 @@ float4 PSMain(PixelInput input) : SV_TARGET {
     return float4(input.color, 1.0);
 }
 )";
+    static constexpr char kHlslCompute[] = R"(// Black-Mesh: conservative GPU hierarchy + leaf frustum culling.
+struct ClusterCullInput { float4 boundsMin; float4 boundsMax; uint4 draw; };
+struct HierarchyNodeInput { float4 boundsMin; float4 boundsMax; uint4 meta; };
+struct DrawIndexedArgs { uint indexCountPerInstance; uint instanceCount; uint firstIndex; int vertexOffset; uint firstInstance; };
+StructuredBuffer<ClusterCullInput> clusters : register(t0);
+StructuredBuffer<float4> frustumPlanes : register(t1);
+StructuredBuffer<uint> params : register(t2);
+StructuredBuffer<HierarchyNodeInput> hierarchyNodes : register(t3);
+RWStructuredBuffer<DrawIndexedArgs> args : register(u0);
+bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
+    [unroll] for (uint p = 0; p < 6; ++p) {
+        float3 positive = float3(
+            frustumPlanes[p].x >= 0.0 ? boundsMax.x : boundsMin.x,
+            frustumPlanes[p].y >= 0.0 ? boundsMax.y : boundsMin.y,
+            frustumPlanes[p].z >= 0.0 ? boundsMax.z : boundsMin.z);
+        if (dot(frustumPlanes[p].xyz, positive) + frustumPlanes[p].w < 0.0) return false;
+    }
+    return true;
+}
+[numthreads(64, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint id = dispatchId.x;
+    if (id >= params[0]) return;
+    ClusterCullInput cluster = clusters[id];
+    bool visible = true;
+    uint parent = cluster.draw.w;
+    uint visited = 0;
+    while (parent != 0xffffffffu && visited < params[1]) {
+        uint safeParent = parent < params[1] ? parent : 0u;
+        if (parent >= params[1]) { visible = false; break; }
+        HierarchyNodeInput node = hierarchyNodes[safeParent];
+        if (!IntersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) {
+            visible = false;
+            break;
+        }
+        parent = node.meta.x;
+        ++visited;
+    }
+    if (parent != 0xffffffffu && visited >= params[1]) visible = false;
+    if (visible) visible = IntersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz);
+    DrawIndexedArgs command;
+    command.indexCountPerInstance = visible ? cluster.draw.x : 0;
+    command.instanceCount = visible ? 1 : 0;
+    command.firstIndex = cluster.draw.y;
+    command.vertexOffset = (int)cluster.draw.z;
+    command.firstInstance = 0;
+    args[id] = command;
+})";
     // GLSL variants compiled to SPIR-V at build time (engine/shaders/*.vert
     // must stay in sync with these strings — the Vulkan backend matches them
     // by content to its build-time-compiled modules).
@@ -153,6 +270,53 @@ void main() {
     outColor = vec4(fragColor, 1.0);
 }
 )";
+    static constexpr char kGlslCompute[] = R"(#version 450
+// Black-Mesh: conservative GPU hierarchy + leaf frustum culling.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+struct ClusterCullInput { vec4 boundsMin; vec4 boundsMax; uvec4 draw; };
+struct HierarchyNodeInput { vec4 boundsMin; vec4 boundsMax; uvec4 meta; };
+struct DrawIndexedArgs {
+    uint indexCountPerInstance; uint instanceCount; uint firstIndex;
+    int vertexOffset; uint firstInstance;
+};
+layout(std430, set = 0, binding = 0) readonly buffer Clusters { ClusterCullInput clusters[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 2) writeonly buffer Arguments { DrawIndexedArgs args[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Params { uint counts[2]; };
+layout(std430, set = 0, binding = 4) readonly buffer Hierarchy { HierarchyNodeInput nodes[]; };
+bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
+    for (uint p = 0; p < 6; ++p) {
+        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(planes[p].xyz, vec3(0.0)));
+        if (dot(planes[p].xyz, positive) + planes[p].w < 0.0) return false;
+    }
+    return true;
+}
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= counts[0]) return;
+    ClusterCullInput cluster = clusters[id];
+    bool visible = true;
+    uint parent = cluster.draw.w;
+    uint visited = 0;
+    while (parent != 0xffffffffu && visited < counts[1]) {
+        uint safeParent = parent < counts[1] ? parent : 0u;
+        if (parent >= counts[1]) { visible = false; break; }
+        HierarchyNodeInput node = nodes[safeParent];
+        if (!intersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) {
+            visible = false;
+            break;
+        }
+        parent = node.meta.x;
+        ++visited;
+    }
+    if (parent != 0xffffffffu && visited >= counts[1]) visible = false;
+    if (visible) visible = intersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz);
+    args[id].indexCountPerInstance = visible ? cluster.draw.x : 0u;
+    args[id].instanceCount = visible ? 1u : 0u;
+    args[id].firstIndex = cluster.draw.y;
+    args[id].vertexOffset = int(cluster.draw.z);
+    args[id].firstInstance = 0u;
+})";
     // OpenGL dialect: std140 uniform block instead of push constants; the
     // matrix/column-major derivation matches the Vulkan variant.
     static constexpr char kGlslOglVertex[] = R"(#version 460 core
@@ -252,12 +416,14 @@ void main() {
 }
 )";
     static constexpr ShaderSource kShaderSources[] = {
-        {"hlsl", kHlslVertex, kHlslPixel},
-        {"glsl", kGlslVertex, kGlslPixel},
-        {"glsl-gl", kGlslOglVertex, kGlslOglPixel},
-        {"glsl-es", kGlslEsVertex, kGlslEsPixel},
-        {"glsl-es-100", kGlslEs100Vertex, kGlslEs100Pixel},
-        {"wgsl", kWgslModule, kWgslModule},
+        {"hlsl", kHlslVertex, kHlslPixel, kHlslCompute,
+         shaders::kHierarchyCullHlsl, shaders::kLeafCullHlsl},
+        {"glsl", kGlslVertex, kGlslPixel, kGlslCompute,
+         shaders::kHierarchyCullGlsl, shaders::kLeafCullGlsl},
+        {"glsl-gl", kGlslOglVertex, kGlslOglPixel, nullptr, nullptr, nullptr},
+        {"glsl-es", kGlslEsVertex, kGlslEsPixel, nullptr, nullptr, nullptr},
+        {"glsl-es-100", kGlslEs100Vertex, kGlslEs100Pixel, nullptr, nullptr, nullptr},
+        {"wgsl", kWgslModule, kWgslModule, nullptr, nullptr, nullptr},
     };
 
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api) {
@@ -285,6 +451,29 @@ void main() {
         depthDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
         depth = device->CreateTexture(depthDesc);
         if (!depth) return Fail(device->LastError());
+        rhi::TextureDesc colorDesc;
+        colorDesc.width = w;
+        colorDesc.height = h;
+        colorDesc.format = rhi::TextureFormat::RGBA8_Unorm;
+        colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                           static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+        std::string frameGraphOverride;
+#if defined(_MSC_VER)
+        char* frameGraphOverrideRaw = nullptr;
+        std::size_t frameGraphOverrideLength = 0;
+        _dupenv_s(&frameGraphOverrideRaw, &frameGraphOverrideLength, "BLACK_ENGINE_FRAME_GRAPH");
+        if (frameGraphOverrideRaw) frameGraphOverride = frameGraphOverrideRaw;
+        std::free(frameGraphOverrideRaw);
+#else
+        if (const char* value = std::getenv("BLACK_ENGINE_FRAME_GRAPH")) frameGraphOverride = value;
+#endif
+        const bool backendSupportsOffscreenGraph = device->BackendName() == "Direct3D 12" || device->Api() == rhi::Api::Vulkan;
+        offscreenFrameGraphEnabled = backendSupportsOffscreenGraph &&
+            frameGraphOverride != "0";
+        if (offscreenFrameGraphEnabled) {
+            std::string allocatorError;
+            if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);
+        }
 
         const std::string_view language = device->ShaderLanguage();
         const ShaderSource* source = nullptr;
@@ -307,6 +496,77 @@ void main() {
         pipelineDesc.depthWrite = true;
         pipeline = device->CreatePipeline(pipelineDesc);
         if (!pipeline) return Fail(device->LastError());
+        std::string gpuCullingOverride;
+#if defined(_MSC_VER)
+        char* gpuCullingOverrideRaw = nullptr;
+        std::size_t gpuCullingOverrideLength = 0;
+        _dupenv_s(&gpuCullingOverrideRaw, &gpuCullingOverrideLength, "BLACK_ENGINE_GPU_CULLING");
+        if (gpuCullingOverrideRaw) gpuCullingOverride = gpuCullingOverrideRaw;
+        std::free(gpuCullingOverrideRaw);
+#else
+        if (const char* value = std::getenv("BLACK_ENGINE_GPU_CULLING")) gpuCullingOverride = value;
+#endif
+        gpuDrivenSupported = gpuCullingOverride != "0" &&
+                             device->SupportsCompute() && device->SupportsStorageBuffers() &&
+                             device->SupportsIndirectDraw() && source->compute != nullptr;
+        if (gpuDrivenSupported) {
+            computeShader = device->CreateShader(rhi::ShaderStage::Compute, source->compute,
+                                                 std::strlen(source->compute), "main",
+                                                 language == "hlsl" ? "cs_5_0" : "comp");
+            if (!computeShader) return Fail(device->LastError());
+            const rhi::ComputeStorageBindingDesc bindings[] = {
+                {0, rhi::StorageBufferAccess::ReadOnly},
+                {1, rhi::StorageBufferAccess::ReadOnly},
+                {2, rhi::StorageBufferAccess::WriteOnly},
+                {3, rhi::StorageBufferAccess::ReadOnly},
+                {4, rhi::StorageBufferAccess::ReadOnly},
+            };
+            rhi::ComputePipelineDesc computeDesc;
+            computeDesc.computeShader = computeShader;
+            computeDesc.storageBindings = bindings;
+            computeDesc.storageBindingCount = static_cast<std::uint32_t>(std::size(bindings));
+            computePipeline = device->CreateComputePipeline(computeDesc);
+            if (!computePipeline) return Fail(device->LastError());
+
+            if (!source->computeHierarchy || !source->computeLeaf)
+                return Fail("GPU-driven backend is missing the top-down hierarchy/leaf shader pair");
+            hierarchyComputeShader = device->CreateShader(
+                rhi::ShaderStage::Compute, source->computeHierarchy,
+                std::strlen(source->computeHierarchy), "main",
+                language == "hlsl" ? "cs_5_0" : "comp");
+            leafComputeShader = device->CreateShader(
+                rhi::ShaderStage::Compute, source->computeLeaf,
+                std::strlen(source->computeLeaf), "main",
+                language == "hlsl" ? "cs_5_0" : "comp");
+            if (!hierarchyComputeShader || !leafComputeShader) return Fail(device->LastError());
+
+            const rhi::ComputeStorageBindingDesc hierarchyBindings[] = {
+                {0, rhi::StorageBufferAccess::ReadOnly},
+                {1, rhi::StorageBufferAccess::ReadOnly},
+                {2, rhi::StorageBufferAccess::ReadOnly},
+                {3, rhi::StorageBufferAccess::ReadWrite},
+            };
+            rhi::ComputePipelineDesc hierarchyDesc;
+            hierarchyDesc.computeShader = hierarchyComputeShader;
+            hierarchyDesc.storageBindings = hierarchyBindings;
+            hierarchyDesc.storageBindingCount = static_cast<std::uint32_t>(std::size(hierarchyBindings));
+            hierarchyComputePipeline = device->CreateComputePipeline(hierarchyDesc);
+            if (!hierarchyComputePipeline) return Fail(device->LastError());
+
+            const rhi::ComputeStorageBindingDesc leafBindings[] = {
+                {0, rhi::StorageBufferAccess::ReadOnly},
+                {1, rhi::StorageBufferAccess::ReadOnly},
+                {2, rhi::StorageBufferAccess::ReadOnly},
+                {3, rhi::StorageBufferAccess::ReadOnly},
+                {4, rhi::StorageBufferAccess::WriteOnly},
+            };
+            rhi::ComputePipelineDesc leafDesc;
+            leafDesc.computeShader = leafComputeShader;
+            leafDesc.storageBindings = leafBindings;
+            leafDesc.storageBindingCount = static_cast<std::uint32_t>(std::size(leafBindings));
+            leafComputePipeline = device->CreateComputePipeline(leafDesc);
+            if (!leafComputePipeline) return Fail(device->LastError());
+        }
         initialized = true;
         return true;
     }
@@ -348,6 +608,7 @@ void main() {
     }
 
     bool ReconcileScene(const Scene& scene) {
+        ++sceneReconciliations_;
         auto entities = scene.Enumerate();
         std::vector<GeometryBatch> nextBatches;
         nextBatches.reserve(entities.size());
@@ -422,6 +683,13 @@ void main() {
             if (idx < entityToBatch_.size()) entityToBatch_[idx] = b;
         }
         const_cast<Scene&>(scene).ClearDirtyTransforms();
+        instanceRingInitialized_.fill(false);
+        for (auto& dirtyMask : instanceRingDirtyMasks_) dirtyMask.assign(scene.SlotCapacity(), 0);
+        instanceRingStructureRevisions_.fill(0);
+        instanceRingMeshRevisions_.fill(0);
+        instanceRingTransformRevisions_.fill(0);
+        instanceRingViewRevisions_.fill(0);
+        viewProjectionRevision_ = 0;
         instanceBufferDirty_ = true;
         instanceFullUploadNeeded_ = true;
         renderedSceneRevision = scene.Revision();
@@ -432,28 +700,304 @@ void main() {
     }
 
     bool RefreshTransforms(const Scene& scene) {
+        ++transformRefreshes_;
         if (scene.StructureRevision() != renderedStructureRevision ||
             scene.MeshRevision() != renderedMeshRevision ||
             scene.Size() != geometryBatches.size())
             return Fail("Transform-only refresh invalidated by scene structure or mesh change");
         // O(dirty) transform refresh (§4.16): touch ONLY mutated entity indices.
-        const_cast<Scene&>(scene).ConsumeDirtyTransforms(dirtyEntityScratch_);
+        // Keep the scene's dirty set intact until every affected cached
+        // transform has been refreshed successfully. If validation fails
+        // halfway through, the next render can retry without losing indices.
+        scene.GetDirtyTransforms(dirtyEntityScratch_);
         if (!dirtyEntityScratch_.empty()) instanceBufferDirty_ = true;
         for (const std::uint32_t entityIdx : dirtyEntityScratch_) {
-            if (entityIdx >= entityToBatch_.size()) continue;
+            if (entityIdx >= entityToBatch_.size() || entityToBatch_[entityIdx] == UINT32_MAX) continue;
+            for (auto& dirtyMask : instanceRingDirtyMasks_) {
+                if (entityIdx < dirtyMask.size()) dirtyMask[entityIdx] = 1;
+            }
             const std::uint32_t batchIdx = entityToBatch_[entityIdx];
             if (batchIdx >= geometryBatches.size()) continue;
             auto& batch = geometryBatches[batchIdx];
             if (!scene.GetTransform(batch.entity, batch.world))
                 return Fail("Transform-only refresh found a stale entity handle");
         }
+        const_cast<Scene&>(scene).ClearDirtyTransforms();
         renderedSceneRevision = scene.Revision();
         renderedTransformRevision = scene.TransformRevision();
         return true;
     }
 
+    void DestroyGpuDrivenScene() {
+        if (!device) { gpuDrivenScene = {}; return; }
+        if (gpuDrivenScene.mesh.vertices) device->Destroy(gpuDrivenScene.mesh.vertices);
+        if (gpuDrivenScene.mesh.indices) device->Destroy(gpuDrivenScene.mesh.indices);
+        if (gpuDrivenScene.clusterBuffer) device->Destroy(gpuDrivenScene.clusterBuffer);
+        for (rhi::BufferHandle levelBuffer : gpuDrivenScene.hierarchyLevelBuffers)
+            if (levelBuffer) device->Destroy(levelBuffer);
+        for (rhi::BufferHandle levelParams : gpuDrivenScene.hierarchyLevelParamsBuffers)
+            if (levelParams) device->Destroy(levelParams);
+        if (gpuDrivenScene.nodeVisibilityBuffer) device->Destroy(gpuDrivenScene.nodeVisibilityBuffer);
+        if (gpuDrivenScene.frustumBuffer) device->Destroy(gpuDrivenScene.frustumBuffer);
+        if (gpuDrivenScene.paramsBuffer) device->Destroy(gpuDrivenScene.paramsBuffer);
+        if (gpuDrivenScene.argumentsBuffer) device->Destroy(gpuDrivenScene.argumentsBuffer);
+        if (gpuDrivenScene.readbackBuffer) device->Destroy(gpuDrivenScene.readbackBuffer);
+        gpuDrivenScene = {};
+    }
+
+    static void ExtractGpuFrustum(const math::Mat4& matrix, mesh::ClusterFrustum& cpu,
+                                  std::array<float, 24>& gpu) {
+        const float raw[6][4] = {
+            {matrix.at(0,0)+matrix.at(0,3), matrix.at(1,0)+matrix.at(1,3),
+             matrix.at(2,0)+matrix.at(2,3), matrix.at(3,0)+matrix.at(3,3)},
+            {matrix.at(0,3)-matrix.at(0,0), matrix.at(1,3)-matrix.at(1,0),
+             matrix.at(2,3)-matrix.at(2,0), matrix.at(3,3)-matrix.at(3,0)},
+            {matrix.at(0,1)+matrix.at(0,3), matrix.at(1,1)+matrix.at(1,3),
+             matrix.at(2,1)+matrix.at(2,3), matrix.at(3,1)+matrix.at(3,3)},
+            {matrix.at(0,3)-matrix.at(0,1), matrix.at(1,3)-matrix.at(1,1),
+             matrix.at(2,3)-matrix.at(2,1), matrix.at(3,3)-matrix.at(3,1)},
+            {matrix.at(0,2), matrix.at(1,2), matrix.at(2,2), matrix.at(3,2)},
+            {matrix.at(0,3)-matrix.at(0,2), matrix.at(1,3)-matrix.at(1,2),
+             matrix.at(2,3)-matrix.at(2,2), matrix.at(3,3)-matrix.at(3,2)},
+        };
+        for (std::size_t p = 0; p < 6; ++p) {
+            const float scale = (std::max)({std::abs(raw[p][0]), std::abs(raw[p][1]),
+                std::abs(raw[p][2]), std::abs(raw[p][3]), 1.0e-20f});
+            const float distance = raw[p][3] + scale * 1.0e-5f;
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                gpu[p * 4 + axis] = raw[p][axis];
+                cpu.planes[p].normal[axis] = static_cast<double>(raw[p][axis]);
+            }
+            gpu[p * 4 + 3] = distance;
+            cpu.planes[p].distance = static_cast<double>(distance);
+        }
+    }
+
+    bool BuildGpuDrivenScene(const Scene& scene) {
+        DestroyGpuDrivenScene();
+        MeshData worldMesh;
+        const auto entities = scene.Enumerate();
+        for (const SceneEntity& entity : entities) {
+            if (!entity.instance.mesh) continue;
+            const MeshData& source = *entity.instance.mesh;
+            if (source.vertices.size() > UINT32_MAX - worldMesh.vertices.size() ||
+                source.indices.size() > UINT32_MAX - worldMesh.indices.size())
+                return Fail("Black-Mesh GPU scene exceeds the 32-bit geometry address limit");
+            const std::uint32_t baseVertex = static_cast<std::uint32_t>(worldMesh.vertices.size());
+            worldMesh.vertices.reserve(worldMesh.vertices.size() + source.vertices.size());
+            for (const MeshVertex& input : source.vertices) {
+                MeshVertex vertex = input;
+                const float x = input.position[0], y = input.position[1], z = input.position[2];
+                const auto& world = entity.instance.world;
+                vertex.position[0] = x * world.at(0,0) + y * world.at(1,0) + z * world.at(2,0) + world.at(3,0);
+                vertex.position[1] = x * world.at(0,1) + y * world.at(1,1) + z * world.at(2,1) + world.at(3,1);
+                vertex.position[2] = x * world.at(0,2) + y * world.at(1,2) + z * world.at(2,2) + world.at(3,2);
+                worldMesh.vertices.push_back(vertex);
+            }
+            worldMesh.indices.reserve(worldMesh.indices.size() + source.indices.size());
+            for (std::uint32_t index : source.indices) worldMesh.indices.push_back(baseVertex + index);
+        }
+        if (worldMesh.vertices.empty() || worldMesh.indices.empty()) {
+            gpuDrivenScene.sceneRevision = scene.Revision();
+            return true;
+        }
+
+        mesh::ClusteredMesh clustered;
+        mesh::ClusterBuildOptions options;
+        options.maxTrianglesPerCluster = 64;
+        options.spatialSort = true;
+        const mesh::ClusterBuildResult built = mesh::BuildClusters(worldMesh, clustered, options);
+        if (!built) return Fail(std::string("Black-Mesh cluster build failed: ") +
+                                mesh::ClusterBuildErrorMessage(built.error));
+        if (clustered.clusters.empty()) return Fail("Black-Mesh cluster builder returned no clusters");
+        mesh::ClusterHierarchy hierarchy;
+        const mesh::HierarchyBuildResult hierarchyBuilt =
+            mesh::BuildClusterHierarchy(clustered, hierarchy, 4);
+        if (!hierarchyBuilt)
+            return Fail(std::string("Black-Mesh hierarchy build failed: ") +
+                        mesh::HierarchyBuildErrorMessage(hierarchyBuilt.error));
+
+        MeshData clusterMesh;
+        clusterMesh.vertices = clustered.vertices;
+        clusterMesh.indices.reserve(clustered.indices.size());
+        for (std::uint16_t index : clustered.indices) clusterMesh.indices.push_back(index);
+        GpuDrivenScene next;
+        auto destroyNext = [&] {
+            if (next.mesh.vertices) device->Destroy(next.mesh.vertices);
+            if (next.mesh.indices) device->Destroy(next.mesh.indices);
+            if (next.clusterBuffer) device->Destroy(next.clusterBuffer);
+            for (rhi::BufferHandle levelBuffer : next.hierarchyLevelBuffers)
+                if (levelBuffer) device->Destroy(levelBuffer);
+            for (rhi::BufferHandle levelParams : next.hierarchyLevelParamsBuffers)
+                if (levelParams) device->Destroy(levelParams);
+            if (next.nodeVisibilityBuffer) device->Destroy(next.nodeVisibilityBuffer);
+            if (next.frustumBuffer) device->Destroy(next.frustumBuffer);
+            if (next.paramsBuffer) device->Destroy(next.paramsBuffer);
+            if (next.argumentsBuffer) device->Destroy(next.argumentsBuffer);
+            if (next.readbackBuffer) device->Destroy(next.readbackBuffer);
+            next = {};
+        };
+        auto failNext = [&](const std::string& message) {
+            destroyNext();
+            return Fail(message);
+        };
+        if (!CreateMeshGpu(clusterMesh, next.mesh)) {
+            destroyNext();
+            return false;
+        }
+
+        std::vector<std::uint32_t> clusterParents(clustered.clusters.size(), UINT32_MAX);
+        std::vector<std::uint32_t> nodeParents(hierarchy.nodes.size(), UINT32_MAX);
+        for (std::uint32_t nodeIndex = 0; nodeIndex < hierarchy.nodes.size(); ++nodeIndex) {
+            const mesh::HierarchyNode& node = hierarchy.nodes[nodeIndex];
+            for (std::uint32_t childIndex = 0; childIndex < node.childCount; ++childIndex) {
+                const mesh::HierarchyChild child = hierarchy.children[node.firstChild + childIndex];
+                if (child.kind == mesh::HierarchyChildKind::cluster) {
+                    if (child.index >= clusterParents.size() || clusterParents[child.index] != UINT32_MAX)
+                        return failNext("Black-Mesh hierarchy contains an invalid or duplicate leaf parent");
+                    clusterParents[child.index] = nodeIndex;
+                } else {
+                    if (child.index >= nodeParents.size() || nodeParents[child.index] != UINT32_MAX)
+                        return failNext("Black-Mesh hierarchy contains an invalid or duplicate node parent");
+                    nodeParents[child.index] = nodeIndex;
+                }
+            }
+        }
+        if (clustered.clusters.size() > 1) {
+            if (hierarchy.root.kind != mesh::HierarchyChildKind::node ||
+                hierarchy.root.index >= hierarchy.nodes.size() ||
+                std::find(clusterParents.begin(), clusterParents.end(), UINT32_MAX) != clusterParents.end())
+                return failNext("Black-Mesh GPU hierarchy is missing a leaf-to-root link");
+            for (std::uint32_t i = 0; i < nodeParents.size(); ++i) {
+                const bool isRoot = i == hierarchy.root.index;
+                if ((isRoot && nodeParents[i] != UINT32_MAX) ||
+                    (!isRoot && nodeParents[i] == UINT32_MAX))
+                    return failNext("Black-Mesh GPU hierarchy contains a disconnected node");
+            }
+        }
+        // Build a parent-before-child GPU order. The hierarchy builder stores
+        // nodes bottom-up; the frontier kernel dispatches one level at a time
+        // from roots toward leaves, so packed parents must have lower indices.
+        std::vector<std::uint32_t> nodeOrder(hierarchy.nodes.size());
+        for (std::uint32_t i = 0; i < nodeOrder.size(); ++i) nodeOrder[i] = i;
+        std::stable_sort(nodeOrder.begin(), nodeOrder.end(), [&](std::uint32_t a, std::uint32_t b) {
+            return hierarchy.nodes[a].level > hierarchy.nodes[b].level;
+        });
+        std::vector<std::uint32_t> nodeRemap(hierarchy.nodes.size(), UINT32_MAX);
+        for (std::uint32_t packed = 0; packed < nodeOrder.size(); ++packed)
+            nodeRemap[nodeOrder[packed]] = packed;
+        struct HierarchyLevelRange { std::uint32_t first; std::uint32_t count; std::uint32_t level; };
+        std::vector<HierarchyLevelRange> hierarchyLevelRanges;
+        for (std::uint32_t packed = 0; packed < nodeOrder.size(); ++packed) {
+            const std::uint32_t level = hierarchy.nodes[nodeOrder[packed]].level;
+            if (hierarchyLevelRanges.empty() || hierarchyLevelRanges.back().level != level)
+                hierarchyLevelRanges.push_back({packed, 1, level});
+            else
+                ++hierarchyLevelRanges.back().count;
+        }
+        std::vector<GpuHierarchyNodeInput> hierarchyInputs(hierarchy.nodes.size());
+        for (std::uint32_t packed = 0; packed < nodeOrder.size(); ++packed) {
+            const std::uint32_t oldIndex = nodeOrder[packed];
+            const mesh::HierarchyNode& node = hierarchy.nodes[oldIndex];
+            GpuHierarchyNodeInput& input = hierarchyInputs[packed];
+            for (int axis = 0; axis < 3; ++axis) {
+                input.boundsMin[axis] = node.bounds.min[axis];
+                input.boundsMax[axis] = node.bounds.max[axis];
+            }
+            const std::uint32_t oldParent = nodeParents[oldIndex];
+            input.meta[0] = oldParent == UINT32_MAX ? UINT32_MAX : nodeRemap[oldParent];
+            input.meta[1] = node.level;
+            input.meta[2] = packed;
+            if (input.meta[0] != UINT32_MAX && input.meta[0] >= packed)
+                return failNext("Black-Mesh top-down packing placed a child before its parent");
+        }
+        std::vector<GpuClusterCullInput> clusterInputs(clustered.clusters.size());
+        for (std::size_t i = 0; i < clustered.clusters.size(); ++i) {
+            const mesh::MeshCluster& cluster = clustered.clusters[i];
+            auto& input = clusterInputs[i];
+            for (int axis = 0; axis < 3; ++axis) {
+                input.boundsMin[axis] = cluster.bounds.min[axis];
+                input.boundsMax[axis] = cluster.bounds.max[axis];
+            }
+            input.draw[0] = cluster.indexCount;
+            input.draw[1] = cluster.indexOffset;
+            input.draw[2] = cluster.vertexOffset;
+            input.draw[3] = clusterParents[i] == UINT32_MAX ? UINT32_MAX : nodeRemap[clusterParents[i]];
+        }
+        const std::uint32_t clusterCount = static_cast<std::uint32_t>(clustered.clusters.size());
+        const std::uint32_t nodeCount = static_cast<std::uint32_t>(hierarchy.nodes.size());
+        const std::uint32_t cullParams[2] = {clusterCount, nodeCount};
+        const std::uint64_t argsBytes = static_cast<std::uint64_t>(clusterCount) *
+                                        sizeof(rhi::DrawIndexedIndirectArgs);
+        auto createStorage = [&](rhi::BufferHandle& output, std::uint64_t bytes,
+                                 const void* initial, std::uint16_t usage) -> bool {
+            rhi::BufferDesc desc;
+            desc.sizeBytes = bytes;
+            desc.usage = usage;
+            desc.residency = rhi::MemoryResidency::DeviceLocal;
+            desc.initialData = initial;
+            output = device->CreateBuffer(desc);
+            return static_cast<bool>(output);
+        };
+        const std::uint16_t storageUpload = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
+                                            static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        const std::uint16_t storageOnly = static_cast<std::uint16_t>(rhi::BufferUsage::Storage);
+        if (!createStorage(next.clusterBuffer, clusterInputs.size() * sizeof(GpuClusterCullInput),
+                           clusterInputs.data(), storageUpload) ||
+            !createStorage(next.frustumBuffer, sizeof(float) * 24, nullptr, storageUpload) ||
+            !createStorage(next.nodeVisibilityBuffer,
+                           static_cast<std::uint64_t>((std::max)(1u, nodeCount)) * sizeof(std::uint32_t),
+                           nullptr, storageOnly))
+            return failNext(device->LastError());
+
+        next.hierarchyLevelBuffers.reserve(hierarchyLevelRanges.size());
+        next.hierarchyLevelParamsBuffers.reserve(hierarchyLevelRanges.size());
+        next.hierarchyLevelCounts.reserve(hierarchyLevelRanges.size());
+        for (const HierarchyLevelRange& range : hierarchyLevelRanges) {
+            const auto first = hierarchyInputs.begin() + range.first;
+            const auto last = first + range.count;
+            std::vector<GpuHierarchyNodeInput> levelInputs(first, last);
+            rhi::BufferHandle levelBuffer{};
+            if (!createStorage(levelBuffer, levelInputs.size() * sizeof(GpuHierarchyNodeInput),
+                               levelInputs.data(), storageUpload))
+                return failNext(device->LastError());
+            next.hierarchyLevelBuffers.push_back(levelBuffer);
+            const std::uint32_t levelParams[2] = {range.count, nodeCount};
+            rhi::BufferHandle levelParamsBuffer{};
+            if (!createStorage(levelParamsBuffer, sizeof(levelParams), levelParams, storageUpload))
+                return failNext(device->LastError());
+            next.hierarchyLevelParamsBuffers.push_back(levelParamsBuffer);
+            next.hierarchyLevelCounts.push_back(range.count);
+        }
+
+        const std::uint16_t argsUsage = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
+            static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs) |
+            static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
+        if (!createStorage(next.paramsBuffer, sizeof(cullParams), cullParams, storageUpload) ||
+            !createStorage(next.argumentsBuffer, argsBytes, nullptr, argsUsage))
+            return failNext(device->LastError());
+
+        rhi::BufferDesc readbackDesc;
+        readbackDesc.sizeBytes = argsBytes;
+        readbackDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        readbackDesc.residency = rhi::MemoryResidency::Readback;
+        next.readbackBuffer = device->CreateBuffer(readbackDesc);
+        if (!next.readbackBuffer) return failNext(device->LastError());        next.clustered = std::move(clustered);
+        next.hierarchy = std::move(hierarchy);
+        next.clusterCount = clusterCount;
+        next.sceneRevision = scene.Revision();
+        next.ready = true;
+        gpuDrivenScene = std::move(next);
+        return true;
+    }
+
     bool Render(const Scene& scene) {
         if (!initialized) return Fail("Renderer not initialized");
+        directDrawCalls_ = 0;
+        instancedDrawCalls_ = 0;
+        gpuIndirectDrawCalls_ = 0;
+        instancesSubmitted_ = 0;
+        bufferUpdateBytes_ = 0;
         frameArena_.Reset();
         if (scene.Revision() != renderedSceneRevision) {
             if (scene.StructureRevision() != renderedStructureRevision ||
@@ -465,11 +1009,169 @@ void main() {
                 return Fail("Scene revision changed without a classified change");
             }
         }
+        if (gpuDrivenSupported && gpuDrivenScene.sceneRevision != scene.Revision()) {
+            if (!BuildGpuDrivenScene(scene)) return false;
+        }
+        const bool gpuDrivenReady = gpuDrivenSupported && gpuDrivenScene.ready;
+        const math::Mat4 viewProjection = math::Multiply(view, projection);
+        mesh::ClusterFrustum cpuFrustum;
+        std::array<float, 24> gpuFrustum{};
+        std::vector<std::uint32_t> oracleVisibleClusters;
+        std::vector<std::uint32_t> hierarchyOracleVisibleClusters;
+        const bool validateGpuCulling = gpuDrivenReady && !gpuDrivenScene.oracleValidated;
+        if (gpuDrivenReady) {
+            ExtractGpuFrustum(viewProjection, cpuFrustum, gpuFrustum);
+            if (validateGpuCulling) {
+                const mesh::ClusterCullResult flatOracle = mesh::CullClustersFlat(
+                    gpuDrivenScene.clustered, cpuFrustum, oracleVisibleClusters);
+                if (!flatOracle) return Fail(std::string("Black-Mesh CPU flat oracle failed: ") +
+                    mesh::ClusterCullErrorMessage(flatOracle.error));
+                const mesh::ClusterCullResult hierarchyOracle = mesh::CullClustersHierarchy(
+                    gpuDrivenScene.clustered, gpuDrivenScene.hierarchy, cpuFrustum,
+                    hierarchyOracleVisibleClusters);
+                if (!hierarchyOracle) return Fail(std::string("Black-Mesh CPU hierarchy oracle failed: ") +
+                    mesh::ClusterCullErrorMessage(hierarchyOracle.error));
+                std::sort(hierarchyOracleVisibleClusters.begin(), hierarchyOracleVisibleClusters.end());
+                if (hierarchyOracleVisibleClusters != oracleVisibleClusters)
+                    return Fail("Black-Mesh CPU hierarchy and flat culling oracles disagree");
+            }
+            if (!device->UpdateBuffer(gpuDrivenScene.frustumBuffer, 0, gpuFrustum.data(), sizeof(gpuFrustum)))
+                return Fail(device->LastError());
+        }
+
+        FrameGraph graph;
+        FrameGraphResource colorResource{}, depthResource{}, swapChainResource{};
+        FrameGraphPass scenePass{}, compositePass{};
+        CompiledFrameGraph compiledGraph;
+        rhi::TextureHandle frameColor{};
+        bool transientLeaseActive = false;
+        struct TransientLeaseGuard {
+            TransientTextureAllocator* allocator;
+            rhi::TextureHandle* texture;
+            bool* active;
+            ~TransientLeaseGuard() {
+                if (allocator && texture && active && *active) allocator->CancelAcquire(*texture);
+            }
+        } transientLeaseGuard{&transientTextures, &frameColor, &transientLeaseActive};
+        if (offscreenFrameGraphEnabled) {
+            rhi::TextureDesc colorDesc;
+            colorDesc.width = width;
+            colorDesc.height = height;
+            colorDesc.format = rhi::TextureFormat::RGBA8_Unorm;
+            colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                              static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+            rhi::TextureDesc depthGraphDesc;
+            depthGraphDesc.width = width;
+            depthGraphDesc.height = height;
+            depthGraphDesc.format = rhi::TextureFormat::Depth32_Float;
+            depthGraphDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+            rhi::TextureDesc swapChainGraphDesc = colorDesc;
+            swapChainGraphDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::CopyDestination);
+
+            std::string allocatorError;
+            if (!transientTextures.Acquire(frameColor, allocatorError)) return Fail(allocatorError);
+            transientLeaseActive = true;
+
+            FrameGraphResourceDesc colorResourceDesc;
+            colorResourceDesc.texture = colorDesc;
+            colorResourceDesc.transient = true;
+            colorResource = graph.CreateResource("scene-color", colorResourceDesc);
+            FrameGraphResourceDesc depthResourceDesc;
+            depthResourceDesc.texture = depthGraphDesc;
+            depthResourceDesc.imported = false;
+            depthResourceDesc.transient = false;
+            depthResource = graph.CreateResource("scene-depth", depthResourceDesc);
+            FrameGraphResourceDesc swapChainResourceDesc;
+            swapChainResourceDesc.texture = swapChainGraphDesc;
+            swapChainResourceDesc.imported = true;
+            swapChainResourceDesc.transient = false;
+            swapChainResourceDesc.hasInitialUsage = true;
+            swapChainResourceDesc.initialUsage = FrameGraphUsage::Present;
+            swapChainResource = graph.CreateResource("swap-chain", swapChainResourceDesc);
+            scenePass = graph.AddPass("scene", {
+                {colorResource, FrameGraphUsage::ColorAttachmentWrite},
+                {depthResource, FrameGraphUsage::DepthAttachmentWrite}});
+            compositePass = graph.AddPass("composite-copy", {
+                {colorResource, FrameGraphUsage::CopySource},
+                {swapChainResource, FrameGraphUsage::CopyDestination}}, {scenePass});
+            std::string graphError;
+            if (!graph.Compile(compiledGraph, graphError)) return Fail(graphError);
+            if (compiledGraph.executionOrder.size() != 2 ||
+                compiledGraph.executionOrder[0] != scenePass ||
+                compiledGraph.executionOrder[1] != compositePass)
+                return Fail("FrameGraph produced an unexpected pass order");
+        }
+
         const rhi::CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) return Fail(device->LastError());
-        const float clearColor[4] = {0.025f, 0.035f, 0.055f, 1.0f};
-        if (!device->BeginRenderPass(commandList, swapChain, depth, clearColor))
+        const bool gpuTimingActive = device->SupportsGpuTimestamps();
+        if (gpuTimingActive && !device->BeginGpuTimestamp(commandList))
             return Fail(device->LastError());
+        if (gpuDrivenReady) {
+            const std::uint64_t clusterBytes = static_cast<std::uint64_t>(gpuDrivenScene.clusterCount) *
+                                               sizeof(GpuClusterCullInput);
+            const std::uint64_t visibilityBytes = static_cast<std::uint64_t>((std::max)(1u,
+                static_cast<std::uint32_t>(gpuDrivenScene.hierarchy.nodes.size()))) * sizeof(std::uint32_t);
+            const std::uint64_t argsBytes = static_cast<std::uint64_t>(gpuDrivenScene.clusterCount) *
+                                            sizeof(rhi::DrawIndexedIndirectArgs);
+            if (!device->TransitionBuffer(commandList, gpuDrivenScene.clusterBuffer, rhi::BufferState::StorageRead) ||
+                !device->TransitionBuffer(commandList, gpuDrivenScene.frustumBuffer, rhi::BufferState::StorageRead) ||
+                !device->TransitionBuffer(commandList, gpuDrivenScene.paramsBuffer, rhi::BufferState::StorageRead) ||
+                !device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::StorageWrite))
+                return Fail(device->LastError());
+
+            // One dispatch per hierarchy depth, roots first. The visibility
+            // UAV is transitioned to StorageReadWrite before every level;
+            // same-state transitions are explicit UAV/memory dependencies.
+            for (std::size_t level = 0; level < gpuDrivenScene.hierarchyLevelBuffers.size(); ++level) {
+                const rhi::BufferHandle levelBuffer = gpuDrivenScene.hierarchyLevelBuffers[level];
+                const rhi::BufferHandle levelParamsBuffer = gpuDrivenScene.hierarchyLevelParamsBuffers[level];
+                const std::uint32_t levelCount = gpuDrivenScene.hierarchyLevelCounts[level];
+                const std::uint64_t levelBytes = static_cast<std::uint64_t>(levelCount) *
+                                                 sizeof(GpuHierarchyNodeInput);
+                if (!device->TransitionBuffer(commandList, levelBuffer, rhi::BufferState::StorageRead) ||
+                    !device->TransitionBuffer(commandList, levelParamsBuffer, rhi::BufferState::StorageRead) ||
+                    !device->TransitionBuffer(commandList, gpuDrivenScene.nodeVisibilityBuffer,
+                                              rhi::BufferState::StorageReadWrite) ||
+                    !device->BindComputePipeline(commandList, hierarchyComputePipeline) ||
+                    !device->BindStorageBuffer(commandList, 0, levelBuffer, 0, levelBytes) ||
+                    !device->BindStorageBuffer(commandList, 1, gpuDrivenScene.frustumBuffer, 0, sizeof(gpuFrustum)) ||
+                    !device->BindStorageBuffer(commandList, 2, levelParamsBuffer, 0, sizeof(std::uint32_t) * 2) ||
+                    !device->BindStorageBuffer(commandList, 3, gpuDrivenScene.nodeVisibilityBuffer, 0, visibilityBytes) ||
+                    !device->Dispatch(commandList, (levelCount + 63u) / 64u, 1, 1))
+                    return Fail(device->LastError());
+            }
+
+            if (!device->TransitionBuffer(commandList, gpuDrivenScene.nodeVisibilityBuffer,
+                                          rhi::BufferState::StorageRead) ||
+                !device->BindComputePipeline(commandList, leafComputePipeline) ||
+                !device->BindStorageBuffer(commandList, 0, gpuDrivenScene.clusterBuffer, 0, clusterBytes) ||
+                !device->BindStorageBuffer(commandList, 1, gpuDrivenScene.frustumBuffer, 0, sizeof(gpuFrustum)) ||
+                !device->BindStorageBuffer(commandList, 2, gpuDrivenScene.paramsBuffer, 0, sizeof(std::uint32_t) * 2) ||
+                !device->BindStorageBuffer(commandList, 3, gpuDrivenScene.nodeVisibilityBuffer, 0, visibilityBytes) ||
+                !device->BindStorageBuffer(commandList, 4, gpuDrivenScene.argumentsBuffer, 0, argsBytes) ||
+                !device->Dispatch(commandList, (gpuDrivenScene.clusterCount + 63u) / 64u, 1, 1) ||
+                !device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::IndirectArgument))
+                return Fail(device->LastError());
+        }
+        std::unique_ptr<FrameGraphExecution> graphExecution;
+        if (offscreenFrameGraphEnabled) {
+            std::vector<rhi::TextureHandle> graphResources(graph.ResourceCount());
+            graphResources[colorResource.index] = frameColor;
+            graphResources[depthResource.index] = depth;
+            graphExecution = std::make_unique<FrameGraphExecution>(
+                *device, commandList, compiledGraph, std::move(graphResources));
+        }
+        const float clearColor[4] = {0.025f, 0.035f, 0.055f, 1.0f};
+        if (offscreenFrameGraphEnabled) {
+            std::string graphError;
+            if (!graphExecution->BeginPass(scenePass, graphError)) return Fail(graphError);
+            if (!device->BeginTextureRenderPass(commandList, frameColor, depth, clearColor))
+                return Fail(device->LastError());
+        } else {
+            if (!device->BeginRenderPass(commandList, swapChain, depth, clearColor))
+                return Fail(device->LastError());
+        }
         device->SetViewport(commandList, width, height);
         device->SetPipeline(commandList, pipeline);
 
@@ -477,23 +1179,57 @@ void main() {
         // Pack all WVP matrices into a linear frame-arena slab and group
         // consecutive identical MeshGpu draws into a single DrawIndexedInstanced
         // call on Tier 2+ backends (collapsing 20,000 draws -> 1 draw).
-        const math::Mat4 viewProjection = math::Multiply(view, projection);
-        if (std::memcmp(viewProjection.values.data(), cachedViewProj_.values.data(), sizeof(math::Mat4)) != 0) {
+        const bool viewProjectionChanged =
+            std::memcmp(viewProjection.values.data(), cachedViewProj_.values.data(), sizeof(math::Mat4)) != 0;
+        if (viewProjectionChanged) {
             cachedViewProj_ = viewProjection;
+            ++viewProjectionRevision_;
             instanceBufferDirty_ = true;
             instanceFullUploadNeeded_ = true;
         }
         const std::size_t batchCount = geometryBatches.size();
-        const bool canHardwareInstance =
-            batchCount > 1 &&
-            rhi::HasFeature(rhi::TierFeatures(device->CapabilityTier()),
-                            rhi::Feature::Instancing);
+        const bool canHardwareInstance = batchCount > 1 &&
+            rhi::HasFeature(rhi::TierFeatures(device->CapabilityTier()), rhi::Feature::Instancing) &&
+            device->SupportsInstanceStream() && device->SupportsBufferUpdates() &&
+            device->SupportsCompletionWait();
 
-        if (canHardwareInstance) {
-            rhi::BufferHandle activeInstanceBuffer = instanceRingBuffers_[instanceRingCursor_];
-            if (instanceBufferDirty_ || !activeInstanceBuffer) {
-                if (instanceFullUploadNeeded_ || !activeInstanceBuffer) {
+        if (gpuDrivenReady) {
+            device->BindInstanceBuffer(commandList, {}, 0);
+            device->SetPushConstants(commandList, viewProjection.values.data(), 64);
+            device->BindVertexBuffer(commandList, gpuDrivenScene.mesh.vertices, sizeof(MeshVertex));
+            device->BindIndexBuffer(commandList, gpuDrivenScene.mesh.indices);
+            if (!device->DrawIndexedIndirect(commandList, gpuDrivenScene.argumentsBuffer, 0,
+                                               gpuDrivenScene.clusterCount,
+                                               sizeof(rhi::DrawIndexedIndirectArgs)))
+                return Fail(device->LastError());
+            gpuIndirectDrawCalls_ = 1;
+            instancesSubmitted_ = gpuDrivenScene.clusterCount;
+        } else if (canHardwareInstance) {
+            // Dirty transforms are tracked per entity and per ring slot by
+            // RefreshTransforms. Do not expand the global "some data changed"
+            // flag into a full-ring invalidation: that would turn one transform
+            // edit into O(scene size) uploads on every slot.
+            const std::size_t activeSlot = instanceRingCursor_;
+            if (instanceRingFenceValues_[activeSlot] > device->CompletedValue() &&
+                !device->WaitForValue(instanceRingFenceValues_[activeSlot]))
+                return Fail(device->LastError());
+            rhi::BufferHandle activeInstanceBuffer = instanceRingBuffers_[activeSlot];
+            const bool slotStructureChanged = !instanceRingInitialized_[activeSlot] ||
+                instanceRingStructureRevisions_[activeSlot] != scene.StructureRevision() ||
+                instanceRingMeshRevisions_[activeSlot] != scene.MeshRevision() ||
+                instanceRingViewRevisions_[activeSlot] != viewProjectionRevision_;
+            if (instanceRingDirtyMasks_[activeSlot].size() != entityToBatch_.size())
+                instanceRingDirtyMasks_[activeSlot].assign(entityToBatch_.size(), std::uint8_t{1});
+            const bool slotNeedsFullUpload = slotStructureChanged || !instanceRingInitialized_[activeSlot];
+            if (viewProjectionChanged) {
+                std::fill(instanceRingDirtyMasks_[activeSlot].begin(),
+                          instanceRingDirtyMasks_[activeSlot].end(), std::uint8_t{0});
+            }
+            if (instanceBufferDirty_ || !activeInstanceBuffer || slotNeedsFullUpload) {
+                if (instanceFullUploadNeeded_ || !activeInstanceBuffer || slotNeedsFullUpload) {
                     math::Mat4* packedWvps = frameArena_.AllocateArray<math::Mat4>(batchCount);
+                    if (!packedWvps && batchCount)
+                        return Fail("FrameArena instance transform allocation failed");
                     std::size_t validCount = 0;
                     cachedInstancedRuns_.clear();
                     cachedInstancedRuns_.reserve(batchCount);
@@ -515,34 +1251,33 @@ void main() {
 
                     if (validCount > 0) {
                         const std::size_t bytesNeeded = validCount * sizeof(math::Mat4);
-                        for (std::size_t slot = 0; slot < kInstanceRingSlots; ++slot) {
-                            if (instanceRingCapacities_[slot] < bytesNeeded) {
-                                if (instanceRingBuffers_[slot]) {
-                                    device->Destroy(instanceRingBuffers_[slot]);
-                                    instanceRingBuffers_[slot] = {};
-                                }
-                                rhi::BufferDesc instDesc;
-                                instDesc.sizeBytes = bytesNeeded;
-                                instDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
-                                instDesc.residency = rhi::MemoryResidency::HostVisible;
-                                instDesc.persistentMap = true;
-                                instDesc.initialData = packedWvps;
-                                instanceRingBuffers_[slot] = device->CreateBuffer(instDesc);
-                                if (!instanceRingBuffers_[slot]) return Fail(device->LastError());
-                                instanceRingCapacities_[slot] = bytesNeeded;
-                            } else {
-                                if (!device->UpdateBuffer(instanceRingBuffers_[slot], 0, packedWvps, bytesNeeded))
-                                    return Fail(device->LastError());
-                            }
+                        if (instanceRingCapacities_[activeSlot] < bytesNeeded || !activeInstanceBuffer) {
+                            if (activeInstanceBuffer) device->Destroy(activeInstanceBuffer);
+                            rhi::BufferDesc instDesc;
+                            instDesc.sizeBytes = bytesNeeded;
+                            instDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+                            instDesc.residency = rhi::MemoryResidency::HostVisible;
+                            instDesc.persistentMap = true;
+                            instDesc.initialData = packedWvps;
+                            activeInstanceBuffer = device->CreateBuffer(instDesc);
+                            if (!activeInstanceBuffer) return Fail(device->LastError());
+                            instanceRingBuffers_[activeSlot] = activeInstanceBuffer;
+                            instanceRingCapacities_[activeSlot] = bytesNeeded;
+                        } else {
+                            if (!device->UpdateBuffer(activeInstanceBuffer, 0, packedWvps, bytesNeeded))
+                                return Fail(device->LastError());
+                            bufferUpdateBytes_ += bytesNeeded;
                         }
-                        activeInstanceBuffer = instanceRingBuffers_[instanceRingCursor_];
                     }
                     instanceFullUploadNeeded_ = false;
-                } else if (!dirtyEntityScratch_.empty() && cachedValidInstanceCount_ > 0) {
-                    // O(dirty) in-place patch across the persistent ring slots:
-                    // only mutated entity matrices are touched (zero vkAllocateMemory,
-                    // zero 1.28 MB full-buffer re-upload when 1 entity moves).
-                    for (const std::uint32_t entityIdx : dirtyEntityScratch_) {
+                    std::fill(instanceRingDirtyMasks_[activeSlot].begin(),
+                              instanceRingDirtyMasks_[activeSlot].end(), std::uint8_t{0});
+                } else if (cachedValidInstanceCount_ > 0) {
+                    // Catch this slot up using its private dirty mask; the per-slot
+                    // fence above proves the storage is writable.
+                    for (std::uint32_t entityIdx = 0;
+                         entityIdx < instanceRingDirtyMasks_[activeSlot].size(); ++entityIdx) {
+                        if (!instanceRingDirtyMasks_[activeSlot][entityIdx]) continue;
                         if (entityIdx >= entityToBatch_.size()) continue;
                         const std::uint32_t batchIdx = entityToBatch_[entityIdx];
                         if (batchIdx >= geometryBatches.size()) continue;
@@ -550,15 +1285,38 @@ void main() {
                         if (!batch.mesh.vertices) continue;
                         const math::Mat4 updatedWvp = math::Multiply(batch.world, viewProjection);
                         const std::uint64_t byteOffset = static_cast<std::uint64_t>(batchIdx) * sizeof(math::Mat4);
-                        for (std::size_t slot = 0; slot < kInstanceRingSlots; ++slot) {
-                            if (!device->UpdateBuffer(instanceRingBuffers_[slot], byteOffset,
-                                                      updatedWvp.values.data(), sizeof(math::Mat4)))
-                                return Fail(device->LastError());
-                        }
+                        if (!device->UpdateBuffer(activeInstanceBuffer, byteOffset,
+                                                  updatedWvp.values.data(), sizeof(math::Mat4)))
+                            return Fail(device->LastError());
+                        bufferUpdateBytes_ += sizeof(math::Mat4);
+                        instanceRingDirtyMasks_[activeSlot][entityIdx] = 0;
                     }
-                    dirtyEntityScratch_.clear();
                 }
+                instanceRingInitialized_[activeSlot] = true;
+                instanceRingStructureRevisions_[activeSlot] = scene.StructureRevision();
+                instanceRingMeshRevisions_[activeSlot] = scene.MeshRevision();
+                instanceRingTransformRevisions_[activeSlot] = scene.TransformRevision();
+                instanceRingViewRevisions_[activeSlot] = viewProjectionRevision_;
                 instanceBufferDirty_ = false;
+            } else if (cachedValidInstanceCount_ > 0) {
+                // Apply the active slot's accumulated dirty transforms before binding.
+                for (std::uint32_t entityIdx = 0;
+                     entityIdx < instanceRingDirtyMasks_[activeSlot].size(); ++entityIdx) {
+                    if (!instanceRingDirtyMasks_[activeSlot][entityIdx]) continue;
+                    if (entityIdx >= entityToBatch_.size()) continue;
+                    const std::uint32_t batchIdx = entityToBatch_[entityIdx];
+                    if (batchIdx >= geometryBatches.size()) continue;
+                    const auto& batch = geometryBatches[batchIdx];
+                    if (!batch.mesh.vertices) continue;
+                    const math::Mat4 updatedWvp = math::Multiply(batch.world, viewProjection);
+                    const std::uint64_t byteOffset = static_cast<std::uint64_t>(batchIdx) * sizeof(math::Mat4);
+                    if (!device->UpdateBuffer(activeInstanceBuffer, byteOffset,
+                                              updatedWvp.values.data(), sizeof(math::Mat4)))
+                        return Fail(device->LastError());
+                    bufferUpdateBytes_ += sizeof(math::Mat4);
+                    instanceRingDirtyMasks_[activeSlot][entityIdx] = 0;
+                }
+                instanceRingTransformRevisions_[activeSlot] = scene.TransformRevision();
             }
 
             if (cachedValidInstanceCount_ > 0 && activeInstanceBuffer) {
@@ -579,6 +1337,8 @@ void main() {
                     }
                     device->DrawIndexedInstanced(commandList, run.mesh.indexCount,
                                                  run.count, run.firstInstance);
+                    ++instancedDrawCalls_;
+                    instancesSubmitted_ += run.count;
                 }
                 device->BindInstanceBuffer(commandList, {}, 0);
             }
@@ -602,18 +1362,145 @@ void main() {
                     lastIndexBuffer = batch.mesh.indices;
                 }
                 device->DrawIndexed(commandList, batch.mesh.indexCount);
+                ++directDrawCalls_;
+                ++instancesSubmitted_;
             }
         }
+        frameArenaHighWaterBytes_ = (std::max)(frameArenaHighWaterBytes_, frameArena_.UsedBytes());
         device->EndRenderPass(commandList);
+        if (offscreenFrameGraphEnabled) {
+            std::string graphError;
+            if (!graphExecution->EndPass(scenePass, graphError)) return Fail(graphError);
+            if (!graphExecution->BeginPass(compositePass, graphError)) return Fail(graphError);
+            if (!device->CopyTextureToSwapChain(commandList, frameColor, swapChain))
+                return Fail(device->LastError());
+            if (!graphExecution->EndPass(compositePass, graphError)) return Fail(graphError);
+            if (!graphExecution->Complete(graphError)) return Fail(graphError);
+        }
+        if (gpuDrivenReady) {
+            if (validateGpuCulling) {
+                if (!device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::CopySource) ||
+                    !device->CopyBuffer(commandList, gpuDrivenScene.argumentsBuffer, 0,
+                                        gpuDrivenScene.readbackBuffer, 0,
+                                        static_cast<std::uint64_t>(gpuDrivenScene.clusterCount) *
+                                            sizeof(rhi::DrawIndexedIndirectArgs)) ||
+                    !device->TransitionBuffer(commandList, gpuDrivenScene.readbackBuffer, rhi::BufferState::HostRead) ||
+                    !device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::Undefined))
+                    return Fail(device->LastError());
+            } else if (!device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer,
+                                                  rhi::BufferState::Undefined)) {
+                return Fail(device->LastError());
+            }
+            if (!device->TransitionBuffer(commandList, gpuDrivenScene.clusterBuffer, rhi::BufferState::Undefined) ||
+                !device->TransitionBuffer(commandList, gpuDrivenScene.nodeVisibilityBuffer, rhi::BufferState::Undefined) ||
+                !device->TransitionBuffer(commandList, gpuDrivenScene.frustumBuffer, rhi::BufferState::Undefined) ||
+                !device->TransitionBuffer(commandList, gpuDrivenScene.paramsBuffer, rhi::BufferState::Undefined))
+                return Fail(device->LastError());
+            for (std::size_t level = 0; level < gpuDrivenScene.hierarchyLevelBuffers.size(); ++level) {
+                if (!device->TransitionBuffer(commandList, gpuDrivenScene.hierarchyLevelBuffers[level],
+                                              rhi::BufferState::Undefined) ||
+                    !device->TransitionBuffer(commandList, gpuDrivenScene.hierarchyLevelParamsBuffers[level],
+                                              rhi::BufferState::Undefined))
+                    return Fail(device->LastError());
+            }
+        }
+        if (gpuTimingActive && !device->EndGpuTimestamp(commandList))
+            return Fail(device->LastError());
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) return Fail(device->LastError());
+        if (offscreenFrameGraphEnabled) {
+            transientTextures.MarkSubmitted(frameColor, fence);
+            transientLeaseActive = false;
+        }
+        if (!gpuDrivenReady && canHardwareInstance && cachedValidInstanceCount_ > 0) {
+            instanceRingFenceValues_[instanceRingCursor_] = fence;
+            instanceRingCursor_ = (instanceRingCursor_ + 1) % kInstanceRingSlots;
+        }
+        if (validateGpuCulling) {
+            if (!device->WaitForValue(fence)) return Fail(device->LastError());
+            std::vector<rhi::DrawIndexedIndirectArgs> gpuArguments(gpuDrivenScene.clusterCount);
+            const std::uint64_t bytes = static_cast<std::uint64_t>(gpuArguments.size()) *
+                                        sizeof(rhi::DrawIndexedIndirectArgs);
+            if (!device->ReadBuffer(gpuDrivenScene.readbackBuffer, 0, gpuArguments.data(), bytes))
+                return Fail(device->LastError());
+            std::uint32_t visibleCount = 0;
+            for (std::uint32_t i = 0; i < gpuDrivenScene.clusterCount; ++i) {
+                const mesh::MeshCluster& cluster = gpuDrivenScene.clustered.clusters[i];
+                const bool expectedVisible = std::binary_search(oracleVisibleClusters.begin(),
+                                                                 oracleVisibleClusters.end(), i);
+                const rhi::DrawIndexedIndirectArgs& actual = gpuArguments[i];
+                const std::uint32_t expectedIndexCount = expectedVisible ? cluster.indexCount : 0u;
+                const std::uint32_t expectedInstances = expectedVisible ? 1u : 0u;
+                if (actual.indexCountPerInstance != expectedIndexCount ||
+                    actual.instanceCount != expectedInstances ||
+                    actual.firstIndex != cluster.indexOffset ||
+                    actual.vertexOffset != static_cast<std::int32_t>(cluster.vertexOffset) ||
+                    actual.firstInstance != 0u) {
+                    std::string debugCommands;
+                    for (std::uint32_t j = 0; j < (std::min)(6u, gpuDrivenScene.clusterCount); ++j) {
+                        const auto& command = gpuArguments[j];
+                        debugCommands += " c" + std::to_string(j) + "=" +
+                            std::to_string(command.indexCountPerInstance) + "/" +
+                            std::to_string(command.instanceCount) + "/" +
+                            std::to_string(command.firstIndex) + "/" +
+                            std::to_string(command.vertexOffset);
+                    }
+                    return Fail("Black-Mesh GPU/CPU culling oracle mismatch at cluster " +
+                                std::to_string(i) + " expectedIndexCount=" +
+                                std::to_string(expectedIndexCount) + " actualIndexCount=" +
+                                std::to_string(actual.indexCountPerInstance) + " expectedInstances=" +
+                                std::to_string(expectedInstances) + " actualInstances=" +
+                                std::to_string(actual.instanceCount) + " expectedFirstIndex=" +
+                                std::to_string(cluster.indexOffset) + " actualFirstIndex=" +
+                                std::to_string(actual.firstIndex) + " expectedVertexOffset=" +
+                                std::to_string(cluster.vertexOffset) + " actualVertexOffset=" +
+                                std::to_string(actual.vertexOffset) + " actualFirstInstance=" +
+                                std::to_string(actual.firstInstance) + " nodeCount=" +
+                                std::to_string(gpuDrivenScene.hierarchy.nodes.size()) + " clusterCount=" +
+                                std::to_string(gpuDrivenScene.clusterCount) + debugCommands);
+                }
+                if (actual.indexCountPerInstance) ++visibleCount;
+            }
+            if (visibleCount != oracleVisibleClusters.size())
+                return Fail("Black-Mesh GPU visible-cluster count disagrees with the CPU oracle");
+            gpuDrivenScene.lastVisibleCount = visibleCount;
+            gpuDrivenScene.oracleValidated = true;
+        }
         if (!device->Present(swapChain)) return Fail(device->LastError());
+        frameDiagnostics_.frameSerial = ++frameSerial_;
+        frameDiagnostics_.directDrawCalls = directDrawCalls_;
+        frameDiagnostics_.instancedDrawCalls = instancedDrawCalls_;
+        frameDiagnostics_.instancesSubmitted = instancesSubmitted_;
+        frameDiagnostics_.bufferUpdateBytes = bufferUpdateBytes_;
+        frameDiagnostics_.sceneReconciliations = sceneReconciliations_;
+        frameDiagnostics_.transformRefreshes = transformRefreshes_;
+        frameDiagnostics_.frameArenaUsedBytes = frameArena_.UsedBytes();
+        frameDiagnostics_.frameArenaCapacityBytes = frameArena_.CapacityBytes();
+        frameDiagnostics_.frameArenaHighWaterBytes = frameArenaHighWaterBytes_;
+        frameDiagnostics_.gpuCullingEnabled = gpuDrivenReady;
+        frameDiagnostics_.gpuCullingOracleValidated = gpuDrivenScene.oracleValidated;
+        frameDiagnostics_.gpuCullingClusterCount = gpuDrivenReady ? gpuDrivenScene.clusterCount : 0;
+        frameDiagnostics_.gpuCullingVisibleClusters = gpuDrivenReady ? gpuDrivenScene.lastVisibleCount : 0;
+        frameDiagnostics_.gpuIndirectDrawCalls = gpuIndirectDrawCalls_;
+        frameDiagnostics_.transientTextureBytes = transientTextures.AllocatedBytes();
+        frameDiagnostics_.transientTexturePerSlotBytes = transientTextures.PerTextureBytes();
+        frameDiagnostics_.transientTextureAlignmentBytes = transientTextures.AlignmentBytes();
+        frameDiagnostics_.transientTextureSlots = transientTextures.SlotCount();
+        frameDiagnostics_.frameGraphEnabled = offscreenFrameGraphEnabled;
+        frameDiagnostics_.gpuTimingAvailable = device->SupportsGpuTimestamps();
+        frameDiagnostics_.gpuTimestampCount = static_cast<std::uint32_t>(
+            device->CollectGpuTimestamps(frameDiagnostics_.gpuTimestampResults.data(),
+                                         frameDiagnostics_.gpuTimestampResults.size()));
+        frameDiagnostics_.gpuTimeNanoseconds = device->LastGpuTimeNanoseconds();
+        frameDiagnostics_.gpuTimestampSerial = device->LastGpuTimestampSerial();
+        frameDiagnostics_.lastSubmittedSerial = device->LastSubmittedSerial();
         return true;
     }
 
     bool Resize(std::uint32_t w, std::uint32_t h) {
         if (!w || !h) return true;
+        if (offscreenFrameGraphEnabled) transientTextures.Reset();
         if (!device->ResizeSwapChain(w, h)) return Fail(device->LastError());
         width = w;
         height = h;
@@ -627,6 +1514,16 @@ void main() {
         depthDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
         depth = device->CreateTexture(depthDesc);
         if (!depth) return Fail(device->LastError());
+        rhi::TextureDesc colorDesc;
+        colorDesc.width = w;
+        colorDesc.height = h;
+        colorDesc.format = rhi::TextureFormat::RGBA8_Unorm;
+        colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                           static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+        if (offscreenFrameGraphEnabled) {
+            std::string allocatorError;
+            if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);
+        }
         return true;
     }
 
@@ -677,7 +1574,7 @@ void Renderer::SetView(const math::Mat4& view) noexcept { impl_->view = view; }
 void Renderer::SetProjection(const math::Mat4& projection) noexcept { impl_->projection = projection; }
 
 RendererDiagnostics Renderer::Diagnostics() const {
-    RendererDiagnostics diagnostics;
+    RendererDiagnostics diagnostics = impl_->frameDiagnostics_;
     diagnostics.width = impl_->width;
     diagnostics.height = impl_->height;
     diagnostics.backendName = impl_->device ? std::string(impl_->device->BackendName()) : "none";

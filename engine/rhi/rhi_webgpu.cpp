@@ -162,6 +162,9 @@ public:
     }
     std::string_view ShaderLanguage() const noexcept override { return "wgsl"; }
     std::string LastError() const override { return lastError_; }
+    bool SupportsBufferUpdates() const noexcept override { return false; }
+    bool SupportsInstanceStream() const noexcept override { return false; }
+    bool SupportsCompletionWait() const noexcept override { return false; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -186,6 +189,8 @@ public:
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
+        if (desc.persistentMap)
+            return FailHandle("CreateBuffer: WebGPU UpdateBuffer path is not implemented");
         const int flags = static_cast<int>(desc.usage);
         const int id = BE_WGPU_CreateBuffer(static_cast<int>(desc.sizeBytes), flags);
         if (!id) {

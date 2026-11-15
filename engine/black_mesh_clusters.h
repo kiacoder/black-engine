@@ -1,0 +1,79 @@
+#pragma once
+
+#include "mesh.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace black::mesh {
+
+struct ClusterBuildOptions {
+    // 64 is a deliberately conservative first-spike default. The upper
+    // limit of 126 bounds per-cluster work; local uint16 indices can address
+    // up to 65,535 unique vertices, though this builder emits at most 3*T.
+    std::uint32_t maxTrianglesPerCluster = 64;
+    bool spatialSort = true;
+};
+
+struct ClusterBounds {
+    float min[3]{};
+    float max[3]{};
+    float sphereCenter[3]{};
+    float sphereRadius = 0.0f;
+    float maxEdgeLength = 0.0f;
+    // This builder is lossless: no simplification has occurred, so its
+    // geometric approximation error is exactly zero, not an estimate.
+    float geometricError = 0.0f;
+};
+
+struct MeshCluster {
+    std::uint32_t vertexOffset = 0;
+    std::uint32_t vertexCount = 0;
+    std::uint32_t indexOffset = 0;
+    std::uint32_t indexCount = 0;
+    std::uint32_t sourceTriangleOffset = 0;
+    std::uint32_t triangleCount = 0;
+    ClusterBounds bounds{};
+};
+
+struct ClusteredMesh {
+    std::vector<MeshVertex> vertices;
+    // Cluster-local indices; each value addresses [cluster.vertexOffset,
+    // cluster.vertexOffset + cluster.vertexCount).
+    std::vector<std::uint16_t> indices;
+    std::vector<std::uint32_t> sourceTriangleIds;
+    std::vector<MeshCluster> clusters;
+};
+
+enum class ClusterBuildError {
+    none,
+    invalidOptions,
+    emptyMesh,
+    incompleteTriangleList,
+    indexOutOfRange,
+    nonFinitePosition,
+    tooManyVertices,
+    tooManyIndices,
+};
+
+struct ClusterBuildResult {
+    ClusterBuildError error = ClusterBuildError::none;
+    std::uint32_t offendingIndex = 0;
+    explicit operator bool() const noexcept { return error == ClusterBuildError::none; }
+};
+
+// Deterministic lossless spatial partitioning spike:
+// 1) Morton-sort triangle centroids in the mesh AABB,
+// 2) group adjacent triangles into bounded clusters,
+// 3) remap each cluster to uint16 local vertex indices,
+// 4) calculate conservative bounds and scale metrics.
+// It does not simplify geometry or claim a nonzero LOD error.
+ClusterBuildResult BuildClusters(
+    const MeshData& source,
+    ClusteredMesh& output,
+    const ClusterBuildOptions& options = {});
+
+const char* ClusterBuildErrorMessage(ClusterBuildError error) noexcept;
+
+} // namespace black::mesh

@@ -123,6 +123,12 @@ public:
         }
         glGenVertexArrays(1, &vao_);
         glBindVertexArray(vao_);
+        // The renderer's canonical ESSL shader includes optional instance
+        // attributes. This backend deliberately reports no instance stream,
+        // so seed the generic attribute values to zero; WebGL's default
+        // vec4 value is (0,0,0,1), which would falsely select the instance WVP.
+        for (GLuint location = 2; location <= 5; ++location)
+            glVertexAttrib4f(location, 0.0f, 0.0f, 0.0f, 0.0f);
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
         glGenBuffers(1, &ubo_);
@@ -144,6 +150,9 @@ public:
     }
     std::string_view ShaderLanguage() const noexcept override { return "glsl-es"; }
     std::string LastError() const override { return lastError_; }
+    bool SupportsBufferUpdates() const noexcept override { return false; }
+    bool SupportsInstanceStream() const noexcept override { return false; }
+    bool SupportsCompletionWait() const noexcept override { return true; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -163,6 +172,8 @@ public:
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
+        if (desc.persistentMap)
+            return FailHandle("CreateBuffer: WebGL2 UpdateBuffer path is not implemented");
         GLuint buffer = 0;
         glGenBuffers(1, &buffer);
         const GLenum target = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index))
@@ -248,8 +259,8 @@ public:
         return pipelines_.Add(PipelineEntry{program});
     }
 
-    // Destruction is "binary-fence emulation": WebGL has no fences, so the
-    // host drains submitted GL work before deleting (safe, reported honestly).
+    // Destruction uses a blocking completion drain: WebGL has no native fence,
+    // so the host drains submitted GL work before deleting (safe, explicit).
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (buffers_.Take(handle, entry)) { glFinish(); glDeleteBuffers(1, &entry.buffer); }
@@ -378,10 +389,16 @@ public:
         return ++submittedFrames_;
     }
     std::uint64_t Signal() override { return ++submittedFrames_; }
-    std::uint64_t CompletedValue() const override { return submittedFrames_; }
+    std::uint64_t CompletedValue() const override {
+        // WebGL has no native timeline query. Drain the context before
+        // reporting a submitted value as complete; never equate submit with GPU completion.
+        glFinish();
+        return submittedFrames_;
+    }
     bool WaitForValue(std::uint64_t fenceValue) override {
-        (void)fenceValue;
-        glFinish(); // binary-fence emulation, reported by CapabilityTier
+        if (fenceValue > submittedFrames_)
+            return FailText("WaitForValue: requested fence has not been submitted");
+        glFinish(); // blocking completion proof for the submitted context work
         return true;
     }
 

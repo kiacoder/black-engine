@@ -1,15 +1,14 @@
 #pragma once
 
+#include <cstddef>
+
 // Black Engine RHI — device interface and backend factory.
 //
-// This is the frozen contract every graphics backend implements. It is
-// platform-free (no windows.h) and deliberately small (afternoon pillar).
-//
-// IMPORTANT (honesty rule): as of 2026-11-13 this contract is FROZEN but no
-// backend is migrated behind it yet. The existing verified D3D12 renderer
-// (engine/renderer.h) becomes backend #1 in a follow-up increment. Until a
-// backend is migrated, CreateDevice reports its absence honestly — it never
-// returns a fake or half-working device.
+// This is the platform-free device contract implemented by the compiled
+// graphics backends. Capability queries describe usable engine data paths,
+// not merely features that the underlying graphics API could theoretically do.
+// Unsupported operations fail honestly; no backend silently emulates a stronger
+// synchronization or resource-update guarantee than it can actually provide.
 
 #include "rhi_capabilities.h"
 #include "rhi_types.h"
@@ -67,12 +66,60 @@ public:
     // Creation returns a null handle on failure; LastError() explains. Every
     // resource is generation-checked: destroying it invalidates all handles.
     virtual BufferHandle CreateBuffer(const BufferDesc& desc) = 0;
-    // Updates a byte sub-range of a persistently mapped HostVisible buffer
-    // in-place (zero allocation, zero command-list overhead). Returns false
-    // if the buffer was not created with persistentMap = true or is out of bounds.
+    // Updates a byte sub-range. HostVisible+persistentMap uses a retained
+    // mapping/dynamic map. D3D12/Vulkan also accept DeviceLocal+CopyDestination
+    // buffers while their tracked state is Undefined; those writes are staged
+    // and copied at the next BeginCommandList. The call does not synchronize
+    // with in-flight GPU use: callers must fence-protect reused storage.
+    // Offsets are bytes; valid range requires offset <= capacity and
+    // size <= capacity - offset.
+    virtual bool SupportsBufferUpdates() const noexcept = 0;
+    // True only if this backend binds and consumes the instance vertex stream
+    // through BindInstanceBuffer/DrawIndexedInstanced with correct per-run offsets.
+    // Tier::Instancing alone describes API capability, not an engine data path.
+    virtual bool SupportsInstanceStream() const noexcept = 0;
+    // True only if WaitForValue proves GPU completion for a submitted frame.
+    // Immediate/emulated counters are not sufficient for safe mapped-buffer reuse.
+    virtual bool SupportsCompletionWait() const noexcept = 0;
+    // Optional native GPU timestamp pair around the current command list.
+    // Begin/End record device timestamp queries; LastGpuTimeNanoseconds is
+    // non-blocking and returns the latest completed measurement (0 if pending).
+    virtual bool SupportsGpuTimestamps() const noexcept { return false; }
+    virtual bool BeginGpuTimestamp(CommandListHandle) { return false; }
+    virtual bool EndGpuTimestamp(CommandListHandle) { return false; }
+    virtual std::uint64_t LastGpuTimeNanoseconds() const noexcept { return 0; }
+    // Serial of the latest completed timestamp pair; unchanged while a newer
+    // frame is still in flight, allowing benchmark clients to avoid duplicates.
+    virtual std::uint64_t LastGpuTimestampSerial() const noexcept { return 0; }
+    // Highest timestamp-bearing submission serial issued so far (may still be
+    // in flight). Benchmark warmup uses this boundary to exclude late results.
+    virtual std::uint64_t LastSubmittedSerial() const noexcept { return 0; }
+    // Drains every newly completed timestamp pair, ordered by submission serial.
+    // This avoids dropping measurements when multiple frame slots complete at once.
+    virtual std::size_t CollectGpuTimestamps(GpuTimestampResult*, std::size_t) { return 0; }
     virtual bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
                               const void* data, std::uint64_t sizeBytes) = 0;
     virtual TextureHandle CreateTexture(const TextureDesc& desc) = 0;
+    // Driver-reported image allocation requirements (not an estimate from pixel count).
+    // Vulkan exposes size/alignment/type bits; D3D12 exposes GetResourceAllocationInfo.
+    virtual bool GetTextureMemoryRequirements(const TextureDesc&, TextureMemoryRequirements&) { return false; }
+    // Shared native backing for non-overlapping transient resources. The caller
+    // must satisfy each image's native size/alignment/type requirements and
+    // issue AliasingBarrier before switching the active occupant.
+    virtual TextureHeapHandle CreateTextureHeap(const TextureHeapDesc&) { return {}; }
+    virtual TextureHandle CreatePlacedTexture(const TextureDesc&, TextureHeapHandle, std::uint64_t) { return {}; }
+    virtual bool AliasingBarrier(CommandListHandle, TextureHandle, TextureHandle) { return false; }
+    // Explicit texture-state transition. `before` must match the tracked state;
+    // Undefined is valid only for a newly created image/resource. Unsupported
+    // backends return false rather than pretending to provide a barrier.
+    virtual bool TransitionTexture(CommandListHandle, TextureHandle, TextureState) { return false; }
+    // Offscreen color-attachment pass. The target must have RenderTarget usage.
+    // Default implementation is unsupported; D3D12/Vulkan provide native paths.
+    virtual bool BeginTextureRenderPass(CommandListHandle, TextureHandle, TextureHandle,
+                                       const float[4]) { return false; }
+    // Copies a same-extent RGBA8 offscreen image to the acquired swap-chain image.
+    // The backend records transfer and presentation transitions on the current list.
+    virtual bool CopyTextureToSwapChain(CommandListHandle, TextureHandle, SwapChainHandle) { return false; }
     // Ingests shading-language source (Direct3D backend: HLSL via the OS
     // compiler). Returns a null handle plus LastError() on compile failure;
     // the compiler diagnostic text is part of the error.
@@ -80,14 +127,42 @@ public:
                                       std::uint64_t sourceSize, const char* entryPoint,
                                       const char* stageTarget) = 0;
     virtual PipelineHandle CreatePipeline(const PipelineDesc& desc) = 0;
+    // Explicit GPU-driven path. These report complete engine RHI support, not
+    // merely API-level shader capability. Default implementations refuse
+    // unsupported backends. Current native implementations are D3D12/Vulkan;
+    // dispatch is recorded on the graphics queue and buffer state is whole-buffer.
+    virtual bool SupportsCompute() const noexcept { return false; }
+    virtual bool SupportsStorageBuffers() const noexcept { return false; }
+    virtual bool SupportsIndirectDraw() const noexcept { return false; }
+    virtual ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc&) { return {}; }
+    // BindComputePipeline starts a fresh storage-binding snapshot. After a
+    // Dispatch, callers must bind the pipeline again before changing any
+    // storage-buffer binding; unchanged bindings may be dispatched repeatedly.
+    // Backends preserve each recorded dispatch's descriptor/resource snapshot.
+    virtual bool BindComputePipeline(CommandListHandle, ComputePipelineHandle) { return false; }
+    virtual bool BindStorageBuffer(CommandListHandle, std::uint32_t, BufferHandle,
+                                   std::uint64_t, std::uint64_t) { return false; }
+    virtual bool Dispatch(CommandListHandle, std::uint32_t, std::uint32_t, std::uint32_t) { return false; }
+    virtual bool TransitionBuffer(CommandListHandle, BufferHandle, BufferState) { return false; }
+    virtual bool CopyBuffer(CommandListHandle, BufferHandle, std::uint64_t,
+                            BufferHandle, std::uint64_t, std::uint64_t) { return false; }
+    // ReadBuffer accepts only Readback-residency buffers in HostRead state
+    // after the exact last-write submission has completed; it never waits implicitly.
+    virtual bool ReadBuffer(BufferHandle, std::uint64_t, void*, std::uint64_t) { return false; }
+    // Fixed-count indexed indirect only. No GPU count-buffer/compaction API is
+    // exposed in this contract revision.
+    virtual bool DrawIndexedIndirect(CommandListHandle, BufferHandle, std::uint64_t,
+                                     std::uint32_t, std::uint32_t) { return false; }
 
-    // Destruction is deferred and fence-safe by contract: the device holds
-    // retired resources until submitted work provably no longer references
-    // them (the engine's DeferredRetirement policy, per backend).
+    // Destruction must respect in-flight GPU use. Backends may defer resource
+    // release behind completion fences or complete/block before releasing; the
+    // exact policy is backend-specific and documented by each implementation.
     virtual void Destroy(BufferHandle handle) = 0;
     virtual void Destroy(TextureHandle handle) = 0;
+    virtual void Destroy(TextureHeapHandle) {}
     virtual void Destroy(ShaderHandle handle) = 0;
     virtual void Destroy(PipelineHandle handle) = 0;
+    virtual void Destroy(ComputePipelineHandle) {}
 
     // --- swap chain ---------------------------------------------------------
     // One swap chain per device for now (the engine's current scope); the
@@ -128,13 +203,20 @@ public:
     virtual void EndCommandList(CommandListHandle handle) = 0;
 
     // --- submission & synchronization ---------------------------------------
-    // Submit returns the fence value the completed work will signal. Callers
-    // use it with the engine's retirement queue; TimelineFences backends map
-    // it onto native timeline semaphores, binary-fence backends emulate.
+    // Submit returns a monotonically increasing submission value. On
+    // fence-backed backends it is associated with native completion; on
+    // immediate/emulated backends it may be only a submission serial. It is
+    // not proof of GPU completion. CompletedValue reports only known completed
+    // work (0 when the backend cannot observe completion), and WaitForValue
+    // proves completion only when SupportsCompletionWait() is true.
     virtual std::uint64_t Submit(CommandListHandle handle) = 0;
+    // Issues a synchronization/submission serial without a command list.
     virtual std::uint64_t Signal() = 0;
+    // Last value known complete; may conservatively be 0 on unsupported APIs.
     virtual std::uint64_t CompletedValue() const = 0;
-    virtual bool WaitForValue(std::uint64_t fenceValue) = 0; // host wait
+    // True only for a value returned by Submit/Signal that this backend can
+    // synchronously prove complete. Check SupportsCompletionWait() first.
+    virtual bool WaitForValue(std::uint64_t fenceValue) = 0;
 
     // --- presentation -------------------------------------------------------
     virtual bool Present(SwapChainHandle handle) = 0;

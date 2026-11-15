@@ -104,31 +104,27 @@ try {
   const target = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(t => t.type === "page");
   await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
   await send("Runtime.enable");
+  // Set the viewport before navigation; the harness's own resize path then
+  // initializes the canvas at the deterministic 320x200 verification size.
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 320, height: 200, deviceScaleFactor: 1, mobile: false
+  });
   await send("Page.navigate", { url });
 
-  // Wait for the page to load the module script before probing the factory.
-  let factoryType = "";
-  for (let attempt = 0; attempt < 60; ++attempt) {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    factoryType = await evaluate("typeof createBlackEngine");
-    if (factoryType === "function") break;
+  // Wait for the harness to create, start and initialize its single module.
+  let initialized = false;
+  for (let attempt = 0; attempt < 100; ++attempt) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    initialized = await evaluate("window.__beInitialized === true");
+    if (initialized) break;
   }
-  if (factoryType !== "function") finish(`BE_VERIFY: FAIL (WASM factory missing: ${factoryType})`, 1);
-
-  const startup = await evaluate(`(async () => {
-    const canvas = document.getElementById("be-canvas");
-    canvas.width = 320; canvas.height = 200;
-    const m = await createBlackEngine({ canvas });
-    window.__be = m;
-    return await m._BE_WGPU_Startup();
-  })()`);
-  if (startup !== "ready") {
-    finish(`BE_VERIFY: FAIL (WebGPU startup: ${startup})`, 1);
+  if (!initialized) {
+    const startup = await evaluate("window.__beStartup ?? 'harness still initializing'");
+    const status = await evaluate("window.__be && window.__be._BE_Status ? window.__be.UTF8ToString(window.__be._BE_Status()) : 'module unavailable'");
+    finish("BE_VERIFY: FAIL (harness initialization timeout) | startup=" + startup + " | status=" + status, 1);
   }
 
-  const init = await evaluate("window.__be._BE_Init(320, 200)");
-  if (init !== 1) finish(`BE_VERIFY: FAIL (${await evaluate("window.__be.UTF8ToString(window.__be._BE_Status())")})`, 1);
-
+  // Drive extra frames on the same instance owned by the harness.
   for (let frame = 0; frame < 3; ++frame) await evaluate("window.__be._BE_Frame(0.016)");
 
   // Async readback: first call starts the copy/map chain, then poll.

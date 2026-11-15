@@ -1,0 +1,47 @@
+#version 450
+// Black-Mesh: conservative GPU hierarchy + leaf frustum culling.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+struct ClusterCullInput { vec4 boundsMin; vec4 boundsMax; uvec4 draw; };
+struct HierarchyNodeInput { vec4 boundsMin; vec4 boundsMax; uvec4 meta; };
+struct DrawIndexedArgs {
+    uint indexCountPerInstance; uint instanceCount; uint firstIndex;
+    int vertexOffset; uint firstInstance;
+};
+layout(std430, set = 0, binding = 0) readonly buffer Clusters { ClusterCullInput clusters[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 2) writeonly buffer Arguments { DrawIndexedArgs args[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Params { uint counts[2]; };
+layout(std430, set = 0, binding = 4) readonly buffer Hierarchy { HierarchyNodeInput nodes[]; };
+bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
+    for (uint p = 0; p < 6; ++p) {
+        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(planes[p].xyz, vec3(0.0)));
+        if (dot(planes[p].xyz, positive) + planes[p].w < 0.0) return false;
+    }
+    return true;
+}
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= counts[0]) return;
+    ClusterCullInput cluster = clusters[id];
+    bool visible = true;
+    uint parent = cluster.draw.w;
+    uint visited = 0;
+    while (parent != 0xffffffffu && visited < counts[1]) {
+        uint safeParent = parent < counts[1] ? parent : 0u;
+        if (parent >= counts[1]) { visible = false; break; }
+        HierarchyNodeInput node = nodes[safeParent];
+        if (!intersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) {
+            visible = false;
+            break;
+        }
+        parent = node.meta.x;
+        ++visited;
+    }
+    if (parent != 0xffffffffu && visited >= counts[1]) visible = false;
+    if (visible) visible = intersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz);
+    args[id].indexCountPerInstance = visible ? cluster.draw.x : 0u;
+    args[id].instanceCount = visible ? 1u : 0u;
+    args[id].firstIndex = cluster.draw.y;
+    args[id].vertexOffset = int(cluster.draw.z);
+    args[id].firstInstance = 0u;
+}

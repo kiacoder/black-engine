@@ -1,0 +1,32 @@
+#version 450
+// Black-Mesh: one top-down hierarchy level per dispatch.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+struct HierarchyNodeInput { vec4 boundsMin; vec4 boundsMax; uvec4 meta; };
+layout(std430, set = 0, binding = 0) readonly buffer Nodes { HierarchyNodeInput nodes[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 2) readonly buffer Params { uint counts[2]; };
+layout(std430, set = 0, binding = 3) buffer Visibility { uint nodeVisibility[]; };
+
+bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
+    for (uint p = 0; p < 6; ++p) {
+        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(planes[p].xyz, vec3(0.0)));
+        if (dot(planes[p].xyz, positive) + planes[p].w < 0.0) return false;
+    }
+    return true;
+}
+
+void main() {
+    uint localId = gl_GlobalInvocationID.x;
+    if (localId >= counts[0]) return;
+    HierarchyNodeInput node = nodes[localId];
+    uint parent = node.meta.x;
+    uint parentCount = counts[1];
+    // Keep speculatively evaluated root-parent lookups inside the visibility buffer.
+    uint safeParent = parent < parentCount ? parent : 0u;
+    bool visible = parent == 0xffffffffu;
+    if (parent != 0xffffffffu) {
+        visible = parent < parentCount && nodeVisibility[safeParent] != 0u;
+    }
+    if (visible) visible = intersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz);
+    if (node.meta.z < counts[1]) nodeVisibility[node.meta.z] = visible ? 1u : 0u;
+}

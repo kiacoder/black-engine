@@ -20,6 +20,7 @@
 #include <GL/gl.h>
 
 #include <cstring>
+#include <limits>
 #include <string>
 
 namespace black::rhi {
@@ -183,6 +184,9 @@ public:
     }
     std::string_view ShaderLanguage() const noexcept override { return "glsl-gl"; }
     std::string LastError() const override { return lastError_; }
+    bool SupportsBufferUpdates() const noexcept override { return true; }
+    bool SupportsInstanceStream() const noexcept override { return false; }
+    bool SupportsCompletionWait() const noexcept override { return true; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -208,6 +212,13 @@ public:
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes) return FailHandle("CreateBuffer: zero size");
         if (!desc.usage) return FailHandle("CreateBuffer: no usage");
+        if (desc.persistentMap && desc.residency != MemoryResidency::HostVisible)
+            return FailHandle("CreateBuffer: persistentMap requires HostVisible residency");
+        if (desc.persistentMap &&
+            (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index)))
+            return FailHandle("CreateBuffer: OpenGL dynamic updates are only enabled for vertex buffers");
+        if (desc.sizeBytes > static_cast<std::uint64_t>((std::numeric_limits<GLsizeiptrT>::max)()))
+            return FailHandle("CreateBuffer: size exceeds GLsizeiptr limit");
         GLuint buffer = 0;
         glGenBuffers_(1, &buffer);
         const GLenum target = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index))
@@ -224,8 +235,13 @@ public:
                       const void* data, std::uint64_t sizeBytes) override {
         if (!initialized_) return FailText("Device not initialized");
         BufferEntry* entry = buffers_.Get(handle);
-        if (!entry || !entry->dynamic || !data || offsetBytes + sizeBytes > entry->sizeBytes)
-            return FailText("UpdateBuffer: invalid dynamic buffer or range");
+        if (!entry || !entry->dynamic)
+            return FailText("UpdateBuffer: buffer is not updateable");
+        if (!data || !sizeBytes || offsetBytes > entry->sizeBytes ||
+            sizeBytes > entry->sizeBytes - offsetBytes ||
+            offsetBytes > static_cast<std::uint64_t>((std::numeric_limits<GLintptrT>::max)()) ||
+            sizeBytes > static_cast<std::uint64_t>((std::numeric_limits<GLsizeiptrT>::max)()))
+            return FailText("UpdateBuffer: invalid range");
         glBindBuffer_(entry->target, entry->buffer);
         glBufferSubData_(entry->target, static_cast<GLintptrT>(offsetBytes),
                          static_cast<GLsizeiptrT>(sizeBytes), data);
@@ -468,11 +484,18 @@ public:
 
     std::uint64_t Signal() override { return ++submittedFrames_; }
 
-    std::uint64_t CompletedValue() const override { return submittedFrames_; }
+    std::uint64_t CompletedValue() const override {
+        // GL has no nonblocking timeline query in this backend. A conservative
+        // completion query must drain the driver rather than equate submission
+        // with completion; this is intentionally a blocking fallback.
+        glFinish();
+        return submittedFrames_;
+    }
 
     bool WaitForValue(std::uint64_t fenceValue) override {
-        // GL commands are already ordered; the host wait drains the driver.
-        (void)fenceValue;
+        if (fenceValue > submittedFrames_)
+            return FailText("WaitForValue: requested fence has not been submitted");
+        // GL commands are ordered on this context; glFinish proves completion.
         glFinish();
         return true;
     }

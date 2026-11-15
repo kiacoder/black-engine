@@ -10,6 +10,7 @@
 #include <imm.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -17,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -98,25 +100,86 @@ bool ToggleExtraCube() {
 // Sample assets are inline demo data; asset import is a later roadmap task.
 bool CreateSampleScene() {
     using Vertex = black::MeshVertex;
-    constexpr Vertex cube[] = {
-        {{-0.5f,-0.5f,-0.5f},{1.0f,0.15f,0.12f}}, {{0.5f,-0.5f,-0.5f},{1.0f,0.55f,0.12f}},
-        {{0.5f,0.5f,-0.5f},{0.95f,0.9f,0.15f}}, {{-0.5f,0.5f,-0.5f},{0.2f,0.85f,0.25f}},
-        {{-0.5f,-0.5f,0.5f},{0.1f,0.75f,0.95f}}, {{0.5f,-0.5f,0.5f},{0.25f,0.3f,1.0f}},
-        {{0.5f,0.5f,0.5f},{0.75f,0.2f,0.95f}}, {{-0.5f,0.5f,0.5f},{1.0f,0.25f,0.65f}},
-    };
-    constexpr UINT indices[] = {0,1,2,0,2,3, 4,6,5,4,7,6, 0,4,5,0,5,1,
-        3,2,6,3,6,7, 1,5,6,1,6,2, 0,3,7,0,7,4};
+    using Point = std::array<float, 3>;
     auto cpuMesh = std::make_shared<black::MeshData>();
-    cpuMesh->vertices.assign(std::begin(cube), std::end(cube));
-    cpuMesh->indices.assign(std::begin(indices), std::end(indices));
-    black::MeshInstance left{cpuMesh};
-    left.world.at(3, 0) = -0.8f;
-    gMovableCube = gScene.Add(left);
-    if (!gMovableCube) return false;
-    black::MeshInstance right{cpuMesh};
-    right.world.at(3, 0) = 0.8f;
-    right.world.at(3, 2) = -0.6f;
-    return static_cast<bool>(gScene.Add(right));
+    const std::array<std::array<float, 3>, 6> palette{{
+        {{1.00f,0.24f,0.16f}}, {{0.12f,0.68f,1.00f}}, {{0.20f,0.92f,0.52f}},
+        {{0.88f,0.28f,0.96f}}, {{1.00f,0.72f,0.12f}}, {{0.18f,0.88f,0.90f}}
+    }};
+    auto appendShape = [&](int type, float cx, float cy, float cz,
+                           float sx, float sy, float sz, std::size_t colorIndex) {
+        std::vector<Point> points;
+        std::vector<std::uint32_t> indices;
+        switch (type % 5) {
+        case 0: // cube
+            points = {{-0.5f,-0.5f,-0.5f},{0.5f,-0.5f,-0.5f},{0.5f,0.5f,-0.5f},{-0.5f,0.5f,-0.5f},
+                      {-0.5f,-0.5f,0.5f},{0.5f,-0.5f,0.5f},{0.5f,0.5f,0.5f},{-0.5f,0.5f,0.5f}};
+            indices = {0,1,2,0,2,3, 4,6,5,4,7,6, 0,4,5,0,5,1,
+                       3,2,6,3,6,7, 1,5,6,1,6,2, 0,3,7,0,7,4};
+            break;
+        case 1: // pyramid
+            points = {{-0.5f,-0.45f,-0.5f},{0.5f,-0.45f,-0.5f},{0.5f,-0.45f,0.5f},
+                      {-0.5f,-0.45f,0.5f},{0.0f,0.65f,0.0f}};
+            indices = {0,2,1,0,3,2, 0,1,4,1,2,4,2,3,4,3,0,4};
+            break;
+        case 2: // octahedron
+            points = {{0.0f,0.68f,0.0f},{0.0f,-0.68f,0.0f},{-0.52f,0.0f,0.0f},
+                      {0.52f,0.0f,0.0f},{0.0f,0.0f,-0.52f},{0.0f,0.0f,0.52f}};
+            indices = {0,2,4,0,4,3,0,3,5,0,5,2, 1,4,2,1,3,4,1,5,3,1,2,5};
+            break;
+        case 3: // tetrahedron
+            points = {{0.0f,0.62f,0.0f},{-0.55f,-0.42f,-0.48f},
+                      {0.55f,-0.42f,-0.48f},{0.0f,-0.42f,0.58f}};
+            indices = {0,1,2,0,2,3,0,3,1,1,3,2};
+            break;
+        default: // triangular prism
+            points = {{-0.5f,-0.45f,-0.42f},{0.5f,-0.45f,-0.42f},{0.0f,0.58f,-0.42f},
+                      {-0.5f,-0.45f,0.42f},{0.5f,-0.45f,0.42f},{0.0f,0.58f,0.42f}};
+            indices = {0,1,2,3,5,4, 0,3,4,0,4,1, 1,4,5,1,5,2, 2,5,3,2,3,0};
+            break;
+        }
+        const std::uint32_t base = static_cast<std::uint32_t>(cpuMesh->vertices.size());
+        const auto color = palette[colorIndex % palette.size()];
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const float shade = 0.72f + 0.28f * static_cast<float>((i * 7 + colorIndex) % 5) / 4.0f;
+            Vertex vertex{};
+            vertex.position[0] = cx + points[i][0] * sx;
+            vertex.position[1] = cy + points[i][1] * sy;
+            vertex.position[2] = cz + points[i][2] * sz;
+            vertex.color[0] = (std::min)(1.0f, color[0] * shade);
+            vertex.color[1] = (std::min)(1.0f, color[1] * shade);
+            vertex.color[2] = (std::min)(1.0f, color[2] * shade);
+            cpuMesh->vertices.push_back(vertex);
+        }
+        for (std::uint32_t index : indices) cpuMesh->indices.push_back(base + index);
+    };
+
+    // A deliberately mixed, spatially spread scene: 63 independently shaped
+    // objects at multiple depths, with large foreground blockers and objects
+    // beyond the camera frustum. Cluster culling has meaningful work to do.
+    for (int row = 0; row < 7; ++row) {
+        for (int column = 0; column < 9; ++column) {
+            const float x = (static_cast<float>(column) - 4.0f) * 1.18f;
+            const float y = (3.0f - static_cast<float>(row)) * 0.92f;
+            const float z = -1.15f - static_cast<float>((column * 3 + row * 5) % 6) * 0.43f;
+            const float scale = 0.58f + static_cast<float>((column + row) % 3) * 0.12f;
+            const bool foreground = (row == 3 && (column == 2 || column == 6));
+            appendShape((row * 3 + column) % 5, x, y, z,
+                        foreground ? scale * 1.7f : scale,
+                        foreground ? scale * 1.9f : scale,
+                        foreground ? scale * 1.5f : scale,
+                        static_cast<std::size_t>(row * 9 + column));
+        }
+    }
+    // A low, broad platform and a pair of tall pylons add long bounds and
+    // overlapping geometry to exercise cluster/occlusion edge cases.
+    appendShape(0, 0.0f, -3.35f, -2.6f, 11.0f, 0.22f, 5.8f, 5);
+    appendShape(0, -4.8f, 0.0f, -2.0f, 0.48f, 4.8f, 0.55f, 1);
+    appendShape(0, 4.8f, 0.0f, -2.0f, 0.48f, 4.8f, 0.55f, 3);
+
+    black::MeshInstance sceneMesh{cpuMesh};
+    gMovableCube = gScene.Add(sceneMesh);
+    return static_cast<bool>(gMovableCube);
 }
 
 void BeginLook(HWND hwnd) {

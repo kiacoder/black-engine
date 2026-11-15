@@ -138,7 +138,7 @@ EMSCRIPTEN_KEEPALIVE int BE_Init(int width, int height) {
     }
     gRenderer = std::make_unique<black::Renderer>();
     if (!gRenderer->Initialize(nullptr, gWidth, gHeight, black::rhi::Api::WebGL)) {
-        std::snprintf(gStatus, sizeof(gStatus), "WebGL init failed");
+        std::snprintf(gStatus, sizeof(gStatus), "WebGL init failed: %s", gRenderer->LastError().c_str());
         return 0;
     }
 #endif

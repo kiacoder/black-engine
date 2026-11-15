@@ -17,8 +17,9 @@
 //    as D3DFMT_D24S8 — D3D9 has no float depth and D24S8 is the universally
 //    supported auto-depth format. The substitution is a documented D3D9
     // realization, surfaced in BackendName() — never claimed as float depth.
-//  - Fences: D3D9 has none; the counter emulation is reported honestly
-//    (same discipline as the WebGL backend).
+//  - Synchronization: D3D9 has no completion fence/query in this backend.
+//    Submit/Signal advance submission serials only; CompletedValue reports 0
+//    and WaitForValue refuses to claim that Present proves GPU completion.
 //  - ReadSwapChainPixels: GetBackBuffer → StretchRect to an offscreen
 //    A8R8G8B8 sysmem surface → LockRect; ARGB bytes are reordered to RGBA.
 
@@ -196,6 +197,11 @@ public:
     std::string AdapterName() const override { return adapterName_; }
     std::string_view ShaderLanguage() const noexcept override { return "hlsl-d3d9"; }
     std::string LastError() const override { return lastError_; }
+    bool SupportsBufferUpdates() const noexcept override { return false; }
+    bool SupportsInstanceStream() const noexcept override { return false; }
+    // The emulated submission counter and Present ordering do not prove that
+    // the GPU has completed reading a buffer; never advertise a host wait.
+    bool SupportsCompletionWait() const noexcept override { return false; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -222,6 +228,8 @@ public:
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
+        if (desc.persistentMap)
+            return FailHandle("CreateBuffer: D3D9 does not support updateable buffers");
         const bool isIndex = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index)) != 0;
         BufferEntry entry;
         entry.sizeBytes = desc.sizeBytes;
@@ -462,10 +470,13 @@ public:
         return ++submittedFrames_;
     }
     std::uint64_t Signal() override { return ++submittedFrames_; }
-    std::uint64_t CompletedValue() const override { return submittedFrames_; }
+    std::uint64_t CompletedValue() const override {
+        // D3D9 has no completion fence/query in this backend.
+        return 0;
+    }
     bool WaitForValue(std::uint64_t fenceValue) override {
         (void)fenceValue;
-        return true; // D3D9 commands are ordered; Present drains
+        return FailText("WaitForValue: D3D9 does not expose a GPU-completion fence");
     }
 
     // --- IDevice: presentation ----------------------------------------------

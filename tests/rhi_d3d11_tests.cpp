@@ -63,6 +63,9 @@ int main() {
     }
 
     check(device->Api() == Api::Direct3D, "device reports its family");
+    check(device->SupportsBufferUpdates(), "D3D11 advertises dynamic update support");
+    check(device->SupportsInstanceStream(), "D3D11 binds the instance stream");
+    check(!device->SupportsCompletionWait(), "D3D11 does not claim a completion fence wait");
     check(!device->AdapterName().empty(), "adapter name is reported");
     std::cout << "adapter: " << device->AdapterName() << "\n";
     std::cout << "backend: " << device->BackendName() << " (tier "
@@ -101,6 +104,33 @@ int main() {
         return d;
     }());
     check(indexBuffer.operator bool(), "index buffer created");
+
+    check(device->SupportsBufferUpdates(), "D3D11 advertises dynamic buffer updates");
+    check(device->SupportsInstanceStream(), "D3D11 advertises instance-stream support");
+    std::uint32_t updateWords[4] = {1, 2, 3, 4};
+    BufferDesc updateDesc;
+    updateDesc.sizeBytes = sizeof(updateWords);
+    updateDesc.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+    updateDesc.residency = MemoryResidency::HostVisible;
+    updateDesc.persistentMap = true;
+    updateDesc.initialData = updateWords;
+    const BufferHandle updateBuffer = device->CreateBuffer(updateDesc);
+    check(static_cast<bool>(updateBuffer), "D3D11 dynamic update buffer created");
+    const std::uint32_t patch = 77;
+    check(device->UpdateBuffer(updateBuffer, sizeof(std::uint32_t), &patch, sizeof(patch)),
+          "D3D11 partial dynamic update succeeds");
+    check(device->UpdateBuffer(updateBuffer, 0, updateWords, sizeof(updateWords)),
+          "D3D11 whole-buffer dynamic update succeeds");
+    check(!device->UpdateBuffer(updateBuffer, 0, nullptr, sizeof(patch)), "D3D11 null update rejected");
+    check(!device->UpdateBuffer(updateBuffer, 0, updateWords, 0), "D3D11 zero-size update rejected");
+    check(!device->UpdateBuffer(updateBuffer, sizeof(updateWords), updateWords, sizeof(patch)),
+          "D3D11 out-of-range update rejected");
+    check(!device->UpdateBuffer(updateBuffer, UINT64_MAX - 3, updateWords, 8),
+          "D3D11 overflow-shaped update rejected");
+    BufferDesc invalidResidency = updateDesc;
+    invalidResidency.residency = MemoryResidency::DeviceLocal;
+    check(!device->CreateBuffer(invalidResidency), "D3D11 rejects persistentMap on DeviceLocal");
+    device->Destroy(updateBuffer);
 
     TextureDesc depthDesc;
     depthDesc.width = surfaceW;
@@ -147,7 +177,9 @@ int main() {
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) { check(false, device->LastError().c_str()); break; }
         if (frame == 15 && !pixelCheckDone) {
-            check(device->WaitForValue(fence), "frame fence completes for readback");
+            check(!device->SupportsCompletionWait(), "D3D11 does not advertise a host completion wait");
+            check(device->CompletedValue() < fence, "D3D11 does not equate submission with completion");
+            check(!device->WaitForValue(fence), "D3D11 refuses to treat Flush as GPU completion");
             std::string report;
             const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH,
                                                               /*flipY=*/true, report);

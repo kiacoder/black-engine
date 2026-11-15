@@ -24,6 +24,7 @@ $sources = @(
     "engine\scene.cpp",
     "engine\geometry_validation.cpp",
     "engine\renderer.cpp",
+    "engine\frame_graph.cpp",
     "engine\rhi\rhi_capabilities.cpp",
     "engine\rhi\rhi_device.cpp",
     "engine\rhi\rhi_webgpu.cpp"

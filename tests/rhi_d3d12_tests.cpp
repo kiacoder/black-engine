@@ -1,8 +1,9 @@
-// Direct3D 12 backend tests. Environment-gated: requires a D3D12 adapter.
+﻿// Direct3D 12 backend tests. Environment-gated: requires a D3D12 adapter.
 // Since verification hardening (contract v1.4) the suite also renders 30
 // frames through a hidden-window swap chain and asserts rendered pixels via
 // ReadSwapChainPixels — execution + sync alone was never pixel truth.
 #include "rhi/rhi_device.h"
+#include "../engine/shaders/black_mesh_topdown_sources.h"
 
 #include "rhi_test_common.h"
 
@@ -65,6 +66,42 @@ int main() {
     bufferDesc.initialData = initial;
     const BufferHandle buffer = device->CreateBuffer(bufferDesc);
     check(buffer.operator bool(), "buffer with initial data created");
+    check(device->SupportsBufferUpdates(), "D3D12 advertises buffer update support");
+    check(device->SupportsInstanceStream(), "D3D12 advertises instance-stream support");
+    check(device->SupportsCompletionWait(), "D3D12 provides fence completion waits");
+    std::uint32_t updateWords[4] = {1u, 2u, 3u, 4u};
+    BufferDesc updateDesc;
+    updateDesc.sizeBytes = sizeof(updateWords);
+    updateDesc.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+    updateDesc.residency = MemoryResidency::HostVisible;
+    updateDesc.persistentMap = true;
+    updateDesc.initialData = updateWords;
+    const BufferHandle updateBuffer = device->CreateBuffer(updateDesc);
+    check(static_cast<bool>(updateBuffer), "persistent update buffer created");
+    const std::uint32_t patch = 99u;
+    check(device->UpdateBuffer(updateBuffer, sizeof(std::uint32_t), &patch, sizeof(patch)),
+          "partial D3D12 update succeeds");
+    check(device->UpdateBuffer(updateBuffer, 0, updateWords, sizeof(updateWords)),
+          "full D3D12 update succeeds");
+    check(!device->UpdateBuffer(updateBuffer, 0, nullptr, sizeof(patch)), "null D3D12 update rejected");
+    check(!device->UpdateBuffer(updateBuffer, 0, updateWords, 0), "zero-size D3D12 update rejected");
+    check(!device->UpdateBuffer(updateBuffer, sizeof(updateWords), updateWords, sizeof(patch)),
+          "out-of-range D3D12 update rejected");
+    check(!device->UpdateBuffer(updateBuffer, UINT64_MAX - 3, updateWords, 8),
+          "overflow-shaped D3D12 update rejected");
+    BufferDesc nonUpdateDesc = updateDesc;
+    nonUpdateDesc.persistentMap = false;
+    const BufferHandle nonUpdateBuffer = device->CreateBuffer(nonUpdateDesc);
+    check(static_cast<bool>(nonUpdateBuffer), "ordinary D3D12 host-visible buffer created");
+    check(!device->UpdateBuffer(nonUpdateBuffer, 0, updateWords, sizeof(patch)),
+          "ordinary buffer rejects UpdateBuffer");
+    BufferDesc invalidMapDesc = updateDesc;
+    invalidMapDesc.residency = MemoryResidency::DeviceLocal;
+    check(!device->CreateBuffer(invalidMapDesc), "persistentMap with DeviceLocal residency rejected");
+    device->Destroy(updateBuffer);
+    check(!device->UpdateBuffer(updateBuffer, 0, updateWords, sizeof(patch)),
+          "destroyed D3D12 update handle is rejected");
+    device->Destroy(nonUpdateBuffer);
 
     // Stale handles must be rejected after destruction (generation check).
     device->Destroy(buffer);
@@ -188,6 +225,73 @@ int main() {
     };
 
     runTrianglePass(vertexBuffer, indexBuffer, 30, 15, "host-visible render");
+    // Offscreen frame-graph execution: render into a color image, transition
+    // COLOR_ATTACHMENT -> COPY_SOURCE, copy into the swap chain, and verify pixels.
+    TextureDesc offscreenDesc;
+    offscreenDesc.width = surfaceW;
+    offscreenDesc.height = surfaceH;
+    offscreenDesc.format = TextureFormat::RGBA8_Unorm;
+    offscreenDesc.usage = static_cast<std::uint16_t>(TextureUsage::RenderTarget) |
+                         static_cast<std::uint16_t>(TextureUsage::CopySource);
+    TextureMemoryRequirements offscreenRequirements{};
+    check(device->GetTextureMemoryRequirements(offscreenDesc, offscreenRequirements) &&
+          offscreenRequirements.sizeBytes > 0 && offscreenRequirements.alignmentBytes > 0,
+          "native offscreen texture allocation requirements reported");
+    const TextureHandle offscreen = device->CreateTexture(offscreenDesc);
+    check(static_cast<bool>(offscreen), "offscreen color target created");
+    for (int frame = 0; frame < 3; ++frame) {
+        const CommandListHandle commandList = device->BeginCommandList();
+        check(static_cast<bool>(commandList), "offscreen BeginCommandList");
+        check(device->TransitionTexture(commandList, offscreen, TextureState::ColorAttachment),
+              "offscreen transition to color attachment");
+        check(device->TransitionTexture(commandList, depth, TextureState::DepthAttachment),
+              "depth transition to depth attachment");
+        check(device->BeginTextureRenderPass(commandList, offscreen, depth,
+                                              rhi_test::ReferenceTriangle::clearColor),
+              "begin offscreen render pass");
+        device->SetViewport(commandList, surfaceW, surfaceH);
+        device->SetPipeline(commandList, pipeline);
+        device->SetPushConstants(commandList, identity, 64);
+        device->BindVertexBuffer(commandList, vertexBuffer, sizeof(rhi_test::ReferenceTriangle::Vertex));
+        device->BindIndexBuffer(commandList, indexBuffer);
+        device->DrawIndexed(commandList, 3);
+        device->EndRenderPass(commandList);
+        check(device->TransitionTexture(commandList, offscreen, TextureState::CopySource),
+              "offscreen transition to copy source");
+        check(device->CopyTextureToSwapChain(commandList, offscreen, swapChain),
+              "offscreen copy composite to swap chain");
+        device->EndCommandList(commandList);
+        const std::uint64_t fence = device->Submit(commandList);
+        check(fence != 0, "offscreen frame submitted");
+        if (frame == 1) {
+            check(device->WaitForValue(fence), "offscreen frame fence completes");
+            std::string report;
+            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH,
+                                                               /*flipY=*/true, report);
+            std::cout << "offscreen composite pixel verification: "
+                      << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
+            check(pixels, "offscreen image survives native copy into the swap chain");
+        }
+        check(device->Present(swapChain), "present offscreen composite");
+    }
+    device->Destroy(offscreen);
+
+    std::string allocatorReport;
+    const bool allocatorOk = rhi_test::CheckTransientTextureAllocator(
+        *device, surfaceW, surfaceH, allocatorReport);
+    std::cout << "D3D12 transient allocator verification: "
+              << (allocatorOk ? "PASS" : "FAIL") << " | " << allocatorReport << std::endl;
+    check(allocatorOk, "D3D12 three-slot allocator is fence-safe and resize-safe");
+
+    std::string aliasReport;
+    const bool aliasPixels = rhi_test::CheckPhysicalTextureAliasing(
+        *device, swapChain, depth, pipeline, vertexBuffer, indexBuffer,
+        surfaceW, surfaceH, true, aliasReport);
+    std::cout << "D3D12 physical texture alias verification: "
+              << (aliasPixels ? "PASS" : "FAIL") << " | " << aliasReport << std::endl;
+    check(aliasPixels, "D3D12 distinct placed textures safely alias one native allocation");
+
+
 
     // --- 4.1 device-local staging path (open tasks §4.1) ----------------------
     // Same triangle, buffers created as DeviceLocal with initialData: the
@@ -214,7 +318,342 @@ int main() {
     check(deviceLocalIndexBuffer.operator bool(), "device-local index buffer created via staging ring");
     runTrianglePass(deviceLocalVertexBuffer, deviceLocalIndexBuffer, 30, 15,
                     "device-local (staging) render");
-    std::cout << "frames rendered through D3D12: " << renderedFrames << "\n";
+    std::cout << "frames rendered through D3D12: " << renderedFrames << std::endl;
+
+    std::string timestampReport;
+    const bool timestampOk = rhi_test::CheckGpuTimestamps(*device, timestampReport);
+    std::cout << "D3D12 native GPU timestamp verification: "
+              << (timestampOk ? "PASS" : "FAIL") << " | " << timestampReport << std::endl;
+    check(timestampOk, "D3D12 native GPU timestamps produce completed nonzero measurements");
+
+    // --- isolated multi-pipeline compute handoff -----------------------------
+    // Pipeline A writes a storage buffer. Pipeline B switches root signature,
+    // reads A's output through an SRV, and writes a second UAV. A fenced copy
+    // to a Readback buffer verifies the actual GPU results (not submission only).
+    constexpr char kComputeWrite[] = R"(
+RWStructuredBuffer<uint> values : register(u0);
+[numthreads(1, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] = id.x + 1; }
+)";
+    constexpr char kComputeReadWrite[] = R"(
+StructuredBuffer<uint> sourceValues : register(t0);
+RWStructuredBuffer<uint> destinationValues : register(u0);
+[numthreads(1, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID) {
+    destinationValues[id.x] = sourceValues[id.x] * 3 + 7;
+}
+)";
+    constexpr char kComputeIncrement[] = R"(
+RWStructuredBuffer<uint> values : register(u0);
+[numthreads(1, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] += 1; }
+)";
+    const ShaderHandle computeWriteShader = device->CreateShader(
+        ShaderStage::Compute, kComputeWrite, sizeof(kComputeWrite) - 1, "CSMain", "cs_5_0");
+    const ShaderHandle computeReadWriteShader = device->CreateShader(
+        ShaderStage::Compute, kComputeReadWrite, sizeof(kComputeReadWrite) - 1, "CSMain", "cs_5_0");
+    const ShaderHandle computeIncrementShader = device->CreateShader(
+        ShaderStage::Compute, kComputeIncrement, sizeof(kComputeIncrement) - 1, "CSMain", "cs_5_0");
+    check(static_cast<bool>(computeWriteShader), "multi-pipeline compute writer shader compiles");
+    check(static_cast<bool>(computeReadWriteShader), "multi-pipeline compute reader/writer shader compiles");
+    check(static_cast<bool>(computeIncrementShader), "multi-dispatch UAV increment shader compiles");
+    const ComputeStorageBindingDesc writerBindings[] = {
+        {0, StorageBufferAccess::WriteOnly},
+    };
+    const ComputeStorageBindingDesc readerWriterBindings[] = {
+        {0, StorageBufferAccess::ReadOnly},
+        {1, StorageBufferAccess::WriteOnly},
+    };
+    ComputePipelineDesc writerDesc;
+    writerDesc.computeShader = computeWriteShader;
+    writerDesc.storageBindings = writerBindings;
+    writerDesc.storageBindingCount = 1;
+    ComputePipelineDesc readerWriterDesc;
+    readerWriterDesc.computeShader = computeReadWriteShader;
+    readerWriterDesc.storageBindings = readerWriterBindings;
+    readerWriterDesc.storageBindingCount = 2;
+    const ComputeStorageBindingDesc incrementBindings[] = {
+        {0, StorageBufferAccess::ReadWrite},
+    };
+    ComputePipelineDesc incrementDesc;
+    incrementDesc.computeShader = computeIncrementShader;
+    incrementDesc.storageBindings = incrementBindings;
+    incrementDesc.storageBindingCount = 1;
+    const ComputePipelineHandle writerPipeline = device->CreateComputePipeline(writerDesc);
+    const ComputePipelineHandle readerWriterPipeline = device->CreateComputePipeline(readerWriterDesc);
+    const ComputePipelineHandle incrementPipeline = device->CreateComputePipeline(incrementDesc);
+    check(static_cast<bool>(writerPipeline), "multi-pipeline writer pipeline created");
+    check(static_cast<bool>(readerWriterPipeline), "multi-pipeline reader/writer pipeline created");
+    check(static_cast<bool>(incrementPipeline), "repeated-dispatch read/write pipeline created");
+
+    constexpr std::uint32_t kComputeWords = 4;
+    constexpr std::uint16_t storageCopySource =
+        static_cast<std::uint16_t>(BufferUsage::Storage) |
+        static_cast<std::uint16_t>(BufferUsage::CopySource);
+    const BufferHandle computeIntermediate = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(std::uint32_t) * kComputeWords;
+        d.usage = static_cast<std::uint16_t>(BufferUsage::Storage);
+        d.residency = MemoryResidency::DeviceLocal;
+        return d;
+    }());
+    const BufferHandle computeOutput = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(std::uint32_t) * kComputeWords;
+        d.usage = storageCopySource;
+        d.residency = MemoryResidency::DeviceLocal;
+        return d;
+    }());
+    const BufferHandle computeReadback = device->CreateBuffer([] {
+        BufferDesc d;
+        d.sizeBytes = sizeof(std::uint32_t) * kComputeWords;
+        d.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+        d.residency = MemoryResidency::Readback;
+        return d;
+    }());
+    check(static_cast<bool>(computeIntermediate), "compute intermediate storage buffer created");
+    check(static_cast<bool>(computeOutput), "compute output storage/copy buffer created");
+    check(static_cast<bool>(computeReadback), "compute readback buffer created");
+
+    bool computeRecorded = false;
+    const CommandListHandle computeCommands = device->BeginCommandList();
+    if (computeCommands && computeIntermediate && computeOutput && computeReadback &&
+        writerPipeline && readerWriterPipeline) {
+        bool ok = true;
+        ok &= device->TransitionBuffer(computeCommands, computeIntermediate, BufferState::StorageWrite);
+        ok &= device->TransitionBuffer(computeCommands, computeOutput, BufferState::StorageWrite);
+        ok &= device->BindComputePipeline(computeCommands, writerPipeline);
+        ok &= device->BindStorageBuffer(computeCommands, 0, computeIntermediate, 0,
+                                        sizeof(std::uint32_t) * kComputeWords);
+        ok &= device->Dispatch(computeCommands, kComputeWords, 1, 1);
+        check(ok, ok ? "first compute dispatch recorded" : device->LastError().c_str());
+        if (ok) {
+            ok &= device->TransitionBuffer(computeCommands, computeIntermediate, BufferState::StorageRead);
+            ok &= device->BindComputePipeline(computeCommands, readerWriterPipeline);
+            ok &= device->BindStorageBuffer(computeCommands, 0, computeIntermediate, 0,
+                                            sizeof(std::uint32_t) * kComputeWords);
+            ok &= device->BindStorageBuffer(computeCommands, 1, computeOutput, 0,
+                                            sizeof(std::uint32_t) * kComputeWords);
+            ok &= device->Dispatch(computeCommands, kComputeWords, 1, 1);
+            check(ok, ok ? "second compute dispatch recorded after pipeline switch" : device->LastError().c_str());
+        }
+        // Repeatedly dispatch a read/write pipeline against the same UAV.
+        // StorageWrite -> StorageReadWrite emits a D3D12 UAV barrier even
+        // though both map to UNORDERED_ACCESS; this models per-level passes.
+        if (ok) {
+            ok &= device->TransitionBuffer(computeCommands, computeOutput, BufferState::StorageReadWrite);
+            ok &= device->BindComputePipeline(computeCommands, incrementPipeline);
+            ok &= device->BindStorageBuffer(computeCommands, 0, computeOutput, 0,
+                                            sizeof(std::uint32_t) * kComputeWords);
+            ok &= device->Dispatch(computeCommands, kComputeWords, 1, 1);
+            check(ok, ok ? "third compute dispatch recorded after UAV barrier" : device->LastError().c_str());
+        }
+        if (ok) {
+            ok &= device->TransitionBuffer(computeCommands, computeOutput, BufferState::StorageReadWrite);
+            ok &= device->BindComputePipeline(computeCommands, incrementPipeline);
+            ok &= device->BindStorageBuffer(computeCommands, 0, computeOutput, 0,
+                                            sizeof(std::uint32_t) * kComputeWords);
+            ok &= device->Dispatch(computeCommands, kComputeWords, 1, 1);
+            check(ok, ok ? "fourth compute dispatch recorded after repeated UAV barrier" : device->LastError().c_str());
+        }
+        if (ok) {
+            ok &= device->TransitionBuffer(computeCommands, computeOutput, BufferState::CopySource);
+            ok &= device->TransitionBuffer(computeCommands, computeReadback, BufferState::CopyDestination);
+            ok &= device->CopyBuffer(computeCommands, computeOutput, 0, computeReadback, 0,
+                                     sizeof(std::uint32_t) * kComputeWords);
+            ok &= device->TransitionBuffer(computeCommands, computeReadback, BufferState::HostRead);
+            check(ok, ok ? "compute result copied to readback" : device->LastError().c_str());
+        }
+        if (ok) {
+            device->EndCommandList(computeCommands);
+            const std::uint64_t computeFence = device->Submit(computeCommands);
+            check(computeFence != 0, "multi-pipeline compute submitted");
+            if (computeFence && device->WaitForValue(computeFence)) {
+                std::uint32_t actual[kComputeWords]{};
+                const bool read = device->ReadBuffer(computeReadback, 0, actual, sizeof(actual));
+                check(read, read ? "compute readback mapped" : device->LastError().c_str());
+                constexpr std::uint32_t expected[kComputeWords] = {12, 15, 18, 21};
+                bool matches = read;
+                for (std::uint32_t i = 0; i < kComputeWords && matches; ++i)
+                    matches &= actual[i] == expected[i];
+                std::cout << "D3D12 multi-pipeline compute readback: "
+                          << (matches ? "PASS" : "FAIL") << " | actual="
+                          << actual[0] << "," << actual[1] << "," << actual[2] << "," << actual[3] << "\n";
+                check(matches, "multi-pipeline and repeated UAV dispatches produce exact readback");
+                computeRecorded = true;
+            } else check(false, "multi-pipeline compute fence completes");
+        }
+    } else {
+        check(false, "multi-pipeline compute resources and command list created");
+    }
+    (void)computeRecorded;
+    device->Destroy(computeIntermediate);
+    device->Destroy(computeOutput);
+    device->Destroy(computeReadback);
+    device->Destroy(writerPipeline);
+    device->Destroy(readerWriterPipeline);
+    device->Destroy(incrementPipeline);
+    device->Destroy(computeWriteShader);
+    device->Destroy(computeReadWriteShader);
+    device->Destroy(computeIncrementShader);
+
+    // Isolate the exact five-binding leaf-cull pipeline used by Black-Mesh.
+    struct TestClusterInput {
+        float boundsMin[4]{};
+        float boundsMax[4]{};
+        std::uint32_t draw[4]{};
+    };
+    static_assert(sizeof(TestClusterInput) == 48);
+    TestClusterInput leafCluster{};
+    leafCluster.draw[0] = 3;
+    leafCluster.draw[1] = 7;
+    leafCluster.draw[2] = 5;
+    leafCluster.draw[3] = UINT32_MAX;
+    float leafFrustum[24]{};
+    for (std::uint32_t p = 0; p < 6; ++p) leafFrustum[p * 4 + 3] = 1.0f;
+    const std::uint32_t leafParams[2] = {1, 0};
+    const std::uint32_t leafVisibility[1] = {0};
+    const std::uint16_t leafStorageUpload =
+        static_cast<std::uint16_t>(BufferUsage::Storage) |
+        static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    auto createLeafInput = [&](std::uint64_t bytes, const void* initial) {
+        BufferDesc d;
+        d.sizeBytes = bytes;
+        d.usage = leafStorageUpload;
+        d.residency = MemoryResidency::DeviceLocal;
+        d.initialData = initial;
+        return device->CreateBuffer(d);
+    };
+    const BufferHandle leafClusterBuffer = createLeafInput(sizeof(leafCluster), &leafCluster);
+    const BufferHandle leafFrustumBuffer = createLeafInput(sizeof(leafFrustum), leafFrustum);
+    const BufferHandle leafParamsBuffer = createLeafInput(sizeof(leafParams), leafParams);
+    const BufferHandle leafVisibilityBuffer = createLeafInput(sizeof(leafVisibility), leafVisibility);
+    BufferDesc leafArgsDesc;
+    leafArgsDesc.sizeBytes = 32;
+    leafArgsDesc.usage = storageCopySource;
+    leafArgsDesc.residency = MemoryResidency::DeviceLocal;
+    const BufferHandle leafArgsBuffer = device->CreateBuffer(leafArgsDesc);
+    BufferDesc leafReadbackDesc;
+    leafReadbackDesc.sizeBytes = 32;
+    leafReadbackDesc.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    leafReadbackDesc.residency = MemoryResidency::Readback;
+    const BufferHandle leafReadbackBuffer = device->CreateBuffer(leafReadbackDesc);
+    const ShaderHandle leafCullShader = device->CreateShader(
+        ShaderStage::Compute, black::shaders::kLeafCullHlsl,
+        sizeof(black::shaders::kLeafCullHlsl) - 1, "main", "cs_5_0");
+    const ComputeStorageBindingDesc leafCullBindings[] = {
+        {0, StorageBufferAccess::ReadOnly}, {1, StorageBufferAccess::ReadOnly},
+        {2, StorageBufferAccess::ReadOnly}, {3, StorageBufferAccess::ReadOnly},
+        {4, StorageBufferAccess::WriteOnly},
+    };
+    ComputePipelineDesc leafCullDesc;
+    leafCullDesc.computeShader = leafCullShader;
+    leafCullDesc.storageBindings = leafCullBindings;
+    leafCullDesc.storageBindingCount = 5;
+    const ComputePipelineHandle leafCullPipeline = device->CreateComputePipeline(leafCullDesc);
+    check(leafClusterBuffer && leafFrustumBuffer && leafParamsBuffer && leafVisibilityBuffer &&
+          leafArgsBuffer && leafReadbackBuffer, "D3D12 leaf-cull test buffers created");
+    check(static_cast<bool>(leafCullShader), "D3D12 canonical leaf-cull HLSL compiles");
+    check(static_cast<bool>(leafCullPipeline), "D3D12 five-binding leaf-cull pipeline created");
+    bool leafCullOk = leafClusterBuffer && leafFrustumBuffer && leafParamsBuffer &&
+        leafVisibilityBuffer && leafArgsBuffer && leafReadbackBuffer && leafCullShader && leafCullPipeline;
+    const CommandListHandle leafCommands = device->BeginCommandList();
+    leafCullOk = leafCullOk && static_cast<bool>(leafCommands);
+    if (leafCommands) {
+        leafCullOk &= device->TransitionBuffer(leafCommands, leafClusterBuffer, BufferState::StorageRead);
+        leafCullOk &= device->TransitionBuffer(leafCommands, leafFrustumBuffer, BufferState::StorageRead);
+        leafCullOk &= device->TransitionBuffer(leafCommands, leafParamsBuffer, BufferState::StorageRead);
+        leafCullOk &= device->TransitionBuffer(leafCommands, leafVisibilityBuffer, BufferState::StorageRead);
+        leafCullOk &= device->TransitionBuffer(leafCommands, leafArgsBuffer, BufferState::StorageWrite);
+        leafCullOk &= device->BindComputePipeline(leafCommands, leafCullPipeline);
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 0, leafClusterBuffer, 0, sizeof(leafCluster));
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 1, leafFrustumBuffer, 0, sizeof(leafFrustum));
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 2, leafParamsBuffer, 0, sizeof(leafParams));
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 3, leafVisibilityBuffer, 0, sizeof(leafVisibility));
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 4, leafArgsBuffer, 0, 32);
+        leafCullOk &= device->Dispatch(leafCommands, 1, 1, 1);
+        if (leafCullOk) {
+            leafCullOk &= device->TransitionBuffer(leafCommands, leafArgsBuffer, BufferState::CopySource);
+            leafCullOk &= device->TransitionBuffer(leafCommands, leafReadbackBuffer, BufferState::CopyDestination);
+            leafCullOk &= device->CopyBuffer(leafCommands, leafArgsBuffer, 0, leafReadbackBuffer, 0, 32);
+            leafCullOk &= device->TransitionBuffer(leafCommands, leafReadbackBuffer, BufferState::HostRead);
+        }
+        device->EndCommandList(leafCommands);
+        const std::uint64_t leafFence = device->Submit(leafCommands);
+        check(leafCullOk && leafFence != 0, "D3D12 leaf-cull dispatch and readback submitted");
+        if (leafCullOk && leafFence && device->WaitForValue(leafFence)) {
+            DrawIndexedIndirectArgs actual{};
+            const bool read = device->ReadBuffer(leafReadbackBuffer, 0, &actual, sizeof(actual));
+            const bool matches = read && actual.indexCountPerInstance == 3 &&
+                actual.instanceCount == 1 && actual.firstIndex == 7 &&
+                actual.vertexOffset == 5 && actual.firstInstance == 0;
+            std::cout << "D3D12 leaf-cull pipeline readback: " << (matches ? "PASS" : "FAIL")
+                      << " | actual=" << actual.indexCountPerInstance << "/" << actual.instanceCount
+                      << "/" << actual.firstIndex << "/" << actual.vertexOffset << "\n";
+            check(read, read ? "D3D12 leaf-cull readback mapped" : device->LastError().c_str());
+            check(matches, "D3D12 five-binding leaf shader writes exact indirect arguments");
+        } else check(false, "D3D12 leaf-cull fence completes");
+    } else check(false, "D3D12 leaf-cull command list created");
+    constexpr char kStructArgsWriter[] = R"(
+RWStructuredBuffer<uint> args : register(u0);
+[numthreads(1, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    uint base = id.x * 5u;
+    args[base + 0u] = 3;
+    args[base + 1u] = 1;
+    args[base + 2u] = 7;
+    args[base + 3u] = 5;
+    args[base + 4u] = 0;
+}
+)";
+    const ShaderHandle structArgsShader = device->CreateShader(
+        ShaderStage::Compute, kStructArgsWriter, sizeof(kStructArgsWriter) - 1, "main", "cs_5_0");
+    const ComputeStorageBindingDesc structArgsBindings[] = {{0, StorageBufferAccess::WriteOnly}};
+    ComputePipelineDesc structArgsDesc;
+    structArgsDesc.computeShader = structArgsShader;
+    structArgsDesc.storageBindings = structArgsBindings;
+    structArgsDesc.storageBindingCount = 1;
+    const ComputePipelineHandle structArgsPipeline = device->CreateComputePipeline(structArgsDesc);
+    bool structArgsOk = structArgsShader && structArgsPipeline;
+    const CommandListHandle structArgsCommands = device->BeginCommandList();
+    structArgsOk = structArgsOk && static_cast<bool>(structArgsCommands);
+    if (structArgsCommands) {
+        structArgsOk &= device->TransitionBuffer(structArgsCommands, leafArgsBuffer, BufferState::StorageWrite);
+        structArgsOk &= device->BindComputePipeline(structArgsCommands, structArgsPipeline);
+        structArgsOk &= device->BindStorageBuffer(structArgsCommands, 0, leafArgsBuffer, 0, 32);
+        structArgsOk &= device->Dispatch(structArgsCommands, 1, 1, 1);
+        structArgsOk &= device->TransitionBuffer(structArgsCommands, leafArgsBuffer, BufferState::CopySource);
+        structArgsOk &= device->TransitionBuffer(structArgsCommands, leafReadbackBuffer, BufferState::CopyDestination);
+        structArgsOk &= device->CopyBuffer(structArgsCommands, leafArgsBuffer, 0, leafReadbackBuffer, 0,
+                                           sizeof(DrawIndexedIndirectArgs));
+        structArgsOk &= device->TransitionBuffer(structArgsCommands, leafReadbackBuffer, BufferState::HostRead);
+        device->EndCommandList(structArgsCommands);
+        const std::uint64_t structArgsFence = device->Submit(structArgsCommands);
+        structArgsOk &= structArgsFence != 0 && device->WaitForValue(structArgsFence);
+        if (structArgsOk) {
+            DrawIndexedIndirectArgs actual{};
+            const bool read = device->ReadBuffer(leafReadbackBuffer, 0, &actual, sizeof(actual));
+            const bool matches = read && actual.indexCountPerInstance == 3 &&
+                actual.instanceCount == 1 && actual.firstIndex == 7 &&
+                actual.vertexOffset == 5 && actual.firstInstance == 0;
+            std::cout << "D3D12 structured indirect-args writer: " << (matches ? "PASS" : "FAIL")
+                      << " | actual=" << actual.indexCountPerInstance << "/" << actual.instanceCount
+                      << "/" << actual.firstIndex << "/" << actual.vertexOffset << "\n";
+            check(read, read ? "D3D12 structured indirect-args readback mapped" : device->LastError().c_str());
+            check(matches, "D3D12 one-binding structured indirect-args writer readback");
+        } else check(false, "D3D12 one-binding structured indirect-args writer completes");
+    } else check(false, "D3D12 one-binding structured indirect-args resources created");
+    device->Destroy(structArgsPipeline);
+    device->Destroy(structArgsShader);
+
+    device->Destroy(leafClusterBuffer);
+    device->Destroy(leafFrustumBuffer);
+    device->Destroy(leafParamsBuffer);
+    device->Destroy(leafVisibilityBuffer);
+    device->Destroy(leafArgsBuffer);
+    device->Destroy(leafReadbackBuffer);
+    device->Destroy(leafCullPipeline);
+    device->Destroy(leafCullShader);
 
     device->Destroy(vertexBuffer);
     device->Destroy(indexBuffer);
@@ -228,6 +667,9 @@ int main() {
     // --- fence semantics -------------------------------------------------------
     const std::uint64_t signaled = device->Signal();
     check(signaled > 0, "signal returns a nonzero fence value");
+    check(device->LastSubmittedSerial() == signaled, "D3D12 LastSubmittedSerial includes standalone Signal");
+    check(!device->WaitForValue(0), "zero D3D12 fence value is rejected");
+    check(!device->WaitForValue(signaled + 1), "unknown future D3D12 fence value is rejected");
     check(device->WaitForValue(signaled), "host wait on signaled value succeeds");
     check(device->CompletedValue() >= signaled, "completed value reaches signaled value");
 

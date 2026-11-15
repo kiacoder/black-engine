@@ -117,9 +117,17 @@ struct BufferHandle : Handle {
     BufferHandle() = default;
     constexpr BufferHandle(Handle h) noexcept : Handle(h) {}
 };
+struct ComputePipelineHandle : Handle {
+    ComputePipelineHandle() = default;
+    constexpr ComputePipelineHandle(Handle h) noexcept : Handle(h) {}
+};
 struct TextureHandle : Handle {
     TextureHandle() = default;
     constexpr TextureHandle(Handle h) noexcept : Handle(h) {}
+};
+struct TextureHeapHandle : Handle {
+    TextureHeapHandle() = default;
+    constexpr TextureHeapHandle(Handle h) noexcept : Handle(h) {}
 };
 struct ShaderHandle : Handle {
     ShaderHandle() = default;
@@ -159,20 +167,25 @@ enum class BufferUsage : std::uint16_t {
 
 enum class MemoryResidency : std::uint8_t {
     DeviceLocal,   // default heap — the normal case
-    HostVisible,   // upload/readback semantics
+    HostVisible,   // CPU upload/update; not a GPU readback destination
     Sparse,        // Tier 5 only: virtually paged
+    Readback,      // GPU copy destination, host-readable only after its write fence completes
 };
 
 struct BufferDesc {
     std::uint64_t sizeBytes = 0;
     std::uint16_t usage = 0;              // bitmask of BufferUsage
     MemoryResidency residency = MemoryResidency::DeviceLocal;
-    // Optional initial contents, copied at creation time (host-visible upload
-    // path). Size must not exceed sizeBytes. Null = zero-initialized/unset.
+    // Optional initial contents, copied through the backend's upload staging
+    // path at creation time. DeviceLocal buffers may use this path. Size must
+    // not exceed sizeBytes. Null = unset/zero-initialized according to backend.
     const void* initialData = nullptr;
-    // When true on HostVisible buffers, the backend retains a persistent CPU
-    // mapping so UpdateBuffer can patch sub-ranges in-place with zero buffer
-    // recreation or vkAllocateMemory churn (open tasks §4.1 / Wave 3).
+    // Requests an updateable HostVisible buffer for IDevice::UpdateBuffer.
+    // Some backends retain a CPU mapping (D3D12/Vulkan); others implement the
+    // same byte-range operation with dynamic map/unmap or API upload calls.
+    // This does not imply synchronization with in-flight GPU reads. The caller
+    // must wait for the owning frame slot before reusing/updating its storage.
+    // Creation rejects persistentMap with DeviceLocal, Sparse, or Readback residency.
     bool persistentMap = false;
     const wchar_t* debugName = nullptr;
 };
@@ -194,6 +207,40 @@ enum class TextureUsage : std::uint16_t {
     Sampled = 1 << 2,
     Storage = 1 << 3,          // Tier 3+
     Sparse = 1 << 4,           // Tier 5 only (Black-Mesh page tables)
+    CopySource = 1 << 5,
+    CopyDestination = 1 << 6,
+};
+
+struct TextureMemoryRequirements {
+    std::uint64_t sizeBytes = 0;
+    std::uint64_t alignmentBytes = 0;
+    std::uint32_t memoryTypeBits = 0; // Vulkan memory-type mask; zero when not applicable.
+    bool dedicatedAllocationRequired = false;
+};
+
+// Native backing allocation shared by mutually-exclusive transient textures.
+// memoryTypeBits is the intersection of all member image requirements;
+// zero means backend-neutral (e.g. D3D12). Dedicated-only images are not aliasable.
+struct GpuTimestampResult {
+    std::uint64_t submissionSerial = 0;
+    std::uint64_t durationNanoseconds = 0;
+};
+
+struct TextureHeapDesc {
+    std::uint64_t sizeBytes = 0;
+    std::uint64_t alignmentBytes = 0;
+    std::uint32_t memoryTypeBits = 0;
+};
+
+enum class TextureState : std::uint8_t {
+    Undefined,
+    ColorAttachment,
+    DepthAttachment,
+    ShaderRead,
+    Storage,
+    CopySource,
+    CopyDestination,
+    Present,
 };
 
 struct TextureDesc {
@@ -211,7 +258,40 @@ struct TextureDesc {
 enum class ShaderStage : std::uint8_t {
     Vertex,
     Pixel,
+    Compute,
 };
+
+// Compute pipelines declare an explicit storage-buffer layout. Binding numbers
+// are Vulkan set-0 binding indices; D3D12 maps read/write entries to SRV/UAV
+// root descriptors in declaration order.
+enum class StorageBufferAccess : std::uint8_t { ReadOnly, WriteOnly, ReadWrite };
+struct ComputeStorageBindingDesc {
+    std::uint32_t binding = 0;
+    StorageBufferAccess access = StorageBufferAccess::ReadOnly;
+};
+struct ComputePipelineDesc {
+    ShaderHandle computeShader;
+    const ComputeStorageBindingDesc* storageBindings = nullptr;
+    std::uint32_t storageBindingCount = 0;
+};
+
+// Whole-buffer states used by TransitionBuffer. D3D12 maps these to native
+// resource states; Vulkan maps them to access masks and pipeline stages.
+enum class BufferState : std::uint8_t {
+    Undefined, VertexRead, IndexRead, UniformRead, StorageRead, StorageWrite,
+    StorageReadWrite, IndirectArgument, CopySource, CopyDestination, HostRead,
+};
+
+// Binary-compatible with D3D12_DRAW_INDEXED_ARGUMENTS and
+// VkDrawIndexedIndirectCommand. Keep this record exactly 20 bytes.
+struct DrawIndexedIndirectArgs {
+    std::uint32_t indexCountPerInstance = 0;
+    std::uint32_t instanceCount = 0;
+    std::uint32_t firstIndex = 0;
+    std::int32_t vertexOffset = 0;
+    std::uint32_t firstInstance = 0;
+};
+static_assert(sizeof(DrawIndexedIndirectArgs) == 20);
 
 // Pipelines are described, not assembled: one obvious way, few permutations
 // (afternoon pillar). v1 pipelines use the engine's fixed vertex layout

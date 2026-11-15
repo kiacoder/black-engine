@@ -4,13 +4,13 @@
 // Article Zero: d3d11.dll and d3dcompiler_47.dll are OS components — the same
 // boundary as d3d12.dll. We ship zero compilers and zero runtime code.
 //
-// Honest emulation (contract §7 / §59): D3D11 is an immediate-mode API, so
-// the IDevice command-list surface executes inline and Submit advances the
-// fence counter (the contract explicitly permits immediate-mode emulation
-// over the same encoder surface). Fences: D3D11 has no fence object — the
-// counter is the honest emulation, matching the WebGL backend's discipline.
+// Honest emulation (contract §7): D3D11 is an immediate-context API, so
+// the IDevice command-list surface executes inline and Submit advances only
+// a submission serial. D3D11 has no completion query in this backend;
+// SupportsCompletionWait() is false, CompletedValue() reports no known
+// completion, and WaitForValue() refuses to treat Flush as a GPU wait.
 // Push constants (the 64-byte WVP block) map to a dynamic constant buffer
-// via Map(WRITE_DISCARD) — same emulation the WebGL backend uses with a UBO.
+// via Map(WRITE_DISCARD) — same broad role the WebGL backend fills with a UBO.
 //
 // Feature levels: creation cascades 11_1 → 11_0 → 10_1 → 10_0; the tier and
 // backend name report the feature level actually obtained (11_1+ Advanced,
@@ -28,6 +28,7 @@
 
 #include <array>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -256,6 +257,9 @@ public:
     std::string AdapterName() const override { return adapterName_; }
     std::string_view ShaderLanguage() const noexcept override { return "hlsl"; }
     std::string LastError() const override { return lastError_; }
+    bool SupportsBufferUpdates() const noexcept override { return true; }
+    bool SupportsInstanceStream() const noexcept override { return true; }
+    bool SupportsCompletionWait() const noexcept override { return false; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -285,6 +289,14 @@ public:
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
+        if (desc.persistentMap && desc.residency != MemoryResidency::HostVisible)
+            return FailHandle("CreateBuffer: persistentMap requires HostVisible residency");
+        if (desc.persistentMap &&
+            (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index)))
+            return FailHandle("CreateBuffer: D3D11 dynamic updates are only enabled for vertex buffers");
+        if (desc.sizeBytes > UINT_MAX ||
+            desc.sizeBytes > static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)()))
+            return FailHandle("CreateBuffer: size exceeds D3D11 or host addressable limit");
         D3D11_BUFFER_DESC bufferDesc{};
         bufferDesc.ByteWidth = static_cast<UINT>(desc.sizeBytes);
         if (desc.persistentMap) {
@@ -308,8 +320,11 @@ public:
                       const void* data, std::uint64_t sizeBytes) override {
         if (!initialized_) return FailText("Device not initialized");
         BufferEntry* entry = buffers_.Get(handle);
-        if (!entry || !entry->dynamic || !data || offsetBytes + sizeBytes > entry->sizeBytes)
-            return FailText("UpdateBuffer: invalid dynamic buffer or range");
+        if (!entry || !entry->dynamic)
+            return FailText("UpdateBuffer: buffer is not updateable");
+        if (!data || !sizeBytes || offsetBytes > entry->sizeBytes ||
+            sizeBytes > entry->sizeBytes - offsetBytes)
+            return FailText("UpdateBuffer: invalid range");
         const D3D11_MAP mapType = (offsetBytes == 0 && sizeBytes == entry->sizeBytes)
                                       ? D3D11_MAP_WRITE_DISCARD
                                       : D3D11_MAP_WRITE_NO_OVERWRITE;
@@ -566,16 +581,20 @@ public:
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
-        // Immediate-mode: commands already executed. The counter is the honest
-        // fence emulation (contract §7: Tier ≤ 3 emulation reported).
+        // Immediate-context submission serial only; D3D11 exposes no GPU
+        // completion query here. SupportsCompletionWait() remains false.
         return ++submittedFrames_;
     }
     std::uint64_t Signal() override { return ++submittedFrames_; }
-    std::uint64_t CompletedValue() const override { return submittedFrames_; }
+    std::uint64_t CompletedValue() const override {
+        // D3D11's immediate context exposes no completion query here.
+        // Do not mistake the submission counter for completed GPU work.
+        return 0;
+    }
     bool WaitForValue(std::uint64_t fenceValue) override {
         (void)fenceValue;
         context_->Flush();
-        return true;
+        return FailText("WaitForValue: D3D11 Flush submits work but does not prove GPU completion");
     }
 
     // --- IDevice: presentation ----------------------------------------------

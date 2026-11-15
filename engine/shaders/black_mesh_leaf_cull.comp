@@ -1,0 +1,38 @@
+#version 450
+// Black-Mesh: final cluster frustum test and fixed-slot indirect command emission.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+struct ClusterCullInput { vec4 boundsMin; vec4 boundsMax; uvec4 draw; };
+layout(std430, set = 0, binding = 0) readonly buffer Clusters { ClusterCullInput clusters[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 2) readonly buffer Params { uint counts[2]; };
+layout(std430, set = 0, binding = 3) readonly buffer Visibility { uint nodeVisibility[]; };
+layout(std430, set = 0, binding = 4) writeonly buffer Arguments { uint args[]; };
+
+bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
+    for (uint p = 0; p < 6; ++p) {
+        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(planes[p].xyz, vec3(0.0)));
+        if (dot(planes[p].xyz, positive) + planes[p].w < 0.0) return false;
+    }
+    return true;
+}
+
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= counts[0]) return;
+    ClusterCullInput cluster = clusters[id];
+    uint parent = cluster.draw.w;
+    uint parentCount = counts[1];
+    // The root sentinel must never become an out-of-range visibility-buffer address.
+    uint safeParent = parent < parentCount ? parent : 0u;
+    bool visible = parent == 0xffffffffu;
+    if (parent != 0xffffffffu) {
+        visible = parent < parentCount && nodeVisibility[safeParent] != 0u;
+    }
+    if (visible) visible = intersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz);
+    uint base = id * 5u;
+    args[base + 0u] = visible ? cluster.draw.x : 0u;
+    args[base + 1u] = visible ? 1u : 0u;
+    args[base + 2u] = cluster.draw.y;
+    args[base + 3u] = cluster.draw.z;
+    args[base + 4u] = 0u;
+}

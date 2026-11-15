@@ -33,6 +33,9 @@ public:
     // Copies the deduplicated list of entity indices whose transforms changed
     // since the last ConsumeDirtyTransforms call (O(dirty) fast path §4.16).
     void ConsumeDirtyTransforms(std::vector<std::uint32_t>& outIndices);
+    // Non-consuming view of the current deduplicated dirty set. Each update
+    // ring slot clears its own mask only after applying these transforms.
+    void GetDirtyTransforms(std::vector<std::uint32_t>& outIndices) const;
     void ClearDirtyTransforms() noexcept;
 
     std::uint64_t Revision() const noexcept { return revision_; }
