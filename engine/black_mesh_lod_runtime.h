@@ -11,7 +11,7 @@ namespace black::mesh {
 
 struct BlackMeshLodRuntimeOptions {
     BlackMeshLodRuntimeOptions() {
-        hierarchy.maximumLevels = 3;
+        hierarchy.maximumLevels = 5;
         hierarchy.minimumTriangles = 8;
         hierarchy.mergedClustering.maxTrianglesPerCluster = 16;
         hierarchy.spatial.maximumTrianglesPerGroup = 32;

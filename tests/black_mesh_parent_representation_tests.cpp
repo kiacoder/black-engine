@@ -174,6 +174,41 @@ int main() {
     Check(result.error==ParentBuildError::invalidOptions,
           "invalid simplification settings are rejected");
 
+    black::MeshData tinyPatch;
+    tinyPatch.vertices = {
+        {{0.0f,0.0f,0.0f},{1.0f,1.0f,1.0f}},
+        {{1.0f,0.0f,0.0f},{1.0f,1.0f,1.0f}},
+        {{0.0f,1.0f,0.0f},{1.0f,1.0f,1.0f}}
+    };
+    tinyPatch.indices = {0,1,2};
+    ClusteredMesh tinyLeaves;
+    ClusterBuildOptions tinyClusterOptions;
+    tinyClusterOptions.maxTrianglesPerCluster = 8;
+    const auto tinyClustered = BuildClusters(tinyPatch, tinyLeaves, tinyClusterOptions);
+    Check(static_cast<bool>(tinyClustered), "single-triangle all-boundary patch clusters");
+
+    ParentRepresentationOptions strictTinyOptions;
+    strictTinyOptions.simplification.targetTriangleCount = 1;
+    strictTinyOptions.maximumSourceTriangles = 8;
+    strictTinyOptions.parentClustering.maxTrianglesPerCluster = 8;
+    strictTinyOptions.geometricError.maximumTrianglesPerMesh = 8;
+    ParentRepresentation tinyParent;
+    const auto strictTiny = BuildParentRepresentation(
+        tinyPatch, tinyLeaves, {0}, tinyParent, strictTinyOptions);
+    Check(strictTiny.error == ParentBuildError::simplificationTargetNotReached,
+          "strict parent builds still reject a patch with no possible reduction");
+
+    auto partialTinyOptions = strictTinyOptions;
+    partialTinyOptions.allowPartialReduction = true;
+    const auto partialTiny = BuildParentRepresentation(
+        tinyPatch, tinyLeaves, {0}, tinyParent, partialTinyOptions);
+    Check(static_cast<bool>(partialTiny) && SameMesh(tinyPatch, tinyParent.parentMesh),
+          "spatial partial-reduction mode preserves an irreducible all-boundary patch exactly");
+    Check(!tinyParent.simplification.targetReached &&
+          tinyParent.simplification.inputTriangles == 1 &&
+          tinyParent.simplification.outputTriangles == 1 &&
+          tinyParent.geometricErrorUpperBound == 0.0,
+          "identity fallback reports unchanged triangle count and zero geometric error");
     std::cout<<"Parent geometry: "<<parent.simplification.inputTriangles<<" source triangles -> "
              <<parent.simplification.outputTriangles<<" parent triangles; conservative error "
              <<parent.geometricErrorUpperBound<<" mesh-space units\n";

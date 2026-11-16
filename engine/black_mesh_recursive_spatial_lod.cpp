@@ -327,6 +327,12 @@ RecursiveSpatialLodResult BuildRecursiveSpatialLodHierarchy(
         const auto built = BuildSpatialParentGroups(currentMesh, currentGeometry, groups,
                                                     levelSpatialOptions, &currentAncestry);
         if (!built) {
+            // Reaching the requested depth is optional. If the remaining
+            // parent groups cannot produce any further reduction, retain the
+            // already validated hierarchy and stop at its last useful level.
+            if (!candidate.levels.empty() &&
+                built.parentError == ParentBuildError::simplificationTargetNotReached)
+                break;
             result.error = RecursiveSpatialLodError::groupBuildFailed;
             result.offendingLevel = levelIndex + 1;
             result.spatialError = built.error;
@@ -348,6 +354,7 @@ RecursiveSpatialLodResult BuildRecursiveSpatialLodHierarchy(
         }
         level.outputTriangleCount = static_cast<std::uint32_t>(level.mergedMesh.indices.size() / 3);
         if (level.outputTriangleCount >= inputTriangles) {
+            if (!candidate.levels.empty()) break;
             result.error = RecursiveSpatialLodError::noTriangleReduction;
             result.offendingLevel = levelIndex + 1;
             return result;
@@ -380,8 +387,11 @@ RecursiveSpatialLodResult BuildRecursiveSpatialLodHierarchy(
         candidate.levels.push_back(std::move(level));
     }
 
-    if (candidate.levels.empty() ||
-        !ValidateRecursiveSpatialLodHierarchy(source, candidate)) {
+    if (candidate.levels.empty()) {
+        result.error = RecursiveSpatialLodError::noTriangleReduction;
+        return result;
+    }
+    if (!ValidateRecursiveSpatialLodHierarchy(source, candidate)) {
         result.error = RecursiveSpatialLodError::ancestryInvalid;
         return result;
     }

@@ -31,6 +31,9 @@ struct ParentRepresentationOptions {
     ClusterBuildOptions parentClustering{};
     GeometricErrorOptions geometricError{};
     std::uint32_t maximumSourceTriangles = 128;
+    // Spatial hierarchies may accept a conservative partial reduction or
+    // preserve an irreducible patch exactly when boundary constraints block QEM.
+    bool allowPartialReduction = false;
 };
 
 enum class ParentBuildError : std::uint8_t {

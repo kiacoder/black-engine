@@ -44,8 +44,28 @@ int main() {
     int failures = 0;
     auto source = MakeGrid();
     black::mesh::BlackMeshLodRuntime runtime;
-const auto initialized = runtime.Initialize(source);
+    const auto initialized = runtime.Initialize(source);
     Check(static_cast<bool>(initialized), "runtime builds hierarchy and links once", failures);
+    Check(runtime.Hierarchy().levels.size() == 4,
+          "runtime default builds four recursive spatial levels", failures);
+    bool observedPartialReduction = false;
+    for (const auto& level : runtime.Hierarchy().levels) {
+        for (const auto& group : level.groups) {
+            const auto& stats = group.representation.simplification;
+            if (!stats.targetReached) {
+                observedPartialReduction = true;
+                Check(stats.outputTriangles < stats.inputTriangles,
+                      "accepted partial parent still strictly reduces triangle count", failures);
+                Check(std::isfinite(group.representation.geometricErrorUpperBound) &&
+                      group.representation.geometricErrorUpperBound >= 0.0,
+                      "partial parent retains a finite conservative error bound", failures);
+            }
+        }
+    }
+    Check(observedPartialReduction,
+          "four-level hierarchy contains a safely accepted partial reduction", failures);
+    Check(black::mesh::ValidateRecursiveSpatialLodHierarchy(*source, runtime.Hierarchy()),
+          "four-level partial-reduction hierarchy passes full ancestry validation", failures);
     if (!initialized) {
         std::cerr << black::mesh::BlackMeshLodRuntimeErrorMessage(initialized.error)
                   << " hierarchy=" << black::mesh::RecursiveSpatialLodErrorMessage(initialized.hierarchyError)

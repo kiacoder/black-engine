@@ -213,19 +213,24 @@ SpatialLodResult BuildSpatialParentGroups(
     for (std::uint32_t groupId = 0; groupId < groups.size(); ++groupId) {
         std::uint32_t triangles = 0;
         for (const auto child : groups[groupId]) triangles += weights[child];
-        if (triangles < 2) {
+        if (triangles == 0) {
             result.error = SpatialLodError::parentBuildFailed;
             result.offendingElement = groupId;
             return result;
         }
         auto parentOptions = options.parent;
         parentOptions.maximumSourceTriangles = options.maximumTrianglesPerGroup;
+        parentOptions.allowPartialReduction = true;
         parentOptions.geometricError.maximumTrianglesPerMesh = options.maximumTrianglesPerGroup;
         parentOptions.simplification.maximumInputTriangles = options.maximumTrianglesPerGroup;
-        parentOptions.simplification.targetTriangleCount = static_cast<std::uint32_t>(
-            std::floor(static_cast<double>(triangles) * options.targetTriangleRatio));
-        parentOptions.simplification.targetTriangleCount =
-            std::clamp(parentOptions.simplification.targetTriangleCount, 1u, triangles - 1u);
+        if (triangles > 1) {
+            parentOptions.simplification.targetTriangleCount = static_cast<std::uint32_t>(
+                std::floor(static_cast<double>(triangles) * options.targetTriangleRatio));
+            parentOptions.simplification.targetTriangleCount =
+                std::clamp(parentOptions.simplification.targetTriangleCount, 1u, triangles - 1u);
+        } else {
+            parentOptions.simplification.targetTriangleCount = 0;
+        }
         ParentRepresentation representation;
         const auto built = BuildParentRepresentation(source, leaves, groups[groupId],
                                                       representation, parentOptions,

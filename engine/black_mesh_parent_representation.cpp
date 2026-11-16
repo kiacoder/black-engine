@@ -113,7 +113,7 @@ ParentBuildResult BuildParentRepresentation(
         result.error=ParentBuildError::sourceGroupTooLarge;
         return result;
     }
-    if(options.simplification.targetTriangleCount>=represented.size()) {
+    if(options.simplification.targetTriangleCount>=represented.size() && !options.allowPartialReduction) {
         result.error=ParentBuildError::simplificationTargetNotReached;
         result.sourceTriangleCount=static_cast<std::uint32_t>(represented.size());
         return result;
@@ -157,17 +157,48 @@ ParentBuildResult BuildParentRepresentation(
 
     MeshData simplified;
     std::vector<std::vector<std::uint32_t>> parentTriangleAncestry;
-    const auto simplify=SimplifyMeshQem(group,simplified,options.simplification,
-                                        &parentTriangleAncestry,&groupAncestry);
-    if(!simplify) {
-        result.error=ParentBuildError::simplificationFailed;
-        result.offendingElement=simplify.offendingElement;
+    SimplificationResult simplify;
+    bool useIdentityFallback = represented.size() < 2;
+    if (useIdentityFallback && !options.allowPartialReduction) {
+        result.error = ParentBuildError::simplificationTargetNotReached;
+        result.sourceTriangleCount = static_cast<std::uint32_t>(represented.size());
         return result;
     }
-    if(!simplify.stats.targetReached || simplified.indices.empty()) {
+    if (!useIdentityFallback) {
+        simplify = SimplifyMeshQem(group, simplified, options.simplification,
+                                   &parentTriangleAncestry, &groupAncestry);
+        if (!simplify) {
+            result.error=ParentBuildError::simplificationFailed;
+            result.offendingElement=simplify.offendingElement;
+            return result;
+        }
+        const auto outputTriangles = simplified.indices.size() / 3;
+        if (!simplify.stats.targetReached && outputTriangles >= represented.size()) {
+            if (options.allowPartialReduction) useIdentityFallback = true;
+            else {
+                result.error=ParentBuildError::simplificationTargetNotReached;
+                result.sourceTriangleCount=static_cast<std::uint32_t>(represented.size());
+                result.parentTriangleCount=simplify.stats.outputTriangles;
+                return result;
+            }
+        }
+    }
+    if (useIdentityFallback) {
+        // Some spatial patches have no legal QEM collapse (for example, a
+        // tiny all-boundary island). Preserve that patch exactly while other
+        // patches continue reducing at this level.
+        simplified = group;
+        parentTriangleAncestry = groupAncestry;
+        simplify.stats = {};
+        simplify.stats.inputTriangles = static_cast<std::uint32_t>(represented.size());
+        simplify.stats.outputTriangles = static_cast<std::uint32_t>(represented.size());
+        simplify.stats.targetReached = false;
+    }
+    if (simplified.indices.empty() ||
+        (simplified.indices.size() / 3 >= represented.size() && !options.allowPartialReduction)) {
         result.error=ParentBuildError::simplificationTargetNotReached;
         result.sourceTriangleCount=static_cast<std::uint32_t>(represented.size());
-        result.parentTriangleCount=simplify.stats.outputTriangles;
+        result.parentTriangleCount=static_cast<std::uint32_t>(simplified.indices.size()/3);
         return result;
     }
     if(simplified.indices.size()/3>options.geometricError.maximumTrianglesPerMesh) {
@@ -175,11 +206,15 @@ ParentBuildResult BuildParentRepresentation(
         return result;
     }
 
-    const auto error=EstimateConservativeMeshErrorUpperBound(group,simplified,options.geometricError);
-    if(!error) {
-        result.error=ParentBuildError::geometricErrorFailed;
-        result.offendingElement=static_cast<std::uint32_t>(error.status);
-        return result;
+    double errorUpperBound = 0.0;
+    if (!useIdentityFallback) {
+        const auto error=EstimateConservativeMeshErrorUpperBound(group,simplified,options.geometricError);
+        if(!error) {
+            result.error=ParentBuildError::geometricErrorFailed;
+            result.offendingElement=static_cast<std::uint32_t>(error.status);
+            return result;
+        }
+        errorUpperBound = error.upperBoundMeshUnits;
     }
 
     ClusteredMesh parentClusters;
@@ -197,13 +232,13 @@ ParentBuildResult BuildParentRepresentation(
     candidate.parentTriangleSourceIds=std::move(parentTriangleAncestry);
     candidate.parentGeometry=std::move(parentClusters);
     candidate.simplification=simplify.stats;
-    candidate.geometricErrorUpperBound=error.upperBoundMeshUnits;
+    candidate.geometricErrorUpperBound=errorUpperBound;
 
     result.sourceTriangleCount=simplify.stats.inputTriangles;
     result.parentTriangleCount=simplify.stats.outputTriangles;
     result.childClusterCount=static_cast<std::uint32_t>(candidate.childClusterIds.size());
     result.parentClusterCount=static_cast<std::uint32_t>(candidate.parentGeometry.clusters.size());
-    result.geometricErrorUpperBound=error.upperBoundMeshUnits;
+    result.geometricErrorUpperBound=errorUpperBound;
     output=std::move(candidate);
     result.error=ParentBuildError::none;
     return result;
