@@ -111,13 +111,13 @@ int main() {
         0,1,2,0,2,3, 4,6,5,4,7,6, 0,4,5,0,5,1,
         3,2,6,3,6,7, 1,5,6,1,6,2, 0,3,7,0,7,4
     };
-    constexpr int columns = 15;
-    constexpr int rows = 11;
+    constexpr int columns = 45;
+    constexpr int rows = 35;
     for (int row = 0; row < rows; ++row) {
         for (int column = 0; column < columns; ++column) {
             const std::uint32_t base = static_cast<std::uint32_t>(mesh->vertices.size());
-            const float cx = (static_cast<float>(column) - 7.0f) * 1.28f;
-            const float cy = (static_cast<float>(row) - 5.0f) * 1.15f;
+            const float cx = (static_cast<float>(column) - static_cast<float>(columns - 1) * 0.5f) * 1.8f;
+            const float cy = (static_cast<float>(row) - static_cast<float>(rows - 1) * 0.5f) * 1.7f;
             const float cz = -static_cast<float>((column * 3 + row * 5) % 5) * 0.55f;
             const float red = 0.25f + 0.12f * static_cast<float>((column + row) % 4);
             const float green = 0.30f + 0.10f * static_cast<float>((column * 3 + row) % 5);
@@ -152,7 +152,7 @@ int main() {
     }
     renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f},
                                            {0.0f, 1.0f, 0.0f}));
-    renderer.SetProjection(black::math::PerspectiveFovRH(0.7853981634f,
+    renderer.SetProjection(black::math::PerspectiveFovRH(0.20f,
         static_cast<float>(width) / static_cast<float>(height), 0.1f, 100.0f));
 
     const bool firstFrameRendered = renderer.Render(scene);
@@ -167,11 +167,18 @@ int main() {
     check(diagnostics.gpuCullingFanout == 4, "default hierarchy fanout is four");
     check(diagnostics.gpuCullingClusterCount >= 10, "stress scene produces many independent clusters");
     check(diagnostics.gpuCullingNodeCount > 0 && diagnostics.gpuCullingLevelDispatches > 0,
-          "GPU hierarchy has nodes and level-synchronous dispatches");
+          "GPU hierarchy has nodes and depth-wise compacted-frontier dispatches");
     check(diagnostics.gpuCullingVisibleNodes > 0 &&
           diagnostics.gpuCullingVisibleNodes + diagnostics.gpuCullingRejectedNodes ==
               diagnostics.gpuCullingNodeCount,
           "GPU node-visibility readback accounts for every hierarchy node");
+    std::cout << "Frontier traversal: visited " << diagnostics.gpuCullingVisitedNodes
+              << "/" << diagnostics.gpuCullingNodeCount << " hierarchy nodes; visible nodes="
+              << diagnostics.gpuCullingVisibleNodes << "; levels=" << diagnostics.gpuCullingLevelDispatches
+              << std::endl;
+    check(diagnostics.gpuCullingVisitedNodes >= diagnostics.gpuCullingVisibleNodes &&
+          diagnostics.gpuCullingVisitedNodes < diagnostics.gpuCullingNodeCount,
+          "GPU compacted frontier skips descendants of rejected hierarchy nodes");
     check(diagnostics.gpuCullingVisibleClusters > 0 &&
           diagnostics.gpuCullingVisibleClusters < diagnostics.gpuCullingClusterCount,
           "frustum culling rejects off-screen clusters while retaining visible clusters");

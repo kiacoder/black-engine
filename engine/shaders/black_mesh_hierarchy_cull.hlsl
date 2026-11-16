@@ -1,8 +1,12 @@
-struct HierarchyNodeInput { float4 boundsMin; float4 boundsMax; uint4 meta; };
-StructuredBuffer<HierarchyNodeInput> nodes : register(t0);
-StructuredBuffer<float4> frustumPlanes : register(t1);
-StructuredBuffer<uint> params : register(t2);
-RWStructuredBuffer<uint> nodeVisibility : register(u0);
+struct HierarchyNodeInput { float4 boundsMin; float4 boundsMax; uint4 meta; uint4 children; };
+struct HierarchyChildRef { uint index; uint kind; };
+StructuredBuffer<uint> activeFrontier : register(t0);
+StructuredBuffer<HierarchyNodeInput> nodes : register(t1);
+StructuredBuffer<HierarchyChildRef> childRefs : register(t2);
+StructuredBuffer<float4> frustumPlanes : register(t3);
+RWStructuredBuffer<uint> nextFrontier : register(u0);
+RWStructuredBuffer<uint> visibleClusters : register(u1);
+RWStructuredBuffer<uint> nodeVisibility : register(u2);
 
 bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     [unroll] for (uint p = 0; p < 6; ++p) {
@@ -20,8 +24,6 @@ bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
         float signedMaximum = distance + terms.x + terms.y + terms.z;
         float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
         if (!isfinite(signedMaximum) || !isfinite(magnitude)) continue;
-        // 16 float32 epsilons times the evaluated magnitude: uncertain
-        // boundary/overflow cases stay visible rather than false-negative.
         if (signedMaximum < -1.9073486328125e-6f * magnitude) return false;
     }
     return true;
@@ -30,17 +32,24 @@ bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
 [numthreads(64, 1, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
     uint localId = dispatchId.x;
-    if (localId >= params[0]) return;
+    uint activeCount = activeFrontier[0];
+    if (localId >= activeCount) return;
+    uint nodeId = activeFrontier[localId + 1];
+    HierarchyNodeInput node = nodes[nodeId];
+    if (!IntersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) return;
 
-    HierarchyNodeInput node = nodes[localId];
-    uint parent = node.meta.x;
-    uint parentCount = params[1];
-    // Keep even a speculatively evaluated lookup in range for root sentinels.
-    uint safeParent = parent < parentCount ? parent : 0u;
-    bool visible = parent == 0xffffffffu;
-    if (parent != 0xffffffffu) {
-        visible = parent < parentCount && nodeVisibility[safeParent] != 0;
+    nodeVisibility[nodeId] = 1;
+    uint firstChild = node.meta.w;
+    uint childCount = node.children.x;
+    for (uint childOffset = 0; childOffset < childCount; ++childOffset) {
+        HierarchyChildRef child = childRefs[firstChild + childOffset];
+        uint slot;
+        if (child.kind == 1) {
+            InterlockedAdd(nextFrontier[0], 1, slot);
+            nextFrontier[slot + 1] = child.index;
+        } else {
+            InterlockedAdd(visibleClusters[0], 1, slot);
+            visibleClusters[slot + 1] = child.index;
+        }
     }
-    if (visible) visible = IntersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz);
-    if (node.meta.z < params[1]) nodeVisibility[node.meta.z] = visible ? 1u : 0u;
 }

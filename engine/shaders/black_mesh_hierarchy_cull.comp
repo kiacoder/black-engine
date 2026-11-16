@@ -1,11 +1,15 @@
 #version 450
-// Black-Mesh: one top-down hierarchy level per dispatch.
+// Compact visible-node frontier traversal; child references are parent-local ranges.
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
-struct HierarchyNodeInput { vec4 boundsMin; vec4 boundsMax; uvec4 meta; };
-layout(std430, set = 0, binding = 0) readonly buffer Nodes { HierarchyNodeInput nodes[]; };
-layout(std430, set = 0, binding = 1) readonly buffer Frustum { vec4 planes[6]; };
-layout(std430, set = 0, binding = 2) readonly buffer Params { uint counts[2]; };
-layout(std430, set = 0, binding = 3) buffer Visibility { uint nodeVisibility[]; };
+struct HierarchyNodeInput { vec4 boundsMin; vec4 boundsMax; uvec4 meta; uvec4 children; };
+struct HierarchyChildRef { uint index; uint kind; };
+layout(std430, set = 0, binding = 0) readonly buffer ActiveFrontier { uint activeFrontier[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Nodes { HierarchyNodeInput nodes[]; };
+layout(std430, set = 0, binding = 2) readonly buffer ChildRefs { HierarchyChildRef childRefs[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 4) buffer NextFrontier { uint nextFrontier[]; };
+layout(std430, set = 0, binding = 5) buffer VisibleClusters { uint visibleClusters[]; };
+layout(std430, set = 0, binding = 6) buffer NodeVisibility { uint nodeVisibility[]; };
 
 bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     for (uint p = 0; p < 6; ++p) {
@@ -21,8 +25,6 @@ bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
         float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
         if (isnan(signedMaximum) || isinf(signedMaximum) ||
             isnan(magnitude) || isinf(magnitude)) continue;
-        // 16 float32 epsilons times the evaluated magnitude: uncertain
-        // boundary/overflow cases stay visible rather than false-negative.
         if (signedMaximum < -1.9073486328125e-6 * magnitude) return false;
     }
     return true;
@@ -30,16 +32,23 @@ bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
 
 void main() {
     uint localId = gl_GlobalInvocationID.x;
-    if (localId >= counts[0]) return;
-    HierarchyNodeInput node = nodes[localId];
-    uint parent = node.meta.x;
-    uint parentCount = counts[1];
-    // Keep speculatively evaluated root-parent lookups inside the visibility buffer.
-    uint safeParent = parent < parentCount ? parent : 0u;
-    bool visible = parent == 0xffffffffu;
-    if (parent != 0xffffffffu) {
-        visible = parent < parentCount && nodeVisibility[safeParent] != 0u;
+    uint activeCount = activeFrontier[0];
+    if (localId >= activeCount) return;
+    uint nodeId = activeFrontier[localId + 1u];
+    HierarchyNodeInput node = nodes[nodeId];
+    if (!intersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) return;
+
+    nodeVisibility[nodeId] = 1u;
+    uint firstChild = node.meta.w;
+    uint childCount = node.children.x;
+    for (uint childOffset = 0; childOffset < childCount; ++childOffset) {
+        HierarchyChildRef child = childRefs[firstChild + childOffset];
+        if (child.kind == 1u) {
+            uint slot = atomicAdd(nextFrontier[0], 1u);
+            nextFrontier[slot + 1u] = child.index;
+        } else {
+            uint slot = atomicAdd(visibleClusters[0], 1u);
+            visibleClusters[slot + 1u] = child.index;
+        }
     }
-    if (visible) visible = intersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz);
-    if (node.meta.z < counts[1]) nodeVisibility[node.meta.z] = visible ? 1u : 0u;
 }

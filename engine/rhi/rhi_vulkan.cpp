@@ -146,8 +146,14 @@ static const std::uint32_t kBlackMeshCullSpirv[] =
 static const std::uint32_t kBlackMeshHierarchyCullSpirv[] =
 #include "generated/black_mesh_hierarchy_cull_comp.h"
 ;
+static const std::uint32_t kBlackMeshHierarchyCullVulkanHlslSpirv[] =
+#include "generated/black_mesh_hierarchy_cull_vulkan_hlsl_spv.h"
+;
 static const std::uint32_t kBlackMeshLeafCullSpirv[] =
 #include "generated/black_mesh_leaf_cull_comp.h"
+;
+static const std::uint32_t kBlackMeshLeafCullVulkanHlslSpirv[] =
+#include "generated/black_mesh_leaf_cull_vulkan_hlsl_spv.h"
 ;
 
 constexpr std::uint32_t kFramesInFlight = 2;
@@ -1095,10 +1101,20 @@ public:
             spirv = kBlackMeshHierarchyCullSpirv;
             spirvWords = sizeof(kBlackMeshHierarchyCullSpirv) / sizeof(std::uint32_t);
         } else if (stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kHierarchyCullVulkanHlsl) &&
+                   std::memcmp(text, black::shaders::kHierarchyCullVulkanHlsl, length) == 0) {
+            spirv = kBlackMeshHierarchyCullVulkanHlslSpirv;
+            spirvWords = sizeof(kBlackMeshHierarchyCullVulkanHlslSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kLeafCullGlsl) &&
                    std::memcmp(text, black::shaders::kLeafCullGlsl, length) == 0) {
             spirv = kBlackMeshLeafCullSpirv;
             spirvWords = sizeof(kBlackMeshLeafCullSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kLeafCullVulkanHlsl) &&
+                   std::memcmp(text, black::shaders::kLeafCullVulkanHlsl, length) == 0) {
+            spirv = kBlackMeshLeafCullVulkanHlslSpirv;
+            spirvWords = sizeof(kBlackMeshLeafCullVulkanHlslSpirv) / sizeof(std::uint32_t);
         } else {
             lastError_ = "CreateShader: source/stage is not in the build-time-compiled Vulkan shader set";
             return Handle{};

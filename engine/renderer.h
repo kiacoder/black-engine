@@ -50,6 +50,7 @@ struct RendererDiagnostics {
     std::uint32_t gpuCullingVisibleClusters = 0;
     std::uint32_t gpuCullingNodeCount = 0;
     std::uint32_t gpuCullingVisibleNodes = 0;
+    std::uint32_t gpuCullingVisitedNodes = 0;
     std::uint32_t gpuCullingRejectedNodes = 0;
     std::uint32_t gpuCullingLevelDispatches = 0;
     std::uint64_t gpuIndirectRecordCpuNanoseconds = 0;

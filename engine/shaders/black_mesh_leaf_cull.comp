@@ -1,12 +1,12 @@
 #version 450
-// Black-Mesh: final cluster frustum test and fixed-slot indirect command emission.
+// GPU compact leaf emission from the visible hierarchy frontier.
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 struct ClusterCullInput { vec4 boundsMin; vec4 boundsMax; uvec4 draw; };
-layout(std430, set = 0, binding = 0) readonly buffer Clusters { ClusterCullInput clusters[]; };
-layout(std430, set = 0, binding = 1) readonly buffer Frustum { vec4 planes[6]; };
-layout(std430, set = 0, binding = 2) readonly buffer Params { uint counts[2]; };
-layout(std430, set = 0, binding = 3) readonly buffer Visibility { uint nodeVisibility[]; };
-layout(std430, set = 0, binding = 4) writeonly buffer Arguments { uint args[]; };
+layout(std430, set = 0, binding = 0) readonly buffer VisibleClusters { uint visibleClusters[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Clusters { ClusterCullInput clusters[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 3) writeonly buffer Arguments { uint args[]; };
+layout(std430, set = 0, binding = 4) buffer DrawCount { uint drawCount[]; };
 
 bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     for (uint p = 0; p < 6; ++p) {
@@ -22,8 +22,6 @@ bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
         float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
         if (isnan(signedMaximum) || isinf(signedMaximum) ||
             isnan(magnitude) || isinf(magnitude)) continue;
-        // 16 float32 epsilons times the evaluated magnitude: uncertain
-        // boundary/overflow cases stay visible rather than false-negative.
         if (signedMaximum < -1.9073486328125e-6 * magnitude) return false;
     }
     return true;
@@ -31,20 +29,14 @@ bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
 
 void main() {
     uint id = gl_GlobalInvocationID.x;
-    if (id >= counts[0]) return;
-    ClusterCullInput cluster = clusters[id];
-    uint parent = cluster.draw.w;
-    uint parentCount = counts[1];
-    // The root sentinel must never become an out-of-range visibility-buffer address.
-    uint safeParent = parent < parentCount ? parent : 0u;
-    bool visible = parent == 0xffffffffu;
-    if (parent != 0xffffffffu) {
-        visible = parent < parentCount && nodeVisibility[safeParent] != 0u;
-    }
-    if (visible) visible = intersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz);
-    uint base = id * 5u;
-    args[base + 0u] = visible ? cluster.draw.x : 0u;
-    args[base + 1u] = visible ? 1u : 0u;
+    if (id >= visibleClusters[0]) return;
+    uint clusterId = visibleClusters[id + 1u];
+    ClusterCullInput cluster = clusters[clusterId];
+    if (!intersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz)) return;
+    uint slot = atomicAdd(drawCount[0], 1u);
+    uint base = slot * 5u;
+    args[base + 0u] = cluster.draw.x;
+    args[base + 1u] = 1u;
     args[base + 2u] = cluster.draw.y;
     args[base + 3u] = cluster.draw.z;
     args[base + 4u] = 0u;

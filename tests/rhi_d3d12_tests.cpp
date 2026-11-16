@@ -497,7 +497,7 @@ void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] += 1; }
     device->Destroy(computeReadWriteShader);
     device->Destroy(computeIncrementShader);
 
-    // Isolate the exact five-binding leaf-cull pipeline used by Black-Mesh.
+    // Isolate the exact five-binding compact-leaf emission pipeline used by Black-Mesh.
     struct TestClusterInput {
         float boundsMin[4]{};
         float boundsMax[4]{};
@@ -508,11 +508,10 @@ void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] += 1; }
     leafCluster.draw[0] = 3;
     leafCluster.draw[1] = 7;
     leafCluster.draw[2] = 5;
-    leafCluster.draw[3] = UINT32_MAX;
+    const std::uint32_t leafVisibleClusters[2] = {1u, 0u};
     float leafFrustum[24]{};
     for (std::uint32_t p = 0; p < 6; ++p) leafFrustum[p * 4 + 3] = 1.0f;
-    const std::uint32_t leafParams[2] = {1, 0};
-    const std::uint32_t leafVisibility[1] = {0};
+    const std::uint32_t zeroLeafDrawCount = 0;
     const std::uint16_t leafStorageUpload =
         static_cast<std::uint16_t>(BufferUsage::Storage) |
         static_cast<std::uint16_t>(BufferUsage::CopyDestination);
@@ -524,15 +523,22 @@ void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] += 1; }
         d.initialData = initial;
         return device->CreateBuffer(d);
     };
+    const BufferHandle leafVisibleClustersBuffer =
+        createLeafInput(sizeof(leafVisibleClusters), leafVisibleClusters);
     const BufferHandle leafClusterBuffer = createLeafInput(sizeof(leafCluster), &leafCluster);
     const BufferHandle leafFrustumBuffer = createLeafInput(sizeof(leafFrustum), leafFrustum);
-    const BufferHandle leafParamsBuffer = createLeafInput(sizeof(leafParams), leafParams);
-    const BufferHandle leafVisibilityBuffer = createLeafInput(sizeof(leafVisibility), leafVisibility);
     BufferDesc leafArgsDesc;
     leafArgsDesc.sizeBytes = 32;
     leafArgsDesc.usage = storageCopySource;
     leafArgsDesc.residency = MemoryResidency::DeviceLocal;
     const BufferHandle leafArgsBuffer = device->CreateBuffer(leafArgsDesc);
+    BufferDesc leafDrawCountDesc;
+    leafDrawCountDesc.sizeBytes = sizeof(std::uint32_t);
+    leafDrawCountDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
+                              static_cast<std::uint16_t>(BufferUsage::CopySource);
+    leafDrawCountDesc.residency = MemoryResidency::DeviceLocal;
+    leafDrawCountDesc.initialData = &zeroLeafDrawCount;
+    const BufferHandle leafDrawCountBuffer = device->CreateBuffer(leafDrawCountDesc);
     BufferDesc leafReadbackDesc;
     leafReadbackDesc.sizeBytes = 32;
     leafReadbackDesc.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
@@ -543,57 +549,67 @@ void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] += 1; }
         sizeof(black::shaders::kLeafCullHlsl) - 1, "main", "cs_5_0");
     const ComputeStorageBindingDesc leafCullBindings[] = {
         {0, StorageBufferAccess::ReadOnly}, {1, StorageBufferAccess::ReadOnly},
-        {2, StorageBufferAccess::ReadOnly}, {3, StorageBufferAccess::ReadOnly},
-        {4, StorageBufferAccess::WriteOnly},
+        {2, StorageBufferAccess::ReadOnly}, {3, StorageBufferAccess::WriteOnly},
+        {4, StorageBufferAccess::ReadWrite},
     };
     ComputePipelineDesc leafCullDesc;
     leafCullDesc.computeShader = leafCullShader;
     leafCullDesc.storageBindings = leafCullBindings;
     leafCullDesc.storageBindingCount = 5;
     const ComputePipelineHandle leafCullPipeline = device->CreateComputePipeline(leafCullDesc);
-    check(leafClusterBuffer && leafFrustumBuffer && leafParamsBuffer && leafVisibilityBuffer &&
-          leafArgsBuffer && leafReadbackBuffer, "D3D12 leaf-cull test buffers created");
+    check(leafVisibleClustersBuffer && leafClusterBuffer && leafFrustumBuffer &&
+          leafArgsBuffer && leafDrawCountBuffer && leafReadbackBuffer,
+          "D3D12 leaf-cull test buffers created");
     check(static_cast<bool>(leafCullShader), "D3D12 canonical leaf-cull HLSL compiles");
-    check(static_cast<bool>(leafCullPipeline), "D3D12 five-binding leaf-cull pipeline created");
-    bool leafCullOk = leafClusterBuffer && leafFrustumBuffer && leafParamsBuffer &&
-        leafVisibilityBuffer && leafArgsBuffer && leafReadbackBuffer && leafCullShader && leafCullPipeline;
+    check(static_cast<bool>(leafCullPipeline), "D3D12 five-binding compact-leaf pipeline created");
+    bool leafCullOk = leafVisibleClustersBuffer && leafClusterBuffer && leafFrustumBuffer &&
+        leafArgsBuffer && leafDrawCountBuffer && leafReadbackBuffer && leafCullShader && leafCullPipeline;
     const CommandListHandle leafCommands = device->BeginCommandList();
     leafCullOk = leafCullOk && static_cast<bool>(leafCommands);
     if (leafCommands) {
+        leafCullOk &= device->TransitionBuffer(leafCommands, leafVisibleClustersBuffer, BufferState::StorageRead);
         leafCullOk &= device->TransitionBuffer(leafCommands, leafClusterBuffer, BufferState::StorageRead);
         leafCullOk &= device->TransitionBuffer(leafCommands, leafFrustumBuffer, BufferState::StorageRead);
-        leafCullOk &= device->TransitionBuffer(leafCommands, leafParamsBuffer, BufferState::StorageRead);
-        leafCullOk &= device->TransitionBuffer(leafCommands, leafVisibilityBuffer, BufferState::StorageRead);
         leafCullOk &= device->TransitionBuffer(leafCommands, leafArgsBuffer, BufferState::StorageWrite);
+        leafCullOk &= device->TransitionBuffer(leafCommands, leafDrawCountBuffer, BufferState::StorageWrite);
         leafCullOk &= device->BindComputePipeline(leafCommands, leafCullPipeline);
-        leafCullOk &= device->BindStorageBuffer(leafCommands, 0, leafClusterBuffer, 0, sizeof(leafCluster));
-        leafCullOk &= device->BindStorageBuffer(leafCommands, 1, leafFrustumBuffer, 0, sizeof(leafFrustum));
-        leafCullOk &= device->BindStorageBuffer(leafCommands, 2, leafParamsBuffer, 0, sizeof(leafParams));
-        leafCullOk &= device->BindStorageBuffer(leafCommands, 3, leafVisibilityBuffer, 0, sizeof(leafVisibility));
-        leafCullOk &= device->BindStorageBuffer(leafCommands, 4, leafArgsBuffer, 0, 32);
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 0, leafVisibleClustersBuffer, 0,
+                                                sizeof(leafVisibleClusters));
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 1, leafClusterBuffer, 0, sizeof(leafCluster));
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 2, leafFrustumBuffer, 0, sizeof(leafFrustum));
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 3, leafArgsBuffer, 0, 32);
+        leafCullOk &= device->BindStorageBuffer(leafCommands, 4, leafDrawCountBuffer, 0,
+                                                sizeof(std::uint32_t));
         leafCullOk &= device->Dispatch(leafCommands, 1, 1, 1);
         if (leafCullOk) {
             leafCullOk &= device->TransitionBuffer(leafCommands, leafArgsBuffer, BufferState::CopySource);
+            leafCullOk &= device->TransitionBuffer(leafCommands, leafDrawCountBuffer, BufferState::CopySource);
             leafCullOk &= device->TransitionBuffer(leafCommands, leafReadbackBuffer, BufferState::CopyDestination);
-            leafCullOk &= device->CopyBuffer(leafCommands, leafArgsBuffer, 0, leafReadbackBuffer, 0, 32);
+            leafCullOk &= device->CopyBuffer(leafCommands, leafArgsBuffer, 0, leafReadbackBuffer, 0,
+                                             sizeof(DrawIndexedIndirectArgs));
+            leafCullOk &= device->CopyBuffer(leafCommands, leafDrawCountBuffer, 0, leafReadbackBuffer, 20,
+                                             sizeof(std::uint32_t));
             leafCullOk &= device->TransitionBuffer(leafCommands, leafReadbackBuffer, BufferState::HostRead);
         }
         device->EndCommandList(leafCommands);
         const std::uint64_t leafFence = device->Submit(leafCommands);
-        check(leafCullOk && leafFence != 0, "D3D12 leaf-cull dispatch and readback submitted");
+        check(leafCullOk && leafFence != 0, "D3D12 compact-leaf dispatch and readback submitted");
         if (leafCullOk && leafFence && device->WaitForValue(leafFence)) {
             DrawIndexedIndirectArgs actual{};
-            const bool read = device->ReadBuffer(leafReadbackBuffer, 0, &actual, sizeof(actual));
+            std::uint32_t actualDrawCount = 0;
+            const bool read = device->ReadBuffer(leafReadbackBuffer, 0, &actual, sizeof(actual)) &&
+                device->ReadBuffer(leafReadbackBuffer, 20, &actualDrawCount, sizeof(actualDrawCount));
             const bool matches = read && actual.indexCountPerInstance == 3 &&
                 actual.instanceCount == 1 && actual.firstIndex == 7 &&
-                actual.vertexOffset == 5 && actual.firstInstance == 0;
-            std::cout << "D3D12 leaf-cull pipeline readback: " << (matches ? "PASS" : "FAIL")
+                actual.vertexOffset == 5 && actual.firstInstance == 0 && actualDrawCount == 1;
+            std::cout << "D3D12 compact-leaf pipeline readback: " << (matches ? "PASS" : "FAIL")
                       << " | actual=" << actual.indexCountPerInstance << "/" << actual.instanceCount
-                      << "/" << actual.firstIndex << "/" << actual.vertexOffset << "\n";
-            check(read, read ? "D3D12 leaf-cull readback mapped" : device->LastError().c_str());
-            check(matches, "D3D12 five-binding leaf shader writes exact indirect arguments");
-        } else check(false, "D3D12 leaf-cull fence completes");
-    } else check(false, "D3D12 leaf-cull command list created");
+                      << "/" << actual.firstIndex << "/" << actual.vertexOffset
+                      << " | drawCount=" << actualDrawCount << "\n";
+            check(read, read ? "D3D12 compact-leaf readback mapped" : device->LastError().c_str());
+            check(matches, "D3D12 five-binding leaf shader writes exact indirect arguments and draw count");
+        } else check(false, "D3D12 compact-leaf fence completes");
+    } else check(false, "D3D12 compact-leaf command list created");
     constexpr char kStructArgsWriter[] = R"(
 RWStructuredBuffer<uint> args : register(u0);
 [numthreads(1, 1, 1)]
@@ -721,11 +737,11 @@ void main(uint3 id : SV_DispatchThreadID) { output[0] = 0x00C0FFEEu; }
     device->Destroy(indirectDispatchPipeline);
     device->Destroy(indirectDispatchShader);
 
+    device->Destroy(leafVisibleClustersBuffer);
     device->Destroy(leafClusterBuffer);
     device->Destroy(leafFrustumBuffer);
-    device->Destroy(leafParamsBuffer);
-    device->Destroy(leafVisibilityBuffer);
     device->Destroy(leafArgsBuffer);
+    device->Destroy(leafDrawCountBuffer);
     device->Destroy(leafReadbackBuffer);
     device->Destroy(leafCullPipeline);
     device->Destroy(leafCullShader);
