@@ -3,8 +3,8 @@
 **Snapshot:** 2026-11-16 (Windows / NVIDIA GeForce RTX 4060 Laptop GPU)
 **Repository:** `C:\Users\kiacoder\black-engine`
 **Branch:** `main`
-**Latest committed Black-Mesh milestone:** `cbcf2fb` — avoid duplicate selected-LOD uploads
-**Uncommitted handoff work:** GPU LOD atlas builder + CMake/test registration, plus this documentation refresh. See the final Git checkpoint below.
+**Latest implementation commit:** `b3f12d7` — build persistent GPU LOD atlas
+**Handoff:** implementation and documentation are committed locally. Worktree is clean.
 
 This is the single current implementation snapshot. Historical handoffs are under `docs/archive/handoffs/`; they are not current instructions. Product intent and acceptance criteria remain in `MASTER_PLAN.md` and `research/BLACK_MESH_VISION.md`.
 
@@ -213,9 +213,9 @@ Raw captures and their provenance remain in `docs/benchmarks/README.md`.
 
 ## 8. Working tree and continuation
 
-- Latest committed code at handoff: `cbcf2fb` (`perf(black-mesh): avoid duplicate selected LOD uploads`).
+- Latest implementation commit: `b3f12d7`; subsequent documentation-only handoff update is committed locally (`feat(black-mesh): build persistent GPU LOD atlas`).
 - Earlier relevant commits: `52a4400` GPU frontier dispatch dimensions; `75788b0` GPU hierarchy frontier compaction; `8d3c8c1` count-buffer indexed indirect; `a74c2f9` renderer-owned continuous LOD runtime.
-- Uncommitted source: `CMakeLists.txt`, `engine/black_mesh_gpu_lod.cpp`, `engine/black_mesh_gpu_lod.h`, `tests/black_mesh_gpu_lod_tests.cpp`.
-- Documentation refresh is part of the handoff change and should be committed with the source/test addition after final diff checks.
+- The GPU LOD atlas builder, CMake registration, tests and documentation refresh are committed.
+- Final post-commit verification confirmed a clean worktree and `git diff --check` passes.
 - No Git remote is configured in this checkout. Do not claim a push or remote backup.
 - `docs/NEXT.md` is the single active continuation checkpoint. Do not use archived handoffs as current instructions.

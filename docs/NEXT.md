@@ -6,9 +6,9 @@ This is the single active continuation handoff. Read `CURRENT_STATUS.md` first, 
 
 - Path: `C:\Users\kiacoder\black-engine`
 - Branch: `main`
-- Latest committed code: `cbcf2fb` — avoid duplicate selected-LOD uploads.
-- Current handoff change adds the persistent GPU LOD hierarchy/cluster-atlas builder and its tests, plus documentation updates.
-- Expected uncommitted source files before closeout: `CMakeLists.txt`, `engine/black_mesh_gpu_lod.h`, `engine/black_mesh_gpu_lod.cpp`, `tests/black_mesh_gpu_lod_tests.cpp`; documentation files are also changed.
+- Latest implementation commit: `b3f12d7` (persistent GPU LOD atlas); handoff documentation is committed locally.
+- The persistent GPU LOD hierarchy/cluster-atlas builder, its tests and the documentation refresh are committed in `b3f12d7`.
+- Worktree is clean after the local commit.
 - No Git remote is configured. Commit locally; do not claim a push.
 
 ## Verified on THINKCOCO — NVIDIA RTX 4060 Laptop GPU
