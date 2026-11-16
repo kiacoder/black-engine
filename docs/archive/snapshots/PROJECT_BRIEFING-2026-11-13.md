@@ -1,5 +1,5 @@
 # ⬛ BLACK ENGINE — FULL PROJECT BRIEFING
-> Strategy briefing prepared 2026-11-13; **implementation and verification sections refreshed 2026-11-14** and cross-checked against the worktree, git history, and CTest. Vision, pillars, research doctrine, and roadmap below are strategy, not shipped-feature claims. Live state: [`CURRENT_STATUS.md`](CURRENT_STATUS.md), [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md), [`HANDOFF-2026-11-14.md`](HANDOFF-2026-11-14.md).
+> Strategy briefing prepared 2026-11-13; **implementation and verification sections refreshed 2026-11-14** and cross-checked against the worktree, git history, and CTest. Vision, pillars, research doctrine, and roadmap below are strategy, not shipped-feature claims. Live state: [`CURRENT_STATUS.md`](../../CURRENT_STATUS.md), [`BACKEND_OPEN_TASKS.md`](../../BACKEND_OPEN_TASKS.md), [`HANDOFF-2026-11-14.md`](../handoffs/HANDOFF-2026-11-14.md).
 
 ---
 
@@ -55,7 +55,7 @@ Status words are strict: *implemented* = code exists; *verified* = ran end-to-en
 - **CTest: 18 registered, 17 enabled passed, 1 disabled in both Debug and Release** (`rhi_vulkan_igpu` disabled with evidence: Intel Vulkan driver segfault). Debug and Release builds clean under `/W4 /permissive-`.
 - Native suites assert **rendered pixels** (centroid + corner); browser hosts verify pixels through first-party CDP drivers. Director visual passes recorded for D3D12, Vulkan, OpenGL, WebGL 2.0 and WebGPU; D3D11, D3D9 and WebGL 1.0 demo passes remain open.
 - Hardware: NVIDIA RTX 4060 Laptop GPU primarily, plus Intel UHD functional pixel verification for D3D12/OpenGL/D3D9. GTX 1650, AMD, Linux Vulkan, and GPU-timestamp performance remain unverified.
-- **Measured optimization work (Phase B):** 4.5 redundant VB/IB bind skip merged with mixed verdict; **4.8 transform-only fast path** (D3D12 20k mutation p50 4.309 → 1.740 ms, ~59.6% lower); **4.9 owner-keyed reconciliation** (3k unique-mesh churn 3.175 → 1.633 ms, ~48.6% lower); the synchronous 4.1 staging experiment was measured slower and **reverted**. Numbers are CPU wall time only — no GPU-time claim. See [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md) for methodology and limits.
+- **Measured optimization work (Phase B):** 4.5 redundant VB/IB bind skip merged with mixed verdict; **4.8 transform-only fast path** (D3D12 20k mutation p50 4.309 → 1.740 ms, ~59.6% lower); **4.9 owner-keyed reconciliation** (3k unique-mesh churn 3.175 → 1.633 ms, ~48.6% lower); the synchronous 4.1 staging experiment was measured slower and **reverted**. Numbers are CPU wall time only — no GPU-time claim. See [`BACKEND_OPEN_TASKS.md`](../../BACKEND_OPEN_TASKS.md) for methodology and limits.
 - Debugging culture on display: a "laggy vertical movement" report was root-caused to **Windows IME interference** (Ctrl+Space toggles IMEs; Space commits candidates) — fixed by detaching the IME and polling `GetAsyncKeyState`; an "inverted controls" report turned out to be Unreal muscle memory and became a preference toggle instead of a "fix".
 
 ### Working demo

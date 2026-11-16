@@ -1,117 +1,190 @@
-# Black Engine — current status
+# Black Engine — current implementation status
 
-**Snapshot:** 2026-11-16. This is the concise current implementation snapshot. The detailed optimization ledger is [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md); latest handoff: [`HANDOFF-2026-11-16-black-mesh-cpu-frontier.md`](HANDOFF-2026-11-16-black-mesh-cpu-frontier.md); earlier dated handoffs remain history. **Black-Mesh is Black Engine's Nanite-equivalent virtualized geometry crown system**, not merely a GPU-culling feature. Its full product vision and non-negotiable completion contract are in [`research/BLACK_MESH_VISION.md`](../research/BLACK_MESH_VISION.md). The verified D3D12/Vulkan renderer now performs level-synchronous top-down hierarchy visibility propagation: nodes are packed root-to-leaf and dispatched one depth at a time; a leaf pass consumes parent visibility and writes fixed-count indexed-indirect commands. CPU flat and hierarchy visible sets must agree exactly. GPU readback is checked one-sided: every CPU-visible cluster must remain GPU-visible, while conservative GPU false positives are allowed because the float32 kernel uses a wider boundary margin; native integration tests also cover repeated frames, scene-transform rebuilds, and presented pixels. This is not yet a compacted visible frontier because every node in a level is dispatched, even when its parent was rejected. RHI is v2.1; Frame Graph remains v0.3 and texture-only. Black-Mesh remains a foundation milestone, not a completed virtualized-geometry product. A first-party CPU-only QEM endpoint-collapse simplifier, conservative mesh-to-mesh geometric-error evaluator, and projected-error/hysteresis selector now exist as isolated libraries/tests. The parent-representation builder retains exact simplified meshes, and a separate recursive whole-mesh LOD-chain builder now creates successive coarse levels from the immediately preceding level with cumulative conservative error bounds. A topology-aware spatial parent-group builder now partitions connected lossless clusters by shared source edges, simplifies multiple bounded groups, and verifies exact same-level seam edges. A recursive spatial builder now merges/welds those parent meshes into global levels, carries original-triangle ancestry through QEM collapses, re-clusters each merged level with bounded edge-connected clusters, and accumulates conservative mesh-space error. Its 256-triangle fixture generates 144 then 86 triangles (8 groups then 1 root group), with 2.90139 mesh-unit cumulative error. A CPU LOD-boundary stitcher now detects T-junctions, inserts missing collinear boundary vertices, re-triangulates affected triangles, and verifies matching seam segments. A deterministic source-topology neighbor graph now maps generated spatial parent groups to their actual adjacent groups; a mixed-resolution test stitches a generated simplified parent against its neighboring source-resolution patch and verifies the graph-reported seam edges. A CPU reference frontier selector now traverses ancestry links using group-specific projected error and hysteresis, enforces a 2:1 neighbor-level bound, reports mixed-level seams, applies the seam stitcher transactionally, and merges the result into one indexed MeshData that passes the cluster/hierarchy builders used by the renderer's GPU-culling preparation path. The renderer does not yet choose this frontier itself, but this exact selected payload now renders through the existing D3D12 GPU cluster-culling and indirect-draw path; the CPU culling oracle passes in Debug and Release. Renderer-owned frontier selection, GPU LOD hierarchy traversal/compaction, curved-boundary transitions, connected base-ingestion clustering, full attributes/materials, streaming, and production-scale validation remain open. The CPU Spike-B hierarchy is a lossless tree-shaped DAG over immutable Spike-A leaves: nodes add only references and conservative bounds; geometricError is the maximum inherited child error (zero for lossless leaves), while maxChildSphereReach is a separate spatial measure. It is not a shared-child DAG or a proxy-geometry LOD hierarchy. Do not treat older handoff snapshots as the current state.
+**Snapshot:** 2026-11-16 (Windows / NVIDIA GeForce RTX 4060 Laptop GPU)
+**Repository:** C:\Users\kiacoder\black-engine
+**Baseline commit before this reconciliation:** 157c6af — Build Black-Mesh recursive LOD and GPU culling foundation.
+**Current worktree:** contains the follow-on RHI indirect-dispatch validation/test correction and this documentation reconciliation. It is not yet committed.
 
-## Verified implementation
+> This file is the only current implementation snapshot. Historical handoffs are in archive/handoffs/; they are not competing sources of current status. Product intent and acceptance criteria live in MASTER_PLAN.md and research/BLACK_MESH_VISION.md.
 
-- Windows C++23/CMake engine with `black::Renderer`, validated CPU scene/mesh model, generation-checked handles, transform-only scene refresh, and fence-tagged deferred retirement on the verified native paths.
-- **RHI contract v2.1** ([`RHI_CONTRACT.md`](RHI_CONTRACT.md); v1.7 added D3D12/Vulkan device-local slabs and staging rings; v1.8 formalizes buffer updates, instance-stream capability, and GPU-completion-wait guarantees; v2.1 adds compute/storage/fixed-count indexed-indirect commands): backend implementations exist for Direct3D 12/11/9, Vulkan, OpenGL, WebGL 2/1, and WebGPU. The complete compute/storage/indirect engine path is currently implemented on D3D12 and Vulkan only; other backends refuse it and retain their direct renderer path. OpenGL ES is the remaining registered family without an implementation. D3D10-class hardware uses the D3D11 feature-level fallback; it is not a separate D3D10 runtime backend. WebGL/WebGPU builds are browser/WASM targets, not native Windows devices.
-- **Native backends:**
-  - **Direct3D 12** — founding renderer path; user-verified native scene.
-  - **Direct3D 11** — explicit fallback generation, feature-level 11_1→10_0 cascade with tier reporting.
-  - **Direct3D 9** — Minimal reduced path with documented 16-bit index restrictions.
-  - **Vulkan** — dynamically loaded Vulkan 1.3 path with dynamic rendering.
-  - **OpenGL** — WGL path, driver-compiled GLSL and reported context tier.
-- **Browser/WASM backends:** WebGL 2.0, WebGL 1.0, and WebGPU use the first-party WASM/browser integration. WebGPU uses a first-party C ABI and JS-library shim; no third-party runtime is bundled.
-- Scene revisions classify structural, mesh, and transform changes. Transform-only changes refresh cached transforms without full reconciliation; structural changes use owner-identity mesh caching and fence-safe retirement.
-- **Renderer mesh buffers are DeviceLocal on D3D12 and Vulkan** (contract v1.7 placement slabs / sub-allocated slabs + staging ring, frame-level validated 2026-11-14); every other backend keeps explicit HostVisible because it would silently downgrade — an honest per-backend choice, not a blanket switch.
-- Per-process diagnostics expose RAM and, where available, process-filtered GPU utilization/VRAM. These counters are not GPU execution-time measurements.
+## 1. Executive state
 
-## Frame graph and native offscreen path (Wave 2, v0.3)
+Black Engine is an open-source C++23 multi-backend engine foundation. Its strategic crown systems are Black-Mesh (virtualized geometry / Nanite-equivalent ambition) and Black-Horizon (dynamic global illumination). These are active development goals, not completed production systems.
 
-- CPU compiler remains in engine/frame_graph.{h,cpp} / black_frame_graph: declared resources/passes, inferred hazards, stable topological order, cycle/read-before-write validation, abstract transitions, inclusive lifetimes, and alias-slot planning. FrameGraphExecution consumes the compiled order and applies transitions plus alias barriers before pass bodies.
-- RHI v2.0 adds backend-neutral texture heaps, placed textures, native alias barriers, queue-backed Signal semantics, and optional native GPU timestamp queries. RHI v2.1 adds compute/storage/indirect buffers and explicit buffer transitions/copies/readback; Frame Graph v0.3 still does not own buffer resources.
-- D3D12 emits native resource-state barriers, allocates shared ID3D12Heap backing, creates placed textures, and uses native aliasing barriers.
-- Vulkan emits native image layout/access/stage barriers, queries dedicated allocation requirements, binds alias-capable VkImages to shared VkDeviceMemory, and issues memory dependencies for alias handoffs. Signal/CompletedValue/WaitForValue are queue-ordered and fence-proven.
-- Renderer runs a compiled scene → offscreen → copy-composite graph through FrameGraphExecution on D3D12/Vulkan. The executor supports arbitrary compiled pass order, but renderer pass bodies are currently the known scene/copy pair. D3D11, OpenGL, D3D9, WebGL, and WebGPU retain direct paths.
-- TransientTextureAllocator creates three native heap-backed placed images, tracks one active lease, waits for the last submission fence before wraparound reuse, and supports cancellation on failed frames. Direct native tests cover slot uniqueness, wraparound, resize, and failed initialization.
-- Native offscreen and physical-alias pixel tests pass on D3D12/Vulkan. The alias test compiles two non-overlapping graph lifetimes, shares one native allocation offset, executes FrameGraphExecution's alias handoff, and verifies the second occupant's pixels. The renderer graph currently has only one transient color resource, so no intra-frame VRAM reduction is claimed.
+The current Black-Mesh implementation has three substantive foundations:
 
-## Verification snapshot
+1. **Lossless cluster and hierarchy data:** deterministic Spike-A clusters and a conservative Spike-B tree-shaped hierarchy.
+2. **GPU hierarchy visibility and indexed-indirect rendering:** formal Spike C, implemented on D3D12 and Vulkan using level-synchronous node traversal, leaf culling, and fixed-count indirect commands.
+3. **CPU continuous/spatial LOD research foundation:** QEM simplification, conservative geometric-error estimation, parent representations, spatial groups, ancestry links, view-dependent frontier selection, 2:1 balancing, and a straight-boundary seam stitcher. A selected CPU frontier can be converted to renderer-ingestible mesh data; a D3D12 vertical slice has been exercised.
 
-Latest broad verification: the last full-project CTest run passed 36/36 enabled tests (37 registered) in Debug and Release. Full Debug and Release builds also passed during this wave with serialized MSBuild (/m:1). After the final CPU-frontier/renderer-test additions, all four affected focused tests (clusters, recursive spatial LOD, spatial LOD, D3D12 renderer frontier integration) were rebuilt and passed 4/4 in both configurations; the full CTest suite was not rerun. `rhi_vulkan_igpu` remains intentionally disabled because of the documented Intel Vulkan driver crash. The recursive spatial-LOD test passes in both configurations. `black_mesh_hierarchy`, `black_mesh_culling`, D3D12/Vulkan renderer GPU-culling integration, RHI D3D12/Vulkan, and scene tests also pass. That prior full-suite run included the CPU simplification, conservative geometric-error, parent-representation, projected-error selector, Spike-B hierarchy, and CPU culling tests, plus D3D12/Vulkan renderer GPU-culling integration. Spike-B hierarchy tests now additionally cover out-of-range cluster-local indices and source-triangle provenance, negative error/radius metrics, and preservation of a previously valid output on failed rebuild. The renderer_gpu_culling_d3d12 and renderer_gpu_culling_vulkan tests verify native compute dispatch, indexed-indirect execution, exact-fence readback, one-sided no-false-negative GPU checks against the CPU flat oracle (with exact CPU flat/hierarchy agreement), repeated-frame transitions, scene-transform rebuild, and visible-window pixel content. RHI tests also verify D3D12 multi-pipeline/repeated-UAV dispatch readback and Vulkan per-dispatch descriptor snapshots: two dispatches through one pipeline write distinct output buffers, and both readbacks match. Stress fixture: 20/31 clusters visible, 11 rejected. Actual demo pixel captures show 847 unique sampled colors on D3D12 and 935 on Vulkan. Existing native suites additionally prove D3D12/Vulkan GPU timestamps, heap aliasing, three-slot fence-safe allocator behavior, and invalid-future fence rejection. Fresh headless Chrome pixel checks pass on WebGL2, WebGL1, and WebGPU after rebuilding all three WASM targets.
+This is meaningful engine technology, but **Black-Mesh is not complete**. The renderer does not own continuous-LOD selection, GPU visible-frontier compaction is absent, and streaming/residency, visibility-buffer rasterization/material resolve, general production attributes/materials, and the 10-million-triangle acceptance scene remain unfinished.
 
-| Backend | Automated evidence | Visual/user status |
+## 2. Fresh verification snapshot
+
+**Reference machine:** Windows, NVIDIA GeForce RTX 4060 Laptop GPU. Native integration tests also enumerate Intel integrated graphics for selected APIs.
+
+| Check | Debug | Release |
+|---|---:|---:|
+| Build | Passed | Passed |
+| CTest registered | 37 | 37 |
+| Enabled tests | 36 | 36 |
+| Passed | **36** | **36** |
+| Failed | 0 | 0 |
+| Disabled | 1 | 1 |
+| Total test run | 10.68 s | 6.65 s |
+
+The disabled test is rhi_vulkan_igpu. Its disabled state is deliberate and must not be reported as a pass. The RTX 4060 Vulkan and D3D12 RHI tests pass, as do the D3D12/Vulkan renderer GPU-culling integration tests.
+
+The suite covers geometry validation, math/camera, mesh/scene ownership, BSX assets, Black-Mesh cluster building, simplification, geometric error, parent representations, whole-mesh LOD, transitions, recursive spatial LOD, spatial LOD, LOD selection, hierarchy and CPU culling, Frame Graph, frame arena, renderer scenes, D3D11/Vulkan/OpenGL scene paths, D3D12/Vulkan GPU culling, retirement, diagnostics, RHI capabilities, native RHI tests, and selected integrated-GPU tests.
+
+### Build warnings retained honestly
+
+Both configurations complete successfully, but this is not a warning-free build. Observed warnings include:
+- C4996: getenv in tools/benchmark/bench.cpp and _wgetenv in apps/engine/main.cpp.
+- D3D9 warnings: unused stageTarget and depth parameters (C4100), plus size_t to uint32_t conversion (C4267) in the Release build.
+
+These warnings did not fail the builds. They remain cleanup work and are not silently described as fixed.
+
+## 3. Engine and backend implementation
+
+### Engine foundation
+
+- C++23 / CMake project with native Windows build and browser/WASM targets.
+- Core scene/mesh validation, camera/math, BSX asset tests, generation-checked RHI/scene handles, transform-only scene refresh, and deferred resource retirement on verified native paths.
+- Renderer mesh resources use DeviceLocal buffers on D3D12 and Vulkan; other backends retain HostVisible paths where they do not implement the same residency contract.
+- Process diagnostics expose memory and platform counters where available. GPU utilization/VRAM counters are distinct from GPU timestamp duration.
+
+### Backend inventory
+
+| Backend family | Implementation exists | Current scope / caveat |
 |---|---|---|
-| Direct3D 12 | Native 30-frame suite, pixel assertions, plus GPU compute/indirect/oracle stress test | Native demo and 66-object GPU scene pixel-captured on RTX 4060 |
-| Direct3D 11 | Native 30-frame suite and pixel assertions | Director demo pass remains open |
-| Direct3D 9 | Native 30-frame suite and pixel assertions; Intel UHD noted in earlier evidence | Director demo pass remains open |
-| Vulkan | Native 30-frame suite, pixel assertions, plus GPU compute/indirect/oracle stress test on RTX 4060 | Native demo and 66-object GPU scene pixel-captured; long benchmark process has intermittently crashed |
-| OpenGL | Native suite and pixel assertions | User-verified in earlier handoff |
-| WebGL 2.0 | Fresh headless Chrome pixel pass (pixel 113,111,243; GL error 0) | Runtime verified; Director demo pass recorded earlier |
-| WebGL 1.0 | Fresh headless Chrome pixel pass (pixel 113,111,243; GL error 0) | Runtime verified; Director visual pass remains open |
-| WebGPU | Fresh headless Chrome pixel pass (pixel 110,112,243; device errors 0; 31 frames) | Runtime verified; Director demo pass recorded earlier |
-| OpenGL ES | No backend implementation; Android/device verification pending | Open |
+| Direct3D 12 | Yes | Founding native renderer; complete current compute/storage/indirect path |
+| Direct3D 11 | Yes | Reduced/fallback renderer path; selected feature-level tiers |
+| Direct3D 9 | Yes | Minimal reduced path with documented index/feature limits |
+| Vulkan | Yes | Native Vulkan 1.3 path; complete current compute/storage/indirect path |
+| OpenGL | Yes | Native WGL/driver-compiled GLSL path |
+| WebGL 2 / WebGL 1 | Yes | Browser/WASM paths with reduced features |
+| WebGPU | Yes | Browser/WASM first-party C/JS bridge |
+| OpenGL ES | **No** | Planned family; implementation and Android/EGL hardware validation remain open |
+| Metal | No | Dropped by project directive |
 
-## Performance status and limits
+The existence of a backend does not mean it implements every RHI feature or has been verified on every version/device. D3D12/Vulkan are the only current implementations of the compute/storage/indirect path. The browser and legacy backends honestly refuse unsupported operations rather than silently emulating them.
 
-- **Release paired 20k direct-vs-graph A/B (2026-11-15, final run):** three alternating pairs/backend, 120 warmup + exactly 600 measured frames/run, 1280×720, VSync off, 20,000 shared-static instances. GPU samples are bounded by warmup-end and measured-end submission serials; two drain frames collect the final in-flight slots; each run asserts exactly 600 unique GPU samples. D3D12 average run-level p50: CPU direct 0.6063 ms vs graph 0.5883 ms (-3.0%); GPU direct 0.1163 ms vs graph 0.1250 ms (+7.5%). Vulkan: CPU direct 0.6640 ms vs graph 0.6457 ms (-2.8%); GPU direct 0.2780 ms vs graph 0.2867 ms (+3.1%). CPU differences are within run-to-run noise; graph GPU time is slower in this workload. No speedup claim. Raw logs: docs/benchmarks/2026-11-15-final-paired-d3d12.jsonl and ...-vulkan.jsonl.
-- **Transient memory observation:** graph mode allocates 11,796,480 bytes across three native heap-backed frame slots. DXGI process VRAM averages 20.8 MiB D3D12 direct/graph and 20.4 MiB Vulkan direct/graph. The sample precision shows no measurable VRAM delta; no memory-saving claim is made. Physical aliasing correctness is proven separately with two graph resources sharing one native allocation, but the production renderer graph currently contains only one transient color target.
-- **Native GPU timing:** D3D12 uses query heaps + ResolveQueryData/readback; Vulkan uses timestamp query pools and timestampPeriod conversion. Results are harvested only after their submission fences complete. Hardware tests verified nonzero completed measurements (18.432 µs D3D12 and 23.040 µs Vulkan for the alias-render test). These are GPU elapsed times, not utilization or whole-app frame time.
-- **Black-Mesh formal Spike C GPU culling + indexed-indirect (2026-11-16):** the D3D12/Vulkan renderer now propagates hierarchy visibility top-down, one dispatch per depth, then writes and executes fixed-slot indexed-indirect commands. CPU flat/hierarchy visible sets must agree exactly; GPU readback enforces no false negatives while permitting conservative extra GPU-visible clusters under the wider float32 margin. Tests cover repeated frames, transform rebuilds, frustum-edge/near-plane camera cases, and presented pixels. Release measurements on the RTX 4060 Laptop GPU (45 samples/fanout/backend, 5 warmups/run) show fanout 2→16 GPU-compute p50 32.768→12.288 µs on D3D12 and 35.968→15.808 µs on Vulkan; whole-command-list GPU p50 76.800→57.344 µs and 89.664→69.888 µs. The indirect-draw interval remains ~21–22 µs. This is absolute cost/fanout sensitivity, not a culling speedup: no direct/no-culling baseline or VRAM delta was measured. Latest full Debug/Release CTest: 36/36 enabled pass (37 registered; one documented Intel Vulkan-iGPU test remains disabled). HZB remains design-only because the compute RHI has no sampled-texture binding; the forward-Z/max-reduction contract is recorded in the Spike C report.
-- The formal benchmark in tools/benchmark/bench.cpp reports CPU wall time, total update-plus-render time, native GPU timestamp p50/p95/p99 when supported, process CPU/RAM, DXGI process VRAM, and renderer counters. It supports static, transform mutation, unique-mesh, and structural churn/replacement workloads. GPU hardware utilization counters may still be unavailable; no GPU utilization is inferred from timestamp duration.
-- **4.5 redundant consecutive VB/IB bind skip:** merged with mixed evidence at a 20k shared-mesh workload; Vulkan looked better, while D3D12’s change was near measured noise. The workload is a best case for repeated binds.
-- **4.8 transform-only scene fast path:** D3D12 20k transform-mutation median p50 moved from 4.309 ms to 1.740 ms (~59.6% lower); post-change static median was 1.650 ms. RAM stayed in the same broad range, process CPU averaged about 1.05 cores, and GPU counters were unavailable. Vulkan 5k cross-check showed only ~3% mutation overhead (within noise); a later Vulkan benchmark run crashed, so no strong Vulkan performance claim is made.
-- **4.9 owner-keyed structural reconciliation:** isolated D3D12 A/B at 3k unique-mesh add/remove churn moved median p50 from 3.175 ms to 1.633 ms (~48.6% lower). Shared-mesh churn was near noise. A 2026-11-14 re-run on the merged tree measured 2.425 ms median — higher than the recorded 1.633; discrepancy flagged for re-verification. No GPU-time claim; see the ledger and `docs/benchmarks/README.md` (raw after-side rows for 4.8/4.9 are now appended; 4.8 re-measured at 1.650 ms, consistent).
-- **Previously measured Wave 1–3 optimization results (2026-11-14, historical benchmark rows):**
-  - **SoA `Scene` + $O(\text{dirty})$ transform refresh (`4.15`, `4.16`) + `FrameArena` (`4.6a`) + Auto-Instancing + Persistent Mapped Ring (`4.13`):** 20,000 cubes now render in **1 instanced draw call** with in-place 64-byte `UpdateBuffer` patching for dirty transforms. D3D12 20k `shared-static` p50 dropped **1.650 → 0.657 ms** (~1,521 FPS CPU ceiling) and 20k `transform-mutation` dropped **4.309 → 0.655 ms** (−84.8%, ~1,527 FPS, 0.39 CPU cores, **20.8 MiB VRAM**); Vulkan 20k `transform-mutation` dropped to **0.643 ms** (~1,556 FPS) while reducing steady-state process RAM from **1,122 MiB → 395 MiB** (−727 MiB).
-  - **Sub-100 ms Cold Boot Prep (`4.10`), Disk PSO Cache (`4.11`), Memory-Mapped `.bsx` (`4.12`), DXGI VRAM Budget Listener (`4.6b`), and Automated Telemetry (`4.7`):** Release `black_engine.exe` links with `/GL /LTCG /OPT:REF /OPT:ICF` and `/DELAYLOAD` (**0.28 MiB** binary); `ID3D12PipelineLibrary` and `VkPipelineCache` persist under `%LOCALAPPDATA%\BlackEngine\pso_cache\`; `MappedBsxAsset` (`engine/bsx_asset.{h,cpp}`) memory-maps zero-parse `.bsx` binaries (`bsx_asset` CTest passing, **22/22 enabled CTest green**); `DxgiVramWatcher` tracks `IDXGIAdapter3` budget & pressure warnings live.
-- **Current Wave 1 RHI/renderer hardening (working tree, 2026-11-14):** stable chunked `FrameArena`; explicit per-backend buffer-update, instance-stream, and completion-wait contracts; three-slot instance ring with per-slot dirty masks and fence-gated reuse; CPU-side renderer counters. D3D12/Vulkan tests verify one changed entity updates exactly 64 bytes after warm-up. Five-run 20k benchmarks per backend/workload are recorded in `docs/benchmarks/2026-11-14-wave1-review.jsonl`; current medians are mixed against single historical Wave 3 rows, with no new speedup claimed. Emscripten 7.0.0 WebGL2/WebGL1/WebGPU builds and fresh headless Chrome pixel runtime checks all pass. GPU execution time remains unmeasured; see `docs/benchmarks/README.md` for exact p50 ranges and comparison caveats.
-- Hardware tested for the historical figures is primarily the RTX 4060 Laptop GPU; some Intel UHD functional tests are recorded. GTX 1650, AMD, Linux Vulkan, and broad device coverage remain unverified. RTX 4060 D3D12/Vulkan GPU timestamps are implemented and measured; see the paired A/B below.
+## 4. RHI and Frame Graph
 
-## Remaining major work
+### RHI v2.2
 
-- **Black-Mesh — complete Nanite-equivalent virtualized geometry system:** the A/B/C foundation, level-synchronous top-down hierarchy visibility, and fixed-count GPU indirect path are verified milestones only. The D3D12/Vulkan renderer packs nodes root-to-leaf, dispatches once per depth, propagates parent visibility, then culls leaves into fixed-slot indexed-indirect commands. CPU flat and hierarchy visible sets must agree exactly; GPU command readback enforces no false negatives and permits conservative extra GPU-visible clusters under the wider float32 margin. Integration tests cover repeated frames, transform rebuilds, and presented pixels. Every node in each depth is still dispatched, so compacted visible-frontier scheduling and GPU visible-ID/count-buffer indirect remain open. The full system also still requires visibility-buffer rasterization/material resolve, depth-pyramid occlusion, continuous LOD/simplification, shared-child DAG deduplication, multi-material/multi-mesh metadata, FrameGraph buffer resources, virtualized residency/streaming, production asset integration/tooling, and end-to-end GPU/VRAM/performance proof. The ≥10M-triangle no-manual-LOD demo remains a minimum Phase 1 exit gate, not the ultimate scope. See the [Black-Mesh vision and completion contract](../research/BLACK_MESH_VISION.md), [GPU implementation spike](../research/black-mesh-spike-d-gpu-driven-culling.md), [CPU reference](../research/black-mesh-spike-c-culling.md), and [RHI compute proposal](../research/black-mesh-rhi-compute-contract-proposal.md).
-- **Black-Mesh CPU LOD foundation (2026-11-15/16):** first-party endpoint-collapse QEM simplification, conservative CPU mesh-to-mesh geometric-error bounds, parent representations, recursive whole-mesh LOD, projected-error/hysteresis selection, topology-aware spatial parent groups, and a recursive spatial LOD hierarchy are implemented as bounded offline libraries/tests. The simplifier uses deterministic area-weighted quadrics, default open-boundary locking, manifold link/vertex checks, local flip and duplicate-face rejection, one-ring-disjoint collapse batches, and original-source triangle ancestry propagation through removed-face collapses. The evaluator uses bidirectional point-to-triangle queries plus a subdivision covering-radius allowance; brute-force work is capped for small groups. The recursive spatial builder creates independent parent groups, welds matching position seams into global level meshes (rejecting incompatible vertex colors), re-clusters, carries original-source ancestry, and accumulates conservative mesh-space error. Fixture: 256 → 144 → 86 triangles; 8 groups then one root group; cumulative upper bound 2.90139 mesh-space units. Its default one-triangle leaf clusters are correctness-first because the current Morton cluster builder can emit disconnected clusters; connected-component-aware clustering is needed before scale-up. The earlier whole-mesh chain fixture remains 128 → 64 → 32 triangles with 1.00018 mesh-space cumulative bound. The selector still accepts caller-supplied conservative world-space error and is not wired to the hierarchy or renderer; mesh-space bounds require conservative object-transform conversion. A 1,152-triangle planar grid reduces to 576 triangles (50%) at p50 21.80 ms / p95 23.62 ms over seven measured runs. Curved 128→64 fixture: conservative bound 0.523538 mesh units; sampled maximum 0.200789. Parent-group fixture: 128→64 triangles with 0.465322 mesh-unit conservative bound. A narrow CPU seam-stitching primitive now handles straight collinear coarse/fine boundaries and passes synthetic T-junction tests; integration with hierarchy neighbors, curved/non-coplanar boundaries, morphing, full attribute/material support, scalable connected clustering, camera-driven selection, renderer integration, GPU traversal, streaming, and production-scale proof remain open. Full Debug and Release builds pass; latest full CTest has 37 registered / 36 enabled, with all 36 enabled tests passing and the documented Intel Vulkan-iGPU test disabled. See [LOD research](../research/20-black-mesh-continuous-lod.md) and [latest mixed-LOD transition handoff](HANDOFF-2026-11-16-black-mesh-lod-transitions.md).
+The RHI contract is v2.2, dated 2026-11-16. D3D12 and Vulkan implement:
+- compute pipelines with declared storage-buffer bindings;
+- direct dispatch and GPU-generated indirect dispatch;
+- explicit whole-buffer state transitions;
+- GPU buffer copies and fence-checked readback;
+- fixed-count indexed-indirect drawing;
+- fence-aware resource lifetime, and native timestamps on the two modern native paths.
 
-See [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md) for the live optimization ledger. Remaining work includes:
-- **Backend & RHI completion:** OpenGL ES, remaining Director demo passes (D3D11, D3D9, WebGL 1.0), and broader hardware verification (GTX 1650, AMD, Linux Vulkan). Vulkan sync, physical transient aliasing, and GPU timestamps are implemented and verified on the RTX 4060.
-- **Sub-100 ms cold boot & zero-parse pipeline (`4.10`–`4.12`):** zero static C++ constructors before `main()`, `/LTCG /OPT:REF /OPT:ICF`, `/DELAYLOAD` RHI backends overlapped with Win32 `HWND` creation, disk-serialized binary PSO cache (`ID3D12PipelineLibrary` / `VkPipelineCache`), and memory-mapped `.bsx` structs (`MapViewOfFile` + `PrefetchVirtualMemory`).
-- **CPU/GPU draw & scene scaling (4.13–4.16, 4.2–4.4):** auto-instancing is implemented; Black-Mesh fixed-count ExecuteIndirect / vkCmdDrawIndexedIndirect is implemented on D3D12/Vulkan. Generic multi-mesh indirect batching, GPU visible-ID compaction/count buffers, Tier 5 bindless descriptor indexing, SoA Scene storage without per-frame shared_ptr ref-counting, dirty-bitset O(dirty) transform refresh, sampled post-process passes, render-pass merging, command reuse, and async DMA copy queues (4.3a) remain open. The generic compiled-pass executor and physical heap aliasing are implemented; production multi-resource post-process usage remains open.
-- **4 GB VRAM & bandwidth survival (4.2a, 4.6a–4.6b, 4.17–4.18):** use the verified physical alias allocator in a production multi-resource graph to measure actual memory savings; VirtualAlloc reserve/commit pools + per-frame linear bump arena, DXGI budget listener, packed 16-bit/10-10-10-2 vertex formats, and Early-Z front-to-back sorting.
-- **Crown systems & tooling:** complete Black-Mesh virtualized geometry system (see its [vision and completion contract](../research/BLACK_MESH_VISION.md)); Black-Horizon GI; reproducible cold-start/build metrics (`4.7`); and the future MCP editor-control surface. Black-Mesh and Black-Horizon are strategic crown goals, not shipped production systems yet.
+The indirect-dispatch follow-up hardened both backends to reject missing/consumed compute-pipeline binding snapshots. Vulkan binds its per-dispatch descriptor-set snapshot immediately before direct or indirect dispatch. Its descriptor ring is fence-recycled and bounded; exhaustion fails with a diagnostic.
 
-## Project-wide requirement
+Vulkan shader ingestion is intentionally narrower than D3D12: it currently matches registered canonical GLSL source to build-time SPIR-V modules. General arbitrary runtime compute-shader compilation/registration is not yet implemented. Tests must assert shader and pipeline creation before recording commands, and must use a canonical module or extend the build-time module registry.
 
-Future editor capabilities must be controllable and inspectable through MCP; the server is a roadmap task, not implemented. Article Zero remains: no third-party runtime code—platform APIs only. See [`MASTER_PLAN.md`](MASTER_PLAN.md) and [`RHI_CONTRACT.md`](RHI_CONTRACT.md).
+### Frame Graph v0.3
 
+Frame Graph v0.3 is a **texture-only** graph compiler/executor. It supports pass dependency inference, stable topological order, read-before-write/cycle validation, abstract texture transitions, lifetimes, alias-slot planning, native offscreen render targets, physical placed texture resources, and fence-aware transient slots. The current D3D12/Vulkan renderer path is a scene pass followed by an offscreen copy-composite pass.
 
-## Mixed-LOD spatial neighbor graph milestone (2026-11-16)
+Compute/storage/indirect dispatch currently lives in the RHI, not in Frame Graph. The graph still does not declare buffer resources or buffer hazards, schedule compute passes, merge render passes, expose generic user pass callbacks, or orchestrate async queues. The current renderer graph has one transient color target; its three-slot pool totals 11,796,480 bytes at 1280×720 RGBA8. Physical aliasing is proven by separate two-image tests, but no production-renderer VRAM reduction is claimed.
 
-BuildSpatialLodNeighborGraph now maps every input triangle through exact child-cluster ownership to one spatial parent group, builds source-edge incidence, and emits deterministic group-neighbor pairs with source vertex IDs for their shared edges. It fails closed on malformed ranges, duplicate or missing ownership, invalid group IDs, and non-manifold edges; output publication is transactional.
+## 5. Black-Mesh: implemented foundations
 
-The spatial-LOD test now builds real parent groups from the grid fixture, discovers adjacent groups through the new graph, extracts one neighbor at source resolution, and stitches it against the generated simplified parent. It verifies the seam count against the graph, zero remaining T-junctions, reverse argument order, and transactional rejection of duplicate child ownership. Focused black_mesh_spatial_lod passed in Debug and Release with serialized target builds.
+### Spike A — lossless cluster builder
 
-This is not yet a persistent cross-level hierarchy graph or runtime LOD selector. Curved/non-coplanar seams, multi-patch temporal transitions, production attributes, connected scalable leaves, renderer/GPU integration, streaming, and the 10M-triangle product gate remain open. Latest focused handoff: [HANDOFF-2026-11-16-black-mesh-spatial-lod-neighbors.md](HANDOFF-2026-11-16-black-mesh-spatial-lod-neighbors.md).
+- Deterministic source/Morton cluster construction.
+- Default cluster target 64 triangles, capped at 126 for local 16-bit index representation.
+- Cluster-local uint16 indices, conservative bounds, and zero geometric error because the base representation is lossless.
+- A deterministic edge-connected cluster builder also exists and is used for recursively merged LOD levels. Base source ingestion remains Morton-based; connected-cluster tail balancing/compactness is not yet robust enough to replace it for arbitrary production meshes.
 
+### Spike B — CPU hierarchy
 
-## Connected cluster construction milestone (2026-11-16)
+- A deterministic bottom-up tree-shaped hierarchy over immutable Spike-A leaves.
+- Exact union AABBs and conservative outward-rounded spheres.
+- geometricError is the maximum inherited child error; for lossless base leaves this is zero.
+- maxChildSphereReach is a separate spatial reach measure, not a simplification error.
+- This is not a shared-child DAG, not a proxy-geometry hierarchy, and not an LOD hierarchy.
+- The 2026-11-16 audit made failed-build publication transactional and recorded a Release fanout benchmark with 45 measured observations per fanout and logical/reserved-memory accounting.
 
-A deterministic topology-aware BuildConnectedClusters builder now constructs bounded, lossless edge-connected clusters, rejects non-manifold source edges, and publishes output transactionally. It preserves the existing cluster payload contract: local uint16 indices, conservative AABB/sphere, max-edge metric, and zero lossless geometric error.
+### Formal Spike C — GPU hierarchy culling and fixed-count indirect draw
 
-The recursive spatial LOD builder now uses connected clustering for every recursively merged level, preventing disconnected Morton clusters from poisoning later spatial-parent generation. The 256-triangle fixture remains 256 ? 144 ? 86, with 8 spatial parent groups then one root group and a 2.90139 mesh-unit cumulative conservative error bound. Debug and Release focused suites (clusters, recursive spatial LOD, spatial neighbor/stitch test) pass 3/3 each.
+The implementation packs hierarchy nodes root-to-leaf. D3D12/Vulkan execute one visibility dispatch per hierarchy depth, followed by leaf culling. The leaf stage writes one fixed indirect command slot per cluster; rejected clusters receive zero index/instance counts; the renderer issues one indexed-indirect draw.
 
-This is a hybrid, not a completed ingestion solution: the base/source mesh still uses the Morton builder. Experiments with connected base clusters exposed skinny/tiny partitions that the current boundary-preserving QEM simplifier cannot reduce. Those cases remain fail-closed. Tail-cluster rebalancing, compactness-aware group growth, arbitrary production assets, and large-mesh scaling remain open. Latest handoff: [connected cluster construction](HANDOFF-2026-11-16-black-mesh-connected-clusters.md).
+Correctness evidence:
+- CPU flat and hierarchy visible sets agree exactly.
+- GPU readback enforces one-sided no-false-negative behavior; conservative extra visibility is allowed.
+- Tests cover repeat frames, transform rebuilds, stress fixtures and presented pixels.
+- Debug/Release GPU integration tests pass on D3D12 and Vulkan on the RTX 4060.
+- GPU-generated indirect-dispatch dimensions are exercised in the RHI test using a canonical Black-Mesh compute shader and a two-pass GPU write → indirect consume path.
 
+The implementation is **level-synchronous**, not a compacted visible frontier: it still dispatches every node in each depth, including descendants whose parent was rejected. It has no visible-ID compaction/count buffer, no indirect count-buffer submission, and no HZB occlusion. The formal name is Spike C. The detailed GPU report keeps its historical filename black-mesh-spike-d-gpu-driven-culling.md; “Spike D” in that filename means the earlier working label, not a separate current milestone.
 
-## Recursive spatial parent/child group links (2026-11-16)
+### CPU continuous and spatial LOD foundation
 
-BuildRecursiveSpatialLodGroupLinks now constructs explicit links between spatial parent groups at adjacent recursive levels. It derives each group's coverage from the union of parentTriangleSourceIds (the original-source ancestry sets), validates exact one-time source-triangle partitioning at every level, and requires each fine group to be wholly contained by exactly one next-level parent. Split/non-nested regions and invalid coverage fail closed; output is transactional. The implementation uses two per-triangle owner arrays at a time and one pass per adjacent-level mapping.
+Implemented and tested components include:
+- deterministic endpoint-collapse QEM simplification over the current position+color mesh representation;
+- conservative symmetric mesh-to-mesh Hausdorff upper-bound estimation with bounded work;
+- parent representation generation and original-triangle ancestry;
+- whole-mesh LOD-chain construction and cumulative error accounting;
+- connected spatial parent grouping and recursively merged/welded spatial LOD levels;
+- source-topology triangle neighbors and cross-level parent/child region links;
+- projected-error selection with hysteresis and 2:1 neighbor-level balancing;
+- T-junction detection and symmetric splitting of straight/collinear seams, with transactional stitching/merge.
 
-The 256 ? 144 ? 86 fixture produces eight fine groups linked to one coarse root. A deliberately corrupted hierarchy that splits one fine group's ancestry across two coarse parents is rejected. Debug and Release recursive-spatial-LOD tests pass. This is a hierarchy contract, not yet camera-driven selection, neighbor balancing, seam application to the selected frontier, or GPU submission. Latest handoff: [recursive spatial group links](HANDOFF-2026-11-16-black-mesh-recursive-group-links.md).
+Two useful synthetic fixtures:
+- Whole-mesh chain: 128 → 64 → 32 triangles; cumulative conservative error 1.00018 mesh units.
+- Recursive spatial fixture: 256 → 144 → 86 triangles; 8 LOD-1 groups → 1 root group; cumulative conservative error 2.90139 source-mesh units; original source-triangle ancestry is retained.
 
+These are bounded synthetic CPU fixtures, not production asset results. QEM cost is not a geometric-error bound. The separate conservative error evaluator supplies the bound. The seam stitcher currently handles straight/collinear edge cases; curved/non-coplanar boundaries, multi-patch corners, and general attribute/material seams remain open.
 
-## CPU mixed-LOD frontier milestone (2026-11-16)
+The selected CPU frontier can be merged into renderer-ingestible MeshData and has been exercised through the D3D12 GPU culling/indirect path. Renderer-owned runtime LOD selection is not implemented, and the CPU frontier path has not been verified through Vulkan rendering.
 
-The recursive spatial hierarchy now stores exact source-triangle edge adjacency and exposes a CPU reference selector over validated parent/child group links. The selector computes group-path accumulated conservative error, applies projected-error hysteresis from per-group view parameters, and returns a frontier whose ancestry covers every original triangle exactly once.
+## 6. Measurements — interpretation limits
 
-It also enforces a 2:1 neighbor-level bound by refining coarse selected groups when adjacent regions differ by more than one LOD. The result reports mixed-level seams; StitchRecursiveSpatialLodFrontier applies the boundary stitcher to all reported pairs and publishes the full mesh array transactionally. MergeRecursiveSpatialLodFrontierMeshes then creates one indexed scene mesh; that payload passes BuildClusters and BuildClusterHierarchy. The synthetic three-level test forces a coarse LOD3 region to LOD2 next to an LOD1 region, reports one shared source edge, and removes its T-junction (1 ? 0). The generated 256 ? 144 ? 86 hierarchy also verifies high-error refinement to eight LOD1 groups and low-error coarsening to the LOD2 root.
+### GPU hierarchy fanout (RTX 4060 Laptop; Release capture)
 
-Focused cluster, recursive spatial LOD, and spatial neighbor/stitch tests pass 3/3 in Debug and 3/3 in Release. This is still a CPU-selected vertical slice: source-triangle coverage/balance scans are not a production per-frame 10M-triangle traversal, and the renderer does not yet perform the hierarchy selection itself. The selected result is, however, rendered by the existing D3D12 GPU culling/indirect-draw path. See [CPU frontier handoff](HANDOFF-2026-11-16-black-mesh-cpu-frontier.md).
+| Fanout | D3D12 compute p50 | D3D12 GPU-frame p50 | Vulkan compute p50 | Vulkan GPU-frame p50 |
+|---:|---:|---:|---:|---:|
+| 2 | 32.768 µs | 76.800 µs | 35.968 µs | 89.664 µs |
+| 4 | 20.480 µs | 65.536 µs | 22.880 µs | 76.512 µs |
+| 8 | 15.360 µs | 59.392 µs | 18.368 µs | 75.872 µs |
+| 16 | 12.288 µs | 57.344 µs | 15.808 µs | 69.888 µs |
 
+These figures measure absolute intervals in the captured workload. Fanout 2→16 reduces measured compute interval by 62.5% on D3D12 and 56.1% on Vulkan, and reduces the measured GPU frame interval by 25.3% and 22.1%, respectively. This is a fanout sensitivity result—not a culling speedup. There is no comparable no-culling/direct-draw baseline, no production 10M-triangle run, and no measured VRAM reduction.
 
-## 2026-11-16 handoff checkpoint — Gemini continuation
+The GPU fixture contains 131,072 triangles / 2,048 clusters, with 240 visible and 1,808 rejected. It is a workload/correctness fixture, not an engine-scale performance proof.
 
-The consolidated continuation brief is `HANDOFF-2026-11-16-GEMINI-CONTINUATION.md`. It records the verified GPU Spike C path, CPU mixed-LOD frontier, exact remaining engineering gates, current limitations, test evidence, and preservation rules.
+### Spike B hierarchy benchmark
 
-Final handoff-session verification: full Debug CTest **36/36 enabled passed** (37 registered; `rhi_vulkan_igpu` disabled), and full Release CTest **36/36 enabled passed** with the same disabled test. Logs are `build/black-mesh-resume-debug-ctest.log` and `build/black-mesh-resume-release-ctest.log`. `git diff --check` passed. The active terminal session list was empty after work completed. This does not replace the need for Gemini to inspect the complete dirty worktree and rerun builds if it changes source.
+The Release audit recorded 45 measured observations per fanout. CPU build p50 values were approximately 0.5318 ms (fanout 4), 0.5152 ms (fanout 8), and 0.5207 ms (fanout 16). Logical metadata was 65,616 / 37,536 / 26,304 bytes respectively. No strong CPU optimum emerged; fanout 4 remains the conservative default rather than a proven performance winner.
+
+### Frame Graph paired benchmark
+
+The 20k shared-static paired Release campaign reported CPU p50 around 3% lower in graph mode (within run-to-run noise) while GPU p50 was 7.5% higher on D3D12 and 3.1% higher on Vulkan. The graph used 11,796,480 bytes across the three transient slots. No frame-time improvement or VRAM saving is claimed.
+
+Raw captures and their provenance remain in benchmarks/README.md. The archived monolithic backend ledger is retained under archive/ledgers/.
+
+## 7. Known blockers and non-claims
+
+- No production asset import/clusterization pipeline or .bsx Black-Mesh payload contract.
+- No renderer-owned camera/view-dependent LOD/frontier selector or production scene integration.
+- No robust curved/non-planar/multi-patch LOD transitions.
+- No verified preservation of normals, tangents, UVs, materials, skinning, or deformation through the simplification/transition pipeline.
+- No GPU visible-frontier compaction, count-buffer indirect, HZB/occlusion path, or general compute graph.
+- No visibility-buffer rasterization, deferred material resolve, or general multi-material/multi-mesh submission.
+- No virtualized geometry page residency, streaming, or complete VRAM budget policy.
+- No measured 10M-triangle Black-Mesh acceptance demo.
+- No Nanite parity, Nanite replacement completeness, speedup, VRAM saving, or production-readiness claim.
+- OpenGL ES remains unimplemented; older backend/version coverage remains uneven.
+- Vulkan general shader ingestion beyond canonical build-time SPIR-V modules remains open.
+
+## 8. Working tree and continuation
+
+- Baseline commit: 157c6af.
+- The present reconciliation includes source/test changes for indirect-dispatch state validation and the GPU-generated-dispatch regression test, plus documentation restructuring.
+- No Git remote is configured on this checkout, so no push can be performed from this repository.
+- The single continuation checkpoint is NEXT.md; do not use archived handoffs as active instructions.

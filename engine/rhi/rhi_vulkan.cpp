@@ -1472,12 +1472,30 @@ public:
     bool DispatchIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset) override {
         if (!ValidCommandList(handle) || renderingActive_ || !vkCmdDispatchIndirect_)
             return FailText("DispatchIndirect: invalid command list, active rendering, or unavailable entry point");
+        ComputePipelineEntry* pipeline = computePipelines_.Get(activeComputePipeline_);
+        if (!pipeline || pipeline->descriptorDispatched[encoderSlot_])
+            return FailText("DispatchIndirect: bind a fresh compute pipeline before dispatch");
+        if (std::find(pipeline->bound[encoderSlot_].begin(), pipeline->bound[encoderSlot_].end(),
+                      std::uint8_t{0}) != pipeline->bound[encoderSlot_].end())
+            return FailText("DispatchIndirect: every declared storage binding must be populated");
+        const VkDescriptorSet set = pipeline->activeDescriptorSets[encoderSlot_];
+        if (set == VK_NULL_HANDLE)
+            return FailText("DispatchIndirect: BindComputePipeline must establish a descriptor snapshot");
         BufferEntry* entry = buffers_.Get(args);
         if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
             entry->state != BufferState::IndirectArgument || (offset & 3u) ||
-            offset > entry->sizeBytes || sizeof(DispatchIndirectArgs) > entry->sizeBytes - offset)
-            return FailText("DispatchIndirect: invalid indirect buffer/range/state");
+            offset > entry->sizeBytes || sizeof(DispatchIndirectArgs) > entry->sizeBytes - offset ||
+            ((entry->slabOffset + offset) & 3u))
+            return FailText("DispatchIndirect: invalid indirect buffer/range/state/alignment");
+
+        // BindComputePipeline allocates an immutable per-dispatch descriptor
+        // snapshot. Direct Dispatch binds that snapshot immediately before
+        // vkCmdDispatch; the indirect path must do the same or Vulkan sees an
+        // unbound descriptor set at execution (undefined behavior on drivers).
+        vkCmdBindDescriptorSets_(commandBuffers_[encoderSlot_], VK_PIPELINE_BIND_POINT_COMPUTE,
+                                 pipeline->layout, 0, 1, &set, 0, nullptr);
         vkCmdDispatchIndirect_(commandBuffers_[encoderSlot_], entry->buffer, entry->slabOffset + offset);
+        pipeline->descriptorDispatched[encoderSlot_] = true;
         return true;
     }
 

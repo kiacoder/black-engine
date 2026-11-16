@@ -1,5 +1,5 @@
 # 🗺️ BLACK ENGINE — GAP MAP
-> Historical research/roadmap synthesis, created 2026-11-07 from four research sweeps (`research/01`–`04`). It ranks hypotheses and falsifiable spike ideas; it is not the current implementation/status ledger. For current delivered features and verification, see [`CURRENT_STATUS.md`](CURRENT_STATUS.md); for active tasks see [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md). Do not interpret “unshipped” claims below as refreshed after this date.
+> Historical research/roadmap synthesis, created 2026-11-07 from four research sweeps (`research/01`–`04`). It ranks hypotheses and falsifiable spike ideas; it is not the current implementation/status ledger. For current delivered features and verification, see [`CURRENT_STATUS.md`](../../CURRENT_STATUS.md); for active tasks see [`BACKEND_OPEN_TASKS.md`](../../BACKEND_OPEN_TASKS.md). Do not interpret “unshipped” claims below as refreshed after this date.
 
 **Doctrine reminder (from brief 04):** research-demo numbers on RTX-class cards are NOT GTX 1650
 results. Every spike measures on the reference tier first. A 4GB card never offers a full 4GB

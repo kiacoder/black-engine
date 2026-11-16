@@ -26,7 +26,7 @@ A virtualized geometry renderer cannot simply select independent simplified mesh
 - Synthetic three-level balancing forces an LOD3 neighbor to LOD2, yields a balanced frontier, reports a mixed-level seam, and reduces T-junction count from 1 to 0.
 - Malformed ownership, non-nested links, invalid seam references, and failed operations are rejected transactionally.
 - Focused Debug and Release tests for clusters, recursive spatial LOD, spatial LOD, and D3D12 renderer GPU culling passed 4/4 in both configurations.
-- Full Debug and Release CTest runs in the final handoff session each passed 36/36 enabled tests (37 registered; Intel Vulkan-iGPU disabled).
+- Fresh full Debug and Release CTest runs each registered 37 tests: 36 enabled passed, zero failed, and one Intel Vulkan-iGPU test remained disabled.
 - The formal GPU Spike C path is hardware-verified on D3D12 and Vulkan: hierarchy compute visibility, leaf culling, fixed-slot indexed-indirect commands, explicit transitions, native indirect draw, readback validation against the CPU oracle, repeated-frame reuse, transform rebuild, and presented pixels.
 
 ## Limits — do not overclaim
@@ -51,9 +51,12 @@ A virtualized geometry renderer cannot simply select independent simplified mesh
 
 ## Related records
 
-- `docs/HANDOFF-2026-11-16-black-mesh-cpu-frontier.md`
-- `docs/HANDOFF-2026-11-16-black-mesh-spike-c.md`
-- `docs/HANDOFF-2026-11-16-GEMINI-CONTINUATION.md`
-- `research/BLACK_MESH_VISION.md`
-- `research/black-mesh-spike-c-culling.md`
-- `research/black-mesh-spike-d-gpu-driven-culling.md`
+- [Black-Mesh product vision](BLACK_MESH_VISION.md)
+- [Consolidated engineering findings](BLACK_MESH_FINDINGS.md)
+- [Spike A cluster builder](black-mesh-spike-a-cluster-builder.md)
+- [Spike B hierarchy](black-mesh-spike-b-cluster-hierarchy.md)
+- [Spike C CPU reference and culling audit](black-mesh-spike-c-culling.md)
+- [Spike C GPU implementation detail (historical Spike D filename)](black-mesh-spike-d-gpu-driven-culling.md)
+- [Current implementation status](../docs/CURRENT_STATUS.md)
+- [Active engineering backlog](../docs/BACKEND_OPEN_TASKS.md)
+- [Next continuation checkpoint](../docs/NEXT.md)

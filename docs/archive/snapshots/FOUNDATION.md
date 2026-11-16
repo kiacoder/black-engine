@@ -1,10 +1,10 @@
 # Black Engine — Foundation Contract
 
-> **Scope/date:** This is the Windows/D3D12 foundation contract, not a current inventory of all RHI backends. For current implementation and verification status, see [`CURRENT_STATUS.md`](CURRENT_STATUS.md) and [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md).
+> **Scope/date:** This is the Windows/D3D12 foundation contract, not a current inventory of all RHI backends. For current implementation and verification status, see [`CURRENT_STATUS.md`](../../CURRENT_STATUS.md) and [`BACKEND_OPEN_TASKS.md`](../../BACKEND_OPEN_TASKS.md).
 
 ## Scope
 
-This contract describes the native Windows foundation: a windowed Direct3D 12 demo renders indexed cube instances through the renderer/RHI, with scene-owned CPU mesh data and cached GPU buffers. It is a foundation prototype, not a general-purpose engine or editor. Current backend inventory and verification status live in [`CURRENT_STATUS.md`](CURRENT_STATUS.md); do not infer all-platform verification from this Windows-specific description.
+This contract describes the native Windows foundation: a windowed Direct3D 12 demo renders indexed cube instances through the renderer/RHI, with scene-owned CPU mesh data and cached GPU buffers. It is a foundation prototype, not a general-purpose engine or editor. Current backend inventory and verification status live in [`CURRENT_STATUS.md`](../../CURRENT_STATUS.md); do not infer all-platform verification from this Windows-specific description.
 
 The CPU scene validates add/update/remove operations and uses generation-checked handles. M moves the left cube; N adds/removes a third cube. Transform-only changes refresh cached transforms; structural and mesh changes reconcile GPU resources. GPU lifetime behavior is backend-specific and documented in the RHI/status ledger. `BlackMath` provides row-major matrices, row-vector multiplication, right-handed view space, and D3D [0,1] perspective depth. The free-fly camera uses aspect-correct projection and D32_FLOAT depth testing with LESS. W/A/S/D moves horizontally, Space/Control vertically, right mouse looks; T toggles look and L selects raw/cursor compatibility input. Device-specific touchpad behavior still needs testing.
 

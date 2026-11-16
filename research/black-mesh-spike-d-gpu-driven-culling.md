@@ -1,8 +1,8 @@
-﻿# Black-Mesh GPU Spike D — GPU hierarchy culling and indexed-indirect rendering
+# Black-Mesh GPU Spike D — GPU hierarchy culling and indexed-indirect rendering
 
 > **Product context:** This is one verified foundation milestone toward [Black-Mesh](BLACK_MESH_VISION.md), Black Engine's Nanite-equivalent virtualized geometry crown system. It is not the product definition or the completion of Black-Mesh. The full subsystem includes GPU-driven visibility, visibility-buffer rasterization/material resolve, continuous LOD, occlusion, virtualized streaming/residency, production asset integration, tools, and measured end-to-end performance.
 >
-> **Status supersession (2026-11-16):** the original per-leaf ancestor-chain implementation and Wave 10 investigation described in the historical sections below were superseded by the verified level-synchronous top-down hierarchy path. Release CPU/GPU timings and fanout sensitivity are now measured on the RTX 4060; no direct-baseline speedup or VRAM reduction is claimed. See [the formal Spike C handoff](../docs/HANDOFF-2026-11-16-black-mesh-spike-c.md) for current verification and raw logs.
+> **Status supersession (2026-11-16):** the original per-leaf ancestor-chain implementation and Wave 10 investigation described in the historical sections below were superseded by the verified level-synchronous top-down hierarchy path. Release CPU/GPU timings and fanout sensitivity are now measured on the RTX 4060; no direct-baseline speedup or VRAM reduction is claimed. See [the formal Spike C handoff](black-mesh-spike-c-culling.md) for current verification and raw logs.
 
 **Date:** 2026-11-15
 **Status:** Implemented and hardware-verified on D3D12 and Vulkan (RTX 4060 Laptop GPU); absolute GPU timing measured 2026-11-16.
@@ -175,4 +175,4 @@ The current `PerspectiveFovRH` maps near depth to 0 and far depth to 1; D3D12/Vu
 
 The first implementation should use a same-frame pyramid generated after an opaque depth prepass and before cluster culling. Previous-frame HZB remains out of scope until conservative reprojection and invalidation are proven; camera cuts, projection/FOV changes, viewport resize, depth-convention changes, invalid motion, and disocclusion uncertainty invalidate temporal history. Current RHI compute supports storage-buffer bindings but no sampled-image/texture bindings, and Frame Graph v0.3 is texture-only with no buffer hazards/lifetimes. HZB is therefore deliberately not implemented and has no correctness or performance claim.
 
-See [formal Spike C handoff](../docs/HANDOFF-2026-11-16-black-mesh-spike-c.md) for the full table, design contract, and remaining tasks.
+See [formal Spike C report](black-mesh-spike-c-culling.md) for the full table, design contract, and remaining tasks.

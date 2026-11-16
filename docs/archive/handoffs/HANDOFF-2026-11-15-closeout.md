@@ -1,6 +1,6 @@
 # BLACK ENGINE — HANDOFF 2026-11-15 — CLOSEOUT
 
-> Authoritative closeout for the November 15 Black-Mesh and RHI campaign. This supersedes the earlier Wave 10 RHI handoff wherever its status differs. Black-Mesh remains Black Engine's Nanite-equivalent virtualized-geometry crown system; the verified work below is a renderer foundation, not completion of the product vision. See [BLACK_MESH_VISION.md](../research/BLACK_MESH_VISION.md) for scope and exit gates.
+> Authoritative closeout for the November 15 Black-Mesh and RHI campaign. This supersedes the earlier Wave 10 RHI handoff wherever its status differs. Black-Mesh remains Black Engine's Nanite-equivalent virtualized-geometry crown system; the verified work below is a renderer foundation, not completion of the product vision. See [BLACK_MESH_VISION.md](../../../research/BLACK_MESH_VISION.md) for scope and exit gates.
 
 ## Repository and closeout
 

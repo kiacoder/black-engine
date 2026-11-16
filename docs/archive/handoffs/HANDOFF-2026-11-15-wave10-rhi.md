@@ -1,6 +1,6 @@
 # BLACK ENGINE — HANDOFF 2026-11-15 — WAVE 10 RHI MULTI-DISPATCH HARDENING
 
-> Historical initial Wave 10 RHI handoff. Its renderer and shader-ingestion status below is superseded by the [November 15 closeout](HANDOFF-2026-11-15-closeout.md), which records the verified level-synchronous top-down hierarchy path. Black-Mesh's product objective remains the complete Nanite-equivalent virtualized geometry crown system; the canonical scope and completion gates are in [`BLACK_MESH_VISION.md`](../research/BLACK_MESH_VISION.md).
+> Historical initial Wave 10 RHI handoff. Its renderer and shader-ingestion status below is superseded by the [November 15 closeout](HANDOFF-2026-11-15-closeout.md), which records the verified level-synchronous top-down hierarchy path. Black-Mesh's product objective remains the complete Nanite-equivalent virtualized geometry crown system; the canonical scope and completion gates are in [`BLACK_MESH_VISION.md`](../../../research/BLACK_MESH_VISION.md).
 
 ## Snapshot
 
@@ -67,4 +67,4 @@ The later closeout resolved the follow-on gaps recorded in this initial snapshot
 - D3D12 device-removal fence sentinel handling detects `UINT64_MAX`, reports the device-removed reason, and uses bounded polling instead of treating device loss as completion or waiting indefinitely.
 - Full Debug and Release builds pass; full Debug and Release CTest each pass 28/28 enabled tests. One Intel Vulkan-iGPU test remains disabled for its documented driver crash.
 
-The authoritative current state is [HANDOFF-2026-11-15-closeout.md](HANDOFF-2026-11-15-closeout.md), [CURRENT_STATUS.md](CURRENT_STATUS.md), and [BACKEND_OPEN_TASKS.md](BACKEND_OPEN_TASKS.md).
+The authoritative current state is [HANDOFF-2026-11-15-closeout.md](HANDOFF-2026-11-15-closeout.md), [CURRENT_STATUS.md](../../CURRENT_STATUS.md), and [BACKEND_OPEN_TASKS.md](../../BACKEND_OPEN_TASKS.md).

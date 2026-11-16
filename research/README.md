@@ -1,24 +1,64 @@
-# Black Engine research
+# Black Engine research library
 
-[**Black-Mesh vision and completion contract**](BLACK_MESH_VISION.md) is the canonical product definition: Black-Mesh is Black Engine's Nanite-equivalent virtualized geometry crown system. Individual spikes are milestones toward that integrated system, not substitutes for it. Each spike answers one measurable question and records its method, result, and verdict.
+**Last curated:** 2026-11-16
+**Purpose:** a research map, not a task backlog or session diary.
 
-- [Black-Mesh Spike A — deterministic cluster builder](black-mesh-spike-a-cluster-builder.md): lossless Morton/source-order cluster construction, bounds, local indices, CPU and payload-memory A/B.
-- [Black-Mesh Spike B — bottom-up cluster hierarchy](black-mesh-spike-b-cluster-hierarchy.md): deterministic tree-shaped DAG over immutable Spike-A leaves, exact AABB unions, outward-rounded spheres, separate child-reach and inherited-error semantics, transactional publication, and a 45-sample/fanout Release benchmark with logical plus capacity-reserved memory accounting.
-- [Black-Mesh Spike C — GPU cluster culling + indexed-indirect](black-mesh-spike-c-culling.md): exact CPU flat/hierarchy oracle agreement; one-sided GPU no-false-negative readback with conservative extra visibility allowed; D3D12/Vulkan dispatch and fixed-slot indirect; CPU/GPU fanout measurements, forward-Z HZB contract, and remaining buffer/occlusion gaps.
-- [Black-Mesh GPU implementation detail (working-handoff name: Spike D)](black-mesh-spike-d-gpu-driven-culling.md): RHI v2.1 ABI and D3D12/Vulkan implementation of level-synchronous top-down hierarchy visibility, leaf culling, fixed-slot indexed-indirect execution, one-sided GPU oracle/readback checks, repeated-frame/transform-rebuild coverage, and 2026-11-16 GPU timing/fanout results.
-- [Black-Mesh RHI compute + buffer-graph contract proposal](black-mesh-rhi-compute-contract-proposal.md): the compute/storage/fixed-indirect subset is implemented in RHI v2.1; level-synchronous top-down hierarchy visibility is verified on D3D12/Vulkan. GPU visible-frontier compaction/count-buffer and FrameGraph buffer resources remain deferred. Wave 10 closeout records shared D3D12/Vulkan binding semantics, Vulkan fence-recycled descriptor snapshots, separate generated SPIR-V modules for flat/hierarchy/leaf kernels, root-sentinel safety, device-loss fence handling, and remaining general shader-registry work.
-- [Competitor intelligence — Unreal, Unity, and Godot](19-competitor-cheat-codes-unity-godot-unreal.md): official-source research on Nanite adaptive traversal, RDG, Unity ECS/Burst/GPU Resident Drawer/RenderGraph, Godot renderer tiers/servers/MultiMesh, 2026 CuRast/visibility-buffer research, and a Black-native implementation campaign.
+Research establishes what is known, what is only hypothesized, and what Black Engine should test. Implementation truth belongs in docs/CURRENT_STATUS.md. Active engineering priority belongs in docs/BACKEND_OPEN_TASKS.md. Historical session reports are archived under docs/archive/handoffs/ and are not linked here as current guidance.
 
-- [Black-Mesh continuous LOD research](20-black-mesh-continuous-lod.md): QEM simplification, conservative geometric-error bounds, parent representations, recursive whole-mesh LOD chains, topology-aware spatial parent grouping, and the remaining multi-level transition gates.
-- [Black-Mesh spatial LOD handoff](../docs/HANDOFF-2026-11-16-black-mesh-spatial-lod.md): deterministic edge-adjacency partitioning, bounded parent groups, exact seam-edge validation, tests, and limitations.
-- [Black-Mesh recursive spatial LOD handoff](../docs/HANDOFF-2026-11-16-black-mesh-recursive-spatial-lod.md): global parent-mesh welding, multi-level hierarchy generation, original-triangle ancestry, cumulative error, verification, and remaining transition gates.
-- [Black-Mesh mixed-LOD transition handoff](../docs/HANDOFF-2026-11-16-black-mesh-lod-transitions.md): CPU T-junction detection, collinear seam splitting, symmetric boundary stitching, tests, and limitations.
-- [Formal Spike C GPU-culling handoff](../docs/HANDOFF-2026-11-16-black-mesh-spike-c.md): RTX 4060 D3D12/Vulkan measurements, CPU reference timings, HZB contract, verification, and open tasks.
+## Start here
 
-- [Black-Mesh spatial LOD neighbor-graph handoff](../docs/HANDOFF-2026-11-16-black-mesh-spatial-lod-neighbors.md): actual parent-group adjacency from source-edge ownership and a generated parent/source mixed-resolution seam test.
+1. [Black-Mesh product vision and completion contract](BLACK_MESH_VISION.md) — what the crown system must ultimately become and the gates that define completion.
+2. [Black-Mesh consolidated findings](BLACK_MESH_FINDINGS.md) — current architectural conclusions, algorithmic distinctions, measured observations and open questions.
+3. [Continuous LOD engineering record](20-black-mesh-continuous-lod.md) — simplification, error bounds, parent representations, spatial hierarchy and CPU frontier work.
+4. [Black-Mesh Spike A](black-mesh-spike-a-cluster-builder.md) — deterministic lossless cluster building.
+5. [Black-Mesh Spike B](black-mesh-spike-b-cluster-hierarchy.md) — conservative tree-shaped CPU cluster hierarchy.
+6. [Black-Mesh Spike C CPU reference](black-mesh-spike-c-culling.md) — flat/hierarchy CPU oracle and the GPU path audit.
+7. [Black-Mesh GPU implementation detail](black-mesh-spike-d-gpu-driven-culling.md) — D3D12/Vulkan hierarchy visibility, leaf culling, indirect draw and measurements. The filename retains the earlier working name “Spike D”; the formal milestone is Spike C.
+8. [RHI compute/buffer contract proposal](black-mesh-rhi-compute-contract-proposal.md) — original design rationale and deferred Frame Graph buffer-resource proposal.
+9. [Competitor intelligence](19-competitor-cheat-codes-unity-godot-unreal.md) — official-source synthesis across Unreal, Unity and Godot; suggestions are hypotheses until independently measured.
 
-- [Black-Mesh connected cluster construction handoff](../docs/HANDOFF-2026-11-16-black-mesh-connected-clusters.md): deterministic edge-connected bounded clusters, recursive merged-level integration, Debug/Release evidence, and base-ingestion limitations.
+## Research by domain
 
-- [Black-Mesh recursive spatial parent/child group-link handoff](../docs/HANDOFF-2026-11-16-black-mesh-recursive-group-links.md): ancestry-derived cross-level region links, non-nested rejection, and Debug/Release verification.
+| Files | Domain | Use |
+|---|---|---|
+| 01, 11 | Geometry virtualization and Nanite | Geometry architecture, hierarchy, cluster and raster questions |
+| 02, 12, 14, 15 | Dynamic GI, Lumen, DDGI and occlusion | Black-Horizon research and relevant shared data structures |
+| 03, 18 | Memory and temporal upscaling | Residency constraints and Black-Upscale research |
+| 04, 16, 17 | Wild-card geometry, GigaVoxels, advances archive | Frontier ideas, paper extraction and evidence catalogue |
+| 05 | Physics and destruction | Black-Rupture research |
+| 06 | Characters, skinning and IK | Character/animation research |
+| 07 | Materials, textures and transparency | Material and residency architecture |
+| 08 | Reflections, lights and post-processing | Lighting/rendering research |
+| 09 | Shadows and terrain | Shared Black-Mesh / Black-Horizon opportunities |
+| 10 | Audio and VFX | Audio fabric and Black-Matter research |
+| 13 | Open questions and simplification | Research gaps and engineering cautions |
 
-- [Black-Mesh CPU mixed-LOD frontier handoff](../docs/HANDOFF-2026-11-16-black-mesh-cpu-frontier.md): projected-error selection, 2:1 neighbor balancing, exact coverage, seam reporting/application, tests, and GPU/runtime limitations.
+The numbered documents retain their original research numbering. Their numbers do not indicate implementation priority.
+
+## Evidence vocabulary
+
+- **Primary-source fact:** directly supported by a paper, official documentation, source presentation or measured public artifact.
+- **Interpretation:** an engineering reading of the evidence; useful but not itself a benchmark.
+- **Hypothesis:** a proposed Black Engine direction that still requires an independently authored spike.
+- **Implemented:** source exists in this repository.
+- **Tested:** automated correctness test passed.
+- **Hardware-verified:** the relevant complete path executed on identified hardware.
+- **Measured:** a reproducible observation with method, units, workload and raw capture.
+
+Do not upgrade a hypothesis into a design decision because it appears in a ranked table. Do not call a feature hardware-verified from a CPU fixture.
+
+## Benchmark and implementation evidence
+
+- Raw benchmark captures and provenance: [docs/benchmarks/README.md](../docs/benchmarks/README.md).
+- Current implementation and fresh Debug/Release test counts: [docs/CURRENT_STATUS.md](../docs/CURRENT_STATUS.md).
+- Current prioritized work: [docs/BACKEND_OPEN_TASKS.md](../docs/BACKEND_OPEN_TASKS.md).
+- One continuation point: [docs/NEXT.md](../docs/NEXT.md).
+
+## Research maintenance rules
+
+1. Add a research document only when it records a meaningful question, evidence set, synthesis or reproducible experiment.
+2. A research report must separate facts, interpretation, hypothesis, implementation status and measured results.
+3. Link raw records; do not copy or hand-edit benchmark rows.
+4. Update BLACK_MESH_FINDINGS.md when a Black-Mesh experiment changes an architectural conclusion or closes a notable question.
+5. Update docs/CURRENT_STATUS.md for implementation/test changes and docs/BACKEND_OPEN_TASKS.md when priorities or acceptance gates change.
+6. Do not create another handoff report to repeat the status. Replace docs/NEXT.md.

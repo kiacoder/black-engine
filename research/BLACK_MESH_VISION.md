@@ -1,4 +1,4 @@
-﻿# BLACK-MESH — PRODUCT VISION & COMPLETION CONTRACT
+# BLACK-MESH — PRODUCT VISION & COMPLETION CONTRACT
 
 > **Black-Mesh (BM) is Black Engine's Nanite-equivalent virtualized geometry system.** It is a crown subsystem and a defining technology of the engine—not a GPU-culling experiment, optional research branch, or collection of disconnected demos.
 >
@@ -99,21 +99,36 @@ The 10M-triangle scene, the backend matrix, and all numerical performance target
 
 ## 6. Current implementation — honest snapshot
 
-As of the 2026-11-15 closeout:
+As of the 2026-11-16 evidence reconciliation, the project has three separate foundations. They must not be conflated.
 
-- Spike A deterministic cluster construction exists.
-- Spike B CPU hierarchy construction and conservative node bounds exist.
-- CPU flat and hierarchy frustum oracles agree.
-- D3D12 and Vulkan pack hierarchy nodes root-to-leaf and execute level-synchronous top-down visibility propagation: one hierarchy dispatch per depth, followed by a leaf-cull dispatch and fixed-count indexed-indirect drawing on the RTX 4060.
-- GPU command readback matches the CPU flat oracle; the CPU hierarchy oracle must also agree.
-- Integration tests cover a 31-cluster stress fixture (20 visible, 11 rejected), repeated-frame resource-state reuse, scene-transform rebuild, and presented pixel content.
-- The current demo is a 66-object validation scene.
-- This is level-synchronous propagation, not a compacted visible frontier: every node in each depth is dispatched, including nodes whose parent was rejected. GPU visible-ID compaction/count-buffer and branch-frontier scheduling remain open.
+### Lossless clusters and hierarchy
 
-This is a meaningful verified foundation, **not a completed virtualized geometry system**. Compacted frontier scheduling/visible compaction/count-buffer, visibility-buffer rasterization/material resolve, HZB occlusion, continuous LOD/simplification, virtualized streaming/residency, full asset integration, multi-material/multi-mesh support, and end-to-end performance proof remain open. The Wave 10 D3D12 failure was resolved by making root-parent sentinel accesses range-safe; D3D12 device-removal fence handling was also hardened. No top-down GPU speedup or VRAM saving is claimed.
+- Spike A deterministic base clusters exist, with conservative bounds and local 16-bit indices. Base ingestion remains Morton-oriented.
+- A separate edge-connected cluster builder is used for recursively merged LOD levels. It is not yet sufficiently robust on arbitrary source assets to replace base Morton ingestion.
+- Spike B builds a lossless, tree-shaped reference hierarchy over immutable base clusters. Its parent bounds are conservative; inherited geometric error remains separate from child-sphere reach. It is not a shared-child-deduplicated DAG or a proxy-geometry LOD hierarchy.
 
-No Black-Mesh speedup, VRAM saving, Nanite parity, or production-readiness claim is currently made.
+### GPU visibility and submission — formal Spike C
 
----
+- D3D12 and Vulkan pack hierarchy nodes root-to-leaf and run level-synchronous top-down visibility propagation, followed by a leaf-culling dispatch and fixed-count indexed-indirect drawing on the RTX 4060 Laptop GPU.
+- CPU flat and hierarchy frustum oracles agree exactly. GPU readback enforces one-sided no-false-negative behavior; conservative extra visibility is allowed.
+- Integration tests cover a 31-cluster correctness fixture (20 visible, 11 rejected), a separate 2,048-cluster/131,072-triangle measurement workload, repeated-frame reuse, scene-transform rebuild and presented pixels.
+- RHI v2.2 now includes GPU-generated indirect compute dispatch on D3D12/Vulkan. The canonical Black-Mesh compute shader writes {3,1,7} dispatch dimensions into a DeviceLocal indirect-argument buffer; a second dispatch consumes them and readback verifies output.
+- This path is level-synchronous, not a compacted visible frontier. Every hierarchy node in each level is dispatched, including descendants whose parent was rejected. Visible-node/leaf compaction, count-buffer drawing, HZB occlusion, visibility-buffer rasterization and material resolve remain open.
+- The detailed GPU implementation report retains the historical Spike D filename. The formal milestone is Spike C.
 
-**Non-negotiable:** Black-Mesh is the Nanite-equivalent crown system we set out to build. We finish the integrated capability to an exceptional standard—or we explicitly keep it open. We do not redefine a partial milestone as the destination.
+### CPU continuous and spatial LOD foundation
+
+- A deterministic endpoint-collapse QEM simplifier exists for the current position/color vertex representation. QEM cost ranks collapse candidates; it is not the geometric-error bound.
+- A separate bounded conservative mesh-to-mesh error evaluator estimates a symmetric Hausdorff upper bound.
+- Parent representations, original-triangle ancestry, whole-mesh LOD chains, recursive spatial parent levels, connected merged-level clusters, source-topology neighbor links and a CPU view-dependent frontier selector exist.
+- A 2:1 neighboring-level constraint and straight/collinear T-junction seam stitcher are implemented. Stitching is transactional; failed transitions do not publish partial output.
+- Synthetic evidence includes a whole-mesh chain of 128 → 64 → 32 triangles (cumulative conservative error 1.00018 mesh units) and a recursive spatial fixture of 256 → 144 → 86 triangles (8 LOD-1 groups → one root; cumulative conservative error 2.90139 source-mesh units).
+- A selected CPU frontier can be merged into renderer-ingestible MeshData and has been exercised through the D3D12 GPU culling/indirect path. Renderer-owned runtime LOD selection is not implemented; equivalent mixed-frontier Vulkan rendering has not been verified.
+
+### Verification snapshot and non-claims
+
+Fresh Windows Debug and Release builds passed. Each full CTest run registered 37 tests: 36 enabled passed, zero failed, and the Intel Vulkan-iGPU RHI test remained disabled. The D3D12 and Vulkan RTX 4060 RHI and GPU-culling integration tests passed.
+
+This is substantial research and implementation progress, not a completed virtualized-geometry system. Production asset ingestion, attribute/material/deformation preservation, renderer-owned continuous LOD, general curved/non-planar/multi-patch transitions, GPU visible-frontier compaction, HZB, visibility-buffer/material resolve, streaming/residency, full diagnostics/tooling, and the 10M-triangle no-manual-LOD acceptance scene remain open. No Nanite parity, production readiness, end-to-end speedup, or VRAM saving is claimed.
+
+The active implementation and task boundaries are maintained in [CURRENT_STATUS.md](../docs/CURRENT_STATUS.md) and [BACKEND_OPEN_TASKS.md](../docs/BACKEND_OPEN_TASKS.md). The consolidated technical synthesis is [BLACK_MESH_FINDINGS.md](BLACK_MESH_FINDINGS.md). Historical handoffs are preserved in [the documentation archive](../docs/archive/INDEX.md), not used as current status.

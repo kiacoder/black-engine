@@ -1,6 +1,6 @@
 # Black-Mesh Spike C — conservative CPU frustum reference and GPU-path audit
 
-> Follow-on implementation and measurement status (2026-11-16): formal Phase 1.1 Spike C now runs level-synchronous top-down GPU hierarchy visibility and fixed-slot indexed-indirect drawing on D3D12/Vulkan. The Release campaign measured GPU compute, indirect-draw, whole-command-list, CPU Render, and CPU indirect-record costs across fanouts 2/4/8/16. HZB remains design-only because sampled-texture compute bindings are not in the current RHI. See [GPU implementation detail](black-mesh-spike-d-gpu-driven-culling.md) and [the 2026-11-16 handoff](../docs/HANDOFF-2026-11-16-black-mesh-spike-c.md). Compacted visible-frontier scheduling, visible-ID/count-buffer indirect, and depth-pyramid occlusion remain open.
+> Follow-on implementation and measurement status (2026-11-16): formal Phase 1.1 Spike C now runs level-synchronous top-down GPU hierarchy visibility and fixed-slot indexed-indirect drawing on D3D12/Vulkan. The Release campaign measured GPU compute, indirect-draw, whole-command-list, CPU Render, and CPU indirect-record costs across fanouts 2/4/8/16. HZB remains design-only because sampled-texture compute bindings are not in the current RHI. See [GPU implementation detail](black-mesh-spike-d-gpu-driven-culling.md) and [the consolidated findings](BLACK_MESH_FINDINGS.md). Compacted visible-frontier scheduling, visible-ID/count-buffer indirect, and depth-pyramid occlusion remain open.
 
 > Historical scope: this report records the CPU correctness/measurement slice and the pre-v2.1 RHI gap audit. The GPU follow-on is documented separately in black-mesh-spike-d-gpu-driven-culling.md.
 
@@ -109,4 +109,4 @@ The existing right-handed perspective matrix maps near depth to 0 and far depth 
 
 The first implementation should consume a same-frame pyramid produced after an opaque depth prepass and before cluster culling. Previous-frame HZB is out of scope until conservative reprojection and invalidation are proven; camera cuts, projection/FOV changes, viewport resize, depth-convention changes, invalid motion, and disocclusion uncertainty must invalidate history. The current RHI compute contract exposes storage-buffer bindings but no sampled-image/texture bindings, and Frame Graph v0.3 is texture-only with no buffer hazards/lifetimes. Therefore HZB is deliberately deferred; no depth-pyramid edge-case test or correctness/performance claim is made.
 
-See [the 2026-11-16 handoff](../docs/HANDOFF-2026-11-16-black-mesh-spike-c.md) and the raw logs in `docs/benchmarks/`.
+See [the consolidated findings](BLACK_MESH_FINDINGS.md) and the raw logs in `docs/benchmarks/`.

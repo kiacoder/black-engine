@@ -4,7 +4,7 @@
 **Status:** Initial compute/storage/fixed-count indirect subset implemented as RHI v2.1 on D3D12/Vulkan. The remaining buffer-aware Frame Graph, GPU compaction/count-buffer indirect, and broader compute binding design remain proposals.
 **Scope:** The smallest honest public RHI/frame-graph extension that can execute Black-Mesh GPU culling and indexed-indirect cluster draws on D3D12 and Vulkan.
 
-> **Status note (2026-11-15 closeout):** this proposal began as a pre-implementation design record. The D3D12/Vulkan top-down hierarchy visibility path and its separate flat/hierarchy/leaf shader modules are now implemented and verified. The remaining proposal sections describe deferred/generalized capabilities; see [the closeout handoff](../docs/HANDOFF-2026-11-15-closeout.md) for the current implementation snapshot.
+> **Status note (2026-11-15 closeout):** this proposal began as a pre-implementation design record. The D3D12/Vulkan top-down hierarchy visibility path and its separate flat/hierarchy/leaf shader modules are now implemented and verified. The remaining proposal sections describe deferred/generalized capabilities; see [the current status ledger](../docs/CURRENT_STATUS.md), [Black-Mesh vision](BLACK_MESH_VISION.md), and [consolidated findings](BLACK_MESH_FINDINGS.md) for the current implementation snapshot.
 
 ## 1. Why this proposal exists
 
@@ -166,4 +166,17 @@ The initial v2.1 subset is implemented, and the Wave 10 RHI regression work tigh
 - The Vulkan regression test records two dispatches through one pipeline with different output buffers and verifies both readbacks independently. It catches the prior descriptor-set mutation bug where earlier recorded dispatches could observe later descriptor contents.
 - Vulkan now registers exact canonical flat-cull, hierarchy-visibility, and leaf-cull sources with separate generated SPIR-V modules. A general source/hash-to-SPIR-V registry remains open; this no longer blocks the verified top-down renderer path.
 
-These changes harden RHI correctness. The subsequent November 15 closeout also implemented and verified level-synchronous top-down hierarchy visibility on D3D12/Vulkan; visible-frontier compaction/count-buffer, a general shader registry, and the complete Black-Mesh renderer remain open. See [the closeout handoff](../docs/HANDOFF-2026-11-15-closeout.md) and the live open-task ledger.
+These changes harden RHI correctness. The subsequent November 15 closeout also implemented and verified level-synchronous top-down hierarchy visibility on D3D12/Vulkan; visible-frontier compaction/count-buffer, a general shader registry, and the complete Black-Mesh renderer remain open. See [the current status ledger](../docs/CURRENT_STATUS.md) and [active backlog](../docs/BACKEND_OPEN_TASKS.md).
+
+
+## 2026-11-16 v2.2 implementation closeout
+
+The RHI-level GPU-generated indirect compute-dispatch path is now implemented on D3D12 and Vulkan. The public interface exposes SupportsIndirectDispatch and DispatchIndirect; the argument ABI is a 12-byte record containing three uint32 group dimensions. An argument buffer must carry IndirectArgs usage, be in IndirectArgument state, and provide an aligned in-range record.
+
+Both backends require a current, fresh compute-pipeline binding snapshot and all declared storage bindings before dispatch. The snapshot is consumed by the dispatch. Vulkan binds the immutable descriptor-set snapshot immediately before vkCmdDispatchIndirect; D3D12 records ExecuteIndirect using the native dispatch command signature. Invalid/stale pipeline state is rejected as an error rather than passed to the driver.
+
+The regression test uses a registered canonical Black-Mesh compute shader. A first GPU dispatch writes {3,1,7} dimensions into a DeviceLocal indirect-argument buffer; a second dispatch consumes those dimensions indirectly and the output is copied to readback for validation. This verifies GPU-produced arguments rather than a CPU-authored constant and respects Vulkan build-time SPIR-V module registration.
+
+Fresh Debug and Release full builds and CTest runs pass on the RTX 4060 reference workstation: 37 registered, 36 enabled passed, zero failed, one documented Intel Vulkan-iGPU test disabled in each configuration.
+
+**Still deferred:** Frame Graph v0.3 is texture-only. Typed buffer resources, buffer hazards/lifetimes, buffer aliasing, graph-owned compute pass scheduling, and count-buffer draw remain separate Frame Graph v0.4 / future RHI work. Do not describe those as delivered by this RHI increment.

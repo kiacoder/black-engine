@@ -108,7 +108,7 @@ The three frame slots are three separate native heap allocations, so this pool i
 
 - D3D12 and Vulkan RHI tests render a reference triangle into the offscreen target, copy it to the swap chain, read back pixels, and assert the expected centroid and clear-corner colors. Both pass.
 - Renderer integration uses the offscreen graph on D3D12/Vulkan; D3D11/OpenGL direct fallbacks remain covered.
-- Latest Debug and Release CTest after Black-Mesh Spike C: 27 registered, 26 enabled passed, one documented Intel Vulkan iGPU test disabled.
+- Fresh Debug and Release CTest on 2026-11-16: 37 registered, 36 enabled passed, zero failed, one documented Intel Vulkan-iGPU test disabled. The detailed current snapshot is in CURRENT_STATUS.md.
 - Final Release paired A/B logs: docs/benchmarks/2026-11-15-final-paired-d3d12.jsonl and docs/benchmarks/2026-11-15-final-paired-vulkan.jsonl. Each backend/mode has 3 alternating pairs, 120 warmup + 600 measured frames/run, 20k shared-static instances, 1280×720, VSync off. The harness records CPU p50/p95/p99 plus unique completed native GPU timestamp p50/p95/p99.
 - Average of the three run-level p50s: D3D12 CPU direct 0.6063 ms vs graph 0.5883 ms (−3.0%); GPU direct 0.1163 ms vs graph 0.1250 ms (+7.5%). Vulkan CPU direct 0.6640 ms vs graph 0.6457 ms (−2.8%); GPU direct 0.2780 ms vs graph 0.2867 ms (+3.1%). CPU differences are within run-to-run noise; graph GPU time is slower in this workload. No performance win is claimed.
 - DXGI process VRAM averages were 20.8 MiB for both D3D12 modes and 20.4 MiB for both Vulkan modes. Graph mode allocates 11,796,480 bytes across its three transient slots; the coarse process sample shows no measurable VRAM delta. Do not infer total-adapter usage or VRAM savings from this.
@@ -121,7 +121,7 @@ The three frame slots are three separate native heap allocations, so this pool i
 2. Add render-pass merging and multi-queue/async-compute scheduling with explicit queue ownership and cross-queue fences.
 3. Broaden native alias/timestamp verification to AMD, Linux Vulkan, and additional NVIDIA/Intel devices.
 4. Keep GL/WebGL/WebGPU/D3D11/D3D9 honest: implement actual mappings or report unsupported.
-5. Black-Mesh compute and buffer resources are not part of v0.3. The design-only v0.4 proposal for compute pipelines, storage bindings, buffer barriers, indirect draws, readback, and buffer graph hazards is in [research/black-mesh-rhi-compute-contract-proposal.md](../research/black-mesh-rhi-compute-contract-proposal.md) and awaits Contract Owner approval.
+5. Black-Mesh compute, storage buffers, direct/indirect dispatch, buffer transitions/copies/readback, and fixed-count indexed-indirect draw are implemented at the RHI layer in RHI v2.2 on D3D12/Vulkan. They are not Frame Graph v0.3 features. The design-only Frame Graph v0.4 work is narrower: typed buffer resources, read/write/indirect/transfer declarations, hazard inference, compiled state transitions, buffer lifetimes/aliasing, and compute-pass scheduling. The proposal and rationale remain in [research/black-mesh-rhi-compute-contract-proposal.md](../research/black-mesh-rhi-compute-contract-proposal.md); graph implementation awaits a separate contract amendment.
 
 ## 10. Explicit non-goals
 

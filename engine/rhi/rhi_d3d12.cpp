@@ -1,4 +1,4 @@
-﻿// Black Engine RHI — Direct3D 12 backend (backend #1).
+// Black Engine RHI — Direct3D 12 backend (backend #1).
 //
 // This is a PORT of the user-verified D3D12 renderer code (previously housed
 // in Renderer::Impl) behind the frozen RHI contract — same API calls, same
@@ -1240,13 +1240,21 @@ public:
     bool DispatchIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset) override {
         if (!ValidCommandList(handle) || renderPassActive_ || !dispatchSignature_)
             return FailText("DispatchIndirect: invalid command list, active render pass, or unavailable signature");
+        ComputePipelineEntry* pipeline = computePipelines_.Get(activeComputePipeline_);
+        if (!pipeline || pipeline->dispatched)
+            return FailText("DispatchIndirect: bind a fresh compute pipeline before dispatch");
+        if (std::find(pipeline->bound.begin(), pipeline->bound.end(), std::uint8_t{0}) != pipeline->bound.end())
+            return FailText("DispatchIndirect: every declared storage binding must be populated");
         BufferEntry* entry = buffers_.Get(args);
         if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
             entry->state != BufferState::IndirectArgument || (offset & 3u) ||
             offset > entry->sizeBytes || sizeof(DispatchIndirectArgs) > entry->sizeBytes - offset)
             return FailText("DispatchIndirect: invalid indirect buffer/range/state");
         const std::uint64_t argumentOffset = entry->arenaSlab >= 0 ? entry->arenaOffset + offset : offset;
+        if (argumentOffset & 3u)
+            return FailText("DispatchIndirect: effective argument offset is not four-byte aligned");
         commandList_->ExecuteIndirect(dispatchSignature_.Get(), 1, entry->resource.Get(), argumentOffset, nullptr, 0);
+        pipeline->dispatched = true;
         return true;
     }
 

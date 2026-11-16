@@ -521,79 +521,94 @@ int main() {
         } else check(false, "Vulkan descriptor snapshot fence completes");
     }
     // --- GPU-generated indirect dispatch -------------------------------------
+    // Vulkan intentionally accepts only build-time-compiled canonical shaders.
+    // Reuse the canonical Black-Mesh compute shader: its first direct dispatch
+    // writes {indexCount=3, instanceCount=1, firstIndex=7} into the first 12
+    // bytes of a DrawIndexedIndirectArgs record. Those GPU-written words are
+    // then consumed as DispatchIndirectArgs {groupCountX=3, groupCountY=1,
+    // groupCountZ=7} by a second dispatch through the same canonical pipeline.
     check(device->SupportsIndirectDispatch(), "Vulkan reports native indirect dispatch support");
-    constexpr char kIndirectDispatchWriter[] = R"(#version 450
-layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
-layout(std430, set = 0, binding = 0) writeonly buffer Output { uint value; } outputData;
-void main() { outputData.value = 0x00C0FFEEu; }
-)";
-    const ShaderHandle indirectDispatchShader = device->CreateShader(
-        ShaderStage::Compute, kIndirectDispatchWriter, sizeof(kIndirectDispatchWriter) - 1, "main", "comp");
-    const ComputeStorageBindingDesc indirectDispatchBindings[] = {{0, StorageBufferAccess::WriteOnly}};
-    ComputePipelineDesc indirectDispatchPipelineDesc;
-    indirectDispatchPipelineDesc.computeShader = indirectDispatchShader;
-    indirectDispatchPipelineDesc.storageBindings = indirectDispatchBindings;
-    indirectDispatchPipelineDesc.storageBindingCount = 1;
-    const ComputePipelineHandle indirectDispatchPipeline = device->CreateComputePipeline(indirectDispatchPipelineDesc);
-    const DispatchIndirectArgs indirectDispatchArgs{1, 1, 1};
     BufferDesc indirectDispatchArgsDesc;
-    indirectDispatchArgsDesc.sizeBytes = sizeof(indirectDispatchArgs);
+    indirectDispatchArgsDesc.sizeBytes = sizeof(DrawIndexedIndirectArgs);
     indirectDispatchArgsDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
-                                     static_cast<std::uint16_t>(BufferUsage::IndirectArgs) |
-                                     static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+                                     static_cast<std::uint16_t>(BufferUsage::IndirectArgs);
     indirectDispatchArgsDesc.residency = MemoryResidency::DeviceLocal;
-    indirectDispatchArgsDesc.initialData = &indirectDispatchArgs;
     const BufferHandle indirectDispatchArgsBuffer = device->CreateBuffer(indirectDispatchArgsDesc);
     BufferDesc indirectDispatchOutputDesc;
-    indirectDispatchOutputDesc.sizeBytes = sizeof(std::uint32_t);
+    indirectDispatchOutputDesc.sizeBytes = sizeof(DrawIndexedIndirectArgs);
     indirectDispatchOutputDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
                                         static_cast<std::uint16_t>(BufferUsage::CopySource);
     indirectDispatchOutputDesc.residency = MemoryResidency::DeviceLocal;
     const BufferHandle indirectDispatchOutput = device->CreateBuffer(indirectDispatchOutputDesc);
     BufferDesc indirectDispatchReadbackDesc;
-    indirectDispatchReadbackDesc.sizeBytes = sizeof(std::uint32_t);
+    indirectDispatchReadbackDesc.sizeBytes = sizeof(DrawIndexedIndirectArgs);
     indirectDispatchReadbackDesc.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
     indirectDispatchReadbackDesc.residency = MemoryResidency::Readback;
     const BufferHandle indirectDispatchReadback = device->CreateBuffer(indirectDispatchReadbackDesc);
-    bool indirectDispatchOk = indirectDispatchShader && indirectDispatchPipeline &&
-        indirectDispatchArgsBuffer && indirectDispatchOutput && indirectDispatchReadback;
+    bool indirectDispatchOk = testComputePipeline && indirectDispatchArgsBuffer &&
+        indirectDispatchOutput && indirectDispatchReadback;
     const CommandListHandle indirectDispatchCommands = device->BeginCommandList();
     indirectDispatchOk = indirectDispatchOk && static_cast<bool>(indirectDispatchCommands);
     if (indirectDispatchCommands) {
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchArgsBuffer,
-                                                        BufferState::IndirectArgument);
+                                                        BufferState::StorageWrite);
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchOutput,
                                                         BufferState::StorageWrite);
-        indirectDispatchOk &= device->BindComputePipeline(indirectDispatchCommands, indirectDispatchPipeline);
-        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 0, indirectDispatchOutput, 0,
-                                                         sizeof(std::uint32_t));
-        std::cout << "Vulkan indirect-dispatch: recording\\n" << std::flush;
+
+        // Pass 1: GPU writes the dispatch dimensions into the argument buffer.
+        indirectDispatchOk &= device->BindComputePipeline(indirectDispatchCommands, testComputePipeline);
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 0, testClusters, 0,
+                                                         sizeof(testCluster));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 1, testFrustumBuffer, 0,
+                                                         sizeof(testFrustum));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 2, indirectDispatchArgsBuffer, 0,
+                                                         sizeof(DrawIndexedIndirectArgs));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 3, testParamsBuffer, 0,
+                                                         sizeof(testParams));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 4, testHierarchyBuffer, 0,
+                                                         sizeof(testDummyNode));
+        indirectDispatchOk &= device->Dispatch(indirectDispatchCommands, 1, 1, 1);
+        indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchArgsBuffer,
+                                                        BufferState::IndirectArgument);
+
+        // Pass 2: the GPU-written {3, 1, 7} dimensions launch the same shader.
+        indirectDispatchOk &= device->BindComputePipeline(indirectDispatchCommands, testComputePipeline);
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 0, testClusters, 0,
+                                                         sizeof(testCluster));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 1, testFrustumBuffer, 0,
+                                                         sizeof(testFrustum));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 2, indirectDispatchOutput, 0,
+                                                         sizeof(DrawIndexedIndirectArgs));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 3, testParamsBuffer, 0,
+                                                         sizeof(testParams));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 4, testHierarchyBuffer, 0,
+                                                         sizeof(testDummyNode));
         indirectDispatchOk &= device->DispatchIndirect(indirectDispatchCommands, indirectDispatchArgsBuffer, 0);
-        std::cout << "Vulkan indirect-dispatch: recorded=" << indirectDispatchOk << "\\n" << std::flush;
+
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchOutput,
                                                         BufferState::CopySource);
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchReadback,
                                                         BufferState::CopyDestination);
         indirectDispatchOk &= device->CopyBuffer(indirectDispatchCommands, indirectDispatchOutput, 0,
-                                                 indirectDispatchReadback, 0, sizeof(std::uint32_t));
+                                                 indirectDispatchReadback, 0, sizeof(DrawIndexedIndirectArgs));
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchReadback,
                                                         BufferState::HostRead);
         device->EndCommandList(indirectDispatchCommands);
         const std::uint64_t indirectDispatchFence = device->Submit(indirectDispatchCommands);
         indirectDispatchOk &= indirectDispatchFence != 0 && device->WaitForValue(indirectDispatchFence);
     }
-    std::uint32_t indirectDispatchValue = 0;
+    DrawIndexedIndirectArgs indirectDispatchResult{};
     const bool indirectDispatchRead = indirectDispatchOk &&
-        device->ReadBuffer(indirectDispatchReadback, 0, &indirectDispatchValue, sizeof(indirectDispatchValue));
-    check(indirectDispatchOk, indirectDispatchOk ? "Vulkan indirect dispatch submitted and completed" : device->LastError().c_str());
-    check(indirectDispatchRead && indirectDispatchValue == 0x00C0FFEEu,
-          "Vulkan GPU-generated dispatch dimensions execute the target compute shader");
+        device->ReadBuffer(indirectDispatchReadback, 0, &indirectDispatchResult, sizeof(indirectDispatchResult));
+    check(indirectDispatchOk, indirectDispatchOk ? "Vulkan GPU-generated indirect dispatch submitted and completed"
+                                                 : device->LastError().c_str());
+    check(indirectDispatchRead && indirectDispatchResult.indexCountPerInstance == 3 &&
+              indirectDispatchResult.instanceCount == 1 && indirectDispatchResult.firstIndex == 7 &&
+              indirectDispatchResult.vertexOffset == 5 && indirectDispatchResult.firstInstance == 0,
+          "Vulkan GPU-generated {3,1,7} dispatch dimensions execute the canonical Black-Mesh shader");
     device->Destroy(indirectDispatchReadback);
     device->Destroy(indirectDispatchOutput);
     device->Destroy(indirectDispatchArgsBuffer);
-    device->Destroy(indirectDispatchPipeline);
-    device->Destroy(indirectDispatchShader);
-
     device->Destroy(testClusters);
     device->Destroy(testFrustumBuffer);
     device->Destroy(testParamsBuffer);

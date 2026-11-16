@@ -1,4 +1,4 @@
-﻿# Handoff — 2026-11-15 Wave 9: GPU hierarchy ancestor traversal
+# Handoff — 2026-11-15 Wave 9: GPU hierarchy ancestor traversal
 
 **Repository:** C:\Users\kiacoder\black-engine
 **Branch / HEAD:** main / 43a8499e1496066aaeccb18a9d4183acc12d31f7
