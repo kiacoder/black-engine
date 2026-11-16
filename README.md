@@ -9,9 +9,9 @@ Black Engine is an original, open-source, multi-backend C++23 engine foundation.
 - [Documentation map](docs/README.md) — where current truth, contracts, tasks, benchmarks and historical records live.
 - [Current implementation status](docs/CURRENT_STATUS.md) — latest verified implementation, tests, benchmarks and limitations.
 - [Master plan](docs/MASTER_PLAN.md) — product constitution and subsystem acceptance gates.
-- [Active engineering backlog](docs/BACKEND_OPEN_TASKS.md) — one prioritized queue; no competing task lists.
+- [Active engineering backlog](docs/BACKEND_OPEN_TASKS.md) — one prioritized queue.
 - [Next continuation checkpoint](docs/NEXT.md) — the single active handoff.
-- [RHI contract v2.2](docs/RHI_CONTRACT.md) — backend-neutral resource, synchronization, compute and submission semantics.
+- [RHI contract v2.3](docs/RHI_CONTRACT.md) — backend-neutral resource, synchronization, compute and submission semantics.
 - [Frame Graph contract v0.3](docs/FRAME_GRAPH_CONTRACT.md) — texture-only graph compiler/executor and native backend behavior.
 - [Black-Mesh product vision](research/BLACK_MESH_VISION.md) — the complete crown-system contract.
 - [Black-Mesh consolidated findings](research/BLACK_MESH_FINDINGS.md) — architecture, findings, measurements and unresolved questions.
@@ -22,15 +22,16 @@ Historical wave reports and dated handoffs are retained under docs/archive/hando
 
 ## Current Black-Mesh foundation
 
-Black-Mesh has three distinct foundations:
+Black-Mesh now has four distinct implementation foundations:
 
 1. **Spike A/B:** deterministic lossless cluster construction and a conservative CPU reference hierarchy.
-2. **Formal Spike C:** D3D12/Vulkan level-synchronous GPU hierarchy visibility, leaf culling and fixed-count indexed-indirect submission.
-3. **CPU continuous/spatial LOD:** simplification, conservative geometric-error evaluation, recursive spatial parent representations, source ancestry, neighbor balancing, and straight-boundary seam stitching.
+2. **GPU compacted-frontier visibility (formal Spike C):** D3D12/Vulkan visible-node frontier compaction, GPU-generated indirect dispatch dimensions, compacted visible cluster commands and GPU count-buffer indexed-indirect submission.
+3. **Renderer-owned continuous LOD:** per-entity camera-driven CPU LOD selection with hysteresis, neighbor balancing and straight-boundary seam handling; selected geometry is uploaded only when it changes.
+4. **Persistent GPU LOD atlas builder:** a validated multi-resolution cluster atlas containing base and simplified parent clusters, hierarchy nodes, links, roots, bounds and error. This is currently a CPU-side builder and is not yet consumed by GPU LOD traversal.
 
-The CPU LOD path is a reference/vertical slice; renderer-owned runtime LOD is not implemented. The GPU hierarchy path dispatches every node at every depth; visible-frontier compaction/count-buffer drawing remains open. Streaming/residency, HZB, visibility-buffer rasterization/material resolve, production attributes/materials, and the 10-million-triangle no-manual-LOD acceptance scene remain open. **Black-Mesh is not complete and no Nanite parity or end-to-end speedup is claimed.**
+The current GPU culling path is hardware-tested on D3D12 and Vulkan. The multi-resolution GPU LOD atlas is a new preparation foundation; renderer integration of GPU-resident LOD selection remains the next step. Production asset ingestion, general attribute/material support, curved/multi-patch transitions, HZB, visibility-buffer rasterization/material resolve, virtualized streaming/residency and the 10-million-triangle acceptance scene remain open. **Black-Mesh is not complete; no Nanite parity, end-to-end speedup or VRAM-saving claim is made.**
 
-The detailed truth, including the latest test state, is in [CURRENT_STATUS.md](docs/CURRENT_STATUS.md).
+The detailed truth, including exact test counts and limitations, is in [CURRENT_STATUS.md](docs/CURRENT_STATUS.md). The exact next implementation sequence is in [NEXT.md](docs/NEXT.md).
 
 ## Backends
 
@@ -43,27 +44,31 @@ The Frame Graph is currently v0.3 and texture-only. RHI compute and indirect com
 Prerequisites: Visual Studio C++ build tools, Windows SDK and CMake. Run from a Visual Studio Developer PowerShell.
 
 Configure:
-    cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+```powershell
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+```
 
 Debug:
-    cmake --build build --config Debug --parallel 1
-    ctest --test-dir build -C Debug --output-on-failure -j 1
+```powershell
+cmake --build build --config Debug --parallel 1
+ctest --test-dir build -C Debug --output-on-failure -j 1
+```
 
 Release:
-    cmake --build build --config Release --parallel 1
-    ctest --test-dir build -C Release --output-on-failure -j 1
+```powershell
+cmake --build build --config Release --parallel 1
+ctest --test-dir build -C Release --output-on-failure -j 1
+```
 
-Fresh reference-workstation verification on 2026-11-16: both Debug and Release builds passed. Each CTest run registered 37 tests; 36 enabled tests passed, zero failed, and one Intel Vulkan-iGPU test remained disabled. The disabled test is not counted as a pass. Native RHI and renderer integration tests create real devices and require corresponding drivers. See CURRENT_STATUS.md for the exact snapshot and compiler warnings.
-
-Browser targets are built separately for WebGL 2.0, WebGL 1.0 and WebGPU using scripts under tools/browser/. WebGPU uses a first-party C ABI and JavaScript-library shim over navigator.gpu; no third-party runtime is bundled. Emscripten is build-time only.
+Fresh reference-workstation verification on 2026-11-16: full Debug and Release builds passed. Each CTest run registered 39 tests; 38 enabled tests passed, zero failed, and one Intel Vulkan-iGPU test remained disabled. The disabled test is not counted as a pass. Native RHI and renderer integration tests create real devices and require corresponding drivers. See CURRENT_STATUS.md for exact test scope and compiler warnings.
 
 ## Benchmarks and evidence
 
 Benchmark source and raw evidence live under tools/benchmark/ and docs/benchmarks/. Read [benchmark provenance and methodology](docs/benchmarks/README.md) before citing any number.
 
-The paired 20k shared-static Release Frame Graph campaign reports native GPU timestamps as well as CPU timing. In that workload, graph-mode GPU p50 was 7.5% higher on D3D12 and 3.1% higher on Vulkan; CPU differences were small and within run-to-run noise. The graph path did not demonstrate a performance win or VRAM saving.
+The paired 20k shared-static Release Frame Graph campaign reported GPU p50 7.5% higher on D3D12 and 3.1% higher on Vulkan in graph mode; CPU differences were small and within run-to-run noise. It did not demonstrate a performance win or VRAM saving.
 
-The Spike C GPU fanout campaign is a workload sensitivity measurement, not a culling speedup. GPU correctness is checked against CPU flat/hierarchy oracles; the 31-cluster fixture (20 visible / 11 rejected) is a correctness fixture, while the separate 2,048-cluster / 131,072-triangle capture is a measurement workload. No 10M-triangle performance claim or end-to-end VRAM reduction is established.
+The GPU hierarchy fanout campaign is a workload sensitivity measurement, not a culling speedup. The newer compacted-frontier test demonstrates fewer visited hierarchy nodes in its specific 100-node fixture, not a general performance win. GPU correctness is checked against CPU oracles. No 10M-triangle performance claim or end-to-end VRAM reduction is established.
 
 ## Demo
 

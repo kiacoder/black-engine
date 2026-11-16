@@ -9,7 +9,7 @@ Research establishes what is known, what is only hypothesized, and what Black En
 
 1. [Black-Mesh product vision and completion contract](BLACK_MESH_VISION.md) — what the crown system must ultimately become and the gates that define completion.
 2. [Black-Mesh consolidated findings](BLACK_MESH_FINDINGS.md) — current architectural conclusions, algorithmic distinctions, measured observations and open questions.
-3. [Continuous LOD engineering record](20-black-mesh-continuous-lod.md) — simplification, error bounds, parent representations, spatial hierarchy and CPU frontier work.
+3. [Continuous LOD and GPU LOD atlas engineering record](20-black-mesh-continuous-lod.md) — simplification, error bounds, renderer-owned CPU runtime, persistent GPU LOD atlas preparation and next GPU integration steps.
 4. [Black-Mesh Spike A](black-mesh-spike-a-cluster-builder.md) — deterministic lossless cluster building.
 5. [Black-Mesh Spike B](black-mesh-spike-b-cluster-hierarchy.md) — conservative tree-shaped CPU cluster hierarchy.
 6. [Black-Mesh Spike C CPU reference](black-mesh-spike-c-culling.md) — flat/hierarchy CPU oracle and the GPU path audit.

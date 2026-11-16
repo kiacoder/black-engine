@@ -1,0 +1,465 @@
+#include "black_mesh_gpu_lod.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <new>
+#include <utility>
+
+namespace black::mesh {
+namespace {
+
+bool ValidClusteredMesh(const ClusteredMesh& mesh) noexcept {
+    if (mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0 ||
+        mesh.clusters.empty() || mesh.sourceTriangleIds.empty()) return false;
+    for (const auto& vertex : mesh.vertices) {
+        for (float value : vertex.position) if (!std::isfinite(value)) return false;
+        for (float value : vertex.color) if (!std::isfinite(value)) return false;
+    }
+    for (const auto& cluster : mesh.clusters) {
+        if (cluster.vertexCount == 0 || cluster.indexCount == 0 || cluster.indexCount % 3 != 0 ||
+            static_cast<std::uint64_t>(cluster.vertexOffset) + cluster.vertexCount > mesh.vertices.size() ||
+            static_cast<std::uint64_t>(cluster.indexOffset) + cluster.indexCount > mesh.indices.size() ||
+            static_cast<std::uint64_t>(cluster.sourceTriangleOffset) + cluster.triangleCount >
+                mesh.sourceTriangleIds.size() ||
+            static_cast<std::uint64_t>(cluster.indexCount) != static_cast<std::uint64_t>(cluster.triangleCount) * 3u) return false;
+        for (std::uint32_t i = 0; i < cluster.indexCount; ++i)
+            if (mesh.indices[cluster.indexOffset + i] >= cluster.vertexCount) return false;
+        for (int axis = 0; axis < 3; ++axis) {
+            if (!std::isfinite(cluster.bounds.min[axis]) ||
+                !std::isfinite(cluster.bounds.max[axis]) ||
+                cluster.bounds.min[axis] > cluster.bounds.max[axis]) return false;
+        }
+        if (!std::isfinite(cluster.bounds.sphereRadius) || cluster.bounds.sphereRadius < 0.0f)
+            return false;
+    }
+    return true;
+}
+
+bool AppendClusteredMesh(const ClusteredMesh& source, ClusteredMesh& destination,
+                         std::vector<std::uint32_t>& clusterIds) {
+    if (!ValidClusteredMesh(source)) return false;
+    const std::uint64_t vertexBase = destination.vertices.size();
+    const std::uint64_t indexBase = destination.indices.size();
+    const std::uint64_t triangleBase = destination.sourceTriangleIds.size();
+    const std::uint64_t clusterBase = destination.clusters.size();
+    if (vertexBase + source.vertices.size() > UINT32_MAX ||
+        indexBase + source.indices.size() > UINT32_MAX ||
+        triangleBase + source.sourceTriangleIds.size() > UINT32_MAX ||
+        clusterBase + source.clusters.size() > UINT32_MAX) return false;
+
+    destination.vertices.insert(destination.vertices.end(), source.vertices.begin(), source.vertices.end());
+    destination.indices.insert(destination.indices.end(), source.indices.begin(), source.indices.end());
+    destination.sourceTriangleIds.insert(destination.sourceTriangleIds.end(),
+        source.sourceTriangleIds.begin(), source.sourceTriangleIds.end());
+    clusterIds.clear();
+    clusterIds.reserve(source.clusters.size());
+    for (std::uint32_t i = 0; i < source.clusters.size(); ++i) {
+        MeshCluster cluster = source.clusters[i];
+        cluster.vertexOffset += static_cast<std::uint32_t>(vertexBase);
+        cluster.indexOffset += static_cast<std::uint32_t>(indexBase);
+        cluster.sourceTriangleOffset += static_cast<std::uint32_t>(triangleBase);
+        destination.clusters.push_back(cluster);
+        clusterIds.push_back(static_cast<std::uint32_t>(clusterBase + i));
+    }
+    return true;
+}
+
+void IncludeBounds(const ClusterBounds& source, double& minX, double& minY, double& minZ,
+                   double& maxX, double& maxY, double& maxZ) noexcept {
+    minX = (std::min)(minX, static_cast<double>(source.min[0]));
+    minY = (std::min)(minY, static_cast<double>(source.min[1]));
+    minZ = (std::min)(minZ, static_cast<double>(source.min[2]));
+    maxX = (std::max)(maxX, static_cast<double>(source.max[0]));
+    maxY = (std::max)(maxY, static_cast<double>(source.max[1]));
+    maxZ = (std::max)(maxZ, static_cast<double>(source.max[2]));
+}
+
+} // namespace
+
+GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
+    const RecursiveSpatialLodHierarchy& source,
+    const std::vector<RecursiveSpatialLodGroupLink>& links,
+    GpuLodHierarchy& output) {
+    GpuLodHierarchyBuildResult result;
+    try {
+    if (source.baseTriangleCount == 0 || source.levels.empty() ||
+        source.baseGeometry.clusters.empty() ||
+        !ValidClusteredMesh(source.baseGeometry)) {
+        result.error = GpuLodHierarchyError::invalidHierarchy;
+        return result;
+    }
+
+    GpuLodHierarchy candidate;
+    std::vector<std::uint32_t> baseClusterIds;
+    if (!AppendClusteredMesh(source.baseGeometry, candidate.geometry, baseClusterIds)) {
+        result.error = GpuLodHierarchyError::invalidClusterGeometry;
+        return result;
+    }
+    candidate.baseClusterCount = static_cast<std::uint32_t>(baseClusterIds.size());
+    if (source.baseGeometry.sourceTriangleIds.size() != source.baseTriangleCount) {
+        result.error = GpuLodHierarchyError::invalidGroupCoverage;
+        return result;
+    }
+    std::vector<std::uint8_t> sourceTriangleCoverage(source.baseTriangleCount, 0u);
+    for (const auto triangleId : source.baseGeometry.sourceTriangleIds) {
+        if (triangleId >= source.baseTriangleCount || sourceTriangleCoverage[triangleId] != 0u) {
+            result.error = GpuLodHierarchyError::invalidGroupCoverage;
+            result.offendingGroup = triangleId;
+            return result;
+        }
+        sourceTriangleCoverage[triangleId] = 1u;
+    }
+
+    std::vector<std::vector<std::uint32_t>> nodeIds(source.levels.size());
+    std::uint64_t nodeTotal = 0;
+    for (std::size_t level = 0; level < source.levels.size(); ++level) {
+        const auto& inputLevel = source.levels[level];
+        if (inputLevel.level != level + 1 || inputLevel.groups.empty()) {
+            result.error = GpuLodHierarchyError::invalidHierarchy;
+            result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+            return result;
+        }
+        nodeTotal += inputLevel.groups.size();
+        if (nodeTotal > UINT32_MAX) {
+            result.error = GpuLodHierarchyError::numericOverflow;
+            result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+            return result;
+        }
+        nodeIds[level].resize(inputLevel.groups.size());
+        for (std::uint32_t group = 0; group < inputLevel.groups.size(); ++group) {
+            const auto& representation = inputLevel.groups[group].representation;
+            if (inputLevel.groups[group].groupId != group ||
+                !std::isfinite(representation.geometricErrorUpperBound) ||
+                representation.geometricErrorUpperBound < 0.0 ||
+                !ValidClusteredMesh(representation.parentGeometry)) {
+                result.error = GpuLodHierarchyError::invalidHierarchy;
+                result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                result.offendingGroup = group;
+                return result;
+            }
+            std::vector<std::uint32_t> mappedClusters;
+            if (!AppendClusteredMesh(representation.parentGeometry, candidate.geometry, mappedClusters)) {
+                result.error = GpuLodHierarchyError::invalidClusterGeometry;
+                result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                result.offendingGroup = group;
+                return result;
+            }
+            const std::uint32_t nodeIndex = static_cast<std::uint32_t>(candidate.nodes.size());
+            nodeIds[level][group] = nodeIndex;
+            GpuLodHierarchyNode node;
+            node.level = inputLevel.level;
+            node.localGeometricError = representation.geometricErrorUpperBound;
+            node.coarseClusterIds = std::move(mappedClusters);
+            candidate.nodes.push_back(std::move(node));
+        }
+    }
+
+    std::vector<std::vector<std::uint32_t>> parentOfChild(source.levels.size());
+    std::vector<std::vector<std::vector<std::uint32_t>>> children(source.levels.size());
+    for (std::size_t level = 0; level < source.levels.size(); ++level) {
+        parentOfChild[level].assign(source.levels[level].groups.size(), UINT32_MAX);
+        children[level].resize(source.levels[level].groups.size());
+    }
+    for (const auto& link : links) {
+        if (link.childLevel == 0 || link.parentLevel != link.childLevel + 1 ||
+            link.parentLevel > source.levels.size() ||
+            link.childGroupId >= source.levels[link.childLevel - 1].groups.size() ||
+            link.parentGroupId >= source.levels[link.parentLevel - 1].groups.size()) {
+            result.error = GpuLodHierarchyError::invalidLinks;
+            result.offendingLevel = link.parentLevel;
+            result.offendingGroup = link.parentGroupId;
+            return result;
+        }
+        auto& parent = parentOfChild[link.childLevel - 1][link.childGroupId];
+        if (parent != UINT32_MAX) {
+            result.error = GpuLodHierarchyError::invalidLinks;
+            result.offendingLevel = link.childLevel;
+            result.offendingGroup = link.childGroupId;
+            return result;
+        }
+        parent = link.parentGroupId;
+        children[link.parentLevel - 1][link.parentGroupId].push_back(link.childGroupId);
+    }
+
+    for (std::size_t level = 0; level + 1 < source.levels.size(); ++level) {
+        if (std::find(parentOfChild[level].begin(), parentOfChild[level].end(), UINT32_MAX) !=
+            parentOfChild[level].end()) {
+            result.error = GpuLodHierarchyError::invalidLinks;
+            result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+            return result;
+        }
+    }
+    for (std::size_t level = 1; level < source.levels.size(); ++level) {
+        for (std::uint32_t group = 0; group < children[level].size(); ++group) {
+            if (children[level][group].empty()) {
+                result.error = GpuLodHierarchyError::invalidLinks;
+                result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                result.offendingGroup = group;
+                return result;
+            }
+        }
+    }
+
+    std::vector<std::uint32_t> baseClusterOwners(candidate.baseClusterCount, UINT32_MAX);
+    for (std::uint32_t group = 0; group < source.levels[0].groups.size(); ++group) {
+        const auto& groupInput = source.levels[0].groups[group];
+        auto& node = candidate.nodes[nodeIds[0][group]];
+        for (const std::uint32_t childCluster : groupInput.representation.childClusterIds) {
+            if (childCluster >= candidate.baseClusterCount || baseClusterOwners[childCluster] != UINT32_MAX) {
+                result.error = GpuLodHierarchyError::invalidGroupCoverage;
+                result.offendingLevel = 1;
+                result.offendingGroup = group;
+                return result;
+            }
+            baseClusterOwners[childCluster] = group;
+            node.children.push_back({childCluster, HierarchyChildKind::cluster});
+        }
+        if (node.children.empty()) {
+            result.error = GpuLodHierarchyError::invalidGroupCoverage;
+            result.offendingLevel = 1;
+            result.offendingGroup = group;
+            return result;
+        }
+    }
+    if (std::find(baseClusterOwners.begin(), baseClusterOwners.end(), UINT32_MAX) !=
+        baseClusterOwners.end()) {
+        result.error = GpuLodHierarchyError::invalidGroupCoverage;
+        result.offendingLevel = 1;
+        return result;
+    }
+
+    for (std::size_t level = 1; level < source.levels.size(); ++level) {
+        for (std::uint32_t group = 0; group < source.levels[level].groups.size(); ++group) {
+            auto& node = candidate.nodes[nodeIds[level][group]];
+            for (const std::uint32_t childGroup : children[level][group]) {
+                if (childGroup >= nodeIds[level - 1].size()) {
+                    result.error = GpuLodHierarchyError::invalidLinks;
+                    result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                    result.offendingGroup = group;
+                    return result;
+                }
+                node.children.push_back({nodeIds[level - 1][childGroup], HierarchyChildKind::node});
+            }
+            if (node.children.empty()) {
+                result.error = GpuLodHierarchyError::invalidLinks;
+                result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                result.offendingGroup = group;
+                return result;
+            }
+        }
+    }
+
+    // Compute conservative inherited error from fine to coarse.
+    for (std::size_t level = 0; level < source.levels.size(); ++level) {
+        for (std::uint32_t group = 0; group < source.levels[level].groups.size(); ++group) {
+            auto& node = candidate.nodes[nodeIds[level][group]];
+            double inherited = 0.0;
+            if (level > 0) {
+                for (const auto childGroup : children[level][group])
+                    inherited = (std::max)(inherited,
+                        candidate.nodes[nodeIds[level - 1][childGroup]].cumulativeGeometricError);
+            }
+            node.cumulativeGeometricError = inherited + node.localGeometricError;
+            if (!std::isfinite(node.cumulativeGeometricError) ||
+                node.cumulativeGeometricError > std::numeric_limits<float>::max()) {
+                result.error = GpuLodHierarchyError::numericOverflow;
+                result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                result.offendingGroup = group;
+                return result;
+            }
+        }
+    }
+
+    // Bounds enclose both the coarse representation and every finer child.
+    for (std::size_t level = 0; level < source.levels.size(); ++level) {
+        for (std::uint32_t group = 0; group < source.levels[level].groups.size(); ++group) {
+            auto& node = candidate.nodes[nodeIds[level][group]];
+            double minX = std::numeric_limits<double>::infinity();
+            double minY = minX, minZ = minX;
+            double maxX = -minX, maxY = -minX, maxZ = -minX;
+            for (const auto clusterId : node.coarseClusterIds)
+                IncludeBounds(candidate.geometry.clusters[clusterId].bounds,
+                    minX, minY, minZ, maxX, maxY, maxZ);
+            for (const auto& child : node.children) {
+                if (child.kind == HierarchyChildKind::cluster) {
+                    IncludeBounds(candidate.geometry.clusters[child.index].bounds,
+                        minX, minY, minZ, maxX, maxY, maxZ);
+                } else {
+                    const auto& childBounds = candidate.nodes[child.index].bounds;
+                    minX = (std::min)(minX, static_cast<double>(childBounds.min[0]));
+                    minY = (std::min)(minY, static_cast<double>(childBounds.min[1]));
+                    minZ = (std::min)(minZ, static_cast<double>(childBounds.min[2]));
+                    maxX = (std::max)(maxX, static_cast<double>(childBounds.max[0]));
+                    maxY = (std::max)(maxY, static_cast<double>(childBounds.max[1]));
+                    maxZ = (std::max)(maxZ, static_cast<double>(childBounds.max[2]));
+                }
+            }
+            if (!std::isfinite(minX) || !std::isfinite(minY) || !std::isfinite(minZ) ||
+                !std::isfinite(maxX) || !std::isfinite(maxY) || !std::isfinite(maxZ)) {
+                result.error = GpuLodHierarchyError::invalidBounds;
+                result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                result.offendingGroup = group;
+                return result;
+            }
+            node.bounds.min[0] = static_cast<float>(minX);
+            node.bounds.min[1] = static_cast<float>(minY);
+            node.bounds.min[2] = static_cast<float>(minZ);
+            node.bounds.max[0] = static_cast<float>(maxX);
+            node.bounds.max[1] = static_cast<float>(maxY);
+            node.bounds.max[2] = static_cast<float>(maxZ);
+            const double cx = (minX + maxX) * 0.5;
+            const double cy = (minY + maxY) * 0.5;
+            const double cz = (minZ + maxZ) * 0.5;
+            node.bounds.sphereCenter[0] = static_cast<float>(cx);
+            node.bounds.sphereCenter[1] = static_cast<float>(cy);
+            node.bounds.sphereCenter[2] = static_cast<float>(cz);
+            const double dx = maxX - cx, dy = maxY - cy, dz = maxZ - cz;
+            const double radius = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!std::isfinite(radius) || radius > std::numeric_limits<float>::max()) {
+                result.error = GpuLodHierarchyError::invalidBounds;
+                result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                result.offendingGroup = group;
+                return result;
+            }
+            node.bounds.sphereRadius = static_cast<float>(radius);
+            node.bounds.geometricError = static_cast<float>(node.cumulativeGeometricError);
+        }
+    }
+
+    const std::size_t topLevel = source.levels.size() - 1;
+    for (std::uint32_t group = 0; group < nodeIds[topLevel].size(); ++group)
+        candidate.rootNodes.push_back(nodeIds[topLevel][group]);
+
+    if (!ValidateGpuLodHierarchy(candidate)) {
+        result.error = GpuLodHierarchyError::invalidHierarchy;
+        return result;
+    }
+    output = std::move(candidate);
+    return result;
+    } catch (const std::bad_alloc&) {
+        result.error = GpuLodHierarchyError::allocationFailed;
+        return result;
+    }
+}
+
+bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy) {
+    if (hierarchy.baseClusterCount == 0 ||
+        hierarchy.baseClusterCount > hierarchy.geometry.clusters.size() ||
+        hierarchy.nodes.empty() || hierarchy.rootNodes.empty() ||
+        !ValidClusteredMesh(hierarchy.geometry)) return false;
+
+    const auto contains = [](const ClusterBounds& outer, const ClusterBounds& inner) noexcept {
+        constexpr double epsilon = 1.0e-4;
+        for (int axis = 0; axis < 3; ++axis) {
+            if (outer.min[axis] > static_cast<double>(inner.min[axis]) + epsilon ||
+                outer.max[axis] < static_cast<double>(inner.max[axis]) - epsilon) return false;
+        }
+        return true;
+    };
+
+    std::vector<std::uint32_t> parentCounts(hierarchy.nodes.size(), 0u);
+    std::vector<std::uint32_t> baseClusterCounts(hierarchy.baseClusterCount, 0u);
+    std::vector<std::uint32_t> coarseClusterCounts(hierarchy.geometry.clusters.size(), 0u);
+    std::vector<std::uint8_t> isRoot(hierarchy.nodes.size(), 0u);
+    std::uint32_t rootLevel = 0;
+    for (const auto root : hierarchy.rootNodes) {
+        if (root >= hierarchy.nodes.size() || isRoot[root]) return false;
+        isRoot[root] = 1u;
+        const auto level = hierarchy.nodes[root].level;
+        if (rootLevel == 0) rootLevel = level;
+        else if (rootLevel != level) return false;
+    }
+
+    for (std::size_t nodeIndex = 0; nodeIndex < hierarchy.nodes.size(); ++nodeIndex) {
+        const auto& node = hierarchy.nodes[nodeIndex];
+        if (node.level == 0 || node.children.empty() || node.coarseClusterIds.empty() ||
+            !std::isfinite(node.localGeometricError) || node.localGeometricError < 0.0 ||
+            !std::isfinite(node.cumulativeGeometricError) ||
+            node.cumulativeGeometricError < node.localGeometricError ||
+            std::abs(static_cast<double>(node.bounds.geometricError) -
+                     node.cumulativeGeometricError) > 1.0e-4) return false;
+
+        for (int axis = 0; axis < 3; ++axis) {
+            if (!std::isfinite(node.bounds.min[axis]) || !std::isfinite(node.bounds.max[axis]) ||
+                !std::isfinite(node.bounds.sphereCenter[axis]) ||
+                node.bounds.min[axis] > node.bounds.max[axis]) return false;
+        }
+        if (!std::isfinite(node.bounds.sphereRadius) || node.bounds.sphereRadius < 0.0f)
+            return false;
+        const double radius = node.bounds.sphereRadius + 1.0e-4;
+        for (std::uint32_t corner = 0; corner < 8; ++corner) {
+            double distanceSquared = 0.0;
+            for (int axis = 0; axis < 3; ++axis) {
+                const double coordinate = (corner & (1u << axis))
+                    ? node.bounds.max[axis] : node.bounds.min[axis];
+                const double delta = coordinate - node.bounds.sphereCenter[axis];
+                distanceSquared += delta * delta;
+            }
+            if (distanceSquared > radius * radius) return false;
+        }
+
+        double maximumChildError = 0.0;
+        for (const auto clusterId : node.coarseClusterIds) {
+            if (clusterId < hierarchy.baseClusterCount ||
+                clusterId >= hierarchy.geometry.clusters.size()) return false;
+            ++coarseClusterCounts[clusterId];
+            if (!contains(node.bounds, hierarchy.geometry.clusters[clusterId].bounds)) return false;
+        }
+        for (const auto& child : node.children) {
+            if (child.kind == HierarchyChildKind::cluster) {
+                if (node.level != 1 || child.index >= hierarchy.baseClusterCount) return false;
+                ++baseClusterCounts[child.index];
+                if (!contains(node.bounds, hierarchy.geometry.clusters[child.index].bounds)) return false;
+            } else {
+                if (node.level <= 1 || child.index >= hierarchy.nodes.size() ||
+                    child.index == nodeIndex) return false;
+                const auto& childNode = hierarchy.nodes[child.index];
+                if (childNode.level + 1 != node.level ||
+                    !contains(node.bounds, childNode.bounds)) return false;
+                maximumChildError = (std::max)(maximumChildError, childNode.cumulativeGeometricError);
+                ++parentCounts[child.index];
+            }
+        }
+        if (std::abs(node.cumulativeGeometricError -
+                     (node.localGeometricError + maximumChildError)) > 1.0e-6) return false;
+    }
+
+    for (const auto count : baseClusterCounts) if (count != 1u) return false;
+    for (std::size_t cluster = hierarchy.baseClusterCount;
+         cluster < coarseClusterCounts.size(); ++cluster)
+        if (coarseClusterCounts[cluster] != 1u) return false;
+    for (std::size_t node = 0; node < hierarchy.nodes.size(); ++node) {
+        if (isRoot[node]) {
+            if (parentCounts[node] != 0u) return false;
+        } else if (parentCounts[node] != 1u) return false;
+    }
+
+    // Reject detached cycles as well as malformed parent counts.
+    std::vector<std::uint8_t> visited(hierarchy.nodes.size(), 0u);
+    std::vector<std::uint32_t> pending(hierarchy.rootNodes.begin(), hierarchy.rootNodes.end());
+    while (!pending.empty()) {
+        const auto nodeIndex = pending.back();
+        pending.pop_back();
+        if (nodeIndex >= hierarchy.nodes.size() || visited[nodeIndex]) return false;
+        visited[nodeIndex] = 1u;
+        for (const auto& child : hierarchy.nodes[nodeIndex].children)
+            if (child.kind == HierarchyChildKind::node) pending.push_back(child.index);
+    }
+    return std::find(visited.begin(), visited.end(), 0u) == visited.end();
+}
+const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept {
+    switch (error) {
+    case GpuLodHierarchyError::none: return "no error";
+    case GpuLodHierarchyError::invalidHierarchy: return "invalid recursive LOD hierarchy";
+    case GpuLodHierarchyError::invalidLinks: return "invalid or incomplete recursive LOD links";
+    case GpuLodHierarchyError::invalidClusterGeometry: return "invalid clustered parent or base geometry";
+    case GpuLodHierarchyError::invalidGroupCoverage: return "fine LOD groups do not cover every base cluster exactly once";
+    case GpuLodHierarchyError::invalidBounds: return "GPU LOD node bounds are invalid";
+    case GpuLodHierarchyError::numericOverflow: return "GPU LOD hierarchy exceeds supported numeric limits";
+    case GpuLodHierarchyError::allocationFailed: return "GPU LOD hierarchy allocation failed";
+    }
+    return "unknown GPU LOD hierarchy error";
+}
+
+} // namespace black::mesh

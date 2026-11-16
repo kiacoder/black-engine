@@ -99,36 +99,35 @@ The 10M-triangle scene, the backend matrix, and all numerical performance target
 
 ## 6. Current implementation — honest snapshot
 
-As of the 2026-11-16 evidence reconciliation, the project has three separate foundations. They must not be conflated.
+As of 2026-11-16, Black-Mesh has four distinct foundations. They must not be conflated.
 
 ### Lossless clusters and hierarchy
-
 - Spike A deterministic base clusters exist, with conservative bounds and local 16-bit indices. Base ingestion remains Morton-oriented.
-- A separate edge-connected cluster builder is used for recursively merged LOD levels. It is not yet sufficiently robust on arbitrary source assets to replace base Morton ingestion.
-- Spike B builds a lossless, tree-shaped reference hierarchy over immutable base clusters. Its parent bounds are conservative; inherited geometric error remains separate from child-sphere reach. It is not a shared-child-deduplicated DAG or a proxy-geometry LOD hierarchy.
+- A separate edge-connected cluster builder is used for recursively merged LOD levels; it is not yet sufficiently robust on arbitrary assets to replace Morton base ingestion.
+- Spike B builds a lossless tree-shaped reference hierarchy over immutable base clusters. It is not the simplified proxy LOD hierarchy or a shared-child-deduplicated DAG.
 
 ### GPU visibility and submission — formal Spike C
+- D3D12/Vulkan now compact visible hierarchy nodes into per-depth frontiers. Rejected parents do not enqueue descendants.
+- GPU compute derives indirect dispatch dimensions from active frontier counts; leaf culling compacts visible cluster commands; a GPU count buffer drives indexed-indirect submission.
+- CPU flat/hierarchy oracles and GPU readback enforce no false negatives. Renderer tests cover repeated frames, scene/transform rebuilds and presented pixels.
+- Focused fixture: 58/100 hierarchy nodes visited, 27 visible nodes, 5 levels; 17/296 clusters submitted; one count-buffer indirect draw. These are fixture values, not a general speedup.
+- The GPU traversal currently targets the lossless cluster hierarchy for the selected mesh. It does not yet traverse the multi-resolution GPU LOD atlas.
 
-- D3D12 and Vulkan pack hierarchy nodes root-to-leaf and run level-synchronous top-down visibility propagation, followed by a leaf-culling dispatch and fixed-count indexed-indirect drawing on the RTX 4060 Laptop GPU.
-- CPU flat and hierarchy frustum oracles agree exactly. GPU readback enforces one-sided no-false-negative behavior; conservative extra visibility is allowed.
-- Integration tests cover a 31-cluster correctness fixture (20 visible, 11 rejected), a separate 2,048-cluster/131,072-triangle measurement workload, repeated-frame reuse, scene-transform rebuild and presented pixels.
-- RHI v2.2 now includes GPU-generated indirect compute dispatch on D3D12/Vulkan. The canonical Black-Mesh compute shader writes {3,1,7} dispatch dimensions into a DeviceLocal indirect-argument buffer; a second dispatch consumes them and readback verifies output.
-- This path is level-synchronous, not a compacted visible frontier. Every hierarchy node in each level is dispatched, including descendants whose parent was rejected. Visible-node/leaf compaction, count-buffer drawing, HZB occlusion, visibility-buffer rasterization and material resolve remain open.
-- The detailed GPU implementation report retains the historical Spike D filename. The formal milestone is Spike C.
+### Renderer-owned continuous LOD
+- CPU QEM simplification, separate conservative geometric-error evaluation, parent representations, source-triangle ancestry, recursive spatial groups and cross-level links are implemented.
+- The per-entity renderer runtime updates selection from actual world/view/projection inputs, viewport height and hysteresis. It balances neighboring levels and applies the current straight/collinear seam stitcher.
+- Selected geometry is uploaded only when the frontier changes. D3D12/Vulkan renderer tests exercise camera near/far changes, lossless-frontier restoration and the GPU culling oracle.
+- This is a renderer-owned CPU-selected mesh path, not GPU-resident multi-resolution selection or a production asset path.
 
-### CPU continuous and spatial LOD foundation
+### Persistent GPU LOD atlas builder
+- A CPU-side builder combines lossless base clusters and simplified parent clusters into one atlas with hierarchy nodes, roots, child links, coarse cluster IDs, conservative bounds and cumulative error.
+- Validation covers source/group/cluster ownership, bounds, links, reachability/cycles, error monotonicity, numeric overflow and allocation failure; publication is transactional and deterministic.
+- Debug/Release synthetic fixture: 9 nodes, 1 root, 16 base clusters, 22 parent clusters (38 total), 8 group links.
+- The atlas is not yet uploaded/resident or consumed by GPU LOD traversal. That is the next engineering task.
 
-- A deterministic endpoint-collapse QEM simplifier exists for the current position/color vertex representation. QEM cost ranks collapse candidates; it is not the geometric-error bound.
-- A separate bounded conservative mesh-to-mesh error evaluator estimates a symmetric Hausdorff upper bound.
-- Parent representations, original-triangle ancestry, whole-mesh LOD chains, recursive spatial parent levels, connected merged-level clusters, source-topology neighbor links and a CPU view-dependent frontier selector exist.
-- A 2:1 neighboring-level constraint and straight/collinear T-junction seam stitcher are implemented. Stitching is transactional; failed transitions do not publish partial output.
-- Synthetic evidence includes a whole-mesh chain of 128 → 64 → 32 triangles (cumulative conservative error 1.00018 mesh units) and a recursive spatial fixture of 256 → 144 → 86 triangles (8 LOD-1 groups → one root; cumulative conservative error 2.90139 source-mesh units).
-- A selected CPU frontier can be merged into renderer-ingestible MeshData and has been exercised through the D3D12 GPU culling/indirect path. Renderer-owned runtime LOD selection is not implemented; equivalent mixed-frontier Vulkan rendering has not been verified.
+### Verification and non-claims
+Fresh full Debug and Release solution builds passed. Each full CTest run registered 39 tests: 38 enabled passed, zero failed, and the Intel Vulkan-iGPU test remained disabled. D3D12/Vulkan RHI and renderer integration tests pass on the RTX 4060 Laptop GPU.
 
-### Verification snapshot and non-claims
+This is substantial implementation progress, not a completed virtualized-geometry system. Production asset ingestion, general attribute/material/deformation preservation, curved/non-planar/multi-patch transitions, GPU-resident LOD traversal, HZB, visibility-buffer/material resolve, virtualized streaming/residency and the 10M-triangle no-manual-LOD acceptance scene remain open. No Nanite parity, production readiness, end-to-end speedup or VRAM saving is claimed.
 
-Fresh Windows Debug and Release builds passed. Each full CTest run registered 37 tests: 36 enabled passed, zero failed, and the Intel Vulkan-iGPU RHI test remained disabled. The D3D12 and Vulkan RTX 4060 RHI and GPU-culling integration tests passed.
-
-This is substantial research and implementation progress, not a completed virtualized-geometry system. Production asset ingestion, attribute/material/deformation preservation, renderer-owned continuous LOD, general curved/non-planar/multi-patch transitions, GPU visible-frontier compaction, HZB, visibility-buffer/material resolve, streaming/residency, full diagnostics/tooling, and the 10M-triangle no-manual-LOD acceptance scene remain open. No Nanite parity, production readiness, end-to-end speedup, or VRAM saving is claimed.
-
-The active implementation and task boundaries are maintained in [CURRENT_STATUS.md](../docs/CURRENT_STATUS.md) and [BACKEND_OPEN_TASKS.md](../docs/BACKEND_OPEN_TASKS.md). The consolidated technical synthesis is [BLACK_MESH_FINDINGS.md](BLACK_MESH_FINDINGS.md). Historical handoffs are preserved in [the documentation archive](../docs/archive/INDEX.md), not used as current status.
+The active implementation and task boundaries are maintained in CURRENT_STATUS.md, BACKEND_OPEN_TASKS.md and NEXT.md. Historical handoffs are preserved in the documentation archive, not used as current status.

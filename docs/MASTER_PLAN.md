@@ -99,14 +99,14 @@ The product definition and completion checklist are in research/BLACK_MESH_VISIO
 |---|---|---|
 | Spike A — deterministic lossless clusters | Implemented/tested | No production import or streaming |
 | Spike B — conservative CPU cluster hierarchy | Implemented/tested | Tree-shaped reference hierarchy; not shared-child deduplicated |
-| Spike C — GPU hierarchy culling + fixed-count indexed-indirect | Implemented/tested on D3D12/Vulkan | Level-synchronous dispatch; no visible-frontier compaction/count buffer |
+| Spike C — GPU compacted-frontier culling + count-buffer indexed-indirect | Implemented/tested on D3D12/Vulkan | GPU LOD atlas traversal, HZB, visibility/material pipeline and production scale remain |
 | CPU simplification + conservative error bound | Implemented/tested on synthetic fixtures | Bounded topology/attributes and offline/reference scope |
-| Parent representations + whole-mesh LOD chain | Implemented/tested | Synthetic chain; not full runtime selection |
+| Parent representations + whole-mesh LOD chain | Implemented/tested | Synthetic chain; production asset path and GPU-resident LOD traversal remain |
 | Topology-aware recursive spatial LOD | Implemented/tested | Source ancestry and connected merged-level grouping; base Morton ingestion remains |
 | Neighbor graph + straight-seam stitcher | Implemented/tested | Curved/non-planar/general attribute seams remain |
-| CPU view-dependent mixed-LOD frontier | Reference path implemented/tested | Renderer does not own the selector; only D3D12 vertical slice exercised |
-| Renderer-owned runtime LOD | Not implemented | Must be integrated end-to-end |
-| GPU visible-frontier traversal/compaction | Not implemented | Must reduce unnecessary node/leaf work without false negatives |
+| CPU view-dependent mixed-LOD frontier | Renderer-owned per-entity runtime implemented/tested | CPU-selected mesh path; general seams/attributes and GPU-resident LOD selection remain |
+| Persistent multi-resolution GPU LOD atlas builder | Implemented/tested on synthetic fixtures | CPU-side builder only; GPU upload, residency and renderer traversal remain |
+| GPU visible-frontier traversal/compaction | Implemented/tested on D3D12/Vulkan | Multi-resolution LOD atlas traversal and paired performance proof remain |
 | HZB occlusion | Design/research only | Must be measured and validated |
 | Visibility buffer + software rasterization/material resolve | Not implemented | Separate major engineering gate |
 | Production-quality attributes, materials and deformation | Not implemented | Normals/tangents/UV/material/skinning/deformation contracts required |
@@ -117,7 +117,7 @@ The product definition and completion checklist are in research/BLACK_MESH_VISIO
 
 - Black-native .bsx geometry payloads and deterministic import/clusterization.
 - Production mesh ingestion with connected-cluster balancing and robust tail handling.
-- Renderer-owned camera/view-dependent LOD and transition policy.
+- GPU-resident camera/view-dependent multi-resolution LOD traversal and production transition policy (CPU renderer-owned runtime exists as the reference path).
 - Real assets, full attribute/material preservation, and mixed-LOD seams.
 - Background streaming, residency/page management, and measured VRAM budgets.
 - Cluster/LOD/visibility/streaming debug visualizers and diagnostic tooling.

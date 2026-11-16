@@ -176,3 +176,21 @@ The current `PerspectiveFovRH` maps near depth to 0 and far depth to 1; D3D12/Vu
 The first implementation should use a same-frame pyramid generated after an opaque depth prepass and before cluster culling. Previous-frame HZB remains out of scope until conservative reprojection and invalidation are proven; camera cuts, projection/FOV changes, viewport resize, depth-convention changes, invalid motion, and disocclusion uncertainty invalidate temporal history. Current RHI compute supports storage-buffer bindings but no sampled-image/texture bindings, and Frame Graph v0.3 is texture-only with no buffer hazards/lifetimes. HZB is therefore deliberately not implemented and has no correctness or performance claim.
 
 See [formal Spike C report](black-mesh-spike-c-culling.md) for the full table, design contract, and remaining tasks.
+
+## 11. 2026-11-16 compacted-frontier implementation update — supersedes the old scheduling gaps
+
+The historical sections above accurately describe the earlier level-synchronous/fixed-slot implementation at the time they were written. They are not the current implementation state. The following committed changes supersede those specific gaps:
+
+- 75788b0 adds per-depth visible frontier buffers on D3D12/Vulkan. A rejected parent does not enqueue its descendants; the next level consumes only the compacted visible node IDs.
+- 52a4400 adds a GPU pass that derives indirect dispatch dimensions from the current frontier count. D3D12/Vulkan consume those dimensions through DispatchIndirect.
+- 8d3c8c1 adds SupportsIndirectDrawCount and DrawIndexedIndirectCount; D3D12 and Vulkan implement native count-buffer execution.
+- The leaf stage compacts visible cluster commands and writes the GPU command count. The renderer uses count-buffer indirect drawing when supported, retaining a fixed-count fallback.
+- Capacity checks validate frontier counts and draw-command references. CPU visibility oracles and readback require no false negatives; conservative extra visibility is permitted.
+- Focused renderer fixture: 58/100 hierarchy nodes visited, 27 visible nodes, 5 levels; 17/296 clusters submitted; one count-buffer indirect draw. CPU oracle, repeated-frame reuse, scene rebuild and presented-pixel checks pass.
+- The renderer-owned CPU continuous-LOD runtime is integrated and tested on D3D12/Vulkan. It selects a camera-dependent frontier with hysteresis and uploads selected geometry only when it changes.
+
+The new black_mesh_gpu_lod library builds a persistent multi-resolution cluster atlas (base clusters plus simplified parent clusters, nodes, roots, child links, coarse cluster IDs, bounds and cumulative error). Its Debug/Release synthetic fixture reports 9 nodes, 1 root, 16 base clusters, 22 parent clusters and 8 links. This builder is not yet uploaded or consumed by GPU LOD traversal. The existing renderer still selects CPU geometry, then applies the compacted GPU visibility path to the selected mesh.
+
+The current full Debug and Release builds pass. Each CTest run registers 39 tests: 38 enabled passed, zero failed, one Intel Vulkan-iGPU test remains disabled. The current verified state and next GPU LOD integration steps are in docs/CURRENT_STATUS.md and docs/NEXT.md.
+
+These updates do not establish HZB, visibility-buffer rasterization/material resolve, streaming/residency, a 10M-triangle result, Nanite parity, end-to-end speedup or VRAM savings.
