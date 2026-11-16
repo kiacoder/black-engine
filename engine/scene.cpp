@@ -82,6 +82,7 @@ EntityHandle Scene::Add(MeshInstance instance) {
         meshes_.emplace_back();
         generations_.push_back(1u);
         occupied_.push_back(0u);
+        blackMeshLodEnabled_.push_back(0u);
     } else {
         index = free_.back();
         free_.pop_back();
@@ -124,6 +125,19 @@ bool Scene::UpdateTransform(EntityHandle h, const math::Mat4& world) {
     return true;
 }
 
+bool Scene::SetBlackMeshLodEnabled(EntityHandle h, bool enabled) {
+    if (!IsAlive(h)) return false;
+    const std::uint8_t value = enabled ? 1u : 0u;
+    if (blackMeshLodEnabled_[h.index] == value) return true;
+    blackMeshLodEnabled_[h.index] = value;
+    ++revision_;
+    ++lodRevision_;
+    return true;
+}
+
+bool Scene::IsBlackMeshLodEnabled(EntityHandle h) const noexcept {
+    return IsAlive(h) && blackMeshLodEnabled_[h.index] != 0u;
+}
 bool Scene::Remove(EntityHandle h) {
     if (h.index >= generations_.size()) return false;
     if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;
@@ -132,6 +146,7 @@ bool Scene::Remove(EntityHandle h) {
     worlds_[h.index] = math::Identity();
     meshes_[h.index].reset();
     occupied_[h.index] = 0u;
+    blackMeshLodEnabled_[h.index] = 0u;
     --liveCount_;
     if (++generations_[h.index] == 0) ++generations_[h.index];
     ++revision_;

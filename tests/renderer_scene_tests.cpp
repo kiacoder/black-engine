@@ -39,6 +39,33 @@ std::shared_ptr<black::MeshData> Triangle(float xOffset = 0.0f) {
     return mesh;
 }
 
+std::shared_ptr<black::MeshData> Grid() {
+    auto mesh = std::make_shared<black::MeshData>();
+    constexpr std::uint32_t width = 16, height = 8;
+    for (std::uint32_t y = 0; y <= height; ++y) {
+        for (std::uint32_t x = 0; x <= width; ++x) {
+            black::MeshVertex vertex{};
+            vertex.position[0] = static_cast<float>(x) - 8.0f;
+            vertex.position[1] = static_cast<float>(y) - 4.0f;
+            vertex.position[2] = 0.0f;
+            vertex.color[0] = 0.3f;
+            vertex.color[1] = 0.6f;
+            vertex.color[2] = 0.9f;
+            mesh->vertices.push_back(vertex);
+        }
+    }
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::uint32_t a = y * (width + 1) + x;
+            const std::uint32_t b = a + 1;
+            const std::uint32_t c = a + width + 1;
+            const std::uint32_t d = c + 1;
+            mesh->indices.insert(mesh->indices.end(), {a,b,d,a,d,c});
+        }
+    }
+    return mesh;
+}
+
 } // namespace
 
 int main() {
@@ -224,6 +251,35 @@ int main() {
         }
     }
 
+    auto runtimeLodMesh = Grid();
+    black::Scene runtimeLodScene;
+    const auto runtimeLodEntity = runtimeLodScene.Add(black::MeshInstance{runtimeLodMesh});
+    check(static_cast<bool>(runtimeLodEntity), "direct-path runtime LOD entity is accepted");
+    check(runtimeLodScene.SetBlackMeshLodEnabled(runtimeLodEntity, true),
+          "direct-path scene enables Black-Mesh LOD");
+    renderer.SetProjection(black::math::PerspectiveFovRH(
+        0.7853981634f, static_cast<float>(width) / static_cast<float>(height), 0.1f, 5000.0f));
+    renderer.SetView(black::math::LookAtRH(
+        {0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+    check(renderer.Render(runtimeLodScene), "renderer-owned LOD renders on the regular scene draw path");
+    auto lodDiagnostics = renderer.Diagnostics();
+    check(lodDiagnostics.blackMeshLodEntities == 1 &&
+          lodDiagnostics.blackMeshLodSourceLeaves > 0 &&
+          lodDiagnostics.blackMeshLodSelectedTriangles == runtimeLodMesh->indices.size() / 3,
+          "regular draw path receives lossless source-resolution LOD geometry");
+    if (!lodDiagnostics.gpuCullingEnabled) {
+        check(lodDiagnostics.directDrawCalls == 1,
+              "non-GPU-culling backend directly draws selected LOD geometry");
+    } else {
+        check(lodDiagnostics.gpuCullingOracleValidated,
+              "GPU-culling backend validates selected LOD geometry");
+    }
+    renderer.SetView(black::math::LookAtRH(
+        {0.0f, 0.0f, 1000.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+    check(renderer.Render(runtimeLodScene), "regular draw path coarsens the LOD after camera movement");
+    lodDiagnostics = renderer.Diagnostics();
+    check(lodDiagnostics.blackMeshLodSelectedTriangles < runtimeLodMesh->indices.size() / 3,
+          "regular draw path consumes the coarser selected mesh");
     check(renderer.LastError().empty(), "renderer has no recorded failures");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -343,6 +343,68 @@ int main() {
         }
     }
 
+    // Renderer-owned per-entity continuous LOD: the renderer builds and
+    // retains the hierarchy, selects from its actual camera matrices, and
+    // feeds the selected mesh into the same GPU culling/indirect draw path.
+    black::Scene runtimeLodScene;
+    const auto runtimeLodEntity = runtimeLodScene.Add(black::MeshInstance{lodSource});
+    check(static_cast<bool>(runtimeLodEntity), "runtime LOD source mesh is accepted by Scene");
+    check(runtimeLodScene.SetBlackMeshLodEnabled(runtimeLodEntity, true),
+          "Scene enables renderer-owned Black-Mesh LOD for the entity");
+    const auto runtimeProjection = black::math::PerspectiveFovRH(
+        0.7853981634f, static_cast<float>(width) / static_cast<float>(height), 0.1f, 5000.0f);
+    renderer.SetProjection(runtimeProjection);
+    renderer.SetView(black::math::LookAtRH(
+        {0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+    const bool runtimeNearRendered = renderer.Render(runtimeLodScene);
+    if (!runtimeNearRendered) std::cerr << "RUNTIME LOD RENDER ERROR: " << renderer.LastError() << std::endl;
+    check(runtimeNearRendered, "renderer-owned LOD near-camera frontier reaches the GPU");
+    auto runtimeLodDiagnostics = renderer.Diagnostics();
+    check(runtimeLodDiagnostics.blackMeshLodEntities == 1 &&
+          runtimeLodDiagnostics.blackMeshLodSourceLeaves > 0,
+          "renderer reports active source-resolution Black-Mesh leaves");
+    check(runtimeLodDiagnostics.blackMeshLodSelectedTriangles == lodSource->indices.size() / 3,
+          "near-camera renderer LOD selects lossless source triangle count");
+    check(runtimeLodDiagnostics.gpuCullingEnabled &&
+          runtimeLodDiagnostics.gpuCullingOracleValidated,
+          "renderer-owned LOD geometry passes GPU culling and CPU oracle");
+    const auto nearLodTriangles = runtimeLodDiagnostics.blackMeshLodSelectedTriangles;
+
+    renderer.SetView(black::math::LookAtRH(
+        {0.0f, 0.0f, 1000.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+    check(renderer.Render(runtimeLodScene),
+          "renderer-owned LOD coarsens after camera moves away");
+    runtimeLodDiagnostics = renderer.Diagnostics();
+    check(runtimeLodDiagnostics.blackMeshLodSelectedTriangles < nearLodTriangles,
+          "far camera selects fewer triangles than source-resolution frontier");
+    check(runtimeLodDiagnostics.gpuCullingOracleValidated,
+          "coarse renderer-owned LOD still passes GPU/CPU culling oracle");
+    const auto farLodTriangles = runtimeLodDiagnostics.blackMeshLodSelectedTriangles;
+
+    renderer.SetView(black::math::LookAtRH(
+        {0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+    check(renderer.Render(runtimeLodScene),
+          "renderer-owned LOD refines again when camera returns");
+    runtimeLodDiagnostics = renderer.Diagnostics();
+    check(runtimeLodDiagnostics.blackMeshLodSelectedTriangles == nearLodTriangles &&
+          runtimeLodDiagnostics.blackMeshLodSelectedTriangles > farLodTriangles,
+          "camera round-trip restores the lossless frontier");
+
+    auto enlargedWorld = black::math::Identity();
+    enlargedWorld.at(0,0) = 4.0f;
+    enlargedWorld.at(1,1) = 4.0f;
+    enlargedWorld.at(2,2) = 4.0f;
+    check(runtimeLodScene.UpdateTransform(runtimeLodEntity, enlargedWorld),
+          "runtime LOD object transform scale changes");
+    renderer.SetView(black::math::LookAtRH(
+        {0.0f, 0.0f, 1000.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+    check(renderer.Render(runtimeLodScene),
+          "renderer-owned LOD reevaluates projected error after object scale changes");
+    runtimeLodDiagnostics = renderer.Diagnostics();
+    check(runtimeLodDiagnostics.blackMeshLodSelectedTriangles >= farLodTriangles,
+          "larger object scale does not reduce selected geometric detail");
+    check(runtimeLodDiagnostics.gpuCullingOracleValidated,
+          "scaled renderer-owned LOD continues to pass GPU/CPU culling oracle");
     _putenv_s("BLACK_ENGINE_GPU_CULLING", originalGpuOverride.c_str());
     if (failures == 0) {
         std::cout << "GPU culling verified: " << firstVisible << "/" << clusterCount

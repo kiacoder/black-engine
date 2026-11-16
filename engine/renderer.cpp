@@ -3,6 +3,7 @@
 #include "transient_texture_allocator.h"
 #include "black_mesh_clusters.h"
 #include "black_mesh_culling.h"
+#include "black_mesh_lod_runtime.h"
 #include "shaders/black_mesh_topdown_sources.h"
 
 #include "frame_arena.h"
@@ -42,6 +43,12 @@ struct Renderer::Impl {
     struct GeometryBatch {
         EntityHandle entity;
         MeshGpu mesh;
+        MeshGpu activeMesh;
+        MeshGpu lodMesh;
+        std::shared_ptr<const MeshData> sourceMesh;
+        std::shared_ptr<const MeshData> activeCpuMesh;
+        std::unique_ptr<mesh::BlackMeshLodRuntime> lodRuntime;
+        bool blackMeshLodEnabled = false;
         math::Mat4 world = math::Identity();
     };
     struct MeshCacheEntry {
@@ -75,6 +82,7 @@ struct Renderer::Impl {
         rhi::BufferHandle readbackBuffer{};
         rhi::BufferHandle nodeReadbackBuffer{};
         std::uint64_t sceneRevision = 0;
+        std::uint64_t geometryRevision = 0;
         std::uint32_t clusterCount = 0;
         std::uint32_t fanout = 4;
         std::uint32_t lastVisibleCount = 0;
@@ -106,6 +114,8 @@ struct Renderer::Impl {
     std::uint64_t renderedSceneRevision = 0;
     std::uint64_t renderedStructureRevision = 0;
     std::uint64_t renderedMeshRevision = 0;
+    std::uint64_t renderedLodRevision = 0;
+    std::uint64_t renderGeometryRevision_ = 1;
     std::uint64_t renderedTransformRevision = 0;
     // Map of entity slot index -> index inside geometryBatches_ for O(dirty) refresh (§4.16).
     std::vector<std::uint32_t> entityToBatch_;
@@ -138,6 +148,10 @@ struct Renderer::Impl {
     std::uint32_t directDrawCalls_ = 0;
     std::uint32_t instancedDrawCalls_ = 0;
     std::uint32_t gpuIndirectDrawCalls_ = 0;
+    std::uint32_t blackMeshLodEntities_ = 0;
+    std::uint32_t blackMeshLodSourceLeaves_ = 0;
+    std::uint32_t blackMeshLodSimplifiedGroups_ = 0;
+    std::uint64_t blackMeshLodSelectedTriangles_ = 0;
     std::uint64_t instancesSubmitted_ = 0;
     std::uint64_t bufferUpdateBytes_ = 0;
     std::uint64_t gpuIndirectRecordCpuNanoseconds_ = 0;
@@ -665,7 +679,15 @@ void main() {
                     nextCache.push_back({owner, gpuMesh});
                 }
             }
-            nextBatches.push_back({entity.handle, gpuMesh, entity.instance.world});
+            GeometryBatch batch;
+            batch.entity = entity.handle;
+            batch.mesh = gpuMesh;
+            batch.activeMesh = gpuMesh;
+            batch.sourceMesh = owner;
+            batch.activeCpuMesh = owner;
+            batch.blackMeshLodEnabled = scene.IsBlackMeshLodEnabled(entity.handle);
+            batch.world = entity.instance.world;
+            nextBatches.push_back(std::move(batch));
         }
         // Both maps are keyed by shared ownership identity, matching the cache's
         // existing owner_before semantics. Only resources absent from the fully
@@ -679,6 +701,10 @@ void main() {
         for (const auto& gpu : expiredExistingMeshes) {
             device->Destroy(gpu.vertices);
             device->Destroy(gpu.indices);
+        }
+        for (auto& oldBatch : geometryBatches) {
+            if (oldBatch.lodMesh.vertices) device->Destroy(oldBatch.lodMesh.vertices);
+            if (oldBatch.lodMesh.indices) device->Destroy(oldBatch.lodMesh.indices);
         }
         meshCache.swap(nextCache);
         geometryBatches.swap(nextBatches);
@@ -700,6 +726,8 @@ void main() {
         renderedSceneRevision = scene.Revision();
         renderedStructureRevision = scene.StructureRevision();
         renderedMeshRevision = scene.MeshRevision();
+        renderedLodRevision = scene.LodRevision();
+        ++renderGeometryRevision_;
         renderedTransformRevision = scene.TransformRevision();
         return true;
     }
@@ -708,6 +736,7 @@ void main() {
         ++transformRefreshes_;
         if (scene.StructureRevision() != renderedStructureRevision ||
             scene.MeshRevision() != renderedMeshRevision ||
+            scene.LodRevision() != renderedLodRevision ||
             scene.Size() != geometryBatches.size())
             return Fail("Transform-only refresh invalidated by scene structure or mesh change");
         // O(dirty) transform refresh (§4.16): touch ONLY mutated entity indices.
@@ -733,6 +762,59 @@ void main() {
         return true;
     }
 
+    bool UpdateBlackMeshLod() {
+        blackMeshLodEntities_ = 0;
+        blackMeshLodSourceLeaves_ = 0;
+        blackMeshLodSimplifiedGroups_ = 0;
+        blackMeshLodSelectedTriangles_ = 0;
+        for (auto& batch : geometryBatches) {
+            if (!batch.blackMeshLodEnabled) {
+                batch.activeMesh = batch.mesh;
+                batch.activeCpuMesh = batch.sourceMesh;
+                continue;
+            }
+            ++blackMeshLodEntities_;
+            if (!batch.lodRuntime) {
+                try {
+                    batch.lodRuntime = std::make_unique<mesh::BlackMeshLodRuntime>();
+                } catch (const std::bad_alloc&) {
+                    return Fail("Black-Mesh runtime allocation failed");
+                }
+                const auto initializedLod = batch.lodRuntime->Initialize(batch.sourceMesh);
+                if (!initializedLod) {
+                    batch.lodRuntime.reset();
+                    return Fail(std::string("Black-Mesh runtime initialization failed: ") +
+                        mesh::BlackMeshLodRuntimeErrorMessage(initializedLod.error) + " (" +
+                        mesh::RecursiveSpatialLodErrorMessage(initializedLod.hierarchyError) + ")");
+                }
+            }
+            const auto update = batch.lodRuntime->Update(batch.world, view, projection, height);
+            if (!update) {
+                return Fail(std::string("Black-Mesh runtime update failed: ") +
+                    mesh::BlackMeshLodRuntimeErrorMessage(update.error));
+            }
+            const auto& selectedCpuMesh = batch.lodRuntime->SelectedMesh();
+            const bool needsLodUpload = update.geometryChanged || batch.activeCpuMesh != selectedCpuMesh;
+            if (needsLodUpload) {
+                MeshGpu nextLodMesh;
+                if (!CreateMeshGpu(*batch.lodRuntime->SelectedMesh(), nextLodMesh)) return false;
+                if (batch.lodMesh.vertices) device->Destroy(batch.lodMesh.vertices);
+                if (batch.lodMesh.indices) device->Destroy(batch.lodMesh.indices);
+                batch.lodMesh = nextLodMesh;
+                ++renderGeometryRevision_;
+                instanceBufferDirty_ = true;
+                instanceFullUploadNeeded_ = true;
+            }
+            if (!batch.lodMesh.vertices || !batch.lodMesh.indices)
+                return Fail("Black-Mesh runtime selected geometry without a GPU upload");
+            batch.activeMesh = batch.lodMesh;
+            batch.activeCpuMesh = selectedCpuMesh;
+            blackMeshLodSourceLeaves_ += update.sourceLeafCount;
+            blackMeshLodSimplifiedGroups_ += update.simplifiedGroupCount;
+            blackMeshLodSelectedTriangles_ += update.triangleCount;
+        }
+        return true;
+    }
     void DestroyGpuDrivenScene() {
         if (!device) { gpuDrivenScene = {}; return; }
         if (gpuDrivenScene.mesh.vertices) device->Destroy(gpuDrivenScene.mesh.vertices);
@@ -798,10 +880,9 @@ void main() {
             }
         }
         MeshData worldMesh;
-        const auto entities = scene.Enumerate();
-        for (const SceneEntity& entity : entities) {
-            if (!entity.instance.mesh) continue;
-            const MeshData& source = *entity.instance.mesh;
+        for (const GeometryBatch& batch : geometryBatches) {
+            if (!batch.activeCpuMesh) continue;
+            const MeshData& source = *batch.activeCpuMesh;
             if (source.vertices.size() > UINT32_MAX - worldMesh.vertices.size() ||
                 source.indices.size() > UINT32_MAX - worldMesh.indices.size())
                 return Fail("Black-Mesh GPU scene exceeds the 32-bit geometry address limit");
@@ -810,7 +891,7 @@ void main() {
             for (const MeshVertex& input : source.vertices) {
                 MeshVertex vertex = input;
                 const float x = input.position[0], y = input.position[1], z = input.position[2];
-                const auto& world = entity.instance.world;
+                const auto& world = batch.world;
                 vertex.position[0] = x * world.at(0,0) + y * world.at(1,0) + z * world.at(2,0) + world.at(3,0);
                 vertex.position[1] = x * world.at(0,1) + y * world.at(1,1) + z * world.at(2,1) + world.at(3,1);
                 vertex.position[2] = x * world.at(0,2) + y * world.at(1,2) + z * world.at(2,2) + world.at(3,2);
@@ -821,6 +902,7 @@ void main() {
         }
         if (worldMesh.vertices.empty() || worldMesh.indices.empty()) {
             gpuDrivenScene.sceneRevision = scene.Revision();
+            gpuDrivenScene.geometryRevision = renderGeometryRevision_;
             return true;
         }
 
@@ -1019,6 +1101,7 @@ void main() {
         next.clusterCount = clusterCount;
         next.fanout = hierarchyFanout;
         next.sceneRevision = scene.Revision();
+        next.geometryRevision = renderGeometryRevision_;
         next.ready = true;
         gpuDrivenScene = std::move(next);
         return true;
@@ -1029,13 +1112,18 @@ void main() {
         directDrawCalls_ = 0;
         instancedDrawCalls_ = 0;
         gpuIndirectDrawCalls_ = 0;
+        blackMeshLodEntities_ = 0;
+        blackMeshLodSourceLeaves_ = 0;
+        blackMeshLodSimplifiedGroups_ = 0;
+        blackMeshLodSelectedTriangles_ = 0;
         instancesSubmitted_ = 0;
         bufferUpdateBytes_ = 0;
         gpuIndirectRecordCpuNanoseconds_ = 0;
         frameArena_.Reset();
         if (scene.Revision() != renderedSceneRevision) {
             if (scene.StructureRevision() != renderedStructureRevision ||
-                scene.MeshRevision() != renderedMeshRevision) {
+                scene.MeshRevision() != renderedMeshRevision ||
+                scene.LodRevision() != renderedLodRevision) {
                 if (!ReconcileScene(scene)) return false;
             } else if (scene.TransformRevision() != renderedTransformRevision) {
                 if (!RefreshTransforms(scene)) return false;
@@ -1043,7 +1131,10 @@ void main() {
                 return Fail("Scene revision changed without a classified change");
             }
         }
-        if (gpuDrivenSupported && gpuDrivenScene.sceneRevision != scene.Revision()) {
+        if (!UpdateBlackMeshLod()) return false;
+        if (gpuDrivenSupported &&
+            (gpuDrivenScene.sceneRevision != scene.Revision() ||
+             gpuDrivenScene.geometryRevision != renderGeometryRevision_)) {
             if (!BuildGpuDrivenScene(scene)) return false;
         }
         const bool gpuDrivenReady = gpuDrivenSupported && gpuDrivenScene.ready;
@@ -1288,14 +1379,14 @@ void main() {
 
                     for (std::size_t i = 0; i < batchCount; ++i) {
                         const auto& batch = geometryBatches[i];
-                        if (!batch.mesh.vertices) continue;
+                        if (!batch.activeMesh.vertices) continue;
                         packedWvps[validCount] = math::Multiply(batch.world, viewProjection);
                         if (!cachedInstancedRuns_.empty() &&
-                            cachedInstancedRuns_.back().mesh.vertices == batch.mesh.vertices &&
-                            cachedInstancedRuns_.back().mesh.indices == batch.mesh.indices) {
+                            cachedInstancedRuns_.back().mesh.vertices == batch.activeMesh.vertices &&
+                            cachedInstancedRuns_.back().mesh.indices == batch.activeMesh.indices) {
                             cachedInstancedRuns_.back().count++;
                         } else {
-                            cachedInstancedRuns_.push_back({batch.mesh, static_cast<std::uint32_t>(validCount), 1u});
+                            cachedInstancedRuns_.push_back({batch.activeMesh, static_cast<std::uint32_t>(validCount), 1u});
                         }
                         ++validCount;
                     }
@@ -1334,7 +1425,7 @@ void main() {
                         const std::uint32_t batchIdx = entityToBatch_[entityIdx];
                         if (batchIdx >= geometryBatches.size()) continue;
                         const auto& batch = geometryBatches[batchIdx];
-                        if (!batch.mesh.vertices) continue;
+                        if (!batch.activeMesh.vertices) continue;
                         const math::Mat4 updatedWvp = math::Multiply(batch.world, viewProjection);
                         const std::uint64_t byteOffset = static_cast<std::uint64_t>(batchIdx) * sizeof(math::Mat4);
                         if (!device->UpdateBuffer(activeInstanceBuffer, byteOffset,
@@ -1359,7 +1450,7 @@ void main() {
                     const std::uint32_t batchIdx = entityToBatch_[entityIdx];
                     if (batchIdx >= geometryBatches.size()) continue;
                     const auto& batch = geometryBatches[batchIdx];
-                    if (!batch.mesh.vertices) continue;
+                    if (!batch.activeMesh.vertices) continue;
                     const math::Mat4 updatedWvp = math::Multiply(batch.world, viewProjection);
                     const std::uint64_t byteOffset = static_cast<std::uint64_t>(batchIdx) * sizeof(math::Mat4);
                     if (!device->UpdateBuffer(activeInstanceBuffer, byteOffset,
@@ -1400,20 +1491,20 @@ void main() {
             rhi::BufferHandle lastIndexBuffer{};
             std::uint32_t lastVertexStride = 0;
             for (const auto& batch : geometryBatches) {
-                if (!batch.mesh.vertices) continue;
+                if (!batch.activeMesh.vertices) continue;
                 const math::Mat4 worldViewProjection = math::Multiply(batch.world, viewProjection);
                 device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
-                if (batch.mesh.vertices != lastVertexBuffer
+                if (batch.activeMesh.vertices != lastVertexBuffer
                     || sizeof(MeshVertex) != lastVertexStride) {
-                    device->BindVertexBuffer(commandList, batch.mesh.vertices, sizeof(MeshVertex));
-                    lastVertexBuffer = batch.mesh.vertices;
+                    device->BindVertexBuffer(commandList, batch.activeMesh.vertices, sizeof(MeshVertex));
+                    lastVertexBuffer = batch.activeMesh.vertices;
                     lastVertexStride = sizeof(MeshVertex);
                 }
-                if (batch.mesh.indices != lastIndexBuffer) {
-                    device->BindIndexBuffer(commandList, batch.mesh.indices);
-                    lastIndexBuffer = batch.mesh.indices;
+                if (batch.activeMesh.indices != lastIndexBuffer) {
+                    device->BindIndexBuffer(commandList, batch.activeMesh.indices);
+                    lastIndexBuffer = batch.activeMesh.indices;
                 }
-                device->DrawIndexed(commandList, batch.mesh.indexCount);
+                device->DrawIndexed(commandList, batch.activeMesh.indexCount);
                 ++directDrawCalls_;
                 ++instancesSubmitted_;
             }
@@ -1561,6 +1652,10 @@ void main() {
             gpuDrivenReady ? static_cast<std::uint32_t>(gpuDrivenScene.hierarchyLevelCounts.size()) : 0;
         frameDiagnostics_.gpuIndirectRecordCpuNanoseconds = gpuIndirectRecordCpuNanoseconds_;
         frameDiagnostics_.gpuIndirectDrawCalls = gpuIndirectDrawCalls_;
+        frameDiagnostics_.blackMeshLodEntities = blackMeshLodEntities_;
+        frameDiagnostics_.blackMeshLodSourceLeaves = blackMeshLodSourceLeaves_;
+        frameDiagnostics_.blackMeshLodSimplifiedGroups = blackMeshLodSimplifiedGroups_;
+        frameDiagnostics_.blackMeshLodSelectedTriangles = blackMeshLodSelectedTriangles_;
         frameDiagnostics_.transientTextureBytes = transientTextures.AllocatedBytes();
         frameDiagnostics_.transientTexturePerSlotBytes = transientTextures.PerTextureBytes();
         frameDiagnostics_.transientTextureAlignmentBytes = transientTextures.AlignmentBytes();

@@ -24,6 +24,8 @@ public:
     EntityHandle Add(MeshInstance instance);
     bool Update(EntityHandle handle, MeshInstance instance);
     bool UpdateTransform(EntityHandle handle, const math::Mat4& world);
+    bool SetBlackMeshLodEnabled(EntityHandle handle, bool enabled);
+    bool IsBlackMeshLodEnabled(EntityHandle handle) const noexcept;
     bool Remove(EntityHandle handle);
     bool GetTransform(EntityHandle handle, math::Mat4& outWorld) const noexcept;
     std::shared_ptr<const MeshData> GetMesh(EntityHandle handle) const noexcept;
@@ -42,6 +44,7 @@ public:
     std::uint64_t StructureRevision() const noexcept { return structureRevision_; }
     std::uint64_t TransformRevision() const noexcept { return transformRevision_; }
     std::uint64_t MeshRevision() const noexcept { return meshRevision_; }
+    std::uint64_t LodRevision() const noexcept { return lodRevision_; }
     std::size_t Size() const noexcept { return liveCount_; }
     std::size_t SlotCapacity() const noexcept { return generations_.size(); }
     static bool ValidateMeshData(const MeshData& mesh) noexcept;
@@ -55,6 +58,7 @@ private:
     std::vector<std::shared_ptr<const MeshData>> meshes_;
     std::vector<std::uint32_t> generations_;
     std::vector<std::uint8_t> occupied_;
+    std::vector<std::uint8_t> blackMeshLodEnabled_;
     std::vector<std::uint32_t> free_;
 
     // Dirty-bitset + deduplicated index list for O(dirty) transform refresh (§4.16).
@@ -65,6 +69,7 @@ private:
     std::uint64_t structureRevision_ = 0;
     std::uint64_t transformRevision_ = 0;
     std::uint64_t meshRevision_ = 0;
+    std::uint64_t lodRevision_ = 0;
     std::size_t liveCount_ = 0;
 };
 

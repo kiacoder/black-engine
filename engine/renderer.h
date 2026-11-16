@@ -54,6 +54,10 @@ struct RendererDiagnostics {
     std::uint32_t gpuCullingLevelDispatches = 0;
     std::uint64_t gpuIndirectRecordCpuNanoseconds = 0;
     std::uint32_t gpuIndirectDrawCalls = 0;
+    std::uint32_t blackMeshLodEntities = 0;
+    std::uint32_t blackMeshLodSourceLeaves = 0;
+    std::uint32_t blackMeshLodSimplifiedGroups = 0;
+    std::uint64_t blackMeshLodSelectedTriangles = 0;
 };
 
 // Owns all GPU state (D3D12 device, swap chain, command queue, fences,

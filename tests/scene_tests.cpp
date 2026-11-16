@@ -60,5 +60,20 @@ int main() {
  check(scene.Remove(added) && scene.Enumerate().size()==2,"revision: remove changes enumerated snapshot");
  check(scene.StructureRevision()==6 && scene.MeshRevision()==7,"revision: remove changes structural revisions");
  check(scene.IsAlive(b) && scene.IsAlive(c),"revision: add/remove preserves pre-existing handles");
- return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+ black::Scene lodScene;
+ auto lodEntity=lodScene.Add({mesh});
+ const auto lodRevisionBefore=lodScene.Revision();
+ const auto meshRevisionBefore=lodScene.MeshRevision();
+ check(lodScene.SetBlackMeshLodEnabled(lodEntity,true) &&
+       lodScene.IsBlackMeshLodEnabled(lodEntity),"scene opts an entity into renderer-owned Black-Mesh LOD");
+ check(lodScene.Revision()==lodRevisionBefore+1 && lodScene.LodRevision()==1 &&
+       lodScene.MeshRevision()==meshRevisionBefore,"LOD enablement has its own classified scene revision");
+ check(lodScene.SetBlackMeshLodEnabled(lodEntity,true) &&
+       lodScene.Revision()==lodRevisionBefore+1,"idempotent LOD enablement does not dirty the scene");
+ check(lodScene.SetBlackMeshLodEnabled(lodEntity,false) &&
+       !lodScene.IsBlackMeshLodEnabled(lodEntity) && lodScene.LodRevision()==2,
+       "LOD can be disabled without changing mesh ownership");
+ check(!lodScene.SetBlackMeshLodEnabled({999,1},true),"stale handles cannot toggle Black-Mesh LOD");
+ check(lodScene.SetBlackMeshLodEnabled(lodEntity,true) && lodScene.Remove(lodEntity) &&
+       !lodScene.IsBlackMeshLodEnabled(lodEntity),"removed entities discard their LOD opt-in state"); return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
