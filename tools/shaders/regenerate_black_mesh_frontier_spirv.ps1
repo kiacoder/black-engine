@@ -16,7 +16,8 @@ $sourceHeader = Join-Path $repoRoot "engine\shaders\black_mesh_topdown_sources.h
 $sourceText = [System.IO.File]::ReadAllText($sourceHeader)
 $shaderJobs = @(
     @{ Name = "kHierarchyCullVulkanHlsl"; Stem = "black_mesh_hierarchy_cull_vulkan_hlsl" },
-    @{ Name = "kLeafCullVulkanHlsl"; Stem = "black_mesh_leaf_cull_vulkan_hlsl" }
+    @{ Name = "kLeafCullVulkanHlsl"; Stem = "black_mesh_leaf_cull_vulkan_hlsl" },
+    @{ Name = "kDispatchArgsVulkanHlsl"; Stem = "black_mesh_dispatch_args_vulkan_hlsl" }
 )
 
 $tempRoot = Join-Path $env:TEMP "BlackEngine-FrontierSpirv"

@@ -86,6 +86,7 @@ struct Renderer::Impl {
         rhi::BufferHandle nodeVisibilityBuffer{};
         rhi::BufferHandle frustumBuffer{};
         rhi::BufferHandle argumentsBuffer{};
+        rhi::BufferHandle dispatchArgsBuffer{};
         rhi::BufferHandle drawCountBuffer{};
         rhi::BufferHandle readbackBuffer{};
         rhi::BufferHandle nodeReadbackBuffer{};
@@ -112,10 +113,12 @@ struct Renderer::Impl {
     rhi::ShaderHandle computeShader;
     rhi::ShaderHandle hierarchyComputeShader;
     rhi::ShaderHandle leafComputeShader;
+    rhi::ShaderHandle dispatchArgsComputeShader;
     rhi::PipelineHandle pipeline;
     rhi::ComputePipelineHandle computePipeline;
     rhi::ComputePipelineHandle hierarchyComputePipeline;
     rhi::ComputePipelineHandle leafComputePipeline;
+    rhi::ComputePipelineHandle dispatchArgsComputePipeline;
     GpuDrivenScene gpuDrivenScene;
     bool gpuDrivenSupported = false;
     using OwnerMap = std::map<std::shared_ptr<const MeshData>, MeshGpu,
@@ -192,6 +195,7 @@ struct Renderer::Impl {
         const char* compute;
         const char* computeHierarchy;
         const char* computeLeaf;
+        const char* computeDispatchArgs;
     };
     static constexpr char kHlslVertex[] = R"(
 struct VertexInput {
@@ -447,13 +451,13 @@ void main() {
 )";
     static constexpr ShaderSource kShaderSources[] = {
         {"hlsl", kHlslVertex, kHlslPixel, kHlslCompute,
-         shaders::kHierarchyCullHlsl, shaders::kLeafCullHlsl},
+         shaders::kHierarchyCullHlsl, shaders::kLeafCullHlsl, shaders::kDispatchArgsHlsl},
         {"glsl", kGlslVertex, kGlslPixel, kGlslCompute,
-         shaders::kHierarchyCullVulkanHlsl, shaders::kLeafCullVulkanHlsl},
-        {"glsl-gl", kGlslOglVertex, kGlslOglPixel, nullptr, nullptr, nullptr},
-        {"glsl-es", kGlslEsVertex, kGlslEsPixel, nullptr, nullptr, nullptr},
-        {"glsl-es-100", kGlslEs100Vertex, kGlslEs100Pixel, nullptr, nullptr, nullptr},
-        {"wgsl", kWgslModule, kWgslModule, nullptr, nullptr, nullptr},
+         shaders::kHierarchyCullVulkanHlsl, shaders::kLeafCullVulkanHlsl, nullptr},
+        {"glsl-gl", kGlslOglVertex, kGlslOglPixel, nullptr, nullptr, nullptr, nullptr},
+        {"glsl-es", kGlslEsVertex, kGlslEsPixel, nullptr, nullptr, nullptr, nullptr},
+        {"glsl-es-100", kGlslEs100Vertex, kGlslEs100Pixel, nullptr, nullptr, nullptr, nullptr},
+        {"wgsl", kWgslModule, kWgslModule, nullptr, nullptr, nullptr, nullptr},
     };
 
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api) {
@@ -600,6 +604,23 @@ void main() {
             leafDesc.storageBindingCount = static_cast<std::uint32_t>(std::size(leafBindings));
             leafComputePipeline = device->CreateComputePipeline(leafDesc);
             if (!leafComputePipeline) return Fail(device->LastError());
+            if (source->computeDispatchArgs && device->SupportsIndirectDispatch()) {
+                dispatchArgsComputeShader = device->CreateShader(
+                    rhi::ShaderStage::Compute, source->computeDispatchArgs,
+                    std::strlen(source->computeDispatchArgs), "main", "cs_5_0");
+                if (!dispatchArgsComputeShader) return Fail(device->LastError());
+                const rhi::ComputeStorageBindingDesc dispatchArgsBindings[] = {
+                    {0, rhi::StorageBufferAccess::ReadOnly},
+                    {1, rhi::StorageBufferAccess::WriteOnly},
+                };
+                rhi::ComputePipelineDesc dispatchArgsDesc;
+                dispatchArgsDesc.computeShader = dispatchArgsComputeShader;
+                dispatchArgsDesc.storageBindings = dispatchArgsBindings;
+                dispatchArgsDesc.storageBindingCount =
+                    static_cast<std::uint32_t>(std::size(dispatchArgsBindings));
+                dispatchArgsComputePipeline = device->CreateComputePipeline(dispatchArgsDesc);
+                if (!dispatchArgsComputePipeline) return Fail(device->LastError());
+            }
         }
         initialized = true;
         return true;
@@ -843,6 +864,7 @@ void main() {
         if (gpuDrivenScene.nodeVisibilityBuffer) device->Destroy(gpuDrivenScene.nodeVisibilityBuffer);
         if (gpuDrivenScene.frustumBuffer) device->Destroy(gpuDrivenScene.frustumBuffer);
         if (gpuDrivenScene.argumentsBuffer) device->Destroy(gpuDrivenScene.argumentsBuffer);
+        if (gpuDrivenScene.dispatchArgsBuffer) device->Destroy(gpuDrivenScene.dispatchArgsBuffer);
         if (gpuDrivenScene.drawCountBuffer) device->Destroy(gpuDrivenScene.drawCountBuffer);
         if (gpuDrivenScene.readbackBuffer) device->Destroy(gpuDrivenScene.readbackBuffer);
         if (gpuDrivenScene.nodeReadbackBuffer) device->Destroy(gpuDrivenScene.nodeReadbackBuffer);
@@ -954,6 +976,7 @@ void main() {
             if (next.nodeVisibilityBuffer) device->Destroy(next.nodeVisibilityBuffer);
             if (next.frustumBuffer) device->Destroy(next.frustumBuffer);
             if (next.argumentsBuffer) device->Destroy(next.argumentsBuffer);
+            if (next.dispatchArgsBuffer) device->Destroy(next.dispatchArgsBuffer);
             if (next.drawCountBuffer) device->Destroy(next.drawCountBuffer);
             if (next.readbackBuffer) device->Destroy(next.readbackBuffer);
             if (next.nodeReadbackBuffer) device->Destroy(next.nodeReadbackBuffer);
@@ -1174,6 +1197,15 @@ void main() {
         if (!createStorage(next.argumentsBuffer, argsBytes, nullptr, argsUsage) ||
             !createStorage(next.drawCountBuffer, sizeof(initialDrawCount), &initialDrawCount, drawCountUsage))
             return failNext(device->LastError());
+
+        if (dispatchArgsComputePipeline) {
+            rhi::DispatchIndirectArgs initialDispatchArgs{1u, 1u, 1u};
+            const std::uint16_t dispatchArgsUsage = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
+                static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs);
+            if (!createStorage(next.dispatchArgsBuffer, sizeof(initialDispatchArgs),
+                               &initialDispatchArgs, dispatchArgsUsage))
+                return failNext(device->LastError());
+        }
 
         rhi::BufferDesc readbackDesc;
         readbackDesc.sizeBytes = argsBytes + sizeof(std::uint32_t);
@@ -1397,6 +1429,20 @@ void main() {
                     (static_cast<std::uint64_t>(nextCapacity) + 1u) * sizeof(std::uint32_t);
                 const rhi::BufferHandle activeFrontier = gpuDrivenScene.hierarchyFrontierBuffers[level];
                 const rhi::BufferHandle nextFrontier = gpuDrivenScene.hierarchyFrontierBuffers[level + 1];
+                if (dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer) {
+                    const rhi::DispatchIndirectArgs dispatchArgsSize{1u, 1u, 1u};
+                    if (!device->TransitionBuffer(commandList, activeFrontier, rhi::BufferState::StorageRead) ||
+                        !device->TransitionBuffer(commandList, gpuDrivenScene.dispatchArgsBuffer,
+                                                  rhi::BufferState::StorageWrite) ||
+                        !device->BindComputePipeline(commandList, dispatchArgsComputePipeline) ||
+                        !device->BindStorageBuffer(commandList, 0, activeFrontier, 0, activeBytes) ||
+                        !device->BindStorageBuffer(commandList, 1, gpuDrivenScene.dispatchArgsBuffer, 0,
+                                                   sizeof(dispatchArgsSize)) ||
+                        !device->Dispatch(commandList, 1, 1, 1) ||
+                        !device->TransitionBuffer(commandList, gpuDrivenScene.dispatchArgsBuffer,
+                                                  rhi::BufferState::IndirectArgument))
+                        return Fail(device->LastError());
+                }
                 if (!device->TransitionBuffer(commandList, activeFrontier, rhi::BufferState::StorageRead) ||
                     !device->TransitionBuffer(commandList, nextFrontier, rhi::BufferState::StorageWrite) ||
                     !device->TransitionBuffer(commandList, gpuDrivenScene.visibleClustersBuffer,
@@ -1414,10 +1460,28 @@ void main() {
                                                visibleClusterBytes) ||
                     !device->BindStorageBuffer(commandList, 6, gpuDrivenScene.nodeVisibilityBuffer, 0,
                                                visibilityBytes) ||
-                    !device->Dispatch(commandList, (levelCapacity + 63u) / 64u, 1, 1))
+                    !(dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer
+                        ? device->DispatchIndirect(commandList, gpuDrivenScene.dispatchArgsBuffer, 0)
+                        : device->Dispatch(commandList, (levelCapacity + 63u) / 64u, 1, 1)))
                     return Fail(device->LastError());
             }
 
+            if (dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer) {
+                const rhi::DispatchIndirectArgs dispatchArgsSize{1u, 1u, 1u};
+                if (!device->TransitionBuffer(commandList, gpuDrivenScene.visibleClustersBuffer,
+                                              rhi::BufferState::StorageRead) ||
+                    !device->TransitionBuffer(commandList, gpuDrivenScene.dispatchArgsBuffer,
+                                              rhi::BufferState::StorageWrite) ||
+                    !device->BindComputePipeline(commandList, dispatchArgsComputePipeline) ||
+                    !device->BindStorageBuffer(commandList, 0, gpuDrivenScene.visibleClustersBuffer, 0,
+                                               visibleClusterBytes) ||
+                    !device->BindStorageBuffer(commandList, 1, gpuDrivenScene.dispatchArgsBuffer, 0,
+                                               sizeof(dispatchArgsSize)) ||
+                    !device->Dispatch(commandList, 1, 1, 1) ||
+                    !device->TransitionBuffer(commandList, gpuDrivenScene.dispatchArgsBuffer,
+                                              rhi::BufferState::IndirectArgument))
+                    return Fail(device->LastError());
+            }
             if (!device->TransitionBuffer(commandList, gpuDrivenScene.visibleClustersBuffer,
                                           rhi::BufferState::StorageRead) ||
                 !device->BindComputePipeline(commandList, leafComputePipeline) ||
@@ -1428,7 +1492,9 @@ void main() {
                 !device->BindStorageBuffer(commandList, 3, gpuDrivenScene.argumentsBuffer, 0, argsBytes) ||
                 !device->BindStorageBuffer(commandList, 4, gpuDrivenScene.drawCountBuffer, 0,
                                            sizeof(std::uint32_t)) ||
-                !device->Dispatch(commandList, (gpuDrivenScene.clusterCount + 63u) / 64u, 1, 1) ||
+                !(dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer
+                    ? device->DispatchIndirect(commandList, gpuDrivenScene.dispatchArgsBuffer, 0)
+                    : device->Dispatch(commandList, (gpuDrivenScene.clusterCount + 63u) / 64u, 1, 1)) ||
                 !device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::IndirectArgument) ||
                 !device->TransitionBuffer(commandList, gpuDrivenScene.drawCountBuffer, rhi::BufferState::IndirectArgument))
                 return Fail(device->LastError());
@@ -1722,6 +1788,10 @@ void main() {
                                                   rhi::BufferState::Undefined)) {
                 return Fail(device->LastError());
             }
+            if (gpuDrivenScene.dispatchArgsBuffer &&
+                !device->TransitionBuffer(commandList, gpuDrivenScene.dispatchArgsBuffer,
+                                              rhi::BufferState::Undefined))
+                return Fail(device->LastError());
             if (!device->TransitionBuffer(commandList, gpuDrivenScene.drawCountBuffer, rhi::BufferState::Undefined))
                 return Fail(device->LastError());
             if (!device->TransitionBuffer(commandList, gpuDrivenScene.clusterBuffer, rhi::BufferState::Undefined) ||

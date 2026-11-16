@@ -121,6 +121,27 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
 }
 )";
 
+inline constexpr char kDispatchArgsHlsl[] = R"(StructuredBuffer<uint> activeFrontier : register(t0);
+RWStructuredBuffer<uint> dispatchArgs : register(u0);
+[numthreads(1, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint activeCount = activeFrontier[0];
+    dispatchArgs[0] = (activeCount / 64u) + ((activeCount % 64u) != 0u ? 1u : 0u);
+    dispatchArgs[1] = 1u;
+    dispatchArgs[2] = 1u;
+}
+)";
+
+inline constexpr char kDispatchArgsVulkanHlsl[] = R"([[vk::binding(0, 0)]] StructuredBuffer<uint> activeFrontier : register(t0);
+[[vk::binding(1, 0)]] RWStructuredBuffer<uint> dispatchArgs : register(u0);
+[numthreads(1, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint activeCount = activeFrontier[0];
+    dispatchArgs[0] = (activeCount / 64u) + ((activeCount % 64u) != 0u ? 1u : 0u);
+    dispatchArgs[1] = 1u;
+    dispatchArgs[2] = 1u;
+}
+)";
 inline constexpr char kLeafCullHlsl[] = R"(struct ClusterCullInput { float4 boundsMin; float4 boundsMax; uint4 draw; };
 StructuredBuffer<uint> visibleClusters : register(t0);
 StructuredBuffer<ClusterCullInput> clusters : register(t1);

@@ -666,77 +666,122 @@ void main(uint3 id : SV_DispatchThreadID) {
     check(device->SupportsIndirectDispatch(), "D3D12 reports native indirect dispatch support");
     check(device->SupportsIndirectDrawCount(), "D3D12 reports native GPU count-buffer indirect draws");
     constexpr char kIndirectDispatchWriter[] = R"(
+StructuredBuffer<uint> activeCount : register(t0);
+RWStructuredBuffer<uint> dispatchArgs : register(u0);
+[numthreads(1, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    dispatchArgs[0] = (activeCount[0] / 64u) + ((activeCount[0] % 64u) != 0u ? 1u : 0u);
+    dispatchArgs[1] = 1u;
+    dispatchArgs[2] = 1u;
+}
+)";
+    constexpr char kIndirectDispatchTarget[] = R"(
 RWStructuredBuffer<uint> output : register(u0);
 [numthreads(1, 1, 1)]
-void main(uint3 id : SV_DispatchThreadID) { output[0] = 0x00C0FFEEu; }
+void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
 )";
-    const ShaderHandle indirectDispatchShader = device->CreateShader(
+    const ShaderHandle indirectDispatchWriterShader = device->CreateShader(
         ShaderStage::Compute, kIndirectDispatchWriter, sizeof(kIndirectDispatchWriter) - 1, "main", "cs_5_0");
-    const ComputeStorageBindingDesc indirectDispatchBindings[] = {{0, StorageBufferAccess::WriteOnly}};
-    ComputePipelineDesc indirectDispatchPipelineDesc;
-    indirectDispatchPipelineDesc.computeShader = indirectDispatchShader;
-    indirectDispatchPipelineDesc.storageBindings = indirectDispatchBindings;
-    indirectDispatchPipelineDesc.storageBindingCount = 1;
-    const ComputePipelineHandle indirectDispatchPipeline = device->CreateComputePipeline(indirectDispatchPipelineDesc);
-    const DispatchIndirectArgs indirectDispatchArgs{1, 1, 1};
+    const ShaderHandle indirectDispatchTargetShader = device->CreateShader(
+        ShaderStage::Compute, kIndirectDispatchTarget, sizeof(kIndirectDispatchTarget) - 1, "main", "cs_5_0");
+    const ComputeStorageBindingDesc indirectDispatchWriterBindings[] = {
+        {0, StorageBufferAccess::ReadOnly}, {1, StorageBufferAccess::WriteOnly}};
+    const ComputeStorageBindingDesc indirectDispatchTargetBindings[] = {
+        {0, StorageBufferAccess::WriteOnly}};
+    ComputePipelineDesc indirectDispatchWriterDesc;
+    indirectDispatchWriterDesc.computeShader = indirectDispatchWriterShader;
+    indirectDispatchWriterDesc.storageBindings = indirectDispatchWriterBindings;
+    indirectDispatchWriterDesc.storageBindingCount = 2;
+    const ComputePipelineHandle indirectDispatchWriterPipeline =
+        device->CreateComputePipeline(indirectDispatchWriterDesc);
+    ComputePipelineDesc indirectDispatchTargetDesc;
+    indirectDispatchTargetDesc.computeShader = indirectDispatchTargetShader;
+    indirectDispatchTargetDesc.storageBindings = indirectDispatchTargetBindings;
+    indirectDispatchTargetDesc.storageBindingCount = 1;
+    const ComputePipelineHandle indirectDispatchTargetPipeline =
+        device->CreateComputePipeline(indirectDispatchTargetDesc);
+    const std::uint32_t activeCountValue = 65u;
+    BufferDesc indirectDispatchCountDesc;
+    indirectDispatchCountDesc.sizeBytes = sizeof(activeCountValue);
+    indirectDispatchCountDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
+                                      static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    indirectDispatchCountDesc.residency = MemoryResidency::DeviceLocal;
+    indirectDispatchCountDesc.initialData = &activeCountValue;
+    const BufferHandle indirectDispatchCountBuffer = device->CreateBuffer(indirectDispatchCountDesc);
     BufferDesc indirectDispatchArgsDesc;
-    indirectDispatchArgsDesc.sizeBytes = sizeof(indirectDispatchArgs);
+    indirectDispatchArgsDesc.sizeBytes = sizeof(DispatchIndirectArgs);
     indirectDispatchArgsDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
-                                     static_cast<std::uint16_t>(BufferUsage::IndirectArgs) |
-                                     static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+                                     static_cast<std::uint16_t>(BufferUsage::IndirectArgs);
     indirectDispatchArgsDesc.residency = MemoryResidency::DeviceLocal;
-    indirectDispatchArgsDesc.initialData = &indirectDispatchArgs;
     const BufferHandle indirectDispatchArgsBuffer = device->CreateBuffer(indirectDispatchArgsDesc);
     BufferDesc indirectDispatchOutputDesc;
-    indirectDispatchOutputDesc.sizeBytes = sizeof(std::uint32_t);
+    indirectDispatchOutputDesc.sizeBytes = sizeof(std::uint32_t) * 2;
     indirectDispatchOutputDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
                                         static_cast<std::uint16_t>(BufferUsage::CopySource);
     indirectDispatchOutputDesc.residency = MemoryResidency::DeviceLocal;
     const BufferHandle indirectDispatchOutput = device->CreateBuffer(indirectDispatchOutputDesc);
     BufferDesc indirectDispatchReadbackDesc;
-    indirectDispatchReadbackDesc.sizeBytes = sizeof(std::uint32_t);
+    indirectDispatchReadbackDesc.sizeBytes = sizeof(std::uint32_t) * 2;
     indirectDispatchReadbackDesc.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
     indirectDispatchReadbackDesc.residency = MemoryResidency::Readback;
     const BufferHandle indirectDispatchReadback = device->CreateBuffer(indirectDispatchReadbackDesc);
-    bool indirectDispatchOk = indirectDispatchShader && indirectDispatchPipeline &&
+    bool indirectDispatchOk = indirectDispatchWriterShader && indirectDispatchTargetShader &&
+        indirectDispatchWriterPipeline && indirectDispatchTargetPipeline && indirectDispatchCountBuffer &&
         indirectDispatchArgsBuffer && indirectDispatchOutput && indirectDispatchReadback;
     const CommandListHandle indirectDispatchCommands = device->BeginCommandList();
     indirectDispatchOk = indirectDispatchOk && static_cast<bool>(indirectDispatchCommands);
     if (indirectDispatchCommands) {
+        indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchCountBuffer,
+                                                        BufferState::StorageRead);
+        indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchArgsBuffer,
+                                                        BufferState::StorageWrite);
+        indirectDispatchOk &= device->BindComputePipeline(indirectDispatchCommands, indirectDispatchWriterPipeline);
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 0,
+            indirectDispatchCountBuffer, 0, sizeof(activeCountValue));
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 1,
+            indirectDispatchArgsBuffer, 0, sizeof(DispatchIndirectArgs));
+        indirectDispatchOk &= device->Dispatch(indirectDispatchCommands, 1, 1, 1);
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchArgsBuffer,
                                                         BufferState::IndirectArgument);
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchOutput,
                                                         BufferState::StorageWrite);
-        indirectDispatchOk &= device->BindComputePipeline(indirectDispatchCommands, indirectDispatchPipeline);
-        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 0, indirectDispatchOutput, 0,
-                                                         sizeof(std::uint32_t));
+        indirectDispatchOk &= device->BindComputePipeline(indirectDispatchCommands, indirectDispatchTargetPipeline);
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 0,
+            indirectDispatchOutput, 0, sizeof(std::uint32_t) * 2);
         indirectDispatchOk &= device->DispatchIndirect(indirectDispatchCommands, indirectDispatchArgsBuffer, 0);
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchOutput,
                                                         BufferState::CopySource);
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchReadback,
                                                         BufferState::CopyDestination);
         indirectDispatchOk &= device->CopyBuffer(indirectDispatchCommands, indirectDispatchOutput, 0,
-                                                 indirectDispatchReadback, 0, sizeof(std::uint32_t));
+            indirectDispatchReadback, 0, sizeof(std::uint32_t) * 2);
         indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchReadback,
                                                         BufferState::HostRead);
         device->EndCommandList(indirectDispatchCommands);
         const std::uint64_t indirectDispatchFence = device->Submit(indirectDispatchCommands);
         indirectDispatchOk &= indirectDispatchFence != 0 && device->WaitForValue(indirectDispatchFence);
     }
-    std::uint32_t indirectDispatchValue = 0;
+    std::uint32_t indirectDispatchValues[2]{};
     const bool indirectDispatchRead = indirectDispatchOk &&
-        device->ReadBuffer(indirectDispatchReadback, 0, &indirectDispatchValue, sizeof(indirectDispatchValue));
-    check(indirectDispatchOk, indirectDispatchOk ? "D3D12 indirect dispatch submitted and completed" : device->LastError().c_str());
-    std::cout << "D3D12 indirect-dispatch readback: read=" << indirectDispatchRead
-              << " value=0x" << std::hex << indirectDispatchValue << std::dec << "\\n";
-    check(indirectDispatchRead && indirectDispatchValue == 0x00C0FFEEu,
-          "D3D12 GPU-generated dispatch dimensions execute the target compute shader");
+        device->ReadBuffer(indirectDispatchReadback, 0, indirectDispatchValues, sizeof(indirectDispatchValues));
+    const bool indirectDispatchMatches = indirectDispatchRead &&
+        indirectDispatchValues[0] == 0x00C0FFEEu && indirectDispatchValues[1] == 0x00C0FFEFu;
+    check(indirectDispatchOk, indirectDispatchOk ? "D3D12 GPU-generated indirect dispatch submitted and completed"
+                                                 : device->LastError().c_str());
+    std::cout << "D3D12 GPU-generated indirect-dispatch readback: "
+              << (indirectDispatchMatches ? "PASS" : "FAIL")
+              << " | groups=2 | values=0x" << std::hex << indirectDispatchValues[0]
+              << "/0x" << indirectDispatchValues[1] << std::dec << "\n";
+    check(indirectDispatchMatches,
+          "D3D12 GPU count produces two indirect workgroups and both execute");
     device->Destroy(indirectDispatchReadback);
     device->Destroy(indirectDispatchOutput);
     device->Destroy(indirectDispatchArgsBuffer);
-    device->Destroy(indirectDispatchPipeline);
-    device->Destroy(indirectDispatchShader);
-
+    device->Destroy(indirectDispatchCountBuffer);
+    device->Destroy(indirectDispatchTargetPipeline);
+    device->Destroy(indirectDispatchTargetShader);
+    device->Destroy(indirectDispatchWriterPipeline);
+    device->Destroy(indirectDispatchWriterShader);
     device->Destroy(leafVisibleClustersBuffer);
     device->Destroy(leafClusterBuffer);
     device->Destroy(leafFrustumBuffer);
