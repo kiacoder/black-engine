@@ -832,20 +832,35 @@ void main() {
             const auto& selectedCpuMesh = batch.lodRuntime->SelectedMesh();
             const bool needsLodUpload = update.geometryChanged || batch.activeCpuMesh != selectedCpuMesh;
             if (needsLodUpload) {
-                MeshGpu nextLodMesh;
-                if (!CreateMeshGpu(*batch.lodRuntime->SelectedMesh(), nextLodMesh)) return false;
-                if (batch.lodMesh.vertices) device->Destroy(batch.lodMesh.vertices);
-                if (batch.lodMesh.indices) device->Destroy(batch.lodMesh.indices);
-                batch.lodMesh = nextLodMesh;
+                // GPU-driven rendering builds one world-space cluster mesh from
+                // the selected CPU representations below. Uploading this entity's
+                // selected mesh separately would immediately duplicate that upload.
+                if (gpuDrivenSupported) {
+                    if (batch.lodMesh.vertices) device->Destroy(batch.lodMesh.vertices);
+                    if (batch.lodMesh.indices) device->Destroy(batch.lodMesh.indices);
+                    batch.lodMesh = {};
+                } else {
+                    MeshGpu nextLodMesh;
+                    if (!CreateMeshGpu(*batch.lodRuntime->SelectedMesh(), nextLodMesh)) return false;
+                    if (batch.lodMesh.vertices) device->Destroy(batch.lodMesh.vertices);
+                    if (batch.lodMesh.indices) device->Destroy(batch.lodMesh.indices);
+                    batch.lodMesh = nextLodMesh;
+                }
                 ++renderGeometryRevision_;
                 instanceBufferDirty_ = true;
                 instanceFullUploadNeeded_ = true;
             }
-            if (!batch.lodMesh.vertices || !batch.lodMesh.indices)
-                return Fail("Black-Mesh runtime selected geometry without a GPU upload");
-            batch.activeMesh = batch.lodMesh;
-            batch.activeCpuMesh = selectedCpuMesh;
-            blackMeshLodSourceLeaves_ += update.sourceLeafCount;
+            if (gpuDrivenSupported) {
+                // The GPU-driven scene consumes activeCpuMesh, not this per-entity
+                // vertex/index handle. Keep the original GPU mesh for the safe
+                // direct-render fallback without creating a second LOD upload.
+                batch.activeMesh = batch.mesh;
+            } else {
+                if (!batch.lodMesh.vertices || !batch.lodMesh.indices)
+                    return Fail("Black-Mesh runtime selected geometry without a GPU upload");
+                batch.activeMesh = batch.lodMesh;
+            }
+            batch.activeCpuMesh = selectedCpuMesh;            blackMeshLodSourceLeaves_ += update.sourceLeafCount;
             blackMeshLodSimplifiedGroups_ += update.simplifiedGroupCount;
             blackMeshLodSelectedTriangles_ += update.triangleCount;
         }
