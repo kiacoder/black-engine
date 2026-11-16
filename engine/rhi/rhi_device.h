@@ -143,6 +143,7 @@ public:
     virtual bool SupportsCompute() const noexcept { return false; }
     virtual bool SupportsStorageBuffers() const noexcept { return false; }
     virtual bool SupportsIndirectDraw() const noexcept { return false; }
+    virtual bool SupportsIndirectDrawCount() const noexcept { return false; }
     virtual bool SupportsIndirectDispatch() const noexcept { return false; }
     virtual ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc&) { return {}; }
     // BindComputePipeline starts a fresh storage-binding snapshot. After a
@@ -162,8 +163,12 @@ public:
     // ReadBuffer accepts only Readback-residency buffers in HostRead state
     // after the exact last-write submission has completed; it never waits implicitly.
     virtual bool ReadBuffer(BufferHandle, std::uint64_t, void*, std::uint64_t) { return false; }
-    // Fixed-count indexed indirect only. No GPU count-buffer/compaction API is
-    // exposed in this contract revision.
+    // Indexed indirect draw with a GPU-generated command count. The count
+    // buffer must be an IndirectArgs buffer in IndirectArgument state.
+    virtual bool DrawIndexedIndirectCount(CommandListHandle, BufferHandle, std::uint64_t,
+                                          BufferHandle, std::uint64_t,
+                                          std::uint32_t, std::uint32_t) { return false; }
+    // Fixed-count fallback remains available on backends without count draws.
     virtual bool DrawIndexedIndirect(CommandListHandle, BufferHandle, std::uint64_t,
                                      std::uint32_t, std::uint32_t) { return false; }
 

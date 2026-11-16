@@ -30,6 +30,7 @@ static_assert(sizeof(DrawIndexedIndirectArgs) == 20);
 static_assert(std::is_same_v<decltype(std::declval<IDevice&>().SupportsCompute()), bool>);
 static_assert(std::is_same_v<decltype(std::declval<IDevice&>().SupportsStorageBuffers()), bool>);
 static_assert(std::is_same_v<decltype(std::declval<IDevice&>().SupportsIndirectDraw()), bool>);
+static_assert(std::is_same_v<decltype(std::declval<IDevice&>().SupportsIndirectDrawCount()), bool>);
 static_assert(std::is_same_v<decltype(std::declval<IDevice&>().CreateComputePipeline(
     std::declval<const ComputePipelineDesc&>())), ComputePipelineHandle>);
 static_assert(std::is_same_v<decltype(std::declval<IDevice&>().BindComputePipeline(
@@ -49,7 +50,9 @@ static_assert(std::is_same_v<decltype(std::declval<IDevice&>().ReadBuffer(
 static_assert(std::is_same_v<decltype(std::declval<IDevice&>().DrawIndexedIndirect(
     std::declval<CommandListHandle>(), std::declval<BufferHandle>(), std::uint64_t{},
     std::uint32_t{}, std::uint32_t{})), bool>);
-static_assert(MemoryResidency::Readback != MemoryResidency::HostVisible);
+static_assert(std::is_same_v<decltype(std::declval<IDevice&>().DrawIndexedIndirectCount(
+    std::declval<CommandListHandle>(), std::declval<BufferHandle>(), std::uint64_t{},
+    std::declval<BufferHandle>(), std::uint64_t{}, std::uint32_t{}, std::uint32_t{})), bool>);static_assert(MemoryResidency::Readback != MemoryResidency::HostVisible);
 
 int main() {
     int failures = 0;

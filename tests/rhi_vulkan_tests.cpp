@@ -528,6 +528,7 @@ int main() {
     // then consumed as DispatchIndirectArgs {groupCountX=3, groupCountY=1,
     // groupCountZ=7} by a second dispatch through the same canonical pipeline.
     check(device->SupportsIndirectDispatch(), "Vulkan reports native indirect dispatch support");
+    check(device->SupportsIndirectDrawCount(), "Vulkan reports native GPU count-buffer indirect draws");
     BufferDesc indirectDispatchArgsDesc;
     indirectDispatchArgsDesc.sizeBytes = sizeof(DrawIndexedIndirectArgs);
     indirectDispatchArgsDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |

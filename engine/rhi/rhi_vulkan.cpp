@@ -1240,6 +1240,7 @@ public:
     }
     bool SupportsStorageBuffers() const noexcept override { return SupportsCompute(); }
     bool SupportsIndirectDraw() const noexcept override { return initialized_ && vkCmdDrawIndexedIndirect_; }
+    bool SupportsIndirectDrawCount() const noexcept override { return initialized_ && vkCmdDrawIndexedIndirectCount_; }
     bool SupportsIndirectDispatch() const noexcept override { return initialized_ && vkCmdDispatchIndirect_; }
 
     ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc& desc) override {
@@ -1499,6 +1500,33 @@ public:
         return true;
     }
 
+    bool DrawIndexedIndirectCount(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
+                                  BufferHandle countBuffer, std::uint64_t countOffset,
+                                  std::uint32_t maxCount, std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || !renderingActive_ || !vkCmdDrawIndexedIndirectCount_ ||
+            !maxCount || stride != sizeof(DrawIndexedIndirectArgs))
+            return FailText("DrawIndexedIndirectCount: invalid pass/count/stride or Vulkan entry point");
+        BufferEntry* arguments = buffers_.Get(args);
+        BufferEntry* count = buffers_.Get(countBuffer);
+        const std::uint64_t argumentBytes = static_cast<std::uint64_t>(maxCount - 1) * stride +
+                                            sizeof(DrawIndexedIndirectArgs);
+        if (!arguments || !count ||
+            !(arguments->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
+            !(count->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
+            arguments->state != BufferState::IndirectArgument ||
+            count->state != BufferState::IndirectArgument ||
+            (offset & 3u) || (countOffset & 3u) ||
+            offset > arguments->sizeBytes || argumentBytes > arguments->sizeBytes - offset ||
+            countOffset > count->sizeBytes || sizeof(std::uint32_t) > count->sizeBytes - countOffset)
+            return FailText("DrawIndexedIndirectCount: invalid argument/count buffer range or state");
+        const VkDeviceSize argumentOffset = arguments->slabOffset + offset;
+        const VkDeviceSize effectiveCountOffset = count->slabOffset + countOffset;
+        if ((argumentOffset & 3u) || (effectiveCountOffset & 3u))
+            return FailText("DrawIndexedIndirectCount: effective offsets are not four-byte aligned");
+        vkCmdDrawIndexedIndirectCount_(commandBuffers_[encoderSlot_], arguments->buffer,
+            argumentOffset, count->buffer, effectiveCountOffset, maxCount, stride);
+        return true;
+    }
     bool DrawIndexedIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
                              std::uint32_t count, std::uint32_t stride) override {
         if (!ValidCommandList(handle) || !renderingActive_ || !vkCmdDrawIndexedIndirect_ || !count ||
@@ -2373,6 +2401,7 @@ private:
         vkCmdDispatch_ = DeviceProc<PFN_vkCmdDispatch>("vkCmdDispatch");
         vkCmdDispatchIndirect_ = DeviceProc<PFN_vkCmdDispatchIndirect>("vkCmdDispatchIndirect");
         vkCmdDrawIndexedIndirect_ = DeviceProc<PFN_vkCmdDrawIndexedIndirect>("vkCmdDrawIndexedIndirect");
+        vkCmdDrawIndexedIndirectCount_ = DeviceProc<PFN_vkCmdDrawIndexedIndirectCount>("vkCmdDrawIndexedIndirectCount");
         vkCmdPushConstants_ = DeviceProc<PFN_vkCmdPushConstants>("vkCmdPushConstants");
         vkCmdBindVertexBuffers_ = DeviceProc<PFN_vkCmdBindVertexBuffers>("vkCmdBindVertexBuffers");
         vkCmdBindIndexBuffer_ = DeviceProc<PFN_vkCmdBindIndexBuffer>("vkCmdBindIndexBuffer");
@@ -2948,6 +2977,7 @@ private:
     PFN_vkCmdDispatch vkCmdDispatch_ = nullptr;
     PFN_vkCmdDispatchIndirect vkCmdDispatchIndirect_ = nullptr;
     PFN_vkCmdDrawIndexedIndirect vkCmdDrawIndexedIndirect_ = nullptr;
+    PFN_vkCmdDrawIndexedIndirectCount vkCmdDrawIndexedIndirectCount_ = nullptr;
     PFN_vkCmdPushConstants vkCmdPushConstants_ = nullptr;
     PFN_vkCmdBindVertexBuffers vkCmdBindVertexBuffers_ = nullptr;
     PFN_vkCmdBindIndexBuffer vkCmdBindIndexBuffer_ = nullptr;

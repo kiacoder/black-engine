@@ -365,6 +365,8 @@ int main() {
           "renderer reports active source-resolution Black-Mesh leaves");
     check(runtimeLodDiagnostics.blackMeshLodSelectedTriangles == lodSource->indices.size() / 3,
           "near-camera renderer LOD selects lossless source triangle count");
+    check(runtimeLodDiagnostics.gpuIndirectCountDraw,
+          "Black-Mesh renderer submits a GPU count-buffer indirect draw");
     check(runtimeLodDiagnostics.gpuCullingEnabled &&
           runtimeLodDiagnostics.gpuCullingOracleValidated,
           "renderer-owned LOD geometry passes GPU culling and CPU oracle");

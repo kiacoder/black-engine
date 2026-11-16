@@ -79,6 +79,7 @@ struct Renderer::Impl {
         rhi::BufferHandle frustumBuffer{};
         rhi::BufferHandle paramsBuffer{};
         rhi::BufferHandle argumentsBuffer{};
+        rhi::BufferHandle drawCountBuffer{};
         rhi::BufferHandle readbackBuffer{};
         rhi::BufferHandle nodeReadbackBuffer{};
         std::uint64_t sceneRevision = 0;
@@ -828,6 +829,7 @@ void main() {
         if (gpuDrivenScene.frustumBuffer) device->Destroy(gpuDrivenScene.frustumBuffer);
         if (gpuDrivenScene.paramsBuffer) device->Destroy(gpuDrivenScene.paramsBuffer);
         if (gpuDrivenScene.argumentsBuffer) device->Destroy(gpuDrivenScene.argumentsBuffer);
+        if (gpuDrivenScene.drawCountBuffer) device->Destroy(gpuDrivenScene.drawCountBuffer);
         if (gpuDrivenScene.readbackBuffer) device->Destroy(gpuDrivenScene.readbackBuffer);
         if (gpuDrivenScene.nodeReadbackBuffer) device->Destroy(gpuDrivenScene.nodeReadbackBuffer);
         gpuDrivenScene = {};
@@ -938,6 +940,7 @@ void main() {
             if (next.frustumBuffer) device->Destroy(next.frustumBuffer);
             if (next.paramsBuffer) device->Destroy(next.paramsBuffer);
             if (next.argumentsBuffer) device->Destroy(next.argumentsBuffer);
+            if (next.drawCountBuffer) device->Destroy(next.drawCountBuffer);
             if (next.readbackBuffer) device->Destroy(next.readbackBuffer);
             if (next.nodeReadbackBuffer) device->Destroy(next.nodeReadbackBuffer);
             next = {};
@@ -1079,8 +1082,13 @@ void main() {
         const std::uint16_t argsUsage = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
             static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs) |
             static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
+        const std::uint32_t initialDrawCount = clusterCount;
+        const std::uint16_t drawCountUsage = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
+            static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs) |
+            static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
         if (!createStorage(next.paramsBuffer, sizeof(cullParams), cullParams, storageUpload) ||
-            !createStorage(next.argumentsBuffer, argsBytes, nullptr, argsUsage))
+            !createStorage(next.argumentsBuffer, argsBytes, nullptr, argsUsage) ||
+            !createStorage(next.drawCountBuffer, sizeof(initialDrawCount), &initialDrawCount, drawCountUsage))
             return failNext(device->LastError());
 
         rhi::BufferDesc readbackDesc;
@@ -1334,9 +1342,14 @@ void main() {
                 !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::IndirectDraw))
                 return Fail(device->LastError());
             const auto indirectRecordBegin = std::chrono::steady_clock::now();
-            const bool indirectDrawRecorded = device->DrawIndexedIndirect(
-                commandList, gpuDrivenScene.argumentsBuffer, 0, gpuDrivenScene.clusterCount,
-                sizeof(rhi::DrawIndexedIndirectArgs));
+            const bool indirectDrawRecorded = device->SupportsIndirectDrawCount()
+                ? (device->TransitionBuffer(commandList, gpuDrivenScene.drawCountBuffer,
+                                            rhi::BufferState::IndirectArgument) &&
+                   device->DrawIndexedIndirectCount(commandList, gpuDrivenScene.argumentsBuffer, 0,
+                       gpuDrivenScene.drawCountBuffer, 0, gpuDrivenScene.clusterCount,
+                       sizeof(rhi::DrawIndexedIndirectArgs)))
+                : device->DrawIndexedIndirect(commandList, gpuDrivenScene.argumentsBuffer, 0,
+                       gpuDrivenScene.clusterCount, sizeof(rhi::DrawIndexedIndirectArgs));
             const auto indirectRecordEnd = std::chrono::steady_clock::now();
             gpuIndirectRecordCpuNanoseconds_ = static_cast<std::uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1652,6 +1665,7 @@ void main() {
             gpuDrivenReady ? static_cast<std::uint32_t>(gpuDrivenScene.hierarchyLevelCounts.size()) : 0;
         frameDiagnostics_.gpuIndirectRecordCpuNanoseconds = gpuIndirectRecordCpuNanoseconds_;
         frameDiagnostics_.gpuIndirectDrawCalls = gpuIndirectDrawCalls_;
+        frameDiagnostics_.gpuIndirectCountDraw = gpuDrivenReady && device->SupportsIndirectDrawCount();
         frameDiagnostics_.blackMeshLodEntities = blackMeshLodEntities_;
         frameDiagnostics_.blackMeshLodSourceLeaves = blackMeshLodSourceLeaves_;
         frameDiagnostics_.blackMeshLodSimplifiedGroups = blackMeshLodSimplifiedGroups_;

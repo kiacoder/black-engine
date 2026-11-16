@@ -1,4 +1,4 @@
-﻿// Direct3D 12 backend tests. Environment-gated: requires a D3D12 adapter.
+// Direct3D 12 backend tests. Environment-gated: requires a D3D12 adapter.
 // Since verification hardening (contract v1.4) the suite also renders 30
 // frames through a hidden-window swap chain and asserts rendered pixels via
 // ReadSwapChainPixels — execution + sync alone was never pixel truth.
@@ -648,6 +648,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 
     // --- GPU-generated indirect dispatch -------------------------------------
     check(device->SupportsIndirectDispatch(), "D3D12 reports native indirect dispatch support");
+    check(device->SupportsIndirectDrawCount(), "D3D12 reports native GPU count-buffer indirect draws");
     constexpr char kIndirectDispatchWriter[] = R"(
 RWStructuredBuffer<uint> output : register(u0);
 [numthreads(1, 1, 1)]

@@ -1071,6 +1071,7 @@ public:
     bool SupportsCompute() const noexcept override { return initialized_ && device_ != nullptr; }
     bool SupportsStorageBuffers() const noexcept override { return SupportsCompute(); }
     bool SupportsIndirectDraw() const noexcept override { return initialized_ && drawIndexedSignature_ != nullptr; }
+    bool SupportsIndirectDrawCount() const noexcept override { return SupportsIndirectDraw(); }
     bool SupportsIndirectDispatch() const noexcept override { return initialized_ && dispatchSignature_ != nullptr; }
 
     ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc& desc) override {
@@ -1258,6 +1259,35 @@ public:
         return true;
     }
 
+    bool DrawIndexedIndirectCount(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
+                                  BufferHandle countBuffer, std::uint64_t countOffset,
+                                  std::uint32_t maxCount, std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || !renderPassActive_ || !drawIndexedSignature_ || !maxCount ||
+            stride != sizeof(DrawIndexedIndirectArgs))
+            return FailText("DrawIndexedIndirectCount: invalid pass/count/stride");
+        BufferEntry* arguments = buffers_.Get(args);
+        BufferEntry* count = buffers_.Get(countBuffer);
+        const std::uint64_t argumentBytes = static_cast<std::uint64_t>(maxCount - 1) * stride +
+                                            sizeof(DrawIndexedIndirectArgs);
+        if (!arguments || !count ||
+            !(arguments->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
+            !(count->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
+            arguments->state != BufferState::IndirectArgument ||
+            count->state != BufferState::IndirectArgument ||
+            (offset & 3u) || (countOffset & 3u) ||
+            offset > arguments->sizeBytes || argumentBytes > arguments->sizeBytes - offset ||
+            countOffset > count->sizeBytes || sizeof(std::uint32_t) > count->sizeBytes - countOffset)
+            return FailText("DrawIndexedIndirectCount: invalid argument/count buffer range or state");
+        const std::uint64_t argumentOffset =
+            arguments->arenaSlab >= 0 ? arguments->arenaOffset + offset : offset;
+        const std::uint64_t effectiveCountOffset =
+            count->arenaSlab >= 0 ? count->arenaOffset + countOffset : countOffset;
+        if ((argumentOffset & 3u) || (effectiveCountOffset & 3u))
+            return FailText("DrawIndexedIndirectCount: effective offsets are not four-byte aligned");
+        commandList_->ExecuteIndirect(drawIndexedSignature_.Get(), maxCount,
+            arguments->resource.Get(), argumentOffset, count->resource.Get(), effectiveCountOffset);
+        return true;
+    }
     bool DrawIndexedIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
                              std::uint32_t count, std::uint32_t stride) override {
         if (!ValidCommandList(handle) || !renderPassActive_ || !drawIndexedSignature_ || !count ||
