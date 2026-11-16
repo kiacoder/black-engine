@@ -85,7 +85,7 @@ int main() {
             realStates[level].assign(first.levels[level].groups.size(), RepresentationState::parent);
             for (auto& view : realViews[level]) {
                 view.worldSpaceErrorScale = 1.0;
-                view.cameraDistanceToBoundsCenter = 100.0;
+                view.cameraDistanceToBoundsCenter = 1.0;
                 view.boundsRadius = 0.0;
                 view.verticalFovRadians = 1.0;
                 view.viewportHeightPixels = 1080;
@@ -96,12 +96,23 @@ int main() {
         const auto refinedFrontier = SelectRecursiveSpatialLodFrontier(
             first, links, realViews, realStates, {}, realFrontier);
         Check(static_cast<bool>(refinedFrontier), "generated hierarchy refines from camera projected error");
-        Check(realFrontier.size() == 8, "high projected error selects all eight LOD1 spatial groups");
-        if (refinedFrontier)
+        Check(realFrontier.size() == 8, "high projected error selects all eight finest spatial regions");
+        if (refinedFrontier) {
             Check(std::all_of(realFrontier.begin(), realFrontier.end(),
-                              [](const auto& group) { return group.level == 1; }),
-                  "refined frontier contains only finest generated groups");
-
+                              [](const auto& group) { return group.level == 0; }),
+                  "high projected error reaches lossless source-resolution leaves");
+            std::vector<black::MeshData> sourceLeafMeshes;
+            const auto sourceLeafStitch = StitchRecursiveSpatialLodFrontier(
+                first, realFrontier, refinedFrontier, sourceLeafMeshes);
+            Check(static_cast<bool>(sourceLeafStitch),
+                  "lossless source-resolution frontier materializes through the stitch path");
+            black::MeshData mergedSourceLeaves;
+            const auto sourceLeafMerge = MergeRecursiveSpatialLodFrontierMeshes(
+                realFrontier, sourceLeafMeshes, mergedSourceLeaves);
+            Check(static_cast<bool>(sourceLeafMerge) &&
+                  sourceLeafMerge.triangleCount == first.baseTriangleCount,
+                  "LOD0 frontier reconstructs exact source triangle coverage");
+        }
         realStates[1][0] = RepresentationState::children;
         realViews[1][0].cameraDistanceToBoundsCenter = 100000.0;
         const auto coarsenedFrontier = SelectRecursiveSpatialLodFrontier(
@@ -109,6 +120,34 @@ int main() {
         Check(static_cast<bool>(coarsenedFrontier), "generated hierarchy coarsens with hysteresis");
         Check(realFrontier.size() == 1 && realFrontier[0].level == 2,
               "low projected error selects the coarse LOD2 root");
+        realStates[1][0] = RepresentationState::parent;
+        for (std::size_t group = 0; group < realStates[0].size(); ++group) {
+            realStates[0][group] = RepresentationState::parent;
+            realViews[0][group].cameraDistanceToBoundsCenter = 1000.0;
+        }
+        realViews[1][0].cameraDistanceToBoundsCenter = 1000.0;
+        realViews[1][0].worldSpaceErrorScale = 100.0;
+        realViews[0][0].worldSpaceErrorScale = 1000.0;
+        const auto mixedFrontierResult = SelectRecursiveSpatialLodFrontier(
+            first, links, realViews, realStates, {}, realFrontier);
+        Check(static_cast<bool>(mixedFrontierResult),
+              "camera selects a mixed lossless/coarse frontier");
+        if (mixedFrontierResult) {
+            Check(std::any_of(realFrontier.begin(), realFrontier.end(),
+                              [](const auto& group) { return group.level == 0; }) &&
+                  std::any_of(realFrontier.begin(), realFrontier.end(),
+                              [](const auto& group) { return group.level == 1; }),
+                  "mixed frontier contains both source leaves and simplified parents");
+            Check(mixedFrontierResult.maximumNeighborLevelDelta <= 1,
+                  "mixed source/parent frontier remains 2:1 balanced");
+            std::vector<black::MeshData> mixedMeshes;
+            const auto mixedStitch = StitchRecursiveSpatialLodFrontier(
+                first, realFrontier, mixedFrontierResult, mixedMeshes);
+            Check(static_cast<bool>(mixedStitch),
+                  "source-resolution leaves stitch transactionally against LOD1 parents");
+            Check(mixedStitch.tJunctionsAfter == 0,
+                  "mixed source/parent seam has no remaining T-junctions");
+        }
         if (linked) {
             for (const auto& link : links) {
                 Check(link.childLevel == 1 && link.parentLevel == 2,

@@ -53,6 +53,43 @@ bool ValidMesh(const MeshData& mesh) {
 }
 
 
+bool BuildBaseGroupMesh(
+    const ClusteredMesh& baseGeometry,
+    const std::vector<std::uint32_t>& childClusterIds,
+    MeshData& output) {
+    if (childClusterIds.empty()) return false;
+    MeshData candidate;
+    std::uint64_t vertexCount = 0, indexCount = 0;
+    for (const auto clusterId : childClusterIds) {
+        if (clusterId >= baseGeometry.clusters.size()) return false;
+        const auto& cluster = baseGeometry.clusters[clusterId];
+        if (cluster.vertexCount == 0 || cluster.indexCount == 0 ||
+            cluster.vertexOffset > baseGeometry.vertices.size() ||
+            cluster.vertexCount > baseGeometry.vertices.size() - cluster.vertexOffset ||
+            cluster.indexOffset > baseGeometry.indices.size() ||
+            cluster.indexCount > baseGeometry.indices.size() - cluster.indexOffset) return false;
+        vertexCount += cluster.vertexCount;
+        indexCount += cluster.indexCount;
+        if (vertexCount > UINT32_MAX || indexCount > UINT32_MAX) return false;
+    }
+    candidate.vertices.reserve(static_cast<std::size_t>(vertexCount));
+    candidate.indices.reserve(static_cast<std::size_t>(indexCount));
+    for (const auto clusterId : childClusterIds) {
+        const auto& cluster = baseGeometry.clusters[clusterId];
+        const auto baseVertex = static_cast<std::uint32_t>(candidate.vertices.size());
+        candidate.vertices.insert(candidate.vertices.end(),
+            baseGeometry.vertices.begin() + cluster.vertexOffset,
+            baseGeometry.vertices.begin() + cluster.vertexOffset + cluster.vertexCount);
+        for (std::uint32_t i = 0; i < cluster.indexCount; ++i) {
+            const auto local = baseGeometry.indices[cluster.indexOffset + i];
+            if (local >= cluster.vertexCount) return false;
+            candidate.indices.push_back(baseVertex + local);
+        }
+    }
+    if (!ValidMesh(candidate)) return false;
+    output = std::move(candidate);
+    return true;
+}
 bool BuildBaseTriangleNeighbors(
     const MeshData& source,
     std::vector<std::array<std::uint32_t, 3>>& output) {
@@ -630,10 +667,6 @@ RecursiveSpatialLodFrontierResult SelectRecursiveSpatialLodFrontier(
                 result.error = RecursiveSpatialLodFrontierError::invalidLinks;
                 return false;
             }
-            if (levelIndex == 0) {
-                target.push_back({1, groupId});
-                return true;
-            }
             const auto& view = views[levelIndex][groupId];
             const auto worldError =
                 groupErrors[levelIndex][groupId] * view.worldSpaceErrorScale;
@@ -660,6 +693,10 @@ RecursiveSpatialLodFrontierResult SelectRecursiveSpatialLodFrontier(
             const bool descend = state == RepresentationState::children
                 ? decision.transition != LodTransition::coarsenToParent
                 : decision.transition == LodTransition::refineToChildren;
+            if (levelIndex == 0) {
+                target.push_back({descend ? 0u : 1u, groupId});
+                return true;
+            }
             if (!descend) {
                 target.push_back({levelIndex + 1, groupId});
                 return true;
@@ -686,25 +723,33 @@ RecursiveSpatialLodFrontierResult SelectRecursiveSpatialLodFrontier(
         owner.assign(hierarchy.baseTriangleCount, invalid);
         for (std::uint32_t selectedIndex = 0; selectedIndex < selected.size(); ++selectedIndex) {
             const auto& selectedGroup = selected[selectedIndex];
-            if (selectedGroup.level == 0 || selectedGroup.level > levelCount ||
-                selectedGroup.groupId >= hierarchy.levels[selectedGroup.level - 1].groups.size()) {
+            if (selectedGroup.level > levelCount || selectedGroup.groupId >= hierarchy.levels[selectedGroup.level == 0 ? 0 : selectedGroup.level - 1].groups.size()) {
                 result.error = RecursiveSpatialLodFrontierError::invalidLinks;
                 result.offendingLevel = selectedGroup.level;
                 result.offendingGroup = selectedGroup.groupId;
                 return false;
             }
             std::vector<std::uint32_t> ancestry;
-            const auto& representation =
-                hierarchy.levels[selectedGroup.level - 1].groups[selectedGroup.groupId].representation;
-            for (const auto& ids : representation.parentTriangleSourceIds) {
-                if (ids.empty() || !std::is_sorted(ids.begin(), ids.end()) ||
-                    std::adjacent_find(ids.begin(), ids.end()) != ids.end()) {
-                    result.error = RecursiveSpatialLodFrontierError::coverageInvalid;
-                    result.offendingLevel = selectedGroup.level;
-                    result.offendingGroup = selectedGroup.groupId;
+            if (selectedGroup.level == 0) {
+                ancestry = hierarchy.levels[0].groups[selectedGroup.groupId]
+                    .representation.representedSourceTriangleIds;
+            } else {
+                if (selectedGroup.groupId >= hierarchy.levels[selectedGroup.level - 1].groups.size()) {
+                    result.error = RecursiveSpatialLodFrontierError::invalidLinks;
                     return false;
                 }
-                ancestry.insert(ancestry.end(), ids.begin(), ids.end());
+                const auto& representation =
+                    hierarchy.levels[selectedGroup.level - 1].groups[selectedGroup.groupId].representation;
+                for (const auto& ids : representation.parentTriangleSourceIds) {
+                    if (ids.empty() || !std::is_sorted(ids.begin(), ids.end()) ||
+                        std::adjacent_find(ids.begin(), ids.end()) != ids.end()) {
+                        result.error = RecursiveSpatialLodFrontierError::coverageInvalid;
+                        result.offendingLevel = selectedGroup.level;
+                        result.offendingGroup = selectedGroup.groupId;
+                        return false;
+                    }
+                    ancestry.insert(ancestry.end(), ids.begin(), ids.end());
+                }
             }
             std::sort(ancestry.begin(), ancestry.end());
             if (ancestry.empty() || std::adjacent_find(ancestry.begin(), ancestry.end()) != ancestry.end()) {
@@ -811,18 +856,31 @@ RecursiveSpatialLodFrontierStitchResult StitchRecursiveSpatialLodFrontier(
     std::vector<MeshData> candidate;
     candidate.reserve(frontier.size());
     for (const auto& selected : frontier) {
-        if (selected.level == 0 || selected.level > hierarchy.levels.size() ||
-            selected.groupId >= hierarchy.levels[selected.level - 1].groups.size()) {
+        if (selected.level > hierarchy.levels.size() || selected.groupId >= hierarchy.levels[selected.level == 0 ? 0 : selected.level - 1].groups.size()) {
             result.error = RecursiveSpatialLodFrontierStitchError::invalidFrontier;
             return result;
         }
-        const auto& mesh = hierarchy.levels[selected.level - 1]
-            .groups[selected.groupId].representation.parentMesh;
-        if (!ValidMesh(mesh)) {
+        MeshData selectedMesh;
+        if (selected.level == 0) {
+            const auto& baseGroup = hierarchy.levels[0].groups[selected.groupId];
+            if (!BuildBaseGroupMesh(hierarchy.baseGeometry,
+                                    baseGroup.representation.childClusterIds, selectedMesh)) {
+                result.error = RecursiveSpatialLodFrontierStitchError::invalidFrontier;
+                return result;
+            }
+        } else {
+            if (selected.groupId >= hierarchy.levels[selected.level - 1].groups.size()) {
+                result.error = RecursiveSpatialLodFrontierStitchError::invalidFrontier;
+                return result;
+            }
+            selectedMesh = hierarchy.levels[selected.level - 1]
+                .groups[selected.groupId].representation.parentMesh;
+        }
+        if (!ValidMesh(selectedMesh)) {
             result.error = RecursiveSpatialLodFrontierStitchError::invalidFrontier;
             return result;
         }
-        candidate.push_back(mesh);
+        candidate.push_back(std::move(selectedMesh));
     }
     for (std::uint32_t seamIndex = 0; seamIndex < selection.transitionSeams.size(); ++seamIndex) {
         const auto& seam = selection.transitionSeams[seamIndex];
