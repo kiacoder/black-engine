@@ -81,12 +81,21 @@ public:
     // True only if WaitForValue proves GPU completion for a submitted frame.
     // Immediate/emulated counters are not sufficient for safe mapped-buffer reuse.
     virtual bool SupportsCompletionWait() const noexcept = 0;
-    // Optional native GPU timestamp pair around the current command list.
-    // Begin/End record device timestamp queries; LastGpuTimeNanoseconds is
-    // non-blocking and returns the latest completed measurement (0 if pending).
+    // Optional native GPU timestamp scopes in the current command list.
+    // Results are tagged with their scope and submission serial, and are
+    // harvested only after the owning submission fence completes.
     virtual bool SupportsGpuTimestamps() const noexcept { return false; }
-    virtual bool BeginGpuTimestamp(CommandListHandle) { return false; }
-    virtual bool EndGpuTimestamp(CommandListHandle) { return false; }
+    // The legacy overload records the Frame scope. Scoped pairs may overlap
+    // (for example, Compute nested inside Frame) and are harvested only after
+    // the owning submission fence completes. Unsupported backends refuse all scopes.
+    virtual bool BeginGpuTimestamp(CommandListHandle handle) {
+        return BeginGpuTimestamp(handle, GpuTimestampScope::Frame);
+    }
+    virtual bool EndGpuTimestamp(CommandListHandle handle) {
+        return EndGpuTimestamp(handle, GpuTimestampScope::Frame);
+    }
+    virtual bool BeginGpuTimestamp(CommandListHandle, GpuTimestampScope) { return false; }
+    virtual bool EndGpuTimestamp(CommandListHandle, GpuTimestampScope) { return false; }
     virtual std::uint64_t LastGpuTimeNanoseconds() const noexcept { return 0; }
     // Serial of the latest completed timestamp pair; unchanged while a newer
     // frame is still in flight, allowing benchmark clients to avoid duplicates.
@@ -134,6 +143,7 @@ public:
     virtual bool SupportsCompute() const noexcept { return false; }
     virtual bool SupportsStorageBuffers() const noexcept { return false; }
     virtual bool SupportsIndirectDraw() const noexcept { return false; }
+    virtual bool SupportsIndirectDispatch() const noexcept { return false; }
     virtual ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc&) { return {}; }
     // BindComputePipeline starts a fresh storage-binding snapshot. After a
     // Dispatch, callers must bind the pipeline again before changing any
@@ -143,6 +153,9 @@ public:
     virtual bool BindStorageBuffer(CommandListHandle, std::uint32_t, BufferHandle,
                                    std::uint64_t, std::uint64_t) { return false; }
     virtual bool Dispatch(CommandListHandle, std::uint32_t, std::uint32_t, std::uint32_t) { return false; }
+    // GPU-generated dispatch dimensions. The argument buffer must carry IndirectArgs usage
+    // and be in IndirectArgument state; this records one native indirect dispatch.
+    virtual bool DispatchIndirect(CommandListHandle, BufferHandle, std::uint64_t) { return false; }
     virtual bool TransitionBuffer(CommandListHandle, BufferHandle, BufferState) { return false; }
     virtual bool CopyBuffer(CommandListHandle, BufferHandle, std::uint64_t,
                             BufferHandle, std::uint64_t, std::uint64_t) { return false; }

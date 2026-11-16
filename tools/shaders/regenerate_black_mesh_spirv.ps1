@@ -1,0 +1,61 @@
+param(
+    [string]$CompilerPath = "glslangValidator"
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (Test-Path $CompilerPath) {
+    $compiler = (Resolve-Path $CompilerPath).Path
+} else {
+    $compiler = (Get-Command $CompilerPath -ErrorAction Stop).Source
+}
+
+$shaderJobs = @(
+    @{ Source = "black_mesh_cull.comp"; Header = "black_mesh_cull_comp.h" },
+    @{ Source = "black_mesh_hierarchy_cull.comp"; Header = "black_mesh_hierarchy_cull_comp.h" },
+    @{ Source = "black_mesh_leaf_cull.comp"; Header = "black_mesh_leaf_cull_comp.h" }
+)
+
+$tempRoot = Join-Path $env:TEMP "BlackEngine-Spirv"
+New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+
+foreach ($job in $shaderJobs) {
+    $source = Join-Path $repoRoot ("engine\shaders\" + $job.Source)
+    $output = Join-Path $tempRoot ($job.Source + ".spv")
+    $header = Join-Path $repoRoot ("engine\shaders\generated\" + $job.Header)
+
+    & $compiler -V --target-env vulkan1.0 -S comp -o $output $source
+    if ($LASTEXITCODE -ne 0) {
+        throw "GLSL-to-SPIR-V compilation failed for $($job.Source)"
+    }
+
+    $bytes = [System.IO.File]::ReadAllBytes($output)
+    if ($bytes.Length -lt 20 -or ($bytes.Length % 4) -ne 0) {
+        throw "Invalid SPIR-V byte length for $($job.Source)"
+    }
+    if ([BitConverter]::ToUInt32($bytes, 0) -ne 0x07230203 -or
+        [BitConverter]::ToUInt32($bytes, 4) -ne 0x00010000) {
+        throw "Expected SPIR-V 1.0 module for $($job.Source)"
+    }
+
+    $words = [System.Collections.Generic.List[string]]::new()
+    for ($offset = 0; $offset -lt $bytes.Length; $offset += 4) {
+        $words.Add(("0x{0:x8}" -f [BitConverter]::ToUInt32($bytes, $offset)))
+    }
+
+    $lines = [System.Collections.Generic.List[string]]::new()
+    for ($start = 0; $start -lt $words.Count; $start += 8) {
+        $end = [Math]::Min($start + 7, $words.Count - 1)
+        $line = ($words.GetRange($start, $end - $start + 1) -join ",")
+        if ($end -lt ($words.Count - 1)) { $line += "," }
+        $lines.Add($line)
+    }
+
+    $headerText = "{" + [Environment]::NewLine +
+        ($lines -join [Environment]::NewLine) + [Environment]::NewLine + "}"
+    [System.IO.File]::WriteAllText($header, $headerText, [System.Text.Encoding]::ASCII)
+    Write-Output ("Generated {0}: {1} bytes / {2} words" -f
+        $job.Header, $bytes.Length, $words.Count)
+}

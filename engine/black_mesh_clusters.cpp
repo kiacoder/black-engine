@@ -4,6 +4,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <queue>
 #include <unordered_map>
 #include <utility>
 
@@ -166,6 +168,183 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
     return {};
 }
 
+
+ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh& output,
+                                          const ClusterBuildOptions& options) {
+    if (options.maxTrianglesPerCluster == 0 || options.maxTrianglesPerCluster > 126)
+        return {ClusterBuildError::invalidOptions, 0};
+    if (source.vertices.empty() || source.indices.empty())
+        return {ClusterBuildError::emptyMesh, 0};
+    if (source.indices.size() % 3 != 0)
+        return {ClusterBuildError::incompleteTriangleList, 0};
+    if (source.vertices.size() > UINT32_MAX)
+        return {ClusterBuildError::tooManyVertices, 0};
+    if (source.indices.size() > UINT32_MAX)
+        return {ClusterBuildError::tooManyIndices, 0};
+    for (std::uint32_t vertex = 0; vertex < source.vertices.size(); ++vertex)
+        for (int axis = 0; axis < 3; ++axis)
+            if (!std::isfinite(source.vertices[vertex].position[axis]))
+                return {ClusterBuildError::nonFinitePosition, vertex};
+
+    const auto triangleCount = static_cast<std::uint32_t>(source.indices.size() / 3);
+    using EdgeKey = std::uint64_t;
+    const auto edgeKey = [](std::uint32_t a, std::uint32_t b) {
+        if (a > b) std::swap(a, b);
+        return (static_cast<EdgeKey>(a) << 32) | b;
+    };
+    std::map<EdgeKey, std::vector<std::uint32_t>> edgeUses;
+    for (std::uint32_t triangle = 0; triangle < triangleCount; ++triangle) {
+        const auto base = static_cast<std::size_t>(triangle) * 3;
+        const auto a = source.indices[base], b = source.indices[base + 1], c = source.indices[base + 2];
+        if (a >= source.vertices.size()) return {ClusterBuildError::indexOutOfRange, static_cast<std::uint32_t>(base)};
+        if (b >= source.vertices.size()) return {ClusterBuildError::indexOutOfRange, static_cast<std::uint32_t>(base + 1)};
+        if (c >= source.vertices.size()) return {ClusterBuildError::indexOutOfRange, static_cast<std::uint32_t>(base + 2)};
+        edgeUses[edgeKey(a,b)].push_back(triangle);
+        edgeUses[edgeKey(b,c)].push_back(triangle);
+        edgeUses[edgeKey(c,a)].push_back(triangle);
+    }
+
+    std::vector<std::vector<std::uint32_t>> adjacency(triangleCount);
+    for (const auto& [edge, uses] : edgeUses) {
+        if (uses.size() > 2)
+            return {ClusterBuildError::nonManifoldEdge, static_cast<std::uint32_t>(edge)};
+        if (uses.size() == 2) {
+            adjacency[uses[0]].push_back(uses[1]);
+            adjacency[uses[1]].push_back(uses[0]);
+        }
+    }
+    std::vector<TriangleKey> seedOrder;
+    seedOrder.reserve(triangleCount);
+    float meshMin[3] = {(std::numeric_limits<float>::max)(),
+                        (std::numeric_limits<float>::max)(),
+                        (std::numeric_limits<float>::max)()};
+    float meshMax[3] = {(std::numeric_limits<float>::lowest)(),
+                        (std::numeric_limits<float>::lowest)(),
+                        (std::numeric_limits<float>::lowest)()};
+    for (const auto& vertex : source.vertices)
+        for (int axis = 0; axis < 3; ++axis) {
+            meshMin[axis] = (std::min)(meshMin[axis], vertex.position[axis]);
+            meshMax[axis] = (std::max)(meshMax[axis], vertex.position[axis]);
+        }
+    const float extent[3] = {meshMax[0]-meshMin[0], meshMax[1]-meshMin[1], meshMax[2]-meshMin[2]};
+    for (std::uint32_t triangle = 0; triangle < triangleCount; ++triangle) {
+        std::uint32_t morton = 0;
+        if (options.spatialSort) {
+            const auto base = static_cast<std::size_t>(triangle) * 3;
+            const auto& a = source.vertices[source.indices[base]];
+            const auto& b = source.vertices[source.indices[base+1]];
+            const auto& c = source.vertices[source.indices[base+2]];
+            const auto qx = Quantize((a.position[0]+b.position[0]+c.position[0])/3.0f, meshMin[0], extent[0]);
+            const auto qy = Quantize((a.position[1]+b.position[1]+c.position[1])/3.0f, meshMin[1], extent[1]);
+            const auto qz = Quantize((a.position[2]+b.position[2]+c.position[2])/3.0f, meshMin[2], extent[2]);
+            morton = (Expand10(qx)<<2) | (Expand10(qy)<<1) | Expand10(qz);
+        }
+        seedOrder.push_back({triangle,morton});
+    }
+    if (options.spatialSort)
+        std::stable_sort(seedOrder.begin(), seedOrder.end(), [](const auto& a, const auto& b) {
+            return a.morton < b.morton;
+        });
+    std::vector<std::uint32_t> spatialRank(triangleCount);
+    for (std::uint32_t rank = 0; rank < seedOrder.size(); ++rank)
+        spatialRank[seedOrder[rank].triangle] = rank;
+    for (auto& neighbors : adjacency) {
+        std::sort(neighbors.begin(), neighbors.end(), [&](auto a, auto b) {
+            return spatialRank[a] < spatialRank[b];
+        });
+        neighbors.erase(std::unique(neighbors.begin(), neighbors.end()), neighbors.end());
+    }
+
+    std::vector<std::vector<std::uint32_t>> groups;
+    std::vector<bool> assigned(triangleCount, false);
+    std::vector<std::uint32_t> queuedGeneration(triangleCount, UINT32_MAX);
+    for (const auto& seedKey : seedOrder) {
+        const auto seed = seedKey.triangle;
+        if (assigned[seed]) continue;
+        const auto generation = static_cast<std::uint32_t>(groups.size());
+        std::queue<std::uint32_t> pending;
+        std::vector<std::uint32_t> group;
+        pending.push(seed);
+        queuedGeneration[seed] = generation;
+        while (!pending.empty() && group.size() < options.maxTrianglesPerCluster) {
+            const auto triangle = pending.front();
+            pending.pop();
+            if (assigned[triangle]) continue;
+            assigned[triangle] = true;
+            group.push_back(triangle);
+            for (const auto neighbor : adjacency[triangle]) {
+                if (!assigned[neighbor] && queuedGeneration[neighbor] != generation) {
+                    queuedGeneration[neighbor] = generation;
+                    pending.push(neighbor);
+                }
+            }
+        }
+        std::sort(group.begin(), group.end());
+        groups.push_back(std::move(group));
+    }
+
+    ClusteredMesh candidate;
+    candidate.clusters.reserve(groups.size());
+    candidate.sourceTriangleIds.reserve(triangleCount);
+    candidate.indices.reserve(source.indices.size());
+    for (const auto& group : groups) {
+        MeshCluster cluster{};
+        cluster.vertexOffset = static_cast<std::uint32_t>(candidate.vertices.size());
+        cluster.indexOffset = static_cast<std::uint32_t>(candidate.indices.size());
+        cluster.sourceTriangleOffset = static_cast<std::uint32_t>(candidate.sourceTriangleIds.size());
+        cluster.triangleCount = static_cast<std::uint32_t>(group.size());
+        cluster.indexCount = cluster.triangleCount * 3;
+        cluster.bounds.geometricError = 0.0f;
+        for (int axis = 0; axis < 3; ++axis) {
+            cluster.bounds.min[axis] = (std::numeric_limits<float>::max)();
+            cluster.bounds.max[axis] = (std::numeric_limits<float>::lowest)();
+        }
+        std::unordered_map<std::uint32_t, std::uint16_t> remap;
+        remap.reserve(group.size() * 3);
+        for (const auto triangle : group) {
+            candidate.sourceTriangleIds.push_back(triangle);
+            const auto base = static_cast<std::size_t>(triangle) * 3;
+            for (int corner = 0; corner < 3; ++corner) {
+                const auto globalIndex = source.indices[base + corner];
+                auto it = remap.find(globalIndex);
+                std::uint16_t localIndex = 0;
+                if (it == remap.end()) {
+                    if (remap.size() >= 65535)
+                        return {ClusterBuildError::tooManyVertices, static_cast<std::uint32_t>(base + corner)};
+                    localIndex = static_cast<std::uint16_t>(remap.size());
+                    remap.emplace(globalIndex, localIndex);
+                    const auto& vertex = source.vertices[globalIndex];
+                    candidate.vertices.push_back(vertex);
+                    for (int axis = 0; axis < 3; ++axis) {
+                        cluster.bounds.min[axis] = (std::min)(cluster.bounds.min[axis], vertex.position[axis]);
+                        cluster.bounds.max[axis] = (std::max)(cluster.bounds.max[axis], vertex.position[axis]);
+                    }
+                } else {
+                    localIndex = it->second;
+                }
+                candidate.indices.push_back(localIndex);
+            }
+            const auto& a = source.vertices[source.indices[base]];
+            const auto& b = source.vertices[source.indices[base + 1]];
+            const auto& c = source.vertices[source.indices[base + 2]];
+            cluster.bounds.maxEdgeLength = (std::max)(cluster.bounds.maxEdgeLength,
+                (std::max)({EdgeLength(a,b), EdgeLength(b,c), EdgeLength(c,a)}));
+        }
+        cluster.vertexCount = static_cast<std::uint32_t>(remap.size());
+        for (int axis = 0; axis < 3; ++axis)
+            cluster.bounds.sphereCenter[axis] = (cluster.bounds.min[axis] + cluster.bounds.max[axis]) * 0.5f;
+        float radiusSquared = 0.0f;
+        for (std::uint32_t i = 0; i < cluster.vertexCount; ++i) {
+            const auto& vertex = candidate.vertices[cluster.vertexOffset + i];
+            radiusSquared = (std::max)(radiusSquared, DistanceSquared(vertex.position, cluster.bounds.sphereCenter));
+        }
+        cluster.bounds.sphereRadius = std::sqrt(radiusSquared);
+        candidate.clusters.push_back(cluster);
+    }
+    output = std::move(candidate);
+    return {};
+}
+
 const char* ClusterBuildErrorMessage(ClusterBuildError error) noexcept {
     switch (error) {
     case ClusterBuildError::none: return "No error";
@@ -176,6 +355,7 @@ const char* ClusterBuildErrorMessage(ClusterBuildError error) noexcept {
     case ClusterBuildError::nonFinitePosition: return "Vertex position contains NaN or infinity";
     case ClusterBuildError::tooManyVertices: return "Mesh exceeds the 32-bit vertex/offset limit";
     case ClusterBuildError::tooManyIndices: return "Mesh exceeds the 32-bit index/offset limit";
+    case ClusterBuildError::nonManifoldEdge: return "Source mesh contains an edge shared by more than two triangles";
     }
     return "Unknown cluster build error";
 }

@@ -250,6 +250,39 @@ int main() {
     invalid=leaves; invalid.clusters[0].vertexOffset=UINT32_MAX;
     r=BuildClusterHierarchy(invalid,bad,4);
     Check(r.error==HierarchyBuildError::invalidClusterRange,"reject out-of-range leaf spans");
+    invalid=leaves; invalid.indices[invalid.clusters[0].indexOffset]=
+        static_cast<std::uint16_t>(invalid.clusters[0].vertexCount);
+    r=BuildClusterHierarchy(invalid,bad,4);
+    Check(r.error==HierarchyBuildError::invalidClusterRange,"reject out-of-range cluster-local indices");
+    invalid=leaves; invalid.sourceTriangleIds[invalid.clusters[0].sourceTriangleOffset]=UINT32_MAX;
+    r=BuildClusterHierarchy(invalid,bad,4);
+    Check(r.error==HierarchyBuildError::invalidClusterRange,"reject out-of-range source-triangle provenance");
+    invalid=leaves; invalid.clusters[0].bounds.geometricError=-0.25f;
+    r=BuildClusterHierarchy(invalid,bad,4);
+    Check(r.error==HierarchyBuildError::nonFiniteBounds,"reject negative inherited error bounds");
+    invalid=leaves; invalid.clusters[0].bounds.sphereRadius=-1.0f;
+    r=BuildClusterHierarchy(invalid,bad,4);
+    Check(r.error==HierarchyBuildError::nonFiniteBounds,"reject negative leaf sphere radius");
+
+    ClusterHierarchy preserved;
+    r=BuildClusterHierarchy(leaves,preserved,3);
+    const auto preservedNodeCount=preserved.nodes.size();
+    const auto preservedChildCount=preserved.children.size();
+    const auto preservedRoot=preserved.root;
+    const auto preservedFanout=preserved.fanout;
+    r=BuildClusterHierarchy(leaves,preserved,1);
+    Check(r.error==HierarchyBuildError::invalidFanout &&
+          preserved.nodes.size()==preservedNodeCount &&
+          preserved.children.size()==preservedChildCount &&
+          preserved.root.index==preservedRoot.index && preserved.root.kind==preservedRoot.kind &&
+          preserved.fanout==preservedFanout,
+          "failed rebuild preserves the previously published hierarchy");
+    invalid=leaves; invalid.clusters[1].bounds.min[0]=std::numeric_limits<float>::quiet_NaN();
+    r=BuildClusterHierarchy(invalid,preserved,4);
+    Check(r.error==HierarchyBuildError::nonFiniteBounds &&
+          preserved.nodes.size()==preservedNodeCount && preserved.children.size()==preservedChildCount &&
+          preserved.root.index==preservedRoot.index && preserved.root.kind==preservedRoot.kind,
+          "invalid input does not partially publish or erase the previous hierarchy");
 
     std::cout<<(failures?"Black-Mesh hierarchy tests FAILED\n":"Black-Mesh hierarchy tests passed\n");
     return failures?EXIT_FAILURE:EXIT_SUCCESS;

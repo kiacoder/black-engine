@@ -68,6 +68,77 @@ int main() {
           second.sourceTriangleIds.back() == grid.indices.size()/3-1,
           "source-order mode preserves original triangle order");
 
+
+    // Connected clustering is a deterministic alternative when spatial LOD
+    // construction requires every leaf cluster to be one edge-connected patch.
+    black::mesh::ClusteredMesh connected, connectedAgain;
+    black::mesh::ClusterBuildOptions connectedOptions{16, true};
+    auto connectedResult = black::mesh::BuildConnectedClusters(grid, connected, connectedOptions);
+    check(static_cast<bool>(connectedResult), "build connected topology-aware clusters");
+    check(connected.sourceTriangleIds.size() == grid.indices.size()/3,
+          "connected clustering preserves every source triangle");
+    check(connected.clusters.size() < grid.indices.size()/3,
+          "connected clustering avoids one-triangle leaf explosion");
+    connectedResult = black::mesh::BuildConnectedClusters(grid, connectedAgain, connectedOptions);
+    check(static_cast<bool>(connectedResult) &&
+          connected.sourceTriangleIds == connectedAgain.sourceTriangleIds,
+          "connected cluster partition is deterministic");
+    std::unordered_set<std::uint32_t> connectedSeen;
+    for (const auto& cluster : connected.clusters) {
+        check(cluster.triangleCount > 0 && cluster.triangleCount <= 16,
+              "connected cluster respects its triangle budget");
+        std::unordered_set<std::uint32_t> members;
+        for (std::uint32_t i = 0; i < cluster.triangleCount; ++i) {
+            const auto tri = connected.sourceTriangleIds[cluster.sourceTriangleOffset + i];
+            check(connectedSeen.insert(tri).second, "connected source triangle appears once");
+            members.insert(tri);
+        }
+        std::unordered_set<std::uint32_t> reached;
+        std::vector<std::uint32_t> pending;
+        if (!members.empty()) pending.push_back(*members.begin());
+        while (!pending.empty()) {
+            const auto tri = pending.back(); pending.pop_back();
+            if (!reached.insert(tri).second) continue;
+            const auto a = grid.indices[tri*3], b = grid.indices[tri*3+1], c = grid.indices[tri*3+2];
+            for (const auto other : members) {
+                if (reached.contains(other)) continue;
+                const auto x = grid.indices[other*3], y = grid.indices[other*3+1], z = grid.indices[other*3+2];
+                const auto shares = [&](std::uint32_t u, std::uint32_t v) {
+                    return (u==x || u==y || u==z) && (v==x || v==y || v==z);
+                };
+                if (shares(a,b) || shares(b,c) || shares(c,a)) pending.push_back(other);
+            }
+        }
+        check(reached.size() == members.size(), "every emitted connected cluster is edge-connected");
+        check(cluster.bounds.geometricError == 0.0f, "connected leaves remain lossless");
+    }
+    check(connectedSeen.size() == grid.indices.size()/3,
+          "connected clusters cover all source triangles exactly once");
+
+    black::MeshData disconnected;
+    disconnected.vertices = {
+        {{0,0,0},{1,1,1}}, {{1,0,0},{1,1,1}}, {{1,1,0},{1,1,1}}, {{0,1,0},{1,1,1}},
+        {{4,0,0},{1,1,1}}, {{5,0,0},{1,1,1}}, {{5,1,0},{1,1,1}}, {{4,1,0},{1,1,1}}
+    };
+    disconnected.indices = {0,1,2,0,2,3,4,5,6,4,6,7};
+    black::mesh::ClusteredMesh disconnectedClusters;
+    auto disconnectedResult = black::mesh::BuildConnectedClusters(disconnected, disconnectedClusters, {16,false});
+    check(static_cast<bool>(disconnectedResult) && disconnectedClusters.clusters.size() == 2,
+          "disconnected islands become separate connected clusters");
+
+    black::MeshData nonManifold;
+    nonManifold.vertices = {
+        {{0,0,0},{1,1,1}}, {{1,0,0},{1,1,1}}, {{0,1,0},{1,1,1}},
+        {{0,-1,0},{1,1,1}}, {{0,0,1},{1,1,1}}
+    };
+    nonManifold.indices = {0,1,2, 1,0,3, 0,1,4};
+    const auto priorClusterCount = connected.clusters.size();
+    const auto rejectedNonManifold = black::mesh::BuildConnectedClusters(nonManifold, connected, {16,false});
+    check(rejectedNonManifold.error == black::mesh::ClusterBuildError::nonManifoldEdge,
+          "non-manifold source edges are rejected");
+    check(connected.clusters.size() == priorClusterCount,
+          "connected clustering preserves prior output on failure");
+
     auto invalid = grid;
     invalid.indices[7] = static_cast<std::uint32_t>(invalid.vertices.size()+3);
     result = black::mesh::BuildClusters(invalid, second);

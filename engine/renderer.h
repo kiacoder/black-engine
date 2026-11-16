@@ -3,6 +3,7 @@
 #include "black_math.h"
 #include "scene.h"
 
+#include <array>
 #include <cstdint>
 #include <cstddef>
 #include <memory>
@@ -38,14 +39,20 @@ struct RendererDiagnostics {
     std::uint64_t gpuTimeNanoseconds = 0;
     std::uint64_t gpuTimestampSerial = 0;
     std::uint64_t lastSubmittedSerial = 0;
-    std::array<rhi::GpuTimestampResult, 4> gpuTimestampResults{};
+    std::array<rhi::GpuTimestampResult, 16> gpuTimestampResults{};
     std::uint32_t gpuTimestampCount = 0;
     bool gpuTimingAvailable = false;
     bool frameGraphEnabled = false;
     bool gpuCullingEnabled = false;
     bool gpuCullingOracleValidated = false;
+    std::uint32_t gpuCullingFanout = 0;
     std::uint32_t gpuCullingClusterCount = 0;
     std::uint32_t gpuCullingVisibleClusters = 0;
+    std::uint32_t gpuCullingNodeCount = 0;
+    std::uint32_t gpuCullingVisibleNodes = 0;
+    std::uint32_t gpuCullingRejectedNodes = 0;
+    std::uint32_t gpuCullingLevelDispatches = 0;
+    std::uint64_t gpuIndirectRecordCpuNanoseconds = 0;
     std::uint32_t gpuIndirectDrawCalls = 0;
 };
 

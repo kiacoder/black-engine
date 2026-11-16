@@ -218,14 +218,27 @@ struct TextureMemoryRequirements {
     bool dedicatedAllocationRequired = false;
 };
 
-// Native backing allocation shared by mutually-exclusive transient textures.
-// memoryTypeBits is the intersection of all member image requirements;
-// zero means backend-neutral (e.g. D3D12). Dedicated-only images are not aliasable.
+// Optional timestamp pairs scoped to one command-list submission. Frame
+// encloses the complete command list; Compute and IndirectDraw may be nested.
+enum class GpuTimestampScope : std::uint8_t {
+    Frame = 0,
+    Compute = 1,
+    IndirectDraw = 2,
+    Count = 3,
+};
+
+constexpr std::uint32_t kGpuTimestampScopeCount =
+    static_cast<std::uint32_t>(GpuTimestampScope::Count);
+
 struct GpuTimestampResult {
     std::uint64_t submissionSerial = 0;
     std::uint64_t durationNanoseconds = 0;
+    GpuTimestampScope scope = GpuTimestampScope::Frame;
 };
 
+// Native backing allocation shared by mutually-exclusive transient textures.
+// memoryTypeBits is the intersection of all member image requirements;
+// zero means backend-neutral (e.g. D3D12). Dedicated-only images are not aliasable.
 struct TextureHeapDesc {
     std::uint64_t sizeBytes = 0;
     std::uint64_t alignmentBytes = 0;
@@ -284,6 +297,13 @@ enum class BufferState : std::uint8_t {
 
 // Binary-compatible with D3D12_DRAW_INDEXED_ARGUMENTS and
 // VkDrawIndexedIndirectCommand. Keep this record exactly 20 bytes.
+struct DispatchIndirectArgs {
+    std::uint32_t groupCountX = 0;
+    std::uint32_t groupCountY = 0;
+    std::uint32_t groupCountZ = 0;
+};
+static_assert(sizeof(DispatchIndirectArgs) == 12);
+
 struct DrawIndexedIndirectArgs {
     std::uint32_t indexCountPerInstance = 0;
     std::uint32_t instanceCount = 0;

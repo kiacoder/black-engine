@@ -16,12 +16,17 @@ struct HierarchyChild {
     HierarchyChildKind kind = HierarchyChildKind::cluster;
 };
 
-// Bounds cover the exact union of all descendant leaf-cluster AABBs.
+// Bounds cover the component-wise union of all descendant leaf-cluster AABBs.
 // sphereRadius encloses every AABB corner from the stored float center.
 // maxChildSphereReach is max(distance(parent sphere center, child bound
 // sphere center) + child bound sphere radius), a conservative immediate-child
 // reach measure. Leaf spheres are derived from leaf AABBs; internal children
-// use their already conservative node sphere. It is not an LOD error.
+// use their already conservative node sphere. It measures spatial reach, not
+// geometric deviation, edge length, or LOD error.
+// geometricError is the maximum inherited conservative approximation-error
+// upper bound among descendant leaves, in mesh-space units. This hierarchy
+// node has no proxy geometry and grouping performs no simplification, so it
+// adds exactly zero merge error; lossless Spike-A leaves therefore stay zero.
 struct HierarchyBounds {
     float min[3]{};
     float max[3]{};

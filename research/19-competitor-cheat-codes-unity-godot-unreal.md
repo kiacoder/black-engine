@@ -233,3 +233,52 @@ Do not create a general ECS/job system just because Unity has one. Start from co
 ---
 
 **Verdict:** Black Engine's next meaningful advantage is not another renderer feature checkbox. It is a work-efficient, temporally safe, memory-budgeted GPU geometry pipeline, supported by a typed graph and an honest low-end path. The three engines provide prior art for each piece; implementation and measured tradeoffs must be Black-native.
+
+
+## 8. 2026 research extension — visibility buffers and software rasterization
+
+A particularly relevant 2026 paper appeared during this research: Schütz et al., **CuRast: CUDA-Based Software Rasterization for Billions of Triangles**, first published 2026-08-12 in Computer Graphics Forum.
+
+The paper reports up to one billion unique triangles or four billion instanced triangles at 60 FPS on an RTX 5090, for its target workload. This is not a general game-engine benchmark and must not be compared directly with Black Engine's RTX 4060 results.
+
+### 8.1 A visibility buffer is a bandwidth strategy, not free shading
+
+A visibility buffer stores the identity of the visible triangle/instance per pixel, then reconstructs attributes in a later resolve pass. The JCGT paper describes a compact representation as small as four bytes per sample; CuRast discusses Nanite's 30-bit depth plus 34-bit triangle payload.
+
+Potential advantage: the raster pass need not fetch UVs, normals, material data and other attributes for fragments that will later be hidden. This can reduce geometry-stage bandwidth compared with a conventional G-buffer.
+
+Costs and caveats:
+- The resolve pass must fetch triangle data again, reconstruct/project vertices and derive barycentric coordinates/UVs.
+- Random or poorly localized triangle fetches can damage cache behavior.
+- Near-plane-crossing large triangles complicate texture-gradient/mipmap estimation.
+- A packed atomic depth+ID approach may depend on 64-bit atomic capabilities; that cannot be assumed across Black Engine's hardware floor.
+- A compact ID must be a stable, validated mapping to cluster/triangle/instance metadata.
+
+**Black-Mesh implication:** Spike D must compare at least:
+1. hardware rasterization with compact visibility ID + depth attachment;
+2. software/compute rasterization for tiny triangles;
+3. a hybrid size-class path that sends small, medium and large triangles to specialized kernels;
+4. conventional G-buffer output as a bandwidth and resolve-cost baseline.
+
+The first Black-native visibility-buffer contract should specify exact bit allocation, overflow behavior, stable ID mapping, depth precision, MSAA policy, material indirection, barycentric reconstruction, derivatives/mipmap handling and fallback behavior before a production shader is written.
+
+### 8.2 Primitive-size classification is a serious scheduling idea
+
+CuRast uses a three-stage pipeline:
+- one thread per triangle for small screen-space triangles;
+- one warp per triangle for medium triangles;
+- a larger cooperative group for very large or near-plane-crossing triangles.
+
+The reason is workload balance: a single scheduling model is inefficient when triangle screen-space footprints vary enormously. The paper also reports that the approach targets dense opaque geometry, does not support blending, and scales poorly for tens of thousands of low-density meshes. Its conclusion explicitly distinguishes dense-geometry wins from general game scenes, where clustered geometry and hierarchical LOD remain important.
+
+**Black-Mesh implication:** do not choose software rasterization for every primitive. Keep hardware rasterization for larger/ordinary triangles unless measurements show otherwise. Investigate a small-triangle compute path only after visibility-buffer IDs, depth ownership and material resolve are proven. A geometry-size histogram should drive the decision.
+
+### 8.3 Important source links
+
+- [CuRast — full open-access 2026 paper](https://onlinelibrary.wiley.com/doi/full/10.1111/cgf.70538)
+- [The Visibility Buffer: A Cache-Friendly Approach to Deferred Shading (JCGT)](https://jcgt.org/published/0002/02/04/)
+- [Hierarchical Raster Occlusion Culling (2021)](https://onlinelibrary.wiley.com/doi/10.1111/cgf.142649)
+- [A GPU-friendly hybrid occlusion culling algorithm for large scenes (2023)](https://www.sciencedirect.com/science/article/pii/S014193822300166X)
+- [Nanite SIGGRAPH 2021 visibility-buffer recap](https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf)
+
+**Updated verdict:** Black-Mesh should be a hybrid geometry system, not a dogmatic software rasterizer. The data should flow through the cheapest correct path for its size, material, backend and visibility characteristics. The 2026 CuRast paper is a promising research branch for dense opaque microgeometry, not evidence that brute-force software rasterization should replace our clustered hierarchy.

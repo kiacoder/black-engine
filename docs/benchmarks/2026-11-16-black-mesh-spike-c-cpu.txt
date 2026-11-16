@@ -1,0 +1,36 @@
+﻿Black-Mesh Spike C — Release CPU reference traversal benchmark
+host=LENOVO 21N5; cpu=Intel Core i9-14900HX; RAM=32 GiB
+fixture=512x512 regular grid; 524288 source triangles; Spike-A cap=32; 16384 lossless leaves
+frustum=axis-aligned cube [-1,1]^3; 23 visible clusters (high-rejection workload)
+method=3 independent process blocks; each block has 3 warmup pairs + 15 measured paired rounds per fanout; flat/hierarchy order alternates; fanout order rotates
+metrics=CPU wall time for complete CullClustersFlat/CullClustersHierarchy calls; p50/max over 15 samples per fanout per block; no GPU execution
+BLOCK 1
+Black-Mesh Spike C — CPU reference frustum traversal benchmark
+source_vertices=263169 source_triangles=524288 spike_a_triangle_cap=32 spike_a_leaves=16384 warmup_pairs=3 measured_pairs_per_fanout=15 method=paired flat-vs-hierarchy; alternating order; rotating fanouts
+scope=CPU wall-clock only; no GPU compute, occlusion, or indirect draw
+visible_clusters=23
+fanout=2 nodes=16383 flat_p50_ms=0.1699 flat_max_ms=0.1727 hierarchy_p50_ms=0.0265 hierarchy_max_ms=0.0389 paired_hierarchy_over_flat_p50=0.1605 paired_ratio_max=0.2282 node_tests=545 rejected_nodes=243 leaf_tests=60 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=3 nodes=8194 flat_p50_ms=0.1740 flat_max_ms=0.2415 hierarchy_p50_ms=0.0307 hierarchy_max_ms=0.0399 paired_hierarchy_over_flat_p50=0.1658 paired_ratio_max=0.2098 node_tests=528 rejected_nodes=318 leaf_tests=102 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=4 nodes=5461 flat_p50_ms=0.1731 flat_max_ms=0.1826 hierarchy_p50_ms=0.0302 hierarchy_max_ms=0.0368 paired_hierarchy_over_flat_p50=0.1739 paired_ratio_max=0.2085 node_tests=433 rejected_nodes=290 leaf_tests=140 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=8 nodes=2341 flat_p50_ms=0.1702 flat_max_ms=0.1898 hierarchy_p50_ms=0.0359 hierarchy_max_ms=0.0434 paired_hierarchy_over_flat_p50=0.2038 paired_ratio_max=0.2422 node_tests=381 rejected_nodes=291 leaf_tests=336 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=16 nodes=1093 flat_p50_ms=0.1701 flat_max_ms=0.1743 hierarchy_p50_ms=0.0543 hierarchy_max_ms=0.1390 paired_hierarchy_over_flat_p50=0.3188 paired_ratio_max=0.7975 node_tests=373 rejected_nodes=306 leaf_tests=688 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+BLOCK 2
+Black-Mesh Spike C — CPU reference frustum traversal benchmark
+source_vertices=263169 source_triangles=524288 spike_a_triangle_cap=32 spike_a_leaves=16384 warmup_pairs=3 measured_pairs_per_fanout=15 method=paired flat-vs-hierarchy; alternating order; rotating fanouts
+scope=CPU wall-clock only; no GPU compute, occlusion, or indirect draw
+visible_clusters=23
+fanout=2 nodes=16383 flat_p50_ms=0.1704 flat_max_ms=0.5042 hierarchy_p50_ms=0.0287 hierarchy_max_ms=0.0419 paired_hierarchy_over_flat_p50=0.1590 paired_ratio_max=0.2185 node_tests=545 rejected_nodes=243 leaf_tests=60 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=3 nodes=8194 flat_p50_ms=0.1702 flat_max_ms=0.1877 hierarchy_p50_ms=0.0308 hierarchy_max_ms=0.0400 paired_hierarchy_over_flat_p50=0.1814 paired_ratio_max=0.2299 node_tests=528 rejected_nodes=318 leaf_tests=102 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=4 nodes=5461 flat_p50_ms=0.1701 flat_max_ms=0.1762 hierarchy_p50_ms=0.0297 hierarchy_max_ms=0.0385 paired_hierarchy_over_flat_p50=0.1768 paired_ratio_max=0.2185 node_tests=433 rejected_nodes=290 leaf_tests=140 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=8 nodes=2341 flat_p50_ms=0.1698 flat_max_ms=0.1910 hierarchy_p50_ms=0.0340 hierarchy_max_ms=0.0455 paired_hierarchy_over_flat_p50=0.2004 paired_ratio_max=0.2382 node_tests=381 rejected_nodes=291 leaf_tests=336 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=16 nodes=1093 flat_p50_ms=0.1696 flat_max_ms=0.2082 hierarchy_p50_ms=0.0536 hierarchy_max_ms=0.0767 paired_hierarchy_over_flat_p50=0.3170 paired_ratio_max=0.4512 node_tests=373 rejected_nodes=306 leaf_tests=688 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+BLOCK 3
+Black-Mesh Spike C — CPU reference frustum traversal benchmark
+source_vertices=263169 source_triangles=524288 spike_a_triangle_cap=32 spike_a_leaves=16384 warmup_pairs=3 measured_pairs_per_fanout=15 method=paired flat-vs-hierarchy; alternating order; rotating fanouts
+scope=CPU wall-clock only; no GPU compute, occlusion, or indirect draw
+visible_clusters=23
+fanout=2 nodes=16383 flat_p50_ms=0.1696 flat_max_ms=0.2005 hierarchy_p50_ms=0.0286 hierarchy_max_ms=0.0322 paired_hierarchy_over_flat_p50=0.1662 paired_ratio_max=0.1885 node_tests=545 rejected_nodes=243 leaf_tests=60 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=3 nodes=8194 flat_p50_ms=0.1703 flat_max_ms=0.2004 hierarchy_p50_ms=0.0293 hierarchy_max_ms=0.0436 paired_hierarchy_over_flat_p50=0.1718 paired_ratio_max=0.2285 node_tests=528 rejected_nodes=318 leaf_tests=102 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=4 nodes=5461 flat_p50_ms=0.1702 flat_max_ms=0.1881 hierarchy_p50_ms=0.0273 hierarchy_max_ms=0.1126 paired_hierarchy_over_flat_p50=0.1598 paired_ratio_max=0.6170 node_tests=433 rejected_nodes=290 leaf_tests=140 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=8 nodes=2341 flat_p50_ms=0.1706 flat_max_ms=0.1964 hierarchy_p50_ms=0.0353 hierarchy_max_ms=0.0409 paired_hierarchy_over_flat_p50=0.2063 paired_ratio_max=0.2375 node_tests=381 rejected_nodes=291 leaf_tests=336 rejected_leaves=16361 visible_leaves=23 oracle_match=1
+fanout=16 nodes=1093 flat_p50_ms=0.1699 flat_max_ms=0.2003 hierarchy_p50_ms=0.0544 hierarchy_max_ms=0.0723 paired_hierarchy_over_flat_p50=0.3194 paired_ratio_max=0.3648 node_tests=373 rejected_nodes=306 leaf_tests=688 rejected_leaves=16361 visible_leaves=23 oracle_match=1

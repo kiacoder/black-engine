@@ -314,26 +314,42 @@ public:
                timestampValidBits_ != 0 && vkCmdWriteTimestamp_ && vkGetQueryPoolResults_;
     }
     bool BeginGpuTimestamp(CommandListHandle handle) override {
-        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) || timestampRecording_)
-            return FailText("BeginGpuTimestamp: timestamp queries unavailable or command list invalid");
+        return BeginGpuTimestamp(handle, GpuTimestampScope::Frame);
+    }
+    bool BeginGpuTimestamp(CommandListHandle handle, GpuTimestampScope scope) override {
+        const std::size_t scopeIndex = static_cast<std::size_t>(scope);
+        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) ||
+            scopeIndex >= kGpuTimestampScopeCount)
+            return FailText("BeginGpuTimestamp: timestamp queries unavailable, scope invalid, or command list invalid");
         timestampSlot_ = encoderSlot_;
-        const std::uint32_t first = timestampSlot_ * 2;
+        if (timestampRecording_[timestampSlot_][scopeIndex] ||
+            timestampRecorded_[timestampSlot_][scopeIndex])
+            return FailText("BeginGpuTimestamp: scope already active or recorded for this frame");
+        const std::uint32_t first = static_cast<std::uint32_t>(
+            (timestampSlot_ * kGpuTimestampScopeCount + scopeIndex) * 2);
         vkCmdResetQueryPool_(commandBuffers_[encoderSlot_], timestampQueryPool_, first, 2);
         vkCmdWriteTimestamp_(commandBuffers_[encoderSlot_], VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                              timestampQueryPool_, first);
-        timestampRecording_ = true;
-        timestampRecorded_[timestampSlot_] = false;
+        timestampRecording_[timestampSlot_][scopeIndex] = true;
         return true;
     }
     bool EndGpuTimestamp(CommandListHandle handle) override {
-        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) || !timestampRecording_)
-            return FailText("EndGpuTimestamp: no active timestamp pair");
+        return EndGpuTimestamp(handle, GpuTimestampScope::Frame);
+    }
+    bool EndGpuTimestamp(CommandListHandle handle, GpuTimestampScope scope) override {
+        const std::size_t scopeIndex = static_cast<std::size_t>(scope);
+        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) ||
+            scopeIndex >= kGpuTimestampScopeCount ||
+            !timestampRecording_[timestampSlot_][scopeIndex])
+            return FailText("EndGpuTimestamp: no active timestamp scope");
         if (!skipFrame_) {
+            const std::uint32_t last = static_cast<std::uint32_t>(
+                (timestampSlot_ * kGpuTimestampScopeCount + scopeIndex) * 2 + 1);
             vkCmdWriteTimestamp_(commandBuffers_[encoderSlot_], VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                                 timestampQueryPool_, timestampSlot_ * 2 + 1);
-            timestampRecorded_[timestampSlot_] = true;
+                                 timestampQueryPool_, last);
+            timestampRecorded_[timestampSlot_][scopeIndex] = true;
         }
-        timestampRecording_ = false;
+        timestampRecording_[timestampSlot_][scopeIndex] = false;
         return true;
     }
     std::uint64_t LastGpuTimeNanoseconds() const noexcept override {
@@ -1224,6 +1240,7 @@ public:
     }
     bool SupportsStorageBuffers() const noexcept override { return SupportsCompute(); }
     bool SupportsIndirectDraw() const noexcept override { return initialized_ && vkCmdDrawIndexedIndirect_; }
+    bool SupportsIndirectDispatch() const noexcept override { return initialized_ && vkCmdDispatchIndirect_; }
 
     ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc& desc) override {
         if (!SupportsCompute()) return FailHandle("CreateComputePipeline: Vulkan compute entry points unavailable");
@@ -1452,6 +1469,18 @@ public:
         return true;
     }
 
+    bool DispatchIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset) override {
+        if (!ValidCommandList(handle) || renderingActive_ || !vkCmdDispatchIndirect_)
+            return FailText("DispatchIndirect: invalid command list, active rendering, or unavailable entry point");
+        BufferEntry* entry = buffers_.Get(args);
+        if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
+            entry->state != BufferState::IndirectArgument || (offset & 3u) ||
+            offset > entry->sizeBytes || sizeof(DispatchIndirectArgs) > entry->sizeBytes - offset)
+            return FailText("DispatchIndirect: invalid indirect buffer/range/state");
+        vkCmdDispatchIndirect_(commandBuffers_[encoderSlot_], entry->buffer, entry->slabOffset + offset);
+        return true;
+    }
+
     bool DrawIndexedIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
                              std::uint32_t count, std::uint32_t stride) override {
         if (!ValidCommandList(handle) || !renderingActive_ || !vkCmdDrawIndexedIndirect_ || !count ||
@@ -1533,7 +1562,10 @@ public:
         activeComputePipeline_ = {};
         if (vkWaitForFences_(device_, 1, &inFlight_[slot], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
             return FailHandle("vkWaitForFences failed");
-        LastGpuTimeNanoseconds(); // harvest the completed pair before resetting this slot's queries
+        LastGpuTimeNanoseconds(); // harvest completed scopes before resetting this slot's queries
+        timestampSlot_ = slot;
+        timestampRecorded_[slot].fill(false);
+        timestampRecording_[slot].fill(false);
         vkResetFences_(device_, 1, &inFlight_[slot]);
         // Everything retired with a tag up to this slot's last submitted frame
         // is provably complete now — same policy as the D3D12 backend.
@@ -1746,7 +1778,8 @@ public:
             }
             submittedFrames_ = fenceValue;
             lastSubmitted_[encoderSlot_] = fenceValue;
-            timestampRecorded_[encoderSlot_] = false;
+            timestampRecorded_[encoderSlot_].fill(false);
+            timestampRecording_[encoderSlot_].fill(false);
             for (const PendingCopy& copy : recordedCopies_) pendingCopies_.push_back(copy);
             recordedCopies_.clear();
             skipFrame_ = false;
@@ -1771,9 +1804,10 @@ public:
         for (BufferHandle written : pendingBufferWrites_)
             if (BufferEntry* buffer = buffers_.Get(written)) buffer->lastWriteFence = fenceValue;
         pendingBufferWrites_.clear();
-        if (timestampRecorded_[encoderSlot_]) {
-            gpuTimestampFenceValues_[encoderSlot_] = fenceValue;
-        }
+        const bool hasTimestamps = std::any_of(
+            timestampRecorded_[encoderSlot_].begin(),
+            timestampRecorded_[encoderSlot_].end(), [](bool recorded) { return recorded; });
+        if (hasTimestamps) gpuTimestampFenceValues_[encoderSlot_] = fenceValue;
         // 4.1: staging spans recorded into this buffer and arena ranges freed
         // since the last submit become reusable once this frame completes
         // (consumed via the conservative CompletedValue() rule).
@@ -2319,6 +2353,7 @@ private:
         vkCmdBindPipeline_ = DeviceProc<PFN_vkCmdBindPipeline>("vkCmdBindPipeline");
         vkCmdBindDescriptorSets_ = DeviceProc<PFN_vkCmdBindDescriptorSets>("vkCmdBindDescriptorSets");
         vkCmdDispatch_ = DeviceProc<PFN_vkCmdDispatch>("vkCmdDispatch");
+        vkCmdDispatchIndirect_ = DeviceProc<PFN_vkCmdDispatchIndirect>("vkCmdDispatchIndirect");
         vkCmdDrawIndexedIndirect_ = DeviceProc<PFN_vkCmdDrawIndexedIndirect>("vkCmdDrawIndexedIndirect");
         vkCmdPushConstants_ = DeviceProc<PFN_vkCmdPushConstants>("vkCmdPushConstants");
         vkCmdBindVertexBuffers_ = DeviceProc<PFN_vkCmdBindVertexBuffers>("vkCmdBindVertexBuffers");
@@ -2341,28 +2376,53 @@ private:
             std::uint64_t candidateFence = UINT64_MAX;
             for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot) {
                 const std::uint64_t value = gpuTimestampFenceValues_[slot];
-                if (value > lastGpuTimestampSerial_ && value <= completed && value < candidateFence) {
+                if (value != 0 && value <= completed && value < candidateFence) {
                     candidateFence = value;
                     candidateSlot = slot;
                 }
             }
             if (candidateSlot == UINT32_MAX) break;
-            std::uint64_t timestamps[2]{};
-            const VkResult result = vkGetQueryPoolResults_(device_, timestampQueryPool_,
-                candidateSlot * 2, 2, sizeof(timestamps), timestamps, sizeof(std::uint64_t),
-                VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-            if (result != VK_SUCCESS) break;
-            std::uint64_t ticks = timestamps[1] - timestamps[0];
-            if (timestampValidBits_ < 64)
-                ticks &= (std::uint64_t{1} << timestampValidBits_) - 1;
-            const long double ns = static_cast<long double>(ticks) *
-                                   static_cast<long double>(timestampPeriodNs_);
-            const std::uint64_t duration = static_cast<std::uint64_t>(ns);
-            const std::size_t tail = (timestampResultHead_ + timestampResultCount_) % kTimestampResultCapacity;
-            timestampResults_[tail] = {candidateFence, duration};
-            ++timestampResultCount_;
-            lastGpuTimeNanoseconds_ = duration;
-            lastGpuTimestampSerial_ = candidateFence;
+            std::array<std::uint64_t, kGpuTimestampScopeCount> durations{};
+            std::array<bool, kGpuTimestampScopeCount> present{};
+            std::size_t resultCount = 0;
+            bool ready = true;
+            for (std::size_t scope = 0; scope < kGpuTimestampScopeCount; ++scope) {
+                if (!timestampRecorded_[candidateSlot][scope]) continue;
+                const std::uint32_t first = static_cast<std::uint32_t>(
+                    (candidateSlot * kGpuTimestampScopeCount + scope) * 2);
+                std::uint64_t timestamps[2]{};
+                const VkResult result = vkGetQueryPoolResults_(device_, timestampQueryPool_,
+                    first, 2, sizeof(timestamps), timestamps, sizeof(std::uint64_t),
+                    VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+                if (result != VK_SUCCESS) {
+                    ready = false;
+                    break;
+                }
+                std::uint64_t ticks = timestamps[1] - timestamps[0];
+                if (timestampValidBits_ < 64)
+                    ticks &= (std::uint64_t{1} << timestampValidBits_) - 1;
+                const long double ns = static_cast<long double>(ticks) *
+                                       static_cast<long double>(timestampPeriodNs_);
+                durations[scope] = static_cast<std::uint64_t>(ns);
+                present[scope] = true;
+                ++resultCount;
+            }
+            if (!ready || resultCount > kTimestampResultCapacity - timestampResultCount_) break;
+            for (std::size_t scope = 0; scope < kGpuTimestampScopeCount; ++scope) {
+                if (!present[scope]) continue;
+                const std::uint64_t duration = durations[scope];
+                const auto scopeId = static_cast<GpuTimestampScope>(scope);
+                const std::size_t tail =
+                    (timestampResultHead_ + timestampResultCount_) % kTimestampResultCapacity;
+                timestampResults_[tail] = {candidateFence, duration, scopeId};
+                ++timestampResultCount_;
+                if (scopeId == GpuTimestampScope::Frame) {
+                    lastGpuTimeNanoseconds_ = duration;
+                    lastGpuTimestampSerial_ = candidateFence;
+                }
+            }
+            gpuTimestampFenceValues_[candidateSlot] = 0;
+            timestampRecorded_[candidateSlot].fill(false);
         }
     }
 
@@ -2373,7 +2433,7 @@ private:
             return false;
         VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         info.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        info.queryCount = kFramesInFlight * 2;
+        info.queryCount = kFramesInFlight * kGpuTimestampScopeCount * 2;
         if (vkCreateQueryPool_(device_, &info, nullptr, &timestampQueryPool_) != VK_SUCCESS) {
             timestampQueryPool_ = VK_NULL_HANDLE;
             return false;
@@ -2660,10 +2720,10 @@ private:
     std::uint32_t timestampValidBits_ = 0;
     float timestampPeriodNs_ = 0.0f;
     VkDeviceSize physicalStorageAlignment_ = 1;
-    std::array<std::uint64_t, kFramesInFlight> gpuTimestampFenceValues_{};
-    std::array<bool, kFramesInFlight> timestampRecorded_{};
+    mutable std::array<std::uint64_t, kFramesInFlight> gpuTimestampFenceValues_{};
+    mutable std::array<std::array<bool, kGpuTimestampScopeCount>, kFramesInFlight> timestampRecorded_{};
+    std::array<std::array<bool, kGpuTimestampScopeCount>, kFramesInFlight> timestampRecording_{};
     std::uint32_t timestampSlot_ = 0;
-    bool timestampRecording_ = false;
     static constexpr std::size_t kTimestampResultCapacity = 256;
     mutable std::array<GpuTimestampResult, kTimestampResultCapacity> timestampResults_{};
     mutable std::size_t timestampResultHead_ = 0;
@@ -2868,6 +2928,7 @@ private:
     PFN_vkCmdBindPipeline vkCmdBindPipeline_ = nullptr;
     PFN_vkCmdBindDescriptorSets vkCmdBindDescriptorSets_ = nullptr;
     PFN_vkCmdDispatch vkCmdDispatch_ = nullptr;
+    PFN_vkCmdDispatchIndirect vkCmdDispatchIndirect_ = nullptr;
     PFN_vkCmdDrawIndexedIndirect vkCmdDrawIndexedIndirect_ = nullptr;
     PFN_vkCmdPushConstants vkCmdPushConstants_ = nullptr;
     PFN_vkCmdBindVertexBuffers vkCmdBindVertexBuffers_ = nullptr;

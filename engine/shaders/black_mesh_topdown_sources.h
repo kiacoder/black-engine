@@ -15,11 +15,23 @@ RWStructuredBuffer<uint> nodeVisibility : register(u0);
 
 bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     [unroll] for (uint p = 0; p < 6; ++p) {
+        float4 plane = frustumPlanes[p];
+        float planeScale = max(max(abs(plane.x), abs(plane.y)),
+                               max(abs(plane.z), abs(plane.w)));
+        if (!isfinite(planeScale) || planeScale <= 0.0) continue;
+        float3 normal = plane.xyz / planeScale;
+        float distance = plane.w / planeScale;
         float3 positive = float3(
-            frustumPlanes[p].x >= 0.0 ? boundsMax.x : boundsMin.x,
-            frustumPlanes[p].y >= 0.0 ? boundsMax.y : boundsMin.y,
-            frustumPlanes[p].z >= 0.0 ? boundsMax.z : boundsMin.z);
-        if (dot(frustumPlanes[p].xyz, positive) + frustumPlanes[p].w < 0.0) return false;
+            normal.x >= 0.0 ? boundsMax.x : boundsMin.x,
+            normal.y >= 0.0 ? boundsMax.y : boundsMin.y,
+            normal.z >= 0.0 ? boundsMax.z : boundsMin.z);
+        float3 terms = normal * positive;
+        float signedMaximum = distance + terms.x + terms.y + terms.z;
+        float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
+        if (!isfinite(signedMaximum) || !isfinite(magnitude)) continue;
+        // 16 float32 epsilons times the evaluated magnitude: uncertain
+        // boundary/overflow cases stay visible rather than false-negative.
+        if (signedMaximum < -1.9073486328125e-6f * magnitude) return false;
     }
     return true;
 }
@@ -52,11 +64,23 @@ RWStructuredBuffer<uint> args : register(u0);
 
 bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     [unroll] for (uint p = 0; p < 6; ++p) {
+        float4 plane = frustumPlanes[p];
+        float planeScale = max(max(abs(plane.x), abs(plane.y)),
+                               max(abs(plane.z), abs(plane.w)));
+        if (!isfinite(planeScale) || planeScale <= 0.0) continue;
+        float3 normal = plane.xyz / planeScale;
+        float distance = plane.w / planeScale;
         float3 positive = float3(
-            frustumPlanes[p].x >= 0.0 ? boundsMax.x : boundsMin.x,
-            frustumPlanes[p].y >= 0.0 ? boundsMax.y : boundsMin.y,
-            frustumPlanes[p].z >= 0.0 ? boundsMax.z : boundsMin.z);
-        if (dot(frustumPlanes[p].xyz, positive) + frustumPlanes[p].w < 0.0) return false;
+            normal.x >= 0.0 ? boundsMax.x : boundsMin.x,
+            normal.y >= 0.0 ? boundsMax.y : boundsMin.y,
+            normal.z >= 0.0 ? boundsMax.z : boundsMin.z);
+        float3 terms = normal * positive;
+        float signedMaximum = distance + terms.x + terms.y + terms.z;
+        float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
+        if (!isfinite(signedMaximum) || !isfinite(magnitude)) continue;
+        // 16 float32 epsilons times the evaluated magnitude: uncertain
+        // boundary/overflow cases stay visible rather than false-negative.
+        if (signedMaximum < -1.9073486328125e-6f * magnitude) return false;
     }
     return true;
 }
@@ -96,8 +120,21 @@ layout(std430, set = 0, binding = 3) buffer Visibility { uint nodeVisibility[]; 
 
 bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     for (uint p = 0; p < 6; ++p) {
-        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(planes[p].xyz, vec3(0.0)));
-        if (dot(planes[p].xyz, positive) + planes[p].w < 0.0) return false;
+        vec4 plane = planes[p];
+        float planeScale = max(max(abs(plane.x), abs(plane.y)),
+                               max(abs(plane.z), abs(plane.w)));
+        if (isnan(planeScale) || isinf(planeScale) || planeScale <= 0.0) continue;
+        vec3 normal = plane.xyz / planeScale;
+        float distance = plane.w / planeScale;
+        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(normal, vec3(0.0)));
+        vec3 terms = normal * positive;
+        float signedMaximum = distance + terms.x + terms.y + terms.z;
+        float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
+        if (isnan(signedMaximum) || isinf(signedMaximum) ||
+            isnan(magnitude) || isinf(magnitude)) continue;
+        // 16 float32 epsilons times the evaluated magnitude: uncertain
+        // boundary/overflow cases stay visible rather than false-negative.
+        if (signedMaximum < -1.9073486328125e-6 * magnitude) return false;
     }
     return true;
 }
@@ -131,8 +168,21 @@ layout(std430, set = 0, binding = 4) writeonly buffer Arguments { uint args[]; }
 
 bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     for (uint p = 0; p < 6; ++p) {
-        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(planes[p].xyz, vec3(0.0)));
-        if (dot(planes[p].xyz, positive) + planes[p].w < 0.0) return false;
+        vec4 plane = planes[p];
+        float planeScale = max(max(abs(plane.x), abs(plane.y)),
+                               max(abs(plane.z), abs(plane.w)));
+        if (isnan(planeScale) || isinf(planeScale) || planeScale <= 0.0) continue;
+        vec3 normal = plane.xyz / planeScale;
+        float distance = plane.w / planeScale;
+        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(normal, vec3(0.0)));
+        vec3 terms = normal * positive;
+        float signedMaximum = distance + terms.x + terms.y + terms.z;
+        float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
+        if (isnan(signedMaximum) || isinf(signedMaximum) ||
+            isnan(magnitude) || isinf(magnitude)) continue;
+        // 16 float32 epsilons times the evaluated magnitude: uncertain
+        // boundary/overflow cases stay visible rather than false-negative.
+        if (signedMaximum < -1.9073486328125e-6 * magnitude) return false;
     }
     return true;
 }

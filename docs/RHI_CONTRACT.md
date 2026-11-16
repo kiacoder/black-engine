@@ -1,6 +1,6 @@
 # BLACK ENGINE — RHI CONTRACT
 > **Status:** v2.1 — 2026-11-15 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
-> Current implementation summary: native backends include D3D12, D3D11, D3D9, Vulkan, and OpenGL; browser/WASM backends include WebGL 2, WebGL 1, and WebGPU. OpenGL ES remains unmigrated. D3D12/Vulkan now implement the initial compute/storage/fixed-count indexed-indirect path; other backends refuse that RHI path. Backend tier claims are API capability mappings; complete engine-path support is queried separately. Verification coverage and known exceptions are tracked in [`CURRENT_STATUS.md`](CURRENT_STATUS.md) and [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md). The latest Debug/Release CTest snapshot is 29 registered: 28 enabled passed, one Intel Vulkan-iGPU test disabled.
+> Current implementation summary: native backends include D3D12, D3D11, D3D9, Vulkan, and OpenGL; browser/WASM backends include WebGL 2, WebGL 1, and WebGPU. OpenGL ES remains unmigrated. D3D12/Vulkan now implement the initial compute/storage/fixed-count indexed-indirect path; other backends refuse that RHI path. Backend tier claims are API capability mappings; complete engine-path support is queried separately. Verification coverage and known exceptions are tracked in [`CURRENT_STATUS.md`](CURRENT_STATUS.md) and [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md). Latest full Debug/Release CTest snapshot (2026-11-16): 37 registered, 36 enabled passed; the documented Intel Vulkan-iGPU test remains disabled.
 
 ---
 

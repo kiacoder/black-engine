@@ -1,0 +1,212 @@
+﻿Black-Mesh Spike C — Release GPU hierarchy/indirect benchmark
+backend=Vulkan 1.4 runtime; adapter selection=SetGpuHint(nvidia); vendor 0x10DE discrete device filter
+host=LENOVO 21N5; cpu=Intel(R) Core(TM) i9-14900HX; ram_bytes=34053414912
+nvidia_smi=NVIDIA GeForce RTX 4060 Laptop GPU, 596.49, 8188 MiB
+fixture=regular grid, 256x256 cells, 131072 triangles; cluster cap=64 triangles
+method=3 run blocks; each fanout 5 warmups + 15 measured frames; block order alternates/rotates
+metrics=CPU Render wall ms; CPU DrawIndexedIndirect recording us; GPU compute ms (all hierarchy levels + leaf cull); GPU indirect-draw scope ms; GPU whole-command-list frame ms; p50 and max over 15 samples per run
+scope=absolute cost/fanout sensitivity only; no uncullled baseline, HZB, or speedup claim
+RUN backend=vulkan block=1 fanout=16
+{"type":"sample","backend":"vulkan","fanout":16,"serial":7,"cpuFrameMs":0.868500,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.014912,"gpuIndirectDrawMs":0.021280,"gpuFrameMs":0.069888}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":8,"cpuFrameMs":6.410700,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.047456,"gpuIndirectDrawMs":0.021792,"gpuFrameMs":0.090368}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":9,"cpuFrameMs":1.194000,"cpuIndirectRecordUs":1.300000,"gpuComputeMs":0.015488,"gpuIndirectDrawMs":0.021248,"gpuFrameMs":0.068896}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":10,"cpuFrameMs":0.497600,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.014560,"gpuIndirectDrawMs":0.021024,"gpuFrameMs":0.070272}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":11,"cpuFrameMs":0.516100,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.015520,"gpuIndirectDrawMs":0.020768,"gpuFrameMs":0.069344}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":12,"cpuFrameMs":0.542600,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.015104,"gpuIndirectDrawMs":0.020768,"gpuFrameMs":0.069152}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":13,"cpuFrameMs":0.513200,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.016096,"gpuIndirectDrawMs":0.020672,"gpuFrameMs":0.069376}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":14,"cpuFrameMs":0.504000,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.015520,"gpuIndirectDrawMs":0.020864,"gpuFrameMs":0.068896}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":15,"cpuFrameMs":0.512700,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.015424,"gpuIndirectDrawMs":0.020800,"gpuFrameMs":0.069344}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":16,"cpuFrameMs":0.506200,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.015872,"gpuIndirectDrawMs":0.020416,"gpuFrameMs":0.068896}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":17,"cpuFrameMs":0.558900,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.018848,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.071744}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":18,"cpuFrameMs":0.486800,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.014848,"gpuIndirectDrawMs":0.020512,"gpuFrameMs":0.069472}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":19,"cpuFrameMs":5.095400,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.013792,"gpuIndirectDrawMs":0.021504,"gpuFrameMs":0.069280}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":20,"cpuFrameMs":0.506800,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.013568,"gpuIndirectDrawMs":0.020480,"gpuFrameMs":0.051936}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":21,"cpuFrameMs":0.767000,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.016288,"gpuIndirectDrawMs":0.022208,"gpuFrameMs":0.095648}
+{"type":"summary","backend":"vulkan","fanout":16,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":137,"visibleNodes":29,"rejectedNodes":108,"hierarchyLevelDispatches":3,"totalComputeDispatches":4,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.516100,"cpuFrameMaxMs":6.410700,"cpuIndirectRecordP50Us":0.200000,"cpuIndirectRecordMaxUs":1.300000,"gpuComputeP50Ms":0.015488,"gpuComputeMaxMs":0.047456,"gpuIndirectDrawP50Ms":0.020864,"gpuIndirectDrawMaxMs":0.022208,"gpuFrameP50Ms":0.069344,"gpuFrameMaxMs":0.095648}
+RUN backend=vulkan block=1 fanout=8
+{"type":"sample","backend":"vulkan","fanout":8,"serial":7,"cpuFrameMs":0.688200,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.017984,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.072896}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":8,"cpuFrameMs":0.520400,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.017920,"gpuIndirectDrawMs":0.020576,"gpuFrameMs":0.071520}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":9,"cpuFrameMs":0.523000,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.018272,"gpuIndirectDrawMs":0.021120,"gpuFrameMs":0.075872}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":10,"cpuFrameMs":0.573800,"cpuIndirectRecordUs":1.100000,"gpuComputeMs":0.017792,"gpuIndirectDrawMs":0.021344,"gpuFrameMs":0.074592}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":11,"cpuFrameMs":4.282900,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.016736,"gpuIndirectDrawMs":0.020736,"gpuFrameMs":0.055520}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":12,"cpuFrameMs":0.464600,"cpuIndirectRecordUs":1.200000,"gpuComputeMs":0.016832,"gpuIndirectDrawMs":0.020576,"gpuFrameMs":0.069280}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":13,"cpuFrameMs":0.639300,"cpuIndirectRecordUs":0.500000,"gpuComputeMs":0.016288,"gpuIndirectDrawMs":0.021696,"gpuFrameMs":0.056992}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":14,"cpuFrameMs":0.406000,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.019616,"gpuIndirectDrawMs":0.020992,"gpuFrameMs":0.099680}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":15,"cpuFrameMs":0.584700,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.020800,"gpuIndirectDrawMs":0.021920,"gpuFrameMs":0.087296}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":16,"cpuFrameMs":3.315200,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.017056,"gpuIndirectDrawMs":0.020928,"gpuFrameMs":0.071072}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":17,"cpuFrameMs":0.512000,"cpuIndirectRecordUs":1.200000,"gpuComputeMs":0.017888,"gpuIndirectDrawMs":0.021024,"gpuFrameMs":0.070784}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":18,"cpuFrameMs":0.477600,"cpuIndirectRecordUs":0.400000,"gpuComputeMs":0.017792,"gpuIndirectDrawMs":0.020672,"gpuFrameMs":0.070048}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":19,"cpuFrameMs":0.504300,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.016800,"gpuIndirectDrawMs":0.020800,"gpuFrameMs":0.066464}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":20,"cpuFrameMs":0.571300,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.019136,"gpuIndirectDrawMs":0.022240,"gpuFrameMs":0.085856}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":21,"cpuFrameMs":0.525600,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.021408,"gpuIndirectDrawMs":0.020640,"gpuFrameMs":0.081632}
+{"type":"summary","backend":"vulkan","fanout":8,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":293,"visibleNodes":49,"rejectedNodes":244,"hierarchyLevelDispatches":4,"totalComputeDispatches":5,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.525600,"cpuFrameMaxMs":4.282900,"cpuIndirectRecordP50Us":0.600000,"cpuIndirectRecordMaxUs":1.200000,"gpuComputeP50Ms":0.017888,"gpuComputeMaxMs":0.021408,"gpuIndirectDrawP50Ms":0.020992,"gpuIndirectDrawMaxMs":0.022240,"gpuFrameP50Ms":0.071520,"gpuFrameMaxMs":0.099680}
+RUN backend=vulkan block=1 fanout=4
+{"type":"sample","backend":"vulkan","fanout":4,"serial":7,"cpuFrameMs":0.829000,"cpuIndirectRecordUs":0.500000,"gpuComputeMs":0.024576,"gpuIndirectDrawMs":0.021504,"gpuFrameMs":0.081248}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":8,"cpuFrameMs":0.538900,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.022112,"gpuIndirectDrawMs":0.020352,"gpuFrameMs":0.067808}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":9,"cpuFrameMs":0.560200,"cpuIndirectRecordUs":0.400000,"gpuComputeMs":0.022496,"gpuIndirectDrawMs":0.020736,"gpuFrameMs":0.076544}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":10,"cpuFrameMs":0.490900,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.026080,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.082400}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":11,"cpuFrameMs":3.523100,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.023072,"gpuIndirectDrawMs":0.020544,"gpuFrameMs":0.076512}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":12,"cpuFrameMs":0.407500,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.022656,"gpuIndirectDrawMs":0.020960,"gpuFrameMs":0.076736}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":13,"cpuFrameMs":0.510300,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.022336,"gpuIndirectDrawMs":0.020896,"gpuFrameMs":0.075456}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":14,"cpuFrameMs":0.517300,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.022880,"gpuIndirectDrawMs":0.021248,"gpuFrameMs":0.075040}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":15,"cpuFrameMs":0.516100,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.024448,"gpuIndirectDrawMs":0.021920,"gpuFrameMs":0.080928}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":16,"cpuFrameMs":0.533100,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.027296,"gpuIndirectDrawMs":0.021440,"gpuFrameMs":0.081280}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":17,"cpuFrameMs":3.393500,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.023136,"gpuIndirectDrawMs":0.021152,"gpuFrameMs":0.075264}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":18,"cpuFrameMs":0.477400,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.021664,"gpuIndirectDrawMs":0.021120,"gpuFrameMs":0.074208}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":19,"cpuFrameMs":0.507600,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.022592,"gpuIndirectDrawMs":0.020576,"gpuFrameMs":0.075392}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":20,"cpuFrameMs":0.510500,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.021600,"gpuIndirectDrawMs":0.020736,"gpuFrameMs":0.075008}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":21,"cpuFrameMs":0.522600,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.022432,"gpuIndirectDrawMs":0.021152,"gpuFrameMs":0.074976}
+{"type":"summary","backend":"vulkan","fanout":4,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":683,"visibleNodes":111,"rejectedNodes":572,"hierarchyLevelDispatches":6,"totalComputeDispatches":7,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.517300,"cpuFrameMaxMs":3.523100,"cpuIndirectRecordP50Us":0.200000,"cpuIndirectRecordMaxUs":0.900000,"gpuComputeP50Ms":0.022656,"gpuComputeMaxMs":0.027296,"gpuIndirectDrawP50Ms":0.021120,"gpuIndirectDrawMaxMs":0.021920,"gpuFrameP50Ms":0.075456,"gpuFrameMaxMs":0.082400}
+RUN backend=vulkan block=1 fanout=2
+{"type":"sample","backend":"vulkan","fanout":2,"serial":7,"cpuFrameMs":1.139200,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.036864,"gpuIndirectDrawMs":0.021888,"gpuFrameMs":0.091296}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":8,"cpuFrameMs":0.823500,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.036064,"gpuIndirectDrawMs":0.021408,"gpuFrameMs":0.092064}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":9,"cpuFrameMs":0.281500,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.036608,"gpuIndirectDrawMs":0.020800,"gpuFrameMs":0.090432}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":10,"cpuFrameMs":3.636100,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.035680,"gpuIndirectDrawMs":0.020640,"gpuFrameMs":0.089792}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":11,"cpuFrameMs":0.522400,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.036448,"gpuIndirectDrawMs":0.020992,"gpuFrameMs":0.091392}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":12,"cpuFrameMs":0.524200,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.034912,"gpuIndirectDrawMs":0.020640,"gpuFrameMs":0.088608}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":13,"cpuFrameMs":0.526500,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.037024,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.090912}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":14,"cpuFrameMs":0.569000,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.035616,"gpuIndirectDrawMs":0.021248,"gpuFrameMs":0.089568}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":15,"cpuFrameMs":3.699900,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.036416,"gpuIndirectDrawMs":0.020960,"gpuFrameMs":0.089664}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":16,"cpuFrameMs":0.493800,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.034752,"gpuIndirectDrawMs":0.020672,"gpuFrameMs":0.086912}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":17,"cpuFrameMs":0.537200,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.035968,"gpuIndirectDrawMs":0.021344,"gpuFrameMs":0.088480}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":18,"cpuFrameMs":0.527300,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.036288,"gpuIndirectDrawMs":0.020640,"gpuFrameMs":0.089184}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":19,"cpuFrameMs":0.576500,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.034912,"gpuIndirectDrawMs":0.020576,"gpuFrameMs":0.086112}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":20,"cpuFrameMs":0.602900,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.036128,"gpuIndirectDrawMs":0.020448,"gpuFrameMs":0.090976}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":21,"cpuFrameMs":2.669700,"cpuIndirectRecordUs":1.000000,"gpuComputeMs":0.034752,"gpuIndirectDrawMs":0.020864,"gpuFrameMs":0.087456}
+{"type":"summary","backend":"vulkan","fanout":2,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":2047,"visibleNodes":291,"rejectedNodes":1756,"hierarchyLevelDispatches":11,"totalComputeDispatches":12,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.569000,"cpuFrameMaxMs":3.699900,"cpuIndirectRecordP50Us":0.300000,"cpuIndirectRecordMaxUs":1.000000,"gpuComputeP50Ms":0.036064,"gpuComputeMaxMs":0.037024,"gpuIndirectDrawP50Ms":0.020864,"gpuIndirectDrawMaxMs":0.021888,"gpuFrameP50Ms":0.089664,"gpuFrameMaxMs":0.092064}
+RUN backend=vulkan block=2 fanout=4
+{"type":"sample","backend":"vulkan","fanout":4,"serial":7,"cpuFrameMs":0.655200,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.027008,"gpuIndirectDrawMs":0.023040,"gpuFrameMs":0.097632}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":8,"cpuFrameMs":0.824100,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.021920,"gpuIndirectDrawMs":0.021344,"gpuFrameMs":0.062688}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":9,"cpuFrameMs":4.312200,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.023392,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.077664}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":10,"cpuFrameMs":0.478400,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.021984,"gpuIndirectDrawMs":0.021376,"gpuFrameMs":0.074720}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":11,"cpuFrameMs":0.529900,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.023808,"gpuIndirectDrawMs":0.021344,"gpuFrameMs":0.079776}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":12,"cpuFrameMs":0.530700,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.022976,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.075872}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":13,"cpuFrameMs":3.658400,"cpuIndirectRecordUs":0.500000,"gpuComputeMs":0.023232,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.076160}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":14,"cpuFrameMs":0.488400,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.028064,"gpuIndirectDrawMs":0.020576,"gpuFrameMs":0.080928}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":15,"cpuFrameMs":0.528400,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.023296,"gpuIndirectDrawMs":0.021824,"gpuFrameMs":0.078528}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":16,"cpuFrameMs":0.514400,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.022336,"gpuIndirectDrawMs":0.020800,"gpuFrameMs":0.079424}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":17,"cpuFrameMs":0.531200,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.022592,"gpuIndirectDrawMs":0.021376,"gpuFrameMs":0.076576}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":18,"cpuFrameMs":0.524900,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.023712,"gpuIndirectDrawMs":0.021536,"gpuFrameMs":0.092448}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":19,"cpuFrameMs":3.354200,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.022912,"gpuIndirectDrawMs":0.020768,"gpuFrameMs":0.076000}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":20,"cpuFrameMs":0.519500,"cpuIndirectRecordUs":0.400000,"gpuComputeMs":0.022144,"gpuIndirectDrawMs":0.020448,"gpuFrameMs":0.074560}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":21,"cpuFrameMs":0.515200,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.022720,"gpuIndirectDrawMs":0.020960,"gpuFrameMs":0.075904}
+{"type":"summary","backend":"vulkan","fanout":4,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":683,"visibleNodes":111,"rejectedNodes":572,"hierarchyLevelDispatches":6,"totalComputeDispatches":7,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.529900,"cpuFrameMaxMs":4.312200,"cpuIndirectRecordP50Us":0.400000,"cpuIndirectRecordMaxUs":0.900000,"gpuComputeP50Ms":0.022976,"gpuComputeMaxMs":0.028064,"gpuIndirectDrawP50Ms":0.021216,"gpuIndirectDrawMaxMs":0.023040,"gpuFrameP50Ms":0.076576,"gpuFrameMaxMs":0.097632}
+RUN backend=vulkan block=2 fanout=2
+{"type":"sample","backend":"vulkan","fanout":2,"serial":7,"cpuFrameMs":5.336700,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.036672,"gpuIndirectDrawMs":0.021344,"gpuFrameMs":0.091232}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":8,"cpuFrameMs":0.803900,"cpuIndirectRecordUs":1.200000,"gpuComputeMs":0.038912,"gpuIndirectDrawMs":0.020512,"gpuFrameMs":0.092640}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":9,"cpuFrameMs":0.484300,"cpuIndirectRecordUs":1.000000,"gpuComputeMs":0.036192,"gpuIndirectDrawMs":0.020928,"gpuFrameMs":0.090080}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":10,"cpuFrameMs":3.758000,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.035936,"gpuIndirectDrawMs":0.020512,"gpuFrameMs":0.089760}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":11,"cpuFrameMs":0.501800,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.036544,"gpuIndirectDrawMs":0.021056,"gpuFrameMs":0.091008}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":12,"cpuFrameMs":0.545100,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.035968,"gpuIndirectDrawMs":0.020992,"gpuFrameMs":0.090016}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":13,"cpuFrameMs":0.558800,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.036064,"gpuIndirectDrawMs":0.020832,"gpuFrameMs":0.089664}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":14,"cpuFrameMs":4.221600,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.036256,"gpuIndirectDrawMs":0.020640,"gpuFrameMs":0.089152}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":15,"cpuFrameMs":0.500900,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.036768,"gpuIndirectDrawMs":0.020544,"gpuFrameMs":0.089536}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":16,"cpuFrameMs":0.522700,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.035168,"gpuIndirectDrawMs":0.021120,"gpuFrameMs":0.090048}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":17,"cpuFrameMs":0.603000,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.035840,"gpuIndirectDrawMs":0.020992,"gpuFrameMs":0.089120}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":18,"cpuFrameMs":0.520700,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.035968,"gpuIndirectDrawMs":0.020608,"gpuFrameMs":0.089024}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":19,"cpuFrameMs":3.763400,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.035808,"gpuIndirectDrawMs":0.020480,"gpuFrameMs":0.088608}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":20,"cpuFrameMs":0.481400,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.036256,"gpuIndirectDrawMs":0.021056,"gpuFrameMs":0.088480}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":21,"cpuFrameMs":0.531100,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.035680,"gpuIndirectDrawMs":0.021184,"gpuFrameMs":0.088224}
+{"type":"summary","backend":"vulkan","fanout":2,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":2047,"visibleNodes":291,"rejectedNodes":1756,"hierarchyLevelDispatches":11,"totalComputeDispatches":12,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.545100,"cpuFrameMaxMs":5.336700,"cpuIndirectRecordP50Us":0.700000,"cpuIndirectRecordMaxUs":1.200000,"gpuComputeP50Ms":0.036064,"gpuComputeMaxMs":0.038912,"gpuIndirectDrawP50Ms":0.020928,"gpuIndirectDrawMaxMs":0.021344,"gpuFrameP50Ms":0.089664,"gpuFrameMaxMs":0.092640}
+RUN backend=vulkan block=2 fanout=16
+{"type":"sample","backend":"vulkan","fanout":16,"serial":7,"cpuFrameMs":0.788500,"cpuIndirectRecordUs":1.000000,"gpuComputeMs":0.017216,"gpuIndirectDrawMs":0.021696,"gpuFrameMs":0.072704}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":8,"cpuFrameMs":0.711000,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.013664,"gpuIndirectDrawMs":0.020992,"gpuFrameMs":0.053152}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":9,"cpuFrameMs":0.347100,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.015296,"gpuIndirectDrawMs":0.020928,"gpuFrameMs":0.069632}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":10,"cpuFrameMs":3.870000,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.014912,"gpuIndirectDrawMs":0.021376,"gpuFrameMs":0.067904}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":11,"cpuFrameMs":0.479300,"cpuIndirectRecordUs":1.500000,"gpuComputeMs":0.015840,"gpuIndirectDrawMs":0.021536,"gpuFrameMs":0.072896}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":12,"cpuFrameMs":0.653200,"cpuIndirectRecordUs":1.000000,"gpuComputeMs":0.017376,"gpuIndirectDrawMs":0.021312,"gpuFrameMs":0.075456}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":13,"cpuFrameMs":0.534200,"cpuIndirectRecordUs":1.200000,"gpuComputeMs":0.017152,"gpuIndirectDrawMs":0.022048,"gpuFrameMs":0.072576}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":14,"cpuFrameMs":0.392600,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.015808,"gpuIndirectDrawMs":0.020512,"gpuFrameMs":0.068256}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":15,"cpuFrameMs":0.507200,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.015008,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.074208}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":16,"cpuFrameMs":3.742400,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.014688,"gpuIndirectDrawMs":0.021376,"gpuFrameMs":0.068448}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":17,"cpuFrameMs":0.526600,"cpuIndirectRecordUs":1.300000,"gpuComputeMs":0.016000,"gpuIndirectDrawMs":0.021952,"gpuFrameMs":0.097408}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":18,"cpuFrameMs":0.577500,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.016768,"gpuIndirectDrawMs":0.021728,"gpuFrameMs":0.084352}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":19,"cpuFrameMs":0.607000,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.016832,"gpuIndirectDrawMs":0.021920,"gpuFrameMs":0.072032}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":20,"cpuFrameMs":0.466800,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.014976,"gpuIndirectDrawMs":0.021376,"gpuFrameMs":0.068672}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":21,"cpuFrameMs":3.314500,"cpuIndirectRecordUs":0.400000,"gpuComputeMs":0.015072,"gpuIndirectDrawMs":0.021184,"gpuFrameMs":0.066976}
+{"type":"summary","backend":"vulkan","fanout":16,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":137,"visibleNodes":29,"rejectedNodes":108,"hierarchyLevelDispatches":3,"totalComputeDispatches":4,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.577500,"cpuFrameMaxMs":3.870000,"cpuIndirectRecordP50Us":0.700000,"cpuIndirectRecordMaxUs":1.500000,"gpuComputeP50Ms":0.015808,"gpuComputeMaxMs":0.017376,"gpuIndirectDrawP50Ms":0.021376,"gpuIndirectDrawMaxMs":0.022048,"gpuFrameP50Ms":0.072032,"gpuFrameMaxMs":0.097408}
+RUN backend=vulkan block=2 fanout=8
+{"type":"sample","backend":"vulkan","fanout":8,"serial":7,"cpuFrameMs":0.963800,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.017216,"gpuIndirectDrawMs":0.021696,"gpuFrameMs":0.071136}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":8,"cpuFrameMs":4.565700,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.017216,"gpuIndirectDrawMs":0.020480,"gpuFrameMs":0.076640}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":9,"cpuFrameMs":0.499000,"cpuIndirectRecordUs":1.900000,"gpuComputeMs":0.017760,"gpuIndirectDrawMs":0.027584,"gpuFrameMs":0.079296}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":10,"cpuFrameMs":0.554200,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.016896,"gpuIndirectDrawMs":0.020768,"gpuFrameMs":0.070752}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":11,"cpuFrameMs":4.052000,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.018496,"gpuIndirectDrawMs":0.022080,"gpuFrameMs":0.072576}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":12,"cpuFrameMs":0.482700,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.017152,"gpuIndirectDrawMs":0.020736,"gpuFrameMs":0.070848}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":13,"cpuFrameMs":0.515900,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.017632,"gpuIndirectDrawMs":0.021024,"gpuFrameMs":0.071136}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":14,"cpuFrameMs":0.615400,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.019328,"gpuIndirectDrawMs":0.022560,"gpuFrameMs":0.100352}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":15,"cpuFrameMs":0.704300,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.018880,"gpuIndirectDrawMs":0.021632,"gpuFrameMs":0.089824}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":16,"cpuFrameMs":4.155300,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.019136,"gpuIndirectDrawMs":0.021344,"gpuFrameMs":0.085376}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":17,"cpuFrameMs":0.591500,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.018784,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.097024}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":18,"cpuFrameMs":0.603000,"cpuIndirectRecordUs":0.400000,"gpuComputeMs":0.024896,"gpuIndirectDrawMs":0.021792,"gpuFrameMs":0.092448}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":19,"cpuFrameMs":0.558100,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.019680,"gpuIndirectDrawMs":0.022080,"gpuFrameMs":0.085888}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":20,"cpuFrameMs":4.257300,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.017600,"gpuIndirectDrawMs":0.021600,"gpuFrameMs":0.071456}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":21,"cpuFrameMs":0.557000,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.018816,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.078560}
+{"type":"summary","backend":"vulkan","fanout":8,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":293,"visibleNodes":49,"rejectedNodes":244,"hierarchyLevelDispatches":4,"totalComputeDispatches":5,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.603000,"cpuFrameMaxMs":4.565700,"cpuIndirectRecordP50Us":0.700000,"cpuIndirectRecordMaxUs":1.900000,"gpuComputeP50Ms":0.018496,"gpuComputeMaxMs":0.024896,"gpuIndirectDrawP50Ms":0.021600,"gpuIndirectDrawMaxMs":0.027584,"gpuFrameP50Ms":0.078560,"gpuFrameMaxMs":0.100352}
+RUN backend=vulkan block=3 fanout=2
+{"type":"sample","backend":"vulkan","fanout":2,"serial":7,"cpuFrameMs":0.907700,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.039968,"gpuIndirectDrawMs":0.023136,"gpuFrameMs":0.108160}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":8,"cpuFrameMs":0.902900,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.034912,"gpuIndirectDrawMs":0.021184,"gpuFrameMs":0.073856}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":9,"cpuFrameMs":0.478500,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.037952,"gpuIndirectDrawMs":0.021408,"gpuFrameMs":0.093664}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":10,"cpuFrameMs":3.172300,"cpuIndirectRecordUs":0.500000,"gpuComputeMs":0.035040,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.089312}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":11,"cpuFrameMs":0.510400,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.035520,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.090816}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":12,"cpuFrameMs":0.533900,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.034688,"gpuIndirectDrawMs":0.020960,"gpuFrameMs":0.080256}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":13,"cpuFrameMs":0.516100,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.034560,"gpuIndirectDrawMs":0.020608,"gpuFrameMs":0.086048}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":14,"cpuFrameMs":0.578400,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.035072,"gpuIndirectDrawMs":0.020576,"gpuFrameMs":0.078432}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":15,"cpuFrameMs":0.502600,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.039104,"gpuIndirectDrawMs":0.020896,"gpuFrameMs":0.092480}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":16,"cpuFrameMs":7.487200,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.044832,"gpuIndirectDrawMs":0.021440,"gpuFrameMs":0.140448}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":17,"cpuFrameMs":3.350200,"cpuIndirectRecordUs":2.000000,"gpuComputeMs":0.035264,"gpuIndirectDrawMs":0.020704,"gpuFrameMs":0.087872}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":18,"cpuFrameMs":0.569500,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.039584,"gpuIndirectDrawMs":0.021792,"gpuFrameMs":0.106688}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":19,"cpuFrameMs":0.783100,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.034432,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.072352}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":20,"cpuFrameMs":6.004100,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.035296,"gpuIndirectDrawMs":0.020896,"gpuFrameMs":0.091200}
+{"type":"sample","backend":"vulkan","fanout":2,"serial":21,"cpuFrameMs":0.812100,"cpuIndirectRecordUs":1.500000,"gpuComputeMs":0.042368,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.101568}
+{"type":"summary","backend":"vulkan","fanout":2,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":2047,"visibleNodes":291,"rejectedNodes":1756,"hierarchyLevelDispatches":11,"totalComputeDispatches":12,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.783100,"cpuFrameMaxMs":7.487200,"cpuIndirectRecordP50Us":0.500000,"cpuIndirectRecordMaxUs":2.000000,"gpuComputeP50Ms":0.035296,"gpuComputeMaxMs":0.044832,"gpuIndirectDrawP50Ms":0.021088,"gpuIndirectDrawMaxMs":0.023136,"gpuFrameP50Ms":0.090816,"gpuFrameMaxMs":0.140448}
+RUN backend=vulkan block=3 fanout=4
+{"type":"sample","backend":"vulkan","fanout":4,"serial":7,"cpuFrameMs":0.654200,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.024832,"gpuIndirectDrawMs":0.021696,"gpuFrameMs":0.083200}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":8,"cpuFrameMs":3.899200,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.023264,"gpuIndirectDrawMs":0.021184,"gpuFrameMs":0.080192}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":9,"cpuFrameMs":0.619500,"cpuIndirectRecordUs":1.000000,"gpuComputeMs":0.062848,"gpuIndirectDrawMs":0.021824,"gpuFrameMs":0.113920}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":10,"cpuFrameMs":0.558900,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.021760,"gpuIndirectDrawMs":0.020704,"gpuFrameMs":0.077408}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":11,"cpuFrameMs":0.554200,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.023296,"gpuIndirectDrawMs":0.020672,"gpuFrameMs":0.077088}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":12,"cpuFrameMs":3.596200,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.021856,"gpuIndirectDrawMs":0.020992,"gpuFrameMs":0.076416}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":13,"cpuFrameMs":0.480300,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.021664,"gpuIndirectDrawMs":0.020768,"gpuFrameMs":0.069696}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":14,"cpuFrameMs":0.511100,"cpuIndirectRecordUs":7.400000,"gpuComputeMs":0.021856,"gpuIndirectDrawMs":0.020416,"gpuFrameMs":0.075296}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":15,"cpuFrameMs":0.520200,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.021344,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.065984}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":16,"cpuFrameMs":0.548800,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.025024,"gpuIndirectDrawMs":0.021248,"gpuFrameMs":0.077504}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":17,"cpuFrameMs":0.497000,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.033280,"gpuIndirectDrawMs":0.023296,"gpuFrameMs":0.099072}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":18,"cpuFrameMs":3.493200,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.021504,"gpuIndirectDrawMs":0.021120,"gpuFrameMs":0.066560}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":19,"cpuFrameMs":0.479900,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.022688,"gpuIndirectDrawMs":0.020608,"gpuFrameMs":0.075712}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":20,"cpuFrameMs":0.496500,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.021792,"gpuIndirectDrawMs":0.021312,"gpuFrameMs":0.074720}
+{"type":"sample","backend":"vulkan","fanout":4,"serial":21,"cpuFrameMs":0.521600,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.025056,"gpuIndirectDrawMs":0.020512,"gpuFrameMs":0.083104}
+{"type":"summary","backend":"vulkan","fanout":4,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":683,"visibleNodes":111,"rejectedNodes":572,"hierarchyLevelDispatches":6,"totalComputeDispatches":7,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.548800,"cpuFrameMaxMs":3.899200,"cpuIndirectRecordP50Us":0.300000,"cpuIndirectRecordMaxUs":7.400000,"gpuComputeP50Ms":0.022688,"gpuComputeMaxMs":0.062848,"gpuIndirectDrawP50Ms":0.021088,"gpuIndirectDrawMaxMs":0.023296,"gpuFrameP50Ms":0.077088,"gpuFrameMaxMs":0.113920}
+RUN backend=vulkan block=3 fanout=8
+{"type":"sample","backend":"vulkan","fanout":8,"serial":7,"cpuFrameMs":0.764600,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.019168,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.073600}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":8,"cpuFrameMs":0.555800,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.018560,"gpuIndirectDrawMs":0.021312,"gpuFrameMs":0.073696}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":9,"cpuFrameMs":4.112100,"cpuIndirectRecordUs":0.500000,"gpuComputeMs":0.058016,"gpuIndirectDrawMs":0.021920,"gpuFrameMs":0.115424}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":10,"cpuFrameMs":0.709300,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.018368,"gpuIndirectDrawMs":0.022016,"gpuFrameMs":0.097376}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":11,"cpuFrameMs":0.564600,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.016352,"gpuIndirectDrawMs":0.020608,"gpuFrameMs":0.055200}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":12,"cpuFrameMs":0.700400,"cpuIndirectRecordUs":1.600000,"gpuComputeMs":0.019872,"gpuIndirectDrawMs":0.022048,"gpuFrameMs":0.100960}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":13,"cpuFrameMs":4.182300,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.018944,"gpuIndirectDrawMs":0.021376,"gpuFrameMs":0.084672}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":14,"cpuFrameMs":0.540700,"cpuIndirectRecordUs":1.200000,"gpuComputeMs":0.018912,"gpuIndirectDrawMs":0.022496,"gpuFrameMs":0.101856}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":15,"cpuFrameMs":0.656900,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.020000,"gpuIndirectDrawMs":0.021440,"gpuFrameMs":0.094944}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":16,"cpuFrameMs":0.619700,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.020416,"gpuIndirectDrawMs":0.022688,"gpuFrameMs":0.098784}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":17,"cpuFrameMs":4.157700,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.018944,"gpuIndirectDrawMs":0.020768,"gpuFrameMs":0.089344}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":18,"cpuFrameMs":0.568300,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.018720,"gpuIndirectDrawMs":0.021376,"gpuFrameMs":0.085248}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":19,"cpuFrameMs":0.621100,"cpuIndirectRecordUs":0.400000,"gpuComputeMs":0.016768,"gpuIndirectDrawMs":0.020448,"gpuFrameMs":0.065408}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":20,"cpuFrameMs":0.552000,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.017216,"gpuIndirectDrawMs":0.020576,"gpuFrameMs":0.070336}
+{"type":"sample","backend":"vulkan","fanout":8,"serial":21,"cpuFrameMs":3.689800,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.017408,"gpuIndirectDrawMs":0.020800,"gpuFrameMs":0.071776}
+{"type":"summary","backend":"vulkan","fanout":8,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":293,"visibleNodes":49,"rejectedNodes":244,"hierarchyLevelDispatches":4,"totalComputeDispatches":5,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.656900,"cpuFrameMaxMs":4.182300,"cpuIndirectRecordP50Us":0.600000,"cpuIndirectRecordMaxUs":1.600000,"gpuComputeP50Ms":0.018912,"gpuComputeMaxMs":0.058016,"gpuIndirectDrawP50Ms":0.021376,"gpuIndirectDrawMaxMs":0.022688,"gpuFrameP50Ms":0.085248,"gpuFrameMaxMs":0.115424}
+RUN backend=vulkan block=3 fanout=16
+{"type":"sample","backend":"vulkan","fanout":16,"serial":7,"cpuFrameMs":6.684400,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.017024,"gpuIndirectDrawMs":0.020576,"gpuFrameMs":0.073056}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":8,"cpuFrameMs":1.132500,"cpuIndirectRecordUs":1.600000,"gpuComputeMs":0.017024,"gpuIndirectDrawMs":0.021088,"gpuFrameMs":0.075104}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":9,"cpuFrameMs":0.551200,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.015520,"gpuIndirectDrawMs":0.020864,"gpuFrameMs":0.068608}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":10,"cpuFrameMs":0.507000,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.015840,"gpuIndirectDrawMs":0.021312,"gpuFrameMs":0.072224}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":11,"cpuFrameMs":0.548500,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.013696,"gpuIndirectDrawMs":0.020832,"gpuFrameMs":0.055296}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":12,"cpuFrameMs":0.468100,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.021376,"gpuIndirectDrawMs":0.023392,"gpuFrameMs":0.105248}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":13,"cpuFrameMs":0.690000,"cpuIndirectRecordUs":0.300000,"gpuComputeMs":0.016032,"gpuIndirectDrawMs":0.020448,"gpuFrameMs":0.072416}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":14,"cpuFrameMs":0.587400,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.016480,"gpuIndirectDrawMs":0.021792,"gpuFrameMs":0.095264}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":15,"cpuFrameMs":0.726800,"cpuIndirectRecordUs":0.100000,"gpuComputeMs":0.017248,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.072448}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":16,"cpuFrameMs":0.514300,"cpuIndirectRecordUs":0.700000,"gpuComputeMs":0.016256,"gpuIndirectDrawMs":0.021408,"gpuFrameMs":0.080128}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":17,"cpuFrameMs":5.477500,"cpuIndirectRecordUs":0.800000,"gpuComputeMs":0.016704,"gpuIndirectDrawMs":0.021824,"gpuFrameMs":0.081888}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":18,"cpuFrameMs":0.483000,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.014688,"gpuIndirectDrawMs":0.021216,"gpuFrameMs":0.068096}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":19,"cpuFrameMs":4.151400,"cpuIndirectRecordUs":0.600000,"gpuComputeMs":0.013984,"gpuIndirectDrawMs":0.020480,"gpuFrameMs":0.059648}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":20,"cpuFrameMs":0.466000,"cpuIndirectRecordUs":0.900000,"gpuComputeMs":0.016064,"gpuIndirectDrawMs":0.021984,"gpuFrameMs":0.094176}
+{"type":"sample","backend":"vulkan","fanout":16,"serial":21,"cpuFrameMs":0.554300,"cpuIndirectRecordUs":0.200000,"gpuComputeMs":0.013792,"gpuIndirectDrawMs":0.020704,"gpuFrameMs":0.052384}
+{"type":"summary","backend":"vulkan","fanout":16,"gridCellsPerSide":256,"triangles":131072,"clusters":2048,"visibleClusters":240,"rejectedClusters":1808,"nodes":137,"visibleNodes":29,"rejectedNodes":108,"hierarchyLevelDispatches":3,"totalComputeDispatches":4,"warmupFrames":5,"measuredFrames":15,"cpuFrameP50Ms":0.554300,"cpuFrameMaxMs":6.684400,"cpuIndirectRecordP50Us":0.600000,"cpuIndirectRecordMaxUs":1.600000,"gpuComputeP50Ms":0.016064,"gpuComputeMaxMs":0.021376,"gpuIndirectDrawP50Ms":0.021216,"gpuIndirectDrawMaxMs":0.023392,"gpuFrameP50Ms":0.072448,"gpuFrameMaxMs":0.105248}

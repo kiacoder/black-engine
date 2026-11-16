@@ -270,6 +270,14 @@ public:
         indirectDesc.pArgumentDescs = &indirectArgument;
         if (FAILED(hr = device_->CreateCommandSignature(&indirectDesc, nullptr, IID_PPV_ARGS(&drawIndexedSignature_))))
             return Fail("Create indexed indirect command signature", hr);
+        D3D12_INDIRECT_ARGUMENT_DESC dispatchArgument{};
+        dispatchArgument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH;
+        D3D12_COMMAND_SIGNATURE_DESC dispatchDesc{};
+        dispatchDesc.ByteStride = sizeof(DispatchIndirectArgs);
+        dispatchDesc.NumArgumentDescs = 1;
+        dispatchDesc.pArgumentDescs = &dispatchArgument;
+        if (FAILED(hr = device_->CreateCommandSignature(&dispatchDesc, nullptr, IID_PPV_ARGS(&dispatchSignature_))))
+            return Fail("Create dispatch indirect command signature", hr);
         if (!CreateGpuTimestampResources())
             lastError_ += " | note: native GPU timestamps unavailable";
         // Staging ring for device-local buffer uploads (open tasks §4.1).
@@ -305,25 +313,41 @@ public:
         return timestampQueryHeap_ && timestampReadbackMapped_ && timestampFrequency_ != 0;
     }
     bool BeginGpuTimestamp(CommandListHandle handle) override {
-        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) || timestampRecording_)
-            return FailText("BeginGpuTimestamp: timestamp queries unavailable or command list invalid");
+        return BeginGpuTimestamp(handle, GpuTimestampScope::Frame);
+    }
+    bool BeginGpuTimestamp(CommandListHandle handle, GpuTimestampScope scope) override {
+        const std::size_t scopeIndex = static_cast<std::size_t>(scope);
+        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) ||
+            scopeIndex >= kGpuTimestampScopeCount)
+            return FailText("BeginGpuTimestamp: timestamp queries unavailable, scope invalid, or command list invalid");
         timestampSlot_ = allocatorFrame_;
-        timestampQueryHeap_->SetName(L"Black Engine GPU frame timestamps");
-        commandList_->EndQuery(timestampQueryHeap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, timestampSlot_ * 2);
-        timestampRecording_ = true;
-        timestampRecorded_[timestampSlot_] = false;
+        if (timestampRecording_[timestampSlot_][scopeIndex] ||
+            timestampRecorded_[timestampSlot_][scopeIndex])
+            return FailText("BeginGpuTimestamp: scope already active or recorded for this frame");
+        const UINT first = static_cast<UINT>(
+            (timestampSlot_ * kGpuTimestampScopeCount + scopeIndex) * 2);
+        timestampQueryHeap_->SetName(L"Black Engine scoped GPU timestamps");
+        commandList_->EndQuery(timestampQueryHeap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, first);
+        timestampRecording_[timestampSlot_][scopeIndex] = true;
         return true;
     }
     bool EndGpuTimestamp(CommandListHandle handle) override {
-        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) || !timestampRecording_)
-            return FailText("EndGpuTimestamp: no active timestamp pair");
-        const UINT first = timestampSlot_ * 2;
+        return EndGpuTimestamp(handle, GpuTimestampScope::Frame);
+    }
+    bool EndGpuTimestamp(CommandListHandle handle, GpuTimestampScope scope) override {
+        const std::size_t scopeIndex = static_cast<std::size_t>(scope);
+        if (!SupportsGpuTimestamps() || !ValidCommandList(handle) ||
+            scopeIndex >= kGpuTimestampScopeCount ||
+            !timestampRecording_[timestampSlot_][scopeIndex])
+            return FailText("EndGpuTimestamp: no active timestamp scope");
+        const UINT first = static_cast<UINT>(
+            (timestampSlot_ * kGpuTimestampScopeCount + scopeIndex) * 2);
         commandList_->EndQuery(timestampQueryHeap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, first + 1);
         commandList_->ResolveQueryData(timestampQueryHeap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
                                        first, 2, timestampReadback_.Get(),
                                        static_cast<UINT64>(first) * sizeof(UINT64));
-        timestampRecording_ = false;
-        timestampRecorded_[timestampSlot_] = true;
+        timestampRecording_[timestampSlot_][scopeIndex] = false;
+        timestampRecorded_[timestampSlot_][scopeIndex] = true;
         return true;
     }
     std::uint64_t LastGpuTimeNanoseconds() const noexcept override {
@@ -1047,6 +1071,7 @@ public:
     bool SupportsCompute() const noexcept override { return initialized_ && device_ != nullptr; }
     bool SupportsStorageBuffers() const noexcept override { return SupportsCompute(); }
     bool SupportsIndirectDraw() const noexcept override { return initialized_ && drawIndexedSignature_ != nullptr; }
+    bool SupportsIndirectDispatch() const noexcept override { return initialized_ && dispatchSignature_ != nullptr; }
 
     ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc& desc) override {
         if (!initialized_) return FailHandle("CreateComputePipeline: device not initialized");
@@ -1212,6 +1237,19 @@ public:
         return true;
     }
 
+    bool DispatchIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset) override {
+        if (!ValidCommandList(handle) || renderPassActive_ || !dispatchSignature_)
+            return FailText("DispatchIndirect: invalid command list, active render pass, or unavailable signature");
+        BufferEntry* entry = buffers_.Get(args);
+        if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) ||
+            entry->state != BufferState::IndirectArgument || (offset & 3u) ||
+            offset > entry->sizeBytes || sizeof(DispatchIndirectArgs) > entry->sizeBytes - offset)
+            return FailText("DispatchIndirect: invalid indirect buffer/range/state");
+        const std::uint64_t argumentOffset = entry->arenaSlab >= 0 ? entry->arenaOffset + offset : offset;
+        commandList_->ExecuteIndirect(dispatchSignature_.Get(), 1, entry->resource.Get(), argumentOffset, nullptr, 0);
+        return true;
+    }
+
     bool DrawIndexedIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
                              std::uint32_t count, std::uint32_t stride) override {
         if (!ValidCommandList(handle) || !renderPassActive_ || !drawIndexedSignature_ || !count ||
@@ -1297,7 +1335,10 @@ public:
         if (CompletedValue() < frameFenceValues_[allocatorFrame_]) {
             if (!WaitForValue(frameFenceValues_[allocatorFrame_])) return Handle{};
         }
-        LastGpuTimeNanoseconds(); // harvest this slot before its query pair is reused
+        LastGpuTimeNanoseconds(); // harvest this slot before its query pairs are reused
+        timestampSlot_ = allocatorFrame_;
+        timestampRecorded_[timestampSlot_].fill(false);
+        timestampRecording_[timestampSlot_].fill(false);
         HRESULT hr = allocators_[allocatorFrame_]->Reset();
         if (FAILED(hr)) return FailHandle("Reset allocator", hr);
         if (FAILED(hr = commandList_->Reset(allocators_[allocatorFrame_].Get(), nullptr)))
@@ -1459,9 +1500,10 @@ public:
         for (BufferHandle written : pendingBufferWrites_)
             if (BufferEntry* buffer = buffers_.Get(written)) buffer->lastWriteFence = submittedFence;
         pendingBufferWrites_.clear();
-        if (timestampRecorded_[allocatorFrame_]) {
-            gpuTimestampFenceValues_[allocatorFrame_] = submittedFence;
-        }
+        const bool hasTimestamps = std::any_of(
+            timestampRecorded_[allocatorFrame_].begin(),
+            timestampRecorded_[allocatorFrame_].end(), [](bool recorded) { return recorded; });
+        if (hasTimestamps) gpuTimestampFenceValues_[allocatorFrame_] = submittedFence;
         retired_.Sweep(CompletedValue());
         allocatorFrame_ = (allocatorFrame_ + 1) % kFrameCount;
         return submittedFence;
@@ -1691,35 +1733,58 @@ private:
             UINT64 candidateFence = UINT64_MAX;
             for (UINT slot = 0; slot < kFrameCount; ++slot) {
                 const UINT64 value = gpuTimestampFenceValues_[slot];
-                if (value > lastGpuTimestampSerial_ && value <= completed && value < candidateFence) {
+                if (value != 0 && value <= completed && value < candidateFence) {
                     candidateFence = value;
                     candidateSlot = slot;
                 }
             }
             if (candidateSlot == UINT_MAX) break;
-            const UINT64* values = reinterpret_cast<const UINT64*>(timestampReadbackMapped_) + candidateSlot * 2;
-            const UINT64 ticks = values[1] >= values[0] ? values[1] - values[0] : 0;
-            const long double ns = static_cast<long double>(ticks) * 1000000000.0L /
-                                   static_cast<long double>(timestampFrequency_);
-            const std::uint64_t duration = static_cast<std::uint64_t>(ns);
-            const std::size_t tail = (timestampResultHead_ + timestampResultCount_) % kTimestampResultCapacity;
-            timestampResults_[tail] = {candidateFence, duration};
-            ++timestampResultCount_;
-            lastGpuTimeNanoseconds_ = duration;
-            lastGpuTimestampSerial_ = candidateFence;
+            const UINT64* readback = reinterpret_cast<const UINT64*>(timestampReadbackMapped_);
+            std::array<std::uint64_t, kGpuTimestampScopeCount> durations{};
+            std::array<bool, kGpuTimestampScopeCount> present{};
+            std::size_t resultCount = 0;
+            for (std::size_t scope = 0; scope < kGpuTimestampScopeCount; ++scope) {
+                if (!timestampRecorded_[candidateSlot][scope]) continue;
+                const std::size_t first =
+                    (static_cast<std::size_t>(candidateSlot) * kGpuTimestampScopeCount + scope) * 2;
+                const UINT64 begin = readback[first];
+                const UINT64 end = readback[first + 1];
+                const UINT64 ticks = end >= begin ? end - begin : 0;
+                const long double ns = static_cast<long double>(ticks) * 1000000000.0L /
+                                       static_cast<long double>(timestampFrequency_);
+                durations[scope] = static_cast<std::uint64_t>(ns);
+                present[scope] = true;
+                ++resultCount;
+            }
+            if (resultCount > kTimestampResultCapacity - timestampResultCount_) break;
+            for (std::size_t scope = 0; scope < kGpuTimestampScopeCount; ++scope) {
+                if (!present[scope]) continue;
+                const std::uint64_t duration = durations[scope];
+                const auto scopeId = static_cast<GpuTimestampScope>(scope);
+                const std::size_t tail =
+                    (timestampResultHead_ + timestampResultCount_) % kTimestampResultCapacity;
+                timestampResults_[tail] = {candidateFence, duration, scopeId};
+                ++timestampResultCount_;
+                if (scopeId == GpuTimestampScope::Frame) {
+                    lastGpuTimeNanoseconds_ = duration;
+                    lastGpuTimestampSerial_ = candidateFence;
+                }
+            }
+            gpuTimestampFenceValues_[candidateSlot] = 0;
+            timestampRecorded_[candidateSlot].fill(false);
         }
     }
 
     bool CreateGpuTimestampResources() {
         D3D12_QUERY_HEAP_DESC queryDesc{};
         queryDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-        queryDesc.Count = kFrameCount * 2;
+        queryDesc.Count = kFrameCount * kGpuTimestampScopeCount * 2;
         if (FAILED(device_->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(&timestampQueryHeap_))))
             return false;
         D3D12_HEAP_PROPERTIES readbackHeap{D3D12_HEAP_TYPE_READBACK};
         D3D12_RESOURCE_DESC readbackDesc{};
         readbackDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        readbackDesc.Width = sizeof(UINT64) * kFrameCount * 2;
+        readbackDesc.Width = sizeof(UINT64) * kFrameCount * kGpuTimestampScopeCount * 2;
         readbackDesc.Height = 1;
         readbackDesc.DepthOrArraySize = 1;
         readbackDesc.MipLevels = 1;
@@ -1771,10 +1836,10 @@ private:
     ComPtr<ID3D12Resource> timestampReadback_;
     UINT64* timestampReadbackMapped_ = nullptr;
     UINT64 timestampFrequency_ = 0;
-    std::array<UINT64, kFrameCount> gpuTimestampFenceValues_{};
-    std::array<bool, kFrameCount> timestampRecorded_{};
+    mutable std::array<UINT64, kFrameCount> gpuTimestampFenceValues_{};
+    mutable std::array<std::array<bool, kGpuTimestampScopeCount>, kFrameCount> timestampRecorded_{};
+    std::array<std::array<bool, kGpuTimestampScopeCount>, kFrameCount> timestampRecording_{};
     UINT timestampSlot_ = 0;
-    bool timestampRecording_ = false;
     static constexpr std::size_t kTimestampResultCapacity = 256;
     mutable std::array<GpuTimestampResult, kTimestampResultCapacity> timestampResults_{};
     mutable std::size_t timestampResultHead_ = 0;
@@ -1784,6 +1849,7 @@ private:
     UINT allocatorFrame_ = 0;
     ComPtr<ID3D12GraphicsCommandList> commandList_;
     ComPtr<ID3D12CommandSignature> drawIndexedSignature_;
+    ComPtr<ID3D12CommandSignature> dispatchSignature_;
     ComputePipelineHandle activeComputePipeline_{};
     std::vector<BufferHandle> pendingBufferWrites_;
     bool renderPassActive_ = false;

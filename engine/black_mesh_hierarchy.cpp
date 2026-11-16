@@ -43,7 +43,8 @@ bool OrderedBounds(const ClusterBounds& b) noexcept {
 HierarchyBuildResult BuildClusterHierarchy(const ClusteredMesh& leaves,
                                            ClusterHierarchy& output,
                                            std::uint32_t fanout) {
-    output = {};
+    // Build into a private value and publish only on success. Invalid input or
+    // numeric overflow must not destroy a previously valid caller result.
     ClusterHierarchy built{};
     if (fanout < 2 || fanout > 16) return {HierarchyBuildError::invalidFanout, 0};
     if (leaves.clusters.empty()) return {HierarchyBuildError::emptyClusters, 0};

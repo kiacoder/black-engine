@@ -1,66 +1,93 @@
 # Black-Mesh Spike B — bottom-up cluster hierarchy
 
-**Date:** 2026-11-15
-**Status:** Implemented, adversarially unit-tested, and CPU/memory-measured. This is a tree-shaped DAG over immutable Spike-A leaves. **Renderer follow-on supersession (2026-11-15):** the initial per-leaf ancestor-chain GPU path described in this report was superseded by level-synchronous top-down hierarchy visibility on D3D12/Vulkan; see [GPU Spike D](black-mesh-spike-d-gpu-driven-culling.md) and [the closeout handoff](../docs/HANDOFF-2026-11-15-closeout.md). Shared-child DAG deduplication, simplification, and compacted visible-frontier scheduling remain open.
+**Implementation:** 2026-11-15
+**Audit and benchmark refresh:** 2026-11-16
+**Status:** Implemented, adversarially tested, and CPU/memory-measured. The audit hardened failed-build publication and expanded benchmark evidence from 15 to 45 measured observations per fanout. This is a tree-shaped DAG over immutable Spike-A leaves, not a shared-child DAG.
 
 ## Question
 
-Can the lossless Spike-A leaf clusters be organized into a deterministic bottom-up hierarchy with conservative spatial bounds and explicitly separated approximation-error semantics? What are the build-time and metadata costs of fanouts 2, 3, 4, 8, and 16?
+Can the lossless Spike-A leaf clusters be organized into a deterministic bottom-up hierarchy with conservative spatial bounds and precisely separated approximation-error semantics? What are the build-time and metadata costs of fanouts 2, 3, 4, 8, and 16?
 
 ## Representation contract
 
-engine/black_mesh_hierarchy.{h,cpp} defines an acyclic, indexed hierarchy. The current topology is a tree (a DAG with one parent per non-root node); every leaf cluster is referenced exactly once. It deliberately does not share a child between multiple parents. Leaf clusters and their vertex/index data remain unchanged and resident.
+The engine/black_mesh_hierarchy header and implementation define an acyclic indexed hierarchy. Its current topology is a tree: every non-root node has one parent and every leaf cluster is referenced exactly once. No child is shared between multiple parents. Leaf clusters and their vertex/index/source-triangle arrays remain immutable and resident; hierarchy construction adds references and bounds only.
 
-- **Leaf reference:** typed (cluster, index) pointing to an immutable MeshCluster.
-- **Internal reference:** typed (node, index) pointing to an earlier, already-built node. Typed references avoid magic high-bit encodings.
-- **Node fanout:** configurable 2–16. Consecutive references in stable leaf order are grouped bottom-up. A final singleton is promoted unchanged instead of creating a useless unary node. Nodes are appended in postorder, so every internal child index is lower than its parent index.
+- **Leaf reference:** a typed (cluster, index) reference to an immutable MeshCluster.
+- **Internal reference:** a typed (node, index) reference to an earlier, already-built node. The explicit kind avoids magic high-bit encodings.
+- **Node fanout:** configurable from 2 through 16. Consecutive references in stable leaf order are grouped bottom-up. A final singleton is promoted unchanged instead of creating a unary node. Nodes are appended bottom-up, so every internal child index is lower than its parent index.
 - **Root:** a typed reference. A one-leaf hierarchy uses that leaf directly and creates no unary node.
-- **AABB:** exact component-wise union of child AABBs; no inflation is introduced.
-- **Sphere center:** midpoint of the parent AABB computed in double and stored as float.
-- **Sphere radius:** maximum distance from the stored float center to any AABB corner, computed in double and rounded outward to float (the next representable float is used if round-to-nearest would undershoot). This encloses the complete parent AABB despite center conversion rounding.
-- **maxChildSphereReach:** maximum over immediate children of distance(parentCenter, childBoundSphereCenter) + childBoundSphereRadius, computed in double and rounded outward to float. A leaf child sphere is derived afresh from its validated AABB (not trusted from caller-supplied leaf sphere metadata); an internal child uses its already conservative node sphere. It is a spatial child-bound reach metric, not geometric/LOD error.
-- **geometricError:** maximum inherited child error. The hierarchy introduces no geometric approximation, so Spike-A leaves (whose error is exactly zero) yield exactly zero at every parent. No nonzero simplification error is claimed.
-- **descendantClusterCount:** exact count of leaf clusters below a node.
-- **Validation:** fanout, cluster spans, local indices, source-triangle references, finite vertex positions and metrics, ordered AABBs, and vertex containment are checked. Parent calculations use double intermediates; if a conservative sphere/reach cannot be represented as finite float, the build fails transactionally and leaves output empty.
+- **AABB:** the component-wise union of child AABBs. It is exact as a bound union; it is not a claim that the AABB contains no empty space.
+- **Sphere center:** the midpoint of the parent AABB, evaluated in double precision and stored as float.
+- **Sphere radius:** the maximum distance from the stored float center to any of the eight AABB corners. Distances are evaluated in double; conversion to float is rounded outward. This encloses the full parent AABB despite center-conversion rounding.
+- **maxChildSphereReach:** max(distance(parentSphereCenter, childBoundSphereCenter) + childBoundSphereRadius) over immediate children. The calculation uses double intermediates and outward float rounding. A leaf child's sphere is derived from its validated AABB rather than trusting caller-supplied leaf sphere metadata; an internal child uses its already-conservative node sphere. This is a spatial reach measure, **not** geometric deviation, edge length, or LOD error.
+- **geometricError:** a nonnegative conservative approximation-error upper bound in mesh-space units, inherited from the represented child payloads. A hierarchy node has no proxy mesh: it only groups references. Its value is the maximum child/descendant error, and grouping contributes exactly zero new error. Spike-A leaves are lossless and declare exactly zero, so every Spike-B node remains exactly zero. No simplification or merge-induced geometric error is claimed.
+- **maxEdgeLength:** remains a leaf scale metric from Spike A. It is not simplification error and is not substituted for geometricError.
+- **descendantClusterCount:** exact number of leaf clusters below a node.
+- **Validation:** fanout, non-empty leaves, cluster vertex/index/source-triangle spans, local-index range, source-triangle ID range, finite positions and metrics, nonnegative metrics, ordered AABBs, and vertex containment are checked. Parent midpoint, radius, and reach calculations use double intermediates. If a conservative result cannot be represented as finite float, construction fails.
+- **Publication semantics:** the builder constructs a private result and assigns it to the caller only after complete success. Invalid input, invalid fanout, or numeric overflow preserves a previously published output unchanged; no partial hierarchy is exposed.
+
+The phrase *tree-shaped DAG* is deliberate: a tree is acyclic, but this implementation does not perform shared-child DAG deduplication. The distinction matters for later memory accounting and traversal work.
 
 ## Verification
 
-black_mesh_hierarchy_tests covers:
-- Deterministic topology and child references for fanouts 2, 3, 4, 8, and 16.
-- Bottom-up ordering, valid child spans, fanout limits, one-time leaf reachability, and exact descendant counts.
-- Parent AABB containment of child AABBs, parent sphere containment of the AABB, and conservative child-bound-sphere reach for leaf and internal children.
-- Spike-A builder output flowing into the hierarchy builder.
-- Zero geometric error and maximum inherited error propagation.
-- Single-leaf root without a unary node; degenerate point geometry; widely disconnected clusters; large finite coordinates; and explicit rejection of unrepresentable parent spheres.
-- Invalid fanout, empty leaves, NaN bounds, inverted AABBs, infinite leaf vertices, and out-of-range cluster spans.
-- Transactional failure behavior (no partially published hierarchy).
+The black_mesh_hierarchy_tests suite covers:
 
-Debug and Release full-project builds succeeded. Full CTest in both configurations: 26 registered, 25 enabled passed, 0 failed; rhi_vulkan_igpu remains disabled due the existing documented Intel Vulkan driver crash.
+- Deterministic topology and child references for fanouts 2, 3, 4, 8, and 16.
+- Bottom-up child-before-parent ordering, child spans, fanout limits, one-time leaf reachability, and exact descendant counts.
+- Parent AABB containment, outward-rounded sphere containment of all AABB corners, and conservative immediate-child sphere reach for both leaf and internal children.
+- Actual Spike-A builder output flowing into the hierarchy builder.
+- Zero error for lossless leaves and maximum inherited-error propagation for nonzero child bounds.
+- Single-leaf root without a unary node; degenerate point geometry; widely disconnected clusters; large finite coordinate ranges; and rejection of an unrepresentable conservative parent sphere.
+- Invalid fanout, empty leaves, NaN/inverted bounds, infinite leaf vertices, invalid cluster spans, out-of-range cluster-local indices, out-of-range source-triangle provenance, and negative error/radius metrics.
+- Failed rebuilds preserving a previously valid output, including both invalid-fanout and malformed-input failures.
+
+**Current verification on 2026-11-16:** the Spike-B hierarchy test and the full focused Black-Mesh suite (8 tests, including the separately added recursive whole-mesh LOD-chain test) passed in both Debug and Release after CMake reconfiguration. The current graph has 34 registered tests, 33 enabled; rhi_vulkan_igpu remains disabled for the documented Intel Vulkan driver crash. Current full Debug and Release builds are blocked by unrelated uncommitted RHI changes: D3D12/Vulkan GPU-timestamp arrays are mutated from const-qualified contexts, and the Debug Vulkan build also reports array-indexing/any_of errors. Full CTest was not run against the current graph because those full builds did not complete. A prior pre-reconfigure graph passed 32/32 enabled tests in both configurations, including the then-registered D3D12/Vulkan GPU-culling tests; that result is historical, not a current full-project pass. The Spike-B CPU test itself passes in both configurations.
 
 ## Release benchmark method
 
-MSVC 18.11 Release on the Windows reference host. Spike-A builds a mildly displaced 256×256 grid (66,049 vertices, 131,072 triangles) into 2,048 leaves using the existing 64-triangle default. Hierarchy construction is measured separately from leaf building. Three warmup rounds and 15 measured rounds; all five fanouts are run in each round with rotating order and alternating direction. p50 is the median; max is the maximum of 15 observations, not a statistically stable p95. Raw output: docs/benchmarks/2026-11-15-black-mesh-spike-b.txt.
+- Host: Windows reference workstation; MSVC 18.11 Release build.
+- Input: deterministic mildly displaced 256×256 grid, 66,049 source vertices and 131,072 source triangles. Spike A creates 2,048 immutable leaves using its 64-triangle default.
+- Scope: hierarchy construction only. The Spike-A leaf build and renderer/GPU work are outside the timed interval.
+- Run structure: three run blocks. Each block has three warmup rounds followed by 15 measured rounds. Every round executes all five fanouts once. Start position rotates and direction alternates across rounds and run-block boundaries.
+- Pairing: the median paired ratio is calculated from same-run/same-round elapsed-time ratios against fanout 4, the API default. This reduces fixed-order bias; it does not turn the five fanouts into separate-machine or separate-session experiments.
+- Samples: 45 measured observations per fanout. **p50 is the median of those 45 observations; max is the largest of the 45.** Max is not p95 and is sensitive to scheduler/OS interruptions.
+- Raw output, including all 270 warmup and measured observations plus summaries: [docs/benchmarks/2026-11-16-black-mesh-spike-b-audit.txt](../docs/benchmarks/2026-11-16-black-mesh-spike-b-audit.txt).
 
-| Fanout | Nodes | Child refs | Build p50 / max | Hierarchy metadata | Extra vs flat leaf metadata | Total payload delta |
-|---:|---:|---:|---:|---:|---:|---:|
-| 2 | 2,047 | 4,094 | 0.633 / 0.920 ms | 163,772 B | 111.1% | +163,772 B |
-| 3 | 1,025 | 3,072 | 0.595 / 0.822 ms | 90,188 B | 61.2% | +90,188 B |
-| 4 | 683 | 2,730 | 0.546 / 0.643 ms | 65,564 B | 44.5% | +65,564 B |
-| 8 | 293 | 2,340 | 0.521 / 0.930 ms | 37,484 B | 25.4% | +37,484 B |
-| 16 | 137 | 2,184 | 0.527 / 0.870 ms | 26,252 B | 17.8% | +26,252 B |
+### Release results
 
-sizeof(HierarchyNode)=64, sizeof(HierarchyChild)=8, and sizeof(MeshCluster)=72 on this 64-bit MSVC build. The flat leaf metadata is 147,456 B; vertex/index/source-ID payload is 4,159,280 B; flat total is 4,306,736 B. The hierarchy is additive: it does not replace leaf descriptors or payload. Thus fanout 16 raises the measured payload from 4,306,736 B to 4,332,988 B (+26,252 B, +0.609%); fanout 8 adds 37,484 B (+0.871%). Allocator capacity, heap overhead, serialization alignment, and any future GPU representation are excluded.
+| Fanout | Nodes | Child refs | Build p50 / max (ms) | Paired p50 ratio vs fanout 4 | Hierarchy metadata logical | Logical total overhead | Hierarchy metadata reserved | Reserved total overhead |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 2,047 | 4,094 | 0.6084 / 2.1220 | 1.1340× | 163,824 B | +3.804% | 196,696 B | +3.995% |
+| 3 | 1,025 | 3,072 | 0.5630 / 1.9537 | 1.0637× | 90,240 B | +2.095% | 97,064 B | +1.972% |
+| 4 | 683 | 2,730 | 0.5318 / 0.9291 | 1.0000× | 65,616 B | +1.524% | 74,344 B | +1.510% |
+| 8 | 293 | 2,340 | 0.5152 / 1.2453 | 0.9708× | 37,536 B | +0.872% | 39,472 B | +0.802% |
+| 16 | 137 | 2,184 | 0.5207 / 1.8855 | 0.9576× | 26,304 B | +0.611% | 28,272 B | +0.574% |
+
+On this 64-bit MSVC build, sizeof(HierarchyNode)=64, sizeof(HierarchyChild)=8, sizeof(MeshCluster)=72, sizeof(ClusteredMesh)=96, and sizeof(ClusterHierarchy)=64.
+
+The flat representation has:
+- 4,159,280 B of logical vertex/index/source-triangle data;
+- 147,456 B of logical leaf-cluster descriptors;
+- 147,552 B of flat metadata after including sizeof(ClusteredMesh);
+- **4,306,832 B logical total**;
+- **4,923,178 B capacity-reserved total**.
+
+Hierarchy metadata includes the complete sizeof(ClusterHierarchy) object (both vector headers, typed root, fanout, and ABI padding) plus node/child arrays. Logical totals use vector sizes; reserved totals use vector capacities. For example, fanout 16 raises the logical total to **4,333,136 B** (+26,304 B, +0.611%) and the capacity-reserved total to **4,951,450 B** (+28,272 B, +0.574%). Fanout 8 adds 37,536 B logical and 39,472 B reserved. The hierarchy is additive: it does not replace leaf descriptors or payload.
+
+These byte counts include C++ object headers and vector capacities, but exclude allocator bookkeeping, heap fragmentation, serialization padding, GPU upload alignment, and GPU residency. They are in-memory host-layout measurements, not a portable serialized-format estimate.
 
 ## Verdict
 
-**Spike B passes the representation and conservative-bound question.** The hierarchy is deterministic and lossless, with exact AABBs, outward-rounded AABB spheres, and a separate child-sphere reach measure. No merge-induced geometric error exists because no geometry is merged or simplified.
+**Spike B passes the deterministic representation and conservative-bound question.** The tree preserves immutable Spike-A leaves, gives every leaf exactly one path to the root, and computes conservative parent AABBs/spheres. maxChildSphereReach remains separate from geometricError; no merge-induced geometric error exists because no geometry is merged or simplified.
 
-On this regular-grid workload, fanouts 8 and 16 have similar build p50 (0.521 and 0.527 ms); the 15-sample maxima are noisy and are not p95 estimates. Fanout 16 minimizes hierarchy metadata (17.8% of the flat leaf-descriptor bytes), while fanout 8 is only 11.2 KiB larger and had a slightly lower p50 in this run. Fanout 4 remains the API default pending GPU traversal/culling measurements: this benchmark does not measure node visit count, culling selectivity, branch divergence, or GPU bandwidth, so it cannot establish the best runtime fanout.
+Fanouts 8 and 16 have close p50 results on this one regular-grid workload (0.5152 ms vs 0.5207 ms); their paired ratios are also close to fanout 4. The observed maxima vary substantially and are not percentile estimates. Fanout 16 minimizes hierarchy metadata, while fanout 8 adds 11,232 B more logical metadata. These measurements do **not** prove that either fanout improves runtime traversal or GPU culling: node visits, culling selectivity, branch divergence, cache behavior under representative scenes, and GPU bandwidth are not measured. Keep API default fanout 4 until a traversal benchmark supports a change.
 
-The hierarchy adds metadata; it is not a net memory-saving compression of the mesh. The current tree has no shared-child DAG deduplication and does not create parent proxy geometry or LODs. Renderer integration currently uploads the tree for per-leaf GPU ancestor-chain traversal, but no GPU speedup, VRAM reduction, streaming, or 10M-triangle claim is made.
+The hierarchy adds metadata; it is not mesh compression or a net memory-saving representation. It is not a shared-child DAG, creates no proxy geometry, and introduces no LOD. No GPU speedup, VRAM reduction, streaming, production asset serialization, or 10M-triangle result is claimed.
 
-## Next questions
+## Remaining work
 
-- GPU follow-on: compare per-leaf ancestor-chain traversal with a top-down node-frontier traversal; measure node visits, shared-ancestor duplication, indirect submission, and fanout sensitivity. Depth-pyramid occlusion remains a separate gate.
-- Evaluate shared-child DAG construction only if overlapping parent groups produce meaningful reuse without pathological fanout or traversal duplication.
-- Define a stable .bsx v2 serialization contract only after GPU consumption and version compatibility are specified.
+- Evaluate shared-child DAG deduplication only with a topology-aware workload that can measure reuse against added traversal complexity.
+- Benchmark hierarchy traversal/culling using representative spatial distributions and exact CPU/GPU visibility-set oracles before changing the default fanout.
+- Integrate the separate CPU parent-representation/LOD work into a recursive, crack-aware hierarchy only after source ownership, boundary compatibility, and conservative accumulated-error contracts are proven.
+- Define a stable .bsx hierarchy serialization contract only after the runtime/GPU consumer ABI and version compatibility are specified.
+- Keep visibility-buffer rasterization, HZB occlusion, visible-frontier compaction, streaming, and end-to-end performance proof as separate milestones.

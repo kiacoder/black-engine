@@ -55,6 +55,7 @@ enum class ClusterBuildError {
     nonFinitePosition,
     tooManyVertices,
     tooManyIndices,
+    nonManifoldEdge,
 };
 
 struct ClusterBuildResult {
@@ -70,6 +71,16 @@ struct ClusterBuildResult {
 // 4) calculate conservative bounds and scale metrics.
 // It does not simplify geometry or claim a nonzero LOD error.
 ClusterBuildResult BuildClusters(
+    const MeshData& source,
+    ClusteredMesh& output,
+    const ClusterBuildOptions& options = {});
+
+
+// Deterministic topology-aware alternative to Morton grouping. Each emitted
+// cluster is edge-connected, bounded by maxTrianglesPerCluster, lossless, and
+// uses the same local-index/bounds contract as BuildClusters. Non-manifold
+// source edges are rejected rather than creating ambiguous adjacency.
+ClusterBuildResult BuildConnectedClusters(
     const MeshData& source,
     ClusteredMesh& output,
     const ClusterBuildOptions& options = {});

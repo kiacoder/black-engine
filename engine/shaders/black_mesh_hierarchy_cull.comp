@@ -9,8 +9,21 @@ layout(std430, set = 0, binding = 3) buffer Visibility { uint nodeVisibility[]; 
 
 bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     for (uint p = 0; p < 6; ++p) {
-        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(planes[p].xyz, vec3(0.0)));
-        if (dot(planes[p].xyz, positive) + planes[p].w < 0.0) return false;
+        vec4 plane = planes[p];
+        float planeScale = max(max(abs(plane.x), abs(plane.y)),
+                               max(abs(plane.z), abs(plane.w)));
+        if (isnan(planeScale) || isinf(planeScale) || planeScale <= 0.0) continue;
+        vec3 normal = plane.xyz / planeScale;
+        float distance = plane.w / planeScale;
+        vec3 positive = mix(boundsMin, boundsMax, greaterThanEqual(normal, vec3(0.0)));
+        vec3 terms = normal * positive;
+        float signedMaximum = distance + terms.x + terms.y + terms.z;
+        float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
+        if (isnan(signedMaximum) || isinf(signedMaximum) ||
+            isnan(magnitude) || isinf(magnitude)) continue;
+        // 16 float32 epsilons times the evaluated magnitude: uncertain
+        // boundary/overflow cases stay visible rather than false-negative.
+        if (signedMaximum < -1.9073486328125e-6 * magnitude) return false;
     }
     return true;
 }

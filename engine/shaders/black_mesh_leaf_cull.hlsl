@@ -7,11 +7,23 @@ RWStructuredBuffer<uint> args : register(u0);
 
 bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     [unroll] for (uint p = 0; p < 6; ++p) {
+        float4 plane = frustumPlanes[p];
+        float planeScale = max(max(abs(plane.x), abs(plane.y)),
+                               max(abs(plane.z), abs(plane.w)));
+        if (!isfinite(planeScale) || planeScale <= 0.0) continue;
+        float3 normal = plane.xyz / planeScale;
+        float distance = plane.w / planeScale;
         float3 positive = float3(
-            frustumPlanes[p].x >= 0.0 ? boundsMax.x : boundsMin.x,
-            frustumPlanes[p].y >= 0.0 ? boundsMax.y : boundsMin.y,
-            frustumPlanes[p].z >= 0.0 ? boundsMax.z : boundsMin.z);
-        if (dot(frustumPlanes[p].xyz, positive) + frustumPlanes[p].w < 0.0) return false;
+            normal.x >= 0.0 ? boundsMax.x : boundsMin.x,
+            normal.y >= 0.0 ? boundsMax.y : boundsMin.y,
+            normal.z >= 0.0 ? boundsMax.z : boundsMin.z);
+        float3 terms = normal * positive;
+        float signedMaximum = distance + terms.x + terms.y + terms.z;
+        float magnitude = abs(distance) + abs(terms.x) + abs(terms.y) + abs(terms.z);
+        if (!isfinite(signedMaximum) || !isfinite(magnitude)) continue;
+        // 16 float32 epsilons times the evaluated magnitude: uncertain
+        // boundary/overflow cases stay visible rather than false-negative.
+        if (signedMaximum < -1.9073486328125e-6f * magnitude) return false;
     }
     return true;
 }

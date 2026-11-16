@@ -520,6 +520,80 @@ int main() {
             check(bothMatch, "each Vulkan dispatch writes to its own bound output buffer");
         } else check(false, "Vulkan descriptor snapshot fence completes");
     }
+    // --- GPU-generated indirect dispatch -------------------------------------
+    check(device->SupportsIndirectDispatch(), "Vulkan reports native indirect dispatch support");
+    constexpr char kIndirectDispatchWriter[] = R"(#version 450
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+layout(std430, set = 0, binding = 0) writeonly buffer Output { uint value; } outputData;
+void main() { outputData.value = 0x00C0FFEEu; }
+)";
+    const ShaderHandle indirectDispatchShader = device->CreateShader(
+        ShaderStage::Compute, kIndirectDispatchWriter, sizeof(kIndirectDispatchWriter) - 1, "main", "comp");
+    const ComputeStorageBindingDesc indirectDispatchBindings[] = {{0, StorageBufferAccess::WriteOnly}};
+    ComputePipelineDesc indirectDispatchPipelineDesc;
+    indirectDispatchPipelineDesc.computeShader = indirectDispatchShader;
+    indirectDispatchPipelineDesc.storageBindings = indirectDispatchBindings;
+    indirectDispatchPipelineDesc.storageBindingCount = 1;
+    const ComputePipelineHandle indirectDispatchPipeline = device->CreateComputePipeline(indirectDispatchPipelineDesc);
+    const DispatchIndirectArgs indirectDispatchArgs{1, 1, 1};
+    BufferDesc indirectDispatchArgsDesc;
+    indirectDispatchArgsDesc.sizeBytes = sizeof(indirectDispatchArgs);
+    indirectDispatchArgsDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
+                                     static_cast<std::uint16_t>(BufferUsage::IndirectArgs) |
+                                     static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    indirectDispatchArgsDesc.residency = MemoryResidency::DeviceLocal;
+    indirectDispatchArgsDesc.initialData = &indirectDispatchArgs;
+    const BufferHandle indirectDispatchArgsBuffer = device->CreateBuffer(indirectDispatchArgsDesc);
+    BufferDesc indirectDispatchOutputDesc;
+    indirectDispatchOutputDesc.sizeBytes = sizeof(std::uint32_t);
+    indirectDispatchOutputDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
+                                        static_cast<std::uint16_t>(BufferUsage::CopySource);
+    indirectDispatchOutputDesc.residency = MemoryResidency::DeviceLocal;
+    const BufferHandle indirectDispatchOutput = device->CreateBuffer(indirectDispatchOutputDesc);
+    BufferDesc indirectDispatchReadbackDesc;
+    indirectDispatchReadbackDesc.sizeBytes = sizeof(std::uint32_t);
+    indirectDispatchReadbackDesc.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    indirectDispatchReadbackDesc.residency = MemoryResidency::Readback;
+    const BufferHandle indirectDispatchReadback = device->CreateBuffer(indirectDispatchReadbackDesc);
+    bool indirectDispatchOk = indirectDispatchShader && indirectDispatchPipeline &&
+        indirectDispatchArgsBuffer && indirectDispatchOutput && indirectDispatchReadback;
+    const CommandListHandle indirectDispatchCommands = device->BeginCommandList();
+    indirectDispatchOk = indirectDispatchOk && static_cast<bool>(indirectDispatchCommands);
+    if (indirectDispatchCommands) {
+        indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchArgsBuffer,
+                                                        BufferState::IndirectArgument);
+        indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchOutput,
+                                                        BufferState::StorageWrite);
+        indirectDispatchOk &= device->BindComputePipeline(indirectDispatchCommands, indirectDispatchPipeline);
+        indirectDispatchOk &= device->BindStorageBuffer(indirectDispatchCommands, 0, indirectDispatchOutput, 0,
+                                                         sizeof(std::uint32_t));
+        std::cout << "Vulkan indirect-dispatch: recording\\n" << std::flush;
+        indirectDispatchOk &= device->DispatchIndirect(indirectDispatchCommands, indirectDispatchArgsBuffer, 0);
+        std::cout << "Vulkan indirect-dispatch: recorded=" << indirectDispatchOk << "\\n" << std::flush;
+        indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchOutput,
+                                                        BufferState::CopySource);
+        indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchReadback,
+                                                        BufferState::CopyDestination);
+        indirectDispatchOk &= device->CopyBuffer(indirectDispatchCommands, indirectDispatchOutput, 0,
+                                                 indirectDispatchReadback, 0, sizeof(std::uint32_t));
+        indirectDispatchOk &= device->TransitionBuffer(indirectDispatchCommands, indirectDispatchReadback,
+                                                        BufferState::HostRead);
+        device->EndCommandList(indirectDispatchCommands);
+        const std::uint64_t indirectDispatchFence = device->Submit(indirectDispatchCommands);
+        indirectDispatchOk &= indirectDispatchFence != 0 && device->WaitForValue(indirectDispatchFence);
+    }
+    std::uint32_t indirectDispatchValue = 0;
+    const bool indirectDispatchRead = indirectDispatchOk &&
+        device->ReadBuffer(indirectDispatchReadback, 0, &indirectDispatchValue, sizeof(indirectDispatchValue));
+    check(indirectDispatchOk, indirectDispatchOk ? "Vulkan indirect dispatch submitted and completed" : device->LastError().c_str());
+    check(indirectDispatchRead && indirectDispatchValue == 0x00C0FFEEu,
+          "Vulkan GPU-generated dispatch dimensions execute the target compute shader");
+    device->Destroy(indirectDispatchReadback);
+    device->Destroy(indirectDispatchOutput);
+    device->Destroy(indirectDispatchArgsBuffer);
+    device->Destroy(indirectDispatchPipeline);
+    device->Destroy(indirectDispatchShader);
+
     device->Destroy(testClusters);
     device->Destroy(testFrustumBuffer);
     device->Destroy(testParamsBuffer);

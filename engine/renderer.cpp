@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
@@ -72,9 +73,12 @@ struct Renderer::Impl {
         rhi::BufferHandle paramsBuffer{};
         rhi::BufferHandle argumentsBuffer{};
         rhi::BufferHandle readbackBuffer{};
+        rhi::BufferHandle nodeReadbackBuffer{};
         std::uint64_t sceneRevision = 0;
         std::uint32_t clusterCount = 0;
+        std::uint32_t fanout = 4;
         std::uint32_t lastVisibleCount = 0;
+        std::uint32_t lastVisibleNodeCount = 0;
         bool ready = false;
         bool oracleValidated = false;
     };
@@ -136,6 +140,7 @@ struct Renderer::Impl {
     std::uint32_t gpuIndirectDrawCalls_ = 0;
     std::uint64_t instancesSubmitted_ = 0;
     std::uint64_t bufferUpdateBytes_ = 0;
+    std::uint64_t gpuIndirectRecordCpuNanoseconds_ = 0;
     std::uint32_t sceneReconciliations_ = 0;
     std::uint32_t transformRefreshes_ = 0;
     std::size_t frameArenaHighWaterBytes_ = 0;
@@ -742,6 +747,7 @@ void main() {
         if (gpuDrivenScene.paramsBuffer) device->Destroy(gpuDrivenScene.paramsBuffer);
         if (gpuDrivenScene.argumentsBuffer) device->Destroy(gpuDrivenScene.argumentsBuffer);
         if (gpuDrivenScene.readbackBuffer) device->Destroy(gpuDrivenScene.readbackBuffer);
+        if (gpuDrivenScene.nodeReadbackBuffer) device->Destroy(gpuDrivenScene.nodeReadbackBuffer);
         gpuDrivenScene = {};
     }
 
@@ -775,6 +781,22 @@ void main() {
 
     bool BuildGpuDrivenScene(const Scene& scene) {
         DestroyGpuDrivenScene();
+        std::uint32_t hierarchyFanout = 4;
+        char configuredFanout[16]{};
+        const DWORD configuredFanoutLength =
+            GetEnvironmentVariableA("BLACK_ENGINE_GPU_CULLING_FANOUT",
+                                    configuredFanout, static_cast<DWORD>(sizeof(configuredFanout)));
+        if (configuredFanoutLength >= sizeof(configuredFanout))
+            return Fail("BLACK_ENGINE_GPU_CULLING_FANOUT exceeds the supported input length");
+        if (configuredFanoutLength != 0) {
+            if (*configuredFanout) {
+                char* end = nullptr;
+                const unsigned long parsed = std::strtoul(configuredFanout, &end, 10);
+                if (end == configuredFanout || *end != 0 || parsed < 2 || parsed > 16)
+                    return Fail("BLACK_ENGINE_GPU_CULLING_FANOUT must be an integer from 2 through 16");
+                hierarchyFanout = static_cast<std::uint32_t>(parsed);
+            }
+        }
         MeshData worldMesh;
         const auto entities = scene.Enumerate();
         for (const SceneEntity& entity : entities) {
@@ -812,7 +834,7 @@ void main() {
         if (clustered.clusters.empty()) return Fail("Black-Mesh cluster builder returned no clusters");
         mesh::ClusterHierarchy hierarchy;
         const mesh::HierarchyBuildResult hierarchyBuilt =
-            mesh::BuildClusterHierarchy(clustered, hierarchy, 4);
+            mesh::BuildClusterHierarchy(clustered, hierarchy, hierarchyFanout);
         if (!hierarchyBuilt)
             return Fail(std::string("Black-Mesh hierarchy build failed: ") +
                         mesh::HierarchyBuildErrorMessage(hierarchyBuilt.error));
@@ -835,6 +857,7 @@ void main() {
             if (next.paramsBuffer) device->Destroy(next.paramsBuffer);
             if (next.argumentsBuffer) device->Destroy(next.argumentsBuffer);
             if (next.readbackBuffer) device->Destroy(next.readbackBuffer);
+            if (next.nodeReadbackBuffer) device->Destroy(next.nodeReadbackBuffer);
             next = {};
         };
         auto failNext = [&](const std::string& message) {
@@ -941,13 +964,14 @@ void main() {
         };
         const std::uint16_t storageUpload = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
                                             static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
-        const std::uint16_t storageOnly = static_cast<std::uint16_t>(rhi::BufferUsage::Storage);
+        const std::uint16_t storageReadCopy = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
+                                              static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
         if (!createStorage(next.clusterBuffer, clusterInputs.size() * sizeof(GpuClusterCullInput),
                            clusterInputs.data(), storageUpload) ||
             !createStorage(next.frustumBuffer, sizeof(float) * 24, nullptr, storageUpload) ||
             !createStorage(next.nodeVisibilityBuffer,
                            static_cast<std::uint64_t>((std::max)(1u, nodeCount)) * sizeof(std::uint32_t),
-                           nullptr, storageOnly))
+                           nullptr, storageReadCopy))
             return failNext(device->LastError());
 
         next.hierarchyLevelBuffers.reserve(hierarchyLevelRanges.size());
@@ -982,9 +1006,18 @@ void main() {
         readbackDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
         readbackDesc.residency = rhi::MemoryResidency::Readback;
         next.readbackBuffer = device->CreateBuffer(readbackDesc);
-        if (!next.readbackBuffer) return failNext(device->LastError());        next.clustered = std::move(clustered);
+        if (!next.readbackBuffer) return failNext(device->LastError());
+        rhi::BufferDesc nodeReadbackDesc;
+        nodeReadbackDesc.sizeBytes =
+            static_cast<std::uint64_t>((std::max)(1u, nodeCount)) * sizeof(std::uint32_t);
+        nodeReadbackDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        nodeReadbackDesc.residency = rhi::MemoryResidency::Readback;
+        next.nodeReadbackBuffer = device->CreateBuffer(nodeReadbackDesc);
+        if (!next.nodeReadbackBuffer) return failNext(device->LastError());
+        next.clustered = std::move(clustered);
         next.hierarchy = std::move(hierarchy);
         next.clusterCount = clusterCount;
+        next.fanout = hierarchyFanout;
         next.sceneRevision = scene.Revision();
         next.ready = true;
         gpuDrivenScene = std::move(next);
@@ -998,6 +1031,7 @@ void main() {
         gpuIndirectDrawCalls_ = 0;
         instancesSubmitted_ = 0;
         bufferUpdateBytes_ = 0;
+        gpuIndirectRecordCpuNanoseconds_ = 0;
         frameArena_.Reset();
         if (scene.Revision() != renderedSceneRevision) {
             if (scene.StructureRevision() != renderedStructureRevision ||
@@ -1105,9 +1139,13 @@ void main() {
         const rhi::CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) return Fail(device->LastError());
         const bool gpuTimingActive = device->SupportsGpuTimestamps();
-        if (gpuTimingActive && !device->BeginGpuTimestamp(commandList))
+        if (gpuTimingActive &&
+            !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::Frame))
             return Fail(device->LastError());
         if (gpuDrivenReady) {
+            if (gpuTimingActive &&
+                !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::Compute))
+                return Fail(device->LastError());
             const std::uint64_t clusterBytes = static_cast<std::uint64_t>(gpuDrivenScene.clusterCount) *
                                                sizeof(GpuClusterCullInput);
             const std::uint64_t visibilityBytes = static_cast<std::uint64_t>((std::max)(1u,
@@ -1152,6 +1190,9 @@ void main() {
                 !device->BindStorageBuffer(commandList, 4, gpuDrivenScene.argumentsBuffer, 0, argsBytes) ||
                 !device->Dispatch(commandList, (gpuDrivenScene.clusterCount + 63u) / 64u, 1, 1) ||
                 !device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::IndirectArgument))
+                return Fail(device->LastError());
+            if (gpuTimingActive &&
+                !device->EndGpuTimestamp(commandList, rhi::GpuTimestampScope::Compute))
                 return Fail(device->LastError());
         }
         std::unique_ptr<FrameGraphExecution> graphExecution;
@@ -1198,9 +1239,20 @@ void main() {
             device->SetPushConstants(commandList, viewProjection.values.data(), 64);
             device->BindVertexBuffer(commandList, gpuDrivenScene.mesh.vertices, sizeof(MeshVertex));
             device->BindIndexBuffer(commandList, gpuDrivenScene.mesh.indices);
-            if (!device->DrawIndexedIndirect(commandList, gpuDrivenScene.argumentsBuffer, 0,
-                                               gpuDrivenScene.clusterCount,
-                                               sizeof(rhi::DrawIndexedIndirectArgs)))
+            if (gpuTimingActive &&
+                !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::IndirectDraw))
+                return Fail(device->LastError());
+            const auto indirectRecordBegin = std::chrono::steady_clock::now();
+            const bool indirectDrawRecorded = device->DrawIndexedIndirect(
+                commandList, gpuDrivenScene.argumentsBuffer, 0, gpuDrivenScene.clusterCount,
+                sizeof(rhi::DrawIndexedIndirectArgs));
+            const auto indirectRecordEnd = std::chrono::steady_clock::now();
+            gpuIndirectRecordCpuNanoseconds_ = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    indirectRecordEnd - indirectRecordBegin).count());
+            if (!indirectDrawRecorded) return Fail(device->LastError());
+            if (gpuTimingActive &&
+                !device->EndGpuTimestamp(commandList, rhi::GpuTimestampScope::IndirectDraw))
                 return Fail(device->LastError());
             gpuIndirectDrawCalls_ = 1;
             instancesSubmitted_ = gpuDrivenScene.clusterCount;
@@ -1384,8 +1436,23 @@ void main() {
                                         gpuDrivenScene.readbackBuffer, 0,
                                         static_cast<std::uint64_t>(gpuDrivenScene.clusterCount) *
                                             sizeof(rhi::DrawIndexedIndirectArgs)) ||
-                    !device->TransitionBuffer(commandList, gpuDrivenScene.readbackBuffer, rhi::BufferState::HostRead) ||
-                    !device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::Undefined))
+                    !device->TransitionBuffer(commandList, gpuDrivenScene.readbackBuffer, rhi::BufferState::HostRead))
+                    return Fail(device->LastError());
+                const std::uint32_t nodeCount =
+                    static_cast<std::uint32_t>(gpuDrivenScene.hierarchy.nodes.size());
+                if (nodeCount != 0 &&
+                    (!device->TransitionBuffer(commandList, gpuDrivenScene.nodeVisibilityBuffer,
+                                               rhi::BufferState::CopySource) ||
+                     !device->TransitionBuffer(commandList, gpuDrivenScene.nodeReadbackBuffer,
+                                               rhi::BufferState::CopyDestination) ||
+                     !device->CopyBuffer(commandList, gpuDrivenScene.nodeVisibilityBuffer, 0,
+                                         gpuDrivenScene.nodeReadbackBuffer, 0,
+                                         static_cast<std::uint64_t>(nodeCount) * sizeof(std::uint32_t)) ||
+                     !device->TransitionBuffer(commandList, gpuDrivenScene.nodeReadbackBuffer,
+                                               rhi::BufferState::HostRead)))
+                    return Fail(device->LastError());
+                if (!device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer,
+                                              rhi::BufferState::Undefined))
                     return Fail(device->LastError());
             } else if (!device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer,
                                                   rhi::BufferState::Undefined)) {
@@ -1404,7 +1471,8 @@ void main() {
                     return Fail(device->LastError());
             }
         }
-        if (gpuTimingActive && !device->EndGpuTimestamp(commandList))
+        if (gpuTimingActive &&
+            !device->EndGpuTimestamp(commandList, rhi::GpuTimestampScope::Frame))
             return Fail(device->LastError());
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
@@ -1424,46 +1492,44 @@ void main() {
                                         sizeof(rhi::DrawIndexedIndirectArgs);
             if (!device->ReadBuffer(gpuDrivenScene.readbackBuffer, 0, gpuArguments.data(), bytes))
                 return Fail(device->LastError());
+            const std::uint32_t nodeCount =
+                static_cast<std::uint32_t>(gpuDrivenScene.hierarchy.nodes.size());
+            std::vector<std::uint32_t> gpuNodeVisibility(nodeCount);
+            if (nodeCount != 0 &&
+                !device->ReadBuffer(gpuDrivenScene.nodeReadbackBuffer, 0,
+                                    gpuNodeVisibility.data(),
+                                    static_cast<std::uint64_t>(nodeCount) * sizeof(std::uint32_t)))
+                return Fail(device->LastError());
+            gpuDrivenScene.lastVisibleNodeCount = static_cast<std::uint32_t>(
+                std::count_if(gpuNodeVisibility.begin(), gpuNodeVisibility.end(),
+                              [](std::uint32_t visible) { return visible != 0; }));
+
             std::uint32_t visibleCount = 0;
             for (std::uint32_t i = 0; i < gpuDrivenScene.clusterCount; ++i) {
                 const mesh::MeshCluster& cluster = gpuDrivenScene.clustered.clusters[i];
                 const bool expectedVisible = std::binary_search(oracleVisibleClusters.begin(),
                                                                  oracleVisibleClusters.end(), i);
                 const rhi::DrawIndexedIndirectArgs& actual = gpuArguments[i];
-                const std::uint32_t expectedIndexCount = expectedVisible ? cluster.indexCount : 0u;
-                const std::uint32_t expectedInstances = expectedVisible ? 1u : 0u;
-                if (actual.indexCountPerInstance != expectedIndexCount ||
-                    actual.instanceCount != expectedInstances ||
-                    actual.firstIndex != cluster.indexOffset ||
+                const bool actualVisible =
+                    actual.indexCountPerInstance != 0 || actual.instanceCount != 0;
+                if (actual.firstIndex != cluster.indexOffset ||
                     actual.vertexOffset != static_cast<std::int32_t>(cluster.vertexOffset) ||
-                    actual.firstInstance != 0u) {
-                    std::string debugCommands;
-                    for (std::uint32_t j = 0; j < (std::min)(6u, gpuDrivenScene.clusterCount); ++j) {
-                        const auto& command = gpuArguments[j];
-                        debugCommands += " c" + std::to_string(j) + "=" +
-                            std::to_string(command.indexCountPerInstance) + "/" +
-                            std::to_string(command.instanceCount) + "/" +
-                            std::to_string(command.firstIndex) + "/" +
-                            std::to_string(command.vertexOffset);
-                    }
-                    return Fail("Black-Mesh GPU/CPU culling oracle mismatch at cluster " +
-                                std::to_string(i) + " expectedIndexCount=" +
-                                std::to_string(expectedIndexCount) + " actualIndexCount=" +
-                                std::to_string(actual.indexCountPerInstance) + " expectedInstances=" +
-                                std::to_string(expectedInstances) + " actualInstances=" +
-                                std::to_string(actual.instanceCount) + " expectedFirstIndex=" +
-                                std::to_string(cluster.indexOffset) + " actualFirstIndex=" +
-                                std::to_string(actual.firstIndex) + " expectedVertexOffset=" +
-                                std::to_string(cluster.vertexOffset) + " actualVertexOffset=" +
-                                std::to_string(actual.vertexOffset) + " actualFirstInstance=" +
-                                std::to_string(actual.firstInstance) + " nodeCount=" +
-                                std::to_string(gpuDrivenScene.hierarchy.nodes.size()) + " clusterCount=" +
-                                std::to_string(gpuDrivenScene.clusterCount) + debugCommands);
+                    actual.firstInstance != 0u ||
+                    (actualVisible &&
+                     (actual.indexCountPerInstance != cluster.indexCount || actual.instanceCount != 1u)) ||
+                    (!actualVisible && expectedVisible)) {
+                    return Fail("Black-Mesh GPU culling false-negative or malformed indirect command at cluster " +
+                                std::to_string(i) + " cpuVisible=" + std::to_string(expectedVisible) +
+                                " gpuIndexCount=" + std::to_string(actual.indexCountPerInstance) +
+                                " gpuInstances=" + std::to_string(actual.instanceCount) +
+                                " expectedIndexCount=" + std::to_string(cluster.indexCount) +
+                                " nodeCount=" + std::to_string(nodeCount) +
+                                " clusterCount=" + std::to_string(gpuDrivenScene.clusterCount));
                 }
-                if (actual.indexCountPerInstance) ++visibleCount;
+                if (actualVisible) ++visibleCount;
             }
-            if (visibleCount != oracleVisibleClusters.size())
-                return Fail("Black-Mesh GPU visible-cluster count disagrees with the CPU oracle");
+            if (visibleCount < oracleVisibleClusters.size())
+                return Fail("Black-Mesh GPU culling rejected a CPU-visible cluster");
             gpuDrivenScene.lastVisibleCount = visibleCount;
             gpuDrivenScene.oracleValidated = true;
         }
@@ -1480,8 +1546,20 @@ void main() {
         frameDiagnostics_.frameArenaHighWaterBytes = frameArenaHighWaterBytes_;
         frameDiagnostics_.gpuCullingEnabled = gpuDrivenReady;
         frameDiagnostics_.gpuCullingOracleValidated = gpuDrivenScene.oracleValidated;
+        frameDiagnostics_.gpuCullingFanout = gpuDrivenReady ? gpuDrivenScene.fanout : 0;
         frameDiagnostics_.gpuCullingClusterCount = gpuDrivenReady ? gpuDrivenScene.clusterCount : 0;
-        frameDiagnostics_.gpuCullingVisibleClusters = gpuDrivenReady ? gpuDrivenScene.lastVisibleCount : 0;
+        frameDiagnostics_.gpuCullingVisibleClusters =
+            gpuDrivenReady && gpuDrivenScene.oracleValidated ? gpuDrivenScene.lastVisibleCount : 0;
+        frameDiagnostics_.gpuCullingNodeCount = gpuDrivenReady
+            ? static_cast<std::uint32_t>(gpuDrivenScene.hierarchy.nodes.size()) : 0;
+        frameDiagnostics_.gpuCullingVisibleNodes =
+            gpuDrivenReady && gpuDrivenScene.oracleValidated ? gpuDrivenScene.lastVisibleNodeCount : 0;
+        frameDiagnostics_.gpuCullingRejectedNodes =
+            gpuDrivenReady && gpuDrivenScene.oracleValidated
+                ? frameDiagnostics_.gpuCullingNodeCount - gpuDrivenScene.lastVisibleNodeCount : 0;
+        frameDiagnostics_.gpuCullingLevelDispatches =
+            gpuDrivenReady ? static_cast<std::uint32_t>(gpuDrivenScene.hierarchyLevelCounts.size()) : 0;
+        frameDiagnostics_.gpuIndirectRecordCpuNanoseconds = gpuIndirectRecordCpuNanoseconds_;
         frameDiagnostics_.gpuIndirectDrawCalls = gpuIndirectDrawCalls_;
         frameDiagnostics_.transientTextureBytes = transientTextures.AllocatedBytes();
         frameDiagnostics_.transientTexturePerSlotBytes = transientTextures.PerTextureBytes();

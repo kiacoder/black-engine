@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "black_mesh_recursive_spatial_lod.h"
 #include "scene.h"
 #include "rhi_test_common.h"
 
@@ -162,10 +163,31 @@ int main() {
     check(diagnostics.gpuCullingEnabled, "GPU cluster culling is active");
     check(diagnostics.gpuCullingOracleValidated, "GPU indirect commands pass the CPU oracle");
     check(diagnostics.gpuIndirectDrawCalls == 1, "scene is submitted through one indirect draw");
+    check(diagnostics.gpuTimingAvailable, "backend exposes native GPU timestamp queries");
+    check(diagnostics.gpuCullingFanout == 4, "default hierarchy fanout is four");
     check(diagnostics.gpuCullingClusterCount >= 10, "stress scene produces many independent clusters");
+    check(diagnostics.gpuCullingNodeCount > 0 && diagnostics.gpuCullingLevelDispatches > 0,
+          "GPU hierarchy has nodes and level-synchronous dispatches");
+    check(diagnostics.gpuCullingVisibleNodes > 0 &&
+          diagnostics.gpuCullingVisibleNodes + diagnostics.gpuCullingRejectedNodes ==
+              diagnostics.gpuCullingNodeCount,
+          "GPU node-visibility readback accounts for every hierarchy node");
     check(diagnostics.gpuCullingVisibleClusters > 0 &&
           diagnostics.gpuCullingVisibleClusters < diagnostics.gpuCullingClusterCount,
           "frustum culling rejects off-screen clusters while retaining visible clusters");
+    check(diagnostics.gpuIndirectRecordCpuNanoseconds > 0,
+          "CPU indirect-command recording cost is measured");
+    bool frameTimestamp = false, computeTimestamp = false, indirectTimestamp = false;
+    for (std::uint32_t i = 0; i < diagnostics.gpuTimestampCount; ++i) {
+        const auto& result = diagnostics.gpuTimestampResults[i];
+        if (result.submissionSerial != diagnostics.lastSubmittedSerial ||
+            result.durationNanoseconds == 0) continue;
+        frameTimestamp |= result.scope == black::rhi::GpuTimestampScope::Frame;
+        computeTimestamp |= result.scope == black::rhi::GpuTimestampScope::Compute;
+        indirectTimestamp |= result.scope == black::rhi::GpuTimestampScope::IndirectDraw;
+    }
+    check(frameTimestamp && computeTimestamp && indirectTimestamp,
+          "frame, hierarchy/leaf compute, and indirect-draw GPU scopes are harvested separately");
     const std::uint32_t firstVisible = diagnostics.gpuCullingVisibleClusters;
     const std::uint32_t clusterCount = diagnostics.gpuCullingClusterCount;
 
@@ -199,6 +221,127 @@ int main() {
           "rebuilt scene passes the GPU/CPU oracle again");
     check(diagnostics.gpuCullingClusterCount == clusterCount,
           "transform-only rebuild preserves the cluster count");
+
+    renderer.SetView(black::math::LookAtRH({8.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f},
+                                           {0.0f, 1.0f, 0.0f}));
+    moved.at(3, 0) = 0.70f;
+    check(scene.UpdateTransform(sceneEntity, moved), "frustum-edge fixture transform changed");
+    check(renderer.Render(scene), "frustum-edge camera rebuild renders without false-negative culling");
+    diagnostics = renderer.Diagnostics();
+    check(diagnostics.gpuCullingOracleValidated,
+          "frustum-edge visibility is checked against the CPU oracle");
+
+    renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 0.35f}, {0.0f, 0.0f, -1.0f},
+                                           {0.0f, 1.0f, 0.0f}));
+    renderer.SetProjection(black::math::PerspectiveFovRH(0.7853981634f,
+        static_cast<float>(width) / static_cast<float>(height), 0.1f, 100.0f));
+    moved.at(3, 0) = 0.71f;
+    check(scene.UpdateTransform(sceneEntity, moved), "near-plane fixture transform changed");
+    check(renderer.Render(scene), "near-plane-intersection camera rebuild renders conservatively");
+    diagnostics = renderer.Diagnostics();
+    check(diagnostics.gpuCullingOracleValidated,
+          "near-plane-intersection visibility is checked against the CPU oracle");
+
+
+    // End-to-end CPU-selected LOD frontier -> stitched/merged Scene mesh ->
+    // existing GPU cluster culling and indirect draw path.
+    auto lodSource = std::make_shared<black::MeshData>();
+    constexpr std::uint32_t lodColumns = 16;
+    constexpr std::uint32_t lodRows = 8;
+    for (std::uint32_t y = 0; y <= lodRows; ++y) {
+        for (std::uint32_t x = 0; x <= lodColumns; ++x) {
+            black::MeshVertex vertex{};
+            vertex.position[0] = (static_cast<float>(x) - 8.0f) * 0.25f;
+            vertex.position[1] = (static_cast<float>(y) - 4.0f) * 0.25f;
+            vertex.position[2] = 0.0f;
+            vertex.color[0] = 0.25f + 0.7f * static_cast<float>(x) / lodColumns;
+            vertex.color[1] = 0.3f + 0.6f * static_cast<float>(y) / lodRows;
+            vertex.color[2] = 0.8f;
+            lodSource->vertices.push_back(vertex);
+        }
+    }
+    for (std::uint32_t y = 0; y < lodRows; ++y) {
+        for (std::uint32_t x = 0; x < lodColumns; ++x) {
+            const std::uint32_t a = y * (lodColumns + 1) + x;
+            const std::uint32_t b = a + 1;
+            const std::uint32_t c = a + lodColumns + 1;
+            const std::uint32_t d = c + 1;
+            lodSource->indices.insert(lodSource->indices.end(), {a,b,d, a,d,c});
+        }
+    }
+
+    black::mesh::RecursiveSpatialLodOptions lodOptions;
+    lodOptions.maximumLevels = 2;
+    lodOptions.minimumTriangles = 8;
+    lodOptions.mergedClustering.maxTrianglesPerCluster = 16;
+    lodOptions.spatial.maximumTrianglesPerGroup = 32;
+    lodOptions.spatial.targetTriangleRatio = 0.6;
+    lodOptions.spatial.parent.parentClustering.maxTrianglesPerCluster = 16;
+    lodOptions.spatial.parent.geometricError.subdivisionDepth = 2;
+    black::mesh::RecursiveSpatialLodHierarchy lodHierarchy;
+    const auto lodBuilt = black::mesh::BuildRecursiveSpatialLodHierarchy(
+        *lodSource, lodHierarchy, lodOptions);
+    check(static_cast<bool>(lodBuilt), "CPU recursive spatial LOD hierarchy builds for GPU integration");
+    if (lodBuilt) {
+        std::vector<black::mesh::RecursiveSpatialLodGroupLink> lodLinks;
+        const auto lodLinked = black::mesh::BuildRecursiveSpatialLodGroupLinks(lodHierarchy, lodLinks);
+        check(static_cast<bool>(lodLinked), "CPU LOD group links build for GPU integration");
+        if (lodLinked) {
+            std::vector<std::vector<black::mesh::RecursiveSpatialLodGroupView>> lodViews(lodHierarchy.levels.size());
+            std::vector<std::vector<black::mesh::RepresentationState>> lodStates(lodHierarchy.levels.size());
+            for (std::size_t level = 0; level < lodHierarchy.levels.size(); ++level) {
+                lodViews[level].resize(lodHierarchy.levels[level].groups.size());
+                lodStates[level].assign(lodHierarchy.levels[level].groups.size(),
+                                        black::mesh::RepresentationState::parent);
+                for (auto& view : lodViews[level]) {
+                    view.worldSpaceErrorScale = 1.0;
+                    view.cameraDistanceToBoundsCenter = 6.0;
+                    view.boundsRadius = 0.25;
+                    view.verticalFovRadians = 0.7853981633974483;
+                    view.viewportHeightPixels = height;
+                    view.nearPlane = 0.1;
+                }
+            }
+            std::vector<black::mesh::RecursiveSpatialLodFrontierGroup> lodFrontier;
+            const auto lodSelection = black::mesh::SelectRecursiveSpatialLodFrontier(
+                lodHierarchy, lodLinks, lodViews, lodStates, {}, lodFrontier);
+            check(static_cast<bool>(lodSelection), "camera-driven CPU LOD frontier selects a visible detail level");
+            if (lodSelection) {
+                std::vector<black::MeshData> stitchedLodMeshes;
+                const auto lodStitch = black::mesh::StitchRecursiveSpatialLodFrontier(
+                    lodHierarchy, lodFrontier, lodSelection, stitchedLodMeshes);
+                check(static_cast<bool>(lodStitch), "selected CPU LOD frontier seam stage succeeds");
+                if (lodStitch) {
+                    black::MeshData mergedLodMesh;
+                    const auto lodMerged = black::mesh::MergeRecursiveSpatialLodFrontierMeshes(
+                        lodFrontier, stitchedLodMeshes, mergedLodMesh);
+                    check(static_cast<bool>(lodMerged), "selected LOD frontier becomes one indexed Scene mesh");
+                    if (lodMerged) {
+                        auto gpuLodMesh = std::make_shared<black::MeshData>(std::move(mergedLodMesh));
+                        black::Scene lodScene;
+                        const auto lodEntity = lodScene.Add(black::MeshInstance{gpuLodMesh});
+                        check(static_cast<bool>(lodEntity), "selected LOD frontier mesh is accepted by Scene");
+                        if (lodEntity) {
+                            renderer.SetView(black::math::LookAtRH(
+                                {0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+                            renderer.SetProjection(black::math::PerspectiveFovRH(
+                                0.7853981634f, static_cast<float>(width) / static_cast<float>(height),
+                                0.1f, 100.0f));
+                            check(renderer.Render(lodScene),
+                                  "CPU-selected LOD frontier renders through existing GPU culling");
+                            diagnostics = renderer.Diagnostics();
+                            check(diagnostics.gpuCullingEnabled && diagnostics.gpuCullingOracleValidated,
+                                  "selected LOD frontier GPU indirect commands pass the CPU oracle");
+                            check(diagnostics.gpuCullingClusterCount > 0 &&
+                                  diagnostics.gpuCullingVisibleClusters > 0 &&
+                                  diagnostics.gpuIndirectDrawCalls == 1,
+                                  "selected LOD frontier reaches the GPU indirect draw path");
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     _putenv_s("BLACK_ENGINE_GPU_CULLING", originalGpuOverride.c_str());
     if (failures == 0) {

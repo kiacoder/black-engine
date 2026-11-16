@@ -2,10 +2,10 @@
 
 > **Product context:** This is one verified foundation milestone toward [Black-Mesh](BLACK_MESH_VISION.md), Black Engine's Nanite-equivalent virtualized geometry crown system. It is not the product definition or the completion of Black-Mesh. The full subsystem includes GPU-driven visibility, visibility-buffer rasterization/material resolve, continuous LOD, occlusion, virtualized streaming/residency, production asset integration, tools, and measured end-to-end performance.
 >
-> **Status supersession (2026-11-15 closeout):** the original per-leaf ancestor-chain implementation and Wave 10 investigation described in the historical sections below were superseded by the verified level-synchronous top-down hierarchy path. See [the closeout handoff](../docs/HANDOFF-2026-11-15-closeout.md) for the authoritative current state and verification.
+> **Status supersession (2026-11-16):** the original per-leaf ancestor-chain implementation and Wave 10 investigation described in the historical sections below were superseded by the verified level-synchronous top-down hierarchy path. Release CPU/GPU timings and fanout sensitivity are now measured on the RTX 4060; no direct-baseline speedup or VRAM reduction is claimed. See [the formal Spike C handoff](../docs/HANDOFF-2026-11-16-black-mesh-spike-c.md) for current verification and raw logs.
 
 **Date:** 2026-11-15
-**Status:** Implemented and hardware-verified on D3D12 and Vulkan (RTX 4060 Laptop GPU).
+**Status:** Implemented and hardware-verified on D3D12 and Vulkan (RTX 4060 Laptop GPU); absolute GPU timing measured 2026-11-16.
 **Naming note:** This campaign was called “GPU Spike D” in the working handoff. In the formal MASTER_PLAN.md numbering, GPU cluster culling is Phase 1.1 Spike C; formal Spike D remains visibility-buffer/deferred-material resolve.
 
 ## 1. Result
@@ -19,7 +19,7 @@ Black Engine now performs actual GPU-driven, level-synchronous top-down hierarch
 5. Dispatch the hierarchy-visibility compute kernel once per depth. Each node consumes parent visibility, performs a conservative AABB/frustum test when eligible, and writes its visibility.
 6. Dispatch the leaf-cull kernel. Each cluster consumes parent-node visibility, tests its leaf bounds, and writes one 20-byte indexed-indirect command. Rejected clusters receive zero index/instance counts.
 7. Submit one DrawIndexedIndirect call for the complete clustered mesh.
-8. GPU command readback is compared against the CPU flat oracle, and the CPU hierarchy oracle must agree. Integration tests also cover repeated-frame resource-state reuse, scene-transform rebuild, and presented pixels.
+8. The CPU flat and hierarchy visible sets must agree exactly. GPU command readback is checked one-sided: every CPU-visible cluster must remain GPU-visible; conservative extra GPU-visible clusters are allowed because the float32 kernel uses a wider boundary margin. Integration tests also cover repeated-frame resource-state reuse, scene-transform rebuild, and presented pixels.
 
 This is level-synchronous top-down propagation, not yet a compacted visible frontier: all nodes in each depth are dispatched, including nodes whose parent was rejected.
 
@@ -57,11 +57,11 @@ The GPU index buffer is R32_UINT. Spike-A's uint16 cluster-local indices are exp
 ## 4. Kernel and command flow
 
 - Workgroup size: 64 invocations.
-- One invocation owns one cluster ID; IDs beyond clusterCount return.
-- The renderer uploads the Spike-B node AABBs plus a parent-node index for every node and leaf. Each invocation walks that leaf's parent chain toward the root, rejecting as soon as any ancestor AABB is outside the frustum; it then tests the leaf AABB itself.
-- For each of six planes, choose the AABB positive support vertex from the plane normal.
-- If an ancestor or leaf is outside any plane, write a zero-index/zero-instance command; otherwise write the cluster's indexed draw arguments.
-- This is genuine GPU traversal of the hierarchy, but it is a simple per-leaf ancestor walk: shared ancestors may be retested by many invocations. A top-down node-frontier traversal with branch-level parallel rejection and work-efficient scheduling remains future optimization.
+- The hierarchy kernel owns one node ID per invocation. The renderer uploads Spike-B node AABBs, parent indices, and depth-level node lists. It dispatches once per depth: each node reads parent visibility (the root uses a visible sentinel), performs a conservative AABB/frustum test when the parent is visible, and writes one visibility value. Nodes below a rejected parent are still dispatched but skip the plane tests.
+- After all hierarchy levels complete, the leaf kernel owns one cluster ID per invocation. Each leaf reads its parent-node visibility, tests its own AABB only when the parent is visible, and writes one indexed-indirect command.
+- For each of six planes, choose the AABB positive support vertex from the plane normal; boundary/numerical uncertainty is biased toward visible.
+- If a parent or leaf is outside any plane, write a zero-index/zero-instance command; otherwise write the cluster's indexed draw arguments.
+- This is level-synchronous top-down hierarchy propagation, not a compacted visible frontier: all nodes in every depth are dispatched, even when a parent was rejected. It avoids repeating the full ancestor chain for every leaf, but does not yet compact visible nodes or reduce dispatch count to the visible frontier.
 - Fixed command count is the CPU-known cluster count. No GPU append buffer, visible-ID compaction, indirect count buffer, or DrawIndexedIndirectCount is used.
 
 Per frame:
@@ -69,7 +69,7 @@ Per frame:
 - Transition cluster/hierarchy/frustum/params to StorageRead and arguments to StorageWrite.
 - Bind the compute pipeline and five storage buffers, dispatch, then transition arguments to IndirectArgument.
 - Render the complete aggregate mesh with one indexed-indirect call.
-- On first frame/rebuild only: transition arguments to CopySource, copy to Readback, transition readback to HostRead, submit, wait for that exact submission, and compare against both CPU flat and CPU hierarchy oracles. The CPU hierarchy and flat visible-cluster lists must also match before dispatch validation is accepted.
+- On first frame/rebuild only: transition arguments to CopySource, copy to Readback, transition readback to HostRead, submit, wait for that exact submission, and validate every CPU-flat-visible cluster against the GPU command slots. Extra GPU-visible clusters are accepted conservatively; exact GPU/CPU set equality is not required. The CPU hierarchy and flat visible-cluster lists must match exactly before dispatch validation is accepted.
 - Return compute/storage/argument buffers to Undefined for safe staged update/reuse on the next frame.
 
 Frame Graph v0.3 remains texture-only. These buffer transitions are explicit RHI commands, not FrameGraph buffer resources.
@@ -91,24 +91,24 @@ Hardware: RTX 4060 Laptop GPU, Windows, D3D12 and Vulkan.
 - renderer_gpu_culling_d3d12: passed.
 - renderer_gpu_culling_vulkan: passed.
 - Stress fixture: 31 clusters; 20 visible and 11 rejected (35.5% of fixed command slots zeroed) under the test frustum.
-- GPU command readback matched the CPU flat oracle cluster-by-cluster on first frame and after scene-transform rebuild.
+- GPU command readback was checked for no false negatives against the CPU flat oracle on first frame and after scene-transform rebuild; conservative extra GPU-visible clusters are permitted. The CPU flat and hierarchy visible sets are compared exactly.
 - Three-frame test passed: initial readback/oracle, repeated-frame resource-state reuse, then scene-transform change and GPU resource rebuild followed by a second oracle pass.
 - Test-window pixel capture: 918 unique RGB colors and 551,361 pixels differing from the sampled background, confirming a non-empty rendered scene.
 - Actual demo application pixel capture: 847 unique sampled colors on D3D12 and 935 on Vulkan.
 
-The 35.5% rejected-slot ratio is a culling-correctness/workload observation, not a frame-time speedup. GPU compute duration and VRAM delta for this new path have not yet been measured; no performance or memory-saving claim is made.
+The 35.5% rejected-slot ratio is a culling-correctness/workload observation, not a frame-time speedup. The 2026-11-16 addendum below now records absolute GPU compute/indirect/frame timing and fanout sensitivity; no direct-baseline speedup or VRAM reduction is claimed.
 
 ## 7. Current implementation gaps — Black-Mesh remains open
 
 The following are not optional polish tasks. They are required parts of the complete Black-Mesh product vision; see [BLACK_MESH_VISION.md](BLACK_MESH_VISION.md) for the architecture stages and completion gates.
 
-1. **Work-efficient top-down hierarchy traversal:** GPU leaf invocations now walk their uploaded parent-node chain and reject on conservative ancestor bounds. Shared ancestors can be retested by multiple leaf invocations; a top-down node-frontier traversal that rejects whole branches once remains open.
+1. **Compacted visible-frontier traversal:** the current level-synchronous path dispatches every node at every depth, even when a parent was rejected. Compact visible-node IDs/frontiers or a hybrid scheduler, with capacity/overflow diagnostics, exact CPU flat/hierarchy oracle agreement, and one-sided GPU no-false-negative validation, remains open.
 2. **Visible compaction:** fixed slots still issue clusterCount indirect records; rejected records contain zero work. Append/compaction and GPU count-buffer indirect are not implemented.
 3. **FrameGraph buffers:** graph v0.3 remains texture-only. Add typed buffer resources, read/write hazards, transitions, and lifetime planning in a future graph revision.
 4. **Multi-material and multi-mesh:** the current renderer aggregates scene geometry into one world-space vertex-color mesh and one pipeline. Material IDs, per-cluster metadata, transforms, and multiple draw groups remain open.
 5. **Occlusion:** no depth-pyramid/HZB occlusion; only conservative frustum rejection.
 6. **Queues:** compute dispatch uses the graphics queue. Async compute, queue-family ownership, and cross-queue synchronization remain deferred.
-7. **Measurement:** add GPU compute-only timestamps and compare CPU/GPU frame cost; measure actual allocation/VRAM impact separately. Current app GPU-utilization counters may be unavailable.
+7. **Measurement:** CPU reference, GPU hierarchy+leaf compute, CPU indirect-record, GPU indirect-draw, and whole-command-list frame costs are now measured on one regular-grid fixture across fanouts 2/4/8/16. A direct/no-culling baseline, broader spatial/visibility distributions, representative production geometry, and actual allocation/VRAM delta remain open. GPU timestamps are elapsed intervals, not utilization.
 8. **Coverage:** D3D12/Vulkan are verified on RTX 4060. Intel Vulkan iGPU test remains disabled due to its documented driver crash; AMD, GTX 1650, and Linux Vulkan verification remain open.
 
 ## 8. Wave 10 investigation — multi-dispatch isolation (2026-11-15)
@@ -137,3 +137,42 @@ The production renderer and Wave 9 shaders were not changed in this investigatio
 - tests/renderer_gpu_culling_tests.cpp
 - tests/rhi_capabilities_tests.cpp
 - docs/RHI_CONTRACT.md
+
+
+## 10. Formal Spike C measurement follow-through (2026-11-16)
+
+### Hardware and verification
+
+- Machine: Lenovo 21N5, Intel Core i9-14900HX, 32 GiB RAM.
+- GPU: NVIDIA GeForce RTX 4060 Laptop GPU, 8,188 MiB reported by `nvidia-smi`, driver 596.49. D3D12 and Vulkan benchmarks explicitly select the NVIDIA discrete adapter.
+- Full Debug and Release builds passed after CMake reconfiguration, serialized with MSBuild `/m:1`.
+- At the formal Spike C run, CTest had 35 registered / 34 enabled tests and all enabled tests passed; `rhi_vulkan_igpu` remained disabled. The later independent audit after recursive spatial-LOD registration initially caught that separate CPU LOD test failing while its code was being updated. After the existing worktree update, the final Debug/Release build and CTest passed all 35 enabled tests (36 registered); `rhi_vulkan_igpu` remains disabled. No recursive spatial-LOD files were changed by this GPU-culling audit.
+- `renderer_gpu_culling_d3d12` and `renderer_gpu_culling_vulkan` pass in Debug and Release. They exercise native dispatch, GPU-written indexed-indirect execution, one-sided no-false-negative readback against the CPU flat oracle (with exact CPU hierarchy agreement), repeated-frame transitions, transform rebuild, frustum-edge and near-plane camera cases, and presented pixels.
+- CPU culling tests cover degenerate geometry, disconnected clusters, tangent/boundary contact, large finite coordinates, invalid/non-finite planes and bounds, malformed hierarchy spans, and transactional failure. GPU HZB edge cases are not tested because no HZB path exists.
+
+### Release benchmark method
+
+The GPU workload is a 256×256 regular grid (131,072 source triangles, 2,048 clusters), with 240 visible and 1,808 rejected clusters (88.3% rejected). Each backend ran three independent blocks; each fanout has five warmup frames and 15 measured frames per block (45 samples/fanout/backend). Fanout order alternated/rotated between blocks. Reported p50/max values below are computed from all 45 raw measured samples. CPU frame is `Renderer::Render` wall time; CPU indirect record is the time around the RHI `DrawIndexedIndirect` call. GPU compute covers every hierarchy-level dispatch plus leaf culling; GPU indirect is the indexed-indirect execution interval; GPU frame is the whole command-list interval.
+
+| Backend | Fanout | Nodes / levels | Visible / rejected nodes | CPU frame p50/max (ms) | CPU indirect record p50/max (µs) | GPU compute p50/max (µs) | GPU indirect p50/max (µs) | GPU frame p50/max (µs) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| D3D12 | 2 | 2,047 / 11 | 291 / 1,756 | 0.5097 / 6.0332 | 2.2 / 28.3 | 32.768 / 37.888 | 21.504 / 23.552 | 76.800 / 87.040 |
+| D3D12 | 4 | 683 / 6 | 111 / 572 | 0.5153 / 10.3056 | 2.1 / 6.9 | 20.480 / 23.552 | 21.504 / 27.648 | 65.536 / 75.776 |
+| D3D12 | 8 | 293 / 4 | 49 / 244 | 0.4302 / 5.6970 | 2.1 / 5.5 | 15.360 / 18.432 | 22.528 / 30.720 | 59.392 / 79.872 |
+| D3D12 | 16 | 137 / 3 | 29 / 108 | 0.4665 / 5.6633 | 2.1 / 29.4 | 12.288 / 14.336 | 21.504 / 41.984 | 57.344 / 77.824 |
+| Vulkan | 2 | 2,047 / 11 | 291 / 1,756 | 0.5695 / 7.4872 | 0.6 / 2.0 | 35.968 / 44.832 | 20.960 / 23.136 | 89.664 / 140.448 |
+| Vulkan | 4 | 683 / 6 | 111 / 572 | 0.5284 / 4.3122 | 0.3 / 7.4 | 22.880 / 62.848 | 21.120 / 23.296 | 76.512 / 113.920 |
+| Vulkan | 8 | 293 / 4 | 49 / 244 | 0.5915 / 4.5657 | 0.7 / 1.9 | 18.368 / 58.016 | 21.216 / 27.584 | 75.872 / 115.424 |
+| Vulkan | 16 | 137 / 3 | 29 / 108 | 0.5512 / 6.6844 | 0.6 / 1.6 | 15.808 / 47.456 | 21.216 / 23.392 | 69.888 / 105.248 |
+
+Fanout 2→16 reduces GPU-compute p50 by 62.5% on D3D12 and 56.1% on Vulkan for this grid; whole-command-list GPU-frame p50 falls 25.3% and 22.1%, respectively. The indirect-draw interval remains roughly 21–22 µs. This is absolute cost/fanout sensitivity only, not a GPU-culling speedup: there is no direct/no-culling baseline, the fixture is a regular grid with high rejection, and every node in every level is still dispatched. CPU frame maxima contain millisecond outliers; they are not GPU timing samples. No VRAM delta was measured.
+
+Raw measured samples are in `docs/benchmarks/2026-11-16-black-mesh-spike-c-gpu-d3d12.txt` and `docs/benchmarks/2026-11-16-black-mesh-spike-c-gpu-vulkan.txt`. The paired CPU reference benchmark (512×512 grid, 524,288 triangles, 16,384 leaves, 23 visible clusters) is in `docs/benchmarks/2026-11-16-black-mesh-spike-c-cpu.txt`. Its fanout-2 hierarchy p50 is 0.0286 ms versus flat p50 0.1699 ms; fanout 16 is 0.0543 ms. CPU and GPU fixtures differ in size and are not compared directly.
+
+### HZB contract — design only
+
+The current `PerspectiveFovRH` maps near depth to 0 and far depth to 1; D3D12/Vulkan depth attachments clear to 1.0 and use LESS. This is forward-Z. A future HZB must max-reduce depth. Reject a candidate only when its nearest projected depth is farther than the maximum HZB depth of every texel overlapped by its conservative projected rectangle plus epsilon. Expand the rectangle by at least one pixel, choose a mip where the rectangle covers no more than 2×2 texels, and sample every covered texel. Clear depth 1.0, invalid samples, screen-boundary uncertainty, non-finite projection, clip-space w ≤ 0, and near-plane intersections fail open (visible). Odd mip levels must max-reduce every valid child texel.
+
+The first implementation should use a same-frame pyramid generated after an opaque depth prepass and before cluster culling. Previous-frame HZB remains out of scope until conservative reprojection and invalidation are proven; camera cuts, projection/FOV changes, viewport resize, depth-convention changes, invalid motion, and disocclusion uncertainty invalidate temporal history. Current RHI compute supports storage-buffer bindings but no sampled-image/texture bindings, and Frame Graph v0.3 is texture-only with no buffer hazards/lifetimes. HZB is therefore deliberately not implemented and has no correctness or performance claim.
+
+See [formal Spike C handoff](../docs/HANDOFF-2026-11-16-black-mesh-spike-c.md) for the full table, design contract, and remaining tasks.
