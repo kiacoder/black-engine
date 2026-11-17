@@ -13,6 +13,7 @@
 
 #include "black_math.h"
 #include "camera.h"
+#include "env.h"
 #include "mesh.h"
 #include "rhi/rhi_device.h"
 #include "process_diagnostics.h"
@@ -24,9 +25,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <new>
 #include <string>
 #include <thread>
 #include <vector>
@@ -117,6 +120,51 @@ bool CreateGridScene(black::Scene& scene, int instances, bool uniqueMeshes,
     return true;
 }
 
+bool CreateBlackMeshGridScene(black::Scene& scene, int resolution,
+                                black::EntityHandle& entity) {
+    if (resolution < 8 || resolution > 2300) return false;
+    const std::uint64_t vertexCount = static_cast<std::uint64_t>(resolution) * resolution;
+    const std::uint64_t cellCount = static_cast<std::uint64_t>(resolution - 1) *
+                                    static_cast<std::uint64_t>(resolution - 1);
+    if (vertexCount > UINT32_MAX || cellCount * 6u > UINT32_MAX) return false;
+
+    try {
+        auto mesh = std::make_shared<black::MeshData>();
+        mesh->vertices.reserve(static_cast<std::size_t>(vertexCount));
+        mesh->indices.reserve(static_cast<std::size_t>(cellCount * 6u));
+        constexpr float extent = 80.0f;
+        for (int z = 0; z < resolution; ++z) {
+            const float fz = (static_cast<float>(z) / static_cast<float>(resolution - 1) - 0.5f) * extent;
+            for (int x = 0; x < resolution; ++x) {
+                const float fx = (static_cast<float>(x) / static_cast<float>(resolution - 1) - 0.5f) * extent;
+                const float height =
+                    0.65f * std::sin(fx * 0.12f) * std::cos(fz * 0.09f) +
+                    0.22f * std::sin((fx + fz) * 0.31f) +
+                    0.08f * std::cos((fx - fz) * 0.53f);
+                const float blend = std::clamp(height * 0.5f + 0.5f, 0.0f, 1.0f);
+                mesh->vertices.push_back({
+                    {fx, height, fz},
+                    {0.08f + blend * 0.18f, 0.24f + blend * 0.48f, 0.12f + blend * 0.22f}
+                });
+            }
+        }
+        for (int z = 0; z + 1 < resolution; ++z) {
+            for (int x = 0; x + 1 < resolution; ++x) {
+                const std::uint32_t a = static_cast<std::uint32_t>(z * resolution + x);
+                const std::uint32_t b = a + 1u;
+                const std::uint32_t c = a + static_cast<std::uint32_t>(resolution);
+                const std::uint32_t d = c + 1u;
+                // Consistent upward winding for the X/Z terrain surface.
+                mesh->indices.insert(mesh->indices.end(), {a, c, b, b, c, d});
+            }
+        }
+        entity = scene.Add(black::MeshInstance{mesh});
+        return entity && scene.SetBlackMeshLodEnabled(entity, true);
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
+}
+
 double Percentile(std::vector<double>& samples, double fraction) {
     if (samples.empty()) return 0.0;
     std::sort(samples.begin(), samples.end());
@@ -131,18 +179,18 @@ int main() {
     QueryPerformanceFrequency(&qpcFreq);
     QueryPerformanceCounter(&qpcStart);
 
-    const char* backendName = "d3d12";
-    if (const char* requested = std::getenv("BLACK_ENGINE_BACKEND")) backendName = requested;
-    const char* gpuHint = std::getenv("BLACK_ENGINE_GPU");
+    const std::string backendEnv = black::EnvAnsi("BLACK_ENGINE_BACKEND");
+    const char* backendName = backendEnv.empty() ? "d3d12" : backendEnv.c_str();
+    const std::string gpuHint = black::EnvAnsi("BLACK_ENGINE_GPU");
     constexpr UINT kWidth = 1280;
     constexpr UINT kHeight = 720;
     int warmupFrames = 120;
     int measuredFrames = 600;
-    if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_WARMUP")) {
-        warmupFrames = std::clamp(std::atoi(requested), 1, 10000);
+    if (const std::string requested = black::EnvAnsi("BLACK_ENGINE_BENCH_WARMUP"); !requested.empty()) {
+        warmupFrames = std::clamp(std::atoi(requested.c_str()), 1, 10000);
     }
-    if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_FRAMES")) {
-        measuredFrames = std::clamp(std::atoi(requested), 1, 100000);
+    if (const std::string requested = black::EnvAnsi("BLACK_ENGINE_BENCH_FRAMES"); !requested.empty()) {
+        measuredFrames = std::clamp(std::atoi(requested.c_str()), 1, 100000);
     }
 
     SetProcessDPIAware();
@@ -174,13 +222,12 @@ int main() {
     if (std::string(backendName) == "vulkan") api = black::rhi::Api::Vulkan;
     if (std::string(backendName) == "opengl") api = black::rhi::Api::OpenGL;
 
-    if (const char* mode = std::getenv("BLACK_ENGINE_BENCH_MODE"); mode &&
-        std::string(mode) == "upload") {
+    if (const std::string mode = black::EnvAnsi("BLACK_ENGINE_BENCH_MODE"); mode == "upload") {
         black::rhi::DeviceDesc desc;
         desc.nativeWindow = hwnd;
         desc.surfaceWidth = surfaceW;
         desc.surfaceHeight = surfaceH;
-        desc.gpuHint = gpuHint;
+        desc.gpuHint = gpuHint.empty() ? nullptr : gpuHint.c_str();
         desc.vsync = false;
         std::string error;
         auto device = black::rhi::CreateDevice(api, desc, error);
@@ -189,17 +236,17 @@ int main() {
             return 2;
         }
         int iterations = 1000;
-        if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_UPLOADS")) {
-            iterations = std::atoi(requested);
+        if (const std::string requested = black::EnvAnsi("BLACK_ENGINE_BENCH_UPLOADS"); !requested.empty()) {
+            iterations = std::atoi(requested.c_str());
             if (iterations < 1) iterations = 1;
         }
         std::uint64_t bytes = 4096;
-        if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_UPLOAD_BYTES")) {
-            const auto parsed = std::strtoull(requested, nullptr, 10);
+        if (const std::string requested = black::EnvAnsi("BLACK_ENGINE_BENCH_UPLOAD_BYTES"); !requested.empty()) {
+            const auto parsed = std::strtoull(requested.c_str(), nullptr, 10);
             if (parsed) bytes = parsed;
         }
-        const char* residencyName = std::getenv("BLACK_ENGINE_BENCH_RESIDENCY");
-        const std::string residency = residencyName ? residencyName : "host-visible";
+        const std::string residencyEnv = black::EnvAnsi("BLACK_ENGINE_BENCH_RESIDENCY");
+        const std::string residency = residencyEnv.empty() ? "host-visible" : residencyEnv;
         if (residency != "host-visible" && residency != "device-local") {
             std::fprintf(stderr, "BLACK_ENGINE_BENCH_RESIDENCY must be host-visible or device-local\n");
             return 2;
@@ -281,7 +328,7 @@ int main() {
     }
 
     black::Renderer renderer;
-    if (gpuHint) renderer.SetGpuHint(gpuHint);
+    if (!gpuHint.empty()) renderer.SetGpuHint(gpuHint.c_str());
     renderer.SetVsync(false); // measure the engine, not the compositor cadence
     if (!renderer.Initialize(hwnd, surfaceW, surfaceH, api)) {
         std::fprintf(stderr, "renderer init failed: %s\n", renderer.LastError().c_str());
@@ -303,15 +350,17 @@ int main() {
     }
     int instances = 2;
     char label[64] = "baseline";
-    if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_LABEL")) {
-        std::snprintf(label, sizeof(label), "%.63s", requested);
+    if (const std::string requested = black::EnvAnsi("BLACK_ENGINE_BENCH_LABEL"); !requested.empty()) {
+        std::snprintf(label, sizeof(label), "%.63s", requested.c_str());
     }
-    if (const char* requested = std::getenv("BLACK_ENGINE_BENCH_INSTANCES")) {
-        instances = std::atoi(requested);
+    if (const std::string requested = black::EnvAnsi("BLACK_ENGINE_BENCH_INSTANCES"); !requested.empty()) {
+        instances = std::atoi(requested.c_str());
         if (instances < 1) instances = 1;
     }
-    const char* workloadEnv = std::getenv("BLACK_ENGINE_BENCH_WORKLOAD");
-    const std::string workload = workloadEnv ? workloadEnv : "shared-static";
+    const std::string workloadEnv = black::EnvAnsi("BLACK_ENGINE_BENCH_WORKLOAD");
+    const std::string workload = workloadEnv.empty() ? "shared-static" : workloadEnv;
+    const bool blackMeshWorkload = workload == "black-mesh-grid";
+    const bool verbose = black::EnvAnsi("BLACK_ENGINE_BENCH_VERBOSE") == "1";
     const bool mutation = workload == "transform-mutation";
     const bool uniqueMeshes = workload == "unique-static" || workload == "unique-mutation" ||
                               workload == "structural-churn-unique" || workload == "mesh-replacement-unique";
@@ -323,14 +372,24 @@ int main() {
     const bool needsMovable = mutation || uniqueMutation || structuralChurn || meshReplacement;
     if (workload != "shared-static" && workload != "transform-mutation" &&
         workload != "unique-static" && workload != "unique-mutation" &&
-        !structuralChurn && !meshReplacement) {
-        std::fprintf(stderr, "BLACK_ENGINE_BENCH_WORKLOAD must be shared-static, transform-mutation, unique-static, unique-mutation, structural-churn-shared/unique, or mesh-replacement-shared/unique\n");
+        !structuralChurn && !meshReplacement && !blackMeshWorkload) {
+        std::fprintf(stderr, "BLACK_ENGINE_BENCH_WORKLOAD must be shared-static, transform-mutation, unique-static, unique-mutation, structural-churn-shared/unique, mesh-replacement-shared/unique, or black-mesh-grid\n");
         return 2;
     }
     black::Scene scene;
     black::EntityHandle movable;
-    if (!CreateGridScene(scene, instances, uniqueMeshes,
-                         needsMovable ? &movable : nullptr)) {
+    int meshResolution = 0;
+    if (blackMeshWorkload) {
+        instances = 1;
+        const std::string requestedResolution = black::EnvAnsi("BLACK_ENGINE_BENCH_MESH_RESOLUTION");
+        meshResolution = requestedResolution.empty() ? 128 : std::atoi(requestedResolution.c_str());
+        meshResolution = std::clamp(meshResolution, 8, 2300);
+        if (!CreateBlackMeshGridScene(scene, meshResolution, movable)) {
+            std::fprintf(stderr, "Black-Mesh grid scene rejected at resolution %d\n", meshResolution);
+            return 2;
+        }
+    } else if (!CreateGridScene(scene, instances, uniqueMeshes,
+                                needsMovable ? &movable : nullptr)) {
         std::fprintf(stderr, "scene rejected\n");
         return 2;
     }
@@ -355,20 +414,44 @@ int main() {
     }
     black::Camera camera;
     black::math::Vec3 eye{0.0f, 2.0f, instances > 2 ? 8.0f + static_cast<float>(instances) * 0.1f : 4.0f};
-    camera.position = eye;
-    renderer.SetView(camera.View());
+    const std::string requestedMeshCamera = blackMeshWorkload
+        ? black::EnvAnsi("BLACK_ENGINE_BENCH_MESH_CAMERA") : "";
+    const std::string blackMeshCameraMode = !blackMeshWorkload ? "none"
+        : (requestedMeshCamera == "far" ? "far" : "near");
+    float farPlane = 100.0f;
+    if (blackMeshWorkload) {
+        const float distance = blackMeshCameraMode == "far" ? 320.0f : 85.0f;
+        eye = {0.0f, distance * 0.38f, distance};
+        renderer.SetView(black::math::LookAtRH(eye, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+        farPlane = 1000.0f;
+    } else {
+        camera.position = eye;
+        renderer.SetView(camera.View());
+    }
     renderer.SetProjection(black::math::PerspectiveFovRH(1.0471975512f,
-        surfaceH ? static_cast<float>(surfaceW) / static_cast<float>(surfaceH) : 1.0f, 0.1f, 100.0f));
+        surfaceH ? static_cast<float>(surfaceW) / static_cast<float>(surfaceH) : 1.0f, 0.1f, farPlane));
 
     const auto adapter = renderer.Diagnostics().backendName;
 
-    // Warmup: shader/PSO creation, swap chain acquisition, retirement settling.
+    if (verbose) std::fprintf(stderr, "[bench] renderer initialized; starting warmup\\n");
+    // Warmup: shader/PSO creation, atlas construction, swap chain acquisition,
+    // and retirement settling. Preserve the first frame separately because it
+    // includes the cold Black-Mesh atlas build for this workload.
+    double firstFrameMs = 0.0;
     for (int frame = 0; frame < warmupFrames; ++frame) {
+        if (verbose) std::fprintf(stderr, "[bench] warmup frame %d start\\n", frame);
+        const auto firstFrameStart = std::chrono::steady_clock::now();
         if (!renderer.Render(scene)) {
             std::fprintf(stderr, "render failed during warmup: %s\n", renderer.LastError().c_str());
             return 2;
         }
+        if (frame == 0) {
+            firstFrameMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - firstFrameStart).count();
+        }
+        if (verbose) std::fprintf(stderr, "[bench] warmup frame %d complete\\n", frame);
     }
+    if (verbose) std::fprintf(stderr, "[bench] warmup complete; draining GPU\\n");
 
     // Capture memory and CPU counters after setup/warmup so steady-state
     // changes are separated from device and scene initialization.
@@ -563,6 +646,12 @@ int main() {
                                        static_cast<double>(processBefore.ramWorkingSetBytes)) / 1048576.0;
     const double privatePeakMiB = static_cast<double>(privatePeak) / 1048576.0;
     const double workingSetPeakMiB = static_cast<double>(workingSetPeak) / 1048576.0;
+    const std::uint64_t blackMeshSourceTriangles = rendererDiagnostics.blackMeshLodSourceTriangles;
+    const std::uint64_t blackMeshSelectedTriangles = rendererDiagnostics.blackMeshLodSelectedTriangles;
+    const double blackMeshTriangleReductionPercent = blackMeshSourceTriangles
+        ? (1.0 - static_cast<double>(blackMeshSelectedTriangles) /
+                    static_cast<double>(blackMeshSourceTriangles)) * 100.0
+        : 0.0;
 
     char timestamp[32]{};
     std::time_t now = std::time(nullptr);
@@ -573,7 +662,7 @@ int main() {
     // One JSON record per line — grep-able, committed as the baseline.
     std::printf("{\"type\":\"bench\",\"backend\":\"%s\",\"gpuHint\":\"%s\",\"adapter\":\"%s\","
                 "\"surface\":\"%ux%u\",\"vsync\":false,\"workload\":\"%s\",\"instances\":%d,\"opt\":\"%s\","
-                "\"warmupFrames\":%d,\"measuredFrames\":%zu,\"coldInitMs\":%.2f,\"binaryMiB\":%.2f,"
+                "\"warmupFrames\":%d,\"measuredFrames\":%zu,\"coldInitMs\":%.2f,\"firstFrameMs\":%.2f,\"binaryMiB\":%.2f,"
                 "\"cpuRenderMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
                 "\"cpuTotalMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
                 "\"fpsEquivalent\":%.1f,\"wallSeconds\":%.2f,\"processCpuCores\":%.3f,\"processCpuPercent\":%.2f,"
@@ -591,9 +680,14 @@ int main() {
                 "\"gpuTimestampAvailable\":%s,\"gpuTimestampSamples\":%zu,"
                 "\"gpuFrameMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
                 "\"frameGraphEnabled\":%s,"
+                "\"blackMesh\":%s,\"meshResolution\":%d,\"blackMeshCamera\":\"%s\","
+                "\"blackMeshSourceTriangles\":%llu,\"blackMeshSelectedTriangles\":%llu,"
+                "\"blackMeshTriangleReductionPercent\":%.2f,"
+                "\"blackMeshAtlasClusters\":%u,\"blackMeshSelectedClusters\":%u,"
+                "\"blackMeshAtlasBuilds\":%u,\"blackMeshAtlasTransformUpdates\":%u,"
                 "\"timestamp\":\"%s\"}\n",
-                backendName, gpuHint ? gpuHint : "", adapter.c_str(), surfaceW, surfaceH,
-                workload.c_str(), instances, label, warmupFrames, samples.size(), coldInitMs, binaryMiB,
+                backendName, gpuHint.c_str(), adapter.c_str(), surfaceW, surfaceH,
+                workload.c_str(), instances, label, warmupFrames, samples.size(), coldInitMs, firstFrameMs, binaryMiB,
                 p50, p95, p99, totalP50, totalP95, totalP99,
                 p50 > 0.0 ? 1000.0 / p50 : 0.0, wallSeconds, cpuCoresUsed,
                 cpuPercent, gpuCountersAvailable ? "true" : "false", gpuPercentAvg,
@@ -618,6 +712,14 @@ int main() {
                 gpuTimingAvailable ? "true" : "false", gpuFrameTimes.size(),
                 gpuTimeP50, gpuTimeP95, gpuTimeP99,
                 rendererDiagnostics.frameGraphEnabled ? "true" : "false",
+                blackMeshWorkload ? "true" : "false", meshResolution, blackMeshCameraMode.c_str(),
+                static_cast<unsigned long long>(blackMeshSourceTriangles),
+                static_cast<unsigned long long>(blackMeshSelectedTriangles),
+                blackMeshTriangleReductionPercent,
+                rendererDiagnostics.blackMeshLodAtlasClusters,
+                rendererDiagnostics.blackMeshLodSelectedClusters,
+                rendererDiagnostics.blackMeshLodAtlasBuilds,
+                rendererDiagnostics.blackMeshLodAtlasTransformUpdates,
                 timestamp);
     return 0;
 }

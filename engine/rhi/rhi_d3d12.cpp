@@ -1570,6 +1570,25 @@ public:
             lastError_ = "WaitForValue: unknown or future submission value";
             return false;
         }
+        // Test-only deterministic failure seam. Completion is always proven
+        // first; only then do we report a one-shot device-loss-style error.
+        // This preserves the fence-safety contract while exercising renderer
+        // transaction/recovery behavior without actually removing the GPU.
+        const auto finishCompletedWait = [this]() {
+            if (!injectedDeviceLossConsumed_) {
+                char value[8]{};
+                const DWORD length = GetEnvironmentVariableA(
+                    "BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", value,
+                    static_cast<DWORD>(sizeof(value)));
+                if (length == 1u && value[0] == '1') {
+                    injectedDeviceLossConsumed_ = true;
+                    lastError_ =
+                        "WaitForValue: injected D3D12 device loss after fence completion";
+                    return false;
+                }
+            }
+            return true;
+        };
         const auto checkDeviceRemoved = [this]() {
             const HRESULT reason = device_ ? device_->GetDeviceRemovedReason() : E_FAIL;
             lastError_ = "WaitForValue: D3D12 device removed (reason 0x" + Hex(reason) + ")";
@@ -1577,7 +1596,7 @@ public:
         };
         std::uint64_t completed = fence_->GetCompletedValue();
         if (completed == UINT64_MAX) return checkDeviceRemoved();
-        if (completed >= fenceValue) return true;
+        if (completed >= fenceValue) return finishCompletedWait();
         if (FAILED(fence_->SetEventOnCompletion(fenceValue, fenceEvent_))) {
             lastError_ = "Fence event failed";
             return false;
@@ -1592,7 +1611,7 @@ public:
             }
             completed = fence_->GetCompletedValue();
             if (completed == UINT64_MAX) return checkDeviceRemoved();
-            if (completed >= fenceValue) return true;
+            if (completed >= fenceValue) return finishCompletedWait();
         }
     }
 
@@ -1936,6 +1955,7 @@ private:
     SlotTable<SwapChainEntry> swapChains_;
     DeferredRetirement<ComPtr<ID3D12DeviceChild>> retired_;
     SwapChainHandle swapChainHandle_;
+    bool injectedDeviceLossConsumed_ = false;
     std::string lastError_;
     std::string adapterName_ = "Unknown adapter";
     std::string gpuHint_; // v1.4 adapter hint (empty = backend default)

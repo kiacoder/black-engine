@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a reproducible Black Engine or Black-Mesh defect
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: backend
+    attributes:
+      label: Backend / GPU
+      placeholder: "D3D12 or Vulkan; GPU model"
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Minimal reproducible steps, asset/fixture details, and camera state if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Logs, test output, screenshots, or benchmark evidence. Remove secrets/private data first.

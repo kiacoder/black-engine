@@ -4,9 +4,26 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 struct ClusterCullInput { vec4 boundsMin; vec4 boundsMax; uvec4 draw; };
 layout(std430, set = 0, binding = 0) readonly buffer VisibleClusters { uint visibleClusters[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Clusters { ClusterCullInput clusters[]; };
-layout(std430, set = 0, binding = 2) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 2) readonly buffer Frustum { vec4 planes[]; };
 layout(std430, set = 0, binding = 3) writeonly buffer Arguments { uint args[]; };
 layout(std430, set = 0, binding = 4) buffer DrawCount { uint drawCount[]; };
+
+const uint kOverflowBit = 0x80000000u;
+
+bool tryReserveDraw(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = drawCount[0];
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original = atomicCompSwap(drawCount[0], observed, observed + 1u);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
 
 bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     for (uint p = 0; p < 6; ++p) {
@@ -28,12 +45,21 @@ bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
 }
 
 void main() {
+    uint visibleCapacity = floatBitsToUint(planes[6].x);
+    uint clusterCapacity = floatBitsToUint(planes[6].y);
+    uint drawCapacity = floatBitsToUint(planes[6].z);
+    if (visibleCapacity == 0u || clusterCapacity == 0u || drawCapacity == 0u) return;
+
     uint id = gl_GlobalInvocationID.x;
-    if (id >= visibleClusters[0]) return;
+    uint encodedCount = visibleClusters[0];
+    if ((encodedCount & kOverflowBit) != 0u ||
+        encodedCount > visibleCapacity || id >= encodedCount) return;
     uint clusterId = visibleClusters[id + 1u];
+    if (clusterId >= clusterCapacity) return;
     ClusterCullInput cluster = clusters[clusterId];
     if (!intersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz)) return;
-    uint slot = atomicAdd(drawCount[0], 1u);
+    uint slot;
+    if (!tryReserveDraw(drawCapacity, slot)) return;
     uint base = slot * 5u;
     args[base + 0u] = cluster.draw.x;
     args[base + 1u] = 1u;

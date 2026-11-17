@@ -1,13 +1,15 @@
 # Black-Mesh — consolidated engineering findings
 
-**Reconciled:** 2026-11-16
+> **Implementation update (2026-11-17):** The former CPU-only GPU LOD atlas builder is integrated into the renderer as a GPU coarse/fine LOD traversal path feeding the D3D12/Vulkan compacted visibility and count-buffer indirect pipeline. The atlas uses local-space geometry, transform-only bounds updates, multi-view refinement and same-mesh immutable GPU/CPU sharing. The 7,938-triangle terrain fixture has since been optimized substantially; see [CURRENT_STATUS](../docs/CURRENT_STATUS.md), [AI_HANDOFF](../docs/AI_HANDOFF.md), [WORKTREE_CHECKPOINT](../docs/WORKTREE_CHECKPOINT.md), and [KNOWN_FAILURES](../docs/KNOWN_FAILURES.md) for current truth.
+
+**Reconciled:** 2026-11-17
 **Role:** synthesis of current Black-Mesh research and repository evidence. For current implementation/test truth see [docs/CURRENT_STATUS.md](../docs/CURRENT_STATUS.md); for next tasks see [docs/BACKEND_OPEN_TASKS.md](../docs/BACKEND_OPEN_TASKS.md) and [docs/NEXT.md](../docs/NEXT.md).
 
 ## 1. Product-level conclusion
 
 Black-Mesh is the intended Nanite-equivalent virtualized-geometry system for Black Engine. It is not synonymous with cluster construction, GPU culling or the current LOD renderer vertical slice. Completion requires one integrated pipeline: asset ingestion, clusters, multi-resolution hierarchy, GPU LOD traversal, visible-frontier culling, visibility/rasterization, material resolve, occlusion, streaming/residency, diagnostics and measured production-scale behavior.
 
-**Current verdict:** lossless clusters and hierarchy, D3D12/Vulkan compacted GPU visibility/count-buffer indirect submission, renderer-owned CPU continuous LOD, and a validated persistent multi-resolution GPU LOD atlas builder now exist. The atlas is not yet uploaded or consumed by GPU LOD traversal. There is no Nanite parity, speedup, VRAM-saving or 10M-triangle production claim.
+**Current verdict (2026-11-17):** lossless/connected clustering, hierarchy construction, D3D12/Vulkan compacted GPU visibility/count-buffer indirect submission, CPU reference LOD, persistent multi-resolution GPU atlases and GPU LOD selection/traversal are integrated. Local-space geometry, transform-only compact bounds updates, multi-view refinement, same-mesh sharing, robust mixed-LOD seam cases and normal/tangent/UV0/material sidecars are implemented and tested. Production HZB, asset streaming/residency, visibility/material resolve and 10M+ acceptance remain open. There is no Nanite parity, speedup, VRAM-saving or superiority claim.
 
 ## 2. Representation layers must not be conflated
 
@@ -66,9 +68,9 @@ The CPU reference path includes triangle-neighbor discovery, cross-level links f
 
 The per-entity `BlackMeshLodRuntime` is now owned by the renderer. It builds hierarchy/state once, updates with actual world/view/projection matrices and viewport height, and preserves hysteresis. The selected geometry is uploaded only when the selected frontier changes. D3D12/Vulkan renderer tests exercise near/far camera changes, return to lossless detail, GPU culling oracle checks and count-buffer indirect submission.
 
-This closes the previous "no renderer-owned runtime LOD" gap for the CPU-selected mesh path. It does not mean the GPU traverses the multi-resolution LOD hierarchy. Seam handling still covers straight/collinear boundaries and position+color geometry only.
+This closes the previous "no renderer-owned runtime LOD" gap for the CPU-selected mesh path. GPU multi-resolution traversal is also integrated (see section 6). CPU selection remains the reference/oracle path for transition policy. Seam handling now covers curved/non-planar, reversed-winding, near-coincident, multi-patch and simple hole-loop cases, with compatible normal/tangent/UV0/material sidecars.
 
-## 6. Persistent multi-resolution GPU LOD atlas builder
+## 6. Persistent multi-resolution GPU LOD atlas and renderer integration
 
 The new `black_mesh_gpu_lod` library combines base lossless clusters and simplified parent clusters into one immutable cluster atlas. It records one node per spatial parent group, root IDs, finer child references, coarse representation cluster IDs, conservative bounds, local error and cumulative error.
 
@@ -76,9 +78,11 @@ Validation checks cluster geometry, exact base-cluster and source-triangle owner
 
 Debug/Release synthetic fixture: 9 nodes, 1 root, 16 base clusters, 22 parent clusters (38 total), 8 group links.
 
-**Critical boundary:** this is a CPU-side atlas builder/validator. It is not uploaded/resident, not traversed by a GPU LOD-selection shader, and not yet consumed by the renderer. The next engineering task is GPU layout/upload/cache/lifetime plus GPU coarse-vs-fine traversal, with the CPU runtime as oracle.
+**Implementation update (2026-11-17):** the atlas is packed into GPU records and integrated with GPU coarse/fine selection/traversal in the renderer. Selected clusters feed the D3D12/Vulkan compacted visibility and count-buffer indirect draw path. Root remapping, frontier capacity, coarse/base semantics, local-space geometry, transform-only bounds, multi-view selection, capacity/failure hardening, same-mesh sharing and opt-in oracle/readback have focused coverage. Remaining work is production-scale memory/residency, HZB, asset streaming, material resolve and larger acceptance workloads.
 
 ## 7. Formal Spike C — GPU compacted-frontier visibility and indirect draw
+
+The GPU LOD traversal feeds this same compacted-frontier visibility/count-buffer indirect path. The visibility implementation remains a separate layer: LOD traversal chooses the representation; visibility traversal rejects out-of-view hierarchy nodes and compacts draw commands; production HZB occlusion remains open.
 
 The GPU culling implementation has progressed beyond the older level-synchronous all-nodes dispatch:
 
@@ -125,7 +129,7 @@ Vulkan shader ingestion currently supports registered canonical GLSL sources mat
 
 ## 10. Current engineering conclusion and next gates
 
-The immediate next step is to integrate the persistent multi-resolution GPU LOD atlas into the renderer: define stable GPU records, upload/cache once per asset, handle lifetime/device loss, traverse coarse-vs-fine nodes on GPU, compact selected clusters, and feed the existing GPU visibility/count-buffer indirect path. Retain the CPU runtime as correctness oracle and fallback. Measure the complete path against the current CPU-selected-mesh renderer path.
+The immediate next step is to profile and optimize recursive spatial LOD construction: the 7,938-triangle 64x64 terrain fixture currently takes 24.444 s to build and 46 ms to validate. Then harden the integrated GPU LOD path for adversarial capacities, zero-work, mixed-depth frontiers, multi-view policy, device loss and fence-safe lifetimes. Retain the CPU runtime as oracle/fallback. Measure shared atlas caching and the complete GPU path against the previous CPU-selected-mesh path. After these gates, extend seams/attributes, HZB, production asset ingestion, residency/streaming and the 10M+ acceptance scene.
 
 Then harden curved/multi-patch seams and attribute semantics, improve base cluster tail quality, build production asset ingestion/payload, add HZB and visibility/material rendering, and implement virtualized streaming/residency. The ≥10M-triangle no-manual-LOD acceptance scene remains a required proof point.
 

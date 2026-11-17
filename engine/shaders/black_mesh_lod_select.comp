@@ -1,0 +1,118 @@
+#version 450
+// Black-Mesh GPU LOD selection (atlas path): top-down projected-error traversal.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+struct GpuLodNodeInput { vec4 boundsMin; vec4 boundsMax; vec4 misc; uvec4 meta; };
+struct HierarchyChildRef { uint index; uint kind; }; // 0 base cluster, 1 node child, 2 coarse cluster
+layout(std430, set = 0, binding = 0) readonly buffer ActiveFrontier { uint activeFrontier[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Nodes { GpuLodNodeInput nodes[]; };
+layout(std430, set = 0, binding = 2) readonly buffer ChildRefs { HierarchyChildRef childRefs[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Params { vec4 params[]; };
+layout(std430, set = 0, binding = 4) buffer NextFrontier { uint nextFrontier[]; };
+layout(std430, set = 0, binding = 5) buffer SelectedClusters { uint selectedClusters[]; };
+
+const uint kOverflowBit = 0x80000000u;
+
+void poisonSelected() {
+    atomicOr(selectedClusters[0], kOverflowBit);
+}
+
+bool tryReserveNext(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = nextFrontier[0];
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        uint count = observed;
+        if (count >= capacity) {
+            atomicOr(nextFrontier[0], kOverflowBit);
+            return false;
+        }
+        uint original = atomicCompSwap(nextFrontier[0], observed, count + 1u);
+        if (original == observed) {
+            slot = count;
+            return true;
+        }
+        observed = original;
+    }
+}
+
+bool tryReserveSelected(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = selectedClusters[0];
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        uint count = observed;
+        if (count >= capacity) {
+            atomicOr(selectedClusters[0], kOverflowBit);
+            return false;
+        }
+        uint original = atomicCompSwap(selectedClusters[0], observed, count + 1u);
+        if (original == observed) {
+            slot = count;
+            return true;
+        }
+        observed = original;
+    }
+}
+
+void main() {
+    uint activeCount = activeFrontier[0];
+    if ((activeCount & kOverflowBit) != 0u) {
+        poisonSelected();
+        return;
+    }
+
+    uint slot = gl_GlobalInvocationID.x;
+    if (slot >= activeCount) return;
+
+    vec4 header = params[0];
+    uint viewCount = floatBitsToUint(header.y);
+    uint nodeCount = floatBitsToUint(header.z);
+    uint selectedCapacity = floatBitsToUint(header.w);
+    if (viewCount == 0u || viewCount > 4u) {
+        poisonSelected();
+        return;
+    }
+    uint nodeId = activeFrontier[slot + 1u];
+    if (nodeId >= nodeCount) {
+        poisonSelected();
+        return;
+    }
+
+    GpuLodNodeInput node = nodes[nodeId];
+    vec3 center = vec3(node.boundsMin.w, node.boundsMax.w, node.misc.x);
+    float maximumPixels = 0.0;
+    for (uint viewIndex = 0u; viewIndex < viewCount; ++viewIndex) {
+        vec4 viewPosScale = params[1u + viewIndex * 2u];
+        vec4 viewNear = params[2u + viewIndex * 2u];
+        vec3 delta = center - viewPosScale.xyz;
+        float distance = length(delta);
+        float nearest = max(distance - node.misc.y, viewNear.x);
+        float pixels = node.misc.z * viewPosScale.w / nearest;
+        maximumPixels = max(maximumPixels, pixels);
+    }
+    bool descend = maximumPixels > header.x;
+    uint firstChild = node.meta.y;
+    uint childCount = node.meta.z;
+    uint nextCapacity = node.meta.w;
+
+    for (uint childOffset = 0u; childOffset < childCount; ++childOffset) {
+        HierarchyChildRef child = childRefs[firstChild + childOffset];
+        if (child.kind > 2u) {
+            poisonSelected();
+            return;
+        }
+
+        uint target;
+        if (descend && child.kind == 1u) {
+            if (child.index >= nodeCount || !tryReserveNext(nextCapacity, target)) {
+                poisonSelected();
+                return;
+            }
+            nextFrontier[target + 1u] = child.index;
+        } else if ((descend && child.kind == 0u) || (!descend && child.kind == 2u)) {
+            if (child.index >= selectedCapacity || !tryReserveSelected(selectedCapacity, target))
+                return;
+            selectedClusters[target + 1u] = child.index;
+        }
+    }
+}

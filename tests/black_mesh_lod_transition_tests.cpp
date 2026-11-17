@@ -20,6 +20,109 @@ black::MeshData FineSide(){
     m.indices={0,3,4, 0,4,1, 1,4,5, 1,5,2};
     return m;
 }
+black::MeshData ReverseWinding(black::MeshData mesh){
+    for(std::size_t i=0;i+2<mesh.indices.size();i+=3)
+        std::swap(mesh.indices[i+1],mesh.indices[i+2]);
+    return mesh;
+}
+black::MeshData CurvedFineSide(){
+    black::MeshData m;
+    // Same seam endpoints as CoarseSide, but the fine boundary takes a
+    // shallow 3D bend instead of lying on the coarse chord.
+    m.vertices={V(0,0,0),V(0.2f,1,0.2f),V(0,2,0),
+                V(1,0,0),V(1,1,0.2f),V(1,2,0)};
+    m.indices={0,3,4, 0,4,1, 1,4,5, 1,5,2};
+    return m;
+}
+black::MeshData LongDetourFineSide(){
+    black::MeshData m;
+    // Same endpoints, but this path is far too long to be interpreted as the
+    // same seam under the default bounded-morph policy.
+    m.vertices={V(0,0,0),V(3,1,0),V(0,2,0),
+                V(4,0,0),V(4,1,0),V(4,2,0)};
+    m.indices={0,3,4, 0,4,1, 1,4,5, 1,5,2};
+    return m;
+}
+black::MeshData NearCoincidentFineSide(float offset=5.0e-6f){
+    auto m=FineSide();
+    // Offset only the shared seam. The endpoints and midpoint are within the
+    // default 1e-5 tolerance but are not bit-identical to CoarseSide.
+    for(const std::uint32_t i : {0u,1u,2u})
+        m.vertices[i].position[0]+=offset;
+    return m;
+}
+black::MeshData CoarseRingWithHole(){
+    black::MeshData m;
+    // Outer square plus an inner square hole. The four inner boundary edges
+    // are intentionally coarse and will be split by FineHoleFill.
+    m.vertices={
+        V(-2,-2),V(2,-2),V(2,2),V(-2,2),
+        V(-1,-1),V(1,-1),V(1,1),V(-1,1)
+    };
+    m.indices={
+        0,1,5, 0,5,4,
+        1,2,6, 1,6,5,
+        2,3,7, 2,7,6,
+        3,0,4, 3,4,7
+    };
+    return m;
+}
+black::MeshData FineHoleFill(){
+    black::MeshData m;
+    // 3x3 grid filling the hole. Each side contributes one midpoint, so the
+    // coarse ring must gain four vertices and expose eight matching segments.
+    m.vertices={
+        V(-1,-1),V(0,-1),V(1,-1),
+        V(-1,0), V(0,0), V(1,0),
+        V(-1,1), V(0,1), V(1,1)
+    };
+    m.indices={
+        0,1,4, 0,4,3,
+        1,2,5, 1,5,4,
+        3,4,7, 3,7,6,
+        4,5,8, 4,8,7
+    };
+    return m;
+}
+black::MeshData NonManifoldEdgeSide(){
+    black::MeshData m;
+    m.vertices={V(0,0),V(0,2),V(-1,1),V(1,1),V(0,1,1)};
+    // Edge 0-1 is owned by three triangles.
+    m.indices={0,1,2, 1,0,3, 0,1,4};
+    return m;
+}
+black::MeshData BranchingBoundarySide(){
+    black::MeshData m;
+    // The intended coarse-edge endpoints are vertices 0 and 2, but the only
+    // short curved boundary route between them passes through vertex 1. Two
+    // separate triangles touch at vertex 1, giving that boundary vertex four
+    // neighbors. The curved-path stitcher must refuse to choose a branch.
+    m.vertices={
+        V(0,0,0),V(0.2f,1,0.2f),V(0,2,0),
+        V(-1,0,0),V(-1,1,0),
+        V(1,1,0),V(1,2,0)
+    };
+    m.indices={0,3,4, 0,4,1, 1,5,6, 1,6,2};
+    return m;
+}
+void AddAttributes(black::MeshData& mesh,std::uint32_t materialBase){
+    mesh.normals.resize(mesh.vertices.size(),{0.0f,0.0f,1.0f});
+    mesh.tangents.resize(mesh.vertices.size(),{1.0f,0.0f,0.0f,1.0f});
+    mesh.texcoords0.resize(mesh.vertices.size());
+    mesh.jointIndices.resize(mesh.vertices.size());
+    mesh.jointWeights.resize(mesh.vertices.size());
+    for(std::size_t i=0;i<mesh.vertices.size();++i) {
+        mesh.texcoords0[i]={
+            mesh.vertices[i].position[0],
+            mesh.vertices[i].position[1]*0.5f};
+        const float joint0=0.8f-0.2f*mesh.vertices[i].position[1];
+        mesh.jointIndices[i]={0u,1u,0u,0u};
+        mesh.jointWeights[i]={joint0,1.0f-joint0,0.0f,0.0f};
+    }
+    mesh.triangleMaterialIds.resize(mesh.indices.size()/3);
+    for(std::uint32_t face=0;face<mesh.triangleMaterialIds.size();++face)
+        mesh.triangleMaterialIds[face]=materialBase+face;
+}
 }
 int main(){
     using namespace black::mesh;
@@ -35,6 +138,97 @@ int main(){
         Check(result.sharedBoundaryEdges==2,"both seam segments match exactly");
         Check(stitchedCoarse.indices.size()/3==4,"coarse boundary triangle is safely re-triangulated");
     }
+    // Rich sidecar attributes follow the same seam repair. The inserted
+    // coarse midpoint must exactly adopt the compatible fine-side attributes,
+    // while every fan triangle retains the source coarse face material.
+    auto attributedCoarse=coarse,attributedFine=fine;
+    AddAttributes(attributedCoarse,7u);
+    AddAttributes(attributedFine,20u);
+    black::MeshData attributedCoarseOut,attributedFineOut;
+    const auto attributedResult=StitchLodBoundaries(
+        attributedCoarse,attributedFine,attributedCoarseOut,attributedFineOut);
+    Check(static_cast<bool>(attributedResult),
+          "normal/tangent/UV/material seam stitch succeeds");
+    if(attributedResult){
+        Check(attributedCoarseOut.normals.size()==attributedCoarseOut.vertices.size() &&
+              attributedCoarseOut.tangents.size()==attributedCoarseOut.vertices.size() &&
+              attributedCoarseOut.texcoords0.size()==attributedCoarseOut.vertices.size() &&
+              attributedCoarseOut.jointIndices.size()==attributedCoarseOut.vertices.size() &&
+              attributedCoarseOut.jointWeights.size()==attributedCoarseOut.vertices.size(),
+              "retriangulated coarse side keeps all vertex/deformation sidecars aligned");
+        Check(attributedCoarseOut.triangleMaterialIds.size()==
+                  attributedCoarseOut.indices.size()/3 &&
+              attributedFineOut.triangleMaterialIds==attributedFine.triangleMaterialIds,
+              "stitch keeps per-face material IDs aligned and preserves untouched fine materials");
+        for(const auto material:attributedCoarseOut.triangleMaterialIds)
+            Check(material==7u,"all coarse fan triangles inherit their source face material");
+        bool foundAttributedMidpoint=false;
+        for(std::size_t i=0;i<attributedCoarseOut.vertices.size();++i){
+            const auto& vertex=attributedCoarseOut.vertices[i];
+            if(std::abs(vertex.position[0])<1.0e-7f &&
+               std::abs(vertex.position[1]-1.0f)<1.0e-7f &&
+               std::abs(vertex.position[2])<1.0e-7f){
+                foundAttributedMidpoint=true;
+                Check(attributedCoarseOut.normals[i]==attributedFine.normals[1] &&
+                      attributedCoarseOut.tangents[i]==attributedFine.tangents[1] &&
+                      attributedCoarseOut.texcoords0[i]==attributedFine.texcoords0[1] &&
+                      attributedCoarseOut.jointIndices[i]==attributedFine.jointIndices[1] &&
+                      attributedCoarseOut.jointWeights[i]==attributedFine.jointWeights[1],
+                      "inserted coarse midpoint exactly adopts compatible fine-side attributes and skinning");
+            }
+        }
+        Check(foundAttributedMidpoint,"attribute-aware stitch inserts the expected seam midpoint");
+    }
+
+    auto endpointNormalConflict=attributedFine;
+    endpointNormalConflict.normals[0]={1.0f,0.0f,0.0f};
+    black::MeshData preservedAttrA=attributedCoarse,preservedAttrB=attributedFine;
+    const auto endpointRejected=StitchLodBoundaries(
+        attributedCoarse,endpointNormalConflict,preservedAttrA,preservedAttrB);
+    Check(!endpointRejected &&
+          endpointRejected.error==LodTransitionError::incompatibleBoundaryAttributes,
+          "exact-position seam endpoint with incompatible normal is rejected");
+    Check(preservedAttrA.indices==attributedCoarse.indices &&
+          preservedAttrB.indices==attributedFine.indices,
+          "endpoint attribute rejection is transactional");
+
+    auto midpointUvConflict=attributedFine;
+    midpointUvConflict.texcoords0[1][0]+=0.25f;
+    preservedAttrA=attributedCoarse;
+    preservedAttrB=attributedFine;
+    const auto uvRejected=StitchLodBoundaries(
+        attributedCoarse,midpointUvConflict,preservedAttrA,preservedAttrB);
+    Check(!uvRejected &&
+          uvRejected.error==LodTransitionError::incompatibleBoundaryAttributes,
+          "inserted seam vertex with incompatible UV is rejected transactionally");
+
+    auto reorderedSkin=attributedFine;
+    std::swap(reorderedSkin.jointIndices[0][0],reorderedSkin.jointIndices[0][1]);
+    std::swap(reorderedSkin.jointWeights[0][0],reorderedSkin.jointWeights[0][1]);
+    black::MeshData reorderedA,reorderedB;
+    const auto reorderedResult=StitchLodBoundaries(
+        attributedCoarse,reorderedSkin,reorderedA,reorderedB);
+    Check(static_cast<bool>(reorderedResult),
+          "equivalent skin weights with reordered influence slots canonicalize successfully");
+
+    auto midpointSkinConflict=attributedFine;
+    midpointSkinConflict.jointWeights[1]={0.9f,0.1f,0.0f,0.0f};
+    preservedAttrA=attributedCoarse;
+    preservedAttrB=attributedFine;
+    const auto skinRejected=StitchLodBoundaries(
+        attributedCoarse,midpointSkinConflict,preservedAttrA,preservedAttrB);
+    Check(!skinRejected &&
+          skinRejected.error==LodTransitionError::incompatibleBoundaryAttributes,
+          "inserted seam vertex with incompatible skin weights is rejected transactionally");
+
+    auto missingNormalSide=attributedFine;
+    missingNormalSide.normals.clear();
+    const auto layoutRejected=StitchLodBoundaries(
+        attributedCoarse,missingNormalSide,preservedAttrA,preservedAttrB);
+    Check(!layoutRejected &&
+          layoutRejected.error==LodTransitionError::incompatibleBoundaryAttributes,
+          "mismatched optional attribute layouts are rejected explicitly");
+
     black::MeshData reverseA,reverseB;
     const auto reverse=StitchLodBoundaries(fine,coarse,reverseA,reverseB);
     Check(static_cast<bool>(reverse) && reverse.tJunctionsAfter==0,
@@ -42,12 +236,177 @@ int main(){
     Check(reverse.insertedVerticesA==0 && reverse.insertedVerticesB==1,
           "reverse call splits only the coarse second mesh");
 
+    // Triangle winding must not affect topological seam matching. Exercise
+    // each side independently and both sides together; the stitcher should
+    // preserve each input's orientation while still producing the exact same
+    // two shared seam segments with no T-junctions.
+    for(const auto& windingCase : std::vector<std::pair<black::MeshData,black::MeshData>>{
+            {ReverseWinding(coarse), fine},
+            {coarse, ReverseWinding(fine)},
+            {ReverseWinding(coarse), ReverseWinding(fine)}}) {
+        black::MeshData windingA,windingB;
+        const auto windingResult=StitchLodBoundaries(
+            windingCase.first,windingCase.second,windingA,windingB);
+        Check(static_cast<bool>(windingResult),
+              "reversed triangle winding does not break boundary stitching");
+        if(windingResult) {
+            Check(windingResult.tJunctionsAfter==0 &&
+                  windingResult.sharedBoundaryEdges==2,
+                  "reversed winding preserves exact crack-free seam segmentation");
+        }
+    }
+
+    const auto curvedFine=CurvedFineSide();
+    black::MeshData curvedCoarseOut,curvedFineOut;
+    const auto curved=StitchLodBoundaries(
+        coarse,curvedFine,curvedCoarseOut,curvedFineOut);
+    Check(static_cast<bool>(curved),
+          "curved/non-planar fine boundary stitches against coarse chord");
+    if(curved){
+        Check(curved.insertedVerticesA==1 && curved.insertedVerticesB==0,
+              "curved seam inserts the fine bend point only into the coarse side");
+        Check(curved.sharedBoundaryEdges==2,
+              "curved seam becomes two exactly shared boundary segments");
+        Check(curved.tJunctionsAfter==0,
+              "curved seam leaves no conventional T-junctions");
+        bool foundBend=false;
+        for(const auto& vertex:curvedCoarseOut.vertices)
+            if(std::abs(vertex.position[0]-0.2f)<1.0e-6f &&
+               std::abs(vertex.position[1]-1.0f)<1.0e-6f &&
+               std::abs(vertex.position[2]-0.2f)<1.0e-6f)
+                foundBend=true;
+        Check(foundBend,
+              "coarse boundary adopts the exact curved fine-boundary point");
+    }
+    black::MeshData curvedReverseA,curvedReverseB;
+    const auto curvedReverse=StitchLodBoundaries(
+        curvedFine,coarse,curvedReverseA,curvedReverseB);
+    Check(static_cast<bool>(curvedReverse) &&
+          curvedReverse.insertedVerticesA==0 &&
+          curvedReverse.insertedVerticesB==1,
+          "curved boundary stitch remains symmetric");
+
+    auto curvedIncompatible=curvedFine;
+    curvedIncompatible.vertices[1].color[0]=0.0f;
+    black::MeshData preservedCurvedA=coarse,preservedCurvedB=curvedFine;
+    const auto curvedRejected=StitchLodBoundaries(
+        coarse,curvedIncompatible,preservedCurvedA,preservedCurvedB);
+    Check(!curvedRejected &&
+          curvedRejected.error==LodTransitionError::incompatibleBoundaryAttributes,
+          "curved boundary morph rejects incompatible interpolated attributes");
+    Check(preservedCurvedA.indices==coarse.indices &&
+          preservedCurvedB.indices==curvedFine.indices,
+          "failed curved boundary morph is transactional");
+
+    const auto longDetour=LongDetourFineSide();
+    black::MeshData detourA,detourB;
+    const auto detourRejected=StitchLodBoundaries(
+        coarse,longDetour,detourA,detourB);
+    Check(!detourRejected && detourRejected.error==LodTransitionError::noSharedBoundary,
+          "long unrelated boundary detour is rejected by the stretch bound");
+
+    const auto nearCoincident=NearCoincidentFineSide();
+    black::MeshData nearA,nearB;
+    const auto nearResult=StitchLodBoundaries(
+        coarse,nearCoincident,nearA,nearB);
+    Check(static_cast<bool>(nearResult),
+          "near-coincident boundary vertices canonicalize within position tolerance");
+    if(nearResult){
+        Check(nearResult.tJunctionsAfter==0 && nearResult.sharedBoundaryEdges==2,
+              "near-coincident seam becomes two exact shared boundary segments");
+        bool foundCanonicalStartA=false,foundCanonicalStartB=false;
+        for(const auto& vertex:nearA.vertices)
+            if(std::abs(vertex.position[0]-2.5e-6f)<1.0e-8f &&
+               std::abs(vertex.position[1])<1.0e-7f)
+                foundCanonicalStartA=true;
+        for(const auto& vertex:nearB.vertices)
+            if(std::abs(vertex.position[0]-2.5e-6f)<1.0e-8f &&
+               std::abs(vertex.position[1])<1.0e-7f)
+                foundCanonicalStartB=true;
+        Check(foundCanonicalStartA && foundCanonicalStartB,
+              "reciprocal near endpoints share one exact midpoint canonical position");
+    }
+
+    const auto holeRing=CoarseRingWithHole();
+    const auto holeFill=FineHoleFill();
+    black::MeshData holeRingOut,holeFillOut;
+    const auto holeResult=StitchLodBoundaries(
+        holeRing,holeFill,holeRingOut,holeFillOut);
+    Check(static_cast<bool>(holeResult),
+          "manifold inner-hole boundary stitches against a finer fill loop");
+    if(holeResult){
+        Check(holeResult.tJunctionsBefore==4 && holeResult.tJunctionsAfter==0,
+              "four hole-loop T-junctions are removed");
+        Check(holeResult.insertedVerticesA==4 && holeResult.insertedVerticesB==0,
+              "hole stitch inserts exactly one midpoint on each coarse inner edge");
+        Check(holeResult.sharedBoundaryEdges==8,
+              "hole loop becomes eight exact shared boundary segments");
+    }
+    black::MeshData holeReverseA,holeReverseB;
+    const auto holeReverse=StitchLodBoundaries(
+        ReverseWinding(holeFill),ReverseWinding(holeRing),
+        holeReverseA,holeReverseB);
+    Check(static_cast<bool>(holeReverse) &&
+          holeReverse.tJunctionsAfter==0 &&
+          holeReverse.sharedBoundaryEdges==8,
+          "hole-loop stitching survives reversed winding and argument order");
+
+    black::MeshData nearReverseA,nearReverseB;
+    const auto nearReverse=StitchLodBoundaries(
+        nearCoincident,coarse,nearReverseA,nearReverseB);
+    Check(static_cast<bool>(nearReverse) &&
+          nearReverse.tJunctionsAfter==0 &&
+          nearReverse.sharedBoundaryEdges==2,
+          "near-coincident canonicalization is symmetric under argument reversal");
+
+    const auto beyondTolerance=NearCoincidentFineSide(5.0e-5f);
+    black::MeshData beyondA,beyondB;
+    const auto beyondResult=StitchLodBoundaries(
+        coarse,beyondTolerance,beyondA,beyondB);
+    Check(!beyondResult,
+          "boundary offsets beyond position tolerance are not silently snapped");
+
+    auto nearColorConflict=nearCoincident;
+    nearColorConflict.vertices[0].color[0]=0.0f;
+    black::MeshData preservedNearA=coarse,preservedNearB=nearCoincident;
+    const auto nearColorRejected=StitchLodBoundaries(
+        coarse,nearColorConflict,preservedNearA,preservedNearB);
+    Check(!nearColorRejected &&
+          nearColorRejected.error==LodTransitionError::incompatibleBoundaryAttributes,
+          "near-coincident canonicalization rejects incompatible endpoint attributes");
+    Check(preservedNearA.indices==coarse.indices &&
+          preservedNearB.indices==nearCoincident.indices,
+          "failed near-coincident canonicalization is transactional");
+
     auto distant=fine;
     for(auto& vertex:distant.vertices) vertex.position[0]+=10.0f;
     black::MeshData noSharedA,noSharedB;
     const auto noShared=StitchLodBoundaries(coarse,distant,noSharedA,noSharedB);
     Check(!noShared && noShared.error==LodTransitionError::noSharedBoundary,
           "unrelated boundaries are not treated as a stitch");
+
+    black::MeshData invalidTopologyA=coarse,invalidTopologyB=fine;
+    const auto nonManifoldEdge=NonManifoldEdgeSide();
+    const auto nonManifoldRejected=StitchLodBoundaries(
+        nonManifoldEdge,fine,invalidTopologyA,invalidTopologyB);
+    Check(!nonManifoldRejected &&
+          nonManifoldRejected.error==LodTransitionError::invalidMesh,
+          "transition stitching rejects an edge owned by more than two triangles");
+    Check(invalidTopologyA.indices==coarse.indices &&
+          invalidTopologyB.indices==fine.indices,
+          "non-manifold edge rejection is transactional");
+
+    const auto branchingBoundary=BranchingBoundarySide();
+    invalidTopologyA=coarse;
+    invalidTopologyB=branchingBoundary;
+    const auto branchingRejected=StitchLodBoundaries(
+        coarse,branchingBoundary,invalidTopologyA,invalidTopologyB);
+    Check(!branchingRejected &&
+          branchingRejected.error==LodTransitionError::noSharedBoundary,
+          "curved seam traversal refuses an ambiguous branching boundary vertex");
+    Check(invalidTopologyA.indices==coarse.indices &&
+          invalidTopologyB.indices==branchingBoundary.indices,
+          "ambiguous branching-seam rejection is transactional");
 
     black::MeshData unchangedA=coarse,unchangedB=fine;
     auto incompatible=fine;
@@ -64,6 +423,12 @@ int main(){
     invalidOptions.positionTolerance=0;
     const auto bad=StitchLodBoundaries(coarse,fine,unchangedA,unchangedB,invalidOptions);
     Check(!bad && bad.error==LodTransitionError::invalidOptions,"invalid tolerance rejected");
+    invalidOptions=LodTransitionOptions{};
+    invalidOptions.maxBoundaryPathStretch=0.99;
+    const auto badStretch=StitchLodBoundaries(
+        coarse,fine,unchangedA,unchangedB,invalidOptions);
+    Check(!badStretch && badStretch.error==LodTransitionError::invalidOptions,
+          "invalid curved-boundary path stretch rejected");
 
     if(failures){std::cerr<<failures<<" LOD transition test(s) failed\n";return 1;}
     std::cout<<"PASS: mixed-LOD boundary T-junction detection, symmetric edge splitting, exact seam matching, transactional failure\n";

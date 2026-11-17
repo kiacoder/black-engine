@@ -1,6 +1,8 @@
 #pragma once
 
 #include "black_math.h"
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -17,10 +19,66 @@ struct MeshVertex {
 // present, divisible by three, and in bounds; non-indexed meshes are rejected
 // before they can reach the GPU. Supporting non-indexed rendering is a future
 // decision and must be made explicitly in both the scene and renderer paths.
+using MeshNormal = std::array<float, 3>;
+using MeshTangent = std::array<float, 4>; // xyz direction + handedness in w.
+using MeshTexcoord = std::array<float, 2>;
+using MeshJointIndices = std::array<std::uint16_t, 4>;
+using MeshJointWeights = std::array<float, 4>;
+
 struct MeshData {
     std::vector<MeshVertex> vertices;
     std::vector<std::uint32_t> indices;
+
+    // Optional production attributes are sidecar streams so the renderer's
+    // established 24-byte position+color MeshVertex ABI remains stable.
+    // A present vertex stream must have exactly vertices.size() entries.
+    // Material IDs are per triangle and must match indices.size()/3.
+    std::vector<MeshNormal> normals;
+    std::vector<MeshTangent> tangents;
+    std::vector<MeshTexcoord> texcoords0;
+    // Optional four-influence linear-blend-skinning input. Indices and
+    // weights are an inseparable pair and, when present, are vertex-aligned.
+    std::vector<MeshJointIndices> jointIndices;
+    std::vector<MeshJointWeights> jointWeights;
+    std::vector<std::uint32_t> triangleMaterialIds;
 };
+
+inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
+    const auto vertexCount = mesh.vertices.size();
+    const auto validVertexStream = [vertexCount](std::size_t size) {
+        return size == 0 || size == vertexCount;
+    };
+    if (!validVertexStream(mesh.normals.size()) ||
+        !validVertexStream(mesh.tangents.size()) ||
+        !validVertexStream(mesh.texcoords0.size()) ||
+        !validVertexStream(mesh.jointIndices.size()) ||
+        !validVertexStream(mesh.jointWeights.size()))
+        return false;
+    if (mesh.jointIndices.empty() != mesh.jointWeights.empty()) return false;
+    if (!mesh.triangleMaterialIds.empty()) {
+        if (mesh.indices.size() % 3 != 0 ||
+            mesh.triangleMaterialIds.size() != mesh.indices.size() / 3)
+            return false;
+    }
+    for (const auto& normal : mesh.normals)
+        for (float value : normal)
+            if (!std::isfinite(value)) return false;
+    for (const auto& tangent : mesh.tangents)
+        for (float value : tangent)
+            if (!std::isfinite(value)) return false;
+    for (const auto& uv : mesh.texcoords0)
+        for (float value : uv)
+            if (!std::isfinite(value)) return false;
+    for (const auto& weights : mesh.jointWeights) {
+        double sum = 0.0;
+        for (float value : weights) {
+            if (!std::isfinite(value) || value < 0.0f) return false;
+            sum += value;
+        }
+        if (!std::isfinite(sum) || std::abs(sum - 1.0) > 1.0e-4) return false;
+    }
+    return true;
+}
 
 // Instances retain shared CPU mesh data; GPU resources are owned separately by the renderer.
 struct MeshInstance {

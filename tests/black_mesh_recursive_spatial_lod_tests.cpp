@@ -1,6 +1,8 @@
 #include "black_mesh_recursive_spatial_lod.h"
 #include "black_mesh_hierarchy.h"
 #include <algorithm>
+#include <cmath>
+#include <chrono>
 #include <cstdint>
 #include <iostream>
 #include <vector>
@@ -15,6 +17,44 @@ black::MeshData MakeGrid(std::uint32_t width, std::uint32_t height) {
     for (std::uint32_t y=0;y<height;++y) for (std::uint32_t x=0;x<width;++x) {
         const auto a=y*stride+x,b=a+1,c=a+stride,d=c+1;
         mesh.indices.insert(mesh.indices.end(),{a,b,d,a,d,c});
+    }
+    mesh.normals.resize(mesh.vertices.size(),{0.0f,0.0f,1.0f});
+    mesh.tangents.resize(mesh.vertices.size(),{1.0f,0.0f,0.0f,1.0f});
+    mesh.texcoords0.resize(mesh.vertices.size());
+    mesh.jointIndices.resize(mesh.vertices.size(),{2u,7u,0u,0u});
+    mesh.jointWeights.resize(mesh.vertices.size(),{0.75f,0.25f,0.0f,0.0f});
+    for(std::uint32_t y=0;y<=height;++y) for(std::uint32_t x=0;x<=width;++x) {
+        const auto i=y*stride+x;
+        mesh.texcoords0[i]={
+            static_cast<float>(x)/static_cast<float>(width),
+            static_cast<float>(y)/static_cast<float>(height)};
+    }
+    mesh.triangleMaterialIds.resize(mesh.indices.size()/3,9u);
+    return mesh;
+}
+black::MeshData MakeTerrainGrid(std::uint32_t resolution) {
+    black::MeshData mesh;
+    constexpr float extent = 80.0f;
+    for (std::uint32_t z = 0; z < resolution; ++z) {
+        const float fz = (static_cast<float>(z) / static_cast<float>(resolution - 1) - 0.5f) * extent;
+        for (std::uint32_t x = 0; x < resolution; ++x) {
+            const float fx = (static_cast<float>(x) / static_cast<float>(resolution - 1) - 0.5f) * extent;
+            const float h = 0.65f * std::sin(fx * 0.12f) * std::cos(fz * 0.09f) +
+                            0.22f * std::sin((fx + fz) * 0.31f) +
+                            0.08f * std::cos((fx - fz) * 0.53f);
+            const float blend = std::clamp(h * 0.5f + 0.5f, 0.0f, 1.0f);
+            mesh.vertices.push_back({{fx, h, fz},
+                {0.08f + blend * 0.18f, 0.24f + blend * 0.48f, 0.12f + blend * 0.22f}});
+        }
+    }
+    for (std::uint32_t z = 0; z + 1 < resolution; ++z) {
+        for (std::uint32_t x = 0; x + 1 < resolution; ++x) {
+            const std::uint32_t a = z * resolution + x;
+            const std::uint32_t b = a + 1u;
+            const std::uint32_t c = a + resolution;
+            const std::uint32_t d = c + 1u;
+            mesh.indices.insert(mesh.indices.end(), {a, c, b, b, c, d});
+        }
     }
     return mesh;
 }
@@ -96,14 +136,25 @@ int main() {
         const auto refinedFrontier = SelectRecursiveSpatialLodFrontier(
             first, links, realViews, realStates, {}, realFrontier);
         Check(static_cast<bool>(refinedFrontier), "generated hierarchy refines from camera projected error");
-        Check(realFrontier.size() == 8, "high projected error selects all eight finest spatial regions");
+        Check(realFrontier.size() == first.levels[0].groups.size(),
+              "high projected error selects every finest spatial region");
         if (refinedFrontier) {
             Check(std::all_of(realFrontier.begin(), realFrontier.end(),
-                              [](const auto& group) { return group.level == 0; }),
-                  "high projected error reaches lossless source-resolution leaves");
+                              [&first](const auto& group) {
+                if (group.level == 0) return true;
+                if (group.level > first.levels.size() || group.groupId >= first.levels[group.level - 1].groups.size()) return false;
+                const auto& representation = first.levels[group.level - 1].groups[group.groupId].representation;
+                return representation.simplification.inputTriangles == representation.simplification.outputTriangles;
+            }),
+                  "high projected error reaches lossless leaves or exact identity parents");
             std::vector<black::MeshData> sourceLeafMeshes;
             const auto sourceLeafStitch = StitchRecursiveSpatialLodFrontier(
                 first, realFrontier, refinedFrontier, sourceLeafMeshes);
+            if(!sourceLeafStitch)
+                std::cerr<<"SOURCE LEAF STITCH ERROR="
+                         <<static_cast<int>(sourceLeafStitch.error)
+                         <<" transition="<<static_cast<int>(sourceLeafStitch.transitionError)
+                         <<" seam="<<sourceLeafStitch.offendingSeam<<'\n';
             Check(static_cast<bool>(sourceLeafStitch),
                   "lossless source-resolution frontier materializes through the stitch path");
             black::MeshData mergedSourceLeaves;
@@ -111,7 +162,17 @@ int main() {
                 realFrontier, sourceLeafMeshes, mergedSourceLeaves);
             Check(static_cast<bool>(sourceLeafMerge) &&
                   sourceLeafMerge.triangleCount == first.baseTriangleCount,
-                  "LOD0 frontier reconstructs exact source triangle coverage");
+                  "lossless mixed-level frontier reconstructs exact source triangle coverage");
+            Check(mergedSourceLeaves.normals.size()==mergedSourceLeaves.vertices.size() &&
+                  mergedSourceLeaves.tangents.size()==mergedSourceLeaves.vertices.size() &&
+                  mergedSourceLeaves.texcoords0.size()==mergedSourceLeaves.vertices.size() &&
+                  mergedSourceLeaves.jointIndices.size()==mergedSourceLeaves.vertices.size() &&
+                  mergedSourceLeaves.jointWeights.size()==mergedSourceLeaves.vertices.size() &&
+                  mergedSourceLeaves.triangleMaterialIds.size()==mergedSourceLeaves.indices.size()/3,
+                  "lossless stitched frontier preserves aligned optional attributes");
+            for(const auto material:mergedSourceLeaves.triangleMaterialIds)
+                Check(material==9u,
+                      "lossless stitched frontier preserves source material identity");
         }
         realStates[1][0] = RepresentationState::children;
         realViews[1][0].cameraDistanceToBoundsCenter = 100000.0;
@@ -147,13 +208,25 @@ int main() {
                   "source-resolution leaves stitch transactionally against LOD1 parents");
             Check(mixedStitch.tJunctionsAfter == 0,
                   "mixed source/parent seam has no remaining T-junctions");
+            for(const auto& mesh:mixedMeshes) {
+                Check(mesh.normals.size()==mesh.vertices.size() &&
+                      mesh.tangents.size()==mesh.vertices.size() &&
+                      mesh.texcoords0.size()==mesh.vertices.size() &&
+                      mesh.jointIndices.size()==mesh.vertices.size() &&
+                      mesh.jointWeights.size()==mesh.vertices.size() &&
+                      mesh.triangleMaterialIds.size()==mesh.indices.size()/3,
+                      "mixed source/parent stitched mesh preserves optional attributes");
+                for(const auto material:mesh.triangleMaterialIds)
+                    Check(material==9u,
+                          "mixed source/parent stitched mesh preserves material identity");
+            }
         }
         if (linked) {
             for (const auto& link : links) {
                 Check(link.childLevel == 1 && link.parentLevel == 2,
                       "group links identify adjacent recursive LOD levels");
                 Check(link.parentGroupId == 0,
-                      "all eight fine groups map to the single coarse root group");
+                      "every fine group maps to the single coarse root group");
             }
         }
 
@@ -287,6 +360,89 @@ int main() {
     Check(frontierStitch.tJunctionsBefore == 1 && frontierStitch.tJunctionsAfter == 0,
           "frontier stitching removes the mixed-LOD T-junction");
 
+    // Multi-patch curved corner: one coarse patch shares two different
+    // boundary edges meeting at the same vertex with two finer neighbors.
+    // Each fine seam bends out of the coarse plane. Sequential seam
+    // application must preserve the first repair while applying the second,
+    // regardless of seam order.
+    black::MeshData coarseCorner;
+    coarseCorner.vertices = {
+        {{0,0,0},{1,1,1}}, {{0,2,0},{1,1,1}}, {{2,0,0},{1,1,1}}
+    };
+    coarseCorner.indices = {0,1,2};
+
+    black::MeshData fineCornerA;
+    fineCornerA.vertices = {
+        {{0,0,0},{1,1,1}}, {{0.15f,1,0.10f},{1,1,1}}, {{0,2,0},{1,1,1}},
+        {{-1,0,0},{1,1,1}}, {{-1,1,0.10f},{1,1,1}}, {{-1,2,0},{1,1,1}}
+    };
+    fineCornerA.indices = {0,3,4, 0,4,1, 1,4,5, 1,5,2};
+
+    black::MeshData fineCornerB;
+    fineCornerB.vertices = {
+        {{0,0,0},{1,1,1}}, {{1,0.15f,-0.10f},{1,1,1}}, {{2,0,0},{1,1,1}},
+        {{0,-1,0},{1,1,1}}, {{1,-1,-0.10f},{1,1,1}}, {{2,-1,0},{1,1,1}}
+    };
+    fineCornerB.indices = {0,3,4, 0,4,1, 1,4,5, 1,5,2};
+
+    synthetic.levels[1].groups[0].representation.parentMesh = coarseCorner;
+    synthetic.levels[0].groups[2].representation.parentMesh = fineCornerA;
+    synthetic.levels[0].groups[3].representation.parentMesh = fineCornerB;
+
+    auto cornerSelection = selected;
+    cornerSelection.transitionSeams = {{0,1,1}, {0,2,1}};
+    std::vector<black::MeshData> cornerStitched;
+    const auto cornerResult = StitchRecursiveSpatialLodFrontier(
+        synthetic, frontier, cornerSelection, cornerStitched);
+    Check(static_cast<bool>(cornerResult),
+          "two curved seams sharing one coarse corner stitch transactionally");
+    Check(cornerResult.insertedVertices == 2 &&
+          cornerResult.sharedBoundaryEdges == 4 &&
+          cornerResult.tJunctionsAfter == 0,
+          "multi-patch corner inserts both bends and leaves four exact shared seam edges");
+
+    const auto hasPosition = [](const black::MeshData& mesh, float x, float y, float z) {
+        for (const auto& vertex : mesh.vertices)
+            if (std::abs(vertex.position[0] - x) < 1.0e-6f &&
+                std::abs(vertex.position[1] - y) < 1.0e-6f &&
+                std::abs(vertex.position[2] - z) < 1.0e-6f)
+                return true;
+        return false;
+    };
+    if (cornerResult && cornerStitched.size() == frontier.size()) {
+        Check(hasPosition(cornerStitched[0], 0.15f, 1.0f, 0.10f) &&
+              hasPosition(cornerStitched[0], 1.0f, 0.15f, -0.10f),
+              "coarse corner retains both exact curved fine-boundary bend points");
+        black::MeshData mergedCorner;
+        const auto mergedCornerResult = MergeRecursiveSpatialLodFrontierMeshes(
+            frontier, cornerStitched, mergedCorner);
+        Check(static_cast<bool>(mergedCornerResult),
+              "multi-patch curved corner merges into one renderer scene mesh");
+        black::mesh::ClusteredMesh cornerClusters;
+        Check(static_cast<bool>(black::mesh::BuildClusters(
+                  mergedCorner, cornerClusters, {16, true})),
+              "merged multi-patch curved corner remains valid renderer cluster input");
+    }
+
+    auto reverseCornerSelection = cornerSelection;
+    std::reverse(reverseCornerSelection.transitionSeams.begin(),
+                 reverseCornerSelection.transitionSeams.end());
+    std::vector<black::MeshData> reverseCornerStitched;
+    const auto reverseCornerResult = StitchRecursiveSpatialLodFrontier(
+        synthetic, frontier, reverseCornerSelection, reverseCornerStitched);
+    Check(static_cast<bool>(reverseCornerResult),
+          "multi-patch curved corner succeeds with reversed seam processing order");
+    if (reverseCornerResult && reverseCornerStitched.size() == frontier.size()) {
+        Check(hasPosition(reverseCornerStitched[0], 0.15f, 1.0f, 0.10f) &&
+              hasPosition(reverseCornerStitched[0], 1.0f, 0.15f, -0.10f),
+              "reversed seam order preserves both curved corner repairs");
+    }
+
+    // Restore the original single-seam fixtures for the remaining legacy
+    // merge/error checks below.
+    synthetic.levels[1].groups[0].representation.parentMesh = coarseSeamMesh;
+    synthetic.levels[0].groups[2].representation.parentMesh = fineSeamMesh;
+    synthetic.levels[0].groups[3].representation.parentMesh = unrelatedMesh;
 
     black::MeshData frontierMesh;
     const auto mergedFrontier = MergeRecursiveSpatialLodFrontierMeshes(
@@ -332,6 +488,64 @@ int main() {
           "corrupt parent/child links are rejected");
     Check(preservedFrontier.size() == 1 && preservedFrontier[0].groupId == 88,
           "failed frontier selection preserves prior output");
+
+    // Larger procedural terrain regression: Morton chunking used to produce
+    // disconnected leaf clusters here, and some valid connected parent groups
+    // form bow-tie boundary vertices that must be preserved as exact patches.
+    const auto terrain = MakeTerrainGrid(64);
+    RecursiveSpatialLodOptions terrainOptions;
+    terrainOptions.maximumLevels = 2;
+    terrainOptions.minimumTriangles = 8;
+    terrainOptions.mergedClustering.maxTrianglesPerCluster = 16;
+    terrainOptions.spatial.maximumTrianglesPerGroup = 128;
+    terrainOptions.spatial.targetTriangleRatio = 0.5;
+    terrainOptions.spatial.parent.parentClustering.maxTrianglesPerCluster = 16;
+    terrainOptions.spatial.parent.geometricError.subdivisionDepth = 2;
+    RecursiveSpatialLodHierarchy terrainHierarchy;
+    const auto terrainBuildStart = std::chrono::steady_clock::now();
+    const auto terrainBuilt = BuildRecursiveSpatialLodHierarchy(
+        terrain, terrainHierarchy, terrainOptions);
+    const auto terrainBuildMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - terrainBuildStart).count();
+    if (!terrainBuilt) {
+        std::cerr << "TERRAIN BUILD ERROR: "
+                  << RecursiveSpatialLodErrorMessage(terrainBuilt.error)
+                  << " level=" << terrainBuilt.offendingLevel
+                  << " spatial=" << SpatialLodErrorMessage(terrainBuilt.spatialError)
+                  << " parent=" << ParentBuildErrorMessage(terrainBuilt.parentError)
+                  << " simplification=" << SimplificationErrorMessage(terrainBuilt.simplificationError)
+                  << " groupTriangles=" << terrainBuilt.failedGroupSourceTriangles
+                  << " parentTriangles=" << terrainBuilt.failedGroupParentTriangles << '\n';
+    }
+    Check(static_cast<bool>(terrainBuilt), "64x64 terrain builds a recursive spatial hierarchy");
+    std::cout << "TERRAIN_BUILD_MS " << terrainBuildMilliseconds << '\n';
+    if (terrainBuilt) {
+        const auto validationStart = std::chrono::steady_clock::now();
+        const bool terrainValid = ValidateRecursiveSpatialLodHierarchy(terrain, terrainHierarchy);
+        const auto validationMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - validationStart).count();
+        std::cout << "TERRAIN_VALIDATE_MS " << validationMilliseconds << '\n';
+        Check(terrainValid,
+              "64x64 terrain hierarchy preserves exact source ancestry");
+        Check(!terrainHierarchy.levels.empty() &&
+              terrainHierarchy.levels[0].outputTriangleCount < terrainHierarchy.baseTriangleCount,
+              "64x64 terrain produces a genuinely reduced parent level");
+        std::uint32_t identityPatches = 0;
+        std::uint32_t reducedPatches = 0;
+        for (const auto& group : terrainHierarchy.levels[0].groups) {
+            if (group.representation.simplification.outputTriangles ==
+                group.representation.simplification.inputTriangles)
+                ++identityPatches;
+            else
+                ++reducedPatches;
+        }
+        Check(reducedPatches > 0,
+              "64x64 terrain simplifies at least some parent patches");
+        std::cout << "TERRAIN " << terrainHierarchy.baseTriangleCount << " -> "
+                  << terrainHierarchy.levels[0].outputTriangleCount
+                  << " triangles; identity patches=" << identityPatches
+                  << "; reduced patches=" << reducedPatches << '\n';
+    }
 
     RecursiveSpatialLodHierarchy preserved; preserved.baseTriangleCount=42;
     auto invalid=options; invalid.maximumLevels=0;

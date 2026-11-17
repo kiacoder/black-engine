@@ -57,6 +57,7 @@ struct RecursiveSpatialLodResult {
     std::uint32_t offendingLevel = 0;
     SpatialLodError spatialError = SpatialLodError::none;
     ParentBuildError parentError = ParentBuildError::none;
+    SimplificationError simplificationError = SimplificationError::none;
     std::uint32_t failedGroupSourceTriangles = 0;
     std::uint32_t failedGroupParentTriangles = 0;
     std::uint32_t levelsBuilt = 0;

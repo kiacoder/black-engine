@@ -12,6 +12,20 @@ namespace {
 bool ValidClusteredMesh(const ClusteredMesh& mesh) noexcept {
     if (mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0 ||
         mesh.clusters.empty() || mesh.sourceTriangleIds.empty()) return false;
+    if ((!mesh.normals.empty() && mesh.normals.size()!=mesh.vertices.size()) ||
+        (!mesh.tangents.empty() && mesh.tangents.size()!=mesh.vertices.size()) ||
+        (!mesh.texcoords0.empty() && mesh.texcoords0.size()!=mesh.vertices.size()) ||
+        (!mesh.jointIndices.empty() && mesh.jointIndices.size()!=mesh.vertices.size()) ||
+        (!mesh.jointWeights.empty() && mesh.jointWeights.size()!=mesh.vertices.size()) ||
+        (mesh.jointIndices.empty()!=mesh.jointWeights.empty()) ||
+        (!mesh.triangleMaterialIds.empty() &&
+         mesh.triangleMaterialIds.size()!=mesh.sourceTriangleIds.size())) return false;
+    for (const auto& normal : mesh.normals)
+        for(float value:normal) if(!std::isfinite(value)) return false;
+    for (const auto& tangent : mesh.tangents)
+        for(float value:tangent) if(!std::isfinite(value)) return false;
+    for (const auto& uv : mesh.texcoords0)
+        for(float value:uv) if(!std::isfinite(value)) return false;
     for (const auto& vertex : mesh.vertices) {
         for (float value : vertex.position) if (!std::isfinite(value)) return false;
         for (float value : vertex.color) if (!std::isfinite(value)) return false;
@@ -48,10 +62,33 @@ bool AppendClusteredMesh(const ClusteredMesh& source, ClusteredMesh& destination
         triangleBase + source.sourceTriangleIds.size() > UINT32_MAX ||
         clusterBase + source.clusters.size() > UINT32_MAX) return false;
 
+    if(!destination.vertices.empty() &&
+       (destination.normals.empty()!=source.normals.empty() ||
+        destination.tangents.empty()!=source.tangents.empty() ||
+        destination.texcoords0.empty()!=source.texcoords0.empty() ||
+        destination.jointIndices.empty()!=source.jointIndices.empty() ||
+        destination.jointWeights.empty()!=source.jointWeights.empty() ||
+        destination.triangleMaterialIds.empty()!=source.triangleMaterialIds.empty()))
+        return false;
     destination.vertices.insert(destination.vertices.end(), source.vertices.begin(), source.vertices.end());
+    if(!source.normals.empty())
+        destination.normals.insert(destination.normals.end(),source.normals.begin(),source.normals.end());
+    if(!source.tangents.empty())
+        destination.tangents.insert(destination.tangents.end(),source.tangents.begin(),source.tangents.end());
+    if(!source.texcoords0.empty())
+        destination.texcoords0.insert(destination.texcoords0.end(),source.texcoords0.begin(),source.texcoords0.end());
+    if(!source.jointIndices.empty()) {
+        destination.jointIndices.insert(destination.jointIndices.end(),
+            source.jointIndices.begin(),source.jointIndices.end());
+        destination.jointWeights.insert(destination.jointWeights.end(),
+            source.jointWeights.begin(),source.jointWeights.end());
+    }
     destination.indices.insert(destination.indices.end(), source.indices.begin(), source.indices.end());
     destination.sourceTriangleIds.insert(destination.sourceTriangleIds.end(),
         source.sourceTriangleIds.begin(), source.sourceTriangleIds.end());
+    if(!source.triangleMaterialIds.empty())
+        destination.triangleMaterialIds.insert(destination.triangleMaterialIds.end(),
+            source.triangleMaterialIds.begin(),source.triangleMaterialIds.end());
     clusterIds.clear();
     clusterIds.reserve(source.clusters.size());
     for (std::uint32_t i = 0; i < source.clusters.size(); ++i) {
@@ -151,6 +188,7 @@ GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
             node.level = inputLevel.level;
             node.localGeometricError = representation.geometricErrorUpperBound;
             node.coarseClusterIds = std::move(mappedClusters);
+            candidate.nodeSourceGroups.emplace_back(inputLevel.level, group);
             candidate.nodes.push_back(std::move(node));
         }
     }

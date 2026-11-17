@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <iostream>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -43,7 +46,8 @@ bool ValidClusterCoverage(const ClusteredMesh& geometry, std::uint32_t triangleC
 }
 
 bool ValidMesh(const MeshData& mesh) {
-    if (mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0)
+    if (mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0 ||
+        !ValidateMeshAttributeStreams(mesh))
         return false;
     for (const auto& vertex : mesh.vertices)
         for (int i = 0; i < 3; ++i)
@@ -52,12 +56,50 @@ bool ValidMesh(const MeshData& mesh) {
     return true;
 }
 
+bool SameVertexAttributes(const MeshData& a,std::uint32_t ia,
+                          const MeshData& b,std::uint32_t ib) {
+    for(int c=0;c<3;++c)
+        if(a.vertices[ia].color[c]!=b.vertices[ib].color[c]) return false;
+    if(a.normals.empty()!=b.normals.empty() ||
+       a.tangents.empty()!=b.tangents.empty() ||
+       a.texcoords0.empty()!=b.texcoords0.empty()) return false;
+    if(!a.normals.empty() && a.normals[ia]!=b.normals[ib]) return false;
+    if(!a.tangents.empty() && a.tangents[ia]!=b.tangents[ib]) return false;
+    if(!a.texcoords0.empty() && a.texcoords0[ia]!=b.texcoords0[ib]) return false;
+    if(!a.jointIndices.empty() &&
+       (a.jointIndices[ia]!=b.jointIndices[ib] ||
+        a.jointWeights[ia]!=b.jointWeights[ib])) return false;
+    return true;
+}
+
+bool SameAttributeLayout(const MeshData& a,const MeshData& b) {
+    return a.normals.empty()==b.normals.empty() &&
+           a.tangents.empty()==b.tangents.empty() &&
+           a.texcoords0.empty()==b.texcoords0.empty() &&
+           a.jointIndices.empty()==b.jointIndices.empty() &&
+           a.jointWeights.empty()==b.jointWeights.empty() &&
+           a.triangleMaterialIds.empty()==b.triangleMaterialIds.empty();
+}
 
 bool BuildBaseGroupMesh(
     const ClusteredMesh& baseGeometry,
     const std::vector<std::uint32_t>& childClusterIds,
     MeshData& output) {
     if (childClusterIds.empty()) return false;
+    if ((!baseGeometry.normals.empty() &&
+         baseGeometry.normals.size()!=baseGeometry.vertices.size()) ||
+        (!baseGeometry.tangents.empty() &&
+         baseGeometry.tangents.size()!=baseGeometry.vertices.size()) ||
+        (!baseGeometry.texcoords0.empty() &&
+         baseGeometry.texcoords0.size()!=baseGeometry.vertices.size()) ||
+        (!baseGeometry.jointIndices.empty() &&
+         baseGeometry.jointIndices.size()!=baseGeometry.vertices.size()) ||
+        (!baseGeometry.jointWeights.empty() &&
+         baseGeometry.jointWeights.size()!=baseGeometry.vertices.size()) ||
+        (baseGeometry.jointIndices.empty()!=baseGeometry.jointWeights.empty()) ||
+        (!baseGeometry.triangleMaterialIds.empty() &&
+         baseGeometry.triangleMaterialIds.size()!=baseGeometry.sourceTriangleIds.size()))
+        return false;
     MeshData candidate;
     std::uint64_t vertexCount = 0, indexCount = 0;
     for (const auto clusterId : childClusterIds) {
@@ -80,6 +122,31 @@ bool BuildBaseGroupMesh(
         candidate.vertices.insert(candidate.vertices.end(),
             baseGeometry.vertices.begin() + cluster.vertexOffset,
             baseGeometry.vertices.begin() + cluster.vertexOffset + cluster.vertexCount);
+        if(!baseGeometry.normals.empty())
+            candidate.normals.insert(candidate.normals.end(),
+                baseGeometry.normals.begin()+cluster.vertexOffset,
+                baseGeometry.normals.begin()+cluster.vertexOffset+cluster.vertexCount);
+        if(!baseGeometry.tangents.empty())
+            candidate.tangents.insert(candidate.tangents.end(),
+                baseGeometry.tangents.begin()+cluster.vertexOffset,
+                baseGeometry.tangents.begin()+cluster.vertexOffset+cluster.vertexCount);
+        if(!baseGeometry.texcoords0.empty())
+            candidate.texcoords0.insert(candidate.texcoords0.end(),
+                baseGeometry.texcoords0.begin()+cluster.vertexOffset,
+                baseGeometry.texcoords0.begin()+cluster.vertexOffset+cluster.vertexCount);
+        if(!baseGeometry.jointIndices.empty()) {
+            candidate.jointIndices.insert(candidate.jointIndices.end(),
+                baseGeometry.jointIndices.begin()+cluster.vertexOffset,
+                baseGeometry.jointIndices.begin()+cluster.vertexOffset+cluster.vertexCount);
+            candidate.jointWeights.insert(candidate.jointWeights.end(),
+                baseGeometry.jointWeights.begin()+cluster.vertexOffset,
+                baseGeometry.jointWeights.begin()+cluster.vertexOffset+cluster.vertexCount);
+        }
+        if(!baseGeometry.triangleMaterialIds.empty())
+            candidate.triangleMaterialIds.insert(candidate.triangleMaterialIds.end(),
+                baseGeometry.triangleMaterialIds.begin()+cluster.sourceTriangleOffset,
+                baseGeometry.triangleMaterialIds.begin()+cluster.sourceTriangleOffset+
+                    cluster.triangleCount);
         for (std::uint32_t i = 0; i < cluster.indexCount; ++i) {
             const auto local = baseGeometry.indices[cluster.indexOffset + i];
             if (local >= cluster.vertexCount) return false;
@@ -131,24 +198,37 @@ bool MergeGroups(const std::vector<SpatialParentGroup>& groups, MeshData& merged
                  std::vector<std::vector<std::uint32_t>>& ancestry) {
     MeshData candidate;
     std::vector<std::vector<std::uint32_t>> candidateAncestry;
-    std::map<VertexKey, std::uint32_t> welded;
+    std::multimap<VertexKey, std::uint32_t> welded;
     for (const auto& group : groups) {
         const auto& mesh = group.representation.parentMesh;
         const auto& triangleAncestry = group.representation.parentTriangleSourceIds;
         if (!ValidMesh(mesh) || triangleAncestry.size() != mesh.indices.size() / 3)
             return false;
+        if(!candidate.vertices.empty() && !SameAttributeLayout(candidate,mesh))
+            return false;
         std::vector<std::uint32_t> remap(mesh.vertices.size());
         for (std::uint32_t i = 0; i < mesh.vertices.size(); ++i) {
             const auto key = MakeVertexKey(mesh.vertices[i]);
-            const auto found = welded.find(key);
-            if (found != welded.end()) {
-                const auto& existing = candidate.vertices[found->second];
-                for (int channel = 0; channel < 3; ++channel)
-                    if (existing.color[channel] != mesh.vertices[i].color[channel]) return false;
-                remap[i] = found->second;
+            const auto range = welded.equal_range(key);
+            auto matching = range.second;
+            for(auto it=range.first;it!=range.second;++it) {
+                if(SameVertexAttributes(candidate,it->second,mesh,i)) {
+                    matching=it;
+                    break;
+                }
+            }
+            if (matching != range.second) {
+                remap[i] = matching->second;
             } else {
                 const auto index = static_cast<std::uint32_t>(candidate.vertices.size());
                 candidate.vertices.push_back(mesh.vertices[i]);
+                if(!mesh.normals.empty()) candidate.normals.push_back(mesh.normals[i]);
+                if(!mesh.tangents.empty()) candidate.tangents.push_back(mesh.tangents[i]);
+                if(!mesh.texcoords0.empty()) candidate.texcoords0.push_back(mesh.texcoords0[i]);
+                if(!mesh.jointIndices.empty()) {
+                    candidate.jointIndices.push_back(mesh.jointIndices[i]);
+                    candidate.jointWeights.push_back(mesh.jointWeights[i]);
+                }
                 welded.emplace(key, index);
                 remap[i] = index;
             }
@@ -159,6 +239,8 @@ bool MergeGroups(const std::vector<SpatialParentGroup>& groups, MeshData& merged
             const auto c = remap[mesh.indices[triangle * 3 + 2]];
             if (a == b || b == c || c == a) return false;
             candidate.indices.insert(candidate.indices.end(), {a, b, c});
+            if(!mesh.triangleMaterialIds.empty())
+                candidate.triangleMaterialIds.push_back(mesh.triangleMaterialIds[triangle]);
             const auto& ids = triangleAncestry[triangle];
             if (ids.empty() || !std::is_sorted(ids.begin(), ids.end()) ||
                 std::adjacent_find(ids.begin(), ids.end()) != ids.end()) return false;
@@ -296,19 +378,34 @@ RecursiveSpatialLodResult BuildRecursiveSpatialLodHierarchy(
         return result;
     }
 
+    const bool profile = std::getenv("BLACK_MESH_PROFILE") != nullptr;
+    auto profileStart = std::chrono::steady_clock::now();
+    const auto reportProfile = [&](const char* stage) {
+        if (profile) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - profileStart).count();
+            std::cerr << "BLACK_MESH_PROFILE " << stage << " " << elapsed << " ms\n";
+        }
+        profileStart = std::chrono::steady_clock::now();
+    };
     RecursiveSpatialLodHierarchy candidate;
     candidate.baseTriangleCount = static_cast<std::uint32_t>(source.indices.size() / 3);
     if (!BuildBaseTriangleNeighbors(source, candidate.baseTriangleNeighbors)) {
         result.error = RecursiveSpatialLodError::invalidBaseMesh;
         return result;
     }
+    reportProfile("base_triangle_neighbors");
     MeshData currentMesh = source;
     ClusteredMesh currentGeometry;
     auto clusterOptions = options.mergedClustering;
-    if (!BuildClusters(currentMesh, currentGeometry, clusterOptions)) {
+    // Parent grouping reasons about edge-connected leaf regions. Morton
+    // chunking can place disconnected triangles in one cluster on larger
+    // meshes, which invalidates the spatial hierarchy's topology contract.
+    if (!BuildConnectedClusters(currentMesh, currentGeometry, clusterOptions)) {
         result.error = RecursiveSpatialLodError::baseClusteringFailed;
         return result;
     }
+    reportProfile("base_connected_clusters");
     candidate.baseGeometry = currentGeometry;
     std::vector<std::vector<std::uint32_t>> currentAncestry(candidate.baseTriangleCount);
     for (std::uint32_t i = 0; i < candidate.baseTriangleCount; ++i)
@@ -324,8 +421,41 @@ RecursiveSpatialLodResult BuildRecursiveSpatialLodHierarchy(
         const auto scaledBudget = static_cast<std::uint64_t>(options.spatial.maximumTrianglesPerGroup) << (levelIndex * 3);
         levelSpatialOptions.maximumTrianglesPerGroup = static_cast<std::uint32_t>(
             std::min<std::uint64_t>(256, scaledBudget));
-        const auto built = BuildSpatialParentGroups(currentMesh, currentGeometry, groups,
-                                                    levelSpatialOptions, &currentAncestry);
+
+        // Recursive parents must be unions of complete regions from the
+        // immediately finer level. MergeGroups emits parent triangles in
+        // deterministic group order, so carry that exact region identity into
+        // the next spatial grouping pass as a must-link constraint.
+        std::vector<std::uint32_t> sourceTriangleRegionIds;
+        const std::vector<std::uint32_t>* sourceTriangleRegionIdsPtr = nullptr;
+        if (levelIndex > 0) {
+            const auto& previousLevel = candidate.levels.back();
+            sourceTriangleRegionIds.reserve(inputTriangles);
+            for (std::uint32_t previousGroup = 0;
+                 previousGroup < previousLevel.groups.size(); ++previousGroup) {
+                const auto& representation =
+                    previousLevel.groups[previousGroup].representation;
+                const auto triangleCount = representation.parentMesh.indices.size() / 3;
+                if (representation.parentTriangleSourceIds.size() != triangleCount) {
+                    result.error = RecursiveSpatialLodError::ancestryInvalid;
+                    result.offendingLevel = levelIndex;
+                    return result;
+                }
+                sourceTriangleRegionIds.insert(
+                    sourceTriangleRegionIds.end(), triangleCount, previousGroup);
+            }
+            if (sourceTriangleRegionIds.size() != inputTriangles) {
+                result.error = RecursiveSpatialLodError::ancestryInvalid;
+                result.offendingLevel = levelIndex;
+                return result;
+            }
+            sourceTriangleRegionIdsPtr = &sourceTriangleRegionIds;
+        }
+
+        const auto built = BuildSpatialParentGroups(
+            currentMesh, currentGeometry, groups, levelSpatialOptions,
+            &currentAncestry, sourceTriangleRegionIdsPtr);
+        reportProfile(levelIndex == 0 ? "spatial_parent_groups_level_1" : "spatial_parent_groups_level_2");
         if (!built) {
             // Reaching the requested depth is optional. If the remaining
             // parent groups cannot produce any further reduction, retain the
@@ -337,6 +467,7 @@ RecursiveSpatialLodResult BuildRecursiveSpatialLodHierarchy(
             result.offendingLevel = levelIndex + 1;
             result.spatialError = built.error;
             result.parentError = built.parentError;
+            result.simplificationError = built.simplificationError;
             result.failedGroupSourceTriangles = built.failedGroupSourceTriangles;
             result.failedGroupParentTriangles = built.failedGroupParentTriangles;
             return result;
@@ -376,7 +507,27 @@ RecursiveSpatialLodResult BuildRecursiveSpatialLodHierarchy(
         }
         level.cumulativeGeometricErrorUpperBoundMeshUnits = accumulatedError == 0.0 ? 0.0 :
             std::nextafter(accumulatedError, std::numeric_limits<double>::infinity());
-        if (!BuildConnectedClusters(level.mergedMesh, level.mergedGeometry, clusterOptions)) {
+
+        // Preserve the just-built spatial regions during re-clustering. A
+        // connected cluster may span a welded seam geometrically, but allowing
+        // that would couple two prior regions and can make the next recursive
+        // parent impossible to represent as a nested union.
+        std::vector<std::uint32_t> mergedTriangleRegionIds;
+        mergedTriangleRegionIds.reserve(level.outputTriangleCount);
+        for (std::uint32_t groupIndex = 0; groupIndex < level.groups.size(); ++groupIndex) {
+            const auto triangleCount =
+                level.groups[groupIndex].representation.parentMesh.indices.size() / 3;
+            mergedTriangleRegionIds.insert(
+                mergedTriangleRegionIds.end(), triangleCount, groupIndex);
+        }
+        if (mergedTriangleRegionIds.size() != level.outputTriangleCount) {
+            result.error = RecursiveSpatialLodError::ancestryInvalid;
+            result.offendingLevel = levelIndex + 1;
+            return result;
+        }
+        if (!BuildConnectedClusters(
+                level.mergedMesh, level.mergedGeometry, clusterOptions,
+                &mergedTriangleRegionIds)) {
             result.error = RecursiveSpatialLodError::mergeFailed;
             result.offendingLevel = levelIndex + 1;
             return result;
@@ -961,10 +1112,30 @@ RecursiveSpatialLodFrontierMeshResult MergeRecursiveSpatialLodFrontierMeshes(
     candidate.indices.reserve(static_cast<std::size_t>(totalIndices));
     for (std::uint32_t meshIndex = 0; meshIndex < stitchedMeshes.size(); ++meshIndex) {
         const auto& mesh = stitchedMeshes[meshIndex];
+        if(!candidate.vertices.empty() && !SameAttributeLayout(candidate,mesh)) {
+            result.error = RecursiveSpatialLodFrontierMeshError::invalidFrontier;
+            result.offendingMesh = meshIndex;
+            return result;
+        }
         const auto vertexOffset = static_cast<std::uint32_t>(candidate.vertices.size());
         candidate.vertices.insert(candidate.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+        if(!mesh.normals.empty())
+            candidate.normals.insert(candidate.normals.end(),mesh.normals.begin(),mesh.normals.end());
+        if(!mesh.tangents.empty())
+            candidate.tangents.insert(candidate.tangents.end(),mesh.tangents.begin(),mesh.tangents.end());
+        if(!mesh.texcoords0.empty())
+            candidate.texcoords0.insert(candidate.texcoords0.end(),mesh.texcoords0.begin(),mesh.texcoords0.end());
+        if(!mesh.jointIndices.empty()) {
+            candidate.jointIndices.insert(candidate.jointIndices.end(),
+                mesh.jointIndices.begin(),mesh.jointIndices.end());
+            candidate.jointWeights.insert(candidate.jointWeights.end(),
+                mesh.jointWeights.begin(),mesh.jointWeights.end());
+        }
         for (const auto index : mesh.indices)
             candidate.indices.push_back(vertexOffset + index);
+        if(!mesh.triangleMaterialIds.empty())
+            candidate.triangleMaterialIds.insert(candidate.triangleMaterialIds.end(),
+                mesh.triangleMaterialIds.begin(),mesh.triangleMaterialIds.end());
     }
     result.vertexCount = static_cast<std::uint32_t>(candidate.vertices.size());
     result.triangleCount = static_cast<std::uint32_t>(candidate.indices.size() / 3);

@@ -6,8 +6,10 @@
 
 namespace black::mesh {
 
-// First-party CPU QEM simplification prototype. This operates on the current
-// position + color vertex format only. It is not yet a production LOD builder:
+// First-party CPU QEM simplification prototype. Position+color remain the
+// renderer ABI; optional normal/tangent/UV sidecars are interpolated during
+// endpoint collapses and per-triangle material IDs follow surviving faces.
+// This is not yet a production LOD builder:
 // quadric cost and maximum collapsed-edge length are diagnostics, NOT a
 // conservative Hausdorff/geometric-error bound suitable for GPU LOD selection.
 struct SimplificationOptions {
@@ -27,6 +29,7 @@ enum class SimplificationError : std::uint8_t {
     incompleteTriangleList,
     indexOutOfRange,
     nonFiniteVertex,
+    invalidAttributeData,
     degenerateTriangle,
     nonManifoldInput,
     numericFailure,
@@ -38,6 +41,7 @@ struct SimplificationStats {
     std::uint32_t collapsedVertices = 0;
     std::uint32_t protectedBoundaryVertices = 0;
     std::uint32_t rejectedFlipCandidates = 0;
+    std::uint32_t rejectedMaterialBoundaryCandidates = 0;
     double maximumAcceptedQuadricCost = 0.0;
     double maximumCollapsedEdgeLength = 0.0;
     bool targetReached = false;

@@ -1,11 +1,13 @@
 # Black-Mesh Continuous LOD and GPU LOD Atlas — Engineering Record
 
-**Research/implementation snapshot:** 2026-11-16
-**Scope:** recursive spatial parent representations, projected-error selection, neighbor balancing, seam handling, renderer-owned CPU LOD runtime, and persistent multi-resolution GPU LOD atlas preparation. This record distinguishes the CPU reference/runtime from the still-pending GPU-resident multi-resolution traversal.
+> **Implementation update (2026-11-17):** GPU multi-resolution atlas selection/traversal is integrated with the renderer and existing D3D12/Vulkan GPU culling/count-buffer indirect path. The CPU LOD runtime remains the oracle/fallback. Local-space atlas geometry, transform-only bounds updates, multi-view refinement and immutable same-mesh sharing are implemented. The 7,938-triangle terrain hierarchy fixture was optimized from a fresh 6,459 ms profiled Debug baseline to roughly 3 seconds while preserving tested output; current truth and exact evidence live in docs/CURRENT_STATUS.md.
+
+**Research/implementation snapshot:** 2026-11-17
+**Scope:** recursive spatial parent representations, projected-error selection, neighbor balancing, seam handling, renderer-owned CPU LOD runtime, persistent multi-resolution GPU LOD atlas construction, and the integrated GPU selection/traversal path.
 
 ## Objective
 
-A virtualized geometry renderer cannot select independent simplified meshes per spatial region without risking cracks, T-junctions and unstable transitions. Black-Mesh needs nested representations with source-triangle ancestry, conservative geometric error, view-dependent selection, neighbor constraints, robust transitions and eventually GPU-resident traversal. The CPU implementation remains the correctness oracle for the next GPU stage.
+A virtualized geometry renderer cannot select independent simplified meshes per spatial region without risking cracks, T-junctions and unstable transitions. Black-Mesh needs nested representations with source-triangle ancestry, conservative geometric error, view-dependent selection, neighbor constraints and robust transitions. The current GPU traversal is integrated in the renderer; the CPU implementation remains the correctness oracle/fallback for selection and transition policy.
 
 ## Current CPU LOD pipeline
 
@@ -46,9 +48,9 @@ Validation covers cluster geometry, exact group/base-cluster and source-triangle
 
 The synthetic grid fixture reports 9 nodes, 1 root, 16 base clusters, 22 parent clusters (38 total) and 8 links in both Debug and Release.
 
-**Integration boundary:** this is currently a CPU-side atlas builder and validator. It is not uploaded/resident, not traversed by a GPU LOD selection shader, and not yet consumed by the renderer. The next task is to define its GPU layout and integrate it with the compacted visibility/indirect submission path, retaining the CPU runtime as oracle/fallback.
+**Implementation update (2026-11-17):** the renderer packs atlas records for GPU use, performs GPU coarse/fine selection/traversal, compacts selected clusters, and feeds the existing D3D12/Vulkan visibility/count-buffer indirect path. The CPU runtime remains the oracle/fallback. Local-space atlas geometry and transform-only bounds updates avoid rebuilding immutable geometry when an entity transform changes. See docs/CURRENT_STATUS.md for current evidence and docs/WORKTREE_CHECKPOINT.md for snapshot rules.
 
-## GPU visibility path now available for integration
+## GPU visibility path used by GPU LOD traversal
 
 The separate formal Spike C renderer path has advanced:
 - D3D12/Vulkan hierarchy traversal compacts only visible nodes into per-depth frontiers; rejected parents do not enqueue descendants.
@@ -65,13 +67,13 @@ Focused 100-node/296-cluster renderer fixture: 58 nodes visited, 27 visible node
 - Synthetic three-level balancing forces an LOD3 neighbor to LOD2, yields a balanced frontier, reports a mixed-level seam, and reduces T-junction count from 1 to 0.
 - Malformed ownership, non-nested links, invalid seam references and failed operations are rejected transactionally.
 - GPU atlas builder Debug/Release: 9 nodes, 1 root, 16 base clusters, 22 parent clusters, 8 links; all dedicated checks pass.
-- Full Debug and Release solution builds pass. Each full CTest run registers 39 tests: 38 enabled passed, zero failed, one Intel Vulkan-iGPU test remains disabled.
+- Full Debug and Release solution builds pass. Each full CTest run reports 40 enabled tests passed, zero failed, and one Intel Vulkan-iGPU test disabled. See docs/CURRENT_STATUS.md for the current logs and exact snapshot.
 - D3D12/Vulkan renderer integration tests exercise compacted-frontier culling, count-buffer indirect drawing and camera-driven renderer-owned LOD.
 
 ## Limits — do not overclaim
 
-- GPU LOD atlas construction is not GPU upload, residency or GPU traversal. Renderer still selects CPU geometry and builds/uses the existing GPU culling hierarchy for that selected mesh.
-- Selection/hysteresis and mixed-LOD balancing are CPU-side. Do not claim GPU-resident multi-resolution selection.
+- GPU LOD selection/traversal is integrated in the renderer on D3D12/Vulkan, but adversarial production-scale capacity, lifetime, device-loss and multi-view coverage remains open.
+- CPU selection/hysteresis and 2:1 mixed-LOD balancing remain the reference/oracle path; do not imply all transition policy is GPU-resident.
 - Seam handling currently covers straight/collinear shared boundaries and the current position+color vertex model. Curved/non-planar boundaries, multi-patch corners, normals, tangents, UVs, material seams, skinning, deformation and GPU-safe morphing remain open.
 - Base ingestion still uses Morton clustering. Do not switch to connected base clustering until skinny/tail-cluster quality and simplification are robust.
 - No production asset, ≥10M-triangle scalability, streaming, virtualized page residency, visibility-buffer rasterization/material resolve, HZB, VRAM saving or Nanite parity has been demonstrated.
@@ -79,14 +81,13 @@ Focused 100-node/296-cluster renderer fixture: 58 nodes visited, 27 visible node
 
 ## Next engineering gates
 
-1. Define and statically validate the GPU LOD atlas record layout and shader contract.
-2. Upload/cache the atlas once per source-mesh lifetime with explicit invalidation, fence-safe retirement and device-loss behavior.
-3. Implement GPU projected-error traversal and coarse-vs-fine selection, with conservative bounds/error and explicit multi-view policy.
-4. Compact selected render clusters and feed the existing visible-frontier/count-buffer indirect path without steady-state CPU mesh merge/upload.
-5. Compare selected coverage against the CPU runtime oracle; validate overflow, zero-work, all-coarse, all-fine, mixed-depth and adversarial hierarchy cases.
-6. Verify D3D12 and Vulkan with camera motion, scene mutation, repeated frames, recovery and presented pixels; measure upload, traversal, selected clusters, GPU time and resident memory.
-7. Extend seam and attribute support, improve base cluster tails, then build the production import/payload, HZB, visibility/material and streaming systems.
-8. Meet the vision's ≥10M-triangle no-manual-LOD demo gate before claiming Nanite-equivalent capability.
+1. Profile and optimize recursive spatial hierarchy build time. The 7,938-triangle terrain fixture currently takes 24.444 s to build and 46 ms to validate; see docs/NEXT.md.
+2. Add adversarial GPU traversal tests for empty/deep/all-coarse/all-fine/mixed-depth frontiers, counter overflow, selected-cluster capacity, synchronization, transforms and multi-view policy.
+3. Add shared atlas caching, memory accounting, device-loss recovery and fence-safe retirement.
+4. Extend seam and attribute support to curved/non-planar/multi-patch boundaries and production vertex/material data.
+5. Build the production import/payload, HZB, visibility/material and streaming systems.
+6. Meet the vision's ≥10M-triangle no-manual-LOD demo gate.
+7. Compare fairly with Unreal Nanite and claim advantages only when repeatable quality/performance/memory evidence supports them.
 
 ## Related records
 

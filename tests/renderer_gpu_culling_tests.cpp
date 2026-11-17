@@ -138,7 +138,11 @@ int main() {
     check(static_cast<bool>(sceneEntity), "clustered stress scene added");
 
     const std::string originalGpuOverride = EnvironmentVariable("BLACK_ENGINE_GPU_CULLING");
+    const std::string originalLodValidation = EnvironmentVariable("BLACK_ENGINE_VALIDATE_GPU_LOD");
     _putenv_s("BLACK_ENGINE_GPU_CULLING", "");
+    // The runtime-LOD section checks near/far/round-trip selection counts.
+    // Enable the CPU oracle for each camera change in this test only.
+    _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", "1");
     black::Renderer renderer;
     renderer.SetVsync(false);
     const std::string backend = EnvironmentVariable("BLACK_ENGINE_BACKEND");
@@ -415,6 +419,7 @@ int main() {
     check(runtimeLodDiagnostics.gpuCullingOracleValidated,
           "scaled renderer-owned LOD continues to pass GPU/CPU culling oracle");
     _putenv_s("BLACK_ENGINE_GPU_CULLING", originalGpuOverride.c_str());
+    _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", originalLodValidation.c_str());
     if (failures == 0) {
         std::cout << "GPU culling verified: " << firstVisible << "/" << clusterCount
                   << " clusters visible; indirect draw count=" << diagnostics.gpuIndirectDrawCalls

@@ -1,0 +1,53 @@
+﻿# Black Engine / Black-Mesh — publishing checklist
+
+**Status:** private development. This file prepares a future public launch; it is not authorization to make the repository or GitHub Pages public.
+
+## Before any public release
+
+- Re-run full Debug and Release builds/tests from a clean checkout.
+- Re-run direct D3D12 and Vulkan Black-Mesh atlas acceptance tests.
+- Run `git diff --check` and confirm the worktree is clean.
+- Re-scan the repository for credentials, private keys, tokens, machine-only files and private datasets.
+- Decide and add the public software license. No open-source license is selected today.
+- Replace any machine-specific or internal-only documentation that should not be public.
+- Verify every performance claim against raw evidence and current hardware/build provenance.
+- Capture reproducible 10M+ static-mesh acceptance scenes before making scale claims.
+- Perform equivalent-quality Unreal Nanite comparisons before making parity/superiority claims.
+- Review screenshots, videos and third-party assets for redistribution rights.
+- Decide whether research/archive material should ship publicly or remain private.
+
+## Repository presentation
+
+Suggested repository description:
+
+> C++23 real-time engine and Black-Mesh GPU-driven virtualized geometry research for dense static meshes, with D3D12/Vulkan traversal, LOD, culling and indirect rendering.
+
+Suggested GitHub topics:
+
+`cpp23`, `game-engine`, `rendering`, `real-time-rendering`, `virtualized-geometry`, `gpu-driven`, `level-of-detail`, `mesh-simplification`, `direct3d12`, `vulkan`
+
+Suggested public short name: **Black Engine**
+Featured subsystem: **Black-Mesh**
+
+## GitHub Pages
+
+A Pages-ready landing page exists at [index.md](index.md). Do **not** enable GitHub Pages while the repository is intended to remain private/secret.
+
+On public-launch day:
+
+1. Confirm the repository visibility decision.
+2. Set the final canonical project URL in `docs/_config.yml`.
+3. Add final Open Graph/social preview artwork.
+4. Enable Pages from the `/docs` directory only after reviewing everything under `docs/`.
+5. Verify title, description, canonical URL, social preview and mobile rendering.
+6. Submit the final public URL to search engines only after launch.
+
+## SEO / discoverability principles
+
+Use accurate technical phrases naturally: **C++23 game engine**, **virtualized geometry**, **GPU-driven rendering**, **mesh LOD**, **mesh simplification**, **D3D12**, **Vulkan**, **indirect rendering**, **real-time rendering**.
+
+Do not SEO-spam competitor names. Use “Unreal Nanite” only for factual comparison context and only when equivalent-workload evidence exists.
+
+## Deferred scope
+
+Black-Mesh 1.0 is static-mesh focused. Foliage/trees, alpha-tested thin geometry, wind/deformation and vegetation-specific LOD/visibility policies are explicitly deferred to a later phase.

@@ -45,6 +45,21 @@ float EdgeLength(const MeshVertex& a, const MeshVertex& b) noexcept {
     return std::sqrt(DistanceSquared(a.position, b.position));
 }
 
+void AppendVertexAttributes(const MeshData& source, std::uint32_t sourceIndex,
+                            ClusteredMesh& output) {
+    if (!source.normals.empty()) output.normals.push_back(source.normals[sourceIndex]);
+    if (!source.tangents.empty()) output.tangents.push_back(source.tangents[sourceIndex]);
+    if (!source.texcoords0.empty()) output.texcoords0.push_back(source.texcoords0[sourceIndex]);
+    if (!source.jointIndices.empty()) output.jointIndices.push_back(source.jointIndices[sourceIndex]);
+    if (!source.jointWeights.empty()) output.jointWeights.push_back(source.jointWeights[sourceIndex]);
+}
+
+void AppendTriangleAttributes(const MeshData& source, std::uint32_t sourceTriangle,
+                              ClusteredMesh& output) {
+    if (!source.triangleMaterialIds.empty())
+        output.triangleMaterialIds.push_back(source.triangleMaterialIds[sourceTriangle]);
+}
+
 } // namespace
 
 ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
@@ -56,6 +71,8 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
         return {ClusterBuildError::emptyMesh, 0};
     if (source.indices.size() % 3 != 0)
         return {ClusterBuildError::incompleteTriangleList, 0};
+    if (!ValidateMeshAttributeStreams(source))
+        return {ClusterBuildError::invalidAttributeData, 0};
     if (source.vertices.size() > UINT32_MAX)
         return {ClusterBuildError::tooManyVertices, 0};
     if (source.indices.size() > UINT32_MAX)
@@ -129,6 +146,7 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
         for (std::size_t n=0; n<count; ++n) {
             const std::uint32_t tri = order[first+n].triangle;
             output.sourceTriangleIds.push_back(tri);
+            AppendTriangleAttributes(source, tri, output);
             for (int corner=0; corner<3; ++corner) {
                 const std::uint32_t globalIndex = source.indices[tri*3 + corner];
                 auto it = remap.find(globalIndex);
@@ -139,6 +157,7 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
                     remap.emplace(globalIndex, localIndex);
                     const MeshVertex& vertex = source.vertices[globalIndex];
                     output.vertices.push_back(vertex);
+                    AppendVertexAttributes(source, globalIndex, output);
                     for (int axis=0; axis<3; ++axis) {
                         cluster.bounds.min[axis] = (std::min)(cluster.bounds.min[axis], vertex.position[axis]);
                         cluster.bounds.max[axis] = (std::max)(cluster.bounds.max[axis], vertex.position[axis]);
@@ -169,14 +188,18 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
 }
 
 
-ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh& output,
-                                          const ClusterBuildOptions& options) {
+ClusterBuildResult BuildConnectedClusters(
+    const MeshData& source, ClusteredMesh& output,
+    const ClusterBuildOptions& options,
+    const std::vector<std::uint32_t>* triangleRegionIds) {
     if (options.maxTrianglesPerCluster == 0 || options.maxTrianglesPerCluster > 126)
         return {ClusterBuildError::invalidOptions, 0};
     if (source.vertices.empty() || source.indices.empty())
         return {ClusterBuildError::emptyMesh, 0};
     if (source.indices.size() % 3 != 0)
         return {ClusterBuildError::incompleteTriangleList, 0};
+    if (!ValidateMeshAttributeStreams(source))
+        return {ClusterBuildError::invalidAttributeData, 0};
     if (source.vertices.size() > UINT32_MAX)
         return {ClusterBuildError::tooManyVertices, 0};
     if (source.indices.size() > UINT32_MAX)
@@ -187,6 +210,8 @@ ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh&
                 return {ClusterBuildError::nonFinitePosition, vertex};
 
     const auto triangleCount = static_cast<std::uint32_t>(source.indices.size() / 3);
+    if (triangleRegionIds && triangleRegionIds->size() != triangleCount)
+        return {ClusterBuildError::invalidOptions, 0};
     using EdgeKey = std::uint64_t;
     const auto edgeKey = [](std::uint32_t a, std::uint32_t b) {
         if (a > b) std::swap(a, b);
@@ -209,6 +234,9 @@ ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh&
         if (uses.size() > 2)
             return {ClusterBuildError::nonManifoldEdge, static_cast<std::uint32_t>(edge)};
         if (uses.size() == 2) {
+            if (triangleRegionIds &&
+                (*triangleRegionIds)[uses[0]] != (*triangleRegionIds)[uses[1]])
+                continue;
             adjacency[uses[0]].push_back(uses[1]);
             adjacency[uses[1]].push_back(uses[0]);
         }
@@ -255,6 +283,33 @@ ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh&
         neighbors.erase(std::unique(neighbors.begin(), neighbors.end()), neighbors.end());
     }
 
+    // Precompute edge-connected component sizes under the same region-aware
+    // adjacency used for cluster growth. Greedy cap-sized groups can leave a
+    // pathological tiny tail (e.g. 35 triangles at cap 16 -> 16/16/3).
+    // Keeping a remaining count per component lets each group target the
+    // balanced average of the clusters still required by the hard cap.
+    std::vector<std::uint32_t> componentId(triangleCount, UINT32_MAX);
+    std::vector<std::uint32_t> componentRemaining;
+    for (std::uint32_t triangle = 0; triangle < triangleCount; ++triangle) {
+        if (componentId[triangle] != UINT32_MAX) continue;
+        const auto id = static_cast<std::uint32_t>(componentRemaining.size());
+        std::vector<std::uint32_t> pending{triangle};
+        componentId[triangle] = id;
+        std::uint32_t size = 0;
+        while (!pending.empty()) {
+            const auto current = pending.back();
+            pending.pop_back();
+            ++size;
+            for (const auto neighbor : adjacency[current]) {
+                if (componentId[neighbor] == UINT32_MAX) {
+                    componentId[neighbor] = id;
+                    pending.push_back(neighbor);
+                }
+            }
+        }
+        componentRemaining.push_back(size);
+    }
+
     std::vector<std::vector<std::uint32_t>> groups;
     std::vector<bool> assigned(triangleCount, false);
     std::vector<std::uint32_t> queuedGeneration(triangleCount, UINT32_MAX);
@@ -262,11 +317,28 @@ ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh&
         const auto seed = seedKey.triangle;
         if (assigned[seed]) continue;
         const auto generation = static_cast<std::uint32_t>(groups.size());
+        const auto component = componentId[seed];
+        const auto remaining = componentRemaining[component];
+        const auto clustersNeeded =
+            (remaining + options.maxTrianglesPerCluster - 1u) /
+            options.maxTrianglesPerCluster;
+        // Preserve the established greedy partition through the body of a
+        // large component. Only the final three-or-fewer cap-sized groups are
+        // balanced; that targets tiny-tail pathology without globally
+        // perturbing spatial cluster boundaries and parent simplification.
+        const auto balanceWindow =
+            static_cast<std::uint64_t>(options.maxTrianglesPerCluster) * 3u;
+        const auto targetTriangles = static_cast<std::uint32_t>(
+            static_cast<std::uint64_t>(remaining) <= balanceWindow
+                ? (static_cast<std::uint64_t>(remaining) + clustersNeeded - 1u) /
+                      clustersNeeded
+                : options.maxTrianglesPerCluster);
+
         std::queue<std::uint32_t> pending;
         std::vector<std::uint32_t> group;
         pending.push(seed);
         queuedGeneration[seed] = generation;
-        while (!pending.empty() && group.size() < options.maxTrianglesPerCluster) {
+        while (!pending.empty() && group.size() < targetTriangles) {
             const auto triangle = pending.front();
             pending.pop();
             if (assigned[triangle]) continue;
@@ -279,6 +351,7 @@ ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh&
                 }
             }
         }
+        componentRemaining[component] -= static_cast<std::uint32_t>(group.size());
         std::sort(group.begin(), group.end());
         groups.push_back(std::move(group));
     }
@@ -303,6 +376,7 @@ ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh&
         remap.reserve(group.size() * 3);
         for (const auto triangle : group) {
             candidate.sourceTriangleIds.push_back(triangle);
+            AppendTriangleAttributes(source, triangle, candidate);
             const auto base = static_cast<std::size_t>(triangle) * 3;
             for (int corner = 0; corner < 3; ++corner) {
                 const auto globalIndex = source.indices[base + corner];
@@ -315,6 +389,7 @@ ClusterBuildResult BuildConnectedClusters(const MeshData& source, ClusteredMesh&
                     remap.emplace(globalIndex, localIndex);
                     const auto& vertex = source.vertices[globalIndex];
                     candidate.vertices.push_back(vertex);
+                    AppendVertexAttributes(source, globalIndex, candidate);
                     for (int axis = 0; axis < 3; ++axis) {
                         cluster.bounds.min[axis] = (std::min)(cluster.bounds.min[axis], vertex.position[axis]);
                         cluster.bounds.max[axis] = (std::max)(cluster.bounds.max[axis], vertex.position[axis]);
@@ -353,6 +428,7 @@ const char* ClusterBuildErrorMessage(ClusterBuildError error) noexcept {
     case ClusterBuildError::incompleteTriangleList: return "Index count must be divisible by three";
     case ClusterBuildError::indexOutOfRange: return "Triangle references a vertex outside the source mesh";
     case ClusterBuildError::nonFinitePosition: return "Vertex position contains NaN or infinity";
+    case ClusterBuildError::invalidAttributeData: return "Optional mesh attribute streams are misaligned or non-finite";
     case ClusterBuildError::tooManyVertices: return "Mesh exceeds the 32-bit vertex/offset limit";
     case ClusterBuildError::tooManyIndices: return "Mesh exceeds the 32-bit index/offset limit";
     case ClusterBuildError::nonManifoldEdge: return "Source mesh contains an edge shared by more than two triangles";

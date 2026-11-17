@@ -1,5 +1,6 @@
 #include "black_math.h"
 #include "camera.h"
+#include "env.h"
 #include "mesh.h"
 #include "process_diagnostics.h"
 #include "renderer.h"
@@ -355,7 +356,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // other migrated backends.
     black::rhi::Api backend = black::rhi::Api::Direct3D;
     black::rhi::ApiVersion d3dGeneration{12, 0};
-    if (const wchar_t* requested = _wgetenv(L"BLACK_ENGINE_BACKEND")) {
+    const std::wstring backendEnv = black::EnvWide(L"BLACK_ENGINE_BACKEND");
+    if (!backendEnv.empty()) {
+        const wchar_t* requested = backendEnv.c_str();
         if (_wcsicmp(requested, L"vulkan") == 0) backend = black::rhi::Api::Vulkan;
         if (_wcsicmp(requested, L"opengl") == 0) backend = black::rhi::Api::OpenGL;
         // Direct3D generation selection (v1.5): the fallback and ancient tiers
@@ -367,12 +370,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     renderer.SetDirect3DGeneration(d3dGeneration);
     // GPU selection (v1.4): BLACK_ENGINE_GPU=igpu runs the potato tier on
     // purpose — the title bar's adapter name shows which GPU actually ran.
-    if (const wchar_t* gpu = _wgetenv(L"BLACK_ENGINE_GPU")) {
-        const int narrow = WideCharToMultiByte(CP_UTF8, 0, gpu, -1, nullptr, 0, nullptr, nullptr);
+    const std::wstring gpu = black::EnvWide(L"BLACK_ENGINE_GPU");
+    if (!gpu.empty()) {
+        const int narrow = WideCharToMultiByte(CP_UTF8, 0, gpu.c_str(), -1, nullptr, 0, nullptr, nullptr);
         if (narrow > 0) {
             std::string gpuHint;
             gpuHint.resize(static_cast<size_t>(narrow - 1));
-            WideCharToMultiByte(CP_UTF8, 0, gpu, -1, gpuHint.data(), narrow, nullptr, nullptr);
+            WideCharToMultiByte(CP_UTF8, 0, gpu.c_str(), -1, gpuHint.data(), narrow, nullptr, nullptr);
             renderer.SetGpuHint(gpuHint.c_str());
         }
     }

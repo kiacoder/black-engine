@@ -1,7 +1,10 @@
 #include "black_mesh_spatial_lod.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <queue>
@@ -37,7 +40,18 @@ bool ValidSource(const MeshData& source) {
     return true;
 }
 
-bool HasBoundaryEdge(const MeshData& mesh, const MeshVertex& a, const MeshVertex& b) {
+struct BoundaryEdge {
+    MeshVertex a;
+    MeshVertex b;
+};
+
+bool SamePosition(const MeshVertex& a, const MeshVertex& b) {
+    return a.position[0] == b.position[0] &&
+           a.position[1] == b.position[1] &&
+           a.position[2] == b.position[2];
+}
+
+std::vector<BoundaryEdge> BuildBoundaryEdges(const MeshData& mesh) {
     std::map<EdgeKey, std::uint32_t> counts;
     for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
         const auto x = mesh.indices[i], y = mesh.indices[i + 1], z = mesh.indices[i + 2];
@@ -45,17 +59,23 @@ bool HasBoundaryEdge(const MeshData& mesh, const MeshVertex& a, const MeshVertex
         ++counts[MakeEdge(y, z)];
         ++counts[MakeEdge(z, x)];
     }
+
+    std::vector<BoundaryEdge> edges;
+    edges.reserve(counts.size());
     for (const auto& [edge, count] : counts) {
         if (count != 1) continue;
         const auto ia = static_cast<std::uint32_t>(edge >> 32);
         const auto ib = static_cast<std::uint32_t>(edge);
-        const auto same = [](const MeshVertex& x, const MeshVertex& y) {
-            return x.position[0] == y.position[0] &&
-                   x.position[1] == y.position[1] &&
-                   x.position[2] == y.position[2];
-        };
-        if ((same(mesh.vertices[ia], a) && same(mesh.vertices[ib], b)) ||
-            (same(mesh.vertices[ia], b) && same(mesh.vertices[ib], a)))
+        edges.push_back({mesh.vertices[ia], mesh.vertices[ib]});
+    }
+    return edges;
+}
+
+bool HasBoundaryEdge(const std::vector<BoundaryEdge>& edges,
+                     const MeshVertex& a, const MeshVertex& b) {
+    for (const auto& edge : edges) {
+        if ((SamePosition(edge.a, a) && SamePosition(edge.b, b)) ||
+            (SamePosition(edge.a, b) && SamePosition(edge.b, a)))
             return true;
     }
     return false;
@@ -65,7 +85,8 @@ bool HasBoundaryEdge(const MeshData& mesh, const MeshVertex& a, const MeshVertex
 SpatialLodResult BuildSpatialParentGroups(
     const MeshData& source, const ClusteredMesh& leaves,
     std::vector<SpatialParentGroup>& output, const SpatialLodOptions& options,
-    const std::vector<std::vector<std::uint32_t>>* sourceTriangleAncestry) {
+    const std::vector<std::vector<std::uint32_t>>* sourceTriangleAncestry,
+    const std::vector<std::uint32_t>* sourceTriangleRegionIds) {
     SpatialLodResult result;
     if (options.maximumTrianglesPerGroup == 0 ||
         options.maximumTrianglesPerGroup > 256 ||
@@ -82,6 +103,16 @@ SpatialLodResult BuildSpatialParentGroups(
         result.error = SpatialLodError::invalidSource;
         return result;
     }
+    const bool profile = std::getenv("BLACK_MESH_PROFILE") != nullptr;
+    auto profileStart = std::chrono::steady_clock::now();
+    const auto reportProfile = [&](const char* stage) {
+        if (profile) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - profileStart).count();
+            std::cerr << "BLACK_MESH_PROFILE spatial_" << stage << " " << elapsed << " ms\n";
+        }
+        profileStart = std::chrono::steady_clock::now();
+    };
     const auto triangleTotal = static_cast<std::uint32_t>(source.indices.size() / 3);
     std::vector<std::uint32_t> triangleOwner(triangleTotal, std::numeric_limits<std::uint32_t>::max());
     std::vector<std::uint32_t> weights(leaves.clusters.size(), 0);
@@ -129,6 +160,7 @@ SpatialLodResult BuildSpatialParentGroups(
         result.error = SpatialLodError::incompleteClusterCoverage;
         return result;
     }
+    reportProfile("edge_uses");
 
     std::vector<std::set<std::uint32_t>> adjacency(leaves.clusters.size());
     std::vector<std::uint32_t> triangleParent(triangleTotal);
@@ -177,36 +209,152 @@ SpatialLodResult BuildSpatialParentGroups(
             return result;
         }
     }
+    reportProfile("adjacency_connectivity");
 
-    std::vector<std::uint32_t> clusterGroup(weights.size(), std::numeric_limits<std::uint32_t>::max());
+    const auto invalidGroup = std::numeric_limits<std::uint32_t>::max();
+    std::vector<std::uint32_t> clusterGroup(weights.size(), invalidGroup);
     std::vector<std::vector<std::uint32_t>> groups;
-    for (std::uint32_t seed = 0; seed < weights.size(); ++seed) {
-        if (clusterGroup[seed] != std::numeric_limits<std::uint32_t>::max()) continue;
-        const auto groupId = static_cast<std::uint32_t>(groups.size());
-        std::vector<std::uint32_t> group;
-        std::queue<std::uint32_t> pending;
-        std::uint32_t triangles = 0;
-        pending.push(seed);
-        queuedGeneration[seed] = groupId;
-        while (!pending.empty()) {
-            const auto current = pending.front();
-            pending.pop();
-            if (clusterGroup[current] != std::numeric_limits<std::uint32_t>::max()) continue;
-            if (weights[current] > options.maximumTrianglesPerGroup - triangles) continue;
-            clusterGroup[current] = groupId;
-            group.push_back(current);
-            triangles += weights[current];
-            for (const auto neighbor : adjacency[current]) {
-                if (clusterGroup[neighbor] == std::numeric_limits<std::uint32_t>::max() &&
-                    queuedGeneration[neighbor] != groupId) {
-                    pending.push(neighbor);
-                    queuedGeneration[neighbor] = groupId;
+
+    if (!sourceTriangleRegionIds) {
+        // First-level behavior remains unchanged: grow deterministic connected
+        // groups directly from lossless clusters.
+        for (std::uint32_t seed = 0; seed < weights.size(); ++seed) {
+            if (clusterGroup[seed] != invalidGroup) continue;
+            const auto groupId = static_cast<std::uint32_t>(groups.size());
+            std::vector<std::uint32_t> group;
+            std::queue<std::uint32_t> pending;
+            std::uint32_t triangles = 0;
+            pending.push(seed);
+            queuedGeneration[seed] = groupId;
+            while (!pending.empty()) {
+                const auto current = pending.front();
+                pending.pop();
+                if (clusterGroup[current] != invalidGroup) continue;
+                if (weights[current] > options.maximumTrianglesPerGroup - triangles) continue;
+                clusterGroup[current] = groupId;
+                group.push_back(current);
+                triangles += weights[current];
+                for (const auto neighbor : adjacency[current]) {
+                    if (clusterGroup[neighbor] == invalidGroup &&
+                        queuedGeneration[neighbor] != groupId) {
+                        pending.push(neighbor);
+                        queuedGeneration[neighbor] = groupId;
+                    }
                 }
             }
+            std::sort(group.begin(), group.end());
+            groups.push_back(std::move(group));
         }
-        std::sort(group.begin(), group.end());
-        groups.push_back(std::move(group));
+    } else {
+        // Recursive levels must be nested: a region selected at the previous
+        // LOD level may be merged with neighboring regions, but it must never
+        // be split across multiple new parents. Union every leaf cluster that
+        // owns triangles from the same prior region before capacity packing.
+        if (sourceTriangleRegionIds->size() != triangleTotal) {
+            result.error = SpatialLodError::invalidClusterData;
+            return result;
+        }
+
+        std::vector<std::uint32_t> mustLinkParent(weights.size());
+        for (std::uint32_t i = 0; i < mustLinkParent.size(); ++i)
+            mustLinkParent[i] = i;
+        const auto findMustLinkRoot = [&mustLinkParent](std::uint32_t value) {
+            while (mustLinkParent[value] != value) {
+                mustLinkParent[value] = mustLinkParent[mustLinkParent[value]];
+                value = mustLinkParent[value];
+            }
+            return value;
+        };
+        const auto uniteMustLink = [&](std::uint32_t a, std::uint32_t b) {
+            a = findMustLinkRoot(a);
+            b = findMustLinkRoot(b);
+            if (a == b) return;
+            if (a > b) std::swap(a, b);
+            mustLinkParent[b] = a;
+        };
+
+        std::map<std::uint32_t, std::uint32_t> firstClusterForRegion;
+        for (std::uint32_t triangle = 0; triangle < triangleTotal; ++triangle) {
+            const auto region = (*sourceTriangleRegionIds)[triangle];
+            if (region == invalidGroup) {
+                result.error = SpatialLodError::invalidClusterData;
+                result.offendingElement = triangle;
+                return result;
+            }
+            const auto cluster = triangleOwner[triangle];
+            const auto [it, inserted] = firstClusterForRegion.emplace(region, cluster);
+            if (!inserted) uniteMustLink(cluster, it->second);
+        }
+
+        std::map<std::uint32_t, std::uint32_t> componentForRoot;
+        std::vector<std::uint32_t> componentOfCluster(weights.size(), invalidGroup);
+        std::vector<std::vector<std::uint32_t>> componentClusters;
+        std::vector<std::uint32_t> componentWeights;
+        for (std::uint32_t cluster = 0; cluster < weights.size(); ++cluster) {
+            const auto root = findMustLinkRoot(cluster);
+            auto [it, inserted] = componentForRoot.emplace(
+                root, static_cast<std::uint32_t>(componentClusters.size()));
+            if (inserted) {
+                componentClusters.emplace_back();
+                componentWeights.push_back(0u);
+            }
+            const auto component = it->second;
+            componentOfCluster[cluster] = component;
+            componentClusters[component].push_back(cluster);
+            if (weights[cluster] >
+                options.maximumTrianglesPerGroup - componentWeights[component]) {
+                result.error = SpatialLodError::clusterExceedsGroupBudget;
+                result.offendingElement = cluster;
+                return result;
+            }
+            componentWeights[component] += weights[cluster];
+        }
+
+        std::vector<std::set<std::uint32_t>> componentAdjacency(componentClusters.size());
+        for (std::uint32_t cluster = 0; cluster < adjacency.size(); ++cluster) {
+            const auto component = componentOfCluster[cluster];
+            for (const auto neighbor : adjacency[cluster]) {
+                const auto neighborComponent = componentOfCluster[neighbor];
+                if (component == neighborComponent) continue;
+                componentAdjacency[component].insert(neighborComponent);
+            }
+        }
+
+        std::vector<std::uint32_t> componentGroup(componentClusters.size(), invalidGroup);
+        std::vector<std::uint32_t> componentQueued(componentClusters.size(), invalidGroup);
+        for (std::uint32_t seed = 0; seed < componentClusters.size(); ++seed) {
+            if (componentGroup[seed] != invalidGroup) continue;
+            const auto groupId = static_cast<std::uint32_t>(groups.size());
+            std::vector<std::uint32_t> group;
+            std::queue<std::uint32_t> pending;
+            std::uint32_t triangles = 0;
+            pending.push(seed);
+            componentQueued[seed] = groupId;
+            while (!pending.empty()) {
+                const auto current = pending.front();
+                pending.pop();
+                if (componentGroup[current] != invalidGroup) continue;
+                if (componentWeights[current] >
+                    options.maximumTrianglesPerGroup - triangles) continue;
+                componentGroup[current] = groupId;
+                triangles += componentWeights[current];
+                group.insert(group.end(),
+                             componentClusters[current].begin(),
+                             componentClusters[current].end());
+                for (const auto neighbor : componentAdjacency[current]) {
+                    if (componentGroup[neighbor] == invalidGroup &&
+                        componentQueued[neighbor] != groupId) {
+                        pending.push(neighbor);
+                        componentQueued[neighbor] = groupId;
+                    }
+                }
+            }
+            std::sort(group.begin(), group.end());
+            for (const auto cluster : group) clusterGroup[cluster] = groupId;
+            groups.push_back(std::move(group));
+        }
     }
+    reportProfile("grouping");
 
     std::vector<SpatialParentGroup> candidate;
     candidate.reserve(groups.size());
@@ -229,7 +377,8 @@ SpatialLodResult BuildSpatialParentGroups(
             parentOptions.simplification.targetTriangleCount =
                 std::clamp(parentOptions.simplification.targetTriangleCount, 1u, triangles - 1u);
         } else {
-            parentOptions.simplification.targetTriangleCount = 0;
+            // The parent builder validates the target before its one-triangle identity fallback.
+            parentOptions.simplification.targetTriangleCount = 1u;
         }
         ParentRepresentation representation;
         const auto built = BuildParentRepresentation(source, leaves, groups[groupId],
@@ -238,6 +387,7 @@ SpatialLodResult BuildSpatialParentGroups(
         if (!built) {
             result.error = SpatialLodError::parentBuildFailed;
             result.parentError = built.error;
+            result.simplificationError = built.simplificationError;
             result.failedGroupSourceTriangles = built.sourceTriangleCount;
             result.failedGroupParentTriangles = built.parentTriangleCount;
             result.offendingElement = groupId;
@@ -245,9 +395,15 @@ SpatialLodResult BuildSpatialParentGroups(
         }
         candidate.push_back({groupId, std::move(representation), 0});
     }
+    reportProfile("parent_builds");
 
     // A cross-group source edge is a seam. Both neighboring parent meshes must
-    // retain the exact same endpoint positions and the edge itself.
+    // retain the exact same endpoint positions and the edge itself. Cache each
+    // parent boundary once instead of rebuilding an edge-count map per seam.
+    std::vector<std::vector<BoundaryEdge>> parentBoundaryEdges;
+    parentBoundaryEdges.reserve(candidate.size());
+    for (const auto& group : candidate)
+        parentBoundaryEdges.push_back(BuildBoundaryEdges(group.representation.parentMesh));
     for (const auto& [edge, uses] : edgeUses) {
         if (uses.size() != 2) continue;
         const auto ga = clusterGroup[uses[0].cluster];
@@ -257,8 +413,8 @@ SpatialLodResult BuildSpatialParentGroups(
         const auto b = static_cast<std::uint32_t>(edge);
         const auto& va = source.vertices[a];
         const auto& vb = source.vertices[b];
-        if (!HasBoundaryEdge(candidate[ga].representation.parentMesh, va, vb) ||
-            !HasBoundaryEdge(candidate[gb].representation.parentMesh, va, vb)) {
+        if (!HasBoundaryEdge(parentBoundaryEdges[ga], va, vb) ||
+            !HasBoundaryEdge(parentBoundaryEdges[gb], va, vb)) {
             result.error = SpatialLodError::boundaryCompatibilityFailed;
             result.offendingElement = static_cast<std::uint32_t>(edge & 0xffffffffu);
             return result;
@@ -267,6 +423,7 @@ SpatialLodResult BuildSpatialParentGroups(
         ++candidate[gb].boundaryEdgeCount;
         ++result.seamEdgesValidated;
     }
+    reportProfile("seam_validation");
     result.groupsBuilt = static_cast<std::uint32_t>(candidate.size());
     output = std::move(candidate);
     result.error = SpatialLodError::none;

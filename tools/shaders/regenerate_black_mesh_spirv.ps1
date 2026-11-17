@@ -5,6 +5,19 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+function Get-NormalizedSourceFnv64([string]$Text) {
+    $normalized = $Text.Replace("`r`n", "`n").Replace("`r", "`n").TrimEnd([char]10)
+    [uint64]$hash = 14695981039346656037
+    [uint64]$prime = 1099511628211
+    $modulus = [System.Numerics.BigInteger]::Pow(2, 64)
+    foreach ($byte in [System.Text.Encoding]::UTF8.GetBytes($normalized)) {
+        $hash = $hash -bxor [uint64]$byte
+        $hash = [uint64](([System.Numerics.BigInteger]$hash *
+                          [System.Numerics.BigInteger]$prime) % $modulus)
+    }
+    return ("{0:x16}" -f $hash)
+}
+
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (Test-Path $CompilerPath) {
     $compiler = (Resolve-Path $CompilerPath).Path
@@ -15,7 +28,8 @@ if (Test-Path $CompilerPath) {
 $shaderJobs = @(
     @{ Source = "black_mesh_cull.comp"; Header = "black_mesh_cull_comp.h" },
     @{ Source = "black_mesh_hierarchy_cull.comp"; Header = "black_mesh_hierarchy_cull_comp.h" },
-    @{ Source = "black_mesh_leaf_cull.comp"; Header = "black_mesh_leaf_cull_comp.h" }
+    @{ Source = "black_mesh_leaf_cull.comp"; Header = "black_mesh_leaf_cull_comp.h" },
+    @{ Source = "black_mesh_lod_select.comp"; Header = "black_mesh_lod_select_comp.h" }
 )
 
 $tempRoot = Join-Path $env:TEMP "BlackEngine-Spirv"
@@ -53,7 +67,10 @@ foreach ($job in $shaderJobs) {
         $lines.Add($line)
     }
 
-    $headerText = "{" + [Environment]::NewLine +
+    $sourceHash = Get-NormalizedSourceFnv64(
+        [System.IO.File]::ReadAllText($source))
+    $headerText = "// BLACK_SHADER_SOURCE_FNV1A64: " + $sourceHash +
+        [Environment]::NewLine + "{" + [Environment]::NewLine +
         ($lines -join [Environment]::NewLine) + [Environment]::NewLine + "}"
     [System.IO.File]::WriteAllText($header, $headerText, [System.Text.Encoding]::ASCII)
     Write-Output ("Generated {0}: {1} bytes / {2} words" -f

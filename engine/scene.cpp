@@ -16,6 +16,7 @@ bool same_owner(const std::shared_ptr<T>& a, const std::shared_ptr<T>& b) noexce
 bool Scene::ValidateMeshData(const MeshData& mesh) noexcept {
     if (mesh.vertices.size() > std::numeric_limits<std::uint32_t>::max() ||
         mesh.indices.size() > std::numeric_limits<std::uint32_t>::max()) return false;
+    if (!ValidateMeshAttributeStreams(mesh)) return false;
     for (const auto& v : mesh.vertices) {
         for (float x : v.position) if (!std::isfinite(x)) return false;
         for (float x : v.color) if (!std::isfinite(x)) return false;

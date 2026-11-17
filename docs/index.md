@@ -1,0 +1,35 @@
+---
+layout: default
+title: "Black Engine — Black-Mesh Virtualized Geometry"
+description: "Black Engine is a C++23 real-time rendering project building Black-Mesh, a GPU-driven virtualized-geometry system for dense static meshes on D3D12 and Vulkan."
+---
+
+# Black Engine
+
+**Black Engine** is an independent C++23 real-time rendering project. Its current flagship subsystem, **Black-Mesh**, is a GPU-driven virtualized-geometry pipeline for dense static meshes.
+
+> This landing page is prepared for a future public launch. The repository and Pages site should remain private/disabled until publication is explicitly approved.
+
+## Black-Mesh today
+
+Black-Mesh currently combines deterministic clustering, QEM-based hierarchical representations, conservative geometric-error estimation, mixed-LOD seam repair, GPU-resident hierarchy traversal, compacted-frontier selection, GPU culling and indirect drawing.
+
+The modern path is hardware-tested on **Direct3D 12** and **Vulkan**. Current work also includes multi-view refinement, material-aware simplification boundaries, optional normal/tangent/UV/material sidecars and shared immutable atlas payloads.
+
+**Engineering estimate:** ~58% complete / ~42% remaining.
+
+## What still has to ship
+
+Production completion still requires larger topology/asset coverage, HZB occlusion, visibility/material resolve, a versioned asset/import format, virtual page residency and asynchronous streaming/eviction, production memory budgets, 10M+ triangle acceptance scenes and reproducible equivalent-quality competitor comparisons.
+
+No Nanite parity or superiority claim is currently made.
+
+## Scope
+
+Black-Mesh 1.0 targets **static meshes**. Foliage and tree-specific rendering/LOD policies are intentionally deferred.
+
+## Technical keywords
+
+C++23 · virtualized geometry · GPU-driven rendering · level of detail · mesh simplification · D3D12 · Vulkan · indirect rendering · real-time rendering
+
+For engineering details, see [Current status](CURRENT_STATUS.md), [Known gaps](KNOWN_FAILURES.md), [Active checkpoint](NEXT.md) and the repository [README](../README.md).

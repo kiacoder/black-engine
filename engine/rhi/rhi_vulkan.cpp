@@ -146,6 +146,9 @@ static const std::uint32_t kBlackMeshCullSpirv[] =
 static const std::uint32_t kBlackMeshHierarchyCullSpirv[] =
 #include "generated/black_mesh_hierarchy_cull_comp.h"
 ;
+static const std::uint32_t kBlackMeshLodSelectSpirv[] =
+#include "generated/black_mesh_lod_select_comp.h"
+;
 static const std::uint32_t kBlackMeshHierarchyCullVulkanHlslSpirv[] =
 #include "generated/black_mesh_hierarchy_cull_vulkan_hlsl_spv.h"
 ;
@@ -1101,6 +1104,11 @@ public:
             spirv = kBlackMeshHierarchyCullSpirv;
             spirvWords = sizeof(kBlackMeshHierarchyCullSpirv) / sizeof(std::uint32_t);
         } else if (stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kLodSelectGlsl) &&
+                   std::memcmp(text, black::shaders::kLodSelectGlsl, length) == 0) {
+            spirv = kBlackMeshLodSelectSpirv;
+            spirvWords = sizeof(kBlackMeshLodSelectSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kHierarchyCullVulkanHlsl) &&
                    std::memcmp(text, black::shaders::kHierarchyCullVulkanHlsl, length) == 0) {
             spirv = kBlackMeshHierarchyCullVulkanHlslSpirv;
@@ -1929,13 +1937,31 @@ public:
             lastError_ = "WaitForValue: unknown or future submission value";
             return false;
         }
-        if (CompletedValue() >= fenceValue) return true;
+        // Test-only deterministic failure seam. The native fence must complete
+        // before the injected device-loss-style error is reported, preserving
+        // all retirement/reuse safety guarantees.
+        const auto finishCompletedWait = [this]() {
+            if (!injectedDeviceLossConsumed_) {
+                char value[8]{};
+                const DWORD length = GetEnvironmentVariableA(
+                    "BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", value,
+                    static_cast<DWORD>(sizeof(value)));
+                if (length == 1u && value[0] == '1') {
+                    injectedDeviceLossConsumed_ = true;
+                    lastError_ =
+                        "WaitForValue: injected Vulkan device loss after fence completion";
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (CompletedValue() >= fenceValue) return finishCompletedWait();
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             if (lastSubmitted_[i] == fenceValue) {
                 if (vkWaitForFences_(device_, 1, &inFlight_[i], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
                     return FailText("vkWaitForFences failed");
                 completedValue_ = (std::max)(completedValue_, fenceValue);
-                return true;
+                return finishCompletedWait();
             }
         }
         for (auto it = signalFences_.begin(); it != signalFences_.end(); ++it) {
@@ -1945,7 +1971,7 @@ public:
                 completedValue_ = (std::max)(completedValue_, fenceValue);
                 vkDestroyFence_(device_, it->fence, nullptr);
                 signalFences_.erase(it);
-                return true;
+                return finishCompletedWait();
             }
         }
         lastError_ = "WaitForValue: known value is not tracked and completion was not proven";
@@ -2806,6 +2832,7 @@ private:
     bool renderingOffscreen_ = false;
     bool swapImageAcquired_ = false;
     bool skipFrame_ = false;
+    bool injectedDeviceLossConsumed_ = false;
 
     SlotTable<BufferEntry> buffers_;
     // 4.1 Vulkan parity (open tasks §4.1, contract v1.7): device-local

@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <set>
@@ -86,6 +89,62 @@ double Length3(const float a[3],const float b[3]) noexcept {
     return std::sqrt(x*x+y*y+z*z);
 }
 
+void BlendDirection3(std::array<float,3>& kept,const std::array<float,3>& removed) noexcept {
+    const double x=static_cast<double>(kept[0])+removed[0];
+    const double y=static_cast<double>(kept[1])+removed[1];
+    const double z=static_cast<double>(kept[2])+removed[2];
+    const double length=std::sqrt(x*x+y*y+z*z);
+    if(std::isfinite(length) && length>1.0e-20) {
+        kept[0]=static_cast<float>(x/length);
+        kept[1]=static_cast<float>(y/length);
+        kept[2]=static_cast<float>(z/length);
+    }
+}
+
+void BlendSkinning(MeshJointIndices& keptJoints,MeshJointWeights& keptWeights,
+                  const MeshJointIndices& removedJoints,
+                  const MeshJointWeights& removedWeights) {
+    std::map<std::uint16_t,double> accumulated;
+    for(int i=0;i<4;++i) {
+        if(keptWeights[i]>0.0f) accumulated[keptJoints[i]]+=0.5*keptWeights[i];
+        if(removedWeights[i]>0.0f) accumulated[removedJoints[i]]+=0.5*removedWeights[i];
+    }
+    std::vector<std::pair<std::uint16_t,double>> influences(
+        accumulated.begin(),accumulated.end());
+    std::sort(influences.begin(),influences.end(),[](const auto& a,const auto& b) {
+        if(a.second!=b.second) return a.second>b.second;
+        return a.first<b.first;
+    });
+    keptJoints={0,0,0,0};
+    keptWeights={0.0f,0.0f,0.0f,0.0f};
+    const auto count=(std::min<std::size_t>)(4,influences.size());
+    double sum=0.0;
+    for(std::size_t i=0;i<count;++i) sum+=influences[i].second;
+    if(sum<=0.0 || !std::isfinite(sum)) {
+        keptJoints[0]=0;
+        keptWeights[0]=1.0f;
+        return;
+    }
+    for(std::size_t i=0;i<count;++i) {
+        keptJoints[i]=influences[i].first;
+        keptWeights[i]=static_cast<float>(influences[i].second/sum);
+    }
+}
+
+void BlendTangent(MeshTangent& kept,const MeshTangent& removed) noexcept {
+    const double x=static_cast<double>(kept[0])+removed[0];
+    const double y=static_cast<double>(kept[1])+removed[1];
+    const double z=static_cast<double>(kept[2])+removed[2];
+    const double length=std::sqrt(x*x+y*y+z*z);
+    if(std::isfinite(length) && length>1.0e-20) {
+        kept[0]=static_cast<float>(x/length);
+        kept[1]=static_cast<float>(y/length);
+        kept[2]=static_cast<float>(z/length);
+    }
+    const bool sameHandedness=(kept[3]>=0.0f)==(removed[3]>=0.0f);
+    if(sameHandedness) kept[3]=(kept[3]+removed[3])*0.5f;
+}
+
 bool FacePlane(const MeshData& mesh,std::uint32_t ia,std::uint32_t ib,std::uint32_t ic,
                double plane[4],double& area) noexcept {
     const auto& a=mesh.vertices[ia];
@@ -104,7 +163,9 @@ bool FacePlane(const MeshData& mesh,std::uint32_t ia,std::uint32_t ib,std::uint3
 bool PassesLinkCondition(std::uint32_t keep,std::uint32_t remove,
                          const EdgeInfo& edge,
                          const std::vector<std::set<std::uint32_t>>& neighbors) {
-    std::set<std::uint32_t> common;
+    std::uint32_t commonCount=0;
+    bool foundOpposite0=false;
+    bool foundOpposite1=false;
     const auto& a=neighbors[keep];
     const auto& b=neighbors[remove];
     auto i=a.begin(),j=b.begin();
@@ -112,12 +173,17 @@ bool PassesLinkCondition(std::uint32_t keep,std::uint32_t remove,
         if(*i<*j) ++i;
         else if(*j<*i) ++j;
         else {
-            if(*i!=keep && *i!=remove) common.insert(*i);
+            const auto common=*i;
+            if(common!=keep && common!=remove) {
+                ++commonCount;
+                foundOpposite0 = foundOpposite0 || common==edge.opposite[0];
+                foundOpposite1 = foundOpposite1 || common==edge.opposite[1];
+                if(commonCount>2) return false;
+            }
             ++i; ++j;
         }
     }
-    if(common.size()!=2) return false;
-    return common.contains(edge.opposite[0]) && common.contains(edge.opposite[1]);
+    return commonCount==2 && foundOpposite0 && foundOpposite1;
 }
 
 bool PassesFlipCheck(const MeshData& mesh,std::uint32_t keep,std::uint32_t remove,
@@ -141,10 +207,30 @@ bool PassesFlipCheck(const MeshData& mesh,std::uint32_t keep,std::uint32_t remov
     return true;
 }
 
+bool PreservesMaterialBoundary(
+    std::uint32_t keep,std::uint32_t remove,
+    const std::vector<std::vector<std::size_t>>& incidentFaces,
+    const std::vector<std::uint32_t>& materialIds) {
+    if(materialIds.empty()) return true;
+    const auto uniformMaterial=[&](std::uint32_t vertex,std::uint32_t& material) {
+        const auto& faces=incidentFaces[vertex];
+        if(faces.empty()) return false;
+        material=materialIds[faces.front()/3u];
+        for(const auto faceOffset:faces)
+            if(materialIds[faceOffset/3u]!=material) return false;
+        return true;
+    };
+    std::uint32_t keepMaterial=0,removeMaterial=0;
+    return uniformMaterial(keep,keepMaterial) &&
+           uniformMaterial(remove,removeMaterial) &&
+           keepMaterial==removeMaterial;
+}
+
 bool PassesDuplicateCheck(const MeshData& mesh,std::uint32_t keep,std::uint32_t remove,
                           const std::vector<std::vector<std::size_t>>& incidentFaces,
-                          const std::set<FaceKey>& faceKeys) {
-    std::set<FaceKey> changed;
+                          const std::vector<FaceKey>& faceKeys) {
+    std::vector<FaceKey> changed;
+    changed.reserve(incidentFaces[remove].size());
     for(const auto i:incidentFaces[remove]) {
         auto a=mesh.indices[i],b=mesh.indices[i+1],c=mesh.indices[i+2];
         if(a==keep || b==keep || c==keep) continue;
@@ -152,7 +238,9 @@ bool PassesDuplicateCheck(const MeshData& mesh,std::uint32_t keep,std::uint32_t 
         if(b==remove) b=keep;
         if(c==remove) c=keep;
         const auto key=MakeFaceKey(a,b,c);
-        if(faceKeys.contains(key) || !changed.insert(key).second) return false;
+        if(std::binary_search(faceKeys.begin(),faceKeys.end(),key) ||
+           std::find(changed.begin(),changed.end(),key)!=changed.end()) return false;
+        changed.push_back(key);
     }
     return true;
 }
@@ -163,14 +251,16 @@ bool BuildTopologyAndQuadrics(
     std::map<std::uint64_t,EdgeInfo>& edges,
     std::vector<std::set<std::uint32_t>>& neighbors,
     std::vector<bool>& boundary,
-    std::vector<std::vector<std::size_t>>& incidentFaces) {
+    std::vector<std::vector<std::size_t>>& incidentFaces,
+    bool validateVertexLinks) {
     if(quadrics) quadrics->assign(mesh.vertices.size(),{});
     edges.clear();
     neighbors.assign(mesh.vertices.size(),{});
     boundary.assign(mesh.vertices.size(),false);
     incidentFaces.assign(mesh.vertices.size(),{});
     std::vector<std::uint32_t> boundaryEdgeCount(mesh.vertices.size(),0);
-    std::vector<std::map<std::uint32_t,std::set<std::uint32_t>>> linkAdj(mesh.vertices.size());
+    std::vector<std::map<std::uint32_t,std::set<std::uint32_t>>> linkAdj;
+    if(validateVertexLinks) linkAdj.resize(mesh.vertices.size());
 
     for(std::size_t i=0;i<mesh.indices.size();i+=3) {
         const auto a=mesh.indices[i],b=mesh.indices[i+1],c=mesh.indices[i+2];
@@ -183,9 +273,11 @@ bool BuildTopologyAndQuadrics(
             for(auto v:{a,b,c}) (*quadrics)[v].AddPlane(plane[0],plane[1],plane[2],plane[3],area);
         }
 
-        linkAdj[a][b].insert(c); linkAdj[a][c].insert(b);
-        linkAdj[b][c].insert(a); linkAdj[b][a].insert(c);
-        linkAdj[c][a].insert(b); linkAdj[c][b].insert(a);
+        if(validateVertexLinks) {
+            linkAdj[a][b].insert(c); linkAdj[a][c].insert(b);
+            linkAdj[b][c].insert(a); linkAdj[b][a].insert(c);
+            linkAdj[c][a].insert(b); linkAdj[c][b].insert(a);
+        }
 
         const std::uint32_t pairs[3][3]={{a,b,c},{b,c,a},{c,a,b}};
         for(const auto& pair:pairs) {
@@ -208,32 +300,36 @@ bool BuildTopologyAndQuadrics(
         }
     }
 
-    // Edge counts alone miss bow-tie vertices. A manifold vertex has one
-    // connected link: a cycle in the interior or a path on an open boundary.
-    for(std::uint32_t v=0;v<linkAdj.size();++v) {
-        const auto& link=linkAdj[v];
-        if(link.empty()) continue;
-        const bool onBoundary=boundaryEdgeCount[v]!=0;
-        if(onBoundary && boundaryEdgeCount[v]!=2) return false;
-        std::uint32_t degreeOne=0;
-        for(const auto& [neighbor,adjacent]:link) {
-            (void)neighbor;
-            if(adjacent.size()==1) ++degreeOne;
-            else if(adjacent.size()!=2) return false;
+    // Edge counts alone miss bow-tie vertices. Validate the complete vertex
+    // links for the input mesh. Later collapse batches can skip rebuilding this
+    // graph because each accepted interior collapse passes the manifold link
+    // condition, while open-boundary vertices are never collapsed.
+    if(validateVertexLinks) {
+        for(std::uint32_t v=0;v<linkAdj.size();++v) {
+            const auto& link=linkAdj[v];
+            if(link.empty()) continue;
+            const bool onBoundary=boundaryEdgeCount[v]!=0;
+            if(onBoundary && boundaryEdgeCount[v]!=2) return false;
+            std::uint32_t degreeOne=0;
+            for(const auto& [neighbor,adjacent]:link) {
+                (void)neighbor;
+                if(adjacent.size()==1) ++degreeOne;
+                else if(adjacent.size()!=2) return false;
+            }
+            if((!onBoundary && degreeOne!=0) || (onBoundary && degreeOne!=2)) return false;
+            std::set<std::uint32_t> visited;
+            std::vector<std::uint32_t> stack{link.begin()->first};
+            while(!stack.empty()) {
+                const auto current=stack.back();
+                stack.pop_back();
+                if(!visited.insert(current).second) continue;
+                const auto it=link.find(current);
+                if(it==link.end()) return false;
+                for(const auto next:it->second)
+                    if(!visited.contains(next)) stack.push_back(next);
+            }
+            if(visited.size()!=link.size()) return false;
         }
-        if((!onBoundary && degreeOne!=0) || (onBoundary && degreeOne!=2)) return false;
-        std::set<std::uint32_t> visited;
-        std::vector<std::uint32_t> stack{link.begin()->first};
-        while(!stack.empty()) {
-            const auto current=stack.back();
-            stack.pop_back();
-            if(!visited.insert(current).second) continue;
-            const auto it=link.find(current);
-            if(it==link.end()) return false;
-            for(const auto next:it->second)
-                if(!visited.contains(next)) stack.push_back(next);
-        }
-        if(visited.size()!=link.size()) return false;
     }
     return true;
 }
@@ -245,6 +341,16 @@ SimplificationResult SimplifyMeshQem(
     std::vector<std::vector<std::uint32_t>>* outputTriangleProvenance,
     const std::vector<std::vector<std::uint32_t>>* inputTriangleProvenance) {
     SimplificationResult result{};
+    const bool profile = std::getenv("BLACK_MESH_PROFILE") != nullptr;
+    const auto profileBegin = std::chrono::steady_clock::now();
+    std::int64_t validationMs = 0;
+    std::int64_t provenanceMs = 0;
+    std::int64_t topologyMs = 0;
+    std::int64_t candidatesMs = 0;
+    std::int64_t selectionMs = 0;
+    std::int64_t compactionMs = 0;
+    std::int64_t finalPackMs = 0;
+    std::uint32_t profileIterations = 0;
     if(options.targetTriangleCount==0 || options.maximumInputTriangles==0 ||
        !std::isfinite(options.maximumQuadricCost) || options.maximumQuadricCost<0.0) {
         result.error=SimplificationError::invalidOptions;
@@ -256,6 +362,10 @@ SimplificationResult SimplifyMeshQem(
     }
     if(source.indices.size()%3!=0) {
         result.error=SimplificationError::incompleteTriangleList;
+        return result;
+    }
+    if(!ValidateMeshAttributeStreams(source)) {
+        result.error=SimplificationError::invalidAttributeData;
         return result;
     }
     const auto triangleCount=source.indices.size()/3;
@@ -293,7 +403,10 @@ SimplificationResult SimplifyMeshQem(
             return result;
         }
     }
+    validationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - profileBegin).count();
 
+    const auto provenanceStart = std::chrono::steady_clock::now();
     MeshData working=source;
     std::vector<std::vector<std::uint32_t>> faceProvenance;
     if (inputTriangleProvenance) {
@@ -310,16 +423,21 @@ SimplificationResult SimplifyMeshQem(
         for (std::uint32_t i=0;i<triangleCount;++i) faceProvenance[i].push_back(i);
     }
     result.stats.inputTriangles=static_cast<std::uint32_t>(triangleCount);
+    provenanceMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - provenanceStart).count();
     std::vector<Quadric> accumulatedQuadrics;
     {
         std::map<std::uint64_t,EdgeInfo> edges;
         std::vector<std::set<std::uint32_t>> neighbors;
         std::vector<bool> boundary;
         std::vector<std::vector<std::size_t>> incidentFaces;
-        if(!BuildTopologyAndQuadrics(working,&accumulatedQuadrics,edges,neighbors,boundary,incidentFaces)) {
+        const auto topologyStart = std::chrono::steady_clock::now();
+        if(!BuildTopologyAndQuadrics(working,&accumulatedQuadrics,edges,neighbors,boundary,incidentFaces,true)) {
             result.error=SimplificationError::nonManifoldInput;
             return result;
         }
+        topologyMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - topologyStart).count();
         if(options.preserveOpenBoundaries)
             result.stats.protectedBoundaryVertices=static_cast<std::uint32_t>(
                 std::count(boundary.begin(),boundary.end(),true));
@@ -335,18 +453,25 @@ SimplificationResult SimplifyMeshQem(
     std::uint32_t guard=0;
     while(working.indices.size()/3>options.targetTriangleCount) {
         if(++guard>options.maximumInputTriangles) break;
+        ++profileIterations;
         std::map<std::uint64_t,EdgeInfo> edges;
         std::vector<std::set<std::uint32_t>> neighbors;
         std::vector<bool> boundary;
         std::vector<std::vector<std::size_t>> incidentFaces;
-        if(!BuildTopologyAndQuadrics(working,nullptr,edges,neighbors,boundary,incidentFaces)) {
+        const auto topologyStart = std::chrono::steady_clock::now();
+        if(!BuildTopologyAndQuadrics(working,nullptr,edges,neighbors,boundary,incidentFaces,false)) {
             result.error=SimplificationError::nonManifoldInput;
             return result;
         }
+        topologyMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - topologyStart).count();
 
-        std::set<FaceKey> faceKeys;
+        const auto candidatesStart = std::chrono::steady_clock::now();
+        std::vector<FaceKey> faceKeys;
+        faceKeys.reserve(working.indices.size()/3);
         for(std::size_t i=0;i<working.indices.size();i+=3)
-            faceKeys.insert(MakeFaceKey(working.indices[i],working.indices[i+1],working.indices[i+2]));
+            faceKeys.push_back(MakeFaceKey(working.indices[i],working.indices[i+1],working.indices[i+2]));
+        std::sort(faceKeys.begin(),faceKeys.end());
 
         std::vector<Candidate> candidates;
         candidates.reserve(edges.size());
@@ -355,6 +480,11 @@ SimplificationResult SimplifyMeshQem(
             const auto u=static_cast<std::uint32_t>(key>>32);
             const auto v=static_cast<std::uint32_t>(key&0xffffffffu);
             if(options.preserveOpenBoundaries && (boundary[u] || boundary[v])) continue;
+            if(!PreservesMaterialBoundary(
+                   u,v,incidentFaces,working.triangleMaterialIds)) {
+                ++result.stats.rejectedMaterialBoundaryCandidates;
+                continue;
+            }
             Quadric combined=accumulatedQuadrics[u];
             combined+=accumulatedQuadrics[v];
             const double cu=combined.Evaluate(working.vertices[u].position);
@@ -369,7 +499,10 @@ SimplificationResult SimplifyMeshQem(
             if(a.cost!=b.cost) return a.cost<b.cost;
             return a.key<b.key;
         });
+        candidatesMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - candidatesStart).count();
 
+        const auto selectionStart = std::chrono::steady_clock::now();
         // Select a batch whose one-ring neighborhoods do not overlap. Each
         // accepted collapse can then be applied without invalidating another's
         // local topology, duplicate-face, or face-flip checks.
@@ -388,23 +521,26 @@ SimplificationResult SimplifyMeshQem(
                 continue;
             }
 
-            std::vector<std::uint32_t> touched;
-            touched.reserve(neighbors[candidate.keep].size()+neighbors[candidate.remove].size()+2);
-            touched.push_back(candidate.keep);
-            touched.push_back(candidate.remove);
-            touched.insert(touched.end(),neighbors[candidate.keep].begin(),neighbors[candidate.keep].end());
-            touched.insert(touched.end(),neighbors[candidate.remove].begin(),neighbors[candidate.remove].end());
-            std::sort(touched.begin(),touched.end());
-            touched.erase(std::unique(touched.begin(),touched.end()),touched.end());
-            bool conflict=false;
-            for(const auto vertex:touched) if(reserved[vertex]) { conflict=true; break; }
+            bool conflict=reserved[candidate.keep] || reserved[candidate.remove];
+            if(!conflict)
+                for(const auto vertex:neighbors[candidate.keep])
+                    if(reserved[vertex]) { conflict=true; break; }
+            if(!conflict)
+                for(const auto vertex:neighbors[candidate.remove])
+                    if(reserved[vertex]) { conflict=true; break; }
             if(conflict) continue;
-            for(const auto vertex:touched) reserved[vertex]=true;
+            reserved[candidate.keep]=true;
+            reserved[candidate.remove]=true;
+            for(const auto vertex:neighbors[candidate.keep]) reserved[vertex]=true;
+            for(const auto vertex:neighbors[candidate.remove]) reserved[vertex]=true;
             accepted.push_back(candidate);
             if(accepted.size()>=maxBatch) break;
         }
+        selectionMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - selectionStart).count();
         if(accepted.empty()) break;
 
+        const auto compactionStart = std::chrono::steady_clock::now();
         std::vector<std::uint32_t> collapsedTo(working.vertices.size(),
                                                 std::numeric_limits<std::uint32_t>::max());
         for(const auto& candidate:accepted) {
@@ -413,6 +549,22 @@ SimplificationResult SimplifyMeshQem(
             const auto& removed=working.vertices[candidate.remove];
             const double edgeLength=Length3(kept.position,removed.position);
             for(int c=0;c<3;++c) kept.color[c]=(kept.color[c]+removed.color[c])*0.5f;
+            if(!working.normals.empty())
+                BlendDirection3(working.normals[candidate.keep],
+                                working.normals[candidate.remove]);
+            if(!working.tangents.empty())
+                BlendTangent(working.tangents[candidate.keep],
+                             working.tangents[candidate.remove]);
+            if(!working.jointIndices.empty())
+                BlendSkinning(working.jointIndices[candidate.keep],
+                              working.jointWeights[candidate.keep],
+                              working.jointIndices[candidate.remove],
+                              working.jointWeights[candidate.remove]);
+            // This is an endpoint collapse: the kept vertex position does
+            // not move. UVs therefore evaluate at interpolation weight 0 on
+            // the kept endpoint and must remain unchanged. Averaging them
+            // would detach texture coordinates from geometry and break
+            // cross-LOD seam compatibility.
             collapsedTo[candidate.remove]=candidate.keep;
             ++result.stats.collapsedVertices;
             result.stats.maximumAcceptedQuadricCost=
@@ -430,9 +582,12 @@ SimplificationResult SimplifyMeshQem(
         };
         std::vector<std::uint32_t> compactIndices;
         std::vector<std::vector<std::uint32_t>> compactProvenance;
+        std::vector<std::uint32_t> compactMaterialIds;
         std::vector<OrphanedFace> orphaned;
         compactIndices.reserve(working.indices.size());
         compactProvenance.reserve(faceProvenance.size());
+        if(!working.triangleMaterialIds.empty())
+            compactMaterialIds.reserve(working.triangleMaterialIds.size());
         for(std::size_t i=0,face=0;i<working.indices.size();i+=3,++face) {
             const auto a=working.indices[i],b=working.indices[i+1],c=working.indices[i+2];
             if(a==b || b==c || c==a) {
@@ -441,6 +596,8 @@ SimplificationResult SimplifyMeshQem(
             }
             compactIndices.insert(compactIndices.end(),{a,b,c});
             compactProvenance.push_back(std::move(faceProvenance[face]));
+            if(!working.triangleMaterialIds.empty())
+                compactMaterialIds.push_back(working.triangleMaterialIds[face]);
         }
         if (compactProvenance.empty() && !orphaned.empty()) {
             result.error=SimplificationError::numericFailure;
@@ -448,16 +605,21 @@ SimplificationResult SimplifyMeshQem(
         }
         // A collapsed face still represents its original surface patch. Attach
         // its ancestry to the first surviving adjacent face deterministically.
-        for (auto& lost : orphaned) {
-            std::size_t target=compactProvenance.size();
-            for (std::size_t face=0;face<compactProvenance.size();++face) {
-                bool adjacent=false;
-                for (int a=0;a<3 && !adjacent;++a)
-                    for (int b=0;b<3;++b)
-                        if (lost.vertices[a]==compactIndices[face*3+b]) { adjacent=true; break; }
-                if (adjacent) { target=face; break; }
+        // Cache the first surviving face for every vertex so this stays O(F+V)
+        // instead of rescanning the full surviving face list for every orphan.
+        const auto noFace=compactProvenance.size();
+        std::vector<std::size_t> firstFaceForVertex(working.vertices.size(),noFace);
+        for(std::size_t face=0;face<compactProvenance.size();++face) {
+            for(int corner=0;corner<3;++corner) {
+                const auto vertex=compactIndices[face*3+corner];
+                if(firstFaceForVertex[vertex]==noFace) firstFaceForVertex[vertex]=face;
             }
-            if (target==compactProvenance.size()) {
+        }
+        for (auto& lost : orphaned) {
+            std::size_t target=noFace;
+            for(const auto vertex:lost.vertices)
+                target=(std::min)(target,firstFaceForVertex[vertex]);
+            if (target==noFace) {
                 result.error=SimplificationError::numericFailure;
                 return result;
             }
@@ -467,9 +629,14 @@ SimplificationResult SimplifyMeshQem(
             ancestry.erase(std::unique(ancestry.begin(),ancestry.end()),ancestry.end());
         }
         working.indices.swap(compactIndices);
+        if(!working.triangleMaterialIds.empty())
+            working.triangleMaterialIds.swap(compactMaterialIds);
         faceProvenance.swap(compactProvenance);
+        compactionMs += std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - compactionStart).count();
     }
 
+    const auto finalPackStart = std::chrono::steady_clock::now();
     std::vector<std::uint32_t> remap(working.vertices.size(),std::numeric_limits<std::uint32_t>::max());
     MeshData compact;
     compact.indices.reserve(working.indices.size());
@@ -477,13 +644,39 @@ SimplificationResult SimplifyMeshQem(
         if(remap[oldIndex]==std::numeric_limits<std::uint32_t>::max()) {
             remap[oldIndex]=static_cast<std::uint32_t>(compact.vertices.size());
             compact.vertices.push_back(working.vertices[oldIndex]);
+            if(!working.normals.empty()) compact.normals.push_back(working.normals[oldIndex]);
+            if(!working.tangents.empty()) compact.tangents.push_back(working.tangents[oldIndex]);
+            if(!working.texcoords0.empty()) compact.texcoords0.push_back(working.texcoords0[oldIndex]);
+            if(!working.jointIndices.empty()) {
+                compact.jointIndices.push_back(working.jointIndices[oldIndex]);
+                compact.jointWeights.push_back(working.jointWeights[oldIndex]);
+            }
         }
         compact.indices.push_back(remap[oldIndex]);
     }
+    if(!working.triangleMaterialIds.empty())
+        compact.triangleMaterialIds=working.triangleMaterialIds;
     result.stats.outputTriangles=static_cast<std::uint32_t>(compact.indices.size()/3);
     result.stats.targetReached=result.stats.outputTriangles<=options.targetTriangleCount;
+    finalPackMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - finalPackStart).count();
     output=std::move(compact);
     if (outputTriangleProvenance) *outputTriangleProvenance=std::move(faceProvenance);
+    if (profile) {
+        const auto totalMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - profileBegin).count();
+        std::cerr << "BLACK_MESH_PROFILE qem input=" << result.stats.inputTriangles
+                  << " output=" << result.stats.outputTriangles
+                  << " iterations=" << profileIterations
+                  << " validation=" << validationMs << " ms"
+                  << " provenance=" << provenanceMs << " ms"
+                  << " topology=" << topologyMs << " ms"
+                  << " candidates=" << candidatesMs << " ms"
+                  << " selection=" << selectionMs << " ms"
+                  << " compaction=" << compactionMs << " ms"
+                  << " final_pack=" << finalPackMs << " ms"
+                  << " total=" << totalMs << " ms\n";
+    }
     return result;
 }
 
@@ -495,6 +688,7 @@ const char* SimplificationErrorMessage(SimplificationError error) noexcept {
     case SimplificationError::incompleteTriangleList: return "Index count is not divisible by three";
     case SimplificationError::indexOutOfRange: return "Mesh index is outside the vertex array";
     case SimplificationError::nonFiniteVertex: return "Mesh vertex contains a non-finite position or color";
+    case SimplificationError::invalidAttributeData: return "Optional mesh attribute streams are misaligned or non-finite";
     case SimplificationError::degenerateTriangle: return "Mesh contains a degenerate triangle";
     case SimplificationError::nonManifoldInput: return "Mesh contains non-manifold edges or invalid topology";
     case SimplificationError::numericFailure: return "Simplification encountered a numeric failure";

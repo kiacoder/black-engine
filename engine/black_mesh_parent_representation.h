@@ -53,6 +53,7 @@ enum class ParentBuildError : std::uint8_t {
 
 struct ParentBuildResult {
     ParentBuildError error = ParentBuildError::none;
+    SimplificationError simplificationError = SimplificationError::none;
     std::uint32_t offendingElement = 0;
     std::uint32_t sourceTriangleCount = 0;
     std::uint32_t parentTriangleCount = 0;

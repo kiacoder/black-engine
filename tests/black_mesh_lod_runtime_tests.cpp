@@ -49,21 +49,31 @@ int main() {
     Check(runtime.Hierarchy().levels.size() == 4,
           "runtime default builds four recursive spatial levels", failures);
     bool observedPartialReduction = false;
+    bool observedIdentityFallback = false;
     for (const auto& level : runtime.Hierarchy().levels) {
         for (const auto& group : level.groups) {
             const auto& stats = group.representation.simplification;
             if (!stats.targetReached) {
-                observedPartialReduction = true;
-                Check(stats.outputTriangles < stats.inputTriangles,
-                      "accepted partial parent still strictly reduces triangle count", failures);
-                Check(std::isfinite(group.representation.geometricErrorUpperBound) &&
-                      group.representation.geometricErrorUpperBound >= 0.0,
-                      "partial parent retains a finite conservative error bound", failures);
+                if (stats.outputTriangles < stats.inputTriangles) {
+                    observedPartialReduction = true;
+                    Check(std::isfinite(group.representation.geometricErrorUpperBound) &&
+                          group.representation.geometricErrorUpperBound >= 0.0,
+                          "partial parent retains a finite conservative error bound", failures);
+                } else {
+                    observedIdentityFallback = true;
+                    Check(stats.inputTriangles > 0 &&
+                          stats.outputTriangles == stats.inputTriangles,
+                          "identity fallback preserves its source patch exactly", failures);
+                    Check(group.representation.geometricErrorUpperBound == 0.0,
+                          "identity fallback has zero geometric error", failures);
+                }
             }
         }
     }
     Check(observedPartialReduction,
           "four-level hierarchy contains a safely accepted partial reduction", failures);
+    Check(observedIdentityFallback,
+          "four-level hierarchy exercises exact identity fallback patches", failures);
     Check(black::mesh::ValidateRecursiveSpatialLodHierarchy(*source, runtime.Hierarchy()),
           "four-level partial-reduction hierarchy passes full ancestry validation", failures);
     if (!initialized) {

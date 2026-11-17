@@ -4,6 +4,7 @@
 #include "black_mesh_recursive_spatial_lod.h"
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace black::mesh {
@@ -28,6 +29,10 @@ struct GpuLodHierarchy {
     // One or more roots are allowed. They partition the full source mesh.
     std::vector<std::uint32_t> rootNodes;
     std::uint32_t baseClusterCount = 0;
+    // Per node: the source recursive-spatial (level, group) this node was
+    // built from, so consumers can map atlas clusters back to the original
+    // representation ancestry. Index parallel to nodes.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> nodeSourceGroups;
 };
 
 enum class GpuLodHierarchyError : std::uint8_t {

@@ -125,7 +125,8 @@ inline constexpr char kDispatchArgsHlsl[] = R"(StructuredBuffer<uint> activeFron
 RWStructuredBuffer<uint> dispatchArgs : register(u0);
 [numthreads(1, 1, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
-    uint activeCount = activeFrontier[0];
+    uint encodedCount = activeFrontier[0];
+    uint activeCount = (encodedCount & 0x80000000u) != 0u ? 0u : encodedCount;
     dispatchArgs[0] = (activeCount / 64u) + ((activeCount % 64u) != 0u ? 1u : 0u);
     dispatchArgs[1] = 1u;
     dispatchArgs[2] = 1u;
@@ -136,7 +137,8 @@ inline constexpr char kDispatchArgsVulkanHlsl[] = R"([[vk::binding(0, 0)]] Struc
 [[vk::binding(1, 0)]] RWStructuredBuffer<uint> dispatchArgs : register(u0);
 [numthreads(1, 1, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
-    uint activeCount = activeFrontier[0];
+    uint encodedCount = activeFrontier[0];
+    uint activeCount = (encodedCount & 0x80000000u) != 0u ? 0u : encodedCount;
     dispatchArgs[0] = (activeCount / 64u) + ((activeCount % 64u) != 0u ? 1u : 0u);
     dispatchArgs[1] = 1u;
     dispatchArgs[2] = 1u;
@@ -148,6 +150,24 @@ StructuredBuffer<ClusterCullInput> clusters : register(t1);
 StructuredBuffer<float4> frustumPlanes : register(t2);
 RWStructuredBuffer<uint> args : register(u0);
 RWStructuredBuffer<uint> drawCount : register(u1);
+
+static const uint kOverflowBit = 0x80000000u;
+
+bool TryReserveDraw(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = drawCount[0];
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original;
+        InterlockedCompareExchange(drawCount[0], observed, observed + 1u, original);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
 
 bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     [unroll] for (uint p = 0; p < 6; ++p) {
@@ -172,22 +192,30 @@ bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
 
 [numthreads(64, 1, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint visibleCapacity = asuint(frustumPlanes[6].x);
+    uint clusterCapacity = asuint(frustumPlanes[6].y);
+    uint drawCapacity = asuint(frustumPlanes[6].z);
+    if (visibleCapacity == 0u || clusterCapacity == 0u || drawCapacity == 0u) return;
+
     uint id = dispatchId.x;
-    if (id >= visibleClusters[0]) return;
-    uint clusterId = visibleClusters[id + 1];
+    uint encodedCount = visibleClusters[0];
+    if ((encodedCount & kOverflowBit) != 0u ||
+        encodedCount > visibleCapacity || id >= encodedCount) return;
+
+    uint clusterId = visibleClusters[id + 1u];
+    if (clusterId >= clusterCapacity) return;
     ClusterCullInput cluster = clusters[clusterId];
     if (!IntersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz)) return;
 
     uint slot;
-    InterlockedAdd(drawCount[0], 1, slot);
-    uint base = slot * 5;
-    args[base + 0] = cluster.draw.x;
-    args[base + 1] = 1;
-    args[base + 2] = cluster.draw.y;
-    args[base + 3] = cluster.draw.z;
-    args[base + 4] = 0;
-}
-)";
+    if (!TryReserveDraw(drawCapacity, slot)) return;
+    uint base = slot * 5u;
+    args[base + 0u] = cluster.draw.x;
+    args[base + 1u] = 1u;
+    args[base + 2u] = cluster.draw.y;
+    args[base + 3u] = cluster.draw.z;
+    args[base + 4u] = 0u;
+})";
 
 inline constexpr char kLeafCullVulkanHlsl[] = R"(struct ClusterCullInput { float4 boundsMin; float4 boundsMax; uint4 draw; };
 [[vk::binding(0, 0)]] StructuredBuffer<uint> visibleClusters : register(t0);
@@ -233,8 +261,375 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
     args[base + 2] = cluster.draw.y;
     args[base + 3] = cluster.draw.z;
     args[base + 4] = 0;
+})";
+
+// Black-Mesh GPU LOD selection (atlas path): top-down projected-error
+// traversal. Each active node either keeps its coarse representation (emit
+// coarse clusters) or descends into finer children (emit base clusters at
+// level 1). Node bounds/error are world-baked at atlas build time, so the
+// selection needs only the camera parameters, not a per-entity transform.
+inline constexpr char kLodSelectHlsl[] = R"(// Black-Mesh GPU LOD selection (atlas path): top-down projected-error
+// traversal. Keep byte-for-byte in sync with kLodSelectHlsl in
+// black_mesh_topdown_sources.h.
+struct GpuLodNodeInput { float4 boundsMin; float4 boundsMax; float4 misc; uint4 meta; };
+struct HierarchyChildRef { uint index; uint kind; }; // 0 base cluster, 1 node child, 2 coarse cluster
+StructuredBuffer<uint> activeFrontier : register(t0);
+StructuredBuffer<GpuLodNodeInput> nodes : register(t1);
+StructuredBuffer<HierarchyChildRef> childRefs : register(t2);
+StructuredBuffer<float4> params : register(t3); // [0]: threshold, uintBits(viewCount), uintBits(nodeCount), uintBits(clusterCapacity); then 2 float4/view: camera.xyz+projScale, nearPlane
+RWStructuredBuffer<uint> nextFrontier : register(u0);
+RWStructuredBuffer<uint> selectedClusters : register(u1);
+
+static const uint kOverflowBit = 0x80000000u;
+
+void PoisonSelected() {
+    uint ignored;
+    InterlockedOr(selectedClusters[0], kOverflowBit, ignored);
 }
-)";
+
+bool TryReserveNext(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = nextFrontier[0];
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        uint count = observed;
+        if (count >= capacity) {
+            uint ignored;
+            InterlockedOr(nextFrontier[0], kOverflowBit, ignored);
+            return false;
+        }
+        uint original;
+        InterlockedCompareExchange(nextFrontier[0], observed, count + 1u, original);
+        if (original == observed) {
+            slot = count;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
+bool TryReserveSelected(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = selectedClusters[0];
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        uint count = observed;
+        if (count >= capacity) {
+            uint ignored;
+            InterlockedOr(selectedClusters[0], kOverflowBit, ignored);
+            return false;
+        }
+        uint original;
+        InterlockedCompareExchange(selectedClusters[0], observed, count + 1u, original);
+        if (original == observed) {
+            slot = count;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
+[numthreads(64, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint activeCount = activeFrontier[0];
+    if ((activeCount & kOverflowBit) != 0u) {
+        PoisonSelected();
+        return;
+    }
+
+    uint slot = dispatchId.x;
+    if (slot >= activeCount) return;
+
+    float4 header = params[0];
+    uint viewCount = asuint(header.y);
+    uint nodeCount = asuint(header.z);
+    uint selectedCapacity = asuint(header.w);
+    if (viewCount == 0u || viewCount > 4u) {
+        PoisonSelected();
+        return;
+    }
+    uint nodeId = activeFrontier[slot + 1];
+    if (nodeId >= nodeCount) {
+        PoisonSelected();
+        return;
+    }
+
+    GpuLodNodeInput node = nodes[nodeId];
+    float3 center = float3(node.boundsMin.w, node.boundsMax.w, node.misc.x);
+    float maximumPixels = 0.0f;
+    [loop] for (uint viewIndex = 0u; viewIndex < viewCount; ++viewIndex) {
+        float4 viewPosScale = params[1u + viewIndex * 2u];
+        float4 viewNear = params[2u + viewIndex * 2u];
+        float3 delta = center - viewPosScale.xyz;
+        float distance = length(delta);
+        float nearest = max(distance - node.misc.y, viewNear.x);
+        float pixels = node.misc.z * viewPosScale.w / nearest;
+        maximumPixels = max(maximumPixels, pixels);
+    }
+    bool descend = maximumPixels > header.x;
+    uint firstChild = node.meta.y;
+    uint childCount = node.meta.z;
+    uint nextCapacity = node.meta.w;
+
+    for (uint childOffset = 0; childOffset < childCount; ++childOffset) {
+        HierarchyChildRef child = childRefs[firstChild + childOffset];
+        if (child.kind > 2u) {
+            PoisonSelected();
+            return;
+        }
+
+        uint target;
+        if (descend && child.kind == 1u) {
+            if (child.index >= nodeCount || !TryReserveNext(nextCapacity, target)) {
+                PoisonSelected();
+                return;
+            }
+            nextFrontier[target + 1] = child.index;
+        } else if ((descend && child.kind == 0u) || (!descend && child.kind == 2u)) {
+            if (child.index >= selectedCapacity || !TryReserveSelected(selectedCapacity, target))
+                return;
+            selectedClusters[target + 1] = child.index;
+        }
+    }
+})";
+
+inline constexpr char kLodSelectVulkanHlsl[] = R"(// Black-Mesh GPU LOD selection (atlas path): top-down projected-error
+// traversal, Vulkan binding layout. Keep byte-for-byte in sync with
+// kLodSelectVulkanHlsl in black_mesh_topdown_sources.h.
+struct GpuLodNodeInput { float4 boundsMin; float4 boundsMax; float4 misc; uint4 meta; };
+struct HierarchyChildRef { uint index; uint kind; }; // 0 base cluster, 1 node child, 2 coarse cluster
+[[vk::binding(0, 0)]] StructuredBuffer<uint> activeFrontier : register(t0);
+[[vk::binding(1, 0)]] StructuredBuffer<GpuLodNodeInput> nodes : register(t1);
+[[vk::binding(2, 0)]] StructuredBuffer<HierarchyChildRef> childRefs : register(t2);
+[[vk::binding(3, 0)]] StructuredBuffer<float4> params : register(t3); // [0]: cameraPos.xyz, threshold; [1]: projScale, nearPlane, uintBits(nodeCount), uintBits(clusterCapacity)
+[[vk::binding(4, 0)]] RWStructuredBuffer<uint> nextFrontier : register(u0);
+[[vk::binding(5, 0)]] RWStructuredBuffer<uint> selectedClusters : register(u1);
+
+static const uint kOverflowBit = 0x80000000u;
+
+void PoisonSelected() {
+    uint ignored;
+    InterlockedOr(selectedClusters[0], kOverflowBit, ignored);
+}
+
+bool TryReserveNext(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = nextFrontier[0];
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        uint count = observed;
+        if (count >= capacity) {
+            uint ignored;
+            InterlockedOr(nextFrontier[0], kOverflowBit, ignored);
+            return false;
+        }
+        uint original;
+        InterlockedCompareExchange(nextFrontier[0], observed, count + 1u, original);
+        if (original == observed) {
+            slot = count;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
+bool TryReserveSelected(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = selectedClusters[0];
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        uint count = observed;
+        if (count >= capacity) {
+            uint ignored;
+            InterlockedOr(selectedClusters[0], kOverflowBit, ignored);
+            return false;
+        }
+        uint original;
+        InterlockedCompareExchange(selectedClusters[0], observed, count + 1u, original);
+        if (original == observed) {
+            slot = count;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
+[numthreads(64, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint activeCount = activeFrontier[0];
+    if ((activeCount & kOverflowBit) != 0u) {
+        PoisonSelected();
+        return;
+    }
+
+    uint slot = dispatchId.x;
+    if (slot >= activeCount) return;
+
+    float4 p0 = params[0];
+    float4 p1 = params[1];
+    uint nodeCount = asuint(p1.z);
+    uint selectedCapacity = asuint(p1.w);
+    uint nodeId = activeFrontier[slot + 1];
+    if (nodeId >= nodeCount) {
+        PoisonSelected();
+        return;
+    }
+
+    GpuLodNodeInput node = nodes[nodeId];
+    float3 center = float3(node.boundsMin.w, node.boundsMax.w, node.misc.x);
+    float3 delta = center - p0.xyz;
+    float distance = length(delta);
+    float nearest = max(distance - node.misc.y, p1.y);
+    float pixels = node.misc.z * p1.x / nearest;
+    bool descend = pixels > p0.w;
+    uint firstChild = node.meta.y;
+    uint childCount = node.meta.z;
+    uint nextCapacity = node.meta.w;
+
+    for (uint childOffset = 0; childOffset < childCount; ++childOffset) {
+        HierarchyChildRef child = childRefs[firstChild + childOffset];
+        if (child.kind > 2u) {
+            PoisonSelected();
+            return;
+        }
+
+        uint target;
+        if (descend && child.kind == 1u) {
+            if (child.index >= nodeCount || !TryReserveNext(nextCapacity, target)) {
+                PoisonSelected();
+                return;
+            }
+            nextFrontier[target + 1] = child.index;
+        } else if ((descend && child.kind == 0u) || (!descend && child.kind == 2u)) {
+            if (child.index >= selectedCapacity || !TryReserveSelected(selectedCapacity, target))
+                return;
+            selectedClusters[target + 1] = child.index;
+        }
+    }
+})";
+
+inline constexpr char kLodSelectGlsl[] = R"(#version 450
+// Black-Mesh GPU LOD selection (atlas path): top-down projected-error traversal.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+struct GpuLodNodeInput { vec4 boundsMin; vec4 boundsMax; vec4 misc; uvec4 meta; };
+struct HierarchyChildRef { uint index; uint kind; }; // 0 base cluster, 1 node child, 2 coarse cluster
+layout(std430, set = 0, binding = 0) readonly buffer ActiveFrontier { uint activeFrontier[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Nodes { GpuLodNodeInput nodes[]; };
+layout(std430, set = 0, binding = 2) readonly buffer ChildRefs { HierarchyChildRef childRefs[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Params { vec4 params[]; };
+layout(std430, set = 0, binding = 4) buffer NextFrontier { uint nextFrontier[]; };
+layout(std430, set = 0, binding = 5) buffer SelectedClusters { uint selectedClusters[]; };
+
+const uint kOverflowBit = 0x80000000u;
+
+void poisonSelected() {
+    atomicOr(selectedClusters[0], kOverflowBit);
+}
+
+bool tryReserveNext(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = nextFrontier[0];
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        uint count = observed;
+        if (count >= capacity) {
+            atomicOr(nextFrontier[0], kOverflowBit);
+            return false;
+        }
+        uint original = atomicCompSwap(nextFrontier[0], observed, count + 1u);
+        if (original == observed) {
+            slot = count;
+            return true;
+        }
+        observed = original;
+    }
+}
+
+bool tryReserveSelected(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = selectedClusters[0];
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        uint count = observed;
+        if (count >= capacity) {
+            atomicOr(selectedClusters[0], kOverflowBit);
+            return false;
+        }
+        uint original = atomicCompSwap(selectedClusters[0], observed, count + 1u);
+        if (original == observed) {
+            slot = count;
+            return true;
+        }
+        observed = original;
+    }
+}
+
+void main() {
+    uint activeCount = activeFrontier[0];
+    if ((activeCount & kOverflowBit) != 0u) {
+        poisonSelected();
+        return;
+    }
+
+    uint slot = gl_GlobalInvocationID.x;
+    if (slot >= activeCount) return;
+
+    vec4 header = params[0];
+    uint viewCount = floatBitsToUint(header.y);
+    uint nodeCount = floatBitsToUint(header.z);
+    uint selectedCapacity = floatBitsToUint(header.w);
+    if (viewCount == 0u || viewCount > 4u) {
+        poisonSelected();
+        return;
+    }
+    uint nodeId = activeFrontier[slot + 1u];
+    if (nodeId >= nodeCount) {
+        poisonSelected();
+        return;
+    }
+
+    GpuLodNodeInput node = nodes[nodeId];
+    vec3 center = vec3(node.boundsMin.w, node.boundsMax.w, node.misc.x);
+    float maximumPixels = 0.0;
+    for (uint viewIndex = 0u; viewIndex < viewCount; ++viewIndex) {
+        vec4 viewPosScale = params[1u + viewIndex * 2u];
+        vec4 viewNear = params[2u + viewIndex * 2u];
+        vec3 delta = center - viewPosScale.xyz;
+        float distance = length(delta);
+        float nearest = max(distance - node.misc.y, viewNear.x);
+        float pixels = node.misc.z * viewPosScale.w / nearest;
+        maximumPixels = max(maximumPixels, pixels);
+    }
+    bool descend = maximumPixels > header.x;
+    uint firstChild = node.meta.y;
+    uint childCount = node.meta.z;
+    uint nextCapacity = node.meta.w;
+
+    for (uint childOffset = 0u; childOffset < childCount; ++childOffset) {
+        HierarchyChildRef child = childRefs[firstChild + childOffset];
+        if (child.kind > 2u) {
+            poisonSelected();
+            return;
+        }
+
+        uint target;
+        if (descend && child.kind == 1u) {
+            if (child.index >= nodeCount || !tryReserveNext(nextCapacity, target)) {
+                poisonSelected();
+                return;
+            }
+            nextFrontier[target + 1u] = child.index;
+        } else if ((descend && child.kind == 0u) || (!descend && child.kind == 2u)) {
+            if (child.index >= selectedCapacity || !tryReserveSelected(selectedCapacity, target))
+                return;
+            selectedClusters[target + 1u] = child.index;
+        }
+    }
+})";
 
 inline constexpr char kHierarchyCullGlsl[] = R"(#version 450
 // Compact visible-node frontier traversal; child references are parent-local ranges.
@@ -298,9 +693,26 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 struct ClusterCullInput { vec4 boundsMin; vec4 boundsMax; uvec4 draw; };
 layout(std430, set = 0, binding = 0) readonly buffer VisibleClusters { uint visibleClusters[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Clusters { ClusterCullInput clusters[]; };
-layout(std430, set = 0, binding = 2) readonly buffer Frustum { vec4 planes[6]; };
+layout(std430, set = 0, binding = 2) readonly buffer Frustum { vec4 planes[]; };
 layout(std430, set = 0, binding = 3) writeonly buffer Arguments { uint args[]; };
 layout(std430, set = 0, binding = 4) buffer DrawCount { uint drawCount[]; };
+
+const uint kOverflowBit = 0x80000000u;
+
+bool tryReserveDraw(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = drawCount[0];
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original = atomicCompSwap(drawCount[0], observed, observed + 1u);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
 
 bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     for (uint p = 0; p < 6; ++p) {
@@ -322,19 +734,27 @@ bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
 }
 
 void main() {
+    uint visibleCapacity = floatBitsToUint(planes[6].x);
+    uint clusterCapacity = floatBitsToUint(planes[6].y);
+    uint drawCapacity = floatBitsToUint(planes[6].z);
+    if (visibleCapacity == 0u || clusterCapacity == 0u || drawCapacity == 0u) return;
+
     uint id = gl_GlobalInvocationID.x;
-    if (id >= visibleClusters[0]) return;
+    uint encodedCount = visibleClusters[0];
+    if ((encodedCount & kOverflowBit) != 0u ||
+        encodedCount > visibleCapacity || id >= encodedCount) return;
     uint clusterId = visibleClusters[id + 1u];
+    if (clusterId >= clusterCapacity) return;
     ClusterCullInput cluster = clusters[clusterId];
     if (!intersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz)) return;
-    uint slot = atomicAdd(drawCount[0], 1u);
+    uint slot;
+    if (!tryReserveDraw(drawCapacity, slot)) return;
     uint base = slot * 5u;
     args[base + 0u] = cluster.draw.x;
     args[base + 1u] = 1u;
     args[base + 2u] = cluster.draw.y;
     args[base + 3u] = cluster.draw.z;
     args[base + 4u] = 0u;
-}
-)";
+})";
 
 } // namespace black::shaders

@@ -5,6 +5,24 @@ StructuredBuffer<float4> frustumPlanes : register(t2);
 RWStructuredBuffer<uint> args : register(u0);
 RWStructuredBuffer<uint> drawCount : register(u1);
 
+static const uint kOverflowBit = 0x80000000u;
+
+bool TryReserveDraw(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = drawCount[0];
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original;
+        InterlockedCompareExchange(drawCount[0], observed, observed + 1u, original);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
 bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     [unroll] for (uint p = 0; p < 6; ++p) {
         float4 plane = frustumPlanes[p];
@@ -28,18 +46,27 @@ bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
 
 [numthreads(64, 1, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint visibleCapacity = asuint(frustumPlanes[6].x);
+    uint clusterCapacity = asuint(frustumPlanes[6].y);
+    uint drawCapacity = asuint(frustumPlanes[6].z);
+    if (visibleCapacity == 0u || clusterCapacity == 0u || drawCapacity == 0u) return;
+
     uint id = dispatchId.x;
-    if (id >= visibleClusters[0]) return;
-    uint clusterId = visibleClusters[id + 1];
+    uint encodedCount = visibleClusters[0];
+    if ((encodedCount & kOverflowBit) != 0u ||
+        encodedCount > visibleCapacity || id >= encodedCount) return;
+
+    uint clusterId = visibleClusters[id + 1u];
+    if (clusterId >= clusterCapacity) return;
     ClusterCullInput cluster = clusters[clusterId];
     if (!IntersectsFrustum(cluster.boundsMin.xyz, cluster.boundsMax.xyz)) return;
 
     uint slot;
-    InterlockedAdd(drawCount[0], 1, slot);
-    uint base = slot * 5;
-    args[base + 0] = cluster.draw.x;
-    args[base + 1] = 1;
-    args[base + 2] = cluster.draw.y;
-    args[base + 3] = cluster.draw.z;
-    args[base + 4] = 0;
+    if (!TryReserveDraw(drawCapacity, slot)) return;
+    uint base = slot * 5u;
+    args[base + 0u] = cluster.draw.x;
+    args[base + 1u] = 1u;
+    args[base + 2u] = cluster.draw.y;
+    args[base + 3u] = cluster.draw.z;
+    args[base + 4u] = 0u;
 }

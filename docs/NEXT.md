@@ -1,97 +1,36 @@
-# Next engineering checkpoint — 2026-11-16
+﻿# Black-Mesh — next engineering checkpoint
 
-This is the single active continuation handoff. Read `CURRENT_STATUS.md` first, then `BACKEND_OPEN_TASKS.md`. Older session notes are archived under `docs/archive/handoffs/`; do not treat them as current instructions.
+**Date:** 2026-11-17
+**Scope:** Black-Mesh static-mesh path only.
+**Current estimate:** **~58% complete / ~42% remaining.**
 
-## Repository checkpoint
+## Current checkpoint
 
-- Path: `C:\Users\kiacoder\black-engine`
-- Branch: `main`
-- Latest implementation commit: `b3f12d7` (persistent GPU LOD atlas); handoff documentation is committed locally.
-- The persistent GPU LOD hierarchy/cluster-atlas builder, its tests and the documentation refresh are committed in `b3f12d7`.
-- Worktree is clean after the local commit.
-- No Git remote is configured. Commit locally; do not claim a push.
+The major P0 GPU LOD correctness foundation is integrated and hardware-tested on D3D12/Vulkan: persistent atlas traversal, compacted-frontier selection, indirect drawing, malformed/capacity fail-closed behavior, multi-entity lifetime, multi-view projected-error policy, deterministic post-submit failure recovery and same-mesh immutable GPU/CPU sharing are all established.
 
-## Verified on THINKCOCO — NVIDIA RTX 4060 Laptop GPU
+P1 has advanced beyond position+color-only geometry. Normals, tangents, UV0 and per-triangle material IDs now have a backward-compatible sidecar contract. Clustering preserves them, QEM propagates them, material boundaries are protected and mixed-LOD seam stitching validates/interpolates compatible attributes.
 
-- Full Debug solution build: passed, exit code 0.
-- Full Release solution build: passed, exit code 0.
-- Debug CTest: 39 registered, 38 enabled passed, 0 failed, 1 disabled; 18.10 s.
-- Release CTest: 39 registered, 38 enabled passed, 0 failed, 1 disabled; 7.99 s.
-- Disabled test: `rhi_vulkan_igpu`. It is not counted as passed.
-- D3D12 and Vulkan renderer GPU-culling integration tests pass.
-- Focused GPU LOD atlas test passes in Debug and Release: 9 nodes, 1 root, 16 base clusters, 22 parent clusters, 38 total atlas clusters, 8 group links.
-- Focused renderer test: 58/100 hierarchy nodes visited, 27 visible nodes, 5 levels; 17/296 clusters submitted; one GPU count-buffer indirect draw; CPU oracle, repeated frames, scene rebuild and presented-pixel checks pass.
-- Existing compiler warnings remain: environment-variable deprecation warnings; D3D9 unused-parameter and Release size-conversion warnings.
-- All builds/tests were serialized to protect workstation resources.
+Seam coverage now includes curved/non-planar paths, reversed winding, near-coincident canonicalization, multi-patch corners, non-manifold/ambiguous rejection and a simple manifold hole-loop.
 
-## Implemented milestones already committed
+## Next implementation sequence
 
-Recent code history, newest first:
-- `cbcf2fb` — avoid duplicate selected-LOD uploads.
-- `52a4400` — generate GPU frontier dispatch dimensions.
-- `75788b0` — compact GPU hierarchy visibility frontier.
-- `8d3c8c1` — add count-buffer indexed indirect draws.
-- `98d1d9a` — tolerate irreducible spatial patches.
-- `a74c2f9` — add renderer-owned continuous LOD runtime.
-- `02a7675` — refine frontier to lossless source leaves.
+1. **Finish production geometry quality for static meshes.** Add complex/multiple-hole and broader multi-neighbor topology fixtures, pathological slivers/quantization cases and representative real-asset coverage. Preserve transactional failure behavior.
+2. **Measure production-scale memory/work.** Track atlas, shared CPU mirrors, staging/transient bytes, descriptors and resident VRAM on much larger assets. Define bounded shared-payload cache invalidation/eviction.
+3. **Broaden clustering/simplification quality evidence.** Measure compactness, skinny tails, simplification acceptance, conservative error, preprocessing time and peak memory across a real asset corpus.
+4. **Implement conservative HZB occlusion.** Specify depth convention, reduction rule, barriers, camera cuts and temporal invalidation; prove no false occlusion.
+5. **Build the virtualized asset pipeline.** Versioned Black-Mesh payload, deterministic importer/preprocessor, page/cluster residency, async IO/upload, prefetch and eviction.
+6. **Implement visibility/material resolve** with documented material semantics and the now-defined attribute streams.
+7. **Build repeatable 10M+ static-mesh acceptance scenes** and capture CPU/GPU/memory/image-quality evidence.
+8. **Run fair Nanite comparisons** only after the Black-Mesh path is production-complete enough for equivalent-quality testing.
 
-The current GPU visibility path is no longer the old level-synchronous all-nodes dispatch. It compacts the visible node frontier per depth, generates dispatch dimensions from the active count, compacts visible cluster draw commands, and uses a GPU count-buffer indexed-indirect draw on D3D12/Vulkan.
+## Explicitly deferred
 
-The renderer owns a per-entity CPU continuous-LOD runtime. It evaluates actual world/view/projection inputs, viewport height and hysteresis; it updates selected geometry and uploads only when that geometry changes. D3D12/Vulkan renderer tests exercise camera near/far changes and the GPU culling oracle.
+Foliage/trees, alpha-tested thin vegetation geometry, wind/deformation vegetation policies and vegetation-specific LOD are deferred to a later Black-Mesh phase. Do not expand the current static-mesh finish line to include them.
 
-## New uncommitted work in this handoff
+## Verification rules
 
-`black_mesh_gpu_lod` builds a persistent multi-resolution cluster atlas from the recursive spatial LOD source:
-- lossless base clusters followed by simplified parent clusters;
-- one node per spatial parent group, roots, finer child links and coarse representation cluster IDs;
-- conservative bounds and local/cumulative geometric error;
-- validation for group/source-triangle coverage, cluster geometry, bounds, links, reachability, cycles, numeric overflow and allocation failure;
-- transactional output publication and deterministic rebuild.
+Use serial builds/tests. Prefer hidden/offscreen GPU tests. After source/shader/RHI changes, run focused D3D12/Vulkan verification and appropriate full Debug/Release suites. Keep benchmark claims tied to raw evidence and comparable baselines.
 
-The synthetic grid test reports 9 nodes, 1 root, 16 base clusters, 22 parent clusters and 8 links. It tests duplicate ownership and invalid-link rejection and verifies that failed rebuilds preserve the last valid output.
+## Publishing state
 
-**Important boundary:** this atlas is CPU-built and validated. It is not yet uploaded/resident or consumed by renderer GPU LOD traversal. Current renderer LOD still selects CPU geometry and sends the selected mesh through the GPU cluster-culling path.
-
-## Exact next engineering target
-
-Integrate the persistent multi-resolution GPU LOD atlas into the renderer without regressing the existing CPU LOD oracle or compacted GPU culling path.
-
-1. Review `engine/black_mesh_gpu_lod.h/.cpp` and the current renderer-owned runtime lifecycle.
-2. Define the GPU atlas buffer layout, node/child/coarse-cluster records, root frontier and conservative error representation. Keep CPU/GPU layouts explicit and statically validated.
-3. Upload the atlas once per source-mesh lifetime; do not rebuild/re-upload it every frame. Define ownership, cache keys, invalidation, device loss and fence-safe retirement.
-4. Implement GPU LOD traversal that chooses either a node's coarse representation or its finer children from projected error. Make multi-view policy explicit.
-5. Compact selected render clusters and feed them into the existing GPU visibility/culling and count-buffer indirect submission. Avoid a CPU mesh merge/re-upload in the steady-state path.
-6. Preserve bounds/error conservatism, capacity overflow detection and fallback behavior. Zero-root, all-coarse, all-fine, mixed-depth and pathological input cases must be covered.
-7. Compare selected coverage against the CPU `BlackMeshLodRuntime` oracle; require no missing source coverage, no duplicate ownership, no false-negative visible geometry, stable hysteresis and crack-free tested transitions.
-8. Verify D3D12 and Vulkan, repeated frames, camera movement, transform/scene mutation, device recovery and presented pixels.
-9. Measure upload bytes/time, traversal nodes, selected clusters, dispatch count, draw count, GPU time and resident bytes. Compare against the current CPU-selected-mesh path; do not infer a speedup from isolated compute timings.
-
-Do not jump to HZB, visibility-buffer/material resolve or streaming before this GPU-resident LOD selection path is correct and measured.
-
-## Remaining product-scale gates
-
-- Curved/non-planar/multi-patch seam handling and full attribute/material semantics.
-- Robust base cluster balancing before replacing Morton ingestion.
-- Production mesh import and versioned Black-Mesh asset payload.
-- HZB occlusion with conservative forward-Z handling.
-- Visibility-buffer rasterization and material resolve.
-- Virtualized page residency, async streaming, eviction and constrained-memory recovery.
-- Repeatable 10M+ triangle no-manual-LOD acceptance scene and honest performance/VRAM/image-quality measurements.
-
-## Standard verification commands
-
-Run from a Visual Studio Developer PowerShell at the repository root:
-
-```powershell
-cmake --build build --config Debug --parallel 1
-ctest --test-dir build -C Debug --output-on-failure -j 1
-
-cmake --build build --config Release --parallel 1
-ctest --test-dir build -C Release --output-on-failure -j 1
-
-git diff --check
-git status --short --branch
-git log -8 --oneline
-```
-
-Keep the disabled Intel Vulkan-iGPU test visible in all test counts. Never call a disabled test a pass. Do not push: no remote is configured.
+The repository is being prepared for an authorized **private GitHub snapshot**. Public visibility and GitHub Pages remain disabled until the user explicitly approves publication.

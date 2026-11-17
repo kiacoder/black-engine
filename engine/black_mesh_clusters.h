@@ -39,10 +39,18 @@ struct MeshCluster {
 
 struct ClusteredMesh {
     std::vector<MeshVertex> vertices;
+    // Optional attribute streams remain aligned 1:1 with vertices when present.
+    std::vector<MeshNormal> normals;
+    std::vector<MeshTangent> tangents;
+    std::vector<MeshTexcoord> texcoords0;
+    std::vector<MeshJointIndices> jointIndices;
+    std::vector<MeshJointWeights> jointWeights;
     // Cluster-local indices; each value addresses [cluster.vertexOffset,
     // cluster.vertexOffset + cluster.vertexCount).
     std::vector<std::uint16_t> indices;
     std::vector<std::uint32_t> sourceTriangleIds;
+    // Optional per-triangle material IDs stay aligned with sourceTriangleIds.
+    std::vector<std::uint32_t> triangleMaterialIds;
     std::vector<MeshCluster> clusters;
 };
 
@@ -53,6 +61,7 @@ enum class ClusterBuildError {
     incompleteTriangleList,
     indexOutOfRange,
     nonFinitePosition,
+    invalidAttributeData,
     tooManyVertices,
     tooManyIndices,
     nonManifoldEdge,
@@ -83,7 +92,8 @@ ClusterBuildResult BuildClusters(
 ClusterBuildResult BuildConnectedClusters(
     const MeshData& source,
     ClusteredMesh& output,
-    const ClusterBuildOptions& options = {});
+    const ClusterBuildOptions& options = {},
+    const std::vector<std::uint32_t>* triangleRegionIds = nullptr);
 
 const char* ClusterBuildErrorMessage(ClusterBuildError error) noexcept;
 

@@ -38,6 +38,7 @@ struct SpatialLodResult {
     std::uint32_t groupsBuilt = 0;
     std::uint32_t seamEdgesValidated = 0;
     ParentBuildError parentError = ParentBuildError::none;
+    SimplificationError simplificationError = SimplificationError::none;
     std::uint32_t failedGroupSourceTriangles = 0;
     std::uint32_t failedGroupParentTriangles = 0;
     explicit operator bool() const noexcept { return error == SpatialLodError::none; }
@@ -51,7 +52,8 @@ SpatialLodResult BuildSpatialParentGroups(
     const ClusteredMesh& losslessLeaves,
     std::vector<SpatialParentGroup>& output,
     const SpatialLodOptions& options = {},
-    const std::vector<std::vector<std::uint32_t>>* sourceTriangleAncestry = nullptr);
+    const std::vector<std::vector<std::uint32_t>>* sourceTriangleAncestry = nullptr,
+    const std::vector<std::uint32_t>* sourceTriangleRegionIds = nullptr);
 
 
 struct SpatialLodSharedEdge {

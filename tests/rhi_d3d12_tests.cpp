@@ -509,8 +509,12 @@ void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] += 1; }
     leafCluster.draw[1] = 7;
     leafCluster.draw[2] = 5;
     const std::uint32_t leafVisibleClusters[2] = {1u, 0u};
-    float leafFrustum[24]{};
+    float leafFrustum[28]{};
     for (std::uint32_t p = 0; p < 6; ++p) leafFrustum[p * 4 + 3] = 1.0f;
+    const std::uint32_t leafCapacity = 1u;
+    std::memcpy(&leafFrustum[24], &leafCapacity, sizeof(leafCapacity));
+    std::memcpy(&leafFrustum[25], &leafCapacity, sizeof(leafCapacity));
+    std::memcpy(&leafFrustum[26], &leafCapacity, sizeof(leafCapacity));
     const std::uint32_t zeroLeafDrawCount = 0;
     const std::uint16_t leafStorageUpload =
         static_cast<std::uint16_t>(BufferUsage::Storage) |
@@ -610,6 +614,139 @@ void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] += 1; }
             check(matches, "D3D12 five-binding leaf shader writes exact indirect arguments and draw count");
         } else check(false, "D3D12 compact-leaf fence completes");
     } else check(false, "D3D12 compact-leaf command list created");
+    // Adversarial leaf-emission cases: malformed upstream compacted data must
+    // fail closed before dereferencing payload entries or reserving an
+    // indirect-argument slot.
+    auto runLeafFailClosedCase = [&](const std::uint32_t visible[2], const char* message) {
+        const BufferHandle caseVisible =
+            createLeafInput(sizeof(std::uint32_t) * 2u, visible);
+        BufferDesc caseDrawCountDesc = leafDrawCountDesc;
+        caseDrawCountDesc.initialData = &zeroLeafDrawCount;
+        const BufferHandle caseDrawCount = device->CreateBuffer(caseDrawCountDesc);
+        bool ok = caseVisible && caseDrawCount;
+        const CommandListHandle commands = device->BeginCommandList();
+        ok = ok && static_cast<bool>(commands);
+        if (commands) {
+            ok &= device->TransitionBuffer(commands, caseVisible, BufferState::StorageRead);
+            ok &= device->TransitionBuffer(commands, leafClusterBuffer, BufferState::StorageRead);
+            ok &= device->TransitionBuffer(commands, leafFrustumBuffer, BufferState::StorageRead);
+            ok &= device->TransitionBuffer(commands, leafArgsBuffer, BufferState::StorageWrite);
+            ok &= device->TransitionBuffer(commands, caseDrawCount, BufferState::StorageWrite);
+            ok &= device->BindComputePipeline(commands, leafCullPipeline);
+            ok &= device->BindStorageBuffer(commands, 0, caseVisible, 0,
+                                            sizeof(std::uint32_t) * 2u);
+            ok &= device->BindStorageBuffer(commands, 1, leafClusterBuffer, 0, sizeof(leafCluster));
+            ok &= device->BindStorageBuffer(commands, 2, leafFrustumBuffer, 0, sizeof(leafFrustum));
+            ok &= device->BindStorageBuffer(commands, 3, leafArgsBuffer, 0, 32);
+            ok &= device->BindStorageBuffer(commands, 4, caseDrawCount, 0,
+                                            sizeof(std::uint32_t));
+            ok &= device->Dispatch(commands, 1, 1, 1);
+            if (ok) {
+                ok &= device->TransitionBuffer(commands, caseDrawCount, BufferState::CopySource);
+                ok &= device->TransitionBuffer(commands, leafReadbackBuffer, BufferState::CopyDestination);
+                ok &= device->CopyBuffer(commands, caseDrawCount, 0, leafReadbackBuffer, 20,
+                                         sizeof(std::uint32_t));
+                ok &= device->TransitionBuffer(commands, leafReadbackBuffer, BufferState::HostRead);
+            }
+            device->EndCommandList(commands);
+            const std::uint64_t fence = device->Submit(commands);
+            ok &= fence != 0 && device->WaitForValue(fence);
+        }
+        std::uint32_t actualDrawCount = UINT32_MAX;
+        if (ok) {
+            ok &= device->ReadBuffer(leafReadbackBuffer, 20, &actualDrawCount,
+                                     sizeof(actualDrawCount));
+        }
+        check(ok && actualDrawCount == 0u, message);
+        device->Destroy(caseDrawCount);
+        device->Destroy(caseVisible);
+    };
+    const std::uint32_t malformedLeafCount[2] = {2u, 0u};
+    runLeafFailClosedCase(
+        malformedLeafCount,
+        "D3D12 leaf shader rejects encoded count beyond visible-buffer capacity");
+    const std::uint32_t malformedLeafCluster[2] = {1u, 1u};
+    runLeafFailClosedCase(
+        malformedLeafCluster,
+        "D3D12 leaf shader rejects out-of-range compacted cluster ID");
+
+    // Output-capacity stress: two valid clusters race for one indirect draw
+    // slot. The CAS reservation must cap drawCount at one and never write a
+    // second command past the declared output capacity.
+    TestClusterInput saturationClusters[2] = {leafCluster, leafCluster};
+    saturationClusters[1].draw[1] = 11u;
+    saturationClusters[1].draw[2] = 9u;
+    const std::uint32_t saturationVisible[3] = {2u, 0u, 1u};
+    float saturationFrustum[28]{};
+    for (std::uint32_t p = 0; p < 6; ++p) saturationFrustum[p * 4 + 3] = 1.0f;
+    const std::uint32_t twoCapacity = 2u;
+    const std::uint32_t oneDrawCapacity = 1u;
+    std::memcpy(&saturationFrustum[24], &twoCapacity, sizeof(twoCapacity));
+    std::memcpy(&saturationFrustum[25], &twoCapacity, sizeof(twoCapacity));
+    std::memcpy(&saturationFrustum[26], &oneDrawCapacity, sizeof(oneDrawCapacity));
+    const BufferHandle saturationVisibleBuffer =
+        createLeafInput(sizeof(saturationVisible), saturationVisible);
+    const BufferHandle saturationClusterBuffer =
+        createLeafInput(sizeof(saturationClusters), saturationClusters);
+    const BufferHandle saturationFrustumBuffer =
+        createLeafInput(sizeof(saturationFrustum), saturationFrustum);
+    BufferDesc saturationDrawCountDesc = leafDrawCountDesc;
+    saturationDrawCountDesc.initialData = &zeroLeafDrawCount;
+    const BufferHandle saturationDrawCountBuffer = device->CreateBuffer(saturationDrawCountDesc);
+    bool saturationOk = saturationVisibleBuffer && saturationClusterBuffer &&
+        saturationFrustumBuffer && saturationDrawCountBuffer;
+    const CommandListHandle saturationCommands = device->BeginCommandList();
+    saturationOk = saturationOk && static_cast<bool>(saturationCommands);
+    if (saturationCommands) {
+        saturationOk &= device->TransitionBuffer(
+            saturationCommands, saturationVisibleBuffer, BufferState::StorageRead);
+        saturationOk &= device->TransitionBuffer(
+            saturationCommands, saturationClusterBuffer, BufferState::StorageRead);
+        saturationOk &= device->TransitionBuffer(
+            saturationCommands, saturationFrustumBuffer, BufferState::StorageRead);
+        saturationOk &= device->TransitionBuffer(
+            saturationCommands, leafArgsBuffer, BufferState::StorageWrite);
+        saturationOk &= device->TransitionBuffer(
+            saturationCommands, saturationDrawCountBuffer, BufferState::StorageWrite);
+        saturationOk &= device->BindComputePipeline(saturationCommands, leafCullPipeline);
+        saturationOk &= device->BindStorageBuffer(
+            saturationCommands, 0, saturationVisibleBuffer, 0, sizeof(saturationVisible));
+        saturationOk &= device->BindStorageBuffer(
+            saturationCommands, 1, saturationClusterBuffer, 0, sizeof(saturationClusters));
+        saturationOk &= device->BindStorageBuffer(
+            saturationCommands, 2, saturationFrustumBuffer, 0, sizeof(saturationFrustum));
+        saturationOk &= device->BindStorageBuffer(
+            saturationCommands, 3, leafArgsBuffer, 0, sizeof(DrawIndexedIndirectArgs));
+        saturationOk &= device->BindStorageBuffer(
+            saturationCommands, 4, saturationDrawCountBuffer, 0, sizeof(std::uint32_t));
+        saturationOk &= device->Dispatch(saturationCommands, 1, 1, 1);
+        if (saturationOk) {
+            saturationOk &= device->TransitionBuffer(
+                saturationCommands, saturationDrawCountBuffer, BufferState::CopySource);
+            saturationOk &= device->TransitionBuffer(
+                saturationCommands, leafReadbackBuffer, BufferState::CopyDestination);
+            saturationOk &= device->CopyBuffer(
+                saturationCommands, saturationDrawCountBuffer, 0, leafReadbackBuffer, 20,
+                sizeof(std::uint32_t));
+            saturationOk &= device->TransitionBuffer(
+                saturationCommands, leafReadbackBuffer, BufferState::HostRead);
+        }
+        device->EndCommandList(saturationCommands);
+        const std::uint64_t saturationFence = device->Submit(saturationCommands);
+        saturationOk &= saturationFence != 0 && device->WaitForValue(saturationFence);
+    }
+    std::uint32_t saturationDrawCount = UINT32_MAX;
+    if (saturationOk) {
+        saturationOk &= device->ReadBuffer(
+            leafReadbackBuffer, 20, &saturationDrawCount, sizeof(saturationDrawCount));
+    }
+    check(saturationOk && saturationDrawCount == 1u,
+          "D3D12 leaf shader caps indirect emission at declared draw capacity");
+    device->Destroy(saturationDrawCountBuffer);
+    device->Destroy(saturationFrustumBuffer);
+    device->Destroy(saturationClusterBuffer);
+    device->Destroy(saturationVisibleBuffer);
+
     constexpr char kStructArgsWriter[] = R"(
 RWStructuredBuffer<uint> args : register(u0);
 [numthreads(1, 1, 1)]

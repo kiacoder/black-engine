@@ -1,0 +1,7 @@
+title: "Black Engine"
+description: "C++23 real-time engine research featuring Black-Mesh GPU-driven virtualized geometry for dense static meshes on D3D12 and Vulkan."
+theme: minima
+markdown: kramdown
+# Set url/baseurl only when the public launch URL is known.
+url: ""
+baseurl: ""

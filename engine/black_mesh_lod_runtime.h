@@ -39,6 +39,12 @@ enum class BlackMeshLodRuntimeError : std::uint8_t {
 struct BlackMeshLodRuntimeResult {
     BlackMeshLodRuntimeError error = BlackMeshLodRuntimeError::none;
     RecursiveSpatialLodError hierarchyError = RecursiveSpatialLodError::none;
+    SpatialLodError spatialError = SpatialLodError::none;
+    ParentBuildError parentError = ParentBuildError::none;
+    SimplificationError simplificationError = SimplificationError::none;
+    std::uint32_t offendingLevel = 0;
+    std::uint32_t failedGroupSourceTriangles = 0;
+    std::uint32_t failedGroupParentTriangles = 0;
     RecursiveSpatialLodFrontierError frontierError = RecursiveSpatialLodFrontierError::none;
     RecursiveSpatialLodFrontierStitchError stitchError = RecursiveSpatialLodFrontierStitchError::none;
     RecursiveSpatialLodFrontierMeshError mergeError = RecursiveSpatialLodFrontierMeshError::none;
@@ -71,8 +77,17 @@ public:
     const std::shared_ptr<const MeshData>& SelectedMesh() const noexcept { return selectedMesh_; }
     const std::shared_ptr<const MeshData>& SourceMesh() const noexcept { return source_; }
     const RecursiveSpatialLodHierarchy& Hierarchy() const noexcept { return hierarchy_; }
+    const std::vector<RecursiveSpatialLodGroupLink>& Links() const noexcept { return links_; }
+    const BlackMeshLodRuntimeOptions& Options() const noexcept { return options_; }
     const std::vector<RecursiveSpatialLodFrontierGroup>& Frontier() const noexcept { return frontier_; }
     bool Ready() const noexcept { return ready_; }
+
+    // Camera-state extraction used by both the CPU runtime and the renderer's
+    // GPU LOD-selection oracle, so both sides share one formula. Returns the
+    // world-space camera position, vertical FOV radians and positive near plane.
+    static bool ComputeCameraState(const math::Mat4& view, const math::Mat4& projection,
+                                   math::Vec3& cameraPosition, double& verticalFov,
+                                   double& nearPlane) noexcept;
 
 private:
     struct GroupBounds {

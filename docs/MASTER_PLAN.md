@@ -1,12 +1,12 @@
 # Black Engine — product constitution and master plan
 
-**Status date:** 2026-11-16
+**Status date:** 2026-11-17
 **Scope:** product direction, system boundaries, engineering doctrine, and phase gates.
 **Not this document:** a current task ledger or a session handoff. Use CURRENT_STATUS.md for implementation truth, BACKEND_OPEN_TASKS.md for active work, and NEXT.md for the next continuation point.
 
 ## 1. Mission
 
-Build an original, open-source engine foundation whose most important subsystems are designed from first principles, measured against public prior art, and made to work across a wide hardware spectrum. The project includes the engine, native/browser backends, asset formats, research, diagnostics, and creator-facing tools.
+Build an original engine foundation whose most important subsystems are designed from first principles, measured against public prior art, and made to work across a wide hardware spectrum. A future public release is planned, but no public/open-source license has been selected yet. The project includes the engine, native/browser backends, asset formats, research, diagnostics, and creator-facing tools.
 
 The defining systems are:
 
@@ -76,7 +76,7 @@ Black-Mesh means the whole virtualized-geometry pipeline, not a cluster builder 
 9. Renderer integration, diagnostics, visualization, and authoring tools.
 10. Repeatable quality/performance/scalability verification.
 
-The product definition and completion checklist are in research/BLACK_MESH_VISION.md. The 10-million-triangle demonstration is a minimum Phase-1 exit gate, not the total definition of Black-Mesh and not permission to leave other core capabilities as stubs.
+The product definition and completion checklist are in research/BLACK_MESH_VISION.md. Black-Mesh 1.0 is currently scoped to static meshes; foliage/trees and vegetation-specific thin-geometry, alpha-test, wind/deformation policies are deferred to a later phase. The 10-million-triangle demonstration is a minimum Phase-1 exit gate, not the total definition of Black-Mesh and not permission to leave other core capabilities as stubs.
 
 ## 5. Phase gates
 
@@ -103,13 +103,13 @@ The product definition and completion checklist are in research/BLACK_MESH_VISIO
 | CPU simplification + conservative error bound | Implemented/tested on synthetic fixtures | Bounded topology/attributes and offline/reference scope |
 | Parent representations + whole-mesh LOD chain | Implemented/tested | Synthetic chain; production asset path and GPU-resident LOD traversal remain |
 | Topology-aware recursive spatial LOD | Implemented/tested | Source ancestry and connected merged-level grouping; base Morton ingestion remains |
-| Neighbor graph + straight-seam stitcher | Implemented/tested | Curved/non-planar/general attribute seams remain |
-| CPU view-dependent mixed-LOD frontier | Renderer-owned per-entity runtime implemented/tested | CPU-selected mesh path; general seams/attributes and GPU-resident LOD selection remain |
-| Persistent multi-resolution GPU LOD atlas builder | Implemented/tested on synthetic fixtures | CPU-side builder only; GPU upload, residency and renderer traversal remain |
+| Neighbor graph + mixed-LOD stitcher | Implemented/tested | Curved/non-planar, reversed-winding, near-coincident, multi-patch, simple hole-loop and compatible attribute seams covered; complex/multiple holes remain |
+| CPU view-dependent mixed-LOD frontier | Renderer-owned per-entity reference/oracle implemented/tested | GPU-resident LOD selection is integrated; CPU path remains the reference/oracle for policy and transitions |
+| Persistent multi-resolution GPU LOD atlas | Implemented/tested and consumed by D3D12/Vulkan renderer traversal | Production page residency/streaming, HZB and scale acceptance remain |
 | GPU visible-frontier traversal/compaction | Implemented/tested on D3D12/Vulkan | Multi-resolution LOD atlas traversal and paired performance proof remain |
 | HZB occlusion | Design/research only | Must be measured and validated |
 | Visibility buffer + software rasterization/material resolve | Not implemented | Separate major engineering gate |
-| Production-quality attributes, materials and deformation | Not implemented | Normals/tangents/UV/material/skinning/deformation contracts required |
+| Production-quality attributes, materials and deformation | Partial | Normal/tangent/UV0/material-ID sidecars propagate through clustering/QEM/stitching; production material resolve and skinning/deformation remain |
 
 **Spike naming:** Spike C is the current formal GPU-culling milestone. The detailed implementation report file black-mesh-spike-d-gpu-driven-culling.md retains a historical “Spike D” working title. Do not create a second competing GPU spike number from that filename.
 

@@ -16,6 +16,16 @@ using HWND = HWND__*;
 
 namespace black {
 
+// Auxiliary LOD-selection view. The primary Renderer view still owns actual
+// raster/frustum culling. Auxiliary views may only request finer Black-Mesh
+// detail by contributing to the maximum projected-error test.
+// viewportHeightPixels == 0 uses the current render-target height.
+struct RendererLodView {
+    math::Mat4 view;
+    math::Mat4 projection;
+    std::uint32_t viewportHeightPixels = 0;
+};
+
 // Immutable diagnostics snapshot for the window title and future MCP surfaces.
 struct RendererDiagnostics {
     std::wstring adapterName;
@@ -59,7 +69,20 @@ struct RendererDiagnostics {
     std::uint32_t blackMeshLodEntities = 0;
     std::uint32_t blackMeshLodSourceLeaves = 0;
     std::uint32_t blackMeshLodSimplifiedGroups = 0;
+    std::uint64_t blackMeshLodSourceTriangles = 0;
     std::uint64_t blackMeshLodSelectedTriangles = 0;
+    // GPU LOD atlas (persistent multi-resolution cluster atlas) counters.
+    std::uint32_t blackMeshLodAtlasClusters = 0;
+    std::uint32_t blackMeshLodSelectedClusters = 0;
+    std::uint32_t blackMeshLodAtlasBuilds = 0;
+    std::uint32_t blackMeshLodAtlasTransformUpdates = 0;
+    std::uint32_t blackMeshLodSharedGeometryBuilds = 0;
+    std::uint32_t blackMeshLodSharedGeometryReuseHits = 0;
+    std::uint64_t blackMeshLodSharedGeometryResidentBytes = 0;
+    std::uint64_t blackMeshLodSharedGeometryUploadBytesAvoided = 0;
+    std::uint64_t blackMeshLodSharedCpuResidentBytes = 0;
+    std::uint64_t blackMeshLodSharedCpuBytesAvoided = 0;
+    std::uint32_t blackMeshLodViewCount = 0;
 };
 
 // Owns all GPU state (D3D12 device, swap chain, command queue, fences,
@@ -76,6 +99,8 @@ struct RendererDiagnostics {
 // APIs are the platform boundary behind this interface.
 class Renderer {
 public:
+    static constexpr std::size_t kMaxAdditionalLodViews = 3;
+
     Renderer();
     ~Renderer();
     Renderer(const Renderer&) = delete;
@@ -100,6 +125,14 @@ public:
     // frame. Call again after Resize when the aspect ratio changed.
     void SetView(const math::Mat4& view) noexcept;
     void SetProjection(const math::Mat4& projection) noexcept;
+
+    // Adds up to three auxiliary views that participate only in Black-Mesh LOD
+    // refinement. Selection uses the maximum projected error across the primary
+    // view and every auxiliary view, so adding a view can only keep or increase
+    // detail; it never makes the primary view coarser.
+    bool SetAdditionalLodViews(const RendererLodView* views,
+                               std::size_t count) noexcept;
+    void ClearAdditionalLodViews() noexcept;
 
     // Optional adapter hint ("igpu"/"intel"/"nvidia"/"amd"/"index:N"); call
     // before Initialize. Null/empty restores the backend default. The string

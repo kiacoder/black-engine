@@ -278,6 +278,7 @@ public:
 
     ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
                               const char* entryPoint, const char* stageTarget) override {
+        (void)stageTarget; // Minimal tier: SM 3.0/2.0 profile is chosen by stage, not per-target.
         if (!initialized_) return FailHandle("Device not initialized");
         if (!source || !sourceSize) return FailHandle("CreateShader: missing source");
         const char* text = static_cast<const char*>(source);
@@ -376,6 +377,7 @@ public:
 
     bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
                          const float clearColor[4]) override {
+        (void)depth; // Minimal tier: the auto-depth-stencil surface is fixed at device creation.
         if (!ValidCommandList(handle) || target != SwapChainHandle(Handle{1, 1}))
             return FailText("BeginRenderPass: invalid command list or target");
         if (FAILED(device_->BeginScene())) return FailText("BeginScene failed");
@@ -427,7 +429,7 @@ public:
         const BufferEntry* entry = buffers_.Get(buffer);
         if (!entry) { lastError_ = "BindIndexBuffer: invalid handle"; return; }
         indexData_ = entry->indices16.data();
-        indexCount_ = entry->indices16.size();
+        indexCount_ = static_cast<std::uint32_t>(entry->indices16.size());
     }
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {

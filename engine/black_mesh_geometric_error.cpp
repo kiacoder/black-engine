@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace black::mesh {
 namespace {
@@ -75,14 +76,152 @@ GeometricErrorStatus ValidateMesh(const MeshData& mesh,const GeometricErrorOptio
     return GeometricErrorStatus::none;
 }
 
-double DistanceToMesh(Point3 point,const MeshData& mesh,std::uint64_t& tests) {
-    double nearest=std::numeric_limits<double>::infinity();
+struct Triangle3 {
+    Point3 a,b,c;
+    Point3 minimum,maximum,centroid;
+    std::uint32_t originalIndex=0;
+};
+
+struct BvhNode {
+    Point3 minimum,maximum;
+    std::uint32_t begin=0,count=0;
+    std::uint32_t left=std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t right=std::numeric_limits<std::uint32_t>::max();
+
+    bool IsLeaf() const noexcept { return count!=0; }
+};
+
+struct TriangleCache {
+    std::vector<Triangle3> triangles;
+    std::vector<std::uint32_t> order;
+    std::vector<BvhNode> nodes;
+};
+
+Point3 MinPoint(Point3 a,Point3 b) {
+    return {(std::min)(a.x,b.x),(std::min)(a.y,b.y),(std::min)(a.z,b.z)};
+}
+
+Point3 MaxPoint(Point3 a,Point3 b) {
+    return {(std::max)(a.x,b.x),(std::max)(a.y,b.y),(std::max)(a.z,b.z)};
+}
+
+double DistanceToAabbSquared(Point3 p,Point3 minimum,Point3 maximum) {
+    const auto axisDistance=[](double value,double lo,double hi) {
+        if(value<lo) return lo-value;
+        if(value>hi) return value-hi;
+        return 0.0;
+    };
+    const double dx=axisDistance(p.x,minimum.x,maximum.x);
+    const double dy=axisDistance(p.y,minimum.y,maximum.y);
+    const double dz=axisDistance(p.z,minimum.z,maximum.z);
+    return dx*dx+dy*dy+dz*dz;
+}
+
+TriangleCache BuildTriangleCache(const MeshData& mesh) {
+    TriangleCache cache;
+    cache.triangles.reserve(mesh.indices.size()/3);
     for(std::size_t i=0;i<mesh.indices.size();i+=3) {
         const Point3 a=Position(mesh.vertices[mesh.indices[i]]);
         const Point3 b=Position(mesh.vertices[mesh.indices[i+1]]);
         const Point3 c=Position(mesh.vertices[mesh.indices[i+2]]);
-        nearest=(std::min)(nearest,PointTriangleDistanceSquared(point,a,b,c));
-        ++tests;
+        const Point3 minimum=MinPoint(a,MinPoint(b,c));
+        const Point3 maximum=MaxPoint(a,MaxPoint(b,c));
+        cache.triangles.push_back({
+            a,b,c,minimum,maximum,
+            Mul(Add(Add(a,b),c),1.0/3.0),
+            static_cast<std::uint32_t>(i/3)});
+    }
+
+    cache.order.resize(cache.triangles.size());
+    for(std::uint32_t i=0;i<cache.order.size();++i) cache.order[i]=i;
+    cache.nodes.reserve(cache.triangles.empty()?0:cache.triangles.size()*2-1);
+
+    const auto buildNode=[&](auto&& self,std::uint32_t begin,std::uint32_t end)->std::uint32_t {
+        Point3 minimum{
+            std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::infinity()};
+        Point3 maximum{
+            -std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity()};
+        Point3 centroidMinimum=minimum;
+        Point3 centroidMaximum=maximum;
+        for(std::uint32_t i=begin;i<end;++i) {
+            const auto& triangle=cache.triangles[cache.order[i]];
+            minimum=MinPoint(minimum,triangle.minimum);
+            maximum=MaxPoint(maximum,triangle.maximum);
+            centroidMinimum=MinPoint(centroidMinimum,triangle.centroid);
+            centroidMaximum=MaxPoint(centroidMaximum,triangle.centroid);
+        }
+
+        const auto nodeIndex=static_cast<std::uint32_t>(cache.nodes.size());
+        cache.nodes.push_back({minimum,maximum,begin,end-begin});
+        if(end-begin<=8) return nodeIndex;
+
+        const Point3 extent=Sub(centroidMaximum,centroidMinimum);
+        int axis=0;
+        if(extent.y>extent.x) axis=1;
+        if((axis==0?extent.x:extent.y)<extent.z) axis=2;
+        const auto coordinate=[&](std::uint32_t triangleIndex) {
+            const auto& c=cache.triangles[triangleIndex].centroid;
+            return axis==0?c.x:(axis==1?c.y:c.z);
+        };
+        std::stable_sort(cache.order.begin()+begin,cache.order.begin()+end,
+            [&](std::uint32_t a,std::uint32_t b) {
+                const double ca=coordinate(a),cb=coordinate(b);
+                if(ca!=cb) return ca<cb;
+                return cache.triangles[a].originalIndex<cache.triangles[b].originalIndex;
+            });
+
+        const auto middle=begin+(end-begin)/2;
+        const auto left=self(self,begin,middle);
+        const auto right=self(self,middle,end);
+        cache.nodes[nodeIndex].count=0;
+        cache.nodes[nodeIndex].left=left;
+        cache.nodes[nodeIndex].right=right;
+        return nodeIndex;
+    };
+
+    if(!cache.order.empty()) buildNode(buildNode,0,static_cast<std::uint32_t>(cache.order.size()));
+    return cache;
+}
+
+double DistanceToMesh(Point3 point,const TriangleCache& cache,std::uint64_t& tests) {
+    double nearest=std::numeric_limits<double>::infinity();
+    if(cache.nodes.empty()) return std::sqrt(nearest);
+
+    std::vector<std::uint32_t> stack;
+    stack.reserve(32);
+    stack.push_back(0);
+    while(!stack.empty()) {
+        const auto nodeIndex=stack.back();
+        stack.pop_back();
+        const auto& node=cache.nodes[nodeIndex];
+        if(DistanceToAabbSquared(point,node.minimum,node.maximum)>=nearest) continue;
+
+        if(node.IsLeaf()) {
+            for(std::uint32_t i=node.begin;i<node.begin+node.count;++i) {
+                const auto& triangle=cache.triangles[cache.order[i]];
+                if(DistanceToAabbSquared(point,triangle.minimum,triangle.maximum)>=nearest) continue;
+                nearest=(std::min)(nearest,PointTriangleDistanceSquared(
+                    point,triangle.a,triangle.b,triangle.c));
+                ++tests;
+            }
+            continue;
+        }
+
+        const auto& left=cache.nodes[node.left];
+        const auto& right=cache.nodes[node.right];
+        const double leftDistance=DistanceToAabbSquared(point,left.minimum,left.maximum);
+        const double rightDistance=DistanceToAabbSquared(point,right.minimum,right.maximum);
+        if(leftDistance<=rightDistance) {
+            if(rightDistance<nearest) stack.push_back(node.right);
+            if(leftDistance<nearest) stack.push_back(node.left);
+        } else {
+            if(leftDistance<nearest) stack.push_back(node.left);
+            if(rightDistance<nearest) stack.push_back(node.right);
+        }
     }
     return std::sqrt(nearest);
 }
@@ -95,6 +234,14 @@ struct DirectedResult {
 DirectedResult EvaluateDirection(const MeshData& source,const MeshData& target,
                                  std::uint32_t depth,std::uint64_t& tests) {
     DirectedResult result;
+    const auto targetTriangles = BuildTriangleCache(target);
+    std::vector<Point3> samples;
+    const auto leafTrianglesPerSource = std::uint64_t{1} << (2 * depth);
+    const auto maximumSampleCount =
+        static_cast<std::uint64_t>(source.indices.size() / 3) * leafTrianglesPerSource * 3;
+    if (maximumSampleCount <= std::numeric_limits<std::size_t>::max())
+        samples.reserve(static_cast<std::size_t>(maximumSampleCount));
+
     const auto visit=[&](auto&& self,Point3 a,Point3 b,Point3 c,std::uint32_t remaining)->void {
         if(remaining>0) {
             const Point3 ab=Midpoint(a,b),bc=Midpoint(b,c),ca=Midpoint(c,a);
@@ -104,9 +251,9 @@ DirectedResult EvaluateDirection(const MeshData& source,const MeshData& target,
             self(self,ab,bc,ca,remaining-1);
             return;
         }
-        result.sampledMaximum=(std::max)(result.sampledMaximum,DistanceToMesh(a,target,tests));
-        result.sampledMaximum=(std::max)(result.sampledMaximum,DistanceToMesh(b,target,tests));
-        result.sampledMaximum=(std::max)(result.sampledMaximum,DistanceToMesh(c,target,tests));
+        samples.push_back(a);
+        samples.push_back(b);
+        samples.push_back(c);
         result.coveringDiameter=(std::max)(result.coveringDiameter,
             (std::max)({Distance(a,b),Distance(b,c),Distance(c,a)}));
     };
@@ -115,6 +262,20 @@ DirectedResult EvaluateDirection(const MeshData& source,const MeshData& target,
                     Position(source.vertices[source.indices[i+1]]),
                     Position(source.vertices[source.indices[i+2]]),depth);
     }
+
+    const auto lessPoint=[](const Point3& a,const Point3& b) {
+        if(a.x!=b.x) return a.x<b.x;
+        if(a.y!=b.y) return a.y<b.y;
+        return a.z<b.z;
+    };
+    const auto equalPoint=[](const Point3& a,const Point3& b) {
+        return a.x==b.x && a.y==b.y && a.z==b.z;
+    };
+    std::sort(samples.begin(),samples.end(),lessPoint);
+    samples.erase(std::unique(samples.begin(),samples.end(),equalPoint),samples.end());
+    for(const auto point:samples)
+        result.sampledMaximum=(std::max)(
+            result.sampledMaximum,DistanceToMesh(point,targetTriangles,tests));
     return result;
 }
 

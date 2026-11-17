@@ -67,6 +67,12 @@ BlackMeshLodRuntimeResult BlackMeshLodRuntime::Initialize(
     if (!built) {
         result.error = BlackMeshLodRuntimeError::hierarchyBuildFailed;
         result.hierarchyError = built.error;
+        result.spatialError = built.spatialError;
+        result.parentError = built.parentError;
+        result.simplificationError = built.simplificationError;
+        result.offendingLevel = built.offendingLevel;
+        result.failedGroupSourceTriangles = built.failedGroupSourceTriangles;
+        result.failedGroupParentTriangles = built.failedGroupParentTriangles;
         return result;
     }
     std::vector<RecursiveSpatialLodGroupLink> links;
@@ -148,6 +154,12 @@ bool BlackMeshLodRuntime::BuildCameraState(
     std::uint32_t viewportHeightPixels, math::Vec3& cameraPosition,
     double& verticalFov, double& nearPlane) const noexcept {
     if (viewportHeightPixels == 0) return false;
+    return ComputeCameraState(view, projection, cameraPosition, verticalFov, nearPlane);
+}
+
+bool BlackMeshLodRuntime::ComputeCameraState(
+    const math::Mat4& view, const math::Mat4& projection,
+    math::Vec3& cameraPosition, double& verticalFov, double& nearPlane) noexcept {
     const double a00=view.at(0,0), a01=view.at(0,1), a02=view.at(0,2);
     const double a10=view.at(1,0), a11=view.at(1,1), a12=view.at(1,2);
     const double a20=view.at(2,0), a21=view.at(2,1), a22=view.at(2,2);

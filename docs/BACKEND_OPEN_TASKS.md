@@ -1,7 +1,10 @@
-# Black Engine — active engineering backlog
+# Black-Mesh — active engineering backlog
 
-**Snapshot:** 2026-11-16
-**Authority:** this is the only active cross-project task ledger. Current implementation and verification are in CURRENT_STATUS.md; strategic acceptance gates are in MASTER_PLAN.md and research/BLACK_MESH_VISION.md.
+**Snapshot:** 2026-11-17
+**Scope:** Black-Mesh only. Whole-engine completion is outside this task. Black-Mesh 1.0 is static-mesh focused; foliage/trees are deferred.
+**Current implementation:** see docs/CURRENT_STATUS.md.
+**AI continuation:** see docs/AI_HANDOFF.md and docs/NEXT.md.
+**Repository state:** use live `git status`; a private snapshot commit/push is authorized for the current publication-prep task. Public visibility is not authorized.
 
 ## Backlog rules
 
@@ -9,39 +12,83 @@
 - A task moves to done only when acceptance evidence exists; code presence alone is not enough.
 - Every performance task needs a paired/comparable baseline. Absolute timings are not a win.
 - Keep RHI capabilities distinct from Frame Graph capabilities.
-- Do not create another dated task list or numbered handoff. Update this file and NEXT.md.
+- Preserve all work. No destructive Git cleanup. The current private snapshot commit/push is authorized; future commits/pushes or visibility changes require explicit approval.
+- Use serial builds/tests and hidden windows where possible; clean up assistant-created test processes immediately.
 
-## P0 — GPU-resident multi-resolution LOD traversal
+## P0 — recursive spatial LOD performance and GPU LOD hardening
 
-**Goal:** connect the newly built persistent multi-resolution LOD atlas to the renderer's compacted GPU visibility path. The CPU renderer-owned LOD runtime remains the correctness oracle and fallback.
+**Status:** baseline GPU multi-resolution LOD traversal is integrated into the renderer and passes focused D3D12/Vulkan tests. The remaining P0 work is production hardening and performance.
 
-1. Define explicit CPU/GPU record layouts for nodes, roots, child links, coarse cluster ranges, bounds and cumulative geometric error. Add size/alignment/offset assertions and shader-layout tests.
-2. Upload the atlas once per mesh/source lifetime. Define cache identity, invalidation, ownership, device-loss handling, staging, fence-safe retirement and memory accounting.
-3. Implement GPU projected-error traversal: choose a node's coarse representation when acceptable, otherwise enqueue its finer children. Define multi-view policy and hysteresis/temporal state ownership.
-4. Compact selected render clusters and feed the existing GPU visible-frontier/culling/count-buffer indirect submission without rebuilding a merged CPU MeshData each frame.
-5. Preserve explicit per-level and total capacity limits, overflow flags, conservative fallback, zero-work behavior and all-visible worst cases.
-6. Validate source coverage and selected representation against the CPU BlackMeshLodRuntime oracle. No missing or duplicated source regions; no false-negative visible geometry; tested mixed-depth boundaries remain crack-free.
-7. Verify D3D12 and Vulkan across camera movement, transforms, multiple objects/views, scene mutation, repeated frames, device recovery and presented pixels.
-8. Measure upload bytes/time, atlas resident bytes, nodes visited, selected clusters, dispatch/draw counts, GPU time and CPU time. Compare the complete path against the current CPU-selected-mesh path.
+### P0-A — profile and optimize recursive hierarchy construction — CURRENT ACCEPTANCE GATE COMPLETE
 
-**Acceptance:** a loaded asset can change LOD entirely from GPU-resident hierarchy data in the renderer, with CPU-oracle coverage, conservative visibility, no silent overflow, stable transitions, D3D12/Vulkan hardware verification and paired end-to-end performance/memory evidence. The current synthetic atlas builder alone does not close this task.
+The 64x64 terrain fixture has 7,938 source triangles, produces 4,210 triangles at its first parent level, and validates exact ancestry. Current profiling still identifies parent/QEM construction and conservative geometric-error evaluation as the remaining preprocessing costs.
+
+Retained optimization chain:
+1. Deterministic triangle BVH/AABB pruning for exact nearest-surface geometric-error queries; sampling positions and exact triangle-distance math are unchanged.
+2. Parent boundary-edge caching so seam validation does not rebuild an edge map for every shared edge.
+3. Full manifold vertex-link validation on simplifier entry, followed by cheaper topology rebuilds after accepted interior collapses that satisfy the link condition; open-boundary vertices remain protected.
+4. Benchmark-and-revert discipline: unordered topology containers were neutral and naive parallel parent builds regressed performance, so both were removed.
+5. Preserve deterministic geometry, ancestry, seam behavior and conservative error output.
+
+Identical-fixture timings:
+- fresh rebuilt profiled Debug baseline before the retained pass: 6,459 ms
+- current Debug: 2,961 / 2,891 / 3,324 ms; median **2,961 ms**
+- current Release: 291 / 328 / 282 ms; median **291 ms**
+- current profiled Debug: ~3,054 ms, about **52.7% lower** than the 6,459 ms profiled baseline
+- output unchanged: 7,938 -> 4,210 triangles, 11 identity patches, 70 reduced patches, cumulative fixture error 3.02475
+
+Verification on latest combined source: full Debug 40/40 enabled passed; full Release 40/40 enabled passed; one Intel Vulkan-iGPU test remains disabled. git diff --check passes.
+
+**Acceptance:** met for the current P0-A gate. Additional preprocessing optimization now requires larger representative assets, peak-memory accounting and production-scale profiling; it does not block P0-B.
+### P0-B — GPU LOD traversal and renderer hardening — FIRST HARDENING CHECKPOINT COMPLETE
+
+Verified on D3D12 and Vulkan:
+1. CPU validator rejects malformed roots, duplicate roots, invalid coarse-cluster references, invalid base children and self-referential node links.
+2. Full-descent node/base-cluster counts prove the valid hierarchy fits exact next-frontier/selection capacities.
+3. Renderer covers empty scenes, deep single-root trees, all-fine, all-coarse and independently located genuine mixed-depth frontiers.
+4. Repeated camera frames preserve exact selection without atlas rebuild/transform refresh.
+5. Two simultaneous LOD entities validate independently; live removal of one/all entities and post-retirement re-add/rebuild pass.
+6. The pass exposed and fixed a real bug: IndirectDraw GPU timestamp scope was opened per atlas, causing the second atlas in a frame to fail on both backends. Timing is now frame-wide around the full atlas draw loop.
+7. The exact-set CPU mirror remains enabled in these tests and catches duplicate/omitted cluster selections and source-coverage loss.
+8. Leaf emission now receives explicit compacted-payload, cluster-record and draw capacities; malformed counts/IDs fail closed and bounded atomic reservation prevents draw-count/indirect-output overflow. D3D12 adversarial hardware tests and D3D12/Vulkan focused/full regression pass.
+
+Additional verified P0-B coverage now includes a 1,024-source-triangle exact-capacity selection stress with duplicate/omission oracle checks, pathological transform/bounds sequences with degenerate fail-closed recovery, explicit GPU record layout/mapping invariants, and a generated-SPIR-V source-provenance parity test.
+
+Remaining P0-B production-scale concerns:
+- true OS/driver device destruction and full device/resource recreation (deterministic post-submit injected failure is already verified);
+- production-scale multi-view/projected-error and memory/residency stress (the policy itself is already implemented and hardware-verified).
+
+Latest evidence: adversarial D3D12/Vulkan subsets pass; focused Debug 17/17; full Debug and Release each **41/41 enabled passed** with one Intel Vulkan-iGPU test disabled.
+
+**Acceptance status:** first hardening checkpoint met; production-scale/failure-injection acceptance remains open.
+
+### P0-C — reduce steady-state memory and work
+
+1. [partially complete] Share immutable atlas data safely across entities using a stable asset identity: GPU geometry/child refs and immutable CPU node/cluster records, child refs, triangle counts and CSR ancestry now share by exact `MeshData` ownership.
+2. [complete for current atlas design] Keep per-instance transforms and compact world bounds separate from immutable local geometry/topology.
+3. Avoid redundant root/frontier upload and CPU/GPU readback stalls in normal runtime.
+4. Measure larger-asset atlas bytes, shared CPU shadow memory, staging memory, descriptor usage and actual resident VRAM.
+5. Add explicit cache invalidation, fence-safe retirement, device-loss recovery and bounded eviction behavior.
+
+**Acceptance:** measured reduction in duplicate memory and per-frame CPU/GPU work with lifetime/device-loss tests.
 
 ## P1 — production-safe mixed-LOD transitions and attributes
 
-1. Extend the straight/collinear T-junction stitcher to curved and non-planar boundaries.
-2. Handle multi-patch corners, more than two neighboring resolutions, holes/open boundaries and differing boundary vertex distributions.
-3. Define preservation/interpolation for normals, tangents, UVs, vertex colors, material IDs, skin weights and future deformation data.
+1. [partially complete] Curved/non-planar seams now support a bounded fine-boundary polyline morph (default path stretch ≤1.25× coarse chord) while retaining exact shared edges after retriangulation; long detours and attribute conflicts fail transactionally.
+2. [partially complete] A two-seam multi-patch corner is verified in both seam orders. Broader multi-neighbor corners, holes/open-boundary ambiguity, branching/non-manifold boundaries and differing boundary distributions remain open.
+3. [partially complete] Normals, tangents, UV0 and per-triangle material IDs now have validated propagation through clustering, QEM and compatible seam stitching. Production material resolve plus skin weights/deformation semantics remain.
 4. Choose and document topology stitching, morphing, skirts or a hybrid; validate temporal stability and prevent cracks/popping.
 5. Add adversarial fixtures: sliver triangles, near-coincident edges, quantized coordinates, reversed winding, non-manifold input, attribute discontinuities and degenerate patches.
 
 **Acceptance:** deterministic transactional results, compatible boundary coverage, no cracks/T-junctions under camera motion, declared attribute/material semantics, Debug/Release and both modern native renderer backends.
 
-## P2 — robust base-ingestion clustering
+## P2 — robust base-ingestion clustering and simplification
 
-1. Keep Morton clustering as the verified fallback.
-2. Improve bounded edge-connected growth and tail rebalancing so base clusters are not tiny, skinny, disconnected or unsimplifiable.
+1. Keep Morton clustering as a verified fallback.
+2. [partially complete] Connected growth now balances only the final ≤3 groups of each region-aware component, eliminating pathological tiny tails without perturbing the established bulk partition. A 35-triangle cap-16 chain balances to 12/12/11-class groups while the representative terrain retains its exact 7,938→4,210 / 11 identity / 70 reduced result. Skinny/compactness quality across a broader corpus remains open.
 3. Measure compactness, adjacency, bounds, simplification acceptance, error, build time and memory—not triangle count alone.
 4. Test disconnected components, thin structures, non-manifold edges, high valence, open boundaries and pathological topology across a representative asset corpus.
+5. Improve QEM quality and conservative error efficiency without conflating QEM cost with a geometric-error bound.
 
 **Acceptance:** deterministic connected partitions within cluster caps, no lost/duplicated source triangles, bounded tails and better parent-group simplification success. Do not replace Morton fallback until demonstrated.
 
@@ -66,52 +113,65 @@
 
 **Acceptance:** reproducible end-to-end asset → resident clusters → GPU LOD/frontier → visibility → raster/material resolve → final pixels, without hidden manual setup.
 
+## P5 — fair Nanite comparison and optimization campaign
+
+1. Define equivalent asset corpus, material/quality settings, camera paths, output resolution and hardware.
+2. Include preprocessing and asset-size costs, not just runtime draw time.
+3. Capture CPU submission, GPU compute/raster/frame time, nodes visited, selected/culled clusters, overdraw and resident/staging/transient memory.
+4. Compare image quality: cracks, popping, thin-feature retention, silhouette, texture/material fidelity and temporal stability.
+5. Warm up, repeat, report distributions and publish raw captures/methodology.
+6. Pursue measurable advantages only after identifying bottlenecks and verifying correctness.
+
+**Acceptance:** reproducible apples-to-apples evidence. Until then, do not claim Nanite parity or superiority.
+
 ## Cross-cutting engine and backend tasks
 
 ### RHI and shader system
 
-- **Implemented and tested on D3D12/Vulkan:** direct and GPU-generated indirect dispatch; storage-buffer binding/state; fixed-count and count-buffer indexed-indirect draw; explicit transitions/copies/readback.
-- Generalize Vulkan's registered canonical-SPIR-V mechanism into a controlled first-party module registry/build pipeline; arbitrary runtime source ingestion is not supported.
+- Implemented/tested on D3D12/Vulkan: direct and GPU-generated indirect dispatch; storage-buffer binding/state; fixed-count and count-buffer indexed-indirect draw; explicit transitions/copies/readback.
+- Generalize Vulkan registered canonical-SPIR-V mechanism into a controlled first-party module registry/build pipeline; arbitrary runtime source ingestion is not supported.
 - Harden device removal/loss, command allocation failures, fence retirement, descriptor exhaustion, stale handles, buffer range/alignment and invalid state transitions.
 - Keep lower-tier backends on honest direct-rendering paths when native capability is unsupported.
 
 ### Frame Graph
 
-- **Current v0.3 is texture-only.** Compute/storage/indirect work records directly through RHI.
-- Draft/review v0.4 buffer resources, read/write declarations, buffer hazards, state transitions, compute-pass semantics and alias/lifetime rules before implementation.
-- Add graph-level compute scheduling only after RHI contracts and failure/lifetime semantics are stable.
-- Measure pass setup/barrier costs and real alias savings; current renderer graph has one transient color image and no measured intra-frame VRAM saving.
+- Frame Graph v0.3 remains texture-only.
+- Compute/storage/indirect work records directly through RHI.
+- Draft/review graph buffer resources, read/write declarations, buffer hazards, state transitions, compute-pass semantics and alias/lifetime rules before implementing graph-level scheduling.
+- Do not claim graph-level compute/buffer support from low-level RHI support.
 
 ### Backend support and verification
 
 - OpenGL ES implementation and Android/EGL device validation remain open.
-- Extend older API/version testing and browser automation where practical; report reduced paths accurately.
-- Intel Vulkan-iGPU RHI test remains disabled. Re-enable only after the cause is isolated and a passing device/driver run is recorded.
+- Intel Vulkan-iGPU RHI test remains disabled. Re-enable only after cause isolation and a passing device/driver run.
 - Resolve environment-variable deprecation warnings and D3D9 parameter/conversion warnings without changing failure behavior.
+- Older/browser backends have reduced feature paths; do not imply GPU LOD parity across all backends.
 
-## Completed and verified
+## Completed and verified foundation
 
-- [x] Spike A deterministic lossless clusters and conservative bounds.
-- [x] Spike B deterministic conservative hierarchy and transactional build publication.
-- [x] Formal Spike C D3D12/Vulkan GPU compacted visible-frontier traversal.
-- [x] GPU-generated indirect dispatch dimensions and capacity-checked frontier buffers.
-- [x] Compacted visible cluster commands and GPU count-buffer indexed-indirect draw.
-- [x] RHI indirect-dispatch binding-state validation and canonical Vulkan shader regression test.
+- [x] Deterministic lossless source clusters and conservative bounds.
+- [x] CPU reference hierarchy and conservative hierarchy bounds.
+- [x] D3D12/Vulkan compacted-frontier GPU visibility.
+- [x] GPU-generated indirect dispatch dimensions and capacity-checked frontiers.
+- [x] GPU count-buffer indexed-indirect submission.
 - [x] CPU simplification and separate conservative geometric-error estimator.
 - [x] Parent representations, whole-mesh LOD chain and recursive spatial parent levels.
 - [x] Original-triangle ancestry, spatial neighbors, CPU frontier selection and 2:1 balancing.
-- [x] Straight/collinear mixed-LOD seam stitcher and selected-frontier merge.
-- [x] Renderer-owned per-entity CPU LOD runtime with camera-driven selection/hysteresis.
-- [x] Selected-geometry upload only when the runtime frontier changes.
-- [x] CPU-selected LOD → D3D12/Vulkan GPU culling/indirect renderer integration and CPU oracle checks.
-- [x] Persistent GPU LOD atlas builder with deterministic, transactional validation (new handoff source; not yet renderer-integrated).
-- [x] Full Debug and Release solution builds; each 39 CTest registered, 38 enabled passed, zero failed, one Intel Vulkan-iGPU disabled.
+- [x] Straight/collinear mixed-LOD seam stitcher.
+- [x] Renderer-owned CPU LOD runtime and selected-frontier upload optimization.
+- [x] Persistent GPU LOD atlas builder and validation.
+- [x] GPU LOD selection/traversal renderer integration on D3D12/Vulkan.
+- [x] Local-space atlas geometry and transform-only compact bounds updates.
+- [x] Focused Black-Mesh Debug tests: 17/17 pass.
+- [x] Latest accepted test topology: 42 registered; 41 enabled tests pass with one Intel Vulkan-iGPU test disabled. Debug/Release milestone verification is maintained.
 
 ## Evidence pointers
 
-- CURRENT_STATUS.md — latest truthful implementation/verification snapshot.
-- NEXT.md — exact continuation steps for GPU-resident multi-resolution LOD traversal.
-- ../research/BLACK_MESH_FINDINGS.md — consolidated architecture and measurement interpretation.
-- ../research/20-black-mesh-continuous-lod.md — CPU LOD algorithms, atlas builder and remaining gates.
-- ../research/black-mesh-spike-d-gpu-driven-culling.md — GPU implementation detail under historical filename.
+- CURRENT_STATUS.md — latest implementation/verification snapshot.
+- NEXT.md — immediate continuation point.
+- AI_HANDOFF.md — self-contained AI-to-AI instructions.
+- WORKTREE_CHECKPOINT.md — private snapshot scope and repository/publishing rules.
+- KNOWN_FAILURES.md — gaps and unverified risks.
+- ../research/BLACK_MESH_FINDINGS.md — architecture and measurement interpretation.
+- ../research/20-black-mesh-continuous-lod.md — CPU LOD algorithms and transition research.
 - benchmarks/README.md — raw benchmark files and methodology.

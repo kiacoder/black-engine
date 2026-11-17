@@ -5,6 +5,19 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+function Get-NormalizedSourceFnv64([string]$Text) {
+    $normalized = $Text.Replace("`r`n", "`n").Replace("`r", "`n").TrimEnd([char]10)
+    [uint64]$hash = 14695981039346656037
+    [uint64]$prime = 1099511628211
+    $modulus = [System.Numerics.BigInteger]::Pow(2, 64)
+    foreach ($byte in [System.Text.Encoding]::UTF8.GetBytes($normalized)) {
+        $hash = $hash -bxor [uint64]$byte
+        $hash = [uint64](([System.Numerics.BigInteger]$hash *
+                          [System.Numerics.BigInteger]$prime) % $modulus)
+    }
+    return ("{0:x16}" -f $hash)
+}
+
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (Test-Path $DxcPath) {
     $compiler = (Resolve-Path $DxcPath).Path
@@ -17,7 +30,8 @@ $sourceText = [System.IO.File]::ReadAllText($sourceHeader)
 $shaderJobs = @(
     @{ Name = "kHierarchyCullVulkanHlsl"; Stem = "black_mesh_hierarchy_cull_vulkan_hlsl" },
     @{ Name = "kLeafCullVulkanHlsl"; Stem = "black_mesh_leaf_cull_vulkan_hlsl" },
-    @{ Name = "kDispatchArgsVulkanHlsl"; Stem = "black_mesh_dispatch_args_vulkan_hlsl" }
+    @{ Name = "kDispatchArgsVulkanHlsl"; Stem = "black_mesh_dispatch_args_vulkan_hlsl" },
+    @{ Name = "kLodSelectVulkanHlsl"; Stem = "black_mesh_lod_select_vulkan_hlsl" }
 )
 
 $tempRoot = Join-Path $env:TEMP "BlackEngine-FrontierSpirv"
@@ -34,7 +48,8 @@ foreach ($job in $shaderJobs) {
 
     $hlsl = Join-Path $tempRoot ($job.Stem + ".hlsl")
     $spirv = Join-Path $tempRoot ($job.Stem + ".spv")
-    [System.IO.File]::WriteAllText($hlsl, $match.Groups[1].Value, [System.Text.UTF8Encoding]::new($false))
+    $shaderSource = $match.Groups[1].Value
+    [System.IO.File]::WriteAllText($hlsl, $shaderSource, [System.Text.UTF8Encoding]::new($false))
 
     & $compiler -spirv -T cs_6_0 -E main "-fspv-target-env=vulkan1.0" -Fo $spirv $hlsl
     if ($LASTEXITCODE -ne 0) {
@@ -61,7 +76,9 @@ foreach ($job in $shaderJobs) {
         $lines.Add($line)
     }
 
-    $headerText = "{" + [Environment]::NewLine +
+    $sourceHash = Get-NormalizedSourceFnv64($shaderSource)
+    $headerText = "// BLACK_SHADER_SOURCE_FNV1A64: " + $sourceHash +
+        [Environment]::NewLine + "{" + [Environment]::NewLine +
         ($lines -join [Environment]::NewLine) + [Environment]::NewLine + "}"
     $header = Join-Path $repoRoot ("engine\shaders\generated\" + $job.Stem + "_spv.h")
     [System.IO.File]::WriteAllText($header, $headerText, [System.Text.Encoding]::ASCII)
