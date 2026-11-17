@@ -1,4 +1,4 @@
-﻿# Black-Mesh — AI continuation handoff
+# Black-Mesh — AI continuation handoff
 
 **Date:** 2026-11-17
 **Machine:** THINKCOCO (Windows, NVIDIA RTX 4060 Laptop GPU)
@@ -58,7 +58,7 @@ Finish remaining production geometry semantics and representative-asset coverage
 
 ## Git / publishing discipline
 
-A private GitHub snapshot is authorized for the current task. The repository must remain **private**. Pages content may be prepared but Pages must not be enabled until explicit publication approval.
+The private GitHub repository `kiacoder/black-engine` now exists and contains the full local history; implementation checkpoint `41ec3021a214deb61d02eea2856e939dd35e95f7` is preserved in that history. The repository must remain **private**. Pages content is prepared, but Pages is disabled and must not be enabled until explicit publication approval.
 
 No open-source license is currently selected. Future commits, pushes, visibility changes or publication require explicit user authorization unless clearly included in the active request.
 

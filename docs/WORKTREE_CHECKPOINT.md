@@ -1,10 +1,10 @@
-﻿# Black-Mesh — private snapshot checkpoint
+# Black-Mesh — private snapshot checkpoint
 
 **Date:** 2026-11-17
 **Repository:** `C:\Users\kiacoder\black-engine`
 **Branch:** `main`
 
-This file replaces the old live “uncommitted work” inventory. After the authorized private GitHub snapshot commit, **`git status` is the canonical source for worktree state**; do not maintain a duplicated path-by-path dirty-file ledger here.
+This file replaces the old live “uncommitted work” inventory. The implementation checkpoint commit `41ec3021a214deb61d02eea2856e939dd35e95f7` has been pushed to the private `kiacoder/black-engine` GitHub repository. **`git status` is the canonical source for worktree state**; do not maintain a duplicated path-by-path dirty-file ledger here.
 
 ## Snapshot scope
 

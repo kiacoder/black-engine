@@ -3,7 +3,7 @@
 **Snapshot:** 2026-11-17 (THINKCOCO, Windows, NVIDIA GeForce RTX 4060 Laptop GPU)
 **Repository:** C:\Users\kiacoder\black-engine
 **Branch:** main
-**Snapshot intent:** first complete private GitHub checkpoint containing the accepted Black-Mesh work through attribute-aware seam stitching and launch-prep documentation.
+**Private GitHub checkpoint:** implementation snapshot commit `41ec3021a214deb61d02eea2856e939dd35e95f7` is preserved on `https://github.com/kiacoder/black-engine`. The repository is **PRIVATE**, the default branch is `main`, and GitHub Pages is disabled.
 **Publishing:** repository must remain private. Public visibility and GitHub Pages require separate explicit approval.
 
 > **Scope:** Finish and optimize Black-Mesh only. Do not interpret this as a request to finish all of Black Engine. The ambition is to exceed Unreal Nanite, but superiority must be demonstrated with fair, reproducible benchmarks and image-quality/correctness evidence. It is not currently proven.

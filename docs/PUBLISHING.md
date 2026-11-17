@@ -1,6 +1,6 @@
-﻿# Black Engine / Black-Mesh — publishing checklist
+# Black Engine / Black-Mesh — publishing checklist
 
-**Status:** private development. This file prepares a future public launch; it is not authorization to make the repository or GitHub Pages public.
+**Status:** private development repository at `https://github.com/kiacoder/black-engine`. The repository is **PRIVATE** and GitHub Pages is disabled. This file prepares a future public launch; it is not authorization to change visibility or enable Pages.
 
 ## Before any public release
 
