@@ -1,5 +1,7 @@
 # Black-Mesh — active engineering backlog
 
+**2026-11-21 parallel-track note:** This page is the *Black-Mesh* backlog, not the only whole-engine work queue. **Current Black-Horizon next task:** H0.1C.3 multi-resource graphics binding and descriptor-backed light constants (see [Horizon charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md)). Existing Black-Mesh v1 static scope is accepted; the post-v1 optimization backlog remains open. Full current Debug/Release suites each pass 57/57 enabled tests.
+
 **Snapshot:** 2026-11-17
 **Scope:** Black-Mesh only. Whole-engine completion is outside this task. Black-Mesh 1.0 is static-mesh focused; foliage/trees are deferred.
 **Current implementation:** see docs/CURRENT_STATUS.md.
@@ -21,7 +23,7 @@
 
 ### P0-A — profile and optimize recursive hierarchy construction — CURRENT ACCEPTANCE GATE COMPLETE
 
-The 64x64 terrain fixture has 7,938 source triangles, produces 4,210 triangles at its first parent level, and validates exact ancestry. Current profiling still identifies parent/QEM construction and conservative geometric-error evaluation as the remaining preprocessing costs.
+The 64x64 terrain fixture has 7,938 source triangles. The current connected-clustering quality pass produces 4,088 triangles at its first parent level and validates exact ancestry. The earlier P0-A acceptance baseline was 4,210 triangles; current profiling still identifies parent/QEM construction and conservative geometric-error evaluation as important preprocessing costs.
 
 Retained optimization chain:
 1. Deterministic triangle BVH/AABB pruning for exact nearest-surface geometric-error queries; sampling positions and exact triangle-distance math are unchanged.
@@ -35,7 +37,7 @@ Identical-fixture timings:
 - current Debug: 2,961 / 2,891 / 3,324 ms; median **2,961 ms**
 - current Release: 291 / 328 / 282 ms; median **291 ms**
 - current profiled Debug: ~3,054 ms, about **52.7% lower** than the 6,459 ms profiled baseline
-- output unchanged: 7,938 -> 4,210 triangles, 11 identity patches, 70 reduced patches, cumulative fixture error 3.02475
+- historical P0-A optimization output was unchanged at that stage: 7,938 -> 4,210 triangles, 11 identity patches, 70 reduced patches, cumulative fixture error 3.02475. A later accepted clustering-quality change intentionally moved the current baseline to 4,088 / 3 identity / 73 reduced.
 
 Verification on latest combined source: full Debug 40/40 enabled passed; full Release 40/40 enabled passed; one Intel Vulkan-iGPU test remains disabled. git diff --check passes.
 
@@ -58,7 +60,8 @@ Remaining P0-B production-scale concerns:
 - true OS/driver device destruction and full device/resource recreation (deterministic post-submit injected failure is already verified);
 - production-scale multi-view/projected-error and memory/residency stress (the policy itself is already implemented and hardware-verified).
 
-Latest evidence: adversarial D3D12/Vulkan subsets pass; focused Debug 17/17; full Debug and Release each **41/41 enabled passed** with one Intel Vulkan-iGPU test disabled.
+Latest evidence: validation-on and production-mode D3D12/Vulkan atlas tests pass; BSX preprocessed GPU-hierarchy round-trip/semantic-corruption tests pass; full Debug and Release each **45/45 enabled passed out of 46 registered tests**, with one Intel Vulkan-iGPU test
+disabled.
 
 **Acceptance status:** first hardening checkpoint met; production-scale/failure-injection acceptance remains open.
 
@@ -66,8 +69,8 @@ Latest evidence: adversarial D3D12/Vulkan subsets pass; focused Debug 17/17; ful
 
 1. [partially complete] Share immutable atlas data safely across entities using a stable asset identity: GPU geometry/child refs and immutable CPU node/cluster records, child refs, triangle counts and CSR ancestry now share by exact `MeshData` ownership.
 2. [complete for current atlas design] Keep per-instance transforms and compact world bounds separate from immutable local geometry/topology.
-3. Avoid redundant root/frontier upload and CPU/GPU readback stalls in normal runtime.
-4. Measure larger-asset atlas bytes, shared CPU shadow memory, staging memory, descriptor usage and actual resident VRAM.
+3. [complete for current atlas design] Exact mutable GPU/readback/CPU atlas residency is instrumented and lifetime-tested. Normal runtime allocates no atlas readback buffer and performs no CPU-oracle/fence-wait validation unless `BLACK_ENGINE_VALIDATE_GPU_LOD=1`; dedicated D3D12/Vulkan tests cover both modes.
+4. [partially complete] Current Release D3D12 1,024-triangle stress measurements: 112,504 B shared GPU, 41,296 B shared CPU, 35,256 B mutable GPU, 1,608 B readback and 24,704 B mutable CPU. Extend to larger imported assets, staging/transient memory, real descriptor allocator usage and actual residency budgets.
 5. Add explicit cache invalidation, fence-safe retirement, device-loss recovery and bounded eviction behavior.
 
 **Acceptance:** measured reduction in duplicate memory and per-frame CPU/GPU work with lifetime/device-loss tests.
@@ -75,17 +78,17 @@ Latest evidence: adversarial D3D12/Vulkan subsets pass; focused Debug 17/17; ful
 ## P1 — production-safe mixed-LOD transitions and attributes
 
 1. [partially complete] Curved/non-planar seams now support a bounded fine-boundary polyline morph (default path stretch ≤1.25× coarse chord) while retaining exact shared edges after retriangulation; long detours and attribute conflicts fail transactionally.
-2. [partially complete] A two-seam multi-patch corner is verified in both seam orders. Broader multi-neighbor corners, holes/open-boundary ambiguity, branching/non-manifold boundaries and differing boundary distributions remain open.
+2. [partially complete] A three-neighbor coarse triangle is verified across all three mixed-LOD edges and in reversed seam order; one connected coarse surface with two independent inner hole loops is verified; and an asymmetric 2/1/2/1 fine subdivision around one hole proves differing boundary distributions. Non-rectangular/complex open boundaries, larger representative neighbor sets, branching/non-manifold ambiguity and real-asset coverage remain open.
 3. [partially complete] Normals, tangents, UV0 and per-triangle material IDs now have validated propagation through clustering, QEM and compatible seam stitching. Production material resolve plus skin weights/deformation semantics remain.
 4. Choose and document topology stitching, morphing, skirts or a hybrid; validate temporal stability and prevent cracks/popping.
-5. Add adversarial fixtures: sliver triangles, near-coincident edges, quantized coordinates, reversed winding, non-manifold input, attribute discontinuities and degenerate patches.
+5. [partially complete] Adversarial seam fixtures now cover a ~20,000:1 sliver triangle outside the declared tolerance, large-origin quantized coordinates, near-coincident edges, reversed winding, non-manifold input, attribute discontinuities and exact zero-area rejection. Continue with representative real assets and more complex boundary distributions.
 
 **Acceptance:** deterministic transactional results, compatible boundary coverage, no cracks/T-junctions under camera motion, declared attribute/material semantics, Debug/Release and both modern native renderer backends.
 
 ## P2 — robust base-ingestion clustering and simplification
 
 1. Keep Morton clustering as a verified fallback.
-2. [partially complete] Connected growth now balances only the final ≤3 groups of each region-aware component, eliminating pathological tiny tails without perturbing the established bulk partition. A 35-triangle cap-16 chain balances to 12/12/11-class groups while the representative terrain retains its exact 7,938→4,210 / 11 identity / 70 reduced result. Skinny/compactness quality across a broader corpus remains open.
+2. [partially complete] Connected growth now uses residual-boundary seeding, compact connected-frontier rescoring and connectivity-preserving residual-island absorb/rebalance. A 35-triangle cap-16 chain retains balanced 12/12/11-class groups. A synthetic quality corpus now covers wavy terrain, a thin ribbon and a high-valence fan: minimum connected-cluster fills are 8/14/11 triangles at cap 16, average fills are ~95.8%/~97.1%/~91.0%, and connected clustering materially reduces duplicated vertices, shared-edge cuts and thin-ribbon bound inflation versus Morton. The current 7,938-triangle terrain hierarchy improves to 4,088 first-parent triangles with exact ancestry. Real imported-asset corpus coverage remains open.
 3. Measure compactness, adjacency, bounds, simplification acceptance, error, build time and memory—not triangle count alone.
 4. Test disconnected components, thin structures, non-manifold edges, high valence, open boundaries and pathological topology across a representative asset corpus.
 5. Improve QEM quality and conservative error efficiency without conflating QEM cost with a geometric-error bound.
@@ -105,9 +108,16 @@ Latest evidence: adversarial D3D12/Vulkan subsets pass; focused Debug 17/17; ful
 
 ## P4 — asset pipeline, virtualized residency and 10M acceptance scene
 
-1. Define a versioned Black-Mesh .bsx payload: source/cluster data, multi-resolution hierarchy, bounds, geometric error, ancestry/neighbor data, material references and validation.
+1. [partially complete] BSX v2 preserves the 64-byte v1 base header and stores fixed-layout preprocessed GPU-LOD sections: clustered geometry and optional attributes, cluster records/source ancestry, flattened hierarchy nodes/children/coarse IDs, roots, base-cluster count and source-group provenance. Round-trip reconstruction is structurally exact and revalidated by ValidateGpuLodHierarchy; corrupt node semantics fail transactionally. Runtime-ready MeshData/GpuLodHierarchy reconstruction and direct D3D12/Vulkan renderer consumption are now
+verified. Deterministic whole-cluster virtual page layout, pinned root fallback residency and bounded deterministic LRU CPU
+eviction are verified. BSX v2 persists the validated page header/directory, flattened page-cluster IDs, cluster-to-page reverse mapping and
+exact per-cluster byte accounting, and now also stores independently addressable page geometry payloads behind exact
+absolute file ranges. Deterministic external import/preprocess tooling and asynchronous streaming remain open.
 2. Implement import/preprocessing and deterministic content validation.
-3. Design page/cluster residency with measured budgets, priorities, prefetch, eviction, IO/decompression, device loss and recovery.
+3. [partially complete] Deterministic whole-cluster page layout, pinned root fallback residency, request/commit states,
+bounded deterministic LRU CPU eviction, persisted BSX v2 page topology and independently addressable page
+payloads/file ranges are verified. Next integrate measured production budgets and priorities, asynchronous
+random-access I/O/decompression/upload, GPU residency, prefetch, device loss and recovery.
 4. Track committed/placed/heap bytes and process VRAM separately; include staging, descriptors, metadata, transient targets and CPU shadow data.
 5. Build a repeatable 10M+ source-triangle scene with zero manual LODs; measure frame/GPU time, preprocessing, memory, image quality, pop/crack behavior and scale.
 
@@ -175,3 +185,7 @@ Latest evidence: adversarial D3D12/Vulkan subsets pass; focused Debug 17/17; ful
 - ../research/BLACK_MESH_FINDINGS.md — architecture and measurement interpretation.
 - ../research/20-black-mesh-continuous-lod.md — CPU LOD algorithms and transition research.
 - benchmarks/README.md — raw benchmark files and methodology.
+
+### Black-Mesh 70% streaming checkpoint
+
+Independent raw page-buffer decode is complete and full-regression verified. The mapped BSX loader now delegates to the same caller-owned-byte decoder. Remaining streaming work is random-access file I/O, asynchronous request scheduling, residency commit integration, GPU staging/upload/page-table residency, prefetch, missing-page fallback, device-loss handling and production-scale budget/eviction behavior.

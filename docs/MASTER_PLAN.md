@@ -1,5 +1,7 @@
 # Black Engine — product constitution and master plan
 
+**2026-11-21 scope amendment:** Horizon One is now active, not merely a hypothetical year-2 project. Its authoritative v1 scope is [BLACK_HORIZON_V1_SCOPE_CHARTER.md](BLACK_HORIZON_V1_SCOPE_CHARTER.md): coherent outdoor and indoor PBR lighting with sun/sky/IBL/shadows and bounded GI, plus Black-Mesh integration. Design for high-end scalability; THINKCOCO hardware is a development baseline, not a product ceiling. Historic phase labels remain provenance.
+
 **Status date:** 2026-11-17
 **Scope:** product direction, system boundaries, engineering doctrine, and phase gates.
 **Not this document:** a current task ledger or a session handoff. Use CURRENT_STATUS.md for implementation truth, BACKEND_OPEN_TASKS.md for active work, and NEXT.md for the next continuation point.

@@ -1,5 +1,7 @@
 # Black-Mesh — consolidated engineering findings
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 > **Implementation update (2026-11-17):** The former CPU-only GPU LOD atlas builder is integrated into the renderer as a GPU coarse/fine LOD traversal path feeding the D3D12/Vulkan compacted visibility and count-buffer indirect pipeline. The atlas uses local-space geometry, transform-only bounds updates, multi-view refinement and same-mesh immutable GPU/CPU sharing. The 7,938-triangle terrain fixture has since been optimized substantially; see [CURRENT_STATUS](../docs/CURRENT_STATUS.md), [AI_HANDOFF](../docs/AI_HANDOFF.md), [WORKTREE_CHECKPOINT](../docs/WORKTREE_CHECKPOINT.md), and [KNOWN_FAILURES](../docs/KNOWN_FAILURES.md) for current truth.
 
 **Reconciled:** 2026-11-17

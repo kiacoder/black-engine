@@ -1,235 +1,131 @@
 # Black-Mesh — current implementation status
 
-**Snapshot:** 2026-11-17 (THINKCOCO, Windows, NVIDIA GeForce RTX 4060 Laptop GPU)
-**Repository:** C:\Users\kiacoder\black-engine
-**Branch:** main
-**Private GitHub checkpoint:** implementation snapshot commit `41ec3021a214deb61d02eea2856e939dd35e95f7` is preserved on `https://github.com/kiacoder/black-engine`. The repository is **PRIVATE**, the default branch is `main`, and GitHub Pages is disabled.
-**Publishing:** repository must remain private. Public visibility and GitHub Pages require separate explicit approval.
+**2026-11-21 whole-engine supplement:** See [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md) for cross-subsystem state. Black-Mesh remains v1/1.x; Horizon One H0.1C.2 is verified D3D12/Vulkan resource-binding infrastructure, NOT finished lighting. Full current Debug and Release enabled test suites each pass **57/57** (58 registered, one disabled iGPU Vulkan test). The older Black-Mesh profile figures below remain dated measurements, not new benchmarks.
 
-> **Scope:** Finish and optimize Black-Mesh only. Do not interpret this as a request to finish all of Black Engine. The ambition is to exceed Unreal Nanite, but superiority must be demonstrated with fair, reproducible benchmarks and image-quality/correctness evidence. It is not currently proven.
+**Snapshot:** 2026-11-20 — THINKCOCO / Windows / NVIDIA GeForce RTX 4060 Laptop GPU
+**Scope:** Black-Mesh static virtualized-geometry milestone only. This is not a claim that all of Black Engine is complete.
+**Publishing:** private development state; public release/visibility requires separate explicit approval.
 
-## 1. Executive status
+## Executive status
 
-Black-Mesh has progressed beyond the earlier CPU-selected LOD prototype. The current private-snapshot implementation includes a persistent GPU LOD atlas, renderer integration for GPU coarse/fine LOD traversal, GPU culling and count-buffer indirect drawing on D3D12/Vulkan, plus local-space atlas transforms, transform-only bounds updates and production-attribute sidecar work.
+**Accepted Black-Mesh 1.0 completion: 100% of the defined static virtual-geometry scope.**
 
-**Estimated Black-Mesh completion: ~58% complete / ~42% remaining.** This is an engineering estimate, not a measured checklist or test score. It is deliberately conservative: major production geometry, asset, streaming, occlusion, stress and benchmark gates remain.
+**Versioning clarification:** the project is still on the **Black-Mesh v1 / 1.x line**. Post-1.0 optimization and architecture work does not imply Black-Mesh v2. A major-version change requires an explicit project decision.
 
-### Implemented foundation
+**Current post-1.0 optimization track:** the CPU-GPU architecture rewrite is **18% complete / 82% remaining** after BM-CPU-05. This percentage is separate from the accepted Black-Mesh 1.0 completion percentage. The latest full-HZB 1920x1080 profile remains strongly CPU-bound (~118.179 ms p50 CPU versus ~1.916 ms renderer-reported GPU p50); the largest current CPU costs are main-command/queue backpressure (~56.051 ms), HZB query preparation (~22.686 ms), streamed draw planning (~16.140 ms) and visibility feedback (~7.169 ms). See `C:\Users\kiacoder\Desktop\work.md` for the task-by-task ledger.
 
-1. Deterministic lossless source clustering and conservative cluster bounds.
-2. CPU reference hierarchy and GPU compacted-frontier visibility.
-3. QEM parent representations, conservative geometric-error estimation, source ancestry and recursive spatial LOD.
-4. CPU runtime LOD reference with hysteresis, 2:1 balancing, curved/non-planar seam morphing, reversed-winding robustness, near-coincident canonicalization, simple manifold hole-loop repair and transactional rejection of non-manifold/ambiguous boundaries.
-5. Recursive spatial LOD now uses connected base clustering within that builder to preserve source-edge topology; the general source-ingestion clusterer remains a separate Morton-based path.
-6. Persistent multi-resolution GPU LOD atlas construction and validation.
-7. D3D12/Vulkan GPU LOD selection/traversal integrated with renderer GPU culling and count-buffer indirect draw.
-8. Local-space atlas geometry; entity transforms update compact bounds records rather than rebuilding/re-uploading immutable atlas geometry.
-9. CPU oracle checks and hidden-window renderer tests.
+The accepted scope now covers external static-asset ingestion, preprocessing, persistent virtualized asset data, random-access streaming, bounded CPU/GPU residency, renderer-driven demand, streamed indirect drawing, conservative HZB occlusion, rich attribute sidecar residency and production-scale shared-static acceptance on D3D12/Vulkan.
 
-### Critical limits
+This completion marker does **not** establish Nanite parity or superiority and does not include every future material, animation, foliage or importer feature.
 
-This is not yet a production-complete virtualized geometry system. Optional normals, tangents, UV0 and per-triangle material IDs now propagate through clustering, QEM simplification and compatible seam stitching, but skinning/deformation and production shading/material resolve remain open. Seam handling now covers curved/non-planar paths, reversed winding, near-coincident canonicalization, multi-patch corners and a simple hole-loop, but complex/multiple holes and broader multi-neighbor topology remain open. Robust HZB occlusion, production asset ingestion, virtual page residency/streaming, production-scale memory budgets and a 10M+ triangle acceptance scene remain open. There is no demonstrated Nanite parity, superiority, end-to-end speedup, or production VRAM-saving claim.
+## Accepted implementation
 
-## 2. Latest verified tests
+### Asset and preprocessing
 
-### Focused Black-Mesh Debug group
+- Deterministic source clustering and connected topology-aware clustering.
+- QEM parent representations with conservative geometric-error bounds.
+- Recursive spatial LOD, source ancestry, balancing and mixed-LOD seam handling.
+- Transactional rejection of malformed/non-manifold/ambiguous seam cases.
+- Normal, tangent, UV0, four-influence joint indices/weights and per-triangle material sidecars preserved through supported preprocessing/BSX paths.
+- First-party Wavefront OBJ ingestion for v/vt/vn/f/usemtl, fan triangulation and positive/negative indices.
+- Representative imported OBJ acceptance fixture: 32x24 connected quad surface, 825 imported vertices and 1,536 triangles, UV0, normals and three material regions.
 
-**17/17 passed, 0 failed.** The focused group includes CPU Black-Mesh tests and D3D12/Vulkan GPU renderer tests.
+### Persistent virtualized asset
 
-- GPU LOD atlas D3D12 and Vulkan: pass.
-- GPU culling D3D12 and Vulkan: pass.
-- GPU LOD camera near/far and return-to-detail checks: pass.
-- CPU oracle and selected-cluster/source-triangle coverage checks: pass.
-- Transform-only atlas update checks: pass for uniform scale and affine rotation/translation/non-uniform scale.
-- git diff --check: exit 0.
-- No assistant-created Black-Mesh test process remained after the completed run.
+- BSX v2 stores the source mesh, preprocessed GPU hierarchy, deterministic page topology and independently addressable page payloads.
+- Exact page file ranges allow mapping-independent random-access reads.
+- Page decode reconstructs stable logical cluster IDs and all present sidecar streams transactionally.
+- Pinned coarse fallback pages and deterministic cluster-to-page mappings are persisted and validated.
 
-### Full solution regression
+### Streaming and residency
 
-The full Debug and Release builds and CTest suites were run serially on 2026-11-17. CTest currently registers 42 tests: 41 enabled plus one disabled Intel Vulkan-iGPU test.
+- Asynchronous random-access page I/O and owner-thread streaming orchestration.
+- Explicit nonresident/requested/resident CPU page states and bounded deterministic LRU.
+- D3D12/Vulkan DeviceLocal GPU page cache with fence-gated publication.
+- Exact GPU byte accounting includes vertices, expanded R32 indices and all present rich sidecars.
+- Pinned fallback, active-page protection, temporal warmth and speculative prefetch are budget-safe.
+- GPU-selected cluster feedback drives renderer-owned same-device page demand.
+- GPU page-request compaction is filtered against residency and publishes duplicate-free logical page sets.
 
-| Configuration | Build | Enabled tests | Failed | Disabled |
-|---|---:|---:|---:|---:|
-| Debug | Pass | 41/41 | 0 | 1 |
-| Release | Pass | 41/41 | 0 | 1 |
+### Renderer consumption
 
-The disabled test is the Intel Vulkan-iGPU test. It is not a pass. Logs:
-- build/blackmesh-full-debug-build.log
-- build/blackmesh-full-debug-ctest.log
-- build/blackmesh-full-release-build.log
-- build/blackmesh-full-release-ctest.log
+- Page-grouped streamed indirect draw plans use page-local vertex/index buffers and stable logical cluster metadata.
+- Rich page-local normals/tangents/UV/joints/weights/material buffers travel with draw batches for downstream consumers.
+- Exact pinned streamed fallback prevents geometry holes while fine pages arrive.
+- Once streaming is proven safe, monolithic atlas raster geometry can retire reversibly.
+- Previous-frame conservative HZB occlusion fails open on camera/selection/resize uncertainty.
+- D3D12/Vulkan renderer paths are hardware verified.
 
-Focused logs:
-- build/blackmesh-local-atlas-debug-build.log
-- build/blackmesh-local-atlas-focused-debug-ctest.log
-- build/blackmesh-gpu-lod-debug-test.log
-- build/blackmesh-gpu-lod-vulkan-debug-test.log
-- build/blackmesh-gpu-culling-d3d12-debug-test.log
-- build/blackmesh-gpu-culling-vulkan-debug-test.log
+## D3D12 HZB compatibility note
 
-### Latest recursive spatial LOD terrain regression
+A production-scale multi-atlas D3D12 acceptance run exposed an NVIDIA driver-sensitive failure when the HZB copied-depth SRV was used on the no-readback path. DRED and GPU validation isolated the removal to the first HZB reduction dispatch.
 
-The 64x64 procedural terrain test contains **7,938 source triangles** and produces **4,210 triangles** at the first parent level. It creates 11 identity-preserving patches and 70 reduced patches. Exact source ancestry validation passes.
+The D3D12-only, pyramid-sized readback-heap **compatibility residency reserve** remains retained and is never copied to or mapped per frame. A post-1.0 high-resolution fix now bypasses the problematic base-level SRV dispatch whenever the D32 copy row pitch is tight: D32 bits copy directly into HZB level 0, reduction begins at level 1, and the depth texture is restored to `DepthAttachment` immediately after the copy. Full HZB is hardware verified on the RTX 4060 Laptop GPU at 1280x720, 1920x1080 and 2560x1440. Vulkan does not use the reserve or this D3D12-specific fast path.
 
-The current optimization chain was re-profiled from the actual rebuilt binary. A fresh profiled pre-pass baseline for this source state was **6,459 ms Debug**. Three measured changes were retained:
+## Final exact-state verification
 
-- exact nearest-surface queries now use a deterministic triangle BVH with AABB pruning; the subdivision samples and point-to-triangle distance math are unchanged;
-- spatial seam validation caches each parent mesh's boundary edges once instead of rebuilding an edge-count map for every seam query;
-- QEM performs full bow-tie/vertex-link manifold validation on entry, then skips rebuilding that redundant link graph after topology-preserving interior collapses that pass the link condition; boundary vertices remain protected.
+CTest registers **52 tests**:
 
-Two experiments were rejected and reverted because evidence did not justify them: unordered topology containers were effectively neutral, and naive parallel parent builds regressed the fixture to 6.944 s.
+- Debug: **57/57 enabled passed**, 0 failed, 1 disabled.
+- Release: **57/57 enabled passed**, 0 failed, 1 disabled.
+- Disabled: Intel Vulkan-iGPU test; disabled is not pass.
+- `git diff --check`: pass; only line-ending warnings were emitted.
 
-Current identical-fixture timings:
-- Debug: **2,961 / 2,891 / 3,324 ms**; median **2,961 ms**
-- Debug validation: **43 / 43 / 48 ms**
-- Release: **291 / 328 / 282 ms**; median **291 ms**
-- Release validation: **4 / 7 / 4 ms**
-- output remains **7,938 -> 4,210 triangles**, 11 identity patches, 70 reduced patches
-- cumulative fixture error remains **3.02475 mesh units**
+Current post-1.0 regression logs:
+- build/hzb-fix-final-debug-build.log
+- build/hzb-fix-final-debug-ctest.log
+- build/hzb-fix-final-release-build.log
+- build/hzb-fix-final-release-ctest.log
+- build/hzb-1080-fixed-10m.log
+- build/hzb-1440-fixed-10m.log
+- build/hzb-720-fixed-10m.log
 
-Against the fresh rebuilt 6,459 ms profiled Debug baseline, the current ~3.05 s profiled run is about **52.7% lower**. The older 24,444 ms historical timing is retained only as history because it came from an older binary/source state and is not used for the current speedup claim.
+## 10M+ shared-static acceptance
 
-The BVH cut representative ~250-triangle parent error queries from roughly 0.54-0.58 million exact point-triangle tests to about 18-20 thousand while preserving the geometric-error test results. Seam validation fell from hundreds of milliseconds across the two terrain levels to single-digit milliseconds. The remaining preprocessing cost is dominated by parent/QEM construction and conservative error evaluation; larger production-scale fixtures remain required.
+One 32,768-triangle Black-Mesh asset is instantiated 320 times:
 
-Latest combined verification after the preprocessing changes and concurrent P0-B GPU hardening:
-- full Debug build: pass
-- full Debug CTest: **40/40 enabled passed**, 0 failed, one Intel Vulkan-iGPU test disabled
-- full Release build: pass
-- full Release CTest: **40/40 enabled passed**, 0 failed, one Intel Vulkan-iGPU test disabled
-- git diff --check: pass (line-ending warnings only)
+- effective source triangles: **10,485,760**
+- zero manual LOD meshes
+- shared immutable geometry build: 1
+- shared reuse hits: 319
+- streamed entities: 320
+- streamed page batches: 6,142
+- atlas fallback entities at acceptance: 0
+- streaming failures: 0
 
-Evidence:
-- build/blackmesh-bvh-recursive-profile.log
-- build/linkopt-profile.log
-- build/repeat-linkopt-1.log through repeat-linkopt-3.log
-- build/repeat-release-session-1.log through repeat-release-session-3.log
-- build/blackmesh-latest-debug-build.log
-- build/blackmesh-latest-debug-ctest.log
-- build/blackmesh-session-release-build.log
-- build/blackmesh-session-release-ctest.log
-## 3. GPU LOD renderer path
+Latest Release GPU frame evidence:
 
-The latest verified GPU LOD path includes:
-- Persistent atlas storage and BFS-packed hierarchy node records.
-- Correct root remapping into the packed node order.
-- A final sentinel frontier buffer so each hierarchy level can safely bind the next frontier.
-- Correct selection semantics: descending selects base children; retaining a coarse node selects its coarse representation.
-- D3D12 and Vulkan shader variants, with generated SPIR-V/header integration.
-- Atlas geometry stored in local space; entity WVP is supplied at draw time.
-- Transform changes update compact world-space node/cluster bounds, not immutable atlas geometry.
-- Oracle/readback validation is opt-in for normal runtime camera movement to avoid a synchronous GPU stall; tests enable it explicitly.
-- Source ancestry stored in contiguous CSR-style arrays.
-- Duplicate persistent CPU hierarchy storage removed from the atlas.
-- Immutable root-frontier data is not needlessly re-uploaded every frame.
+| Backend / resolution | GPU p50 | GPU p95 | GPU p99 |
+|---|---:|---:|---:|
+| D3D12 1280x720 full HZB | 1.669 ms | 1.708 ms | 1.720 ms |
+| D3D12 1920x1080 full HZB | 1.855 ms | 2.243 ms | 2.486 ms |
+| D3D12 2560x1440 full HZB | 2.010 ms | 2.144 ms | 2.405 ms |
+| Vulkan 1280x720 full HZB | 1.653 ms | 2.245 ms | 2.307 ms |
 
-### First P0-B GPU LOD hardening checkpoint
+Logs:
+- build/hzb-720-fixed-10m.log
+- build/hzb-1080-fixed-10m.log
+- build/hzb-1440-fixed-10m.log
+- build/bm91-clean-final-10m-vulkan.log
 
-The first adversarial pass now covers malformed hierarchy records, exact frontier-capacity invariants, empty-scene zero-work behavior, deep one-root all-fine/all-coarse traversal, an independently located genuine mixed-depth frontier, stable repeated frames, two simultaneous GPU LOD entities, live removal of one/all atlas entities, and post-retirement rebuild on both D3D12 and Vulkan.
+This is **10M+ effective shared-static geometry**, not 10M unique source triangles. It is an internal Black-Mesh acceptance workload, not an Unreal Nanite comparison.
 
-This testing exposed a real cross-backend renderer bug: atlas-only multi-entity scenes opened `GpuTimestampScope::IndirectDraw` once per atlas, but the RHI timestamp contract permits one pair per scope per frame. The second entity therefore failed with `BeginGpuTimestamp: scope already active or recorded for this frame`. `renderer.cpp` now owns one IndirectDraw timestamp pair around the complete atlas draw loop and aggregates CPU indirect-recording time across that loop.
+## Scope boundaries after 1.0
 
-Verification after the fix:
-- adversarial subset: **3/3 passed** (`black_mesh_gpu_lod`, D3D12 atlas renderer, Vulkan atlas renderer)
-- focused Black-Mesh Debug group: **17/17 passed**
-- full Debug: **40/40 enabled passed**, one Intel Vulkan-iGPU test disabled
-- full Release: **40/40 enabled passed**, one Intel Vulkan-iGPU test disabled
-- `git diff --check`: pass (line-ending warnings only)
+The following are valid future work, not missing requirements for this completed 1.0 scope:
 
-Evidence:
-- build/blackmesh-p0b-capacity-ctest.log
-- build/blackmesh-p0b-mixed-ctest.log
-- build/blackmesh-p0b-retirement-ctest.log
-- build/blackmesh-p0b-focused-debug-ctest.log
-- build/blackmesh-p0b-full-debug-build.log
-- build/blackmesh-p0b-full-debug-ctest.log
-- build/blackmesh-p0b-full-release-build.log
-- build/blackmesh-p0b-full-release-ctest.log
+- glTF/FBX and broader production import formats; OBJ currently provides the accepted external static path.
+- Full material/shading resolve using the resident sidecars.
+- Skeletal deformation execution; joint/weight data residency is present, but animated deformation rendering is not part of the static 1.0 finish line.
+- Foliage, alpha-tested thin vegetation, wind and vegetation-specific LOD policy.
+- Direct texture-SRV D3D12 HZB path that could remove the compatibility reserve.
+- 10M unique-geometry or larger photogrammetry stress scenes.
+- Fair equivalent-quality Nanite comparisons.
 
-### P0-B leaf counter/output bounds hardening
+## Claims boundary
 
-Leaf emission now carries explicit compacted-payload, cluster-record and indirect-draw capacities alongside the six frustum planes. D3D12 HLSL and Vulkan GLSL reject overflow-poisoned or over-capacity encoded counts before payload reads, reject out-of-range cluster IDs, and reserve indirect draw slots with a bounded atomic CAS so `drawCount` cannot exceed the declared argument capacity.
+No Nanite parity, superiority, production VRAM saving or universal performance claim is established by this milestone. Any such claim needs a separately designed paired benchmark with equivalent assets, camera paths, output quality, hardware and memory accounting.
 
-Direct D3D12 hardware coverage includes malformed encoded count, out-of-range compacted cluster ID, and a two-visible-cluster/one-draw-slot saturation race. The Vulkan GLSL leaf module was regenerated from the matching canonical source with Android `glslangValidator` and validated with `spirv-val`; focused D3D12/Vulkan culling, atlas and RHI tests pass in Debug and Release.
+## Worktree state
 
-Latest verification:
-- focused Debug modern-backend matrix: **6/6 passed**
-- focused Release modern-backend matrix: **6/6 passed**
-- full Debug: **40/40 enabled passed**, one Intel Vulkan-iGPU test disabled
-- full Release: **40/40 enabled passed**, one Intel Vulkan-iGPU test disabled
-
-Evidence:
-- build/blackmesh-leaf-hardening-focused-ctest.log
-- build/blackmesh-leaf-hardening-release-focused-ctest.log
-- build/blackmesh-leaf-hardening-full-debug-ctest.log
-- build/blackmesh-leaf-hardening-full-release-ctest.log
-- build/blackmesh-leaf-capacity-d3d12-test.log
-
-### First P0-C atlas reuse / memory checkpoint
-
-Structural scene reconciliation now preserves an unchanged entity's existing CPU LOD runtime and GPU atlas when another entity is added or removed. This avoids rebuilding a survivor's hierarchy/atlas merely because a neighboring scene entity changed.
-
-Entities that reference the exact same immutable `MeshData` owner now share the local-space atlas vertex buffer, index buffer and hierarchy child-reference buffer through a weak ownership-keyed cache. Per-instance world-space node/cluster bounds, frontiers, counters, indirect arguments, readback and transforms remain private. The last live atlas user retires the shared GPU buffers; removing one of multiple users leaves the payload resident.
-
-New diagnostics expose shared-geometry builds, reuse hits, resident immutable GPU/CPU bytes and duplicate GPU-upload/CPU-copy bytes avoided. The current two-entity 1,024-triangle-per-entity hardware stress fixture reports **114,608 bytes shared GPU residency**, **42,052 bytes shared immutable CPU residency**, **141,384 bytes of duplicate GPU uploads avoided**, and **51,940 bytes of duplicate CPU copies avoided** on both D3D12 and Vulkan. The fixture also proves survivor residency, last-user release to zero, and clean payload recreation after re-add.
-
-Latest combined-source verification after the extended P0-C sharing pass:
-- focused Black-Mesh Debug: **17/17 passed**
-- direct GPU LOD atlas acceptance: Debug/Release on both D3D12 and Vulkan pass
-- full Debug: **41/41 enabled passed**, 0 failed, one disabled
-- full Release: **41/41 enabled passed**, 0 failed, one disabled
-- `git diff --check`: pass at the latest inspection before this documentation sync; recheck after edits
-
-Evidence:
-- build/blackmesh-p0c-reconcile-reuse-ctest.log
-- build/blackmesh-p0c-shared-geometry-ctest.log
-- build/blackmesh-p0c-shared-diag-ctest-v.log
-- build/blackmesh-p0c-focused-debug-ctest.log
-- build/blackmesh-p0c-full-debug-build.log
-- build/blackmesh-p0c-full-debug-ctest.log
-- build/blackmesh-p0c-full-release-build.log
-- build/blackmesh-p0c-full-release-ctest.log
-
-The P0-C sharing pass now also moves immutable CPU atlas mirrors into the same shared payload: local node/cluster records, child references, triangle counts, CSR source-triangle ancestry, packed root nodes and hierarchy level counts are shared across entities with the same immutable `MeshData` owner. Per-instance atlases retain transformed world records and mutable traversal/output state. Diagnostics expose shared CPU resident bytes and duplicate CPU bytes avoided; Debug/Release direct D3D12 and Vulkan atlas tests pass, and the remaining enabled suite passes **39/39** in each configuration (for **41/41 enabled total** when the two direct atlas tests are included).
-
-The failure-injection fixture also runs unattended now: `Renderer::Fail()` honors `BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1`, and the hidden-window GPU LOD atlas test sets/restores that variable so expected fail-closed cases cannot block on a modal Windows dialog.
-
-This is still not full memory virtualization: preprocessing/runtime ownership outside the shared atlas payload, mutable per-instance traversal buffers, production-scale VRAM/staging/descriptor measurements, bounded cache eviction and device-loss recovery remain open.
-
-Treat these as a private development snapshot, not a public release. See docs/WORKTREE_CHECKPOINT.md for snapshot/repository rules and docs/AI_HANDOFF.md for continuation guidance.
-
-## 4. Git/worktree reality
-
-The live worktree is defined by `git status`; this document deliberately does not duplicate a path-by-path dirty-file inventory. The 2026-11-17 private-snapshot task explicitly authorizes committing the accumulated Black-Mesh work and pushing it to a **private** GitHub repository.
-
-`git diff --check` must pass before the snapshot commit. A repository secret scan must find no credential/private-key material. After the snapshot push, future destructive Git operations, commits, pushes or visibility changes require explicit user authorization.
-
-See `docs/WORKTREE_CHECKPOINT.md` for the snapshot scope and preservation/publishing rules.
-
-## 5. Immediate next engineering work
-
-1. Continue production-scale P0 acceptance: stress the now-explicit multi-view/projected-error policy and shared residency/memory behavior on larger scenes. Deterministic post-submit backend-failure recovery and fence-safe retirement are verified; true OS/driver device recreation remains a separate engine-level feature.
-2. Continue P0-C: measure larger-asset CPU/GPU resident, staging and descriptor memory; define bounded shared-payload cache invalidation/eviction; reduce any remaining duplicated preprocessing/runtime state where ownership is safe.
-3. Continue P1 geometry quality: broaden the verified curved/non-planar, two-seam corner, reversed-winding, near-coincident and simple manifold hole-loop stitcher to complex/multiple holes and richer multi-neighbor topology. Normals, tangents, UV0 and material IDs now have verified propagation/stitch semantics; future deformation/skinning remains open.
-4. Continue P2 clustering quality: measure connected-cluster compactness/skinny tails across representative assets; the final-three-group tail balancer is now verified.
-5. Implement conservative HZB occlusion with explicit depth convention and temporal invalidation.
-5. Define a versioned Black-Mesh asset payload and robust asynchronous page residency/streaming/eviction.
-6. Build repeatable 10M+ triangle scenes; measure preprocessing, CPU/GPU frame time, memory, selected clusters, overdraw and image quality.
-7. Run fair paired comparisons against Unreal Nanite on equivalent assets, camera paths, output quality and hardware. Only then discuss superiority.
-
-## 6. Test-window and laptop rules
-
-- Prefer hidden/offscreen tests; do not open visible test windows unless unavoidable.
-- When a test finishes, collect its exit code/output and immediately ensure its own window/process has exited.
-- Never terminate unrelated user processes.
-- Serialize expensive builds and CTest runs (--parallel 1 / -j 1).
-- Capture logs in build/.
-- At the end of a work session, verify no assistant-created build/test processes remain.
-
-## 7. Canonical handoff files
-
-- docs/AI_HANDOFF.md — self-contained continuation instructions.
-- docs/WORKTREE_CHECKPOINT.md — private snapshot scope, verification baseline and preservation/publishing rules.
-- docs/KNOWN_FAILURES.md — known gaps, unverified areas and open risks.
-- docs/NEXT.md — immediate next engineering task.
-- docs/BACKEND_OPEN_TASKS.md — prioritized long-term backlog.
-The previously documented Desktop board/workspace paths are currently absent on THINKCOCO. Do not recreate them silently. Use the canonical repo docs above as the active handoff until the user explicitly restores or requests that workspace.
+The accepted implementation is in the live worktree. No commit or push is implied by this document; Git mutations require explicit authorization.

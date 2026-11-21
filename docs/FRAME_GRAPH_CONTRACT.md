@@ -1,5 +1,7 @@
 # Black Engine Frame-Graph Contract — v0.3
 
+**2026-11-21 scope note:** Current native D3D12/Vulkan H0.1C.2 graphics texture binding is an **RHI capability**, not proof that the Frame Graph supports production HDR, atmospheric LUT, cubemap or shadow pass orchestration. Those multipass resources/transitions remain Horizon One roadmap gates. See [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md).
+
 > Snapshot: 2026-11-15. CPU compilation, a compiled-pass executor, native D3D12/Vulkan transitions, physical texture-memory aliasing, and a fence-aware three-slot allocator are implemented. The renderer still uses a narrow scene→offscreen→copy graph; sampled post-process and multi-queue execution remain open.
 
 ## 1. Purpose

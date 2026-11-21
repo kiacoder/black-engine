@@ -1,0 +1,74 @@
+#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer SelectedClusters {
+    uint selectedClusters[];
+};
+layout(std430, set = 0, binding = 1) readonly buffer PageTable {
+    uint pageTable[];
+};
+layout(std430, set = 0, binding = 2) buffer PageFlags {
+    uint pageFlags[];
+};
+layout(std430, set = 0, binding = 3) buffer PageRequests {
+    uint pageRequests[];
+};
+
+const uint kOverflowBit = 0x80000000u;
+
+void poisonRequests() {
+    atomicOr(pageRequests[0], kOverflowBit);
+}
+
+bool tryReserveRequest(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = pageRequests[0];
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        if (observed >= capacity) {
+            poisonRequests();
+            return false;
+        }
+        uint original = atomicCompSwap(
+            pageRequests[0], observed, observed + 1u);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+}
+
+void main() {
+    uint encodedSelected = selectedClusters[0];
+    if ((encodedSelected & kOverflowBit) != 0u) {
+        poisonRequests();
+        return;
+    }
+
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= encodedSelected) return;
+
+    uint clusterCount = pageTable[0];
+    uint pageCount = pageTable[1];
+    uint clusterId = selectedClusters[id + 1u];
+    if (clusterId >= clusterCount || pageCount == 0u) {
+        poisonRequests();
+        return;
+    }
+
+    uint pageId = pageTable[clusterId + 2u];
+    if (pageId >= pageCount) {
+        poisonRequests();
+        return;
+    }
+    uint residencyOffset = clusterCount + 2u;
+    if (pageTable[residencyOffset + pageId] != 0u) return;
+
+    uint originalFlag = atomicCompSwap(pageFlags[pageId], 0u, 1u);
+    if (originalFlag != 0u) return;
+
+    uint slot;
+    if (!tryReserveRequest(pageCount, slot)) return;
+    pageRequests[slot + 1u] = pageId;
+}

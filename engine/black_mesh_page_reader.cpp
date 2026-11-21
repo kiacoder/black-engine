@@ -1,0 +1,187 @@
+#include "black_mesh_page_reader.h"
+#include <algorithm>
+#include <fstream>
+#include <filesystem>
+#include <limits>
+#include <utility>
+
+namespace black::mesh {
+namespace {
+std::uint64_t Charge(const BlackMeshPageFileRange& range) {
+    // Reserve both the encoded bytes and the eventual decoded allocation.
+    if (range.sizeBytes > std::numeric_limits<std::uint64_t>::max() -
+                              range.residentBytes) return UINT64_MAX;
+    return range.sizeBytes + range.residentBytes;
+}
+}
+
+BlackMeshPageReader::~BlackMeshPageReader() { Stop(); }
+
+bool BlackMeshPageReader::Start(std::wstring path, BlackMeshPageLayout layout,
+                              std::vector<BlackMeshPageFileRange> ranges,
+                              Limits limits, std::string& error) {
+    Stop();
+    if (path.empty() || ranges.size() != layout.pages.size() ||
+        limits.maxPending == 0 || limits.maxBufferedBytes == 0) {
+        error = "invalid page-reader configuration";
+        return false;
+    }
+    for (std::size_t i = 0; i < ranges.size(); ++i) {
+        const auto& r = ranges[i];
+        if (!r.sizeBytes || !r.residentBytes ||
+            r.residentBytes != layout.pages[i].payloadBytes ||
+            r.pinned != layout.pages[i].pinned ||
+            Charge(r) > limits.maxBufferedBytes ||
+            r.offset > UINT64_MAX - r.sizeBytes) {
+            error = "invalid or over-budget page range";
+            return false;
+        }
+    }
+    {
+        std::lock_guard lock(mutex_);
+        path_ = std::move(path);
+        layout_ = std::move(layout);
+        ranges_ = std::move(ranges);
+        limits_ = limits;
+        ++generation_;
+        reservedBytes_ = 0;
+        running_ = true;
+    }
+    try {
+        worker_ = std::jthread([this](std::stop_token stop) { Run(stop); });
+    } catch (...) {
+        std::lock_guard lock(mutex_);
+        running_ = false;
+        error = "could not start page-reader worker";
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
+BlackMeshPageReader::RequestResult BlackMeshPageReader::Request(std::uint32_t id) {
+    std::lock_guard lock(mutex_);
+    if (!running_) return RequestResult::stopped;
+    if (id >= ranges_.size()) return RequestResult::invalidPage;
+    if (active_.contains(id)) return RequestResult::duplicate;
+    const auto charge = Charge(ranges_[id]);
+    if (active_.size() >= limits_.maxPending ||
+        charge > limits_.maxBufferedBytes - reservedBytes_)
+        return RequestResult::saturated;
+    active_.insert(id);
+    pending_.push_back(id);
+    reservedBytes_ += charge;
+    cv_.notify_one();
+    return RequestResult::accepted;
+}
+
+void BlackMeshPageReader::Cancel() {
+    std::lock_guard lock(mutex_);
+    ++generation_;
+    for (auto id : pending_) {
+        reservedBytes_ -= Charge(ranges_[id]);
+        active_.erase(id);
+    }
+    for (const auto& item : completed_) {
+        reservedBytes_ -= Charge(ranges_[item.pageId]);
+        active_.erase(item.pageId);
+    }
+    pending_.clear();
+    completed_.clear();
+    // Preserve the in-flight allocation reservation until worker completion.
+}
+
+bool BlackMeshPageReader::Poll(Completion& out) {
+    std::lock_guard lock(mutex_);
+    if (completed_.empty()) return false;
+    auto item = std::move(completed_.front());
+    completed_.pop_front();
+    reservedBytes_ -= Charge(ranges_[item.pageId]);
+    active_.erase(item.pageId);
+    out = std::move(item);
+    return true;
+}
+
+void BlackMeshPageReader::Stop() {
+    {
+        std::lock_guard lock(mutex_);
+        running_ = false;
+        ++generation_;
+        pending_.clear();
+        completed_.clear();
+        active_.clear();
+    }
+    if (worker_.joinable()) {
+        worker_.request_stop();
+        cv_.notify_all();
+        worker_.join();
+    }
+    std::lock_guard lock(mutex_);
+    reservedBytes_ = 0;
+}
+
+std::uint64_t BlackMeshPageReader::Generation() const {
+    std::lock_guard lock(mutex_);
+    return generation_;
+}
+
+void BlackMeshPageReader::Run(std::stop_token stop) {
+    while (!stop.stop_requested()) {
+        std::uint32_t id = 0;
+        std::uint64_t gen = 0;
+        BlackMeshPageFileRange range;
+        {
+            std::unique_lock lock(mutex_);
+            cv_.wait(lock, [&] { return stop.stop_requested() || !pending_.empty(); });
+            if (stop.stop_requested()) break;
+            id = pending_.front();
+            pending_.pop_front();
+            inFlightId_ = id;
+            gen = generation_;
+            range = ranges_[id];
+        }
+        Completion completion;
+        completion.pageId = id;
+        completion.generation = gen;
+        try {
+            if (range.sizeBytes > static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max()) ||
+                range.sizeBytes > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()) ||
+                range.offset > static_cast<std::uint64_t>(std::numeric_limits<std::streamoff>::max())) {
+                completion.error = "page range exceeds file stream limits";
+            } else {
+                std::ifstream file(std::filesystem::path(path_), std::ios::binary);
+                if (!file || !file.seekg(static_cast<std::streamoff>(range.offset))) {
+                    completion.error = "cannot open or seek BSX file";
+                } else {
+                    std::vector<std::uint8_t> raw(static_cast<std::size_t>(range.sizeBytes));
+                    file.read(reinterpret_cast<char*>(raw.data()),
+                              static_cast<std::streamsize>(raw.size()));
+                    if (file.gcount() != static_cast<std::streamsize>(raw.size())) {
+                        completion.error = "short BSX page read";
+                    } else {
+                        const auto result = DecodeBlackMeshPagePayload(
+                            raw, layout_, id, completion.payload, completion.error);
+                        completion.success = static_cast<bool>(result);
+                        if (!completion.success && completion.error.empty())
+                            completion.error = "BSX page decode rejected";
+                    }
+                }
+            }
+        } catch (const std::exception& ex) {
+            completion.error = ex.what();
+        } catch (...) {
+            completion.error = "unexpected page-reader exception";
+        }
+        {
+            std::lock_guard lock(mutex_);
+            // Cancellation/restart invalidates results; no stale publication.
+            inFlightId_.reset();
+            if (!running_ || gen != generation_) {
+                if (active_.erase(id)) reservedBytes_ -= Charge(ranges_[id]);
+                continue;
+            }
+            completed_.push_back(std::move(completion));
+        }
+    }
+}
+} // namespace black::mesh

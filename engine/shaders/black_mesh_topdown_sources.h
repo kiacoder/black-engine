@@ -757,4 +757,346 @@ void main() {
     args[base + 4u] = 0u;
 })";
 
+
+inline constexpr char kHzbReduceHlsl[] = R"(StructuredBuffer<float> depthInput : register(t0);
+StructuredBuffer<uint> params : register(t1);
+RWStructuredBuffer<float> pyramid : register(u0);
+
+[numthreads(8, 8, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint x = dispatchId.x;
+    uint y = dispatchId.y;
+    uint sourceKind = params[0];
+    uint sourceOffset = params[1];
+    uint sourceWidth = params[2];
+    uint sourceHeight = params[3];
+    uint sourceStride = params[4];
+    uint destinationOffset = params[5];
+    uint destinationWidth = params[6];
+    uint destinationHeight = params[7];
+    if (x >= destinationWidth || y >= destinationHeight) return;
+
+    float value;
+    if (sourceKind == 0u) {
+        value = depthInput[y * sourceStride + x];
+    } else {
+        uint x0 = x * 2u;
+        uint y0 = y * 2u;
+        uint x1 = min(x0 + 1u, sourceWidth - 1u);
+        uint y1 = min(y0 + 1u, sourceHeight - 1u);
+        float a = pyramid[sourceOffset + y0 * sourceWidth + x0];
+        float b = pyramid[sourceOffset + y0 * sourceWidth + x1];
+        float c = pyramid[sourceOffset + y1 * sourceWidth + x0];
+        float d = pyramid[sourceOffset + y1 * sourceWidth + x1];
+        value = max(max(a, b), max(c, d));
+    }
+    pyramid[destinationOffset + y * destinationWidth + x] = value;
+}
+)";
+
+inline constexpr char kHzbReduceGlsl[] = R"(#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer DepthInput {
+    float depthInput[];
+};
+layout(std430, set = 0, binding = 1) readonly buffer Params {
+    uint params[];
+};
+layout(std430, set = 0, binding = 2) buffer Pyramid {
+    float pyramid[];
+};
+
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    uint sourceKind = params[0];
+    uint sourceOffset = params[1];
+    uint sourceWidth = params[2];
+    uint sourceHeight = params[3];
+    uint sourceStride = params[4];
+    uint destinationOffset = params[5];
+    uint destinationWidth = params[6];
+    uint destinationHeight = params[7];
+    if (x >= destinationWidth || y >= destinationHeight) return;
+
+    float value;
+    if (sourceKind == 0u) {
+        value = depthInput[y * sourceStride + x];
+    } else {
+        uint x0 = x * 2u;
+        uint y0 = y * 2u;
+        uint x1 = min(x0 + 1u, sourceWidth - 1u);
+        uint y1 = min(y0 + 1u, sourceHeight - 1u);
+        float a = pyramid[sourceOffset + y0 * sourceWidth + x0];
+        float b = pyramid[sourceOffset + y0 * sourceWidth + x1];
+        float c = pyramid[sourceOffset + y1 * sourceWidth + x0];
+        float d = pyramid[sourceOffset + y1 * sourceWidth + x1];
+        value = max(max(a, b), max(c, d));
+    }
+    pyramid[destinationOffset + y * destinationWidth + x] = value;
+}
+)";
+
+inline constexpr char kHzbQueryHlsl[] = R"(StructuredBuffer<float> pyramid : register(t0);
+StructuredBuffer<uint> metadata : register(t1);
+StructuredBuffer<uint> queries : register(t2);
+RWStructuredBuffer<uint> results : register(u0);
+
+[numthreads(64, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint id = dispatchId.x;
+    uint queryCount = queries[0];
+    if (id >= queryCount) return;
+    uint q = 1u + id * 6u;
+    uint minX = queries[q + 0u];
+    uint minY = queries[q + 1u];
+    uint maxX = queries[q + 2u];
+    uint maxY = queries[q + 3u];
+    float nearestDepth = asfloat(queries[q + 4u]);
+    float depthBias = asfloat(queries[q + 5u]);
+    uint sourceWidth = metadata[0];
+    uint sourceHeight = metadata[1];
+    uint levelCount = metadata[2];
+    uint resultBase = id * 2u;
+    results[resultBase + 0u] = 0u;
+    results[resultBase + 1u] = 0u;
+    if (levelCount == 0u || minX >= maxX || minY >= maxY ||
+        maxX > sourceWidth || maxY > sourceHeight ||
+        isnan(nearestDepth) || isinf(nearestDepth) ||
+        isnan(depthBias) || isinf(depthBias) ||
+        nearestDepth < 0.0 || nearestDepth > 1.0 || depthBias < 0.0)
+        return;
+    uint spanX = maxX - minX;
+    uint spanY = maxY - minY;
+    uint footprint = max(spanX, spanY);
+    uint level = 0u;
+    while (footprint > 1u && level + 1u < levelCount) {
+        footprint = (footprint + 1u) / 2u;
+        ++level;
+    }
+    results[resultBase + 1u] = level;
+    uint m = 4u + level * 3u;
+    uint levelWidth = metadata[m + 0u];
+    uint levelHeight = metadata[m + 1u];
+    uint levelOffset = metadata[m + 2u];
+    uint sx0 = minX >> level;
+    uint sy0 = minY >> level;
+    uint sx1 = (maxX - 1u) >> level;
+    uint sy1 = (maxY - 1u) >> level;
+    if (sx0 >= levelWidth || sy0 >= levelHeight ||
+        sx1 >= levelWidth || sy1 >= levelHeight)
+        return;
+    float farthest = 0.0;
+    for (uint y = sy0; y <= sy1; ++y)
+        for (uint x = sx0; x <= sx1; ++x)
+            farthest = max(farthest, pyramid[levelOffset + y * levelWidth + x]);
+    results[resultBase + 0u] =
+        farthest + depthBias < nearestDepth ? 1u : 0u;
+}
+)";
+
+inline constexpr char kHzbQueryGlsl[] = R"(#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+layout(std430, set = 0, binding = 0) readonly buffer Pyramid { float pyramid[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Metadata { uint metadata[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Queries { uint queries[]; };
+layout(std430, set = 0, binding = 3) buffer Results { uint results[]; };
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    uint queryCount = queries[0];
+    if (id >= queryCount) return;
+    uint q = 1u + id * 6u;
+    uint minX = queries[q + 0u];
+    uint minY = queries[q + 1u];
+    uint maxX = queries[q + 2u];
+    uint maxY = queries[q + 3u];
+    float nearestDepth = uintBitsToFloat(queries[q + 4u]);
+    float depthBias = uintBitsToFloat(queries[q + 5u]);
+    uint sourceWidth = metadata[0];
+    uint sourceHeight = metadata[1];
+    uint levelCount = metadata[2];
+    uint resultBase = id * 2u;
+    results[resultBase + 0u] = 0u;
+    results[resultBase + 1u] = 0u;
+    if (levelCount == 0u || minX >= maxX || minY >= maxY ||
+        maxX > sourceWidth || maxY > sourceHeight ||
+        isnan(nearestDepth) || isinf(nearestDepth) ||
+        isnan(depthBias) || isinf(depthBias) ||
+        nearestDepth < 0.0 || nearestDepth > 1.0 || depthBias < 0.0)
+        return;
+    uint spanX = maxX - minX;
+    uint spanY = maxY - minY;
+    uint footprint = max(spanX, spanY);
+    uint level = 0u;
+    while (footprint > 1u && level + 1u < levelCount) {
+        footprint = (footprint + 1u) / 2u;
+        ++level;
+    }
+    results[resultBase + 1u] = level;
+    uint m = 4u + level * 3u;
+    uint levelWidth = metadata[m + 0u];
+    uint levelHeight = metadata[m + 1u];
+    uint levelOffset = metadata[m + 2u];
+    uint sx0 = minX >> level;
+    uint sy0 = minY >> level;
+    uint sx1 = (maxX - 1u) >> level;
+    uint sy1 = (maxY - 1u) >> level;
+    if (sx0 >= levelWidth || sy0 >= levelHeight ||
+        sx1 >= levelWidth || sy1 >= levelHeight)
+        return;
+    float farthest = 0.0;
+    for (uint y = sy0; y <= sy1; ++y)
+        for (uint x = sx0; x <= sx1; ++x)
+            farthest = max(farthest, pyramid[levelOffset + y * levelWidth + x]);
+    results[resultBase + 0u] =
+        farthest + depthBias < nearestDepth ? 1u : 0u;
+}
+)";
+
+inline constexpr char kPageRequestsHlsl[] = R"(StructuredBuffer<uint> selectedClusters : register(t0);
+StructuredBuffer<uint> pageTable : register(t1);
+RWStructuredBuffer<uint> pageFlags : register(u0);
+RWStructuredBuffer<uint> pageRequests : register(u1);
+
+static const uint kOverflowBit = 0x80000000u;
+
+void PoisonRequests() {
+    uint ignored;
+    InterlockedOr(pageRequests[0], kOverflowBit, ignored);
+}
+
+bool TryReserveRequest(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = pageRequests[0];
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        if (observed >= capacity) {
+            PoisonRequests();
+            return false;
+        }
+        uint original;
+        InterlockedCompareExchange(
+            pageRequests[0], observed, observed + 1u, original);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID) {
+    uint encodedSelected = selectedClusters[0];
+    if ((encodedSelected & kOverflowBit) != 0u) {
+        PoisonRequests();
+        return;
+    }
+
+    uint id = dispatchId.x;
+    if (id >= encodedSelected) return;
+
+    uint clusterCount = pageTable[0];
+    uint pageCount = pageTable[1];
+    uint clusterId = selectedClusters[id + 1u];
+    if (clusterId >= clusterCount || pageCount == 0u) {
+        PoisonRequests();
+        return;
+    }
+
+    uint pageId = pageTable[clusterId + 2u];
+    if (pageId >= pageCount) {
+        PoisonRequests();
+        return;
+    }
+    uint residencyOffset = clusterCount + 2u;
+    if (pageTable[residencyOffset + pageId] != 0u) return;
+
+    uint originalFlag;
+    InterlockedCompareExchange(pageFlags[pageId], 0u, 1u, originalFlag);
+    if (originalFlag != 0u) return;
+
+    uint slot;
+    if (!TryReserveRequest(pageCount, slot)) return;
+    pageRequests[slot + 1u] = pageId;
+}
+)";
+
+inline constexpr char kPageRequestsGlsl[] = R"(#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer SelectedClusters {
+    uint selectedClusters[];
+};
+layout(std430, set = 0, binding = 1) readonly buffer PageTable {
+    uint pageTable[];
+};
+layout(std430, set = 0, binding = 2) buffer PageFlags {
+    uint pageFlags[];
+};
+layout(std430, set = 0, binding = 3) buffer PageRequests {
+    uint pageRequests[];
+};
+
+const uint kOverflowBit = 0x80000000u;
+
+void poisonRequests() {
+    atomicOr(pageRequests[0], kOverflowBit);
+}
+
+bool tryReserveRequest(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = pageRequests[0];
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u) return false;
+        if (observed >= capacity) {
+            poisonRequests();
+            return false;
+        }
+        uint original = atomicCompSwap(
+            pageRequests[0], observed, observed + 1u);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+}
+
+void main() {
+    uint encodedSelected = selectedClusters[0];
+    if ((encodedSelected & kOverflowBit) != 0u) {
+        poisonRequests();
+        return;
+    }
+
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= encodedSelected) return;
+
+    uint clusterCount = pageTable[0];
+    uint pageCount = pageTable[1];
+    uint clusterId = selectedClusters[id + 1u];
+    if (clusterId >= clusterCount || pageCount == 0u) {
+        poisonRequests();
+        return;
+    }
+
+    uint pageId = pageTable[clusterId + 2u];
+    if (pageId >= pageCount) {
+        poisonRequests();
+        return;
+    }
+    uint residencyOffset = clusterCount + 2u;
+    if (pageTable[residencyOffset + pageId] != 0u) return;
+
+    uint originalFlag = atomicCompSwap(pageFlags[pageId], 0u, 1u);
+    if (originalFlag != 0u) return;
+
+    uint slot;
+    if (!tryReserveRequest(pageCount, slot)) return;
+    pageRequests[slot + 1u] = pageId;
+}
+)";
+
 } // namespace black::shaders

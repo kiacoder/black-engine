@@ -4,6 +4,8 @@
 // Edge cases covered: near-camera all-fine (full source coverage), far-camera
 // coarsening, round-trip refinement, world-transform rebuild, repeated frames,
 // and D3D12 + Vulkan backends.
+#include "black_mesh_asset.h"
+#include "black_mesh_page_residency.h"
 #include "black_mesh_gpu_lod.h"
 #include "black_mesh_lod_runtime.h"
 #include "renderer.h"
@@ -140,12 +142,15 @@ int main() {
     const std::string originalErrorDialogs = EnvironmentVariable("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS");
     const std::string originalInjectedDeviceLoss =
         EnvironmentVariable("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE");
+    const bool noValidationSmoke =
+        EnvironmentVariable("BLACK_ENGINE_ATLAS_TEST_NO_VALIDATION") == "1";
     _putenv_s("BLACK_ENGINE_GPU_CULLING", "");
     _putenv_s("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS", "1");
     _putenv_s("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", "");
-    // Exercise the expensive CPU oracle at every camera change in this test;
-    // normal gameplay keeps this opt-in path disabled.
-    _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", "1");
+    // The main suite exercises the expensive CPU oracle at every camera
+    // change. A dedicated production-mode smoke test leaves validation disabled
+    // and verifies that no readback allocation/fence-wait path is required.
+    _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", noValidationSmoke ? "" : "1");
     black::Renderer renderer;
     renderer.SetVsync(false);
     const std::string backend = EnvironmentVariable("BLACK_ENGINE_BACKEND");
@@ -178,6 +183,52 @@ int main() {
     const std::uint32_t sourceTriangles =
         static_cast<std::uint32_t>(source->indices.size() / 3);
 
+    if (noValidationSmoke) {
+        black::Scene productionScene;
+        const auto productionEntity =
+            productionScene.Add(black::MeshInstance{source});
+        check(static_cast<bool>(productionEntity) &&
+              productionScene.SetBlackMeshLodEnabled(productionEntity, true),
+              "production-mode smoke enables one Black-Mesh atlas entity");
+        renderer.SetView(black::math::LookAtRH(
+            {0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+        check(renderer.Render(productionScene),
+              "production-mode atlas renders without CPU oracle validation");
+        auto productionDiagnostics = renderer.Diagnostics();
+        check(productionDiagnostics.gpuCullingEnabled &&
+              productionDiagnostics.gpuIndirectDrawCalls >= 1u &&
+              productionDiagnostics.gpuIndirectCountDraw,
+              "production-mode atlas still executes GPU-driven indirect drawing");
+        check(!productionDiagnostics.gpuCullingOracleValidated &&
+              productionDiagnostics.blackMeshLodReadbackResidentBytes == 0u,
+              "validation-disabled atlas allocates zero readback residency");
+        check(productionDiagnostics.blackMeshLodMutableGpuResidentBytes > 0u &&
+              productionDiagnostics.blackMeshLodMutableCpuResidentBytes > 0u,
+              "production-mode atlas retains only required mutable GPU/CPU residency");
+
+        auto moved = black::math::Identity();
+        moved.at(3, 0) = 1.0f;
+        check(productionScene.UpdateTransform(productionEntity, moved) &&
+              renderer.Render(productionScene),
+              "validation-disabled transform update renders without readback");
+        productionDiagnostics = renderer.Diagnostics();
+        check(productionDiagnostics.blackMeshLodReadbackResidentBytes == 0u &&
+              productionDiagnostics.blackMeshLodAtlasTransformUpdates >= 1u,
+              "production-mode transform refresh keeps readback residency at zero");
+
+        _putenv_s("BLACK_ENGINE_GPU_CULLING", originalGpuOverride.c_str());
+        _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", originalLodValidation.c_str());
+        _putenv_s("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS", originalErrorDialogs.c_str());
+        _putenv_s("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE",
+                  originalInjectedDeviceLoss.c_str());
+        if (failures == 0)
+            std::cout << "GPU LOD atlas production mode verified: readbackBytes=0; "
+                         "oracle=OFF; indirectDraw=PASS; transformUpdate=PASS\n";
+        return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+
+    renderer.SetBlackMeshVisibilityFeedbackEnabled(true);
+
     // Build the CPU reference with the same default policy used by the
     // renderer. This fixture intentionally reaches a deep, one-root hierarchy
     // so the near/far GPU checks prove both all-fine and all-coarse states.
@@ -197,6 +248,87 @@ int main() {
         referenceHierarchy, referenceRuntime.Links(), gpuReference);
     check(static_cast<bool>(gpuReferenceBuild),
           "CPU reference hierarchy converts to the GPU LOD atlas contract");
+    black::mesh::BlackMeshRuntimeAsset runtimeAsset;
+    std::wstring streamingAssetPath;
+    std::vector<black::mesh::BlackMeshPageFileRange> streamingRanges;
+    if (gpuReferenceBuild) {
+        wchar_t assetTempDir[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, assetTempDir);
+        const std::wstring assetPath =
+            std::wstring(assetTempDir) + L"black_mesh_renderer_preprocessed.bsx";
+        std::string assetError;
+        const auto assetWritten = black::mesh::WriteBlackMeshAsset(
+            assetPath, *source, gpuReference, assetError);
+        if (!assetWritten)
+            std::cerr << "preprocessed renderer asset write error: "
+                      << assetError << '\n';
+        check(static_cast<bool>(assetWritten),
+              "renderer fixture writes a preprocessed BSX asset");
+
+        black::MappedBsxAsset mappedAsset;
+        const bool assetOpened =
+            assetWritten && mappedAsset.Open(assetPath, assetError);
+        if (!assetOpened)
+            std::cerr << "preprocessed renderer asset open error: "
+                      << assetError << '\n';
+        check(assetOpened,
+              "renderer fixture maps the preprocessed BSX asset");
+        if (assetOpened) {
+            const auto runtimeLoaded =
+                black::mesh::LoadBlackMeshRuntimeAsset(
+                    mappedAsset, runtimeAsset, assetError);
+            if (!runtimeLoaded)
+                std::cerr << "preprocessed renderer runtime load error: "
+                          << assetError << '\n';
+            check(static_cast<bool>(runtimeLoaded) && runtimeAsset,
+                  "renderer fixture loads a runtime-ready BSX mesh/hierarchy pair");
+            if (runtimeLoaded && runtimeAsset && runtimeAsset.pageLayout) {
+                streamingRanges.clear();
+                for (std::uint32_t page = 0;
+                     page < runtimeAsset.pageLayout->pages.size(); ++page) {
+                    black::mesh::BlackMeshPageFileRange range;
+                    const auto rangeResult =
+                        black::mesh::GetBlackMeshPagePayloadFileRange(
+                            mappedAsset, *runtimeAsset.pageLayout, page,
+                            range, assetError);
+                    if (!rangeResult) {
+                        streamingRanges.clear();
+                        break;
+                    }
+                    streamingRanges.push_back(range);
+                }
+                if (streamingRanges.size() ==
+                    runtimeAsset.pageLayout->pages.size())
+                    streamingAssetPath = assetPath;
+            }
+        }
+        mappedAsset.Close();
+        if (streamingAssetPath.empty())
+            DeleteFileW(assetPath.c_str());
+
+        if (runtimeAsset) {
+            check(renderer.SetBlackMeshPreprocessedHierarchy(
+                      runtimeAsset.sourceMesh, runtimeAsset.hierarchy),
+                  "renderer registers the BSX-loaded preprocessed hierarchy");
+            if (!streamingAssetPath.empty()) {
+                check(renderer.SetBlackMeshStreamingSource(
+                          runtimeAsset.sourceMesh, streamingAssetPath,
+                          runtimeAsset.pageLayout, streamingRanges,
+                          64ull * 1024ull * 1024ull,
+                          64ull * 1024ull * 1024ull),
+                      "renderer registers the BSX page stream on its live RHI device");
+            }
+        }
+    }
+    const std::shared_ptr<const black::MeshData> runtimeSource =
+        runtimeAsset ? runtimeAsset.sourceMesh : source;
+    const std::uint64_t expectedRetirableAtlasRasterBytes =
+        gpuReferenceBuild
+            ? static_cast<std::uint64_t>(gpuReference.geometry.vertices.size()) *
+                  sizeof(black::MeshVertex) +
+              static_cast<std::uint64_t>(gpuReference.geometry.indices.size()) *
+                  sizeof(std::uint32_t)
+            : 0u;
 
     const float projectionScale = static_cast<float>(height) /
         (2.0f * std::tan(0.7853981634f * 0.5f));
@@ -226,7 +358,7 @@ int main() {
           "reference traversal finds a camera with a genuine mixed-depth frontier");
 
     black::Scene scene;
-    const auto entity = scene.Add(black::MeshInstance{source});
+    const auto entity = scene.Add(black::MeshInstance{runtimeSource});
     check(static_cast<bool>(entity), "LOD source mesh accepted by Scene");
     check(scene.SetBlackMeshLodEnabled(entity, true), "Scene enables Black-Mesh LOD");
 
@@ -243,6 +375,8 @@ int main() {
     check(diagnostics.gpuIndirectDrawCalls >= 1, "atlas submits at least one indirect draw");
     check(diagnostics.gpuIndirectCountDraw, "atlas uses a GPU count-buffer indirect draw");
     check(diagnostics.blackMeshLodEntities == 1, "one atlas-driven entity reported");
+    check(diagnostics.blackMeshLodPreprocessedHierarchyUses == 1u,
+          "atlas consumes the registered preprocessed hierarchy without rebuilding CPU LOD");
     check(diagnostics.blackMeshLodAtlasClusters > diagnostics.blackMeshLodSelectedClusters,
           "atlas holds more clusters than the near-camera selection uses");
     check(diagnostics.blackMeshLodSelectedClusters > 0, "near-camera selection emits clusters");
@@ -261,6 +395,230 @@ int main() {
     check(renderer.Render(scene), "repeated near-camera frame reuses the atlas safely");
     diagnostics = renderer.Diagnostics();
     check(diagnostics.gpuCullingEnabled, "repeated frame keeps the atlas path active");
+    std::vector<std::uint32_t> visibilityFeedback;
+    std::uint64_t visibilityFeedbackSerial = 0u;
+    bool feedbackReady = renderer.LastBlackMeshVisibilityFeedback(
+        runtimeSource, visibilityFeedback, visibilityFeedbackSerial);
+    for (int attempt = 0; attempt < 12 && !feedbackReady; ++attempt) {
+        Sleep(1);
+        check(renderer.Render(scene),
+              "visibility-feedback progress frame renders without blocking");
+        diagnostics = renderer.Diagnostics();
+        feedbackReady = renderer.LastBlackMeshVisibilityFeedback(
+            runtimeSource, visibilityFeedback, visibilityFeedbackSerial);
+    }
+    check(feedbackReady &&
+          diagnostics.blackMeshVisibilityFeedbackAvailable &&
+          visibilityFeedbackSerial != 0u &&
+          visibilityFeedbackSerial < diagnostics.lastSubmittedSerial,
+          "GPU LOD visibility feedback publishes a completed earlier-frame snapshot");
+    check(visibilityFeedback.size() == nearClusters,
+          "near-camera visibility feedback matches the validated selected-cluster count");
+    check(std::is_sorted(visibilityFeedback.begin(), visibilityFeedback.end()) &&
+          std::adjacent_find(visibilityFeedback.begin(), visibilityFeedback.end()) ==
+              visibilityFeedback.end(),
+          "visibility feedback cluster IDs are sorted and unique");
+    check(std::all_of(
+              visibilityFeedback.begin(), visibilityFeedback.end(),
+              [&](std::uint32_t clusterId) {
+                  return clusterId < diagnostics.blackMeshLodAtlasClusters;
+              }),
+          "visibility feedback contains only valid logical atlas cluster IDs");
+    check(diagnostics.blackMeshVisibilityFeedbackClusters ==
+              visibilityFeedback.size(),
+          "visibility feedback diagnostics report the published cluster demand");
+    if (!streamingAssetPath.empty()) {
+        std::vector<std::uint32_t> expectedGpuPageRequests;
+        expectedGpuPageRequests.reserve(visibilityFeedback.size());
+        for (const auto clusterId : visibilityFeedback) {
+            check(clusterId < runtimeAsset.pageLayout->clusterToPage.size(),
+                  "visibility feedback cluster maps into the BSX page table");
+            if (clusterId < runtimeAsset.pageLayout->clusterToPage.size())
+                expectedGpuPageRequests.push_back(
+                    runtimeAsset.pageLayout->clusterToPage[clusterId]);
+        }
+        std::sort(expectedGpuPageRequests.begin(),
+                  expectedGpuPageRequests.end());
+        expectedGpuPageRequests.erase(
+            std::unique(expectedGpuPageRequests.begin(),
+                        expectedGpuPageRequests.end()),
+            expectedGpuPageRequests.end());
+
+        std::vector<std::uint32_t> gpuPageRequests;
+        std::uint64_t gpuPageRequestSerial = 0u;
+        bool gpuPageRequestReady =
+            renderer.LastBlackMeshPageRequestFeedback(
+                runtimeSource, gpuPageRequests,
+                gpuPageRequestSerial);
+        for (int attempt = 0;
+             attempt < 32 && !gpuPageRequestReady; ++attempt) {
+            Sleep(1);
+            check(renderer.Render(scene),
+                  "GPU page-request feedback progress frame renders");
+            diagnostics = renderer.Diagnostics();
+            gpuPageRequestReady =
+                renderer.LastBlackMeshPageRequestFeedback(
+                    runtimeSource, gpuPageRequests,
+                    gpuPageRequestSerial);
+        }
+        check(gpuPageRequestReady &&
+              diagnostics.blackMeshGpuPageRequestAvailable &&
+              gpuPageRequestSerial != 0u &&
+              gpuPageRequestSerial <= diagnostics.lastSubmittedSerial,
+              "GPU page-request compaction publishes a completed request snapshot");
+        check(gpuPageRequests == expectedGpuPageRequests,
+              "GPU selected-cluster page compaction exactly matches the independent CPU page-set reference");
+        check(std::is_sorted(gpuPageRequests.begin(), gpuPageRequests.end()) &&
+              std::adjacent_find(gpuPageRequests.begin(),
+                                 gpuPageRequests.end()) ==
+                  gpuPageRequests.end(),
+              "GPU page-request feedback is sorted and duplicate-free");
+        check(diagnostics.blackMeshGpuPageRequestPages ==
+                  gpuPageRequests.size() &&
+              diagnostics.blackMeshGpuPageRequestBufferBytes > 0u,
+              "GPU page-request diagnostics expose compacted page count and resident buffer bytes");
+        bool streamingReady =
+            diagnostics.blackMeshStreamingFallbackReady &&
+            diagnostics.blackMeshStreamingDemandClusters != 0u &&
+            diagnostics.blackMeshStreamingReadyDemandClusters ==
+                diagnostics.blackMeshStreamingDemandClusters;
+        for (int attempt = 0; attempt < 500 && !streamingReady; ++attempt) {
+            Sleep(1);
+            check(renderer.Render(scene),
+                  "renderer visibility-driven streaming progress frame renders");
+            diagnostics = renderer.Diagnostics();
+            streamingReady =
+                diagnostics.blackMeshStreamingFallbackReady &&
+                diagnostics.blackMeshStreamingDemandClusters != 0u &&
+                diagnostics.blackMeshStreamingReadyDemandClusters ==
+                    diagnostics.blackMeshStreamingDemandClusters;
+        }
+        check(diagnostics.blackMeshStreamingEnabled &&
+              diagnostics.blackMeshStreamingFallbackReady,
+              "renderer keeps the monolithic atlas visible while streamed pinned fallback becomes GPU-ready");
+        check(diagnostics.blackMeshStreamingDemandClusters ==
+                  visibilityFeedback.size() &&
+              diagnostics.blackMeshStreamingReadyDemandClusters ==
+                  diagnostics.blackMeshStreamingDemandClusters,
+              "GPU-selected logical cluster demand reaches fence-complete streamed residency");
+        check(diagnostics.blackMeshStreamingCpuReadyPages > 0u &&
+              diagnostics.blackMeshStreamingGpuReadyPages > 0u &&
+              diagnostics.blackMeshStreamingGpuResidentBytes > 0u,
+              "renderer-owned streamer materializes real CPU and DeviceLocal BSX pages");
+        check(diagnostics.blackMeshStreamingFailureCount == 0u,
+              "renderer visibility-driven streaming completes without I/O or upload failures");
+        const auto pageRequestSerialBeforeResidencyFilter =
+            gpuPageRequestSerial;
+        bool residentRequestsSuppressed = false;
+        for (int attempt = 0;
+             attempt < 64 && !residentRequestsSuppressed; ++attempt) {
+            Sleep(1);
+            check(renderer.Render(scene),
+                  "resident-page request suppression progress frame renders");
+            diagnostics = renderer.Diagnostics();
+            std::vector<std::uint32_t> filteredRequests;
+            std::uint64_t filteredSerial = 0u;
+            if (renderer.LastBlackMeshPageRequestFeedback(
+                    runtimeSource, filteredRequests, filteredSerial) &&
+                filteredSerial > pageRequestSerialBeforeResidencyFilter &&
+                filteredRequests.empty()) {
+                residentRequestsSuppressed = true;
+            }
+        }
+        check(residentRequestsSuppressed &&
+              diagnostics.blackMeshGpuPageRequestAvailable &&
+              diagnostics.blackMeshGpuPageRequestPages == 0u,
+              "GPU residency table suppresses page requests once the selected frontier is already fence-resident");
+        bool streamedDrawActive =
+            diagnostics.blackMeshStreamingDrawEntities == 1u &&
+            diagnostics.blackMeshStreamingDrawClusters ==
+                diagnostics.blackMeshStreamingDemandClusters;
+        for (int attempt = 0; attempt < 32 && !streamedDrawActive; ++attempt) {
+            Sleep(1);
+            check(renderer.Render(scene),
+                  "stable near-camera frame progresses streamed draw activation");
+            diagnostics = renderer.Diagnostics();
+            streamedDrawActive =
+                diagnostics.blackMeshStreamingDrawEntities == 1u &&
+                diagnostics.blackMeshStreamingDrawClusters ==
+                    diagnostics.blackMeshStreamingDemandClusters;
+        }
+        check(streamedDrawActive &&
+              diagnostics.blackMeshStreamingDrawPageBatches > 0u &&
+              diagnostics.blackMeshStreamingAtlasFallbackEntities == 0u,
+              "stable fully-resident selection atomically switches from atlas fallback to streamed page draws");
+        check(expectedRetirableAtlasRasterBytes > 0u &&
+              diagnostics.blackMeshStreamingRetiredAtlasRasterBytes ==
+                  expectedRetirableAtlasRasterBytes,
+              "steady-state streaming retires the exact redundant shared atlas vertex/index bytes");
+
+        bool hzbStable = diagnostics.blackMeshHzbHistoryValid &&
+                         diagnostics.blackMeshHzbHistoryUsed &&
+                         diagnostics.blackMeshHzbQueries > 0u &&
+                         diagnostics.blackMeshHzbFailureCount == 0u;
+        for (int attempt = 0; attempt < 64 && !hzbStable; ++attempt) {
+            Sleep(1);
+            check(renderer.Render(scene),
+                  "stable near-camera frame warms and consumes temporal HZB");
+            diagnostics = renderer.Diagnostics();
+            hzbStable = diagnostics.blackMeshHzbHistoryValid &&
+                        diagnostics.blackMeshHzbHistoryUsed &&
+                        diagnostics.blackMeshHzbQueries > 0u &&
+                        diagnostics.blackMeshHzbFailureCount == 0u;
+        }
+        check(hzbStable &&
+              diagnostics.blackMeshHzbHistoryEpoch ==
+                  diagnostics.blackMeshStreamingSelectionEpoch &&
+              diagnostics.blackMeshHzbHistorySerial != 0u,
+              "stable streamed rendering consumes previous-frame GPU HZB with matching selection epoch");
+
+        const std::uint32_t resizedWidth = width - 32u;
+        const std::uint32_t resizedHeight = height - 24u;
+        const auto preResizeEpoch =
+            diagnostics.blackMeshStreamingSelectionEpoch;
+        check(renderer.Resize(resizedWidth, resizedHeight),
+              "renderer resizes while Black-Mesh temporal HZB is active");
+        check(renderer.Render(scene),
+              "first resized Black-Mesh frame renders fail-open");
+        diagnostics = renderer.Diagnostics();
+        check(!diagnostics.blackMeshHzbHistoryUsed &&
+              diagnostics.blackMeshHzbHistoryValid &&
+              diagnostics.blackMeshStreamingSelectionEpoch !=
+                  preResizeEpoch &&
+              diagnostics.blackMeshHzbHistoryEpoch ==
+                  diagnostics.blackMeshStreamingSelectionEpoch,
+              "resize advances the selection epoch, rejects old HZB history, and seeds matching new history");
+
+        bool resizedHzbRewarmed =
+            diagnostics.blackMeshHzbHistoryUsed &&
+            diagnostics.blackMeshHzbQueries > 0u;
+        for (int attempt = 0;
+             attempt < 64 && !resizedHzbRewarmed; ++attempt) {
+            Sleep(1);
+            check(renderer.Render(scene),
+                  "stable resized frame rewarms temporal HZB");
+            diagnostics = renderer.Diagnostics();
+            resizedHzbRewarmed =
+                diagnostics.blackMeshHzbHistoryUsed &&
+                diagnostics.blackMeshHzbQueries > 0u &&
+                diagnostics.blackMeshHzbFailureCount == 0u;
+        }
+        check(resizedHzbRewarmed,
+              "temporal HZB resumes only after valid resized history and current feedback are available");
+
+        const auto resizedEpoch =
+            diagnostics.blackMeshStreamingSelectionEpoch;
+        check(renderer.Resize(width, height),
+              "renderer restores original extent after HZB resize test");
+        check(renderer.Render(scene),
+              "first restored-extent Black-Mesh frame renders fail-open");
+        diagnostics = renderer.Diagnostics();
+        check(!diagnostics.blackMeshHzbHistoryUsed &&
+              diagnostics.blackMeshStreamingSelectionEpoch != resizedEpoch,
+              "restoring viewport extent invalidates HZB history and advances selection epoch again");
+
+
+    }
 
     // Far camera: selection must coarsen below the source triangle count.
     renderer.SetView(black::math::LookAtRH(
@@ -269,6 +627,18 @@ int main() {
     if (!rendered) std::cerr << "far atlas render error: " << renderer.LastError() << '\n';
     check(rendered, "far-camera atlas frame renders");
     diagnostics = renderer.Diagnostics();
+    if (!streamingAssetPath.empty()) {
+        check(!diagnostics.blackMeshHzbHistoryUsed &&
+              diagnostics.blackMeshHzbHistoryValid &&
+              diagnostics.blackMeshHzbHistoryEpoch ==
+                  diagnostics.blackMeshStreamingSelectionEpoch,
+              "camera selection-epoch change fails open for HZB immediately while seeding new history");
+        check(diagnostics.blackMeshStreamingDrawEntities == 1u &&
+              diagnostics.blackMeshStreamingPinnedFallbackDrawEntities == 1u &&
+              diagnostics.blackMeshStreamingPinnedFallbackDrawClusters > 0u &&
+              diagnostics.blackMeshStreamingAtlasFallbackEntities == 0u,
+              "camera epoch change atomically uses the proven pinned streamed fallback instead of stale fine pages or atlas geometry");
+    }
     check(diagnostics.gpuCullingOracleValidated, "far-camera selection passes the CPU mirror oracle");
     check(diagnostics.blackMeshLodSelectedTriangles < nearTriangles,
           "far camera selects fewer triangles than the lossless frontier");
@@ -295,6 +665,74 @@ int main() {
     check(diagnostics.blackMeshLodAtlasBuilds == farAtlasBuilds &&
           diagnostics.blackMeshLodAtlasTransformUpdates == farTransformUpdates,
           "repeated far-camera frame performs no atlas rebuild or transform refresh");
+
+    if (!streamingAssetPath.empty()) {
+        black::mesh::BlackMeshRefinementPrefetchMap rendererRefinementMap;
+        check(static_cast<bool>(
+                  black::mesh::BuildBlackMeshRefinementPrefetchMap(
+                      *runtimeAsset.hierarchy,
+                      *runtimeAsset.pageLayout,
+                      rendererRefinementMap)),
+              "renderer fixture rebuilds the hierarchy refinement prefetch oracle");
+
+        std::vector<std::uint32_t> farVisibilityFeedback;
+        std::uint64_t farVisibilitySerial = visibilityFeedbackSerial;
+        bool farFeedbackReady = false;
+        for (int attempt = 0; attempt < 32 && !farFeedbackReady; ++attempt) {
+            Sleep(1);
+            check(renderer.Render(scene),
+                  "far-camera refinement-prefetch feedback progress frame renders");
+            diagnostics = renderer.Diagnostics();
+            farFeedbackReady =
+                renderer.LastBlackMeshVisibilityFeedback(
+                    runtimeSource, farVisibilityFeedback,
+                    farVisibilitySerial) &&
+                farVisibilitySerial > visibilityFeedbackSerial;
+        }
+        check(farFeedbackReady && !farVisibilityFeedback.empty(),
+              "far-camera coarse frontier publishes a new visibility snapshot");
+
+        std::vector<std::uint32_t> expectedRefinementPages;
+        if (farFeedbackReady) {
+            for (const auto clusterId : farVisibilityFeedback) {
+                if (clusterId + 1u >=
+                    rendererRefinementMap.clusterOffsets.size())
+                    continue;
+                const auto first =
+                    rendererRefinementMap.clusterOffsets[clusterId];
+                const auto last =
+                    rendererRefinementMap.clusterOffsets[clusterId + 1u];
+                expectedRefinementPages.insert(
+                    expectedRefinementPages.end(),
+                    rendererRefinementMap.pageIds.begin() +
+                        static_cast<std::ptrdiff_t>(first),
+                    rendererRefinementMap.pageIds.begin() +
+                        static_cast<std::ptrdiff_t>(last));
+            }
+            std::sort(expectedRefinementPages.begin(),
+                      expectedRefinementPages.end());
+            expectedRefinementPages.erase(
+                std::unique(expectedRefinementPages.begin(),
+                            expectedRefinementPages.end()),
+                expectedRefinementPages.end());
+        }
+        check(!expectedRefinementPages.empty() &&
+              diagnostics.blackMeshRefinementPrefetchPages ==
+                  expectedRefinementPages.size() &&
+              diagnostics.blackMeshRefinementPrefetchRequests >=
+                  expectedRefinementPages.size(),
+              "far coarse selection issues exactly the hierarchy-derived immediate-refinement page predictions");
+        renderer.ClearBlackMeshStreamingSource(runtimeSource);
+        check(renderer.Render(scene),
+              "renderer restores monolithic raster fallback before clearing streaming");
+        diagnostics = renderer.Diagnostics();
+        check(!diagnostics.blackMeshStreamingEnabled &&
+              diagnostics.blackMeshStreamingRetiredAtlasRasterBytes == 0u &&
+              diagnostics.blackMeshLodSharedGeometryResidentBytes >=
+                  expectedRetirableAtlasRasterBytes &&
+              diagnostics.gpuCullingOracleValidated,
+              "stream clear reversibly restores shared atlas vertex/index residency before page resources are released");
+    }
 
     std::cerr << "PHASE multi-view" << std::endl;
     // Conservative multi-view policy: the far primary view still owns actual
@@ -615,6 +1053,16 @@ int main() {
           diagnostics.blackMeshLodSharedCpuBytesAvoided >=
               diagnostics.blackMeshLodSharedCpuResidentBytes,
           "shared atlas diagnostics report resident CPU mirror bytes and avoided duplicate CPU copies");
+    check(diagnostics.blackMeshLodMutableGpuResidentBytes > 0u &&
+          diagnostics.blackMeshLodReadbackResidentBytes > 0u &&
+          diagnostics.blackMeshLodMutableCpuResidentBytes > 0u,
+          "per-instance atlas diagnostics report mutable GPU, readback and CPU residency");
+    const auto multiMutableGpuResidentBytes =
+        diagnostics.blackMeshLodMutableGpuResidentBytes;
+    const auto multiReadbackResidentBytes =
+        diagnostics.blackMeshLodReadbackResidentBytes;
+    const auto multiMutableCpuResidentBytes =
+        diagnostics.blackMeshLodMutableCpuResidentBytes;
     const auto multiSharedResidentBytes = diagnostics.blackMeshLodSharedGeometryResidentBytes;
     const auto multiSharedCpuResidentBytes = diagnostics.blackMeshLodSharedCpuResidentBytes;
     const auto multiSharedBuilds = diagnostics.blackMeshLodSharedGeometryBuilds;
@@ -627,6 +1075,19 @@ int main() {
           diagnostics.blackMeshLodEntities == 2 &&
           diagnostics.blackMeshLodSelectedClusters == multiSelectedClusters,
           "repeated multi-entity frame keeps stable per-instance traversal");
+    auto movedSecondTransform = secondTransform;
+    movedSecondTransform.at(3, 0) = 1.25f;
+    check(multiScene.UpdateTransform(multiB, movedSecondTransform) &&
+          renderer.Render(multiScene),
+          "transform replacement frame renders with two live atlases");
+    diagnostics = renderer.Diagnostics();
+    check(diagnostics.blackMeshLodMutableGpuResidentBytes ==
+              multiMutableGpuResidentBytes &&
+          diagnostics.blackMeshLodReadbackResidentBytes ==
+              multiReadbackResidentBytes &&
+          diagnostics.blackMeshLodMutableCpuResidentBytes ==
+              multiMutableCpuResidentBytes,
+          "same-size transform buffer replacement does not drift atlas residency accounting");
 
     // Scene rebuild + retirement: remove one active atlas, then the other,
     // then add a fresh LOD entity. This exercises renderer resource turnover
@@ -645,6 +1106,13 @@ int main() {
           diagnostics.blackMeshLodSharedGeometryBuilds == multiSharedBuilds &&
           diagnostics.blackMeshLodSharedGeometryReuseHits == multiSharedReuseHits,
           "shared immutable GPU/CPU atlas payload stays resident while one user survives");
+    check(diagnostics.blackMeshLodMutableGpuResidentBytes * 2u ==
+              multiMutableGpuResidentBytes &&
+          diagnostics.blackMeshLodReadbackResidentBytes * 2u ==
+              multiReadbackResidentBytes &&
+          diagnostics.blackMeshLodMutableCpuResidentBytes * 2u ==
+              multiMutableCpuResidentBytes,
+          "retiring one same-mesh entity releases exactly one instance's mutable residency");
 
     check(multiScene.Remove(multiA), "last GPU LOD entity is removed from the live scene");
     check(renderer.Render(multiScene), "scene renders after retiring all GPU LOD atlases");
@@ -659,6 +1127,10 @@ int main() {
     check(diagnostics.blackMeshLodSharedGeometryResidentBytes == 0u &&
           diagnostics.blackMeshLodSharedCpuResidentBytes == 0u,
           "last atlas retirement releases shared immutable GPU and CPU residency");
+    check(diagnostics.blackMeshLodMutableGpuResidentBytes == 0u &&
+          diagnostics.blackMeshLodReadbackResidentBytes == 0u &&
+          diagnostics.blackMeshLodMutableCpuResidentBytes == 0u,
+          "last atlas retirement releases all per-instance mutable/readback residency");
 
     const auto multiC = multiScene.Add(black::MeshInstance{source});
     check(static_cast<bool>(multiC) && multiScene.SetBlackMeshLodEnabled(multiC, true),
@@ -675,6 +1147,13 @@ int main() {
           diagnostics.blackMeshLodSharedGeometryResidentBytes == multiSharedResidentBytes &&
           diagnostics.blackMeshLodSharedCpuResidentBytes == multiSharedCpuResidentBytes,
           "fresh post-retirement entity recreates exactly one shared immutable GPU/CPU payload");
+    check(diagnostics.blackMeshLodMutableGpuResidentBytes * 2u ==
+              multiMutableGpuResidentBytes &&
+          diagnostics.blackMeshLodReadbackResidentBytes * 2u ==
+              multiReadbackResidentBytes &&
+          diagnostics.blackMeshLodMutableCpuResidentBytes * 2u ==
+              multiMutableCpuResidentBytes,
+          "fresh post-retirement entity recreates exactly one instance's mutable residency");
 
     std::cerr << "PHASE capacity-stress" << std::endl;
     // Larger-capacity selected-cluster stress. The near-camera all-fine
@@ -833,6 +1312,11 @@ int main() {
                   << std::endl;
     }
 
+    if (!streamingAssetPath.empty()) {
+        renderer.ClearBlackMeshStreamingSource(runtimeSource);
+        DeleteFileW(streamingAssetPath.c_str());
+    }
+
     _putenv_s("BLACK_ENGINE_GPU_CULLING", originalGpuOverride.c_str());
     _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", originalLodValidation.c_str());
     _putenv_s("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS", originalErrorDialogs.c_str());
@@ -845,6 +1329,9 @@ int main() {
                   << "; avoidedUploadBytes=" << diagnostics.blackMeshLodSharedGeometryUploadBytesAvoided
                   << "; sharedCpuBytes=" << diagnostics.blackMeshLodSharedCpuResidentBytes
                   << "; avoidedCpuBytes=" << diagnostics.blackMeshLodSharedCpuBytesAvoided
+                  << "; mutableGpuBytes=" << diagnostics.blackMeshLodMutableGpuResidentBytes
+                  << "; readbackBytes=" << diagnostics.blackMeshLodReadbackResidentBytes
+                  << "; mutableCpuBytes=" << diagnostics.blackMeshLodMutableCpuResidentBytes
                   << "; sharedBuilds=" << diagnostics.blackMeshLodSharedGeometryBuilds
                   << "; reuseHits=" << diagnostics.blackMeshLodSharedGeometryReuseHits
                   << "; mirror oracle=PASS; round-trip=PASS; local-transform-update=PASS\n";

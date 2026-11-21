@@ -1,5 +1,6 @@
 param(
-    [string]$CompilerPath = "glslangValidator"
+    [string]$CompilerPath = "glslangValidator",
+    [string]$SourceFilter = ""
 )
 
 Set-StrictMode -Version Latest
@@ -29,8 +30,18 @@ $shaderJobs = @(
     @{ Source = "black_mesh_cull.comp"; Header = "black_mesh_cull_comp.h" },
     @{ Source = "black_mesh_hierarchy_cull.comp"; Header = "black_mesh_hierarchy_cull_comp.h" },
     @{ Source = "black_mesh_leaf_cull.comp"; Header = "black_mesh_leaf_cull_comp.h" },
-    @{ Source = "black_mesh_lod_select.comp"; Header = "black_mesh_lod_select_comp.h" }
+    @{ Source = "black_mesh_lod_select.comp"; Header = "black_mesh_lod_select_comp.h" },
+    @{ Source = "black_mesh_page_requests.comp"; Header = "black_mesh_page_requests_comp.h" },
+    @{ Source = "black_mesh_hzb_reduce.comp"; Header = "black_mesh_hzb_reduce_comp.h" },
+    @{ Source = "black_mesh_hzb_query.comp"; Header = "black_mesh_hzb_query_comp.h" }
 )
+if ($SourceFilter) {
+    $shaderJobs = @($shaderJobs | Where-Object { $_.Source -eq $SourceFilter })
+    if ($shaderJobs.Count -eq 0) {
+        throw "Unknown Black-Mesh shader source filter: $SourceFilter"
+    }
+}
+$compilerLeaf = [System.IO.Path]::GetFileNameWithoutExtension($compiler)
 
 $tempRoot = Join-Path $env:TEMP "BlackEngine-Spirv"
 New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
@@ -40,7 +51,11 @@ foreach ($job in $shaderJobs) {
     $output = Join-Path $tempRoot ($job.Source + ".spv")
     $header = Join-Path $repoRoot ("engine\shaders\generated\" + $job.Header)
 
-    & $compiler -V --target-env vulkan1.0 -S comp -o $output $source
+    if ($compilerLeaf -ieq "glslc") {
+        & $compiler -fshader-stage=compute --target-env=vulkan1.0 -o $output $source
+    } else {
+        & $compiler -V --target-env vulkan1.0 -S comp -o $output $source
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "GLSL-to-SPIR-V compilation failed for $($job.Source)"
     }

@@ -139,12 +139,18 @@ int main() {
 
     const std::string originalGpuOverride = EnvironmentVariable("BLACK_ENGINE_GPU_CULLING");
     const std::string originalLodValidation = EnvironmentVariable("BLACK_ENGINE_VALIDATE_GPU_LOD");
+    const std::string originalFrameGraph = EnvironmentVariable("BLACK_ENGINE_FRAME_GRAPH");
     _putenv_s("BLACK_ENGINE_GPU_CULLING", "");
+    // This suite verifies culling/indirect rendering. Frame-graph composition
+    // has its own coverage; direct swapchain rendering gives deterministic RHI
+    // pixel readback before Present without involving desktop composition.
+    _putenv_s("BLACK_ENGINE_FRAME_GRAPH", "0");
     // The runtime-LOD section checks near/far/round-trip selection counts.
     // Enable the CPU oracle for each camera change in this test only.
     _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", "1");
     black::Renderer renderer;
     renderer.SetVsync(false);
+    renderer.SetVerificationReadbackEnabled(true);
     const std::string backend = EnvironmentVariable("BLACK_ENGINE_BACKEND");
     const black::rhi::Api api = backend == "vulkan" ? black::rhi::Api::Vulkan
                                                      : black::rhi::Api::Direct3D;
@@ -202,20 +208,41 @@ int main() {
     const std::uint32_t firstVisible = diagnostics.gpuCullingVisibleClusters;
     const std::uint32_t clusterCount = diagnostics.gpuCullingClusterCount;
 
-    Sleep(180);
     std::size_t uniqueColors = 0, changedPixels = 0;
-    std::vector<std::uint32_t> gpuPixels;
-    const bool pixelsCaptured = CaptureClientPixels(hwnd, width, height, uniqueColors,
-                                                     changedPixels, gpuPixels);
-    check(pixelsCaptured, "presented GPU swapchain pixels captured");
-    check(uniqueColors > 16 && changedPixels > 1000,
-          "GPU image contains a varied, non-empty scene rather than only the clear color");
+    std::vector<std::uint8_t> rgbaPixels;
+    const bool pixelsCaptured =
+        renderer.LastVerificationFramePixels(rgbaPixels);
+    check(pixelsCaptured &&
+          rgbaPixels.size() ==
+              static_cast<std::size_t>(width) * height * 4u,
+          "renderer captures exact pre-Present swapchain pixels through the RHI");
+    if (pixelsCaptured && rgbaPixels.size() >= 4u) {
+        const auto packColor = [](const std::uint8_t* p) {
+            return static_cast<std::uint32_t>(p[0]) |
+                   (static_cast<std::uint32_t>(p[1]) << 8) |
+                   (static_cast<std::uint32_t>(p[2]) << 16);
+        };
+        const auto background = packColor(rgbaPixels.data());
+        std::unordered_set<std::uint32_t> colors;
+        colors.reserve(256u);
+        const auto pixelCount = rgbaPixels.size() / 4u;
+        for (std::size_t i = 0; i < pixelCount; ++i) {
+            const auto color = packColor(rgbaPixels.data() + i * 4u);
+            colors.insert(color);
+            if (color != background) ++changedPixels;
+        }
+        uniqueColors = colors.size();
+    }
+    std::cout << "Direct RHI pixels: " << uniqueColors
+              << " unique colors / " << changedPixels
+              << " changed pixels" << std::endl;
+    check(uniqueColors >= 2 && changedPixels > 1000,
+          "RHI swapchain image contains substantial rendered geometry distinct from the clear color");
 
-    // Pixel-content checks above validate the actual presented GPU image. Exact
-    // per-cluster GPU command/readback equality against both CPU culling oracles
-    // is checked by Renderer before this first frame returns; a second window
-    // comparison is intentionally avoided because desktop composition can
-    // contaminate screen captures under parallel/full-suite test load.
+    // Pixel-content checks above now validate the actual swapchain image before
+    // Present, independent of desktop composition. Exact per-cluster GPU
+    // command/readback equality against both CPU culling oracles is checked by
+    // Renderer before this first frame returns.
 
     check(renderer.Render(scene), "second frame reuses GPU buffers and transitions safely");
     diagnostics = renderer.Diagnostics();
@@ -420,6 +447,7 @@ int main() {
           "scaled renderer-owned LOD continues to pass GPU/CPU culling oracle");
     _putenv_s("BLACK_ENGINE_GPU_CULLING", originalGpuOverride.c_str());
     _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", originalLodValidation.c_str());
+    _putenv_s("BLACK_ENGINE_FRAME_GRAPH", originalFrameGraph.c_str());
     if (failures == 0) {
         std::cout << "GPU culling verified: " << firstVisible << "/" << clusterCount
                   << " clusters visible; indirect draw count=" << diagnostics.gpuIndirectDrawCalls

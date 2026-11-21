@@ -2,34 +2,112 @@
 
 #include "mesh.h"
 #include <cstdint>
+#include <span>
 #include <string>
 
 namespace black {
 
 // Zero-deserialization memory-mapped .bsx asset container (open tasks §4.12).
 //
-// Binary layout on disk matches in-memory C++ structs byte-for-byte:
+// Binary layout on disk matches in-memory C++ structs byte-for-byte.
+// Version 1:
 //   [BsxHeader (64 bytes, one cache line)]
 //   [MeshVertex array (vertexCount * 24 bytes)]
 //   [uint32_t index array (indexCount * 4 bytes)]
+// Version 2 may append a generic extension directory plus typed zero-copy
+// sections. The base header remains exactly 64 bytes so v1 stays readable.
 //
 // Loaded via CreateFileW + CreateFileMappingW + MapViewOfFile +
 // PrefetchVirtualMemory: zero malloc, zero JSON/text parsing CPU cost, and
 // the OS demand-pages only touched 4 KiB pages.
+inline constexpr std::uint32_t kBsxVersion1 = 1u;
+inline constexpr std::uint32_t kBsxVersion2 = 2u;
+inline constexpr std::uint32_t kBsxFlagExtensionDirectory = 1u << 0;
+
 struct alignas(64) BsxHeader {
     char magic[8];              // "BLACKBSX" (8)
-    std::uint32_t version;      // 1 (12)
-    std::uint32_t flags;        // reserved 0 (16)
+    std::uint32_t version;      // kBsxVersion1 or kBsxVersion2 (12)
+    std::uint32_t flags;        // kBsxFlag* bitset (16)
     std::uint32_t vertexOffset; // byte offset from file start, 64-byte aligned (20)
     std::uint32_t vertexCount;  // (24)
     std::uint32_t vertexStride; // sizeof(MeshVertex) == 24 (28)
     std::uint32_t indexOffset;  // byte offset from file start, 16-byte aligned (32)
     std::uint32_t indexCount;   // (36)
-    std::uint32_t reserved0;    // (40)
+    // v1: must be zero. v2 + extension flag: directory byte offset.
+    std::uint32_t extensionDirectoryOffset; // (40)
     float boundsMin[3];         // (52)
     float boundsMax[3];         // (64)
 };
 static_assert(sizeof(BsxHeader) == 64, "BsxHeader must fit in one 64-byte cache line");
+
+enum class BsxSectionType : std::uint32_t {
+    normals = 1,
+    tangents = 2,
+    texcoords0 = 3,
+    jointIndices = 4,
+    jointWeights = 5,
+    triangleMaterialIds = 6,
+
+    // Preprocessed Black-Mesh GPU-LOD payload namespace.
+    blackMeshHeader = 0x1000,
+    blackMeshGeometryVertices = 0x1001,
+    blackMeshGeometryIndices = 0x1002,
+    blackMeshGeometryClusters = 0x1003,
+    blackMeshSourceTriangleIds = 0x1004,
+    blackMeshGeometryNormals = 0x1005,
+    blackMeshGeometryTangents = 0x1006,
+    blackMeshGeometryTexcoords0 = 0x1007,
+    blackMeshGeometryJointIndices = 0x1008,
+    blackMeshGeometryJointWeights = 0x1009,
+    blackMeshGeometryMaterialIds = 0x100A,
+    blackMeshClusterAncestryOffsets = 0x100B,
+    blackMeshClusterAncestryIds = 0x100C,
+    blackMeshNodes = 0x1010,
+    blackMeshChildRefs = 0x1011,
+    blackMeshCoarseClusterIds = 0x1012,
+    blackMeshRootNodes = 0x1013,
+    blackMeshNodeSourceGroups = 0x1014,
+
+
+    // Deterministic Black-Mesh virtual-page topology.
+    blackMeshPageHeader = 0x1020,
+    blackMeshPageDirectory = 0x1021,
+    blackMeshPageClusterIds = 0x1022,
+    blackMeshClusterToPage = 0x1023,
+    blackMeshClusterPageBytes = 0x1024,
+
+    // Independently addressable Black-Mesh page geometry payloads.
+    blackMeshPagePayloadDirectory = 0x1025,
+    blackMeshPagePayloadData = 0x1026,
+};
+
+struct BsxExtensionDirectoryHeader {
+    char magic[8];                 // "BSXEXT01"
+    std::uint32_t version;         // 1
+    std::uint32_t entryCount;
+    std::uint32_t entryStride;     // sizeof(BsxSectionEntry)
+    std::uint32_t reserved;
+    std::uint64_t entriesOffset;   // byte offset from file start
+};
+static_assert(sizeof(BsxExtensionDirectoryHeader) == 32);
+
+struct BsxSectionEntry {
+    std::uint32_t type;            // BsxSectionType or future unknown value
+    std::uint32_t version;         // section-local schema version
+    std::uint64_t offset;          // byte offset from file start
+    std::uint64_t sizeBytes;
+    std::uint32_t elementCount;
+    std::uint32_t elementStride;
+};
+static_assert(sizeof(BsxSectionEntry) == 32);
+
+struct BsxWriteSection {
+    BsxSectionType type{};
+    std::uint32_t version = 1;
+    const void* data = nullptr;
+    std::uint32_t elementCount = 0;
+    std::uint32_t elementStride = 0;
+};
 
 class MappedBsxAsset {
 public:
@@ -49,11 +127,29 @@ public:
     const BsxHeader* Header() const noexcept { return static_cast<const BsxHeader*>(view_); }
     const MeshVertex* Vertices() const noexcept;
     const std::uint32_t* Indices() const noexcept;
+    const BsxExtensionDirectoryHeader* ExtensionDirectory() const noexcept;
+    const BsxSectionEntry* SectionEntries() const noexcept;
+    const BsxSectionEntry* FindSection(BsxSectionType type) const noexcept;
+    const void* SectionData(const BsxSectionEntry* section) const noexcept;
+    const MeshNormal* Normals() const noexcept;
+    const MeshTangent* Tangents() const noexcept;
+    const MeshTexcoord* Texcoords0() const noexcept;
+    const MeshJointIndices* JointIndices() const noexcept;
+    const MeshJointWeights* JointWeights() const noexcept;
+    const std::uint32_t* TriangleMaterialIds() const noexcept;
     std::uint32_t VertexCount() const noexcept { return Header() ? Header()->vertexCount : 0; }
     std::uint32_t IndexCount() const noexcept { return Header() ? Header()->indexCount : 0; }
 
-    // Writes a valid zero-parse .bsx file from validated MeshData.
-    static bool WriteFile(const std::wstring& path, const MeshData& mesh, std::string& outError);
+    // Writes v1 when no optional sidecars/extra sections are present. Rich
+    // meshes use v2 and store sidecars as typed extension sections.
+    static bool WriteFile(const std::wstring& path, const MeshData& mesh,
+                          std::string& outError);
+    // Adds caller-owned typed extension sections (for example preprocessed
+    // Black-Mesh payloads) while preserving all built-in MeshData sidecars.
+    // Section types must be unique and may not collide with built-in sidecars.
+    static bool WriteFileWithSections(
+        const std::wstring& path, const MeshData& mesh,
+        std::span<const BsxWriteSection> sections, std::string& outError);
 
 private:
     void* fileHandle_ = nullptr;

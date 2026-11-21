@@ -1,5 +1,7 @@
 # Black Engine / Black-Mesh — publishing checklist
 
+**2026-11-21 checkpoint:** This Git operation is an explicitly authorized private commit/push only; **do not change GitHub repository visibility or enable Pages**. GitHub CLI confirmed the remote repository was PRIVATE. A future public release still requires licensing, rights audit and explicit approval.
+
 **Status:** private development repository at `https://github.com/kiacoder/black-engine`. The repository is **PRIVATE** and GitHub Pages is disabled. This file prepares a future public launch; it is not authorization to change visibility or enable Pages.
 
 ## Before any public release

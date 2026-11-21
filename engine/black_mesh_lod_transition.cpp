@@ -27,12 +27,34 @@ PositionKey PositionBits(const MeshVertex& v) {
             std::bit_cast<std::uint32_t>(v.position[1]),
             std::bit_cast<std::uint32_t>(v.position[2])};
 }
+bool TriangleHasArea(const MeshVertex& a,const MeshVertex& b,const MeshVertex& c) {
+    const double abx=static_cast<double>(b.position[0])-a.position[0];
+    const double aby=static_cast<double>(b.position[1])-a.position[1];
+    const double abz=static_cast<double>(b.position[2])-a.position[2];
+    const double acx=static_cast<double>(c.position[0])-a.position[0];
+    const double acy=static_cast<double>(c.position[1])-a.position[1];
+    const double acz=static_cast<double>(c.position[2])-a.position[2];
+    const double nx=aby*acz-abz*acy;
+    const double ny=abz*acx-abx*acz;
+    const double nz=abx*acy-aby*acx;
+    const double areaSquared=nx*nx+ny*ny+nz*nz;
+    return std::isfinite(areaSquared) &&
+           areaSquared>std::numeric_limits<double>::min();
+}
 bool ValidMesh(const MeshData& mesh) {
     if(mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size()%3 ||
        !ValidateMeshAttributeStreams(mesh)) return false;
     for(const auto& v:mesh.vertices) for(int c=0;c<3;++c)
         if(!std::isfinite(v.position[c]) || !std::isfinite(v.color[c])) return false;
-    for(auto i:mesh.indices) if(i>=mesh.vertices.size()) return false;
+    for(std::size_t tri=0;tri<mesh.indices.size();tri+=3) {
+        const auto a=mesh.indices[tri];
+        const auto b=mesh.indices[tri+1];
+        const auto c=mesh.indices[tri+2];
+        if(a>=mesh.vertices.size() || b>=mesh.vertices.size() ||
+           c>=mesh.vertices.size() || a==b || b==c || c==a ||
+           !TriangleHasArea(mesh.vertices[a],mesh.vertices[b],mesh.vertices[c]))
+            return false;
+    }
     return true;
 }
 

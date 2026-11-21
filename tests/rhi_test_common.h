@@ -13,6 +13,8 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -117,6 +119,113 @@ inline bool CheckRenderedPixels(black::rhi::IDevice& device, black::rhi::SwapCha
                   std::to_string(corner[0]) + "," + std::to_string(corner[1]) + "," +
                   std::to_string(corner[2]);
     }
+    return ok;
+}
+
+inline bool CheckDepthTextureCopyToBuffer(
+    black::rhi::IDevice& device,
+    black::rhi::TextureHandle color,
+    black::rhi::TextureHandle depth,
+    black::rhi::PipelineHandle pipeline,
+    black::rhi::BufferHandle vertexBuffer,
+    black::rhi::BufferHandle indexBuffer,
+    std::uint32_t width,
+    std::uint32_t height,
+    std::string& report) {
+    using namespace black::rhi;
+    if (!color || !depth || !pipeline || !vertexBuffer || !indexBuffer ||
+        !width || !height) {
+        report = "invalid depth-copy fixture";
+        return false;
+    }
+
+    const std::uint32_t rowPitch =
+        static_cast<std::uint32_t>(((static_cast<std::uint64_t>(width) * 4u + 255u) / 256u) * 256u);
+    const std::uint64_t bytes =
+        static_cast<std::uint64_t>(rowPitch) * height;
+    BufferDesc readbackDesc;
+    readbackDesc.sizeBytes = bytes;
+    readbackDesc.usage =
+        static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    readbackDesc.residency = MemoryResidency::Readback;
+    const BufferHandle readback = device.CreateBuffer(readbackDesc);
+    if (!readback) {
+        report = "depth readback buffer creation failed: " + device.LastError();
+        return false;
+    }
+
+    bool ok = true;
+    const float identity[16] = {
+        1.0f, 0, 0, 0,  0, 1.0f, 0, 0,
+        0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
+    const CommandListHandle command = device.BeginCommandList();
+    ok = static_cast<bool>(command);
+    if (ok) ok = device.TransitionTexture(command, color, TextureState::ColorAttachment);
+    if (ok) ok = device.TransitionTexture(command, depth, TextureState::DepthAttachment);
+    if (ok) ok = device.BeginTextureRenderPass(
+        command, color, depth, ReferenceTriangle::clearColor);
+    if (ok) {
+        device.SetViewport(command, width, height);
+        device.SetPipeline(command, pipeline);
+        device.SetPushConstants(command, identity, sizeof(identity));
+        device.BindVertexBuffer(command, vertexBuffer, sizeof(ReferenceTriangle::Vertex));
+        device.BindIndexBuffer(command, indexBuffer);
+        device.DrawIndexed(command, 3);
+        device.EndRenderPass(command);
+        ok = device.TransitionTexture(command, depth, TextureState::CopySource);
+    }
+    if (ok) ok = device.TransitionBuffer(
+        command, readback, BufferState::CopyDestination);
+    if (ok) ok = device.CopyTextureToBuffer(
+        command, depth, readback, 0u, rowPitch);
+    if (ok) ok = device.TransitionBuffer(
+        command, readback, BufferState::HostRead);
+    if (command) {
+        device.EndCommandList(command);
+        const std::uint64_t fence = ok ? device.Submit(command) : 0u;
+        ok = fence != 0u && device.WaitForValue(fence);
+    }
+
+    std::vector<std::uint8_t> raw;
+    if (ok) {
+        try {
+            raw.resize(static_cast<std::size_t>(bytes));
+        } catch (...) {
+            ok = false;
+        }
+    }
+    if (ok)
+        ok = device.ReadBuffer(readback, 0u, raw.data(), bytes);
+
+    std::uint64_t written = 0u;
+    std::uint64_t clear = 0u;
+    if (ok) {
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const auto* row = raw.data() +
+                static_cast<std::size_t>(y) * rowPitch;
+            for (std::uint32_t x = 0; x < width; ++x) {
+                float depthValue = 1.0f;
+                std::memcpy(&depthValue, row + x * sizeof(float),
+                            sizeof(float));
+                if (!std::isfinite(depthValue) ||
+                    depthValue < 0.0f || depthValue > 1.0f) {
+                    ok = false;
+                    break;
+                }
+                if (depthValue < 0.999f) ++written;
+                if (std::fabs(depthValue - 1.0f) <= 1.0e-6f) ++clear;
+            }
+            if (!ok) break;
+        }
+        ok = ok && written > 0u && clear > 0u;
+    }
+
+    report = "rowPitch=" + std::to_string(rowPitch) +
+             " written=" + std::to_string(written) +
+             " clear=" + std::to_string(clear);
+    if (!ok && !device.LastError().empty())
+        report += " error=" + device.LastError();
+    device.Destroy(readback);
     return ok;
 }
 

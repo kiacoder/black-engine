@@ -1,10 +1,160 @@
 #include "black_mesh_clusters.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <unordered_set>
+#include <vector>
+
+namespace {
+
+black::MeshData MakeWavyGrid(std::uint32_t side) {
+    black::MeshData mesh;
+    for (std::uint32_t y = 0; y <= side; ++y)
+        for (std::uint32_t x = 0; x <= side; ++x) {
+            const float z = 0.18f * std::sin(static_cast<float>(x) * 0.31f) *
+                                      std::cos(static_cast<float>(y) * 0.23f);
+            mesh.vertices.push_back({
+                {static_cast<float>(x), static_cast<float>(y), z}, {1,1,1}});
+        }
+    for (std::uint32_t y = 0; y < side; ++y)
+        for (std::uint32_t x = 0; x < side; ++x) {
+            const auto a = y * (side + 1) + x;
+            const auto b = a + 1;
+            const auto c = a + side + 1;
+            const auto d = c + 1;
+            mesh.indices.insert(mesh.indices.end(), {a,b,d,a,d,c});
+        }
+    return mesh;
+}
+
+black::MeshData MakeThinRibbon(std::uint32_t segments) {
+    black::MeshData mesh;
+    mesh.vertices.reserve((segments + 1) * 2);
+    for (std::uint32_t x = 0; x <= segments; ++x) {
+        const float z = 0.12f * std::sin(static_cast<float>(x) * 0.37f);
+        mesh.vertices.push_back({{static_cast<float>(x),-0.08f,z},{1,1,1}});
+        mesh.vertices.push_back({{static_cast<float>(x), 0.08f,z},{1,1,1}});
+    }
+    for (std::uint32_t x = 0; x < segments; ++x) {
+        const auto a = x * 2;
+        const auto b = a + 1;
+        const auto c = a + 2;
+        const auto d = a + 3;
+        mesh.indices.insert(mesh.indices.end(), {a,c,d,a,d,b});
+    }
+    return mesh;
+}
+
+black::MeshData MakeHighValenceFan(std::uint32_t triangles) {
+    black::MeshData mesh;
+    mesh.vertices.push_back({{0,0,0},{1,1,1}});
+    for (std::uint32_t i = 0; i <= triangles; ++i) {
+        const float angle = 6.28318530718f * static_cast<float>(i) /
+                            static_cast<float>(triangles);
+        const float radius = 1.0f + 0.08f * std::sin(angle * 7.0f);
+        mesh.vertices.push_back({
+            {radius * std::cos(angle), radius * std::sin(angle), 0.0f}, {1,1,1}});
+    }
+    for (std::uint32_t i = 0; i < triangles; ++i)
+        mesh.indices.insert(mesh.indices.end(), {0u,i+1u,i+2u});
+    return mesh;
+}
+
+struct ClusterQualityMetrics {
+    std::uint32_t clusterCount = 0;
+    std::uint32_t minimumTriangles = 0;
+    std::uint32_t maximumTriangles = 0;
+    double averageFill = 0.0;
+    double vertexAmplification = 0.0;
+    double boundaryCutRatio = 0.0;
+    double averageRadiusOverMaxEdge = 0.0;
+};
+
+ClusterQualityMetrics MeasureClusterQuality(
+    const black::MeshData& source,
+    const black::mesh::ClusteredMesh& clustered,
+    std::uint32_t cap) {
+    ClusterQualityMetrics metrics;
+    metrics.clusterCount = static_cast<std::uint32_t>(clustered.clusters.size());
+    metrics.minimumTriangles = UINT32_MAX;
+    std::uint64_t triangles = 0;
+    double radiusRatioSum = 0.0;
+    std::uint32_t radiusRatioCount = 0;
+    std::vector<std::uint32_t> triangleCluster(source.indices.size()/3, UINT32_MAX);
+    for (std::uint32_t clusterIndex = 0; clusterIndex < clustered.clusters.size();
+         ++clusterIndex) {
+        const auto& cluster = clustered.clusters[clusterIndex];
+        metrics.minimumTriangles =
+            (std::min)(metrics.minimumTriangles, cluster.triangleCount);
+        metrics.maximumTriangles =
+            (std::max)(metrics.maximumTriangles, cluster.triangleCount);
+        triangles += cluster.triangleCount;
+        if (cluster.bounds.maxEdgeLength > 0.0f) {
+            radiusRatioSum += static_cast<double>(cluster.bounds.sphereRadius) /
+                              cluster.bounds.maxEdgeLength;
+            ++radiusRatioCount;
+        }
+        for (std::uint32_t i = 0; i < cluster.triangleCount; ++i)
+            triangleCluster[clustered.sourceTriangleIds[
+                cluster.sourceTriangleOffset + i]] = clusterIndex;
+    }
+    if (clustered.clusters.empty()) metrics.minimumTriangles = 0;
+    if (metrics.clusterCount && cap)
+        metrics.averageFill =
+            static_cast<double>(triangles) /
+            static_cast<double>(metrics.clusterCount * cap);
+    if (!source.vertices.empty())
+        metrics.vertexAmplification =
+            static_cast<double>(clustered.vertices.size()) /
+            static_cast<double>(source.vertices.size());
+    if (radiusRatioCount)
+        metrics.averageRadiusOverMaxEdge =
+            radiusRatioSum / static_cast<double>(radiusRatioCount);
+
+    using EdgeKey = std::uint64_t;
+    const auto edgeKey = [](std::uint32_t a,std::uint32_t b) {
+        if (a > b) std::swap(a,b);
+        return (static_cast<EdgeKey>(a) << 32) | b;
+    };
+    std::map<EdgeKey,std::uint32_t> firstTriangle;
+    std::uint32_t sharedEdges = 0;
+    std::uint32_t cutEdges = 0;
+    const auto triangleCount = static_cast<std::uint32_t>(source.indices.size()/3);
+    for (std::uint32_t tri = 0; tri < triangleCount; ++tri) {
+        const auto base = static_cast<std::size_t>(tri) * 3;
+        const std::uint32_t v[3] = {
+            source.indices[base], source.indices[base+1], source.indices[base+2]};
+        for (int side = 0; side < 3; ++side) {
+            const auto key = edgeKey(v[side],v[(side+1)%3]);
+            const auto [it,inserted] = firstTriangle.emplace(key,tri);
+            if (!inserted) {
+                ++sharedEdges;
+                if (triangleCluster[it->second] != triangleCluster[tri]) ++cutEdges;
+            }
+        }
+    }
+    if (sharedEdges)
+        metrics.boundaryCutRatio =
+            static_cast<double>(cutEdges) / static_cast<double>(sharedEdges);
+    return metrics;
+}
+
+void PrintQuality(const char* name,const ClusterQualityMetrics& q) {
+    std::cout << "CLUSTER_QUALITY " << name
+              << " clusters=" << q.clusterCount
+              << " fill=" << q.averageFill
+              << " min=" << q.minimumTriangles
+              << " max=" << q.maximumTriangles
+              << " vertexAmp=" << q.vertexAmplification
+              << " cutRatio=" << q.boundaryCutRatio
+              << " radiusEdge=" << q.averageRadiusOverMaxEdge << '\n';
+}
+
+} // namespace
 
 int main() {
     int failures = 0;
@@ -193,6 +343,61 @@ int main() {
     }
     check(smallestChainCluster >= 11 && largestChainCluster <= 12,
           "connected clustering balances the final component tail instead of emitting a tiny cluster");
+
+    // Representative procedural quality corpus. These are not substitutes for
+    // imported production assets; they lock down distinct topology classes so
+    // future clustering changes cannot improve one shape by silently
+    // regressing another.
+    const std::vector<std::pair<const char*,black::MeshData>> qualityCorpus{
+        {"wavy-terrain",MakeWavyGrid(23)},
+        {"thin-ribbon",MakeThinRibbon(101)},
+        {"high-valence-fan",MakeHighValenceFan(131)}
+    };
+    for (const auto& [name,mesh] : qualityCorpus) {
+        black::mesh::ClusteredMesh qualityClusters, qualityRepeat;
+        const auto qualityResult = black::mesh::BuildConnectedClusters(
+            mesh, qualityClusters, {16,true});
+        check(static_cast<bool>(qualityResult),
+              "representative quality fixture clusters successfully");
+        if (!qualityResult) continue;
+        const auto quality = MeasureClusterQuality(mesh,qualityClusters,16);
+        PrintQuality(name,quality);
+
+        black::mesh::ClusteredMesh mortonBaseline;
+        const auto mortonResult = black::mesh::BuildClusters(
+            mesh,mortonBaseline,{16,true});
+        check(static_cast<bool>(mortonResult),
+              "representative Morton baseline clusters successfully");
+        const auto mortonQuality =
+            MeasureClusterQuality(mesh,mortonBaseline,16);
+        std::cout << "MORTON_QUALITY " << name
+                  << " clusters=" << mortonQuality.clusterCount
+                  << " fill=" << mortonQuality.averageFill
+                  << " min=" << mortonQuality.minimumTriangles
+                  << " max=" << mortonQuality.maximumTriangles
+                  << " vertexAmp=" << mortonQuality.vertexAmplification
+                  << " cutRatio=" << mortonQuality.boundaryCutRatio
+                  << " radiusEdge=" << mortonQuality.averageRadiusOverMaxEdge
+                  << '\n';
+
+        check(quality.minimumTriangles >= 8,
+              "representative connected clusters avoid sub-half-full tails");
+        check(quality.maximumTriangles <= 16,
+              "representative connected clusters stay within the hard cap");
+        check(quality.averageFill >= 0.88,
+              "representative connected clusters maintain high triangle occupancy");
+        check(quality.vertexAmplification <=
+                  mortonQuality.vertexAmplification * 1.20,
+              "connected clustering keeps duplicated-vertex cost near Morton baseline");
+        check(quality.boundaryCutRatio <=
+                  mortonQuality.boundaryCutRatio * 1.20 + 1.0e-9,
+              "connected clustering keeps adjacency cuts near Morton baseline");
+        const auto qualityRepeatResult = black::mesh::BuildConnectedClusters(
+            mesh, qualityRepeat, {16,true});
+        check(static_cast<bool>(qualityRepeatResult) &&
+              qualityRepeat.sourceTriangleIds == qualityClusters.sourceTriangleIds,
+              "representative connected partition remains deterministic");
+    }
 
     black::MeshData disconnected;
     disconnected.vertices = {

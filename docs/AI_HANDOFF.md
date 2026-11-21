@@ -1,65 +1,123 @@
 # Black-Mesh — AI continuation handoff
 
-**Date:** 2026-11-17
+**2026-11-21 cross-project continuation:** This handoff remains authoritative about *Black-Mesh v1*, but the active Black-Horizon path is through **H0.1C.2** (verified sampled Texture2D at logical binding 3 on native D3D12/Vulkan). Next: **H0.1C.3 multi-resource snapshot + light UBO**. Full Debug/Release regression baseline is **57/57 enabled passed**, one Vulkan iGPU test disabled. Read [current checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md), [Horizon charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md), [research synthesis](../research/21-black-horizon-v1-lighting-foundations.md).
+
+**Date:** 2026-11-20
 **Machine:** THINKCOCO (Windows, NVIDIA RTX 4060 Laptop GPU)
 **Repository:** `C:\Users\kiacoder\black-engine`
 **Branch:** `main`
-**Scope:** Black-Mesh first; do not expand into finishing all of Black Engine.
+**Scope:** Black-Mesh static virtualized geometry. Do not interpret this as completion of all Black Engine.
 
-## Mission
+## Mission state
 
-Finish Black-Mesh as a production-grade **static-mesh virtualized-geometry system**. “Better than Nanite” is a research target, never a current claim; any parity/superiority statement requires equivalent assets, camera paths, output quality, hardware, warm-up, repeated measurements and image-quality evidence.
+The defined **Black-Mesh 1.0 static virtual-geometry milestone is complete**.
 
-**Current reconciled engineering estimate: ~58% complete / ~42% remaining.**
+**Do not rename current work to Black-Mesh v2.** The project remains on the **v1 / 1.x line** unless Kia explicitly declares a major-version change. The active post-1.0 CPU-GPU architecture rewrite is currently **18% complete / 82% remaining** after BM-CPU-05; that percentage belongs only to the rewrite track and does not alter the 1.0 scope's 100% completion.
 
-Foliage/trees are explicitly deferred until later. Do not let vegetation-specific requirements block the current static-mesh finish line.
+Latest profiling on the 1920x1080 D3D12 full-HZB 10.48M-effective workload: CPU p50 ~118.179 ms, renderer-reported GPU p50 ~1.916 ms; main-command/queue backpressure ~56.051 ms, HZB query prep ~22.686 ms, streamed draw planning ~16.140 ms, visibility feedback ~7.169 ms. The former uninstrumented pre-command gap is fully attributed (residual ~0.001 ms). Detailed BM-CPU-01..05 history is in `C:\Users\kiacoder\Desktop\work.md`.
 
-## Read first
-
-1. `docs/CURRENT_STATUS.md`
-2. `docs/NEXT.md`
-3. `docs/KNOWN_FAILURES.md`
-4. `docs/BACKEND_OPEN_TASKS.md`
-5. `docs/MASTER_PLAN.md`
-6. `docs/WORKTREE_CHECKPOINT.md`
-7. `research/BLACK_MESH_FINDINGS.md`
-8. `research/20-black-mesh-continuous-lod.md`
+“100%” means the accepted 1.0 scope is implemented and verified. It does **not** mean Nanite parity/superiority, every future Black-Mesh feature, universal asset-format support, skeletal deformation rendering, foliage, or all of Black Engine is complete.
 
 Source and tests outrank documentation if they disagree.
 
-## Current architecture that must not regress
+## Accepted 1.0 architecture
 
-Black-Mesh currently has deterministic source clustering, connected topology-aware clustering, QEM parent representations, conservative geometric-error estimation, source ancestry, recursive spatial LOD, CPU reference runtime LOD, mixed-LOD seam repair, persistent multi-resolution GPU atlases, D3D12/Vulkan GPU traversal/culling/indirect draw, multi-view projected-error refinement, fail-closed capacity handling, post-submit failure-recovery coverage and same-mesh immutable GPU/CPU atlas sharing.
+Black-Mesh 1.0 includes:
 
-Mixed-LOD seam coverage includes curved/non-planar boundaries, reversed winding, near-coincident canonicalization, multi-patch corners and a simple manifold hole-loop. Ambiguous/non-manifold seam cases fail transactionally.
+- deterministic lossless source clustering plus connected topology-aware clustering;
+- QEM parent representations, conservative geometric error, source ancestry and recursive spatial LOD;
+- mixed-LOD seam handling with balancing, curved/non-planar boundaries and transactional rejection of malformed/non-manifold cases;
+- CPU reference LOD/oracle paths and D3D12/Vulkan GPU hierarchy traversal;
+- BSX v2 preprocessed hierarchy, deterministic page topology and independently addressable page payloads;
+- exact random-access page ranges and asynchronous page reads;
+- bounded CPU residency with pinned coarse fallback, deterministic LRU and prefetch;
+- D3D12/Vulkan DeviceLocal GPU page residency with fence-gated publication and exact byte accounting;
+- renderer-driven GPU cluster feedback and compacted page requests;
+- page-grouped streamed indirect drawing;
+- exact pinned streamed fallback and reversible retirement of monolithic atlas raster geometry;
+- previous-frame conservative HZB occlusion with fail-open camera/transform/resize invalidation;
+- normals, tangents, UV0, four-influence joint indices/weights and per-triangle material IDs carried through supported preprocessing, BSX pages and GPU residency;
+- first-party Wavefront OBJ ingestion for `v`, `vt`, `vn`, `f`, `usemtl`, polygon fan triangulation and positive/negative indices.
 
-Optional sidecar attributes now include normals, tangents, UV0 and per-triangle material IDs. Clustering preserves them; QEM simplification propagates them; material boundaries are conservatively protected; seam stitching validates/interpolates compatible attributes. Skinning/deformation semantics remain future work.
+## External-asset acceptance
+
+The representative OBJ fixture is a 32x24 connected quad surface:
+
+- 825 imported vertices;
+- 768 polygon faces -> 1,536 indexed triangles;
+- full UV0 and normal streams;
+- three deterministic material regions;
+- a final face using relative negative indices.
+
+The first-party `ImportObjMesh` path imports it, then the acceptance test drives the result through recursive Black-Mesh preprocessing, flattened GPU hierarchy generation, deterministic page layout, BSX serialization/mapped reload and per-page decode. Every decoded page preserves the imported normal/UV/material sidecars.
+
+OBJ is the accepted external static path for 1.0. glTF/FBX and broader production import formats are post-1.0 work.
+
+## Production-scale acceptance
+
+The accepted shared-static scale gate uses one 32,768-triangle preprocessed asset instantiated 320 times:
+
+- effective source triangles: **10,485,760**;
+- zero manually authored LOD meshes;
+- 1 shared immutable geometry build / 319 reuse hits;
+- 320 streamed draw entities;
+- 6,142 streamed page batches;
+- 0 atlas fallback entities at acceptance;
+- 0 streaming failures.
+
+Latest Release evidence on THINKCOCO:
+
+| Backend / resolution | GPU p50 | GPU p95 | GPU p99 |
+|---|---:|---:|---:|
+| D3D12 1280x720 full HZB | 1.669 ms | 1.708 ms | 1.720 ms |
+| D3D12 1920x1080 full HZB | 1.855 ms | 2.243 ms | 2.486 ms |
+| D3D12 2560x1440 full HZB | 2.010 ms | 2.144 ms | 2.405 ms |
+| Vulkan 1280x720 full HZB | 1.635 ms | 1.684 ms | 1.689 ms |
+
+This is **10M+ effective shared-static geometry**, not 10M unique source geometry and not a Nanite comparison.
+
+## D3D12 HZB compatibility note
+
+Production-scale testing exposed an NVIDIA/D3D12 driver-sensitive removal in the first copied-depth HZB SRV reduction dispatch on the no-readback path. DRED and GPU validation isolated the failure.
+
+The retained workaround still owns a D3D12-only, pyramid-sized readback-heap compatibility residency reserve; it is never bound, copied to or mapped per frame. In addition, standard tight-pitch D3D12 render widths now copy D32 depth bits directly into HZB level 0 and begin compute reduction at level 1, avoiding the failing copied-depth SRV dispatch entirely. `RecordBuild` restores the depth texture to `DepthAttachment` after the copy. This is verified at 1280x720, 1920x1080 and 2560x1440 on the RTX 4060 Laptop GPU. Vulkan does not use this D3D12-specific path.
 
 ## Verification baseline
 
-Latest test topology registers **42 tests: 41 enabled passing, 1 disabled Intel Vulkan-iGPU test** in the accepted Debug run. Release milestone verification has also passed. D3D12 and Vulkan atlas acceptance tests are hardware-verified.
+Current verification registers **52 tests**:
 
-The 64×64 terrain regression contains 7,938 source triangles and preserves the established 7,938 → 4,210 first-parent result (11 identity patches, 70 reduced patches) with exact ancestry. The retained preprocessing optimization chain uses deterministic BVH pruning, cached seam boundary edges and cheaper post-entry QEM topology rebuilds.
+- Debug: **57/57 enabled passed**, 0 failed, 1 disabled.
+- Release: **57/57 enabled passed**, 0 failed, 1 disabled.
+- Disabled: `rhi_vulkan_igpu`; disabled is not pass.
+- D3D12 and Vulkan renderer/HZB/streaming paths are hardware verified.
+- `git diff --check` must remain clean apart from line-ending warnings.
 
-## Immediate engineering direction
+Current post-1.0 exact-tree logs:
 
-Finish remaining production geometry semantics and representative-asset coverage, then move into the virtualized asset/visibility pipeline:
+- `build/hzb-fix-final-debug-build.log`
+- `build/hzb-fix-final-debug-ctest.log`
+- `build/hzb-fix-final-release-build.log`
+- `build/hzb-fix-final-release-ctest.log`
+- `build/hzb-1080-fixed-10m.log`
+- `build/hzb-1440-fixed-10m.log`
+- `build/hzb-720-fixed-10m.log`
 
-- complex/multiple-hole and broader multi-neighbor seam topology;
-- skinning/deformation contract (not required for the first static-only milestone if explicitly deferred);
-- representative connected-cluster/QEM quality corpus;
-- production-scale CPU/GPU/staging/descriptor memory measurement and bounded shared-payload eviction;
-- conservative HZB occlusion and temporal invalidation;
-- versioned Black-Mesh asset payload/import/preprocess pipeline;
-- asynchronous page residency, streaming, prefetch and eviction;
-- visibility/material resolve;
-- repeatable 10M+ static-mesh acceptance scenes;
-- only then fair Nanite comparisons.
+## Scope boundaries after 1.0
+
+These are post-1.0 research or engine-adjacent work, not missing requirements for the completed static milestone:
+
+- glTF/FBX and broader import formats;
+- full material/shading resolve consuming resident sidecars;
+- skeletal deformation execution; joint/weight residency already exists;
+- foliage, alpha-tested thin vegetation and wind-specific LOD;
+- a direct texture-SRV D3D12 HZB path that could remove the compatibility reserve;
+- 10M unique-geometry / larger photogrammetry scenes;
+- paired, equivalent-quality Nanite comparisons.
+
+No Nanite parity, superiority, production VRAM-saving or universal performance claim is established.
 
 ## Git / publishing discipline
 
-The private GitHub repository `kiacoder/black-engine` now exists and contains the full local history; implementation checkpoint `41ec3021a214deb61d02eea2856e939dd35e95f7` is preserved in that history. The repository must remain **private**. Pages content is prepared, but Pages is disabled and must not be enabled until explicit publication approval.
+The repository is private. No commit, push, visibility change or publication is implied by the 1.0 acceptance work. Git mutations still require explicit user authorization.
 
-No open-source license is currently selected. Future commits, pushes, visibility changes or publication require explicit user authorization unless clearly included in the active request.
-
-Use serial builds/tests (`--parallel 1`, `-j 1`) and hidden/offscreen test windows where possible. Never terminate unrelated user processes.
+Use serial builds/tests (`--parallel 1` / `-j 1`) and hidden/offscreen test windows where possible. Never terminate unrelated user processes.

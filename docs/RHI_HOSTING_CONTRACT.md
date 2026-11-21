@@ -1,4 +1,6 @@
 # BLACK ENGINE — RHI HOSTING CONTRACT (Historical Bring-up Record)
+
+**2026-11-21 status note:** This is historical hosting contract evidence. For current cross-backend shader resource layout and graphics binding support, read [RHI_CONTRACT.md](RHI_CONTRACT.md) and [H0.1C.2](BLACK_HORIZON_H0_1C_2.md); current native GPU readback checks passed in both Debug/Release.
 > Drafted 2026-11-13. This document records the hosting/bring-up plan as it stood on that date; it is not the current backend inventory. Current status: [`CURRENT_STATUS.md`](CURRENT_STATUS.md); open tasks and measured optimization ledger: [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md). Preserve dated environment observations below as history.
 
 ---

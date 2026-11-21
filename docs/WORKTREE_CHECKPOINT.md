@@ -1,5 +1,7 @@
 # Black-Mesh — private snapshot checkpoint
 
+**2026-11-21 subsequent checkpoint:** This document describes an earlier private snapshot, not the current uncommitted work. The new accumulated Black-Mesh and Black-Horizon checkpoint is documented in [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md). Use live `git status` and `git log` for actual committed state.
+
 **Date:** 2026-11-17
 **Repository:** `C:\Users\kiacoder\black-engine`
 **Branch:** `main`

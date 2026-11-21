@@ -129,6 +129,14 @@ public:
     // Copies a same-extent RGBA8 offscreen image to the acquired swap-chain image.
     // The backend records transfer and presentation transitions on the current list.
     virtual bool CopyTextureToSwapChain(CommandListHandle, TextureHandle, SwapChainHandle) { return false; }
+    // Copies an entire 2D texture into a buffer using an explicit byte row pitch.
+    // Source must be CopySource, destination CopyDestination. Current native
+    // implementations support 4-byte texels (RGBA8/D32) and require a 256-byte
+    // row pitch plus a 512-byte-aligned destination offset so the contract is
+    // identical on D3D12 and Vulkan.
+    virtual bool CopyTextureToBuffer(CommandListHandle, TextureHandle,
+                                     BufferHandle, std::uint64_t,
+                                     std::uint32_t) { return false; }
     // Ingests shading-language source (Direct3D backend: HLSL via the OS
     // compiler). Returns a null handle plus LastError() on compile failure;
     // the compiler diagnostic text is part of the error.
@@ -205,8 +213,26 @@ public:
     // One root-constant block per draw; byteSize must be 64 (16 floats).
     virtual void SetPushConstants(CommandListHandle handle, const void* data,
                                   std::uint32_t byteSize) = 0;
+    // BH-001B: bind 64 bytes of fragment lighting constants only on a pipeline
+    // created with PipelineDesc::directionalLightingV1. Unsupported backends refuse.
+    virtual bool SetDirectionalLightingV1(CommandListHandle, const void*,
+                                          std::uint32_t) { return false; }
     virtual void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer,
                                   std::uint32_t stride) = 0;
+    // BH-001C.3: per-vertex float3 normals, separate from 24-byte position/color ABI.
+    virtual bool BindNormalBuffer(CommandListHandle, BufferHandle, std::uint32_t) { return false; }
+    // 48 bytes (three float4 rows); requires PipelineDesc::normalMatrixV1.
+    virtual bool SetNormalMatrixV1(CommandListHandle, const void*, std::uint32_t) { return false; }
+    // BH-001C.5: 32-byte material block, separate from lighting + transforms.
+    virtual bool SetMaterialV1(CommandListHandle, const void*, std::uint32_t) { return false; }
+    // H0.1: bind a sampled RGBA8 2D image, already in ShaderRead state.
+    // Requires PipelineDesc::sampledColorTextureV1; unsupported APIs refuse.
+    virtual bool BindSampledColorTextureV1(CommandListHandle, TextureHandle) { return false; }
+    // H0.1C.2: bind the explicitly declared graphics sampled 2D texture
+    // by logical binding number, translated to tN/sN or set=0,binding=N.
+    // Unsupported bindings/resource kinds fail instead of guessing.
+    virtual bool BindGraphicsTexture2DV1(CommandListHandle, std::uint32_t,
+                                         TextureHandle) { return false; }
     virtual void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) = 0; // R32_UINT
     virtual void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) = 0;
     // Hardware instanced draw (Tier 2+ Classic and above; Tier 1 Minimal may

@@ -41,9 +41,17 @@ struct MeshData {
     std::vector<MeshJointIndices> jointIndices;
     std::vector<MeshJointWeights> jointWeights;
     std::vector<std::uint32_t> triangleMaterialIds;
+
+    // BH-001D.2: one optional PBR material per mesh owner for the classic
+    // showcase path. Later material tables can supersede these defaults.
+    float pbrMetallic = 0.0f;
+    float pbrRoughness = 0.78f;
 };
 
 inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
+    if (!std::isfinite(mesh.pbrMetallic) || mesh.pbrMetallic < 0.0f || mesh.pbrMetallic > 1.0f ||
+        !std::isfinite(mesh.pbrRoughness) || mesh.pbrRoughness < 0.045f || mesh.pbrRoughness > 1.0f)
+        return false;
     const auto vertexCount = mesh.vertices.size();
     const auto validVertexStream = [vertexCount](std::size_t size) {
         return size == 0 || size == vertexCount;

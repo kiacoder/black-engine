@@ -1,0 +1,502 @@
+#include "black_mesh_hzb.h"
+#include "black_mesh_hzb_gpu.h"
+#include "rhi/rhi_device.h"
+#include "rhi_test_common.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace black::rhi;
+
+namespace {
+
+constexpr char kD3DVertex[] = R"(
+struct VertexInput { float3 position : POSITION; float3 color : COLOR; };
+struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
+cbuffer Transform : register(b0) { row_major float4x4 worldViewProjection; }
+PixelInput VSMain(VertexInput input) {
+    PixelInput output;
+    output.position = mul(float4(input.position, 1.0), worldViewProjection);
+    output.color = input.color;
+    return output;
+}
+)";
+
+constexpr char kD3DPixel[] = R"(
+struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
+float4 PSMain(PixelInput input) : SV_TARGET { return float4(input.color, 1.0); }
+)";
+
+// Must stay byte-identical to the canonical Vulkan demo shaders recognized by
+// rhi_vulkan.cpp.
+constexpr char kVkVertex[] = R"(#version 450
+layout(push_constant) uniform Push { mat4 worldViewProjection; } pushConstants;
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 color;
+layout(location = 2) in vec4 instanceRow0;
+layout(location = 3) in vec4 instanceRow1;
+layout(location = 4) in vec4 instanceRow2;
+layout(location = 5) in vec4 instanceRow3;
+layout(location = 0) out vec3 fragColor;
+void main() {
+    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
+    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
+        ? instanceWvp : pushConstants.worldViewProjection;
+    gl_Position = wvp * vec4(position, 1.0);
+    fragColor = color;
+}
+)";
+
+constexpr char kVkPixel[] = R"(#version 450
+layout(location = 0) in vec3 fragColor;
+layout(location = 0) out vec4 outColor;
+void main() {
+    outColor = vec4(fragColor, 1.0);
+}
+)";
+
+Api ParseApi(const char* text) {
+    if (!text) return Api::Direct3D;
+    if (std::strcmp(text, "d3d12") == 0) return Api::Direct3D;
+    if (std::strcmp(text, "vulkan") == 0) return Api::Vulkan;
+    return static_cast<Api>(0);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    int failures = 0;
+    auto check = [&](bool value, const char* message) {
+        if (!value) {
+            std::cerr << "FAIL: " << message << '\n';
+            ++failures;
+        }
+    };
+
+    const Api api = ParseApi(argc > 1 ? argv[1] : nullptr);
+    if (api != Api::Direct3D && api != Api::Vulkan) {
+        std::cerr << "usage: black_mesh_hzb_gpu_tests <d3d12|vulkan>\n";
+        return EXIT_FAILURE;
+    }
+
+    HWND hwnd = rhi_test::CreateHiddenWindow(
+        api == Api::Direct3D
+            ? L"BlackMeshGpuHzbD3D12"
+            : L"BlackMeshGpuHzbVulkan");
+    check(hwnd != nullptr, "hidden hardware-HZB window created");
+
+    std::uint32_t width = 127u;
+    std::uint32_t height = 93u;
+    if (const char* value = std::getenv("BLACK_MESH_HZB_TEST_WIDTH")) {
+        const unsigned long parsed = std::strtoul(value, nullptr, 10);
+        if (parsed != 0u && parsed <= UINT32_MAX)
+            width = static_cast<std::uint32_t>(parsed);
+    }
+    if (const char* value = std::getenv("BLACK_MESH_HZB_TEST_HEIGHT")) {
+        const unsigned long parsed = std::strtoul(value, nullptr, 10);
+        if (parsed != 0u && parsed <= UINT32_MAX)
+            height = static_cast<std::uint32_t>(parsed);
+    }
+
+    std::string error;
+    DeviceDesc deviceDesc;
+    deviceDesc.nativeWindow = hwnd;
+    deviceDesc.surfaceWidth = width;
+    deviceDesc.surfaceHeight = height;
+    deviceDesc.vsync = false;
+    deviceDesc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+    auto device = CreateDevice(api, deviceDesc, error);
+    if (!device) {
+        std::cout << "note: requested backend unavailable (" << error
+                  << "); GPU HZB suite skipped\n";
+        if (hwnd) DestroyWindow(hwnd);
+        return EXIT_SUCCESS;
+    }
+    check(device->CapabilityTier() >= Tier::Modern,
+          "GPU HZB backend exposes compute/storage tier");
+
+    const bool useSwapChainPass =
+        std::getenv("BLACK_MESH_HZB_TEST_SWAPCHAIN") != nullptr;
+    SwapChainHandle swapChain{};
+    if (useSwapChainPass) {
+        swapChain = device->CreateSwapChain(deviceDesc);
+        check(static_cast<bool>(swapChain),
+              "hardware-HZB swapchain test target created");
+    }
+
+    const char* vertexSource =
+        api == Api::Direct3D ? kD3DVertex : kVkVertex;
+    const char* pixelSource =
+        api == Api::Direct3D ? kD3DPixel : kVkPixel;
+    const char* vertexEntry =
+        api == Api::Direct3D ? "VSMain" : "main";
+    const char* pixelEntry =
+        api == Api::Direct3D ? "PSMain" : "main";
+    const char* vertexTarget =
+        api == Api::Direct3D ? "vs_5_0" : "vert";
+    const char* pixelTarget =
+        api == Api::Direct3D ? "ps_5_0" : "frag";
+
+    const ShaderHandle vertex = device->CreateShader(
+        ShaderStage::Vertex, vertexSource,
+        std::strlen(vertexSource), vertexEntry, vertexTarget);
+    const ShaderHandle pixel = device->CreateShader(
+        ShaderStage::Pixel, pixelSource,
+        std::strlen(pixelSource), pixelEntry, pixelTarget);
+    check(vertex && pixel, "hardware-HZB graphics shaders created");
+
+    PipelineDesc pipelineDesc;
+    pipelineDesc.vertexShader = vertex;
+    pipelineDesc.pixelShader = pixel;
+    pipelineDesc.renderTargetCount = 1u;
+    pipelineDesc.renderTargetFormats[0] = TextureFormat::RGBA8_Unorm;
+    pipelineDesc.depthFormat = TextureFormat::Depth32_Float;
+    const PipelineHandle pipeline = device->CreatePipeline(pipelineDesc);
+    check(static_cast<bool>(pipeline),
+          "hardware-HZB graphics pipeline created");
+
+    TextureDesc colorDesc;
+    colorDesc.width = width;
+    colorDesc.height = height;
+    colorDesc.format = TextureFormat::RGBA8_Unorm;
+    colorDesc.usage =
+        static_cast<std::uint16_t>(TextureUsage::RenderTarget);
+    const TextureHandle color = device->CreateTexture(colorDesc);
+
+    TextureDesc depthDesc;
+    depthDesc.width = width;
+    depthDesc.height = height;
+    depthDesc.format = TextureFormat::Depth32_Float;
+    depthDesc.usage =
+        static_cast<std::uint16_t>(TextureUsage::DepthStencil) |
+        static_cast<std::uint16_t>(TextureUsage::CopySource);
+    const TextureHandle depth = device->CreateTexture(depthDesc);
+    check(color && depth, "odd-sized color/depth HZB targets created");
+
+    BufferDesc vertexDesc;
+    vertexDesc.sizeBytes = sizeof(rhi_test::ReferenceTriangle::vertices);
+    vertexDesc.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+    vertexDesc.residency = MemoryResidency::HostVisible;
+    vertexDesc.initialData = rhi_test::ReferenceTriangle::vertices;
+    const BufferHandle vertexBuffer = device->CreateBuffer(vertexDesc);
+
+    constexpr std::uint32_t indices[3] = {0u, 1u, 2u};
+    BufferDesc indexDesc;
+    indexDesc.sizeBytes = sizeof(indices);
+    indexDesc.usage = static_cast<std::uint16_t>(BufferUsage::Index);
+    indexDesc.residency = MemoryResidency::HostVisible;
+    indexDesc.initialData = indices;
+    const BufferHandle indexBuffer = device->CreateBuffer(indexDesc);
+    check(vertexBuffer && indexBuffer,
+          "hardware-HZB triangle buffers created");
+
+    std::vector<BufferHandle> dummyStorageBuffers;
+    if (const char* value = std::getenv("BLACK_MESH_HZB_TEST_DUMMY_STORAGE")) {
+        const unsigned long count = std::strtoul(value, nullptr, 10);
+        dummyStorageBuffers.reserve(static_cast<std::size_t>(count));
+        std::vector<std::uint8_t> dummyInitial(64u * 1024u, 0x5au);
+        const bool uploadDummyStorage =
+            std::getenv("BLACK_MESH_HZB_TEST_DUMMY_UPLOADS") != nullptr;
+        for (unsigned long i = 0; i < count; ++i) {
+            BufferDesc dummyDesc;
+            dummyDesc.sizeBytes = 64u * 1024u;
+            dummyDesc.usage = static_cast<std::uint16_t>(BufferUsage::Storage) |
+                              static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+            dummyDesc.residency = MemoryResidency::DeviceLocal;
+            dummyDesc.initialData = uploadDummyStorage
+                ? dummyInitial.data() : nullptr;
+            const BufferHandle dummy = device->CreateBuffer(dummyDesc);
+            if (!dummy) break;
+            dummyStorageBuffers.push_back(dummy);
+        }
+        check(dummyStorageBuffers.size() == count,
+              "requested dummy D3D12 storage-buffer population created");
+    }
+
+    BufferHandle dummyReadback{};
+    if (const char* value =
+            std::getenv("BLACK_MESH_HZB_TEST_DUMMY_READBACK")) {
+        const unsigned long long parsed = std::strtoull(value, nullptr, 10);
+        BufferDesc dummyReadbackDesc;
+        dummyReadbackDesc.sizeBytes = parsed != 0u
+            ? static_cast<std::uint64_t>(parsed) : 4u;
+        dummyReadbackDesc.usage =
+            static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+        dummyReadbackDesc.residency = MemoryResidency::Readback;
+        dummyReadback = device->CreateBuffer(dummyReadbackDesc);
+        check(static_cast<bool>(dummyReadback),
+              "dummy readback sentinel created");
+    }
+
+    const bool enableHzbReadback =
+        std::getenv("BLACK_MESH_HZB_TEST_NO_READBACK") == nullptr;
+    const bool captureHzbReadback = enableHzbReadback &&
+        std::getenv("BLACK_MESH_HZB_TEST_NO_CAPTURE") == nullptr;
+    black::mesh::BlackMeshGpuHzb gpuHzb;
+    check(gpuHzb.Initialize(
+              *device, width, height, enableHzbReadback, error),
+          error.empty() ? "GPU HZB initializes"
+                        : error.c_str());
+
+    const float identity[16] = {
+        1.0f, 0, 0, 0,
+        0, 1.0f, 0, 0,
+        0, 0, 1.0f, 0,
+        0, 0, 0, 1.0f
+    };
+
+    bool recorded = true;
+    const CommandListHandle command = device->BeginCommandList();
+    recorded &= static_cast<bool>(command);
+    if (recorded)
+        recorded &= device->TransitionTexture(
+            command, color, TextureState::ColorAttachment);
+    if (recorded)
+        recorded &= device->TransitionTexture(
+            command, depth, TextureState::DepthAttachment);
+    if (recorded) {
+        recorded &= useSwapChainPass
+            ? device->BeginRenderPass(
+                  command, swapChain, depth,
+                  rhi_test::ReferenceTriangle::clearColor)
+            : device->BeginTextureRenderPass(
+                  command, color, depth,
+                  rhi_test::ReferenceTriangle::clearColor);
+    }
+    if (recorded) {
+        device->SetViewport(command, width, height);
+        device->SetPipeline(command, pipeline);
+        device->SetPushConstants(command, identity, sizeof(identity));
+        device->BindVertexBuffer(
+            command, vertexBuffer,
+            sizeof(rhi_test::ReferenceTriangle::Vertex));
+        device->BindIndexBuffer(command, indexBuffer);
+        device->DrawIndexed(command, 3u);
+        device->EndRenderPass(command);
+        recorded &= gpuHzb.RecordBuild(
+            command, depth, captureHzbReadback, error);
+    }
+    if (command)
+        device->EndCommandList(command);
+    const std::uint64_t fence =
+        recorded ? device->Submit(command) : 0u;
+    check(recorded && fence != 0u,
+          recorded ? "GPU HZB build submitted"
+                   : error.c_str());
+    check(fence != 0u && device->WaitForValue(fence),
+          "GPU HZB proving fence completes");
+
+    if (!captureHzbReadback) {
+        std::cout << (api == Api::Direct3D ? "D3D12" : "Vulkan")
+                  << " GPU HZB production-mode build fence completed at "
+                  << width << 'x' << height << '\n';
+        gpuHzb.Reset();
+        device->Destroy(indexBuffer);
+        device->Destroy(vertexBuffer);
+        device->Destroy(depth);
+        device->Destroy(color);
+        device->Destroy(pipeline);
+        device->Destroy(pixel);
+        device->Destroy(vertex);
+        device.reset();
+        if (hwnd) DestroyWindow(hwnd);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+
+    std::vector<float> gpuDepths;
+    check(gpuHzb.ReadbackPyramid(gpuDepths, error),
+          error.empty() ? "GPU HZB pyramid readback succeeds"
+                        : error.c_str());
+
+    const std::uint64_t basePixels =
+        static_cast<std::uint64_t>(width) * height;
+    check(gpuDepths.size() >= basePixels,
+          "GPU HZB readback contains full base level");
+
+    std::uint64_t written = 0u;
+    std::uint64_t clear = 0u;
+    if (gpuDepths.size() >= basePixels) {
+        for (std::uint64_t i = 0; i < basePixels; ++i) {
+            const float value = gpuDepths[static_cast<std::size_t>(i)];
+            if (value < 0.999f) ++written;
+            if (std::fabs(value - 1.0f) <= 1.0e-6f) ++clear;
+        }
+    }
+    check(written > 0u && clear > 0u,
+          "GPU HZB level zero preserves both raster depth and clear depth");
+
+    black::mesh::BlackMeshHzbPyramid cpuReference;
+    if (gpuDepths.size() >= basePixels) {
+        const std::span<const float> base(
+            gpuDepths.data(),
+            static_cast<std::size_t>(basePixels));
+        check(static_cast<bool>(
+                  black::mesh::BuildBlackMeshHzbPyramid(
+                      base, width, height,
+                      cpuReference, error)),
+              error.empty() ? "CPU HZB oracle builds from GPU level zero"
+                            : error.c_str());
+    }
+
+    const auto& gpuLevels = gpuHzb.Levels();
+    check(cpuReference.Valid() &&
+          gpuLevels.size() == cpuReference.levels.size(),
+          "GPU HZB level topology matches CPU oracle");
+    bool levelLayoutMatches =
+        gpuLevels.size() == cpuReference.levels.size();
+    for (std::size_t i = 0;
+         i < gpuLevels.size() &&
+         i < cpuReference.levels.size(); ++i) {
+        levelLayoutMatches &=
+            gpuLevels[i].width == cpuReference.levels[i].width &&
+            gpuLevels[i].height == cpuReference.levels[i].height &&
+            gpuLevels[i].offset == cpuReference.levels[i].offset;
+    }
+    check(levelLayoutMatches,
+          "GPU HZB odd-size level offsets/extents exactly match CPU oracle");
+
+    bool exactPyramid =
+        gpuDepths.size() == cpuReference.depths.size();
+    if (exactPyramid && !gpuDepths.empty()) {
+        exactPyramid =
+            std::memcmp(
+                gpuDepths.data(),
+                cpuReference.depths.data(),
+                gpuDepths.size() * sizeof(float)) == 0;
+    }
+    check(exactPyramid,
+          "GPU forward-Z max pyramid is byte-exact with CPU HZB oracle");
+    check(!gpuDepths.empty() &&
+          std::fabs(gpuDepths.back() - 1.0f) <= 1.0e-6f,
+          "GPU HZB conservative 1x1 root preserves clear-depth maximum");
+
+    std::vector<black::mesh::BlackMeshHzbRect> queries;
+    std::size_t writtenPixel = gpuDepths.size();
+    std::size_t clearPixel = gpuDepths.size();
+    if (gpuDepths.size() >= basePixels) {
+        for (std::size_t i = 0;
+             i < static_cast<std::size_t>(basePixels); ++i) {
+            if (writtenPixel == gpuDepths.size() &&
+                gpuDepths[i] < 0.999f)
+                writtenPixel = i;
+            if (clearPixel == gpuDepths.size() &&
+                std::fabs(gpuDepths[i] - 1.0f) <= 1.0e-6f)
+                clearPixel = i;
+        }
+    }
+    check(writtenPixel != gpuDepths.size() &&
+          clearPixel != gpuDepths.size(),
+          "GPU HZB query fixture finds written and clear base texels");
+    if (writtenPixel != gpuDepths.size() &&
+        clearPixel != gpuDepths.size()) {
+        const auto writtenX =
+            static_cast<std::uint32_t>(writtenPixel % width);
+        const auto writtenY =
+            static_cast<std::uint32_t>(writtenPixel / width);
+        const auto clearX =
+            static_cast<std::uint32_t>(clearPixel % width);
+        const auto clearY =
+            static_cast<std::uint32_t>(clearPixel / width);
+
+        queries.push_back({
+            writtenX, writtenY,
+            writtenX + 1u, writtenY + 1u,
+            0.8f, 1.0e-5f});
+        queries.push_back({
+            clearX, clearY,
+            clearX + 1u, clearY + 1u,
+            0.8f, 1.0e-5f});
+        queries.push_back({
+            writtenX, writtenY,
+            writtenX + 1u, writtenY + 1u,
+            gpuDepths[writtenPixel], 0.0f});
+        queries.push_back({
+            0u, 0u, width, height,
+            0.8f, 1.0e-5f});
+        queries.push_back({
+            0u, 0u, width + 1u, height,
+            0.8f, 0.0f});
+
+        std::vector<black::mesh::BlackMeshGpuHzbQueryResult>
+            expected(queries.size());
+        std::uint32_t expectedOccluded = 0u;
+        std::uint32_t expectedVisible = 0u;
+        for (std::size_t i = 0; i < queries.size(); ++i) {
+            expected[i].visibility =
+                black::mesh::TestBlackMeshHzbOcclusion(
+                    cpuReference, queries[i],
+                    &expected[i].selectedLevel);
+            if (expected[i].visibility ==
+                black::mesh::BlackMeshHzbVisibility::occluded)
+                ++expectedOccluded;
+            else
+                ++expectedVisible;
+        }
+        check(expectedOccluded > 0u && expectedVisible > 0u,
+              "CPU HZB query oracle fixture covers visible and occluded outcomes");
+
+        const CommandListHandle queryCommand =
+            device->BeginCommandList();
+        bool queryRecorded = static_cast<bool>(queryCommand);
+        if (queryRecorded)
+            queryRecorded = gpuHzb.RecordOcclusionQueries(
+                queryCommand, queries, true, error);
+        if (queryCommand)
+            device->EndCommandList(queryCommand);
+        const std::uint64_t queryFence =
+            queryRecorded ? device->Submit(queryCommand) : 0u;
+        check(queryRecorded && queryFence != 0u,
+              queryRecorded ? "GPU HZB occlusion batch submitted"
+                            : error.c_str());
+        check(queryFence != 0u &&
+              device->WaitForValue(queryFence),
+              "GPU HZB occlusion proving fence completes");
+
+        std::vector<black::mesh::BlackMeshGpuHzbQueryResult>
+            actual;
+        check(gpuHzb.ReadbackOcclusionResults(
+                  static_cast<std::uint32_t>(queries.size()),
+                  actual, error),
+              error.empty()
+                  ? "GPU HZB occlusion readback succeeds"
+                  : error.c_str());
+        bool queryParity = actual.size() == expected.size();
+        for (std::size_t i = 0;
+             queryParity && i < actual.size(); ++i) {
+            queryParity &=
+                actual[i].visibility == expected[i].visibility &&
+                actual[i].selectedLevel ==
+                    expected[i].selectedLevel;
+        }
+        check(queryParity,
+              "GPU HZB visibility verdicts and mip choices exactly match BM-85 CPU oracle");
+    }
+
+    std::cout
+        << (api == Api::Direct3D ? "D3D12" : "Vulkan")
+        << " GPU HZB: "
+        << gpuLevels.size() << " levels, "
+        << gpuDepths.size() << " floats, "
+        << written << " raster-depth texels, "
+        << clear << " clear texels\n";
+
+    gpuHzb.Reset();
+    device->Destroy(indexBuffer);
+    device->Destroy(vertexBuffer);
+    device->Destroy(depth);
+    device->Destroy(color);
+    device->Destroy(pipeline);
+    device->Destroy(pixel);
+    device->Destroy(vertex);
+    device.reset();
+
+    if (hwnd) DestroyWindow(hwnd);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

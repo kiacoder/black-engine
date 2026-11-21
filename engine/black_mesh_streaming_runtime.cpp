@@ -1,0 +1,239 @@
+#include "black_mesh_streaming_runtime.h"
+
+#include <algorithm>
+#include <new>
+#include <utility>
+
+namespace black::mesh {
+
+bool BlackMeshStreamingRuntime::Initialize(
+    std::wstring path,
+    BlackMeshPageLayout layout,
+    std::vector<BlackMeshPageFileRange> ranges,
+    std::uint64_t residencyBudgetBytes,
+    BlackMeshPageReader::Limits readerLimits,
+    std::string& error) {
+    Stop();
+    if (layout.pages.empty() || ranges.size() != layout.pages.size()) {
+        error = "streaming runtime layout/range mismatch";
+        return false;
+    }
+
+    BlackMeshPageResidency nextResidency;
+    const auto residentInit =
+        nextResidency.Initialize(layout, residencyBudgetBytes);
+    if (!residentInit) {
+        error = BlackMeshPageResidencyErrorMessage(residentInit.error);
+        return false;
+    }
+
+    try {
+        payloads_.assign(layout.pages.size(), std::nullopt);
+        wanted_.assign(layout.pages.size(), false);
+    } catch (const std::bad_alloc&) {
+        payloads_.clear();
+        wanted_.clear();
+        error = "streaming runtime allocation failed";
+        return false;
+    }
+
+    layout_ = std::move(layout);
+    ranges_ = ranges;
+    residency_ = std::move(nextResidency);
+    readyPayloadBytes_ = 0;
+    failureCount_ = 0;
+    lastError_.clear();
+
+    if (!reader_.Start(std::move(path), layout_, std::move(ranges),
+                       readerLimits, error)) {
+        Stop();
+        return false;
+    }
+
+    initialized_ = true;
+    for (std::uint32_t page = 0; page < layout_.pages.size(); ++page)
+        if (layout_.pages[page].pinned)
+            wanted_[page] = true;
+    ScheduleWanted();
+    error.clear();
+    return true;
+}
+
+void BlackMeshStreamingRuntime::Stop() {
+    reader_.Stop();
+    layout_ = {};
+    ranges_.clear();
+    payloads_.clear();
+    wanted_.clear();
+    residency_ = {};
+    readyPayloadBytes_ = 0;
+    initialized_ = false;
+}
+
+BlackMeshStreamingRuntime::RequestResult
+BlackMeshStreamingRuntime::RequestPage(
+    std::uint32_t pageId, std::uint64_t frameSerial) {
+    if (!initialized_ || pageId >= layout_.pages.size())
+        return RequestResult::invalidPage;
+
+    if (IsPageReady(pageId)) {
+        (void)residency_.TouchPage(pageId, frameSerial);
+        return RequestResult::ready;
+    }
+
+    wanted_[pageId] = true;
+    if (!layout_.pages[pageId].pinned &&
+        residency_.PageState(pageId) == BlackMeshPageState::nonResident) {
+        const auto requested = residency_.RequestPage(pageId, frameSerial);
+        if (!requested) {
+            lastError_ = BlackMeshPageResidencyErrorMessage(requested.error);
+            return RequestResult::failed;
+        }
+    }
+
+    switch (reader_.Request(pageId)) {
+    case BlackMeshPageReader::RequestResult::accepted:
+        return RequestResult::queued;
+    case BlackMeshPageReader::RequestResult::duplicate:
+        return RequestResult::duplicate;
+    case BlackMeshPageReader::RequestResult::saturated:
+        return RequestResult::saturated;
+    case BlackMeshPageReader::RequestResult::invalidPage:
+        lastError_ = "page reader rejected valid runtime page";
+        return RequestResult::failed;
+    case BlackMeshPageReader::RequestResult::stopped:
+        lastError_ = "page reader is stopped";
+        return RequestResult::failed;
+    }
+    lastError_ = "unknown page reader request result";
+    return RequestResult::failed;
+}
+
+BlackMeshStreamingRuntime::RequestResult
+BlackMeshStreamingRuntime::RequestCluster(
+    std::uint32_t clusterId, std::uint64_t frameSerial) {
+    if (!initialized_ || clusterId >= layout_.clusterToPage.size())
+        return RequestResult::invalidPage;
+    return RequestPage(layout_.clusterToPage[clusterId], frameSerial);
+}
+
+void BlackMeshStreamingRuntime::ScheduleWanted() {
+    if (!initialized_) return;
+    for (std::uint32_t page = 0; page < wanted_.size(); ++page) {
+        if (!wanted_[page] || payloads_[page].has_value()) continue;
+        const auto queued = reader_.Request(page);
+        if (queued == BlackMeshPageReader::RequestResult::saturated)
+            break;
+        if (queued == BlackMeshPageReader::RequestResult::stopped ||
+            queued == BlackMeshPageReader::RequestResult::invalidPage) {
+            lastError_ = "page reader refused a scheduled page";
+            ++failureCount_;
+            wanted_[page] = false;
+            if (!layout_.pages[page].pinned &&
+                residency_.PageState(page) == BlackMeshPageState::requested)
+                (void)residency_.AbandonPage(page);
+        }
+    }
+}
+
+std::uint32_t BlackMeshStreamingRuntime::Pump(std::uint64_t frameSerial) {
+    if (!initialized_) return 0;
+    std::uint32_t consumed = 0;
+    BlackMeshPageReader::Completion completion;
+    while (reader_.Poll(completion)) {
+        ++consumed;
+        const auto page = completion.pageId;
+        if (page >= payloads_.size()) {
+            ++failureCount_;
+            lastError_ = "page reader returned out-of-range completion";
+            continue;
+        }
+
+        if (!completion.success) {
+            ++failureCount_;
+            lastError_ = completion.error.empty()
+                ? "asynchronous page read/decode failed"
+                : completion.error;
+            wanted_[page] = false;
+            if (!layout_.pages[page].pinned &&
+                residency_.PageState(page) == BlackMeshPageState::requested)
+                (void)residency_.AbandonPage(page);
+            continue;
+        }
+
+        if (!layout_.pages[page].pinned) {
+            const auto committed = residency_.CommitPage(page, frameSerial);
+            if (!committed) {
+                ++failureCount_;
+                lastError_ = BlackMeshPageResidencyErrorMessage(committed.error);
+                wanted_[page] = false;
+                if (residency_.PageState(page) == BlackMeshPageState::requested)
+                    (void)residency_.AbandonPage(page);
+                continue;
+            }
+        }
+
+        if (payloads_[page])
+            readyPayloadBytes_ -= payloads_[page]->residentBytes;
+        readyPayloadBytes_ += completion.payload.residentBytes;
+        payloads_[page] = std::move(completion.payload);
+        wanted_[page] = false;
+        ReconcileEvictions();
+    }
+    ScheduleWanted();
+    return consumed;
+}
+
+void BlackMeshStreamingRuntime::ReconcileEvictions() {
+    for (std::uint32_t page = 0; page < payloads_.size(); ++page) {
+        if (!payloads_[page] || residency_.IsPageResident(page)) continue;
+        readyPayloadBytes_ -= payloads_[page]->residentBytes;
+        payloads_[page].reset();
+    }
+}
+
+bool BlackMeshStreamingRuntime::SetBudget(std::uint64_t budgetBytes) {
+    if (!initialized_) return false;
+    const auto result = residency_.SetBudget(budgetBytes);
+    if (!result) {
+        lastError_ = BlackMeshPageResidencyErrorMessage(result.error);
+        return false;
+    }
+    ReconcileEvictions();
+    return true;
+}
+
+bool BlackMeshStreamingRuntime::FallbackReady() const noexcept {
+    if (!initialized_) return false;
+    bool sawPinned = false;
+    for (std::uint32_t page = 0; page < layout_.pages.size(); ++page) {
+        if (!layout_.pages[page].pinned) continue;
+        sawPinned = true;
+        if (!payloads_[page].has_value()) return false;
+    }
+    return sawPinned;
+}
+
+bool BlackMeshStreamingRuntime::IsPageReady(std::uint32_t pageId) const noexcept {
+    return initialized_ && pageId < payloads_.size() &&
+           residency_.IsPageResident(pageId) && payloads_[pageId].has_value();
+}
+
+bool BlackMeshStreamingRuntime::IsClusterReady(
+    std::uint32_t clusterId) const noexcept {
+    return initialized_ && clusterId < layout_.clusterToPage.size() &&
+           IsPageReady(layout_.clusterToPage[clusterId]);
+}
+
+const BlackMeshPagePayload* BlackMeshStreamingRuntime::PagePayload(
+    std::uint32_t pageId) const noexcept {
+    return IsPageReady(pageId) ? &*payloads_[pageId] : nullptr;
+}
+
+std::uint32_t BlackMeshStreamingRuntime::ReadyPageCount() const noexcept {
+    return static_cast<std::uint32_t>(std::count_if(
+        payloads_.begin(), payloads_.end(),
+        [](const auto& page) { return page.has_value(); }));
+}
+
+} // namespace black::mesh

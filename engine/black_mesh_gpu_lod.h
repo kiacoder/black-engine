@@ -29,6 +29,14 @@ struct GpuLodHierarchy {
     // One or more roots are allowed. They partition the full source mesh.
     std::vector<std::uint32_t> rootNodes;
     std::uint32_t baseClusterCount = 0;
+    // Canonical original-source ancestry for every atlas cluster. Offsets has
+    // geometry.clusters.size()+1 entries; each range contains original source
+    // triangle IDs covered by that cluster. This makes the GPU hierarchy
+    // self-contained after preprocessing instead of requiring recursive/QEM
+    // internals for validation/oracle reconstruction.
+    std::uint32_t sourceTriangleCount = 0;
+    std::vector<std::uint64_t> clusterSourceTriangleOffsets;
+    std::vector<std::uint32_t> clusterSourceTriangleIds;
     // Per node: the source recursive-spatial (level, group) this node was
     // built from, so consumers can map atlas clusters back to the original
     // representation ancestry. Index parallel to nodes.

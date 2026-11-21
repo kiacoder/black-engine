@@ -385,6 +385,13 @@ int main() {
     };
     fineCornerB.indices = {0,3,4, 0,4,1, 1,4,5, 1,5,2};
 
+    black::MeshData fineCornerC;
+    fineCornerC.vertices = {
+        {{0,2,0},{1,1,1}}, {{1.1f,1.1f,0.12f},{1,1,1}}, {{2,0,0},{1,1,1}},
+        {{0.7f,2.7f,0},{1,1,1}}, {{1.7f,1.7f,0.12f},{1,1,1}}, {{2.7f,0.7f,0},{1,1,1}}
+    };
+    fineCornerC.indices = {0,3,4, 0,4,1, 1,4,5, 1,5,2};
+
     synthetic.levels[1].groups[0].representation.parentMesh = coarseCorner;
     synthetic.levels[0].groups[2].representation.parentMesh = fineCornerA;
     synthetic.levels[0].groups[3].representation.parentMesh = fineCornerB;
@@ -436,6 +443,61 @@ int main() {
         Check(hasPosition(reverseCornerStitched[0], 0.15f, 1.0f, 0.10f) &&
               hasPosition(reverseCornerStitched[0], 1.0f, 0.15f, -0.10f),
               "reversed seam order preserves both curved corner repairs");
+    }
+
+    // Three-neighbor stress: every edge of the coarse triangle now borders a
+    // different finer patch. This extends the two-seam corner case into a
+    // complete three-edge transaction and verifies that later seam repairs do
+    // not invalidate the exact edges produced by earlier repairs.
+    synthetic.levels[0].groups[1].representation.parentMesh = fineCornerC;
+    const std::vector<RecursiveSpatialLodFrontierGroup> threeCornerFrontier{
+        {2,0}, {1,1}, {1,2}, {1,3}
+    };
+    auto threeCornerSelection=cornerSelection;
+    threeCornerSelection.maximumNeighborLevelDelta=1;
+    threeCornerSelection.transitionSeams={{0,1,1}, {0,2,1}, {0,3,1}};
+    std::vector<black::MeshData> threeCornerStitched;
+    const auto threeCornerResult=StitchRecursiveSpatialLodFrontier(
+        synthetic,threeCornerFrontier,threeCornerSelection,threeCornerStitched);
+    Check(static_cast<bool>(threeCornerResult),
+          "three fine neighbors stitch all coarse-triangle edges transactionally");
+    Check(threeCornerResult.insertedVertices==3 &&
+          threeCornerResult.sharedBoundaryEdges==6 &&
+          threeCornerResult.tJunctionsAfter==0,
+          "three-neighbor stitch inserts all bends and leaves six exact shared seam edges");
+    if(threeCornerResult && threeCornerStitched.size()==threeCornerFrontier.size()){
+        Check(hasPosition(threeCornerStitched[0],0.15f,1.0f,0.10f) &&
+              hasPosition(threeCornerStitched[0],1.0f,0.15f,-0.10f) &&
+              hasPosition(threeCornerStitched[0],1.1f,1.1f,0.12f),
+              "coarse triangle retains all three independent fine-boundary bend points");
+        black::MeshData mergedThreeCorner;
+        const auto mergedThreeCornerResult=MergeRecursiveSpatialLodFrontierMeshes(
+            threeCornerFrontier,threeCornerStitched,mergedThreeCorner);
+        Check(static_cast<bool>(mergedThreeCornerResult),
+              "three-neighbor stitched frontier merges into one renderer scene mesh");
+        black::mesh::ClusteredMesh threeCornerClusters;
+        Check(static_cast<bool>(black::mesh::BuildClusters(
+                  mergedThreeCorner,threeCornerClusters,{16,true})),
+              "merged three-neighbor frontier remains valid renderer cluster input");
+    }
+
+    auto reverseThreeCornerSelection=threeCornerSelection;
+    std::reverse(reverseThreeCornerSelection.transitionSeams.begin(),
+                 reverseThreeCornerSelection.transitionSeams.end());
+    std::vector<black::MeshData> reverseThreeCornerStitched;
+    const auto reverseThreeCornerResult=StitchRecursiveSpatialLodFrontier(
+        synthetic,threeCornerFrontier,reverseThreeCornerSelection,
+        reverseThreeCornerStitched);
+    Check(static_cast<bool>(reverseThreeCornerResult) &&
+          reverseThreeCornerResult.tJunctionsAfter==0 &&
+          reverseThreeCornerResult.sharedBoundaryEdges==6,
+          "three-neighbor stitch survives reversed seam processing order");
+    if(reverseThreeCornerResult &&
+       reverseThreeCornerStitched.size()==threeCornerFrontier.size()){
+        Check(hasPosition(reverseThreeCornerStitched[0],0.15f,1.0f,0.10f) &&
+              hasPosition(reverseThreeCornerStitched[0],1.0f,0.15f,-0.10f) &&
+              hasPosition(reverseThreeCornerStitched[0],1.1f,1.1f,0.12f),
+              "reversed three-seam order preserves every curved repair");
     }
 
     // Restore the original single-seam fixtures for the remaining legacy

@@ -1,5 +1,7 @@
 # Black Engine Research 08 — Reflections, Many-Lights & Post-Processing/AA
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 **Research date:** 2026-11-07 · **Researcher:** ZCode fleet (serpkite primary) · **Scope:** specular reflections fallback chains, many-light direct lighting, deferred/forward+ architecture, TAA/post stack. Reference tier GTX 1650-class.
 **Evidence rules:** identical to briefs 01–07. Note: TAA search results degraded to junk this session — TAA specifics lean on brief 03's banked substrate findings + standard lineage; marked where fresh verification is missing.
 

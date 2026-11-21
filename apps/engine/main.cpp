@@ -5,6 +5,7 @@
 #include "process_diagnostics.h"
 #include "renderer.h"
 #include "scene.h"
+#include "black_horizon_showcase.h"
 #include <windowsx.h>
 
 #include <windows.h>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
@@ -67,7 +69,8 @@ void ResetInput(HWND hwnd) {
 
 void UpdateProjection() {
     if (!gRenderer) return;
-    constexpr float verticalFov = 1.0471975512f; // 60 degrees
+    const float verticalFov = black::EnvAnsi("BLACK_ENGINE_DEMO") == "horizon"
+        ? 0.872664626f : 1.0471975512f; // showcase 50°, stress scene 60°
     const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
     const float aspect = diagnostics.height
         ? static_cast<float>(diagnostics.width) / static_cast<float>(diagnostics.height) : 1.0f;
@@ -139,8 +142,9 @@ bool CreateSampleScene() {
             indices = {0,1,2,3,5,4, 0,3,4,0,4,1, 1,4,5,1,5,2, 2,5,3,2,3,0};
             break;
         }
-        const std::uint32_t base = static_cast<std::uint32_t>(cpuMesh->vertices.size());
         const auto color = palette[colorIndex % palette.size()];
+        std::vector<Vertex> shapeVertices;
+        shapeVertices.reserve(points.size());
         for (std::size_t i = 0; i < points.size(); ++i) {
             const float shade = 0.72f + 0.28f * static_cast<float>((i * 7 + colorIndex) % 5) / 4.0f;
             Vertex vertex{};
@@ -150,9 +154,41 @@ bool CreateSampleScene() {
             vertex.color[0] = (std::min)(1.0f, color[0] * shade);
             vertex.color[1] = (std::min)(1.0f, color[1] * shade);
             vertex.color[2] = (std::min)(1.0f, color[2] * shade);
-            cpuMesh->vertices.push_back(vertex);
+            shapeVertices.push_back(vertex);
         }
-        for (std::uint32_t index : indices) cpuMesh->indices.push_back(base + index);
+        if (black::EnvAnsi("BLACK_ENGINE_BLACK_HORIZON") == "1") {
+            // Separate vertices per triangle so hard-edged demo geometry has
+            // geometrically correct flat normals rather than rounded corners.
+            for (std::size_t j = 0; j + 2 < indices.size(); j += 3) {
+                const auto& a = shapeVertices[indices[j]];
+                const auto& b = shapeVertices[indices[j+1]];
+                const auto& c = shapeVertices[indices[j+2]];
+                const float ux=b.position[0]-a.position[0], uy=b.position[1]-a.position[1], uz=b.position[2]-a.position[2];
+                const float vx=c.position[0]-a.position[0], vy=c.position[1]-a.position[1], vz=c.position[2]-a.position[2];
+                float nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+                // The sample's source faces use mixed winding. Face the
+                // normal away from the primitive's center, not based on winding.
+                const float dx=(a.position[0]+b.position[0]+c.position[0])/3.0f-cx;
+                const float dy=(a.position[1]+b.position[1]+c.position[1])/3.0f-cy;
+                const float dz=(a.position[2]+b.position[2]+c.position[2])/3.0f-cz;
+                if (nx*dx+ny*dy+nz*dz<0.0f) { nx=-nx;ny=-ny;nz=-nz; }
+                const float len=std::sqrt(nx*nx+ny*ny+nz*nz);
+                const black::MeshNormal normal = len>1.0e-6f
+                    ? black::MeshNormal{nx/len,ny/len,nz/len}
+                    : black::MeshNormal{0.0f,0.0f,1.0f};
+                for (int corner=0;corner<3;++corner) {
+                    const auto idx=indices[j+corner];
+                    const auto next=static_cast<std::uint32_t>(cpuMesh->vertices.size());
+                    cpuMesh->vertices.push_back(shapeVertices[idx]);
+                    cpuMesh->normals.push_back(normal);
+                    cpuMesh->indices.push_back(next);
+                }
+            }
+        } else {
+            const auto base=static_cast<std::uint32_t>(cpuMesh->vertices.size());
+            cpuMesh->vertices.insert(cpuMesh->vertices.end(),shapeVertices.begin(),shapeVertices.end());
+            for (std::uint32_t index : indices) cpuMesh->indices.push_back(base+index);
+        }
     };
 
     // A deliberately mixed, spatially spread scene: 63 independently shaped
@@ -383,8 +419,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     RECT client{}; GetClientRect(hwnd, &client);
     if (!renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend)) return 2;
     UpdateProjection();
-    renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
-    if (!CreateSampleScene()) return 2;
+    const bool lightingShowcase = black::EnvAnsi("BLACK_ENGINE_DEMO") == "horizon";
+    if (lightingShowcase) {
+        if (black::EnvAnsi("BLACK_ENGINE_BLACK_HORIZON") != "1") {
+            MessageBoxW(hwnd, L"The Horizon showcase requires BLACK_ENGINE_BLACK_HORIZON=1.",
+                        L"Black-Horizon preview", MB_OK | MB_ICONERROR);
+            return 2;
+        }
+        gCamera.position={0.0f,1.36f,7.75f};
+        gCamera.pitch=-0.17f;
+        renderer.SetView(gCamera.View());
+        if (!black::showcase::Create(gScene,gMovableCube)) return 2;
+    } else {
+        renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
+        if (!CreateSampleScene()) return 2;
+    }
     if (gRenderer->Render(gScene)) {
         ++gFramesSinceSample;
         gRenderDirty = false;
@@ -438,23 +487,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
         if (!gMinimized && !gResizeFailed && now - lastDiagnostics >= std::chrono::seconds(1)) {
             const float sampleSeconds = std::chrono::duration<float>(now - lastDiagnostics).count();
+            const bool idleOnDemand = gFramesSinceSample == 0;
             gFramesPerSecond = sampleSeconds > 0.0f
                 ? static_cast<float>(gFramesSinceSample) / sampleSeconds : 0.0f;
             gFramesSinceSample = 0;
+            wchar_t renderRate[64]{};
+            if (idleOnDemand) wcscpy_s(renderRate, L"idle (on-demand)");
+            else swprintf_s(renderRate, L"%.0f fps (on-demand)", gFramesPerSecond);
             const black::ProcessDiagnostics process = black::QueryProcessDiagnostics();
             const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
             wchar_t title[300]{};
             if (process.gpuCountersAvailable) {
-                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %.0f fps | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls%ls",
+                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %ls | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls%ls",
                     diagnostics.backendName.c_str(),
-                    diagnostics.width, diagnostics.height, gFramesPerSecond,
+                    diagnostics.width, diagnostics.height, renderRate,
                     process.gpuUtilizationPercent, process.gpuDedicatedBytes / 1048576.0,
                     process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str(),
                     gInvertLookY ? L" | look: inverted-Y" : L"");
             } else {
-                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %.0f fps | GPU counters unavailable | RAM %.0f MiB (BE) | %ls%ls",
+                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %ls | GPU counters unavailable | RAM %.0f MiB (BE) | %ls%ls",
                     diagnostics.backendName.c_str(),
-                    diagnostics.width, diagnostics.height, gFramesPerSecond,
+                    diagnostics.width, diagnostics.height, renderRate,
                     process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str(),
                     gInvertLookY ? L" | look: inverted-Y" : L"");
             }

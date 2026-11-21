@@ -159,10 +159,11 @@ enum class BufferUsage : std::uint16_t {
     Vertex = 1 << 0,
     Index = 1 << 1,
     Uniform = 1 << 2,
-    Storage = 1 << 3,          // compute-writable; Tier 3+
+    Storage = 1 << 3,          // compute-writable UAV/storage; Tier 3+
     IndirectArgs = 1 << 4,     // Tier 4+
     CopySource = 1 << 5,
     CopyDestination = 1 << 6,
+    StorageReadOnly = 1 << 7,  // compute-readable SRV/storage, never shader-writable; Tier 3+
 };
 
 enum class MemoryResidency : std::uint8_t {
@@ -313,6 +314,52 @@ struct DrawIndexedIndirectArgs {
 };
 static_assert(sizeof(DrawIndexedIndirectArgs) == 20);
 
+// Horizon One H0.1C.2: backend-neutral, versioned graphics resource layout.
+// The layout is borrowed during CreatePipeline, then copied to native state.
+// Keep types for future texture, buffer, and compare-sampler consumers; native
+// H0.1C.2 first supports exactly one fragment sampled Texture2D binding.
+enum class GraphicsResourceKindV1 : std::uint8_t {
+    SampledTexture2D = 1,
+    SampledTextureCube = 2,
+    UniformBuffer = 3,
+    ReadOnlyStorageBuffer = 4,
+    ComparisonTexture2D = 5,
+};
+enum class GraphicsResourceStageV1 : std::uint8_t { Vertex = 1, Fragment = 2 };
+struct GraphicsResourceBindingV1 {
+    std::uint32_t binding = 0; // HLSL tN/sN, Vulkan set=0 binding=N
+    GraphicsResourceKindV1 kind = GraphicsResourceKindV1::SampledTexture2D;
+    GraphicsResourceStageV1 stage = GraphicsResourceStageV1::Fragment;
+};
+struct GraphicsResourceLayoutV1 {
+    std::uint32_t version = 1;
+    const GraphicsResourceBindingV1* bindings = nullptr;
+    std::uint32_t bindingCount = 0;
+};
+inline constexpr bool ValidateGraphicsResourceLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (layout.version != 1 || !layout.bindings ||
+        layout.bindingCount == 0 || layout.bindingCount > 16) return false;
+    for (std::uint32_t i = 0; i < layout.bindingCount; ++i) {
+        const auto& b = layout.bindings[i];
+        if (b.binding > 15 ||
+            (b.stage != GraphicsResourceStageV1::Vertex &&
+             b.stage != GraphicsResourceStageV1::Fragment)) return false;
+        switch (b.kind) {
+        case GraphicsResourceKindV1::SampledTexture2D:
+        case GraphicsResourceKindV1::SampledTextureCube:
+        case GraphicsResourceKindV1::UniformBuffer:
+        case GraphicsResourceKindV1::ReadOnlyStorageBuffer:
+        case GraphicsResourceKindV1::ComparisonTexture2D:
+            break;
+        default: return false;
+        }
+        for (std::uint32_t j = 0; j < i; ++j)
+            if (layout.bindings[j].binding == b.binding) return false;
+    }
+    return true;
+}
+
 // Pipelines are described, not assembled: one obvious way, few permutations
 // (afternoon pillar). v1 pipelines use the engine's fixed vertex layout
 // ({ float3 position, float3 color }) and a single 64-byte root-constant
@@ -326,6 +373,21 @@ struct PipelineDesc {
     TextureFormat depthFormat = TextureFormat::Unknown;
     bool depthTest = true;
     bool depthWrite = true;
+    // Opt-in BH-001B 64-byte fragment lighting parameters. Legacy pipelines unchanged.
+    bool directionalLightingV1 = false;
+    // BH-001C.3: separate float3 normal vertex stream (slot 2), opt-in only.
+    bool normalStreamV1 = false;
+    // Optional 48-byte vertex-stage inverse-transpose normal matrix.
+    bool normalMatrixV1 = false;
+    // BH-001C.5: opt-in 32-byte fragment material constants (GGX).
+    bool materialV1 = false;
+    // Horizon One H0.1: opt-in sampled RGBA8 color texture at t0/s0.
+    // Legacy graphics pipelines retain their original descriptor layout.
+    bool sampledColorTextureV1 = false;
+    // Mutually exclusive with the legacy sampledColorTextureV1 switch.
+    // CreatePipeline copies the declared binding number; input pointer need
+    // only remain alive until CreatePipeline returns.
+    const GraphicsResourceLayoutV1* graphicsResourceLayoutV1 = nullptr;
 };
 
 // ---------------------------------------------------------------------------

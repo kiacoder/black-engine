@@ -102,6 +102,60 @@ bool AppendClusteredMesh(const ClusteredMesh& source, ClusteredMesh& destination
     return true;
 }
 
+bool AppendDirectClusterAncestry(
+    const ClusteredMesh& source,
+    std::uint32_t sourceTriangleCount,
+    GpuLodHierarchy& destination) {
+    if (destination.clusterSourceTriangleOffsets.empty())
+        destination.clusterSourceTriangleOffsets.push_back(0u);
+    for (const auto& cluster : source.clusters) {
+        const std::uint64_t end =
+            static_cast<std::uint64_t>(cluster.sourceTriangleOffset) +
+            cluster.triangleCount;
+        if (end > source.sourceTriangleIds.size()) return false;
+        for (std::uint32_t i = 0; i < cluster.triangleCount; ++i) {
+            const auto triangle =
+                source.sourceTriangleIds[cluster.sourceTriangleOffset + i];
+            if (triangle >= sourceTriangleCount) return false;
+            destination.clusterSourceTriangleIds.push_back(triangle);
+        }
+        destination.clusterSourceTriangleOffsets.push_back(
+            static_cast<std::uint64_t>(
+                destination.clusterSourceTriangleIds.size()));
+    }
+    return true;
+}
+
+bool AppendMappedClusterAncestry(
+    const ClusteredMesh& source,
+    const std::vector<std::vector<std::uint32_t>>& parentTriangleSourceIds,
+    std::uint32_t sourceTriangleCount,
+    GpuLodHierarchy& destination) {
+    if (destination.clusterSourceTriangleOffsets.empty())
+        destination.clusterSourceTriangleOffsets.push_back(0u);
+    for (const auto& cluster : source.clusters) {
+        const std::uint64_t end =
+            static_cast<std::uint64_t>(cluster.sourceTriangleOffset) +
+            cluster.triangleCount;
+        if (end > source.sourceTriangleIds.size()) return false;
+        for (std::uint32_t i = 0; i < cluster.triangleCount; ++i) {
+            const auto parentTriangle =
+                source.sourceTriangleIds[cluster.sourceTriangleOffset + i];
+            if (parentTriangle >= parentTriangleSourceIds.size()) return false;
+            const auto& ancestry = parentTriangleSourceIds[parentTriangle];
+            if (ancestry.empty()) return false;
+            for (const auto triangle : ancestry) {
+                if (triangle >= sourceTriangleCount) return false;
+                destination.clusterSourceTriangleIds.push_back(triangle);
+            }
+        }
+        destination.clusterSourceTriangleOffsets.push_back(
+            static_cast<std::uint64_t>(
+                destination.clusterSourceTriangleIds.size()));
+    }
+    return true;
+}
+
 void IncludeBounds(const ClusterBounds& source, double& minX, double& minY, double& minZ,
                    double& maxX, double& maxY, double& maxZ) noexcept {
     minX = (std::min)(minX, static_cast<double>(source.min[0]));
@@ -128,12 +182,18 @@ GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
     }
 
     GpuLodHierarchy candidate;
+    candidate.sourceTriangleCount = source.baseTriangleCount;
     std::vector<std::uint32_t> baseClusterIds;
     if (!AppendClusteredMesh(source.baseGeometry, candidate.geometry, baseClusterIds)) {
         result.error = GpuLodHierarchyError::invalidClusterGeometry;
         return result;
     }
     candidate.baseClusterCount = static_cast<std::uint32_t>(baseClusterIds.size());
+    if (!AppendDirectClusterAncestry(
+            source.baseGeometry, source.baseTriangleCount, candidate)) {
+        result.error = GpuLodHierarchyError::invalidGroupCoverage;
+        return result;
+    }
     if (source.baseGeometry.sourceTriangleIds.size() != source.baseTriangleCount) {
         result.error = GpuLodHierarchyError::invalidGroupCoverage;
         return result;
@@ -178,6 +238,15 @@ GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
             std::vector<std::uint32_t> mappedClusters;
             if (!AppendClusteredMesh(representation.parentGeometry, candidate.geometry, mappedClusters)) {
                 result.error = GpuLodHierarchyError::invalidClusterGeometry;
+                result.offendingLevel = static_cast<std::uint32_t>(level + 1);
+                result.offendingGroup = group;
+                return result;
+            }
+            if (!AppendMappedClusterAncestry(
+                    representation.parentGeometry,
+                    representation.parentTriangleSourceIds,
+                    source.baseTriangleCount, candidate)) {
+                result.error = GpuLodHierarchyError::invalidGroupCoverage;
                 result.offendingLevel = static_cast<std::uint32_t>(level + 1);
                 result.offendingGroup = group;
                 return result;
@@ -385,7 +454,42 @@ bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy) {
     if (hierarchy.baseClusterCount == 0 ||
         hierarchy.baseClusterCount > hierarchy.geometry.clusters.size() ||
         hierarchy.nodes.empty() || hierarchy.rootNodes.empty() ||
+        hierarchy.sourceTriangleCount == 0u ||
+        hierarchy.clusterSourceTriangleOffsets.size() !=
+            hierarchy.geometry.clusters.size() + 1u ||
+        hierarchy.clusterSourceTriangleOffsets.empty() ||
+        hierarchy.clusterSourceTriangleOffsets.front() != 0u ||
+        hierarchy.clusterSourceTriangleOffsets.back() !=
+            hierarchy.clusterSourceTriangleIds.size() ||
         !ValidClusteredMesh(hierarchy.geometry)) return false;
+
+    std::vector<std::uint8_t> baseAncestryCoverage(
+        hierarchy.sourceTriangleCount, 0u);
+    for (std::size_t cluster = 0;
+         cluster < hierarchy.geometry.clusters.size(); ++cluster) {
+        const auto first = hierarchy.clusterSourceTriangleOffsets[cluster];
+        const auto last = hierarchy.clusterSourceTriangleOffsets[cluster + 1u];
+        if (first > last ||
+            last > hierarchy.clusterSourceTriangleIds.size() ||
+            first == last)
+            return false;
+        for (std::uint64_t i = first; i < last; ++i) {
+            const auto triangle =
+                hierarchy.clusterSourceTriangleIds[static_cast<std::size_t>(i)];
+            if (triangle >= hierarchy.sourceTriangleCount) return false;
+            if (cluster < hierarchy.baseClusterCount) {
+                if (baseAncestryCoverage[triangle] != 0u) return false;
+                baseAncestryCoverage[triangle] = 1u;
+            }
+        }
+        if (cluster < hierarchy.baseClusterCount &&
+            last - first != hierarchy.geometry.clusters[cluster].triangleCount)
+            return false;
+    }
+    if (std::find(baseAncestryCoverage.begin(),
+                  baseAncestryCoverage.end(), 0u) !=
+        baseAncestryCoverage.end())
+        return false;
 
     const auto contains = [](const ClusterBounds& outer, const ClusterBounds& inner) noexcept {
         constexpr double epsilon = 1.0e-4;

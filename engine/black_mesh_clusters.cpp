@@ -17,6 +17,20 @@ struct TriangleKey {
     std::uint32_t morton = 0;
 };
 
+struct ResidualSeedKey {
+    std::uint32_t degree = 0;
+    std::uint32_t spatialRank = 0;
+    std::uint32_t triangle = 0;
+};
+
+struct ResidualSeedGreater {
+    bool operator()(const ResidualSeedKey& a,const ResidualSeedKey& b) const noexcept {
+        if (a.degree != b.degree) return a.degree > b.degree;
+        if (a.spatialRank != b.spatialRank) return a.spatialRank > b.spatialRank;
+        return a.triangle > b.triangle;
+    }
+};
+
 std::uint32_t Expand10(std::uint32_t v) noexcept {
     v &= 0x3ffu;
     v = (v | (v << 16)) & 0x030000FFu;
@@ -313,9 +327,42 @@ ClusterBuildResult BuildConnectedClusters(
     std::vector<std::vector<std::uint32_t>> groups;
     std::vector<bool> assigned(triangleCount, false);
     std::vector<std::uint32_t> queuedGeneration(triangleCount, UINT32_MAX);
-    for (const auto& seedKey : seedOrder) {
-        const auto seed = seedKey.triangle;
-        if (assigned[seed]) continue;
+    std::vector<std::uint32_t> groupGeneration(triangleCount, UINT32_MAX);
+
+    // Choose each new group seed from the boundary of the *current residual
+    // graph* rather than blindly taking the next Morton seed. Interior seeds
+    // can punch holes through thin strips or grids, fragmenting the unassigned
+    // remainder into tiny islands that no tail balancer can repair later.
+    // A lazy min-heap keeps this O(E log V): lowest residual degree wins, then
+    // the original Morton rank and triangle id provide deterministic spatial
+    // tie-breaking.
+    std::vector<std::uint32_t> residualDegree(triangleCount);
+    std::priority_queue<
+        ResidualSeedKey,std::vector<ResidualSeedKey>,ResidualSeedGreater>
+        residualSeeds;
+    for (std::uint32_t triangle = 0; triangle < triangleCount; ++triangle) {
+        residualDegree[triangle] =
+            static_cast<std::uint32_t>(adjacency[triangle].size());
+        residualSeeds.push({
+            residualDegree[triangle],spatialRank[triangle],triangle});
+    }
+
+    std::uint32_t assignedCount = 0;
+    while (assignedCount < triangleCount) {
+        while (!residualSeeds.empty()) {
+            const auto& top = residualSeeds.top();
+            if (assigned[top.triangle] ||
+                top.degree != residualDegree[top.triangle]) {
+                residualSeeds.pop();
+                continue;
+            }
+            break;
+        }
+        if (residualSeeds.empty())
+            return {ClusterBuildError::invalidOptions, 0};
+
+        const auto seed = residualSeeds.top().triangle;
+        residualSeeds.pop();
         const auto generation = static_cast<std::uint32_t>(groups.size());
         const auto component = componentId[seed];
         const auto remaining = componentRemaining[component];
@@ -334,26 +381,250 @@ ClusterBuildResult BuildConnectedClusters(
                       clustersNeeded
                 : options.maxTrianglesPerCluster);
 
-        std::queue<std::uint32_t> pending;
+        std::vector<std::uint32_t> pending;
         std::vector<std::uint32_t> group;
-        pending.push(seed);
+        pending.push_back(seed);
         queuedGeneration[seed] = generation;
+        const auto seedRank = spatialRank[seed];
         while (!pending.empty() && group.size() < targetTriangles) {
-            const auto triangle = pending.front();
-            pending.pop();
+            // The cap is at most 126 triangles, so dynamically rescoring the
+            // connected frontier is bounded. Prefer candidates that already
+            // share the most edges with this group (compactness), then peel
+            // from the residual boundary, then stay close to the seed's
+            // Morton rank. This avoids FIFO wedges that can cut a 2D surface
+            // into tiny residual islands.
+            std::size_t bestPosition = pending.size();
+            std::uint32_t bestShared = 0;
+            std::uint32_t bestDegree = UINT32_MAX;
+            std::uint32_t bestRankDistance = UINT32_MAX;
+            std::uint32_t bestRank = UINT32_MAX;
+            std::uint32_t bestTriangle = UINT32_MAX;
+            for (std::size_t i = 0; i < pending.size(); ++i) {
+                const auto candidate = pending[i];
+                if (assigned[candidate]) continue;
+                std::uint32_t shared = 0;
+                for (const auto neighbor : adjacency[candidate])
+                    if (groupGeneration[neighbor] == generation) ++shared;
+                const auto rank = spatialRank[candidate];
+                const auto rankDistance =
+                    rank > seedRank ? rank - seedRank : seedRank - rank;
+                if (bestPosition == pending.size() ||
+                    shared > bestShared ||
+                    (shared == bestShared &&
+                     (residualDegree[candidate] < bestDegree ||
+                      (residualDegree[candidate] == bestDegree &&
+                       (rankDistance < bestRankDistance ||
+                        (rankDistance == bestRankDistance &&
+                         (rank < bestRank ||
+                          (rank == bestRank && candidate < bestTriangle)))))))) {
+                    bestPosition = i;
+                    bestShared = shared;
+                    bestDegree = residualDegree[candidate];
+                    bestRankDistance = rankDistance;
+                    bestRank = rank;
+                    bestTriangle = candidate;
+                }
+            }
+            if (bestPosition == pending.size()) break;
+            const auto triangle = pending[bestPosition];
+            pending[bestPosition] = pending.back();
+            pending.pop_back();
             if (assigned[triangle]) continue;
+
             assigned[triangle] = true;
+            groupGeneration[triangle] = generation;
+            ++assignedCount;
             group.push_back(triangle);
+
+            // Removing this triangle exposes more of the residual boundary.
+            // Publish updated lazy-heap keys for each still-unassigned
+            // neighbor before queueing it for connected growth.
             for (const auto neighbor : adjacency[triangle]) {
-                if (!assigned[neighbor] && queuedGeneration[neighbor] != generation) {
-                    queuedGeneration[neighbor] = generation;
-                    pending.push(neighbor);
+                if (!assigned[neighbor]) {
+                    if (residualDegree[neighbor] > 0) --residualDegree[neighbor];
+                    residualSeeds.push({
+                        residualDegree[neighbor],spatialRank[neighbor],neighbor});
+                    if (queuedGeneration[neighbor] != generation) {
+                        queuedGeneration[neighbor] = generation;
+                        pending.push_back(neighbor);
+                    }
                 }
             }
         }
         componentRemaining[component] -= static_cast<std::uint32_t>(group.size());
         std::sort(group.begin(), group.end());
         groups.push_back(std::move(group));
+    }
+
+    // Residual-boundary growth avoids most fragmentation, but a complex 2D
+    // surface can still leave a tiny connected island between already-sealed
+    // groups. First absorb a small group into an adjacent group when the union
+    // fits the cap. Otherwise rebalance across that shared boundary by moving
+    // donor triangles one at a time, only when both groups remain connected.
+    if (groups.size() > 1) {
+        std::vector<std::uint32_t> triangleGroup(triangleCount, UINT32_MAX);
+        for (std::uint32_t groupIndex = 0; groupIndex < groups.size(); ++groupIndex)
+            for (const auto triangle : groups[groupIndex])
+                triangleGroup[triangle] = groupIndex;
+
+        const auto groupConnectedWithout =
+            [&](std::uint32_t groupIndex,std::uint32_t removed) {
+                const auto& group = groups[groupIndex];
+                if (group.size() <= 2) return true;
+                std::uint32_t start = UINT32_MAX;
+                for (const auto triangle : group)
+                    if (triangle != removed) { start = triangle; break; }
+                if (start == UINT32_MAX) return true;
+
+                std::vector<std::uint32_t> pending{start};
+                std::vector<std::uint32_t> visited;
+                visited.reserve(group.size());
+                while (!pending.empty()) {
+                    const auto triangle = pending.back();
+                    pending.pop_back();
+                    if (triangle == removed ||
+                        std::find(visited.begin(),visited.end(),triangle) !=
+                            visited.end())
+                        continue;
+                    visited.push_back(triangle);
+                    for (const auto neighbor : adjacency[triangle]) {
+                        if (neighbor == removed ||
+                            triangleGroup[neighbor] != groupIndex)
+                            continue;
+                        if (std::find(visited.begin(),visited.end(),neighbor) ==
+                                visited.end() &&
+                            std::find(pending.begin(),pending.end(),neighbor) ==
+                                pending.end())
+                            pending.push_back(neighbor);
+                    }
+                }
+                return visited.size() + 1 == group.size();
+            };
+
+        const auto minimumUsefulFill =
+            (options.maxTrianglesPerCluster + 1u) / 2u;
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (std::uint32_t groupIndex = 0; groupIndex < groups.size();
+                 ++groupIndex) {
+                auto& sourceGroup = groups[groupIndex];
+                if (sourceGroup.empty() ||
+                    sourceGroup.size() >= minimumUsefulFill)
+                    continue;
+
+                std::map<std::uint32_t,std::uint32_t> sharedEdges;
+                for (const auto triangle : sourceGroup)
+                    for (const auto neighbor : adjacency[triangle]) {
+                        const auto neighborGroup = triangleGroup[neighbor];
+                        if (neighborGroup == UINT32_MAX ||
+                            neighborGroup == groupIndex ||
+                            groups[neighborGroup].empty())
+                            continue;
+                        ++sharedEdges[neighborGroup];
+                    }
+                if (sharedEdges.empty()) continue;
+
+                std::uint32_t targetGroup = UINT32_MAX;
+                std::uint32_t targetSharedEdges = 0;
+                std::size_t targetSize = 0;
+                for (const auto& [candidateGroup,shared] : sharedEdges) {
+                    const auto candidateSize = groups[candidateGroup].size();
+                    if (targetGroup == UINT32_MAX ||
+                        shared > targetSharedEdges ||
+                        (shared == targetSharedEdges &&
+                         (candidateSize > targetSize ||
+                          (candidateSize == targetSize &&
+                           candidateGroup < targetGroup)))) {
+                        targetGroup = candidateGroup;
+                        targetSharedEdges = shared;
+                        targetSize = candidateSize;
+                    }
+                }
+                if (targetGroup == UINT32_MAX) continue;
+
+                auto& target = groups[targetGroup];
+                if (sourceGroup.size() + target.size() <=
+                    options.maxTrianglesPerCluster) {
+                    target.insert(
+                        target.end(),sourceGroup.begin(),sourceGroup.end());
+                    std::sort(target.begin(),target.end());
+                    for (const auto triangle : sourceGroup)
+                        triangleGroup[triangle] = targetGroup;
+                    sourceGroup.clear();
+                    changed = true;
+                    break;
+                }
+
+                bool transferredAny = false;
+                while (sourceGroup.size() < minimumUsefulFill) {
+                    std::uint32_t donorGroup = UINT32_MAX;
+                    std::uint32_t transfer = UINT32_MAX;
+                    std::uint32_t transferSharedEdges = 0;
+                    std::size_t donorSize = 0;
+                    std::uint32_t transferRank = UINT32_MAX;
+
+                    // Re-evaluate every adjacent donor after each move. The
+                    // small group can therefore grow around articulation
+                    // points instead of depending on one full neighbor.
+                    for (const auto sourceTriangle : sourceGroup)
+                        for (const auto neighbor : adjacency[sourceTriangle]) {
+                            const auto candidateGroup = triangleGroup[neighbor];
+                            if (candidateGroup == UINT32_MAX ||
+                                candidateGroup == groupIndex ||
+                                groups[candidateGroup].size() <=
+                                    minimumUsefulFill)
+                                continue;
+
+                            std::uint32_t sharedWithSource = 0;
+                            for (const auto candidateNeighbor :
+                                 adjacency[neighbor])
+                                if (triangleGroup[candidateNeighbor] ==
+                                    groupIndex)
+                                    ++sharedWithSource;
+                            if (sharedWithSource == 0 ||
+                                !groupConnectedWithout(candidateGroup,neighbor))
+                                continue;
+
+                            const auto candidateSize =
+                                groups[candidateGroup].size();
+                            const auto rank = spatialRank[neighbor];
+                            if (transfer == UINT32_MAX ||
+                                sharedWithSource > transferSharedEdges ||
+                                (sharedWithSource == transferSharedEdges &&
+                                 (candidateSize > donorSize ||
+                                  (candidateSize == donorSize &&
+                                   (rank < transferRank ||
+                                    (rank == transferRank &&
+                                     (candidateGroup < donorGroup ||
+                                      (candidateGroup == donorGroup &&
+                                       neighbor < transfer)))))))) {
+                                donorGroup = candidateGroup;
+                                transfer = neighbor;
+                                transferSharedEdges = sharedWithSource;
+                                donorSize = candidateSize;
+                                transferRank = rank;
+                            }
+                        }
+
+                    if (transfer == UINT32_MAX) break;
+                    auto& donor = groups[donorGroup];
+                    donor.erase(std::find(donor.begin(),donor.end(),transfer));
+                    sourceGroup.push_back(transfer);
+                    triangleGroup[transfer] = groupIndex;
+                    transferredAny = true;
+                }
+                if (transferredAny) {
+                    std::sort(sourceGroup.begin(),sourceGroup.end());
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        groups.erase(
+            std::remove_if(groups.begin(),groups.end(),
+                           [](const auto& group){ return group.empty(); }),
+            groups.end());
     }
 
     ClusteredMesh candidate;

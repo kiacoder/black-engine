@@ -1,5 +1,7 @@
 # BLACK-MESH — PRODUCT VISION & COMPLETION CONTRACT
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 > **Black-Mesh (BM) is Black Engine's Nanite-equivalent virtualized geometry system.** It is a crown subsystem and a defining technology of the engine—not a GPU-culling experiment, optional research branch, or collection of disconnected demos.
 >
 > The ambition is a complete, original, production-grade virtualized geometry pipeline that can match the class of capability represented by Unreal Engine 5 Nanite, then pursue advantages of our own. Nanite is a technical reference point, not a source-code template or a ceiling. Black-Mesh must be independently designed and implemented under Article Zero.

@@ -1,5 +1,7 @@
 # Black Engine Research 14 — Lumen SIGGRAPH 2022 Deck: Full Read Notes
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 **Source:** `research/pdfs/lumen-siggraph2022-wright.pdf` (199 pages, Wright/Narkowicz/Kelly — delivered by Director, extracted in full). Upgrades brief 12 from "partially verified" to verified. Evidence: direct quotes from the deck.
 
 ---

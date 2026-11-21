@@ -1,93 +1,79 @@
 # Black Engine
 
+**2026-11-21 live checkpoint:** Black-Mesh v1 static virtual geometry is accepted for its defined scope (not Nanite parity). Black-Horizon v1/Horizon One is an active lighting project; graphics resource infrastructure H0.1A, H0.1B, H0.1C.1 and H0.1C.2 are GPU-verified on D3D12/Vulkan. Current enabled regression baseline: **57/57 Debug and 57/57 Release passed**, one registered Vulkan iGPU test disabled. Atmosphere, HDR, IBL, shadows and multi-resource lighting descriptors are **not yet implemented**. For scope, progress and sources see [current status](docs/CURRENT_STATUS.md), [Horizon One charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md) and [2026 checkpoint](docs/REPOSITORY_CHECKPOINT_2026-11-21.md).
+
 Black Engine is an independent C++23 real-time rendering and engine project focused on first-party systems, explicit backend contracts, and measurable performance. Its current crown subsystem is **Black-Mesh**, a GPU-driven virtualized-geometry system for dense static meshes.
 
-> **Private development snapshot.** This repository is being prepared for a future public release, but the project is not public or production-complete yet. No open-source license has been selected. All public performance and competitor claims remain evidence-gated.
+> **Private development snapshot.** This repository is not public or production-released. No open-source license has been selected. Public performance and competitor claims remain evidence-gated.
 
-## Black-Mesh
+## Current lighting work — Black-Horizon v1
 
-Black-Mesh is being built as a complete static-mesh virtualized-geometry pipeline rather than a single clustering or culling feature. The current implementation includes:
+**Horizon One** is the planned coherent outdoor/indoor lighting stack. Verified infrastructure through **H0.1C.2** includes GPU-tested D3D12/Vulkan RGBA8 sampled textures, fence-safe descriptor snapshots, D3D12 paged descriptor allocation, and versioned logical texture bindings (including GPU-tested slot 3). Its sun, atmosphere, skylight, reflections, HDR, shadows and bounded GI are **not yet implemented as a complete production renderer**. Next engineering gate: **H0.1C.3 multi-resource texture/light-buffer binding**. See [scope charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md), [roadmap](docs/BLACK_HORIZON_V1_ROADMAP.md), [research](research/21-black-horizon-v1-lighting-foundations.md) and [private checkpoint](docs/REPOSITORY_CHECKPOINT_2026-11-21.md).
 
-- deterministic lossless source clustering and connected topology-aware clustering;
-- QEM parent representations with conservative geometric-error estimation;
-- recursive spatial LOD with source ancestry;
-- curved/non-planar mixed-LOD seam repair, reversed-winding robustness, near-coincident canonicalization, simple hole-loop stitching, and transactional rejection of ambiguous/non-manifold seam cases;
-- optional normals, tangents, UV0 and per-triangle material IDs through clustering, simplification and seam stitching;
-- persistent multi-resolution GPU LOD atlases;
-- D3D12/Vulkan GPU hierarchy traversal, compacted-frontier selection, GPU culling and count-buffer indirect drawing;
-- multi-view conservative projected-error refinement;
-- fail-closed malformed-record/capacity handling and deterministic post-submit failure-recovery tests;
-- same-mesh immutable GPU and CPU atlas sharing across entities;
-- CPU oracle/readback validation and adversarial hardware tests.
+## Black-Mesh 1.0 status
 
-The current engineering estimate is **~58% complete / ~42% remaining**. Major remaining gates include production-scale memory/residency behavior, complex topology coverage, HZB occlusion, visibility/material resolve, a versioned asset/import pipeline, asynchronous page streaming/eviction, 10M+ triangle acceptance scenes, and fair equivalent-quality comparisons against Unreal Nanite.
+The defined **Black-Mesh 1.0 static virtual-geometry milestone is complete**. “100%” here means the scoped milestone below is implemented and accepted; it does **not** mean every future Black-Mesh feature, all of Black Engine, or Nanite parity/superiority is complete.
 
-**No claim of Nanite parity or superiority is currently made.**
+Implemented and acceptance-tested:
 
-## Static-mesh scope
+- deterministic clustering, conservative bounds, QEM parents, geometric error, ancestry and recursive spatial LOD;
+- robust mixed-LOD seam handling with transactional rejection of malformed/non-manifold cases;
+- normal, tangent, UV0, four-influence skinning and per-triangle material sidecars through preprocessing and BSX;
+- first-party Wavefront OBJ ingestion: v, vt, vn, f, usemtl, polygon fan triangulation and positive/negative indices;
+- BSX v2 preprocessed hierarchy, page topology and independently addressable page payloads;
+- asynchronous random-access reads, CPU residency, pinned fallback, prefetch and deterministic LRU;
+- D3D12/Vulkan DeviceLocal page upload, fence-gated readiness and exact GPU byte budgets;
+- rich streamed-page GPU sidecars for normals, tangents, UV0, joint indices/weights and material IDs;
+- GPU cluster feedback, page-request compaction and renderer-owned same-device streaming;
+- streamed page-grouped indirect drawing with exact pinned fallback and retirement of monolithic atlas raster geometry;
+- conservative previous-frame HZB occlusion with fail-open temporal/camera/resize invalidation;
+- D3D12/Vulkan hardware verification and direct-RHI pixel verification.
 
-Black-Mesh 1.0 is currently scoped around **static meshes**. Foliage/trees, alpha-tested thin geometry, wind/deformation behavior and related vegetation-specific policies are intentionally deferred to a later phase.
+## Accepted scale gate
+
+The final shared-static acceptance scene uses one **32,768-triangle** preprocessed asset instantiated **320 times**, for **10,485,760 effective source triangles**. This is **not 10M unique triangles** and is **not a Nanite comparison**.
+
+| Backend | Streamed entities | Page batches | Atlas fallbacks | Streaming failures | GPU p50 | GPU p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| D3D12 | 320 | 6,142 | 0 | 0 | 1.682 ms | 1.731 ms |
+| Vulkan | 320 | 6,142 | 0 | 0 | 1.653 ms | 2.307 ms |
+
+These figures apply only to the accepted THINKCOCO workload/hardware.
+
+## Scope boundary
+
+Black-Mesh 1.0 is scoped around **static virtualized geometry**. The page format and GPU residency contract carry skinning/deformation inputs, but skeletal deformation execution, vegetation/wind policy, alpha-tested foliage, displacement-specific policy and a full production shading/material system are outside this 1.0 finish line.
+
+OBJ establishes a real external static-asset path with normals, UVs and material IDs. OBJ does not standardize skinning or tangent data; those streams remain supported through MeshData/BSX for asset producers and future importers.
 
 ## Renderer and backends
 
-Native backend implementations exist for Direct3D 12, Direct3D 11, Direct3D 9, Vulkan and OpenGL. Browser/WASM paths exist for WebGL 2, WebGL 1 and WebGPU. The complete compute/storage/dispatch/indirect Black-Mesh path is currently hardware-verified on **D3D12 and Vulkan**.
+Native backends exist for Direct3D 12, Direct3D 11, Direct3D 9, Vulkan and OpenGL. Browser/WASM paths exist for WebGL 2, WebGL 1 and WebGPU. The complete compute/storage/dispatch/indirect Black-Mesh path is hardware-verified on **D3D12 and Vulkan**.
 
-The RHI and Frame Graph are explicit contracts with honest capability boundaries. Unsupported operations on older backends are rejected rather than silently emulated as equivalent functionality.
+D3D12 HZB keeps a pyramid-sized readback-heap compatibility residency reserve on the no-readback path. It performs no hidden per-frame readback; DRED/GPU validation isolated a driver-sensitive copied-depth SRV failure that the reserve stabilizes. Vulkan does not require it.
 
-## Build on Windows
+## Verification
 
-Prerequisites: Visual Studio C++ build tools, Windows SDK and CMake.
+Latest accepted exact-state verification registers **51 tests: 50 enabled passing in Debug and 50 enabled passing in Release, with 1 disabled Intel Vulkan-iGPU test**. Disabled is not pass.
 
-```powershell
-cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Debug --parallel 1
-ctest --test-dir build -C Debug --output-on-failure -j 1
-```
+Final logs:
+- build/bm91-clean-final-debug-build.log
+- build/bm91-clean-final-debug-ctest.log
+- build/bm91-clean-final-release-build.log
+- build/bm91-clean-final-release-ctest.log
+- build/bm91-clean-final-10m-d3d12.log
+- build/bm91-clean-final-10m-vulkan.log
 
-Release:
+## Claims boundary
 
-```powershell
-cmake --build build --config Release --parallel 1
-ctest --test-dir build -C Release --output-on-failure -j 1
-```
-
-The latest accepted verification registers **42 tests: 41 enabled passing, 1 disabled Intel Vulkan-iGPU test**. The disabled test is not counted as a pass. D3D12/Vulkan Black-Mesh atlas tests also run directly as part of milestone acceptance.
-
-## Demo
-
-Run the native windowed demo:
-
-```powershell
-cd build
-$env:BLACK_ENGINE_BACKEND="d3d12"   # or vulkan
-.\Debug\black_engine.exe
-```
-
-The current demo is an engine foundation scene, not yet a dedicated Black-Mesh visual inspector. A future Black-Mesh viewer is planned for cluster/LOD visualization, live triangle counts, stress scenes and side-by-side quality inspection.
+**No claim of Nanite parity or superiority is currently made.** A fair comparison requires equivalent imported assets, camera paths, output quality, hardware, memory accounting and reproducible side-by-side measurements.
 
 ## Documentation
 
-Start with:
+- docs/CURRENT_STATUS.md — current accepted state
+- docs/KNOWN_FAILURES.md — caveats and intentionally unverified areas
+- docs/NEXT.md — post-1.0 work
+- docs/MASTER_PLAN.md — broader plan
+- research/BLACK_MESH_FINDINGS.md — research notes
 
-- [Documentation map](docs/README.md)
-- [Current Black-Mesh status](docs/CURRENT_STATUS.md)
-- [Active next checkpoint](docs/NEXT.md)
-- [Known gaps and risks](docs/KNOWN_FAILURES.md)
-- [Master plan](docs/MASTER_PLAN.md)
-- [Active engineering backlog](docs/BACKEND_OPEN_TASKS.md)
-- [Black-Mesh findings](research/BLACK_MESH_FINDINGS.md)
-- [Future publishing checklist](docs/PUBLISHING.md)
-
-Historical handoffs and superseded snapshots are retained under `docs/archive/` for provenance, not as current truth.
-
-## Engineering rules
-
-Black Engine follows an **Article Zero** rule: no third-party runtime code or middleware ships as part of the engine runtime. Research may study public techniques, but implementations are independently engineered and validated.
-
-Benchmark claims must identify workload, build, hardware, methodology and limitations. A passing synthetic fixture is not treated as proof of production readiness.
-
-## Project status
-
-Black Engine and Black-Mesh are under active private development. The repository is being prepared so that, when a public launch is approved later, the codebase already has accurate documentation, reproducible evidence, contribution/security guidance and a Pages-ready landing page.
-
-Black Engine is part of the Black Series: **BE** = Black Engine · **BS** = Blackstream · **BK** = Blackout Kit.
+Black Engine and Black-Mesh remain under active private development. Public visibility, publishing and release decisions require separate explicit approval.

@@ -237,6 +237,10 @@ public:
 
     PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
+        // H0.1C.2 native-only for now: never silently accept an unbound
+        // versioned graphics resource layout on a reduced backend.
+        if (desc.graphicsResourceLayoutV1)
+            return FailHandle("CreatePipeline: graphics resource layout V1 unsupported on this backend");
         const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
         if (!vertex || !pixel) return FailHandle("CreatePipeline: invalid shader handles");

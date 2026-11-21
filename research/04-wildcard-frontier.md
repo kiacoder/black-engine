@@ -1,5 +1,7 @@
 # Black Engine Research 04 — Wild-Card Frontier: Post-Triangle and Post-Pipeline Rendering
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 **Research date:** 2026-11-07  
 **Mission:** Identify experimentally grounded openings for an original renderer targeting GTX 1650-class, 4 GB VRAM hardware first. Research only; no implementation.  
 **Evidence:** Primary papers, vendor documentation, engine documentation, and independent benchmarks. A result is a claim made by the linked source, not a test performed for this report. “Unverified” means the underlying number, context, or applicable hardware could not be checked. Source dates, APIs, driver support and deployment status can change.

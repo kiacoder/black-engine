@@ -129,6 +129,10 @@ int main() {
                     shaderDir / "black_mesh_lod_select_vulkan.hlsl");
     ok &= CheckPair("LOD GLSL", black::shaders::kLodSelectGlsl,
                     shaderDir / "black_mesh_lod_select.comp");
+    ok &= CheckPair("page-request HLSL", black::shaders::kPageRequestsHlsl,
+                    shaderDir / "black_mesh_page_requests.hlsl");
+    ok &= CheckPair("page-request GLSL", black::shaders::kPageRequestsGlsl,
+                    shaderDir / "black_mesh_page_requests.comp");
 
     const auto generatedDir = shaderDir / "generated";
     const std::string flatCullGlsl = ReadText(shaderDir / "black_mesh_cull.comp");
@@ -144,6 +148,9 @@ int main() {
     ok &= CheckGeneratedProvenance(
         "LOD GLSL", black::shaders::kLodSelectGlsl,
         generatedDir / "black_mesh_lod_select_comp.h");
+    ok &= CheckGeneratedProvenance(
+        "page-request GLSL", black::shaders::kPageRequestsGlsl,
+        generatedDir / "black_mesh_page_requests_comp.h");
     ok &= CheckGeneratedProvenance(
         "hierarchy Vulkan HLSL", black::shaders::kHierarchyCullVulkanHlsl,
         generatedDir / "black_mesh_hierarchy_cull_vulkan_hlsl_spv.h");

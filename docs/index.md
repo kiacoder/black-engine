@@ -6,6 +6,8 @@ description: "Black Engine is a C++23 real-time rendering project building Black
 
 # Black Engine
 
+**2026-11-21 status:** Black-Mesh v1 static virtualized-geometry scope is accepted. Black-Horizon v1 is an active lighting project, currently through H0.1C.2 native D3D12/Vulkan binding infrastructure; sky/IBL/shadows/GI are still roadmap work. This is a private development snapshot, not a public release. See [project checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) and [Horizon One scope](BLACK_HORIZON_V1_SCOPE_CHARTER.md).
+
 **Black Engine** is an independent C++23 real-time rendering project. Its current flagship subsystem, **Black-Mesh**, is a GPU-driven virtualized-geometry pipeline for dense static meshes.
 
 > This landing page is prepared for a future public launch. The repository and Pages site should remain private/disabled until publication is explicitly approved.
@@ -16,11 +18,15 @@ Black-Mesh currently combines deterministic clustering, QEM-based hierarchical r
 
 The modern path is hardware-tested on **Direct3D 12** and **Vulkan**. Current work also includes multi-view refinement, material-aware simplification boundaries, optional normal/tangent/UV/material sidecars and shared immutable atlas payloads.
 
-**Engineering estimate:** ~58% complete / ~42% remaining.
+**Current verified state:** Black-Mesh v1 **100% of the defined static virtual-geometry acceptance scope**; this does not imply Nanite superiority, editor completeness, or the completion of future CPU-GPU optimization work. Earlier ~70% estimates are historical checkpoints.
 
 ## What still has to ship
 
-Production completion still requires larger topology/asset coverage, HZB occlusion, visibility/material resolve, a versioned asset/import format, virtual page residency and asynchronous streaming/eviction, production memory budgets, 10M+ triangle acceptance scenes and reproducible equivalent-quality competitor comparisons.
+Production completion still requires larger topology/asset coverage, HZB occlusion, visibility/material resolve,
+deterministic external import/preprocess tooling,
+asynchronous page I/O/decompression/upload/prefetch/GPU-residency/eviction, production memory budgets, 10M+ triangle acceptance scenes and
+reproducible equivalent-quality competitor comparisons. Deterministic whole-cluster page layout, bounded CPU page residency, validated BSX v2 page-topology persistence and
+independently addressable page geometry payloads with exact file ranges are already implemented.
 
 No Nanite parity or superiority claim is currently made.
 
@@ -33,3 +39,7 @@ Black-Mesh 1.0 targets **static meshes**. Foliage and tree-specific rendering/LO
 C++23 · virtualized geometry · GPU-driven rendering · level of detail · mesh simplification · D3D12 · Vulkan · indirect rendering · real-time rendering
 
 For engineering details, see [Current status](CURRENT_STATUS.md), [Known gaps](KNOWN_FAILURES.md), [Active checkpoint](NEXT.md) and the repository [README](../README.md).
+
+### 70% raw page-buffer decode checkpoint
+
+Black-Mesh page decoding is now independent of mapped-file lifetime. `DecodeBlackMeshPagePayload(std::span<const std::uint8_t>, ...)` validates and reconstructs one logical page from caller-owned bytes using alignment-independent copies, while `LoadBlackMeshPagePayload` is only the mapped-BSX adapter. Tests prove exact page-range copying, mapped/raw equivalence, successful decode after the file mapping closes, and transactional rejection of truncated or corrupted raw buffers. Actual random-access file reads, asynchronous scheduling, residency integration, GPU staging/upload, prefetch and production eviction remain open.

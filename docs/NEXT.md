@@ -1,36 +1,58 @@
-﻿# Black-Mesh — next engineering checkpoint
+# Black-Mesh — post-1.0 engineering options
 
-**Date:** 2026-11-17
-**Scope:** Black-Mesh static-mesh path only.
-**Current estimate:** **~58% complete / ~42% remaining.**
+**2026-11-21 active continuation:** The immediate whole-engine next task is **Horizon One H0.1C.3**: multi-resource graphics snapshots (two sampled textures plus a descriptor-backed frame/light constant buffer), D3D12/Vulkan GPU-pixel tests, full Debug/Release regressions. See [scope charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md) and [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md). The Black-Mesh options below remain valid parallel/post-v1 work, not the current active next task.
 
-## Current checkpoint
+**Date:** 2026-11-20
+**Current accepted milestone:** Black-Mesh 1.0 static virtualized geometry — complete.
+**Current product version:** Black-Mesh **v1 / 1.x**. Do not infer a v2 label from post-1.0 work.
+**Active optimization track:** CPU-GPU architecture rewrite **18% complete / 82% remaining** after BM-CPU-05.
 
-The major P0 GPU LOD correctness foundation is integrated and hardware-tested on D3D12/Vulkan: persistent atlas traversal, compacted-frontier selection, indirect drawing, malformed/capacity fail-closed behavior, multi-entity lifetime, multi-view projected-error policy, deterministic post-submit failure recovery and same-mesh immutable GPU/CPU sharing are all established.
+The items below are **post-1.0 extensions**, not unfinished requirements that reduce the accepted 1.0 completion percentage. Black Engine may also broaden into Black-Horizon/lighting, materials/shading and editor work while Black-Mesh remains a stable modular subsystem; pausing deep Black-Mesh work does not close or renumber it.
 
-P1 has advanced beyond position+color-only geometry. Normals, tangents, UV0 and per-triangle material IDs now have a backward-compatible sidecar contract. Clustering preserves them, QEM propagates them, material boundaries are protected and mixed-LOD seam stitching validates/interpolates compatible attributes.
+## Highest-value next work
 
-Seam coverage now includes curved/non-planar paths, reversed winding, near-coincident canonicalization, multi-patch corners, non-manifold/ambiguous rejection and a simple manifold hole-loop.
+1. **Broader asset ingestion**
+   - Add glTF/GLB for modern static assets and, later, skeletal data.
+   - Consider FBX only if a licensing/dependency strategy is explicit.
+   - Add MTL/PBR material-parameter ingestion instead of OBJ material-name IDs only.
+   - Grow the imported corpus with CAD, photogrammetry and difficult real-world topology.
 
-## Next implementation sequence
+2. **Material/shading integration**
+   - Consume resident normal/tangent/UV/material sidecars in the production renderer material path.
+   - Add material batching/resolve policies that preserve virtual-page locality.
+   - Validate image quality and overdraw under multi-material assets.
 
-1. **Finish production geometry quality for static meshes.** Add complex/multiple-hole and broader multi-neighbor topology fixtures, pathological slivers/quantization cases and representative real-asset coverage. Preserve transactional failure behavior.
-2. **Measure production-scale memory/work.** Track atlas, shared CPU mirrors, staging/transient bytes, descriptors and resident VRAM on much larger assets. Define bounded shared-payload cache invalidation/eviction.
-3. **Broaden clustering/simplification quality evidence.** Measure compactness, skinny tails, simplification acceptance, conservative error, preprocessing time and peak memory across a real asset corpus.
-4. **Implement conservative HZB occlusion.** Specify depth convention, reduction rule, barriers, camera cuts and temporal invalidation; prove no false occlusion.
-5. **Build the virtualized asset pipeline.** Versioned Black-Mesh payload, deterministic importer/preprocessor, page/cluster residency, async IO/upload, prefetch and eviction.
-6. **Implement visibility/material resolve** with documented material semantics and the now-defined attribute streams.
-7. **Build repeatable 10M+ static-mesh acceptance scenes** and capture CPU/GPU/memory/image-quality evidence.
-8. **Run fair Nanite comparisons** only after the Black-Mesh path is production-complete enough for equivalent-quality testing.
+3. **Animated deformation**
+   - Use the already-resident joint-index/weight streams for a skeletal deformation path.
+   - Define how deformed bounds interact with page selection, occlusion and error guarantees.
+   - Keep this separate from the completed static-mesh 1.0 contract.
 
-## Explicitly deferred
+4. **HZB cleanup and optimization**
+   - Replace the D3D12 copied-depth buffer SRV compatibility path with a direct texture-SRV or other driver-independent implementation.
+   - Remove the D3D12 readback-heap compatibility residency reserve once equivalent stability is proven.
+   - Profile HZB build/query cost at higher resolutions and larger unique-data scenes.
 
-Foliage/trees, alpha-tested thin vegetation geometry, wind/deformation vegetation policies and vegetation-specific LOD are deferred to a later Black-Mesh phase. Do not expand the current static-mesh finish line to include them.
+5. **Unique-geometry scale**
+   - Add 10M+ **unique** triangle acceptance scenes, not only effective shared-static instances.
+   - Measure preprocessing time, peak RAM/VRAM, streaming bandwidth, page churn and steady-state frame cost.
+   - Add representative high-detail scanned/photogrammetry assets when licensing permits.
+
+6. **Fair competitor comparison**
+   - Design a paired Unreal Nanite benchmark only after equivalent assets, camera paths, quality settings and hardware are controlled.
+   - Publish raw methodology/results before making parity or superiority claims.
+
+7. **Vegetation and thin geometry**
+   - Treat foliage, alpha-tested geometry, wind and vegetation-specific LOD as a later Black-Mesh phase with its own correctness rules.
 
 ## Verification rules
 
-Use serial builds/tests. Prefer hidden/offscreen GPU tests. After source/shader/RHI changes, run focused D3D12/Vulkan verification and appropriate full Debug/Release suites. Keep benchmark claims tied to raw evidence and comparable baselines.
+- Keep builds/tests serial on THINKCOCO unless a specific test explicitly proves parallel safety.
+- Run focused D3D12/Vulkan tests after RHI/shader/renderer changes.
+- Run full Debug and Release CTest before accepting a new milestone.
+- Preserve fail-open behavior for optional occlusion and speculative streaming.
+- Keep benchmark claims tied to raw logs and exact workload scope.
+- Do not count disabled tests as passes.
 
-## Publishing state
+## Publishing rules
 
-The repository is being prepared for an authorized **private GitHub snapshot**. Public visibility and GitHub Pages remain disabled until the user explicitly approves publication.
+Black-Mesh 1.0 completion does not authorize Git commit/push, repository visibility changes, GitHub Pages or a public release. Those actions require explicit user approval.

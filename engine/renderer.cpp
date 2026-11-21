@@ -5,6 +5,8 @@
 #include "black_mesh_culling.h"
 #include "black_mesh_gpu_lod.h"
 #include "black_mesh_lod_runtime.h"
+#include "black_mesh_virtual_geometry_runtime.h"
+#include "black_mesh_hzb_gpu.h"
 #if !defined(BLACK_PLATFORM_WASM)
 #include "env.h"
 #endif
@@ -19,6 +21,13 @@
 #include <windows.h>
 #endif
 
+#include "black_horizon_gpu.h"
+#include "black_horizon_material.h"
+#include "black_horizon_normal.h"
+#include "shaders/black_horizon_matrix_sources.h"
+#include "shaders/black_horizon_material_sources.h"
+#include "shaders/black_horizon_preview_sources.h"
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -29,9 +38,11 @@
 #include <limits>
 #include <map>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -46,6 +57,7 @@ struct Renderer::Impl {
     struct MeshGpu {
         rhi::BufferHandle vertices{};
         rhi::BufferHandle indices{};
+        rhi::BufferHandle normals{}; // BH-001D; separate optional float3 stream
         std::uint32_t indexCount = 0;
     };
     struct MeshCacheEntry {
@@ -137,13 +149,16 @@ struct Renderer::Impl {
         std::vector<std::uint32_t> rootNodes;
         std::vector<std::uint32_t> levelCounts;
         std::uint64_t immutableBytes = 0;
+        std::uint64_t rasterGeometryBytes = 0;
         std::uint64_t cpuImmutableBytes = 0;
+        bool rasterGeometryRetired = false;
         std::uint32_t vertexCount = 0;
         std::uint32_t indexCount = 0;
         std::uint32_t childRefCount = 0;
         std::uint32_t clusterCount = 0;
         std::uint32_t nodeCount = 0;
         std::uint32_t baseClusterCount = 0;
+        std::uint32_t sourceTriangleCount = 0;
         float refineThresholdPixels = 0.0f;
     };
 
@@ -152,6 +167,9 @@ struct Renderer::Impl {
     // update only compact world-space node/cluster bounds records; per-frame
     // LOD selection happens entirely on the GPU.
     struct BatchLodAtlas {
+        // Stable scene identity used by asynchronous HZB feedback. Keeping it
+        // on the atlas removes per-query scans through geometryBatches.
+        EntityHandle ownerEntity{};
         std::shared_ptr<SharedLodAtlasGeometry> sharedGeometry;
         rhi::BufferHandle vertices{};
         rhi::BufferHandle indices{};
@@ -167,6 +185,28 @@ struct Renderer::Impl {
         rhi::BufferHandle paramsBuffer{};
         rhi::BufferHandle frustumBuffer{};
         rhi::BufferHandle readbackBuffer{};
+        struct VisibilityFeedbackSlot {
+            rhi::BufferHandle buffer{};
+            std::uint64_t submissionSerial = 0;
+            std::uint64_t selectionEpoch = 0;
+            bool pending = false;
+        };
+        std::array<VisibilityFeedbackSlot, 2> visibilityFeedback{};
+        std::vector<std::uint32_t> latestVisibilityClusters;
+        std::uint64_t latestVisibilitySerial = 0;
+        std::uint64_t latestVisibilityEpoch = 0;
+        std::uint32_t visibilityFeedbackCursor = 0;
+        std::uint32_t visibilityFeedbackCaptureSlot = UINT32_MAX;
+        std::uint32_t visibilityFeedbackDroppedFrames = 0;
+        rhi::BufferHandle streamedArgsBuffer{};
+        std::uint64_t streamedArgsCapacityBytes = 0;
+        std::vector<mesh::BlackMeshResidentDrawBatch> streamedDrawPlan;
+        std::uint32_t streamedDrawClusters = 0;
+        std::uint64_t streamedDrawEpoch = 0;
+        bool streamedDrawReady = false;
+        bool streamedDrawPinnedFallback = false;
+        std::vector<std::uint32_t> hzbOccludedClusters;
+        std::uint64_t hzbOcclusionEpoch = 0;
         // CPU-side build scratch plus per-instance transformed records.
         // Immutable scratch is moved into sharedGeometry once the atlas payload
         // is published; only world-space records remain resident per entity.
@@ -187,6 +227,11 @@ struct Renderer::Impl {
         std::uint32_t baseClusterCount = 0;
         std::uint32_t lastSelectedClusters = 0;
         std::uint64_t lastSelectedTriangles = 0;
+        // Exact residency owned by this atlas instance, excluding shared
+        // immutable geometry/CPU mirrors.
+        std::uint64_t mutableGpuBytes = 0;
+        std::uint64_t readbackBytes = 0;
+        std::uint64_t mutableCpuBytes = 0;
         float refineThresholdPixels = 2.0f;
         bool ready = false;
         bool oracleValidated = false;
@@ -198,6 +243,7 @@ struct Renderer::Impl {
         MeshGpu lodMesh;
         std::shared_ptr<const MeshData> sourceMesh;
         std::shared_ptr<const MeshData> activeCpuMesh;
+        std::shared_ptr<const mesh::GpuLodHierarchy> preprocessedHierarchy;
         std::unique_ptr<mesh::BlackMeshLodRuntime> lodRuntime;
         std::unique_ptr<BatchLodAtlas> lodAtlas;
         bool blackMeshLodEnabled = false;
@@ -247,16 +293,64 @@ struct Renderer::Impl {
     rhi::ShaderHandle leafComputeShader;
     rhi::ShaderHandle dispatchArgsComputeShader;
     rhi::ShaderHandle lodSelectComputeShader;
+    rhi::ShaderHandle pageRequestComputeShader;
     rhi::PipelineHandle pipeline;
+    rhi::ShaderHandle litVertexShader{};
+    rhi::ShaderHandle litPixelShader{};
+    rhi::PipelineHandle litPipeline{};
+    bool blackHorizonClassicEnabled = false;
     rhi::ComputePipelineHandle computePipeline;
     rhi::ComputePipelineHandle hierarchyComputePipeline;
     rhi::ComputePipelineHandle leafComputePipeline;
     rhi::ComputePipelineHandle dispatchArgsComputePipeline;
     rhi::ComputePipelineHandle lodSelectComputePipeline;
+    rhi::ComputePipelineHandle pageRequestComputePipeline;
     GpuDrivenScene gpuDrivenScene;
     bool gpuDrivenSupported = false;
     using OwnerMap = std::map<std::shared_ptr<const MeshData>, MeshGpu,
                               std::owner_less<std::shared_ptr<const MeshData>>>;
+    using PreprocessedHierarchyMap = std::map<
+        std::shared_ptr<const MeshData>,
+        std::shared_ptr<const mesh::GpuLodHierarchy>,
+        std::owner_less<std::shared_ptr<const MeshData>>>;
+    PreprocessedHierarchyMap preprocessedHierarchies_;
+    struct StreamingBinding {
+        struct PageRequestFeedbackSlot {
+            rhi::BufferHandle buffer{};
+            std::uint64_t submissionSerial = 0;
+            std::uint64_t selectionEpoch = 0;
+            bool pending = false;
+        };
+        std::shared_ptr<const MeshData> sourceMesh;
+        std::unique_ptr<mesh::BlackMeshVirtualGeometryRuntime> runtime;
+        std::vector<std::uint32_t> demandClusters;
+        std::vector<std::uint32_t> pinnedFallbackClusters;
+        mesh::BlackMeshRefinementPrefetchMap refinementPrefetchMap;
+        std::vector<std::uint32_t> latestRefinementPrefetchPages;
+        std::vector<std::uint32_t> zeroPageFlags;
+        std::vector<std::uint32_t> residentPageFlags;
+        std::vector<std::uint32_t> latestGpuPageRequests;
+        rhi::BufferHandle clusterToPageBuffer{};
+        rhi::BufferHandle pageFlagsBuffer{};
+        rhi::BufferHandle pageRequestsBuffer{};
+        std::array<PageRequestFeedbackSlot, 2> pageRequestFeedback{};
+        std::uint32_t clusterCount = 0;
+        std::uint32_t pageCount = 0;
+        std::uint32_t pageRequestFeedbackCursor = 0;
+        std::uint32_t pageRequestCaptureSlot = UINT32_MAX;
+        std::uint32_t pageRequestDroppedFrames = 0;
+        std::uint64_t pageRequestGpuBytes = 0;
+        std::uint64_t latestGpuPageRequestSerial = 0;
+        std::uint64_t latestGpuPageRequestEpoch = 0;
+        std::uint64_t lastConsumedGpuPageRequestSerial = 0;
+        std::uint64_t lastFeedbackSerial = 0;
+        std::uint64_t rendererFailureCount = 0;
+        bool pageRequestDispatchedThisFrame = false;
+    };
+    using StreamingBindingMap = std::map<
+        std::shared_ptr<const MeshData>, StreamingBinding,
+        std::owner_less<std::shared_ptr<const MeshData>>>;
+    StreamingBindingMap streamingBindings_;
     std::vector<MeshCacheEntry> meshCache;
     std::vector<std::weak_ptr<SharedLodAtlasGeometry>> sharedLodGeometryCache_;
     std::vector<GeometryBatch> geometryBatches;
@@ -296,6 +390,7 @@ struct Renderer::Impl {
     std::uint64_t frameSerial_ = 0;
     RendererDiagnostics frameDiagnostics_{};
     std::uint32_t directDrawCalls_ = 0;
+    std::uint32_t blackHorizonLitDrawCalls_ = 0;
     std::uint32_t instancedDrawCalls_ = 0;
     std::uint32_t gpuIndirectDrawCalls_ = 0;
     std::uint32_t blackMeshLodEntities_ = 0;
@@ -308,9 +403,14 @@ struct Renderer::Impl {
     std::uint32_t blackMeshLodSharedGeometryBuilds_ = 0;
     std::uint32_t blackMeshLodSharedGeometryReuseHits_ = 0;
     std::uint64_t blackMeshLodSharedGeometryResidentBytes_ = 0;
+    std::uint64_t blackMeshLodRetiredRasterBytes_ = 0;
     std::uint64_t blackMeshLodSharedGeometryUploadBytesAvoided_ = 0;
     std::uint64_t blackMeshLodSharedCpuResidentBytes_ = 0;
     std::uint64_t blackMeshLodSharedCpuBytesAvoided_ = 0;
+    std::uint64_t blackMeshLodMutableGpuResidentBytes_ = 0;
+    std::uint64_t blackMeshLodReadbackResidentBytes_ = 0;
+    std::uint64_t blackMeshLodMutableCpuResidentBytes_ = 0;
+    std::uint32_t blackMeshLodPreprocessedHierarchyUses_ = 0;
     std::uint64_t instancesSubmitted_ = 0;
     std::uint64_t bufferUpdateBytes_ = 0;
     std::uint64_t gpuIndirectRecordCpuNanoseconds_ = 0;
@@ -320,6 +420,27 @@ struct Renderer::Impl {
     // Last transform/LOD-view revisions covered by an atlas oracle validation.
     std::uint64_t atlasValidationTransformRevision = 0;
     std::uint64_t atlasValidationLodViewRevision = 0;
+    std::uint64_t blackMeshSelectionEpoch_ = 0;
+    std::uint64_t blackMeshSelectionTransformRevision_ = UINT64_MAX;
+    std::uint64_t blackMeshSelectionLodViewRevision_ = UINT64_MAX;
+
+    struct PendingHzbQueryRef {
+        EntityHandle entity{};
+        std::uint32_t clusterId = 0;
+    };
+    std::unique_ptr<mesh::BlackMeshGpuHzb> blackMeshHzb_;
+    std::vector<PendingHzbQueryRef> pendingHzbQueryRefs_;
+    std::uint64_t blackMeshHzbHistoryEpoch_ = 0;
+    std::uint64_t blackMeshHzbHistorySerial_ = 0;
+    std::uint64_t blackMeshHzbPendingQuerySerial_ = 0;
+    std::uint64_t blackMeshHzbPendingQueryEpoch_ = 0;
+    std::uint32_t blackMeshHzbQueriesThisFrame_ = 0;
+    std::uint32_t blackMeshHzbOccludedThisFrame_ = 0;
+    std::uint32_t blackMeshHzbFailOpenThisFrame_ = 0;
+    std::uint32_t blackMeshHzbDroppedQueryFrames_ = 0;
+    std::uint64_t blackMeshHzbFailureCount_ = 0;
+    bool blackMeshHzbHistoryValid_ = false;
+    bool blackMeshHzbHistoryUsedThisFrame_ = false;
 
     math::Mat4 view = math::Identity();
     math::Mat4 projection = math::Identity();
@@ -329,6 +450,9 @@ struct Renderer::Impl {
     std::string gpuHint; // v1.4 adapter hint, applied at Initialize
     rhi::ApiVersion d3dGeneration = {12, 0}; // v1.5 D3D generation selector
     bool vsync = true; // v1.5 vsync preference, applied at Initialize
+    bool verificationReadbackEnabled = false;
+    bool blackMeshVisibilityFeedbackEnabled = false;
+    std::vector<std::uint8_t> verificationPixels;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::string adapterName = "Unknown adapter";
@@ -348,6 +472,7 @@ struct Renderer::Impl {
         const char* computeLeaf;
         const char* computeDispatchArgs;
         const char* computeLodSelect;
+        const char* computePageRequests;
     };
     static constexpr char kHlslVertex[] = R"(
 struct VertexInput {
@@ -604,14 +729,14 @@ void main() {
     static constexpr ShaderSource kShaderSources[] = {
         {"hlsl", kHlslVertex, kHlslPixel, kHlslCompute,
          shaders::kHierarchyCullHlsl, shaders::kLeafCullHlsl, shaders::kDispatchArgsHlsl,
-         shaders::kLodSelectHlsl},
+         shaders::kLodSelectHlsl, shaders::kPageRequestsHlsl},
         {"glsl", kGlslVertex, kGlslPixel, kGlslCompute,
          shaders::kHierarchyCullVulkanHlsl, shaders::kLeafCullGlsl, nullptr,
-         shaders::kLodSelectGlsl},
-        {"glsl-gl", kGlslOglVertex, kGlslOglPixel, nullptr, nullptr, nullptr, nullptr, nullptr},
-        {"glsl-es", kGlslEsVertex, kGlslEsPixel, nullptr, nullptr, nullptr, nullptr, nullptr},
-        {"glsl-es-100", kGlslEs100Vertex, kGlslEs100Pixel, nullptr, nullptr, nullptr, nullptr, nullptr},
-        {"wgsl", kWgslModule, kWgslModule, nullptr, nullptr, nullptr, nullptr, nullptr},
+         shaders::kLodSelectGlsl, shaders::kPageRequestsGlsl},
+        {"glsl-gl", kGlslOglVertex, kGlslOglPixel, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+        {"glsl-es", kGlslEsVertex, kGlslEsPixel, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+        {"glsl-es-100", kGlslEs100Vertex, kGlslEs100Pixel, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
+        {"wgsl", kWgslModule, kWgslModule, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
     };
 
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api) {
@@ -637,6 +762,10 @@ void main() {
         depthDesc.height = h;
         depthDesc.format = rhi::TextureFormat::Depth32_Float;
         depthDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+        if (device->BackendName() == "Direct3D 12" ||
+            device->Api() == rhi::Api::Vulkan)
+            depthDesc.usage |= static_cast<std::uint16_t>(
+                rhi::TextureUsage::CopySource);
         depth = device->CreateTexture(depthDesc);
         if (!depth) return Fail(device->LastError());
         rhi::TextureDesc colorDesc;
@@ -684,6 +813,38 @@ void main() {
         pipelineDesc.depthWrite = true;
         pipeline = device->CreatePipeline(pipelineDesc);
         if (!pipeline) return Fail(device->LastError());
+
+        // BH-001D preview: explicitly opt-in, classic meshes with authored normals
+        // only. Atlas, virtual page and GPU-driven submissions remain unlit.
+        blackHorizonClassicEnabled = EnvAnsi("BLACK_ENGINE_BLACK_HORIZON") == "1";
+        if (blackHorizonClassicEnabled) {
+            if (device->BackendName() != "Direct3D 12" && device->Api() != rhi::Api::Vulkan)
+                return Fail("Black-Horizon classic preview requires native D3D12 or Vulkan");
+            if (language != "hlsl" && language != "glsl")
+                return Fail("Black-Horizon preview requires HLSL or GLSL shader support");
+            const char* litVs = language == "hlsl"
+                ? horizon::shaders::kMatrixVertexHlsl
+                : horizon::shaders::kMatrixVertexGlsl;
+            const char* litPs = language == "hlsl"
+                ? horizon::shaders::kPreviewPixelHlsl
+                : horizon::shaders::kPreviewPixelGlsl;
+            litVertexShader = device->CreateShader(
+                rhi::ShaderStage::Vertex, litVs, std::strlen(litVs), "VSMain", "vs_5_0");
+            litPixelShader = device->CreateShader(
+                rhi::ShaderStage::Pixel, litPs, std::strlen(litPs), "PSMain", "ps_5_0");
+            if (!litVertexShader || !litPixelShader)
+                return Fail("Black-Horizon shader creation: " + device->LastError());
+            rhi::PipelineDesc litDesc = pipelineDesc;
+            litDesc.vertexShader = litVertexShader;
+            litDesc.pixelShader = litPixelShader;
+            litDesc.directionalLightingV1 = true;
+            litDesc.normalStreamV1 = true;
+            litDesc.normalMatrixV1 = true;
+            litDesc.materialV1 = true;
+            litPipeline = device->CreatePipeline(litDesc);
+            if (!litPipeline)
+                return Fail("Black-Horizon pipeline creation: " + device->LastError());
+        }
         std::string gpuCullingOverride;
 #if defined(_MSC_VER)
         char* gpuCullingOverrideRaw = nullptr;
@@ -694,7 +855,7 @@ void main() {
 #else
         if (const char* value = std::getenv("BLACK_ENGINE_GPU_CULLING")) gpuCullingOverride = value;
 #endif
-        gpuDrivenSupported = gpuCullingOverride != "0" &&
+        gpuDrivenSupported = !blackHorizonClassicEnabled && gpuCullingOverride != "0" &&
                              device->SupportsCompute() && device->SupportsStorageBuffers() &&
                              device->SupportsIndirectDraw() && device->SupportsIndirectDrawCount() &&
                              source->compute != nullptr;
@@ -801,6 +962,28 @@ void main() {
                 static_cast<std::uint32_t>(std::size(lodSelectBindings));
             lodSelectComputePipeline = device->CreateComputePipeline(lodSelectDesc);
             if (!lodSelectComputePipeline) return Fail(device->LastError());
+
+            if (!source->computePageRequests)
+                return Fail("GPU-driven backend is missing the page-request compaction shader");
+            pageRequestComputeShader = device->CreateShader(
+                rhi::ShaderStage::Compute, source->computePageRequests,
+                std::strlen(source->computePageRequests), "main",
+                language == "hlsl" ? "cs_5_0" : "comp");
+            if (!pageRequestComputeShader) return Fail(device->LastError());
+            const rhi::ComputeStorageBindingDesc pageRequestBindings[] = {
+                {0, rhi::StorageBufferAccess::ReadOnly},
+                {1, rhi::StorageBufferAccess::ReadOnly},
+                {2, rhi::StorageBufferAccess::ReadWrite},
+                {3, rhi::StorageBufferAccess::ReadWrite},
+            };
+            rhi::ComputePipelineDesc pageRequestDesc;
+            pageRequestDesc.computeShader = pageRequestComputeShader;
+            pageRequestDesc.storageBindings = pageRequestBindings;
+            pageRequestDesc.storageBindingCount =
+                static_cast<std::uint32_t>(std::size(pageRequestBindings));
+            pageRequestComputePipeline =
+                device->CreateComputePipeline(pageRequestDesc);
+            if (!pageRequestComputePipeline) return Fail(device->LastError());
         }
         initialized = true;
         return true;
@@ -838,6 +1021,23 @@ void main() {
             gpu.vertices = {};
             return Fail(error);
         }
+        // Preserve the legacy MeshVertex ABI. Normal sidecars are uploaded
+        // only for this explicit opt-in preview and only when authored.
+        if (blackHorizonClassicEnabled && mesh.normals.size() == mesh.vertices.size()) {
+            rhi::BufferDesc normalDesc{};
+            normalDesc.sizeBytes = mesh.normals.size() * sizeof(MeshNormal);
+            normalDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+            normalDesc.residency = vertexDesc.residency;
+            normalDesc.initialData = mesh.normals.data();
+            gpu.normals = device->CreateBuffer(normalDesc);
+            if (!gpu.normals) {
+                const std::string error = device->LastError();
+                device->Destroy(gpu.vertices);
+                device->Destroy(gpu.indices);
+                gpu = {};
+                return Fail("Black-Horizon normal upload: " + error);
+            }
+        }
         gpu.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
         return true;
     }
@@ -848,6 +1048,12 @@ void main() {
     // cluster bounds remain per entity and are refreshed compactly when its
     // transform changes; immutable geometry is not rebuilt for transforms.
     void DestroyBatchLodAtlas(BatchLodAtlas& atlas) {
+        const auto subtractResident = [](std::uint64_t& total,std::uint64_t bytes) {
+            total = total >= bytes ? total - bytes : 0u;
+        };
+        subtractResident(blackMeshLodMutableGpuResidentBytes_, atlas.mutableGpuBytes);
+        subtractResident(blackMeshLodReadbackResidentBytes_, atlas.readbackBytes);
+        subtractResident(blackMeshLodMutableCpuResidentBytes_, atlas.mutableCpuBytes);
         if (device) {
             // Immutable geometry is reference-counted across atlas instances.
             // Only the last live user retires the shared GPU buffers.
@@ -862,6 +1068,14 @@ void main() {
                         atlas.sharedGeometry->immutableBytes;
                 } else {
                     blackMeshLodSharedGeometryResidentBytes_ = 0;
+                }
+                if (atlas.sharedGeometry->rasterGeometryRetired) {
+                    if (atlas.sharedGeometry->rasterGeometryBytes <=
+                        blackMeshLodRetiredRasterBytes_)
+                        blackMeshLodRetiredRasterBytes_ -=
+                            atlas.sharedGeometry->rasterGeometryBytes;
+                    else
+                        blackMeshLodRetiredRasterBytes_ = 0u;
                 }
                 if (blackMeshLodSharedCpuResidentBytes_ >=
                     atlas.sharedGeometry->cpuImmutableBytes) {
@@ -882,8 +1096,406 @@ void main() {
             if (atlas.paramsBuffer) device->Destroy(atlas.paramsBuffer);
             if (atlas.frustumBuffer) device->Destroy(atlas.frustumBuffer);
             if (atlas.readbackBuffer) device->Destroy(atlas.readbackBuffer);
+            if (atlas.streamedArgsBuffer) device->Destroy(atlas.streamedArgsBuffer);
+            for (auto& slot : atlas.visibilityFeedback)
+                if (slot.buffer) device->Destroy(slot.buffer);
         }
         atlas = {};
+    }
+
+    bool EnsureVisibilityFeedbackBuffers(BatchLodAtlas& atlas) {
+        if (!blackMeshVisibilityFeedbackEnabled) return true;
+        if (atlas.visibilityFeedback[0].buffer &&
+            atlas.visibilityFeedback[1].buffer)
+            return true;
+
+        const std::uint64_t bytes =
+            (static_cast<std::uint64_t>(atlas.clusterCount) + 1u) *
+            sizeof(std::uint32_t);
+        std::uint64_t createdBytes = 0;
+        for (auto& slot : atlas.visibilityFeedback) {
+            if (slot.buffer) continue;
+            rhi::BufferDesc desc;
+            desc.sizeBytes = bytes;
+            desc.usage = static_cast<std::uint16_t>(
+                rhi::BufferUsage::CopyDestination);
+            desc.residency = rhi::MemoryResidency::Readback;
+            slot.buffer = device->CreateBuffer(desc);
+            if (!slot.buffer) {
+                for (auto& cleanup : atlas.visibilityFeedback) {
+                    if (cleanup.buffer) {
+                        device->Destroy(cleanup.buffer);
+                        cleanup = {};
+                    }
+                }
+                return Fail(device->LastError());
+            }
+            createdBytes += bytes;
+        }
+        atlas.readbackBytes += createdBytes;
+        blackMeshLodReadbackResidentBytes_ += createdBytes;
+        return true;
+    }
+
+    bool HarvestVisibilityFeedback(BatchLodAtlas& atlas) {
+        if (!blackMeshVisibilityFeedbackEnabled) return true;
+        const auto completed = device->CompletedValue();
+        for (auto& slot : atlas.visibilityFeedback) {
+            if (!slot.pending || slot.submissionSerial == 0u ||
+                completed < slot.submissionSerial)
+                continue;
+            std::vector<std::uint32_t> payload(
+                static_cast<std::size_t>(atlas.clusterCount) + 1u, 0u);
+            const std::uint64_t bytes =
+                static_cast<std::uint64_t>(payload.size()) *
+                sizeof(std::uint32_t);
+            if (!device->ReadBuffer(slot.buffer, 0u, payload.data(), bytes))
+                return Fail(device->LastError());
+            const std::uint32_t count = payload[0];
+            if (count > atlas.clusterCount)
+                return Fail("Black-Mesh visibility feedback exceeded cluster capacity");
+            std::vector<std::uint32_t> selected(
+                payload.begin() + 1,
+                payload.begin() + 1 + static_cast<std::ptrdiff_t>(count));
+            std::sort(selected.begin(), selected.end());
+            for (std::size_t i = 0; i < selected.size(); ++i) {
+                if (selected[i] >= atlas.clusterCount)
+                    return Fail("Black-Mesh visibility feedback contains an invalid cluster id");
+                if (i != 0u && selected[i] == selected[i - 1u])
+                    return Fail("Black-Mesh visibility feedback contains a duplicate cluster id");
+            }
+            if (slot.submissionSerial >= atlas.latestVisibilitySerial) {
+                atlas.latestVisibilityClusters = std::move(selected);
+                atlas.latestVisibilitySerial = slot.submissionSerial;
+                atlas.latestVisibilityEpoch = slot.selectionEpoch;
+            }
+            slot.pending = false;
+            slot.submissionSerial = 0u;
+            slot.selectionEpoch = 0u;
+        }
+        return true;
+    }
+
+    void SelectVisibilityFeedbackCaptureSlot(
+        BatchLodAtlas& atlas, std::uint64_t selectionEpoch) {
+        atlas.visibilityFeedbackCaptureSlot = UINT32_MAX;
+        if (!blackMeshVisibilityFeedbackEnabled) return;
+        for (std::uint32_t attempt = 0;
+             attempt < atlas.visibilityFeedback.size(); ++attempt) {
+            const std::uint32_t slot =
+                (atlas.visibilityFeedbackCursor + attempt) %
+                static_cast<std::uint32_t>(atlas.visibilityFeedback.size());
+            if (atlas.visibilityFeedback[slot].pending) continue;
+            atlas.visibilityFeedbackCaptureSlot = slot;
+            atlas.visibilityFeedback[slot].selectionEpoch = selectionEpoch;
+            atlas.visibilityFeedbackCursor =
+                (slot + 1u) %
+                static_cast<std::uint32_t>(atlas.visibilityFeedback.size());
+            return;
+        }
+        ++atlas.visibilityFeedbackDroppedFrames;
+    }
+
+
+    void InvalidateBlackMeshHzbHistory() noexcept {
+        blackMeshHzbHistoryValid_ = false;
+        blackMeshHzbHistoryEpoch_ = 0u;
+        blackMeshHzbHistorySerial_ = 0u;
+        blackMeshHzbHistoryUsedThisFrame_ = false;
+        for (auto& batch : geometryBatches) {
+            if (!batch.lodAtlas) continue;
+            batch.lodAtlas->hzbOccludedClusters.clear();
+            batch.lodAtlas->hzbOcclusionEpoch = 0u;
+        }
+    }
+
+    bool EnsureBlackMeshHzbResources() {
+        if (!device || width == 0u || height == 0u ||
+            (device->Api() != rhi::Api::Direct3D &&
+             device->Api() != rhi::Api::Vulkan))
+            return false;
+        if (blackMeshHzb_ && blackMeshHzb_->Valid() &&
+            blackMeshHzb_->Width() == width &&
+            blackMeshHzb_->Height() == height)
+            return true;
+
+        if (blackMeshHzb_) blackMeshHzb_->Reset();
+        auto next = std::make_unique<mesh::BlackMeshGpuHzb>();
+        std::string error;
+        if (!next->Initialize(*device, width, height, false, error)) {
+            ++blackMeshHzbFailureCount_;
+            blackMeshHzb_.reset();
+            InvalidateBlackMeshHzbHistory();
+            return false;
+        }
+        blackMeshHzb_ = std::move(next);
+        pendingHzbQueryRefs_.clear();
+        blackMeshHzbPendingQuerySerial_ = 0u;
+        blackMeshHzbPendingQueryEpoch_ = 0u;
+        InvalidateBlackMeshHzbHistory();
+        return true;
+    }
+
+    static bool ProjectClusterToHzbRect(
+        const GpuClusterCullInput& cluster,
+        const math::Mat4& viewProjection,
+        rhi::Api api,
+        std::uint32_t viewportWidth,
+        std::uint32_t viewportHeight,
+        mesh::BlackMeshHzbRect& rect) noexcept {
+        if (!viewportWidth || !viewportHeight)
+            return false;
+
+        float minNdcX = (std::numeric_limits<float>::max)();
+        float minNdcY = (std::numeric_limits<float>::max)();
+        float minDepth = (std::numeric_limits<float>::max)();
+        float maxNdcX = -(std::numeric_limits<float>::max)();
+        float maxNdcY = -(std::numeric_limits<float>::max)();
+
+        for (std::uint32_t corner = 0u; corner < 8u; ++corner) {
+            const float px = (corner & 1u)
+                ? cluster.boundsMax[0] : cluster.boundsMin[0];
+            const float py = (corner & 2u)
+                ? cluster.boundsMax[1] : cluster.boundsMin[1];
+            const float pz = (corner & 4u)
+                ? cluster.boundsMax[2] : cluster.boundsMin[2];
+            const float cx =
+                px * viewProjection.at(0, 0) +
+                py * viewProjection.at(1, 0) +
+                pz * viewProjection.at(2, 0) +
+                viewProjection.at(3, 0);
+            const float cy =
+                px * viewProjection.at(0, 1) +
+                py * viewProjection.at(1, 1) +
+                pz * viewProjection.at(2, 1) +
+                viewProjection.at(3, 1);
+            const float cz =
+                px * viewProjection.at(0, 2) +
+                py * viewProjection.at(1, 2) +
+                pz * viewProjection.at(2, 2) +
+                viewProjection.at(3, 2);
+            const float cw =
+                px * viewProjection.at(0, 3) +
+                py * viewProjection.at(1, 3) +
+                pz * viewProjection.at(2, 3) +
+                viewProjection.at(3, 3);
+            if (!std::isfinite(cx) || !std::isfinite(cy) ||
+                !std::isfinite(cz) || !std::isfinite(cw) ||
+                cw <= 1.0e-6f)
+                return false;
+
+            const float x = cx / cw;
+            const float y = cy / cw;
+            const float z = cz / cw;
+            if (!std::isfinite(x) || !std::isfinite(y) ||
+                !std::isfinite(z) ||
+                x < -1.0f || x > 1.0f ||
+                y < -1.0f || y > 1.0f ||
+                z < 0.0f || z > 1.0f)
+                return false;
+            minNdcX = (std::min)(minNdcX, x);
+            maxNdcX = (std::max)(maxNdcX, x);
+            minNdcY = (std::min)(minNdcY, y);
+            maxNdcY = (std::max)(maxNdcY, y);
+            minDepth = (std::min)(minDepth, z);
+        }
+
+        const double x0 =
+            (static_cast<double>(minNdcX) * 0.5 + 0.5) *
+            viewportWidth;
+        const double x1 =
+            (static_cast<double>(maxNdcX) * 0.5 + 0.5) *
+            viewportWidth;
+        double y0 = 0.0;
+        double y1 = 0.0;
+        if (api == rhi::Api::Vulkan) {
+            y0 = (static_cast<double>(minNdcY) * 0.5 + 0.5) *
+                 viewportHeight;
+            y1 = (static_cast<double>(maxNdcY) * 0.5 + 0.5) *
+                 viewportHeight;
+        } else {
+            y0 = (1.0 - static_cast<double>(maxNdcY)) * 0.5 *
+                 viewportHeight;
+            y1 = (1.0 - static_cast<double>(minNdcY)) * 0.5 *
+                 viewportHeight;
+        }
+
+        const auto minX = static_cast<std::int64_t>(std::floor(x0));
+        const auto minY = static_cast<std::int64_t>(std::floor(y0));
+        const auto maxX = static_cast<std::int64_t>(std::ceil(x1));
+        const auto maxY = static_cast<std::int64_t>(std::ceil(y1));
+        if (minX < 0 || minY < 0 ||
+            maxX > static_cast<std::int64_t>(viewportWidth) ||
+            maxY > static_cast<std::int64_t>(viewportHeight) ||
+            minX >= maxX || minY >= maxY)
+            return false;
+
+        rect.minX = static_cast<std::uint32_t>(minX);
+        rect.minY = static_cast<std::uint32_t>(minY);
+        rect.maxX = static_cast<std::uint32_t>(maxX);
+        rect.maxY = static_cast<std::uint32_t>(maxY);
+        rect.nearestDepth = minDepth;
+        rect.depthBias = 1.0e-5f;
+        return true;
+    }
+
+    void HarvestBlackMeshHzbQueries(
+        std::uint64_t selectionEpoch) {
+        if (!blackMeshHzb_ ||
+            blackMeshHzbPendingQuerySerial_ == 0u ||
+            device->CompletedValue() <
+                blackMeshHzbPendingQuerySerial_)
+            return;
+
+        std::vector<mesh::BlackMeshGpuHzbQueryResult> results;
+        std::string error;
+        const auto count =
+            static_cast<std::uint32_t>(
+                pendingHzbQueryRefs_.size());
+        const bool read =
+            count != 0u &&
+            blackMeshHzb_->ReadbackOcclusionResults(
+                count, results, error);
+        if (!read || results.size() != pendingHzbQueryRefs_.size()) {
+            ++blackMeshHzbFailureCount_;
+        } else if (blackMeshHzbPendingQueryEpoch_ == selectionEpoch) {
+            // HZB refs carry stable EntityHandle identity because the atlas may
+            // be replaced while GPU feedback is in flight. Resolve that stable
+            // identity once per entity instead of linearly scanning all
+            // geometry batches for every one of hundreds of thousands of
+            // cluster queries.
+            const auto entityKey = [](EntityHandle entity) noexcept {
+                return (static_cast<std::uint64_t>(entity.generation) << 32u) |
+                    static_cast<std::uint64_t>(entity.index);
+            };
+            std::unordered_map<std::uint64_t, BatchLodAtlas*> atlasByEntity;
+            atlasByEntity.reserve(geometryBatches.size());
+            for (auto& batch : geometryBatches) {
+                if (batch.atlasDriven && batch.lodAtlas &&
+                    batch.lodAtlas->ready) {
+                    atlasByEntity.emplace(
+                        entityKey(batch.entity), batch.lodAtlas.get());
+                }
+            }
+            const auto findAtlas = [&](EntityHandle entity) -> BatchLodAtlas* {
+                const auto it = atlasByEntity.find(entityKey(entity));
+                return it != atlasByEntity.end() ? it->second : nullptr;
+            };
+
+            // Query refs are emitted atlas-by-atlas, so contiguous runs share
+            // the same entity. Clear each atlas once per feedback batch with
+            // only one hash lookup per entity run.
+            std::vector<BatchLodAtlas*> touched;
+            touched.reserve(atlasByEntity.size());
+            EntityHandle previousEntity{};
+            bool havePreviousEntity = false;
+            for (const auto& ref : pendingHzbQueryRefs_) {
+                if (havePreviousEntity && ref.entity == previousEntity)
+                    continue;
+                previousEntity = ref.entity;
+                havePreviousEntity = true;
+                BatchLodAtlas* atlas = findAtlas(ref.entity);
+                if (!atlas) continue;
+                atlas->hzbOccludedClusters.clear();
+                atlas->hzbOcclusionEpoch = selectionEpoch;
+                touched.push_back(atlas);
+            }
+
+            BatchLodAtlas* currentAtlas = nullptr;
+            EntityHandle currentEntity{};
+            bool haveCurrentEntity = false;
+            for (std::size_t i = 0; i < results.size(); ++i) {
+                const auto& ref = pendingHzbQueryRefs_[i];
+                if (!haveCurrentEntity || ref.entity != currentEntity) {
+                    currentEntity = ref.entity;
+                    haveCurrentEntity = true;
+                    currentAtlas = findAtlas(ref.entity);
+                }
+                if (!currentAtlas ||
+                    results[i].visibility !=
+                        mesh::BlackMeshHzbVisibility::occluded)
+                    continue;
+                currentAtlas->hzbOccludedClusters.push_back(ref.clusterId);
+            }
+            blackMeshHzbOccludedThisFrame_ = 0u;
+            for (BatchLodAtlas* atlas : touched) {
+                auto& ids = atlas->hzbOccludedClusters;
+                std::sort(ids.begin(), ids.end());
+                ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+                blackMeshHzbOccludedThisFrame_ +=
+                    static_cast<std::uint32_t>(ids.size());
+            }
+        }
+
+        pendingHzbQueryRefs_.clear();
+        blackMeshHzbPendingQuerySerial_ = 0u;
+        blackMeshHzbPendingQueryEpoch_ = 0u;
+    }
+
+    void PrepareBlackMeshHzbQueries(
+        const std::vector<BatchLodAtlas*>& activeAtlases,
+        std::uint64_t selectionEpoch,
+        const math::Mat4& viewProjection,
+        std::vector<mesh::BlackMeshHzbRect>& queries,
+        std::vector<PendingHzbQueryRef>& refs) {
+        queries.clear();
+        refs.clear();
+        blackMeshHzbQueriesThisFrame_ = 0u;
+        blackMeshHzbFailOpenThisFrame_ = 0u;
+        blackMeshHzbHistoryUsedThisFrame_ = false;
+
+        if (!blackMeshHzb_ || !blackMeshHzb_->Valid() ||
+            !blackMeshHzbHistoryValid_ ||
+            blackMeshHzbHistoryEpoch_ != selectionEpoch)
+            return;
+        if (blackMeshHzbPendingQuerySerial_ != 0u) {
+            ++blackMeshHzbDroppedQueryFrames_;
+            return;
+        }
+
+        try {
+            for (BatchLodAtlas* atlas : activeAtlases) {
+                if (!atlas || atlas->latestVisibilityEpoch != selectionEpoch)
+                    continue;
+                for (const auto clusterId :
+                     atlas->latestVisibilityClusters) {
+                    if (clusterId >= atlas->clusterInputs.size()) {
+                        ++blackMeshHzbFailOpenThisFrame_;
+                        continue;
+                    }
+                    mesh::BlackMeshHzbRect rect;
+                    if (!ProjectClusterToHzbRect(
+                            atlas->clusterInputs[clusterId],
+                            viewProjection, device->Api(),
+                            width, height, rect)) {
+                        ++blackMeshHzbFailOpenThisFrame_;
+                        continue;
+                    }
+                    queries.push_back(rect);
+                    // Store stable entity identity, not a raw/owning atlas
+                    // pointer. The atlas already carries its owning handle, so
+                    // this is O(1) instead of scanning geometryBatches for
+                    // every visible cluster. If reconciliation later replaces
+                    // the atlas, harvest resolves the handle against the
+                    // current atlas and safely discards stale entities.
+                    if (atlas->ownerEntity) {
+                        refs.push_back({atlas->ownerEntity, clusterId});
+                    } else {
+                        queries.pop_back();
+                        ++blackMeshHzbFailOpenThisFrame_;
+                    }
+                }
+            }
+        } catch (const std::bad_alloc&) {
+            queries.clear();
+            refs.clear();
+            ++blackMeshHzbFailureCount_;
+            blackMeshHzbHistoryUsedThisFrame_ = false;
+            return;
+        }
+        blackMeshHzbQueriesThisFrame_ =
+            static_cast<std::uint32_t>(queries.size());
+        blackMeshHzbHistoryUsedThisFrame_ = !queries.empty();
     }
 
     // Replicates BlackMeshLodRuntime's conservative linear-scale bound
@@ -1057,6 +1669,7 @@ void main() {
                       << " ready=" << (batch.lodAtlas ? batch.lodAtlas->ready : false)
                       << std::endl;
         if (batch.lodAtlas && batch.lodAtlas->ready) {
+            batch.lodAtlas->ownerEntity = batch.entity;
             if (std::memcmp(batch.lodAtlas->world.values.data(), batch.world.values.data(),
                             sizeof(math::Mat4)) == 0) {
                 if (traceFailRec) std::cerr << "ETRACE world unchanged" << std::endl;
@@ -1070,26 +1683,38 @@ void main() {
         }
         if (traceFailRec) std::cerr << "ETRACE rebuilding atlas" << std::endl;
         auto atlas = std::make_unique<BatchLodAtlas>();
-        // The intermediate CPU hierarchy is build-time scratch. The atlas
-        // retains only the compact CPU mirror data needed for validation plus
-        // the uploaded GPU buffers; keeping a second full hierarchy per entity
-        // would needlessly duplicate large geometry/ancestry allocations.
-        mesh::GpuLodHierarchy hierarchy;
-        const auto built = mesh::BuildGpuLodHierarchy(
-            batch.lodRuntime->Hierarchy(), batch.lodRuntime->Links(), hierarchy);
-        if (!built) {
-            return Fail(std::string("Black-Mesh GPU atlas build failed: ") +
-                        mesh::GpuLodHierarchyErrorMessage(built.error));
+        atlas->ownerEntity = batch.entity;
+        // Prefer a validated preprocessed hierarchy registered for this exact
+        // MeshData owner. Otherwise preserve the existing recursive/QEM build
+        // fallback. The local build is scratch only; the atlas keeps compact
+        // mirrors plus uploaded GPU buffers.
+        mesh::GpuLodHierarchy builtHierarchy;
+        const mesh::GpuLodHierarchy* hierarchy =
+            batch.preprocessedHierarchy.get();
+        const bool usedPreprocessedHierarchy = hierarchy != nullptr;
+        if (!hierarchy) {
+            if (!batch.lodRuntime)
+                return Fail("Black-Mesh GPU atlas has neither preprocessed hierarchy nor CPU runtime");
+            const auto built = mesh::BuildGpuLodHierarchy(
+                batch.lodRuntime->Hierarchy(), batch.lodRuntime->Links(),
+                builtHierarchy);
+            if (!built) {
+                return Fail(std::string("Black-Mesh GPU atlas build failed: ") +
+                            mesh::GpuLodHierarchyErrorMessage(built.error));
+            }
+            hierarchy = &builtHierarchy;
         }
-        mesh::GpuLodHierarchy& h = hierarchy;
+        const mesh::GpuLodHierarchy& h = *hierarchy;
         const math::Mat4& world = batch.world;
         const double worldScale = WorldScaleBound(world);
         if (!std::isfinite(worldScale) || worldScale <= 0.0)
             return Fail("Black-Mesh GPU atlas world transform is degenerate");
         atlas->world = world;
         atlas->baseClusterCount = h.baseClusterCount;
-        atlas->refineThresholdPixels =
-            static_cast<float>(batch.lodRuntime->Options().frontier.refineThresholdPixels);
+        atlas->refineThresholdPixels = batch.lodRuntime
+            ? static_cast<float>(
+                  batch.lodRuntime->Options().frontier.refineThresholdPixels)
+            : 2.0f;
 
         auto failAtlas = [&](const std::string& message) {
             DestroyBatchLodAtlas(*atlas);
@@ -1297,13 +1922,19 @@ void main() {
         atlas->localClusterInputs.resize(atlas->clusterCount);
         atlas->clusterInputs.resize(atlas->clusterCount);
         atlas->clusterTriangleCounts.resize(atlas->clusterCount);
-        atlas->clusterSourceTriangleOffsets.resize(
-            static_cast<std::size_t>(atlas->clusterCount) + 1u, 0u);
-        atlas->clusterSourceTriangleIds.reserve(h.geometry.sourceTriangleIds.size());
+        if (h.clusterSourceTriangleOffsets.size() !=
+                static_cast<std::size_t>(atlas->clusterCount) + 1u ||
+            h.clusterSourceTriangleOffsets.empty() ||
+            h.clusterSourceTriangleOffsets.back() !=
+                h.clusterSourceTriangleIds.size())
+            return failAtlas(
+                "Black-Mesh GPU hierarchy ancestry CSR is inconsistent");
         try {
+            atlas->clusterSourceTriangleOffsets =
+                h.clusterSourceTriangleOffsets;
+            atlas->clusterSourceTriangleIds =
+                h.clusterSourceTriangleIds;
             for (std::uint32_t i = 0; i < atlas->clusterCount; ++i) {
-                atlas->clusterSourceTriangleOffsets[i] =
-                    static_cast<std::uint64_t>(atlas->clusterSourceTriangleIds.size());
                 const mesh::MeshCluster& cluster = h.geometry.clusters[i];
                 auto& localInput = atlas->localClusterInputs[i];
                 for (int axis = 0; axis < 3; ++axis) {
@@ -1314,56 +1945,18 @@ void main() {
                 localInput.draw[1] = cluster.indexOffset;
                 localInput.draw[2] = cluster.vertexOffset;
                 localInput.draw[3] = clusterOwner[i];
-                if (!TransformClusterInput(localInput, world, atlas->clusterInputs[i]))
-                    return failAtlas("Black-Mesh GPU atlas cluster bounds are not finite");
-                atlas->clusterTriangleCounts[i] = cluster.triangleCount;
-                // Oracle ancestry: base clusters carry source-triangle ids
-                // directly; coarse clusters map through the owning node's
-                // source representation parent-triangle ancestry.
                 if (clusterOwner[i] == UINT32_MAX)
-                    return failAtlas("Black-Mesh GPU atlas cluster has no owning node");
-                if (i < h.baseClusterCount) {
-                    if (static_cast<std::uint64_t>(cluster.sourceTriangleOffset) +
-                            cluster.triangleCount > h.geometry.sourceTriangleIds.size())
-                        return failAtlas("Black-Mesh GPU atlas base-cluster ancestry is out of range");
-                    const auto first = h.geometry.sourceTriangleIds.begin() +
-                        cluster.sourceTriangleOffset;
-                    atlas->clusterSourceTriangleIds.insert(
-                        atlas->clusterSourceTriangleIds.end(), first, first + cluster.triangleCount);
-                } else {
-                    if (clusterOwner[i] >= order.size())
-                        return failAtlas("Black-Mesh GPU atlas coarse cluster node is inconsistent");
-                    // nodeSourceGroups is indexed by the atlas's original node
-                    // order; clusterOwner stores the packed BFS index.
-                    const std::uint32_t sourceNode = order[clusterOwner[i]];
-                    const auto [sourceLevel, sourceGroup] = h.nodeSourceGroups[sourceNode];
-                    if (sourceLevel == 0 || sourceLevel > h.nodes[sourceNode].level)
-                        return failAtlas("Black-Mesh GPU atlas coarse cluster node is inconsistent");
-                    const auto& representation =
-                        batch.lodRuntime->Hierarchy()
-                            .levels[sourceLevel - 1].groups[sourceGroup].representation;
-                    if (static_cast<std::uint64_t>(cluster.sourceTriangleOffset) +
-                            cluster.triangleCount >
-                        h.geometry.sourceTriangleIds.size())
-                        return failAtlas("Black-Mesh GPU atlas coarse cluster ancestry is out of range");
-                    for (std::uint32_t t = 0; t < cluster.triangleCount; ++t) {
-                        // AppendClusteredMesh rebased sourceTriangleOffset into
-                        // the atlas-wide array; the VALUES are still the owning
-                        // parent-mesh-local triangle ids.
-                        const std::uint32_t parentTriangle =
-                            h.geometry.sourceTriangleIds[cluster.sourceTriangleOffset + t];
-                        if (parentTriangle >= representation.parentTriangleSourceIds.size())
-                            return failAtlas("Black-Mesh GPU atlas coarse cluster maps outside the representation ancestry");
-                        const auto& ancestry = representation.parentTriangleSourceIds[parentTriangle];
-                        atlas->clusterSourceTriangleIds.insert(
-                            atlas->clusterSourceTriangleIds.end(), ancestry.begin(), ancestry.end());
-                    }
-                }
-                atlas->clusterSourceTriangleOffsets[i + 1u] =
-                    static_cast<std::uint64_t>(atlas->clusterSourceTriangleIds.size());
+                    return failAtlas(
+                        "Black-Mesh GPU atlas cluster has no owning node");
+                if (!TransformClusterInput(
+                        localInput, world, atlas->clusterInputs[i]))
+                    return failAtlas(
+                        "Black-Mesh GPU atlas cluster bounds are not finite");
+                atlas->clusterTriangleCounts[i] = cluster.triangleCount;
             }
         } catch (const std::bad_alloc&) {
-            return failAtlas("Black-Mesh GPU atlas ancestry allocation failed");
+            return failAtlas(
+                "Black-Mesh GPU atlas ancestry allocation failed");
         }
 
         // GPU uploads. Atlas geometry/records are DeviceLocal and never
@@ -1407,6 +2000,7 @@ void main() {
                 candidate->clusterCount == atlas->clusterCount &&
                 candidate->nodeCount == atlas->nodeCount &&
                 candidate->baseClusterCount == atlas->baseClusterCount &&
+                candidate->sourceTriangleCount == h.sourceTriangleCount &&
                 candidate->refineThresholdPixels == atlas->refineThresholdPixels;
             if (compatible) {
                 atlas->sharedGeometry = std::move(candidate);
@@ -1437,6 +2031,7 @@ void main() {
             atlas->sharedGeometry->clusterCount = atlas->clusterCount;
             atlas->sharedGeometry->nodeCount = atlas->nodeCount;
             atlas->sharedGeometry->baseClusterCount = atlas->baseClusterCount;
+            atlas->sharedGeometry->sourceTriangleCount = h.sourceTriangleCount;
             atlas->sharedGeometry->refineThresholdPixels = atlas->refineThresholdPixels;
 
             rhi::BufferDesc vertexDesc;
@@ -1468,8 +2063,10 @@ void main() {
                     storageUpload))
                 return failAtlas(device->LastError());
 
+            atlas->sharedGeometry->rasterGeometryBytes =
+                vertexDesc.sizeBytes + indexDesc.sizeBytes;
             atlas->sharedGeometry->immutableBytes =
-                vertexDesc.sizeBytes + indexDesc.sizeBytes +
+                atlas->sharedGeometry->rasterGeometryBytes +
                 static_cast<std::uint64_t>((std::max)(
                     1u, static_cast<std::uint32_t>(atlas->childRefs.size()))) *
                     sizeof(GpuHierarchyChildRef);
@@ -1531,6 +2128,7 @@ void main() {
         atlas->childRefBuffer = atlas->sharedGeometry->childRefBuffer;
 
         std::vector<std::uint32_t> zeroFrontier;
+        std::uint64_t mutableGpuBytes = 0;
         const std::uint16_t frontierUsage = storageUpload |
             static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
         // Every hierarchy level writes its children into the next frontier.
@@ -1548,28 +2146,36 @@ void main() {
                           atlas->sharedGeometry->rootNodes.end(), initial.begin() + 1);
             }
             rhi::BufferHandle frontier{};
-            if (!createStorage(frontier, initial.size() * sizeof(std::uint32_t),
+            const auto frontierBytes =
+                static_cast<std::uint64_t>(initial.size()) * sizeof(std::uint32_t);
+            if (!createStorage(frontier, frontierBytes,
                                initial.data(), frontierUsage))
                 return failAtlas(device->LastError());
             atlas->frontierBuffers.push_back(frontier);
+            mutableGpuBytes += frontierBytes;
         }
         const std::uint16_t selectedUsage = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
             static_cast<std::uint16_t>(rhi::BufferUsage::CopySource) |
             static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
         std::vector<std::uint32_t> zeroSelected(atlas->clusterCount + 1u, 0u);
-        if (!createStorage(atlas->clusterBuffer,
-                           static_cast<std::uint64_t>((std::max)(1u, atlas->clusterCount)) *
-                               sizeof(GpuClusterCullInput),
+        const std::uint64_t clusterBufferBytes =
+            static_cast<std::uint64_t>((std::max)(1u, atlas->clusterCount)) *
+            sizeof(GpuClusterCullInput);
+        const std::uint64_t nodeBufferBytes =
+            static_cast<std::uint64_t>((std::max)(1u, atlas->nodeCount)) *
+            sizeof(GpuLodNodeInput);
+        const std::uint64_t selectedBufferBytes =
+            static_cast<std::uint64_t>(zeroSelected.size()) * sizeof(std::uint32_t);
+        if (!createStorage(atlas->clusterBuffer, clusterBufferBytes,
                            atlas->clusterInputs.empty() ? nullptr : atlas->clusterInputs.data(), storageUpload) ||
-            !createStorage(atlas->nodeBuffer,
-                           static_cast<std::uint64_t>((std::max)(1u, atlas->nodeCount)) *
-                               sizeof(GpuLodNodeInput),
+            !createStorage(atlas->nodeBuffer, nodeBufferBytes,
                            atlas->nodeInputs.empty() ? nullptr : atlas->nodeInputs.data(),
                            storageUpload) ||
             !createStorage(atlas->selectedClustersBuffer,
-                           zeroSelected.size() * sizeof(std::uint32_t), zeroSelected.data(),
+                           selectedBufferBytes, zeroSelected.data(),
                            selectedUsage))
             return failAtlas(device->LastError());
+        mutableGpuBytes += clusterBufferBytes + nodeBufferBytes + selectedBufferBytes;
         const std::uint16_t argsUsage = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
             static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs) |
             static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
@@ -1578,43 +2184,1043 @@ void main() {
             static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs) |
             static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination) |
             static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
-        if (!createStorage(atlas->argsBuffer,
-                           static_cast<std::uint64_t>((std::max)(1u, atlas->clusterCount)) *
-                               sizeof(rhi::DrawIndexedIndirectArgs),
+        const std::uint64_t argsBufferBytes =
+            static_cast<std::uint64_t>((std::max)(1u, atlas->clusterCount)) *
+            sizeof(rhi::DrawIndexedIndirectArgs);
+        const std::uint64_t drawCountBufferBytes = sizeof(initialDrawCount);
+        if (!createStorage(atlas->argsBuffer, argsBufferBytes,
                            nullptr, argsUsage) ||
-            !createStorage(atlas->drawCountBuffer, sizeof(initialDrawCount),
+            !createStorage(atlas->drawCountBuffer, drawCountBufferBytes,
                            &initialDrawCount, drawCountUsage))
             return failAtlas(device->LastError());
+        mutableGpuBytes += argsBufferBytes + drawCountBufferBytes;
         if (dispatchArgsComputePipeline) {
             rhi::DispatchIndirectArgs initialDispatchArgs{1u, 1u, 1u};
             const std::uint16_t dispatchArgsUsage = static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
                 static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs);
-            if (!createStorage(atlas->dispatchArgsBuffer, sizeof(initialDispatchArgs),
+            const std::uint64_t dispatchArgsBytes = sizeof(initialDispatchArgs);
+            if (!createStorage(atlas->dispatchArgsBuffer, dispatchArgsBytes,
                                &initialDispatchArgs, dispatchArgsUsage))
                 return failAtlas(device->LastError());
+            mutableGpuBytes += dispatchArgsBytes;
         }
         {
             // Per-frame selection parameters: camera position, thresholds,
             // projection scale. Updated every frame via UpdateBuffer.
             std::array<float, kLodParamFloatCount> initialParams{};
-            if (!createStorage(atlas->paramsBuffer, initialParams.size() * sizeof(float),
+            const std::uint64_t paramsBytes =
+                static_cast<std::uint64_t>(initialParams.size()) * sizeof(float);
+            if (!createStorage(atlas->paramsBuffer, paramsBytes,
                                initialParams.data(), storageUpload))
                 return failAtlas(device->LastError());
             std::array<float, 28> initialFrustum{};
-            if (!createStorage(atlas->frustumBuffer, initialFrustum.size() * sizeof(float),
+            const std::uint64_t frustumBytes =
+                static_cast<std::uint64_t>(initialFrustum.size()) * sizeof(float);
+            if (!createStorage(atlas->frustumBuffer, frustumBytes,
                                initialFrustum.data(), storageUpload))
                 return failAtlas(device->LastError());
+            mutableGpuBytes += paramsBytes + frustumBytes;
         }
-        rhi::BufferDesc readbackDesc;
-        readbackDesc.sizeBytes = zeroSelected.size() * sizeof(std::uint32_t);
-        readbackDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
-        readbackDesc.residency = rhi::MemoryResidency::Readback;
-        atlas->readbackBuffer = device->CreateBuffer(readbackDesc);
-        if (!atlas->readbackBuffer) return failAtlas(device->LastError());
+        atlas->readbackBytes = 0;
+        if (ValidateGpuLodEveryCameraChange()) {
+            rhi::BufferDesc readbackDesc;
+            readbackDesc.sizeBytes =
+                static_cast<std::uint64_t>(zeroSelected.size()) * sizeof(std::uint32_t);
+            readbackDesc.usage =
+                static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+            readbackDesc.residency = rhi::MemoryResidency::Readback;
+            atlas->readbackBuffer = device->CreateBuffer(readbackDesc);
+            if (!atlas->readbackBuffer) return failAtlas(device->LastError());
+            atlas->readbackBytes = readbackDesc.sizeBytes;
+        }
+
+        atlas->mutableGpuBytes = mutableGpuBytes;
+        atlas->mutableCpuBytes =
+            static_cast<std::uint64_t>(atlas->nodeInputs.size()) *
+                sizeof(GpuLodNodeInput) +
+            static_cast<std::uint64_t>(atlas->clusterInputs.size()) *
+                sizeof(GpuClusterCullInput);
+        blackMeshLodMutableGpuResidentBytes_ += atlas->mutableGpuBytes;
+        blackMeshLodReadbackResidentBytes_ += atlas->readbackBytes;
+        blackMeshLodMutableCpuResidentBytes_ += atlas->mutableCpuBytes;
         atlas->ready = true;
         batch.lodAtlas = std::move(atlas);
         ++blackMeshLodAtlasBuilds_;
+        if (usedPreprocessedHierarchy)
+            ++blackMeshLodPreprocessedHierarchyUses_;
         return true;
+    }
+
+    bool SetBlackMeshPreprocessedHierarchy(
+        const std::shared_ptr<const MeshData>& meshOwner,
+        std::shared_ptr<const mesh::GpuLodHierarchy> hierarchy) {
+        if (!meshOwner || !Scene::ValidateMeshData(*meshOwner))
+            return Fail("Black-Mesh preprocessed registration requires a valid mesh owner");
+        if (hierarchy) {
+            const auto sourceTriangles =
+                static_cast<std::uint64_t>(meshOwner->indices.size() / 3u);
+            if (!mesh::ValidateGpuLodHierarchy(*hierarchy) ||
+                hierarchy->sourceTriangleCount != sourceTriangles) {
+                return Fail(
+                    "Black-Mesh preprocessed hierarchy is invalid or does not match the mesh triangle count");
+            }
+        }
+        // Page mappings are hierarchy-specific. Invalidate the old stream only
+        // after the replacement hierarchy has passed validation, and restore
+        // any retired atlas raster fallback before changing topology.
+        if (!ClearBlackMeshStreamingSource(meshOwner))
+            return false;
+        if (hierarchy)
+            preprocessedHierarchies_[meshOwner] = hierarchy;
+        else
+            preprocessedHierarchies_.erase(meshOwner);
+
+        for (auto& batch : geometryBatches) {
+            const bool sameOwner = batch.sourceMesh &&
+                !batch.sourceMesh.owner_before(meshOwner) &&
+                !meshOwner.owner_before(batch.sourceMesh);
+            if (!sameOwner) continue;
+            if (batch.lodAtlas) {
+                DestroyBatchLodAtlas(*batch.lodAtlas);
+                batch.lodAtlas.reset();
+            }
+            batch.lodRuntime.reset();
+            batch.preprocessedHierarchy = hierarchy;
+            batch.atlasDriven = false;
+            batch.activeMesh = batch.mesh;
+            batch.activeCpuMesh = batch.sourceMesh;
+        }
+        ++renderGeometryRevision_;
+        instanceBufferDirty_ = true;
+        instanceFullUploadNeeded_ = true;
+        return true;
+    }
+
+
+    void DestroyStreamingPageRequestResources(
+        StreamingBinding& binding) noexcept {
+        if (!device) return;
+        if (binding.clusterToPageBuffer)
+            device->Destroy(binding.clusterToPageBuffer);
+        if (binding.pageFlagsBuffer)
+            device->Destroy(binding.pageFlagsBuffer);
+        if (binding.pageRequestsBuffer)
+            device->Destroy(binding.pageRequestsBuffer);
+        const std::uint64_t readbackBytes =
+            binding.pageCount == 0u ? 0u :
+            (static_cast<std::uint64_t>(binding.pageCount) + 1u) *
+                sizeof(std::uint32_t);
+        for (auto& slot : binding.pageRequestFeedback) {
+            if (slot.buffer) {
+                device->Destroy(slot.buffer);
+                if (readbackBytes <= blackMeshLodReadbackResidentBytes_)
+                    blackMeshLodReadbackResidentBytes_ -= readbackBytes;
+                else
+                    blackMeshLodReadbackResidentBytes_ = 0u;
+            }
+            slot = {};
+        }
+        binding.clusterToPageBuffer = {};
+        binding.pageFlagsBuffer = {};
+        binding.pageRequestsBuffer = {};
+        binding.zeroPageFlags.clear();
+        binding.residentPageFlags.clear();
+        binding.latestGpuPageRequests.clear();
+        binding.pageRequestGpuBytes = 0u;
+        binding.pageRequestCaptureSlot = UINT32_MAX;
+        binding.pageRequestDispatchedThisFrame = false;
+    }
+
+    bool InitializeStreamingPageRequestResources(
+        StreamingBinding& binding,
+        const mesh::BlackMeshPageLayout& layout) {
+        if (!device || !pageRequestComputePipeline)
+            return Fail(
+                "Black-Mesh GPU page-request pipeline is unavailable");
+        if (layout.pages.empty() || layout.clusterToPage.empty() ||
+            layout.pages.size() >
+                static_cast<std::size_t>(
+                    (std::numeric_limits<std::uint32_t>::max)()) ||
+            layout.clusterToPage.size() >
+                static_cast<std::size_t>(
+                    (std::numeric_limits<std::uint32_t>::max)()))
+            return Fail(
+                "Black-Mesh GPU page-request topology exceeds uint32 limits");
+
+        binding.clusterCount =
+            static_cast<std::uint32_t>(layout.clusterToPage.size());
+        binding.pageCount =
+            static_cast<std::uint32_t>(layout.pages.size());
+
+        std::vector<std::uint32_t> table;
+        std::vector<std::uint32_t> zeroRequests;
+        try {
+            table.reserve(
+                static_cast<std::size_t>(binding.clusterCount) + 2u +
+                binding.pageCount);
+            table.push_back(binding.clusterCount);
+            table.push_back(binding.pageCount);
+            table.insert(
+                table.end(),
+                layout.clusterToPage.begin(),
+                layout.clusterToPage.end());
+            binding.zeroPageFlags.assign(binding.pageCount, 0u);
+            binding.residentPageFlags.assign(binding.pageCount, 0u);
+            table.resize(
+                static_cast<std::size_t>(binding.clusterCount) + 2u +
+                binding.pageCount, 0u);
+            zeroRequests.assign(
+                static_cast<std::size_t>(binding.pageCount) + 1u, 0u);
+        } catch (const std::bad_alloc&) {
+            return Fail(
+                "Black-Mesh GPU page-request resource allocation failed");
+        }
+
+        const std::uint64_t tableBytes =
+            static_cast<std::uint64_t>(table.size()) *
+            sizeof(std::uint32_t);
+        const std::uint64_t flagBytes =
+            static_cast<std::uint64_t>(binding.zeroPageFlags.size()) *
+            sizeof(std::uint32_t);
+        const std::uint64_t requestBytes =
+            static_cast<std::uint64_t>(zeroRequests.size()) *
+            sizeof(std::uint32_t);
+
+        const std::uint16_t storageCopyDestination =
+            static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
+            static_cast<std::uint16_t>(
+                rhi::BufferUsage::CopyDestination);
+        rhi::BufferDesc tableDesc;
+        tableDesc.sizeBytes = tableBytes;
+        tableDesc.usage = storageCopyDestination;
+        tableDesc.residency = rhi::MemoryResidency::DeviceLocal;
+        tableDesc.initialData = table.data();
+        tableDesc.debugName = L"BlackMeshClusterToPage";
+        binding.clusterToPageBuffer = device->CreateBuffer(tableDesc);
+        if (!binding.clusterToPageBuffer)
+            return Fail(device->LastError());
+
+        rhi::BufferDesc flagsDesc;
+        flagsDesc.sizeBytes = flagBytes;
+        flagsDesc.usage = storageCopyDestination;
+        flagsDesc.residency = rhi::MemoryResidency::DeviceLocal;
+        flagsDesc.initialData = binding.zeroPageFlags.data();
+        flagsDesc.debugName = L"BlackMeshPageRequestFlags";
+        binding.pageFlagsBuffer = device->CreateBuffer(flagsDesc);
+        if (!binding.pageFlagsBuffer) {
+            DestroyStreamingPageRequestResources(binding);
+            return Fail(device->LastError());
+        }
+
+        rhi::BufferDesc requestsDesc;
+        requestsDesc.sizeBytes = requestBytes;
+        requestsDesc.usage =
+            static_cast<std::uint16_t>(rhi::BufferUsage::Storage) |
+            static_cast<std::uint16_t>(
+                rhi::BufferUsage::CopySource) |
+            static_cast<std::uint16_t>(
+                rhi::BufferUsage::CopyDestination);
+        requestsDesc.residency = rhi::MemoryResidency::DeviceLocal;
+        requestsDesc.initialData = zeroRequests.data();
+        requestsDesc.debugName = L"BlackMeshPageRequests";
+        binding.pageRequestsBuffer =
+            device->CreateBuffer(requestsDesc);
+        if (!binding.pageRequestsBuffer) {
+            DestroyStreamingPageRequestResources(binding);
+            return Fail(device->LastError());
+        }
+
+        for (auto& slot : binding.pageRequestFeedback) {
+            rhi::BufferDesc readbackDesc;
+            readbackDesc.sizeBytes = requestBytes;
+            readbackDesc.usage =
+                static_cast<std::uint16_t>(
+                    rhi::BufferUsage::CopyDestination);
+            readbackDesc.residency =
+                rhi::MemoryResidency::Readback;
+            readbackDesc.debugName =
+                L"BlackMeshPageRequestReadback";
+            slot.buffer = device->CreateBuffer(readbackDesc);
+            if (!slot.buffer) {
+                DestroyStreamingPageRequestResources(binding);
+                return Fail(device->LastError());
+            }
+            blackMeshLodReadbackResidentBytes_ += requestBytes;
+        }
+
+        binding.pageRequestGpuBytes =
+            tableBytes + flagBytes + requestBytes;
+        return true;
+    }
+
+    void HarvestGpuPageRequestFeedback(
+        StreamingBinding& binding) {
+        if (!device || binding.pageCount == 0u) return;
+        const auto completed = device->CompletedValue();
+        for (auto& slot : binding.pageRequestFeedback) {
+            if (!slot.pending || slot.submissionSerial == 0u ||
+                completed < slot.submissionSerial)
+                continue;
+
+            std::vector<std::uint32_t> payload;
+            try {
+                payload.assign(
+                    static_cast<std::size_t>(binding.pageCount) + 1u,
+                    0u);
+            } catch (const std::bad_alloc&) {
+                ++binding.rendererFailureCount;
+                return;
+            }
+            const std::uint64_t bytes =
+                static_cast<std::uint64_t>(payload.size()) *
+                sizeof(std::uint32_t);
+            if (!device->ReadBuffer(
+                    slot.buffer, 0u, payload.data(), bytes)) {
+                ++binding.rendererFailureCount;
+                slot.pending = false;
+                slot.submissionSerial = 0u;
+                slot.selectionEpoch = 0u;
+                continue;
+            }
+
+            const std::uint32_t encodedCount = payload[0];
+            constexpr std::uint32_t kOverflowBit = 0x80000000u;
+            if ((encodedCount & kOverflowBit) != 0u ||
+                encodedCount > binding.pageCount) {
+                ++binding.rendererFailureCount;
+                slot.pending = false;
+                slot.submissionSerial = 0u;
+                slot.selectionEpoch = 0u;
+                continue;
+            }
+
+            std::vector<std::uint32_t> pages(
+                payload.begin() + 1,
+                payload.begin() + 1 +
+                    static_cast<std::ptrdiff_t>(encodedCount));
+            std::sort(pages.begin(), pages.end());
+            bool valid = true;
+            for (std::size_t i = 0; i < pages.size(); ++i) {
+                if (pages[i] >= binding.pageCount ||
+                    (i != 0u && pages[i] == pages[i - 1u])) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (!valid) {
+                ++binding.rendererFailureCount;
+            } else if (
+                slot.submissionSerial >=
+                binding.latestGpuPageRequestSerial) {
+                binding.latestGpuPageRequests = std::move(pages);
+                binding.latestGpuPageRequestSerial =
+                    slot.submissionSerial;
+                binding.latestGpuPageRequestEpoch =
+                    slot.selectionEpoch;
+            }
+
+            slot.pending = false;
+            slot.submissionSerial = 0u;
+            slot.selectionEpoch = 0u;
+        }
+    }
+
+    void PrepareGpuPageRequestFrame(
+        std::uint64_t selectionEpoch) {
+        if (EnvAnsi("BLACK_ENGINE_DISABLE_GPU_PAGE_REQUESTS") == "1") {
+            for (auto& [owner, binding] : streamingBindings_) {
+                (void)owner;
+                binding.pageRequestCaptureSlot = UINT32_MAX;
+                binding.pageRequestDispatchedThisFrame = false;
+            }
+            return;
+        }
+        const std::uint32_t zero = 0u;
+        for (auto& [owner, binding] : streamingBindings_) {
+            (void)owner;
+            binding.pageRequestCaptureSlot = UINT32_MAX;
+            binding.pageRequestDispatchedThisFrame = false;
+            if (!binding.clusterToPageBuffer ||
+                !binding.pageFlagsBuffer ||
+                !binding.pageRequestsBuffer ||
+                binding.zeroPageFlags.empty() ||
+                binding.residentPageFlags.size() != binding.pageCount)
+                continue;
+
+            std::uint32_t selectedSlot = UINT32_MAX;
+            for (std::uint32_t attempt = 0;
+                 attempt < binding.pageRequestFeedback.size();
+                 ++attempt) {
+                const std::uint32_t slot =
+                    (binding.pageRequestFeedbackCursor + attempt) %
+                    static_cast<std::uint32_t>(
+                        binding.pageRequestFeedback.size());
+                if (binding.pageRequestFeedback[slot].pending)
+                    continue;
+                selectedSlot = slot;
+                binding.pageRequestFeedbackCursor =
+                    (slot + 1u) %
+                    static_cast<std::uint32_t>(
+                        binding.pageRequestFeedback.size());
+                break;
+            }
+            if (selectedSlot == UINT32_MAX) {
+                ++binding.pageRequestDroppedFrames;
+                continue;
+            }
+
+            const std::uint64_t flagBytes =
+                static_cast<std::uint64_t>(
+                    binding.zeroPageFlags.size()) *
+                sizeof(std::uint32_t);
+            if (binding.runtime) {
+                for (std::uint32_t page = 0;
+                     page < binding.pageCount; ++page) {
+                    binding.residentPageFlags[page] =
+                        binding.runtime->IsPageReady(page) ? 1u : 0u;
+                }
+            } else {
+                std::fill(binding.residentPageFlags.begin(),
+                          binding.residentPageFlags.end(), 0u);
+            }
+            const std::uint64_t residencyOffset =
+                (static_cast<std::uint64_t>(binding.clusterCount) + 2u) *
+                sizeof(std::uint32_t);
+            const std::uint64_t residencyBytes =
+                static_cast<std::uint64_t>(binding.pageCount) *
+                sizeof(std::uint32_t);
+            if (!device->UpdateBuffer(
+                    binding.clusterToPageBuffer, residencyOffset,
+                    binding.residentPageFlags.data(), residencyBytes) ||
+                !device->UpdateBuffer(
+                    binding.pageFlagsBuffer, 0u,
+                    binding.zeroPageFlags.data(), flagBytes) ||
+                !device->UpdateBuffer(
+                    binding.pageRequestsBuffer, 0u,
+                    &zero, sizeof(zero))) {
+                ++binding.rendererFailureCount;
+                continue;
+            }
+
+            binding.pageRequestCaptureSlot = selectedSlot;
+            binding.pageRequestFeedback[selectedSlot].
+                selectionEpoch = selectionEpoch;
+        }
+    }
+
+    bool SetBlackMeshStreamingSource(
+        const std::shared_ptr<const MeshData>& meshOwner,
+        std::wstring bsxPath,
+        std::shared_ptr<const mesh::BlackMeshPageLayout> pageLayout,
+        std::vector<mesh::BlackMeshPageFileRange> ranges,
+        std::uint64_t cpuBudgetBytes,
+        std::uint64_t gpuBudgetBytes) {
+        if (!initialized || !device)
+            return Fail("Black-Mesh streaming source requires an initialized renderer");
+        if (!meshOwner || !Scene::ValidateMeshData(*meshOwner) ||
+            !pageLayout || bsxPath.empty() || ranges.empty() ||
+            cpuBudgetBytes == 0u || gpuBudgetBytes == 0u)
+            return Fail("Black-Mesh streaming source configuration is invalid");
+
+        const auto hierarchyIt = preprocessedHierarchies_.find(meshOwner);
+        if (hierarchyIt == preprocessedHierarchies_.end() ||
+            !hierarchyIt->second)
+            return Fail("Black-Mesh streaming source requires a registered preprocessed hierarchy");
+        if (pageLayout->clusterToPage.size() !=
+            hierarchyIt->second->geometry.clusters.size())
+            return Fail("Black-Mesh streaming page topology does not match the registered hierarchy");
+        std::vector<std::uint32_t> pinnedFallbackClusters;
+        const auto fallbackProof =
+            mesh::BuildBlackMeshPinnedFallbackClusterSet(
+                *hierarchyIt->second, *pageLayout,
+                pinnedFallbackClusters);
+        if (!fallbackProof || pinnedFallbackClusters.empty())
+            return Fail("Black-Mesh streaming source has no exact pinned fallback frontier");
+
+        mesh::BlackMeshRefinementPrefetchMap refinementPrefetchMap;
+        const auto refinementMapResult =
+            mesh::BuildBlackMeshRefinementPrefetchMap(
+                *hierarchyIt->second, *pageLayout,
+                refinementPrefetchMap);
+        if (!refinementMapResult)
+            return Fail(
+                "Black-Mesh streaming source cannot build hierarchy refinement prefetch mapping");
+        if (ranges.size() != pageLayout->pages.size())
+            return Fail("Black-Mesh streaming range count does not match page topology");
+
+        mesh::BlackMeshVirtualGeometryRuntime::Options options;
+        options.cpuBudgetBytes = cpuBudgetBytes;
+        options.gpuBudgetBytes = gpuBudgetBytes;
+        options.maxUploadsPerPump = 2u;
+        // Production prediction follows actual LOD hierarchy topology instead
+        // of treating stable page IDs as if they were spatial coordinates.
+        options.prefetchRadiusPages = 0u;
+
+        auto nextRuntime =
+            std::make_unique<mesh::BlackMeshVirtualGeometryRuntime>();
+        std::string error;
+        if (!nextRuntime->Initialize(
+                *device, std::move(bsxPath), *pageLayout, std::move(ranges),
+                options, error))
+            return Fail(error.empty()
+                ? "Black-Mesh streaming runtime initialization failed"
+                : error);
+
+        StreamingBinding next;
+        next.sourceMesh = meshOwner;
+        next.runtime = std::move(nextRuntime);
+        next.pinnedFallbackClusters =
+            std::move(pinnedFallbackClusters);
+        next.refinementPrefetchMap =
+            std::move(refinementPrefetchMap);
+        if (!InitializeStreamingPageRequestResources(
+                next, *pageLayout)) {
+            if (next.runtime) next.runtime->Stop();
+            DestroyStreamingPageRequestResources(next);
+            return false;
+        }
+        // Replacement is transactional: keep the old stream alive until the
+        // new runtime has initialized, then restore any retired atlas raster
+        // fallback before releasing old page resources.
+        if (!ClearBlackMeshStreamingSource(meshOwner)) {
+            if (next.runtime) next.runtime->Stop();
+            DestroyStreamingPageRequestResources(next);
+            return false;
+        }
+        streamingBindings_[meshOwner] = std::move(next);
+        blackMeshVisibilityFeedbackEnabled = true;
+        return true;
+    }
+
+    bool ClearBlackMeshStreamingSource(
+        const std::shared_ptr<const MeshData>& meshOwner) {
+        if (!meshOwner) return true;
+        const auto it = streamingBindings_.find(meshOwner);
+        if (it == streamingBindings_.end()) return true;
+        if (!RestoreSharedAtlasRasterGeometry(meshOwner))
+            return false;
+        for (auto& batch : geometryBatches) {
+            const bool sameOwner = batch.sourceMesh &&
+                !batch.sourceMesh.owner_before(meshOwner) &&
+                !meshOwner.owner_before(batch.sourceMesh);
+            if (sameOwner && batch.lodAtlas)
+                ReleaseStreamedDrawResources(*batch.lodAtlas);
+        }
+        if (it->second.runtime) it->second.runtime->Stop();
+        DestroyStreamingPageRequestResources(it->second);
+        streamingBindings_.erase(it);
+        return true;
+    }
+
+    void UpdateBlackMeshStreaming(std::uint64_t frameSerial) {
+        if (streamingBindings_.empty()) return;
+
+        for (auto& [owner, binding] : streamingBindings_) {
+            (void)owner;
+            HarvestGpuPageRequestFeedback(binding);
+            if (binding.runtime)
+                binding.runtime->Pump(frameSerial);
+        }
+
+        for (auto& [owner, binding] : streamingBindings_) {
+            if (!binding.runtime) continue;
+
+            // I/O demand consumes the GPU-compacted unique page list directly.
+            // Cluster feedback remains only for exact streamed draw planning.
+            const bool newGpuPageRequests =
+                binding.latestGpuPageRequestSerial >
+                binding.lastConsumedGpuPageRequestSerial;
+            // Keep the current GPU-requested working set hot every frame. A
+            // newly published request set may seed speculative prefetch; later
+            // frames only touch/request those exact pages, preventing visible
+            // pages from becoming LRU victims behind speculative neighbors.
+            if (binding.latestGpuPageRequestSerial != 0u) {
+                if (!binding.runtime->SetActivePages(
+                        binding.latestGpuPageRequests,
+                        frameSerial)) {
+                    ++binding.rendererFailureCount;
+                }
+                if (newGpuPageRequests) {
+                    for (const auto pageId :
+                         binding.latestGpuPageRequests) {
+                        const auto requested =
+                            binding.runtime->RequestPage(
+                                pageId, frameSerial, true);
+                        if (requested ==
+                                mesh::BlackMeshVirtualGeometryRuntime::
+                                    RequestResult::invalidPage ||
+                            requested ==
+                                mesh::BlackMeshVirtualGeometryRuntime::
+                                    RequestResult::failed)
+                            ++binding.rendererFailureCount;
+                    }
+                    binding.lastConsumedGpuPageRequestSerial =
+                        binding.latestGpuPageRequestSerial;
+                }
+            }
+
+            std::uint64_t newestFeedbackSerial =
+                binding.lastFeedbackSerial;
+            bool sawNewFeedback = false;
+            std::vector<std::uint32_t> merged;
+            try {
+                for (const auto& batch : geometryBatches) {
+                    const bool sameOwner = batch.sourceMesh &&
+                        !batch.sourceMesh.owner_before(owner) &&
+                        !owner.owner_before(batch.sourceMesh);
+                    if (!sameOwner || !batch.atlasDriven ||
+                        !batch.lodAtlas || !batch.lodAtlas->ready ||
+                        batch.lodAtlas->latestVisibilitySerial == 0u)
+                        continue;
+                    newestFeedbackSerial = (std::max)(
+                        newestFeedbackSerial,
+                        batch.lodAtlas->latestVisibilitySerial);
+                    if (batch.lodAtlas->latestVisibilitySerial >
+                        binding.lastFeedbackSerial)
+                        sawNewFeedback = true;
+                    merged.insert(
+                        merged.end(),
+                        batch.lodAtlas->
+                            latestVisibilityClusters.begin(),
+                        batch.lodAtlas->
+                            latestVisibilityClusters.end());
+                }
+
+                if (sawNewFeedback) {
+                    std::sort(merged.begin(), merged.end());
+                    merged.erase(
+                        std::unique(
+                            merged.begin(), merged.end()),
+                        merged.end());
+
+                    std::vector<std::uint32_t> predictedPages;
+                    for (const auto clusterId : merged) {
+                        if (clusterId + 1u >=
+                            binding.refinementPrefetchMap.
+                                clusterOffsets.size()) {
+                            ++binding.rendererFailureCount;
+                            continue;
+                        }
+                        const auto first =
+                            binding.refinementPrefetchMap.
+                                clusterOffsets[clusterId];
+                        const auto last =
+                            binding.refinementPrefetchMap.
+                                clusterOffsets[clusterId + 1u];
+                        if (first > last ||
+                            last >
+                                binding.refinementPrefetchMap.
+                                    pageIds.size()) {
+                            ++binding.rendererFailureCount;
+                            continue;
+                        }
+                        predictedPages.insert(
+                            predictedPages.end(),
+                            binding.refinementPrefetchMap.pageIds.begin() +
+                                static_cast<std::ptrdiff_t>(first),
+                            binding.refinementPrefetchMap.pageIds.begin() +
+                                static_cast<std::ptrdiff_t>(last));
+                    }
+                    std::sort(
+                        predictedPages.begin(),
+                        predictedPages.end());
+                    predictedPages.erase(
+                        std::unique(
+                            predictedPages.begin(),
+                            predictedPages.end()),
+                        predictedPages.end());
+                    binding.latestRefinementPrefetchPages =
+                        predictedPages;
+                    if (!binding.runtime->PrefetchPages(
+                            predictedPages, frameSerial))
+                        ++binding.rendererFailureCount;
+
+                    binding.demandClusters = std::move(merged);
+                    binding.lastFeedbackSerial =
+                        newestFeedbackSerial;
+                }
+            } catch (const std::bad_alloc&) {
+                ++binding.rendererFailureCount;
+            }
+
+            binding.runtime->Pump(frameSerial);
+        }
+    }
+
+
+    void ReleaseStreamedDrawResources(BatchLodAtlas& atlas) noexcept {
+        atlas.streamedDrawReady = false;
+        atlas.streamedDrawClusters = 0u;
+        atlas.streamedDrawEpoch = 0u;
+        atlas.streamedDrawPinnedFallback = false;
+        atlas.streamedDrawPlan.clear();
+        if (!atlas.streamedArgsBuffer) {
+            atlas.streamedArgsCapacityBytes = 0u;
+            return;
+        }
+        if (device) device->Destroy(atlas.streamedArgsBuffer);
+        atlas.streamedArgsBuffer = {};
+        if (atlas.streamedArgsCapacityBytes <= atlas.mutableGpuBytes)
+            atlas.mutableGpuBytes -= atlas.streamedArgsCapacityBytes;
+        else
+            atlas.mutableGpuBytes = 0u;
+        if (atlas.streamedArgsCapacityBytes <=
+            blackMeshLodMutableGpuResidentBytes_)
+            blackMeshLodMutableGpuResidentBytes_ -=
+                atlas.streamedArgsCapacityBytes;
+        else
+            blackMeshLodMutableGpuResidentBytes_ = 0u;
+        atlas.streamedArgsCapacityBytes = 0u;
+    }
+
+
+    bool RestoreSharedAtlasRasterGeometry(
+        const std::shared_ptr<const MeshData>& meshOwner) {
+        if (!meshOwner || !device) return false;
+        const auto hierarchyIt = preprocessedHierarchies_.find(meshOwner);
+        if (hierarchyIt == preprocessedHierarchies_.end() ||
+            !hierarchyIt->second)
+            return Fail(
+                "Black-Mesh atlas raster restore requires a preprocessed hierarchy");
+        const auto& hierarchy = *hierarchyIt->second;
+
+        std::vector<std::uint32_t> expandedIndices;
+        try {
+            expandedIndices.reserve(hierarchy.geometry.indices.size());
+            for (const std::uint16_t index : hierarchy.geometry.indices)
+                expandedIndices.push_back(index);
+        } catch (const std::bad_alloc&) {
+            return Fail("Black-Mesh atlas raster restore index allocation failed");
+        }
+
+        const bool deviceLocalArena =
+            device->Api() == rhi::Api::Direct3D ||
+            device->Api() == rhi::Api::Vulkan;
+        for (auto& batch : geometryBatches) {
+            const bool sameOwner = batch.sourceMesh &&
+                !batch.sourceMesh.owner_before(meshOwner) &&
+                !meshOwner.owner_before(batch.sourceMesh);
+            if (!sameOwner || !batch.lodAtlas ||
+                !batch.lodAtlas->sharedGeometry)
+                continue;
+            auto* shared = batch.lodAtlas->sharedGeometry.get();
+            // Restoring the first atlas sharing this payload flips the shared
+            // flag; later same-mesh entities therefore skip duplicate uploads.
+            if (!shared->rasterGeometryRetired)
+                continue;
+            if (shared->vertices || shared->indices ||
+                shared->vertexCount != hierarchy.geometry.vertices.size() ||
+                shared->indexCount != expandedIndices.size())
+                return Fail("Black-Mesh retired atlas raster metadata is inconsistent");
+
+            rhi::BufferDesc vertexDesc;
+            vertexDesc.sizeBytes =
+                hierarchy.geometry.vertices.size() * sizeof(MeshVertex);
+            vertexDesc.usage =
+                static_cast<std::uint16_t>(rhi::BufferUsage::Vertex) |
+                static_cast<std::uint16_t>(
+                    rhi::BufferUsage::CopyDestination);
+            vertexDesc.residency = deviceLocalArena
+                ? rhi::MemoryResidency::DeviceLocal
+                : rhi::MemoryResidency::HostVisible;
+            vertexDesc.initialData = hierarchy.geometry.vertices.data();
+            auto vertices = device->CreateBuffer(vertexDesc);
+            if (!vertices) return Fail(device->LastError());
+
+            rhi::BufferDesc indexDesc;
+            indexDesc.sizeBytes =
+                expandedIndices.size() * sizeof(std::uint32_t);
+            indexDesc.usage =
+                static_cast<std::uint16_t>(rhi::BufferUsage::Index) |
+                static_cast<std::uint16_t>(
+                    rhi::BufferUsage::CopyDestination);
+            indexDesc.residency = deviceLocalArena
+                ? rhi::MemoryResidency::DeviceLocal
+                : rhi::MemoryResidency::HostVisible;
+            indexDesc.initialData = expandedIndices.data();
+            auto indices = device->CreateBuffer(indexDesc);
+            if (!indices) {
+                device->Destroy(vertices);
+                return Fail(device->LastError());
+            }
+
+            if (vertexDesc.sizeBytes + indexDesc.sizeBytes !=
+                shared->rasterGeometryBytes) {
+                device->Destroy(indices);
+                device->Destroy(vertices);
+                return Fail("Black-Mesh retired atlas raster byte count changed");
+            }
+
+            shared->vertices = vertices;
+            shared->indices = indices;
+            shared->rasterGeometryRetired = false;
+            shared->immutableBytes += shared->rasterGeometryBytes;
+            blackMeshLodSharedGeometryResidentBytes_ +=
+                shared->rasterGeometryBytes;
+            if (shared->rasterGeometryBytes <=
+                blackMeshLodRetiredRasterBytes_)
+                blackMeshLodRetiredRasterBytes_ -=
+                    shared->rasterGeometryBytes;
+            else
+                blackMeshLodRetiredRasterBytes_ = 0u;
+        }
+
+        for (auto& batch : geometryBatches) {
+            const bool sameOwner = batch.sourceMesh &&
+                !batch.sourceMesh.owner_before(meshOwner) &&
+                !meshOwner.owner_before(batch.sourceMesh);
+            if (!sameOwner || !batch.lodAtlas ||
+                !batch.lodAtlas->sharedGeometry)
+                continue;
+            batch.lodAtlas->vertices =
+                batch.lodAtlas->sharedGeometry->vertices;
+            batch.lodAtlas->indices =
+                batch.lodAtlas->sharedGeometry->indices;
+        }
+        return true;
+    }
+
+    void RetireReadySharedAtlasRasterGeometry(
+        std::uint64_t selectionEpoch) {
+        if (!device) return;
+        for (auto& [owner, binding] : streamingBindings_) {
+            if (!binding.runtime || !binding.runtime->FallbackReady())
+                continue;
+
+            bool sawAtlas = false;
+            bool allSafe = true;
+            for (const auto& batch : geometryBatches) {
+                const bool sameOwner = batch.sourceMesh &&
+                    !batch.sourceMesh.owner_before(owner) &&
+                    !owner.owner_before(batch.sourceMesh);
+                if (!sameOwner || !batch.atlasDriven || !batch.lodAtlas ||
+                    !batch.lodAtlas->ready)
+                    continue;
+                sawAtlas = true;
+                const auto& atlas = *batch.lodAtlas;
+                const bool streamedCurrent =
+                    atlas.streamedDrawReady &&
+                    (atlas.streamedDrawPinnedFallback ||
+                     atlas.streamedDrawEpoch == selectionEpoch);
+                if (!streamedCurrent) {
+                    allSafe = false;
+                    break;
+                }
+            }
+            if (!sawAtlas || !allSafe) continue;
+
+            // The shared retired flag itself de-duplicates same-mesh entities:
+            // after the first entity retires the payload, later users skip it.
+            for (auto& batch : geometryBatches) {
+                const bool sameOwner = batch.sourceMesh &&
+                    !batch.sourceMesh.owner_before(owner) &&
+                    !owner.owner_before(batch.sourceMesh);
+                if (!sameOwner || !batch.lodAtlas ||
+                    !batch.lodAtlas->sharedGeometry)
+                    continue;
+                auto* shared = batch.lodAtlas->sharedGeometry.get();
+                if (shared->rasterGeometryRetired) {
+                    batch.lodAtlas->vertices = {};
+                    batch.lodAtlas->indices = {};
+                    continue;
+                }
+                if (!shared->vertices || !shared->indices ||
+                    shared->rasterGeometryBytes == 0u) {
+                    ++binding.rendererFailureCount;
+                    continue;
+                }
+
+                device->Destroy(shared->vertices);
+                device->Destroy(shared->indices);
+                shared->vertices = {};
+                shared->indices = {};
+                shared->rasterGeometryRetired = true;
+                if (shared->rasterGeometryBytes <=
+                    shared->immutableBytes)
+                    shared->immutableBytes -=
+                        shared->rasterGeometryBytes;
+                else
+                    shared->immutableBytes = 0u;
+                if (shared->rasterGeometryBytes <=
+                    blackMeshLodSharedGeometryResidentBytes_)
+                    blackMeshLodSharedGeometryResidentBytes_ -=
+                        shared->rasterGeometryBytes;
+                else
+                    blackMeshLodSharedGeometryResidentBytes_ = 0u;
+                blackMeshLodRetiredRasterBytes_ +=
+                    shared->rasterGeometryBytes;
+
+                for (auto& aliasBatch : geometryBatches) {
+                    if (aliasBatch.lodAtlas &&
+                        aliasBatch.lodAtlas->sharedGeometry.get() == shared) {
+                        aliasBatch.lodAtlas->vertices = {};
+                        aliasBatch.lodAtlas->indices = {};
+                    }
+                }
+            }
+        }
+    }
+
+    bool EnsureStreamedArgsCapacity(
+        BatchLodAtlas& atlas, std::uint64_t requiredBytes) {
+        if (requiredBytes == 0u) return true;
+        if (atlas.streamedArgsBuffer &&
+            atlas.streamedArgsCapacityBytes >= requiredBytes)
+            return true;
+
+        rhi::BufferDesc desc;
+        desc.sizeBytes = requiredBytes;
+        desc.usage =
+            static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs) |
+            static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        desc.residency = rhi::MemoryResidency::DeviceLocal;
+        desc.debugName = L"BlackMeshStreamedIndirectArgs";
+        const auto next = device->CreateBuffer(desc);
+        if (!next) return false;
+
+        if (atlas.streamedArgsBuffer) {
+            device->Destroy(atlas.streamedArgsBuffer);
+            if (atlas.streamedArgsCapacityBytes <= atlas.mutableGpuBytes)
+                atlas.mutableGpuBytes -= atlas.streamedArgsCapacityBytes;
+            else
+                atlas.mutableGpuBytes = 0u;
+            if (atlas.streamedArgsCapacityBytes <=
+                blackMeshLodMutableGpuResidentBytes_)
+                blackMeshLodMutableGpuResidentBytes_ -=
+                    atlas.streamedArgsCapacityBytes;
+            else
+                blackMeshLodMutableGpuResidentBytes_ = 0u;
+        }
+
+        atlas.streamedArgsBuffer = next;
+        atlas.streamedArgsCapacityBytes = requiredBytes;
+        atlas.mutableGpuBytes += requiredBytes;
+        blackMeshLodMutableGpuResidentBytes_ += requiredBytes;
+        return true;
+    }
+
+    void PrepareStreamedDrawPlans(
+        std::uint64_t selectionEpoch, std::uint64_t frameSerial) {
+        for (auto& batch : geometryBatches) {
+            if (!batch.atlasDriven || !batch.lodAtlas ||
+                !batch.lodAtlas->ready)
+                continue;
+            auto& atlas = *batch.lodAtlas;
+            atlas.streamedDrawReady = false;
+            atlas.streamedDrawClusters = 0u;
+            atlas.streamedDrawEpoch = 0u;
+            atlas.streamedDrawPinnedFallback = false;
+            atlas.streamedDrawPlan.clear();
+
+            const auto bindingIt = streamingBindings_.find(batch.sourceMesh);
+            if (bindingIt == streamingBindings_.end() ||
+                !bindingIt->second.runtime)
+                continue;
+
+            auto& binding = bindingIt->second;
+            std::vector<mesh::BlackMeshResidentDrawBatch> plan;
+            bool pinnedFallback = false;
+            auto planResult = mesh::BlackMeshDrawPlanResult::missingResidency;
+
+            const bool fineEligible =
+                atlas.latestVisibilitySerial != 0u &&
+                atlas.latestVisibilityEpoch == selectionEpoch;
+            if (fineEligible) {
+                const std::vector<std::uint32_t>* fineClusters =
+                    &atlas.latestVisibilityClusters;
+                std::vector<std::uint32_t> hzbFiltered;
+                if (atlas.hzbOcclusionEpoch == selectionEpoch &&
+                    !atlas.hzbOccludedClusters.empty()) {
+                    try {
+                        hzbFiltered.reserve(
+                            atlas.latestVisibilityClusters.size());
+                        std::set_difference(
+                            atlas.latestVisibilityClusters.begin(),
+                            atlas.latestVisibilityClusters.end(),
+                            atlas.hzbOccludedClusters.begin(),
+                            atlas.hzbOccludedClusters.end(),
+                            std::back_inserter(hzbFiltered));
+                        fineClusters = &hzbFiltered;
+                    } catch (const std::bad_alloc&) {
+                        // Fail open: keep the full fine frontier.
+                        ++blackMeshHzbFailureCount_;
+                    }
+                }
+                planResult = binding.runtime->BuildResidentDrawPlan(
+                    *fineClusters, frameSerial, plan);
+                if (planResult ==
+                        mesh::BlackMeshDrawPlanResult::invalidCluster ||
+                    planResult ==
+                        mesh::BlackMeshDrawPlanResult::allocationFailed)
+                    ++binding.rendererFailureCount;
+            }
+
+            // A complete current fine frontier is preferred. If it is stale or
+            // not fully resident, the proven pinned root/coarse frontier is a
+            // no-hole streamed fallback independent of the current camera.
+            if (planResult != mesh::BlackMeshDrawPlanResult::ready &&
+                binding.runtime->FallbackReady() &&
+                !binding.pinnedFallbackClusters.empty()) {
+                plan.clear();
+                planResult = binding.runtime->BuildResidentDrawPlan(
+                    binding.pinnedFallbackClusters, frameSerial, plan);
+                pinnedFallback =
+                    planResult == mesh::BlackMeshDrawPlanResult::ready;
+                if (!pinnedFallback &&
+                    (planResult ==
+                         mesh::BlackMeshDrawPlanResult::invalidCluster ||
+                     planResult ==
+                         mesh::BlackMeshDrawPlanResult::allocationFailed))
+                    ++binding.rendererFailureCount;
+            }
+
+            if (planResult != mesh::BlackMeshDrawPlanResult::ready)
+                continue;
+
+            std::uint64_t argumentCount = 0u;
+            for (const auto& page : plan)
+                argumentCount += page.arguments.size();
+            if (argumentCount >
+                (std::numeric_limits<std::uint64_t>::max)() /
+                    sizeof(rhi::DrawIndexedIndirectArgs)) {
+                ++binding.rendererFailureCount;
+                continue;
+            }
+            const std::uint64_t requiredBytes =
+                argumentCount * sizeof(rhi::DrawIndexedIndirectArgs);
+
+            if (requiredBytes != 0u) {
+                if (!EnsureStreamedArgsCapacity(atlas, requiredBytes)) {
+                    ++binding.rendererFailureCount;
+                    continue;
+                }
+                std::vector<rhi::DrawIndexedIndirectArgs> flattened;
+                try {
+                    flattened.reserve(
+                        static_cast<std::size_t>(argumentCount));
+                    for (const auto& page : plan)
+                        flattened.insert(
+                            flattened.end(),
+                            page.arguments.begin(), page.arguments.end());
+                } catch (const std::bad_alloc&) {
+                    ++binding.rendererFailureCount;
+                    continue;
+                }
+                if (!device->UpdateBuffer(
+                        atlas.streamedArgsBuffer, 0u,
+                        flattened.data(), requiredBytes)) {
+                    ++binding.rendererFailureCount;
+                    continue;
+                }
+            }
+
+            atlas.streamedDrawClusters =
+                static_cast<std::uint32_t>(argumentCount);
+            atlas.streamedDrawEpoch = pinnedFallback ? 0u : selectionEpoch;
+            atlas.streamedDrawPinnedFallback = pinnedFallback;
+            atlas.streamedDrawPlan = std::move(plan);
+            atlas.streamedDrawReady = true;
+        }
     }
 
     bool ReconcileScene(const Scene& scene) {
@@ -1676,6 +3282,9 @@ void main() {
             batch.activeMesh = gpuMesh;
             batch.sourceMesh = owner;
             batch.activeCpuMesh = owner;
+            if (const auto preprocessed = preprocessedHierarchies_.find(owner);
+                preprocessed != preprocessedHierarchies_.end())
+                batch.preprocessedHierarchy = preprocessed->second;
             batch.blackMeshLodEnabled = scene.IsBlackMeshLodEnabled(entity.handle);
             batch.world = entity.instance.world;
 
@@ -1710,15 +3319,18 @@ void main() {
             if (nextByOwner.find(owner) == nextByOwner.end()) {
                 device->Destroy(gpu.vertices);
                 device->Destroy(gpu.indices);
+                if (gpu.normals) device->Destroy(gpu.normals);
             }
         }
         for (const auto& gpu : expiredExistingMeshes) {
             device->Destroy(gpu.vertices);
             device->Destroy(gpu.indices);
+            if (gpu.normals) device->Destroy(gpu.normals);
         }
         for (auto& oldBatch : geometryBatches) {
             if (oldBatch.lodMesh.vertices) device->Destroy(oldBatch.lodMesh.vertices);
             if (oldBatch.lodMesh.indices) device->Destroy(oldBatch.lodMesh.indices);
+            if (oldBatch.lodMesh.normals) device->Destroy(oldBatch.lodMesh.normals);
             if (oldBatch.lodAtlas) DestroyBatchLodAtlas(*oldBatch.lodAtlas);
         }
         meshCache.swap(nextCache);
@@ -1791,6 +3403,22 @@ void main() {
                 continue;
             }
             ++blackMeshLodEntities_;
+            batch.atlasDriven = gpuDrivenSupported;
+
+            // Preprocessed asset path: the GPU hierarchy already contains the
+            // cluster atlas, ancestry and node topology. Skip recursive/QEM
+            // preprocessing entirely on GPU-driven backends.
+            if (batch.atlasDriven && batch.preprocessedHierarchy) {
+                const auto& hierarchy = *batch.preprocessedHierarchy;
+                blackMeshLodSourceTriangles_ += hierarchy.sourceTriangleCount;
+                blackMeshLodSourceLeaves_ += hierarchy.baseClusterCount;
+                blackMeshLodSimplifiedGroups_ +=
+                    static_cast<std::uint32_t>(hierarchy.nodes.size());
+                batch.activeMesh = batch.mesh;
+                batch.activeCpuMesh = batch.sourceMesh;
+                continue;
+            }
+
             if (!batch.lodRuntime) {
                 try {
                     batch.lodRuntime = std::make_unique<mesh::BlackMeshLodRuntime>();
@@ -1814,13 +3442,9 @@ void main() {
                         std::to_string(initializedLod.failedGroupParentTriangles) + ")");
                 }
             }
-            batch.atlasDriven = gpuDrivenSupported;
             if (batch.atlasDriven) {
-                // GPU-driven atlas path: LOD selection happens entirely on the
-                // GPU each frame; the CPU runtime owns only the persistent
-                // hierarchy/links built once above. No per-frame CPU frontier
-                // stitch/merge/upload. Selected-triangle diagnostics come from
-                // the validated GPU readback.
+                // Source-mesh fallback: CPU preprocessing still builds the
+                // hierarchy once, while per-frame selection stays on the GPU.
                 const auto& atlasHierarchy = batch.lodRuntime->Hierarchy();
                 blackMeshLodSourceTriangles_ += atlasHierarchy.baseTriangleCount;
                 blackMeshLodSourceLeaves_ +=
@@ -1846,12 +3470,14 @@ void main() {
                 if (gpuDrivenSupported) {
                     if (batch.lodMesh.vertices) device->Destroy(batch.lodMesh.vertices);
                     if (batch.lodMesh.indices) device->Destroy(batch.lodMesh.indices);
+                    if (batch.lodMesh.normals) device->Destroy(batch.lodMesh.normals);
                     batch.lodMesh = {};
                 } else {
                     MeshGpu nextLodMesh;
                     if (!CreateMeshGpu(*batch.lodRuntime->SelectedMesh(), nextLodMesh)) return false;
                     if (batch.lodMesh.vertices) device->Destroy(batch.lodMesh.vertices);
                     if (batch.lodMesh.indices) device->Destroy(batch.lodMesh.indices);
+                    if (batch.lodMesh.normals) device->Destroy(batch.lodMesh.normals);
                     batch.lodMesh = nextLodMesh;
                 }
                 ++renderGeometryRevision_;
@@ -1880,6 +3506,7 @@ void main() {
         if (!device) { gpuDrivenScene = {}; return; }
         if (gpuDrivenScene.mesh.vertices) device->Destroy(gpuDrivenScene.mesh.vertices);
         if (gpuDrivenScene.mesh.indices) device->Destroy(gpuDrivenScene.mesh.indices);
+        if (gpuDrivenScene.mesh.normals) device->Destroy(gpuDrivenScene.mesh.normals);
         if (gpuDrivenScene.clusterBuffer) device->Destroy(gpuDrivenScene.clusterBuffer);
         if (gpuDrivenScene.hierarchyBuffer) device->Destroy(gpuDrivenScene.hierarchyBuffer);
         if (gpuDrivenScene.hierarchyChildrenBuffer) device->Destroy(gpuDrivenScene.hierarchyChildrenBuffer);
@@ -2104,6 +3731,7 @@ void main() {
         auto destroyNext = [&] {
             if (next.mesh.vertices) device->Destroy(next.mesh.vertices);
             if (next.mesh.indices) device->Destroy(next.mesh.indices);
+            if (next.mesh.normals) device->Destroy(next.mesh.normals);
             if (next.clusterBuffer) device->Destroy(next.clusterBuffer);
             if (next.hierarchyBuffer) device->Destroy(next.hierarchyBuffer);
             if (next.hierarchyChildrenBuffer) device->Destroy(next.hierarchyChildrenBuffer);
@@ -2374,15 +4002,55 @@ void main() {
 
     bool Render(const Scene& scene) {
         if (!initialized) return Fail("Renderer not initialized");
+        using CpuProfileClock = std::chrono::steady_clock;
 #if !defined(BLACK_PLATFORM_WASM)
         const bool traceFailRec = EnvAnsi("BLACK_ENGINE_TRACE_FAILREC") == "1";
+        const bool cpuProfileEnabled =
+            EnvAnsi("BLACK_ENGINE_CPU_PROFILE") == "1";
 #else
         const bool traceFailRec = false;
+        const bool cpuProfileEnabled = false;
 #endif
+        const auto cpuProfileNow = [&]() {
+            return cpuProfileEnabled
+                ? CpuProfileClock::now()
+                : CpuProfileClock::time_point{};
+        };
+        const auto cpuProfileNsSince = [&](CpuProfileClock::time_point start) {
+            if (!cpuProfileEnabled) return std::uint64_t{0};
+            return static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    CpuProfileClock::now() - start).count());
+        };
+        const auto cpuFrameProfileStart = cpuProfileNow();
+        std::uint64_t cpuSceneSyncNs = 0u;
+        std::uint64_t cpuLodUpdateNs = 0u;
+        std::uint64_t cpuGpuSceneBuildNs = 0u;
+        std::uint64_t cpuPreCommandNs = 0u;
+        std::uint64_t cpuWorldMeshPrepNs = 0u;
+        std::uint64_t cpuAtlasCollectNs = 0u;
+        std::uint64_t cpuVisibilityFeedbackNs = 0u;
+        std::uint64_t cpuHzbResourceNs = 0u;
+        std::uint64_t cpuRetireRasterNs = 0u;
+        std::uint64_t cpuLodViewSetupNs = 0u;
+        std::uint64_t cpuAtlasUploadNs = 0u;
+        std::uint64_t cpuFrameGraphPrepNs = 0u;
+        std::uint64_t cpuFrameGraphAcquireNs = 0u;
+        std::uint64_t cpuPreCommandOtherNs = 0u;
+        std::uint64_t cpuStreamingNs = 0u;
+        std::uint64_t cpuPageRequestNs = 0u;
+        std::uint64_t cpuDrawPlanNs = 0u;
+        std::uint64_t cpuHzbHarvestNs = 0u;
+        std::uint64_t cpuHzbQueryPrepNs = 0u;
+        std::uint64_t cpuHzbQuerySubmitNs = 0u;
+        std::uint64_t cpuMainCommandNs = 0u;
+        std::uint64_t cpuPostSubmitNs = 0u;
+        std::uint64_t cpuHzbBuildNs = 0u;
         if (traceFailRec)
             std::cerr << "RTRACE start sceneRev=" << scene.Revision()
                       << " renderedRev=" << renderedSceneRevision << std::endl;
         directDrawCalls_ = 0;
+        blackHorizonLitDrawCalls_ = 0;
         instancedDrawCalls_ = 0;
         gpuIndirectDrawCalls_ = 0;
         blackMeshLodEntities_ = 0;
@@ -2394,6 +4062,14 @@ void main() {
         bufferUpdateBytes_ = 0;
         gpuIndirectRecordCpuNanoseconds_ = 0;
         frameArena_.Reset();
+#if !defined(BLACK_PLATFORM_WASM)
+        if (EnvAnsi("BLACK_ENGINE_HZB_PREINIT") == "1" &&
+            !blackMeshHzb_ && device && width != 0u && height != 0u &&
+            (device->Api() == rhi::Api::Direct3D ||
+             device->Api() == rhi::Api::Vulkan))
+            (void)EnsureBlackMeshHzbResources();
+#endif
+        const auto cpuSceneSyncStart = cpuProfileNow();
         if (renderedSceneIdentity_ != &scene) {
             if (!ReconcileScene(scene)) return false;
         } else if (scene.Revision() != renderedSceneRevision) {
@@ -2407,10 +4083,14 @@ void main() {
                 return Fail("Scene revision changed without a classified change");
             }
         }
+        cpuSceneSyncNs = cpuProfileNsSince(cpuSceneSyncStart);
         if (traceFailRec) std::cerr << "RTRACE scene-sync done" << std::endl;
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod begin" << std::endl;
+        const auto cpuLodUpdateStart = cpuProfileNow();
         if (!UpdateBlackMeshLod()) return false;
+        cpuLodUpdateNs = cpuProfileNsSince(cpuLodUpdateStart);
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod end" << std::endl;
+        const auto cpuGpuSceneBuildStart = cpuProfileNow();
         if (gpuDrivenSupported &&
             (gpuDrivenScene.sceneRevision != scene.Revision() ||
              gpuDrivenScene.geometryRevision != renderGeometryRevision_)) {
@@ -2423,6 +4103,9 @@ void main() {
             }
             if (traceFailRec) std::cerr << "RTRACE BuildGpuDrivenScene end" << std::endl;
         }
+        cpuGpuSceneBuildNs = cpuProfileNsSince(cpuGpuSceneBuildStart);
+        const auto cpuPreCommandStart = cpuProfileNow();
+        const auto cpuWorldMeshPrepStart = cpuProfileNow();
         const bool gpuDrivenReady = gpuDrivenSupported && gpuDrivenScene.ready;
         // The world-mesh GPU path needs real buffers; atlas-only scenes keep
         // gpuDrivenScene not ready and render purely through the atlases.
@@ -2430,6 +4113,16 @@ void main() {
         const math::Mat4 viewProjection = math::Multiply(view, projection);
         const bool viewProjectionChanged =
             std::memcmp(viewProjection.values.data(), cachedViewProj_.values.data(), sizeof(math::Mat4)) != 0;
+        if (viewProjectionChanged ||
+            blackMeshSelectionTransformRevision_ != scene.TransformRevision() ||
+            blackMeshSelectionLodViewRevision_ != lodViewRevision) {
+            ++blackMeshSelectionEpoch_;
+            if (blackMeshSelectionEpoch_ == 0u) ++blackMeshSelectionEpoch_;
+            blackMeshSelectionTransformRevision_ = scene.TransformRevision();
+            blackMeshSelectionLodViewRevision_ = lodViewRevision;
+        }
+        const std::uint64_t currentBlackMeshSelectionEpoch =
+            blackMeshSelectionEpoch_;
         mesh::ClusterFrustum cpuFrustum;
         std::array<float, 28> gpuFrustum{};
         std::vector<std::uint32_t> oracleVisibleClusters;
@@ -2487,16 +4180,94 @@ void main() {
                     return Fail(device->LastError());
             }
         }
+        cpuWorldMeshPrepNs = cpuProfileNsSince(cpuWorldMeshPrepStart);
 
         // --- GPU LOD atlas per-frame selection state --------------------------
+        const auto cpuAtlasCollectStart = cpuProfileNow();
         std::vector<BatchLodAtlas*> activeAtlases;
         for (GeometryBatch& batch : geometryBatches)
             if (batch.atlasDriven && batch.lodAtlas && batch.lodAtlas->ready)
                 activeAtlases.push_back(batch.lodAtlas.get());
+        cpuAtlasCollectNs = cpuProfileNsSince(cpuAtlasCollectStart);
         std::array<LodViewState, kMaxLodViews> atlasLodViews{};
         std::uint32_t atlasLodViewCount = 0;
         bool atlasValidate = false;
+        std::vector<mesh::BlackMeshHzbRect> hzbQueriesThisFrame;
+        std::vector<PendingHzbQueryRef> hzbQueryRefsThisFrame;
+        blackMeshHzbQueriesThisFrame_ = 0u;
+        blackMeshHzbOccludedThisFrame_ = 0u;
+        blackMeshHzbFailOpenThisFrame_ = 0u;
+        blackMeshHzbHistoryUsedThisFrame_ = false;
         if (!activeAtlases.empty()) {
+            const auto cpuVisibilityFeedbackStart = cpuProfileNow();
+            for (BatchLodAtlas* atlas : activeAtlases) {
+                if (!EnsureVisibilityFeedbackBuffers(*atlas) ||
+                    !HarvestVisibilityFeedback(*atlas))
+                    return false;
+                SelectVisibilityFeedbackCaptureSlot(
+                    *atlas, currentBlackMeshSelectionEpoch);
+            }
+            cpuVisibilityFeedbackNs =
+                cpuProfileNsSince(cpuVisibilityFeedbackStart);
+
+            const auto cpuHzbResourceStart = cpuProfileNow();
+            bool blackMeshHzbEnabled = true;
+            bool deferBlackMeshHzbInit = false;
+#if !defined(BLACK_PLATFORM_WASM)
+            blackMeshHzbEnabled =
+                EnvAnsi("BLACK_ENGINE_DISABLE_BLACK_MESH_HZB") != "1";
+            deferBlackMeshHzbInit =
+                EnvAnsi("BLACK_ENGINE_HZB_DEFER_INIT_AFTER_PRESENT") == "1";
+#else
+            blackMeshHzbEnabled = false;
+#endif
+            if (!streamingBindings_.empty() && blackMeshHzbEnabled &&
+                (!deferBlackMeshHzbInit || blackMeshHzb_))
+                (void)EnsureBlackMeshHzbResources();
+            else {
+                if (blackMeshHzb_) {
+                    blackMeshHzb_->Reset();
+                    blackMeshHzb_.reset();
+                }
+                pendingHzbQueryRefs_.clear();
+                blackMeshHzbPendingQuerySerial_ = 0u;
+                blackMeshHzbPendingQueryEpoch_ = 0u;
+                InvalidateBlackMeshHzbHistory();
+            }
+            if (blackMeshHzbHistoryValid_ &&
+                blackMeshHzbHistoryEpoch_ !=
+                    currentBlackMeshSelectionEpoch)
+                InvalidateBlackMeshHzbHistory();
+            cpuHzbResourceNs = cpuProfileNsSince(cpuHzbResourceStart);
+            const auto cpuHzbHarvestStart = cpuProfileNow();
+            HarvestBlackMeshHzbQueries(
+                currentBlackMeshSelectionEpoch);
+            cpuHzbHarvestNs = cpuProfileNsSince(cpuHzbHarvestStart);
+
+            const auto cpuStreamingStart = cpuProfileNow();
+            UpdateBlackMeshStreaming(frameSerial_ + 1u);
+            cpuStreamingNs = cpuProfileNsSince(cpuStreamingStart);
+            const auto cpuPageRequestStart = cpuProfileNow();
+            PrepareGpuPageRequestFrame(
+                currentBlackMeshSelectionEpoch);
+            cpuPageRequestNs = cpuProfileNsSince(cpuPageRequestStart);
+            const auto cpuDrawPlanStart = cpuProfileNow();
+            PrepareStreamedDrawPlans(
+                currentBlackMeshSelectionEpoch, frameSerial_ + 1u);
+            cpuDrawPlanNs = cpuProfileNsSince(cpuDrawPlanStart);
+            const auto cpuRetireRasterStart = cpuProfileNow();
+            RetireReadySharedAtlasRasterGeometry(
+                currentBlackMeshSelectionEpoch);
+            cpuRetireRasterNs = cpuProfileNsSince(cpuRetireRasterStart);
+            const auto cpuHzbQueryPrepStart = cpuProfileNow();
+            PrepareBlackMeshHzbQueries(
+                activeAtlases,
+                currentBlackMeshSelectionEpoch,
+                viewProjection,
+                hzbQueriesThisFrame,
+                hzbQueryRefsThisFrame);
+            cpuHzbQueryPrepNs = cpuProfileNsSince(cpuHzbQueryPrepStart);
+            const auto cpuLodViewSetupStart = cpuProfileNow();
             if (!ComputeLodViewState(view, projection, height, atlasLodViews[0]))
                 return Fail("Black-Mesh GPU atlas selection received an invalid primary camera");
             atlasLodViewCount = 1u;
@@ -2511,22 +4282,27 @@ void main() {
                     return Fail("Black-Mesh GPU atlas selection received an invalid auxiliary camera");
                 ++atlasLodViewCount;
             }
-            // Re-validate against the CPU mirror whenever the camera/view set
-            // or an entity transform moved, or when a new atlas has not been
-            // validated yet. Auxiliary views can only request more detail.
-            // GPU readback + CPU coverage validation is deliberately opt-in
-            // for ordinary primary-camera motion, but changing the LOD-view set
-            // always validates once so diagnostics never report stale selection.
-            atlasValidate = viewProjectionChanged && ValidateGpuLodEveryCameraChange();
-            for (const BatchLodAtlas* atlas : activeAtlases)
-                if (!atlas->oracleValidated) atlasValidate = true;
-            if (atlasValidationTransformRevision != scene.TransformRevision())
-                atlasValidate = true;
-            if (atlasValidationLodViewRevision != lodViewRevision)
-                atlasValidate = true;
+            // CPU mirror validation is a developer/test mode. Production
+            // runtime performs no atlas readback or fence wait when it is off.
+            // When enabled, re-validate whenever camera/view state or an entity
+            // transform changes, or when a new atlas has not yet been checked.
+            // Auxiliary views can only request more detail.
+            const bool atlasValidationEnabled =
+                ValidateGpuLodEveryCameraChange();
+            if (atlasValidationEnabled) {
+                atlasValidate = viewProjectionChanged;
+                for (const BatchLodAtlas* atlas : activeAtlases)
+                    if (!atlas->oracleValidated) atlasValidate = true;
+                if (atlasValidationTransformRevision != scene.TransformRevision())
+                    atlasValidate = true;
+                if (atlasValidationLodViewRevision != lodViewRevision)
+                    atlasValidate = true;
+            }
             mesh::ClusterFrustum atlasCpuFrustum;
             std::array<float, 28> atlasGpuFrustum{};
             ExtractGpuFrustum(viewProjection, atlasCpuFrustum, atlasGpuFrustum);
+            cpuLodViewSetupNs = cpuProfileNsSince(cpuLodViewSetupStart);
+            const auto cpuAtlasUploadStart = cpuProfileNow();
             const std::uint32_t zeroCounter = 0u;
             for (BatchLodAtlas* atlas : activeAtlases) {
                 float nodeCountBits = 0.0f;
@@ -2581,8 +4357,10 @@ void main() {
                 atlasValidationTransformRevision = scene.TransformRevision();
                 atlasValidationLodViewRevision = lodViewRevision;
             }
+            cpuAtlasUploadNs = cpuProfileNsSince(cpuAtlasUploadStart);
         }
 
+        const auto cpuFrameGraphPrepStart = cpuProfileNow();
         FrameGraph graph;
         FrameGraphResource colorResource{}, depthResource{}, swapChainResource{};
         FrameGraphPass scenePass{}, compositePass{};
@@ -2613,7 +4391,9 @@ void main() {
             swapChainGraphDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::CopyDestination);
 
             std::string allocatorError;
+            const auto cpuFrameGraphAcquireStart = cpuProfileNow();
             if (!transientTextures.Acquire(frameColor, allocatorError)) return Fail(allocatorError);
+            cpuFrameGraphAcquireNs = cpuProfileNsSince(cpuFrameGraphAcquireStart);
             transientLeaseActive = true;
 
             FrameGraphResourceDesc colorResourceDesc;
@@ -2645,10 +4425,58 @@ void main() {
                 compiledGraph.executionOrder[1] != compositePass)
                 return Fail("FrameGraph produced an unexpected pass order");
         }
+        cpuFrameGraphPrepNs = cpuProfileNsSince(cpuFrameGraphPrepStart);
 
+        cpuPreCommandNs = cpuProfileNsSince(cpuPreCommandStart);
+        const std::uint64_t cpuPreCommandAccountedNs =
+            cpuWorldMeshPrepNs + cpuAtlasCollectNs +
+            cpuVisibilityFeedbackNs + cpuHzbResourceNs +
+            cpuHzbHarvestNs + cpuStreamingNs + cpuPageRequestNs +
+            cpuDrawPlanNs + cpuRetireRasterNs + cpuHzbQueryPrepNs +
+            cpuLodViewSetupNs + cpuAtlasUploadNs + cpuFrameGraphPrepNs;
+        cpuPreCommandOtherNs =
+            cpuPreCommandNs >= cpuPreCommandAccountedNs
+                ? cpuPreCommandNs - cpuPreCommandAccountedNs
+                : 0u;
+        const auto cpuHzbQuerySubmitStart = cpuProfileNow();
+        if (blackMeshHzb_ && !hzbQueriesThisFrame.empty()) {
+            const rhi::CommandListHandle hzbQueryCommands =
+                device->BeginCommandList();
+            bool queryRecorded =
+                static_cast<bool>(hzbQueryCommands);
+            std::string hzbError;
+            if (queryRecorded)
+                queryRecorded =
+                    blackMeshHzb_->RecordOcclusionQueries(
+                        hzbQueryCommands,
+                        hzbQueriesThisFrame,
+                        true, hzbError);
+            if (hzbQueryCommands)
+                device->EndCommandList(hzbQueryCommands);
+            const std::uint64_t querySerial =
+                queryRecorded
+                    ? device->Submit(hzbQueryCommands)
+                    : 0u;
+            if (querySerial != 0u) {
+                pendingHzbQueryRefs_ =
+                    std::move(hzbQueryRefsThisFrame);
+                blackMeshHzbPendingQuerySerial_ = querySerial;
+                blackMeshHzbPendingQueryEpoch_ =
+                    currentBlackMeshSelectionEpoch;
+            } else {
+                ++blackMeshHzbFailureCount_;
+                blackMeshHzbHistoryUsedThisFrame_ = false;
+            }
+        }
+        cpuHzbQuerySubmitNs = cpuProfileNsSince(cpuHzbQuerySubmitStart);
+
+        const auto cpuMainCommandStart = cpuProfileNow();
         const rhi::CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) return Fail(device->LastError());
-        const bool gpuTimingActive = device->SupportsGpuTimestamps();
+        const bool gpuTimingActive = device->SupportsGpuTimestamps() &&
+            EnvAnsi("BLACK_ENGINE_DISABLE_GPU_TIMESTAMPS") != "1";
+        const bool indirectDispatchEnabled =
+            EnvAnsi("BLACK_ENGINE_DISABLE_INDIRECT_DISPATCH") != "1";
         if (gpuTimingActive &&
             !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::Frame))
             return Fail(device->LastError());
@@ -2694,7 +4522,7 @@ void main() {
                     (static_cast<std::uint64_t>(nextCapacity) + 1u) * sizeof(std::uint32_t);
                 const rhi::BufferHandle activeFrontier = gpuDrivenScene.hierarchyFrontierBuffers[level];
                 const rhi::BufferHandle nextFrontier = gpuDrivenScene.hierarchyFrontierBuffers[level + 1];
-                if (dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer) {
+                if (indirectDispatchEnabled && dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer) {
                     const rhi::DispatchIndirectArgs dispatchArgsSize{1u, 1u, 1u};
                     if (!device->TransitionBuffer(commandList, activeFrontier, rhi::BufferState::StorageRead) ||
                         !device->TransitionBuffer(commandList, gpuDrivenScene.dispatchArgsBuffer,
@@ -2725,13 +4553,13 @@ void main() {
                                                visibleClusterBytes) ||
                     !device->BindStorageBuffer(commandList, 6, gpuDrivenScene.nodeVisibilityBuffer, 0,
                                                visibilityBytes) ||
-                    !(dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer
+                    !(indirectDispatchEnabled && dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer
                         ? device->DispatchIndirect(commandList, gpuDrivenScene.dispatchArgsBuffer, 0)
                         : device->Dispatch(commandList, (levelCapacity + 63u) / 64u, 1, 1)))
                     return Fail(device->LastError());
             }
 
-            if (dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer) {
+            if (indirectDispatchEnabled && dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer) {
                 const rhi::DispatchIndirectArgs dispatchArgsSize{1u, 1u, 1u};
                 if (!device->TransitionBuffer(commandList, gpuDrivenScene.visibleClustersBuffer,
                                               rhi::BufferState::StorageRead) ||
@@ -2757,7 +4585,7 @@ void main() {
                 !device->BindStorageBuffer(commandList, 3, gpuDrivenScene.argumentsBuffer, 0, argsBytes) ||
                 !device->BindStorageBuffer(commandList, 4, gpuDrivenScene.drawCountBuffer, 0,
                                            sizeof(std::uint32_t)) ||
-                !(dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer
+                !(indirectDispatchEnabled && dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer
                     ? device->DispatchIndirect(commandList, gpuDrivenScene.dispatchArgsBuffer, 0)
                     : device->Dispatch(commandList, (gpuDrivenScene.clusterCount + 63u) / 64u, 1, 1)) ||
                 !device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::IndirectArgument) ||
@@ -2773,7 +4601,8 @@ void main() {
         // selection pass keeps a node's coarse clusters or descends into its
         // children by projected error. The leaf pass frustum-culls the selected
         // clusters and writes the indirect draw arguments.
-        if (!activeAtlases.empty()) {
+        if (!activeAtlases.empty() &&
+            EnvAnsi("BLACK_ENGINE_DISABLE_ATLAS_GPU_SELECTION") != "1") {
             const bool ownComputeScope = !worldMeshReady;
             if (ownComputeScope && gpuTimingActive &&
                 !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::Compute))
@@ -2818,7 +4647,7 @@ void main() {
                         (static_cast<std::uint64_t>(nextCapacity) + 1u) * sizeof(std::uint32_t);
                     const rhi::BufferHandle activeFrontier = atlas->frontierBuffers[level];
                     const rhi::BufferHandle nextFrontier = atlas->frontierBuffers[level + 1];
-                    if (dispatchArgsComputePipeline && atlas->dispatchArgsBuffer) {
+                    if (indirectDispatchEnabled && dispatchArgsComputePipeline && atlas->dispatchArgsBuffer) {
                         const rhi::DispatchIndirectArgs dispatchArgsSize{1u, 1u, 1u};
                         if (!device->TransitionBuffer(commandList, activeFrontier, rhi::BufferState::StorageRead) ||
                             !device->TransitionBuffer(commandList, atlas->dispatchArgsBuffer,
@@ -2844,12 +4673,12 @@ void main() {
                         !device->BindStorageBuffer(commandList, 4, nextFrontier, 0, nextBytes) ||
                         !device->BindStorageBuffer(commandList, 5, atlas->selectedClustersBuffer, 0,
                                                    selectedBytes) ||
-                        !(dispatchArgsComputePipeline && atlas->dispatchArgsBuffer
+                        !(indirectDispatchEnabled && dispatchArgsComputePipeline && atlas->dispatchArgsBuffer
                             ? device->DispatchIndirect(commandList, atlas->dispatchArgsBuffer, 0)
                             : device->Dispatch(commandList, (levelCapacity + 63u) / 64u, 1, 1)))
                         return Fail(device->LastError());
                 }
-                if (dispatchArgsComputePipeline && atlas->dispatchArgsBuffer) {
+                if (indirectDispatchEnabled && dispatchArgsComputePipeline && atlas->dispatchArgsBuffer) {
                     const rhi::DispatchIndirectArgs dispatchArgsSize{1u, 1u, 1u};
                     if (!device->TransitionBuffer(commandList, atlas->selectedClustersBuffer,
                                                   rhi::BufferState::StorageRead) ||
@@ -2865,6 +4694,75 @@ void main() {
                                                   rhi::BufferState::IndirectArgument))
                         return Fail(device->LastError());
                 }
+                const auto pageRequestBindingIt =
+                    streamingBindings_.find(
+                        atlas->sharedGeometry->sourceMesh);
+                if (pageRequestBindingIt !=
+                        streamingBindings_.end()) {
+                    auto& binding =
+                        pageRequestBindingIt->second;
+                    if (binding.pageRequestCaptureSlot !=
+                            UINT32_MAX &&
+                        binding.clusterToPageBuffer &&
+                        binding.pageFlagsBuffer &&
+                        binding.pageRequestsBuffer) {
+                        const std::uint64_t pageTableBytes =
+                            (static_cast<std::uint64_t>(
+                                binding.clusterCount) + 2u +
+                             binding.pageCount) *
+                            sizeof(std::uint32_t);
+                        const std::uint64_t pageFlagBytes =
+                            static_cast<std::uint64_t>(
+                                binding.pageCount) *
+                            sizeof(std::uint32_t);
+                        const std::uint64_t pageRequestBytes =
+                            (static_cast<std::uint64_t>(
+                                binding.pageCount) + 1u) *
+                            sizeof(std::uint32_t);
+                        if (!device->TransitionBuffer(
+                                commandList,
+                                atlas->selectedClustersBuffer,
+                                rhi::BufferState::StorageRead) ||
+                            !device->TransitionBuffer(
+                                commandList,
+                                binding.clusterToPageBuffer,
+                                rhi::BufferState::StorageRead) ||
+                            !device->TransitionBuffer(
+                                commandList,
+                                binding.pageFlagsBuffer,
+                                rhi::BufferState::StorageReadWrite) ||
+                            !device->TransitionBuffer(
+                                commandList,
+                                binding.pageRequestsBuffer,
+                                rhi::BufferState::StorageReadWrite) ||
+                            !device->BindComputePipeline(
+                                commandList,
+                                pageRequestComputePipeline) ||
+                            !device->BindStorageBuffer(
+                                commandList, 0,
+                                atlas->selectedClustersBuffer,
+                                0, selectedBytes) ||
+                            !device->BindStorageBuffer(
+                                commandList, 1,
+                                binding.clusterToPageBuffer,
+                                0, pageTableBytes) ||
+                            !device->BindStorageBuffer(
+                                commandList, 2,
+                                binding.pageFlagsBuffer,
+                                0, pageFlagBytes) ||
+                            !device->BindStorageBuffer(
+                                commandList, 3,
+                                binding.pageRequestsBuffer,
+                                0, pageRequestBytes) ||
+                            !device->Dispatch(
+                                commandList,
+                                (atlas->clusterCount + 63u) / 64u,
+                                1u, 1u))
+                            return Fail(device->LastError());
+                        binding.pageRequestDispatchedThisFrame =
+                            true;
+                    }
+                }
                 if (!device->TransitionBuffer(commandList, atlas->selectedClustersBuffer,
                                               rhi::BufferState::StorageRead) ||
                     !device->BindComputePipeline(commandList, leafComputePipeline) ||
@@ -2876,11 +4774,52 @@ void main() {
                     !device->BindStorageBuffer(commandList, 3, atlas->argsBuffer, 0, argsBytes) ||
                     !device->BindStorageBuffer(commandList, 4, atlas->drawCountBuffer, 0,
                                                sizeof(std::uint32_t)) ||
-                    !(dispatchArgsComputePipeline && atlas->dispatchArgsBuffer
+                    !(indirectDispatchEnabled && dispatchArgsComputePipeline && atlas->dispatchArgsBuffer
                         ? device->DispatchIndirect(commandList, atlas->dispatchArgsBuffer, 0)
                         : device->Dispatch(commandList, (atlas->clusterCount + 63u) / 64u, 1, 1)) ||
                     !device->TransitionBuffer(commandList, atlas->argsBuffer, rhi::BufferState::IndirectArgument) ||
                     !device->TransitionBuffer(commandList, atlas->drawCountBuffer, rhi::BufferState::IndirectArgument))
+                    return Fail(device->LastError());
+            }
+            for (auto& [owner, binding] : streamingBindings_) {
+                (void)owner;
+                if (!binding.pageRequestDispatchedThisFrame ||
+                    binding.pageRequestCaptureSlot == UINT32_MAX)
+                    continue;
+                const auto slotIndex =
+                    binding.pageRequestCaptureSlot;
+                auto& slot =
+                    binding.pageRequestFeedback[slotIndex];
+                const std::uint64_t requestBytes =
+                    (static_cast<std::uint64_t>(
+                        binding.pageCount) + 1u) *
+                    sizeof(std::uint32_t);
+                if (!device->TransitionBuffer(
+                        commandList,
+                        binding.pageRequestsBuffer,
+                        rhi::BufferState::CopySource) ||
+                    !device->TransitionBuffer(
+                        commandList, slot.buffer,
+                        rhi::BufferState::CopyDestination) ||
+                    !device->CopyBuffer(
+                        commandList,
+                        binding.pageRequestsBuffer, 0u,
+                        slot.buffer, 0u, requestBytes) ||
+                    !device->TransitionBuffer(
+                        commandList, slot.buffer,
+                        rhi::BufferState::HostRead) ||
+                    !device->TransitionBuffer(
+                        commandList,
+                        binding.pageRequestsBuffer,
+                        rhi::BufferState::Undefined) ||
+                    !device->TransitionBuffer(
+                        commandList,
+                        binding.pageFlagsBuffer,
+                        rhi::BufferState::Undefined) ||
+                    !device->TransitionBuffer(
+                        commandList,
+                        binding.clusterToPageBuffer,
+                        rhi::BufferState::Undefined))
                     return Fail(device->LastError());
             }
             if (ownComputeScope && gpuTimingActive &&
@@ -2896,6 +4835,12 @@ void main() {
                 *device, commandList, compiledGraph, std::move(graphResources));
         }
         const float clearColor[4] = {0.025f, 0.035f, 0.055f, 1.0f};
+        if ((device->BackendName() == "Direct3D 12" ||
+             device->Api() == rhi::Api::Vulkan) &&
+            !device->TransitionTexture(
+                commandList, depth,
+                rhi::TextureState::DepthAttachment))
+            return Fail(device->LastError());
         if (offscreenFrameGraphEnabled) {
             std::string graphError;
             if (!graphExecution->BeginPass(scenePass, graphError)) return Fail(graphError);
@@ -2919,10 +4864,77 @@ void main() {
             instanceFullUploadNeeded_ = true;
         }
         const std::size_t batchCount = geometryBatches.size();
-        const bool canHardwareInstance = batchCount > 1 &&
+        const bool canHardwareInstance = !blackHorizonClassicEnabled && batchCount > 1 &&
             rhi::HasFeature(rhi::TierFeatures(device->CapabilityTier()), rhi::Feature::Instancing) &&
             device->SupportsInstanceStream() && device->SupportsBufferUpdates() &&
             device->SupportsCompletionWait();
+
+        const auto drawAtlasOrStreamed =
+            [&](BatchLodAtlas* atlas) -> bool {
+                device->BindInstanceBuffer(commandList, {}, 0);
+                const math::Mat4 atlasWvp =
+                    math::Multiply(atlas->world, viewProjection);
+                device->SetPushConstants(
+                    commandList, atlasWvp.values.data(), 64);
+
+                const bool useStreamed =
+                    atlas->streamedDrawReady &&
+                    (atlas->streamedDrawPinnedFallback ||
+                     atlas->streamedDrawEpoch ==
+                        currentBlackMeshSelectionEpoch);
+                if (useStreamed) {
+                    if (atlas->streamedDrawClusters == 0u)
+                        return true;
+                    if (!atlas->streamedArgsBuffer ||
+                        !device->TransitionBuffer(
+                            commandList, atlas->streamedArgsBuffer,
+                            rhi::BufferState::IndirectArgument))
+                        return false;
+
+                    std::uint64_t argumentOffset = 0u;
+                    for (const auto& page : atlas->streamedDrawPlan) {
+                        const auto count = static_cast<std::uint32_t>(
+                            page.arguments.size());
+                        if (count == 0u) continue;
+                        device->BindVertexBuffer(
+                            commandList, page.vertices,
+                            sizeof(MeshVertex));
+                        device->BindIndexBuffer(
+                            commandList, page.indices);
+                        if (!device->DrawIndexedIndirect(
+                                commandList,
+                                atlas->streamedArgsBuffer,
+                                argumentOffset,
+                                count,
+                                sizeof(rhi::DrawIndexedIndirectArgs)))
+                            return false;
+                        argumentOffset +=
+                            static_cast<std::uint64_t>(count) *
+                            sizeof(rhi::DrawIndexedIndirectArgs);
+                        ++gpuIndirectDrawCalls_;
+                        instancesSubmitted_ += count;
+                    }
+                    return true;
+                }
+
+                device->BindVertexBuffer(
+                    commandList, atlas->vertices,
+                    sizeof(MeshVertex));
+                device->BindIndexBuffer(
+                    commandList, atlas->indices);
+                if (!device->TransitionBuffer(
+                        commandList, atlas->drawCountBuffer,
+                        rhi::BufferState::IndirectArgument) ||
+                    !device->DrawIndexedIndirectCount(
+                        commandList, atlas->argsBuffer, 0,
+                        atlas->drawCountBuffer, 0,
+                        atlas->clusterCount,
+                        sizeof(rhi::DrawIndexedIndirectArgs)))
+                    return false;
+                ++gpuIndirectDrawCalls_;
+                instancesSubmitted_ += atlas->lastSelectedClusters;
+                return true;
+            };
 
         if (worldMeshReady) {
             device->BindInstanceBuffer(commandList, {}, 0);
@@ -2951,24 +4963,12 @@ void main() {
                 return Fail(device->LastError());
             gpuIndirectDrawCalls_ = 1;
             instancesSubmitted_ = gpuDrivenScene.clusterCount;
-            // Atlas draws: one indirect count draw per atlas-driven entity.
-            // Geometry is local-space; each draw supplies that entity's WVP.
-            for (BatchLodAtlas* atlas : activeAtlases) {
-                device->BindInstanceBuffer(commandList, {}, 0);
-                const math::Mat4 atlasWvp = math::Multiply(atlas->world, viewProjection);
-                device->SetPushConstants(commandList, atlasWvp.values.data(), 64);
-                device->BindVertexBuffer(commandList, atlas->vertices, sizeof(MeshVertex));
-                device->BindIndexBuffer(commandList, atlas->indices);
-                if (!device->TransitionBuffer(commandList, atlas->drawCountBuffer,
-                                              rhi::BufferState::IndirectArgument))
+            // Atlas entities atomically choose the streamed page plan only
+            // when its completed feedback epoch still matches this frame.
+            // Otherwise the monolithic atlas remains the exact fallback.
+            for (BatchLodAtlas* atlas : activeAtlases)
+                if (!drawAtlasOrStreamed(atlas))
                     return Fail(device->LastError());
-                if (!device->DrawIndexedIndirectCount(commandList, atlas->argsBuffer, 0,
-                        atlas->drawCountBuffer, 0, atlas->clusterCount,
-                        sizeof(rhi::DrawIndexedIndirectArgs)))
-                    return Fail(device->LastError());
-                ++gpuIndirectDrawCalls_;
-                instancesSubmitted_ += atlas->lastSelectedClusters;
-            }
         } else if (!activeAtlases.empty()) {
             // Atlas-only scene: no world-mesh geometry; the atlas indirect
             // draws are the only submissions. Timestamp scopes are frame-wide:
@@ -2977,21 +4977,9 @@ void main() {
                 !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::IndirectDraw))
                 return Fail(device->LastError());
             const auto indirectRecordBegin = std::chrono::steady_clock::now();
-            for (BatchLodAtlas* atlas : activeAtlases) {
-                device->BindInstanceBuffer(commandList, {}, 0);
-                const math::Mat4 atlasWvp = math::Multiply(atlas->world, viewProjection);
-                device->SetPushConstants(commandList, atlasWvp.values.data(), 64);
-                device->BindVertexBuffer(commandList, atlas->vertices, sizeof(MeshVertex));
-                device->BindIndexBuffer(commandList, atlas->indices);
-                if (!device->TransitionBuffer(commandList, atlas->drawCountBuffer,
-                                              rhi::BufferState::IndirectArgument) ||
-                    !device->DrawIndexedIndirectCount(commandList, atlas->argsBuffer, 0,
-                        atlas->drawCountBuffer, 0, atlas->clusterCount,
-                        sizeof(rhi::DrawIndexedIndirectArgs)))
+            for (BatchLodAtlas* atlas : activeAtlases)
+                if (!drawAtlasOrStreamed(atlas))
                     return Fail(device->LastError());
-                ++gpuIndirectDrawCalls_;
-                instancesSubmitted_ += atlas->lastSelectedClusters;
-            }
             const auto indirectRecordEnd = std::chrono::steady_clock::now();
             gpuIndirectRecordCpuNanoseconds_ = static_cast<std::uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -3145,7 +5133,47 @@ void main() {
             for (const auto& batch : geometryBatches) {
                 if (!batch.activeMesh.vertices) continue;
                 const math::Mat4 worldViewProjection = math::Multiply(batch.world, viewProjection);
-                device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
+                // BH-001D preview: classic draws only. Meshes without authored
+                // normals (including unsupported LOD representations) remain unlit.
+                const bool litDraw = blackHorizonClassicEnabled && litPipeline &&
+                    batch.activeMesh.normals && !batch.atlasDriven;
+                if (litDraw) {
+                    horizon::DirectionalLight light{};
+                    light.directionToLight = {0.45f, 0.78f, 0.55f};
+                    light.illuminanceLux = 3.6f;
+                    horizon::LightingEnvironment environment{};
+                    environment.ambientRadiance = {0.32f, 0.37f, 0.47f};
+                    horizon::GpuDirectionalLightingV1 gpuLight{};
+                    horizon::GpuNormalMatrixV1 gpuNormal{};
+                    horizon::Surface material{};
+                    material.baseColor = {1.0f, 1.0f, 1.0f};
+                    material.roughness = batch.activeCpuMesh
+                        ? batch.activeCpuMesh->pbrRoughness : 0.78f;
+                    material.metallic = batch.activeCpuMesh
+                        ? batch.activeCpuMesh->pbrMetallic : 0.0f;
+                    horizon::GpuMaterialV1 gpuMaterial{};
+                    // Invalid/singular author transforms cannot be lit safely.
+                    const bool valid = horizon::PackDirectionalLightingV1(
+                        light, environment, true, gpuLight) &&
+                        horizon::PackNormalMatrixV1(batch.world, gpuNormal) &&
+                        horizon::PackMaterialV1(material, {0,0,1}, gpuMaterial);
+                    if (valid) {
+                        ++blackHorizonLitDrawCalls_;
+                        device->SetPipeline(commandList, litPipeline);
+                        device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
+                        if (!device->SetDirectionalLightingV1(commandList, &gpuLight, sizeof(gpuLight)) ||
+                            !device->SetNormalMatrixV1(commandList, &gpuNormal, sizeof(gpuNormal)) ||
+                            !device->SetMaterialV1(commandList, &gpuMaterial, sizeof(gpuMaterial)) ||
+                            !device->BindNormalBuffer(commandList, batch.activeMesh.normals, sizeof(MeshNormal)))
+                            return Fail("Black-Horizon classic draw binding: " + device->LastError());
+                    } else {
+                        device->SetPipeline(commandList, pipeline);
+                        device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
+                    }
+                } else {
+                    device->SetPipeline(commandList, pipeline);
+                    device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
+                }
                 if (batch.activeMesh.vertices != lastVertexBuffer
                     || sizeof(MeshVertex) != lastVertexStride) {
                     device->BindVertexBuffer(commandList, batch.activeMesh.vertices, sizeof(MeshVertex));
@@ -3250,25 +5278,56 @@ void main() {
                 !device->TransitionBuffer(commandList, atlas->paramsBuffer, rhi::BufferState::Undefined) ||
                 !device->TransitionBuffer(commandList, atlas->frustumBuffer, rhi::BufferState::Undefined))
                 return Fail(device->LastError());
-            if (atlasValidate) {
-                // The readback buffer is HostRead after the previous oracle
-                // frame. Re-enter CopyDestination before writing this frame's
-                // selected-cluster snapshot.
-                if (!device->TransitionBuffer(commandList, atlas->readbackBuffer,
-                                              rhi::BufferState::CopyDestination) ||
-                    !device->TransitionBuffer(commandList, atlas->selectedClustersBuffer,
-                                              rhi::BufferState::CopySource) ||
-                    !device->CopyBuffer(commandList, atlas->selectedClustersBuffer, 0,
-                                        atlas->readbackBuffer, 0,
-                                        (static_cast<std::uint64_t>(atlas->clusterCount) + 1u) *
-                                            sizeof(std::uint32_t)) ||
-                    !device->TransitionBuffer(commandList, atlas->readbackBuffer,
-                                              rhi::BufferState::HostRead) ||
-                    !device->TransitionBuffer(commandList, atlas->selectedClustersBuffer,
-                                              rhi::BufferState::Undefined))
+            if (atlas->streamedArgsBuffer &&
+                !device->TransitionBuffer(
+                    commandList, atlas->streamedArgsBuffer,
+                    rhi::BufferState::Undefined))
+                return Fail(device->LastError());
+            const bool feedbackCapture =
+                atlas->visibilityFeedbackCaptureSlot != UINT32_MAX;
+            if (atlasValidate || feedbackCapture) {
+                if (!device->TransitionBuffer(
+                        commandList, atlas->selectedClustersBuffer,
+                        rhi::BufferState::CopySource))
                     return Fail(device->LastError());
-            } else if (!device->TransitionBuffer(commandList, atlas->selectedClustersBuffer,
-                                                 rhi::BufferState::Undefined)) {
+
+                const std::uint64_t selectedBytes =
+                    (static_cast<std::uint64_t>(atlas->clusterCount) + 1u) *
+                    sizeof(std::uint32_t);
+                if (atlasValidate) {
+                    // The oracle buffer is HostRead after its previous use.
+                    if (!device->TransitionBuffer(
+                            commandList, atlas->readbackBuffer,
+                            rhi::BufferState::CopyDestination) ||
+                        !device->CopyBuffer(
+                            commandList, atlas->selectedClustersBuffer, 0,
+                            atlas->readbackBuffer, 0, selectedBytes) ||
+                        !device->TransitionBuffer(
+                            commandList, atlas->readbackBuffer,
+                            rhi::BufferState::HostRead))
+                        return Fail(device->LastError());
+                }
+                if (feedbackCapture) {
+                    auto& slot = atlas->visibilityFeedback[
+                        atlas->visibilityFeedbackCaptureSlot];
+                    if (!device->TransitionBuffer(
+                            commandList, slot.buffer,
+                            rhi::BufferState::CopyDestination) ||
+                        !device->CopyBuffer(
+                            commandList, atlas->selectedClustersBuffer, 0,
+                            slot.buffer, 0, selectedBytes) ||
+                        !device->TransitionBuffer(
+                            commandList, slot.buffer,
+                            rhi::BufferState::HostRead))
+                        return Fail(device->LastError());
+                }
+                if (!device->TransitionBuffer(
+                        commandList, atlas->selectedClustersBuffer,
+                        rhi::BufferState::Undefined))
+                    return Fail(device->LastError());
+            } else if (!device->TransitionBuffer(
+                           commandList, atlas->selectedClustersBuffer,
+                           rhi::BufferState::Undefined)) {
                 return Fail(device->LastError());
             }
             if (atlas->dispatchArgsBuffer &&
@@ -3286,6 +5345,28 @@ void main() {
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) return Fail(device->LastError());
+        cpuMainCommandNs = cpuProfileNsSince(cpuMainCommandStart);
+        const auto cpuPostSubmitStart = cpuProfileNow();
+        for (BatchLodAtlas* atlas : activeAtlases) {
+            if (atlas->visibilityFeedbackCaptureSlot == UINT32_MAX) continue;
+            auto& slot = atlas->visibilityFeedback[
+                atlas->visibilityFeedbackCaptureSlot];
+            slot.submissionSerial = fence;
+            slot.pending = true;
+            atlas->visibilityFeedbackCaptureSlot = UINT32_MAX;
+        }
+        for (auto& [owner, binding] : streamingBindings_) {
+            (void)owner;
+            if (!binding.pageRequestDispatchedThisFrame ||
+                binding.pageRequestCaptureSlot == UINT32_MAX)
+                continue;
+            auto& slot = binding.pageRequestFeedback[
+                binding.pageRequestCaptureSlot];
+            slot.submissionSerial = fence;
+            slot.pending = true;
+            binding.pageRequestCaptureSlot = UINT32_MAX;
+            binding.pageRequestDispatchedThisFrame = false;
+        }
 
         // A successful submission owns an acquired swapchain image until
         // Present. Post-submit validation/readback can still fail; never strand
@@ -3414,7 +5495,8 @@ void main() {
                 }
                 // Partition oracle: the selected clusters must cover every
                 // original source triangle exactly once.
-                std::vector<std::uint8_t> seen(batch.lodRuntime->Hierarchy().baseTriangleCount, 0u);
+                std::vector<std::uint8_t> seen(
+                    atlas.sharedGeometry->sourceTriangleCount, 0u);
                 std::uint64_t covered = 0;
                 std::uint64_t selectedTriangles = 0;
                 for (const std::uint32_t clusterId : sortedIds) {
@@ -3472,11 +5554,71 @@ void main() {
             for (const BatchLodAtlas* atlas : activeAtlases)
                 blackMeshLodSelectedTriangles_ += atlas->lastSelectedTriangles;
         }
+        if (verificationReadbackEnabled) {
+            verificationPixels.clear();
+            if (device->SupportsCompletionWait() &&
+                !device->WaitForValue(fence))
+                return Fail(device->LastError());
+            if (!device->ReadSwapChainPixels(
+                    swapChain, 0u, 0u, width, height,
+                    verificationPixels))
+                return Fail(device->LastError());
+        }
         const bool presented = device->Present(swapChain);
         submittedFramePresentGuard.active = false;
         if (!presented) return Fail(device->LastError());
+        cpuPostSubmitNs = cpuProfileNsSince(cpuPostSubmitStart);
+        const auto cpuHzbBuildStart = cpuProfileNow();
+
+        // Build the next temporal HZB after the current frame submission. This
+        // is deliberately isolated in its own queue submission: any HZB issue
+        // fails open and can never poison the visible render frame.
+#if !defined(BLACK_PLATFORM_WASM)
+        if (EnvAnsi("BLACK_ENGINE_HZB_DEFER_INIT_AFTER_PRESENT") == "1" &&
+            !blackMeshHzb_ && !activeAtlases.empty() &&
+            !streamingBindings_.empty() &&
+            EnvAnsi("BLACK_ENGINE_DISABLE_BLACK_MESH_HZB") != "1")
+            (void)EnsureBlackMeshHzbResources();
+        if (EnvAnsi("BLACK_ENGINE_HZB_WAIT_BEFORE_BUILD") == "1" &&
+            device->SupportsCompletionWait() &&
+            !device->WaitForValue(fence))
+            return Fail(device->LastError());
+#endif
+        if (blackMeshHzb_ && blackMeshHzb_->Valid() &&
+            !activeAtlases.empty() && !streamingBindings_.empty()) {
+            const rhi::CommandListHandle hzbBuildCommands =
+                device->BeginCommandList();
+            bool hzbBuildRecorded =
+                static_cast<bool>(hzbBuildCommands);
+            std::string hzbError;
+            if (hzbBuildRecorded)
+                hzbBuildRecorded = blackMeshHzb_->RecordBuild(
+                    hzbBuildCommands, depth, false, hzbError);
+            if (hzbBuildCommands)
+                device->EndCommandList(hzbBuildCommands);
+            const std::uint64_t hzbSerial =
+                hzbBuildRecorded
+                    ? device->Submit(hzbBuildCommands)
+                    : 0u;
+            if (hzbSerial != 0u) {
+                blackMeshHzbHistoryValid_ = true;
+                blackMeshHzbHistoryEpoch_ =
+                    currentBlackMeshSelectionEpoch;
+                blackMeshHzbHistorySerial_ = hzbSerial;
+            } else {
+                ++blackMeshHzbFailureCount_;
+                InvalidateBlackMeshHzbHistory();
+            }
+        } else {
+            InvalidateBlackMeshHzbHistory();
+        }
+        cpuHzbBuildNs = cpuProfileNsSince(cpuHzbBuildStart);
+        const auto cpuDiagnosticsStart = cpuProfileNow();
+
         frameDiagnostics_.frameSerial = ++frameSerial_;
         frameDiagnostics_.directDrawCalls = directDrawCalls_;
+        frameDiagnostics_.blackHorizonClassicEnabled = blackHorizonClassicEnabled;
+        frameDiagnostics_.blackHorizonLitDrawCalls = blackHorizonLitDrawCalls_;
         frameDiagnostics_.instancedDrawCalls = instancedDrawCalls_;
         frameDiagnostics_.instancesSubmitted = instancesSubmitted_;
         frameDiagnostics_.bufferUpdateBytes = bufferUpdateBytes_;
@@ -3519,11 +5661,134 @@ void main() {
         frameDiagnostics_.blackMeshLodSelectedTriangles = blackMeshLodSelectedTriangles_;
         frameDiagnostics_.blackMeshLodAtlasClusters = 0;
         frameDiagnostics_.blackMeshLodSelectedClusters = 0;
+        frameDiagnostics_.blackMeshVisibilityFeedbackClusters = 0;
+        frameDiagnostics_.blackMeshVisibilityFeedbackSerial = 0;
+        frameDiagnostics_.blackMeshVisibilityFeedbackDroppedFrames = 0;
+        frameDiagnostics_.blackMeshVisibilityFeedbackAvailable = false;
         for (const BatchLodAtlas* atlas : activeAtlases) {
             frameDiagnostics_.blackMeshLodAtlasClusters += atlas->clusterCount;
             frameDiagnostics_.blackMeshLodSelectedClusters +=
                 atlasAllValidated ? atlas->lastSelectedClusters : 0;
+            frameDiagnostics_.blackMeshVisibilityFeedbackClusters +=
+                static_cast<std::uint32_t>(
+                    atlas->latestVisibilityClusters.size());
+            frameDiagnostics_.blackMeshVisibilityFeedbackSerial =
+                (std::max)(frameDiagnostics_.blackMeshVisibilityFeedbackSerial,
+                           atlas->latestVisibilitySerial);
+            frameDiagnostics_.blackMeshVisibilityFeedbackDroppedFrames +=
+                atlas->visibilityFeedbackDroppedFrames;
+            frameDiagnostics_.blackMeshVisibilityFeedbackAvailable |=
+                atlas->latestVisibilitySerial != 0u;
         }
+        frameDiagnostics_.blackMeshStreamingEnabled = !streamingBindings_.empty();
+        frameDiagnostics_.blackMeshStreamingFallbackReady =
+            !streamingBindings_.empty();
+        frameDiagnostics_.blackMeshStreamingCpuReadyPages = 0u;
+        frameDiagnostics_.blackMeshStreamingGpuReadyPages = 0u;
+        frameDiagnostics_.blackMeshStreamingDemandClusters = 0u;
+        frameDiagnostics_.blackMeshStreamingReadyDemandClusters = 0u;
+        frameDiagnostics_.blackMeshStreamingGpuResidentBytes = 0u;
+        frameDiagnostics_.blackMeshStreamingFailureCount = 0u;
+        frameDiagnostics_.blackMeshStreamingDrawEntities = 0u;
+        frameDiagnostics_.blackMeshStreamingDrawPageBatches = 0u;
+        frameDiagnostics_.blackMeshStreamingDrawClusters = 0u;
+        frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawEntities = 0u;
+        frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawClusters = 0u;
+        frameDiagnostics_.blackMeshStreamingAtlasFallbackEntities = 0u;
+        frameDiagnostics_.blackMeshStreamingSelectionEpoch =
+            currentBlackMeshSelectionEpoch;
+        frameDiagnostics_.blackMeshStreamingRetiredAtlasRasterBytes =
+            blackMeshLodRetiredRasterBytes_;
+        frameDiagnostics_.blackMeshGpuPageRequestPages = 0u;
+        frameDiagnostics_.blackMeshGpuPageRequestDroppedFrames = 0u;
+        frameDiagnostics_.blackMeshGpuPageRequestSerial = 0u;
+        frameDiagnostics_.blackMeshGpuPageRequestBufferBytes = 0u;
+        frameDiagnostics_.blackMeshGpuPageRequestAvailable = false;
+        frameDiagnostics_.blackMeshRefinementPrefetchPages = 0u;
+        frameDiagnostics_.blackMeshRefinementPrefetchRequests = 0u;
+        for (const auto& [owner, binding] : streamingBindings_) {
+            (void)owner;
+            if (!binding.runtime) continue;
+            frameDiagnostics_.blackMeshStreamingFallbackReady &=
+                binding.runtime->FallbackReady();
+            frameDiagnostics_.blackMeshStreamingCpuReadyPages +=
+                binding.runtime->CpuReadyPages();
+            frameDiagnostics_.blackMeshStreamingGpuReadyPages +=
+                binding.runtime->GpuReadyPages();
+            frameDiagnostics_.blackMeshStreamingDemandClusters +=
+                static_cast<std::uint32_t>(binding.demandClusters.size());
+            for (const auto clusterId : binding.demandClusters)
+                if (binding.runtime->IsClusterReady(clusterId))
+                    ++frameDiagnostics_.blackMeshStreamingReadyDemandClusters;
+            frameDiagnostics_.blackMeshStreamingGpuResidentBytes +=
+                binding.runtime->GpuResidentBytes();
+            frameDiagnostics_.blackMeshStreamingFailureCount +=
+                binding.runtime->FailureCount() +
+                binding.rendererFailureCount;
+            frameDiagnostics_.blackMeshGpuPageRequestPages +=
+                static_cast<std::uint32_t>(
+                    binding.latestGpuPageRequests.size());
+            frameDiagnostics_.blackMeshGpuPageRequestDroppedFrames +=
+                binding.pageRequestDroppedFrames;
+            frameDiagnostics_.blackMeshGpuPageRequestSerial =
+                (std::max)(frameDiagnostics_.blackMeshGpuPageRequestSerial,
+                           binding.latestGpuPageRequestSerial);
+            frameDiagnostics_.blackMeshGpuPageRequestBufferBytes +=
+                binding.pageRequestGpuBytes;
+            frameDiagnostics_.blackMeshGpuPageRequestAvailable |=
+                binding.latestGpuPageRequestSerial != 0u;
+            frameDiagnostics_.blackMeshRefinementPrefetchPages +=
+                static_cast<std::uint32_t>(
+                    binding.latestRefinementPrefetchPages.size());
+            frameDiagnostics_.blackMeshRefinementPrefetchRequests +=
+                binding.runtime->RefinementPrefetchRequestCount();
+        }
+        for (const auto& batch : geometryBatches) {
+            if (!batch.atlasDriven || !batch.lodAtlas ||
+                !batch.lodAtlas->ready ||
+                streamingBindings_.find(batch.sourceMesh) ==
+                    streamingBindings_.end())
+                continue;
+            const auto& atlas = *batch.lodAtlas;
+            const bool streamedCurrent =
+                atlas.streamedDrawReady &&
+                (atlas.streamedDrawPinnedFallback ||
+                 atlas.streamedDrawEpoch ==
+                    currentBlackMeshSelectionEpoch);
+            if (streamedCurrent) {
+                ++frameDiagnostics_.blackMeshStreamingDrawEntities;
+                frameDiagnostics_.blackMeshStreamingDrawPageBatches +=
+                    static_cast<std::uint32_t>(
+                        atlas.streamedDrawPlan.size());
+                frameDiagnostics_.blackMeshStreamingDrawClusters +=
+                    atlas.streamedDrawClusters;
+                if (atlas.streamedDrawPinnedFallback) {
+                    ++frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawEntities;
+                    frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawClusters +=
+                        atlas.streamedDrawClusters;
+                }
+            } else {
+                ++frameDiagnostics_.blackMeshStreamingAtlasFallbackEntities;
+            }
+        }
+        frameDiagnostics_.blackMeshHzbHistoryValid =
+            blackMeshHzbHistoryValid_;
+        frameDiagnostics_.blackMeshHzbHistoryUsed =
+            blackMeshHzbHistoryUsedThisFrame_;
+        frameDiagnostics_.blackMeshHzbHistorySerial =
+            blackMeshHzbHistorySerial_;
+        frameDiagnostics_.blackMeshHzbHistoryEpoch =
+            blackMeshHzbHistoryEpoch_;
+        frameDiagnostics_.blackMeshHzbQueries =
+            blackMeshHzbQueriesThisFrame_;
+        frameDiagnostics_.blackMeshHzbOccludedClusters =
+            blackMeshHzbOccludedThisFrame_;
+        frameDiagnostics_.blackMeshHzbFailOpenClusters =
+            blackMeshHzbFailOpenThisFrame_;
+        frameDiagnostics_.blackMeshHzbDroppedQueryFrames =
+            blackMeshHzbDroppedQueryFrames_;
+        frameDiagnostics_.blackMeshHzbFailureCount =
+            blackMeshHzbFailureCount_;
         frameDiagnostics_.blackMeshLodAtlasBuilds = blackMeshLodAtlasBuilds_;
         frameDiagnostics_.blackMeshLodAtlasTransformUpdates = blackMeshLodAtlasTransformUpdates_;
         frameDiagnostics_.blackMeshLodSharedGeometryBuilds = blackMeshLodSharedGeometryBuilds_;
@@ -3537,6 +5802,14 @@ void main() {
             blackMeshLodSharedCpuResidentBytes_;
         frameDiagnostics_.blackMeshLodSharedCpuBytesAvoided =
             blackMeshLodSharedCpuBytesAvoided_;
+        frameDiagnostics_.blackMeshLodMutableGpuResidentBytes =
+            blackMeshLodMutableGpuResidentBytes_;
+        frameDiagnostics_.blackMeshLodReadbackResidentBytes =
+            blackMeshLodReadbackResidentBytes_;
+        frameDiagnostics_.blackMeshLodMutableCpuResidentBytes =
+            blackMeshLodMutableCpuResidentBytes_;
+        frameDiagnostics_.blackMeshLodPreprocessedHierarchyUses =
+            blackMeshLodPreprocessedHierarchyUses_;
         frameDiagnostics_.blackMeshLodViewCount =
             activeAtlases.empty() ? 0u : atlasLodViewCount;
         frameDiagnostics_.transientTextureBytes = transientTextures.AllocatedBytes();
@@ -3550,12 +5823,55 @@ void main() {
                                          frameDiagnostics_.gpuTimestampResults.size()));
         frameDiagnostics_.gpuTimeNanoseconds = device->LastGpuTimeNanoseconds();
         frameDiagnostics_.gpuTimestampSerial = device->LastGpuTimestampSerial();
-        frameDiagnostics_.lastSubmittedSerial = device->LastSubmittedSerial();
+        // Diagnostics describe this rendered frame. Optional verification
+        // readback may issue backend-internal copy submissions after `fence`;
+        // those are not the frame submission serial.
+        frameDiagnostics_.lastSubmittedSerial = fence;
+        const std::uint64_t cpuDiagnosticsNs =
+            cpuProfileNsSince(cpuDiagnosticsStart);
+        frameDiagnostics_.cpuRenderTotalNanoseconds =
+            cpuProfileNsSince(cpuFrameProfileStart);
+        frameDiagnostics_.cpuSceneSyncNanoseconds = cpuSceneSyncNs;
+        frameDiagnostics_.cpuLodUpdateNanoseconds = cpuLodUpdateNs;
+        frameDiagnostics_.cpuGpuSceneBuildNanoseconds = cpuGpuSceneBuildNs;
+        frameDiagnostics_.cpuPreCommandNanoseconds = cpuPreCommandNs;
+        frameDiagnostics_.cpuWorldMeshPrepNanoseconds = cpuWorldMeshPrepNs;
+        frameDiagnostics_.cpuAtlasCollectNanoseconds = cpuAtlasCollectNs;
+        frameDiagnostics_.cpuVisibilityFeedbackNanoseconds = cpuVisibilityFeedbackNs;
+        frameDiagnostics_.cpuHzbResourceNanoseconds = cpuHzbResourceNs;
+        frameDiagnostics_.cpuRetireRasterNanoseconds = cpuRetireRasterNs;
+        frameDiagnostics_.cpuLodViewSetupNanoseconds = cpuLodViewSetupNs;
+        frameDiagnostics_.cpuAtlasUploadNanoseconds = cpuAtlasUploadNs;
+        frameDiagnostics_.cpuFrameGraphPrepNanoseconds = cpuFrameGraphPrepNs;
+        frameDiagnostics_.cpuFrameGraphAcquireNanoseconds = cpuFrameGraphAcquireNs;
+        frameDiagnostics_.cpuPreCommandOtherNanoseconds = cpuPreCommandOtherNs;
+        frameDiagnostics_.cpuStreamingNanoseconds = cpuStreamingNs;
+        frameDiagnostics_.cpuPageRequestNanoseconds = cpuPageRequestNs;
+        frameDiagnostics_.cpuDrawPlanNanoseconds = cpuDrawPlanNs;
+        frameDiagnostics_.cpuHzbHarvestNanoseconds = cpuHzbHarvestNs;
+        frameDiagnostics_.cpuHzbQueryPrepNanoseconds = cpuHzbQueryPrepNs;
+        frameDiagnostics_.cpuHzbQuerySubmitNanoseconds = cpuHzbQuerySubmitNs;
+        frameDiagnostics_.cpuMainCommandNanoseconds = cpuMainCommandNs;
+        frameDiagnostics_.cpuPostSubmitNanoseconds = cpuPostSubmitNs;
+        frameDiagnostics_.cpuHzbBuildNanoseconds = cpuHzbBuildNs;
+        frameDiagnostics_.cpuDiagnosticsNanoseconds = cpuDiagnosticsNs;
         return true;
     }
 
     bool Resize(std::uint32_t w, std::uint32_t h) {
         if (!w || !h) return true;
+        if (blackMeshHzb_) {
+            blackMeshHzb_->Reset();
+            blackMeshHzb_.reset();
+        }
+        pendingHzbQueryRefs_.clear();
+        blackMeshHzbPendingQuerySerial_ = 0u;
+        blackMeshHzbPendingQueryEpoch_ = 0u;
+        InvalidateBlackMeshHzbHistory();
+        // Pixel extent participates in projected-error LOD and HZB screen
+        // rectangles, so resize is a real Black-Mesh selection-epoch change.
+        ++blackMeshSelectionEpoch_;
+        if (blackMeshSelectionEpoch_ == 0u) ++blackMeshSelectionEpoch_;
         if (offscreenFrameGraphEnabled) transientTextures.Reset();
         if (!device->ResizeSwapChain(w, h)) return Fail(device->LastError());
         width = w;
@@ -3568,6 +5884,10 @@ void main() {
         depthDesc.height = h;
         depthDesc.format = rhi::TextureFormat::Depth32_Float;
         depthDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+        if (device->BackendName() == "Direct3D 12" ||
+            device->Api() == rhi::Api::Vulkan)
+            depthDesc.usage |= static_cast<std::uint16_t>(
+                rhi::TextureUsage::CopySource);
         depth = device->CreateTexture(depthDesc);
         if (!depth) return Fail(device->LastError());
         rhi::TextureDesc colorDesc;
@@ -3625,6 +5945,92 @@ void Renderer::SetGpuHint(const char* gpuHint) { impl_->gpuHint = gpuHint ? gpuH
 void Renderer::SetDirect3DGeneration(rhi::ApiVersion generation) { impl_->d3dGeneration = generation; }
 
 void Renderer::SetVsync(bool vsync) { impl_->vsync = vsync; }
+
+void Renderer::SetVerificationReadbackEnabled(bool enabled) noexcept {
+    impl_->verificationReadbackEnabled = enabled;
+    if (!enabled) impl_->verificationPixels.clear();
+}
+
+bool Renderer::LastVerificationFramePixels(
+    std::vector<std::uint8_t>& output) const {
+    if (!impl_ || impl_->verificationPixels.empty()) return false;
+    output = impl_->verificationPixels;
+    return true;
+}
+
+void Renderer::SetBlackMeshVisibilityFeedbackEnabled(bool enabled) noexcept {
+    impl_->blackMeshVisibilityFeedbackEnabled = enabled;
+}
+
+bool Renderer::LastBlackMeshVisibilityFeedback(
+    const std::shared_ptr<const MeshData>& meshOwner,
+    std::vector<std::uint32_t>& clusterIds,
+    std::uint64_t& submissionSerial) const {
+    clusterIds.clear();
+    submissionSerial = 0u;
+    if (!impl_ || !meshOwner) return false;
+
+    bool found = false;
+    for (const auto& batch : impl_->geometryBatches) {
+        if (!batch.atlasDriven || !batch.lodAtlas || !batch.lodAtlas->ready ||
+            batch.sourceMesh != meshOwner ||
+            batch.lodAtlas->latestVisibilitySerial == 0u)
+            continue;
+        found = true;
+        submissionSerial = (std::max)(
+            submissionSerial, batch.lodAtlas->latestVisibilitySerial);
+        clusterIds.insert(
+            clusterIds.end(),
+            batch.lodAtlas->latestVisibilityClusters.begin(),
+            batch.lodAtlas->latestVisibilityClusters.end());
+    }
+    if (!found) return false;
+    std::sort(clusterIds.begin(), clusterIds.end());
+    clusterIds.erase(
+        std::unique(clusterIds.begin(), clusterIds.end()),
+        clusterIds.end());
+    return true;
+}
+
+bool Renderer::LastBlackMeshPageRequestFeedback(
+    const std::shared_ptr<const MeshData>& meshOwner,
+    std::vector<std::uint32_t>& pageIds,
+    std::uint64_t& submissionSerial) const {
+    pageIds.clear();
+    submissionSerial = 0u;
+    if (!impl_ || !meshOwner) return false;
+    const auto it = impl_->streamingBindings_.find(meshOwner);
+    if (it == impl_->streamingBindings_.end() ||
+        it->second.latestGpuPageRequestSerial == 0u)
+        return false;
+    pageIds = it->second.latestGpuPageRequests;
+    submissionSerial = it->second.latestGpuPageRequestSerial;
+    return true;
+}
+
+bool Renderer::SetBlackMeshStreamingSource(
+    const std::shared_ptr<const MeshData>& meshOwner,
+    std::wstring bsxPath,
+    std::shared_ptr<const mesh::BlackMeshPageLayout> pageLayout,
+    std::vector<mesh::BlackMeshPageFileRange> ranges,
+    std::uint64_t cpuBudgetBytes,
+    std::uint64_t gpuBudgetBytes) {
+    return impl_->SetBlackMeshStreamingSource(
+        meshOwner, std::move(bsxPath), std::move(pageLayout),
+        std::move(ranges), cpuBudgetBytes, gpuBudgetBytes);
+}
+
+void Renderer::ClearBlackMeshStreamingSource(
+    const std::shared_ptr<const MeshData>& meshOwner) noexcept {
+    if (impl_) impl_->ClearBlackMeshStreamingSource(meshOwner);
+}
+
+bool Renderer::SetBlackMeshPreprocessedHierarchy(
+    const std::shared_ptr<const MeshData>& meshOwner,
+    std::shared_ptr<const mesh::GpuLodHierarchy> hierarchy) {
+    return impl_->SetBlackMeshPreprocessedHierarchy(
+        meshOwner, std::move(hierarchy));
+}
 
 void Renderer::SetView(const math::Mat4& view) noexcept { impl_->view = view; }
 

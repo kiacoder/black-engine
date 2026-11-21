@@ -17,6 +17,11 @@
 
 #include "rhi_vulkan.h"
 #include "../shaders/black_mesh_topdown_sources.h"
+#include "../shaders/black_horizon_lit_sources.h"
+#include "../shaders/black_horizon_matrix_sources.h"
+#include "../shaders/black_horizon_material_sources.h"
+#include "../shaders/black_horizon_preview_sources.h"
+#include "../shaders/black_horizon_sampled_sources.h"
 
 #ifndef VK_USE_PLATFORM_WIN32_KHR
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -139,6 +144,30 @@ static const std::uint32_t kDemoVertSpirv[] =
 static const std::uint32_t kDemoFragSpirv[] =
 #include "generated/demo_frag.h"
 ;
+static const std::uint32_t kBlackHorizonLitFragSpirv[] =
+#include "generated/black_horizon_lit_frag.h"
+;
+static const std::uint32_t kBlackHorizonNormalVertSpirv[] =
+#include "generated/black_horizon_normal_vert.h"
+;
+static const std::uint32_t kBlackHorizonMatrixVertSpirv[] =
+#include "generated/black_horizon_matrix_vert.h"
+;
+static const std::uint32_t kBlackHorizonMaterialFragSpirv[] =
+#include "generated/black_horizon_material_frag.h"
+;
+static const std::uint32_t kBlackHorizonPreviewFragSpirv[] =
+#include "generated/black_horizon_preview_frag.h"
+;
+static const std::uint32_t kBlackHorizonSampledFragSpirv[] =
+#include "generated/black_horizon_sampled_frag.h"
+;
+static const std::uint32_t kBlackHorizonSampledLayoutFragSpirv[] =
+#include "generated/black_horizon_sampled_layout_frag.h"
+;
+static const std::uint32_t kBlackHorizonNormalFragSpirv[] =
+#include "generated/black_horizon_normal_frag.h"
+;
 static const std::uint32_t kBlackMeshCullSpirv[] =
 #include "generated/black_mesh_cull_comp.h"
 ;
@@ -148,6 +177,15 @@ static const std::uint32_t kBlackMeshHierarchyCullSpirv[] =
 ;
 static const std::uint32_t kBlackMeshLodSelectSpirv[] =
 #include "generated/black_mesh_lod_select_comp.h"
+;
+static const std::uint32_t kBlackMeshPageRequestsSpirv[] =
+#include "generated/black_mesh_page_requests_comp.h"
+;
+static const std::uint32_t kBlackMeshHzbReduceSpirv[] =
+#include "generated/black_mesh_hzb_reduce_comp.h"
+;
+static const std::uint32_t kBlackMeshHzbQuerySpirv[] =
+#include "generated/black_mesh_hzb_query_comp.h"
 ;
 static const std::uint32_t kBlackMeshHierarchyCullVulkanHlslSpirv[] =
 #include "generated/black_mesh_hierarchy_cull_vulkan_hlsl_spv.h"
@@ -160,10 +198,10 @@ static const std::uint32_t kBlackMeshLeafCullVulkanHlslSpirv[] =
 ;
 
 constexpr std::uint32_t kFramesInFlight = 2;
-// Each BindComputePipeline starts an immutable descriptor snapshot for one
-// dispatch sequence. Reserve a bounded per-frame set ring; reuse only after
-// the owning frame slot's fence has completed.
-constexpr std::uint32_t kMaxComputeDispatchesPerFrame = 256;
+// Descriptor snapshots are immutable after dispatch recording. Grow them in
+// small per-frame-slot pages and recycle a slot only after its fence completes;
+// this keeps tiny scenes cheap without imposing an accidental scene-size cap.
+constexpr std::uint32_t kComputeDescriptorPageSets = 256;
 
 // ---------------------------------------------------------------------------
 // Generation-checked slot storage. Index 0 is reserved as the null handle.
@@ -227,6 +265,7 @@ struct GpuObject {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
 };
 
 struct BufferEntry {
@@ -256,11 +295,22 @@ struct SwapChainEntry {
 };
 
 class VulkanDevice final : public IDevice {
+    struct PipelineEntry;
+    struct ComputePipelineEntry;
 public:
     ~VulkanDevice() override {
         if (device_) {
             vkDeviceWaitIdle_(device_);
             SavePipelineCacheToDisk();
+            for (const auto& object : pendingOverflowUploads_)
+                ReleaseObject(object);
+            for (const auto& object : recordedOverflowUploads_)
+                ReleaseObject(object);
+            pendingOverflowUploads_.clear();
+            recordedOverflowUploads_.clear();
+            // The device is idle, so even objects retired before a submission
+            // can be released safely during shutdown.
+            retired_.TagPendingWith(0u);
             SweepRetired(UINT64_MAX);
             for (auto& object : liveObjects_) ReleaseObject(object);
         }
@@ -440,6 +490,8 @@ public:
     // faking progress. Completed spans are consumed by the same conservative
     // CompletedValue() rule the backend's retirement already uses.
     std::uint64_t AllocStaging(std::uint64_t bytes) {
+        if (bytes == 0u || bytes > kStagingBytes)
+            return kTagInvalid;
         const std::uint64_t completed = CompletedValue();
         while (!stagingSpans_.empty() && stagingSpans_.front().tag &&
                stagingSpans_.front().tag <= completed) {
@@ -457,6 +509,76 @@ public:
         stagingHead_ += (bytes + 15ull) & ~15ull;
         stagingSpans_.push_back({offset, stagingHead_, 0});
         return offset;
+    }
+
+    bool QueueStagedCopy(
+        VkBuffer destination,
+        std::uint64_t destinationOffset,
+        const void* data,
+        std::uint64_t bytes) {
+        if (!destination || !data || bytes == 0u)
+            return FailText("QueueStagedCopy: invalid arguments");
+
+        const std::uint64_t ringOffset = AllocStaging(bytes);
+        if (ringOffset != kTagInvalid) {
+            std::memcpy(
+                static_cast<std::uint8_t*>(stagingMapped_) + ringOffset,
+                data, static_cast<std::size_t>(bytes));
+            pendingCopies_.push_back({
+                destination, destinationOffset,
+                stagingBuffer_, ringOffset, bytes
+            });
+            return true;
+        }
+
+        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        info.size = bytes;
+        info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VkBuffer upload = VK_NULL_HANDLE;
+        if (vkCreateBuffer_(device_, &info, nullptr, &upload) != VK_SUCCESS)
+            return FailText(
+                "QueueStagedCopy: overflow upload buffer creation failed");
+
+        VkMemoryRequirements requirements{};
+        vkGetBufferMemoryRequirements_(device_, upload, &requirements);
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        if (!AllocateMemory(
+                requirements,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                memory)) {
+            vkDestroyBuffer_(device_, upload, nullptr);
+            return FailText(
+                "QueueStagedCopy: no host-visible overflow upload memory");
+        }
+        if (vkBindBufferMemory_(device_, upload, memory, 0) != VK_SUCCESS) {
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, upload, nullptr);
+            return FailText(
+                "QueueStagedCopy: overflow upload bind failed");
+        }
+
+        void* mapped = nullptr;
+        if (vkMapMemory_(device_, memory, 0, bytes, 0, &mapped) !=
+                VK_SUCCESS ||
+            !mapped) {
+            vkFreeMemory_(device_, memory, nullptr);
+            vkDestroyBuffer_(device_, upload, nullptr);
+            return FailText(
+                "QueueStagedCopy: overflow upload map failed");
+        }
+        std::memcpy(mapped, data, static_cast<std::size_t>(bytes));
+        vkUnmapMemory_(device_, memory);
+
+        pendingCopies_.push_back({
+            destination, destinationOffset,
+            upload, 0u, bytes
+        });
+        pendingOverflowUploads_.push_back(
+            GpuObject{.buffer = upload, .memory = memory});
+        return true;
     }
 
     // Sub-allocated range from a device-local slab; grows the arena by one
@@ -517,16 +639,19 @@ public:
     // copies are kept until Submit succeeds — a skipped frame re-queues them.
     void RecordPendingCopies() {
         if (pendingCopies_.empty()) return;
-        recordedCopies_ = pendingCopies_;
-        pendingCopies_.clear();
+        recordedCopies_.swap(pendingCopies_);
+        recordedOverflowUploads_.swap(pendingOverflowUploads_);
         std::vector<VkBuffer> touched;
         for (const PendingCopy& copy : recordedCopies_) {
             if (std::find(touched.begin(), touched.end(), copy.dst) == touched.end())
                 touched.push_back(copy.dst);
         }
         for (const PendingCopy& copy : recordedCopies_) {
-            VkBufferCopy region{copy.src, copy.dstOffset, copy.bytes};
-            vkCmdCopyBuffer_(commandBuffers_[encoderSlot_], stagingBuffer_, copy.dst, 1, &region);
+            VkBufferCopy region{
+                copy.srcOffset, copy.dstOffset, copy.bytes};
+            vkCmdCopyBuffer_(
+                commandBuffers_[encoderSlot_], copy.srcBuffer,
+                copy.dst, 1, &region);
         }
         VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -560,12 +685,17 @@ public:
             return FailHandle("CreateBuffer: Vulkan updateable buffers are restricted to the vertex-stream path");
         if (desc.residency == MemoryResidency::Sparse)
             return FailHandle("CreateBuffer: sparse residency is not wired in v1");
+        const std::uint16_t writableStorage =
+            static_cast<std::uint16_t>(BufferUsage::Storage);
+        const std::uint16_t readOnlyStorage =
+            static_cast<std::uint16_t>(BufferUsage::StorageReadOnly);
+        const std::uint16_t anyStorage = writableStorage | readOnlyStorage;
         if (desc.residency == MemoryResidency::Readback &&
             ((desc.usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) == 0 ||
-             (desc.usage & static_cast<std::uint16_t>(BufferUsage::Storage)) || desc.initialData || desc.persistentMap))
+             (desc.usage & anyStorage) || desc.initialData || desc.persistentMap))
             return FailHandle("CreateBuffer: Readback requires CopyDestination and forbids storage/initialData/persistentMap");
         if (desc.residency == MemoryResidency::HostVisible &&
-            (desc.usage & static_cast<std::uint16_t>(BufferUsage::Storage)))
+            (desc.usage & anyStorage))
             return FailHandle("CreateBuffer: storage buffers require DeviceLocal residency");
 
         if (desc.residency == MemoryResidency::DeviceLocal) {
@@ -589,15 +719,11 @@ public:
             entry.slab = range.slab;
             entry.slabOffset = range.offset;
             entry.slabBytes = aligned;
-            if (desc.initialData) {
-                const std::uint64_t src = AllocStaging(desc.sizeBytes);
-                if (src == kTagInvalid)
-                    return FailHandle("CreateBuffer: staging ring exhausted (pending copies not "
-                                      "yet submitted or mid-encode overflow)");
-                std::memcpy(static_cast<std::uint8_t*>(stagingMapped_) + src, desc.initialData,
-                            static_cast<size_t>(desc.sizeBytes));
-                pendingCopies_.push_back({slab.buffer, range.offset, src, desc.sizeBytes});
-            }
+            if (desc.initialData &&
+                !QueueStagedCopy(
+                    slab.buffer, range.offset,
+                    desc.initialData, desc.sizeBytes))
+                return {};
             return buffers_.Add(std::move(entry));
         }
 
@@ -607,7 +733,7 @@ public:
         if (desc.usage & static_cast<std::uint16_t>(BufferUsage::Vertex)) info.usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
         if (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index)) info.usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
         if (desc.usage & static_cast<std::uint16_t>(BufferUsage::Uniform)) info.usage |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
-        if (desc.usage & static_cast<std::uint16_t>(BufferUsage::Storage)) info.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (desc.usage & (writableStorage | readOnlyStorage)) info.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         if (desc.usage & static_cast<std::uint16_t>(BufferUsage::IndirectArgs)) info.usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
         if (desc.usage & static_cast<std::uint16_t>(BufferUsage::CopySource)) info.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         if (desc.usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) info.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -689,11 +815,9 @@ public:
             !(entry->usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) ||
             entry->state != BufferState::Undefined)
             return FailText("UpdateBuffer: non-mapped updates require an idle DeviceLocal CopyDestination buffer in Undefined state");
-        const std::uint64_t src = AllocStaging(sizeBytes);
-        if (src == kTagInvalid) return FailText("UpdateBuffer: staging ring exhausted");
-        std::memcpy(static_cast<std::uint8_t*>(stagingMapped_) + src, data, static_cast<size_t>(sizeBytes));
-        pendingCopies_.push_back({entry->buffer, entry->slabOffset + offsetBytes, src, sizeBytes});
-        return true;
+        return QueueStagedCopy(
+            entry->buffer, entry->slabOffset + offsetBytes,
+            data, sizeBytes);
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -763,6 +887,8 @@ public:
         entry.width = desc.width;
         entry.height = desc.height;
         entry.depthStencil = depth;
+        entry.copySource = (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) != 0u;
+        entry.sampled = (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) != 0u;
         entry.state = TextureState::Undefined;
         const TextureHandle result = textures_.Add(std::move(entry));
         Track(std::move(object));
@@ -847,8 +973,9 @@ public:
         if (!desc.width || !desc.height || depth == color ||
             (depth && desc.format != TextureFormat::Depth32_Float) ||
             (color && desc.format != TextureFormat::RGBA8_Unorm) ||
+            (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) ||
             desc.residency != MemoryResidency::DeviceLocal)
-            return FailHandle("CreatePlacedTexture: unsupported texture description");
+            return FailHandle("CreatePlacedTexture: sampled alias resources require H0.2; only committed textures are sampleable");
         const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         info.flags = VK_IMAGE_CREATE_ALIAS_BIT;
@@ -909,6 +1036,7 @@ public:
         entry.width = desc.width;
         entry.height = desc.height;
         entry.depthStencil = depth;
+        entry.copySource = (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) != 0u;
         entry.heap = heapHandle;
         entry.state = TextureState::Undefined;
         const TextureHandle result = textures_.Add(std::move(entry));
@@ -1009,7 +1137,9 @@ public:
         depthAttachment.imageView = depthEntry->view;
         depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depthAttachment.storeOp = depthEntry->copySource
+            ? VK_ATTACHMENT_STORE_OP_STORE
+            : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         depthAttachment.clearValue.depthStencil = {1.0f, 0};
         VkRenderingInfo renderingInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
         renderingInfo.renderArea = {{0, 0}, {colorEntry->width, colorEntry->height}};
@@ -1074,6 +1204,53 @@ public:
         return true;
     }
 
+    bool CopyTextureToBuffer(CommandListHandle handle, TextureHandle source,
+                             BufferHandle destination,
+                             std::uint64_t destinationOffset,
+                             std::uint32_t rowPitchBytes) override {
+        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_)
+            return FailText("CopyTextureToBuffer: invalid command list/frame/pass");
+        TextureEntry* src = textures_.Get(source);
+        BufferEntry* dst = buffers_.Get(destination);
+        if (!src || !src->image || src->state != TextureState::CopySource ||
+            !dst || !dst->buffer ||
+            !(dst->usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) ||
+            dst->state != BufferState::CopyDestination)
+            return FailText("CopyTextureToBuffer: source/destination state or usage mismatch");
+        const std::uint64_t tightRowBytes =
+            static_cast<std::uint64_t>(src->width) * 4u;
+        if (rowPitchBytes < tightRowBytes || (rowPitchBytes & 255u) != 0u ||
+            (destinationOffset & 511u) != 0u)
+            return FailText("CopyTextureToBuffer: row pitch/offset alignment mismatch");
+        const std::uint64_t copyBytes =
+            static_cast<std::uint64_t>(rowPitchBytes) * src->height;
+        if (destinationOffset > dst->sizeBytes ||
+            copyBytes > dst->sizeBytes - destinationOffset)
+            return FailText("CopyTextureToBuffer: destination range too small");
+        if (!vkCmdCopyImageToBuffer_)
+            return FailText("CopyTextureToBuffer: vkCmdCopyImageToBuffer unavailable");
+
+        VkBufferImageCopy region{};
+        region.bufferOffset = dst->slabOffset + destinationOffset;
+        region.bufferRowLength = rowPitchBytes / 4u;
+        region.bufferImageHeight = src->height;
+        region.imageSubresource.aspectMask =
+            src->depthStencil ? VK_IMAGE_ASPECT_DEPTH_BIT
+                              : VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = 0u;
+        region.imageSubresource.baseArrayLayer = 0u;
+        region.imageSubresource.layerCount = 1u;
+        region.imageExtent = {src->width, src->height, 1u};
+        vkCmdCopyImageToBuffer_(
+            commandBuffers_[encoderSlot_], src->image,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            dst->buffer, 1u, &region);
+        if (std::find(pendingBufferWrites_.begin(), pendingBufferWrites_.end(),
+                      destination) == pendingBufferWrites_.end())
+            pendingBufferWrites_.push_back(destination);
+        return true;
+    }
+
     ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
                               const char* entryPoint, const char* stageTarget) override {
         if (!initialized_) return FailHandle("Device not initialized");
@@ -1090,10 +1267,50 @@ public:
             std::memcmp(text, kCanonicalVertex, length) == 0) {
             spirv = kDemoVertSpirv;
             spirvWords = sizeof(kDemoVertSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Vertex &&
+                   length == std::strlen(black::horizon::shaders::kNormalVertexGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kNormalVertexGlsl, length) == 0) {
+            spirv = kBlackHorizonNormalVertSpirv;
+            spirvWords = sizeof(kBlackHorizonNormalVertSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Vertex &&
+                   length == std::strlen(black::horizon::shaders::kMatrixVertexGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kMatrixVertexGlsl, length) == 0) {
+            spirv = kBlackHorizonMatrixVertSpirv;
+            spirvWords = sizeof(kBlackHorizonMatrixVertSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSampledLayoutPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kSampledLayoutPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonSampledLayoutFragSpirv;
+            spirvWords = sizeof(kBlackHorizonSampledLayoutFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSampledPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kSampledPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonSampledFragSpirv;
+            spirvWords = sizeof(kBlackHorizonSampledFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kPreviewPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kPreviewPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonPreviewFragSpirv;
+            spirvWords = sizeof(kBlackHorizonPreviewFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kMaterialPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kMaterialPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonMaterialFragSpirv;
+            spirvWords = sizeof(kBlackHorizonMaterialFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kNormalPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kNormalPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonNormalFragSpirv;
+            spirvWords = sizeof(kBlackHorizonNormalFragSpirv) / sizeof(std::uint32_t);
         } else if (stage == ShaderStage::Pixel && length == std::strlen(kCanonicalPixel) &&
                    std::memcmp(text, kCanonicalPixel, length) == 0) {
             spirv = kDemoFragSpirv;
             spirvWords = sizeof(kDemoFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLitPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kLitPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonLitFragSpirv;
+            spirvWords = sizeof(kBlackHorizonLitFragSpirv) / sizeof(std::uint32_t);
         } else if (stage == ShaderStage::Compute && length == std::strlen(kCanonicalCompute) &&
             std::memcmp(text, kCanonicalCompute, length) == 0) {
             spirv = kBlackMeshCullSpirv;
@@ -1108,6 +1325,21 @@ public:
                    std::memcmp(text, black::shaders::kLodSelectGlsl, length) == 0) {
             spirv = kBlackMeshLodSelectSpirv;
             spirvWords = sizeof(kBlackMeshLodSelectSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kPageRequestsGlsl) &&
+                   std::memcmp(text, black::shaders::kPageRequestsGlsl, length) == 0) {
+            spirv = kBlackMeshPageRequestsSpirv;
+            spirvWords = sizeof(kBlackMeshPageRequestsSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kHzbReduceGlsl) &&
+                   std::memcmp(text, black::shaders::kHzbReduceGlsl, length) == 0) {
+            spirv = kBlackMeshHzbReduceSpirv;
+            spirvWords = sizeof(kBlackMeshHzbReduceSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kHzbQueryGlsl) &&
+                   std::memcmp(text, black::shaders::kHzbQueryGlsl, length) == 0) {
+            spirv = kBlackMeshHzbQuerySpirv;
+            spirvWords = sizeof(kBlackMeshHzbQuerySpirv) / sizeof(std::uint32_t);
         } else if (stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kHierarchyCullVulkanHlsl) &&
                    std::memcmp(text, black::shaders::kHierarchyCullVulkanHlsl, length) == 0) {
@@ -1146,17 +1378,87 @@ public:
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
         if (!vertex || !pixel || vertex->stage != ShaderStage::Vertex || pixel->stage != ShaderStage::Pixel)
             return FailHandle("CreatePipeline: invalid vertex/pixel shader handles or stages");
+        if (desc.sampledColorTextureV1 && desc.graphicsResourceLayoutV1)
+            return FailHandle("CreatePipeline: legacy and versioned sampled layouts cannot be combined");
+        bool sampledTextureEnabled = desc.sampledColorTextureV1;
+        std::uint32_t sampledTextureBinding = 0;
+        if (const auto* graphicsLayout = desc.graphicsResourceLayoutV1) {
+            if (!ValidateGraphicsResourceLayoutV1(*graphicsLayout))
+                return FailHandle("CreatePipeline: invalid graphics resource layout V1");
+            if (graphicsLayout->bindingCount != 1 ||
+                graphicsLayout->bindings[0].kind != GraphicsResourceKindV1::SampledTexture2D ||
+                graphicsLayout->bindings[0].stage != GraphicsResourceStageV1::Fragment)
+                return FailHandle("CreatePipeline: graphics resource layout kind/count unsupported");
+            sampledTextureEnabled = true;
+            sampledTextureBinding = graphicsLayout->bindings[0].binding;
+        }
+        if (sampledTextureEnabled &&
+            (!vkCreateDescriptorSetLayout_ || !vkDestroyDescriptorSetLayout_ ||
+             !vkCreateDescriptorPool_ || !vkDestroyDescriptorPool_ ||
+             !vkAllocateDescriptorSets_ || !vkUpdateDescriptorSets_ ||
+             !vkCmdBindDescriptorSets_ || !vkCreateSampler_ || !vkDestroySampler_))
+            return FailHandle("CreatePipeline: H0.1B Vulkan descriptor/sampler functions unavailable");
         if (desc.renderTargetCount != 1) return FailHandle("CreatePipeline: v1 supports one render target");
         if (desc.depthFormat != TextureFormat::Depth32_Float)
             return FailHandle("CreatePipeline: v1 requires a D32_FLOAT depth attachment");
 
-        VkPushConstantRange pushRange{VK_SHADER_STAGE_VERTEX_BIT, 0, 64};
+        if (desc.normalMatrixV1 && !desc.directionalLightingV1)
+            return FailHandle("CreatePipeline: normal matrix needs lighting slot");
+        if (desc.materialV1 && (!desc.normalMatrixV1 || !desc.normalStreamV1))
+            return FailHandle("CreatePipeline: material V1 requires normal stream and matrix");
+        if (desc.normalMatrixV1) {
+            VkPhysicalDeviceProperties properties{};
+            vkGetPhysicalDeviceProperties_(physicalDevice_, &properties);
+            const std::uint32_t requiredBytes = desc.materialV1 ? 208u : 176u;
+            if (properties.limits.maxPushConstantsSize < requiredBytes)
+                return FailHandle("CreatePipeline: insufficient Vulkan push constants for opt-in material/matrix");
+        }
+        const VkPushConstantRange pushRanges[] = {
+            {VK_SHADER_STAGE_VERTEX_BIT, 0, 64},
+            {VK_SHADER_STAGE_FRAGMENT_BIT, 64, 64},
+            {VK_SHADER_STAGE_VERTEX_BIT, 128, 48},
+            {VK_SHADER_STAGE_FRAGMENT_BIT, 176, 32},
+        };
+        VkDescriptorSetLayout sampledLayout = VK_NULL_HANDLE;
+        VkSampler sampledSampler = VK_NULL_HANDLE;
+        if (sampledTextureEnabled) {
+            VkDescriptorSetLayoutBinding binding{};
+            binding.binding = sampledTextureBinding;
+            binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            binding.descriptorCount = 1;
+            binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+            VkDescriptorSetLayoutCreateInfo layoutDesc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+            layoutDesc.bindingCount = 1;
+            layoutDesc.pBindings = &binding;
+            if (vkCreateDescriptorSetLayout_(device_, &layoutDesc, nullptr, &sampledLayout) != VK_SUCCESS)
+                return FailHandle("CreatePipeline: sampled image descriptor layout failed");
+            VkSamplerCreateInfo samplerDesc{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+            samplerDesc.magFilter = VK_FILTER_LINEAR;
+            samplerDesc.minFilter = VK_FILTER_LINEAR;
+            samplerDesc.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+            samplerDesc.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            samplerDesc.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            samplerDesc.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            samplerDesc.maxLod = 0.0f;
+            samplerDesc.maxAnisotropy = 1.0f;
+            if (vkCreateSampler_(device_, &samplerDesc, nullptr, &sampledSampler) != VK_SUCCESS) {
+                vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
+                return FailHandle("CreatePipeline: sampled color sampler failed");
+            }
+        }
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        layoutInfo.pushConstantRangeCount = 1;
-        layoutInfo.pPushConstantRanges = &pushRange;
+        layoutInfo.pushConstantRangeCount = desc.materialV1 ? 4u : (desc.normalMatrixV1 ? 3u : (desc.directionalLightingV1 ? 2u : 1u));
+        layoutInfo.pPushConstantRanges = pushRanges;
+        if (sampledLayout) {
+            layoutInfo.setLayoutCount = 1;
+            layoutInfo.pSetLayouts = &sampledLayout;
+        }
         VkPipelineLayout layout = VK_NULL_HANDLE;
-        if (vkCreatePipelineLayout_(device_, &layoutInfo, nullptr, &layout) != VK_SUCCESS)
+        if (vkCreatePipelineLayout_(device_, &layoutInfo, nullptr, &layout) != VK_SUCCESS) {
+            if (sampledSampler) vkDestroySampler_(device_, sampledSampler, nullptr);
+            if (sampledLayout) vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
             return FailHandle("vkCreatePipelineLayout failed");
+        }
 
         VkPipelineShaderStageCreateInfo stages[2] = {};
         stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -1168,22 +1470,24 @@ public:
         stages[1].module = pixel->module;
         stages[1].pName = "main";
 
-        VkVertexInputBindingDescription bindings[2] = {
+        VkVertexInputBindingDescription bindings[3] = {
             {0, sizeof(float) * 6, VK_VERTEX_INPUT_RATE_VERTEX},
             {1, sizeof(float) * 16, VK_VERTEX_INPUT_RATE_INSTANCE},
+            {2, sizeof(float) * 3, VK_VERTEX_INPUT_RATE_VERTEX},
         };
-        VkVertexInputAttributeDescription attributes[6] = {
+        VkVertexInputAttributeDescription attributes[7] = {
             {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
             {1, 0, VK_FORMAT_R32G32B32_SFLOAT, sizeof(float) * 3},
             {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
             {3, 1, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(float) * 4},
             {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(float) * 8},
             {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(float) * 12},
+            {6, 2, VK_FORMAT_R32G32B32_SFLOAT, 0},
         };
         VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        vertexInput.vertexBindingDescriptionCount = 2;
+        vertexInput.vertexBindingDescriptionCount = desc.normalStreamV1 ? 3u : 2u;
         vertexInput.pVertexBindingDescriptions = bindings;
-        vertexInput.vertexAttributeDescriptionCount = 6;
+        vertexInput.vertexAttributeDescriptionCount = desc.normalStreamV1 ? 7u : 6u;
         vertexInput.pVertexAttributeDescriptions = attributes;
 
         VkPipelineInputAssemblyStateCreateInfo inputAssembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -1244,13 +1548,27 @@ public:
         VkPipeline pipeline = VK_NULL_HANDLE;
         if (vkCreateGraphicsPipelines_(device_, pipelineCache_, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
             vkDestroyPipelineLayout_(device_, layout, nullptr);
+            if (sampledSampler) vkDestroySampler_(device_, sampledSampler, nullptr);
+            if (sampledLayout) vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
             return FailHandle("vkCreateGraphicsPipelines failed");
         }
         pipelineCacheDirty_ = true;
         GpuObject object;
         object.pipeline = pipeline;
         object.layout = layout;
-        const PipelineHandle handle = pipelines_.Add(PipelineEntry{pipeline, layout});
+        object.descriptorSetLayout = sampledLayout;
+        object.sampler = sampledSampler;
+        PipelineEntry pipelineEntry{};
+        pipelineEntry.pipeline = pipeline;
+        pipelineEntry.layout = layout;
+        pipelineEntry.directionalLightingV1 = desc.directionalLightingV1;
+        pipelineEntry.normalStreamV1 = desc.normalStreamV1;
+        pipelineEntry.normalMatrixV1 = desc.normalMatrixV1;
+        pipelineEntry.materialV1 = desc.materialV1;
+        pipelineEntry.sampledLayout = sampledLayout;
+        pipelineEntry.sampledSampler = sampledSampler;
+        pipelineEntry.sampledBinding = sampledTextureEnabled ? sampledTextureBinding : UINT32_MAX;
+        const PipelineHandle handle = pipelines_.Add(std::move(pipelineEntry));
         Track(std::move(object));
         return handle;
     }
@@ -1292,34 +1610,10 @@ public:
         setLayoutInfo.pBindings = layoutBindings.data();
         if (vkCreateDescriptorSetLayout_(device_, &setLayoutInfo, nullptr, &entry.setLayout) != VK_SUCCESS)
             return FailHandle("CreateComputePipeline: vkCreateDescriptorSetLayout failed");
-        constexpr std::uint32_t descriptorSetCount =
-            kFramesInFlight * kMaxComputeDispatchesPerFrame;
-        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                       desc.storageBindingCount * descriptorSetCount};
-        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        poolInfo.maxSets = descriptorSetCount;
-        poolInfo.poolSizeCount = 1;
-        poolInfo.pPoolSizes = &poolSize;
-        if (vkCreateDescriptorPool_(device_, &poolInfo, nullptr, &entry.descriptorPool) != VK_SUCCESS) {
-            vkDestroyDescriptorSetLayout_(device_, entry.setLayout, nullptr);
-            return FailHandle("CreateComputePipeline: vkCreateDescriptorPool failed");
-        }
-        std::vector<VkDescriptorSetLayout> layouts(descriptorSetCount, entry.setLayout);
-        entry.descriptorSets.resize(descriptorSetCount);
-        VkDescriptorSetAllocateInfo setAlloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        setAlloc.descriptorPool = entry.descriptorPool;
-        setAlloc.descriptorSetCount = descriptorSetCount;
-        setAlloc.pSetLayouts = layouts.data();
-        if (vkAllocateDescriptorSets_(device_, &setAlloc, entry.descriptorSets.data()) != VK_SUCCESS) {
-            vkDestroyDescriptorPool_(device_, entry.descriptorPool, nullptr);
-            vkDestroyDescriptorSetLayout_(device_, entry.setLayout, nullptr);
-            return FailHandle("CreateComputePipeline: vkAllocateDescriptorSets failed");
-        }
         VkPipelineLayoutCreateInfo pipelineLayoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         pipelineLayoutInfo.setLayoutCount = 1;
         pipelineLayoutInfo.pSetLayouts = &entry.setLayout;
         if (vkCreatePipelineLayout_(device_, &pipelineLayoutInfo, nullptr, &entry.layout) != VK_SUCCESS) {
-            vkDestroyDescriptorPool_(device_, entry.descriptorPool, nullptr);
             vkDestroyDescriptorSetLayout_(device_, entry.setLayout, nullptr);
             return FailHandle("CreateComputePipeline: vkCreatePipelineLayout failed");
         }
@@ -1332,7 +1626,6 @@ public:
         pipelineInfo.layout = entry.layout;
         if (vkCreateComputePipelines_(device_, pipelineCache_, 1, &pipelineInfo, nullptr, &entry.pipeline) != VK_SUCCESS) {
             vkDestroyPipelineLayout_(device_, entry.layout, nullptr);
-            vkDestroyDescriptorPool_(device_, entry.descriptorPool, nullptr);
             vkDestroyDescriptorSetLayout_(device_, entry.setLayout, nullptr);
             return FailHandle("CreateComputePipeline: vkCreateComputePipelines failed");
         }
@@ -1341,10 +1634,71 @@ public:
         object.pipeline = entry.pipeline;
         object.layout = entry.layout;
         object.descriptorSetLayout = entry.setLayout;
-        object.descriptorPool = entry.descriptorPool;
         const ComputePipelineHandle handle = computePipelines_.Add(std::move(entry));
         Track(std::move(object));
         return handle;
+    }
+
+    bool GrowComputeDescriptorSnapshots(
+        ComputePipelineEntry& entry,
+        std::uint32_t slot) {
+        if (slot >= kFramesInFlight || entry.bindings.empty() ||
+            !entry.setLayout)
+            return FailText(
+                "GrowComputeDescriptorSnapshots: invalid pipeline/slot");
+
+        const std::uint32_t bindingCount =
+            static_cast<std::uint32_t>(entry.bindings.size());
+        VkDescriptorPoolSize poolSize{
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            bindingCount * kComputeDescriptorPageSets
+        };
+        VkDescriptorPoolCreateInfo poolInfo{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
+        };
+        poolInfo.maxSets = kComputeDescriptorPageSets;
+        poolInfo.poolSizeCount = 1;
+        poolInfo.pPoolSizes = &poolSize;
+
+        VkDescriptorPool pool = VK_NULL_HANDLE;
+        if (vkCreateDescriptorPool_(
+                device_, &poolInfo, nullptr, &pool) != VK_SUCCESS)
+            return FailText(
+                "BindComputePipeline: descriptor snapshot pool growth failed");
+
+        try {
+            std::vector<VkDescriptorSetLayout> layouts(
+                kComputeDescriptorPageSets, entry.setLayout);
+            std::vector<VkDescriptorSet> sets(
+                kComputeDescriptorPageSets, VK_NULL_HANDLE);
+            VkDescriptorSetAllocateInfo alloc{
+                VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO
+            };
+            alloc.descriptorPool = pool;
+            alloc.descriptorSetCount = kComputeDescriptorPageSets;
+            alloc.pSetLayouts = layouts.data();
+            if (vkAllocateDescriptorSets_(
+                    device_, &alloc, sets.data()) != VK_SUCCESS) {
+                vkDestroyDescriptorPool_(device_, pool, nullptr);
+                return FailText(
+                    "BindComputePipeline: descriptor snapshot allocation failed");
+            }
+
+            entry.descriptorPools.push_back(pool);
+            auto& frameSets = entry.descriptorSets[slot];
+            frameSets.insert(
+                frameSets.end(), sets.begin(), sets.end());
+        } catch (const std::bad_alloc&) {
+            if (!entry.descriptorPools.empty() &&
+                entry.descriptorPools.back() == pool)
+                entry.descriptorPools.pop_back();
+            vkDestroyDescriptorPool_(device_, pool, nullptr);
+            return FailText(
+                "BindComputePipeline: descriptor snapshot CPU allocation failed");
+        }
+
+        Track(GpuObject{.descriptorPool = pool});
+        return true;
     }
 
     bool BindComputePipeline(CommandListHandle handle, ComputePipelineHandle pipeline) override {
@@ -1357,11 +1711,12 @@ public:
             entry->descriptorEpoch[slot] = descriptorFrameEpoch_[slot];
             entry->descriptorCursor[slot] = 0;
         }
-        if (entry->descriptorCursor[slot] >= kMaxComputeDispatchesPerFrame)
-            return FailText("BindComputePipeline: per-frame descriptor snapshot capacity exhausted");
-        const std::uint32_t setIndex = slot * kMaxComputeDispatchesPerFrame +
-                                       entry->descriptorCursor[slot]++;
-        entry->activeDescriptorSets[slot] = entry->descriptorSets[setIndex];
+        auto& frameSets = entry->descriptorSets[slot];
+        if (entry->descriptorCursor[slot] >= frameSets.size() &&
+            !GrowComputeDescriptorSnapshots(*entry, slot))
+            return false;
+        entry->activeDescriptorSets[slot] =
+            frameSets[entry->descriptorCursor[slot]++];
         entry->descriptorDispatched[slot] = false;
         vkCmdBindPipeline_(commandBuffers_[slot], VK_PIPELINE_BIND_POINT_COMPUTE, entry->pipeline);
         std::fill(entry->bound[slot].begin(), entry->bound[slot].end(), std::uint8_t{0});
@@ -1378,7 +1733,11 @@ public:
         if (!pipeline || pipeline->activeDescriptorSets[encoderSlot_] == VK_NULL_HANDLE ||
             pipeline->descriptorDispatched[encoderSlot_])
             return FailText("BindStorageBuffer: rebind the compute pipeline before changing bindings after a dispatch");
-        if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::Storage)) ||
+        const std::uint16_t writableStorage =
+            static_cast<std::uint16_t>(BufferUsage::Storage);
+        const std::uint16_t readOnlyStorage =
+            static_cast<std::uint16_t>(BufferUsage::StorageReadOnly);
+        if (!entry || !(entry->usage & (writableStorage | readOnlyStorage)) ||
             !sizeBytes || offsetBytes > entry->sizeBytes || sizeBytes > entry->sizeBytes - offsetBytes ||
             (offsetBytes & 3u) || (entry->slabOffset + offsetBytes) % physicalStorageAlignment_ != 0)
             return FailText("BindStorageBuffer: invalid pipeline, storage buffer, or range/alignment");
@@ -1387,6 +1746,8 @@ public:
         if (found == pipeline->bindings.end()) return FailText("BindStorageBuffer: binding is not declared by the pipeline");
         const std::size_t bindingIndex = static_cast<std::size_t>(found - pipeline->bindings.begin());
         const bool writable = found->access != StorageBufferAccess::ReadOnly;
+        if (writable && !(entry->usage & writableStorage))
+            return FailText("BindStorageBuffer: writable binding requires BufferUsage::Storage");
         if (writable && entry->state != BufferState::StorageWrite && entry->state != BufferState::StorageReadWrite)
             return FailText("BindStorageBuffer: writable binding requires StorageWrite/StorageReadWrite state");
         if (!writable && entry->state != BufferState::StorageRead && entry->state != BufferState::StorageReadWrite)
@@ -1719,7 +2080,9 @@ public:
         depthAttachment.imageView = depthEntry->view;
         depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
         depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depthAttachment.storeOp = depthEntry->copySource
+            ? VK_ATTACHMENT_STORE_OP_STORE
+            : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         depthAttachment.clearValue.depthStencil = {1.0f, 0};
         VkRenderingInfo renderingInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
         renderingInfo.renderArea = {{0, 0}, {width_, height_}};
@@ -1749,6 +2112,90 @@ public:
         boundPipeline_ = pipelineHandle;
     }
 
+    // Every recorded graphics draw gets its own immutable descriptor-set
+    // snapshot. Fence completion is proven at BeginCommandList before
+    // descriptor sets for that frame slot can be reused.
+    bool GrowSampledGraphicsDescriptorSnapshots(PipelineEntry& pipeline,
+                                                std::uint32_t slot) {
+        constexpr std::uint32_t kPageSets = 32;
+        if (!pipeline.sampledLayout || slot >= kFramesInFlight)
+            return FailText("H0.1B: invalid graphics descriptor layout or frame slot");
+        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kPageSets};
+        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        poolInfo.maxSets = kPageSets;
+        poolInfo.poolSizeCount = 1;
+        poolInfo.pPoolSizes = &poolSize;
+        VkDescriptorPool pool = VK_NULL_HANDLE;
+        if (vkCreateDescriptorPool_(device_, &poolInfo, nullptr, &pool) != VK_SUCCESS)
+            return FailText("H0.1B: graphics descriptor pool allocation failed");
+        std::vector<VkDescriptorSetLayout> layouts(kPageSets, pipeline.sampledLayout);
+        std::vector<VkDescriptorSet> sets(kPageSets, VK_NULL_HANDLE);
+        VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        alloc.descriptorPool = pool;
+        alloc.descriptorSetCount = kPageSets;
+        alloc.pSetLayouts = layouts.data();
+        if (vkAllocateDescriptorSets_(device_, &alloc, sets.data()) != VK_SUCCESS) {
+            vkDestroyDescriptorPool_(device_, pool, nullptr);
+            return FailText("H0.1B: graphics descriptor snapshot allocation failed");
+        }
+        try {
+            pipeline.sampledPools.push_back(pool);
+            auto& frameSets = pipeline.sampledSets[slot];
+            frameSets.insert(frameSets.end(), sets.begin(), sets.end());
+        } catch (const std::bad_alloc&) {
+            // The pipeline's pool vector and descriptor set vector must remain
+            // consistent even if a CPU allocation fails.
+            if (!pipeline.sampledPools.empty() && pipeline.sampledPools.back() == pool)
+                pipeline.sampledPools.pop_back();
+            vkDestroyDescriptorPool_(device_, pool, nullptr);
+            return FailText("H0.1B: descriptor snapshot CPU allocation failed");
+        }
+        Track(GpuObject{.descriptorPool = pool});
+        return true;
+    }
+
+    bool BindSampledColorTextureV1(CommandListHandle handle, TextureHandle texture) override {
+        return BindGraphicsTexture2DV1(handle, 0, texture);
+    }
+
+    bool BindGraphicsTexture2DV1(CommandListHandle handle, std::uint32_t binding,
+                                 TextureHandle texture) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_)
+            return FailText("BindSampledColorTextureV1: active graphics pass required");
+        PipelineEntry* pipeline = pipelines_.Get(boundPipeline_);
+        const TextureEntry* entry = textures_.Get(texture);
+        if (!pipeline || !pipeline->sampledLayout || !pipeline->sampledSampler ||
+            pipeline->sampledBinding != binding)
+            return FailText("BindGraphicsTexture2DV1: sampled graphics binding not declared");
+        if (!entry || !entry->sampled || entry->depthStencil || !entry->view ||
+            entry->state != TextureState::ShaderRead)
+            return FailText("BindSampledColorTextureV1: texture needs Sampled usage and ShaderRead state");
+        const std::uint32_t slot = encoderSlot_;
+        if (pipeline->sampledEpoch[slot] != descriptorFrameEpoch_[slot]) {
+            pipeline->sampledEpoch[slot] = descriptorFrameEpoch_[slot];
+            pipeline->sampledCursor[slot] = 0;
+        }
+        auto& sets = pipeline->sampledSets[slot];
+        if (pipeline->sampledCursor[slot] >= sets.size() &&
+            !GrowSampledGraphicsDescriptorSnapshots(*pipeline, slot))
+            return false;
+        const VkDescriptorSet set = sets[pipeline->sampledCursor[slot]++];
+        VkDescriptorImageInfo image{};
+        image.sampler = pipeline->sampledSampler;
+        image.imageView = entry->view;
+        image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = set;
+        write.dstBinding = pipeline->sampledBinding;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &image;
+        vkUpdateDescriptorSets_(device_, 1, &write, 0, nullptr);
+        vkCmdBindDescriptorSets_(commandBuffers_[slot], VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                 pipeline->layout, 0, 1, &set, 0, nullptr);
+        return true;
+    }
+
     void SetPushConstants(CommandListHandle handle, const void* data, std::uint32_t byteSize) override {
         if (!ValidCommandList(handle) || skipFrame_) return;
         if (!data || byteSize != 64) { lastError_ = "SetPushConstants: expected 64 bytes (16 floats)"; return; }
@@ -1756,6 +2203,22 @@ public:
         if (!bound) { lastError_ = "SetPushConstants: no pipeline bound"; return; }
         vkCmdPushConstants_(commandBuffers_[encoderSlot_], bound->layout, VK_SHADER_STAGE_VERTEX_BIT,
                             0, byteSize, data);
+    }
+
+    bool SetDirectionalLightingV1(CommandListHandle handle, const void* data,
+                                  std::uint32_t byteSize) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !data || byteSize != 64) {
+            lastError_ = "SetDirectionalLightingV1: invalid encoder, frame, or size";
+            return false;
+        }
+        const PipelineEntry* bound = pipelines_.Get(boundPipeline_);
+        if (!bound || !bound->directionalLightingV1) {
+            lastError_ = "SetDirectionalLightingV1: lit graphics pipeline not bound";
+            return false;
+        }
+        vkCmdPushConstants_(commandBuffers_[encoderSlot_], bound->layout,
+                            VK_SHADER_STAGE_FRAGMENT_BIT, 64, 64, data);
+        return true;
     }
 
     void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
@@ -1768,6 +2231,61 @@ public:
                                         ? static_cast<VkDeviceSize>(entry->slabOffset)
                                         : static_cast<VkDeviceSize>(0);
         vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_], 0, 1, &entry->buffer, &offset);
+    }
+
+    bool SetNormalMatrixV1(CommandListHandle handle, const void* data,
+                           std::uint32_t byteSize) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !data || byteSize != 48) {
+            lastError_ = "SetNormalMatrixV1: invalid encoder or size";
+            return false;
+        }
+        const PipelineEntry* bound = pipelines_.Get(boundPipeline_);
+        if (!bound || !bound->normalMatrixV1) {
+            lastError_ = "SetNormalMatrixV1: opt-in normal-matrix pipeline not bound";
+            return false;
+        }
+        vkCmdPushConstants_(commandBuffers_[encoderSlot_], bound->layout,
+                            VK_SHADER_STAGE_VERTEX_BIT, 128, 48, data);
+        return true;
+    }
+
+    bool SetMaterialV1(CommandListHandle handle, const void* data,
+                       std::uint32_t byteSize) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !data || byteSize != 32) {
+            lastError_ = "SetMaterialV1: invalid encoder or size";
+            return false;
+        }
+        const PipelineEntry* bound = pipelines_.Get(boundPipeline_);
+        if (!bound || !bound->materialV1) {
+            lastError_ = "SetMaterialV1: material pipeline not bound";
+            return false;
+        }
+        vkCmdPushConstants_(commandBuffers_[encoderSlot_], bound->layout,
+                            VK_SHADER_STAGE_FRAGMENT_BIT, 176, 32, data);
+        return true;
+    }
+
+    bool BindNormalBuffer(CommandListHandle handle, BufferHandle buffer,
+                          std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || skipFrame_ || stride != 12) {
+            lastError_ = "BindNormalBuffer: invalid encoder or float3 stride";
+            return false;
+        }
+        const PipelineEntry* bound = pipelines_.Get(boundPipeline_);
+        if (!bound || !bound->normalStreamV1) {
+            lastError_ = "BindNormalBuffer: opt-in normal-stream pipeline not bound";
+            return false;
+        }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry || entry->sizeBytes < 12) {
+            lastError_ = "BindNormalBuffer: invalid normal buffer";
+            return false;
+        }
+        const VkDeviceSize offset = entry->slab >= 0
+            ? static_cast<VkDeviceSize>(entry->slabOffset)
+            : static_cast<VkDeviceSize>(0);
+        vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_], 2, 1, &entry->buffer, &offset);
+        return true;
     }
 
     void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
@@ -1850,8 +2368,17 @@ public:
             lastSubmitted_[encoderSlot_] = fenceValue;
             timestampRecorded_[encoderSlot_].fill(false);
             timestampRecording_[encoderSlot_].fill(false);
-            for (const PendingCopy& copy : recordedCopies_) pendingCopies_.push_back(copy);
+            // The recorded copy commands were intentionally not submitted;
+            // preserve both their descriptors and any overflow upload owners
+            // for the next real command buffer.
+            pendingCopies_.insert(
+                pendingCopies_.begin(),
+                recordedCopies_.begin(), recordedCopies_.end());
             recordedCopies_.clear();
+            for (auto& object : recordedOverflowUploads_)
+                pendingOverflowUploads_.push_back(std::move(object));
+            recordedOverflowUploads_.clear();
+            retired_.TagPendingWith(fenceValue);
             skipFrame_ = false;
             return fenceValue;
         }
@@ -1886,6 +2413,10 @@ public:
         for (ArenaSlab& slab : arenaSlabs_)
             for (ArenaSlab::Block& block : slab.freeBlocks)
                 if (!block.tag) block.tag = fenceValue;
+        for (auto& object : recordedOverflowUploads_)
+            retired_.Retire(std::move(object));
+        recordedOverflowUploads_.clear();
+        retired_.TagPendingWith(fenceValue);
         recordedCopies_.clear();
         return fenceValue;
     }
@@ -2177,6 +2708,8 @@ private:
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         bool depthStencil = false;
+        bool copySource = false;
+        bool sampled = false;
         TextureHeapHandle heap{};
     };
     struct TextureHeapEntry {
@@ -2194,16 +2727,28 @@ private:
     struct PipelineEntry {
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
+        bool directionalLightingV1 = false;
+        bool normalStreamV1 = false;
+        bool normalMatrixV1 = false;
+        bool materialV1 = false;
+        VkDescriptorSetLayout sampledLayout = VK_NULL_HANDLE;
+        VkSampler sampledSampler = VK_NULL_HANDLE;
+        std::uint32_t sampledBinding = UINT32_MAX;
+        std::vector<VkDescriptorPool> sampledPools;
+        std::array<std::vector<VkDescriptorSet>, kFramesInFlight> sampledSets{};
+        std::array<std::uint64_t, kFramesInFlight> sampledEpoch{};
+        std::array<std::uint32_t, kFramesInFlight> sampledCursor{};
     };
     struct ComputePipelineEntry {
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
         VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
-        VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
         // Descriptor contents are immutable after a dispatch has recorded a
-        // command using the set. Each pipeline bind takes the next set in the
-        // current frame slot's ring; the slot is recycled only after its fence.
-        std::vector<VkDescriptorSet> descriptorSets;
+        // command using the set. Each frame slot owns a growable set vector;
+        // the slot is recycled only after its proving fence has completed.
+        std::vector<VkDescriptorPool> descriptorPools;
+        std::array<std::vector<VkDescriptorSet>, kFramesInFlight>
+            descriptorSets;
         std::array<VkDescriptorSet, kFramesInFlight> activeDescriptorSets{};
         std::array<std::uint64_t, kFramesInFlight> descriptorEpoch{};
         std::array<std::uint32_t, kFramesInFlight> descriptorCursor{};
@@ -2409,6 +2954,8 @@ private:
         vkDestroyDescriptorPool_ = DeviceProc<PFN_vkDestroyDescriptorPool>("vkDestroyDescriptorPool");
         vkAllocateDescriptorSets_ = DeviceProc<PFN_vkAllocateDescriptorSets>("vkAllocateDescriptorSets");
         vkUpdateDescriptorSets_ = DeviceProc<PFN_vkUpdateDescriptorSets>("vkUpdateDescriptorSets");
+        vkCreateSampler_ = DeviceProc<PFN_vkCreateSampler>("vkCreateSampler");
+        vkDestroySampler_ = DeviceProc<PFN_vkDestroySampler>("vkDestroySampler");
         vkCreatePipelineCache_ = DeviceProc<PFN_vkCreatePipelineCache>("vkCreatePipelineCache");
         vkDestroyPipelineCache_ = DeviceProc<PFN_vkDestroyPipelineCache>("vkDestroyPipelineCache");
         vkGetPipelineCacheData_ = DeviceProc<PFN_vkGetPipelineCacheData>("vkGetPipelineCacheData");
@@ -2678,6 +3225,7 @@ private:
         if (object.pipeline) vkDestroyPipeline_(device_, object.pipeline, nullptr);
         if (object.layout) vkDestroyPipelineLayout_(device_, object.layout, nullptr);
         if (object.descriptorPool) vkDestroyDescriptorPool_(device_, object.descriptorPool, nullptr);
+        if (object.sampler) vkDestroySampler_(device_, object.sampler, nullptr);
         if (object.descriptorSetLayout) vkDestroyDescriptorSetLayout_(device_, object.descriptorSetLayout, nullptr);
         if (object.shaderModule) vkDestroyShaderModule_(device_, object.shaderModule, nullptr);
         if (object.view) vkDestroyImageView_(device_, object.view, nullptr);
@@ -2697,13 +3245,15 @@ private:
         copy.layout = object.layout;
         copy.descriptorSetLayout = object.descriptorSetLayout;
         copy.descriptorPool = object.descriptorPool;
+        copy.sampler = object.sampler;
         retired_.Retire(copy);
         // Drop it from the live table so shutdown does not double-destroy.
         for (auto& live : liveObjects_) {
             if (live.buffer == copy.buffer && live.memory == copy.memory &&
                 live.view == copy.view && live.shaderModule == copy.shaderModule &&
                 live.pipeline == copy.pipeline && live.layout == copy.layout &&
-                live.descriptorSetLayout == copy.descriptorSetLayout && live.descriptorPool == copy.descriptorPool) {
+                live.descriptorSetLayout == copy.descriptorSetLayout && live.descriptorPool == copy.descriptorPool &&
+                live.sampler == copy.sampler) {
                 live = GpuObject{};
                 break;
             }
@@ -2729,17 +3279,27 @@ private:
         RetireObject(object);
     }
     void Retire(const PipelineEntry& entry) {
+        for (const VkDescriptorPool pool : entry.sampledPools) {
+            if (pool) RetireObject(GpuObject{.descriptorPool = pool});
+        }
         GpuObject object;
         object.pipeline = entry.pipeline;
         object.layout = entry.layout;
+        object.descriptorSetLayout = entry.sampledLayout;
+        object.sampler = entry.sampledSampler;
         RetireObject(object);
     }
     void Retire(const ComputePipelineEntry& entry) {
+        for (const auto pool : entry.descriptorPools) {
+            if (!pool) continue;
+            GpuObject poolObject;
+            poolObject.descriptorPool = pool;
+            RetireObject(poolObject);
+        }
         GpuObject object;
         object.pipeline = entry.pipeline;
         object.layout = entry.layout;
         object.descriptorSetLayout = entry.setLayout;
-        object.descriptorPool = entry.descriptorPool;
         RetireObject(object);
     }
     void RetireObject(const GpuObject& object) {
@@ -2749,7 +3309,8 @@ private:
             if (live.buffer == object.buffer && live.memory == object.memory &&
                 live.view == object.view && live.shaderModule == object.shaderModule &&
                 live.pipeline == object.pipeline && live.layout == object.layout &&
-                live.descriptorSetLayout == object.descriptorSetLayout && live.descriptorPool == object.descriptorPool) {
+                live.descriptorSetLayout == object.descriptorSetLayout && live.descriptorPool == object.descriptorPool &&
+                live.sampler == object.sampler) {
                 live = GpuObject{};
                 break;
             }
@@ -2857,9 +3418,17 @@ private:
     std::uint64_t stagingHead_ = 0;
     struct StagingSpan { std::uint64_t begin = 0, end = 0, tag = 0; }; // tag 0 = queued, not yet submitted
     std::vector<StagingSpan> stagingSpans_;
-    struct PendingCopy { VkBuffer dst = VK_NULL_HANDLE; std::uint64_t dstOffset = 0, src = 0, bytes = 0; };
+    struct PendingCopy {
+        VkBuffer dst = VK_NULL_HANDLE;
+        std::uint64_t dstOffset = 0;
+        VkBuffer srcBuffer = VK_NULL_HANDLE;
+        std::uint64_t srcOffset = 0;
+        std::uint64_t bytes = 0;
+    };
     std::vector<PendingCopy> pendingCopies_;    // queued, not yet recorded
     std::vector<PendingCopy> recordedCopies_;   // recorded into the open command buffer
+    std::vector<GpuObject> pendingOverflowUploads_;
+    std::vector<GpuObject> recordedOverflowUploads_;
     PFN_vkCmdCopyBuffer vkCmdCopyBuffer_ = nullptr;
     PFN_vkCmdCopyImage vkCmdCopyImage_ = nullptr;
     SlotTable<TextureEntry> textures_;
@@ -2924,6 +3493,8 @@ private:
     PFN_vkDestroyDescriptorPool vkDestroyDescriptorPool_ = nullptr;
     PFN_vkAllocateDescriptorSets vkAllocateDescriptorSets_ = nullptr;
     PFN_vkUpdateDescriptorSets vkUpdateDescriptorSets_ = nullptr;
+    PFN_vkCreateSampler vkCreateSampler_ = nullptr;
+    PFN_vkDestroySampler vkDestroySampler_ = nullptr;
     PFN_vkCreatePipelineCache vkCreatePipelineCache_ = nullptr;
     PFN_vkDestroyPipelineCache vkDestroyPipelineCache_ = nullptr;
     PFN_vkGetPipelineCacheData vkGetPipelineCacheData_ = nullptr;

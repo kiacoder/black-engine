@@ -1,5 +1,7 @@
 # Black Engine Research 11 — Nanite Deep Dive (2024–2026 developments)
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 **Research date:** 2026-11-07 · **Researcher:** ZCode fleet (serpkite + web_reader) · **Extends brief 01** with: Karis's 2026 Tessellation blog series, Bevy's open virtual-geometry implementation lessons (0.14–0.16), UE 5.4–5.6 Nanite feature evolution, Blackwell Mega-Geometry APIs. Reference tier GTX 1650-class. Evidence rules as briefs 01–10.
 
 ---

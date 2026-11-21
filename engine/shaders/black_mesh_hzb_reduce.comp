@@ -1,0 +1,42 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer DepthInput {
+    float depthInput[];
+};
+layout(std430, set = 0, binding = 1) readonly buffer Params {
+    uint params[];
+};
+layout(std430, set = 0, binding = 2) buffer Pyramid {
+    float pyramid[];
+};
+
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    uint sourceKind = params[0];
+    uint sourceOffset = params[1];
+    uint sourceWidth = params[2];
+    uint sourceHeight = params[3];
+    uint sourceStride = params[4];
+    uint destinationOffset = params[5];
+    uint destinationWidth = params[6];
+    uint destinationHeight = params[7];
+    if (x >= destinationWidth || y >= destinationHeight) return;
+
+    float value;
+    if (sourceKind == 0u) {
+        value = depthInput[y * sourceStride + x];
+    } else {
+        uint x0 = x * 2u;
+        uint y0 = y * 2u;
+        uint x1 = min(x0 + 1u, sourceWidth - 1u);
+        uint y1 = min(y0 + 1u, sourceHeight - 1u);
+        float a = pyramid[sourceOffset + y0 * sourceWidth + x0];
+        float b = pyramid[sourceOffset + y0 * sourceWidth + x1];
+        float c = pyramid[sourceOffset + y1 * sourceWidth + x0];
+        float d = pyramid[sourceOffset + y1 * sourceWidth + x1];
+        value = max(max(a, b), max(c, d));
+    }
+    pyramid[destinationOffset + y * destinationWidth + x] = value;
+}

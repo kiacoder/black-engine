@@ -20,6 +20,29 @@ black::MeshData FineSide(){
     m.indices={0,3,4, 0,4,1, 1,4,5, 1,5,2};
     return m;
 }
+black::MeshData SliverCoarseSide(){
+    black::MeshData m;
+    // Roughly 20,000:1 aspect ratio, but still wider than the default 1e-5
+    // seam-position tolerance so the feature is contractually distinct.
+    m.vertices={V(0,0),V(0,2),V(-1.0e-4f,1)};
+    m.indices={0,1,2};
+    return m;
+}
+black::MeshData DegenerateCoarseSide(){
+    black::MeshData m;
+    m.vertices={V(0,0),V(0,2),V(0,1)};
+    m.indices={0,1,2};
+    return m;
+}
+black::MeshData QuantizedLargeOrigin(black::MeshData mesh){
+    constexpr float scale=1.0f/1024.0f;
+    for(auto& vertex:mesh.vertices){
+        vertex.position[0]=4096.0f+vertex.position[0]*scale;
+        vertex.position[1]=-2048.0f+vertex.position[1]*scale;
+        vertex.position[2]=vertex.position[2]*scale;
+    }
+    return mesh;
+}
 black::MeshData ReverseWinding(black::MeshData mesh){
     for(std::size_t i=0;i+2<mesh.indices.size();i+=3)
         std::swap(mesh.indices[i+1],mesh.indices[i+2]);
@@ -84,6 +107,58 @@ black::MeshData FineHoleFill(){
     };
     return m;
 }
+black::MeshData FineAsymmetricHoleFill(){
+    black::MeshData m;
+    // Same square boundary as FineHoleFill, but intentionally uneven
+    // subdivision counts around the loop: 2/1/2/1 additional vertices.
+    // A center fan keeps the fill manifold while stressing arbitrary boundary
+    // distributions rather than a regular grid.
+    m.vertices={
+        V(-1,-1),V(-0.5f,-1),V(0.25f,-1),V(1,-1),
+        V(1,-0.2f),V(1,1),V(0.4f,1),V(-0.4f,1),
+        V(-1,1),V(-1,0.5f),V(0,0)
+    };
+    constexpr std::uint32_t center=10;
+    for(std::uint32_t i=0;i<10;++i){
+        const auto next=(i+1)%10;
+        m.indices.insert(m.indices.end(),{center,i,next});
+    }
+    return m;
+}
+void AppendTranslated(black::MeshData& dst,const black::MeshData& src,float dx,float dy){
+    const auto base=static_cast<std::uint32_t>(dst.vertices.size());
+    dst.vertices.reserve(dst.vertices.size()+src.vertices.size());
+    for(auto vertex:src.vertices){
+        vertex.position[0]+=dx;
+        vertex.position[1]+=dy;
+        dst.vertices.push_back(vertex);
+    }
+    dst.indices.reserve(dst.indices.size()+src.indices.size());
+    for(const auto index:src.indices) dst.indices.push_back(base+index);
+}
+black::MeshData CoarseConnectedDoubleHole(){
+    black::MeshData m;
+    const auto ring=CoarseRingWithHole();
+    AppendTranslated(m,ring,-3.0f,0.0f);
+    const auto rightBase=static_cast<std::uint32_t>(m.vertices.size());
+    AppendTranslated(m,ring,3.0f,0.0f);
+
+    // Join the two rings with a rectangular bridge between their outer
+    // boundaries. The result is one connected manifold surface containing two
+    // independent inner boundary loops.
+    m.indices.insert(m.indices.end(),{
+        1,rightBase+0,rightBase+3,
+        1,rightBase+3,2
+    });
+    return m;
+}
+black::MeshData FineDoubleHoleFill(){
+    black::MeshData m;
+    const auto fill=FineHoleFill();
+    AppendTranslated(m,fill,-3.0f,0.0f);
+    AppendTranslated(m,fill,3.0f,0.0f);
+    return m;
+}
 black::MeshData NonManifoldEdgeSide(){
     black::MeshData m;
     m.vertices={V(0,0),V(0,2),V(-1,1),V(1,1),V(0,1,1)};
@@ -105,23 +180,27 @@ black::MeshData BranchingBoundarySide(){
     m.indices={0,3,4, 0,4,1, 1,5,6, 1,6,2};
     return m;
 }
-void AddAttributes(black::MeshData& mesh,std::uint32_t materialBase){
+void AddStaticAttributes(black::MeshData& mesh,std::uint32_t materialBase){
     mesh.normals.resize(mesh.vertices.size(),{0.0f,0.0f,1.0f});
     mesh.tangents.resize(mesh.vertices.size(),{1.0f,0.0f,0.0f,1.0f});
     mesh.texcoords0.resize(mesh.vertices.size());
-    mesh.jointIndices.resize(mesh.vertices.size());
-    mesh.jointWeights.resize(mesh.vertices.size());
-    for(std::size_t i=0;i<mesh.vertices.size();++i) {
+    for(std::size_t i=0;i<mesh.vertices.size();++i)
         mesh.texcoords0[i]={
             mesh.vertices[i].position[0],
             mesh.vertices[i].position[1]*0.5f};
+    mesh.triangleMaterialIds.resize(mesh.indices.size()/3);
+    for(std::uint32_t face=0;face<mesh.triangleMaterialIds.size();++face)
+        mesh.triangleMaterialIds[face]=materialBase+face;
+}
+void AddAttributes(black::MeshData& mesh,std::uint32_t materialBase){
+    AddStaticAttributes(mesh,materialBase);
+    mesh.jointIndices.resize(mesh.vertices.size());
+    mesh.jointWeights.resize(mesh.vertices.size());
+    for(std::size_t i=0;i<mesh.vertices.size();++i) {
         const float joint0=0.8f-0.2f*mesh.vertices[i].position[1];
         mesh.jointIndices[i]={0u,1u,0u,0u};
         mesh.jointWeights[i]={joint0,1.0f-joint0,0.0f,0.0f};
     }
-    mesh.triangleMaterialIds.resize(mesh.indices.size()/3);
-    for(std::uint32_t face=0;face<mesh.triangleMaterialIds.size();++face)
-        mesh.triangleMaterialIds[face]=materialBase+face;
 }
 }
 int main(){
@@ -138,6 +217,38 @@ int main(){
         Check(result.sharedBoundaryEdges==2,"both seam segments match exactly");
         Check(stitchedCoarse.indices.size()/3==4,"coarse boundary triangle is safely re-triangulated");
     }
+
+    const auto sliverCoarse=SliverCoarseSide();
+    black::MeshData sliverA,sliverB;
+    const auto sliverResult=StitchLodBoundaries(
+        sliverCoarse,fine,sliverA,sliverB);
+    Check(static_cast<bool>(sliverResult) &&
+          sliverResult.tJunctionsAfter==0 &&
+          sliverResult.sharedBoundaryEdges==2,
+          "extremely thin but nonzero-area coarse triangle still stitches exactly");
+
+    const auto degenerateCoarse=DegenerateCoarseSide();
+    black::MeshData degenerateA=coarse,degenerateB=fine;
+    const auto degenerateResult=StitchLodBoundaries(
+        degenerateCoarse,fine,degenerateA,degenerateB);
+    Check(!degenerateResult &&
+          degenerateResult.error==LodTransitionError::invalidMesh,
+          "exact zero-area transition triangle is rejected before stitching");
+    Check(degenerateA.indices==coarse.indices &&
+          degenerateB.indices==fine.indices,
+          "zero-area transition rejection is transactional");
+
+    const auto quantizedCoarse=QuantizedLargeOrigin(coarse);
+    const auto quantizedFine=QuantizedLargeOrigin(fine);
+    black::MeshData quantizedA,quantizedB;
+    const auto quantizedResult=StitchLodBoundaries(
+        quantizedCoarse,quantizedFine,quantizedA,quantizedB);
+    Check(static_cast<bool>(quantizedResult) &&
+          quantizedResult.tJunctionsBefore==1 &&
+          quantizedResult.tJunctionsAfter==0 &&
+          quantizedResult.sharedBoundaryEdges==2,
+          "large-origin quantized seam preserves exact split topology");
+
     // Rich sidecar attributes follow the same seam repair. The inserted
     // coarse midpoint must exactly adopt the compatible fine-side attributes,
     // while every fan triangle retains the source coarse face material.
@@ -350,6 +461,72 @@ int main(){
           holeReverse.tJunctionsAfter==0 &&
           holeReverse.sharedBoundaryEdges==8,
           "hole-loop stitching survives reversed winding and argument order");
+
+    auto asymmetricHoleRing=CoarseRingWithHole();
+    auto asymmetricHoleFill=FineAsymmetricHoleFill();
+    AddStaticAttributes(asymmetricHoleRing,300u);
+    AddStaticAttributes(asymmetricHoleFill,400u);
+    black::MeshData asymmetricHoleA,asymmetricHoleB;
+    const auto asymmetricHoleResult=StitchLodBoundaries(
+        asymmetricHoleRing,asymmetricHoleFill,
+        asymmetricHoleA,asymmetricHoleB);
+    Check(static_cast<bool>(asymmetricHoleResult),
+          "uneven fine-hole boundary distribution stitches transactionally");
+    if(asymmetricHoleResult){
+        Check(asymmetricHoleResult.tJunctionsBefore==6 &&
+              asymmetricHoleResult.tJunctionsAfter==0,
+              "asymmetric hole removes all six uneven boundary T-junctions");
+        Check(asymmetricHoleResult.insertedVerticesA==6 &&
+              asymmetricHoleResult.insertedVerticesB==0,
+              "asymmetric hole inserts every distinct fine boundary split");
+        Check(asymmetricHoleResult.sharedBoundaryEdges==10,
+              "asymmetric hole produces the exact ten shared boundary segments");
+        Check(asymmetricHoleA.triangleMaterialIds.size()==
+                  asymmetricHoleA.indices.size()/3 &&
+              asymmetricHoleB.triangleMaterialIds==
+                  asymmetricHoleFill.triangleMaterialIds,
+              "asymmetric hole preserves material stream alignment");
+    }
+
+    // Multiple-hole regression: one connected coarse surface owns two inner
+    // loops, while the fine side contains two disconnected fill islands. Both
+    // loops must be repaired in one transaction without cross-loop confusion.
+    auto doubleHoleCoarse=CoarseConnectedDoubleHole();
+    auto doubleHoleFine=FineDoubleHoleFill();
+    AddStaticAttributes(doubleHoleCoarse,100u);
+    AddStaticAttributes(doubleHoleFine,200u);
+    black::MeshData doubleHoleCoarseOut,doubleHoleFineOut;
+    const auto doubleHoleResult=StitchLodBoundaries(
+        doubleHoleCoarse,doubleHoleFine,doubleHoleCoarseOut,doubleHoleFineOut);
+    Check(static_cast<bool>(doubleHoleResult),
+          "two independent manifold hole loops stitch in one transaction");
+    if(doubleHoleResult){
+        Check(doubleHoleResult.tJunctionsBefore==8 &&
+              doubleHoleResult.tJunctionsAfter==0,
+              "double-hole stitch removes all eight original T-junctions");
+        Check(doubleHoleResult.insertedVerticesA==8 &&
+              doubleHoleResult.insertedVerticesB==0,
+              "double-hole stitch inserts one midpoint on every coarse hole edge");
+        Check(doubleHoleResult.sharedBoundaryEdges==16,
+              "double-hole stitch produces sixteen exact shared boundary segments");
+        Check(doubleHoleCoarseOut.normals.size()==doubleHoleCoarseOut.vertices.size() &&
+              doubleHoleCoarseOut.tangents.size()==doubleHoleCoarseOut.vertices.size() &&
+              doubleHoleCoarseOut.texcoords0.size()==doubleHoleCoarseOut.vertices.size() &&
+              doubleHoleCoarseOut.triangleMaterialIds.size()==
+                  doubleHoleCoarseOut.indices.size()/3,
+              "double-hole retriangulation keeps static attribute streams aligned");
+        Check(doubleHoleFineOut.triangleMaterialIds==
+                  doubleHoleFine.triangleMaterialIds,
+              "double-hole stitching preserves untouched fine-side material IDs");
+    }
+    black::MeshData doubleHoleReverseA,doubleHoleReverseB;
+    const auto doubleHoleReverse=StitchLodBoundaries(
+        ReverseWinding(doubleHoleFine),ReverseWinding(doubleHoleCoarse),
+        doubleHoleReverseA,doubleHoleReverseB);
+    Check(static_cast<bool>(doubleHoleReverse) &&
+          doubleHoleReverse.tJunctionsAfter==0 &&
+          doubleHoleReverse.sharedBoundaryEdges==16,
+          "double-hole stitching survives reversed winding and argument order");
 
     black::MeshData nearReverseA,nearReverseB;
     const auto nearReverse=StitchLodBoundaries(

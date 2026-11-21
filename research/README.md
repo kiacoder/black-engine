@@ -1,12 +1,15 @@
 # Black Engine research library
 
-**Last curated:** 2026-11-16
+**Research map refreshed 2026-11-21:** New [Black-Horizon atmosphere/IBL/shadows/GI synthesis](21-black-horizon-v1-lighting-foundations.md) connects primary references to the implemented H0.1C.2 D3D12/Vulkan resource-binding work and Horizon One charter. Earlier papers/briefs remain dated evidence, not live implementation claims.
+
+**Last curated:** 2026-11-21
 **Purpose:** a research map, not a task backlog or session diary.
 
 Research establishes what is known, what is only hypothesized, and what Black Engine should test. Implementation truth belongs in docs/CURRENT_STATUS.md. Active engineering priority belongs in docs/BACKEND_OPEN_TASKS.md. Historical session reports are archived under docs/archive/handoffs/ and are not linked here as current guidance.
 
 ## Start here
 
+0. [Horizon One: lighting foundations, sky, IBL, shadows and GI](21-black-horizon-v1-lighting-foundations.md) — current, source-linked Black-Horizon v1 research-to-implementation map and explicit verified-vs-proposed boundaries.
 1. [Black-Mesh product vision and completion contract](BLACK_MESH_VISION.md) — what the crown system must ultimately become and the gates that define completion.
 2. [Black-Mesh consolidated findings](BLACK_MESH_FINDINGS.md) — current architectural conclusions, algorithmic distinctions, measured observations and open questions.
 3. [Continuous LOD and GPU LOD atlas engineering record](20-black-mesh-continuous-lod.md) — simplification, error bounds, renderer-owned CPU runtime, persistent GPU LOD atlas preparation and next GPU integration steps.
@@ -22,7 +25,7 @@ Research establishes what is known, what is only hypothesized, and what Black En
 | Files | Domain | Use |
 |---|---|---|
 | 01, 11 | Geometry virtualization and Nanite | Geometry architecture, hierarchy, cluster and raster questions |
-| 02, 12, 14, 15 | Dynamic GI, Lumen, DDGI and occlusion | Black-Horizon research and relevant shared data structures |
+| 02, 12, 14, 15, 21 | Dynamic GI, atmosphere, sky/IBL, Lumen, DDGI and occlusion | Black-Horizon v1 research, architecture dependencies and relevant shared data structures |
 | 03, 18 | Memory and temporal upscaling | Residency constraints and Black-Upscale research |
 | 04, 16, 17 | Wild-card geometry, GigaVoxels, advances archive | Frontier ideas, paper extraction and evidence catalogue |
 | 05 | Physics and destruction | Black-Rupture research |

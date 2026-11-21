@@ -232,5 +232,32 @@ Metal was dropped by Director directive. OpenGL ES remains unmigrated pending mo
   - v1 scope documented honestly: upload-heap buffers only, single depth-stencil texture, single swap chain per device, fixed vertex layout and root-constant block. All generalizations are explicit future amendments.
 - **v1.0 (2026-11-13).** Initial freeze: families, tiers, resource model, sync model, factory honesty.
 
+## Horizon One experimental extension — Graphics Resource Layout V1 (2026-11-21)
+
+This is an explicit opt-in extension, **not** a change to legacy fixed-layout
+pipelines and not a promise of parity across all API families.
+
+- `GraphicsResourceLayoutV1` declares a version (1) and borrowed binding
+  definitions; the native pipeline copies the required binding information
+  at creation. Invalid version, duplicate binding, invalid stage/type and
+  out-of-range binding numbers must be rejected.
+- The first supported graphics resource is **one fragment SampledTexture2D
+  (RGBA8)** with linear clamp sampler. Logical binding N (0-15) maps to
+  HLSL `tN/sN` and Vulkan `set=0,binding=N`. D3D12 and Vulkan implement
+  this. Other backends must fail closed at pipeline creation.
+- `PipelineDesc::graphicsResourceLayoutV1` is mutually exclusive with the
+  legacy `sampledColorTextureV1` switch. The old
+  `BindSampledColorTextureV1` remains a binding-zero compatibility call;
+  `BindGraphicsTexture2DV1` requires an exact declared logical binding.
+- Only a single 2D sampled fragment texture is currently implemented in
+  this V1 contract. Enumerated cube, uniform, storage and depth-compare
+  kinds are *reserved* until their corresponding backend bindings and
+  per-draw synchronization have GPU tests.
+- Tests prove native binding 3 and matching readback pixels on D3D12/Vulkan,
+  reject unsupported/invalid layouts, and verify the pipeline retains its
+  binding after the caller mutates its own descriptor memory.
+- For complete scope, implementation details and test evidence see
+  `docs/BLACK_HORIZON_H0_1C_2.md`.
+
 ---
 *Initially frozen 2026-11-13 by the Contract Owner under Director Kiacoder; v1.6 is a documentation clarification of the same contract. Files: `engine/rhi/rhi_types.h` (types) · `engine/rhi/rhi_capabilities.{h,cpp}` (registry) · `engine/rhi/rhi_device.{h,cpp}` (device contract + factory) · `engine/rhi/rhi_d3d12.{h,cpp}` (backend #1) · `tests/rhi_capabilities_tests.cpp` + `tests/rhi_d3d12_tests.cpp` (locks).*

@@ -1,11 +1,15 @@
 # Black Engine documentation map
 
-**Last reconciled:** 2026-11-17
+**2026-11-21 live checkpoint:** The current whole-engine checkpoint is [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md). Black-Mesh v1 static scope is accepted; active Black-Horizon H0.1C.2 cross-backend resource binding is GPU-tested, next H0.1C.3. Historic archive docs stay dated.
+
+**Last reconciled:** 2026-11-21
 **Repository:** C:\Users\kiacoder\black-engine
 **Documentation rule:** one current truth, one active task queue, one continuation handoff. Historical handoffs are archived, not treated as live status.
 
 ## Read in this order
 
+0. [2026-11-21 private source and research checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) — current cross-subsystem implementation, exact test counts and research navigation.
+0. [Horizon One scope charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md) and [lighting research 21](../research/21-black-horizon-v1-lighting-foundations.md) — authoritative v1 lighting scope and research-to-implementation rationale.
 1. [AI handoff](AI_HANDOFF.md) — self-contained instructions for the next AI continuing Black-Mesh.
 2. [Current status](CURRENT_STATUS.md) — what is implemented, verified, measured, and still incomplete.
 3. [Worktree checkpoint](WORKTREE_CHECKPOINT.md) — private snapshot scope, verification baseline and repository/publishing rules.

@@ -6,6 +6,12 @@
 #include "../engine/shaders/black_mesh_topdown_sources.h"
 
 #include "rhi_test_common.h"
+#include "black_horizon_rhi_test.h"
+#include "../engine/shaders/black_horizon_lit_sources.h"
+#include "../engine/shaders/black_horizon_matrix_sources.h"
+#include "../engine/shaders/black_horizon_material_sources.h"
+#include "black_horizon_material_rhi_test.h"
+#include "../engine/shaders/black_horizon_sampled_sources.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -136,6 +142,11 @@ int main() {
     pipelineDesc.renderTargetFormats[0] = TextureFormat::RGBA8_Unorm;
     pipelineDesc.depthFormat = TextureFormat::Depth32_Float;
     const PipelineHandle pipeline = device->CreatePipeline(pipelineDesc);
+    PipelineDesc lightingDesc = pipelineDesc;
+    lightingDesc.directionalLightingV1 = true;
+    const PipelineHandle lightingPipeline = device->CreatePipeline(lightingDesc);
+    check(static_cast<bool>(lightingPipeline), "BH-001B opt-in graphics root signature is valid");
+    if (lightingPipeline) device->Destroy(lightingPipeline);
     check(pipeline.operator bool(), "pipeline created");
 
     // --- hidden-window swap chain + 30-frame render loop (v1.4) ---------------
@@ -157,7 +168,8 @@ int main() {
     depthDesc.width = surfaceW;
     depthDesc.height = surfaceH;
     depthDesc.format = TextureFormat::Depth32_Float;
-    depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+    depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil) |
+                      static_cast<std::uint16_t>(TextureUsage::CopySource);
     const TextureHandle depth = device->CreateTexture(depthDesc);
     check(depth.operator bool(), "depth texture created");
 
@@ -225,6 +237,185 @@ int main() {
     };
 
     runTrianglePass(vertexBuffer, indexBuffer, 30, 15, "host-visible render");
+
+    // BH-001C: actual shader consumption + GPU pixel response, not just layout creation.
+    const ShaderHandle bhPixel = device->CreateShader(
+        ShaderStage::Pixel, black::horizon::shaders::kLitPixelHlsl,
+        sizeof(black::horizon::shaders::kLitPixelHlsl) - 1,
+        "PSMain", "ps_5_0");
+    check(static_cast<bool>(bhPixel), "BH-001C fragment shader available");
+    if (!bhPixel) std::cerr << "BH shader: " << device->LastError() << '\n';
+    if (bhPixel) {
+        PipelineDesc bhDesc = pipelineDesc;
+        bhDesc.pixelShader = bhPixel;
+        bhDesc.directionalLightingV1 = true;
+        const PipelineHandle bhPipeline = device->CreatePipeline(bhDesc);
+        check(static_cast<bool>(bhPipeline), "BH-001C graphics pipeline created");
+        if (bhPipeline) {
+            std::string bhError;
+            const bool bhPixels = rhi_test::CheckBlackHorizonLighting(
+                *device, swapChain, depth, bhPipeline, vertexBuffer, indexBuffer,
+                surfaceW, surfaceH, true, bhError);
+            check(bhPixels, (std::string("BH-001C lit pixel readback: ") + bhError).c_str());
+            device->Destroy(bhPipeline);
+        }
+        device->Destroy(bhPixel);
+    }
+
+    // BH-001C.3: change actual normal *buffer* with a fixed light.
+    const auto normalVs = device->CreateShader(
+        ShaderStage::Vertex, black::horizon::shaders::kNormalVertexHlsl,
+        sizeof(black::horizon::shaders::kNormalVertexHlsl) - 1,
+        "VSMain", "vs_5_0");
+    const auto normalPs = device->CreateShader(
+        ShaderStage::Pixel, black::horizon::shaders::kNormalPixelHlsl,
+        sizeof(black::horizon::shaders::kNormalPixelHlsl) - 1,
+        "PSMain", "ps_5_0");
+    check(static_cast<bool>(normalVs) && static_cast<bool>(normalPs),
+          "BH-001C.3 normal vertex and pixel shaders created");
+    if (!normalVs || !normalPs)
+        std::cerr << "BH normal shader: " << device->LastError() << '\\n';
+    if (normalVs && normalPs) {
+        PipelineDesc normalDesc = pipelineDesc;
+        normalDesc.vertexShader = normalVs;
+        normalDesc.pixelShader = normalPs;
+        normalDesc.directionalLightingV1 = true;
+        normalDesc.normalStreamV1 = true;
+        const auto normalPipeline = device->CreatePipeline(normalDesc);
+        check(static_cast<bool>(normalPipeline), "BH-001C.3 normal-stream pipeline created");
+        if (normalPipeline) {
+            std::string normalError;
+            const bool normalPixels = rhi_test::CheckBlackHorizonMeshNormals(
+                *device, swapChain, depth, normalPipeline, vertexBuffer, indexBuffer,
+                surfaceW, surfaceH, true, normalError);
+            check(normalPixels,(std::string("BH-001C.3 actual mesh normal pixels: ")+normalError).c_str());
+            device->Destroy(normalPipeline);
+        }
+    }
+    // BH-001C.4: fixed vertex normals transformed by GPU vertex normal matrix.
+    const auto matrixVs = device->CreateShader(
+        ShaderStage::Vertex, black::horizon::shaders::kMatrixVertexHlsl,
+        sizeof(black::horizon::shaders::kMatrixVertexHlsl) - 1,
+        "VSMain", "vs_5_0");
+    check(static_cast<bool>(matrixVs), "BH-001C.4 normal matrix vertex shader created");
+    if (!matrixVs) std::cerr << "matrix vertex: " << device->LastError() << '\\n';
+    if (matrixVs && normalPs) {
+        PipelineDesc matrixDesc = pipelineDesc;
+        matrixDesc.vertexShader = matrixVs;
+        matrixDesc.pixelShader = normalPs;
+        matrixDesc.directionalLightingV1 = true;
+        matrixDesc.normalStreamV1 = true;
+        matrixDesc.normalMatrixV1 = true;
+        const auto matrixPipeline = device->CreatePipeline(matrixDesc);
+        check(static_cast<bool>(matrixPipeline), "BH-001C.4 opt-in matrix pipeline created");
+        if (matrixPipeline) {
+            std::string matrixError;
+            const bool matrixPixels = rhi_test::CheckBlackHorizonNormalMatrix(
+                *device,swapChain,depth,matrixPipeline,vertexBuffer,indexBuffer,
+                surfaceW,surfaceH,true,matrixError);
+            check(matrixPixels,(std::string("BH-001C.4 actual normal matrix GPU pixels: ")+matrixError).c_str());
+            device->Destroy(matrixPipeline);
+        }
+    }
+    // BH-001C.5: GGX GPU pixel oracle across five material variants.
+    const auto materialPs = device->CreateShader(
+        ShaderStage::Pixel, black::horizon::shaders::kMaterialPixelHlsl,
+        sizeof(black::horizon::shaders::kMaterialPixelHlsl)-1,
+        "PSMain", "ps_5_0");
+    check(static_cast<bool>(materialPs),"BH-001C.5 GGX pixel shader created");
+    if(!materialPs) std::cerr<<"GGX shader: "<<device->LastError()<<'\\n';
+    if(matrixVs && materialPs) {
+        PipelineDesc materialDesc=pipelineDesc;
+        materialDesc.vertexShader=matrixVs;
+        materialDesc.pixelShader=materialPs;
+        materialDesc.directionalLightingV1=true;
+        materialDesc.normalStreamV1=true;
+        materialDesc.normalMatrixV1=true;
+        materialDesc.materialV1=true;
+        const auto materialPipeline=device->CreatePipeline(materialDesc);
+        check(static_cast<bool>(materialPipeline),
+              "BH-001C.5 GGX material pipeline created");
+        if(!materialPipeline)std::cerr<<"GGX pipeline: "<<device->LastError()<<'\\n';
+        if(materialPipeline){
+            std::string materialError;
+            const bool ggxPixels=rhi_test::CheckBlackHorizonGgxMaterials(
+                *device,swapChain,depth,materialPipeline,vertexBuffer,indexBuffer,
+                surfaceW,surfaceH,true,materialError);
+            check(ggxPixels,(std::string("BH-001C.5 GPU GGX CPU parity: ")+materialError).c_str());
+            device->Destroy(materialPipeline);
+        }
+    }
+    if(materialPs)device->Destroy(materialPs);
+    if(matrixVs) device->Destroy(matrixVs);
+    if (normalVs) device->Destroy(normalVs);
+    if (normalPs) device->Destroy(normalPs);
+
+
+
+    // DeviceLocal indirect buffers are suballocated from the shared D3D12
+    // arena. The command argument offset passed to ExecuteIndirect must include
+    // that suballocation base. Put a zero-draw command immediately before the
+    // real command so an arena-offset regression produces a clean pixel miss.
+    DrawIndexedIndirectArgs zeroIndirect{};
+    DrawIndexedIndirectArgs validIndirect{};
+    validIndirect.indexCountPerInstance = 3u;
+    validIndirect.instanceCount = 1u;
+    validIndirect.firstIndex = 0u;
+    validIndirect.vertexOffset = 0;
+    validIndirect.firstInstance = 0u;
+    auto makeIndirect = [&](const DrawIndexedIndirectArgs& initialArgs) {
+        BufferDesc d;
+        d.sizeBytes = sizeof(DrawIndexedIndirectArgs);
+        d.usage = static_cast<std::uint16_t>(BufferUsage::IndirectArgs);
+        d.residency = MemoryResidency::DeviceLocal;
+        d.initialData = &initialArgs;
+        return device->CreateBuffer(d);
+    };
+    const BufferHandle zeroIndirectBuffer = makeIndirect(zeroIndirect);
+    const BufferHandle validIndirectBuffer = makeIndirect(validIndirect);
+    check(zeroIndirectBuffer && validIndirectBuffer,
+          "D3D12 DeviceLocal indirect arena buffers created");
+    if (zeroIndirectBuffer && validIndirectBuffer) {
+        const CommandListHandle indirectCommands = device->BeginCommandList();
+        bool indirectOk = static_cast<bool>(indirectCommands);
+        if (indirectOk) {
+            indirectOk &= device->BeginRenderPass(
+                indirectCommands, swapChain, depth,
+                rhi_test::ReferenceTriangle::clearColor);
+            device->SetViewport(indirectCommands, surfaceW, surfaceH);
+            device->SetPipeline(indirectCommands, pipeline);
+            device->SetPushConstants(indirectCommands, identity, 64);
+            device->BindVertexBuffer(
+                indirectCommands, vertexBuffer,
+                sizeof(rhi_test::ReferenceTriangle::Vertex));
+            device->BindIndexBuffer(indirectCommands, indexBuffer);
+            indirectOk &= device->TransitionBuffer(
+                indirectCommands, validIndirectBuffer,
+                BufferState::IndirectArgument);
+            indirectOk &= device->DrawIndexedIndirect(
+                indirectCommands, validIndirectBuffer, 0u, 1u,
+                sizeof(DrawIndexedIndirectArgs));
+            device->EndRenderPass(indirectCommands);
+        }
+        if (indirectCommands) device->EndCommandList(indirectCommands);
+        const std::uint64_t indirectFence =
+            indirectOk ? device->Submit(indirectCommands) : 0u;
+        indirectOk &= indirectFence != 0u &&
+                      device->WaitForValue(indirectFence);
+        std::string indirectReport;
+        if (indirectOk) {
+            indirectOk = rhi_test::CheckRenderedPixels(
+                *device, swapChain, surfaceW, surfaceH,
+                /*flipY=*/true, indirectReport);
+        }
+        std::cout << "D3D12 DeviceLocal indirect arena pixel verification: "
+                  << (indirectOk ? "PASS" : "FAIL")
+                  << " | " << indirectReport << "\n";
+        check(indirectOk,
+              "D3D12 non-counted indirect draw honors DeviceLocal arena offset");
+        check(device->Present(swapChain),
+              "D3D12 indirect arena verification presents");
+    }
     // Offscreen frame-graph execution: render into a color image, transition
     // COLOR_ATTACHMENT -> COPY_SOURCE, copy into the swap chain, and verify pixels.
     TextureDesc offscreenDesc;
@@ -274,6 +465,275 @@ int main() {
         }
         check(device->Present(swapChain), "present offscreen composite");
     }
+
+    // Horizon One H0.1A: render-to-texture -> shader-read -> sample to swap.
+    // Red and green clears must produce distinct actual GPU pixel readbacks.
+    // The shader does not use vertex colors, so a passing comparison proves
+    // a real SRV and sampler path, not the legacy vertex-color pipeline.
+    const auto sampledPs = device->CreateShader(
+        ShaderStage::Pixel, black::horizon::shaders::kSampledPixelHlsl,
+        sizeof(black::horizon::shaders::kSampledPixelHlsl)-1, "PSMain", "ps_5_0");
+    check(static_cast<bool>(sampledPs), "H0.1A sampled HLSL shader compiled");
+    if (sampledPs) {
+        PipelineDesc sampledDesc=pipelineDesc;
+        sampledDesc.pixelShader=sampledPs;
+        sampledDesc.sampledColorTextureV1=true;
+        const auto sampledPipeline=device->CreatePipeline(sampledDesc);
+        check(static_cast<bool>(sampledPipeline), "H0.1A descriptor-table pipeline created");
+        if(sampledPipeline){
+            bool sampledPipelineRetiredInFlight = false;
+            TextureDesc sampledTextureDesc{};
+            sampledTextureDesc.width=surfaceW;
+            sampledTextureDesc.height=surfaceH;
+            sampledTextureDesc.format=TextureFormat::RGBA8_Unorm;
+            sampledTextureDesc.usage=
+                static_cast<std::uint16_t>(TextureUsage::RenderTarget) |
+                static_cast<std::uint16_t>(TextureUsage::Sampled);
+            const auto sampledTexture=device->CreateTexture(sampledTextureDesc);
+            check(static_cast<bool>(sampledTexture), "H0.1A RGBA8 sampled render target created");
+            if(sampledTexture){
+                for(int colorCase=0;colorCase<2;++colorCase) {
+                    const float clearColor[4]={
+                        colorCase==0?0.85f:0.08f,
+                        colorCase==0?0.08f:0.85f,
+                        0.13f,1.0f
+                    };
+                    const auto command=device->BeginCommandList();
+                    check(static_cast<bool>(command), "H0.1A frame began");
+                    if(!command)break;
+                    check(device->TransitionTexture(command,sampledTexture,TextureState::ColorAttachment),
+                          "H0.1A sampled texture as render target");
+                    check(device->TransitionTexture(command,depth,TextureState::DepthAttachment),
+                          "H0.1A shared depth ready");
+                    check(device->BeginTextureRenderPass(command,sampledTexture,depth,clearColor),
+                          "H0.1A source color pass");
+                    device->EndRenderPass(command);
+                    check(device->TransitionTexture(command,sampledTexture,TextureState::ShaderRead),
+                          "H0.1A source transitions to shader-read");
+                    const float swapClear[4]={0.0f,0.0f,0.0f,1.0f};
+                    check(device->BeginRenderPass(command,swapChain,depth,swapClear),
+                          "H0.1A destination graphics pass");
+                    device->SetViewport(command,surfaceW,surfaceH);
+                    device->SetPipeline(command,sampledPipeline);
+                    device->SetPushConstants(command,identity,64);
+                    // Existing non-sampled offscreen texture must be refused.
+                    check(!device->BindSampledColorTextureV1(command,offscreen),
+                          "H0.1A non-sampled resource rejected");
+                    check(device->BindSampledColorTextureV1(command,sampledTexture),
+                          "H0.1A SRV bound with correct texture state");
+                    device->BindVertexBuffer(command,vertexBuffer,
+                        sizeof(rhi_test::ReferenceTriangle::Vertex));
+                    device->BindIndexBuffer(command,indexBuffer);
+                    device->DrawIndexed(command,3);
+                    device->EndRenderPass(command);
+                    device->EndCommandList(command);
+                    const auto signal=device->Submit(command);
+                    check(signal && device->WaitForValue(signal),
+                          "H0.1A completed GPU sampling frame");
+                    std::uint32_t x=0,y=0;
+                    rhi_test::ReferenceTriangle::CentroidPixel(surfaceW,surfaceH,true,x,y);
+                    std::vector<std::uint8_t> sample;
+                    const bool read=device->ReadSwapChainPixels(
+                        swapChain,x,y,1,1,sample);
+                    check(read && sample.size()>=3,"H0.1A GPU sampled pixel readback");
+                    if(read && sample.size()>=3){
+                        const bool colorsDiffer=colorCase==0
+                            ? sample[0]>180 && sample[1]<55
+                            : sample[1]>180 && sample[0]<55;
+                        check(colorsDiffer, "H0.1A sampled pixel changes from red to green");
+                        std::cout<<"H0.1A GPU sample case "<<colorCase<<": "
+                                 <<int(sample[0])<<","<<int(sample[1])
+                                 <<","<<int(sample[2])<<"\n";
+                    }
+                    check(device->Present(swapChain),"H0.1A sample presented");
+                }
+                // H0.1C.2: one versioned, backend-neutral binding at
+                // logical slot 3 -> HLSL t3/s3 or Vulkan set 0 binding 3.
+                GraphicsResourceBindingV1 layoutBinding{};
+                layoutBinding.binding=3;
+                GraphicsResourceLayoutV1 layoutV1{1,&layoutBinding,1};
+                check(ValidateGraphicsResourceLayoutV1(layoutV1),
+                      "H0.1C.2 valid versioned binding layout");
+                GraphicsResourceLayoutV1 invalidLayout=layoutV1;
+                invalidLayout.version=99;
+                check(!ValidateGraphicsResourceLayoutV1(invalidLayout),
+                      "H0.1C.2 invalid ABI version rejected");
+                GraphicsResourceBindingV1 duplicated[2]={layoutBinding,layoutBinding};
+                invalidLayout={1,duplicated,2};
+                check(!ValidateGraphicsResourceLayoutV1(invalidLayout),
+                      "H0.1C.2 duplicate resource numbers rejected");
+                const auto layoutPs=device->CreateShader(
+                    ShaderStage::Pixel, black::horizon::shaders::kSampledLayoutPixelHlsl,
+                    sizeof(black::horizon::shaders::kSampledLayoutPixelHlsl)-1,
+                    "PSMain","ps_5_0");
+                check(static_cast<bool>(layoutPs),
+                      "H0.1C.2 nonzero-slot shader compiled");
+                if(layoutPs){
+                    PipelineDesc layoutDesc=pipelineDesc;
+                    layoutDesc.pixelShader=layoutPs;
+                    layoutDesc.graphicsResourceLayoutV1=&layoutV1;
+                    const auto layoutPipeline=device->CreatePipeline(layoutDesc);
+                    check(static_cast<bool>(layoutPipeline),
+                          "H0.1C.2 versioned sampled layout pipeline created");
+                    PipelineDesc invalidDesc=layoutDesc;
+                    invalidDesc.sampledColorTextureV1=true;
+                    check(!device->CreatePipeline(invalidDesc),
+                          "H0.1C.2 mixed legacy and versioned layout rejected");
+                    GraphicsResourceBindingV1 futureBinding=layoutBinding;
+                    futureBinding.kind=GraphicsResourceKindV1::UniformBuffer;
+                    GraphicsResourceLayoutV1 futureLayout{1,&futureBinding,1};
+                    invalidDesc=layoutDesc;
+                    invalidDesc.graphicsResourceLayoutV1=&futureLayout;
+                    check(!device->CreatePipeline(invalidDesc),
+                          "H0.1C.2 unimplemented uniform buffer fails closed");
+                    // Native pipeline must own the logical binding number,
+                    // not retain a pointer to the caller's stack descriptor.
+                    layoutBinding.binding=8;
+                    if(layoutPipeline){
+                        // Source remains green after the two-color pixel test.
+                        const auto command=device->BeginCommandList();
+                        check(static_cast<bool>(command),
+                              "H0.1C.2 versioned draw command began");
+                        if(command){
+                            check(device->TransitionTexture(command,depth,TextureState::DepthAttachment),
+                                  "H0.1C.2 depth state valid");
+                            const float clear[4]={0,0,0,1};
+                            check(device->BeginRenderPass(command,swapChain,depth,clear),
+                                  "H0.1C.2 destination pass began");
+                            device->SetViewport(command,surfaceW,surfaceH);
+                            device->SetPipeline(command,layoutPipeline);
+                            device->SetPushConstants(command,identity,64);
+                            check(!device->BindSampledColorTextureV1(command,sampledTexture),
+                                  "H0.1C.2 legacy slot 0 rejected on layout slot 3");
+                            check(!device->BindGraphicsTexture2DV1(command,0,sampledTexture),
+                                  "H0.1C.2 wrong declared binding rejected");
+                            check(device->BindGraphicsTexture2DV1(command,3,sampledTexture),
+                                  "H0.1C.2 logical texture binding 3 bound");
+                            device->BindVertexBuffer(command,vertexBuffer,
+                                sizeof(rhi_test::ReferenceTriangle::Vertex));
+                            device->BindIndexBuffer(command,indexBuffer);
+                            device->DrawIndexed(command,3);
+                            device->EndRenderPass(command);
+                            device->EndCommandList(command);
+                            const auto fence=device->Submit(command);
+                            check(fence && device->WaitForValue(fence),
+                                  "H0.1C.2 graphics binding 3 GPU completed");
+                            std::uint32_t x=0,y=0;
+                            rhi_test::ReferenceTriangle::CentroidPixel(
+                                surfaceW,surfaceH,true,x,y);
+                            std::vector<std::uint8_t> pixels;
+                            const bool read=device->ReadSwapChainPixels(
+                                swapChain,x,y,1,1,pixels);
+                            check(read && pixels.size()>=3 &&
+                                  pixels[1]>180 && pixels[0]<55,
+                                  "H0.1C.2 GPU sampled green at nonzero binding");
+                            if(read && pixels.size()>=3)
+                                std::cout<<"H0.1C.2 binding=3 GPU pixel: "
+                                    <<int(pixels[0])<<","<<int(pixels[1])
+                                    <<","<<int(pixels[2])<<"\n";
+                            check(device->Present(swapChain),
+                                  "H0.1C.2 frame presented");
+                        }
+                        device->Destroy(layoutPipeline);
+                    }
+                    device->Destroy(layoutPs);
+                }
+                // H0.1C: two draw calls, different textures, SAME command
+                // list; overrun the 1024-slot descriptor page to force growth.
+                // Both source descriptors must stay immutable until GPU work
+                // completes and the originating ring slot is fence-recycled.
+                const auto secondTexture=device->CreateTexture(sampledTextureDesc);
+                check(static_cast<bool>(secondTexture),
+                      "H0.1C second sampled image created without per-texture GPU heap");
+                if(secondTexture){
+                    const float red[4]={0.90f,0.05f,0.10f,1.0f};
+                    const float black[4]={0.0f,0.0f,0.0f,1.0f};
+                    const auto command=device->BeginCommandList();
+                    check(static_cast<bool>(command),"H0.1C two-draw frame began");
+                    if(command){
+                        check(device->TransitionTexture(command,secondTexture,TextureState::ColorAttachment),
+                              "H0.1C second image render-target transition");
+                        check(device->TransitionTexture(command,depth,TextureState::DepthAttachment),
+                              "H0.1C shared depth ready");
+                        check(device->BeginTextureRenderPass(command,secondTexture,depth,red),
+                              "H0.1C second texture cleared red");
+                        device->EndRenderPass(command);
+                        check(device->TransitionTexture(command,secondTexture,TextureState::ShaderRead),
+                              "H0.1C second texture shader-read transition");
+                        check(device->BeginRenderPass(command,swapChain,depth,black),
+                              "H0.1C two-draw destination pass");
+                        device->SetViewport(command,surfaceW,surfaceH);
+                        device->SetPipeline(command,pipeline);
+                        check(!device->BindSampledColorTextureV1(command,sampledTexture),
+                              "H0.1C untextured pipeline rejects sampled bind");
+                        device->SetPipeline(command,sampledPipeline);
+                        device->BindVertexBuffer(command,vertexBuffer,
+                            sizeof(rhi_test::ReferenceTriangle::Vertex));
+                        device->BindIndexBuffer(command,indexBuffer);
+                        float left[16],right[16];
+                        std::memcpy(left,identity,sizeof(left));
+                        std::memcpy(right,identity,sizeof(right));
+                        left[12]=-0.55f;
+                        right[12]=0.55f;
+                        device->SetPushConstants(command,left,64);
+                        check(device->BindSampledColorTextureV1(command,sampledTexture),
+                              "H0.1C first immutable SRV snapshot bound");
+                        device->DrawIndexed(command,3);
+                        // Cross the descriptor page boundary while retaining
+                        // the already-recorded first draw's GPU descriptor.
+                        for(int snapshot=0;snapshot<1040;++snapshot)
+                            check(device->BindSampledColorTextureV1(command,
+                                snapshot%2 ? sampledTexture : secondTexture),
+                                "H0.1C shared descriptor page grows safely");
+                        device->SetPushConstants(command,right,64);
+                        check(device->BindSampledColorTextureV1(command,secondTexture),
+                              "H0.1C red texture bound after page growth");
+                        device->DrawIndexed(command,3);
+                        device->EndRenderPass(command);
+                        device->EndCommandList(command);
+                        const auto fence=device->Submit(command);
+                        device->Destroy(secondTexture);
+                        device->Destroy(sampledPipeline);
+                        sampledPipelineRetiredInFlight = true;
+                        check(fence && device->WaitForValue(fence),
+                              "H0.1C in-flight texture/pipeline retirement safe");
+                        const std::uint32_t y=surfaceH/2;
+                        std::vector<std::uint8_t> greenPixel,redPixel;
+                        const bool greenRead=device->ReadSwapChainPixels(
+                            swapChain,surfaceW*24/100,y,1,1,greenPixel);
+                        const bool redRead=device->ReadSwapChainPixels(
+                            swapChain,surfaceW*76/100,y,1,1,redPixel);
+                        check(greenRead && greenPixel.size()>=3 &&
+                              greenPixel[1]>180 && greenPixel[0]<55,
+                              "H0.1C earlier draw retains GREEN after page switch");
+                        check(redRead && redPixel.size()>=3 &&
+                              redPixel[0]>180 && redPixel[1]<55,
+                              "H0.1C later draw samples RED after page switch");
+                        if(greenRead && redRead && greenPixel.size()>=3 && redPixel.size()>=3)
+                            std::cout<<"H0.1C D3D12 same-frame snapshots: left="
+                                <<int(greenPixel[0])<<","<<int(greenPixel[1])
+                                <<" right="<<int(redPixel[0])<<","<<int(redPixel[1])<<"\\n";
+                        check(device->Present(swapChain),"H0.1C two-draw present");
+                    } else {
+                        device->Destroy(secondTexture);
+                    }
+                }
+                device->Destroy(sampledTexture);
+            }
+            if(!sampledPipelineRetiredInFlight) device->Destroy(sampledPipeline);
+        }
+        device->Destroy(sampledPs);
+    }
+
+    std::string depthCopyReport;
+    const bool depthCopyOk = rhi_test::CheckDepthTextureCopyToBuffer(
+        *device, offscreen, depth, pipeline, vertexBuffer, indexBuffer,
+        surfaceW, surfaceH, depthCopyReport);
+    std::cout << "D3D12 depth texture->buffer verification: "
+              << (depthCopyOk ? "PASS" : "FAIL") << " | "
+              << depthCopyReport << std::endl;
+    check(depthCopyOk,
+          "D3D12 D32 CopySource reaches padded readback buffer with raster depth intact");
     device->Destroy(offscreen);
 
     std::string allocatorReport;

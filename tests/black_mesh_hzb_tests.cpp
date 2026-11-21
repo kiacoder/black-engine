@@ -1,0 +1,160 @@
+#include "black_mesh_hzb.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace {
+
+int failures = 0;
+
+void Check(bool condition, const char* message) {
+    if (condition) {
+        std::cout << "PASS: " << message << '\n';
+    } else {
+        std::cerr << "FAIL: " << message << '\n';
+        ++failures;
+    }
+}
+
+} // namespace
+
+int main() {
+    using namespace black::mesh;
+
+    std::string error;
+    BlackMeshHzbPyramid pyramid;
+    std::vector<float> depth(16u, 0.2f);
+    const auto built =
+        BuildBlackMeshHzbPyramid(depth, 4u, 4u, pyramid, error);
+    Check(static_cast<bool>(built) && error.empty() && pyramid.Valid(),
+          "4x4 forward-Z pyramid builds");
+    Check(pyramid.levels.size() == 3u &&
+          pyramid.levels[0].width == 4u &&
+          pyramid.levels[0].height == 4u &&
+          pyramid.levels[1].width == 2u &&
+          pyramid.levels[1].height == 2u &&
+          pyramid.levels[2].width == 1u &&
+          pyramid.levels[2].height == 1u,
+          "power-of-two HZB dimensions reduce to 1x1");
+    Check(!pyramid.depths.empty() && pyramid.depths.back() == 0.2f,
+          "forward-Z HZB uses maximum-depth reduction");
+
+    BlackMeshHzbRect full{
+        0u, 0u, 4u, 4u, 0.8f, 1.0e-5f};
+    std::uint32_t selectedLevel = UINT32_MAX;
+    Check(TestBlackMeshHzbOcclusion(
+              pyramid, full, &selectedLevel) ==
+              BlackMeshHzbVisibility::occluded &&
+          selectedLevel == 2u,
+          "fully covered farther object is conservatively occluded");
+
+    BlackMeshHzbRect equalDepth = full;
+    equalDepth.nearestDepth = 0.2f;
+    Check(TestBlackMeshHzbOcclusion(pyramid, equalDepth) ==
+              BlackMeshHzbVisibility::visible,
+          "equal-depth geometry fails open instead of self-occluding");
+
+    BlackMeshHzbRect biased = full;
+    biased.depthBias = 0.7f;
+    Check(TestBlackMeshHzbOcclusion(pyramid, biased) ==
+              BlackMeshHzbVisibility::visible,
+          "depth bias makes occlusion harder rather than easier");
+
+    depth[15] = 1.0f; // clear far-plane texel
+    BlackMeshHzbPyramid withClear;
+    Check(static_cast<bool>(
+              BuildBlackMeshHzbPyramid(
+                  depth, 4u, 4u, withClear, error)),
+          "pyramid with clear-depth texel builds");
+    Check(withClear.depths.back() == 1.0f &&
+          TestBlackMeshHzbOcclusion(withClear, full) ==
+              BlackMeshHzbVisibility::visible,
+          "one clear texel poisons coarse occlusion conservatively");
+
+    BlackMeshHzbRect coveredQuarter{
+        0u, 0u, 2u, 2u, 0.8f, 1.0e-5f};
+    Check(TestBlackMeshHzbOcclusion(
+              withClear, coveredQuarter, &selectedLevel) ==
+              BlackMeshHzbVisibility::occluded &&
+          selectedLevel == 1u,
+          "clear texel outside query footprint does not prevent valid occlusion");
+
+    std::vector<float> oddDepth(15u, 0.1f);
+    oddDepth.back() = 0.9f;
+    BlackMeshHzbPyramid odd;
+    Check(static_cast<bool>(
+              BuildBlackMeshHzbPyramid(
+                  oddDepth, 3u, 5u, odd, error)) &&
+          odd.Valid() &&
+          odd.levels.size() == 4u &&
+          odd.levels[0].width == 3u &&
+          odd.levels[0].height == 5u &&
+          odd.levels[1].width == 2u &&
+          odd.levels[1].height == 3u &&
+          odd.levels[2].width == 1u &&
+          odd.levels[2].height == 2u &&
+          odd.levels[3].width == 1u &&
+          odd.levels[3].height == 1u &&
+          odd.depths.back() == 0.9f,
+          "odd HZB extents reduce with edge clamping and preserve maximum depth");
+
+    BlackMeshHzbRect partiallyOffscreen{
+        0u, 0u, 5u, 4u, 0.9f, 0.0f};
+    Check(TestBlackMeshHzbOcclusion(
+              pyramid, partiallyOffscreen) ==
+              BlackMeshHzbVisibility::visible,
+          "partially off-screen query fails open");
+
+    const auto preservedDepths = pyramid.depths;
+    const auto preservedLevels = pyramid.levels;
+    std::vector<float> invalidDepth(16u, 0.2f);
+    invalidDepth[7] =
+        (std::numeric_limits<float>::quiet_NaN)();
+    const auto invalidBuild =
+        BuildBlackMeshHzbPyramid(
+            invalidDepth, 4u, 4u, pyramid, error);
+    Check(!invalidBuild &&
+          invalidBuild.error == BlackMeshHzbError::invalidDepth &&
+          pyramid.depths == preservedDepths &&
+          pyramid.levels.size() == preservedLevels.size(),
+          "invalid depth input is rejected transactionally");
+
+    BlackMeshHzbPyramid historyPyramid;
+    std::vector<float> historyDepth(16u, 0.2f);
+    Check(static_cast<bool>(
+              BuildBlackMeshHzbPyramid(
+                  historyDepth, 4u, 4u,
+                  historyPyramid, error)),
+          "temporal history fixture builds");
+
+    BlackMeshHzbHistory history;
+    Check(history.Publish(
+              std::move(historyPyramid), 7u, 42u) &&
+          history.Valid() &&
+          history.CanUse(7u, 4u, 4u) &&
+          !history.CanUse(7u, 3u, 4u),
+          "temporal HZB history validates camera epoch and viewport");
+    Check(history.Test(7u, 4u, 4u, full) ==
+              BlackMeshHzbVisibility::occluded,
+          "matching camera epoch may consume previous HZB");
+    Check(history.Test(7u, 8u, 8u, full) ==
+              BlackMeshHzbVisibility::visible,
+          "viewport resize invalidates occlusion fail-open");
+    Check(history.Test(8u, 4u, 4u, full) ==
+              BlackMeshHzbVisibility::visible,
+          "camera cut epoch mismatch invalidates occlusion fail-open");
+    history.Invalidate();
+    Check(!history.Valid() &&
+          history.Test(7u, 4u, 4u, full) ==
+              BlackMeshHzbVisibility::visible,
+          "explicit temporal invalidation disables occlusion");
+
+    std::cout << (failures
+        ? "Black-Mesh HZB tests FAILED\n"
+        : "Black-Mesh HZB tests passed: conservative forward-Z max pyramid + temporal invalidation\n");
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

@@ -1,0 +1,473 @@
+#include "black_mesh_virtual_geometry_runtime.h"
+
+#include <algorithm>
+#include <limits>
+#include <new>
+#include <utility>
+
+namespace black::mesh {
+
+bool BlackMeshVirtualGeometryRuntime::Initialize(
+    rhi::IDevice& device,
+    std::wstring path,
+    BlackMeshPageLayout layout,
+    std::vector<BlackMeshPageFileRange> ranges,
+    Options options,
+    std::string& error) {
+    Stop();
+    if (layout.pages.empty() || ranges.size() != layout.pages.size() ||
+        options.cpuBudgetBytes == 0u || options.gpuBudgetBytes == 0u ||
+        options.maxUploadsPerPump == 0u) {
+        error = "invalid virtual-geometry runtime configuration";
+        return false;
+    }
+
+    try {
+        gpuWanted_.assign(layout.pages.size(), false);
+        demandSerial_.assign(layout.pages.size(), 0u);
+        warmUntilFrame_.assign(layout.pages.size(), 0u);
+    } catch (const std::bad_alloc&) {
+        gpuWanted_.clear();
+        demandSerial_.clear();
+        error = "virtual-geometry runtime allocation failed";
+        return false;
+    }
+
+    auto gpuResult = gpu_.Initialize(device, layout, options.gpuBudgetBytes);
+    if (!gpuResult) {
+        error = BlackMeshGpuPageErrorMessage(gpuResult.error);
+        Stop();
+        return false;
+    }
+
+    if (!cpu_.Initialize(
+            std::move(path), layout, std::move(ranges),
+            options.cpuBudgetBytes, options.readerLimits, error)) {
+        Stop();
+        return false;
+    }
+
+    layout_ = std::move(layout);
+    options_ = options;
+    failureCount_ = 0u;
+    temporalWarmHitCount_ = 0u;
+    refinementPrefetchRequestCount_ = 0u;
+    lastError_.clear();
+    initialized_ = true;
+
+    // Pinned fallback is always the highest-priority GPU working set.
+    for (std::uint32_t page = 0; page < layout_.pages.size(); ++page) {
+        if (!layout_.pages[page].pinned) continue;
+        gpuWanted_[page] = true;
+        demandSerial_[page] = 1u;
+    }
+    error.clear();
+    return true;
+}
+
+void BlackMeshVirtualGeometryRuntime::Stop() {
+    gpu_.Reset();
+    cpu_.Stop();
+    layout_ = {};
+    gpuWanted_.clear();
+    demandSerial_.clear();
+    activePages_.clear();
+    warmUntilFrame_.clear();
+    options_ = {};
+    temporalWarmHitCount_ = 0u;
+    refinementPrefetchRequestCount_ = 0u;
+    failureCount_ = 0u;
+    lastError_.clear();
+    initialized_ = false;
+}
+
+void BlackMeshVirtualGeometryRuntime::QueueGpuWanted(std::uint32_t pageId) {
+    if (pageId < gpuWanted_.size())
+        gpuWanted_[pageId] = true;
+}
+
+BlackMeshVirtualGeometryRuntime::RequestResult
+BlackMeshVirtualGeometryRuntime::RequestPage(
+    std::uint32_t pageId,
+    std::uint64_t frameSerial,
+    bool prefetch) {
+    if (!initialized_ || pageId >= layout_.pages.size())
+        return RequestResult::invalidPage;
+
+    if (gpu_.IsPageResident(pageId)) {
+        gpu_.TouchPage(pageId, frameSerial);
+        (void)cpu_.RequestPage(pageId, frameSerial);
+        return RequestResult::ready;
+    }
+
+    QueueGpuWanted(pageId);
+    demandSerial_[pageId] = frameSerial;
+    const auto cpuResult = cpu_.RequestPage(pageId, frameSerial);
+    if (prefetch)
+        QueuePrefetch(pageId, frameSerial);
+
+    switch (cpuResult) {
+    case BlackMeshStreamingRuntime::RequestResult::ready:
+    case BlackMeshStreamingRuntime::RequestResult::queued:
+    case BlackMeshStreamingRuntime::RequestResult::duplicate:
+        return RequestResult::queued;
+    case BlackMeshStreamingRuntime::RequestResult::saturated:
+        return RequestResult::saturated;
+    case BlackMeshStreamingRuntime::RequestResult::invalidPage:
+        return RequestResult::invalidPage;
+    case BlackMeshStreamingRuntime::RequestResult::failed:
+        lastError_ = cpu_.LastError();
+        ++failureCount_;
+        return RequestResult::failed;
+    }
+    lastError_ = "unknown CPU streaming request result";
+    ++failureCount_;
+    return RequestResult::failed;
+}
+
+BlackMeshVirtualGeometryRuntime::RequestResult
+BlackMeshVirtualGeometryRuntime::RequestCluster(
+    std::uint32_t clusterId,
+    std::uint64_t frameSerial,
+    bool prefetch) {
+    if (!initialized_ || clusterId >= layout_.clusterToPage.size())
+        return RequestResult::invalidPage;
+    return RequestPage(
+        layout_.clusterToPage[clusterId], frameSerial, prefetch);
+}
+
+bool BlackMeshVirtualGeometryRuntime::SetActivePages(
+    std::span<const std::uint32_t> pageIds,
+    std::uint64_t frameSerial) {
+    if (!initialized_) return false;
+
+    std::vector<std::uint32_t> next;
+    try {
+        next.assign(pageIds.begin(), pageIds.end());
+        for (const auto pageId : next)
+            if (pageId >= layout_.pages.size())
+                return false;
+        std::sort(next.begin(), next.end());
+        next.erase(std::unique(next.begin(), next.end()), next.end());
+    } catch (const std::bad_alloc&) {
+        ++failureCount_;
+        lastError_ = "active page working-set allocation failed";
+        return false;
+    }
+
+    if (options_.temporalWarmFrames != 0u) {
+        const auto warmFrames =
+            static_cast<std::uint64_t>(options_.temporalWarmFrames);
+        const auto maxFrame =
+            (std::numeric_limits<std::uint64_t>::max)();
+        const auto expiry = frameSerial > maxFrame - warmFrames
+            ? maxFrame : frameSerial + warmFrames;
+
+        for (const auto oldPage : activePages_) {
+            if (!std::binary_search(next.begin(), next.end(), oldPage))
+                warmUntilFrame_[oldPage] =
+                    (std::max)(warmUntilFrame_[oldPage], expiry);
+        }
+        for (const auto pageId : next) {
+            const bool entering =
+                !std::binary_search(
+                    activePages_.begin(), activePages_.end(), pageId);
+            if (entering &&
+                warmUntilFrame_[pageId] >= frameSerial &&
+                gpu_.IsPageResident(pageId))
+                ++temporalWarmHitCount_;
+            warmUntilFrame_[pageId] = 0u;
+        }
+    } else {
+        std::fill(warmUntilFrame_.begin(), warmUntilFrame_.end(), 0u);
+    }
+
+    activePages_ = std::move(next);
+    for (const auto pageId : activePages_)
+        (void)RequestPage(pageId, frameSerial, false);
+
+    // Warm pages remain ordinary eviction candidates. Touch them only while
+    // they are already resident; temporal locality must never cause a reload
+    // or displace current protected demand.
+    for (std::uint32_t page = 0; page < warmUntilFrame_.size(); ++page) {
+        if (warmUntilFrame_[page] == 0u) continue;
+        if (warmUntilFrame_[page] < frameSerial) {
+            warmUntilFrame_[page] = 0u;
+            continue;
+        }
+        if (std::binary_search(
+                activePages_.begin(), activePages_.end(), page)) {
+            warmUntilFrame_[page] = 0u;
+            continue;
+        }
+        if (!gpu_.IsPageResident(page)) continue;
+        (void)gpu_.TouchPage(page, frameSerial);
+        if (cpu_.PagePayload(page))
+            (void)cpu_.RequestPage(page, frameSerial);
+    }
+    return true;
+}
+
+
+bool BlackMeshVirtualGeometryRuntime::PrefetchPages(
+    std::span<const std::uint32_t> pageIds,
+    std::uint64_t frameSerial) {
+    if (!initialized_) return false;
+    for (const auto pageId : pageIds)
+        if (pageId >= layout_.pages.size())
+            return false;
+
+    const auto priority = frameSerial > 0u ? frameSerial - 1u : 0u;
+    for (const auto pageId : pageIds) {
+        if (layout_.pages[pageId].pinned ||
+            std::binary_search(activePages_.begin(), activePages_.end(), pageId))
+            continue;
+        ++refinementPrefetchRequestCount_;
+        if (gpu_.IsPageResident(pageId))
+            continue;
+        QueueGpuWanted(pageId);
+        demandSerial_[pageId] =
+            (std::max)(demandSerial_[pageId], priority);
+        const auto requested = cpu_.RequestPage(pageId, priority);
+        if (requested == BlackMeshStreamingRuntime::RequestResult::failed ||
+            requested == BlackMeshStreamingRuntime::RequestResult::invalidPage) {
+            ++failureCount_;
+            lastError_ = cpu_.LastError();
+            return false;
+        }
+    }
+    return true;
+}
+
+void BlackMeshVirtualGeometryRuntime::QueuePrefetch(
+    std::uint32_t pageId,
+    std::uint64_t frameSerial) {
+    if (!initialized_ || options_.prefetchRadiusPages == 0u) return;
+    const std::uint32_t radius = options_.prefetchRadiusPages;
+    const std::uint32_t first = pageId > radius ? pageId - radius : 0u;
+    const std::uint32_t last = (std::min)(
+        static_cast<std::uint32_t>(layout_.pages.size() - 1u),
+        pageId + radius);
+    for (std::uint32_t page = first; page <= last; ++page) {
+        if (page == pageId || layout_.pages[page].pinned) continue;
+        QueueGpuWanted(page);
+        // Demand wins LRU ties over speculative neighbors.
+        demandSerial_[page] = frameSerial > 0u ? frameSerial - 1u : 0u;
+        (void)cpu_.RequestPage(page, demandSerial_[page]);
+    }
+}
+
+bool BlackMeshVirtualGeometryRuntime::UploadOne(
+    std::uint32_t pageId,
+    std::uint64_t frameSerial) {
+    if (!gpuWanted_[pageId] || gpu_.IsPageResident(pageId))
+        return false;
+
+    const auto* payload = cpu_.PagePayload(pageId);
+    if (!payload) {
+        const auto request = cpu_.RequestPage(pageId, frameSerial);
+        if (request == BlackMeshStreamingRuntime::RequestResult::failed) {
+            ++failureCount_;
+            lastError_ = cpu_.LastError();
+            gpuWanted_[pageId] = false;
+        }
+        return false;
+    }
+
+    const auto uploaded = gpu_.UploadPage(
+        *payload, frameSerial, activePages_);
+    if (!uploaded) {
+        // A transient budget conflict may clear after an older upload fence
+        // completes; keep the request wanted in that case.
+        if (uploaded.error != BlackMeshGpuPageError::budgetExceeded) {
+            ++failureCount_;
+            lastError_ = BlackMeshGpuPageErrorMessage(uploaded.error);
+            gpuWanted_[pageId] = false;
+        }
+        return false;
+    }
+    return true;
+}
+
+void BlackMeshVirtualGeometryRuntime::Pump(std::uint64_t frameSerial) {
+    if (!initialized_) return;
+
+    (void)cpu_.Pump(frameSerial);
+    gpu_.PollCompleted();
+
+    for (std::uint32_t page = 0; page < gpuWanted_.size(); ++page)
+        if (gpu_.IsPageResident(page))
+            gpuWanted_[page] = false;
+
+    std::uint32_t uploads = 0u;
+
+    // Pinned pages first: fallback must become GPU-usable before speculative
+    // or demand pages can consume the bounded upload budget.
+    for (std::uint32_t page = 0;
+         page < layout_.pages.size() && uploads < options_.maxUploadsPerPump;
+         ++page) {
+        if (!layout_.pages[page].pinned || !gpuWanted_[page]) continue;
+        if (UploadOne(page, frameSerial))
+            ++uploads;
+    }
+
+    if (uploads < options_.maxUploadsPerPump) {
+        std::vector<std::uint32_t> candidates;
+        try {
+            for (std::uint32_t page = 0; page < layout_.pages.size(); ++page)
+                if (!layout_.pages[page].pinned && gpuWanted_[page])
+                    candidates.push_back(page);
+            std::sort(candidates.begin(), candidates.end(), [&](auto a, auto b) {
+                if (demandSerial_[a] != demandSerial_[b])
+                    return demandSerial_[a] > demandSerial_[b];
+                return a < b;
+            });
+        } catch (const std::bad_alloc&) {
+            ++failureCount_;
+            lastError_ = "virtual-geometry upload scheduling allocation failed";
+            return;
+        }
+
+        for (const auto page : candidates) {
+            if (uploads >= options_.maxUploadsPerPump) break;
+            if (UploadOne(page, frameSerial))
+                ++uploads;
+        }
+    }
+
+    gpu_.PollCompleted();
+    for (std::uint32_t page = 0; page < gpuWanted_.size(); ++page)
+        if (gpu_.IsPageResident(page))
+            gpuWanted_[page] = false;
+}
+
+bool BlackMeshVirtualGeometryRuntime::FallbackReady() const noexcept {
+    if (!initialized_ || !cpu_.FallbackReady()) return false;
+    bool sawPinned = false;
+    for (std::uint32_t page = 0; page < layout_.pages.size(); ++page) {
+        if (!layout_.pages[page].pinned) continue;
+        sawPinned = true;
+        if (!gpu_.IsPageResident(page)) return false;
+    }
+    return sawPinned;
+}
+
+bool BlackMeshVirtualGeometryRuntime::IsPageReady(
+    std::uint32_t pageId) const noexcept {
+    return initialized_ && gpu_.IsPageResident(pageId);
+}
+
+bool BlackMeshVirtualGeometryRuntime::IsClusterReady(
+    std::uint32_t clusterId) const noexcept {
+    return initialized_ && gpu_.IsClusterResident(clusterId);
+}
+
+BlackMeshGpuPageView BlackMeshVirtualGeometryRuntime::PageView(
+    std::uint32_t pageId) const noexcept {
+    return initialized_ ? gpu_.PageView(pageId) : BlackMeshGpuPageView{};
+}
+
+const BlackMeshGpuClusterDraw*
+BlackMeshVirtualGeometryRuntime::ClusterDraw(
+    std::uint32_t clusterId) const noexcept {
+    return initialized_ ? gpu_.ClusterDraw(clusterId) : nullptr;
+}
+
+
+std::uint32_t BlackMeshVirtualGeometryRuntime::TemporalWarmResidentPages() const noexcept {
+    if (!initialized_) return 0u;
+    std::uint32_t count = 0u;
+    for (std::uint32_t page = 0; page < warmUntilFrame_.size(); ++page)
+        if (warmUntilFrame_[page] != 0u &&
+            gpu_.IsPageResident(page) &&
+            !std::binary_search(activePages_.begin(), activePages_.end(), page))
+            ++count;
+    return count;
+}
+
+BlackMeshDrawPlanResult BlackMeshVirtualGeometryRuntime::BuildResidentDrawPlan(
+    std::span<const std::uint32_t> clusterIds,
+    std::uint64_t frameSerial,
+    std::vector<BlackMeshResidentDrawBatch>& output) {
+    output.clear();
+    if (!initialized_)
+        return BlackMeshDrawPlanResult::missingResidency;
+
+    struct Requested {
+        std::uint32_t pageId = 0;
+        std::uint32_t clusterId = 0;
+    };
+    std::vector<Requested> requested;
+    try {
+        requested.reserve(clusterIds.size());
+        for (const auto clusterId : clusterIds) {
+            if (clusterId >= layout_.clusterToPage.size()) {
+                output.clear();
+                return BlackMeshDrawPlanResult::invalidCluster;
+            }
+            const auto pageId = layout_.clusterToPage[clusterId];
+            if (!gpu_.IsPageResident(pageId) ||
+                !gpu_.IsClusterResident(clusterId)) {
+                output.clear();
+                return BlackMeshDrawPlanResult::missingResidency;
+            }
+            requested.push_back({pageId, clusterId});
+        }
+
+        std::sort(requested.begin(), requested.end(),
+                  [](const Requested& a, const Requested& b) {
+                      if (a.pageId != b.pageId) return a.pageId < b.pageId;
+                      return a.clusterId < b.clusterId;
+                  });
+        requested.erase(
+            std::unique(requested.begin(), requested.end(),
+                        [](const Requested& a, const Requested& b) {
+                            return a.clusterId == b.clusterId;
+                        }),
+            requested.end());
+
+        for (const auto& item : requested) {
+            if (output.empty() || output.back().pageId != item.pageId) {
+                const auto view = gpu_.PageView(item.pageId);
+                if (!view.vertices || !view.indices) {
+                    output.clear();
+                    return BlackMeshDrawPlanResult::missingResidency;
+                }
+                BlackMeshResidentDrawBatch batch;
+                batch.pageId = item.pageId;
+                batch.vertices = view.vertices;
+                batch.indices = view.indices;
+                batch.normals = view.normals;
+                batch.tangents = view.tangents;
+                batch.texcoords0 = view.texcoords0;
+                batch.jointIndices = view.jointIndices;
+                batch.jointWeights = view.jointWeights;
+                batch.triangleMaterialIds = view.triangleMaterialIds;
+                output.push_back(std::move(batch));
+            }
+
+            const auto* draw = gpu_.ClusterDraw(item.clusterId);
+            if (!draw) {
+                output.clear();
+                return BlackMeshDrawPlanResult::missingResidency;
+            }
+            output.back().clusterIds.push_back(item.clusterId);
+            output.back().arguments.push_back({
+                draw->indexCount,
+                1u,
+                draw->firstIndex,
+                draw->vertexOffset,
+                0u
+            });
+        }
+    } catch (const std::bad_alloc&) {
+        output.clear();
+        return BlackMeshDrawPlanResult::allocationFailed;
+    }
+
+    for (const auto& batch : output)
+        (void)gpu_.TouchPage(batch.pageId, frameSerial);
+    return BlackMeshDrawPlanResult::ready;
+}
+
+} // namespace black::mesh

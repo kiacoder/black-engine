@@ -1,5 +1,7 @@
 # Black-Mesh Spike B — bottom-up cluster hierarchy
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 **Implementation:** 2026-11-15
 **Audit and benchmark refresh:** 2026-11-16
 **Status:** Implemented, adversarially tested, and CPU/memory-measured. The audit hardened failed-build publication and expanded benchmark evidence from 15 to 45 measured observations per fanout. This is a tree-shaped DAG over immutable Spike-A leaves, not a shared-child DAG.

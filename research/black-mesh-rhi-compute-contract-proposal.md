@@ -1,5 +1,7 @@
 # Black-Mesh RHI Compute + Buffer-Graph Contract Proposal
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 **Date:** 2026-11-15
 **Status:** Initial compute/storage/fixed-count indirect subset implemented as RHI v2.1 on D3D12/Vulkan. The remaining buffer-aware Frame Graph, GPU compaction/count-buffer indirect, and broader compute binding design remain proposals.
 **Scope:** The smallest honest public RHI/frame-graph extension that can execute Black-Mesh GPU culling and indexed-indirect cluster draws on D3D12 and Vulkan.

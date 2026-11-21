@@ -122,7 +122,10 @@ int main() {
     renderer.SetProjection(black::math::PerspectiveFovRH(1.0471975512f,
         height ? static_cast<float>(width) / static_cast<float>(height) : 1.0f, 0.1f, 100.0f));
 
-    check(renderer.Render(scene), "initial structure reconciliation renders");
+    const bool initialRendered = renderer.Render(scene);
+    if (!initialRendered)
+        std::cerr << "initial renderer error: " << renderer.LastError() << '\n';
+    check(initialRendered, "initial structure reconciliation renders");
     auto diagnostics = renderer.Diagnostics();
     if (diagnostics.frameGraphEnabled) {
         check(diagnostics.transientTextureSlots == 3,

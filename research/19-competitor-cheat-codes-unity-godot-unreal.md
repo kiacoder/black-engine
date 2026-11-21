@@ -1,5 +1,7 @@
 # Competitor Intelligence: Unreal, Unity, and Godot — 2026-11-15
 
+**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+
 > Purpose: extract publicly documented engineering techniques that can improve Black Engine. This is research and design guidance, not a claim that Black Engine has implemented these techniques. Study ideas and public technical behavior only; do not copy proprietary source. Article Zero remains absolute: Black-native code and zero third-party runtime dependencies.
 >
 > Research snapshot: 2026-11-15. Sources are official Epic, Unity, and Godot documentation unless explicitly identified otherwise. Some documentation is versioned ahead of generally available releases; version labels are preserved and must be checked before implementation.
