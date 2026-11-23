@@ -1,6 +1,7 @@
 #pragma once
 
 #include "black_math.h"
+#include "material_asset.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -46,11 +47,16 @@ struct MeshData {
     // showcase path. Later material tables can supersede these defaults.
     float pbrMetallic = 0.0f;
     float pbrRoughness = 0.78f;
+    // H1.0B.3: stable optional authored material input associated with
+    // this immutable mesh owner. No GPU upload or shader use is implied yet.
+    std::shared_ptr<const horizon::MaterialAssetV1> material;
 };
 
 inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
     if (!std::isfinite(mesh.pbrMetallic) || mesh.pbrMetallic < 0.0f || mesh.pbrMetallic > 1.0f ||
         !std::isfinite(mesh.pbrRoughness) || mesh.pbrRoughness < 0.045f || mesh.pbrRoughness > 1.0f)
+        return false;
+    if (mesh.material && !horizon::ValidateMaterialAssetV1(*mesh.material))
         return false;
     const auto vertexCount = mesh.vertices.size();
     const auto validVertexStream = [vertexCount](std::size_t size) {
@@ -61,6 +67,14 @@ inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
         !validVertexStream(mesh.texcoords0.size()) ||
         !validVertexStream(mesh.jointIndices.size()) ||
         !validVertexStream(mesh.jointWeights.size()))
+        return false;
+    // H1.0D.1 bounded normal-map path currently requires authored tangent
+    // basis input. glTF recommends MikkTSpace generation when TANGENT is
+    // absent; generation is a later gate rather than silently guessing here.
+    if (mesh.material && mesh.material->normalMap.width &&
+        (mesh.normals.size()!=vertexCount ||
+         mesh.tangents.size()!=vertexCount ||
+         mesh.texcoords0.size()!=vertexCount))
         return false;
     if (mesh.jointIndices.empty() != mesh.jointWeights.empty()) return false;
     if (!mesh.triangleMaterialIds.empty()) {

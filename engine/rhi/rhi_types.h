@@ -9,6 +9,7 @@
 //
 // See docs/RHI_CONTRACT.md for the normative contract document.
 
+#include <algorithm>
 #include <cstdint>
 namespace black::rhi {
 
@@ -198,6 +199,9 @@ enum class TextureFormat : std::uint8_t {
     RGBA16_Float,
     R32_Float,
     Depth32_Float,
+    // H1.0B.2: hardware sRGB decode for sampled base-color textures.
+    // Appended to preserve earlier enum values.
+    RGBA8_SRGB,
     // Formats are enumerated per need; a backend must validate every format
     // it is asked to create and report unsupported ones as errors.
 };
@@ -257,6 +261,8 @@ enum class TextureState : std::uint8_t {
     Present,
 };
 
+enum class TextureDimensionV1 : std::uint8_t { Texture2D = 0, Cube = 1 };
+
 struct TextureDesc {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -264,7 +270,27 @@ struct TextureDesc {
     std::uint16_t usage = 0;              // bitmask of TextureUsage
     MemoryResidency residency = MemoryResidency::DeviceLocal;
     const wchar_t* debugName = nullptr;
+    // H0.2B: defaults preserve old 2D single-mip resource behavior.
+    // Cube images have six array layers in order +X,-X,+Y,-Y,+Z,-Z.
+    TextureDimensionV1 dimension = TextureDimensionV1::Texture2D;
+    std::uint8_t mipLevels = 1;
 };
+
+inline constexpr bool ValidateTextureShapeV1(const TextureDesc& d) noexcept {
+    if (!d.width || !d.height || !d.mipLevels) return false;
+    if (d.dimension == TextureDimensionV1::Texture2D) {
+        std::uint32_t maxMips = 1;
+        std::uint32_t size = (std::max)(d.width,d.height);
+        while (size > 1) { size >>= 1; ++maxMips; }
+        return d.mipLevels <= maxMips;
+    }
+    if (d.dimension != TextureDimensionV1::Cube ||
+        d.width != d.height || d.mipLevels > 8 ||
+        d.format != TextureFormat::RGBA16_Float) return false;
+    std::uint32_t maxMips = 1, size = d.width;
+    while (size > 1) { size >>= 1; ++maxMips; }
+    return d.mipLevels <= maxMips;
+}
 
 // Shader ingestion is per-backend (contract §9): the engine supplies source
 // in its canonical shading language; the backend ingests with its own
@@ -326,10 +352,28 @@ enum class GraphicsResourceKindV1 : std::uint8_t {
     ComparisonTexture2D = 5,
 };
 enum class GraphicsResourceStageV1 : std::uint8_t { Vertex = 1, Fragment = 2 };
+// H1.0B.5: sampler address semantics travel with the logical texture
+// binding. Appended default fields preserve every existing three-field
+// aggregate initializer as Clamp/Clamp.
+enum class GraphicsTextureAddressV1 : std::uint8_t {
+    Clamp = 0,
+    Repeat = 1,
+};
+// H1.0F.2: explicit raster/blend state. Defaults deliberately match the
+// pre-F engine contract so existing pipelines remain byte-for-byte behaviorally
+// unchanged until a caller opts in.
+enum class GraphicsCullModeV1 : std::uint8_t { None = 0, Back = 1 };
+enum class GraphicsFrontFaceV1 : std::uint8_t {
+    Clockwise = 0,
+    CounterClockwise = 1,
+};
+enum class GraphicsBlendModeV1 : std::uint8_t { Opaque = 0, Alpha = 1 };
 struct GraphicsResourceBindingV1 {
     std::uint32_t binding = 0; // HLSL tN/sN, Vulkan set=0 binding=N
     GraphicsResourceKindV1 kind = GraphicsResourceKindV1::SampledTexture2D;
     GraphicsResourceStageV1 stage = GraphicsResourceStageV1::Fragment;
+    GraphicsTextureAddressV1 addressU = GraphicsTextureAddressV1::Clamp;
+    GraphicsTextureAddressV1 addressV = GraphicsTextureAddressV1::Clamp;
 };
 struct GraphicsResourceLayoutV1 {
     std::uint32_t version = 1;
@@ -342,9 +386,19 @@ inline constexpr bool ValidateGraphicsResourceLayoutV1(
         layout.bindingCount == 0 || layout.bindingCount > 16) return false;
     for (std::uint32_t i = 0; i < layout.bindingCount; ++i) {
         const auto& b = layout.bindings[i];
+        const auto validAddress = [](GraphicsTextureAddressV1 address) constexpr {
+            return address == GraphicsTextureAddressV1::Clamp ||
+                   address == GraphicsTextureAddressV1::Repeat;
+        };
         if (b.binding > 15 ||
             (b.stage != GraphicsResourceStageV1::Vertex &&
-             b.stage != GraphicsResourceStageV1::Fragment)) return false;
+             b.stage != GraphicsResourceStageV1::Fragment) ||
+            !validAddress(b.addressU) || !validAddress(b.addressV)) return false;
+        // H1.0B.5 deliberately scopes configurable addressing to sampled 2D
+        // images. Cubes and non-texture resources retain Clamp defaults.
+        if (b.kind != GraphicsResourceKindV1::SampledTexture2D &&
+            (b.addressU != GraphicsTextureAddressV1::Clamp ||
+             b.addressV != GraphicsTextureAddressV1::Clamp)) return false;
         switch (b.kind) {
         case GraphicsResourceKindV1::SampledTexture2D:
         case GraphicsResourceKindV1::SampledTextureCube:
@@ -358,6 +412,223 @@ inline constexpr bool ValidateGraphicsResourceLayoutV1(
             if (layout.bindings[j].binding == b.binding) return false;
     }
     return true;
+}
+
+
+// H3.2 / BH-040: bounded parameter-only graphics pass used by LUT
+// generation. One fragment UniformBuffer, no sampled resources.
+inline constexpr bool IsGraphicsUniformOnlyLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    return ValidateGraphicsResourceLayoutV1(layout) &&
+           layout.bindingCount==1u &&
+           layout.bindings[0].kind==GraphicsResourceKindV1::UniformBuffer &&
+           layout.bindings[0].stage==GraphicsResourceStageV1::Fragment;
+}
+
+// H3.3 / BH-040: one sampled 2D LUT plus one fragment UBO.
+// Used by the approximate multiple-scattering pass to consume H3.2
+// transmittance without widening the graphics layout into a generic model.
+inline constexpr bool IsGraphicsTextureUniformLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) ||
+        layout.bindingCount!=2u)
+        return false;
+    std::uint32_t textures=0u,uniforms=0u;
+    for (std::uint32_t i=0;i<layout.bindingCount;++i) {
+        const auto& b=layout.bindings[i];
+        if (b.stage!=GraphicsResourceStageV1::Fragment) return false;
+        if (b.kind==GraphicsResourceKindV1::SampledTexture2D) ++textures;
+        else if (b.kind==GraphicsResourceKindV1::UniformBuffer) ++uniforms;
+        else return false;
+    }
+    return textures==1u && uniforms==1u;
+}
+
+// H3.4 / BH-040 sky-view LUT: exact bounded atmosphere dependency graph.
+// b9 = Scene Sun, b10 = atmosphere/view, t11 = transmittance,
+// t12 = multiple-scattering. No other resource family is accepted.
+inline constexpr bool IsGraphicsAtmosphereSkyViewLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) ||
+        layout.bindingCount!=4u)
+        return false;
+    bool sceneSun=false,atmosphere=false,transmittance=false,multiple=false;
+    for (std::uint32_t i=0;i<layout.bindingCount;++i) {
+        const auto& b=layout.bindings[i];
+        if (b.stage!=GraphicsResourceStageV1::Fragment) return false;
+        if (b.binding==9u &&
+            b.kind==GraphicsResourceKindV1::UniformBuffer) sceneSun=true;
+        else if (b.binding==10u &&
+            b.kind==GraphicsResourceKindV1::UniformBuffer) atmosphere=true;
+        else if (b.binding==11u &&
+            b.kind==GraphicsResourceKindV1::SampledTexture2D) transmittance=true;
+        else if (b.binding==12u &&
+            b.kind==GraphicsResourceKindV1::SampledTexture2D) multiple=true;
+        else return false;
+    }
+    return sceneSun&&atmosphere&&transmittance&&multiple;
+}
+
+// H3.4B real atmosphere background: Scene Sun + atmosphere/view plus the
+// transmittance and sky-view LUTs. The sky LUT remains unit-Sun transfer;
+// this composite applies authored color/lux and the physical disk.
+inline constexpr bool IsGraphicsAtmosphereBackgroundLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) ||
+        layout.bindingCount!=4u)
+        return false;
+    bool sceneSun=false,atmosphere=false,transmittance=false,skyView=false;
+    for (std::uint32_t i=0;i<layout.bindingCount;++i) {
+        const auto& b=layout.bindings[i];
+        if (b.stage!=GraphicsResourceStageV1::Fragment) return false;
+        if (b.binding==9u &&
+            b.kind==GraphicsResourceKindV1::UniformBuffer) sceneSun=true;
+        else if (b.binding==10u &&
+            b.kind==GraphicsResourceKindV1::UniformBuffer) atmosphere=true;
+        else if (b.binding==11u &&
+            b.kind==GraphicsResourceKindV1::SampledTexture2D) transmittance=true;
+        else if (b.binding==13u &&
+            b.kind==GraphicsResourceKindV1::SampledTexture2D) skyView=true;
+        else return false;
+    }
+    return sceneSun&&atmosphere&&transmittance&&skyView;
+}
+
+// H0.1C.3 narrow first multi-resource consumer: exactly two fragment
+// sampled 2D images and one fragment uniform buffer, in any declaration
+// order, with three unique logical binding numbers.
+inline constexpr bool IsGraphicsTextureLightLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) ||
+        layout.bindingCount != 3) return false;
+    std::uint32_t images = 0, uniforms = 0;
+    for (std::uint32_t i = 0; i < layout.bindingCount; ++i) {
+        if (layout.bindings[i].stage != GraphicsResourceStageV1::Fragment)
+            return false;
+        if (layout.bindings[i].kind == GraphicsResourceKindV1::SampledTexture2D)
+            ++images;
+        else if (layout.bindings[i].kind == GraphicsResourceKindV1::UniformBuffer)
+            ++uniforms;
+        else return false;
+    }
+    return images == 2 && uniforms == 1;
+}
+
+// H0.2C.3B.2: an explicitly bounded environment/material consumer.
+// One fragment Texture2D, one fragment HDR TextureCube and one UBO.
+// The binding numbers are versioned and may appear in any declaration order.
+inline constexpr bool IsGraphicsEnvironmentMaterialLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) || layout.bindingCount != 3)
+        return false;
+    std::uint32_t images = 0, cubes = 0, uniforms = 0;
+    for (std::uint32_t i = 0; i < layout.bindingCount; ++i) {
+        const auto& b = layout.bindings[i];
+        if (b.stage != GraphicsResourceStageV1::Fragment) return false;
+        switch (b.kind) {
+        case GraphicsResourceKindV1::SampledTexture2D: ++images; break;
+        case GraphicsResourceKindV1::SampledTextureCube: ++cubes; break;
+        case GraphicsResourceKindV1::UniformBuffer: ++uniforms; break;
+        default: return false;
+        }
+    }
+    return images == 1 && cubes == 1 && uniforms == 1;
+}
+
+// H1.0C.3: PBR material layout with independent base-color and packed
+// metallic/roughness Texture2D resources, one environment Cube and one UBO.
+// This is deliberately bounded rather than turning v1 into an arbitrary
+// bindless descriptor model.
+inline constexpr bool IsGraphicsPbrMaterialLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) || layout.bindingCount != 4)
+        return false;
+    std::uint32_t images = 0, cubes = 0, uniforms = 0;
+    for (std::uint32_t i = 0; i < layout.bindingCount; ++i) {
+        const auto& b = layout.bindings[i];
+        if (b.stage != GraphicsResourceStageV1::Fragment) return false;
+        switch (b.kind) {
+        case GraphicsResourceKindV1::SampledTexture2D: ++images; break;
+        case GraphicsResourceKindV1::SampledTextureCube: ++cubes; break;
+        case GraphicsResourceKindV1::UniformBuffer: ++uniforms; break;
+        default: return false;
+        }
+    }
+    return images == 2 && cubes == 1 && uniforms == 1;
+}
+
+// H1.0D.2: bounded normal-mapped PBR layout. The third Texture2D is a
+// linear tangent-space normal map; old C.3 pipelines keep their 4-resource ABI.
+inline constexpr bool IsGraphicsNormalMappedPbrLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) || layout.bindingCount != 5)
+        return false;
+    std::uint32_t images = 0, cubes = 0, uniforms = 0;
+    for (std::uint32_t i = 0; i < layout.bindingCount; ++i) {
+        const auto& b = layout.bindings[i];
+        if (b.stage != GraphicsResourceStageV1::Fragment) return false;
+        switch (b.kind) {
+        case GraphicsResourceKindV1::SampledTexture2D: ++images; break;
+        case GraphicsResourceKindV1::SampledTextureCube: ++cubes; break;
+        case GraphicsResourceKindV1::UniformBuffer: ++uniforms; break;
+        default: return false;
+        }
+    }
+    return images == 3 && cubes == 1 && uniforms == 1;
+}
+
+// H1.0E.2b: bounded normal+emissive PBR layout. Four independent 2D
+// material textures, one environment Cube and one 256-byte UBO. This is the
+// largest v1 material descriptor snapshot and remains deliberately non-bindless.
+inline constexpr bool IsGraphicsEmissiveNormalMappedPbrLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) || layout.bindingCount != 6)
+        return false;
+    std::uint32_t images = 0, cubes = 0, uniforms = 0;
+    for (std::uint32_t i = 0; i < layout.bindingCount; ++i) {
+        const auto& b = layout.bindings[i];
+        if (b.stage != GraphicsResourceStageV1::Fragment) return false;
+        switch (b.kind) {
+        case GraphicsResourceKindV1::SampledTexture2D: ++images; break;
+        case GraphicsResourceKindV1::SampledTextureCube: ++cubes; break;
+        case GraphicsResourceKindV1::UniformBuffer: ++uniforms; break;
+        default: return false;
+        }
+    }
+    return images == 4 && cubes == 1 && uniforms == 1;
+}
+
+
+// H1.0G: classic Horizon material layouts gain one shared per-frame Scene
+// Lighting UBO in addition to the immutable per-material UBO. The material
+// texture count stays deliberately bounded at two through four 2D images plus
+// one environment cube; bindings 5 and 9 are the two uniform slots.
+inline constexpr bool IsGraphicsSceneLitPbrLayoutV1(
+    const GraphicsResourceLayoutV1& layout) noexcept {
+    if (!ValidateGraphicsResourceLayoutV1(layout) ||
+        layout.bindingCount < 5 || layout.bindingCount > 7)
+        return false;
+    std::uint32_t images=0,cubes=0,uniforms=0;
+    bool materialUniform=false,sceneUniform=false;
+    for (std::uint32_t i=0;i<layout.bindingCount;++i) {
+        const auto& b=layout.bindings[i];
+        if (b.stage!=GraphicsResourceStageV1::Fragment) return false;
+        switch(b.kind) {
+        case GraphicsResourceKindV1::SampledTexture2D:
+            ++images; break;
+        case GraphicsResourceKindV1::SampledTextureCube:
+            ++cubes; break;
+        case GraphicsResourceKindV1::UniformBuffer:
+            ++uniforms;
+            materialUniform=materialUniform || b.binding==5u;
+            sceneUniform=sceneUniform || b.binding==9u;
+            break;
+        default:
+            return false;
+        }
+    }
+    return images>=2u && images<=4u && cubes==1u && uniforms==2u &&
+           materialUniform && sceneUniform;
 }
 
 // Pipelines are described, not assembled: one obvious way, few permutations
@@ -377,8 +648,19 @@ struct PipelineDesc {
     bool directionalLightingV1 = false;
     // BH-001C.3: separate float3 normal vertex stream (slot 2), opt-in only.
     bool normalStreamV1 = false;
+    // H1.0B.1: optional separate float2 UV0 per-vertex stream, slot 3.
+    // Does not change the stable 24-byte position/color MeshVertex ABI.
+    bool texcoordStreamV1 = false;
+    // H1.0D.2: optional authored float4 tangent (xyz + handedness w), slot 4.
+    // Tangent pipelines require both normal and UV0 streams.
+    bool tangentStreamV1 = false;
     // Optional 48-byte vertex-stage inverse-transpose normal matrix.
     bool normalMatrixV1 = false;
+    // H1.0D.2: expands the opted-in b2 / Vulkan offset-128 normal block
+    // from 48 to 96 bytes: inverse-transpose normal rows followed by the
+    // forward world-linear tangent rows. Requires normalMatrixV1 and
+    // tangentStreamV1; legacy normal-only pipelines remain 48 bytes.
+    bool tangentFrameV1 = false;
     // BH-001C.5: opt-in 32-byte fragment material constants (GGX).
     bool materialV1 = false;
     // Horizon One H0.1: opt-in sampled RGBA8 color texture at t0/s0.
@@ -388,6 +670,12 @@ struct PipelineDesc {
     // CreatePipeline copies the declared binding number; input pointer need
     // only remain alive until CreatePipeline returns.
     const GraphicsResourceLayoutV1* graphicsResourceLayoutV1 = nullptr;
+    // H1.0F: versioned opt-in raster state. Front winding is explicit so
+    // imported formats such as glTF can use their required CCW convention.
+    // Alpha blend is straight source-alpha over destination; callers decide depthWrite.
+    GraphicsCullModeV1 cullModeV1 = GraphicsCullModeV1::None;
+    GraphicsFrontFaceV1 frontFaceV1 = GraphicsFrontFaceV1::Clockwise;
+    GraphicsBlendModeV1 blendModeV1 = GraphicsBlendModeV1::Opaque;
 };
 
 // ---------------------------------------------------------------------------

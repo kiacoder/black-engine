@@ -254,8 +254,12 @@ int main() {
     if (gpuReferenceBuild) {
         wchar_t assetTempDir[MAX_PATH]{};
         GetTempPathW(MAX_PATH, assetTempDir);
+        // Native D3D12 and Vulkan atlas tests run concurrently under CTest.
+        // Give each process its own fixture: sharing one path races
+        // CreateFileW and can make an otherwise correct test fail.
         const std::wstring assetPath =
-            std::wstring(assetTempDir) + L"black_mesh_renderer_preprocessed.bsx";
+            std::wstring(assetTempDir) + L"black_mesh_renderer_preprocessed_" +
+            std::to_wstring(GetCurrentProcessId()) + L".bsx";
         std::string assetError;
         const auto assetWritten = black::mesh::WriteBlackMeshAsset(
             assetPath, *source, gpuReference, assetError);

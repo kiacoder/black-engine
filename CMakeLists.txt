@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.25)
 project(BlackEngine VERSION 0.1.0 LANGUAGES CXX RC)
 
+# MSVC's compiler PDB server can otherwise reject independent target builds
+# with C1041 when multiple compiler processes touch their vc*.pdb files.
+# /FS serializes PDB writes without disabling parallel compilation.
+if(MSVC)
+    add_compile_options(/FS)
+endif()
+
 add_library(black_geometry_validation STATIC
     engine/geometry_validation.cpp
 )
@@ -8,7 +15,14 @@ target_compile_features(black_geometry_validation PUBLIC cxx_std_23)
 target_include_directories(black_geometry_validation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_geometry_validation PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(black_horizon STATIC engine/black_horizon.cpp engine/black_horizon_normal.cpp)
+add_library(black_horizon STATIC
+    engine/black_horizon.cpp
+    engine/black_horizon_atmosphere.cpp
+    engine/black_horizon_normal.cpp
+    engine/black_horizon_environment_asset.cpp
+    engine/black_horizon_rgbe.cpp
+    engine/black_horizon_textured_pbr.cpp
+)
 target_compile_features(black_horizon PUBLIC cxx_std_23)
 target_include_directories(black_horizon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_horizon PROPERTIES CXX_EXTENSIONS OFF)
@@ -18,13 +32,24 @@ target_compile_features(black_mesh_obj_import PUBLIC cxx_std_23)
 target_include_directories(black_mesh_obj_import PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_mesh_obj_import PROPERTIES CXX_EXTENSIONS OFF)
 
+add_library(black_png_image STATIC engine/png_image.cpp)
+target_compile_features(black_png_image PUBLIC cxx_std_23)
+target_include_directories(black_png_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+set_target_properties(black_png_image PROPERTIES CXX_EXTENSIONS OFF)
+
+add_library(black_gltf_import STATIC engine/gltf_import.cpp)
+target_compile_features(black_gltf_import PUBLIC cxx_std_23)
+target_include_directories(black_gltf_import PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+target_link_libraries(black_gltf_import PUBLIC black_png_image)
+set_target_properties(black_gltf_import PROPERTIES CXX_EXTENSIONS OFF)
+
 add_library(black_math STATIC engine/black_math.cpp engine/camera.cpp engine/scene.cpp engine/bsx_asset.cpp)
 target_compile_features(black_math PUBLIC cxx_std_23)
 target_include_directories(black_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_math PROPERTIES CXX_EXTENSIONS OFF)
-# scene.cpp validates meshes via black_geometry_validation; the dependency
-# belongs to the library, not to its consumers.
-target_link_libraries(black_math PUBLIC black_geometry_validation)
+# scene.cpp validates meshes and now owns Horizon scene-lighting state.
+# Both dependencies are part of black_math's public Scene surface.
+target_link_libraries(black_math PUBLIC black_geometry_validation black_horizon)
 
 add_library(black_mesh_clusters STATIC engine/black_mesh_clusters.cpp)
 target_compile_features(black_mesh_clusters PUBLIC cxx_std_23)
@@ -223,9 +248,39 @@ if(BUILD_TESTING)
         black_mesh_page_residency)
     add_test(NAME mesh_obj_import COMMAND mesh_obj_import_tests)
 
+    add_executable(gltf_import_tests tests/gltf_import_tests.cpp)
+    target_link_libraries(gltf_import_tests PRIVATE black_gltf_import)
+    add_test(NAME gltf_import COMMAND gltf_import_tests)
+
+    add_executable(png_image_tests tests/png_image_tests.cpp)
+    target_link_libraries(png_image_tests PRIVATE black_png_image)
+    add_test(NAME png_image COMMAND png_image_tests)
+
     add_executable(black_horizon_tests tests/black_horizon_tests.cpp)
 target_link_libraries(black_horizon_tests PRIVATE black_horizon)
 add_test(NAME black_horizon COMMAND black_horizon_tests)
+
+    add_executable(black_horizon_atmosphere_tests
+        tests/black_horizon_atmosphere_tests.cpp)
+    target_link_libraries(black_horizon_atmosphere_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_atmosphere COMMAND black_horizon_atmosphere_tests)
+
+    add_executable(black_horizon_environment_asset_tests
+        tests/black_horizon_environment_asset_tests.cpp)
+    target_link_libraries(black_horizon_environment_asset_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_environment_asset COMMAND black_horizon_environment_asset_tests)
+
+    add_executable(material_asset_tests tests/material_asset_tests.cpp)
+    target_link_libraries(material_asset_tests PRIVATE black_math black_geometry_validation)
+    add_test(NAME material_asset COMMAND material_asset_tests)
+
+    add_executable(black_horizon_textured_pbr_tests tests/black_horizon_textured_pbr_tests.cpp)
+    target_link_libraries(black_horizon_textured_pbr_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_textured_pbr COMMAND black_horizon_textured_pbr_tests)
+
+    add_executable(black_horizon_rgbe_tests tests/black_horizon_rgbe_tests.cpp)
+    target_link_libraries(black_horizon_rgbe_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_rgbe COMMAND black_horizon_rgbe_tests)
 
     add_executable(black_horizon_normal_tests tests/black_horizon_normal_tests.cpp)
     target_link_libraries(black_horizon_normal_tests PRIVATE black_horizon black_math)
@@ -411,6 +466,19 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_scene_opengl COMMAND renderer_scene_tests)
         set_tests_properties(renderer_scene_opengl PROPERTIES ENVIRONMENT "BLACK_ENGINE_BACKEND=opengl")
 
+        add_executable(renderer_hdr_scene_verify tests/renderer_hdr_scene_tests.cpp)
+        target_include_directories(renderer_hdr_scene_verify PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_hdr_scene_verify PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_hdr_scene_verify PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_compile_options(renderer_hdr_scene_verify PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
+        target_link_libraries(renderer_hdr_scene_verify PRIVATE black_renderer black_rhi black_gltf_import user32 gdi32)
+        add_test(NAME renderer_hdr_scene_d3d12 COMMAND renderer_hdr_scene_verify)
+        # Windows Vulkan device teardown/reinitialization is isolated across
+        # fresh processes: HDR graph/resize and material/PBR acceptance remain
+        # separately visible instead of sharing two Renderer lifetimes.
+        add_test(NAME renderer_hdr_scene_vulkan COMMAND renderer_hdr_scene_verify vulkan-hdr)
+        add_test(NAME renderer_hdr_material_vulkan COMMAND renderer_hdr_scene_verify vulkan-material)
+
         add_executable(renderer_gpu_culling_tests tests/renderer_gpu_culling_tests.cpp)
         target_include_directories(renderer_gpu_culling_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_compile_features(renderer_gpu_culling_tests PRIVATE cxx_std_23)
@@ -452,7 +520,18 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
 
     add_executable(rhi_d3d12_tests tests/rhi_d3d12_tests.cpp)
     target_link_libraries(rhi_d3d12_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)
-    add_test(NAME rhi_d3d12 COMMAND rhi_d3d12_tests)
+    # CTest's direct Windows process wrapper intermittently reports a late
+    # access violation after this D3D12 suite has completed all GPU assertions,
+    # while the same executable exits 0 directly on both dGPU and iGPU.
+    # Keep CTest attached to a CMake script and let that script launch/wait for
+    # the GPU binary, preserving the child's real exit code while avoiding the
+    # CTest/D3D12 teardown path.
+    set(BLACK_ENGINE_D3D12_CTEST_WRAPPER
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_d3d12_ctest.cmake")
+    add_test(NAME rhi_d3d12
+        COMMAND ${CMAKE_COMMAND}
+                "-DTEST_EXE=$<TARGET_FILE:rhi_d3d12_tests>"
+                -P "${BLACK_ENGINE_D3D12_CTEST_WRAPPER}")
 
     add_executable(rhi_vulkan_tests tests/rhi_vulkan_tests.cpp)
     target_link_libraries(rhi_vulkan_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)
@@ -475,8 +554,11 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     add_test(NAME rhi_d3d11_igpu COMMAND rhi_d3d11_tests)
     set_tests_properties(rhi_d3d11_igpu PROPERTIES ENVIRONMENT "BLACK_ENGINE_GPU=igpu")
 
-    add_test(NAME rhi_d3d12_igpu COMMAND rhi_d3d12_tests)
-    set_tests_properties(rhi_d3d12_igpu PROPERTIES ENVIRONMENT "BLACK_ENGINE_GPU=igpu")
+    add_test(NAME rhi_d3d12_igpu
+        COMMAND ${CMAKE_COMMAND}
+                "-DTEST_EXE=$<TARGET_FILE:rhi_d3d12_tests>"
+                -DTEST_GPU=igpu
+                -P "${BLACK_ENGINE_D3D12_CTEST_WRAPPER}")
     # DISABLED with evidence: the Intel UHD (RaptorLake-S) Vulkan driver
     # segfaults at first acquire/render on this host (device creation, swap
     # chain and pipeline all succeed; the crash is driver-internal, exit 139,

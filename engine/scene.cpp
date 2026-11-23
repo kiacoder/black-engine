@@ -139,6 +139,37 @@ bool Scene::SetBlackMeshLodEnabled(EntityHandle h, bool enabled) {
 bool Scene::IsBlackMeshLodEnabled(EntityHandle h) const noexcept {
     return IsAlive(h) && blackMeshLodEnabled_[h.index] != 0u;
 }
+bool Scene::SetLightingV1(
+    const horizon::SceneLightingV1& lighting) noexcept {
+    if (!horizon::Validate(lighting)) return false;
+    if (lighting_ == lighting) return true;
+    lighting_ = lighting;
+    ++revision_;
+    ++lightingRevision_;
+    return true;
+}
+
+bool Scene::SetSunAnglesV1(float azimuthRadians,
+                           float elevationRadians) noexcept {
+    auto next=lighting_;
+    horizon::Float3 direction{};
+    if (!horizon::SunDirectionToLightFromAnglesV1(
+            azimuthRadians,elevationRadians,direction))
+        return false;
+    next.sun.directional.directionToLight=direction;
+    return SetLightingV1(next);
+}
+
+bool Scene::SetAtmosphereV1(
+    const horizon::SceneAtmosphereV1& atmosphere) noexcept {
+    if (!horizon::Validate(atmosphere)) return false;
+    if (atmosphere_==atmosphere) return true;
+    atmosphere_=atmosphere;
+    ++revision_;
+    ++atmosphereRevision_;
+    return true;
+}
+
 bool Scene::Remove(EntityHandle h) {
     if (h.index >= generations_.size()) return false;
     if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;

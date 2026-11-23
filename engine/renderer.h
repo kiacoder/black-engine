@@ -62,6 +62,12 @@ struct RendererDiagnostics {
     std::uint32_t gpuTimestampCount = 0;
     bool gpuTimingAvailable = false;
     bool frameGraphEnabled = false;
+    bool hdrSceneGraphEnabled = false; // opt-in floating-point scene + tone-map pass
+    bool atmosphereEnabled = false;
+    std::uint32_t atmosphereTransmittanceBuilds = 0;
+    std::uint32_t atmosphereMultipleScatteringBuilds = 0;
+    std::uint32_t atmosphereSkyViewBuilds = 0;
+    float atmosphereCameraAltitudeMeters = 0.0f;
     bool gpuCullingEnabled = false;
     bool gpuCullingOracleValidated = false;
     std::uint32_t gpuCullingFanout = 0;

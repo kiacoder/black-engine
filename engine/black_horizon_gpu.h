@@ -49,4 +49,21 @@ inline bool PackDirectionalLightingV1(
     return true;
 }
 
+// H3.4: Scene-light pack extends the accepted H1.0G block without changing
+// its size. parameters.y was reserved and now carries physical Sun angular
+// diameter in radians; all existing PBR consumers ignore it.
+inline bool PackSceneLightingV1(
+    const SceneLightingV1& lighting,
+    GpuDirectionalLightingV1& output) noexcept {
+    if (!Validate(lighting)) return false;
+    GpuDirectionalLightingV1 packed{};
+    if (!PackDirectionalLightingV1(
+            lighting.sun.directional,lighting.environment,
+            lighting.sun.enabled,packed))
+        return false;
+    packed.parameters[1]=lighting.sun.angularDiameterRadians;
+    output=packed;
+    return true;
+}
+
 } // namespace black::horizon

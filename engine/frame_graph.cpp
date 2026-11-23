@@ -41,12 +41,13 @@ bool SupportsUsage(const rhi::TextureDesc& desc, FrameGraphUsage usage) noexcept
 
 bool Compatible(const rhi::TextureDesc& a, const rhi::TextureDesc& b) noexcept {
     return a.width == b.width && a.height == b.height && a.format == b.format &&
-           a.usage == b.usage && a.residency == b.residency;
+           a.usage == b.usage && a.residency == b.residency &&
+           a.dimension == b.dimension && a.mipLevels == b.mipLevels;
 }
 
 bool ValidDesc(const FrameGraphResourceDesc& desc) noexcept {
     const bool validInitialUsage = Reads(desc.initialUsage) || Writes(desc.initialUsage);
-    return desc.texture.width != 0 && desc.texture.height != 0 &&
+    return rhi::ValidateTextureShapeV1(desc.texture) &&
            desc.texture.format != rhi::TextureFormat::Unknown && desc.texture.usage != 0 &&
            (!desc.imported || (desc.hasInitialUsage && validInitialUsage &&
                                   SupportsUsage(desc.texture, desc.initialUsage)));

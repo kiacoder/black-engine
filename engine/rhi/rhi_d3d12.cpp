@@ -127,6 +127,9 @@ struct TextureEntry {
     // H0.1C: texture views are emitted into immutable per-draw GPU
     // descriptor snapshots. No persistent per-texture descriptor heap.
     bool sampled = false;
+    bool copyDestination = false;
+    bool cube = false;
+    std::uint32_t mipLevels = 1;
     TextureState state = TextureState::Undefined;
     TextureHeapHandle heap{};
 };
@@ -147,10 +150,21 @@ struct PipelineEntry {
     ComPtr<ID3D12PipelineState> pipelineState;
     bool directionalLightingV1 = false;
     bool normalStreamV1 = false;
+    bool texcoordStreamV1 = false;
+    bool tangentStreamV1 = false;
     bool normalMatrixV1 = false;
+    bool tangentFrameV1 = false;
     bool materialV1 = false;
+    std::uint32_t lightingRootIndex = UINT32_MAX;
+    std::uint32_t normalMatrixRootIndex = UINT32_MAX;
+    std::uint32_t materialRootIndex = UINT32_MAX;
     std::uint32_t sampledTextureRootIndex = UINT32_MAX;
     std::uint32_t sampledTextureBinding = UINT32_MAX;
+    bool sampledCube = false;
+    bool textureLightLayoutV1 = false;
+    std::uint32_t resourceRootStart = UINT32_MAX;
+    std::uint32_t resourceBindingCount = 0;
+    std::array<GraphicsResourceBindingV1, 16> resourceBindings{};
 };
 struct ComputePipelineEntry {
     ComPtr<ID3D12RootSignature> rootSignature;
@@ -827,26 +841,45 @@ public:
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (!desc.width || !desc.height || desc.residency != MemoryResidency::DeviceLocal)
-            return FailHandle("CreateTexture: invalid extent or residency");
+        if (!ValidateTextureShapeV1(desc) ||
+            desc.residency != MemoryResidency::DeviceLocal)
+            return FailHandle("CreateTexture: invalid dimension, mips, extent or residency");
         const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
         const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
         if (depth == color) return FailHandle("CreateTexture: exactly one of DepthStencil or RenderTarget is required");
         if (depth && desc.format != TextureFormat::Depth32_Float)
             return FailHandle("CreateTexture: only D32_FLOAT depth is supported");
-        if (color && desc.format != TextureFormat::RGBA8_Unorm)
-            return FailHandle("CreateTexture: only RGBA8 render targets are supported");
+        if (color && desc.format != TextureFormat::RGBA8_Unorm &&
+            desc.format != TextureFormat::RGBA8_SRGB &&
+            desc.format != TextureFormat::RGBA16_Float)
+            return FailHandle("CreateTexture: only RGBA8/RGBA16_Float render targets are supported");
+        if (desc.format == TextureFormat::RGBA16_Float) {
+            D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
+            support.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+            const HRESULT check = device_->CheckFeatureSupport(
+                D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support));
+            const UINT required = D3D12_FORMAT_SUPPORT1_TEXTURE2D |
+                D3D12_FORMAT_SUPPORT1_RENDER_TARGET |
+                (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)
+                    ? D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE : 0u);
+            if (FAILED(check) || (support.Support1 & required) != required)
+                return FailHandle("CreateTexture: RGBA16_Float render/sample format unsupported");
+        }
         const bool sampled = (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) != 0;
         if (sampled && depth)
-            return FailHandle("CreateTexture: H0.1 sampled depth textures are not implemented");
+            return FailHandle("CreateTexture: sampled depth textures are not implemented");
+        if (desc.dimension == TextureDimensionV1::Cube &&
+            (!sampled || !color))
+            return FailHandle("CreateTexture: H0.2B cube requires render target and sampled usage");
 
         D3D12_RESOURCE_DESC resourceDesc{};
         resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         resourceDesc.Width = desc.width;
         resourceDesc.Height = desc.height;
-        resourceDesc.DepthOrArraySize = 1;
-        resourceDesc.MipLevels = 1;
-        resourceDesc.Format = color ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_D32_FLOAT;
+        resourceDesc.DepthOrArraySize =
+            desc.dimension == TextureDimensionV1::Cube ? 6 : 1;
+        resourceDesc.MipLevels = desc.mipLevels;
+        resourceDesc.Format = color ? ToDxgiFormat(desc.format) : DXGI_FORMAT_D32_FLOAT;
         resourceDesc.SampleDesc.Count = 1;
         resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         resourceDesc.Flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -861,30 +894,53 @@ public:
         entry.format = resourceDesc.Format;
         entry.depthStencil = depth;
         entry.sampled = sampled;
+        entry.copyDestination =
+            (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopyDestination)) != 0u;
+        entry.cube = desc.dimension == TextureDimensionV1::Cube;
+        entry.mipLevels = desc.mipLevels;
         entry.state = TextureState::Undefined;
         const D3D12_RESOURCE_STATES initialState = D3D12_RESOURCE_STATE_COMMON;
         HRESULT hr = device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &resourceDesc,
                                                       initialState, &clearValue, IID_PPV_ARGS(&entry.resource));
         if (FAILED(hr)) return FailHandle("Create render/depth texture", hr);
         if (depth) {
-            if (!dsvHeap_) {
-                D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-                heapDesc.NumDescriptors = 1;
-                heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-                hr = device_->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&dsvHeap_));
-                if (FAILED(hr)) return FailHandle("Create DSV heap", hr);
-            }
+            // Every depth image owns its DSV. A global one-descriptor heap
+            // would silently redirect earlier passes when a second depth
+            // image was created (e.g. separate HDR and swapchain targets).
+            D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
+            heapDesc.NumDescriptors = 1;
+            heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+            hr = device_->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&entry.dsvHeap));
+            if (FAILED(hr)) return FailHandle("Create texture-owned DSV heap", hr);
             device_->CreateDepthStencilView(entry.resource.Get(), nullptr,
-                                            dsvHeap_->GetCPUDescriptorHandleForHeapStart());
+                                            entry.dsvHeap->GetCPUDescriptorHandleForHeapStart());
             entry.state = TextureState::Undefined;
         } else {
             D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-            heapDesc.NumDescriptors = 1;
+            heapDesc.NumDescriptors = entry.cube ? 6u * desc.mipLevels : 1u;
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
             hr = device_->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&entry.rtvHeap));
             if (FAILED(hr)) return FailHandle("Create offscreen RTV heap", hr);
-            device_->CreateRenderTargetView(entry.resource.Get(), nullptr,
-                                            entry.rtvHeap->GetCPUDescriptorHandleForHeapStart());
+            const auto start = entry.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+            if (entry.cube) {
+                const UINT stride = device_->GetDescriptorHandleIncrementSize(
+                    D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+                for (UINT face = 0; face < 6; ++face) {
+                    for (UINT mip = 0; mip < desc.mipLevels; ++mip) {
+                        D3D12_RENDER_TARGET_VIEW_DESC viewDesc{};
+                        viewDesc.Format = resourceDesc.Format;
+                        viewDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
+                        viewDesc.Texture2DArray.MipSlice = mip;
+                        viewDesc.Texture2DArray.FirstArraySlice = face;
+                        viewDesc.Texture2DArray.ArraySize = 1;
+                        auto cpu = start;
+                        cpu.ptr += (face * desc.mipLevels + mip) * stride;
+                        device_->CreateRenderTargetView(entry.resource.Get(), &viewDesc, cpu);
+                    }
+                }
+            } else {
+                device_->CreateRenderTargetView(entry.resource.Get(), nullptr, start);
+            }
         }
         return textures_.Add(std::move(entry));
     }
@@ -912,6 +968,8 @@ public:
     TextureHandle CreatePlacedTexture(const TextureDesc& desc, TextureHeapHandle heapHandle,
                                       std::uint64_t offsetBytes) override {
         if (!initialized_) return FailHandle("CreatePlacedTexture: device not initialized");
+        if (desc.dimension != TextureDimensionV1::Texture2D || desc.mipLevels != 1)
+            return FailHandle("CreatePlacedTexture: cube/mip aliasing not implemented");
         TextureHeapEntry* heap = textureHeaps_.Get(heapHandle);
         if (!heap) return FailHandle("CreatePlacedTexture: invalid heap");
         TextureMemoryRequirements requirements{};
@@ -924,16 +982,17 @@ public:
         const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
         const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
         if (depth == color || (depth && desc.format != TextureFormat::Depth32_Float) ||
-            (color && desc.format != TextureFormat::RGBA8_Unorm) ||
-            (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)))
-            return FailHandle("CreatePlacedTexture: sampled placed images require the next H0 descriptor step");
+            (color && desc.format != TextureFormat::RGBA8_Unorm &&
+             desc.format != TextureFormat::RGBA16_Float) ||
+            (depth && (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled))))
+            return FailHandle("CreatePlacedTexture: only color 2D RGBA8/RGBA16F or D32 are supported");
         D3D12_RESOURCE_DESC resourceDesc{};
         resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         resourceDesc.Width = desc.width;
         resourceDesc.Height = desc.height;
         resourceDesc.DepthOrArraySize = 1;
         resourceDesc.MipLevels = 1;
-        resourceDesc.Format = depth ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+        resourceDesc.Format = depth ? DXGI_FORMAT_D32_FLOAT : ToDxgiFormat(desc.format);
         resourceDesc.SampleDesc.Count = 1;
         resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         resourceDesc.Flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -946,6 +1005,7 @@ public:
         TextureEntry entry;
         entry.format = resourceDesc.Format;
         entry.depthStencil = depth;
+        entry.sampled = (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) != 0u;
         entry.state = TextureState::Undefined;
         entry.heap = heapHandle;
         const HRESULT hr = device_->CreatePlacedResource(heap->heap.Get(), offsetBytes, &resourceDesc,
@@ -989,19 +1049,21 @@ public:
     }
 
     bool GetTextureMemoryRequirements(const TextureDesc& desc, TextureMemoryRequirements& out) override {
-        if (!initialized_ || !desc.width || !desc.height) return FailText("GetTextureMemoryRequirements: invalid device or extent");
+        if (!initialized_ || !ValidateTextureShapeV1(desc)) return FailText("GetTextureMemoryRequirements: invalid shape/dimension");
         const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
         const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
         if (depth == color || (depth && desc.format != TextureFormat::Depth32_Float) ||
-            (color && desc.format != TextureFormat::RGBA8_Unorm))
+            (color && desc.format != TextureFormat::RGBA8_Unorm &&
+             desc.format != TextureFormat::RGBA16_Float))
             return FailText("GetTextureMemoryRequirements: unsupported texture description");
         D3D12_RESOURCE_DESC resourceDesc{};
         resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         resourceDesc.Width = desc.width;
         resourceDesc.Height = desc.height;
-        resourceDesc.DepthOrArraySize = 1;
-        resourceDesc.MipLevels = 1;
-        resourceDesc.Format = depth ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+        resourceDesc.DepthOrArraySize =
+            desc.dimension == TextureDimensionV1::Cube ? 6 : 1;
+        resourceDesc.MipLevels = desc.mipLevels;
+        resourceDesc.Format = depth ? DXGI_FORMAT_D32_FLOAT : ToDxgiFormat(desc.format);
         resourceDesc.SampleDesc.Count = 1;
         resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         resourceDesc.Flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -1061,15 +1123,51 @@ public:
             return FailText("BeginTextureRenderPass: invalid command list or nested pass");
         TextureEntry* colorEntry = textures_.Get(color);
         const TextureEntry* depthEntry = textures_.Get(depth);
-        if (!colorEntry || colorEntry->depthStencil || colorEntry->state != TextureState::ColorAttachment ||
+        if (!colorEntry || colorEntry->cube ||
+            colorEntry->depthStencil || colorEntry->state != TextureState::ColorAttachment ||
             !depthEntry || !depthEntry->depthStencil)
-            return FailText("BeginTextureRenderPass: invalid color/depth target state");
+            return FailText("BeginTextureRenderPass: requires a 2D color/depth target");
         const D3D12_CPU_DESCRIPTOR_HANDLE rtv = colorEntry->rtvHeap->GetCPUDescriptorHandleForHeapStart();
-        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHeap_->GetCPUDescriptorHandleForHeapStart();
+        if (!depthEntry->dsvHeap)
+            return FailText("BeginRenderPass: depth texture has no DSV");
+        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = depthEntry->dsvHeap->GetCPUDescriptorHandleForHeapStart();
         commandList_->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
         commandList_->ClearRenderTargetView(rtv, clearColor, 0, nullptr);
         commandList_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
         activeOffscreenTexture_ = color;
+        offscreenPassActive_ = true;
+        renderPassActive_ = true;
+        return true;
+    }
+
+    bool BeginTextureCubeFacePass(CommandListHandle handle, TextureHandle cube,
+                                  TextureHandle depth, std::uint32_t face,
+                                  std::uint32_t mip, const float clearColor[4]) override {
+        if (!ValidCommandList(handle) || offscreenPassActive_ || !clearColor)
+            return FailText("BeginTextureCubeFacePass: invalid command/pass");
+        TextureEntry* color = textures_.Get(cube);
+        const TextureEntry* z = textures_.Get(depth);
+        if (!color || !color->cube || !color->rtvHeap ||
+            color->state != TextureState::ColorAttachment ||
+            !z || !z->depthStencil || !z->dsvHeap ||
+            face >= 6 || mip >= color->mipLevels)
+            return FailText("BeginTextureCubeFacePass: face/mip/state/target invalid");
+        const auto resource = color->resource->GetDesc();
+        const auto zDesc = z->resource->GetDesc();
+        const UINT width = static_cast<UINT>(std::max<UINT64>(1, resource.Width >> mip));
+        const UINT height = std::max<UINT>(1, resource.Height >> mip);
+        if (zDesc.Width != width || zDesc.Height != height ||
+            z->state != TextureState::DepthAttachment)
+            return FailText("BeginTextureCubeFacePass: depth must match mip extent/state");
+        const UINT stride = device_->GetDescriptorHandleIncrementSize(
+            D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        auto rtv = color->rtvHeap->GetCPUDescriptorHandleForHeapStart();
+        rtv.ptr += (face * color->mipLevels + mip) * stride;
+        const auto dsv = z->dsvHeap->GetCPUDescriptorHandleForHeapStart();
+        commandList_->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+        commandList_->ClearRenderTargetView(rtv, clearColor, 0, nullptr);
+        commandList_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+        activeOffscreenTexture_ = cube;
         offscreenPassActive_ = true;
         renderPassActive_ = true;
         return true;
@@ -1114,13 +1212,17 @@ public:
             dst->state != BufferState::CopyDestination)
             return FailText("CopyTextureToBuffer: source/destination state or usage mismatch");
         const D3D12_RESOURCE_DESC srcDesc = src->resource->GetDesc();
-        if (srcDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+        if (src->cube || srcDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
             srcDesc.DepthOrArraySize != 1 || srcDesc.MipLevels != 1 ||
             (srcDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM &&
+             srcDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB &&
+             srcDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT &&
              srcDesc.Format != DXGI_FORMAT_D32_FLOAT))
-            return FailText("CopyTextureToBuffer: only single-mip RGBA8/D32 textures are supported");
+            return FailText("CopyTextureToBuffer: only single-mip RGBA8/RGBA16_Float/D32 supported");
+        const std::uint64_t texelBytes =
+            srcDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8u : 4u;
         const std::uint64_t tightRowBytes =
-            static_cast<std::uint64_t>(srcDesc.Width) * 4u;
+            static_cast<std::uint64_t>(srcDesc.Width) * texelBytes;
         if (rowPitchBytes < tightRowBytes || (rowPitchBytes & 255u) != 0u ||
             (destinationOffset & 511u) != 0u)
             return FailText("CopyTextureToBuffer: row pitch/offset alignment mismatch");
@@ -1149,6 +1251,102 @@ public:
         if (std::find(pendingBufferWrites_.begin(), pendingBufferWrites_.end(),
                       destination) == pendingBufferWrites_.end())
             pendingBufferWrites_.push_back(destination);
+        return true;
+    }
+
+    bool CopyBufferToTexture2DV1(CommandListHandle handle,
+                                 BufferHandle upload, std::uint64_t bufferOffset,
+                                 std::uint32_t rowPitchBytes,
+                                 TextureHandle texture) override {
+        return CopyBufferToTexture2DMipV1(
+            handle,upload,bufferOffset,rowPitchBytes,texture,0u);
+    }
+
+    bool CopyBufferToTexture2DMipV1(CommandListHandle handle,
+                                    BufferHandle upload, std::uint64_t bufferOffset,
+                                    std::uint32_t rowPitchBytes,
+                                    TextureHandle texture, std::uint32_t mip) override {
+        if (!ValidCommandList(handle) || renderPassActive_ || offscreenPassActive_)
+            return FailText("CopyBufferToTexture2DMipV1: active graphics pass or invalid command");
+        const BufferEntry* src = buffers_.Get(upload);
+        const TextureEntry* dst = textures_.Get(texture);
+        if (!src || !src->resource || src->residency != MemoryResidency::HostVisible ||
+            !(src->usage & static_cast<std::uint16_t>(BufferUsage::CopySource)))
+            return FailText("CopyBufferToTexture2DMipV1: requires HostVisible CopySource buffer");
+        if (!dst || !dst->resource || dst->cube || !dst->copyDestination ||
+            dst->state != TextureState::CopyDestination || mip >= dst->mipLevels ||
+            (dst->format != DXGI_FORMAT_R8G8B8A8_UNORM &&
+             dst->format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB))
+            return FailText("CopyBufferToTexture2DMipV1: RGBA8 Texture2D CopyDestination/mip invalid");
+        const D3D12_RESOURCE_DESC desc = dst->resource->GetDesc();
+        const UINT width = static_cast<UINT>((std::max)(UINT64{1}, desc.Width >> mip));
+        const UINT height = (std::max)(UINT{1}, desc.Height >> mip);
+        const std::uint64_t tightBytes = static_cast<std::uint64_t>(width) * 4u;
+        if ((bufferOffset & 511u) || (rowPitchBytes & 255u) ||
+            !rowPitchBytes || rowPitchBytes < tightBytes)
+            return FailText("CopyBufferToTexture2DMipV1: invalid 512-byte offset / 256-byte row pitch");
+        const std::uint64_t totalBytes = static_cast<std::uint64_t>(rowPitchBytes) * height;
+        if (bufferOffset > src->sizeBytes || totalBytes > src->sizeBytes - bufferOffset)
+            return FailText("CopyBufferToTexture2DMipV1: source buffer range too small");
+        D3D12_TEXTURE_COPY_LOCATION sourceLocation{
+            src->resource.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+        sourceLocation.PlacedFootprint.Offset = bufferOffset;
+        sourceLocation.PlacedFootprint.Footprint.Format = dst->format;
+        sourceLocation.PlacedFootprint.Footprint.Width = width;
+        sourceLocation.PlacedFootprint.Footprint.Height = height;
+        sourceLocation.PlacedFootprint.Footprint.Depth = 1;
+        sourceLocation.PlacedFootprint.Footprint.RowPitch = rowPitchBytes;
+        D3D12_TEXTURE_COPY_LOCATION destinationLocation{
+            dst->resource.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
+        destinationLocation.SubresourceIndex = mip;
+        commandList_->CopyTextureRegion(
+            &destinationLocation, 0, 0, 0, &sourceLocation, nullptr);
+        return true;
+    }
+
+    bool CopyBufferToCubeFaceMipV1(CommandListHandle handle,
+                                    BufferHandle upload, std::uint64_t bufferOffset,
+                                    std::uint32_t rowPitchBytes, TextureHandle cube,
+                                    std::uint32_t face, std::uint32_t mip) override {
+        if (!ValidCommandList(handle) || renderPassActive_ || offscreenPassActive_)
+            return FailText("CopyBufferToCubeFaceMipV1: active graphics pass or invalid command");
+        const BufferEntry* src = buffers_.Get(upload);
+        const TextureEntry* dst = textures_.Get(cube);
+        if (!src || !src->resource || src->residency != MemoryResidency::HostVisible ||
+            !(src->usage & static_cast<std::uint16_t>(BufferUsage::CopySource)))
+            return FailText("CopyBufferToCubeFaceMipV1: requires HostVisible CopySource buffer");
+        if (!dst || !dst->resource || !dst->cube || !dst->copyDestination ||
+            dst->state != TextureState::CopyDestination ||
+            !(dst->resource->GetDesc().Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) ||
+            face >= 6 || mip >= dst->mipLevels ||
+            dst->format != DXGI_FORMAT_R16G16B16A16_FLOAT)
+            return FailText("CopyBufferToCubeFaceMipV1: Cube CopyDestination/face/mip/format invalid");
+        const D3D12_RESOURCE_DESC desc = dst->resource->GetDesc();
+        const UINT width = static_cast<UINT>((std::max)(UINT64{1}, desc.Width >> mip));
+        const UINT height = (std::max)(UINT{1}, desc.Height >> mip);
+        const std::uint64_t tightBytes = static_cast<std::uint64_t>(width) * 8u;
+        if ((bufferOffset & 511u) || (rowPitchBytes & 255u) ||
+            rowPitchBytes < tightBytes || !rowPitchBytes)
+            return FailText("CopyBufferToCubeFaceMipV1: invalid 512-byte offset / 256-byte row pitch");
+        const std::uint64_t totalBytes = static_cast<std::uint64_t>(rowPitchBytes) * height;
+        if (bufferOffset > src->sizeBytes || totalBytes > src->sizeBytes - bufferOffset)
+            return FailText("CopyBufferToCubeFaceMipV1: source buffer range too small");
+        D3D12_TEXTURE_COPY_LOCATION sourceLocation{
+            src->resource.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+        sourceLocation.PlacedFootprint.Offset = bufferOffset;
+        sourceLocation.PlacedFootprint.Footprint.Format = dst->format;
+        sourceLocation.PlacedFootprint.Footprint.Width = width;
+        sourceLocation.PlacedFootprint.Footprint.Height = height;
+        sourceLocation.PlacedFootprint.Footprint.Depth = 1;
+        sourceLocation.PlacedFootprint.Footprint.RowPitch = rowPitchBytes;
+        D3D12_TEXTURE_COPY_LOCATION destinationLocation{
+            dst->resource.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
+        // D3D12 subresource = mip + arraySlice * mipCount (single plane).
+        destinationLocation.SubresourceIndex = mip + face * dst->mipLevels;
+        // D3D12 upload-heap buffers remain GENERIC_READ throughout their
+        // lifetime: do not issue a forbidden COPY_SOURCE state transition.
+        commandList_->CopyTextureRegion(
+            &destinationLocation, 0, 0, 0, &sourceLocation, nullptr);
         return true;
     }
 
@@ -1181,21 +1379,56 @@ public:
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
         if (!vertex || !pixel || vertex->stage != ShaderStage::Vertex || pixel->stage != ShaderStage::Pixel)
             return FailHandle("CreatePipeline: invalid vertex/pixel shader handles or stages");
+        if ((desc.cullModeV1 != GraphicsCullModeV1::None &&
+             desc.cullModeV1 != GraphicsCullModeV1::Back) ||
+            (desc.frontFaceV1 != GraphicsFrontFaceV1::Clockwise &&
+             desc.frontFaceV1 != GraphicsFrontFaceV1::CounterClockwise) ||
+            (desc.blendModeV1 != GraphicsBlendModeV1::Opaque &&
+             desc.blendModeV1 != GraphicsBlendModeV1::Alpha))
+            return FailHandle("CreatePipeline: invalid graphics raster/blend mode");
         if (desc.sampledColorTextureV1 && desc.graphicsResourceLayoutV1)
             return FailHandle("CreatePipeline: legacy and versioned sampled layouts cannot be combined");
         bool sampledTextureEnabled = desc.sampledColorTextureV1;
         std::uint32_t sampledTextureBinding = 0;
+        GraphicsTextureAddressV1 sampledAddressU = GraphicsTextureAddressV1::Clamp;
+        GraphicsTextureAddressV1 sampledAddressV = GraphicsTextureAddressV1::Clamp;
+        bool sampledCubeEnabled = false;
+        bool textureLightLayoutEnabled = false;
+        std::uint32_t textureLightBindingCount = 0;
+        std::array<GraphicsResourceBindingV1, 16> textureLightBindings{};
         if (const auto* layout = desc.graphicsResourceLayoutV1) {
             if (!ValidateGraphicsResourceLayoutV1(*layout))
                 return FailHandle("CreatePipeline: invalid graphics resource layout V1");
-            // H0.1C.2's first live consumer supports one fragment Texture2D.
-            // Other declared V1 resource kinds are reserved, not yet implemented.
-            if (layout->bindingCount != 1 ||
-                layout->bindings[0].kind != GraphicsResourceKindV1::SampledTexture2D ||
-                layout->bindings[0].stage != GraphicsResourceStageV1::Fragment)
+            if (layout->bindingCount == 1 &&
+                layout->bindings[0].kind == GraphicsResourceKindV1::SampledTexture2D &&
+                layout->bindings[0].stage == GraphicsResourceStageV1::Fragment) {
+                sampledTextureEnabled = true;
+                sampledTextureBinding = layout->bindings[0].binding;
+                sampledAddressU = layout->bindings[0].addressU;
+                sampledAddressV = layout->bindings[0].addressV;
+            } else if (layout->bindingCount == 1 &&
+                layout->bindings[0].kind == GraphicsResourceKindV1::SampledTextureCube &&
+                layout->bindings[0].stage == GraphicsResourceStageV1::Fragment) {
+                sampledTextureEnabled = true;
+                sampledCubeEnabled = true;
+                sampledTextureBinding = layout->bindings[0].binding;
+            } else if (IsGraphicsUniformOnlyLayoutV1(*layout) ||
+                       IsGraphicsTextureUniformLayoutV1(*layout) ||
+                       IsGraphicsAtmosphereSkyViewLayoutV1(*layout) ||
+                       IsGraphicsAtmosphereBackgroundLayoutV1(*layout) ||
+                       IsGraphicsTextureLightLayoutV1(*layout) ||
+                       IsGraphicsEnvironmentMaterialLayoutV1(*layout) ||
+                       IsGraphicsPbrMaterialLayoutV1(*layout) ||
+                       IsGraphicsNormalMappedPbrLayoutV1(*layout) ||
+                       IsGraphicsEmissiveNormalMappedPbrLayoutV1(*layout) ||
+                       IsGraphicsSceneLitPbrLayoutV1(*layout)) {
+                textureLightLayoutEnabled = true;
+                textureLightBindingCount = layout->bindingCount;
+                std::copy_n(layout->bindings, layout->bindingCount,
+                            textureLightBindings.begin());
+            } else {
                 return FailHandle("CreatePipeline: graphics resource layout kind/count unsupported");
-            sampledTextureEnabled = true;
-            sampledTextureBinding = layout->bindings[0].binding;
+            }
         }
 
         D3D12_ROOT_PARAMETER rootParameter{};
@@ -1214,10 +1447,8 @@ public:
         normalParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         normalParameter.Constants.ShaderRegister = 2;
         normalParameter.Constants.RegisterSpace = 0;
-        normalParameter.Constants.Num32BitValues = 12;
+        normalParameter.Constants.Num32BitValues = desc.tangentFrameV1 ? 24u : 12u;
         normalParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-        if (desc.normalMatrixV1 && !desc.directionalLightingV1)
-            return FailHandle("CreatePipeline: normal matrix needs lighting slot");
         D3D12_ROOT_PARAMETER materialParameter{};
         materialParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         materialParameter.Constants.ShaderRegister = 3;
@@ -1226,6 +1457,10 @@ public:
         materialParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         if (desc.materialV1 && (!desc.normalMatrixV1 || !desc.normalStreamV1))
             return FailHandle("CreatePipeline: material V1 requires lit normal stream and normal matrix");
+        if (desc.tangentFrameV1 && !desc.tangentStreamV1)
+            return FailHandle("CreatePipeline: tangent frame requires tangent stream");
+        if (desc.tangentFrameV1 && (desc.normalMatrixV1 || desc.materialV1))
+            return FailHandle("CreatePipeline: tangent frame replaces normalMatrixV1/materialV1");
         D3D12_DESCRIPTOR_RANGE colorRange{};
         colorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
         colorRange.NumDescriptors = 1;
@@ -1237,16 +1472,78 @@ public:
         colorParameter.DescriptorTable.NumDescriptorRanges = 1;
         colorParameter.DescriptorTable.pDescriptorRanges = &colorRange;
         colorParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        const UINT previousRootCount = desc.materialV1 ? 4u :
-            (desc.normalMatrixV1 ? 3u : (desc.directionalLightingV1 ? 2u : 1u));
-        D3D12_ROOT_PARAMETER rootParameters[] = {
-            rootParameter, lightingParameter, normalParameter, materialParameter, colorParameter};
-        // Install the texture descriptor in the next *active* root slot.
-        if (sampledTextureEnabled) rootParameters[previousRootCount] = colorParameter;
+        std::array<D3D12_ROOT_PARAMETER, 10> rootParameters{};
+        UINT rootCount = 0;
+        rootParameters[rootCount++] = rootParameter; // b0 WVP is always present.
+        const UINT lightingRootIndex = desc.directionalLightingV1
+            ? rootCount : UINT32_MAX;
+        if (desc.directionalLightingV1)
+            rootParameters[rootCount++] = lightingParameter;
+        const bool hasNormalTransform =
+            desc.normalMatrixV1 || desc.tangentFrameV1;
+        const UINT normalMatrixRootIndex = hasNormalTransform
+            ? rootCount : UINT32_MAX;
+        if (hasNormalTransform)
+            rootParameters[rootCount++] = normalParameter;
+        const UINT materialRootIndex = desc.materialV1
+            ? rootCount : UINT32_MAX;
+        if (desc.materialV1)
+            rootParameters[rootCount++] = materialParameter;
+
+        // Descriptor tables follow whichever legacy constant blocks are
+        // actually active. Their shader registers remain unchanged.
+        const UINT sampledTextureRootIndex = sampledTextureEnabled
+            ? rootCount : UINT32_MAX;
+        if (sampledTextureEnabled)
+            rootParameters[rootCount++] = colorParameter;
+
+        const UINT resourceRootStart = textureLightLayoutEnabled
+            ? rootCount : UINT32_MAX;
+        std::array<D3D12_DESCRIPTOR_RANGE, 16> multiRanges{};
+        std::array<D3D12_STATIC_SAMPLER_DESC, 5> multiSamplers{};
+        std::uint32_t multiSamplerCount = 0;
+        if (textureLightLayoutEnabled) {
+            for (std::uint32_t i = 0; i < textureLightBindingCount; ++i) {
+                const auto& binding = textureLightBindings[i];
+                D3D12_DESCRIPTOR_RANGE& range = multiRanges[i];
+                range.RangeType = binding.kind == GraphicsResourceKindV1::UniformBuffer
+                    ? D3D12_DESCRIPTOR_RANGE_TYPE_CBV : D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+                range.NumDescriptors = 1;
+                range.BaseShaderRegister = binding.binding;
+                range.RegisterSpace = 0;
+                range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+                D3D12_ROOT_PARAMETER& root = rootParameters[rootCount++];
+                root.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+                root.DescriptorTable.NumDescriptorRanges = 1;
+                root.DescriptorTable.pDescriptorRanges = &range;
+                root.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+                if (binding.kind == GraphicsResourceKindV1::SampledTexture2D ||
+                    binding.kind == GraphicsResourceKindV1::SampledTextureCube) {
+                    auto& s = multiSamplers[multiSamplerCount++];
+                    s.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+                    s.AddressU = binding.addressU == GraphicsTextureAddressV1::Repeat
+                        ? D3D12_TEXTURE_ADDRESS_MODE_WRAP
+                        : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+                    s.AddressV = binding.addressV == GraphicsTextureAddressV1::Repeat
+                        ? D3D12_TEXTURE_ADDRESS_MODE_WRAP
+                        : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+                    s.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+                    s.MaxAnisotropy = 1;
+                    s.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+                    s.MaxLOD = D3D12_FLOAT32_MAX;
+                    s.ShaderRegister = binding.binding;
+                    s.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+                }
+            }
+        }
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        sampler.AddressU = sampledAddressU == GraphicsTextureAddressV1::Repeat
+            ? D3D12_TEXTURE_ADDRESS_MODE_WRAP
+            : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        sampler.AddressV = sampledAddressV == GraphicsTextureAddressV1::Repeat
+            ? D3D12_TEXTURE_ADDRESS_MODE_WRAP
+            : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         sampler.MipLODBias = 0.0f;
         sampler.MaxAnisotropy = 1;
@@ -1257,10 +1554,12 @@ public:
         sampler.RegisterSpace = 0;
         sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_ROOT_SIGNATURE_DESC rootDesc{};
-        rootDesc.NumParameters = previousRootCount + (sampledTextureEnabled ? 1u : 0u);
-        rootDesc.pParameters = rootParameters;
-        rootDesc.NumStaticSamplers = sampledTextureEnabled ? 1u : 0u;
-        rootDesc.pStaticSamplers = sampledTextureEnabled ? &sampler : nullptr;
+        rootDesc.NumParameters = rootCount;
+        rootDesc.pParameters = rootParameters.data();
+        rootDesc.NumStaticSamplers = textureLightLayoutEnabled ? multiSamplerCount :
+            (sampledTextureEnabled ? 1u : 0u);
+        rootDesc.pStaticSamplers = textureLightLayoutEnabled ? multiSamplers.data() :
+            (sampledTextureEnabled ? &sampler : nullptr);
         rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
         ComPtr<ID3DBlob> signature;
         ComPtr<ID3DBlob> errors;
@@ -1270,10 +1569,21 @@ public:
         PipelineEntry entry;
         entry.directionalLightingV1 = desc.directionalLightingV1;
         entry.normalStreamV1 = desc.normalStreamV1;
+        entry.texcoordStreamV1 = desc.texcoordStreamV1;
+        entry.tangentStreamV1 = desc.tangentStreamV1;
         entry.normalMatrixV1 = desc.normalMatrixV1;
+        entry.tangentFrameV1 = desc.tangentFrameV1;
         entry.materialV1 = desc.materialV1;
-        entry.sampledTextureRootIndex = sampledTextureEnabled ? previousRootCount : UINT32_MAX;
+        entry.lightingRootIndex = lightingRootIndex;
+        entry.normalMatrixRootIndex = normalMatrixRootIndex;
+        entry.materialRootIndex = materialRootIndex;
+        entry.sampledTextureRootIndex = sampledTextureRootIndex;
         entry.sampledTextureBinding = sampledTextureEnabled ? sampledTextureBinding : UINT32_MAX;
+        entry.sampledCube = sampledCubeEnabled;
+        entry.textureLightLayoutV1 = textureLightLayoutEnabled;
+        entry.resourceRootStart = resourceRootStart;
+        entry.resourceBindingCount = textureLightBindingCount;
+        entry.resourceBindings = textureLightBindings;
         hr = device_->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
                                           IID_PPV_ARGS(&entry.rootSignature));
         if (FAILED(hr)) return FailHandle("CreateRootSignature", hr);
@@ -1290,29 +1600,58 @@ public:
         std::copy(std::begin(inputLayout), std::end(inputLayout), std::begin(litInputLayout));
         litInputLayout[6] = {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 2, 0,
                              D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0};
+        D3D12_INPUT_ELEMENT_DESC texturedInputLayout[8]{};
+        std::copy(std::begin(litInputLayout),std::end(litInputLayout),
+                  std::begin(texturedInputLayout));
+        texturedInputLayout[7] = {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 3, 0,
+                                   D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0};
+        D3D12_INPUT_ELEMENT_DESC tangentInputLayout[9]{};
+        std::copy(std::begin(texturedInputLayout),std::end(texturedInputLayout),
+                  std::begin(tangentInputLayout));
+        tangentInputLayout[8] = {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 0,
+                                  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0};
+        if (desc.texcoordStreamV1 && !desc.normalStreamV1)
+            return FailHandle("CreatePipeline: texcoord stream requires normal stream");
+        if (desc.tangentStreamV1 &&
+            (!desc.normalStreamV1 || !desc.texcoordStreamV1))
+            return FailHandle("CreatePipeline: tangent stream requires normal and UV0 streams");
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pso{};
-        pso.InputLayout = desc.normalStreamV1
-            ? D3D12_INPUT_LAYOUT_DESC{litInputLayout, 7}
-            : D3D12_INPUT_LAYOUT_DESC{inputLayout, static_cast<UINT>(std::size(inputLayout))};
+        pso.InputLayout = desc.tangentStreamV1
+            ? D3D12_INPUT_LAYOUT_DESC{tangentInputLayout,9}
+            : (desc.texcoordStreamV1
+                ? D3D12_INPUT_LAYOUT_DESC{texturedInputLayout,8}
+                : (desc.normalStreamV1
+                    ? D3D12_INPUT_LAYOUT_DESC{litInputLayout,7}
+                    : D3D12_INPUT_LAYOUT_DESC{inputLayout,static_cast<UINT>(std::size(inputLayout))}));
         pso.pRootSignature = entry.rootSignature.Get();
         pso.VS = {vertex->blob->GetBufferPointer(), vertex->blob->GetBufferSize()};
         pso.PS = {pixel->blob->GetBufferPointer(), pixel->blob->GetBufferSize()};
         const bool wireframeDebug =
             ::GetEnvironmentVariableA(
                 "BLACK_ENGINE_WIREFRAME", nullptr, 0) != 0;
-        pso.RasterizerState = {wireframeDebug ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID, D3D12_CULL_MODE_NONE, FALSE, D3D12_DEFAULT_DEPTH_BIAS,
+        const D3D12_CULL_MODE cullMode =
+            desc.cullModeV1 == GraphicsCullModeV1::Back
+                ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE;
+        const BOOL frontCounterClockwise =
+            desc.frontFaceV1 == GraphicsFrontFaceV1::CounterClockwise
+                ? TRUE : FALSE;
+        pso.RasterizerState = {wireframeDebug ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID, cullMode, frontCounterClockwise, D3D12_DEFAULT_DEPTH_BIAS,
                                D3D12_DEFAULT_DEPTH_BIAS_CLAMP, D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS, TRUE, FALSE,
                                FALSE, 0, D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF};
         pso.BlendState.AlphaToCoverageEnable = FALSE;
         pso.BlendState.IndependentBlendEnable = FALSE;
         D3D12_RENDER_TARGET_BLEND_DESC blend{};
-        blend.BlendEnable = FALSE;
+        blend.BlendEnable =
+            desc.blendModeV1 == GraphicsBlendModeV1::Alpha ? TRUE : FALSE;
         blend.LogicOpEnable = FALSE;
-        blend.SrcBlend = D3D12_BLEND_ONE;
-        blend.DestBlend = D3D12_BLEND_ZERO;
+        blend.SrcBlend = desc.blendModeV1 == GraphicsBlendModeV1::Alpha
+            ? D3D12_BLEND_SRC_ALPHA : D3D12_BLEND_ONE;
+        blend.DestBlend = desc.blendModeV1 == GraphicsBlendModeV1::Alpha
+            ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ZERO;
         blend.BlendOp = D3D12_BLEND_OP_ADD;
         blend.SrcBlendAlpha = D3D12_BLEND_ONE;
-        blend.DestBlendAlpha = D3D12_BLEND_ZERO;
+        blend.DestBlendAlpha = desc.blendModeV1 == GraphicsBlendModeV1::Alpha
+            ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ZERO;
         blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         blend.LogicOp = D3D12_LOGIC_OP_NOOP;
         blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
@@ -1682,8 +2021,15 @@ public:
         graphicsNormalStreamV1Bound_ = false;
         graphicsNormalMatrixV1Bound_ = false;
         graphicsMaterialV1Bound_ = false;
+        graphicsLightingRootIndex_ = UINT32_MAX;
+        graphicsNormalMatrixRootIndex_ = UINT32_MAX;
+        graphicsMaterialRootIndex_ = UINT32_MAX;
         graphicsSampledTextureRootIndex_ = UINT32_MAX;
         graphicsSampledTextureBinding_ = UINT32_MAX;
+        graphicsSampledCube_ = false;
+        graphicsMultiLayoutActive_ = false;
+        graphicsMultiTextures_ = {};
+        graphicsMultiUniforms_ = {};
         // The ring-slot fence above proves all earlier recorded draws using
         // these descriptor pages have completed; only now may slots recycle.
         auto& sampledPages = graphicsSampledDescriptorPages_[allocatorFrame_];
@@ -1721,7 +2067,9 @@ public:
         commandList_->ResourceBarrier(1, &barrier);
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = swap->rtvHeap->GetCPUDescriptorHandleForHeapStart();
         rtv.ptr += static_cast<SIZE_T>(swap->frameIndex) * swap->rtvStride;
-        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHeap_->GetCPUDescriptorHandleForHeapStart();
+        if (!depthEntry->dsvHeap)
+            return FailText("BeginRenderPass: depth texture has no DSV");
+        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = depthEntry->dsvHeap->GetCPUDescriptorHandleForHeapStart();
         commandList_->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
         commandList_->ClearRenderTargetView(rtv, clearColor, 0, nullptr);
         commandList_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
@@ -1745,10 +2093,25 @@ public:
         commandList_->SetGraphicsRootSignature(entry->rootSignature.Get());
         graphicsLightingV1Bound_ = entry->directionalLightingV1;
         graphicsNormalStreamV1Bound_ = entry->normalStreamV1;
+        graphicsTexcoordStreamV1Bound_ = entry->texcoordStreamV1;
+        graphicsTangentStreamV1Bound_ = entry->tangentStreamV1;
+        graphicsTexcoordReady_ = false;
+        graphicsTangentReady_ = false;
         graphicsNormalMatrixV1Bound_ = entry->normalMatrixV1;
+        graphicsTangentFrameV1Bound_ = entry->tangentFrameV1;
         graphicsMaterialV1Bound_ = entry->materialV1;
+        graphicsLightingRootIndex_ = entry->lightingRootIndex;
+        graphicsNormalMatrixRootIndex_ = entry->normalMatrixRootIndex;
+        graphicsMaterialRootIndex_ = entry->materialRootIndex;
         graphicsSampledTextureRootIndex_ = entry->sampledTextureRootIndex;
         graphicsSampledTextureBinding_ = entry->sampledTextureBinding;
+        graphicsSampledCube_ = entry->sampledCube;
+        graphicsMultiLayoutActive_ = entry->textureLightLayoutV1;
+        graphicsMultiRootStart_ = entry->resourceRootStart;
+        graphicsMultiBindingCount_ = entry->resourceBindingCount;
+        graphicsMultiBindings_ = entry->resourceBindings;
+        graphicsMultiTextures_ = {};
+        graphicsMultiUniforms_ = {};
         commandList_->SetPipelineState(entry->pipelineState.Get());
         commandList_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
@@ -1762,11 +2125,13 @@ public:
     bool SetDirectionalLightingV1(CommandListHandle handle, const void* data,
                                   std::uint32_t byteSize) override {
         if (!ValidCommandList(handle) || !renderPassActive_ ||
-            !graphicsLightingV1Bound_ || !data || byteSize != 64) {
+            !graphicsLightingV1Bound_ || graphicsLightingRootIndex_ == UINT32_MAX ||
+            !data || byteSize != 64) {
             lastError_ = "SetDirectionalLightingV1: requires active lit graphics pass and 64 bytes";
             return false;
         }
-        commandList_->SetGraphicsRoot32BitConstants(1, 16, data, 0);
+        commandList_->SetGraphicsRoot32BitConstants(
+            graphicsLightingRootIndex_, 16, data, 0);
         return true;
     }
 
@@ -1781,22 +2146,41 @@ public:
     bool SetNormalMatrixV1(CommandListHandle handle, const void* data,
                            std::uint32_t byteSize) override {
         if (!ValidCommandList(handle) || !renderPassActive_ ||
-            !graphicsNormalMatrixV1Bound_ || !data || byteSize != 48) {
-            lastError_ = "SetNormalMatrixV1: requires normal-matrix pipeline and 48 bytes";
+            !graphicsNormalMatrixV1Bound_ || graphicsTangentFrameV1Bound_ ||
+            graphicsNormalMatrixRootIndex_ == UINT32_MAX ||
+            !data || byteSize != 48) {
+            lastError_ = "SetNormalMatrixV1: requires 48-byte normal-only pipeline";
             return false;
         }
-        commandList_->SetGraphicsRoot32BitConstants(2, 12, data, 0);
+        commandList_->SetGraphicsRoot32BitConstants(
+            graphicsNormalMatrixRootIndex_, 12, data, 0);
+        return true;
+    }
+
+    bool SetTangentFrameV1(CommandListHandle handle, const void* data,
+                           std::uint32_t byteSize) override {
+        if (!ValidCommandList(handle) || !renderPassActive_ ||
+            !graphicsTangentFrameV1Bound_ ||
+            graphicsNormalMatrixRootIndex_ == UINT32_MAX ||
+            !data || byteSize != 96) {
+            lastError_ = "SetTangentFrameV1: requires 96-byte tangent-frame pipeline";
+            return false;
+        }
+        commandList_->SetGraphicsRoot32BitConstants(
+            graphicsNormalMatrixRootIndex_, 24, data, 0);
         return true;
     }
 
     bool SetMaterialV1(CommandListHandle handle, const void* data,
                        std::uint32_t byteSize) override {
         if (!ValidCommandList(handle) || !renderPassActive_ ||
-            !graphicsMaterialV1Bound_ || !data || byteSize != 32) {
+            !graphicsMaterialV1Bound_ || graphicsMaterialRootIndex_ == UINT32_MAX ||
+            !data || byteSize != 32) {
             lastError_ = "SetMaterialV1: requires opt-in graphics pipeline and 32 bytes";
             return false;
         }
-        commandList_->SetGraphicsRoot32BitConstants(3, 8, data, 0);
+        commandList_->SetGraphicsRoot32BitConstants(
+            graphicsMaterialRootIndex_, 8, data, 0);
         return true;
     }
 
@@ -1806,23 +2190,46 @@ public:
 
     bool BindGraphicsTexture2DV1(CommandListHandle handle, std::uint32_t binding,
                                  TextureHandle texture) override {
+        if (graphicsMultiLayoutActive_) {
+            if (!ValidCommandList(handle) || !renderPassActive_)
+                return FailText("BindGraphicsTexture2DV1: active multi-resource pass required");
+            const TextureEntry* entry = textures_.Get(texture);
+            if (!entry || !entry->sampled || !entry->resource || entry->depthStencil ||
+                entry->cube || entry->state != TextureState::ShaderRead)
+                return FailText("BindGraphicsTexture2DV1: invalid multi-resource sampled texture");
+            unsigned textureSlot = 0;
+            for (std::uint32_t bindingIndex=0;
+                 bindingIndex<graphicsMultiBindingCount_;++bindingIndex) {
+                const auto& b=graphicsMultiBindings_[bindingIndex];
+                if (b.kind == GraphicsResourceKindV1::SampledTexture2D ||
+                    b.kind == GraphicsResourceKindV1::SampledTextureCube) {
+                    if (b.kind == GraphicsResourceKindV1::SampledTexture2D &&
+                        b.binding == binding) {
+                        graphicsMultiTextures_[textureSlot] = texture;
+                        return true;
+                    }
+                    ++textureSlot;
+                }
+            }
+            return FailText("BindGraphicsTexture2DV1: binding not declared as sampled Texture2D");
+        }
         if (!ValidCommandList(handle) || !renderPassActive_ ||
-            graphicsSampledTextureRootIndex_ == UINT32_MAX ||
+            graphicsSampledCube_ || graphicsSampledTextureRootIndex_ == UINT32_MAX ||
             graphicsSampledTextureBinding_ != binding)
             return FailText("BindSampledColorTextureV1: sampled pipeline not bound in graphics pass");
         const TextureEntry* entry = textures_.Get(texture);
         if (!entry || !entry->sampled || !entry->resource || entry->depthStencil ||
-            entry->state != TextureState::ShaderRead)
+            entry->cube || entry->state != TextureState::ShaderRead)
             return FailText("BindSampledColorTextureV1: texture requires Sampled usage and ShaderRead state");
         D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
         D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
         ID3D12DescriptorHeap* heap = nullptr;
         if (!AllocateGraphicsSampledDescriptor(cpu, gpu, heap)) return false;
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-        srv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        srv.Format = entry->format;
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Texture2D.MipLevels = 1;
+        srv.Texture2D.MipLevels = entry->mipLevels;
         device_->CreateShaderResourceView(entry->resource.Get(), &srv, cpu);
         // Only change the bound GPU-visible heap when a page rollover
         // requires it; rebind the root table for every immutable snapshot.
@@ -1835,6 +2242,81 @@ public:
         }
         commandList_->SetGraphicsRootDescriptorTable(graphicsSampledTextureRootIndex_, gpu);
         return true;
+    }
+
+    bool BindGraphicsCubeV1(CommandListHandle handle, std::uint32_t binding,
+                             TextureHandle texture) override {
+        if (graphicsMultiLayoutActive_) {
+            if (!ValidCommandList(handle) || !renderPassActive_)
+                return FailText("BindGraphicsCubeV1: active multi-resource pass required");
+            const TextureEntry* entry = textures_.Get(texture);
+            if (!entry || !entry->cube || !entry->sampled || !entry->resource ||
+                entry->depthStencil || entry->state != TextureState::ShaderRead)
+                return FailText("BindGraphicsCubeV1: requires ShaderRead sampled Cube");
+            std::uint32_t textureSlot = 0;
+            for (std::uint32_t bindingIndex=0;
+                 bindingIndex<graphicsMultiBindingCount_;++bindingIndex) {
+                const auto& b=graphicsMultiBindings_[bindingIndex];
+                if (b.kind == GraphicsResourceKindV1::SampledTexture2D ||
+                    b.kind == GraphicsResourceKindV1::SampledTextureCube) {
+                    if (b.kind == GraphicsResourceKindV1::SampledTextureCube &&
+                        b.binding == binding) {
+                        graphicsMultiTextures_[textureSlot] = texture;
+                        return true;
+                    }
+                    ++textureSlot;
+                }
+            }
+            return FailText("BindGraphicsCubeV1: Cube slot not declared");
+        }
+        if (!ValidCommandList(handle) || !renderPassActive_ ||
+            !graphicsSampledCube_ || graphicsMultiLayoutActive_ ||
+            graphicsSampledTextureRootIndex_ == UINT32_MAX ||
+            graphicsSampledTextureBinding_ != binding)
+            return FailText("BindGraphicsCubeV1: cube layout/binding not declared");
+        const TextureEntry* entry = textures_.Get(texture);
+        if (!entry || !entry->cube || !entry->sampled || !entry->resource ||
+            entry->state != TextureState::ShaderRead)
+            return FailText("BindGraphicsCubeV1: requires ShaderRead sampled cubemap");
+        D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
+        D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
+        ID3D12DescriptorHeap* heap = nullptr;
+        if (!AllocateGraphicsSampledDescriptor(cpu, gpu, heap)) return false;
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+        srv.Format = entry->format;
+        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.TextureCube.MipLevels = entry->mipLevels;
+        device_->CreateShaderResourceView(entry->resource.Get(), &srv, cpu);
+        if (graphicsActiveSampledDescriptorHeap_ != heap) {
+            ID3D12DescriptorHeap* heaps[] = {heap};
+            commandList_->SetDescriptorHeaps(1, heaps);
+            graphicsActiveSampledDescriptorHeap_ = heap;
+        }
+        commandList_->SetGraphicsRootDescriptorTable(graphicsSampledTextureRootIndex_, gpu);
+        return true;
+    }
+
+    bool BindGraphicsUniformBufferV1(CommandListHandle handle, std::uint32_t binding,
+                                    BufferHandle buffer) override {
+        if (!ValidCommandList(handle) || !renderPassActive_ ||
+            !graphicsMultiLayoutActive_)
+            return FailText("BindGraphicsUniformBufferV1: active multi-resource pass required");
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::Uniform)) ||
+            entry->residency != MemoryResidency::HostVisible ||
+            entry->sizeBytes < 256 || (entry->gpuAddress & 255u))
+            return FailText("BindGraphicsUniformBufferV1: requires aligned 256-byte HostVisible uniform buffer");
+        for (std::uint32_t bindingIndex=0;
+             bindingIndex<graphicsMultiBindingCount_;++bindingIndex) {
+            const auto& b=graphicsMultiBindings_[bindingIndex];
+            if (b.binding == binding &&
+                b.kind == GraphicsResourceKindV1::UniformBuffer) {
+                graphicsMultiUniforms_[binding] = buffer;
+                return true;
+            }
+        }
+        return FailText("BindGraphicsUniformBufferV1: binding not declared as UniformBuffer");
     }
 
     bool BindNormalBuffer(CommandListHandle handle, BufferHandle buffer,
@@ -1855,6 +2337,39 @@ public:
         return true;
     }
 
+    bool BindTexcoordBufferV1(CommandListHandle handle, BufferHandle buffer,
+                              std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || !renderPassActive_ ||
+            !graphicsTexcoordStreamV1Bound_ || stride != 8)
+            return FailText("BindTexcoordBufferV1: requires UV0 pipeline and float2 stride 8");
+        const BufferEntry* entry=buffers_.Get(buffer);
+        if (!entry || entry->sizeBytes<8 ||
+            (entry->usage & static_cast<std::uint16_t>(BufferUsage::Vertex))==0)
+            return FailText("BindTexcoordBufferV1: invalid vertex UV0 buffer");
+        const D3D12_VERTEX_BUFFER_VIEW view{
+            entry->gpuAddress,static_cast<UINT>(entry->sizeBytes),stride};
+        commandList_->IASetVertexBuffers(3,1,&view);
+        graphicsTexcoordReady_ = true;
+        return true;
+    }
+
+    bool BindTangentBufferV1(CommandListHandle handle, BufferHandle buffer,
+                             std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || !renderPassActive_ ||
+            !graphicsTangentStreamV1Bound_ || stride != 16)
+            return FailText(
+                "BindTangentBufferV1: requires tangent pipeline and float4 stride 16");
+        const BufferEntry* entry=buffers_.Get(buffer);
+        if (!entry || entry->sizeBytes<16 ||
+            (entry->usage & static_cast<std::uint16_t>(BufferUsage::Vertex))==0)
+            return FailText("BindTangentBufferV1: invalid vertex tangent buffer");
+        const D3D12_VERTEX_BUFFER_VIEW view{
+            entry->gpuAddress,static_cast<UINT>(entry->sizeBytes),stride};
+        commandList_->IASetVertexBuffers(4,1,&view);
+        graphicsTangentReady_ = true;
+        return true;
+    }
+
     void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
         if (!ValidCommandList(handle)) return;
         const BufferEntry* entry = buffers_.Get(buffer);
@@ -1866,6 +2381,15 @@ public:
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle)) return;
+        if (graphicsTexcoordStreamV1Bound_ && !graphicsTexcoordReady_) {
+            FailText("DrawIndexed: UV0 vertex stream required before draw");
+            return;
+        }
+        if (graphicsTangentStreamV1Bound_ && !graphicsTangentReady_) {
+            FailText("DrawIndexed: tangent vertex stream required before draw");
+            return;
+        }
+        if (graphicsMultiLayoutActive_ && !CommitGraphicsMultiResourceSnapshot()) return;
         commandList_->DrawIndexedInstanced(indexCount, 1, 0, 0, 0);
     }
 
@@ -1887,6 +2411,7 @@ public:
                               std::uint32_t instanceCount,
                               std::uint32_t firstInstance = 0) override {
         if (!ValidCommandList(handle) || !instanceCount) return;
+        if (graphicsMultiLayoutActive_ && !CommitGraphicsMultiResourceSnapshot()) return;
         commandList_->DrawIndexedInstanced(indexCount, instanceCount, 0, 0, firstInstance);
     }
 
@@ -2172,6 +2697,7 @@ private:
     static DXGI_FORMAT ToDxgiFormat(TextureFormat format) {
         switch (format) {
         case TextureFormat::RGBA8_Unorm: return DXGI_FORMAT_R8G8B8A8_UNORM;
+        case TextureFormat::RGBA8_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
         case TextureFormat::BGRA8_Unorm: return DXGI_FORMAT_B8G8R8A8_UNORM;
         case TextureFormat::RGBA16_Float: return DXGI_FORMAT_R16G16B16A16_FLOAT;
         case TextureFormat::R32_Float: return DXGI_FORMAT_R32_FLOAT;
@@ -2192,11 +2718,15 @@ private:
     bool AllocateGraphicsSampledDescriptor(
         D3D12_CPU_DESCRIPTOR_HANDLE& cpu,
         D3D12_GPU_DESCRIPTOR_HANDLE& gpu,
-        ID3D12DescriptorHeap*& heap) {
+        ID3D12DescriptorHeap*& heap,
+        UINT count = 1) {
+        if (!count || count > kGraphicsSampledPageSize)
+            return FailText("H0.1C.3: invalid descriptor snapshot size");
         const UINT slot = allocatorFrame_;
         auto& pages = graphicsSampledDescriptorPages_[slot];
         UINT& cursor = graphicsSampledPageCursor_[slot];
-        if (!pages.empty() && pages[cursor].used == kGraphicsSampledPageSize)
+        if (cursor < pages.size() &&
+            pages[cursor].used + count > kGraphicsSampledPageSize)
             ++cursor;
         if (cursor >= pages.size()) {
             D3D12_DESCRIPTOR_HEAP_DESC desc{};
@@ -2219,7 +2749,108 @@ private:
         cpu.ptr += static_cast<SIZE_T>(page.used) * stride;
         gpu.ptr += static_cast<UINT64>(page.used) * stride;
         heap = page.heap.Get();
-        ++page.used;
+        page.used += count;
+        return true;
+    }
+
+    bool CommitGraphicsMultiResourceSnapshot() {
+        if (!graphicsMultiLayoutActive_ || graphicsMultiRootStart_ == UINT32_MAX)
+            return FailText("H0.1C.3: no multi-resource graphics pipeline");
+
+        const TextureEntry* images[5]{};
+        std::array<const BufferEntry*,16> uniforms{};
+        std::uint32_t imageSlot=0;
+        std::uint32_t expectedImages=0;
+        std::uint32_t uniformCount=0;
+        for (std::uint32_t bindingIndex=0;
+             bindingIndex<graphicsMultiBindingCount_;++bindingIndex) {
+            const auto& binding=graphicsMultiBindings_[bindingIndex];
+            if (binding.kind == GraphicsResourceKindV1::SampledTexture2D ||
+                binding.kind == GraphicsResourceKindV1::SampledTextureCube) {
+                ++expectedImages;
+                if (imageSlot>=std::size(images))
+                    return FailText("H1.0G: too many typed sampled images");
+                const TextureEntry* image=
+                    textures_.Get(graphicsMultiTextures_[imageSlot]);
+                const bool expectsCube=
+                    binding.kind==GraphicsResourceKindV1::SampledTextureCube;
+                if (!image || !image->sampled || !image->resource ||
+                    image->state!=TextureState::ShaderRead ||
+                    image->depthStencil || image->cube!=expectsCube)
+                    return FailText(
+                        "H0.2C.3B.2: missing valid per-draw typed sampled texture");
+                images[imageSlot++]=image;
+            } else if (binding.kind==GraphicsResourceKindV1::UniformBuffer) {
+                ++uniformCount;
+                const BufferEntry* uniform=
+                    buffers_.Get(graphicsMultiUniforms_[binding.binding]);
+                if (!uniform ||
+                    !(uniform->usage &
+                      static_cast<std::uint16_t>(BufferUsage::Uniform)) ||
+                    uniform->sizeBytes<256 ||
+                    uniform->residency!=MemoryResidency::HostVisible ||
+                    (uniform->gpuAddress & 255u))
+                    return FailText(
+                        "H1.0G: missing valid aligned graphics uniform buffer");
+                uniforms[binding.binding]=uniform;
+            } else {
+                return FailText("H1.0G: unsupported multi-resource binding kind");
+            }
+        }
+        if (imageSlot!=expectedImages || imageSlot>5u ||
+            uniformCount<1u || uniformCount>2u)
+            return FailText(
+                "H3.2: expected zero-five sampled images and one-two uniforms");
+
+        D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
+        D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
+        ID3D12DescriptorHeap* heap=nullptr;
+        if (!AllocateGraphicsSampledDescriptor(
+                cpu,gpu,heap,graphicsMultiBindingCount_))
+            return false;
+        const UINT stride=device_->GetDescriptorHandleIncrementSize(
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+
+        std::uint32_t textureSlot=0;
+        for (std::uint32_t i=0;i<graphicsMultiBindingCount_;++i) {
+            auto target=cpu;
+            target.ptr+=static_cast<SIZE_T>(i)*stride;
+            const auto& binding=graphicsMultiBindings_[i];
+            if (binding.kind==GraphicsResourceKindV1::SampledTexture2D ||
+                binding.kind==GraphicsResourceKindV1::SampledTextureCube) {
+                D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+                srv.Format=images[textureSlot]->format;
+                srv.ViewDimension=
+                    binding.kind==GraphicsResourceKindV1::SampledTextureCube
+                        ? D3D12_SRV_DIMENSION_TEXTURECUBE
+                        : D3D12_SRV_DIMENSION_TEXTURE2D;
+                srv.Shader4ComponentMapping=
+                    D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                if (binding.kind==GraphicsResourceKindV1::SampledTextureCube)
+                    srv.TextureCube.MipLevels=images[textureSlot]->mipLevels;
+                else
+                    srv.Texture2D.MipLevels=images[textureSlot]->mipLevels;
+                device_->CreateShaderResourceView(
+                    images[textureSlot++]->resource.Get(),&srv,target);
+            } else {
+                const auto* uniform=uniforms[binding.binding];
+                D3D12_CONSTANT_BUFFER_VIEW_DESC cbv{};
+                cbv.BufferLocation=uniform->gpuAddress;
+                cbv.SizeInBytes=256;
+                device_->CreateConstantBufferView(&cbv,target);
+            }
+        }
+        if (graphicsActiveSampledDescriptorHeap_!=heap) {
+            ID3D12DescriptorHeap* heaps[]={heap};
+            commandList_->SetDescriptorHeaps(1,heaps);
+            graphicsActiveSampledDescriptorHeap_=heap;
+        }
+        for (std::uint32_t i=0;i<graphicsMultiBindingCount_;++i) {
+            auto target=gpu;
+            target.ptr+=static_cast<UINT64>(i)*stride;
+            commandList_->SetGraphicsRootDescriptorTable(
+                graphicsMultiRootStart_+i,target);
+        }
         return true;
     }
 
@@ -2404,10 +3035,25 @@ private:
     bool renderPassActive_ = false;
     bool graphicsLightingV1Bound_ = false;
     bool graphicsNormalStreamV1Bound_ = false;
+    bool graphicsTexcoordStreamV1Bound_ = false;
+    bool graphicsTangentStreamV1Bound_ = false;
+    bool graphicsTexcoordReady_ = false;
+    bool graphicsTangentReady_ = false;
     bool graphicsNormalMatrixV1Bound_ = false;
+    bool graphicsTangentFrameV1Bound_ = false;
     bool graphicsMaterialV1Bound_ = false;
+    std::uint32_t graphicsLightingRootIndex_ = UINT32_MAX;
+    std::uint32_t graphicsNormalMatrixRootIndex_ = UINT32_MAX;
+    std::uint32_t graphicsMaterialRootIndex_ = UINT32_MAX;
     std::uint32_t graphicsSampledTextureRootIndex_ = UINT32_MAX;
     std::uint32_t graphicsSampledTextureBinding_ = UINT32_MAX;
+    bool graphicsSampledCube_ = false;
+    bool graphicsMultiLayoutActive_ = false;
+    std::uint32_t graphicsMultiRootStart_ = UINT32_MAX;
+    std::uint32_t graphicsMultiBindingCount_ = 0;
+    std::array<GraphicsResourceBindingV1, 16> graphicsMultiBindings_{};
+    std::array<TextureHandle, 5> graphicsMultiTextures_{};
+    std::array<BufferHandle, 16> graphicsMultiUniforms_{};
     std::array<std::vector<GraphicsSampledDescriptorPage>, kCommandAllocatorCount>
         graphicsSampledDescriptorPages_{};
     std::array<UINT, kCommandAllocatorCount> graphicsSampledPageCursor_{};
@@ -2459,7 +3105,6 @@ private:
         std::vector<Block> freeBlocks;
     };
     std::vector<ArenaSlab> arenaSlabs_;
-    ComPtr<ID3D12DescriptorHeap> dsvHeap_;
     bool offscreenPassActive_ = false;
     TextureHandle activeOffscreenTexture_{};
     SlotTable<BufferEntry> buffers_;

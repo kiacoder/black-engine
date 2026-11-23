@@ -1,6 +1,8 @@
 # Black-Horizon v1 — Complete Production Lighting Roadmap
 
-**2026-11-21 execution pointer:** H0.1A, H0.1B, H0.1C.1 and H0.1C.2 have completed native GPU binding verification. **H0.1C.3 next**, then HDR/cubemap/atmosphere infrastructure. Scope charter controls release gates; see [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md).
+**2026-11-23 resume point:** [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) freezes the accepted H3.4 state and the next Renderer/FrameGraph atmosphere-integration gate.
+
+**2026-11-22 execution pointer:** Scoped H0 infrastructure, the classic material track through H1.0F.4, H1.0G/H2 Scene Sun, and **H3.1-H3.4 atmosphere LUT + sky-background foundations are accepted on native D3D12/Vulkan**. H3.1 adds validated SI-unit planet/Rayleigh/Mie/ozone physics. H3.2 adds a **256x64 RGBA16F** transmittance LUT with **0.000477672 max CPU/GPU error**. H3.3 adds a dependent **32x32 RGBA16F** approximate multiple-scattering LUT, consuming H3.2 rather than duplicating transmittance, and matching CPU `Psi_ms` with **4.25056e-05 max error** on both APIs. Full Debug/Release builds and **67/67 enabled tests** pass in each configuration (68 registered). **Next: Renderer/FrameGraph atmosphere integration**, then atmospheric direct-Sun coupling and aerial perspective, followed by H4/BH-050 filtered skylight/IBL. AO remains tied to the indirect/ambient term rather than direct sunlight. See [H3 proof](BLACK_HORIZON_H3.md), [H1.0G proof](BLACK_HORIZON_H1_0G.md), and [scope charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md).
 
 > **Scope authority (2026-11-21):** [BLACK_HORIZON_V1_SCOPE_CHARTER.md](BLACK_HORIZON_V1_SCOPE_CHARTER.md) is the decided v1 feature/release scope. This roadmap provides implementation details. In conflicts, the charter controls (especially bounded probe GI, no mandatory full volumetric clouds or Lumen-class GI, D3D12/Vulkan first, and Black-Mesh shading parity).
 

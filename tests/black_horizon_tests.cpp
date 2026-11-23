@@ -80,5 +80,46 @@ int main() {
           "nonfinite view direction rejected");
     check(sizeof(GpuMaterialV1)==32 && alignof(GpuMaterialV1)==16,
           "material GPU ABI size and alignment");
+
+    // H1.0G: one backend-neutral scene sun source for direct lighting,
+    // atmosphere, shadows and later sky-light capture.
+    SunLightV1 sun{};
+    SceneLightingV1 sceneLighting{};
+    check(Validate(sun) && Validate(sceneLighting),
+          "H1.0G scene sun/lighting defaults are valid");
+    Float3 authoredDirection{9.0f,8.0f,7.0f};
+    check(SunDirectionToLightFromAnglesV1(
+              0.0f,0.0f,authoredDirection) &&
+          std::abs(authoredDirection[0])<1.0e-6f &&
+          std::abs(authoredDirection[1])<1.0e-6f &&
+          std::abs(authoredDirection[2]-1.0f)<1.0e-6f,
+          "H1.0G azimuth zero points sun toward +Z");
+    check(SunDirectionToLightFromAnglesV1(
+              1.57079632679f,0.0f,authoredDirection) &&
+          std::abs(authoredDirection[0]-1.0f)<1.0e-6f &&
+          std::abs(authoredDirection[1])<1.0e-6f &&
+          std::abs(authoredDirection[2])<1.0e-6f,
+          "H1.0G quarter-turn azimuth points sun toward +X");
+    check(SunDirectionToLightFromAnglesV1(
+              0.0f,1.57079632679f,authoredDirection) &&
+          std::abs(authoredDirection[0])<1.0e-6f &&
+          std::abs(authoredDirection[1]-1.0f)<1.0e-6f &&
+          std::abs(authoredDirection[2])<1.0e-6f,
+          "H1.0G zenith elevation points sun toward +Y");
+    const auto directionBeforeInvalid=authoredDirection;
+    check(!SunDirectionToLightFromAnglesV1(
+              0.0f,2.0f,authoredDirection) &&
+          authoredDirection==directionBeforeInvalid,
+          "H1.0G invalid elevation is transactional");
+    check(!SunDirectionToLightFromAnglesV1(
+              std::numeric_limits<float>::quiet_NaN(),0.0f,
+              authoredDirection) &&
+          authoredDirection==directionBeforeInvalid,
+          "H1.0G nonfinite sun angle is transactional");
+    auto invalidSun=sun;
+    invalidSun.angularDiameterRadians=0.0f;
+    check(!Validate(invalidSun),
+          "H1.0G rejects nonpositive sun angular diameter");
+
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

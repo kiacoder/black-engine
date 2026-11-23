@@ -339,6 +339,10 @@ public:
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
+        // H0.2B is native D3D12/Vulkan only; do not silently convert a
+        // requested cube or mip chain into a single-layer legacy texture.
+        if (desc.dimension != TextureDimensionV1::Texture2D || desc.mipLevels != 1)
+            return FailHandle("CreateTexture: cube/mip resources unsupported on this backend");
         if (!(desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)))
             return FailHandle("CreateTexture: only DepthStencil supported in v1");
         if (ToDxgiFormat(desc.format) == DXGI_FORMAT_UNKNOWN)

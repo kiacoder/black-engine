@@ -1,6 +1,8 @@
 # BLACK ENGINE — RHI CONTRACT
+
+> **2026-11-23 continuation:** current repository verification and the H3.4 atmosphere-related RHI extensions are summarized in [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md). Older version/date text below remains contract history, not the current test-count authority.
 > **Status:** v2.3 — 2026-11-16 (changelog §12) · Contracts are the engine; subsystems are plug-ins to them.
-> Current implementation summary: native backends include D3D12, D3D11, D3D9, Vulkan, and OpenGL; browser/WASM backends include WebGL 2, WebGL 1, and WebGPU. OpenGL ES remains unmigrated. D3D12/Vulkan implement compute/storage, direct and GPU-generated indirect dispatch, fixed-count indexed-indirect drawing, and GPU count-buffer indexed-indirect drawing; other backends refuse those RHI paths. Backend tier claims are API capability mappings; complete engine-path support is queried separately. Verification coverage and known exceptions are tracked in [`CURRENT_STATUS.md`](CURRENT_STATUS.md) and [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md). Latest full Debug/Release CTest snapshot (2026-11-16): 39 registered, 38 enabled passed; the documented Intel Vulkan-iGPU test remains disabled.
+> Current implementation summary: native backends include D3D12, D3D11, D3D9, Vulkan, and OpenGL; browser/WASM backends include WebGL 2, WebGL 1, and WebGPU. OpenGL ES remains unmigrated. D3D12/Vulkan implement compute/storage, direct and GPU-generated indirect dispatch, fixed-count indexed-indirect drawing, GPU count-buffer indexed-indirect drawing, bounded multi-resource material layouts, and the accepted H3 atmosphere LUT/background proof paths; other backends refuse unsupported RHI paths. Backend tier claims are API capability mappings; complete engine-path support is queried separately. Current verification coverage and harness caveats are tracked in [`CURRENT_STATUS.md`](CURRENT_STATUS.md), [`BACKEND_OPEN_TASKS.md`](BACKEND_OPEN_TASKS.md), and [`REPOSITORY_CHECKPOINT_2026-11-23.md`](REPOSITORY_CHECKPOINT_2026-11-23.md): 68 registered, 67 enabled covered passing in Debug and Release, with the documented Vulkan-iGPU test disabled.
 
 ---
 
@@ -241,23 +243,219 @@ pipelines and not a promise of parity across all API families.
   definitions; the native pipeline copies the required binding information
   at creation. Invalid version, duplicate binding, invalid stage/type and
   out-of-range binding numbers must be rejected.
-- The first supported graphics resource is **one fragment SampledTexture2D
-  (RGBA8)** with linear clamp sampler. Logical binding N (0-15) maps to
-  HLSL `tN/sN` and Vulkan `set=0,binding=N`. D3D12 and Vulkan implement
-  this. Other backends must fail closed at pipeline creation.
+- Native D3D12/Vulkan graphics support an opt-in single fragment
+  **SampledTexture2D (RGBA8)** with linear filtering and versioned per-binding
+  U/V Clamp/Repeat addressing (Clamp remains the compatibility default). The
+  H0.1C.3 second supported layout is **exactly two RGBA8 SampledTexture2D bindings
+  plus one fragment UniformBuffer**, all with distinct logical slots 0-15.
+  Logical texture N maps to HLSL `tN/sN` and Vulkan `set=0,binding=N`;
+  logical uniform N maps to HLSL `bN` and Vulkan
+  `set=0,binding=N` with a uniform-buffer descriptor. Other backends
+  must fail closed at pipeline creation.
 - `PipelineDesc::graphicsResourceLayoutV1` is mutually exclusive with the
   legacy `sampledColorTextureV1` switch. The old
   `BindSampledColorTextureV1` remains a binding-zero compatibility call;
   `BindGraphicsTexture2DV1` requires an exact declared logical binding.
-- Only a single 2D sampled fragment texture is currently implemented in
-  this V1 contract. Enumerated cube, uniform, storage and depth-compare
-  kinds are *reserved* until their corresponding backend bindings and
-  per-draw synchronization have GPU tests.
-- Tests prove native binding 3 and matching readback pixels on D3D12/Vulkan,
-  reject unsupported/invalid layouts, and verify the pipeline retains its
-  binding after the caller mutates its own descriptor memory.
-- For complete scope, implementation details and test evidence see
-  `docs/BLACK_HORIZON_H0_1C_2.md`.
+- `BindGraphicsUniformBufferV1(command,binding,buffer)` requires a
+  HostVisible uniform-use buffer of at least 256 bytes. For the three-
+  binding layout, both textures and the uniform must be bound and valid
+  before an indexed draw; otherwise it is skipped and `LastError` is set.
+  D3D12 emits a three-descriptor same-page immutable snapshot; Vulkan
+  emits one immutable descriptor set with two image samplers and a UBO.
+  Caller must not mutate uniform *contents* while in-flight GPU draws
+  still reference the bytes. Other multi-resource layouts, storage/
+  depth-compare kinds and arbitrary resource arrays remain unsupported.
+  H0.2B separately supports one fragment TextureCube binding.
+- **H1.0B.1:** `PipelineDesc::texcoordStreamV1` opts into a
+  separate per-vertex `float2 TEXCOORD0` (HLSL) / location 7
+  (Vulkan) stream in vertex slot 3, stride exactly 8, without
+  altering the 24-byte legacy MeshVertex or normal stream at slot 2.
+  `BindTexcoordBufferV1` validates binding usage, size, stride
+  and pipeline state, while a required-but-unbound UV0 stream blocks
+  indexed draws. The new HLSL/GLSL vertex shaders interpolate UV0
+  into the GGX fragment stage. Actual UV-dependent D3D12/Vulkan
+  pixels match (texture interior 106,137,79; corner 171,111,104).
+- **H1.0B.2:** appended `TextureFormat::RGBA8_SRGB` while preserving
+  older enum values. Native committed 2D color images and compatible
+  graphics pipelines use a real D3D12 SRGB RTV/SRV or Vulkan
+  `VK_FORMAT_R8G8B8A8_SRGB`; sampling performs hardware decode
+  before linear filtering. Native texture-to-buffer copies of SRGB
+  images permit checking encoded raw texels (~124,218,89 for
+  linear .2,.7,.1); the same UV/GGX/HDR test then checks decoded
+  linear radiance against the CPU BRDF. H1.0B.2 by itself did **not**
+  claim authored image upload, SRGB placed alias images or glTF material
+  integration; H1.0B.4 below adds the bounded committed-image upload path.
+- **H1.0B.3:** `MaterialAssetV1` has a separately validated CPU/Scene
+  contract for explicit RGBA8 `SRGB` vs `Linear`, independent
+  UV wrap modes, base factors and metallic/roughness. MeshData may
+  hold `shared_ptr<const MaterialAssetV1>`; malformed assets
+  are refused by Scene.
+- **H1.0B.4:** `CopyBufferToTexture2DV1` uploads one complete
+  RGBA8_UNORM/RGBA8_SRGB committed Texture2D from a HostVisible
+  CopySource buffer. Source offset is 512-byte aligned; row pitch is
+  256-byte aligned and at least width*4; destination must already be
+  CopyDestination. The call performs no hidden transitions or waits.
+  Exact-byte UNORM/sRGB upload/copyback passed on native D3D12/Vulkan.
+  `Renderer::Render` now consumes supported immutable MaterialAssetV1
+  owners for classic HDR draws via a weak-owner GPU texture/UBO cache.
+- **H1.0B.5:** sampled graphics bindings carry independent `addressU` /
+  `addressV` modes. D3D12 static samplers and Vulkan samplers implement
+  Clamp or Repeat per binding; renderer material pipeline variants select
+  the authored `MaterialAssetV1::wrapU/wrapV`. Both APIs return the exact
+  expected four-corner probe colors for CC/RC/CR/RR, and Repeat/Repeat
+  renderer output matches the CPU oracle at (96,162,61).
+- **H1.0B.6:** Texture2D `mipLevels` may declare the valid full chain.
+  `CopyBufferToTexture2DMipV1` uploads one explicit RGBA8_UNORM/SRGB mip
+  from a HostVisible CopySource buffer, using 512-byte source-offset and
+  256-byte row-pitch alignment and the mip's shifted extent. D3D12 SRVs
+  and Vulkan image views expose all declared levels; native samplers permit
+  nonzero LOD. An explicit LOD1 GPU probe returns the separately uploaded
+  (17,203,91) on both APIs. Renderer-authored base-color mips are generated
+  deterministically on CPU with linear-light RGB filtering, sRGB re-encode,
+  linear alpha and full-footprint area filtering for odd dimensions.
+- **H1.0B.4 graphics constants:** `normalMatrixV1` is independent of
+  `directionalLightingV1`. D3D12 records the root index of each active
+  optional constant block. Vulkan declares only active push-constant
+  ranges while retaining the stable ABI byte offsets. A backend/device
+  still must satisfy the highest active ABI offset/size.
+  See `docs/BLACK_HORIZON_H1_0B.md`.
+- H1.0A adds a tested fragment consumer of the existing joint
+  environment/material/light layout: **`GpuTexturedPbrV1`** is a
+  validated, exactly 256-byte UBO with linear base factor, metallic,
+  roughness, surface-to-light direction/intensity, light color and
+  camera/view direction. It runs Cook–Torrance GGX direct lighting
+  using the pre-existing world-normal vertex stream, a sampled
+  RGBA8 material texture and an independently bound HDR Cube.
+  Fragment output is linear `RGBA16_Float` **before** a second
+  tone-mapping pass; both native APIs pass 7 CPU-oracle-checked
+  GPU material cases. The optional unfiltered Cube contribution is
+  a diagnostic only, default zero, **not IBL**. 2D sampling currently
+  uses fixed UV=(0.5,0.5) and RGBA8_UNORM data treated as linear;
+  no general glTF sRGB/UV material workflow is implied.
+  See `docs/BLACK_HORIZON_H1_0A.md`.
+- **H3.2 atmosphere LUT layout:** `IsGraphicsUniformOnlyLayoutV1`
+  accepts exactly one fragment `UniformBuffer` and no sampled resources.
+  D3D12/Vulkan multi-resource snapshots permit zero sampled images for this
+  bounded case, and Vulkan descriptor-pool sizing omits zero-count descriptor
+  types. The first consumer is the **256x64 RGBA16F** atmosphere
+  transmittance LUT with a 128-byte `GpuAtmosphereV1` payload in a
+  backend-aligned 256-byte HostVisible UBO. Five native half-float LUT probes
+  match the CPU atmosphere oracle with **0.000477672 max absolute error** on
+  both APIs.
+- **H3.3 atmosphere dependency layout:** `IsGraphicsTextureUniformLayoutV1`
+  accepts exactly one fragment `SampledTexture2D` plus one fragment
+  `UniformBuffer`. The **32x32 RGBA16F** multiple-scattering pass binds the
+  H3.2 transmittance LUT at logical binding 11 and `GpuAtmosphereV1` at
+  binding 10, so higher-order scattering consumes the accepted transmittance
+  result instead of maintaining a second transport model. Five native
+  D3D12/Vulkan raw-half probes match the CPU `Psi_ms` oracle with
+  **4.25056e-05 max absolute error**. See
+  `docs/BLACK_HORIZON_H3.md`.
+- **H1.0G / H2 Scene-light layout:** `IsGraphicsSceneLitPbrLayoutV1`
+  accepts the bounded classic PBR descriptor family with 2-4 fragment
+  `SampledTexture2D` resources, exactly one fragment `SampledTextureCube`,
+  and exactly two fragment `UniformBuffer` resources. Binding 5 is the
+  immutable per-material `GpuTexturedPbrV1` block; binding 9 is the shared
+  per-frame Scene-light block using the existing 64-byte
+  `GpuDirectionalLightingV1` payload inside a backend-aligned 256-byte
+  HostVisible UniformBuffer. D3D12 and Vulkan descriptor snapshots preserve
+  both UBO bindings independently. The renderer uses a three-slot
+  fence-protected Scene-light ring, so a time-of-day edit updates one
+  64-byte payload for the current slot without rewriting material UBOs or
+  rebuilding geometry. Native D3D12/Vulkan renderer proof changes the
+  accepted imported material from (1,1,7) to (0,0,0) when only the Scene Sun
+  rotates behind the surface, with zero scene reconciliations and transform
+  refreshes. Legacy one-UBO layouts remain valid and tested. See
+  `docs/BLACK_HORIZON_H1_0G.md`.
+- H0.2C.3B.2 adds `IsGraphicsEnvironmentMaterialLayoutV1`,
+  accepting one fragment `SampledTexture2D`, one fragment
+  `SampledTextureCube` and one 256-byte HostVisible
+  `UniformBuffer` in a single versioned graphics pipeline,
+  in any declaration order. Binding numbers are unique 0..15.
+  D3D12 creates native 2D/Cube SRVs with two static samplers and one
+  CBV; Vulkan creates a combined 2D/Cube sampler plus uniform
+  descriptor set. Both systems validate texture dimensionality,
+  state and declared slot at bind/draw and allocate immutable
+  per-draw descriptor snapshots. Wrong kinds and incomplete draws
+  fail closed. Ordered and shuffled layouts yield identical
+  D3D12/Vulkan GPU pixels: left (172,98,70), right (138,98,114),
+  including **352 additional draws** crossing D3D12 1024-slot
+  descriptor pages and Vulkan 32-set pools. This is a shader-binding
+  contract, not physically based environment illumination.
+  See `docs/BLACK_HORIZON_H0_2C_3B_2.md`.
+- H0.2C.3B.1 extends native D3D12/Vulkan **placed** 2D
+  `RGBA16_Float RenderTarget|Sampled` textures and uses them in the
+  production renderer's opt-in HDR scene graph. The existing
+  `TransientTextureAllocator` supplies three fence-protected scene
+  color images, the scene pass writes HDR, the compiled FrameGraph
+  moves the image to ShaderRead, and a second graphics pass samples
+  it per-pixel and writes a Reinhard-mapped RGBA8 swapchain image.
+  `BLACK_ENGINE_HDR_SCENE=1` and validated fixed
+  `BLACK_ENGINE_HDR_EXPOSURE` opt in; legacy RGBA8 copy behavior
+  remains the default. `FrameGraph` alias compatibility now includes
+  dimension/mip count. D3D12 and Vulkan renderer pixel tests match
+  exactly at two resolutions; see `docs/BLACK_HORIZON_H0_2C_3B_1.md`.
+- H0.2C.3A adds binary file-backed Radiance RGBE `.hdr`
+  decoding with scanline RLE, flat RGBE, X/Y axis orientation and
+  cumulative EXPOSURE handling. Its output can feed the existing
+  cubemap converter; see `docs/BLACK_HORIZON_H0_2C_3A.md`.
+- H0.2C.1 adds `CopyBufferToCubeFaceMipV1`: a HostVisible
+  CopySource buffer with populated CPU bytes copies to a Cube with
+  CopyDestination usage and tracked CopyDestination state. Each copy
+  selects an exact face 0..5 and mip; the buffer offset is 512-byte
+  aligned, rowPitchBytes is 256-byte aligned and >= mipWidth*8,
+  and the byte range must fit the source buffer. D3D12 uses a placed
+  footprint and native subresource index; Vulkan uses
+  vkCmdCopyBufferToImage with rowLength measured in texels.
+  Source upload memory must remain immutable/in-flight-safe until its
+  GPU fence. No implicit transition or CPU stall. GPU tests upload
+  12 independent face/mip subresources and read back all six directions
+  plus mip1, including after early source BufferHandle retirement.
+- H0.2C.2 adds backend-neutral
+  `PrepareHdrCubeFromEquirectangular`, consuming already-decoded
+  linear RGB32F panorama pixels and returning validated, aligned
+  RGBA16F cube staging bytes plus per-subresource offsets/pitches.
+  CPU tests verify HDR conversion, orientation, seam handling and
+  malformed inputs; GPU tests upload that prepared output and
+  read (204,127,51) at every face/mip on both APIs. The engine
+  subsequently gained file-backed RGBE decoding in H0.2C.3A and
+  the opt-in scene HDR frame graph in H0.2C.3B.1.
+  See `docs/BLACK_HORIZON_H0_2C.md`.
+- H0.2B adds opt-in `TextureDesc.dimension = TextureDimensionV1::Cube`
+  and declared `mipLevels` for native D3D12/Vulkan committed square
+  RGBA16_Float cube color images. Default Texture2D/mipLevels=1 preserves
+  prior ABI behavior. Cube faces (+X,-X,+Y,-Y,+Z,-Z) are six native
+  array layers with per-face/mip render views and a single cube sampling
+  view. `BeginTextureCubeFacePass` renders an explicit face/mip using
+  a depth target matching that mip extent. The graphics versioned
+  layout accepts a **single fragment SampledTextureCube** and
+  `BindGraphicsCubeV1` binds it to the declared logical slot, never
+  as Texture2D. Cube views/descriptor records are fence-retired.
+  Reduced backends refuse Cube/mip descriptors; placed cube aliasing
+  remains unsupported, while file-backed Radiance HDRI decoding
+  was added later in H0.2C.3A.
+  Native GPU tests cover all six face directions, mip1, bad face/mip,
+  wrong resource type, and destruction before the GPU fence completes.
+  See `docs/BLACK_HORIZON_H0_2B.md` for exact pixel results.
+- H0.2A opt-in committed 2D `TextureFormat::RGBA16_Float` render
+  targets support graphics pixel output, shader sampling and GPU
+  `CopyTextureToBuffer` readback of **8-byte RGBA16 texels**, on native
+  D3D12 and Vulkan. Vulkan checks optimal-tiled color attachment /
+  sampled image / linear-filter format features; D3D12 checks native
+  format-support flags. D3D12 depth views are **texture-owned**, so
+  independent HDR and main passes cannot alias one mutable DSV slot.
+  No HDR presentation-swapchain color space, exposure system, cubemap,
+  mip chain or transient/placed sampled HDR alias path is implied.
+  The GPU test reads raw half floats 0x4400/0x3c00/0x3400, then verifies
+  explicit test Reinhard mapping (204,127,51) on both APIs. See
+  `docs/BLACK_HORIZON_H0_2A.md` for precise evidence.
+- H0.1C.2 tests prove binding 3 and exact GPU pixel parity.
+  H0.1C.3 tests prove texture bindings 3/7 with light UBO binding 5,
+  dual-draw GPU pixel values (72,166,31) and (177,64,27) on both
+  native APIs, incomplete-binding refusal, 352 additional recorded
+  draws and descriptor page/pool growth without corruption.
+  See `docs/BLACK_HORIZON_H0_1C_2.md` and
+  `docs/BLACK_HORIZON_H0_1C_3.md` for the scoped evidence.
 
 ---
 *Initially frozen 2026-11-13 by the Contract Owner under Director Kiacoder; v1.6 is a documentation clarification of the same contract. Files: `engine/rhi/rhi_types.h` (types) · `engine/rhi/rhi_capabilities.{h,cpp}` (registry) · `engine/rhi/rhi_device.{h,cpp}` (device contract + factory) · `engine/rhi/rhi_d3d12.{h,cpp}` (backend #1) · `tests/rhi_capabilities_tests.cpp` + `tests/rhi_d3d12_tests.cpp` (locks).*

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "black_horizon.h"
+#include "black_horizon_atmosphere.h"
 #include "mesh.h"
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +29,17 @@ public:
     bool SetBlackMeshLodEnabled(EntityHandle handle, bool enabled);
     bool IsBlackMeshLodEnabled(EntityHandle handle) const noexcept;
     bool Remove(EntityHandle handle);
+    bool SetLightingV1(const horizon::SceneLightingV1& lighting) noexcept;
+    bool SetSunAnglesV1(float azimuthRadians,
+                        float elevationRadians) noexcept;
+    const horizon::SceneLightingV1& LightingV1() const noexcept {
+        return lighting_;
+    }
+    bool SetAtmosphereV1(
+        const horizon::SceneAtmosphereV1& atmosphere) noexcept;
+    const horizon::SceneAtmosphereV1& AtmosphereV1() const noexcept {
+        return atmosphere_;
+    }
     bool GetTransform(EntityHandle handle, math::Mat4& outWorld) const noexcept;
     std::shared_ptr<const MeshData> GetMesh(EntityHandle handle) const noexcept;
     bool IsAlive(EntityHandle handle) const noexcept;
@@ -45,6 +58,12 @@ public:
     std::uint64_t TransformRevision() const noexcept { return transformRevision_; }
     std::uint64_t MeshRevision() const noexcept { return meshRevision_; }
     std::uint64_t LodRevision() const noexcept { return lodRevision_; }
+    std::uint64_t LightingRevision() const noexcept {
+        return lightingRevision_;
+    }
+    std::uint64_t AtmosphereRevision() const noexcept {
+        return atmosphereRevision_;
+    }
     std::size_t Size() const noexcept { return liveCount_; }
     std::size_t SlotCapacity() const noexcept { return generations_.size(); }
     static bool ValidateMeshData(const MeshData& mesh) noexcept;
@@ -70,6 +89,10 @@ private:
     std::uint64_t transformRevision_ = 0;
     std::uint64_t meshRevision_ = 0;
     std::uint64_t lodRevision_ = 0;
+    std::uint64_t lightingRevision_ = 0;
+    std::uint64_t atmosphereRevision_ = 0;
+    horizon::SceneLightingV1 lighting_{};
+    horizon::SceneAtmosphereV1 atmosphere_{};
     std::size_t liveCount_ = 0;
 };
 

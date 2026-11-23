@@ -40,6 +40,33 @@ bool Validate(const Surface& s) noexcept {
 bool Validate(const LightingEnvironment& e) noexcept {
     return Nonnegative(e.ambientRadiance);
 }
+bool Validate(const SunLightV1& sun) noexcept {
+    return Validate(sun.directional) &&
+           std::isfinite(sun.angularDiameterRadians) &&
+           sun.angularDiameterRadians>0.0f &&
+           sun.angularDiameterRadians<=kPi;
+}
+bool Validate(const SceneLightingV1& lighting) noexcept {
+    return Validate(lighting.sun) && Validate(lighting.environment);
+}
+bool SunDirectionToLightFromAnglesV1(float azimuthRadians,
+                                     float elevationRadians,
+                                     Float3& outputDirection) noexcept {
+    if (!std::isfinite(azimuthRadians) ||
+        !std::isfinite(elevationRadians) ||
+        elevationRadians < -0.5f*kPi ||
+        elevationRadians > 0.5f*kPi)
+        return false;
+    const float azimuth=std::remainder(azimuthRadians,2.0f*kPi);
+    const float cosElevation=std::cos(elevationRadians);
+    Float3 direction{
+        cosElevation*std::sin(azimuth),
+        std::sin(elevationRadians),
+        cosElevation*std::cos(azimuth)};
+    if (!Unit(direction)) return false;
+    outputDirection=direction;
+    return true;
+}
 Float3 EvaluateDirect(const DirectionalLight& l, const Surface& s,
                       const Float3& normal, const Float3& directionToViewer) noexcept {
     Float3 result{};

@@ -1,6 +1,8 @@
 # Black-Mesh — AI continuation handoff
 
-**2026-11-21 cross-project continuation:** This handoff remains authoritative about *Black-Mesh v1*, but the active Black-Horizon path is through **H0.1C.2** (verified sampled Texture2D at logical binding 3 on native D3D12/Vulkan). Next: **H0.1C.3 multi-resource snapshot + light UBO**. Full Debug/Release regression baseline is **57/57 enabled passed**, one Vulkan iGPU test disabled. Read [current checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md), [Horizon charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md), [research synthesis](../research/21-black-horizon-v1-lighting-foundations.md).
+**2026-11-23 authoritative handoff:** start with [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md). It captures the exact H3.4 repository state, final verification method, next task, and preservation rules for this pushed snapshot.
+
+**2026-11-22 cross-project continuation:** This handoff remains authoritative about *Black-Mesh v1*. The active Black-Horizon path has reached **H3.4 / BH-040 sky-view + physical Sun background**. H1.0G/H2 owns the Scene Sun; H3.1 adds validated SI-unit Rayleigh/Mie/ozone atmosphere physics; H3.2 adds a native **256x64 RGBA16F** transmittance LUT with **0.000477672 max CPU/GPU error**; H3.3 consumes that texture in a **32x32 RGBA16F** approximate multiple-scattering pass and matches the independent CPU `Psi_ms` oracle with **4.25056e-05 max error** on D3D12/Vulkan. Complete Debug/Release builds remain accepted and monolithic CTest passes **67/67 enabled tests** in each configuration (68 registered, Vulkan-iGPU deliberately disabled). The immediate next Horizon gate is **Renderer/FrameGraph atmosphere integration**, then atmospheric direct-Sun coupling and aerial perspective; H4/BH-050 filtered skylight/IBL follows. See [H3 engineering record](BLACK_HORIZON_H3.md), [Horizon charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md), and [research synthesis](../research/21-black-horizon-v1-lighting-foundations.md).
 
 **Date:** 2026-11-20
 **Machine:** THINKCOCO (Windows, NVIDIA RTX 4060 Laptop GPU)
@@ -84,10 +86,10 @@ The retained workaround still owns a D3D12-only, pyramid-sized readback-heap com
 
 ## Verification baseline
 
-Current verification registers **52 tests**:
+Current verification registers **68 tests**:
 
-- Debug: **57/57 enabled passed**, 0 failed, 1 disabled.
-- Release: **57/57 enabled passed**, 0 failed, 1 disabled.
+- Debug: **67/67 enabled passed**, 0 failed, 1 disabled (68 registered).
+- Release: **67/67 enabled passed**, 0 failed, 1 disabled (68 registered).
 - Disabled: `rhi_vulkan_igpu`; disabled is not pass.
 - D3D12 and Vulkan renderer/HZB/streaming paths are hardware verified.
 - `git diff --check` must remain clean apart from line-ending warnings.

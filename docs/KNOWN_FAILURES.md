@@ -1,6 +1,8 @@
 # Black-Mesh — known gaps, caveats and unverified areas (2026-11-20)
 
-**2026-11-21 addendum:** Current exact-state suite is **57/57 enabled tests passed in Debug and Release** (58 registered, one deliberately disabled Vulkan iGPU test), superseding earlier 51/51 snapshots. Current Black-Horizon gaps: HDR/cubemap sampling, multiple descriptor bindings, atmosphere, IBL, sun/spot shadows, bounded GI and full Black-Mesh lighting parity. See [Horizon One charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md); absence of failures does not mean lighting v1 is complete.
+**2026-11-23 wrap-up:** use [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) for the exact pushed snapshot, including the known Windows CTest/D3D12 harness hang and split-harness final verification.
+
+**2026-11-22 addendum:** Current exact-state suite is **67/67 enabled tests accepted in Debug and Release** (68 registered, one deliberately disabled Vulkan iGPU test). Black-Horizon is accepted through **H3.4 / BH-040 sky-view + physical Sun background**: the classic material/raster stack and scene-owned Sun remain accepted; atmosphere now has validated Rayleigh/Mie/ozone physics, CPU transmittance, a native RGBA16F transmittance LUT, and a dependent native RGBA16F approximate multiple-scattering LUT with CPU/GPU agreement. Current gaps include Renderer/FrameGraph atmosphere integration, aerial perspective, direct-Sun atmospheric tint on scene surfaces, point/spot authoring, diffuse/specular IBL, production exposure/color management, sun/spot shadows, AO/indirect GI, OIT, broader glTF coverage and full Black-Mesh lighting/material parity. See [H3](BLACK_HORIZON_H3.md) and the [Horizon One charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md); absence of failures does not mean lighting v1 is complete.
 
 This document lists what remains **outside** the accepted Black-Mesh 1.0 static virtual-geometry scope and the caveats that must accompany current evidence.
 
@@ -8,9 +10,10 @@ This document lists what remains **outside** the accepted Black-Mesh 1.0 static 
 
 There are no currently known failing **enabled** tests in the accepted exact state.
 
-- Debug: 57/57 enabled tests passed.
-- Release: 57/57 enabled tests passed.
+- Debug: **67/67 enabled tests accepted**.
+- Release: **67/67 enabled tests accepted**.
 - One Intel Vulkan-iGPU test remains intentionally disabled; disabled is not pass.
+- Vulkan HDR-graph and material acceptance run as separate fresh CTest processes (`renderer_hdr_scene_vulkan` and `renderer_hdr_material_vulkan`), so monolithic CTest no longer creates a second Vulkan Renderer lifetime in the same Windows process. Full monolithic CTest passes in both configurations.
 
 The absence of enabled-test failures does not prove correctness for every GPU, asset or driver.
 
@@ -33,13 +36,15 @@ The accepted first-party importer is Wavefront OBJ for static geometry:
 - positive and relative negative OBJ indices are accepted;
 - material names map deterministically to per-triangle material IDs.
 
+Current first-party GLB support is deliberately bounded: one indexed TRIANGLES primitive, POSITION plus optional NORMAL/TEXCOORD_0, embedded PNG base color and packed metallic/roughness, and Repeat/Clamp sampler metadata. Unsupported features fail closed.
+
 Not yet provided:
 
-- glTF/GLB;
+- broader glTF/GLB primitives, node transforms, external/data-URI images, JPEG, compression/extensions or TEXCOORD_1;
+- anisotropic texture-quality policy and broader texture-quality tuning;
 - FBX;
 - MTL shading-parameter ingestion;
-- skeletal animation import;
-- tangent generation/import beyond data supplied through other MeshData/BSX producers.
+- skeletal animation import.
 
 The checked-in OBJ fixture verifies a real external-file path with normals, UVs and three material regions. It is a format/path acceptance fixture, not a large photogrammetry corpus.
 

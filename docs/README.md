@@ -1,14 +1,17 @@
 # Black Engine documentation map
 
-**2026-11-21 live checkpoint:** The current whole-engine checkpoint is [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md). Black-Mesh v1 static scope is accepted; active Black-Horizon H0.1C.2 cross-backend resource binding is GPU-tested, next H0.1C.3. Historic archive docs stay dated.
+**2026-11-23 authoritative checkpoint:** [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) is the current whole-engine resume point. Older milestone/checkpoint files remain historical evidence.
 
-**Last reconciled:** 2026-11-21
+**2026-11-22 live checkpoint:** The current whole-engine checkpoint lineage begins at [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md). Black-Mesh v1 static scope is accepted. Black-Horizon has reached **H3.4 / BH-040 sky-view + physical Sun background**: H1.0G/H2 supplies the Scene Sun, H3.1 supplies validated physical atmosphere inputs, H3.2 supplies a native **256x64 RGBA16F** transmittance LUT, and H3.3 supplies a dependent **32x32 RGBA16F** approximate multiple-scattering LUT. Native D3D12/Vulkan max CPU/GPU errors are **0.000477672** (transmittance) and **4.25056e-05** (`Psi_ms`). Fresh full Debug and Release acceptance is **67/67 enabled tests passed** (68 registered, Vulkan iGPU deliberately disabled). Next: Renderer/FrameGraph atmosphere integration, then direct-Sun atmospheric coupling and aerial perspective. See [H3](BLACK_HORIZON_H3.md). Historic archive docs stay dated.
+
+**Last reconciled:** 2026-11-22
 **Repository:** C:\Users\kiacoder\black-engine
 **Documentation rule:** one current truth, one active task queue, one continuation handoff. Historical handoffs are archived, not treated as live status.
 
 ## Read in this order
 
-0. [2026-11-21 private source and research checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) — current cross-subsystem implementation, exact test counts and research navigation.
+0. [2026-11-23 repository checkpoint](REPOSITORY_CHECKPOINT_2026-11-23.md) — authoritative current cross-subsystem implementation, exact wrap verification and resume point.
+0. [2026-11-21 private source and research checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) — historical checkpoint retained for lineage.
 0. [Horizon One scope charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md) and [lighting research 21](../research/21-black-horizon-v1-lighting-foundations.md) — authoritative v1 lighting scope and research-to-implementation rationale.
 1. [AI handoff](AI_HANDOFF.md) — self-contained instructions for the next AI continuing Black-Mesh.
 2. [Current status](CURRENT_STATUS.md) — what is implemented, verified, measured, and still incomplete.

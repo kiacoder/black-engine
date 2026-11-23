@@ -18,10 +18,19 @@
 #include "rhi_vulkan.h"
 #include "../shaders/black_mesh_topdown_sources.h"
 #include "../shaders/black_horizon_lit_sources.h"
+#include "../shaders/black_horizon_atmosphere_transmittance_sources.h"
+#include "../shaders/black_horizon_atmosphere_multiscatter_sources.h"
+#include "../shaders/black_horizon_atmosphere_skyview_sources.h"
+#include "../shaders/black_horizon_atmosphere_background_sources.h"
 #include "../shaders/black_horizon_matrix_sources.h"
 #include "../shaders/black_horizon_material_sources.h"
+#include "../shaders/black_horizon_normal_mapped_pbr_sources.h"
+#include "../shaders/black_horizon_emissive_pbr_sources.h"
 #include "../shaders/black_horizon_preview_sources.h"
 #include "../shaders/black_horizon_sampled_sources.h"
+#include "../shaders/black_horizon_textured_pbr_sources.h"
+#include "../shaders/black_horizon_uv_normal_sources.h"
+#include "../shaders/black_horizon_uv_textured_pbr_sources.h"
 
 #ifndef VK_USE_PLATFORM_WIN32_KHR
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -147,6 +156,18 @@ static const std::uint32_t kDemoFragSpirv[] =
 static const std::uint32_t kBlackHorizonLitFragSpirv[] =
 #include "generated/black_horizon_lit_frag.h"
 ;
+static const std::uint32_t kBlackHorizonAtmosphereTransmittanceFragSpirv[] =
+#include "generated/black_horizon_atmosphere_transmittance_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereMultiscatterFragSpirv[] =
+#include "generated/black_horizon_atmosphere_multiscatter_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereSkyViewFragSpirv[] =
+#include "generated/black_horizon_atmosphere_skyview_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereBackgroundFragSpirv[] =
+#include "generated/black_horizon_atmosphere_background_frag.h"
+;
 static const std::uint32_t kBlackHorizonNormalVertSpirv[] =
 #include "generated/black_horizon_normal_vert.h"
 ;
@@ -164,6 +185,54 @@ static const std::uint32_t kBlackHorizonSampledFragSpirv[] =
 ;
 static const std::uint32_t kBlackHorizonSampledLayoutFragSpirv[] =
 #include "generated/black_horizon_sampled_layout_frag.h"
+;
+static const std::uint32_t kBlackHorizonAddressProbeFragSpirv[] =
+#include "generated/black_horizon_address_probe_frag.h"
+;
+static const std::uint32_t kBlackHorizonMipProbeFragSpirv[] =
+#include "generated/black_horizon_mip_probe_frag.h"
+;
+static const std::uint32_t kBlackHorizonTextureLightFragSpirv[] =
+#include "generated/black_horizon_texture_light_frag.h"
+;
+static const std::uint32_t kBlackHorizonEnvironmentMaterialFragSpirv[] =
+#include "generated/black_horizon_environment_material_frag.h"
+;
+static const std::uint32_t kBlackHorizonTexturedPbrFragSpirv[] =
+#include "generated/black_horizon_textured_pbr_frag.h"
+;
+static const std::uint32_t kBlackHorizonUvNormalVertSpirv[] =
+#include "generated/black_horizon_uv_normal_vert.h"
+;
+static const std::uint32_t kBlackHorizonUvTexturedPbrFragSpirv[] =
+#include "generated/black_horizon_uv_textured_pbr_frag.h"
+;
+static const std::uint32_t kBlackHorizonNormalMappedPbrVertSpirv[] =
+#include "generated/black_horizon_normal_mapped_pbr_vert.h"
+;
+static const std::uint32_t kBlackHorizonNormalMappedPbrFragSpirv[] =
+#include "generated/black_horizon_normal_mapped_pbr_frag.h"
+;
+static const std::uint32_t kBlackHorizonUvEmissivePbrFragSpirv[] =
+#include "generated/black_horizon_uv_emissive_pbr_frag.h"
+;
+static const std::uint32_t kBlackHorizonNormalEmissivePbrFragSpirv[] =
+#include "generated/black_horizon_normal_emissive_pbr_frag.h"
+;
+static const std::uint32_t kBlackHorizonHdrRadianceFragSpirv[] =
+#include "generated/black_horizon_hdr_radiance_frag.h"
+;
+static const std::uint32_t kBlackHorizonHdrToneFragSpirv[] =
+#include "generated/black_horizon_hdr_tone_frag.h"
+;
+static const std::uint32_t kBlackHorizonHdrSceneCompositeFragSpirv[] =
+#include "generated/black_horizon_hdr_scene_composite_frag.h"
+;
+static const std::uint32_t kBlackHorizonCubeLod0FragSpirv[] =
+#include "generated/black_horizon_cube_lod0_frag.h"
+;
+static const std::uint32_t kBlackHorizonCubeLod1FragSpirv[] =
+#include "generated/black_horizon_cube_lod1_frag.h"
 ;
 static const std::uint32_t kBlackHorizonNormalFragSpirv[] =
 #include "generated/black_horizon_normal_frag.h"
@@ -822,22 +891,47 @@ public:
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (!desc.width || !desc.height || desc.residency != MemoryResidency::DeviceLocal)
-            return FailHandle("CreateTexture: invalid extent or residency");
+        if (!ValidateTextureShapeV1(desc) ||
+            desc.residency != MemoryResidency::DeviceLocal)
+            return FailHandle("CreateTexture: invalid texture dimension/extent/mips/residency");
         const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
         const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
         if (depth == color) return FailHandle("CreateTexture: exactly one of DepthStencil or RenderTarget is required");
+        if (desc.dimension == TextureDimensionV1::Cube &&
+            (!color || !(desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled))))
+            return FailHandle("CreateTexture: cube requires render-target and sampled usage");
         if (depth && desc.format != TextureFormat::Depth32_Float)
             return FailHandle("CreateTexture: only D32 depth is supported");
-        if (color && desc.format != TextureFormat::RGBA8_Unorm)
-            return FailHandle("CreateTexture: only RGBA8 render targets are supported");
-        const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        if (color && desc.format != TextureFormat::RGBA8_Unorm &&
+            desc.format != TextureFormat::RGBA8_SRGB &&
+            desc.format != TextureFormat::RGBA16_Float)
+            return FailHandle("CreateTexture: only RGBA8/RGBA16_Float targets are supported");
+        const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT :
+            (desc.format == TextureFormat::RGBA16_Float
+                ? VK_FORMAT_R16G16B16A16_SFLOAT :
+                (desc.format == TextureFormat::RGBA8_SRGB
+                    ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM));
+        if (format == VK_FORMAT_R16G16B16A16_SFLOAT ||
+            format == VK_FORMAT_R8G8B8A8_SRGB) {
+            if (!vkGetPhysicalDeviceFormatProperties_)
+                return FailHandle("CreateTexture: Vulkan format query unavailable");
+            VkFormatProperties props{};
+            vkGetPhysicalDeviceFormatProperties_(physicalDevice_, format, &props);
+            VkFormatFeatureFlags required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+            if (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled))
+                required |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                    VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+            if ((props.optimalTilingFeatures & required) != required)
+                return FailHandle("CreateTexture: RGBA16_Float render/sample format unsupported");
+        }
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         info.imageType = VK_IMAGE_TYPE_2D;
+        info.flags = desc.dimension == TextureDimensionV1::Cube
+            ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
         info.format = format;
         info.extent = {desc.width, desc.height, 1};
-        info.mipLevels = 1;
-        info.arrayLayers = 1;
+        info.mipLevels = desc.mipLevels;
+        info.arrayLayers = desc.dimension == TextureDimensionV1::Cube ? 6u : 1u;
         info.samples = VK_SAMPLE_COUNT_1_BIT;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
         info.usage = depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -865,11 +959,13 @@ public:
         }
         VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         viewInfo.image = image;
-        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.viewType = desc.dimension == TextureDimensionV1::Cube
+            ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
         viewInfo.format = format;
         viewInfo.subresourceRange.aspectMask = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-        viewInfo.subresourceRange.levelCount = 1;
-        viewInfo.subresourceRange.layerCount = 1;
+        viewInfo.subresourceRange.levelCount = desc.mipLevels;
+        viewInfo.subresourceRange.layerCount =
+            desc.dimension == TextureDimensionV1::Cube ? 6u : 1u;
         VkImageView view = VK_NULL_HANDLE;
         if (vkCreateImageView_(device_, &viewInfo, nullptr, &view) != VK_SUCCESS) {
             vkFreeMemory_(device_, memory, nullptr);
@@ -886,29 +982,75 @@ public:
         entry.view = view;
         entry.width = desc.width;
         entry.height = desc.height;
+        entry.cube = desc.dimension == TextureDimensionV1::Cube;
+        entry.mipLevels = desc.mipLevels;
+        if (entry.cube) {
+            for (std::uint32_t face = 0; face < 6; ++face) {
+                for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
+                    VkImageViewCreateInfo faceDesc = viewInfo;
+                    faceDesc.viewType = VK_IMAGE_VIEW_TYPE_2D;
+                    faceDesc.subresourceRange.baseMipLevel = mip;
+                    faceDesc.subresourceRange.levelCount = 1;
+                    faceDesc.subresourceRange.baseArrayLayer = face;
+                    faceDesc.subresourceRange.layerCount = 1;
+                    VkImageView faceView = VK_NULL_HANDLE;
+                    if (vkCreateImageView_(device_, &faceDesc, nullptr, &faceView) != VK_SUCCESS) {
+                        for (VkImageView created : entry.faceViews)
+                            vkDestroyImageView_(device_, created, nullptr);
+                        vkDestroyImageView_(device_, view, nullptr);
+                        vkDestroyImage_(device_, image, nullptr);
+                        vkFreeMemory_(device_, memory, nullptr);
+                        return FailHandle("CreateTexture: cube face/mip view failed");
+                    }
+                    entry.faceViews.push_back(faceView);
+                }
+            }
+        }
         entry.depthStencil = depth;
+        entry.format = format;
         entry.copySource = (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) != 0u;
+        entry.copyDestination =
+            (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopyDestination)) != 0u;
         entry.sampled = (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) != 0u;
         entry.state = TextureState::Undefined;
+        for (VkImageView faceView : entry.faceViews)
+            Track(GpuObject{.view = faceView});
         const TextureHandle result = textures_.Add(std::move(entry));
         Track(std::move(object));
         return result;
     }
 
     bool GetTextureMemoryRequirements(const TextureDesc& desc, TextureMemoryRequirements& out) override {
-        if (!initialized_ || !desc.width || !desc.height) return FailText("GetTextureMemoryRequirements: invalid device or extent");
+        if (!initialized_ || !ValidateTextureShapeV1(desc)) return FailText("GetTextureMemoryRequirements: invalid texture shape");
         const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
         const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
         if (depth == color || (depth && desc.format != TextureFormat::Depth32_Float) ||
-            (color && desc.format != TextureFormat::RGBA8_Unorm))
+            (color && desc.format != TextureFormat::RGBA8_Unorm &&
+             desc.format != TextureFormat::RGBA16_Float))
             return FailText("GetTextureMemoryRequirements: unsupported texture description");
+        if (desc.format == TextureFormat::RGBA16_Float) {
+            if (!vkGetPhysicalDeviceFormatProperties_)
+                return FailText("GetTextureMemoryRequirements: Vulkan format query unavailable");
+            VkFormatProperties props{};
+            vkGetPhysicalDeviceFormatProperties_(
+                physicalDevice_, VK_FORMAT_R16G16B16A16_SFLOAT, &props);
+            VkFormatFeatureFlags features = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+            if (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled))
+                features |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                    VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+            if ((props.optimalTilingFeatures & features) != features)
+                return FailText("GetTextureMemoryRequirements: RGBA16_Float features unavailable");
+        }
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        info.flags = VK_IMAGE_CREATE_ALIAS_BIT;
+        info.flags = VK_IMAGE_CREATE_ALIAS_BIT |
+            (desc.dimension == TextureDimensionV1::Cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u);
         info.imageType = VK_IMAGE_TYPE_2D;
-        info.format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        info.format = depth ? VK_FORMAT_D32_SFLOAT :
+            (desc.format == TextureFormat::RGBA16_Float
+                ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM);
         info.extent = {desc.width, desc.height, 1};
-        info.mipLevels = 1;
-        info.arrayLayers = 1;
+        info.mipLevels = desc.mipLevels;
+        info.arrayLayers = desc.dimension == TextureDimensionV1::Cube ? 6u : 1u;
         info.samples = VK_SAMPLE_COUNT_1_BIT;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
         info.usage = depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -966,17 +1108,22 @@ public:
     TextureHandle CreatePlacedTexture(const TextureDesc& desc, TextureHeapHandle heapHandle,
                                       std::uint64_t offsetBytes) override {
         if (!initialized_) return FailHandle("CreatePlacedTexture: device not initialized");
+        if (desc.dimension != TextureDimensionV1::Texture2D || desc.mipLevels != 1)
+            return FailHandle("CreatePlacedTexture: cube/mip alias images not implemented");
         TextureHeapEntry* heap = textureHeaps_.Get(heapHandle);
         if (!heap) return FailHandle("CreatePlacedTexture: invalid heap");
         const bool depth = (desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)) != 0;
         const bool color = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
-        if (!desc.width || !desc.height || depth == color ||
+        if (!ValidateTextureShapeV1(desc) || depth == color ||
             (depth && desc.format != TextureFormat::Depth32_Float) ||
-            (color && desc.format != TextureFormat::RGBA8_Unorm) ||
-            (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) ||
+            (color && desc.format != TextureFormat::RGBA8_Unorm &&
+             desc.format != TextureFormat::RGBA16_Float) ||
+            (depth && (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled))) ||
             desc.residency != MemoryResidency::DeviceLocal)
-            return FailHandle("CreatePlacedTexture: sampled alias resources require H0.2; only committed textures are sampleable");
-        const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+            return FailHandle("CreatePlacedTexture: supports sampled RGBA16F/RGBA8 color or D32 depth");
+        const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT :
+            (desc.format == TextureFormat::RGBA16_Float
+                ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM);
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         info.flags = VK_IMAGE_CREATE_ALIAS_BIT;
         info.imageType = VK_IMAGE_TYPE_2D;
@@ -1020,11 +1167,13 @@ public:
         }
         VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         viewInfo.image = image;
-        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.viewType = desc.dimension == TextureDimensionV1::Cube
+            ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
         viewInfo.format = format;
         viewInfo.subresourceRange.aspectMask = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-        viewInfo.subresourceRange.levelCount = 1;
-        viewInfo.subresourceRange.layerCount = 1;
+        viewInfo.subresourceRange.levelCount = desc.mipLevels;
+        viewInfo.subresourceRange.layerCount =
+            desc.dimension == TextureDimensionV1::Cube ? 6u : 1u;
         VkImageView view = VK_NULL_HANDLE;
         if (vkCreateImageView_(device_, &viewInfo, nullptr, &view) != VK_SUCCESS) {
             vkDestroyImage_(device_, image, nullptr);
@@ -1036,6 +1185,8 @@ public:
         entry.width = desc.width;
         entry.height = desc.height;
         entry.depthStencil = depth;
+        entry.format = format;
+        entry.sampled = (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) != 0u;
         entry.copySource = (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) != 0u;
         entry.heap = heapHandle;
         entry.state = TextureState::Undefined;
@@ -1110,7 +1261,10 @@ public:
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.image = entry->image;
-        barrier.subresourceRange = {static_cast<VkImageAspectFlags>(entry->depthStencil ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, 1, 0, 1};
+        barrier.subresourceRange = {
+            static_cast<VkImageAspectFlags>(entry->depthStencil
+                ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT),
+            0, entry->mipLevels, 0, entry->cube ? 6u : 1u};
         vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_], src.stage, dst.stage, 0,
                               0, nullptr, 0, nullptr, 1, &barrier);
         entry->state = after;
@@ -1124,7 +1278,8 @@ public:
             return FailText("BeginTextureRenderPass: invalid command list or nested pass");
         TextureEntry* colorEntry = textures_.Get(color);
         TextureEntry* depthEntry = textures_.Get(depth);
-        if (!colorEntry || colorEntry->depthStencil || colorEntry->state != TextureState::ColorAttachment ||
+        if (!colorEntry || colorEntry->cube || colorEntry->depthStencil ||
+            colorEntry->state != TextureState::ColorAttachment ||
             !depthEntry || !depthEntry->depthStencil || depthEntry->state != TextureState::DepthAttachment)
             return FailText("BeginTextureRenderPass: invalid attachment or state");
         VkRenderingAttachmentInfo colorAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -1153,12 +1308,56 @@ public:
         return true;
     }
 
+    bool BeginTextureCubeFacePass(CommandListHandle handle, TextureHandle cube,
+                                  TextureHandle depth, std::uint32_t face,
+                                  std::uint32_t mip, const float clearColor[4]) override {
+        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_ || !clearColor)
+            return FailText("BeginTextureCubeFacePass: invalid command/frame/pass");
+        const TextureEntry* color = textures_.Get(cube);
+        const TextureEntry* z = textures_.Get(depth);
+        if (!color || !color->cube || !color->view ||
+            color->state != TextureState::ColorAttachment ||
+            face >= 6 || mip >= color->mipLevels ||
+            !z || !z->depthStencil || !z->view ||
+            z->state != TextureState::DepthAttachment)
+            return FailText("BeginTextureCubeFacePass: invalid cube face/mip/attachment");
+        const auto width = std::max<std::uint32_t>(1, color->width >> mip);
+        const auto height = std::max<std::uint32_t>(1, color->height >> mip);
+        if (z->width != width || z->height != height ||
+            color->faceViews.size() != 6u * color->mipLevels)
+            return FailText("BeginTextureCubeFacePass: depth extent or face views mismatch");
+        VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        ca.imageView = color->faceViews[face * color->mipLevels + mip];
+        ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        ca.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        ca.clearValue.color = {clearColor[0], clearColor[1], clearColor[2], clearColor[3]};
+        VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        da.imageView = z->view;
+        da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        da.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        da.clearValue.depthStencil = {1.0f, 0};
+        VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        info.renderArea = {{0,0},{width,height}};
+        info.layerCount = 1;
+        info.colorAttachmentCount = 1;
+        info.pColorAttachments = &ca;
+        info.pDepthAttachment = &da;
+        vkCmdBeginRendering_(commandBuffers_[encoderSlot_], &info);
+        renderingActive_ = true;
+        renderingOffscreen_ = true;
+        return true;
+    }
+
     bool CopyTextureToSwapChain(CommandListHandle handle, TextureHandle source,
                                 SwapChainHandle target) override {
         if (!ValidCommandList(handle) || skipFrame_ || renderingActive_ || !ValidSwap(target))
             return FailText("CopyTextureToSwapChain: invalid command list/frame/pass or swap chain");
         TextureEntry* src = textures_.Get(source);
-        if (!src || src->depthStencil || src->state != TextureState::CopySource ||
+        if (!src || src->cube || src->depthStencil ||
+            src->state != TextureState::CopySource ||
+            src->format != VK_FORMAT_R8G8B8A8_UNORM ||
             src->width != width_ || src->height != height_)
             return FailText("CopyTextureToSwapChain: source must be matching RGBA8 CopySource texture");
         SwapChainEntry& swap = swapChainObjects_;
@@ -1212,13 +1411,21 @@ public:
             return FailText("CopyTextureToBuffer: invalid command list/frame/pass");
         TextureEntry* src = textures_.Get(source);
         BufferEntry* dst = buffers_.Get(destination);
-        if (!src || !src->image || src->state != TextureState::CopySource ||
+        if (!src || src->cube || !src->image ||
+            src->state != TextureState::CopySource ||
             !dst || !dst->buffer ||
             !(dst->usage & static_cast<std::uint16_t>(BufferUsage::CopyDestination)) ||
             dst->state != BufferState::CopyDestination)
             return FailText("CopyTextureToBuffer: source/destination state or usage mismatch");
+        const std::uint32_t texelBytes =
+            src->format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8u : 4u;
+        if (src->format != VK_FORMAT_R16G16B16A16_SFLOAT &&
+            src->format != VK_FORMAT_R8G8B8A8_UNORM &&
+            src->format != VK_FORMAT_R8G8B8A8_SRGB &&
+            src->format != VK_FORMAT_D32_SFLOAT)
+            return FailText("CopyTextureToBuffer: unsupported texel format");
         const std::uint64_t tightRowBytes =
-            static_cast<std::uint64_t>(src->width) * 4u;
+            static_cast<std::uint64_t>(src->width) * texelBytes;
         if (rowPitchBytes < tightRowBytes || (rowPitchBytes & 255u) != 0u ||
             (destinationOffset & 511u) != 0u)
             return FailText("CopyTextureToBuffer: row pitch/offset alignment mismatch");
@@ -1232,7 +1439,7 @@ public:
 
         VkBufferImageCopy region{};
         region.bufferOffset = dst->slabOffset + destinationOffset;
-        region.bufferRowLength = rowPitchBytes / 4u;
+        region.bufferRowLength = rowPitchBytes / texelBytes;
         region.bufferImageHeight = src->height;
         region.imageSubresource.aspectMask =
             src->depthStencil ? VK_IMAGE_ASPECT_DEPTH_BIT
@@ -1248,6 +1455,102 @@ public:
         if (std::find(pendingBufferWrites_.begin(), pendingBufferWrites_.end(),
                       destination) == pendingBufferWrites_.end())
             pendingBufferWrites_.push_back(destination);
+        return true;
+    }
+
+    bool CopyBufferToTexture2DV1(CommandListHandle handle, BufferHandle upload,
+                                 std::uint64_t bufferOffset,
+                                 std::uint32_t rowPitchBytes,
+                                 TextureHandle texture) override {
+        return CopyBufferToTexture2DMipV1(
+            handle,upload,bufferOffset,rowPitchBytes,texture,0u);
+    }
+
+    bool CopyBufferToTexture2DMipV1(CommandListHandle handle, BufferHandle upload,
+                                    std::uint64_t bufferOffset,
+                                    std::uint32_t rowPitchBytes,
+                                    TextureHandle texture, std::uint32_t mip) override {
+        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_)
+            return FailText("CopyBufferToTexture2DMipV1: invalid command/frame/pass");
+        const BufferEntry* src = buffers_.Get(upload);
+        const TextureEntry* dst = textures_.Get(texture);
+        if (!src || !src->buffer || src->residency != MemoryResidency::HostVisible ||
+            !(src->usage & static_cast<std::uint16_t>(BufferUsage::CopySource)))
+            return FailText("CopyBufferToTexture2DMipV1: requires HostVisible CopySource buffer");
+        if (!dst || !dst->image || dst->cube || !dst->copyDestination ||
+            dst->state != TextureState::CopyDestination || mip >= dst->mipLevels ||
+            (dst->format != VK_FORMAT_R8G8B8A8_UNORM &&
+             dst->format != VK_FORMAT_R8G8B8A8_SRGB))
+            return FailText("CopyBufferToTexture2DMipV1: RGBA8 Texture2D CopyDestination/mip invalid");
+        if (!vkCmdCopyBufferToImage_)
+            return FailText("CopyBufferToTexture2DMipV1: Vulkan copy API unavailable");
+        const std::uint32_t width=(std::max)(1u,dst->width>>mip);
+        const std::uint32_t height=(std::max)(1u,dst->height>>mip);
+        const std::uint64_t tightBytes = static_cast<std::uint64_t>(width) * 4u;
+        if ((bufferOffset & 511u) || (rowPitchBytes & 255u) ||
+            !rowPitchBytes || rowPitchBytes < tightBytes)
+            return FailText("CopyBufferToTexture2DMipV1: invalid 512-byte offset / 256-byte row pitch");
+        const std::uint64_t totalBytes =
+            static_cast<std::uint64_t>(rowPitchBytes) * height;
+        if (bufferOffset > src->sizeBytes || totalBytes > src->sizeBytes - bufferOffset)
+            return FailText("CopyBufferToTexture2DMipV1: source buffer range too small");
+        VkBufferImageCopy region{};
+        region.bufferOffset = src->slabOffset + bufferOffset;
+        region.bufferRowLength = rowPitchBytes / 4u;
+        region.bufferImageHeight = height;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = mip;
+        region.imageSubresource.baseArrayLayer = 0u;
+        region.imageSubresource.layerCount = 1u;
+        region.imageExtent = {width,height,1u};
+        vkCmdCopyBufferToImage_(
+            commandBuffers_[encoderSlot_], src->buffer,
+            dst->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &region);
+        return true;
+    }
+
+    bool CopyBufferToCubeFaceMipV1(CommandListHandle handle, BufferHandle upload,
+                                    std::uint64_t bufferOffset, std::uint32_t rowPitchBytes,
+                                    TextureHandle cube, std::uint32_t face,
+                                    std::uint32_t mip) override {
+        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_)
+            return FailText("CopyBufferToCubeFaceMipV1: invalid command/frame/pass");
+        const BufferEntry* src = buffers_.Get(upload);
+        const TextureEntry* dst = textures_.Get(cube);
+        if (!src || !src->buffer || src->residency != MemoryResidency::HostVisible ||
+            !(src->usage & static_cast<std::uint16_t>(BufferUsage::CopySource)))
+            return FailText("CopyBufferToCubeFaceMipV1: requires HostVisible CopySource buffer");
+        if (!dst || !dst->image || !dst->cube || !dst->copyDestination ||
+            dst->state != TextureState::CopyDestination ||
+            dst->format != VK_FORMAT_R16G16B16A16_SFLOAT ||
+            face >= 6 || mip >= dst->mipLevels)
+            return FailText("CopyBufferToCubeFaceMipV1: Cube CopyDestination/face/mip/format invalid");
+        if (!vkCmdCopyBufferToImage_)
+            return FailText("CopyBufferToCubeFaceMipV1: Vulkan copy API unavailable");
+        const std::uint32_t width = (std::max)(1u, dst->width >> mip);
+        const std::uint32_t height = (std::max)(1u, dst->height >> mip);
+        const std::uint64_t tightBytes = static_cast<std::uint64_t>(width) * 8u;
+        if ((bufferOffset & 511u) || (rowPitchBytes & 255u) ||
+            !rowPitchBytes || rowPitchBytes < tightBytes)
+            return FailText("CopyBufferToCubeFaceMipV1: invalid 512-byte offset / 256-byte row pitch");
+        const std::uint64_t totalBytes = static_cast<std::uint64_t>(rowPitchBytes) * height;
+        if (bufferOffset > src->sizeBytes || totalBytes > src->sizeBytes - bufferOffset)
+            return FailText("CopyBufferToCubeFaceMipV1: source buffer range too small");
+        VkBufferImageCopy region{};
+        region.bufferOffset = src->slabOffset + bufferOffset;
+        region.bufferRowLength = rowPitchBytes / 8u;
+        region.bufferImageHeight = height;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = mip;
+        region.imageSubresource.baseArrayLayer = face;
+        region.imageSubresource.layerCount = 1u;
+        region.imageExtent = {width, height, 1u};
+        // HostVisible buffers are HOST_COHERENT in this RHI. Contents are
+        // written before submission; queue submission establishes host-to-
+        // device availability. The caller keeps the buffer until its fence.
+        vkCmdCopyBufferToImage_(
+            commandBuffers_[encoderSlot_], src->buffer,
+            dst->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
         return true;
     }
 
@@ -1278,6 +1581,120 @@ public:
             spirv = kBlackHorizonMatrixVertSpirv;
             spirvWords = sizeof(kBlackHorizonMatrixVertSpirv) / sizeof(std::uint32_t);
         } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kCubeLod0PixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kCubeLod0PixelGlsl, length) == 0) {
+            spirv = kBlackHorizonCubeLod0FragSpirv;
+            spirvWords = sizeof(kBlackHorizonCubeLod0FragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kCubeLod1PixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kCubeLod1PixelGlsl, length) == 0) {
+            spirv = kBlackHorizonCubeLod1FragSpirv;
+            spirvWords = sizeof(kBlackHorizonCubeLod1FragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kHdrSceneCompositePixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kHdrSceneCompositePixelGlsl, length) == 0) {
+            spirv = kBlackHorizonHdrSceneCompositeFragSpirv;
+            spirvWords = sizeof(kBlackHorizonHdrSceneCompositeFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(
+                       black::horizon::shaders::kAtmosphereTransmittancePixelGlsl) &&
+                   std::memcmp(
+                       text,
+                       black::horizon::shaders::kAtmosphereTransmittancePixelGlsl,
+                       length) == 0) {
+            spirv = kBlackHorizonAtmosphereTransmittanceFragSpirv;
+            spirvWords =
+                sizeof(kBlackHorizonAtmosphereTransmittanceFragSpirv) /
+                sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(
+                       black::horizon::shaders::kAtmosphereMultipleScatteringPixelGlsl) &&
+                   std::memcmp(
+                       text,
+                       black::horizon::shaders::kAtmosphereMultipleScatteringPixelGlsl,
+                       length) == 0) {
+            spirv = kBlackHorizonAtmosphereMultiscatterFragSpirv;
+            spirvWords =
+                sizeof(kBlackHorizonAtmosphereMultiscatterFragSpirv) /
+                sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(
+                       black::horizon::shaders::kAtmosphereSkyViewPixelGlsl) &&
+                   std::memcmp(
+                       text,
+                       black::horizon::shaders::kAtmosphereSkyViewPixelGlsl,
+                       length) == 0) {
+            spirv = kBlackHorizonAtmosphereSkyViewFragSpirv;
+            spirvWords =
+                sizeof(kBlackHorizonAtmosphereSkyViewFragSpirv) /
+                sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(
+                       black::horizon::shaders::kAtmosphereBackgroundPixelGlsl) &&
+                   std::memcmp(
+                       text,
+                       black::horizon::shaders::kAtmosphereBackgroundPixelGlsl,
+                       length) == 0) {
+            spirv = kBlackHorizonAtmosphereBackgroundFragSpirv;
+            spirvWords =
+                sizeof(kBlackHorizonAtmosphereBackgroundFragSpirv) /
+                sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kHdrRadiancePixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kHdrRadiancePixelGlsl, length) == 0) {
+            spirv = kBlackHorizonHdrRadianceFragSpirv;
+            spirvWords = sizeof(kBlackHorizonHdrRadianceFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kHdrTonePixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kHdrTonePixelGlsl, length) == 0) {
+            spirv = kBlackHorizonHdrToneFragSpirv;
+            spirvWords = sizeof(kBlackHorizonHdrToneFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Vertex &&
+                   length == std::strlen(black::horizon::shaders::kUvNormalVertexGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kUvNormalVertexGlsl,length)==0) {
+            spirv=kBlackHorizonUvNormalVertSpirv;
+            spirvWords=sizeof(kBlackHorizonUvNormalVertSpirv)/sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kUvTexturedPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kUvTexturedPbrPixelGlsl,length)==0) {
+            spirv=kBlackHorizonUvTexturedPbrFragSpirv;
+            spirvWords=sizeof(kBlackHorizonUvTexturedPbrFragSpirv)/sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Vertex &&
+                   length == std::strlen(black::horizon::shaders::kNormalMappedPbrVertexGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kNormalMappedPbrVertexGlsl,length)==0) {
+            spirv=kBlackHorizonNormalMappedPbrVertSpirv;
+            spirvWords=sizeof(kBlackHorizonNormalMappedPbrVertSpirv)/sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kNormalMappedPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kNormalMappedPbrPixelGlsl,length)==0) {
+            spirv=kBlackHorizonNormalMappedPbrFragSpirv;
+            spirvWords=sizeof(kBlackHorizonNormalMappedPbrFragSpirv)/sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kUvEmissivePbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kUvEmissivePbrPixelGlsl,length)==0) {
+            spirv=kBlackHorizonUvEmissivePbrFragSpirv;
+            spirvWords=sizeof(kBlackHorizonUvEmissivePbrFragSpirv)/sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kNormalEmissivePbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kNormalEmissivePbrPixelGlsl,length)==0) {
+            spirv=kBlackHorizonNormalEmissivePbrFragSpirv;
+            spirvWords=sizeof(kBlackHorizonNormalEmissivePbrFragSpirv)/sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kTexturedPbrPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kTexturedPbrPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonTexturedPbrFragSpirv;
+            spirvWords = sizeof(kBlackHorizonTexturedPbrFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kEnvironmentMaterialPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kEnvironmentMaterialPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonEnvironmentMaterialFragSpirv;
+            spirvWords = sizeof(kBlackHorizonEnvironmentMaterialFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kTextureLightPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kTextureLightPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonTextureLightFragSpirv;
+            spirvWords = sizeof(kBlackHorizonTextureLightFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kSampledLayoutPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kSampledLayoutPixelGlsl, length) == 0) {
             spirv = kBlackHorizonSampledLayoutFragSpirv;
@@ -1287,6 +1704,16 @@ public:
                    std::memcmp(text, black::horizon::shaders::kSampledPixelGlsl, length) == 0) {
             spirv = kBlackHorizonSampledFragSpirv;
             spirvWords = sizeof(kBlackHorizonSampledFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kAddressProbePixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kAddressProbePixelGlsl, length) == 0) {
+            spirv = kBlackHorizonAddressProbeFragSpirv;
+            spirvWords = sizeof(kBlackHorizonAddressProbeFragSpirv) / sizeof(std::uint32_t);
+        } else if (stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kMipProbePixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kMipProbePixelGlsl, length) == 0) {
+            spirv = kBlackHorizonMipProbeFragSpirv;
+            spirvWords = sizeof(kBlackHorizonMipProbeFragSpirv) / sizeof(std::uint32_t);
         } else if (stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kPreviewPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kPreviewPixelGlsl, length) == 0) {
@@ -1378,84 +1805,195 @@ public:
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
         if (!vertex || !pixel || vertex->stage != ShaderStage::Vertex || pixel->stage != ShaderStage::Pixel)
             return FailHandle("CreatePipeline: invalid vertex/pixel shader handles or stages");
+        if ((desc.cullModeV1 != GraphicsCullModeV1::None &&
+             desc.cullModeV1 != GraphicsCullModeV1::Back) ||
+            (desc.frontFaceV1 != GraphicsFrontFaceV1::Clockwise &&
+             desc.frontFaceV1 != GraphicsFrontFaceV1::CounterClockwise) ||
+            (desc.blendModeV1 != GraphicsBlendModeV1::Opaque &&
+             desc.blendModeV1 != GraphicsBlendModeV1::Alpha))
+            return FailHandle("CreatePipeline: invalid graphics raster/blend mode");
         if (desc.sampledColorTextureV1 && desc.graphicsResourceLayoutV1)
             return FailHandle("CreatePipeline: legacy and versioned sampled layouts cannot be combined");
         bool sampledTextureEnabled = desc.sampledColorTextureV1;
         std::uint32_t sampledTextureBinding = 0;
+        GraphicsTextureAddressV1 sampledAddressU = GraphicsTextureAddressV1::Clamp;
+        GraphicsTextureAddressV1 sampledAddressV = GraphicsTextureAddressV1::Clamp;
+        bool sampledCubeEnabled = false;
+        bool textureLightLayoutEnabled = false;
+        std::uint32_t textureLightBindingCount = 0;
+        std::array<GraphicsResourceBindingV1, 16> textureLightBindings{};
         if (const auto* graphicsLayout = desc.graphicsResourceLayoutV1) {
             if (!ValidateGraphicsResourceLayoutV1(*graphicsLayout))
                 return FailHandle("CreatePipeline: invalid graphics resource layout V1");
-            if (graphicsLayout->bindingCount != 1 ||
-                graphicsLayout->bindings[0].kind != GraphicsResourceKindV1::SampledTexture2D ||
-                graphicsLayout->bindings[0].stage != GraphicsResourceStageV1::Fragment)
+            if (graphicsLayout->bindingCount == 1 &&
+                graphicsLayout->bindings[0].kind == GraphicsResourceKindV1::SampledTexture2D &&
+                graphicsLayout->bindings[0].stage == GraphicsResourceStageV1::Fragment) {
+                sampledTextureEnabled = true;
+                sampledTextureBinding = graphicsLayout->bindings[0].binding;
+                sampledAddressU = graphicsLayout->bindings[0].addressU;
+                sampledAddressV = graphicsLayout->bindings[0].addressV;
+            } else if (graphicsLayout->bindingCount == 1 &&
+                graphicsLayout->bindings[0].kind == GraphicsResourceKindV1::SampledTextureCube &&
+                graphicsLayout->bindings[0].stage == GraphicsResourceStageV1::Fragment) {
+                sampledTextureEnabled = true;
+                sampledCubeEnabled = true;
+                sampledTextureBinding = graphicsLayout->bindings[0].binding;
+            } else if (IsGraphicsUniformOnlyLayoutV1(*graphicsLayout) ||
+                       IsGraphicsTextureUniformLayoutV1(*graphicsLayout) ||
+                       IsGraphicsAtmosphereSkyViewLayoutV1(*graphicsLayout) ||
+                       IsGraphicsAtmosphereBackgroundLayoutV1(*graphicsLayout) ||
+                       IsGraphicsTextureLightLayoutV1(*graphicsLayout) ||
+                       IsGraphicsEnvironmentMaterialLayoutV1(*graphicsLayout) ||
+                       IsGraphicsPbrMaterialLayoutV1(*graphicsLayout) ||
+                       IsGraphicsNormalMappedPbrLayoutV1(*graphicsLayout) ||
+                       IsGraphicsEmissiveNormalMappedPbrLayoutV1(*graphicsLayout) ||
+                       IsGraphicsSceneLitPbrLayoutV1(*graphicsLayout)) {
+                textureLightLayoutEnabled = true;
+                textureLightBindingCount = graphicsLayout->bindingCount;
+                std::copy_n(graphicsLayout->bindings, graphicsLayout->bindingCount,
+                            textureLightBindings.begin());
+            } else {
                 return FailHandle("CreatePipeline: graphics resource layout kind/count unsupported");
-            sampledTextureEnabled = true;
-            sampledTextureBinding = graphicsLayout->bindings[0].binding;
+            }
         }
-        if (sampledTextureEnabled &&
+        if ((sampledTextureEnabled || textureLightLayoutEnabled) &&
             (!vkCreateDescriptorSetLayout_ || !vkDestroyDescriptorSetLayout_ ||
              !vkCreateDescriptorPool_ || !vkDestroyDescriptorPool_ ||
              !vkAllocateDescriptorSets_ || !vkUpdateDescriptorSets_ ||
              !vkCmdBindDescriptorSets_ || !vkCreateSampler_ || !vkDestroySampler_))
             return FailHandle("CreatePipeline: H0.1B Vulkan descriptor/sampler functions unavailable");
         if (desc.renderTargetCount != 1) return FailHandle("CreatePipeline: v1 supports one render target");
+        if (desc.renderTargetFormats[0] != TextureFormat::RGBA8_Unorm &&
+            desc.renderTargetFormats[0] != TextureFormat::RGBA8_SRGB &&
+            desc.renderTargetFormats[0] != TextureFormat::RGBA16_Float)
+            return FailHandle("CreatePipeline: graphics target format must be RGBA8 or RGBA16_Float");
         if (desc.depthFormat != TextureFormat::Depth32_Float)
             return FailHandle("CreatePipeline: v1 requires a D32_FLOAT depth attachment");
 
-        if (desc.normalMatrixV1 && !desc.directionalLightingV1)
-            return FailHandle("CreatePipeline: normal matrix needs lighting slot");
         if (desc.materialV1 && (!desc.normalMatrixV1 || !desc.normalStreamV1))
             return FailHandle("CreatePipeline: material V1 requires normal stream and matrix");
-        if (desc.normalMatrixV1) {
-            VkPhysicalDeviceProperties properties{};
-            vkGetPhysicalDeviceProperties_(physicalDevice_, &properties);
-            const std::uint32_t requiredBytes = desc.materialV1 ? 208u : 176u;
-            if (properties.limits.maxPushConstantsSize < requiredBytes)
-                return FailHandle("CreatePipeline: insufficient Vulkan push constants for opt-in material/matrix");
+        if (desc.tangentFrameV1 && !desc.tangentStreamV1)
+            return FailHandle("CreatePipeline: tangent frame requires tangent stream");
+        if (desc.tangentFrameV1 && (desc.normalMatrixV1 || desc.materialV1))
+            return FailHandle("CreatePipeline: tangent frame replaces normalMatrixV1/materialV1");
+
+        // The stable shader ABI keeps WVP/light/normal/material at fixed byte
+        // offsets, but Vulkan ranges need only describe blocks this pipeline
+        // actually uses. Normal transforms therefore no longer imply the
+        // legacy directional-light fragment range.
+        std::array<VkPushConstantRange, 4> pushRanges{};
+        std::uint32_t pushRangeCount = 0;
+        std::uint32_t requiredPushBytes = 64u;
+        pushRanges[pushRangeCount++] =
+            {VK_SHADER_STAGE_VERTEX_BIT, 0, 64};
+        if (desc.directionalLightingV1) {
+            pushRanges[pushRangeCount++] =
+                {VK_SHADER_STAGE_FRAGMENT_BIT, 64, 64};
+            requiredPushBytes = std::max(requiredPushBytes, 128u);
         }
-        const VkPushConstantRange pushRanges[] = {
-            {VK_SHADER_STAGE_VERTEX_BIT, 0, 64},
-            {VK_SHADER_STAGE_FRAGMENT_BIT, 64, 64},
-            {VK_SHADER_STAGE_VERTEX_BIT, 128, 48},
-            {VK_SHADER_STAGE_FRAGMENT_BIT, 176, 32},
-        };
+        if (desc.normalMatrixV1 || desc.tangentFrameV1) {
+            const std::uint32_t normalBytes=desc.tangentFrameV1 ? 96u : 48u;
+            pushRanges[pushRangeCount++] =
+                {VK_SHADER_STAGE_VERTEX_BIT, 128, normalBytes};
+            requiredPushBytes = std::max(
+                requiredPushBytes,128u+normalBytes);
+        }
+        if (desc.materialV1) {
+            pushRanges[pushRangeCount++] =
+                {VK_SHADER_STAGE_FRAGMENT_BIT, 176, 32};
+            requiredPushBytes = std::max(requiredPushBytes, 208u);
+        }
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties_(physicalDevice_, &properties);
+        if (properties.limits.maxPushConstantsSize < requiredPushBytes)
+            return FailHandle(
+                "CreatePipeline: insufficient Vulkan push constants for requested graphics blocks");
         VkDescriptorSetLayout sampledLayout = VK_NULL_HANDLE;
         VkSampler sampledSampler = VK_NULL_HANDLE;
-        if (sampledTextureEnabled) {
-            VkDescriptorSetLayoutBinding binding{};
-            binding.binding = sampledTextureBinding;
-            binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            binding.descriptorCount = 1;
-            binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        std::array<VkSampler, 16> multiSamplers{};
+        const auto destroyCreatedSamplers = [&] {
+            if (sampledSampler) {
+                vkDestroySampler_(device_, sampledSampler, nullptr);
+                sampledSampler = VK_NULL_HANDLE;
+            }
+            for (auto& sampler : multiSamplers) {
+                if (sampler) vkDestroySampler_(device_, sampler, nullptr);
+                sampler = VK_NULL_HANDLE;
+            }
+        };
+        const auto createAddressedSampler =
+            [&](GraphicsTextureAddressV1 addressU,
+                GraphicsTextureAddressV1 addressV,
+                float maxLod,VkSampler& out) {
+                VkSamplerCreateInfo samplerDesc{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+                samplerDesc.magFilter = VK_FILTER_LINEAR;
+                samplerDesc.minFilter = VK_FILTER_LINEAR;
+                samplerDesc.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+                samplerDesc.addressModeU = addressU == GraphicsTextureAddressV1::Repeat
+                    ? VK_SAMPLER_ADDRESS_MODE_REPEAT
+                    : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+                samplerDesc.addressModeV = addressV == GraphicsTextureAddressV1::Repeat
+                    ? VK_SAMPLER_ADDRESS_MODE_REPEAT
+                    : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+                samplerDesc.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+                samplerDesc.maxLod = maxLod;
+                samplerDesc.maxAnisotropy = 1.0f;
+                return vkCreateSampler_(device_, &samplerDesc, nullptr, &out) == VK_SUCCESS;
+            };
+        if (sampledTextureEnabled || textureLightLayoutEnabled) {
+            std::array<VkDescriptorSetLayoutBinding, 16> bindings{};
+            const std::uint32_t bindingCount = textureLightLayoutEnabled
+                ? textureLightBindingCount : 1u;
+            for (std::uint32_t i = 0; i < bindingCount; ++i) {
+                auto& b = bindings[i];
+                b.binding = textureLightLayoutEnabled ? textureLightBindings[i].binding :
+                    sampledTextureBinding;
+                b.descriptorType = (textureLightLayoutEnabled &&
+                    textureLightBindings[i].kind == GraphicsResourceKindV1::UniformBuffer)
+                    ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                    : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                b.descriptorCount = 1;
+                b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+            }
             VkDescriptorSetLayoutCreateInfo layoutDesc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-            layoutDesc.bindingCount = 1;
-            layoutDesc.pBindings = &binding;
+            layoutDesc.bindingCount = bindingCount;
+            layoutDesc.pBindings = bindings.data();
             if (vkCreateDescriptorSetLayout_(device_, &layoutDesc, nullptr, &sampledLayout) != VK_SUCCESS)
                 return FailHandle("CreatePipeline: sampled image descriptor layout failed");
-            VkSamplerCreateInfo samplerDesc{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-            samplerDesc.magFilter = VK_FILTER_LINEAR;
-            samplerDesc.minFilter = VK_FILTER_LINEAR;
-            samplerDesc.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-            samplerDesc.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-            samplerDesc.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-            samplerDesc.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-            samplerDesc.maxLod = 0.0f;
-            samplerDesc.maxAnisotropy = 1.0f;
-            if (vkCreateSampler_(device_, &samplerDesc, nullptr, &sampledSampler) != VK_SUCCESS) {
-                vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
-                return FailHandle("CreatePipeline: sampled color sampler failed");
+            if (textureLightLayoutEnabled) {
+                for (std::uint32_t i = 0; i < textureLightBindingCount; ++i) {
+                    const auto& binding = textureLightBindings[i];
+                    if (binding.kind != GraphicsResourceKindV1::SampledTexture2D &&
+                        binding.kind != GraphicsResourceKindV1::SampledTextureCube)
+                        continue;
+                    const float maxLod = 16.0f;
+                    if (!createAddressedSampler(
+                            binding.addressU,binding.addressV,maxLod,multiSamplers[i])) {
+                        destroyCreatedSamplers();
+                        vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
+                        return FailHandle("CreatePipeline: multi-resource sampler failed");
+                    }
+                }
+            } else {
+                const float maxLod = 16.0f;
+                if (!createAddressedSampler(
+                        sampledAddressU,sampledAddressV,maxLod,sampledSampler)) {
+                    destroyCreatedSamplers();
+                    vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
+                    return FailHandle("CreatePipeline: sampled color sampler failed");
+                }
             }
         }
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        layoutInfo.pushConstantRangeCount = desc.materialV1 ? 4u : (desc.normalMatrixV1 ? 3u : (desc.directionalLightingV1 ? 2u : 1u));
-        layoutInfo.pPushConstantRanges = pushRanges;
+        layoutInfo.pushConstantRangeCount = pushRangeCount;
+        layoutInfo.pPushConstantRanges = pushRanges.data();
         if (sampledLayout) {
             layoutInfo.setLayoutCount = 1;
             layoutInfo.pSetLayouts = &sampledLayout;
         }
         VkPipelineLayout layout = VK_NULL_HANDLE;
         if (vkCreatePipelineLayout_(device_, &layoutInfo, nullptr, &layout) != VK_SUCCESS) {
-            if (sampledSampler) vkDestroySampler_(device_, sampledSampler, nullptr);
+            destroyCreatedSamplers();
             if (sampledLayout) vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
             return FailHandle("vkCreatePipelineLayout failed");
         }
@@ -1470,12 +2008,19 @@ public:
         stages[1].module = pixel->module;
         stages[1].pName = "main";
 
-        VkVertexInputBindingDescription bindings[3] = {
+        if (desc.texcoordStreamV1 && !desc.normalStreamV1)
+            return FailHandle("CreatePipeline: UV0 stream requires normal stream");
+        if (desc.tangentStreamV1 &&
+            (!desc.normalStreamV1 || !desc.texcoordStreamV1))
+            return FailHandle("CreatePipeline: tangent stream requires normal and UV0 streams");
+        VkVertexInputBindingDescription bindings[5] = {
             {0, sizeof(float) * 6, VK_VERTEX_INPUT_RATE_VERTEX},
             {1, sizeof(float) * 16, VK_VERTEX_INPUT_RATE_INSTANCE},
             {2, sizeof(float) * 3, VK_VERTEX_INPUT_RATE_VERTEX},
+            {3, sizeof(float) * 2, VK_VERTEX_INPUT_RATE_VERTEX},
+            {4, sizeof(float) * 4, VK_VERTEX_INPUT_RATE_VERTEX},
         };
-        VkVertexInputAttributeDescription attributes[7] = {
+        VkVertexInputAttributeDescription attributes[9] = {
             {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
             {1, 0, VK_FORMAT_R32G32B32_SFLOAT, sizeof(float) * 3},
             {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
@@ -1483,11 +2028,15 @@ public:
             {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(float) * 8},
             {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(float) * 12},
             {6, 2, VK_FORMAT_R32G32B32_SFLOAT, 0},
+            {7, 3, VK_FORMAT_R32G32_SFLOAT, 0},
+            {8, 4, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
         };
         VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        vertexInput.vertexBindingDescriptionCount = desc.normalStreamV1 ? 3u : 2u;
+        vertexInput.vertexBindingDescriptionCount = desc.tangentStreamV1 ? 5u :
+            (desc.texcoordStreamV1 ? 4u : (desc.normalStreamV1 ? 3u : 2u));
         vertexInput.pVertexBindingDescriptions = bindings;
-        vertexInput.vertexAttributeDescriptionCount = desc.normalStreamV1 ? 7u : 6u;
+        vertexInput.vertexAttributeDescriptionCount = desc.tangentStreamV1 ? 9u :
+            (desc.texcoordStreamV1 ? 8u : (desc.normalStreamV1 ? 7u : 6u));
         vertexInput.pVertexAttributeDescriptions = attributes;
 
         VkPipelineInputAssemblyStateCreateInfo inputAssembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -1499,8 +2048,16 @@ public:
 
         VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
         raster.polygonMode = VK_POLYGON_MODE_FILL;
-        raster.cullMode = VK_CULL_MODE_NONE; // matches the verified D3D12 backend
-        raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+        raster.cullMode = desc.cullModeV1 == GraphicsCullModeV1::Back
+            ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+        // The engine uses a positive-height Vulkan viewport, whose
+        // framebuffer Y direction reverses source-space winding relative to
+        // D3D12. Map the abstract front-face convention so a source-space CCW
+        // triangle has the same semantic front side on both native backends.
+        raster.frontFace =
+            desc.frontFaceV1 == GraphicsFrontFaceV1::CounterClockwise
+                ? VK_FRONT_FACE_CLOCKWISE
+                : VK_FRONT_FACE_COUNTER_CLOCKWISE;
         raster.lineWidth = 1.0f;
 
         VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
@@ -1514,6 +2071,20 @@ public:
         depth.maxDepthBounds = 1.0f;
 
         VkPipelineColorBlendAttachmentState attachmentBlend{};
+        attachmentBlend.blendEnable =
+            desc.blendModeV1 == GraphicsBlendModeV1::Alpha ? VK_TRUE : VK_FALSE;
+        attachmentBlend.srcColorBlendFactor =
+            desc.blendModeV1 == GraphicsBlendModeV1::Alpha
+                ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+        attachmentBlend.dstColorBlendFactor =
+            desc.blendModeV1 == GraphicsBlendModeV1::Alpha
+                ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ZERO;
+        attachmentBlend.colorBlendOp = VK_BLEND_OP_ADD;
+        attachmentBlend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        attachmentBlend.dstAlphaBlendFactor =
+            desc.blendModeV1 == GraphicsBlendModeV1::Alpha
+                ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ZERO;
+        attachmentBlend.alphaBlendOp = VK_BLEND_OP_ADD;
         attachmentBlend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
         VkPipelineColorBlendStateCreateInfo colorBlend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -1527,7 +2098,11 @@ public:
 
         VkPipelineRenderingCreateInfo renderingInfo{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         renderingInfo.colorAttachmentCount = 1;
-        const VkFormat colorFormat = VK_FORMAT_R8G8B8A8_UNORM; // matches swap chain (v1 requirement)
+        const VkFormat colorFormat =
+            desc.renderTargetFormats[0] == TextureFormat::RGBA16_Float
+                ? VK_FORMAT_R16G16B16A16_SFLOAT :
+                (desc.renderTargetFormats[0] == TextureFormat::RGBA8_SRGB
+                    ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
         renderingInfo.pColorAttachmentFormats = &colorFormat;
         renderingInfo.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
         renderingInfo.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
@@ -1548,7 +2123,7 @@ public:
         VkPipeline pipeline = VK_NULL_HANDLE;
         if (vkCreateGraphicsPipelines_(device_, pipelineCache_, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
             vkDestroyPipelineLayout_(device_, layout, nullptr);
-            if (sampledSampler) vkDestroySampler_(device_, sampledSampler, nullptr);
+            destroyCreatedSamplers();
             if (sampledLayout) vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
             return FailHandle("vkCreateGraphicsPipelines failed");
         }
@@ -1563,13 +2138,23 @@ public:
         pipelineEntry.layout = layout;
         pipelineEntry.directionalLightingV1 = desc.directionalLightingV1;
         pipelineEntry.normalStreamV1 = desc.normalStreamV1;
+        pipelineEntry.texcoordStreamV1 = desc.texcoordStreamV1;
+        pipelineEntry.tangentStreamV1 = desc.tangentStreamV1;
         pipelineEntry.normalMatrixV1 = desc.normalMatrixV1;
+        pipelineEntry.tangentFrameV1 = desc.tangentFrameV1;
         pipelineEntry.materialV1 = desc.materialV1;
         pipelineEntry.sampledLayout = sampledLayout;
         pipelineEntry.sampledSampler = sampledSampler;
+        pipelineEntry.multiSamplers = multiSamplers;
         pipelineEntry.sampledBinding = sampledTextureEnabled ? sampledTextureBinding : UINT32_MAX;
+        pipelineEntry.sampledCube = sampledCubeEnabled;
+        pipelineEntry.textureLightLayoutV1 = textureLightLayoutEnabled;
+        pipelineEntry.multiBindingCount = textureLightBindingCount;
+        pipelineEntry.multiBindings = textureLightBindings;
         const PipelineHandle handle = pipelines_.Add(std::move(pipelineEntry));
         Track(std::move(object));
+        for (const auto sampler : multiSamplers)
+            if (sampler) Track(GpuObject{.sampler = sampler});
         return handle;
     }
 
@@ -2110,6 +2695,10 @@ public:
         if (!entry) { lastError_ = "SetPipeline: invalid pipeline handle"; return; }
         vkCmdBindPipeline_(commandBuffers_[encoderSlot_], VK_PIPELINE_BIND_POINT_GRAPHICS, entry->pipeline);
         boundPipeline_ = pipelineHandle;
+        graphicsTexcoordReady_ = false;
+        graphicsTangentReady_ = false;
+        graphicsMultiTextures_ = {};
+        graphicsMultiUniforms_ = {};
     }
 
     // Every recorded graphics draw gets its own immutable descriptor-set
@@ -2120,11 +2709,35 @@ public:
         constexpr std::uint32_t kPageSets = 32;
         if (!pipeline.sampledLayout || slot >= kFramesInFlight)
             return FailText("H0.1B: invalid graphics descriptor layout or frame slot");
-        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kPageSets};
+        std::uint32_t sampledImageCount=1u;
+        std::uint32_t uniformCount=0u;
+        if (pipeline.textureLightLayoutV1) {
+            sampledImageCount=0u;
+            for (std::uint32_t i=0;i<pipeline.multiBindingCount;++i) {
+                const auto kind=pipeline.multiBindings[i].kind;
+                if (kind==GraphicsResourceKindV1::SampledTexture2D ||
+                    kind==GraphicsResourceKindV1::SampledTextureCube)
+                    ++sampledImageCount;
+                else if (kind==GraphicsResourceKindV1::UniformBuffer)
+                    ++uniformCount;
+            }
+        }
+        std::array<VkDescriptorPoolSize,2> poolSizes{};
+        std::uint32_t poolSizeCount=0u;
+        if (sampledImageCount>0u) {
+            poolSizes[poolSizeCount++]={
+                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                kPageSets*sampledImageCount};
+        }
+        if (uniformCount>0u) {
+            poolSizes[poolSizeCount++]={
+                VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                kPageSets*uniformCount};
+        }
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = kPageSets;
-        poolInfo.poolSizeCount = 1;
-        poolInfo.pPoolSizes = &poolSize;
+        poolInfo.poolSizeCount = poolSizeCount;
+        poolInfo.pPoolSizes = poolSizes.data();
         VkDescriptorPool pool = VK_NULL_HANDLE;
         if (vkCreateDescriptorPool_(device_, &poolInfo, nullptr, &pool) != VK_SUCCESS)
             return FailText("H0.1B: graphics descriptor pool allocation failed");
@@ -2160,16 +2773,42 @@ public:
 
     bool BindGraphicsTexture2DV1(CommandListHandle handle, std::uint32_t binding,
                                  TextureHandle texture) override {
+        const PipelineEntry* multi = pipelines_.Get(boundPipeline_);
+        if (multi && multi->textureLightLayoutV1) {
+            if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_)
+                return FailText("H0.1C.3: active graphics pass required");
+            const TextureEntry* entry = textures_.Get(texture);
+            if (!entry || !entry->sampled || entry->cube ||
+                entry->depthStencil || !entry->view ||
+                entry->state != TextureState::ShaderRead)
+                return FailText("H0.1C.3: invalid sampled texture");
+            std::uint32_t imageSlot = 0;
+            for (std::uint32_t bindingIndex=0;
+                 bindingIndex<multi->multiBindingCount;++bindingIndex) {
+                const auto& b=multi->multiBindings[bindingIndex];
+                if (b.kind == GraphicsResourceKindV1::SampledTexture2D ||
+                    b.kind == GraphicsResourceKindV1::SampledTextureCube) {
+                    if (b.kind == GraphicsResourceKindV1::SampledTexture2D &&
+                        b.binding == binding) {
+                        graphicsMultiTextures_[imageSlot] = texture;
+                        return true;
+                    }
+                    ++imageSlot;
+                }
+            }
+            return FailText("H0.1C.3: sampled texture binding not declared");
+        }
         if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_)
             return FailText("BindSampledColorTextureV1: active graphics pass required");
         PipelineEntry* pipeline = pipelines_.Get(boundPipeline_);
         const TextureEntry* entry = textures_.Get(texture);
         if (!pipeline || !pipeline->sampledLayout || !pipeline->sampledSampler ||
-            pipeline->sampledBinding != binding)
+            pipeline->sampledCube || pipeline->sampledBinding != binding)
             return FailText("BindGraphicsTexture2DV1: sampled graphics binding not declared");
-        if (!entry || !entry->sampled || entry->depthStencil || !entry->view ||
+        if (!entry || !entry->sampled || entry->cube ||
+            entry->depthStencil || !entry->view ||
             entry->state != TextureState::ShaderRead)
-            return FailText("BindSampledColorTextureV1: texture needs Sampled usage and ShaderRead state");
+            return FailText("BindSampledColorTextureV1: Texture2D needs Sampled usage and ShaderRead state");
         const std::uint32_t slot = encoderSlot_;
         if (pipeline->sampledEpoch[slot] != descriptorFrameEpoch_[slot]) {
             pipeline->sampledEpoch[slot] = descriptorFrameEpoch_[slot];
@@ -2193,6 +2832,195 @@ public:
         vkUpdateDescriptorSets_(device_, 1, &write, 0, nullptr);
         vkCmdBindDescriptorSets_(commandBuffers_[slot], VK_PIPELINE_BIND_POINT_GRAPHICS,
                                  pipeline->layout, 0, 1, &set, 0, nullptr);
+        return true;
+    }
+
+    bool BindGraphicsCubeV1(CommandListHandle handle, std::uint32_t binding,
+                             TextureHandle texture) override {
+        const PipelineEntry* multi = pipelines_.Get(boundPipeline_);
+        if (multi && multi->textureLightLayoutV1) {
+            if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_)
+                return FailText("BindGraphicsCubeV1: active multi-resource pass required");
+            const TextureEntry* image = textures_.Get(texture);
+            if (!image || !image->cube || !image->sampled || !image->view ||
+                image->state != TextureState::ShaderRead)
+                return FailText("BindGraphicsCubeV1: requires ShaderRead sampled Cube");
+            std::uint32_t textureSlot = 0;
+            for (std::uint32_t bindingIndex=0;
+                 bindingIndex<multi->multiBindingCount;++bindingIndex) {
+                const auto& b=multi->multiBindings[bindingIndex];
+                if (b.kind == GraphicsResourceKindV1::SampledTexture2D ||
+                    b.kind == GraphicsResourceKindV1::SampledTextureCube) {
+                    if (b.kind == GraphicsResourceKindV1::SampledTextureCube &&
+                        b.binding == binding) {
+                        graphicsMultiTextures_[textureSlot] = texture;
+                        return true;
+                    }
+                    ++textureSlot;
+                }
+            }
+            return FailText("BindGraphicsCubeV1: Cube binding not declared");
+        }
+        if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_)
+            return FailText("BindGraphicsCubeV1: active graphics pass required");
+        PipelineEntry* pipeline = pipelines_.Get(boundPipeline_);
+        const TextureEntry* entry = textures_.Get(texture);
+        if (!pipeline || !pipeline->sampledCube || !pipeline->sampledLayout ||
+            !pipeline->sampledSampler || pipeline->sampledBinding != binding)
+            return FailText("BindGraphicsCubeV1: TextureCube binding not declared");
+        if (!entry || !entry->cube || !entry->sampled || !entry->view ||
+            entry->state != TextureState::ShaderRead)
+            return FailText("BindGraphicsCubeV1: requires ShaderRead sampled Cube");
+        const std::uint32_t slot = encoderSlot_;
+        if (pipeline->sampledEpoch[slot] != descriptorFrameEpoch_[slot]) {
+            pipeline->sampledEpoch[slot] = descriptorFrameEpoch_[slot];
+            pipeline->sampledCursor[slot] = 0;
+        }
+        auto& sets = pipeline->sampledSets[slot];
+        if (pipeline->sampledCursor[slot] >= sets.size() &&
+            !GrowSampledGraphicsDescriptorSnapshots(*pipeline, slot))
+            return false;
+        const VkDescriptorSet set = sets[pipeline->sampledCursor[slot]++];
+        VkDescriptorImageInfo image{};
+        image.sampler = pipeline->sampledSampler;
+        image.imageView = entry->view;
+        image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = set;
+        write.dstBinding = pipeline->sampledBinding;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &image;
+        vkUpdateDescriptorSets_(device_, 1, &write, 0, nullptr);
+        vkCmdBindDescriptorSets_(commandBuffers_[slot], VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                 pipeline->layout, 0, 1, &set, 0, nullptr);
+        return true;
+    }
+
+    bool BindGraphicsUniformBufferV1(CommandListHandle handle, std::uint32_t binding,
+                                     BufferHandle buffer) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_)
+            return FailText("H0.1C.3: active graphics pass required");
+        const PipelineEntry* pipeline = pipelines_.Get(boundPipeline_);
+        if (!pipeline || !pipeline->textureLightLayoutV1)
+            return FailText("H0.1C.3: missing uniform-capable graphics pipeline");
+        const BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::Uniform)) ||
+            entry->residency != MemoryResidency::HostVisible ||
+            entry->sizeBytes < 256 || !entry->buffer)
+            return FailText("H0.1C.3: expected valid 256-byte HostVisible uniform buffer");
+        for (std::uint32_t bindingIndex=0;
+             bindingIndex<pipeline->multiBindingCount;++bindingIndex) {
+            const auto& b=pipeline->multiBindings[bindingIndex];
+            if (b.kind==GraphicsResourceKindV1::UniformBuffer &&
+                b.binding==binding) {
+                graphicsMultiUniforms_[binding]=buffer;
+                return true;
+            }
+        }
+        return FailText("H0.1C.3: uniform binding was not declared");
+    }
+
+    bool CommitGraphicsMultiResourceSnapshot() {
+        PipelineEntry* pipeline=pipelines_.Get(boundPipeline_);
+        if (!pipeline || !pipeline->textureLightLayoutV1 ||
+            !pipeline->sampledLayout)
+            return FailText("H0.1C.3: no multi-resource pipeline");
+
+        const TextureEntry* textures[5]{};
+        std::array<const BufferEntry*,16> uniforms{};
+        std::uint32_t validatedImageSlot=0;
+        std::uint32_t expectedImages=0;
+        std::uint32_t uniformCount=0;
+        for (std::uint32_t bindingIndex=0;
+             bindingIndex<pipeline->multiBindingCount;++bindingIndex) {
+            const auto& binding=pipeline->multiBindings[bindingIndex];
+            if (binding.kind==GraphicsResourceKindV1::SampledTexture2D ||
+                binding.kind==GraphicsResourceKindV1::SampledTextureCube) {
+                ++expectedImages;
+                if (validatedImageSlot>=std::size(textures))
+                    return FailText("H1.0G: too many sampled images");
+                const TextureEntry* image=
+                    textures_.Get(graphicsMultiTextures_[validatedImageSlot]);
+                const bool expectsCube=
+                    binding.kind==GraphicsResourceKindV1::SampledTextureCube;
+                if (!image || !image->view || !image->sampled ||
+                    image->depthStencil ||
+                    image->state!=TextureState::ShaderRead ||
+                    image->cube!=expectsCube)
+                    return FailText(
+                        "H0.2C.3B.2: missing typed sampled image before draw");
+                textures[validatedImageSlot++]=image;
+            } else if (binding.kind==GraphicsResourceKindV1::UniformBuffer) {
+                ++uniformCount;
+                const BufferEntry* uniform=
+                    buffers_.Get(graphicsMultiUniforms_[binding.binding]);
+                if (!uniform || !uniform->buffer ||
+                    !(uniform->usage &
+                      static_cast<std::uint16_t>(BufferUsage::Uniform)) ||
+                    uniform->residency!=MemoryResidency::HostVisible ||
+                    uniform->sizeBytes<256)
+                    return FailText(
+                        "H1.0G: missing uniform buffer before draw");
+                uniforms[binding.binding]=uniform;
+            } else {
+                return FailText("H1.0G: unsupported multi-resource binding kind");
+            }
+        }
+        if (validatedImageSlot!=expectedImages ||
+            validatedImageSlot>5u ||
+            uniformCount<1u || uniformCount>2u)
+            return FailText(
+                "H3.2: expected zero-five images and one-two uniforms");
+
+        const std::uint32_t slot=encoderSlot_;
+        if (pipeline->sampledEpoch[slot]!=descriptorFrameEpoch_[slot]) {
+            pipeline->sampledEpoch[slot]=descriptorFrameEpoch_[slot];
+            pipeline->sampledCursor[slot]=0;
+        }
+        auto& sets=pipeline->sampledSets[slot];
+        if (pipeline->sampledCursor[slot]>=sets.size() &&
+            !GrowSampledGraphicsDescriptorSnapshots(*pipeline,slot))
+            return false;
+        const VkDescriptorSet set=sets[pipeline->sampledCursor[slot]++];
+
+        std::array<VkDescriptorImageInfo,5> imageInfos{};
+        std::array<VkDescriptorBufferInfo,16> bufferInfos{};
+        std::array<VkWriteDescriptorSet,16> writes{};
+        std::uint32_t imageSlot=0;
+        for (std::uint32_t i=0;i<pipeline->multiBindingCount;++i) {
+            const auto& binding=pipeline->multiBindings[i];
+            auto& write=writes[i];
+            write={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            write.dstSet=set;
+            write.dstBinding=binding.binding;
+            write.descriptorCount=1;
+            if (binding.kind==GraphicsResourceKindV1::UniformBuffer) {
+                auto& info=bufferInfos[i];
+                info.buffer=uniforms[binding.binding]->buffer;
+                info.offset=0;
+                info.range=256;
+                write.descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                write.pBufferInfo=&info;
+            } else {
+                if (!pipeline->multiSamplers[i])
+                    return FailText(
+                        "H1.0B.5: sampled binding has no pipeline sampler");
+                auto& img=imageInfos[imageSlot];
+                img.sampler=pipeline->multiSamplers[i];
+                img.imageView=textures[imageSlot]->view;
+                img.imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                ++imageSlot;
+                write.descriptorType=
+                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                write.pImageInfo=&img;
+            }
+        }
+        vkUpdateDescriptorSets_(
+            device_,pipeline->multiBindingCount,writes.data(),0,nullptr);
+        vkCmdBindDescriptorSets_(
+            commandBuffers_[slot],VK_PIPELINE_BIND_POINT_GRAPHICS,
+            pipeline->layout,0,1,&set,0,nullptr);
         return true;
     }
 
@@ -2240,12 +3068,28 @@ public:
             return false;
         }
         const PipelineEntry* bound = pipelines_.Get(boundPipeline_);
-        if (!bound || !bound->normalMatrixV1) {
-            lastError_ = "SetNormalMatrixV1: opt-in normal-matrix pipeline not bound";
+        if (!bound || !bound->normalMatrixV1 || bound->tangentFrameV1) {
+            lastError_ = "SetNormalMatrixV1: 48-byte normal-only pipeline not bound";
             return false;
         }
         vkCmdPushConstants_(commandBuffers_[encoderSlot_], bound->layout,
                             VK_SHADER_STAGE_VERTEX_BIT, 128, 48, data);
+        return true;
+    }
+
+    bool SetTangentFrameV1(CommandListHandle handle, const void* data,
+                           std::uint32_t byteSize) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !data || byteSize != 96) {
+            lastError_ = "SetTangentFrameV1: invalid encoder or size";
+            return false;
+        }
+        const PipelineEntry* bound = pipelines_.Get(boundPipeline_);
+        if (!bound || !bound->tangentFrameV1) {
+            lastError_ = "SetTangentFrameV1: 96-byte tangent-frame pipeline not bound";
+            return false;
+        }
+        vkCmdPushConstants_(commandBuffers_[encoderSlot_], bound->layout,
+                            VK_SHADER_STAGE_VERTEX_BIT, 128, 96, data);
         return true;
     }
 
@@ -2288,6 +3132,45 @@ public:
         return true;
     }
 
+    bool BindTexcoordBufferV1(CommandListHandle handle, BufferHandle buffer,
+                              std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_ ||
+            stride != 8)
+            return FailText("BindTexcoordBufferV1: requires active graphics encoder and float2 UV");
+        const PipelineEntry* pipeline=pipelines_.Get(boundPipeline_);
+        if (!pipeline || !pipeline->texcoordStreamV1)
+            return FailText("BindTexcoordBufferV1: UV0 layout not declared");
+        const BufferEntry* entry=buffers_.Get(buffer);
+        if (!entry || entry->sizeBytes<8 ||
+            (entry->usage & static_cast<std::uint16_t>(BufferUsage::Vertex))==0)
+            return FailText("BindTexcoordBufferV1: invalid vertex UV0 buffer");
+        const VkDeviceSize offset=entry->slab>=0
+            ? static_cast<VkDeviceSize>(entry->slabOffset) : 0;
+        vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_],3,1,&entry->buffer,&offset);
+        graphicsTexcoordReady_ = true;
+        return true;
+    }
+
+    bool BindTangentBufferV1(CommandListHandle handle, BufferHandle buffer,
+                             std::uint32_t stride) override {
+        if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_ ||
+            stride != 16)
+            return FailText(
+                "BindTangentBufferV1: requires active graphics encoder and float4 tangent");
+        const PipelineEntry* pipeline=pipelines_.Get(boundPipeline_);
+        if (!pipeline || !pipeline->tangentStreamV1)
+            return FailText("BindTangentBufferV1: tangent layout not declared");
+        const BufferEntry* entry=buffers_.Get(buffer);
+        if (!entry || entry->sizeBytes<16 ||
+            (entry->usage & static_cast<std::uint16_t>(BufferUsage::Vertex))==0)
+            return FailText("BindTangentBufferV1: invalid vertex tangent buffer");
+        const VkDeviceSize offset=entry->slab>=0
+            ? static_cast<VkDeviceSize>(entry->slabOffset) : 0;
+        vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_],4,1,&entry->buffer,&offset);
+        graphicsTangentReady_ = true;
+        return true;
+    }
+
     void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
         if (!ValidCommandList(handle) || skipFrame_) return;
         const BufferEntry* entry = buffers_.Get(buffer);
@@ -2300,6 +3183,17 @@ public:
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle) || skipFrame_) return;
+        const PipelineEntry* pipeline = pipelines_.Get(boundPipeline_);
+        if (pipeline && pipeline->texcoordStreamV1 && !graphicsTexcoordReady_) {
+            FailText("DrawIndexed: UV0 stream required before draw");
+            return;
+        }
+        if (pipeline && pipeline->tangentStreamV1 && !graphicsTangentReady_) {
+            FailText("DrawIndexed: tangent stream required before draw");
+            return;
+        }
+        if (pipeline && pipeline->textureLightLayoutV1 &&
+            !CommitGraphicsMultiResourceSnapshot()) return;
         vkCmdDrawIndexed_(commandBuffers_[encoderSlot_], indexCount, 1, 0, 0, 0);
     }
 
@@ -2320,6 +3214,9 @@ public:
                               std::uint32_t instanceCount,
                               std::uint32_t firstInstance = 0) override {
         if (!ValidCommandList(handle) || skipFrame_ || !instanceCount) return;
+        const PipelineEntry* pipeline = pipelines_.Get(boundPipeline_);
+        if (pipeline && pipeline->textureLightLayoutV1 &&
+            !CommitGraphicsMultiResourceSnapshot()) return;
         vkCmdDrawIndexed_(commandBuffers_[encoderSlot_], indexCount, instanceCount, 0, 0, firstInstance);
     }
 
@@ -2703,12 +3600,17 @@ private:
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        std::vector<VkImageView> faceViews;
+        bool cube = false;
+        std::uint32_t mipLevels = 1;
         bool laidOut = false;
         TextureState state = TextureState::Undefined;
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         bool depthStencil = false;
         bool copySource = false;
+        bool copyDestination = false;
         bool sampled = false;
         TextureHeapHandle heap{};
     };
@@ -2729,11 +3631,19 @@ private:
         VkPipelineLayout layout = VK_NULL_HANDLE;
         bool directionalLightingV1 = false;
         bool normalStreamV1 = false;
+        bool texcoordStreamV1 = false;
+        bool tangentStreamV1 = false;
         bool normalMatrixV1 = false;
+        bool tangentFrameV1 = false;
         bool materialV1 = false;
         VkDescriptorSetLayout sampledLayout = VK_NULL_HANDLE;
         VkSampler sampledSampler = VK_NULL_HANDLE;
+        std::array<VkSampler, 16> multiSamplers{};
         std::uint32_t sampledBinding = UINT32_MAX;
+        bool sampledCube = false;
+        bool textureLightLayoutV1 = false;
+        std::uint32_t multiBindingCount = 0;
+        std::array<GraphicsResourceBindingV1, 16> multiBindings{};
         std::vector<VkDescriptorPool> sampledPools;
         std::array<std::vector<VkDescriptorSet>, kFramesInFlight> sampledSets{};
         std::array<std::uint64_t, kFramesInFlight> sampledEpoch{};
@@ -2815,6 +3725,8 @@ private:
             InstanceProc<PFN_vkGetPhysicalDeviceQueueFamilyProperties>("vkGetPhysicalDeviceQueueFamilyProperties");
         vkGetPhysicalDeviceMemoryProperties_ =
             InstanceProc<PFN_vkGetPhysicalDeviceMemoryProperties>("vkGetPhysicalDeviceMemoryProperties");
+        vkGetPhysicalDeviceFormatProperties_ =
+            InstanceProc<PFN_vkGetPhysicalDeviceFormatProperties>("vkGetPhysicalDeviceFormatProperties");
         vkGetPhysicalDeviceSurfaceSupportKHR_ =
             InstanceProc<PFN_vkGetPhysicalDeviceSurfaceSupportKHR>("vkGetPhysicalDeviceSurfaceSupportKHR");
         vkGetPhysicalDeviceSurfaceCapabilitiesKHR_ =
@@ -2927,6 +3839,7 @@ private:
         vkFreeCommandBuffers_ = DeviceProc<PFN_vkFreeCommandBuffers>("vkFreeCommandBuffers");
         vkCreateBuffer_ = DeviceProc<PFN_vkCreateBuffer>("vkCreateBuffer");
         vkCmdCopyImageToBuffer_ = DeviceProc<PFN_vkCmdCopyImageToBuffer>("vkCmdCopyImageToBuffer");
+        vkCmdCopyBufferToImage_ = DeviceProc<PFN_vkCmdCopyBufferToImage>("vkCmdCopyBufferToImage");
         vkDestroyBuffer_ = DeviceProc<PFN_vkDestroyBuffer>("vkDestroyBuffer");
         vkGetBufferMemoryRequirements_ =
             DeviceProc<PFN_vkGetBufferMemoryRequirements>("vkGetBufferMemoryRequirements");
@@ -3267,6 +4180,8 @@ private:
         RetireObject(object);
     }
     void Retire(const TextureEntry& entry) {
+        for (VkImageView faceView : entry.faceViews)
+            RetireObject(GpuObject{.view = faceView});
         GpuObject object;
         object.image = entry.image;
         object.memory = entry.memory;
@@ -3288,6 +4203,8 @@ private:
         object.descriptorSetLayout = entry.sampledLayout;
         object.sampler = entry.sampledSampler;
         RetireObject(object);
+        for (const auto sampler : entry.multiSamplers)
+            if (sampler) RetireObject(GpuObject{.sampler = sampler});
     }
     void Retire(const ComputePipelineEntry& entry) {
         for (const auto pool : entry.descriptorPools) {
@@ -3442,6 +4359,10 @@ private:
     bool swapChainPopulated_ = false;
     SwapChainHandle swapChainHandle_;
     PipelineHandle boundPipeline_;
+    bool graphicsTexcoordReady_ = false;
+    bool graphicsTangentReady_ = false;
+    std::array<TextureHandle, 5> graphicsMultiTextures_{};
+    std::array<BufferHandle, 16> graphicsMultiUniforms_{};
     std::vector<GpuObject> liveObjects_;
     DeferredRetirement<GpuObject> retired_;
 
@@ -3454,6 +4375,7 @@ private:
     PFN_vkGetPhysicalDeviceProperties vkGetPhysicalDeviceProperties_ = nullptr;
     PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties_ = nullptr;
     PFN_vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceMemoryProperties_ = nullptr;
+    PFN_vkGetPhysicalDeviceFormatProperties vkGetPhysicalDeviceFormatProperties_ = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceSupportKHR vkGetPhysicalDeviceSurfaceSupportKHR_ = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR vkGetPhysicalDeviceSurfaceCapabilitiesKHR_ = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceFormatsKHR vkGetPhysicalDeviceSurfaceFormatsKHR_ = nullptr;
@@ -3598,6 +4520,7 @@ private:
     PFN_vkCmdDrawIndexed vkCmdDrawIndexed_ = nullptr;
     PFN_vkCmdPipelineBarrier vkCmdPipelineBarrier_ = nullptr;
     PFN_vkCmdCopyImageToBuffer vkCmdCopyImageToBuffer_ = nullptr;
+    PFN_vkCmdCopyBufferToImage vkCmdCopyBufferToImage_ = nullptr;
     PFN_vkFreeCommandBuffers vkFreeCommandBuffers_ = nullptr;
     PFN_vkDeviceWaitIdle vkDeviceWaitIdle_ = nullptr;
 };

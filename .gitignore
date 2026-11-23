@@ -1,5 +1,6 @@
 # Local build products
 /build/
+/build_*/
 /out/
 *.user
 *.suo

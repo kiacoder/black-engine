@@ -77,6 +77,31 @@ int main() {
     check(aliasIt != compiled.barriers.end() && aliasTransition != compiled.barriers.end() &&
           aliasIt < aliasTransition, "aliasing plan event is ordered before the new occupant transition");
 
+    // Shape-aware alias protection: Cube layers/mips cannot alias a 2D HDR target.
+    auto flatHdr = Texture();
+    flatHdr.texture.width = 64;
+    flatHdr.texture.height = 64;
+    flatHdr.texture.format = black::rhi::TextureFormat::RGBA16_Float;
+    auto cubeHdr = flatHdr;
+    cubeHdr.texture.dimension = black::rhi::TextureDimensionV1::Cube;
+    cubeHdr.texture.mipLevels = 2;
+    black::FrameGraph distinctShapes;
+    const auto flat = distinctShapes.CreateResource("flat", flatHdr);
+    const auto cube = distinctShapes.CreateResource("cube", cubeHdr);
+    distinctShapes.AddPass("flat-write", {{flat, black::FrameGraphUsage::ColorAttachmentWrite}});
+    distinctShapes.AddPass("flat-read", {{flat, black::FrameGraphUsage::ShaderRead}});
+    distinctShapes.AddPass("cube-write", {{cube, black::FrameGraphUsage::ColorAttachmentWrite}});
+    distinctShapes.AddPass("cube-read", {{cube, black::FrameGraphUsage::ShaderRead}});
+    check(flat && cube && distinctShapes.Compile(compiled,error) &&
+          compiled.resources[flat.index].aliasSlot !=
+          compiled.resources[cube.index].aliasSlot,
+          "2D and Cube HDR images have incompatible alias shapes");
+    auto invalidCube = cubeHdr;
+    invalidCube.texture.height = 32;
+    black::FrameGraph invalidCubeGraph;
+    check(!invalidCubeGraph.CreateResource("bad-cube", invalidCube),
+          "invalid cube dimensions fail the frame-graph resource contract");
+
     black::FrameGraph overlap;
     const auto x = overlap.CreateResource("x", Texture());
     const auto y = overlap.CreateResource("y", Texture());

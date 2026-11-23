@@ -1,0 +1,652 @@
+#include "gltf_import.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+void AppendU32(std::vector<std::uint8_t>& bytes,std::uint32_t value) {
+    bytes.push_back(static_cast<std::uint8_t>(value));
+    bytes.push_back(static_cast<std::uint8_t>(value>>8u));
+    bytes.push_back(static_cast<std::uint8_t>(value>>16u));
+    bytes.push_back(static_cast<std::uint8_t>(value>>24u));
+}
+void WriteU16(std::vector<std::uint8_t>& bytes,std::size_t at,std::uint16_t value) {
+    bytes[at]=static_cast<std::uint8_t>(value);
+    bytes[at+1u]=static_cast<std::uint8_t>(value>>8u);
+}
+void WriteF32(std::vector<std::uint8_t>& bytes,std::size_t at,float value) {
+    const auto bits=std::bit_cast<std::uint32_t>(value);
+    bytes[at]=static_cast<std::uint8_t>(bits);
+    bytes[at+1u]=static_cast<std::uint8_t>(bits>>8u);
+    bytes[at+2u]=static_cast<std::uint8_t>(bits>>16u);
+    bytes[at+3u]=static_cast<std::uint8_t>(bits>>24u);
+}
+
+constexpr std::array<std::uint8_t,84> kBaseColorPng{
+    0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,
+    0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x02,0x00,0x00,0x00,0x02,
+    0x08,0x06,0x00,0x00,0x00,0x72,0xb6,0x0d,0x24,0x00,0x00,0x00,0x1b,
+    0x49,0x44,0x41,0x54,0x78,0x9c,0x63,0xe0,0x12,0x91,0xfb,0x7f,
+    0x22,0xc5,0xe8,0x3f,0x03,0xc3,0x7f,0x87,0x86,0xff,0x0c,0x07,
+    0xfe,0x03,0x00,0x3e,0x18,0x08,0x16,0x1d,0x49,0x2f,0x3b,0x00,
+    0x00,0x00,0x00,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82};
+constexpr std::array<std::uint8_t,16> kBaseColorPixels{
+    10,20,30,255, 200,100,50,255,
+    0,255,64,128, 255,0,192,255};
+
+std::string MakeJson(std::uint32_t wrapS=33071u,std::uint32_t wrapT=10497u,
+                     std::uint32_t texCoord=0u,bool outOfRangeIndex=false) {
+    (void)outOfRangeIndex;
+    const auto binBytes=104u+static_cast<std::uint32_t>(kBaseColorPng.size());
+    std::string json=R"JSON({
+"asset":{"version":"2.0"},
+"buffers":[{"byteLength":)JSON";
+    json+=std::to_string(binBytes);
+    json+=R"JSON(}],
+"bufferViews":[
+{"buffer":0,"byteOffset":0,"byteLength":36},
+{"buffer":0,"byteOffset":36,"byteLength":36},
+{"buffer":0,"byteOffset":72,"byteLength":24},
+{"buffer":0,"byteOffset":96,"byteLength":6},
+{"buffer":0,"byteOffset":104,"byteLength":)JSON";
+    json+=std::to_string(kBaseColorPng.size());
+    json+=R"JSON(}
+],
+"accessors":[
+{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},
+{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},
+{"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}
+],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],
+"materials":[{"pbrMetallicRoughness":{
+"baseColorFactor":[0.5,0.25,1.0,1.0],
+"metallicFactor":0.7,
+"roughnessFactor":0.0,
+"baseColorTexture":{"index":0,"texCoord":)JSON";
+    json+=std::to_string(texCoord);
+    json+=R"JSON(},
+"metallicRoughnessTexture":{"index":1,"texCoord":0}
+},"emissiveFactor":[0.25,0.5,1.0],
+"emissiveTexture":{"index":2,"texCoord":0},
+"alphaMode":"MASK","alphaCutoff":0.375,"doubleSided":true}],
+"textures":[{"sampler":0,"source":0},{"sampler":1,"source":0},{"sampler":2,"source":0}],
+"samplers":[{"wrapS":)JSON";
+    json+=std::to_string(wrapS);
+    json+=R"JSON(,"wrapT":)JSON";
+    json+=std::to_string(wrapT);
+    json+=R"JSON(},{"wrapS":10497,"wrapT":33071},{"wrapS":33071,"wrapT":33071}],
+"images":[{"bufferView":4,"mimeType":"image/png"}]
+})JSON";
+    return json;
+}
+
+std::vector<std::uint8_t> MakeGlb(const std::string& json,bool outOfRangeIndex=false) {
+    std::vector<std::uint8_t> bin(104u+kBaseColorPng.size(),0u);
+    constexpr std::array<float,9> positions{
+        -0.75f,-0.5f,0.0f, 0.75f,-0.5f,0.0f, 0.0f,0.75f,0.0f};
+    constexpr std::array<float,9> normals{
+        0,0,1, 0,0,1, 0,0,1};
+    // Constant authored UV hits the center of the top-left texel exactly;
+    // this also makes the same fixture suitable for native renderer parity.
+    constexpr std::array<float,6> uvs{
+        0.25f,0.25f, 0.25f,0.25f, 0.25f,0.25f};
+    for(std::size_t i=0;i<positions.size();++i) WriteF32(bin,i*4u,positions[i]);
+    for(std::size_t i=0;i<normals.size();++i) WriteF32(bin,36u+i*4u,normals[i]);
+    for(std::size_t i=0;i<uvs.size();++i) WriteF32(bin,72u+i*4u,uvs[i]);
+    WriteU16(bin,96u,0u);
+    WriteU16(bin,98u,1u);
+    WriteU16(bin,100u,outOfRangeIndex?9u:2u);
+    std::copy(kBaseColorPng.begin(),kBaseColorPng.end(),bin.begin()+104u);
+
+    std::vector<std::uint8_t> jsonBytes(json.begin(),json.end());
+    while(jsonBytes.size()%4u) jsonBytes.push_back(' ');
+    while(bin.size()%4u) bin.push_back(0u);
+    const std::uint32_t total=static_cast<std::uint32_t>(
+        12u+8u+jsonBytes.size()+8u+bin.size());
+
+    std::vector<std::uint8_t> glb;
+    glb.reserve(total);
+    AppendU32(glb,0x46546c67u);
+    AppendU32(glb,2u);
+    AppendU32(glb,total);
+    AppendU32(glb,static_cast<std::uint32_t>(jsonBytes.size()));
+    AppendU32(glb,0x4e4f534au);
+    glb.insert(glb.end(),jsonBytes.begin(),jsonBytes.end());
+    AppendU32(glb,static_cast<std::uint32_t>(bin.size()));
+    AppendU32(glb,0x004e4942u);
+    glb.insert(glb.end(),bin.begin(),bin.end());
+    return glb;
+}
+
+std::string MakeNormalJson(bool includeTangent=true,
+                           std::uint32_t normalTexCoord=0u,
+                           float normalScale=-0.75f) {
+    const auto binBytes=152u+static_cast<std::uint32_t>(kBaseColorPng.size());
+    std::string json=R"JSON({
+"asset":{"version":"2.0"},
+"buffers":[{"byteLength":)JSON";
+    json+=std::to_string(binBytes);
+    json+=R"JSON(}],
+"bufferViews":[
+{"buffer":0,"byteOffset":0,"byteLength":36},
+{"buffer":0,"byteOffset":36,"byteLength":36},
+{"buffer":0,"byteOffset":72,"byteLength":48},
+{"buffer":0,"byteOffset":120,"byteLength":24},
+{"buffer":0,"byteOffset":144,"byteLength":6},
+{"buffer":0,"byteOffset":152,"byteLength":)JSON";
+    json+=std::to_string(kBaseColorPng.size());
+    json+=R"JSON(}
+],
+"accessors":[
+{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},
+{"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"},
+{"bufferView":3,"componentType":5126,"count":3,"type":"VEC2"},
+{"bufferView":4,"componentType":5123,"count":3,"type":"SCALAR"}
+],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,)JSON";
+    if(includeTangent) json+="\"TANGENT\":2,";
+    json+=R"JSON("TEXCOORD_0":3},"indices":4,"material":0}]}],
+"materials":[{"pbrMetallicRoughness":{
+"baseColorFactor":[0.4,0.6,0.8,1.0],
+"metallicFactor":0.2,
+"roughnessFactor":0.6
+},"normalTexture":{"index":0,"texCoord":)JSON";
+    json+=std::to_string(normalTexCoord);
+    json+=R"JSON(,"scale":)JSON";
+    json+=std::to_string(normalScale);
+    json+=R"JSON(}}],
+"textures":[{"sampler":0,"source":0}],
+"samplers":[{"wrapS":33071,"wrapT":33071}],
+"images":[{"bufferView":5,"mimeType":"image/png"}]
+})JSON";
+    return json;
+}
+
+std::vector<std::uint8_t> MakeNormalGlb(
+    const std::string& json,float tangentW=-1.0f) {
+    std::vector<std::uint8_t> bin(
+        152u+kBaseColorPng.size(),0u);
+    constexpr std::array<float,9> positions{
+        -0.75f,-0.5f,0.0f, 0.75f,-0.5f,0.0f, 0.0f,0.75f,0.0f};
+    constexpr std::array<float,9> normals{
+        0,0,1, 0,0,1, 0,0,1};
+    constexpr std::array<float,6> uvs{
+        0.25f,0.25f, 0.25f,0.25f, 0.25f,0.25f};
+    for(std::size_t i=0;i<positions.size();++i)
+        WriteF32(bin,i*4u,positions[i]);
+    for(std::size_t i=0;i<normals.size();++i)
+        WriteF32(bin,36u+i*4u,normals[i]);
+    for(std::size_t vertex=0;vertex<3;++vertex) {
+        WriteF32(bin,72u+vertex*16u+0u,1.0f);
+        WriteF32(bin,72u+vertex*16u+4u,0.0f);
+        WriteF32(bin,72u+vertex*16u+8u,0.0f);
+        WriteF32(bin,72u+vertex*16u+12u,tangentW);
+    }
+    for(std::size_t i=0;i<uvs.size();++i)
+        WriteF32(bin,120u+i*4u,uvs[i]);
+    WriteU16(bin,144u,0u);
+    WriteU16(bin,146u,1u);
+    WriteU16(bin,148u,2u);
+    std::copy(kBaseColorPng.begin(),kBaseColorPng.end(),bin.begin()+152u);
+
+    std::vector<std::uint8_t> jsonBytes(json.begin(),json.end());
+    while(jsonBytes.size()%4u) jsonBytes.push_back(' ');
+    while(bin.size()%4u) bin.push_back(0u);
+    const std::uint32_t total=static_cast<std::uint32_t>(
+        12u+8u+jsonBytes.size()+8u+bin.size());
+    std::vector<std::uint8_t> glb;
+    glb.reserve(total);
+    AppendU32(glb,0x46546c67u);
+    AppendU32(glb,2u);
+    AppendU32(glb,total);
+    AppendU32(glb,static_cast<std::uint32_t>(jsonBytes.size()));
+    AppendU32(glb,0x4e4f534au);
+    glb.insert(glb.end(),jsonBytes.begin(),jsonBytes.end());
+    AppendU32(glb,static_cast<std::uint32_t>(bin.size()));
+    AppendU32(glb,0x004e4942u);
+    glb.insert(glb.end(),bin.begin(),bin.end());
+    return glb;
+}
+
+bool WriteFixture(const std::filesystem::path& path,const std::vector<std::uint8_t>& bytes) {
+    std::ofstream out(path,std::ios::binary|std::ios::trunc);
+    if(!out) return false;
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+    return static_cast<bool>(out);
+}
+
+bool Close(float a,float b) {
+    return std::abs(a-b)<1.0e-6f;
+}
+
+} // namespace
+
+int main() {
+    int failures=0;
+    const auto check=[&](bool condition,const char* label) {
+        if(!condition) {
+            ++failures;
+            std::cerr<<"FAIL: "<<label<<"\n";
+        }
+    };
+
+    const auto temp=std::filesystem::temp_directory_path()/"black_engine_h1_0c1";
+    std::error_code ec;
+    std::filesystem::create_directories(temp,ec);
+    const auto validPath=temp/"material.glb";
+    check(WriteFixture(validPath,MakeGlb(MakeJson())),
+          "generated GLB fixture written");
+
+    black::MeshData mesh;
+    std::string error;
+    const auto result=black::ImportGlbMeshV1(validPath.wstring(),mesh,error);
+    check(result && error.empty(),"valid first-party GLB imports");
+    check(mesh.vertices.size()==3 && mesh.indices==std::vector<std::uint32_t>({0,1,2}),
+          "indexed triangle geometry imported");
+    check(mesh.normals.size()==3 && mesh.texcoords0.size()==3 &&
+          mesh.normals[1][2]==1.0f && mesh.texcoords0[2][0]==.25f &&
+          mesh.texcoords0[2][1]==.25f,
+          "NORMAL and TEXCOORD_0 remain vertex aligned");
+    check(mesh.triangleMaterialIds==std::vector<std::uint32_t>({0u}),
+          "primitive material maps to per-triangle material id");
+    check(mesh.material && Close(mesh.material->baseColorFactor[0],.5f) &&
+          Close(mesh.material->baseColorFactor[1],.25f) &&
+          Close(mesh.material->metallicFactor,.7f) &&
+          mesh.material->roughnessFactor==0.0f,
+          "glTF PBR factors preserved including authored zero roughness");
+    check(mesh.material &&
+          mesh.material->wrapU==black::horizon::TextureAddressV1::Clamp &&
+          mesh.material->wrapV==black::horizon::TextureAddressV1::Repeat,
+          "glTF base-color sampler wrapS/wrapT map independently");
+    check(mesh.material &&
+          mesh.material->metallicRoughnessWrapU==
+              black::horizon::TextureAddressV1::Repeat &&
+          mesh.material->metallicRoughnessWrapV==
+              black::horizon::TextureAddressV1::Clamp,
+          "glTF metallic-roughness sampler remains independently authored");
+    check(mesh.material &&
+          mesh.material->emissiveWrapU==
+              black::horizon::TextureAddressV1::Clamp &&
+          mesh.material->emissiveWrapV==
+              black::horizon::TextureAddressV1::Clamp,
+          "glTF emissive sampler remains independently authored");
+    check(mesh.pbrRoughness==.045f && mesh.material->roughnessFactor==0.0f,
+          "runtime GGX floor does not overwrite authored roughness");
+    check(result.baseColorImage.mimeType=="image/png" &&
+          result.baseColorImage.bytes==
+              std::vector<std::uint8_t>(kBaseColorPng.begin(),kBaseColorPng.end()),
+          "embedded PNG payload remains available for diagnostics/ownership");
+    check(mesh.material && mesh.material->baseColor.width==2 &&
+          mesh.material->baseColor.height==2 &&
+          mesh.material->baseColor.encoding==black::horizon::ColorEncodingV1::SRGB &&
+          mesh.material->baseColor.rgba==
+              std::vector<std::uint8_t>(kBaseColorPixels.begin(),kBaseColorPixels.end()),
+          "H1.0C.2 decodes embedded glTF base-color PNG as authored sRGB RGBA8");
+    check(mesh.material && mesh.material->metallicRoughness.width==2 &&
+          mesh.material->metallicRoughness.height==2 &&
+          mesh.material->metallicRoughness.encoding==
+              black::horizon::ColorEncodingV1::Linear &&
+          mesh.material->metallicRoughness.rgba==
+              std::vector<std::uint8_t>(kBaseColorPixels.begin(),kBaseColorPixels.end()) &&
+          result.metallicRoughnessImage.bytes==
+              std::vector<std::uint8_t>(kBaseColorPng.begin(),kBaseColorPng.end()),
+          "H1.0C.3 decodes packed metallic-roughness PNG as linear RGBA8");
+    check(mesh.material &&
+          mesh.material->alphaMode==black::horizon::AlphaModeV1::Mask &&
+          Close(mesh.material->alphaCutoff,0.375f) &&
+          mesh.material->doubleSided,
+          "H1.0F.1 preserves core glTF MASK cutoff and doubleSided metadata");
+    check(mesh.material &&
+          mesh.material->emissiveFactor==
+              std::array<float,3>{0.25f,0.5f,1.0f} &&
+          mesh.material->emissive.width==2 &&
+          mesh.material->emissive.height==2 &&
+          mesh.material->emissive.encoding==
+              black::horizon::ColorEncodingV1::SRGB &&
+          mesh.material->emissive.rgba==
+              std::vector<std::uint8_t>(kBaseColorPixels.begin(),kBaseColorPixels.end()) &&
+          result.emissiveImage.bytes==
+              std::vector<std::uint8_t>(kBaseColorPng.begin(),kBaseColorPng.end()),
+          "H1.0E.1 preserves linear emissiveFactor and decodes emissiveTexture as sRGB");
+    check(mesh.material && black::horizon::ValidateMaterialAssetV1(*mesh.material),
+          "decoded GLB material feeds the existing validated MaterialAssetV1 contract");
+    check(black::ValidateMeshAttributeStreams(mesh),
+          "imported GLB satisfies MeshData attribute contract");
+
+    const auto normalPath=temp/"normal-map.glb";
+    check(WriteFixture(normalPath,MakeNormalGlb(MakeNormalJson())),
+          "H1.0D.1 normal-map GLB fixture written");
+    black::MeshData normalMesh;
+    const auto normalResult=
+        black::ImportGlbMeshV1(normalPath.wstring(),normalMesh,error);
+    check(normalResult && error.empty(),
+          "H1.0D.1 authored-tangent normal-map GLB imports");
+    check(normalMesh.tangents.size()==3 &&
+          normalMesh.tangents[0]==black::MeshTangent{1,0,0,-1} &&
+          normalMesh.tangents[2]==black::MeshTangent{1,0,0,-1},
+          "glTF TANGENT VEC4 xyz/handedness preserved");
+    check(normalMesh.material &&
+          Close(normalMesh.material->normalScale,-0.75f) &&
+          normalMesh.material->normalWrapU==
+              black::horizon::TextureAddressV1::Clamp &&
+          normalMesh.material->normalWrapV==
+              black::horizon::TextureAddressV1::Clamp,
+          "normalTexture scale and independent sampler preserved");
+    check(normalMesh.material &&
+          normalMesh.material->normalMap.width==2 &&
+          normalMesh.material->normalMap.height==2 &&
+          normalMesh.material->normalMap.encoding==
+              black::horizon::ColorEncodingV1::Linear &&
+          normalMesh.material->normalMap.rgba==
+              std::vector<std::uint8_t>(
+                  kBaseColorPixels.begin(),kBaseColorPixels.end()) &&
+          normalResult.normalImage.bytes==
+              std::vector<std::uint8_t>(
+                  kBaseColorPng.begin(),kBaseColorPng.end()),
+          "normalTexture PNG is decoded as linear RGBA8 with encoded ownership");
+    check(black::ValidateMeshAttributeStreams(normalMesh),
+          "normal-mapped imported mesh satisfies tangent/material contract");
+
+    // glTF defaults are metallic=1, roughness=1 when the PBR object/factors
+    // are absent. Remove the material payload but keep primitive material.
+    std::string defaults=MakeJson();
+    const auto pbrStart=defaults.find("\"pbrMetallicRoughness\"");
+    check(pbrStart!=std::string::npos,"fixture PBR key found");
+    if(pbrStart!=std::string::npos) {
+        // Construct a simpler valid default-material document directly.
+        defaults=R"JSON({
+"asset":{"version":"2.0"},"buffers":[{"byteLength":188}],
+"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36},{"buffer":0,"byteOffset":72,"byteLength":24},{"buffer":0,"byteOffset":96,"byteLength":6},{"buffer":0,"byteOffset":104,"byteLength":84}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],
+"materials":[{}]
+})JSON";
+        const auto defaultPath=temp/"defaults.glb";
+        check(WriteFixture(defaultPath,MakeGlb(defaults)),
+              "default-material GLB written");
+        black::MeshData defaultMesh;
+        const auto defaultResult=
+            black::ImportGlbMeshV1(defaultPath.wstring(),defaultMesh,error);
+        check(defaultResult && defaultMesh.material &&
+              defaultMesh.material->metallicFactor==1.0f &&
+              defaultMesh.material->roughnessFactor==1.0f &&
+              defaultMesh.material->baseColorFactor==
+                  std::array<float,4>{1,1,1,1} &&
+              defaultMesh.material->alphaMode==
+                  black::horizon::AlphaModeV1::Opaque &&
+              Close(defaultMesh.material->alphaCutoff,0.5f) &&
+              !defaultMesh.material->doubleSided,
+              "glTF metallic-roughness and alpha/raster defaults honored");
+    }
+
+    // Fail-closed and transactional: unsupported mirrored repeat must not
+    // mutate an existing mesh or leak the pending image payload.
+    black::MeshData sentinel;
+    sentinel.vertices.resize(1);
+    sentinel.vertices[0].position[0]=42.0f;
+    const auto missingTangentPath=temp/"normal-no-tangent.glb";
+    check(WriteFixture(
+              missingTangentPath,
+              MakeNormalGlb(MakeNormalJson(false))),
+          "normal-map fixture without authored TANGENT written");
+    const auto missingTangent=
+        black::ImportGlbMeshV1(missingTangentPath.wstring(),sentinel,error);
+    check(!missingTangent &&
+          missingTangent.error==black::GlbImportError::unsupportedFeature &&
+          sentinel.vertices.size()==1 &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "normalTexture without authored tangent basis fails transactionally");
+
+    const auto badTangentPath=temp/"normal-bad-tangent-w.glb";
+    check(WriteFixture(
+              badTangentPath,
+              MakeNormalGlb(MakeNormalJson(),0.0f)),
+          "invalid tangent handedness fixture written");
+    const auto badTangent=
+        black::ImportGlbMeshV1(badTangentPath.wstring(),sentinel,error);
+    check(!badTangent &&
+          badTangent.error==black::GlbImportError::inconsistentAttributes &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "TANGENT w outside +/-1 fails transactionally");
+
+    const auto normalUv1Path=temp/"normal-uv1.glb";
+    check(WriteFixture(
+              normalUv1Path,
+              MakeNormalGlb(MakeNormalJson(true,1u))),
+          "normalTexture TEXCOORD_1 fixture written");
+    const auto normalUv1=
+        black::ImportGlbMeshV1(normalUv1Path.wstring(),sentinel,error);
+    check(!normalUv1 &&
+          normalUv1.error==black::GlbImportError::unsupportedFeature &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "normalTexture TEXCOORD_1 fails transactionally");
+
+    std::string badEmissiveFactorJson=MakeJson();
+    const std::string emissiveFactorMarker=
+        "\"emissiveFactor\":[0.25,0.5,1.0]";
+    const auto emissiveFactorAt=
+        badEmissiveFactorJson.find(emissiveFactorMarker);
+    check(emissiveFactorAt!=std::string::npos,
+          "emissiveFactor fixture marker found");
+    if(emissiveFactorAt!=std::string::npos)
+        badEmissiveFactorJson.replace(
+            emissiveFactorAt,emissiveFactorMarker.size(),
+            "\"emissiveFactor\":[1.25,0.5,1.0]");
+    const auto badEmissiveFactorPath=temp/"bad-emissive-factor.glb";
+    check(WriteFixture(
+              badEmissiveFactorPath,MakeGlb(badEmissiveFactorJson)),
+          "out-of-range emissiveFactor fixture written");
+    const auto badEmissiveFactor=black::ImportGlbMeshV1(
+        badEmissiveFactorPath.wstring(),sentinel,error);
+    check(!badEmissiveFactor &&
+          badEmissiveFactor.error==black::GlbImportError::malformedJson &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "core emissiveFactor outside [0,1] fails transactionally");
+
+    std::string emissiveUv1Json=MakeJson();
+    const std::string emissiveTextureMarker=
+        "\"emissiveTexture\":{\"index\":2,\"texCoord\":0}";
+    const auto emissiveTextureAt=
+        emissiveUv1Json.find(emissiveTextureMarker);
+    check(emissiveTextureAt!=std::string::npos,
+          "emissiveTexture fixture marker found");
+    if(emissiveTextureAt!=std::string::npos)
+        emissiveUv1Json.replace(
+            emissiveTextureAt,emissiveTextureMarker.size(),
+            "\"emissiveTexture\":{\"index\":2,\"texCoord\":1}");
+    const auto emissiveUv1Path=temp/"emissive-uv1.glb";
+    check(WriteFixture(emissiveUv1Path,MakeGlb(emissiveUv1Json)),
+          "emissiveTexture TEXCOORD_1 fixture written");
+    const auto emissiveUv1=black::ImportGlbMeshV1(
+        emissiveUv1Path.wstring(),sentinel,error);
+    check(!emissiveUv1 &&
+          emissiveUv1.error==black::GlbImportError::unsupportedFeature &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "emissiveTexture TEXCOORD_1 fails transactionally");
+
+    std::string blendJson=MakeJson();
+    const std::string maskModeMarker="\"alphaMode\":\"MASK\"";
+    const auto blendAt=blendJson.find(maskModeMarker);
+    check(blendAt!=std::string::npos,"alphaMode MASK fixture marker found");
+    if(blendAt!=std::string::npos)
+        blendJson.replace(blendAt,maskModeMarker.size(),
+                          "\"alphaMode\":\"BLEND\"");
+    const std::string doubleTrueMarker="\"doubleSided\":true";
+    const auto doubleFalseAt=blendJson.find(doubleTrueMarker);
+    if(doubleFalseAt!=std::string::npos)
+        blendJson.replace(doubleFalseAt,doubleTrueMarker.size(),
+                          "\"doubleSided\":false");
+    const auto blendPath=temp/"blend-material.glb";
+    check(WriteFixture(blendPath,MakeGlb(blendJson)),
+          "BLEND alpha fixture written");
+    black::MeshData blendMesh;
+    const auto blendResult=black::ImportGlbMeshV1(
+        blendPath.wstring(),blendMesh,error);
+    check(blendResult && blendMesh.material &&
+          blendMesh.material->alphaMode==black::horizon::AlphaModeV1::Blend &&
+          !blendMesh.material->doubleSided &&
+          Close(blendMesh.material->alphaCutoff,0.375f),
+          "H1.0F.1 BLEND mode and single-sided metadata import");
+
+    std::string badAlphaModeJson=MakeJson();
+    const auto badModeAt=badAlphaModeJson.find(maskModeMarker);
+    if(badModeAt!=std::string::npos)
+        badAlphaModeJson.replace(badModeAt,maskModeMarker.size(),
+                                 "\"alphaMode\":\"DISSOLVE\"");
+    const auto badAlphaModePath=temp/"bad-alpha-mode.glb";
+    check(WriteFixture(badAlphaModePath,MakeGlb(badAlphaModeJson)),
+          "invalid alphaMode fixture written");
+    const auto badAlphaMode=black::ImportGlbMeshV1(
+        badAlphaModePath.wstring(),sentinel,error);
+    check(!badAlphaMode &&
+          badAlphaMode.error==black::GlbImportError::malformedJson &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "unknown core alphaMode fails transactionally");
+
+    std::string badCutoffJson=MakeJson();
+    const std::string cutoffMarker="\"alphaCutoff\":0.375";
+    const auto cutoffAt=badCutoffJson.find(cutoffMarker);
+    if(cutoffAt!=std::string::npos)
+        badCutoffJson.replace(cutoffAt,cutoffMarker.size(),
+                              "\"alphaCutoff\":1.25");
+    const auto badCutoffPath=temp/"bad-alpha-cutoff.glb";
+    check(WriteFixture(badCutoffPath,MakeGlb(badCutoffJson)),
+          "out-of-range alphaCutoff fixture written");
+    const auto badCutoff=black::ImportGlbMeshV1(
+        badCutoffPath.wstring(),sentinel,error);
+    check(!badCutoff &&
+          badCutoff.error==black::GlbImportError::malformedJson &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "alphaCutoff outside bounded [0,1] contract fails transactionally");
+
+    std::string badDoubleJson=MakeJson();
+    const auto badDoubleAt=badDoubleJson.find(doubleTrueMarker);
+    if(badDoubleAt!=std::string::npos)
+        badDoubleJson.replace(badDoubleAt,doubleTrueMarker.size(),
+                              "\"doubleSided\":1");
+    const auto badDoublePath=temp/"bad-double-sided.glb";
+    check(WriteFixture(badDoublePath,MakeGlb(badDoubleJson)),
+          "non-boolean doubleSided fixture written");
+    const auto badDouble=black::ImportGlbMeshV1(
+        badDoublePath.wstring(),sentinel,error);
+    check(!badDouble &&
+          badDouble.error==black::GlbImportError::malformedJson &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "non-boolean doubleSided fails transactionally");
+
+    const auto mirroredPath=temp/"mirrored.glb";
+    check(WriteFixture(mirroredPath,MakeGlb(MakeJson(33648u,10497u))),
+          "mirrored-repeat fixture written");
+    const auto mirrored=
+        black::ImportGlbMeshV1(mirroredPath.wstring(),sentinel,error);
+    check(!mirrored &&
+          mirrored.error==black::GlbImportError::unsupportedFeature &&
+          sentinel.vertices.size()==1 && sentinel.vertices[0].position[0]==42.0f &&
+          !mirrored.baseColorImage,
+          "unsupported mirrored repeat fails without output mutation");
+
+    const auto uv1Path=temp/"uv1.glb";
+    check(WriteFixture(uv1Path,MakeGlb(MakeJson(33071u,10497u,1u))),
+          "TEXCOORD_1 fixture written");
+    const auto uv1=black::ImportGlbMeshV1(uv1Path.wstring(),sentinel,error);
+    check(!uv1 && uv1.error==black::GlbImportError::unsupportedFeature &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "unsupported baseColor TEXCOORD_1 fails transactionally");
+
+    const auto badIndexPath=temp/"bad-index.glb";
+    check(WriteFixture(badIndexPath,MakeGlb(MakeJson(),true)),
+          "bad-index fixture written");
+    const auto badIndex=
+        black::ImportGlbMeshV1(badIndexPath.wstring(),sentinel,error);
+    check(!badIndex &&
+          badIndex.error==black::GlbImportError::inconsistentAttributes &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "out-of-range primitive index fails transactionally");
+
+    std::string jpegJson=MakeJson();
+    const auto mimeAt=jpegJson.find("image/png");
+    check(mimeAt!=std::string::npos,"PNG mime fixture marker found");
+    if(mimeAt!=std::string::npos) jpegJson.replace(mimeAt,9u,"image/jpeg");
+    const auto jpegPath=temp/"jpeg-not-yet.glb";
+    check(WriteFixture(jpegPath,MakeGlb(jpegJson)),"JPEG fixture written");
+    const auto jpegResult=
+        black::ImportGlbMeshV1(jpegPath.wstring(),sentinel,error);
+    check(!jpegResult &&
+          jpegResult.error==black::GlbImportError::unsupportedFeature &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "JPEG fails closed until first-party decoder exists");
+
+    std::string colorJson=MakeJson();
+    const std::string positionMarker="\"POSITION\":0,";
+    const auto colorAt=colorJson.find(positionMarker);
+    check(colorAt!=std::string::npos,"attribute fixture marker found");
+    if(colorAt!=std::string::npos)
+        colorJson.insert(colorAt+positionMarker.size(),"\"COLOR_0\":0,");
+    const auto colorPath=temp/"unsupported-color.glb";
+    check(WriteFixture(colorPath,MakeGlb(colorJson)),"COLOR_0 fixture written");
+    const auto colorResult=
+        black::ImportGlbMeshV1(colorPath.wstring(),sentinel,error);
+    check(!colorResult &&
+          colorResult.error==black::GlbImportError::unsupportedFeature &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "unsupported vertex semantic is never silently ignored");
+
+    auto corruptPng=MakeGlb(MakeJson());
+    const auto pngAt=std::search(corruptPng.begin(),corruptPng.end(),
+        kBaseColorPng.begin(),kBaseColorPng.end());
+    check(pngAt!=corruptPng.end(),"embedded PNG located in GLB fixture");
+    if(pngAt!=corruptPng.end()) *(pngAt+50)^=0x01u;
+    const auto corruptPngPath=temp/"corrupt-png.glb";
+    check(WriteFixture(corruptPngPath,corruptPng),"corrupt PNG fixture written");
+    const auto corruptPngResult=
+        black::ImportGlbMeshV1(corruptPngPath.wstring(),sentinel,error);
+    check(!corruptPngResult &&
+          corruptPngResult.error==black::GlbImportError::malformedContainer &&
+          sentinel.vertices[0].position[0]==42.0f &&
+          !corruptPngResult.baseColorImage,
+          "embedded PNG checksum failure is transactional");
+
+    auto misalignedChunk=MakeGlb(MakeJson());
+    misalignedChunk[12u]=static_cast<std::uint8_t>(misalignedChunk[12u]+1u);
+    const auto misalignedPath=temp/"misaligned-chunk.glb";
+    check(WriteFixture(misalignedPath,misalignedChunk),"misaligned chunk fixture written");
+    const auto misalignedResult=
+        black::ImportGlbMeshV1(misalignedPath.wstring(),sentinel,error);
+    check(!misalignedResult &&
+          misalignedResult.error==black::GlbImportError::malformedContainer &&
+          sentinel.vertices[0].position[0]==42.0f,
+          "misaligned GLB chunk length rejected before parsing payload");
+
+    auto badHeader=MakeGlb(MakeJson());
+    badHeader[0]=0;
+    const auto badHeaderPath=temp/"bad-header.glb";
+    check(WriteFixture(badHeaderPath,badHeader),"bad-header fixture written");
+    const auto badHeaderResult=
+        black::ImportGlbMeshV1(badHeaderPath.wstring(),sentinel,error);
+    check(!badHeaderResult &&
+          badHeaderResult.error==black::GlbImportError::malformedContainer,
+          "corrupt GLB header rejected");
+
+    std::filesystem::remove_all(temp,ec);
+
+    if(failures) {
+        std::cerr<<"H1.0D.1 GLB/PBR importer: "<<failures<<" failure(s)\n";
+        return EXIT_FAILURE;
+    }
+    std::cout<<"H1.0D.1 GLB/PBR: geometry, tangents, PNG, base/MR/normal "
+                "textures and samplers PASS\n";
+    return EXIT_SUCCESS;
+}

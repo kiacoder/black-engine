@@ -6,7 +6,9 @@ description: "Black Engine is a C++23 real-time rendering project building Black
 
 # Black Engine
 
-**2026-11-21 status:** Black-Mesh v1 static virtualized-geometry scope is accepted. Black-Horizon v1 is an active lighting project, currently through H0.1C.2 native D3D12/Vulkan binding infrastructure; sky/IBL/shadows/GI are still roadmap work. This is a private development snapshot, not a public release. See [project checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) and [Horizon One scope](BLACK_HORIZON_V1_SCOPE_CHARTER.md).
+**2026-11-23 authoritative checkpoint:** [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) is the current private-development resume point.
+
+**2026-11-22 status:** Black-Mesh v1 static virtualized-geometry scope is accepted. Black-Horizon v1 is active through **H3.4 / BH-040 sky-view + physical Sun background** on native D3D12/Vulkan. The classic material path and scene-owned Sun remain accepted; atmosphere now includes validated Rayleigh/Mie/ozone physics, **256x64** transmittance, **32x32** multiple scattering, a **192x108 RGBA16F** sky-view transfer LUT, and a physical HDR sky/Sun background composite with CPU/GPU agreement. Full Debug/Release acceptance is **67/67 enabled passed** in each configuration (68 registered). Renderer/FrameGraph atmosphere integration, aerial perspective, filtered IBL, shadows and AO/indirect GI remain roadmap work. This is a private development snapshot, not a public release. See [H3 evidence](BLACK_HORIZON_H3.md), [H1.0G](BLACK_HORIZON_H1_0G.md), [project checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) and [Horizon One scope](BLACK_HORIZON_V1_SCOPE_CHARTER.md).
 
 **Black Engine** is an independent C++23 real-time rendering project. Its current flagship subsystem, **Black-Mesh**, is a GPU-driven virtualized-geometry pipeline for dense static meshes.
 

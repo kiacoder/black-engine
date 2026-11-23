@@ -71,5 +71,51 @@ int main() {
     check(horizon::PackNormalMatrixV1(reflected,packed) &&
           near(packed.rows[0][0],-1.0f),
           "GPU normal reflection sign");
+
+    horizon::GpuTangentFrameV1 frame{};
+    check(horizon::PackTangentFrameV1(scaled,frame) &&
+          near(frame.normalRows[0][0],0.5f) &&
+          near(frame.tangentRows[0][0],2.0f) &&
+          near(frame.tangentRows[1][1],1.0f) &&
+          near(frame.tangentRows[0][3],1.0f),
+          "GPU tangent frame packs inverse-transpose plus forward linear transform");
+    check(horizon::PackTangentFrameV1(reflected,frame) &&
+          near(frame.tangentRows[0][0],-1.0f) &&
+          near(frame.tangentRows[0][3],-1.0f),
+          "GPU tangent frame records reflected world handedness");
+
+    Float3 perturbed{9,8,7};
+    const std::array<float,4> tangent{1,0,0,1};
+    check(horizon::PerturbNormalTangentSpaceV1(
+              {0,0,1},tangent,identity,{1.0f,0.5f,0.5f},1.0f,perturbed) &&
+          near(perturbed[0],1) && near(perturbed[1],0) && near(perturbed[2],0),
+          "tangent-space +X maps to authored world tangent");
+    check(horizon::PerturbNormalTangentSpaceV1(
+              {0,0,1},tangent,identity,{0.5f,1.0f,0.5f},1.0f,perturbed) &&
+          near(perturbed[0],0) && near(perturbed[1],1) && near(perturbed[2],0),
+          "glTF bitangent uses cross(N,T) times tangent handedness");
+    check(horizon::PerturbNormalTangentSpaceV1(
+              {0,0,1},tangent,reflected,{0.5f,1.0f,0.5f},1.0f,perturbed) &&
+          near(perturbed[0],0) && near(perturbed[1],1) && near(perturbed[2],0),
+          "reflected world determinant flips tangent handedness exactly once");
+
+    auto tangentShear=identity;
+    tangentShear.at(0,1)=2.0f;
+    check(horizon::PerturbNormalTangentSpaceV1(
+              {0,0,1},tangent,tangentShear,{1.0f,0.5f,0.5f},1.0f,perturbed) &&
+          near(perturbed[0],1.0f/std::sqrt(5.0f)) &&
+          near(perturbed[1],2.0f/std::sqrt(5.0f)) &&
+          near(perturbed[2],0),
+          "tangent direction uses forward world transform before Gram-Schmidt");
+    check(horizon::PerturbNormalTangentSpaceV1(
+              {0,0,1},tangent,scaled,{1.0f,0.0f,1.0f},0.0f,perturbed) &&
+          near(perturbed[0],0) && near(perturbed[1],0) && near(perturbed[2],1),
+          "zero glTF normal scale preserves geometric normal");
+
+    const auto oldPerturbed=perturbed;
+    check(!horizon::PerturbNormalTangentSpaceV1(
+              {0,0,1},{1,0,0,0},identity,{0.5f,0.5f,1.0f},1.0f,perturbed) &&
+          perturbed==oldPerturbed,
+          "invalid tangent handedness fails transactionally");
     return fails?EXIT_FAILURE:EXIT_SUCCESS;
 }

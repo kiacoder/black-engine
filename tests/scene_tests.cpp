@@ -1,4 +1,5 @@
 #include "scene.h"
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -75,5 +76,92 @@ int main() {
        "LOD can be disabled without changing mesh ownership");
  check(!lodScene.SetBlackMeshLodEnabled({999,1},true),"stale handles cannot toggle Black-Mesh LOD");
  check(lodScene.SetBlackMeshLodEnabled(lodEntity,true) && lodScene.Remove(lodEntity) &&
-       !lodScene.IsBlackMeshLodEnabled(lodEntity),"removed entities discard their LOD opt-in state"); return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+       !lodScene.IsBlackMeshLodEnabled(lodEntity),"removed entities discard their LOD opt-in state");
+
+ black::Scene lightingScene;
+ check(lightingScene.Revision()==0 && lightingScene.LightingRevision()==0 &&
+       black::horizon::Validate(lightingScene.LightingV1()),
+       "H1.0G scene lighting starts valid and clean");
+ const auto lightingStructureBefore=lightingScene.StructureRevision();
+ const auto lightingMeshBefore=lightingScene.MeshRevision();
+ const auto lightingTransformBefore=lightingScene.TransformRevision();
+ const auto lightingLodBefore=lightingScene.LodRevision();
+ check(lightingScene.SetSunAnglesV1(3.14159265359f,0.0f),
+       "H1.0G scene accepts authored sun angles");
+ check(lightingScene.Revision()==1 && lightingScene.LightingRevision()==1 &&
+       lightingScene.StructureRevision()==lightingStructureBefore &&
+       lightingScene.MeshRevision()==lightingMeshBefore &&
+       lightingScene.TransformRevision()==lightingTransformBefore &&
+       lightingScene.LodRevision()==lightingLodBefore,
+       "H1.0G sun edit has an isolated lighting revision");
+ const auto authoredSun=lightingScene.LightingV1().sun.directional.directionToLight;
+ check(std::abs(authoredSun[0])<1.0e-5f &&
+       std::abs(authoredSun[1])<1.0e-5f &&
+       std::abs(authoredSun[2]+1.0f)<1.0e-5f,
+       "H1.0G scene stores authored -Z sun direction");
+ check(lightingScene.SetSunAnglesV1(3.14159265359f,0.0f) &&
+       lightingScene.Revision()==1 && lightingScene.LightingRevision()==1,
+       "H1.0G idempotent sun edit does not dirty scene");
+ const auto revisionBeforeInvalidLighting=lightingScene.Revision();
+ const auto lightingRevisionBeforeInvalid=lightingScene.LightingRevision();
+ check(!lightingScene.SetSunAnglesV1(0.0f,2.0f) &&
+       lightingScene.Revision()==revisionBeforeInvalidLighting &&
+       lightingScene.LightingRevision()==lightingRevisionBeforeInvalid,
+       "H1.0G invalid sun angle is transactional");
+ auto invalidLighting=lightingScene.LightingV1();
+ invalidLighting.environment.ambientRadiance[0]=-1.0f;
+ check(!lightingScene.SetLightingV1(invalidLighting) &&
+       lightingScene.Revision()==revisionBeforeInvalidLighting &&
+       lightingScene.LightingRevision()==lightingRevisionBeforeInvalid,
+       "H1.0G invalid scene lighting is transactional");
+ auto disabledLighting=lightingScene.LightingV1();
+ disabledLighting.sun.enabled=false;
+ check(lightingScene.SetLightingV1(disabledLighting) &&
+       lightingScene.Revision()==revisionBeforeInvalidLighting+1 &&
+       lightingScene.LightingRevision()==lightingRevisionBeforeInvalid+1 &&
+       !lightingScene.LightingV1().sun.enabled,
+       "H1.0G scene sun enablement is authorable lighting state");
+
+ black::Scene atmosphereScene;
+ check(atmosphereScene.AtmosphereRevision()==0 &&
+       black::horizon::Validate(atmosphereScene.AtmosphereV1()) &&
+       !atmosphereScene.AtmosphereV1().enabled,
+       "H3 renderer atmosphere starts valid, disabled and clean");
+ const auto atmosphereStructureBefore=atmosphereScene.StructureRevision();
+ const auto atmosphereMeshBefore=atmosphereScene.MeshRevision();
+ const auto atmosphereTransformBefore=atmosphereScene.TransformRevision();
+ const auto atmosphereLightingBefore=atmosphereScene.LightingRevision();
+ auto atmosphere=atmosphereScene.AtmosphereV1();
+ atmosphere.enabled=true;
+ atmosphere.worldGroundY=-12.5f;
+ check(atmosphereScene.SetAtmosphereV1(atmosphere),
+       "H3 renderer atmosphere can be enabled");
+ check(atmosphereScene.Revision()==1 &&
+       atmosphereScene.AtmosphereRevision()==1 &&
+       atmosphereScene.StructureRevision()==atmosphereStructureBefore &&
+       atmosphereScene.MeshRevision()==atmosphereMeshBefore &&
+       atmosphereScene.TransformRevision()==atmosphereTransformBefore &&
+       atmosphereScene.LightingRevision()==atmosphereLightingBefore &&
+       atmosphereScene.AtmosphereV1().worldGroundY==-12.5f,
+       "H3 atmosphere edit has isolated scene revision");
+ check(atmosphereScene.SetAtmosphereV1(atmosphere) &&
+       atmosphereScene.Revision()==1 &&
+       atmosphereScene.AtmosphereRevision()==1,
+       "H3 idempotent atmosphere edit does not dirty scene");
+ auto invalidAtmosphere=atmosphere;
+ invalidAtmosphere.worldGroundY=
+     std::numeric_limits<float>::quiet_NaN();
+ check(!atmosphereScene.SetAtmosphereV1(invalidAtmosphere) &&
+       atmosphereScene.Revision()==1 &&
+       atmosphereScene.AtmosphereRevision()==1,
+       "H3 invalid world ground is transactional");
+ invalidAtmosphere=atmosphere;
+ invalidAtmosphere.settings.atmosphereRadiusMeters=
+     invalidAtmosphere.settings.planetRadiusMeters;
+ check(!atmosphereScene.SetAtmosphereV1(invalidAtmosphere) &&
+       atmosphereScene.Revision()==1 &&
+       atmosphereScene.AtmosphereRevision()==1,
+       "H3 invalid atmosphere physics is transactional");
+
+ return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

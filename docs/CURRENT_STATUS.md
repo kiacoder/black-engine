@@ -1,6 +1,8 @@
 # Black-Mesh — current implementation status
 
-**2026-11-21 whole-engine supplement:** See [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md) for cross-subsystem state. Black-Mesh remains v1/1.x; Horizon One H0.1C.2 is verified D3D12/Vulkan resource-binding infrastructure, NOT finished lighting. Full current Debug and Release enabled test suites each pass **57/57** (58 registered, one disabled iGPU Vulkan test). The older Black-Mesh profile figures below remain dated measurements, not new benchmarks.
+**2026-11-23 authoritative wrap-up:** [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) is the resume point for the current whole-engine snapshot. The older dated sections below remain evidence/history.
+
+**2026-11-22 whole-engine supplement:** See [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md) for checkpoint lineage. Black-Mesh remains v1/1.x. Horizon One is now accepted through **H3.4 / BH-040 sky-view + physical Sun background**. H1.0G/H2 owns the authoritative Scene Sun. H3.1 provides validated SI-unit Rayleigh/Mie/ozone atmosphere physics; H3.2 provides the **256x64 RGBA16F** transmittance LUT with **0.000477672 max CPU/GPU error**; H3.3 consumes that LUT in a **32x32 RGBA16F** isotropic multiple-scattering pass and matches the independent CPU `Psi_ms` oracle with **4.25056e-05 max error** on D3D12/Vulkan. Complete Debug and Release builds succeed and monolithic CTest passes **67/67 enabled tests** in each configuration (68 registered; one deliberately disabled Vulkan-iGPU test). The active next quality gate is **Renderer/FrameGraph atmosphere integration**, followed by direct-Sun atmosphere coupling and aerial perspective. Filtered IBL follows at H4/BH-050; AO remains reserved for indirect/ambient lighting. See [H3 evidence](BLACK_HORIZON_H3.md) and [H1.0G evidence](BLACK_HORIZON_H1_0G.md).
 
 **Snapshot:** 2026-11-20 — THINKCOCO / Windows / NVIDIA GeForce RTX 4060 Laptop GPU
 **Scope:** Black-Mesh static virtualized-geometry milestone only. This is not a claim that all of Black Engine is complete.
@@ -64,10 +66,10 @@ The D3D12-only, pyramid-sized readback-heap **compatibility residency reserve** 
 
 ## Final exact-state verification
 
-CTest registers **52 tests**:
+CTest registers **68 tests**:
 
-- Debug: **57/57 enabled passed**, 0 failed, 1 disabled.
-- Release: **57/57 enabled passed**, 0 failed, 1 disabled.
+- Debug: **67/67 enabled passed**, 0 failed, 1 disabled (68 registered).
+- Release: **67/67 enabled passed**, 0 failed, 1 disabled (68 registered).
 - Disabled: Intel Vulkan-iGPU test; disabled is not pass.
 - `git diff --check`: pass; only line-ending warnings were emitted.
 

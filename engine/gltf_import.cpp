@@ -1,0 +1,1008 @@
+#include "gltf_import.h"
+#include "png_image.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <memory>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace black {
+namespace {
+
+constexpr std::uint32_t kGlbMagic = 0x46546c67u; // "glTF"
+constexpr std::uint32_t kJsonChunk = 0x4e4f534au; // "JSON"
+constexpr std::uint32_t kBinChunk = 0x004e4942u;  // "BIN\0"
+constexpr std::size_t kMaxGlbBytes = 128u * 1024u * 1024u;
+constexpr std::size_t kMaxJsonBytes = 8u * 1024u * 1024u;
+constexpr std::size_t kMaxJsonDepth = 64u;
+
+struct JsonValue {
+    enum class Type : std::uint8_t { Null, Bool, Number, String, Array, Object };
+    Type type = Type::Null;
+    bool boolean = false;
+    double number = 0.0;
+    std::string string;
+    std::vector<JsonValue> array;
+    std::vector<std::pair<std::string,JsonValue>> object;
+
+    const JsonValue* Find(std::string_view key) const noexcept {
+        if (type != Type::Object) return nullptr;
+        for (const auto& [name,value] : object)
+            if (name == key) return &value;
+        return nullptr;
+    }
+};
+
+class JsonParser {
+public:
+    explicit JsonParser(std::string_view input) : input_(input) {}
+
+    bool Parse(JsonValue& output, std::size_t& errorOffset) {
+        SkipWhitespace();
+        JsonValue candidate;
+        if (!ParseValue(candidate,0u)) {
+            errorOffset=position_;
+            return false;
+        }
+        SkipWhitespace();
+        if (position_ != input_.size()) {
+            errorOffset=position_;
+            return false;
+        }
+        output=std::move(candidate);
+        return true;
+    }
+
+private:
+    void SkipWhitespace() noexcept {
+        while (position_ < input_.size()) {
+            const char c=input_[position_];
+            if (c!=' ' && c!='\t' && c!='\r' && c!='\n') break;
+            ++position_;
+        }
+    }
+
+    bool Consume(char expected) noexcept {
+        if (position_>=input_.size() || input_[position_]!=expected) return false;
+        ++position_;
+        return true;
+    }
+
+    bool Match(std::string_view text) noexcept {
+        if (position_+text.size()>input_.size() ||
+            input_.substr(position_,text.size())!=text) return false;
+        position_+=text.size();
+        return true;
+    }
+
+    static bool Hex(char c,std::uint32_t& value) noexcept {
+        if(c>='0'&&c<='9'){value=static_cast<std::uint32_t>(c-'0');return true;}
+        if(c>='a'&&c<='f'){value=10u+static_cast<std::uint32_t>(c-'a');return true;}
+        if(c>='A'&&c<='F'){value=10u+static_cast<std::uint32_t>(c-'A');return true;}
+        return false;
+    }
+
+    bool ParseHex4(std::uint32_t& value) noexcept {
+        if (position_+4u>input_.size()) return false;
+        value=0u;
+        for(int i=0;i<4;++i) {
+            std::uint32_t nibble=0;
+            if(!Hex(input_[position_++],nibble)) return false;
+            value=(value<<4u)|nibble;
+        }
+        return true;
+    }
+
+    static bool AppendUtf8(std::uint32_t cp,std::string& out) {
+        if (cp<=0x7fu) out.push_back(static_cast<char>(cp));
+        else if (cp<=0x7ffu) {
+            out.push_back(static_cast<char>(0xc0u|(cp>>6u)));
+            out.push_back(static_cast<char>(0x80u|(cp&0x3fu)));
+        } else if (cp<=0xffffu) {
+            if (cp>=0xd800u && cp<=0xdfffu) return false;
+            out.push_back(static_cast<char>(0xe0u|(cp>>12u)));
+            out.push_back(static_cast<char>(0x80u|((cp>>6u)&0x3fu)));
+            out.push_back(static_cast<char>(0x80u|(cp&0x3fu)));
+        } else if (cp<=0x10ffffu) {
+            out.push_back(static_cast<char>(0xf0u|(cp>>18u)));
+            out.push_back(static_cast<char>(0x80u|((cp>>12u)&0x3fu)));
+            out.push_back(static_cast<char>(0x80u|((cp>>6u)&0x3fu)));
+            out.push_back(static_cast<char>(0x80u|(cp&0x3fu)));
+        } else return false;
+        return true;
+    }
+
+    bool ParseString(std::string& output) {
+        if (!Consume('"')) return false;
+        std::string candidate;
+        while (position_<input_.size()) {
+            const unsigned char c=static_cast<unsigned char>(input_[position_++]);
+            if (c=='"') {
+                output=std::move(candidate);
+                return true;
+            }
+            if (c<0x20u) return false;
+            if (c!='\\') {
+                candidate.push_back(static_cast<char>(c));
+                continue;
+            }
+            if (position_>=input_.size()) return false;
+            const char escape=input_[position_++];
+            switch(escape) {
+            case '"': candidate.push_back('"'); break;
+            case '\\': candidate.push_back('\\'); break;
+            case '/': candidate.push_back('/'); break;
+            case 'b': candidate.push_back('\b'); break;
+            case 'f': candidate.push_back('\f'); break;
+            case 'n': candidate.push_back('\n'); break;
+            case 'r': candidate.push_back('\r'); break;
+            case 't': candidate.push_back('\t'); break;
+            case 'u': {
+                std::uint32_t cp=0;
+                if(!ParseHex4(cp)) return false;
+                if(cp>=0xd800u && cp<=0xdbffu) {
+                    if(position_+2u>input_.size() ||
+                       input_[position_]!='\\' || input_[position_+1u]!='u')
+                        return false;
+                    position_+=2u;
+                    std::uint32_t low=0;
+                    if(!ParseHex4(low) || low<0xdc00u || low>0xdfffu)
+                        return false;
+                    cp=0x10000u+((cp-0xd800u)<<10u)+(low-0xdc00u);
+                }
+                if(!AppendUtf8(cp,candidate)) return false;
+                break;
+            }
+            default: return false;
+            }
+        }
+        return false;
+    }
+
+    bool ParseNumber(double& output) {
+        const std::size_t start=position_;
+        if(position_<input_.size() && input_[position_]=='-') ++position_;
+        if(position_>=input_.size()) return false;
+        if(input_[position_]=='0') {
+            ++position_;
+            if(position_<input_.size() && input_[position_]>='0' && input_[position_]<='9')
+                return false;
+        } else {
+            if(input_[position_]<'1' || input_[position_]>'9') return false;
+            while(position_<input_.size() && input_[position_]>='0' && input_[position_]<='9')
+                ++position_;
+        }
+        if(position_<input_.size() && input_[position_]=='.') {
+            ++position_;
+            const std::size_t fraction=position_;
+            while(position_<input_.size() && input_[position_]>='0' && input_[position_]<='9')
+                ++position_;
+            if(position_==fraction) return false;
+        }
+        if(position_<input_.size() && (input_[position_]=='e'||input_[position_]=='E')) {
+            ++position_;
+            if(position_<input_.size() && (input_[position_]=='+'||input_[position_]=='-'))
+                ++position_;
+            const std::size_t exponent=position_;
+            while(position_<input_.size() && input_[position_]>='0' && input_[position_]<='9')
+                ++position_;
+            if(position_==exponent) return false;
+        }
+        const char* first=input_.data()+start;
+        const char* last=input_.data()+position_;
+        double value=0.0;
+        const auto parsed=std::from_chars(first,last,value,std::chars_format::general);
+        if(parsed.ec!=std::errc{} || parsed.ptr!=last || !std::isfinite(value))
+            return false;
+        output=value;
+        return true;
+    }
+
+    bool ParseValue(JsonValue& output,std::size_t depth) {
+        if(depth>kMaxJsonDepth) return false;
+        SkipWhitespace();
+        if(position_>=input_.size()) return false;
+        const char c=input_[position_];
+        if(c=='n') {
+            if(!Match("null")) return false;
+            output={};
+            return true;
+        }
+        if(c=='t'||c=='f') {
+            output={}; output.type=JsonValue::Type::Bool;
+            if(c=='t') { if(!Match("true")) return false; output.boolean=true; }
+            else { if(!Match("false")) return false; output.boolean=false; }
+            return true;
+        }
+        if(c=='"') {
+            output={}; output.type=JsonValue::Type::String;
+            return ParseString(output.string);
+        }
+        if(c=='-'||(c>='0'&&c<='9')) {
+            output={}; output.type=JsonValue::Type::Number;
+            return ParseNumber(output.number);
+        }
+        if(c=='[') {
+            ++position_;
+            output={}; output.type=JsonValue::Type::Array;
+            SkipWhitespace();
+            if(Consume(']')) return true;
+            for(;;) {
+                JsonValue element;
+                if(!ParseValue(element,depth+1u)) return false;
+                output.array.push_back(std::move(element));
+                SkipWhitespace();
+                if(Consume(']')) return true;
+                if(!Consume(',')) return false;
+            }
+        }
+        if(c=='{') {
+            ++position_;
+            output={}; output.type=JsonValue::Type::Object;
+            SkipWhitespace();
+            if(Consume('}')) return true;
+            for(;;) {
+                SkipWhitespace();
+                std::string key;
+                if(!ParseString(key)) return false;
+                SkipWhitespace();
+                if(!Consume(':')) return false;
+                JsonValue value;
+                if(!ParseValue(value,depth+1u)) return false;
+                for(const auto& [existing,_] : output.object)
+                    if(existing==key) return false; // duplicate keys fail closed
+                output.object.emplace_back(std::move(key),std::move(value));
+                SkipWhitespace();
+                if(Consume('}')) return true;
+                if(!Consume(',')) return false;
+            }
+        }
+        return false;
+    }
+
+    std::string_view input_;
+    std::size_t position_=0;
+};
+
+bool AsIndex(const JsonValue* value,std::size_t& output) noexcept {
+    if(!value || value->type!=JsonValue::Type::Number ||
+       value->number<0.0 || std::floor(value->number)!=value->number ||
+       value->number>static_cast<double>((std::numeric_limits<std::uint32_t>::max)()))
+        return false;
+    output=static_cast<std::size_t>(value->number);
+    return true;
+}
+
+bool AsUnsigned(const JsonValue* value,std::uint32_t& output) noexcept {
+    std::size_t index=0;
+    if(!AsIndex(value,index) ||
+       index>static_cast<std::size_t>((std::numeric_limits<std::uint32_t>::max)()))
+        return false;
+    output=static_cast<std::uint32_t>(index);
+    return true;
+}
+
+bool AsFloat(const JsonValue* value,float& output) noexcept {
+    if(!value || value->type!=JsonValue::Type::Number ||
+       !std::isfinite(value->number) ||
+       value->number<-(std::numeric_limits<float>::max)() ||
+       value->number>(std::numeric_limits<float>::max)())
+        return false;
+    output=static_cast<float>(value->number);
+    return std::isfinite(output);
+}
+
+bool AsBool(const JsonValue* value,bool& output) noexcept {
+    if(!value || value->type!=JsonValue::Type::Bool) return false;
+    output=value->boolean;
+    return true;
+}
+
+bool AsString(const JsonValue* value,std::string_view& output) noexcept {
+    if(!value || value->type!=JsonValue::Type::String) return false;
+    output=value->string;
+    return true;
+}
+
+const JsonValue* ArrayIndex(const JsonValue* array,std::size_t index) noexcept {
+    if(!array || array->type!=JsonValue::Type::Array || index>=array->array.size())
+        return nullptr;
+    return &array->array[index];
+}
+
+std::uint32_t ReadU32(const std::uint8_t* p) noexcept {
+    return static_cast<std::uint32_t>(p[0]) |
+           (static_cast<std::uint32_t>(p[1])<<8u) |
+           (static_cast<std::uint32_t>(p[2])<<16u) |
+           (static_cast<std::uint32_t>(p[3])<<24u);
+}
+std::uint16_t ReadU16(const std::uint8_t* p) noexcept {
+    return static_cast<std::uint16_t>(
+        static_cast<std::uint16_t>(p[0]) |
+        (static_cast<std::uint16_t>(p[1])<<8u));
+}
+float ReadF32(const std::uint8_t* p) noexcept {
+    return std::bit_cast<float>(ReadU32(p));
+}
+
+bool CheckedAdd(std::size_t a,std::size_t b,std::size_t& out) noexcept {
+    if(a>(std::numeric_limits<std::size_t>::max)()-b) return false;
+    out=a+b; return true;
+}
+bool CheckedMul(std::size_t a,std::size_t b,std::size_t& out) noexcept {
+    if(a && b>(std::numeric_limits<std::size_t>::max)()/a) return false;
+    out=a*b; return true;
+}
+
+struct BufferView {
+    std::size_t offset=0;
+    std::size_t length=0;
+    std::size_t stride=0;
+};
+struct Accessor {
+    std::size_t view=0;
+    std::size_t offset=0;
+    std::size_t count=0;
+    std::uint32_t componentType=0;
+    std::string type;
+};
+
+bool ParseBufferViews(const JsonValue& root,std::size_t binSize,
+                      std::vector<BufferView>& output) {
+    const auto* views=root.Find("bufferViews");
+    if(!views || views->type!=JsonValue::Type::Array) return false;
+    std::vector<BufferView> candidate;
+    candidate.reserve(views->array.size());
+    for(const auto& value:views->array) {
+        if(value.type!=JsonValue::Type::Object) return false;
+        std::size_t buffer=0,length=0,offset=0,stride=0;
+        if(!AsIndex(value.Find("buffer"),buffer) || buffer!=0 ||
+           !AsIndex(value.Find("byteLength"),length) || !length)
+            return false;
+        if(const auto* field=value.Find("byteOffset"))
+            if(!AsIndex(field,offset)) return false;
+        if(const auto* field=value.Find("byteStride")) {
+            if(!AsIndex(field,stride) || stride<4u || stride>252u || stride%4u)
+                return false;
+        }
+        std::size_t end=0;
+        if(!CheckedAdd(offset,length,end) || end>binSize) return false;
+        candidate.push_back({offset,length,stride});
+    }
+    output=std::move(candidate);
+    return true;
+}
+
+bool ParseAccessors(const JsonValue& root,const std::vector<BufferView>& views,
+                    std::vector<Accessor>& output) {
+    const auto* accessors=root.Find("accessors");
+    if(!accessors || accessors->type!=JsonValue::Type::Array) return false;
+    std::vector<Accessor> candidate;
+    candidate.reserve(accessors->array.size());
+    for(const auto& value:accessors->array) {
+        if(value.type!=JsonValue::Type::Object || value.Find("sparse"))
+            return false;
+        if(const auto* normalized=value.Find("normalized")) {
+            bool flag=false;
+            if(!AsBool(normalized,flag) || flag) return false;
+        }
+        std::size_t view=0,offset=0,count=0;
+        std::uint32_t component=0;
+        std::string_view type;
+        if(!AsIndex(value.Find("bufferView"),view) || view>=views.size() ||
+           !AsUnsigned(value.Find("componentType"),component) ||
+           !AsIndex(value.Find("count"),count) || !count ||
+           !AsString(value.Find("type"),type))
+            return false;
+        if(const auto* field=value.Find("byteOffset"))
+            if(!AsIndex(field,offset)) return false;
+        candidate.push_back({view,offset,count,component,std::string(type)});
+    }
+    output=std::move(candidate);
+    return true;
+}
+
+std::size_t ComponentSize(std::uint32_t component) noexcept {
+    switch(component) {
+    case 5121: return 1u; // UNSIGNED_BYTE
+    case 5123: return 2u; // UNSIGNED_SHORT
+    case 5125: return 4u; // UNSIGNED_INT
+    case 5126: return 4u; // FLOAT
+    default: return 0u;
+    }
+}
+std::size_t TypeComponents(std::string_view type) noexcept {
+    if(type=="SCALAR") return 1u;
+    if(type=="VEC2") return 2u;
+    if(type=="VEC3") return 3u;
+    if(type=="VEC4") return 4u;
+    return 0u;
+}
+
+bool AccessorLayout(const Accessor& accessor,
+                    const std::vector<BufferView>& views,
+                    std::size_t& absolute,std::size_t& stride,
+                    std::size_t& elementBytes) noexcept {
+    const std::size_t component=ComponentSize(accessor.componentType);
+    const std::size_t components=TypeComponents(accessor.type);
+    if(!component || !components || !CheckedMul(component,components,elementBytes))
+        return false;
+    const auto& view=views[accessor.view];
+    stride=view.stride?view.stride:elementBytes;
+    if(stride<elementBytes || accessor.offset>view.length) return false;
+    std::size_t tail=0;
+    if(!CheckedMul(accessor.count-1u,stride,tail) ||
+       !CheckedAdd(tail,elementBytes,tail) ||
+       tail>view.length-accessor.offset ||
+       !CheckedAdd(view.offset,accessor.offset,absolute))
+        return false;
+    if(absolute%component) return false;
+    return true;
+}
+
+bool ReadFloatAccessor(const Accessor& accessor,
+                       const std::vector<BufferView>& views,
+                       const std::vector<std::uint8_t>& bin,
+                       std::string_view expectedType,
+                       std::vector<std::array<float,4>>& output) {
+    if(accessor.componentType!=5126 || accessor.type!=expectedType) return false;
+    std::size_t absolute=0,stride=0,element=0;
+    if(!AccessorLayout(accessor,views,absolute,stride,element)) return false;
+    const std::size_t components=TypeComponents(expectedType);
+    std::vector<std::array<float,4>> candidate(accessor.count);
+    for(std::size_t i=0;i<accessor.count;++i) {
+        const std::uint8_t* p=bin.data()+absolute+i*stride;
+        for(std::size_t c=0;c<components;++c) {
+            const float value=ReadF32(p+c*4u);
+            if(!std::isfinite(value)) return false;
+            candidate[i][c]=value;
+        }
+    }
+    output=std::move(candidate);
+    return true;
+}
+
+bool ReadIndexAccessor(const Accessor& accessor,
+                       const std::vector<BufferView>& views,
+                       const std::vector<std::uint8_t>& bin,
+                       std::size_t vertexCount,
+                       std::vector<std::uint32_t>& output) {
+    if(accessor.type!="SCALAR" ||
+       (accessor.componentType!=5121 && accessor.componentType!=5123 &&
+        accessor.componentType!=5125))
+        return false;
+    std::size_t absolute=0,stride=0,element=0;
+    if(!AccessorLayout(accessor,views,absolute,stride,element)) return false;
+    std::vector<std::uint32_t> candidate(accessor.count);
+    for(std::size_t i=0;i<accessor.count;++i) {
+        const std::uint8_t* p=bin.data()+absolute+i*stride;
+        std::uint32_t index=0;
+        if(accessor.componentType==5121) index=p[0];
+        else if(accessor.componentType==5123) index=ReadU16(p);
+        else index=ReadU32(p);
+        if(index>=vertexCount) return false;
+        candidate[i]=index;
+    }
+    output=std::move(candidate);
+    return true;
+}
+
+bool ReadFloatArray(const JsonValue* value,std::size_t count,float* output) noexcept {
+    if(!value || value->type!=JsonValue::Type::Array || value->array.size()!=count)
+        return false;
+    for(std::size_t i=0;i<count;++i)
+        if(!AsFloat(&value->array[i],output[i])) return false;
+    return true;
+}
+
+bool ParseWrap(const JsonValue* sampler,
+               horizon::TextureAddressV1& u,
+               horizon::TextureAddressV1& v) noexcept {
+    constexpr std::uint32_t repeat=10497u;
+    constexpr std::uint32_t clamp=33071u;
+    std::uint32_t s=repeat,t=repeat;
+    if(sampler) {
+        if(sampler->type!=JsonValue::Type::Object || sampler->Find("extensions"))
+            return false;
+        if(const auto* field=sampler->Find("wrapS"))
+            if(!AsUnsigned(field,s)) return false;
+        if(const auto* field=sampler->Find("wrapT"))
+            if(!AsUnsigned(field,t)) return false;
+    }
+    const auto convert=[](std::uint32_t mode,horizon::TextureAddressV1& out) {
+        if(mode==repeat){out=horizon::TextureAddressV1::Repeat;return true;}
+        if(mode==clamp){out=horizon::TextureAddressV1::Clamp;return true;}
+        return false; // mirrored repeat not represented by MaterialAssetV1 yet
+    };
+    return convert(s,u) && convert(t,v);
+}
+
+bool HasUnsupportedMaterialFeatures(const JsonValue& material) noexcept {
+    return material.Find("occlusionTexture")!=nullptr;
+}
+
+GlbImportResult Fail(GlbImportError code,std::size_t offset,
+                     std::string_view message,std::string& error) {
+    GlbImportResult result;
+    result.error=code;
+    result.byteOffset=offset;
+    error.assign(message);
+    return result;
+}
+
+struct DecodedEmbeddedTextureV1 {
+    horizon::TextureAddressV1 wrapU=horizon::TextureAddressV1::Repeat;
+    horizon::TextureAddressV1 wrapV=horizon::TextureAddressV1::Repeat;
+    GlbEmbeddedImageV1 encoded;
+    horizon::MaterialImageRgba8V1 image;
+};
+
+GlbImportResult DecodeEmbeddedTextureV1(
+    const JsonValue& root,
+    const std::vector<BufferView>& views,
+    const std::vector<std::uint8_t>& bin,
+    const JsonValue& textureInfo,
+    horizon::ColorEncodingV1 encoding,
+    std::string_view label,
+    DecodedEmbeddedTextureV1& output,
+    std::string& error) {
+    if(textureInfo.type!=JsonValue::Type::Object || textureInfo.Find("extensions"))
+        return Fail(GlbImportError::unsupportedFeature,0,
+            "ImportGlbMeshV1: texture transforms/extensions are not supported",error);
+
+    std::size_t textureIndex=0;
+    if(!AsIndex(textureInfo.Find("index"),textureIndex))
+        return Fail(GlbImportError::invalidReference,0,
+            "ImportGlbMeshV1: material texture index invalid",error);
+    if(const auto* texCoord=textureInfo.Find("texCoord")) {
+        std::uint32_t set=0;
+        if(!AsUnsigned(texCoord,set) || set!=0u)
+            return Fail(GlbImportError::unsupportedFeature,0,
+                "ImportGlbMeshV1: material texture requires TEXCOORD_0",error);
+    }
+
+    const auto* textures=root.Find("textures");
+    const auto* texture=ArrayIndex(textures,textureIndex);
+    if(!texture || texture->type!=JsonValue::Type::Object)
+        return Fail(GlbImportError::invalidReference,0,
+            "ImportGlbMeshV1: texture reference invalid",error);
+    if(texture->Find("extensions"))
+        return Fail(GlbImportError::unsupportedFeature,0,
+            "ImportGlbMeshV1: texture extensions are not supported",error);
+
+    const JsonValue* sampler=nullptr;
+    if(const auto* samplerIndexValue=texture->Find("sampler")) {
+        std::size_t samplerIndex=0;
+        const auto* samplers=root.Find("samplers");
+        if(!AsIndex(samplerIndexValue,samplerIndex) ||
+           !(sampler=ArrayIndex(samplers,samplerIndex)))
+            return Fail(GlbImportError::invalidReference,0,
+                "ImportGlbMeshV1: sampler reference invalid",error);
+    }
+
+    DecodedEmbeddedTextureV1 candidate;
+    if(!ParseWrap(sampler,candidate.wrapU,candidate.wrapV))
+        return Fail(GlbImportError::unsupportedFeature,0,
+            "ImportGlbMeshV1: only Repeat/ClampToEdge sampler wrapping is supported",error);
+
+    std::size_t imageIndex=0;
+    if(!AsIndex(texture->Find("source"),imageIndex))
+        return Fail(GlbImportError::invalidReference,0,
+            "ImportGlbMeshV1: texture source missing",error);
+    const auto* images=root.Find("images");
+    const auto* image=ArrayIndex(images,imageIndex);
+    if(!image || image->type!=JsonValue::Type::Object || image->Find("uri") ||
+       image->Find("extensions"))
+        return Fail(GlbImportError::unsupportedFeature,0,
+            "ImportGlbMeshV1: requires an unextended embedded image.bufferView",error);
+
+    std::size_t imageView=0;
+    std::string_view mime;
+    if(!AsIndex(image->Find("bufferView"),imageView) || imageView>=views.size() ||
+       !AsString(image->Find("mimeType"),mime) ||
+       (mime!="image/png" && mime!="image/jpeg"))
+        return Fail(GlbImportError::invalidReference,0,
+            "ImportGlbMeshV1: embedded image bufferView/mimeType invalid",error);
+    if(mime=="image/jpeg")
+        return Fail(GlbImportError::unsupportedFeature,0,
+            "ImportGlbMeshV1: embedded JPEG decode is not implemented yet",error);
+
+    const auto& view=views[imageView];
+    candidate.encoded.mimeType.assign(mime);
+    candidate.encoded.bytes.assign(
+        bin.begin()+static_cast<std::ptrdiff_t>(view.offset),
+        bin.begin()+static_cast<std::ptrdiff_t>(view.offset+view.length));
+
+    DecodedImageRgba8V1 decoded{};
+    std::string imageError;
+    const auto decodedResult=DecodePngRgba8V1(
+        candidate.encoded.bytes,decoded,imageError);
+    if(!decodedResult) {
+        error="ImportGlbMeshV1: embedded "+std::string(label)+
+              " PNG decode failed: "+imageError;
+        GlbImportResult failed{};
+        failed.error=decodedResult.error==PngDecodeError::unsupported
+            ? GlbImportError::unsupportedFeature
+            : GlbImportError::malformedContainer;
+        failed.byteOffset=decodedResult.byteOffset;
+        return failed;
+    }
+    candidate.image.width=decoded.width;
+    candidate.image.height=decoded.height;
+    candidate.image.encoding=encoding;
+    candidate.image.rgba=std::move(decoded.rgba);
+    output=std::move(candidate);
+    return {};
+}
+
+} // namespace
+
+GlbImportResult ImportGlbMeshV1(
+    const std::wstring& path,
+    MeshData& output,
+    std::string& error) {
+    try {
+        std::ifstream input(std::filesystem::path(path),std::ios::binary|std::ios::ate);
+        if(!input) return Fail(GlbImportError::ioFailed,0,"ImportGlbMeshV1: cannot open GLB file",error);
+        const auto end=input.tellg();
+        if(end<0 || static_cast<std::uint64_t>(end)>kMaxGlbBytes)
+            return Fail(GlbImportError::malformedContainer,0,"ImportGlbMeshV1: GLB size invalid or exceeds 128 MiB",error);
+        std::vector<std::uint8_t> file(static_cast<std::size_t>(end));
+        input.seekg(0,std::ios::beg);
+        if(!file.empty() && !input.read(reinterpret_cast<char*>(file.data()),
+                                       static_cast<std::streamsize>(file.size())))
+            return Fail(GlbImportError::ioFailed,0,"ImportGlbMeshV1: GLB read failed",error);
+        if(file.size()<20u || ReadU32(file.data())!=kGlbMagic ||
+           ReadU32(file.data()+4u)!=2u || ReadU32(file.data()+8u)!=file.size())
+            return Fail(GlbImportError::malformedContainer,0,"ImportGlbMeshV1: invalid GLB 2.0 header",error);
+
+        std::string_view jsonText;
+        std::vector<std::uint8_t> bin;
+        std::size_t cursor=12u;
+        bool sawJson=false,sawBin=false;
+        while(cursor<file.size()) {
+            if(file.size()-cursor<8u)
+                return Fail(GlbImportError::malformedContainer,cursor,"ImportGlbMeshV1: truncated chunk header",error);
+            const std::uint32_t length=ReadU32(file.data()+cursor);
+            const std::uint32_t type=ReadU32(file.data()+cursor+4u);
+            if(length&3u)
+                return Fail(GlbImportError::malformedContainer,cursor,"ImportGlbMeshV1: GLB chunk length must be 4-byte aligned",error);
+            const std::size_t payload=cursor+8u;
+            std::size_t next=0;
+            if(!CheckedAdd(payload,length,next) || next>file.size())
+                return Fail(GlbImportError::malformedContainer,cursor,"ImportGlbMeshV1: chunk exceeds file",error);
+            if(type==kJsonChunk) {
+                if(sawJson || cursor!=12u || length>kMaxJsonBytes)
+                    return Fail(GlbImportError::malformedContainer,cursor,"ImportGlbMeshV1: invalid JSON chunk placement/size",error);
+                sawJson=true;
+                jsonText=std::string_view(
+                    reinterpret_cast<const char*>(file.data()+payload),length);
+            } else if(type==kBinChunk) {
+                if(!sawJson || sawBin)
+                    return Fail(GlbImportError::malformedContainer,cursor,"ImportGlbMeshV1: invalid duplicate/early BIN chunk",error);
+                sawBin=true;
+                bin.assign(file.begin()+static_cast<std::ptrdiff_t>(payload),
+                           file.begin()+static_cast<std::ptrdiff_t>(next));
+            }
+            cursor=next;
+        }
+        if(!sawJson)
+            return Fail(GlbImportError::malformedContainer,12u,"ImportGlbMeshV1: missing JSON chunk",error);
+
+        JsonValue root;
+        std::size_t jsonError=0;
+        JsonParser parser(jsonText);
+        if(!parser.Parse(root,jsonError) || root.type!=JsonValue::Type::Object)
+            return Fail(GlbImportError::malformedJson,12u+8u+jsonError,"ImportGlbMeshV1: malformed JSON",error);
+
+        if(const auto* required=root.Find("extensionsRequired")) {
+            if(required->type!=JsonValue::Type::Array || !required->array.empty())
+                return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: required extensions are not supported in H1.0C.1",error);
+        }
+
+        const auto* asset=root.Find("asset");
+        std::string_view version;
+        if(!asset || asset->type!=JsonValue::Type::Object ||
+           !AsString(asset->Find("version"),version) || version!="2.0")
+            return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: asset.version must be 2.0",error);
+
+        const auto* buffers=root.Find("buffers");
+        if(!buffers || buffers->type!=JsonValue::Type::Array || buffers->array.size()!=1u ||
+           buffers->array[0].type!=JsonValue::Type::Object ||
+           buffers->array[0].Find("uri"))
+            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: H1.0C.1 requires one embedded GLB BIN buffer",error);
+        std::size_t declaredBin=0;
+        if(!AsIndex(buffers->array[0].Find("byteLength"),declaredBin) ||
+           declaredBin>bin.size() || (declaredBin && !sawBin) ||
+           bin.size()-declaredBin>3u)
+            return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: BIN byteLength/padding is invalid",error);
+        for(std::size_t i=declaredBin;i<bin.size();++i)
+            if(bin[i]!=0u)
+                return Fail(GlbImportError::malformedContainer,i,"ImportGlbMeshV1: nonzero GLB BIN padding",error);
+
+        std::vector<BufferView> views;
+        std::vector<Accessor> accessors;
+        if(!ParseBufferViews(root,declaredBin,views) ||
+           !ParseAccessors(root,views,accessors))
+            return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: invalid bufferView/accessor table",error);
+
+        const auto* meshes=root.Find("meshes");
+        if(!meshes || meshes->type!=JsonValue::Type::Array || meshes->array.size()!=1u ||
+           meshes->array[0].type!=JsonValue::Type::Object)
+            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: H1.0C.1 requires exactly one mesh",error);
+        const auto* primitives=meshes->array[0].Find("primitives");
+        if(!primitives || primitives->type!=JsonValue::Type::Array ||
+           primitives->array.size()!=1u || primitives->array[0].type!=JsonValue::Type::Object)
+            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: H1.0C.1 requires exactly one mesh primitive",error);
+        const auto& primitive=primitives->array[0];
+        if(const auto* modeValue=primitive.Find("mode")) {
+            std::uint32_t mode=0;
+            if(!AsUnsigned(modeValue,mode) || mode!=4u)
+                return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: only TRIANGLES primitives are supported",error);
+        }
+        const auto* attributes=primitive.Find("attributes");
+        if(!attributes || attributes->type!=JsonValue::Type::Object)
+            return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: primitive.attributes missing",error);
+        if(primitive.Find("targets") || primitive.Find("extensions"))
+            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: morph targets/primitive extensions are not supported",error);
+        for(const auto& [semantic,_] : attributes->object) {
+            if(semantic!="POSITION" && semantic!="NORMAL" &&
+               semantic!="TANGENT" && semantic!="TEXCOORD_0")
+                return Fail(GlbImportError::unsupportedFeature,0,
+                    "ImportGlbMeshV1: unsupported vertex attribute semantic",error);
+        }
+
+        std::size_t positionAccessor=0,indexAccessor=0;
+        if(!AsIndex(attributes->Find("POSITION"),positionAccessor) ||
+           positionAccessor>=accessors.size() ||
+           !AsIndex(primitive.Find("indices"),indexAccessor) ||
+           indexAccessor>=accessors.size())
+            return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: POSITION/indices accessor invalid",error);
+
+        std::vector<std::array<float,4>> positions,normals,tangents,uvs;
+        if(!ReadFloatAccessor(accessors[positionAccessor],views,bin,"VEC3",positions) ||
+           positions.size()>(std::numeric_limits<std::uint32_t>::max)())
+            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: POSITION must be finite FLOAT VEC3",error);
+        if(const auto* normalValue=attributes->Find("NORMAL")) {
+            std::size_t normalAccessor=0;
+            if(!AsIndex(normalValue,normalAccessor) || normalAccessor>=accessors.size() ||
+               !ReadFloatAccessor(accessors[normalAccessor],views,bin,"VEC3",normals) ||
+               normals.size()!=positions.size())
+                return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: NORMAL must be vertex-aligned FLOAT VEC3",error);
+        }
+        if(const auto* tangentValue=attributes->Find("TANGENT")) {
+            std::size_t tangentAccessor=0;
+            if(!AsIndex(tangentValue,tangentAccessor) ||
+               tangentAccessor>=accessors.size() ||
+               !ReadFloatAccessor(accessors[tangentAccessor],views,bin,
+                                  "VEC4",tangents) ||
+               tangents.size()!=positions.size())
+                return Fail(GlbImportError::inconsistentAttributes,0,
+                    "ImportGlbMeshV1: TANGENT must be vertex-aligned FLOAT VEC4",
+                    error);
+            for(const auto& tangent:tangents) {
+                const float length=std::sqrt(
+                    tangent[0]*tangent[0]+tangent[1]*tangent[1]+
+                    tangent[2]*tangent[2]);
+                if(std::abs(length-1.0f)>1.0e-4f ||
+                   (tangent[3]!=1.0f && tangent[3]!=-1.0f))
+                    return Fail(GlbImportError::inconsistentAttributes,0,
+                        "ImportGlbMeshV1: TANGENT xyz must be normalized and w must be +/-1",
+                        error);
+            }
+        }
+        if(const auto* uvValue=attributes->Find("TEXCOORD_0")) {
+            std::size_t uvAccessor=0;
+            if(!AsIndex(uvValue,uvAccessor) || uvAccessor>=accessors.size() ||
+               !ReadFloatAccessor(accessors[uvAccessor],views,bin,"VEC2",uvs) ||
+               uvs.size()!=positions.size())
+                return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: TEXCOORD_0 must be vertex-aligned FLOAT VEC2",error);
+        }
+        if(attributes->Find("TEXCOORD_1"))
+            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: TEXCOORD_1 is not supported yet",error);
+
+        MeshData candidate;
+        candidate.vertices.resize(positions.size());
+        for(std::size_t i=0;i<positions.size();++i) {
+            for(int c=0;c<3;++c) candidate.vertices[i].position[c]=positions[i][c];
+            candidate.vertices[i].color[0]=1.0f;
+            candidate.vertices[i].color[1]=1.0f;
+            candidate.vertices[i].color[2]=1.0f;
+        }
+        if(!normals.empty()) {
+            candidate.normals.resize(normals.size());
+            for(std::size_t i=0;i<normals.size();++i)
+                candidate.normals[i]={normals[i][0],normals[i][1],normals[i][2]};
+        }
+        if(!tangents.empty()) {
+            candidate.tangents.resize(tangents.size());
+            for(std::size_t i=0;i<tangents.size();++i)
+                candidate.tangents[i]={
+                    tangents[i][0],tangents[i][1],tangents[i][2],tangents[i][3]};
+        }
+        if(!uvs.empty()) {
+            candidate.texcoords0.resize(uvs.size());
+            for(std::size_t i=0;i<uvs.size();++i)
+                candidate.texcoords0[i]={uvs[i][0],uvs[i][1]};
+        }
+        if(!ReadIndexAccessor(accessors[indexAccessor],views,bin,positions.size(),candidate.indices) ||
+           candidate.indices.size()%3u)
+            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: indexed triangle list is invalid",error);
+
+        GlbImportResult success;
+        auto material=std::make_shared<horizon::MaterialAssetV1>();
+        material->baseColorFactor={1,1,1,1};
+        material->metallicFactor=1.0f;
+        material->roughnessFactor=1.0f;
+        material->wrapU=horizon::TextureAddressV1::Repeat;
+        material->wrapV=horizon::TextureAddressV1::Repeat;
+
+        if(const auto* materialValue=primitive.Find("material")) {
+            std::size_t materialIndex=0;
+            const auto* materials=root.Find("materials");
+            if(!AsIndex(materialValue,materialIndex) ||
+               !materials || materials->type!=JsonValue::Type::Array ||
+               materialIndex>=materials->array.size() ||
+               materials->array[materialIndex].type!=JsonValue::Type::Object)
+                return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: material reference invalid",error);
+            const auto& sourceMaterial=materials->array[materialIndex];
+            if(sourceMaterial.Find("extensions"))
+                return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: material extensions are not supported",error);
+            if(HasUnsupportedMaterialFeatures(sourceMaterial))
+                return Fail(GlbImportError::unsupportedFeature,0,
+                    "ImportGlbMeshV1: material uses unsupported AO/occlusion feature",
+                    error);
+
+            if(const auto* alphaMode=sourceMaterial.Find("alphaMode")) {
+                std::string_view mode;
+                if(!AsString(alphaMode,mode))
+                    return Fail(GlbImportError::malformedJson,0,
+                        "ImportGlbMeshV1: alphaMode must be a string",error);
+                if(mode=="OPAQUE")
+                    material->alphaMode=horizon::AlphaModeV1::Opaque;
+                else if(mode=="MASK")
+                    material->alphaMode=horizon::AlphaModeV1::Mask;
+                else if(mode=="BLEND")
+                    material->alphaMode=horizon::AlphaModeV1::Blend;
+                else
+                    return Fail(GlbImportError::malformedJson,0,
+                        "ImportGlbMeshV1: invalid core glTF alphaMode",error);
+            }
+            if(const auto* alphaCutoff=sourceMaterial.Find("alphaCutoff"))
+                if(!AsFloat(alphaCutoff,material->alphaCutoff))
+                    return Fail(GlbImportError::malformedJson,0,
+                        "ImportGlbMeshV1: alphaCutoff must be finite",error);
+            if(const auto* doubleSided=sourceMaterial.Find("doubleSided"))
+                if(!AsBool(doubleSided,material->doubleSided))
+                    return Fail(GlbImportError::malformedJson,0,
+                        "ImportGlbMeshV1: doubleSided must be boolean",error);
+
+            if(const auto* pbr=sourceMaterial.Find("pbrMetallicRoughness")) {
+                if(pbr->type!=JsonValue::Type::Object)
+                    return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: pbrMetallicRoughness must be an object",error);
+                if(const auto* factor=pbr->Find("baseColorFactor")) {
+                    if(!ReadFloatArray(factor,4,material->baseColorFactor.data()))
+                        return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid baseColorFactor",error);
+                }
+                if(const auto* factor=pbr->Find("metallicFactor"))
+                    if(!AsFloat(factor,material->metallicFactor))
+                        return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid metallicFactor",error);
+                if(const auto* factor=pbr->Find("roughnessFactor"))
+                    if(!AsFloat(factor,material->roughnessFactor))
+                        return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid roughnessFactor",error);
+                if(const auto* baseTexture=pbr->Find("baseColorTexture")) {
+                    if(candidate.texcoords0.empty())
+                        return Fail(GlbImportError::inconsistentAttributes,0,
+                            "ImportGlbMeshV1: textured material requires TEXCOORD_0",error);
+                    DecodedEmbeddedTextureV1 decodedTexture;
+                    const auto decodedResult=DecodeEmbeddedTextureV1(
+                        root,views,bin,*baseTexture,horizon::ColorEncodingV1::SRGB,
+                        "base-color",decodedTexture,error);
+                    if(!decodedResult) return decodedResult;
+                    material->wrapU=decodedTexture.wrapU;
+                    material->wrapV=decodedTexture.wrapV;
+                    material->baseColor=std::move(decodedTexture.image);
+                    success.baseColorImage=std::move(decodedTexture.encoded);
+                }
+                if(const auto* mrTexture=pbr->Find("metallicRoughnessTexture")) {
+                    if(candidate.texcoords0.empty())
+                        return Fail(GlbImportError::inconsistentAttributes,0,
+                            "ImportGlbMeshV1: textured material requires TEXCOORD_0",error);
+                    DecodedEmbeddedTextureV1 decodedTexture;
+                    const auto decodedResult=DecodeEmbeddedTextureV1(
+                        root,views,bin,*mrTexture,horizon::ColorEncodingV1::Linear,
+                        "metallic-roughness",decodedTexture,error);
+                    if(!decodedResult) return decodedResult;
+                    material->metallicRoughnessWrapU=decodedTexture.wrapU;
+                    material->metallicRoughnessWrapV=decodedTexture.wrapV;
+                    material->metallicRoughness=std::move(decodedTexture.image);
+                    success.metallicRoughnessImage=std::move(decodedTexture.encoded);
+                }
+            }
+            if(const auto* normalTexture=sourceMaterial.Find("normalTexture")) {
+                if(candidate.normals.empty() || candidate.tangents.empty() ||
+                   candidate.texcoords0.empty())
+                    return Fail(GlbImportError::unsupportedFeature,0,
+                        "ImportGlbMeshV1: normalTexture currently requires authored NORMAL, TANGENT and TEXCOORD_0",
+                        error);
+                if(const auto* scale=normalTexture->Find("scale"))
+                    if(!AsFloat(scale,material->normalScale))
+                        return Fail(GlbImportError::malformedJson,0,
+                            "ImportGlbMeshV1: normalTexture.scale must be finite",
+                            error);
+                DecodedEmbeddedTextureV1 decodedTexture;
+                const auto decodedResult=DecodeEmbeddedTextureV1(
+                    root,views,bin,*normalTexture,horizon::ColorEncodingV1::Linear,
+                    "normal",decodedTexture,error);
+                if(!decodedResult) return decodedResult;
+                material->normalWrapU=decodedTexture.wrapU;
+                material->normalWrapV=decodedTexture.wrapV;
+                material->normalMap=std::move(decodedTexture.image);
+                success.normalImage=std::move(decodedTexture.encoded);
+            }
+            if(const auto* emissiveFactor=sourceMaterial.Find("emissiveFactor")) {
+                if(!ReadFloatArray(
+                       emissiveFactor,3,material->emissiveFactor.data()))
+                    return Fail(GlbImportError::malformedJson,0,
+                        "ImportGlbMeshV1: invalid emissiveFactor",error);
+            }
+            if(const auto* emissiveTexture=sourceMaterial.Find("emissiveTexture")) {
+                if(candidate.texcoords0.empty())
+                    return Fail(GlbImportError::inconsistentAttributes,0,
+                        "ImportGlbMeshV1: emissiveTexture requires TEXCOORD_0",
+                        error);
+                DecodedEmbeddedTextureV1 decodedTexture;
+                const auto decodedResult=DecodeEmbeddedTextureV1(
+                    root,views,bin,*emissiveTexture,
+                    horizon::ColorEncodingV1::SRGB,
+                    "emissive",decodedTexture,error);
+                if(!decodedResult) return decodedResult;
+                material->emissiveWrapU=decodedTexture.wrapU;
+                material->emissiveWrapV=decodedTexture.wrapV;
+                material->emissive=std::move(decodedTexture.image);
+                success.emissiveImage=std::move(decodedTexture.encoded);
+            }
+            candidate.triangleMaterialIds.assign(candidate.indices.size()/3u,0u);
+        }
+
+        if(!horizon::ValidateMaterialAssetV1(*material))
+            return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: authored PBR factors are outside glTF ranges",error);
+        candidate.material=std::const_pointer_cast<const horizon::MaterialAssetV1>(material);
+        candidate.pbrMetallic=material->metallicFactor;
+        candidate.pbrRoughness=(std::max)(material->roughnessFactor,0.045f);
+        if(!ValidateMeshAttributeStreams(candidate))
+            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: imported MeshData failed validation",error);
+
+        output=std::move(candidate);
+        error.clear();
+        return success;
+    } catch(const std::bad_alloc&) {
+        return Fail(GlbImportError::allocationFailed,0,"ImportGlbMeshV1: allocation failed",error);
+    }
+}
+
+const char* GlbImportErrorMessage(GlbImportError error) noexcept {
+    switch(error) {
+    case GlbImportError::none: return "none";
+    case GlbImportError::ioFailed: return "I/O failure";
+    case GlbImportError::malformedContainer: return "malformed GLB container";
+    case GlbImportError::malformedJson: return "malformed glTF JSON";
+    case GlbImportError::unsupportedFeature: return "unsupported glTF feature";
+    case GlbImportError::invalidReference: return "invalid glTF reference";
+    case GlbImportError::inconsistentAttributes: return "inconsistent glTF attributes";
+    case GlbImportError::allocationFailed: return "allocation failure";
+    }
+    return "unknown GLB import error";
+}
+
+} // namespace black

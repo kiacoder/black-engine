@@ -126,17 +126,47 @@ public:
     // Default implementation is unsupported; D3D12/Vulkan provide native paths.
     virtual bool BeginTextureRenderPass(CommandListHandle, TextureHandle, TextureHandle,
                                        const float[4]) { return false; }
+    // H0.2B: render one selected face/mip of a native cubemap, with a
+    // same-sized depth attachment. Face order +X,-X,+Y,-Y,+Z,-Z.
+    virtual bool BeginTextureCubeFacePass(CommandListHandle, TextureHandle, TextureHandle,
+                                          std::uint32_t, std::uint32_t,
+                                          const float[4]) { return false; }
     // Copies a same-extent RGBA8 offscreen image to the acquired swap-chain image.
     // The backend records transfer and presentation transitions on the current list.
     virtual bool CopyTextureToSwapChain(CommandListHandle, TextureHandle, SwapChainHandle) { return false; }
     // Copies an entire 2D texture into a buffer using an explicit byte row pitch.
     // Source must be CopySource, destination CopyDestination. Current native
-    // implementations support 4-byte texels (RGBA8/D32) and require a 256-byte
-    // row pitch plus a 512-byte-aligned destination offset so the contract is
-    // identical on D3D12 and Vulkan.
+    // implementations support 4-byte RGBA8/D32 and 8-byte RGBA16_Float
+    // texels. Row pitch is measured in bytes and must be 256-byte aligned;
+    // the destination offset must be 512-byte aligned on both backends.
     virtual bool CopyTextureToBuffer(CommandListHandle, TextureHandle,
                                      BufferHandle, std::uint64_t,
                                      std::uint32_t) { return false; }
+    // H1.0B.4: upload one complete RGBA8 2D image from an immutable
+    // HostVisible CopySource buffer to a Texture2D in CopyDestination state.
+    // Supports RGBA8_Unorm and RGBA8_SRGB. rowPitchBytes must be a multiple
+    // of 256 and >= width*4; bufferOffset must be a multiple of 512.
+    // No implicit state transition or synchronization is performed.
+    virtual bool CopyBufferToTexture2DV1(CommandListHandle command, BufferHandle upload,
+                                         std::uint64_t offset, std::uint32_t rowPitch,
+                                         TextureHandle texture) {
+        return CopyBufferToTexture2DMipV1(command,upload,offset,rowPitch,texture,0u);
+    }
+    // H1.0B.6: same upload contract for one explicit Texture2D mip.
+    // mip must exist in the destination resource; width/height validation uses
+    // max(1, baseExtent >> mip). State transition still covers all subresources.
+    virtual bool CopyBufferToTexture2DMipV1(CommandListHandle, BufferHandle,
+                                            std::uint64_t, std::uint32_t,
+                                            TextureHandle, std::uint32_t) { return false; }
+    // H0.2C.1: upload one RGBA16_Float cube face/mip from an immutable
+    // HostVisible CopySource buffer to a Cube in CopyDestination state.
+    // rowPitchBytes: multiple of 256, >= mipWidth*8; bufferOffset: multiple
+    // of 512. Host bytes must outlive the GPU copy's completion fence.
+    // No implicit state transition, CPU wait or on-disk file decoding.
+    virtual bool CopyBufferToCubeFaceMipV1(CommandListHandle, BufferHandle,
+                                           std::uint64_t, std::uint32_t,
+                                           TextureHandle, std::uint32_t,
+                                           std::uint32_t) { return false; }
     // Ingests shading-language source (Direct3D backend: HLSL via the OS
     // compiler). Returns a null handle plus LastError() on compile failure;
     // the compiler diagnostic text is part of the error.
@@ -221,8 +251,17 @@ public:
                                   std::uint32_t stride) = 0;
     // BH-001C.3: per-vertex float3 normals, separate from 24-byte position/color ABI.
     virtual bool BindNormalBuffer(CommandListHandle, BufferHandle, std::uint32_t) { return false; }
+    // H1.0B.1: optional per-vertex float2 UV0 in separate slot 3.
+    // Requires PipelineDesc::texcoordStreamV1; stride is exactly 8 bytes.
+    virtual bool BindTexcoordBufferV1(CommandListHandle, BufferHandle, std::uint32_t) { return false; }
+    // H1.0D.2: authored float4 tangent stream in slot 4; xyz tangent and
+    // w handedness. Requires PipelineDesc::tangentStreamV1; stride is 16.
+    virtual bool BindTangentBufferV1(CommandListHandle, BufferHandle, std::uint32_t) { return false; }
     // 48 bytes (three float4 rows); requires PipelineDesc::normalMatrixV1.
     virtual bool SetNormalMatrixV1(CommandListHandle, const void*, std::uint32_t) { return false; }
+    // H1.0D.2: 96-byte normal+tangent frame block at the same logical b2 /
+    // Vulkan push offset 128. Requires PipelineDesc::tangentFrameV1.
+    virtual bool SetTangentFrameV1(CommandListHandle, const void*, std::uint32_t) { return false; }
     // BH-001C.5: 32-byte material block, separate from lighting + transforms.
     virtual bool SetMaterialV1(CommandListHandle, const void*, std::uint32_t) { return false; }
     // H0.1: bind a sampled RGBA8 2D image, already in ShaderRead state.
@@ -233,6 +272,14 @@ public:
     // Unsupported bindings/resource kinds fail instead of guessing.
     virtual bool BindGraphicsTexture2DV1(CommandListHandle, std::uint32_t,
                                          TextureHandle) { return false; }
+    // H0.2B: bind a fragment TextureCube to a declared Cube resource slot.
+    virtual bool BindGraphicsCubeV1(CommandListHandle, std::uint32_t,
+                                    TextureHandle) { return false; }
+    // H0.1C.3: descriptor-backed fragment uniform buffer (logical bN).
+    // Requires a graphics layout with two sampled 2D images and one UBO.
+    // The buffer must be immutable during in-flight use and at least 256 bytes.
+    virtual bool BindGraphicsUniformBufferV1(CommandListHandle, std::uint32_t,
+                                             BufferHandle) { return false; }
     virtual void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) = 0; // R32_UINT
     virtual void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) = 0;
     // Hardware instanced draw (Tier 2+ Classic and above; Tier 1 Minimal may

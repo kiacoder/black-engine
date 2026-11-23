@@ -1,8 +1,74 @@
 # Black Engine Frame-Graph Contract — v0.3
 
-**2026-11-21 scope note:** Current native D3D12/Vulkan H0.1C.2 graphics texture binding is an **RHI capability**, not proof that the Frame Graph supports production HDR, atmospheric LUT, cubemap or shadow pass orchestration. Those multipass resources/transitions remain Horizon One roadmap gates. See [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md).
+**2026-11-23 continuation:** the accepted H3.2/H3.3/H3.4 atmosphere passes are still standalone RHI proofs; the immediate next task is real Renderer/FrameGraph ownership and scheduling. See [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md).
+
+**2026-11-21 scope note:** Native D3D12/Vulkan H0.1C.3 multi-resource bindings, H0.2A floating-point HDR render/sample and H0.2B six-face/mip HDR Cube sampling and H0.2C.1/.2 CPU-authored RGBA16F cube upload/equirectangular conversion and H0.2C.3A disk-backed RGBE .hdr decoding are **RHI + CPU asset capabilities**, not proof that the Frame Graph supports integrated HDR scene exposure, atmosphere LUTs, IBL convolution or shadow-pass orchestration. Those multipass resources/transitions remain Horizon One roadmap gates. See [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md).
 
 > Snapshot: 2026-11-15. CPU compilation, a compiled-pass executor, native D3D12/Vulkan transitions, physical texture-memory aliasing, and a fence-aware three-slot allocator are implemented. The renderer still uses a narrow scene→offscreen→copy graph; sampled post-process and multi-queue execution remain open.
+
+## 2026-11-21 H1.0B UV/sRGB/material integration boundary
+
+The RHI accepts an opt-in native UV0 vertex stream (float2 slot 3),
+committed RGBA8_SRGB textures, and explicit HostVisible
+`CopyBufferToTexture2DV1` image upload. D3D12 and Vulkan component
+tests verify UV-aware GGX, hardware sRGB decode and exact RGBA8
+upload/copyback. Immutable MaterialAssetV1 objects attach to MeshData.
+
+H1.0B.4–B.6 connect supported classic-mesh MaterialAssets to the
+native HDR renderer: scene reconciliation uploads UV0, resolves a
+weak-owner texture/256-byte UBO cache, generates/uploads the complete
+base-color mip chain, selects authored independent U/V Clamp/Repeat
+samplers, and binds the material for the GGX scene draw before the
+existing HDR tone-map pass. The zero-weight black Cube remains only a
+temporary typed-layout placeholder; it is not filtered IBL.
+
+D3D12 and Vulkan end-to-end renderer readbacks are exact against the
+CPU oracle: base material (105,52,44), Repeat/Repeat (96,162,61), with
+native explicit LOD1 proof (17,203,91). See [H1.0B](BLACK_HORIZON_H1_0B.md).
+
+## 2026-11-21 H1.0A textured material integration boundary
+
+The H1.0A textured GGX direct-light shader is independently proven on
+real native D3D12/Vulkan GPUs using a sampled material Texture2D,
+normal-matrix vertex stream, 256-byte material/light UBO and HDR Cube.
+The RHI test renders the BRDF output into `RGBA16_Float`, transitions
+it to `ShaderRead`, executes a second per-pixel sampled tone-map pass
+and compares the swapchain pixels against the existing CPU
+`EvaluateDirect` BRDF oracle. Seven material scenarios match on both
+backends; 62/62 enabled whole-engine tests pass in Debug and Release.
+
+**Important:** This test uses an explicit RHI two-pass command sequence;
+it does *not* mean the H1.0A shader is wired to production
+`Renderer::Render` scene MaterialAssets or to a FrameGraph PBR pass.
+The renderer's previous opt-in HDR scene graph remains working, but
+production UV/sRGB/material-object integration is **H1.0B**.
+See [H1.0A proof](BLACK_HORIZON_H1_0A.md).
+
+## 2026-11-21 HDR scene graph addendum (H0.2C.3B.1)
+
+The native D3D12/Vulkan Renderer now supports `BLACK_ENGINE_HDR_SCENE=1`:
+a real `RGBA16_Float` offscreen scene attachment in the existing
+three-slot fence-safe transient heap pool, followed by a compiled
+`ShaderRead` transition and a **sampled full-screen tone-map pass**
+into the RGBA8 swapchain. `BLACK_ENGINE_HDR_EXPOSURE` sets a
+validated fixed exposure (0.01..32), and the current diagnostic
+operator is per-pixel linear Reinhard `x/(1+x)`. This is **not** a
+finished filmic color pipeline or physically based lighting.
+
+Placed HDR sampled texture support was verified on both native
+backends, including after resize. The compiler's texture alias
+compatibility now compares dimension/mip count, and invalid texture
+shapes fail at resource creation. Two dedicated real Renderer
+tests read both foreground and background pixels at two sizes on
+D3D12 and Vulkan, with exact color parity. Full Debug and
+Release regressions: **61/61 enabled tests passed** in each config
+(62 registered, one pre-existing disabled iGPU Vulkan test).
+See [H0.2C.3B.1](BLACK_HORIZON_H0_2C_3B_1.md).
+
+The older v0.3 text below is the historical baseline. In particular
+its statements that the renderer *only* supports the RGBA8 direct
+copy path are superseded **when the opt-in HDR path is enabled**.
+The default RGBA8 direct-copy frame graph remains unchanged.
 
 ## 1. Purpose
 

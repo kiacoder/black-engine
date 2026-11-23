@@ -22,11 +22,23 @@
 #endif
 
 #include "black_horizon_gpu.h"
+#include "black_horizon_atmosphere.h"
 #include "black_horizon_material.h"
 #include "black_horizon_normal.h"
+#include "black_horizon_textured_pbr.h"
+#include "material_asset.h"
 #include "shaders/black_horizon_matrix_sources.h"
+#include "shaders/black_horizon_atmosphere_transmittance_sources.h"
+#include "shaders/black_horizon_atmosphere_multiscatter_sources.h"
+#include "shaders/black_horizon_atmosphere_skyview_sources.h"
+#include "shaders/black_horizon_atmosphere_background_sources.h"
 #include "shaders/black_horizon_material_sources.h"
+#include "shaders/black_horizon_normal_mapped_pbr_sources.h"
+#include "shaders/black_horizon_emissive_pbr_sources.h"
 #include "shaders/black_horizon_preview_sources.h"
+#include "shaders/black_horizon_sampled_sources.h"
+#include "shaders/black_horizon_uv_normal_sources.h"
+#include "shaders/black_horizon_uv_textured_pbr_sources.h"
 
 #include <algorithm>
 #include <array>
@@ -57,7 +69,9 @@ struct Renderer::Impl {
     struct MeshGpu {
         rhi::BufferHandle vertices{};
         rhi::BufferHandle indices{};
-        rhi::BufferHandle normals{}; // BH-001D; separate optional float3 stream
+        rhi::BufferHandle normals{};   // BH-001D; separate optional float3 stream
+        rhi::BufferHandle texcoords0{}; // H1.0B; separate optional float2 UV0 stream
+        rhi::BufferHandle tangents{};  // H1.0D.2; separate optional float4 tangent stream
         std::uint32_t indexCount = 0;
     };
     struct MeshCacheEntry {
@@ -246,8 +260,30 @@ struct Renderer::Impl {
         std::shared_ptr<const mesh::GpuLodHierarchy> preprocessedHierarchy;
         std::unique_ptr<mesh::BlackMeshLodRuntime> lodRuntime;
         std::unique_ptr<BatchLodAtlas> lodAtlas;
+        rhi::TextureHandle materialBaseColor{};
+        rhi::TextureHandle materialMetallicRoughness{};
+        rhi::TextureHandle materialNormal{};
+        rhi::TextureHandle materialEmissive{};
+        rhi::BufferHandle materialParameters{};
+        // bits 0-1 base U/V, 2-3 MR U/V, 4-5 normal U/V,
+        // 6-7 emissive U/V.
+        std::uint8_t materialSamplerMode = 0;
         bool blackMeshLodEnabled = false;
         bool atlasDriven = false;
+        bool texturedMaterialReady = false;
+        bool normalMappedMaterialReady = false;
+        bool emissiveMaterialReady = false;
+        bool emissiveNormalMappedMaterialReady = false;
+        bool materialDoubleSided = false;
+        horizon::AlphaModeV1 materialAlphaMode =
+            horizon::AlphaModeV1::Opaque;
+        math::Vec3 materialSortCenterLocal{};
+        // [0] positive determinant, [1] reflected/negative determinant.
+        std::array<rhi::PipelineHandle,2> materialTexturedPipelines{};
+        std::array<rhi::PipelineHandle,2> materialNormalMappedPipelines{};
+        std::array<rhi::PipelineHandle,2> materialEmissivePipelines{};
+        std::array<rhi::PipelineHandle,2>
+            materialEmissiveNormalMappedPipelines{};
         math::Mat4 world = math::Identity();
     };
 
@@ -284,6 +320,12 @@ struct Renderer::Impl {
     std::unique_ptr<rhi::IDevice> device;
     TransientTextureAllocator transientTextures;
     bool offscreenFrameGraphEnabled = false;
+    bool hdrSceneGraphEnabled = false; // BLACK_ENGINE_HDR_SCENE=1 opt-in
+    float hdrSceneExposure = 1.0f;
+    rhi::ShaderHandle hdrCompositePixelShader{};
+    rhi::PipelineHandle hdrCompositePipeline{};
+    rhi::BufferHandle hdrCompositeVertices{};
+    rhi::BufferHandle hdrCompositeIndices{};
     rhi::SwapChainHandle swapChain;
     rhi::TextureHandle depth;
     rhi::ShaderHandle vertexShader;
@@ -295,10 +337,89 @@ struct Renderer::Impl {
     rhi::ShaderHandle lodSelectComputeShader;
     rhi::ShaderHandle pageRequestComputeShader;
     rhi::PipelineHandle pipeline;
+    rhi::PipelineDesc baseGraphicsPipelineDesc_{};
     rhi::ShaderHandle litVertexShader{};
     rhi::ShaderHandle litPixelShader{};
     rhi::PipelineHandle litPipeline{};
+    rhi::ShaderHandle texturedVertexShader{};
+    rhi::ShaderHandle texturedPixelShader{};
+    std::array<rhi::PipelineHandle,16> texturedPipelines{};
+    rhi::ShaderHandle normalMappedVertexShader{};
+    rhi::ShaderHandle normalMappedPixelShader{};
+    std::array<rhi::PipelineHandle,64> normalMappedPipelines{};
+    rhi::ShaderHandle emissivePixelShader{};
+    rhi::ShaderHandle emissiveNormalMappedPixelShader{};
+    std::array<rhi::PipelineHandle,64> emissivePipelines{};
+    std::array<rhi::PipelineHandle,256> emissiveNormalMappedPipelines{};
+    // H1.0F.3: sparse raster-policy cache. Eager arrays above remain the
+    // positive-determinant, double-sided/no-cull variants. This map creates
+    // only actually-used single-sided or reflected variants.
+    std::map<std::uint32_t,rhi::PipelineHandle>
+        horizonMaterialRasterPipelines_;
+    rhi::PipelineDesc horizonMaterialPipelineBaseDesc{};
+    enum class HorizonMaterialPipelineFamily : std::uint8_t {
+        Textured,
+        NormalMapped,
+        Emissive,
+        EmissiveNormalMapped,
+    };
+    rhi::TextureHandle blackHorizonFallbackEnvironment{};
     bool blackHorizonClassicEnabled = false;
+    horizon::SceneLightingV1 activeSceneLighting_{};
+    horizon::DirectionalLight activeDirectionalLight_ =
+        activeSceneLighting_.sun.directional;
+    horizon::SceneAtmosphereV1 activeSceneAtmosphere_{};
+
+    struct AtmosphereGpuState {
+        rhi::TextureHandle transmittance{};
+        rhi::TextureHandle transmittanceDepth{};
+        rhi::TextureHandle multipleScattering{};
+        rhi::TextureHandle multipleScatteringDepth{};
+        rhi::TextureHandle skyView{};
+        rhi::TextureHandle skyViewDepth{};
+
+        rhi::ShaderHandle transmittancePixel{};
+        rhi::ShaderHandle multipleScatteringPixel{};
+        rhi::ShaderHandle skyViewPixel{};
+        rhi::ShaderHandle backgroundPixel{};
+        rhi::PipelineHandle transmittancePipeline{};
+        rhi::PipelineHandle multipleScatteringPipeline{};
+        rhi::PipelineHandle skyViewPipeline{};
+        rhi::PipelineHandle backgroundPipeline{};
+
+        rhi::BufferHandle indices{};
+        static constexpr std::size_t kRingSlots=3;
+        std::array<rhi::BufferHandle,kRingSlots> atmosphereUniforms{};
+        std::array<rhi::BufferHandle,kRingSlots> fullscreenVertices{};
+        std::array<std::uint64_t,kRingSlots> fences{};
+        std::array<std::uint64_t,kRingSlots>
+            atmosphereUniformRevisions{UINT64_MAX,UINT64_MAX,UINT64_MAX};
+        std::array<float,kRingSlots> atmosphereUniformAltitudes{
+            std::numeric_limits<float>::quiet_NaN(),
+            std::numeric_limits<float>::quiet_NaN(),
+            std::numeric_limits<float>::quiet_NaN()};
+        std::size_t ringCursor=0;
+        rhi::BufferHandle activeAtmosphereUniform{};
+        rhi::BufferHandle activeFullscreenVertices{};
+
+        std::uint64_t transmittanceAtmosphereRevision=UINT64_MAX;
+        std::uint64_t multipleAtmosphereRevision=UINT64_MAX;
+        std::uint64_t skyAtmosphereRevision=UINT64_MAX;
+        std::uint64_t skyLightingRevision=UINT64_MAX;
+        float skyCameraAltitudeMeters=
+            std::numeric_limits<float>::quiet_NaN();
+        float activeCameraAltitudeMeters=0.0f;
+
+        std::uint32_t transmittanceBuilds=0;
+        std::uint32_t multipleScatteringBuilds=0;
+        std::uint32_t skyViewBuilds=0;
+        bool ready=false;
+        bool frameEnabled=false;
+        bool transmittanceDirty=false;
+        bool multipleScatteringDirty=false;
+        bool skyViewDirty=false;
+    } atmosphereGpu_;
+
     rhi::ComputePipelineHandle computePipeline;
     rhi::ComputePipelineHandle hierarchyComputePipeline;
     rhi::ComputePipelineHandle leafComputePipeline;
@@ -314,6 +435,27 @@ struct Renderer::Impl {
         std::shared_ptr<const mesh::GpuLodHierarchy>,
         std::owner_less<std::shared_ptr<const MeshData>>>;
     PreprocessedHierarchyMap preprocessedHierarchies_;
+    struct MaterialGpuCacheEntry {
+        std::weak_ptr<const horizon::MaterialAssetV1> owner;
+        rhi::TextureHandle baseColor{};
+        rhi::TextureHandle metallicRoughness{};
+        rhi::TextureHandle normalMap{};
+        rhi::TextureHandle emissive{};
+        rhi::BufferHandle parameters{};
+    };
+    std::vector<MaterialGpuCacheEntry> materialGpuCache_;
+    // H1.0G: one shared Scene-light UBO per in-flight frame. The material
+    // block stays immutable; animated time-of-day updates only the current
+    // ring slot after its previous submission fence has completed.
+    static constexpr std::size_t kSceneLightingRingSlots = 3;
+    std::array<rhi::BufferHandle,kSceneLightingRingSlots>
+        sceneLightingRingBuffers_{};
+    std::array<std::uint64_t,kSceneLightingRingSlots>
+        sceneLightingRingFenceValues_{};
+    std::array<std::uint64_t,kSceneLightingRingSlots>
+        sceneLightingRingRevisions_{UINT64_MAX,UINT64_MAX,UINT64_MAX};
+    std::size_t sceneLightingRingCursor_ = 0;
+    rhi::BufferHandle activeSceneLightingBuffer_{};
     struct StreamingBinding {
         struct PageRequestFeedbackSlot {
             rhi::BufferHandle buffer{};
@@ -354,11 +496,17 @@ struct Renderer::Impl {
     std::vector<MeshCacheEntry> meshCache;
     std::vector<std::weak_ptr<SharedLodAtlasGeometry>> sharedLodGeometryCache_;
     std::vector<GeometryBatch> geometryBatches;
+    // H1.0F.4: reused per-frame draw-order buffers. Opaque/MASK remain in
+    // scene order; BLEND classic-material batches are sorted back-to-front.
+    std::vector<std::size_t> classicDrawOrder_;
+    std::vector<std::size_t> transparentDrawOrder_;
     const Scene* renderedSceneIdentity_ = nullptr;
     std::uint64_t renderedSceneRevision = 0;
     std::uint64_t renderedStructureRevision = 0;
     std::uint64_t renderedMeshRevision = 0;
     std::uint64_t renderedLodRevision = 0;
+    std::uint64_t renderedLightingRevision = 0;
+    std::uint64_t renderedAtmosphereRevision = 0;
     std::uint64_t renderGeometryRevision_ = 1;
     std::uint64_t renderedTransformRevision = 0;
     // Map of entity slot index -> index inside geometryBatches_ for O(dirty) refresh (§4.16).
@@ -784,9 +932,27 @@ void main() {
 #else
         if (const char* value = std::getenv("BLACK_ENGINE_FRAME_GRAPH")) frameGraphOverride = value;
 #endif
-        const bool backendSupportsOffscreenGraph = device->BackendName() == "Direct3D 12" || device->Api() == rhi::Api::Vulkan;
+        const bool backendSupportsOffscreenGraph =
+            device->BackendName() == "Direct3D 12" || device->Api() == rhi::Api::Vulkan;
         offscreenFrameGraphEnabled = backendSupportsOffscreenGraph &&
             frameGraphOverride != "0";
+        hdrSceneGraphEnabled = EnvAnsi("BLACK_ENGINE_HDR_SCENE") == "1";
+        if (hdrSceneGraphEnabled && !offscreenFrameGraphEnabled)
+            return Fail("BLACK_ENGINE_HDR_SCENE requires a native D3D12/Vulkan frame graph");
+        if (hdrSceneGraphEnabled) {
+            const std::string requestedExposure = EnvAnsi("BLACK_ENGINE_HDR_EXPOSURE");
+            if (!requestedExposure.empty()) {
+                char* end = nullptr;
+                const float value = std::strtof(requestedExposure.c_str(), &end);
+                if (!end || end == requestedExposure.c_str() || *end != '\0' ||
+                    !std::isfinite(value) || value < 0.01f || value > 32.0f)
+                    return Fail("BLACK_ENGINE_HDR_EXPOSURE must be a finite number from 0.01 to 32");
+                hdrSceneExposure = value;
+            }
+            colorDesc.format = rhi::TextureFormat::RGBA16_Float;
+            colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                              static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+        }
         if (offscreenFrameGraphEnabled) {
             std::string allocatorError;
             if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);
@@ -807,12 +973,62 @@ void main() {
         pipelineDesc.vertexShader = vertexShader;
         pipelineDesc.pixelShader = pixelShader;
         pipelineDesc.renderTargetCount = 1;
-        pipelineDesc.renderTargetFormats[0] = rhi::TextureFormat::RGBA8_Unorm;
+        pipelineDesc.renderTargetFormats[0] = hdrSceneGraphEnabled
+            ? rhi::TextureFormat::RGBA16_Float
+            : rhi::TextureFormat::RGBA8_Unorm;
         pipelineDesc.depthFormat = rhi::TextureFormat::Depth32_Float;
         pipelineDesc.depthTest = true;
         pipelineDesc.depthWrite = true;
         pipeline = device->CreatePipeline(pipelineDesc);
         if (!pipeline) return Fail(device->LastError());
+        baseGraphicsPipelineDesc_=pipelineDesc;
+
+        if (hdrSceneGraphEnabled) {
+            // A real scene-wide sampled HDR post-process path, not a
+            // center-texel-only shader. The full-screen triangle uses the
+            // existing position/color vertex ABI and 64-byte WVP.
+            const char* toneSource = language == "hlsl"
+                ? horizon::shaders::kHdrSceneCompositePixelHlsl
+                : horizon::shaders::kHdrSceneCompositePixelGlsl;
+            hdrCompositePixelShader = device->CreateShader(
+                rhi::ShaderStage::Pixel, toneSource, std::strlen(toneSource),
+                "PSMain", "ps_5_0");
+            if (!hdrCompositePixelShader)
+                return Fail("HDR scene composite shader: " + device->LastError());
+            rhi::PipelineDesc post = pipelineDesc;
+            post.renderTargetFormats[0] = rhi::TextureFormat::RGBA8_Unorm;
+            post.pixelShader = hdrCompositePixelShader;
+            post.depthTest = false;
+            post.depthWrite = false;
+            post.sampledColorTextureV1 = true;
+            hdrCompositePipeline = device->CreatePipeline(post);
+            if (!hdrCompositePipeline)
+                return Fail("HDR scene composite pipeline: " + device->LastError());
+
+            std::array<MeshVertex, 3> triangle{};
+            triangle[0].position[0] = -1.0f;
+            triangle[0].position[1] = -1.0f;
+            triangle[1].position[0] = 3.0f;
+            triangle[1].position[1] = -1.0f;
+            triangle[2].position[0] = -1.0f;
+            triangle[2].position[1] = 3.0f;
+            for (auto& vertex : triangle) vertex.color[0] = hdrSceneExposure;
+            const std::array<std::uint32_t, 3> indices{0u,1u,2u};
+            rhi::BufferDesc vertexBufferDesc{};
+            vertexBufferDesc.sizeBytes = sizeof(triangle);
+            vertexBufferDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+            vertexBufferDesc.residency = rhi::MemoryResidency::HostVisible;
+            vertexBufferDesc.initialData = triangle.data();
+            hdrCompositeVertices = device->CreateBuffer(vertexBufferDesc);
+            rhi::BufferDesc indexBufferDesc{};
+            indexBufferDesc.sizeBytes = sizeof(indices);
+            indexBufferDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Index);
+            indexBufferDesc.residency = rhi::MemoryResidency::HostVisible;
+            indexBufferDesc.initialData = indices.data();
+            hdrCompositeIndices = device->CreateBuffer(indexBufferDesc);
+            if (!hdrCompositeVertices || !hdrCompositeIndices)
+                return Fail("HDR composite fullscreen geometry: " + device->LastError());
+        }
 
         // BH-001D preview: explicitly opt-in, classic meshes with authored normals
         // only. Atlas, virtual page and GPU-driven submissions remain unlit.
@@ -844,6 +1060,305 @@ void main() {
             litPipeline = device->CreatePipeline(litDesc);
             if (!litPipeline)
                 return Fail("Black-Horizon pipeline creation: " + device->LastError());
+
+            // H1.0B.4 scene material submission is linear-HDR only. The
+            // legacy lit preview remains available when the HDR graph is off.
+            if (hdrSceneGraphEnabled) {
+                horizonMaterialPipelineBaseDesc = pipelineDesc;
+                const char* texturedVs = language == "hlsl"
+                    ? horizon::shaders::kUvNormalVertexHlsl
+                    : horizon::shaders::kUvNormalVertexGlsl;
+                const char* texturedPs = language == "hlsl"
+                    ? horizon::shaders::kUvTexturedPbrPixelHlsl
+                    : horizon::shaders::kUvTexturedPbrPixelGlsl;
+                texturedVertexShader = device->CreateShader(
+                    rhi::ShaderStage::Vertex, texturedVs, std::strlen(texturedVs),
+                    "VSMain", "vs_5_0");
+                texturedPixelShader = device->CreateShader(
+                    rhi::ShaderStage::Pixel, texturedPs, std::strlen(texturedPs),
+                    "PSMain", "ps_5_0");
+                if (!texturedVertexShader || !texturedPixelShader)
+                    return Fail("Black-Horizon textured shader creation: " + device->LastError());
+                // H1.0C.3: base color and packed metallic/roughness may
+                // carry independent U/V addressing. Pre-create the bounded
+                // 4x4 sampler cross-product; no mutable sampler descriptors.
+                for (std::uint32_t samplerMode = 0; samplerMode < 16; ++samplerMode) {
+                    const std::uint32_t baseMode=samplerMode&3u;
+                    const std::uint32_t mrMode=(samplerMode>>2u)&3u;
+                    const auto baseU = (baseMode & 1u)
+                        ? rhi::GraphicsTextureAddressV1::Repeat
+                        : rhi::GraphicsTextureAddressV1::Clamp;
+                    const auto baseV = (baseMode & 2u)
+                        ? rhi::GraphicsTextureAddressV1::Repeat
+                        : rhi::GraphicsTextureAddressV1::Clamp;
+                    const auto mrU = (mrMode & 1u)
+                        ? rhi::GraphicsTextureAddressV1::Repeat
+                        : rhi::GraphicsTextureAddressV1::Clamp;
+                    const auto mrV = (mrMode & 2u)
+                        ? rhi::GraphicsTextureAddressV1::Repeat
+                        : rhi::GraphicsTextureAddressV1::Clamp;
+                    const rhi::GraphicsResourceBindingV1 materialBindings[5] = {
+                        {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,baseU,baseV},
+                        {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,mrU,mrV},
+                        {5,rhi::GraphicsResourceKindV1::UniformBuffer,
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {9,rhi::GraphicsResourceKindV1::UniformBuffer,
+                           rhi::GraphicsResourceStageV1::Fragment}
+                    };
+                    const rhi::GraphicsResourceLayoutV1 materialLayout{
+                        1, materialBindings, 5};
+                    rhi::PipelineDesc texturedDesc = pipelineDesc;
+                    texturedDesc.vertexShader = texturedVertexShader;
+                    texturedDesc.pixelShader = texturedPixelShader;
+                    // Lighting for this shader is packed in UBO @5.
+                    texturedDesc.directionalLightingV1 = false;
+                    texturedDesc.normalStreamV1 = true;
+                    texturedDesc.texcoordStreamV1 = true;
+                    texturedDesc.normalMatrixV1 = true;
+                    texturedDesc.materialV1 = false;
+                    texturedDesc.graphicsResourceLayoutV1 = &materialLayout;
+                    // glTF triangle fronts are counter-clockwise. These
+                    // no-cull variants are the double-sided material family.
+                    texturedDesc.frontFaceV1 =
+                        rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    texturedPipelines[samplerMode] = device->CreatePipeline(texturedDesc);
+                    if (!texturedPipelines[samplerMode])
+                        return Fail("Black-Horizon textured sampler pipeline creation: " +
+                                    device->LastError());
+                }
+
+                // H1.0D.2: normal-mapped materials add an authored
+                // tangent stream plus a third independently addressed 2D
+                // texture. Keep the accepted C.3 path intact and build a
+                // separate bounded 4x4x4 sampler cross-product.
+                const char* normalMappedVs = language == "hlsl"
+                    ? horizon::shaders::kNormalMappedPbrVertexHlsl
+                    : horizon::shaders::kNormalMappedPbrVertexGlsl;
+                const char* normalMappedPs = language == "hlsl"
+                    ? horizon::shaders::kNormalMappedPbrPixelHlsl
+                    : horizon::shaders::kNormalMappedPbrPixelGlsl;
+                normalMappedVertexShader = device->CreateShader(
+                    rhi::ShaderStage::Vertex, normalMappedVs,
+                    std::strlen(normalMappedVs), "VSMain", "vs_5_0");
+                normalMappedPixelShader = device->CreateShader(
+                    rhi::ShaderStage::Pixel, normalMappedPs,
+                    std::strlen(normalMappedPs), "PSMain", "ps_5_0");
+                if (!normalMappedVertexShader || !normalMappedPixelShader)
+                    return Fail("Black-Horizon normal-mapped shader creation: " +
+                                device->LastError());
+
+                for (std::uint32_t samplerMode=0;samplerMode<64;++samplerMode) {
+                    const auto address=[](std::uint32_t mode,std::uint32_t bit) {
+                        return (mode & bit)
+                            ? rhi::GraphicsTextureAddressV1::Repeat
+                            : rhi::GraphicsTextureAddressV1::Clamp;
+                    };
+                    const std::uint32_t baseMode=samplerMode&3u;
+                    const std::uint32_t mrMode=(samplerMode>>2u)&3u;
+                    const std::uint32_t normalMode=(samplerMode>>4u)&3u;
+                    const rhi::GraphicsResourceBindingV1 materialBindings[6] = {
+                        {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(baseMode,1u),address(baseMode,2u)},
+                        {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(mrMode,1u),address(mrMode,2u)},
+                        {5,rhi::GraphicsResourceKindV1::UniformBuffer,
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {6,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(normalMode,1u),address(normalMode,2u)},
+                        {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {9,rhi::GraphicsResourceKindV1::UniformBuffer,
+                           rhi::GraphicsResourceStageV1::Fragment}
+                    };
+                    const rhi::GraphicsResourceLayoutV1 materialLayout{
+                        1,materialBindings,6};
+                    rhi::PipelineDesc normalMappedDesc=pipelineDesc;
+                    normalMappedDesc.vertexShader=normalMappedVertexShader;
+                    normalMappedDesc.pixelShader=normalMappedPixelShader;
+                    normalMappedDesc.directionalLightingV1=false;
+                    normalMappedDesc.normalStreamV1=true;
+                    normalMappedDesc.texcoordStreamV1=true;
+                    normalMappedDesc.tangentStreamV1=true;
+                    normalMappedDesc.normalMatrixV1=false;
+                    normalMappedDesc.tangentFrameV1=true;
+                    normalMappedDesc.materialV1=false;
+                    normalMappedDesc.graphicsResourceLayoutV1=&materialLayout;
+                    normalMappedDesc.frontFaceV1=
+                        rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    normalMappedPipelines[samplerMode]=
+                        device->CreatePipeline(normalMappedDesc);
+                    if (!normalMappedPipelines[samplerMode])
+                        return Fail(
+                            "Black-Horizon normal-mapped sampler pipeline creation: " +
+                            device->LastError());
+                }
+
+                // H1.0E.2b: emissive texture is an independent sRGB
+                // resource at binding 8. Preserve authored wrap state without
+                // changing the accepted C.3/D.2 pipeline families.
+                const char* emissivePs = language == "hlsl"
+                    ? horizon::shaders::kUvEmissivePbrPixelHlsl
+                    : horizon::shaders::kUvEmissivePbrPixelGlsl;
+                const char* emissiveNormalPs = language == "hlsl"
+                    ? horizon::shaders::kNormalEmissivePbrPixelHlsl
+                    : horizon::shaders::kNormalEmissivePbrPixelGlsl;
+                emissivePixelShader = device->CreateShader(
+                    rhi::ShaderStage::Pixel,emissivePs,
+                    std::strlen(emissivePs),"PSMain","ps_5_0");
+                emissiveNormalMappedPixelShader = device->CreateShader(
+                    rhi::ShaderStage::Pixel,emissiveNormalPs,
+                    std::strlen(emissiveNormalPs),"PSMain","ps_5_0");
+                if (!emissivePixelShader || !emissiveNormalMappedPixelShader)
+                    return Fail("Black-Horizon emissive shader creation: " +
+                                device->LastError());
+
+                for (std::uint32_t samplerMode=0;samplerMode<64;++samplerMode) {
+                    const auto address=[](std::uint32_t mode,std::uint32_t bit) {
+                        return (mode & bit)
+                            ? rhi::GraphicsTextureAddressV1::Repeat
+                            : rhi::GraphicsTextureAddressV1::Clamp;
+                    };
+                    const std::uint32_t baseMode=samplerMode&3u;
+                    const std::uint32_t mrMode=(samplerMode>>2u)&3u;
+                    const std::uint32_t emissiveMode=(samplerMode>>4u)&3u;
+                    const rhi::GraphicsResourceBindingV1 bindings[6] = {
+                        {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(baseMode,1u),address(baseMode,2u)},
+                        {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(mrMode,1u),address(mrMode,2u)},
+                        {5,rhi::GraphicsResourceKindV1::UniformBuffer,
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {8,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(emissiveMode,1u),address(emissiveMode,2u)},
+                        {9,rhi::GraphicsResourceKindV1::UniformBuffer,
+                           rhi::GraphicsResourceStageV1::Fragment}
+                    };
+                    const rhi::GraphicsResourceLayoutV1 layout{1,bindings,6};
+                    rhi::PipelineDesc desc=pipelineDesc;
+                    desc.vertexShader=texturedVertexShader;
+                    desc.pixelShader=emissivePixelShader;
+                    desc.directionalLightingV1=false;
+                    desc.normalStreamV1=true;
+                    desc.texcoordStreamV1=true;
+                    desc.normalMatrixV1=true;
+                    desc.materialV1=false;
+                    desc.graphicsResourceLayoutV1=&layout;
+                    desc.frontFaceV1=
+                        rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    emissivePipelines[samplerMode]=device->CreatePipeline(desc);
+                    if (!emissivePipelines[samplerMode])
+                        return Fail(
+                            "Black-Horizon emissive sampler pipeline creation: " +
+                            device->LastError());
+                }
+
+                for (std::uint32_t samplerMode=0;samplerMode<256;++samplerMode) {
+                    const auto address=[](std::uint32_t mode,std::uint32_t bit) {
+                        return (mode & bit)
+                            ? rhi::GraphicsTextureAddressV1::Repeat
+                            : rhi::GraphicsTextureAddressV1::Clamp;
+                    };
+                    const std::uint32_t baseMode=samplerMode&3u;
+                    const std::uint32_t mrMode=(samplerMode>>2u)&3u;
+                    const std::uint32_t normalMode=(samplerMode>>4u)&3u;
+                    const std::uint32_t emissiveMode=(samplerMode>>6u)&3u;
+                    const rhi::GraphicsResourceBindingV1 bindings[7] = {
+                        {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(baseMode,1u),address(baseMode,2u)},
+                        {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(mrMode,1u),address(mrMode,2u)},
+                        {5,rhi::GraphicsResourceKindV1::UniformBuffer,
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {6,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(normalMode,1u),address(normalMode,2u)},
+                        {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {8,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                           rhi::GraphicsResourceStageV1::Fragment,
+                           address(emissiveMode,1u),address(emissiveMode,2u)},
+                        {9,rhi::GraphicsResourceKindV1::UniformBuffer,
+                           rhi::GraphicsResourceStageV1::Fragment}
+                    };
+                    const rhi::GraphicsResourceLayoutV1 layout{1,bindings,7};
+                    rhi::PipelineDesc desc=pipelineDesc;
+                    desc.vertexShader=normalMappedVertexShader;
+                    desc.pixelShader=emissiveNormalMappedPixelShader;
+                    desc.directionalLightingV1=false;
+                    desc.normalStreamV1=true;
+                    desc.texcoordStreamV1=true;
+                    desc.tangentStreamV1=true;
+                    desc.normalMatrixV1=false;
+                    desc.tangentFrameV1=true;
+                    desc.materialV1=false;
+                    desc.graphicsResourceLayoutV1=&layout;
+                    desc.frontFaceV1=
+                        rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    emissiveNormalMappedPipelines[samplerMode]=
+                        device->CreatePipeline(desc);
+                    if (!emissiveNormalMappedPipelines[samplerMode])
+                        return Fail(
+                            "Black-Horizon emissive normal-map pipeline creation: " +
+                            device->LastError());
+                }
+
+                // The direct-only H1.0B shader keeps the environment term at
+                // zero, but the typed layout still requires a valid Cube.
+                // Use one immutable black cube until real IBL lands.
+                rhi::TextureDesc cubeDesc{};
+                cubeDesc.width = cubeDesc.height = 1;
+                cubeDesc.dimension = rhi::TextureDimensionV1::Cube;
+                cubeDesc.mipLevels = 1;
+                cubeDesc.format = rhi::TextureFormat::RGBA16_Float;
+                cubeDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                                 static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+                blackHorizonFallbackEnvironment = device->CreateTexture(cubeDesc);
+                rhi::TextureDesc cubeDepthDesc{};
+                cubeDepthDesc.width = cubeDepthDesc.height = 1;
+                cubeDepthDesc.format = rhi::TextureFormat::Depth32_Float;
+                cubeDepthDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+                const auto cubeDepth = device->CreateTexture(cubeDepthDesc);
+                if (!blackHorizonFallbackEnvironment || !cubeDepth)
+                    return Fail("Black-Horizon fallback environment allocation: " + device->LastError());
+                const float black[4] = {0,0,0,1};
+                auto prepareEnvironment = device->BeginCommandList();
+                bool environmentReady = prepareEnvironment &&
+                    device->TransitionTexture(prepareEnvironment,cubeDepth,
+                                              rhi::TextureState::DepthAttachment) &&
+                    device->TransitionTexture(prepareEnvironment,
+                                              blackHorizonFallbackEnvironment,
+                                              rhi::TextureState::ColorAttachment);
+                for (std::uint32_t face=0; face<6 && environmentReady; ++face) {
+                    environmentReady = device->BeginTextureCubeFacePass(
+                        prepareEnvironment,blackHorizonFallbackEnvironment,
+                        cubeDepth,face,0,black);
+                    if (environmentReady) device->EndRenderPass(prepareEnvironment);
+                }
+                environmentReady = environmentReady &&
+                    device->TransitionTexture(prepareEnvironment,
+                        blackHorizonFallbackEnvironment,rhi::TextureState::ShaderRead);
+                if (prepareEnvironment) device->EndCommandList(prepareEnvironment);
+                const auto environmentFence = environmentReady
+                    ? device->Submit(prepareEnvironment) : 0u;
+                device->Destroy(cubeDepth);
+                if (!environmentReady || !environmentFence)
+                    return Fail("Black-Horizon fallback environment preparation: " +
+                                device->LastError());
+            }
         }
         std::string gpuCullingOverride;
 #if defined(_MSC_VER)
@@ -1038,7 +1553,862 @@ void main() {
                 return Fail("Black-Horizon normal upload: " + error);
             }
         }
+        if (blackHorizonClassicEnabled &&
+            mesh.texcoords0.size() == mesh.vertices.size()) {
+            rhi::BufferDesc uvDesc{};
+            uvDesc.sizeBytes = mesh.texcoords0.size() * sizeof(MeshTexcoord);
+            uvDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+            uvDesc.residency = vertexDesc.residency;
+            uvDesc.initialData = mesh.texcoords0.data();
+            gpu.texcoords0 = device->CreateBuffer(uvDesc);
+            if (!gpu.texcoords0) {
+                const std::string error = device->LastError();
+                device->Destroy(gpu.vertices);
+                device->Destroy(gpu.indices);
+                if (gpu.normals) device->Destroy(gpu.normals);
+                gpu = {};
+                return Fail("Black-Horizon UV0 upload: " + error);
+            }
+        }
+        if (blackHorizonClassicEnabled &&
+            mesh.tangents.size() == mesh.vertices.size()) {
+            rhi::BufferDesc tangentDesc{};
+            tangentDesc.sizeBytes = mesh.tangents.size() * sizeof(MeshTangent);
+            tangentDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+            tangentDesc.residency = vertexDesc.residency;
+            tangentDesc.initialData = mesh.tangents.data();
+            gpu.tangents = device->CreateBuffer(tangentDesc);
+            if (!gpu.tangents) {
+                const std::string error = device->LastError();
+                device->Destroy(gpu.vertices);
+                device->Destroy(gpu.indices);
+                if (gpu.normals) device->Destroy(gpu.normals);
+                if (gpu.texcoords0) device->Destroy(gpu.texcoords0);
+                if (gpu.tangents) device->Destroy(gpu.tangents);
+                gpu = {};
+                return Fail("Black-Horizon tangent upload: " + error);
+            }
+        }
         gpu.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
+        return true;
+    }
+
+    bool UploadMaterialImageGpu(
+        const horizon::MaterialImageRgba8V1& image,
+        rhi::TextureHandle& output,
+        bool generateColorMips = true,
+        bool normalVectorMips = false) {
+        output = {};
+        if (!image.width || !horizon::ValidateMaterialImageRgba8V1(image))
+            return Fail("Black-Horizon material image upload received invalid image");
+
+        std::vector<horizon::MaterialMipLevelRgba8V1> mipChain;
+        std::vector<std::uint64_t> mipOffsets;
+        std::vector<std::uint32_t> mipRowPitches;
+        std::vector<std::uint8_t> uploadBytes;
+        try {
+            if (generateColorMips) {
+                const bool built = normalVectorMips
+                    ? horizon::BuildNormalMapMipChainRgba8V1(image,mipChain)
+                    : horizon::BuildMaterialMipChainRgba8V1(image,mipChain);
+                if (!built || mipChain.empty())
+                    return Fail(normalVectorMips
+                        ? "Black-Horizon normal-map mip generation failed"
+                        : "Black-Horizon material mip generation failed");
+            } else {
+                mipChain.push_back({image.width,image.height,image.rgba});
+            }
+            mipOffsets.resize(mipChain.size());
+            mipRowPitches.resize(mipChain.size());
+            std::uint64_t totalBytes=0;
+            for (std::size_t mip=0;mip<mipChain.size();++mip) {
+                const auto& level=mipChain[mip];
+                const std::uint32_t tightPitch=level.width*4u;
+                const std::uint32_t rowPitch=(tightPitch+255u)&~255u;
+                totalBytes=(totalBytes+511ull)&~511ull;
+                mipOffsets[mip]=totalBytes;
+                mipRowPitches[mip]=rowPitch;
+                totalBytes+=static_cast<std::uint64_t>(rowPitch)*level.height;
+            }
+            uploadBytes.resize(static_cast<std::size_t>(totalBytes));
+            for (std::size_t mip=0;mip<mipChain.size();++mip) {
+                const auto& level=mipChain[mip];
+                const std::uint32_t tightPitch=level.width*4u;
+                for (std::uint32_t y=0;y<level.height;++y) {
+                    std::memcpy(uploadBytes.data()+mipOffsets[mip]+
+                                    static_cast<std::size_t>(y)*mipRowPitches[mip],
+                                level.rgba.data()+static_cast<std::size_t>(y)*tightPitch,
+                                tightPitch);
+                }
+            }
+        } catch (const std::bad_alloc&) {
+            return Fail("Black-Horizon material mip/staging allocation failed");
+        }
+
+        rhi::TextureDesc textureDesc{};
+        textureDesc.width = image.width;
+        textureDesc.height = image.height;
+        textureDesc.mipLevels=static_cast<std::uint8_t>(mipChain.size());
+        textureDesc.format = image.encoding == horizon::ColorEncodingV1::SRGB
+            ? rhi::TextureFormat::RGBA8_SRGB
+            : rhi::TextureFormat::RGBA8_Unorm;
+        textureDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                            static_cast<std::uint16_t>(rhi::TextureUsage::Sampled) |
+                            static_cast<std::uint16_t>(rhi::TextureUsage::CopyDestination);
+        rhi::TextureHandle texture = device->CreateTexture(textureDesc);
+        if (!texture)
+            return Fail("Black-Horizon material texture: " + device->LastError());
+
+        rhi::BufferDesc uploadDesc{};
+        uploadDesc.sizeBytes = uploadBytes.size();
+        uploadDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
+        uploadDesc.residency = rhi::MemoryResidency::HostVisible;
+        uploadDesc.initialData = uploadBytes.data();
+        rhi::BufferHandle upload = device->CreateBuffer(uploadDesc);
+        if (!upload) {
+            const std::string uploadError = device->LastError();
+            device->Destroy(texture);
+            return Fail("Black-Horizon material staging buffer: " + uploadError);
+        }
+
+        auto copy = device->BeginCommandList();
+        bool copied = copy &&
+            device->TransitionTexture(copy, texture, rhi::TextureState::CopyDestination);
+        for (std::uint32_t mip=0;copied && mip<mipChain.size();++mip)
+            copied=device->CopyBufferToTexture2DMipV1(
+                copy,upload,mipOffsets[mip],mipRowPitches[mip],texture,mip);
+        copied=copied &&
+            device->TransitionTexture(copy, texture, rhi::TextureState::ShaderRead);
+        if (copy) device->EndCommandList(copy);
+        const std::uint64_t fence = copied ? device->Submit(copy) : 0u;
+        if (!copied || !fence) {
+            const std::string uploadError = device->LastError();
+            device->Destroy(upload);
+            device->Destroy(texture);
+            return Fail("Black-Horizon material GPU upload: " + uploadError);
+        }
+        device->Destroy(upload);
+        output=texture;
+        return true;
+    }
+
+
+    rhi::PipelineHandle ResolveMaterialRasterPipeline(
+        HorizonMaterialPipelineFamily family,std::uint8_t samplerMode,
+        bool doubleSided,bool reflected,bool blend) {
+        const bool normalMapped =
+            family==HorizonMaterialPipelineFamily::NormalMapped ||
+            family==HorizonMaterialPipelineFamily::EmissiveNormalMapped;
+        const bool emissive =
+            family==HorizonMaterialPipelineFamily::Emissive ||
+            family==HorizonMaterialPipelineFamily::EmissiveNormalMapped;
+
+        if (family==HorizonMaterialPipelineFamily::Textured)
+            samplerMode&=15u;
+        else if (family==HorizonMaterialPipelineFamily::NormalMapped)
+            samplerMode&=63u;
+        else if (family==HorizonMaterialPipelineFamily::Emissive)
+            samplerMode=static_cast<std::uint8_t>(
+                (samplerMode & 0x0fu) | ((samplerMode >> 2u) & 0x30u));
+
+        // Double-sided materials never need transform-parity PSOs:
+        // culling is disabled, and the rasterizer's actual front/back result
+        // must reach SV_IsFrontFace/gl_FrontFacing unchanged so the shader can
+        // flip only true back-face shading normals. Transform parity only
+        // compensates single-sided culling.
+        if (doubleSided && !blend) {
+            switch(family) {
+            case HorizonMaterialPipelineFamily::Textured:
+                return texturedPipelines[samplerMode & 15u];
+            case HorizonMaterialPipelineFamily::NormalMapped:
+                return normalMappedPipelines[samplerMode & 63u];
+            case HorizonMaterialPipelineFamily::Emissive:
+                return emissivePipelines[samplerMode & 63u];
+            case HorizonMaterialPipelineFamily::EmissiveNormalMapped:
+                return emissiveNormalMappedPipelines[samplerMode];
+            }
+        }
+
+        const bool rasterReflected=!doubleSided && reflected;
+        const std::uint32_t key=
+            std::uint32_t(samplerMode) |
+            (std::uint32_t(family) << 8u) |
+            (doubleSided ? (1u << 10u) : 0u) |
+            (rasterReflected ? (1u << 11u) : 0u) |
+            (blend ? (1u << 12u) : 0u);
+        if (const auto found=horizonMaterialRasterPipelines_.find(key);
+            found!=horizonMaterialRasterPipelines_.end())
+            return found->second;
+
+        const auto address=[](std::uint32_t mode,std::uint32_t bit) {
+            return (mode & bit)
+                ? rhi::GraphicsTextureAddressV1::Repeat
+                : rhi::GraphicsTextureAddressV1::Clamp;
+        };
+        const std::uint32_t baseMode=samplerMode & 3u;
+        const std::uint32_t mrMode=(samplerMode >> 2u) & 3u;
+        const std::uint32_t normalMode=normalMapped
+            ? ((samplerMode >> 4u) & 3u) : 0u;
+        const std::uint32_t emissiveMode=emissive
+            ? ((samplerMode >> (normalMapped ? 6u : 4u)) & 3u) : 0u;
+
+        std::array<rhi::GraphicsResourceBindingV1,7> bindings{};
+        std::uint32_t count=0;
+        bindings[count++]={3,rhi::GraphicsResourceKindV1::SampledTexture2D,
+            rhi::GraphicsResourceStageV1::Fragment,
+            address(baseMode,1u),address(baseMode,2u)};
+        bindings[count++]={4,rhi::GraphicsResourceKindV1::SampledTexture2D,
+            rhi::GraphicsResourceStageV1::Fragment,
+            address(mrMode,1u),address(mrMode,2u)};
+        bindings[count++]={5,rhi::GraphicsResourceKindV1::UniformBuffer,
+            rhi::GraphicsResourceStageV1::Fragment};
+        if (normalMapped) {
+            bindings[count++]={6,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                rhi::GraphicsResourceStageV1::Fragment,
+                address(normalMode,1u),address(normalMode,2u)};
+        }
+        bindings[count++]={7,rhi::GraphicsResourceKindV1::SampledTextureCube,
+            rhi::GraphicsResourceStageV1::Fragment};
+        if (emissive) {
+            bindings[count++]={8,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                rhi::GraphicsResourceStageV1::Fragment,
+                address(emissiveMode,1u),address(emissiveMode,2u)};
+        }
+        bindings[count++]={9,rhi::GraphicsResourceKindV1::UniformBuffer,
+            rhi::GraphicsResourceStageV1::Fragment};
+        const rhi::GraphicsResourceLayoutV1 layout{1,bindings.data(),count};
+
+        rhi::PipelineDesc desc=horizonMaterialPipelineBaseDesc;
+        desc.vertexShader=normalMapped
+            ? normalMappedVertexShader : texturedVertexShader;
+        desc.pixelShader=normalMapped
+            ? (emissive ? emissiveNormalMappedPixelShader
+                        : normalMappedPixelShader)
+            : (emissive ? emissivePixelShader : texturedPixelShader);
+        desc.directionalLightingV1=false;
+        desc.normalStreamV1=true;
+        desc.texcoordStreamV1=true;
+        desc.tangentStreamV1=normalMapped;
+        desc.normalMatrixV1=!normalMapped;
+        desc.tangentFrameV1=normalMapped;
+        desc.materialV1=false;
+        desc.graphicsResourceLayoutV1=&layout;
+        desc.cullModeV1=doubleSided
+            ? rhi::GraphicsCullModeV1::None
+            : rhi::GraphicsCullModeV1::Back;
+        desc.frontFaceV1=rasterReflected
+            ? rhi::GraphicsFrontFaceV1::Clockwise
+            : rhi::GraphicsFrontFaceV1::CounterClockwise;
+        if (blend) {
+            desc.blendModeV1=rhi::GraphicsBlendModeV1::Alpha;
+            desc.depthTest=true;
+            desc.depthWrite=false;
+        }
+
+        const auto created=device->CreatePipeline(desc);
+        if (!created) {
+            Fail("Black-Horizon material raster pipeline creation: " +
+                 device->LastError());
+            return {};
+        }
+        horizonMaterialRasterPipelines_.emplace(key,created);
+        return created;
+    }
+
+    void PruneMaterialGpuCache() {
+        for (auto it = materialGpuCache_.begin(); it != materialGpuCache_.end();) {
+            if (!it->owner.expired()) {
+                ++it;
+                continue;
+            }
+            if (it->baseColor) device->Destroy(it->baseColor);
+            if (it->metallicRoughness) device->Destroy(it->metallicRoughness);
+            if (it->normalMap) device->Destroy(it->normalMap);
+            if (it->emissive) device->Destroy(it->emissive);
+            if (it->parameters) device->Destroy(it->parameters);
+            it = materialGpuCache_.erase(it);
+        }
+    }
+
+
+    static horizon::TexturedPbrMaterialV1 MaterialParametersFromAsset(
+        const horizon::MaterialAssetV1& owner) noexcept {
+        horizon::TexturedPbrMaterialV1 material{};
+        material.baseColorFactor = {
+            owner.baseColorFactor[0],
+            owner.baseColorFactor[1],
+            owner.baseColorFactor[2]};
+        material.metallic = owner.metallicFactor;
+        material.perceptualRoughness = owner.roughnessFactor;
+        material.normalScale = owner.normalScale;
+        material.emissiveFactor = owner.emissiveFactor;
+        material.baseColorAlpha = owner.baseColorFactor[3];
+        material.alphaMode = owner.alphaMode;
+        material.alphaCutoff = owner.alphaCutoff;
+        material.doubleSided = owner.doubleSided;
+        material.diagnosticEnvironmentWeight = 0.0f;
+        return material;
+    }
+
+    bool PackMaterialParametersForLight(
+        const horizon::MaterialAssetV1& owner,
+        const horizon::DirectionalLight& light,
+        horizon::GpuTexturedPbrV1& output) const noexcept {
+        const auto material=MaterialParametersFromAsset(owner);
+        return horizon::PackTexturedPbrV1(
+            material,light,{0,0,1},output);
+    }
+
+    bool ApplySceneLighting(const Scene& scene) {
+        const auto next=scene.LightingV1();
+        if (!horizon::Validate(next))
+            return Fail("Black-Horizon scene lighting is invalid");
+
+        activeSceneLighting_=next;
+        activeDirectionalLight_=next.sun.directional;
+        if (!next.sun.enabled)
+            activeDirectionalLight_.illuminanceLux=0.0f;
+        renderedLightingRevision=scene.LightingRevision();
+        return true;
+    }
+
+    bool PrepareSceneLightingBuffer() {
+        activeSceneLightingBuffer_={};
+        if (!blackHorizonClassicEnabled &&
+            !activeSceneAtmosphere_.enabled)
+            return true;
+        if (!device || !device->SupportsBufferUpdates())
+            return Fail(
+                "Black-Horizon scene lighting requires updateable uniform buffers");
+
+        horizon::GpuDirectionalLightingV1 packed{};
+        if (!horizon::PackSceneLightingV1(
+                activeSceneLighting_,packed))
+            return Fail("Black-Horizon scene lighting GPU packing failed");
+
+        const std::size_t slot=sceneLightingRingCursor_;
+        const std::uint64_t priorFence=sceneLightingRingFenceValues_[slot];
+        if (priorFence!=0u && device->CompletedValue()<priorFence) {
+            if (!device->SupportsCompletionWait() ||
+                !device->WaitForValue(priorFence))
+                return Fail(
+                    "Black-Horizon scene lighting ring wait failed: " +
+                    device->LastError());
+        }
+
+        auto& buffer=sceneLightingRingBuffers_[slot];
+        if (!buffer) {
+            std::array<std::uint8_t,256> initial{};
+            std::memcpy(initial.data(),&packed,sizeof(packed));
+            rhi::BufferDesc desc{};
+            desc.sizeBytes=initial.size();
+            desc.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Uniform);
+            desc.residency=rhi::MemoryResidency::HostVisible;
+            desc.initialData=initial.data();
+            desc.persistentMap=true;
+            desc.debugName=L"Black-Horizon Scene Lighting Ring";
+            buffer=device->CreateBuffer(desc);
+            if (!buffer)
+                return Fail(
+                    "Black-Horizon scene lighting buffer allocation: " +
+                    device->LastError());
+            sceneLightingRingRevisions_[slot]=renderedLightingRevision;
+        } else if (
+            sceneLightingRingRevisions_[slot]!=renderedLightingRevision) {
+            if (!device->UpdateBuffer(
+                    buffer,0,&packed,sizeof(packed)))
+                return Fail(
+                    "Black-Horizon scene lighting ring update: " +
+                    device->LastError());
+            bufferUpdateBytes_+=sizeof(packed);
+            sceneLightingRingRevisions_[slot]=renderedLightingRevision;
+        }
+
+        activeSceneLightingBuffer_=buffer;
+        return true;
+    }
+
+
+    bool ApplySceneAtmosphere(const Scene& scene) {
+        const auto next=scene.AtmosphereV1();
+        if (!horizon::Validate(next))
+            return Fail("Black-Horizon scene atmosphere is invalid");
+        activeSceneAtmosphere_=next;
+        renderedAtmosphereRevision=scene.AtmosphereRevision();
+        return true;
+    }
+
+    bool EnsureAtmosphereGpuResources() {
+        if (atmosphereGpu_.ready) return true;
+        if (!device || !hdrSceneGraphEnabled || !offscreenFrameGraphEnabled)
+            return Fail(
+                "Black-Horizon atmosphere requires the native HDR FrameGraph");
+        if (device->BackendName()!="Direct3D 12" &&
+            device->Api()!=rhi::Api::Vulkan)
+            return Fail(
+                "Black-Horizon atmosphere requires native D3D12 or Vulkan");
+
+        const std::string_view language=device->ShaderLanguage();
+        if (language!="hlsl" && language!="glsl")
+            return Fail(
+                "Black-Horizon atmosphere requires HLSL or GLSL shader support");
+
+        const auto makeColor=[&](std::uint32_t w,std::uint32_t h) {
+            rhi::TextureDesc desc{};
+            desc.width=w;
+            desc.height=h;
+            desc.format=rhi::TextureFormat::RGBA16_Float;
+            desc.usage=
+                static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+            return device->CreateTexture(desc);
+        };
+        const auto makeDepth=[&](std::uint32_t w,std::uint32_t h) {
+            rhi::TextureDesc desc{};
+            desc.width=w;
+            desc.height=h;
+            desc.format=rhi::TextureFormat::Depth32_Float;
+            desc.usage=
+                static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+            return device->CreateTexture(desc);
+        };
+
+        atmosphereGpu_.transmittance=makeColor(
+            horizon::kAtmosphereTransmittanceLutWidthV1,
+            horizon::kAtmosphereTransmittanceLutHeightV1);
+        atmosphereGpu_.transmittanceDepth=makeDepth(
+            horizon::kAtmosphereTransmittanceLutWidthV1,
+            horizon::kAtmosphereTransmittanceLutHeightV1);
+        atmosphereGpu_.multipleScattering=makeColor(
+            horizon::kAtmosphereMultipleScatteringLutWidthV1,
+            horizon::kAtmosphereMultipleScatteringLutHeightV1);
+        atmosphereGpu_.multipleScatteringDepth=makeDepth(
+            horizon::kAtmosphereMultipleScatteringLutWidthV1,
+            horizon::kAtmosphereMultipleScatteringLutHeightV1);
+        atmosphereGpu_.skyView=makeColor(
+            horizon::kAtmosphereSkyViewLutWidthV1,
+            horizon::kAtmosphereSkyViewLutHeightV1);
+        atmosphereGpu_.skyViewDepth=makeDepth(
+            horizon::kAtmosphereSkyViewLutWidthV1,
+            horizon::kAtmosphereSkyViewLutHeightV1);
+        if (!atmosphereGpu_.transmittance ||
+            !atmosphereGpu_.transmittanceDepth ||
+            !atmosphereGpu_.multipleScattering ||
+            !atmosphereGpu_.multipleScatteringDepth ||
+            !atmosphereGpu_.skyView ||
+            !atmosphereGpu_.skyViewDepth)
+            return Fail(
+                "Black-Horizon atmosphere LUT allocation: "+
+                device->LastError());
+
+        const char* transmittanceSource=language=="hlsl"
+            ? horizon::shaders::kAtmosphereTransmittancePixelHlsl
+            : horizon::shaders::kAtmosphereTransmittancePixelGlsl;
+        const char* multipleSource=language=="hlsl"
+            ? horizon::shaders::kAtmosphereMultipleScatteringPixelHlsl
+            : horizon::shaders::kAtmosphereMultipleScatteringPixelGlsl;
+        const char* skySource=language=="hlsl"
+            ? horizon::shaders::kAtmosphereSkyViewPixelHlsl
+            : horizon::shaders::kAtmosphereSkyViewPixelGlsl;
+        const char* backgroundSource=language=="hlsl"
+            ? horizon::shaders::kAtmosphereBackgroundPixelHlsl
+            : horizon::shaders::kAtmosphereBackgroundPixelGlsl;
+
+        atmosphereGpu_.transmittancePixel=device->CreateShader(
+            rhi::ShaderStage::Pixel,transmittanceSource,
+            std::strlen(transmittanceSource),"PSMain","ps_5_0");
+        atmosphereGpu_.multipleScatteringPixel=device->CreateShader(
+            rhi::ShaderStage::Pixel,multipleSource,
+            std::strlen(multipleSource),"PSMain","ps_5_0");
+        atmosphereGpu_.skyViewPixel=device->CreateShader(
+            rhi::ShaderStage::Pixel,skySource,
+            std::strlen(skySource),"PSMain","ps_5_0");
+        atmosphereGpu_.backgroundPixel=device->CreateShader(
+            rhi::ShaderStage::Pixel,backgroundSource,
+            std::strlen(backgroundSource),"PSMain","ps_5_0");
+        if (!atmosphereGpu_.transmittancePixel ||
+            !atmosphereGpu_.multipleScatteringPixel ||
+            !atmosphereGpu_.skyViewPixel ||
+            !atmosphereGpu_.backgroundPixel)
+            return Fail(
+                "Black-Horizon atmosphere shader creation: "+
+                device->LastError());
+
+        rhi::GraphicsResourceBindingV1 transBinding{
+            10,rhi::GraphicsResourceKindV1::UniformBuffer,
+            rhi::GraphicsResourceStageV1::Fragment};
+        const rhi::GraphicsResourceLayoutV1 transLayout{
+            1,&transBinding,1};
+        if (!rhi::IsGraphicsUniformOnlyLayoutV1(transLayout))
+            return Fail("Black-Horizon transmittance layout validation");
+
+        rhi::GraphicsResourceBindingV1 multipleBindings[2]{
+            {10,rhi::GraphicsResourceKindV1::UniformBuffer,
+                rhi::GraphicsResourceStageV1::Fragment},
+            {11,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                rhi::GraphicsResourceStageV1::Fragment,
+                rhi::GraphicsTextureAddressV1::Clamp,
+                rhi::GraphicsTextureAddressV1::Clamp}
+        };
+        const rhi::GraphicsResourceLayoutV1 multipleLayout{
+            1,multipleBindings,2};
+        if (!rhi::IsGraphicsTextureUniformLayoutV1(multipleLayout))
+            return Fail(
+                "Black-Horizon multiple-scattering layout validation");
+
+        rhi::GraphicsResourceBindingV1 skyBindings[4]{
+            {9,rhi::GraphicsResourceKindV1::UniformBuffer,
+                rhi::GraphicsResourceStageV1::Fragment},
+            {10,rhi::GraphicsResourceKindV1::UniformBuffer,
+                rhi::GraphicsResourceStageV1::Fragment},
+            {11,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                rhi::GraphicsResourceStageV1::Fragment,
+                rhi::GraphicsTextureAddressV1::Clamp,
+                rhi::GraphicsTextureAddressV1::Clamp},
+            {12,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                rhi::GraphicsResourceStageV1::Fragment,
+                rhi::GraphicsTextureAddressV1::Clamp,
+                rhi::GraphicsTextureAddressV1::Clamp}
+        };
+        const rhi::GraphicsResourceLayoutV1 skyLayout{
+            1,skyBindings,4};
+        if (!rhi::IsGraphicsAtmosphereSkyViewLayoutV1(skyLayout))
+            return Fail("Black-Horizon sky-view layout validation");
+
+        rhi::GraphicsResourceBindingV1 backgroundBindings[4]{
+            {9,rhi::GraphicsResourceKindV1::UniformBuffer,
+                rhi::GraphicsResourceStageV1::Fragment},
+            {10,rhi::GraphicsResourceKindV1::UniformBuffer,
+                rhi::GraphicsResourceStageV1::Fragment},
+            {11,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                rhi::GraphicsResourceStageV1::Fragment,
+                rhi::GraphicsTextureAddressV1::Clamp,
+                rhi::GraphicsTextureAddressV1::Clamp},
+            {13,rhi::GraphicsResourceKindV1::SampledTexture2D,
+                rhi::GraphicsResourceStageV1::Fragment,
+                rhi::GraphicsTextureAddressV1::Clamp,
+                rhi::GraphicsTextureAddressV1::Clamp}
+        };
+        const rhi::GraphicsResourceLayoutV1 backgroundLayout{
+            1,backgroundBindings,4};
+        if (!rhi::IsGraphicsAtmosphereBackgroundLayoutV1(
+                backgroundLayout))
+            return Fail("Black-Horizon atmosphere background layout validation");
+
+        const auto makePipeline=[&](
+            rhi::ShaderHandle pixel,
+            const rhi::GraphicsResourceLayoutV1& layout) {
+            rhi::PipelineDesc desc=baseGraphicsPipelineDesc_;
+            desc.renderTargetFormats[0]=rhi::TextureFormat::RGBA16_Float;
+            desc.pixelShader=pixel;
+            desc.graphicsResourceLayoutV1=&layout;
+            desc.sampledColorTextureV1=false;
+            desc.depthTest=false;
+            desc.depthWrite=false;
+            return device->CreatePipeline(desc);
+        };
+        atmosphereGpu_.transmittancePipeline=makePipeline(
+            atmosphereGpu_.transmittancePixel,transLayout);
+        atmosphereGpu_.multipleScatteringPipeline=makePipeline(
+            atmosphereGpu_.multipleScatteringPixel,multipleLayout);
+        atmosphereGpu_.skyViewPipeline=makePipeline(
+            atmosphereGpu_.skyViewPixel,skyLayout);
+        atmosphereGpu_.backgroundPipeline=makePipeline(
+            atmosphereGpu_.backgroundPixel,backgroundLayout);
+        if (!atmosphereGpu_.transmittancePipeline ||
+            !atmosphereGpu_.multipleScatteringPipeline ||
+            !atmosphereGpu_.skyViewPipeline ||
+            !atmosphereGpu_.backgroundPipeline)
+            return Fail(
+                "Black-Horizon atmosphere pipeline creation: "+
+                device->LastError());
+
+        const std::array<std::uint32_t,3> indices{0u,1u,2u};
+        rhi::BufferDesc indexDesc{};
+        indexDesc.sizeBytes=sizeof(indices);
+        indexDesc.usage=
+            static_cast<std::uint16_t>(rhi::BufferUsage::Index);
+        indexDesc.residency=rhi::MemoryResidency::HostVisible;
+        indexDesc.initialData=indices.data();
+        atmosphereGpu_.indices=device->CreateBuffer(indexDesc);
+        if (!atmosphereGpu_.indices)
+            return Fail(
+                "Black-Horizon atmosphere fullscreen index buffer: "+
+                device->LastError());
+
+        atmosphereGpu_.ready=true;
+        return true;
+    }
+
+    bool BuildAtmosphereFullscreenVertices(
+        std::array<MeshVertex,3>& output) const noexcept {
+        const float xScale=projection.at(0,0);
+        const float yScale=projection.at(1,1);
+        if (!std::isfinite(xScale) || !std::isfinite(yScale) ||
+            std::abs(xScale)<=1.0e-7f ||
+            std::abs(yScale)<=1.0e-7f)
+            return false;
+        const math::Vec3 right{
+            view.at(0,0),view.at(1,0),view.at(2,0)};
+        const math::Vec3 up{
+            view.at(0,1),view.at(1,1),view.at(2,1)};
+        const math::Vec3 backward{
+            view.at(0,2),view.at(1,2),view.at(2,2)};
+        const std::array<std::array<float,2>,3> ndc{{
+            {-1.0f,-1.0f},{3.0f,-1.0f},{-1.0f,3.0f}
+        }};
+        output={};
+        for (std::size_t i=0;i<output.size();++i) {
+            const float x=ndc[i][0];
+            const float y=ndc[i][1];
+            output[i].position[0]=x;
+            output[i].position[1]=y;
+            output[i].position[2]=0.0f;
+            const float vx=x/xScale;
+            const float vy=y/yScale;
+            output[i].color[0]=
+                right.x*vx+up.x*vy-backward.x;
+            output[i].color[1]=
+                right.y*vx+up.y*vy-backward.y;
+            output[i].color[2]=
+                right.z*vx+up.z*vy-backward.z;
+            for (float c : output[i].color)
+                if (!std::isfinite(c)) return false;
+        }
+        return true;
+    }
+
+    bool PrepareAtmosphereFrame() {
+        atmosphereGpu_.frameEnabled=false;
+        atmosphereGpu_.activeAtmosphereUniform={};
+        atmosphereGpu_.activeFullscreenVertices={};
+        if (!activeSceneAtmosphere_.enabled) return true;
+        if (!EnsureAtmosphereGpuResources()) return false;
+
+        LodViewState cameraState{};
+        if (!ComputeLodViewState(
+                view,projection,height,cameraState))
+            return Fail(
+                "Black-Horizon atmosphere requires a valid renderer camera");
+        const float cameraAltitude=
+            cameraState.cameraPosition.y-
+            activeSceneAtmosphere_.worldGroundY;
+        const float thickness=
+            activeSceneAtmosphere_.settings.atmosphereRadiusMeters-
+            activeSceneAtmosphere_.settings.planetRadiusMeters;
+        if (!std::isfinite(cameraAltitude) ||
+            cameraAltitude<0.0f || cameraAltitude>=thickness)
+            return Fail(
+                "Black-Horizon atmosphere camera altitude must be inside the atmosphere");
+        atmosphereGpu_.activeCameraAltitudeMeters=cameraAltitude;
+
+        const std::size_t slot=atmosphereGpu_.ringCursor;
+        const std::uint64_t priorFence=atmosphereGpu_.fences[slot];
+        if (priorFence!=0u && device->CompletedValue()<priorFence) {
+            if (!device->SupportsCompletionWait() ||
+                !device->WaitForValue(priorFence))
+                return Fail(
+                    "Black-Horizon atmosphere ring wait failed: "+
+                    device->LastError());
+        }
+
+        horizon::GpuAtmosphereV1 packed{};
+        if (!horizon::PackAtmosphereViewV1(
+                activeSceneAtmosphere_.settings,
+                cameraAltitude,packed))
+            return Fail(
+                "Black-Horizon atmosphere/view GPU packing failed");
+
+        auto& uniform=atmosphereGpu_.atmosphereUniforms[slot];
+        const bool uniformChanged=
+            atmosphereGpu_.atmosphereUniformRevisions[slot]!=
+                renderedAtmosphereRevision ||
+            atmosphereGpu_.atmosphereUniformAltitudes[slot]!=
+                cameraAltitude;
+        if (!uniform) {
+            std::array<std::uint8_t,256> initial{};
+            std::memcpy(initial.data(),&packed,sizeof(packed));
+            rhi::BufferDesc desc{};
+            desc.sizeBytes=initial.size();
+            desc.usage=
+                static_cast<std::uint16_t>(rhi::BufferUsage::Uniform);
+            desc.residency=rhi::MemoryResidency::HostVisible;
+            desc.initialData=initial.data();
+            desc.persistentMap=true;
+            desc.debugName=L"Black-Horizon Atmosphere Ring";
+            uniform=device->CreateBuffer(desc);
+            if (!uniform)
+                return Fail(
+                    "Black-Horizon atmosphere UBO allocation: "+
+                    device->LastError());
+        } else if (uniformChanged) {
+            if (!device->UpdateBuffer(
+                    uniform,0,&packed,sizeof(packed)))
+                return Fail(
+                    "Black-Horizon atmosphere UBO update: "+
+                    device->LastError());
+            bufferUpdateBytes_+=sizeof(packed);
+        }
+        atmosphereGpu_.atmosphereUniformRevisions[slot]=
+            renderedAtmosphereRevision;
+        atmosphereGpu_.atmosphereUniformAltitudes[slot]=
+            cameraAltitude;
+
+        std::array<MeshVertex,3> fullscreen{};
+        if (!BuildAtmosphereFullscreenVertices(fullscreen))
+            return Fail(
+                "Black-Horizon atmosphere could not derive camera view rays");
+        auto& vertices=atmosphereGpu_.fullscreenVertices[slot];
+        if (!vertices) {
+            rhi::BufferDesc desc{};
+            desc.sizeBytes=sizeof(fullscreen);
+            desc.usage=
+                static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+            desc.residency=rhi::MemoryResidency::HostVisible;
+            desc.initialData=fullscreen.data();
+            desc.persistentMap=true;
+            desc.debugName=L"Black-Horizon Atmosphere Fullscreen Ring";
+            vertices=device->CreateBuffer(desc);
+            if (!vertices)
+                return Fail(
+                    "Black-Horizon atmosphere fullscreen buffer allocation: "+
+                    device->LastError());
+        } else {
+            if (!device->UpdateBuffer(
+                    vertices,0,fullscreen.data(),sizeof(fullscreen)))
+                return Fail(
+                    "Black-Horizon atmosphere fullscreen buffer update: "+
+                    device->LastError());
+            bufferUpdateBytes_+=sizeof(fullscreen);
+        }
+
+        atmosphereGpu_.activeAtmosphereUniform=uniform;
+        atmosphereGpu_.activeFullscreenVertices=vertices;
+        atmosphereGpu_.transmittanceDirty=
+            atmosphereGpu_.transmittanceAtmosphereRevision!=
+                renderedAtmosphereRevision;
+        atmosphereGpu_.multipleScatteringDirty=
+            atmosphereGpu_.transmittanceDirty ||
+            atmosphereGpu_.multipleAtmosphereRevision!=
+                renderedAtmosphereRevision;
+        atmosphereGpu_.skyViewDirty=
+            atmosphereGpu_.multipleScatteringDirty ||
+            atmosphereGpu_.skyAtmosphereRevision!=
+                renderedAtmosphereRevision ||
+            atmosphereGpu_.skyLightingRevision!=
+                renderedLightingRevision ||
+            atmosphereGpu_.skyCameraAltitudeMeters!=cameraAltitude;
+        atmosphereGpu_.frameEnabled=true;
+        return true;
+    }
+
+    bool ResolveMaterialGpu(
+        const std::shared_ptr<const horizon::MaterialAssetV1>& owner,
+        rhi::TextureHandle& baseColor,
+        rhi::TextureHandle& metallicRoughness,
+        rhi::TextureHandle& normalMap,
+        rhi::TextureHandle& emissive,
+        rhi::BufferHandle& parameters) {
+        baseColor = {};
+        metallicRoughness = {};
+        normalMap = {};
+        emissive = {};
+        parameters = {};
+        if (!owner || !texturedPipelines[0] || !blackHorizonFallbackEnvironment)
+            return true;
+        if (!horizon::ValidateMaterialAssetV1(*owner))
+            return Fail("Black-Horizon material cache received invalid material asset");
+        if (!owner->baseColor.width)
+            return true;
+
+        PruneMaterialGpuCache();
+        for (const auto& cached : materialGpuCache_) {
+            auto cachedOwner = cached.owner.lock();
+            const bool sameOwner = cachedOwner &&
+                !cachedOwner.owner_before(owner) && !owner.owner_before(cachedOwner);
+            if (sameOwner) {
+                baseColor = cached.baseColor;
+                metallicRoughness = cached.metallicRoughness;
+                normalMap = cached.normalMap;
+                emissive = cached.emissive;
+                parameters = cached.parameters;
+                return true;
+            }
+        }
+
+        rhi::TextureHandle texture{};
+        if (!UploadMaterialImageGpu(owner->baseColor,texture))
+            return false;
+
+        horizon::MaterialImageRgba8V1 fallbackMetallicRoughness{};
+        fallbackMetallicRoughness.width=1;
+        fallbackMetallicRoughness.height=1;
+        fallbackMetallicRoughness.encoding=horizon::ColorEncodingV1::Linear;
+        fallbackMetallicRoughness.rgba={255,255,255,255};
+        const auto& metallicRoughnessImage = owner->metallicRoughness.width
+            ? owner->metallicRoughness : fallbackMetallicRoughness;
+        rhi::TextureHandle metallicRoughnessTexture{};
+        if (!UploadMaterialImageGpu(metallicRoughnessImage,metallicRoughnessTexture)) {
+            device->Destroy(texture);
+            return false;
+        }
+
+        // H1.0D.3: normal-map mips use the vector-aware CPU policy rather
+        // than the color/scalar filter, so every generated lower level is
+        // decoded, area-averaged and renormalized deterministically.
+        rhi::TextureHandle normalTexture{};
+        if (owner->normalMap.width &&
+            !UploadMaterialImageGpu(
+                owner->normalMap,normalTexture,true,true)) {
+            device->Destroy(metallicRoughnessTexture);
+            device->Destroy(texture);
+            return false;
+        }
+
+        rhi::TextureHandle emissiveTexture{};
+        if (owner->emissive.width &&
+            !UploadMaterialImageGpu(owner->emissive,emissiveTexture)) {
+            if (normalTexture) device->Destroy(normalTexture);
+            device->Destroy(metallicRoughnessTexture);
+            device->Destroy(texture);
+            return false;
+        }
+
+        horizon::GpuTexturedPbrV1 gpuParams{};
+        if (!PackMaterialParametersForLight(
+                *owner,activeDirectionalLight_,gpuParams)) {
+            if (emissiveTexture) device->Destroy(emissiveTexture);
+            if (normalTexture) device->Destroy(normalTexture);
+            device->Destroy(metallicRoughnessTexture);
+            device->Destroy(texture);
+            return Fail("Black-Horizon material parameter packing failed");
+        }
+        rhi::BufferDesc parameterDesc{};
+        parameterDesc.sizeBytes = sizeof(gpuParams);
+        parameterDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Uniform);
+        parameterDesc.residency = rhi::MemoryResidency::HostVisible;
+        parameterDesc.initialData = &gpuParams;
+        // H1.0G: material parameters are immutable after creation.
+        // Live Scene lighting is supplied by the separate frame-ring UBO @9.
+        parameterDesc.persistentMap = false;
+        rhi::BufferHandle parameterBuffer = device->CreateBuffer(parameterDesc);
+        if (!parameterBuffer) {
+            const std::string error = device->LastError();
+            if (emissiveTexture) device->Destroy(emissiveTexture);
+            if (normalTexture) device->Destroy(normalTexture);
+            device->Destroy(metallicRoughnessTexture);
+            device->Destroy(texture);
+            return Fail("Black-Horizon material parameter buffer: " + error);
+        }
+
+        materialGpuCache_.push_back(
+            {owner, texture, metallicRoughnessTexture, normalTexture,
+             emissiveTexture, parameterBuffer});
+        baseColor = texture;
+        metallicRoughness = metallicRoughnessTexture;
+        normalMap = normalTexture;
+        emissive = emissiveTexture;
+        parameters = parameterBuffer;
         return true;
     }
 
@@ -3225,6 +4595,7 @@ void main() {
 
     bool ReconcileScene(const Scene& scene) {
         ++sceneReconciliations_;
+        PruneMaterialGpuCache();
         auto entities = scene.Enumerate();
         std::vector<GeometryBatch> nextBatches;
         nextBatches.reserve(entities.size());
@@ -3252,6 +4623,9 @@ void main() {
             for (const auto& gpu : createdMeshes) {
                 device->Destroy(gpu.vertices);
                 device->Destroy(gpu.indices);
+                if (gpu.normals) device->Destroy(gpu.normals);
+                if (gpu.texcoords0) device->Destroy(gpu.texcoords0);
+                if (gpu.tangents) device->Destroy(gpu.tangents);
             }
         };
         for (const auto& entity : entities) {
@@ -3282,6 +4656,133 @@ void main() {
             batch.activeMesh = gpuMesh;
             batch.sourceMesh = owner;
             batch.activeCpuMesh = owner;
+            if (owner->material) {
+                if (!ResolveMaterialGpu(owner->material,
+                                        batch.materialBaseColor,
+                                        batch.materialMetallicRoughness,
+                                        batch.materialNormal,
+                                        batch.materialEmissive,
+                                        batch.materialParameters)) {
+                    rollbackCreatedMeshes();
+                    return false;
+                }
+                const std::uint8_t baseMode =
+                    (owner->material->wrapU == horizon::TextureAddressV1::Repeat ? 1u : 0u) |
+                    (owner->material->wrapV == horizon::TextureAddressV1::Repeat ? 2u : 0u);
+                const std::uint8_t mrMode =
+                    (owner->material->metallicRoughnessWrapU ==
+                        horizon::TextureAddressV1::Repeat ? 1u : 0u) |
+                    (owner->material->metallicRoughnessWrapV ==
+                        horizon::TextureAddressV1::Repeat ? 2u : 0u);
+                const std::uint8_t normalMode =
+                    (owner->material->normalWrapU ==
+                        horizon::TextureAddressV1::Repeat ? 1u : 0u) |
+                    (owner->material->normalWrapV ==
+                        horizon::TextureAddressV1::Repeat ? 2u : 0u);
+                const std::uint8_t emissiveMode =
+                    (owner->material->emissiveWrapU ==
+                        horizon::TextureAddressV1::Repeat ? 1u : 0u) |
+                    (owner->material->emissiveWrapV ==
+                        horizon::TextureAddressV1::Repeat ? 2u : 0u);
+                batch.materialSamplerMode=static_cast<std::uint8_t>(
+                    baseMode | (mrMode << 2u) | (normalMode << 4u) |
+                    (emissiveMode << 6u));
+                batch.materialDoubleSided=owner->material->doubleSided;
+                batch.materialAlphaMode=owner->material->alphaMode;
+                if (!owner->vertices.empty()) {
+                    float minX=owner->vertices[0].position[0];
+                    float minY=owner->vertices[0].position[1];
+                    float minZ=owner->vertices[0].position[2];
+                    float maxX=minX, maxY=minY, maxZ=minZ;
+                    for (const auto& vertex : owner->vertices) {
+                        minX=(std::min)(minX,vertex.position[0]);
+                        minY=(std::min)(minY,vertex.position[1]);
+                        minZ=(std::min)(minZ,vertex.position[2]);
+                        maxX=(std::max)(maxX,vertex.position[0]);
+                        maxY=(std::max)(maxY,vertex.position[1]);
+                        maxZ=(std::max)(maxZ,vertex.position[2]);
+                    }
+                    batch.materialSortCenterLocal={
+                        (minX+maxX)*0.5f,(minY+maxY)*0.5f,
+                        (minZ+maxZ)*0.5f};
+                }
+                const bool blendMaterial=
+                    batch.materialAlphaMode==horizon::AlphaModeV1::Blend;
+
+                // Pre-resolve both transform parities during scene
+                // reconciliation. Transform-only edits can then switch winding
+                // at draw time without creating PSOs while recording commands.
+                for (std::size_t parity=0;parity<2;++parity) {
+                    const bool reflected=parity!=0;
+                    batch.materialTexturedPipelines[parity]=
+                        ResolveMaterialRasterPipeline(
+                            HorizonMaterialPipelineFamily::Textured,
+                            batch.materialSamplerMode,
+                            batch.materialDoubleSided,reflected,
+                            blendMaterial);
+                    if (!batch.materialTexturedPipelines[parity]) {
+                        rollbackCreatedMeshes();
+                        return false;
+                    }
+                    if (batch.materialNormal && gpuMesh.tangents) {
+                        batch.materialNormalMappedPipelines[parity]=
+                            ResolveMaterialRasterPipeline(
+                                HorizonMaterialPipelineFamily::NormalMapped,
+                                batch.materialSamplerMode,
+                                batch.materialDoubleSided,reflected,
+                                blendMaterial);
+                        if (!batch.materialNormalMappedPipelines[parity]) {
+                            rollbackCreatedMeshes();
+                            return false;
+                        }
+                    }
+                    if (batch.materialEmissive) {
+                        batch.materialEmissivePipelines[parity]=
+                            ResolveMaterialRasterPipeline(
+                                HorizonMaterialPipelineFamily::Emissive,
+                                batch.materialSamplerMode,
+                                batch.materialDoubleSided,reflected,
+                                blendMaterial);
+                        if (!batch.materialEmissivePipelines[parity]) {
+                            rollbackCreatedMeshes();
+                            return false;
+                        }
+                    }
+                    if (batch.materialNormal && batch.materialEmissive &&
+                        gpuMesh.tangents) {
+                        batch.materialEmissiveNormalMappedPipelines[parity]=
+                            ResolveMaterialRasterPipeline(
+                                HorizonMaterialPipelineFamily::
+                                    EmissiveNormalMapped,
+                                batch.materialSamplerMode,
+                                batch.materialDoubleSided,reflected,
+                                blendMaterial);
+                        if (!batch.materialEmissiveNormalMappedPipelines[parity]) {
+                            rollbackCreatedMeshes();
+                            return false;
+                        }
+                    }
+                }
+
+                const auto both=[](const auto& pipelines) {
+                    return static_cast<bool>(pipelines[0]) &&
+                           static_cast<bool>(pipelines[1]);
+                };
+                batch.texturedMaterialReady = batch.materialBaseColor &&
+                    batch.materialMetallicRoughness && batch.materialParameters &&
+                    gpuMesh.normals && gpuMesh.texcoords0 &&
+                    both(batch.materialTexturedPipelines);
+                batch.normalMappedMaterialReady =
+                    batch.texturedMaterialReady && batch.materialNormal &&
+                    gpuMesh.tangents &&
+                    both(batch.materialNormalMappedPipelines);
+                batch.emissiveMaterialReady =
+                    batch.texturedMaterialReady && batch.materialEmissive &&
+                    both(batch.materialEmissivePipelines);
+                batch.emissiveNormalMappedMaterialReady =
+                    batch.normalMappedMaterialReady && batch.materialEmissive &&
+                    both(batch.materialEmissiveNormalMappedPipelines);
+            }
             if (const auto preprocessed = preprocessedHierarchies_.find(owner);
                 preprocessed != preprocessedHierarchies_.end())
                 batch.preprocessedHierarchy = preprocessed->second;
@@ -3320,17 +4821,23 @@ void main() {
                 device->Destroy(gpu.vertices);
                 device->Destroy(gpu.indices);
                 if (gpu.normals) device->Destroy(gpu.normals);
+                if (gpu.texcoords0) device->Destroy(gpu.texcoords0);
+                if (gpu.tangents) device->Destroy(gpu.tangents);
             }
         }
         for (const auto& gpu : expiredExistingMeshes) {
             device->Destroy(gpu.vertices);
             device->Destroy(gpu.indices);
             if (gpu.normals) device->Destroy(gpu.normals);
+            if (gpu.texcoords0) device->Destroy(gpu.texcoords0);
+            if (gpu.tangents) device->Destroy(gpu.tangents);
         }
         for (auto& oldBatch : geometryBatches) {
             if (oldBatch.lodMesh.vertices) device->Destroy(oldBatch.lodMesh.vertices);
             if (oldBatch.lodMesh.indices) device->Destroy(oldBatch.lodMesh.indices);
             if (oldBatch.lodMesh.normals) device->Destroy(oldBatch.lodMesh.normals);
+            if (oldBatch.lodMesh.texcoords0) device->Destroy(oldBatch.lodMesh.texcoords0);
+            if (oldBatch.lodMesh.tangents) device->Destroy(oldBatch.lodMesh.tangents);
             if (oldBatch.lodAtlas) DestroyBatchLodAtlas(*oldBatch.lodAtlas);
         }
         meshCache.swap(nextCache);
@@ -3355,6 +4862,8 @@ void main() {
         renderedStructureRevision = scene.StructureRevision();
         renderedMeshRevision = scene.MeshRevision();
         renderedLodRevision = scene.LodRevision();
+        renderedLightingRevision = scene.LightingRevision();
+        renderedAtmosphereRevision = scene.AtmosphereRevision();
         ++renderGeometryRevision_;
         renderedTransformRevision = scene.TransformRevision();
         return true;
@@ -3384,9 +4893,11 @@ void main() {
             if (!scene.GetTransform(batch.entity, batch.world))
                 return Fail("Transform-only refresh found a stale entity handle");
         }
+        const bool geometryTransformChanged=!dirtyEntityScratch_.empty();
         const_cast<Scene&>(scene).ClearDirtyTransforms();
         renderedSceneRevision = scene.Revision();
         renderedTransformRevision = scene.TransformRevision();
+        if (geometryTransformChanged) ++renderGeometryRevision_;
         return true;
     }
 
@@ -3471,6 +4982,8 @@ void main() {
                     if (batch.lodMesh.vertices) device->Destroy(batch.lodMesh.vertices);
                     if (batch.lodMesh.indices) device->Destroy(batch.lodMesh.indices);
                     if (batch.lodMesh.normals) device->Destroy(batch.lodMesh.normals);
+                    if (batch.lodMesh.texcoords0) device->Destroy(batch.lodMesh.texcoords0);
+                    if (batch.lodMesh.tangents) device->Destroy(batch.lodMesh.tangents);
                     batch.lodMesh = {};
                 } else {
                     MeshGpu nextLodMesh;
@@ -3478,6 +4991,8 @@ void main() {
                     if (batch.lodMesh.vertices) device->Destroy(batch.lodMesh.vertices);
                     if (batch.lodMesh.indices) device->Destroy(batch.lodMesh.indices);
                     if (batch.lodMesh.normals) device->Destroy(batch.lodMesh.normals);
+                    if (batch.lodMesh.texcoords0) device->Destroy(batch.lodMesh.texcoords0);
+                    if (batch.lodMesh.tangents) device->Destroy(batch.lodMesh.tangents);
                     batch.lodMesh = nextLodMesh;
                 }
                 ++renderGeometryRevision_;
@@ -3507,6 +5022,8 @@ void main() {
         if (gpuDrivenScene.mesh.vertices) device->Destroy(gpuDrivenScene.mesh.vertices);
         if (gpuDrivenScene.mesh.indices) device->Destroy(gpuDrivenScene.mesh.indices);
         if (gpuDrivenScene.mesh.normals) device->Destroy(gpuDrivenScene.mesh.normals);
+        if (gpuDrivenScene.mesh.texcoords0) device->Destroy(gpuDrivenScene.mesh.texcoords0);
+        if (gpuDrivenScene.mesh.tangents) device->Destroy(gpuDrivenScene.mesh.tangents);
         if (gpuDrivenScene.clusterBuffer) device->Destroy(gpuDrivenScene.clusterBuffer);
         if (gpuDrivenScene.hierarchyBuffer) device->Destroy(gpuDrivenScene.hierarchyBuffer);
         if (gpuDrivenScene.hierarchyChildrenBuffer) device->Destroy(gpuDrivenScene.hierarchyChildrenBuffer);
@@ -3732,6 +5249,8 @@ void main() {
             if (next.mesh.vertices) device->Destroy(next.mesh.vertices);
             if (next.mesh.indices) device->Destroy(next.mesh.indices);
             if (next.mesh.normals) device->Destroy(next.mesh.normals);
+            if (next.mesh.texcoords0) device->Destroy(next.mesh.texcoords0);
+            if (next.mesh.tangents) device->Destroy(next.mesh.tangents);
             if (next.clusterBuffer) device->Destroy(next.clusterBuffer);
             if (next.hierarchyBuffer) device->Destroy(next.hierarchyBuffer);
             if (next.hierarchyChildrenBuffer) device->Destroy(next.hierarchyChildrenBuffer);
@@ -4070,7 +5589,15 @@ void main() {
             (void)EnsureBlackMeshHzbResources();
 #endif
         const auto cpuSceneSyncStart = cpuProfileNow();
-        if (renderedSceneIdentity_ != &scene) {
+        const bool sceneIdentityChanged=renderedSceneIdentity_ != &scene;
+        const bool lightingChanged=sceneIdentityChanged ||
+            scene.LightingRevision()!=renderedLightingRevision;
+        const bool atmosphereChanged=sceneIdentityChanged ||
+            scene.AtmosphereRevision()!=renderedAtmosphereRevision;
+        if (lightingChanged && !ApplySceneLighting(scene)) return false;
+        if (atmosphereChanged && !ApplySceneAtmosphere(scene)) return false;
+
+        if (sceneIdentityChanged) {
             if (!ReconcileScene(scene)) return false;
         } else if (scene.Revision() != renderedSceneRevision) {
             if (scene.StructureRevision() != renderedStructureRevision ||
@@ -4079,11 +5606,17 @@ void main() {
                 if (!ReconcileScene(scene)) return false;
             } else if (scene.TransformRevision() != renderedTransformRevision) {
                 if (!RefreshTransforms(scene)) return false;
+            } else if (lightingChanged || atmosphereChanged) {
+                // Lighting/atmosphere-only edits update environment state
+                // without touching geometry ownership, materials or meshes.
+                renderedSceneRevision=scene.Revision();
             } else {
                 return Fail("Scene revision changed without a classified change");
             }
         }
         cpuSceneSyncNs = cpuProfileNsSince(cpuSceneSyncStart);
+        if (!PrepareSceneLightingBuffer()) return false;
+        if (!PrepareAtmosphereFrame()) return false;
         if (traceFailRec) std::cerr << "RTRACE scene-sync done" << std::endl;
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod begin" << std::endl;
         const auto cpuLodUpdateStart = cpuProfileNow();
@@ -4092,8 +5625,7 @@ void main() {
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod end" << std::endl;
         const auto cpuGpuSceneBuildStart = cpuProfileNow();
         if (gpuDrivenSupported &&
-            (gpuDrivenScene.sceneRevision != scene.Revision() ||
-             gpuDrivenScene.geometryRevision != renderGeometryRevision_)) {
+            gpuDrivenScene.geometryRevision != renderGeometryRevision_) {
             if (traceFailRec) std::cerr << "RTRACE BuildGpuDrivenScene begin" << std::endl;
             if (!BuildGpuDrivenScene(scene)) {
                 if (traceFailRec)
@@ -4363,6 +5895,15 @@ void main() {
         const auto cpuFrameGraphPrepStart = cpuProfileNow();
         FrameGraph graph;
         FrameGraphResource colorResource{}, depthResource{}, swapChainResource{};
+        FrameGraphResource atmosphereTransmittanceResource{};
+        FrameGraphResource atmosphereTransmittanceDepthResource{};
+        FrameGraphResource atmosphereMultipleResource{};
+        FrameGraphResource atmosphereMultipleDepthResource{};
+        FrameGraphResource atmosphereSkyResource{};
+        FrameGraphResource atmosphereSkyDepthResource{};
+        FrameGraphPass atmosphereTransmittancePass{};
+        FrameGraphPass atmosphereMultiplePass{};
+        FrameGraphPass atmosphereSkyPass{};
         FrameGraphPass scenePass{}, compositePass{};
         CompiledFrameGraph compiledGraph;
         rhi::TextureHandle frameColor{};
@@ -4379,16 +5920,20 @@ void main() {
             rhi::TextureDesc colorDesc;
             colorDesc.width = width;
             colorDesc.height = height;
-            colorDesc.format = rhi::TextureFormat::RGBA8_Unorm;
+            colorDesc.format = hdrSceneGraphEnabled
+                ? rhi::TextureFormat::RGBA16_Float : rhi::TextureFormat::RGBA8_Unorm;
             colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
-                              static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+                static_cast<std::uint16_t>(hdrSceneGraphEnabled
+                    ? rhi::TextureUsage::Sampled : rhi::TextureUsage::CopySource);
             rhi::TextureDesc depthGraphDesc;
             depthGraphDesc.width = width;
             depthGraphDesc.height = height;
             depthGraphDesc.format = rhi::TextureFormat::Depth32_Float;
             depthGraphDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
             rhi::TextureDesc swapChainGraphDesc = colorDesc;
-            swapChainGraphDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::CopyDestination);
+            swapChainGraphDesc.format = rhi::TextureFormat::RGBA8_Unorm;
+            swapChainGraphDesc.usage = static_cast<std::uint16_t>(hdrSceneGraphEnabled
+                ? rhi::TextureUsage::RenderTarget : rhi::TextureUsage::CopyDestination);
 
             std::string allocatorError;
             const auto cpuFrameGraphAcquireStart = cpuProfileNow();
@@ -4412,18 +5957,141 @@ void main() {
             swapChainResourceDesc.hasInitialUsage = true;
             swapChainResourceDesc.initialUsage = FrameGraphUsage::Present;
             swapChainResource = graph.CreateResource("swap-chain", swapChainResourceDesc);
-            scenePass = graph.AddPass("scene", {
-                {colorResource, FrameGraphUsage::ColorAttachmentWrite},
-                {depthResource, FrameGraphUsage::DepthAttachmentWrite}});
-            compositePass = graph.AddPass("composite-copy", {
-                {colorResource, FrameGraphUsage::CopySource},
-                {swapChainResource, FrameGraphUsage::CopyDestination}}, {scenePass});
+
+            std::vector<FrameGraphPass> expectedOrder;
+            if (atmosphereGpu_.frameEnabled) {
+                const auto atmosphereColorDesc=[](
+                    std::uint32_t w,std::uint32_t h) {
+                    FrameGraphResourceDesc desc{};
+                    desc.texture.width=w;
+                    desc.texture.height=h;
+                    desc.texture.format=rhi::TextureFormat::RGBA16_Float;
+                    desc.texture.usage=
+                        static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                        static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+                    desc.imported=true;
+                    desc.transient=false;
+                    desc.hasInitialUsage=true;
+                    desc.initialUsage=FrameGraphUsage::ShaderRead;
+                    return desc;
+                };
+                const auto atmosphereDepthDesc=[](
+                    std::uint32_t w,std::uint32_t h) {
+                    FrameGraphResourceDesc desc{};
+                    desc.texture.width=w;
+                    desc.texture.height=h;
+                    desc.texture.format=rhi::TextureFormat::Depth32_Float;
+                    desc.texture.usage=
+                        static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+                    desc.imported=true;
+                    desc.transient=false;
+                    desc.hasInitialUsage=true;
+                    desc.initialUsage=FrameGraphUsage::DepthAttachmentWrite;
+                    return desc;
+                };
+
+                atmosphereTransmittanceResource=graph.CreateResource(
+                    "atmosphere-transmittance",
+                    atmosphereColorDesc(
+                        horizon::kAtmosphereTransmittanceLutWidthV1,
+                        horizon::kAtmosphereTransmittanceLutHeightV1));
+                atmosphereTransmittanceDepthResource=graph.CreateResource(
+                    "atmosphere-transmittance-depth",
+                    atmosphereDepthDesc(
+                        horizon::kAtmosphereTransmittanceLutWidthV1,
+                        horizon::kAtmosphereTransmittanceLutHeightV1));
+                atmosphereMultipleResource=graph.CreateResource(
+                    "atmosphere-multiple-scattering",
+                    atmosphereColorDesc(
+                        horizon::kAtmosphereMultipleScatteringLutWidthV1,
+                        horizon::kAtmosphereMultipleScatteringLutHeightV1));
+                atmosphereMultipleDepthResource=graph.CreateResource(
+                    "atmosphere-multiple-scattering-depth",
+                    atmosphereDepthDesc(
+                        horizon::kAtmosphereMultipleScatteringLutWidthV1,
+                        horizon::kAtmosphereMultipleScatteringLutHeightV1));
+                atmosphereSkyResource=graph.CreateResource(
+                    "atmosphere-sky-view",
+                    atmosphereColorDesc(
+                        horizon::kAtmosphereSkyViewLutWidthV1,
+                        horizon::kAtmosphereSkyViewLutHeightV1));
+                atmosphereSkyDepthResource=graph.CreateResource(
+                    "atmosphere-sky-view-depth",
+                    atmosphereDepthDesc(
+                        horizon::kAtmosphereSkyViewLutWidthV1,
+                        horizon::kAtmosphereSkyViewLutHeightV1));
+                if (!atmosphereTransmittanceResource ||
+                    !atmosphereTransmittanceDepthResource ||
+                    !atmosphereMultipleResource ||
+                    !atmosphereMultipleDepthResource ||
+                    !atmosphereSkyResource ||
+                    !atmosphereSkyDepthResource)
+                    return Fail("FrameGraph could not declare atmosphere resources");
+
+                if (atmosphereGpu_.transmittanceDirty) {
+                    atmosphereTransmittancePass=graph.AddPass(
+                        "atmosphere-transmittance",{
+                            {atmosphereTransmittanceResource,
+                             FrameGraphUsage::ColorAttachmentWrite},
+                            {atmosphereTransmittanceDepthResource,
+                             FrameGraphUsage::DepthAttachmentWrite}});
+                    expectedOrder.push_back(atmosphereTransmittancePass);
+                }
+                if (atmosphereGpu_.multipleScatteringDirty) {
+                    atmosphereMultiplePass=graph.AddPass(
+                        "atmosphere-multiple-scattering",{
+                            {atmosphereTransmittanceResource,
+                             FrameGraphUsage::ShaderRead},
+                            {atmosphereMultipleResource,
+                             FrameGraphUsage::ColorAttachmentWrite},
+                            {atmosphereMultipleDepthResource,
+                             FrameGraphUsage::DepthAttachmentWrite}});
+                    expectedOrder.push_back(atmosphereMultiplePass);
+                }
+                if (atmosphereGpu_.skyViewDirty) {
+                    atmosphereSkyPass=graph.AddPass(
+                        "atmosphere-sky-view",{
+                            {atmosphereTransmittanceResource,
+                             FrameGraphUsage::ShaderRead},
+                            {atmosphereMultipleResource,
+                             FrameGraphUsage::ShaderRead},
+                            {atmosphereSkyResource,
+                             FrameGraphUsage::ColorAttachmentWrite},
+                            {atmosphereSkyDepthResource,
+                             FrameGraphUsage::DepthAttachmentWrite}});
+                    expectedOrder.push_back(atmosphereSkyPass);
+                }
+            }
+
+            std::vector<FrameGraphUse> sceneUses{
+                {colorResource,FrameGraphUsage::ColorAttachmentWrite},
+                {depthResource,FrameGraphUsage::DepthAttachmentWrite}};
+            if (atmosphereGpu_.frameEnabled) {
+                sceneUses.push_back({
+                    atmosphereTransmittanceResource,
+                    FrameGraphUsage::ShaderRead});
+                sceneUses.push_back({
+                    atmosphereSkyResource,
+                    FrameGraphUsage::ShaderRead});
+            }
+            scenePass=graph.AddPass("scene",std::move(sceneUses));
+            expectedOrder.push_back(scenePass);
+
+            if (hdrSceneGraphEnabled) {
+                compositePass = graph.AddPass("hdr-tone-map", {
+                    {colorResource, FrameGraphUsage::ShaderRead},
+                    {swapChainResource, FrameGraphUsage::ColorAttachmentWrite}}, {scenePass});
+            } else {
+                compositePass = graph.AddPass("composite-copy", {
+                    {colorResource, FrameGraphUsage::CopySource},
+                    {swapChainResource, FrameGraphUsage::CopyDestination}}, {scenePass});
+            }
+            expectedOrder.push_back(compositePass);
+
             std::string graphError;
             if (!graph.Compile(compiledGraph, graphError)) return Fail(graphError);
-            if (compiledGraph.executionOrder.size() != 2 ||
-                compiledGraph.executionOrder[0] != scenePass ||
-                compiledGraph.executionOrder[1] != compositePass)
-                return Fail("FrameGraph produced an unexpected pass order");
+            if (compiledGraph.executionOrder!=expectedOrder)
+                return Fail("FrameGraph produced an unexpected atmosphere/scene pass order");
         }
         cpuFrameGraphPrepNs = cpuProfileNsSince(cpuFrameGraphPrepStart);
 
@@ -4831,8 +6499,159 @@ void main() {
             std::vector<rhi::TextureHandle> graphResources(graph.ResourceCount());
             graphResources[colorResource.index] = frameColor;
             graphResources[depthResource.index] = depth;
+            if (atmosphereGpu_.frameEnabled) {
+                graphResources[atmosphereTransmittanceResource.index]=
+                    atmosphereGpu_.transmittance;
+                graphResources[atmosphereTransmittanceDepthResource.index]=
+                    atmosphereGpu_.transmittanceDepth;
+                graphResources[atmosphereMultipleResource.index]=
+                    atmosphereGpu_.multipleScattering;
+                graphResources[atmosphereMultipleDepthResource.index]=
+                    atmosphereGpu_.multipleScatteringDepth;
+                graphResources[atmosphereSkyResource.index]=
+                    atmosphereGpu_.skyView;
+                graphResources[atmosphereSkyDepthResource.index]=
+                    atmosphereGpu_.skyViewDepth;
+            }
             graphExecution = std::make_unique<FrameGraphExecution>(
                 *device, commandList, compiledGraph, std::move(graphResources));
+        }
+        if (atmosphereGpu_.frameEnabled) {
+            if (!graphExecution)
+                return Fail(
+                    "Black-Horizon atmosphere has no FrameGraph execution");
+            const math::Mat4 identity=math::Identity();
+            const float atmosphereClear[4]={0,0,0,1};
+            std::string graphError;
+
+            if (atmosphereGpu_.transmittanceDirty) {
+                if (!graphExecution->BeginPass(
+                        atmosphereTransmittancePass,graphError))
+                    return Fail(graphError);
+                if (!device->BeginTextureRenderPass(
+                        commandList,
+                        atmosphereGpu_.transmittance,
+                        atmosphereGpu_.transmittanceDepth,
+                        atmosphereClear))
+                    return Fail(device->LastError());
+                device->SetViewport(
+                    commandList,
+                    horizon::kAtmosphereTransmittanceLutWidthV1,
+                    horizon::kAtmosphereTransmittanceLutHeightV1);
+                device->SetPipeline(
+                    commandList,atmosphereGpu_.transmittancePipeline);
+                device->SetPushConstants(
+                    commandList,identity.values.data(),64);
+                if (!device->BindGraphicsUniformBufferV1(
+                        commandList,10u,
+                        atmosphereGpu_.activeAtmosphereUniform))
+                    return Fail(device->LastError());
+                device->BindVertexBuffer(
+                    commandList,
+                    atmosphereGpu_.activeFullscreenVertices,
+                    sizeof(MeshVertex));
+                device->BindIndexBuffer(
+                    commandList,atmosphereGpu_.indices);
+                device->DrawIndexed(commandList,3);
+                device->EndRenderPass(commandList);
+                if (!graphExecution->EndPass(
+                        atmosphereTransmittancePass,graphError))
+                    return Fail(graphError);
+                atmosphereGpu_.transmittanceAtmosphereRevision=
+                    renderedAtmosphereRevision;
+                ++atmosphereGpu_.transmittanceBuilds;
+            }
+
+            if (atmosphereGpu_.multipleScatteringDirty) {
+                if (!graphExecution->BeginPass(
+                        atmosphereMultiplePass,graphError))
+                    return Fail(graphError);
+                if (!device->BeginTextureRenderPass(
+                        commandList,
+                        atmosphereGpu_.multipleScattering,
+                        atmosphereGpu_.multipleScatteringDepth,
+                        atmosphereClear))
+                    return Fail(device->LastError());
+                device->SetViewport(
+                    commandList,
+                    horizon::kAtmosphereMultipleScatteringLutWidthV1,
+                    horizon::kAtmosphereMultipleScatteringLutHeightV1);
+                device->SetPipeline(
+                    commandList,atmosphereGpu_.multipleScatteringPipeline);
+                device->SetPushConstants(
+                    commandList,identity.values.data(),64);
+                if (!device->BindGraphicsUniformBufferV1(
+                        commandList,10u,
+                        atmosphereGpu_.activeAtmosphereUniform) ||
+                    !device->BindGraphicsTexture2DV1(
+                        commandList,11u,
+                        atmosphereGpu_.transmittance))
+                    return Fail(device->LastError());
+                device->BindVertexBuffer(
+                    commandList,
+                    atmosphereGpu_.activeFullscreenVertices,
+                    sizeof(MeshVertex));
+                device->BindIndexBuffer(
+                    commandList,atmosphereGpu_.indices);
+                device->DrawIndexed(commandList,3);
+                device->EndRenderPass(commandList);
+                if (!graphExecution->EndPass(
+                        atmosphereMultiplePass,graphError))
+                    return Fail(graphError);
+                atmosphereGpu_.multipleAtmosphereRevision=
+                    renderedAtmosphereRevision;
+                ++atmosphereGpu_.multipleScatteringBuilds;
+            }
+
+            if (atmosphereGpu_.skyViewDirty) {
+                if (!graphExecution->BeginPass(
+                        atmosphereSkyPass,graphError))
+                    return Fail(graphError);
+                if (!device->BeginTextureRenderPass(
+                        commandList,
+                        atmosphereGpu_.skyView,
+                        atmosphereGpu_.skyViewDepth,
+                        atmosphereClear))
+                    return Fail(device->LastError());
+                device->SetViewport(
+                    commandList,
+                    horizon::kAtmosphereSkyViewLutWidthV1,
+                    horizon::kAtmosphereSkyViewLutHeightV1);
+                device->SetPipeline(
+                    commandList,atmosphereGpu_.skyViewPipeline);
+                device->SetPushConstants(
+                    commandList,identity.values.data(),64);
+                if (!device->BindGraphicsUniformBufferV1(
+                        commandList,9u,activeSceneLightingBuffer_) ||
+                    !device->BindGraphicsUniformBufferV1(
+                        commandList,10u,
+                        atmosphereGpu_.activeAtmosphereUniform) ||
+                    !device->BindGraphicsTexture2DV1(
+                        commandList,11u,
+                        atmosphereGpu_.transmittance) ||
+                    !device->BindGraphicsTexture2DV1(
+                        commandList,12u,
+                        atmosphereGpu_.multipleScattering))
+                    return Fail(device->LastError());
+                device->BindVertexBuffer(
+                    commandList,
+                    atmosphereGpu_.activeFullscreenVertices,
+                    sizeof(MeshVertex));
+                device->BindIndexBuffer(
+                    commandList,atmosphereGpu_.indices);
+                device->DrawIndexed(commandList,3);
+                device->EndRenderPass(commandList);
+                if (!graphExecution->EndPass(
+                        atmosphereSkyPass,graphError))
+                    return Fail(graphError);
+                atmosphereGpu_.skyAtmosphereRevision=
+                    renderedAtmosphereRevision;
+                atmosphereGpu_.skyLightingRevision=
+                    renderedLightingRevision;
+                atmosphereGpu_.skyCameraAltitudeMeters=
+                    atmosphereGpu_.activeCameraAltitudeMeters;
+                ++atmosphereGpu_.skyViewBuilds;
+            }
         }
         const float clearColor[4] = {0.025f, 0.035f, 0.055f, 1.0f};
         if ((device->BackendName() == "Direct3D 12" ||
@@ -4851,6 +6670,31 @@ void main() {
                 return Fail(device->LastError());
         }
         device->SetViewport(commandList, width, height);
+        if (atmosphereGpu_.frameEnabled) {
+            const math::Mat4 identity=math::Identity();
+            device->SetPipeline(
+                commandList,atmosphereGpu_.backgroundPipeline);
+            device->SetPushConstants(
+                commandList,identity.values.data(),64);
+            if (!device->BindGraphicsUniformBufferV1(
+                    commandList,9u,activeSceneLightingBuffer_) ||
+                !device->BindGraphicsUniformBufferV1(
+                    commandList,10u,
+                    atmosphereGpu_.activeAtmosphereUniform) ||
+                !device->BindGraphicsTexture2DV1(
+                    commandList,11u,
+                    atmosphereGpu_.transmittance) ||
+                !device->BindGraphicsTexture2DV1(
+                    commandList,13u,atmosphereGpu_.skyView))
+                return Fail(device->LastError());
+            device->BindVertexBuffer(
+                commandList,
+                atmosphereGpu_.activeFullscreenVertices,
+                sizeof(MeshVertex));
+            device->BindIndexBuffer(
+                commandList,atmosphereGpu_.indices);
+            device->DrawIndexed(commandList,3);
+        }
         device->SetPipeline(commandList, pipeline);
 
         // Auto-instancing (§4.13) + FrameArena (§4.6a):
@@ -5130,19 +6974,233 @@ void main() {
             rhi::BufferHandle lastVertexBuffer{};
             rhi::BufferHandle lastIndexBuffer{};
             std::uint32_t lastVertexStride = 0;
-            for (const auto& batch : geometryBatches) {
-                if (!batch.activeMesh.vertices) continue;
+
+            classicDrawOrder_.clear();
+            transparentDrawOrder_.clear();
+            if (classicDrawOrder_.capacity()<geometryBatches.size())
+                classicDrawOrder_.reserve(geometryBatches.size());
+            if (transparentDrawOrder_.capacity()<geometryBatches.size())
+                transparentDrawOrder_.reserve(geometryBatches.size());
+            for (std::size_t batchIndex=0;
+                 batchIndex<geometryBatches.size();++batchIndex) {
+                const auto& candidate=geometryBatches[batchIndex];
+                if (!candidate.activeMesh.vertices) continue;
+                const bool transparentClassicMaterial=
+                    candidate.materialAlphaMode==horizon::AlphaModeV1::Blend &&
+                    candidate.sourceMesh && candidate.sourceMesh->material &&
+                    !candidate.atlasDriven && !candidate.blackMeshLodEnabled;
+                if (transparentClassicMaterial)
+                    transparentDrawOrder_.push_back(batchIndex);
+                else
+                    classicDrawOrder_.push_back(batchIndex);
+            }
+            const auto viewDepth=[&](std::size_t batchIndex) {
+                const auto& candidate=geometryBatches[batchIndex];
+                const auto worldCenter=math::TransformPoint(
+                    candidate.materialSortCenterLocal,candidate.world);
+                return math::TransformPoint(worldCenter,view).z;
+            };
+            std::stable_sort(
+                transparentDrawOrder_.begin(),transparentDrawOrder_.end(),
+                [&](std::size_t left,std::size_t right) {
+                    const float leftZ=viewDepth(left);
+                    const float rightZ=viewDepth(right);
+                    const bool leftFinite=std::isfinite(leftZ);
+                    const bool rightFinite=std::isfinite(rightZ);
+                    if (leftFinite!=rightFinite) return leftFinite;
+                    if (leftFinite && rightFinite &&
+                        std::abs(leftZ-rightZ)>1.0e-6f)
+                        // Right-handed view: farther objects have a more
+                        // negative view-space Z. Draw them first.
+                        return leftZ<rightZ;
+                    return left<right;
+                });
+            classicDrawOrder_.insert(
+                classicDrawOrder_.end(),transparentDrawOrder_.begin(),
+                transparentDrawOrder_.end());
+
+            for (const std::size_t batchIndex : classicDrawOrder_) {
+                const auto& batch=geometryBatches[batchIndex];
                 const math::Mat4 worldViewProjection = math::Multiply(batch.world, viewProjection);
-                // BH-001D preview: classic draws only. Meshes without authored
-                // normals (including unsupported LOD representations) remain unlit.
+                // BH-001D/H1.0B preview: classic draws only. Atlas and
+                // Black-Mesh LOD representations keep the established fallback.
                 const bool litDraw = blackHorizonClassicEnabled && litPipeline &&
                     batch.activeMesh.normals && !batch.atlasDriven;
-                if (litDraw) {
-                    horizon::DirectionalLight light{};
-                    light.directionToLight = {0.45f, 0.78f, 0.55f};
-                    light.illuminanceLux = 3.6f;
-                    horizon::LightingEnvironment environment{};
-                    environment.ambientRadiance = {0.32f, 0.37f, 0.47f};
+                const double wa=batch.world.at(0,0);
+                const double wb=batch.world.at(0,1);
+                const double wc=batch.world.at(0,2);
+                const double wd=batch.world.at(1,0);
+                const double we=batch.world.at(1,1);
+                const double wf=batch.world.at(1,2);
+                const double wg=batch.world.at(2,0);
+                const double wh=batch.world.at(2,1);
+                const double wi=batch.world.at(2,2);
+                const double worldDet=
+                    wa*(we*wi-wf*wh)-wb*(wd*wi-wf*wg)+
+                    wc*(wd*wh-we*wg);
+                const std::size_t rasterParity=
+                    std::isfinite(worldDet) && worldDet<0.0 ? 1u : 0u;
+                const rhi::PipelineHandle texturedPipeline =
+                    batch.materialTexturedPipelines[rasterParity];
+                const rhi::PipelineHandle normalMappedPipeline =
+                    batch.materialNormalMappedPipelines[rasterParity];
+                const rhi::PipelineHandle emissivePipeline =
+                    batch.materialEmissivePipelines[rasterParity];
+                const rhi::PipelineHandle emissiveNormalMappedPipeline =
+                    batch.materialEmissiveNormalMappedPipelines[rasterParity];
+                const bool emissiveNormalMappedDraw =
+                    litDraw && emissiveNormalMappedPipeline &&
+                    batch.emissiveNormalMappedMaterialReady &&
+                    batch.activeMesh.texcoords0 && batch.activeMesh.tangents &&
+                    !batch.blackMeshLodEnabled;
+                const bool emissiveDraw = litDraw && emissivePipeline &&
+                    batch.emissiveMaterialReady && batch.activeMesh.texcoords0 &&
+                    !batch.blackMeshLodEnabled;
+                const bool normalMappedDraw = litDraw && normalMappedPipeline &&
+                    batch.normalMappedMaterialReady && batch.activeMesh.texcoords0 &&
+                    batch.activeMesh.tangents && !batch.blackMeshLodEnabled;
+                const bool texturedDraw = litDraw && texturedPipeline &&
+                    batch.texturedMaterialReady && batch.activeMesh.texcoords0 &&
+                    !batch.blackMeshLodEnabled;
+                if (emissiveNormalMappedDraw) {
+                    horizon::GpuTangentFrameV1 gpuFrame{};
+                    if (horizon::PackTangentFrameV1(batch.world,gpuFrame)) {
+                        ++blackHorizonLitDrawCalls_;
+                        device->SetPipeline(
+                            commandList,emissiveNormalMappedPipeline);
+                        device->SetPushConstants(
+                            commandList,worldViewProjection.values.data(),64);
+                        if (!device->SetTangentFrameV1(
+                                commandList,&gpuFrame,sizeof(gpuFrame)) ||
+                            !device->BindNormalBuffer(
+                                commandList,batch.activeMesh.normals,sizeof(MeshNormal)) ||
+                            !device->BindTexcoordBufferV1(
+                                commandList,batch.activeMesh.texcoords0,sizeof(MeshTexcoord)) ||
+                            !device->BindTangentBufferV1(
+                                commandList,batch.activeMesh.tangents,sizeof(MeshTangent)) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,3,batch.materialBaseColor) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,4,batch.materialMetallicRoughness) ||
+                            !device->BindGraphicsUniformBufferV1(
+                                commandList,5,batch.materialParameters) ||
+                            !device->BindGraphicsUniformBufferV1(
+                                commandList,9,activeSceneLightingBuffer_) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,6,batch.materialNormal) ||
+                            !device->BindGraphicsCubeV1(
+                                commandList,7,blackHorizonFallbackEnvironment) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,8,batch.materialEmissive))
+                            return Fail(
+                                "Black-Horizon emissive normal-map draw binding: " +
+                                device->LastError());
+                    } else {
+                        device->SetPipeline(commandList,pipeline);
+                        device->SetPushConstants(
+                            commandList,worldViewProjection.values.data(),64);
+                    }
+                } else if (emissiveDraw) {
+                    horizon::GpuNormalMatrixV1 gpuNormal{};
+                    if (horizon::PackNormalMatrixV1(batch.world,gpuNormal)) {
+                        ++blackHorizonLitDrawCalls_;
+                        device->SetPipeline(commandList,emissivePipeline);
+                        device->SetPushConstants(
+                            commandList,worldViewProjection.values.data(),64);
+                        if (!device->SetNormalMatrixV1(
+                                commandList,&gpuNormal,sizeof(gpuNormal)) ||
+                            !device->BindNormalBuffer(
+                                commandList,batch.activeMesh.normals,sizeof(MeshNormal)) ||
+                            !device->BindTexcoordBufferV1(
+                                commandList,batch.activeMesh.texcoords0,sizeof(MeshTexcoord)) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,3,batch.materialBaseColor) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,4,batch.materialMetallicRoughness) ||
+                            !device->BindGraphicsUniformBufferV1(
+                                commandList,5,batch.materialParameters) ||
+                            !device->BindGraphicsUniformBufferV1(
+                                commandList,9,activeSceneLightingBuffer_) ||
+                            !device->BindGraphicsCubeV1(
+                                commandList,7,blackHorizonFallbackEnvironment) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,8,batch.materialEmissive))
+                            return Fail(
+                                "Black-Horizon emissive textured draw binding: " +
+                                device->LastError());
+                    } else {
+                        device->SetPipeline(commandList,pipeline);
+                        device->SetPushConstants(
+                            commandList,worldViewProjection.values.data(),64);
+                    }
+                } else if (normalMappedDraw) {
+                    horizon::GpuTangentFrameV1 gpuFrame{};
+                    if (horizon::PackTangentFrameV1(batch.world,gpuFrame)) {
+                        ++blackHorizonLitDrawCalls_;
+                        device->SetPipeline(commandList,normalMappedPipeline);
+                        device->SetPushConstants(
+                            commandList,worldViewProjection.values.data(),64);
+                        if (!device->SetTangentFrameV1(
+                                commandList,&gpuFrame,sizeof(gpuFrame)) ||
+                            !device->BindNormalBuffer(
+                                commandList,batch.activeMesh.normals,sizeof(MeshNormal)) ||
+                            !device->BindTexcoordBufferV1(
+                                commandList,batch.activeMesh.texcoords0,sizeof(MeshTexcoord)) ||
+                            !device->BindTangentBufferV1(
+                                commandList,batch.activeMesh.tangents,sizeof(MeshTangent)) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,3,batch.materialBaseColor) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,4,batch.materialMetallicRoughness) ||
+                            !device->BindGraphicsUniformBufferV1(
+                                commandList,5,batch.materialParameters) ||
+                            !device->BindGraphicsUniformBufferV1(
+                                commandList,9,activeSceneLightingBuffer_) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,6,batch.materialNormal) ||
+                            !device->BindGraphicsCubeV1(
+                                commandList,7,blackHorizonFallbackEnvironment))
+                            return Fail(
+                                "Black-Horizon normal-mapped draw binding: " +
+                                device->LastError());
+                    } else {
+                        device->SetPipeline(commandList,pipeline);
+                        device->SetPushConstants(
+                            commandList,worldViewProjection.values.data(),64);
+                    }
+                } else if (texturedDraw) {
+                    horizon::GpuNormalMatrixV1 gpuNormal{};
+                    if (horizon::PackNormalMatrixV1(batch.world, gpuNormal)) {
+                        ++blackHorizonLitDrawCalls_;
+                        device->SetPipeline(commandList, texturedPipeline);
+                        device->SetPushConstants(
+                            commandList, worldViewProjection.values.data(), 64);
+                        if (!device->SetNormalMatrixV1(
+                                commandList,&gpuNormal,sizeof(gpuNormal)) ||
+                            !device->BindNormalBuffer(
+                                commandList,batch.activeMesh.normals,sizeof(MeshNormal)) ||
+                            !device->BindTexcoordBufferV1(
+                                commandList,batch.activeMesh.texcoords0,sizeof(MeshTexcoord)) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,3,batch.materialBaseColor) ||
+                            !device->BindGraphicsTexture2DV1(
+                                commandList,4,batch.materialMetallicRoughness) ||
+                            !device->BindGraphicsUniformBufferV1(
+                                commandList,5,batch.materialParameters) ||
+                            !device->BindGraphicsUniformBufferV1(
+                                commandList,9,activeSceneLightingBuffer_) ||
+                            !device->BindGraphicsCubeV1(
+                                commandList,7,blackHorizonFallbackEnvironment))
+                            return Fail("Black-Horizon textured draw binding: " +
+                                        device->LastError());
+                    } else {
+                        device->SetPipeline(commandList, pipeline);
+                        device->SetPushConstants(
+                            commandList, worldViewProjection.values.data(), 64);
+                    }
+                } else if (litDraw) {
+                    const auto& light=activeDirectionalLight_;
+                    const auto& environment=activeSceneLighting_.environment;
                     horizon::GpuDirectionalLightingV1 gpuLight{};
                     horizon::GpuNormalMatrixV1 gpuNormal{};
                     horizon::Surface material{};
@@ -5152,27 +7210,35 @@ void main() {
                     material.metallic = batch.activeCpuMesh
                         ? batch.activeCpuMesh->pbrMetallic : 0.0f;
                     horizon::GpuMaterialV1 gpuMaterial{};
-                    // Invalid/singular author transforms cannot be lit safely.
                     const bool valid = horizon::PackDirectionalLightingV1(
-                        light, environment, true, gpuLight) &&
+                        light,environment,activeSceneLighting_.sun.enabled,
+                        gpuLight) &&
                         horizon::PackNormalMatrixV1(batch.world, gpuNormal) &&
                         horizon::PackMaterialV1(material, {0,0,1}, gpuMaterial);
                     if (valid) {
                         ++blackHorizonLitDrawCalls_;
                         device->SetPipeline(commandList, litPipeline);
-                        device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
-                        if (!device->SetDirectionalLightingV1(commandList, &gpuLight, sizeof(gpuLight)) ||
-                            !device->SetNormalMatrixV1(commandList, &gpuNormal, sizeof(gpuNormal)) ||
-                            !device->SetMaterialV1(commandList, &gpuMaterial, sizeof(gpuMaterial)) ||
-                            !device->BindNormalBuffer(commandList, batch.activeMesh.normals, sizeof(MeshNormal)))
-                            return Fail("Black-Horizon classic draw binding: " + device->LastError());
+                        device->SetPushConstants(
+                            commandList, worldViewProjection.values.data(), 64);
+                        if (!device->SetDirectionalLightingV1(
+                                commandList,&gpuLight,sizeof(gpuLight)) ||
+                            !device->SetNormalMatrixV1(
+                                commandList,&gpuNormal,sizeof(gpuNormal)) ||
+                            !device->SetMaterialV1(
+                                commandList,&gpuMaterial,sizeof(gpuMaterial)) ||
+                            !device->BindNormalBuffer(
+                                commandList,batch.activeMesh.normals,sizeof(MeshNormal)))
+                            return Fail("Black-Horizon classic draw binding: " +
+                                        device->LastError());
                     } else {
                         device->SetPipeline(commandList, pipeline);
-                        device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
+                        device->SetPushConstants(
+                            commandList, worldViewProjection.values.data(), 64);
                     }
                 } else {
                     device->SetPipeline(commandList, pipeline);
-                    device->SetPushConstants(commandList, worldViewProjection.values.data(), 64);
+                    device->SetPushConstants(
+                        commandList, worldViewProjection.values.data(), 64);
                 }
                 if (batch.activeMesh.vertices != lastVertexBuffer
                     || sizeof(MeshVertex) != lastVertexStride) {
@@ -5195,8 +7261,25 @@ void main() {
             std::string graphError;
             if (!graphExecution->EndPass(scenePass, graphError)) return Fail(graphError);
             if (!graphExecution->BeginPass(compositePass, graphError)) return Fail(graphError);
-            if (!device->CopyTextureToSwapChain(commandList, frameColor, swapChain))
-                return Fail(device->LastError());
+            if (hdrSceneGraphEnabled) {
+                const float black[4] = {0.0f,0.0f,0.0f,1.0f};
+                if (!device->BeginRenderPass(commandList,swapChain,depth,black))
+                    return Fail("HDR composite swap-chain pass: " + device->LastError());
+                device->SetViewport(commandList,width,height);
+                device->SetPipeline(commandList,hdrCompositePipeline);
+                const auto identity = math::Identity();
+                device->SetPushConstants(commandList,identity.values.data(),64);
+                device->BindVertexBuffer(
+                    commandList,hdrCompositeVertices,sizeof(MeshVertex));
+                device->BindIndexBuffer(commandList,hdrCompositeIndices);
+                if (!device->BindSampledColorTextureV1(commandList,frameColor))
+                    return Fail("HDR scene texture binding: " + device->LastError());
+                device->DrawIndexed(commandList,3);
+                device->EndRenderPass(commandList);
+            } else {
+                if (!device->CopyTextureToSwapChain(commandList, frameColor, swapChain))
+                    return Fail(device->LastError());
+            }
             if (!graphExecution->EndPass(compositePass, graphError)) return Fail(graphError);
             if (!graphExecution->Complete(graphError)) return Fail(graphError);
         }
@@ -5345,6 +7428,17 @@ void main() {
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) return Fail(device->LastError());
+        if (activeSceneLightingBuffer_) {
+            sceneLightingRingFenceValues_[sceneLightingRingCursor_]=fence;
+            sceneLightingRingCursor_=
+                (sceneLightingRingCursor_+1u)%kSceneLightingRingSlots;
+        }
+        if (atmosphereGpu_.frameEnabled) {
+            atmosphereGpu_.fences[atmosphereGpu_.ringCursor]=fence;
+            atmosphereGpu_.ringCursor=
+                (atmosphereGpu_.ringCursor+1u)%
+                AtmosphereGpuState::kRingSlots;
+        }
         cpuMainCommandNs = cpuProfileNsSince(cpuMainCommandStart);
         const auto cpuPostSubmitStart = cpuProfileNow();
         for (BatchLodAtlas* atlas : activeAtlases) {
@@ -5817,6 +7911,16 @@ void main() {
         frameDiagnostics_.transientTextureAlignmentBytes = transientTextures.AlignmentBytes();
         frameDiagnostics_.transientTextureSlots = transientTextures.SlotCount();
         frameDiagnostics_.frameGraphEnabled = offscreenFrameGraphEnabled;
+        frameDiagnostics_.hdrSceneGraphEnabled = hdrSceneGraphEnabled;
+        frameDiagnostics_.atmosphereEnabled = atmosphereGpu_.frameEnabled;
+        frameDiagnostics_.atmosphereTransmittanceBuilds =
+            atmosphereGpu_.transmittanceBuilds;
+        frameDiagnostics_.atmosphereMultipleScatteringBuilds =
+            atmosphereGpu_.multipleScatteringBuilds;
+        frameDiagnostics_.atmosphereSkyViewBuilds =
+            atmosphereGpu_.skyViewBuilds;
+        frameDiagnostics_.atmosphereCameraAltitudeMeters =
+            atmosphereGpu_.activeCameraAltitudeMeters;
         frameDiagnostics_.gpuTimingAvailable = device->SupportsGpuTimestamps();
         frameDiagnostics_.gpuTimestampCount = static_cast<std::uint32_t>(
             device->CollectGpuTimestamps(frameDiagnostics_.gpuTimestampResults.data(),
@@ -5893,9 +7997,11 @@ void main() {
         rhi::TextureDesc colorDesc;
         colorDesc.width = w;
         colorDesc.height = h;
-        colorDesc.format = rhi::TextureFormat::RGBA8_Unorm;
+        colorDesc.format = hdrSceneGraphEnabled
+            ? rhi::TextureFormat::RGBA16_Float : rhi::TextureFormat::RGBA8_Unorm;
         colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
-                           static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+                           static_cast<std::uint16_t>(hdrSceneGraphEnabled
+                               ? rhi::TextureUsage::Sampled : rhi::TextureUsage::CopySource);
         if (offscreenFrameGraphEnabled) {
             std::string allocatorError;
             if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);

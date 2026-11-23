@@ -1,81 +1,88 @@
 # Black Engine — Private Source and Research Checkpoint
 
+> **Superseded for continuation:** use [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) for the current pushed snapshot. This file is retained as dated historical evidence.
+
 **Date:** 2026-11-21
 **Hardware:** THINKCOCO, Windows 11, RTX 4060 Laptop GPU, Intel Core i9-14900HX
 **Branch:** `main` · **Remote:** `origin` (`kiacoder/black-engine`)
-**Publishing:** GitHub repository verified **PRIVATE** via `gh repo view` during this checkpoint. Permission to push **does not** authorize changing repo visibility, enabling GitHub Pages or selecting a public license.
+**Publishing:** private development snapshot. Commit/push permission is separate from public visibility, Pages, licensing, or asset-distribution permission.
 
-This is a **current engineering status summary**, not a self-referential record of the eventual Git commit SHA. Read actual commit/push state with `git log -1` and `git status -sb`.
+This is the current engineering summary. Read actual Git state with `git log -1` and `git status -sb`; the active Horizon work remains local above checkpoint `5703dda` unless a later Git operation explicitly changes that.
 
 ## 1. Accepted Black-Mesh v1 static-geometry scope
 
-Black-Mesh v1 / 1.x static virtual geometry meets its **defined acceptance scope**: deterministic clustering, QEM/recursive spatial hierarchy and LOD, BSX v2 preprocessed assets and random-access page payloads, asynchronous streaming, bounded CPU/GPU residency, HZB-backed visibility, GPU indirect drawing, source geometry sidecars (normal/tangent/UV0/material IDs), and testable renderer integration. See [CURRENT_STATUS.md](CURRENT_STATUS.md) and [research/BLACK_MESH_FINDINGS.md](../research/BLACK_MESH_FINDINGS.md) for exact boundaries.
+Black-Mesh v1 / 1.x static virtual geometry meets its defined acceptance scope: deterministic clustering, QEM/recursive spatial hierarchy and LOD, BSX v2 preprocessed assets and random-access page payloads, asynchronous streaming, bounded CPU/GPU residency, HZB-backed visibility, GPU indirect drawing, source geometry sidecars (normal/tangent/UV0/material IDs), and testable renderer integration. See [CURRENT_STATUS.md](CURRENT_STATUS.md) and [research/BLACK_MESH_FINDINGS.md](../research/BLACK_MESH_FINDINGS.md) for exact boundaries.
 
-The separate *post-v1 CPU-GPU optimization* track has its own last recorded status of **18%** after BM-CPU-05. That is a dated engineering estimate, **not** the completion percentage of the accepted Black-Mesh v1 scope. It must not be updated without comparable measurement evidence.
+The separate post-v1 CPU-GPU optimization track retains its last recorded **18%** status after BM-CPU-05. That is a dated engineering estimate, not the completion percentage of the accepted Black-Mesh v1 scope.
 
 **Not demonstrated:** Nanite parity/superiority, production-perfect arbitrary animation/foliage/deformation, universal importers, or automatic 60 FPS in every 10-million-triangle scene.
 
-## 2. Black-Horizon v1: Horizon One
+## 2. Black-Horizon v1 — Horizon One
 
 **Product charter:** [BLACK_HORIZON_V1_SCOPE_CHARTER.md](BLACK_HORIZON_V1_SCOPE_CHARTER.md)
 **Engineering roadmap:** [BLACK_HORIZON_V1_ROADMAP.md](BLACK_HORIZON_V1_ROADMAP.md)
 **Research synthesis:** [research 21](../research/21-black-horizon-v1-lighting-foundations.md)
 
-Black-Horizon v1 is an **active development effort**, not complete. Its release goal is authorable outdoor and indoor PBR lighting: sun, atmospheric sky, skylight diffuse/specular IBL, actual shadows, HDR exposure/tone mapping, bounded indirect bounce lighting, and compatible lighting/shadow participation for classic and Black-Mesh virtualized geometry.
+Black-Horizon v1 is active development, not a finished lighting release. As of the 2026-11-22 continuation above this dated checkpoint, the verified path extends from the H0 graphics/HDR resource foundation through **H3.4 / BH-040 sky-view + physical Sun background**. See [H3](BLACK_HORIZON_H3.md) for the current atmosphere state and [H1.0G](BLACK_HORIZON_H1_0G.md) for the Scene Sun foundation; the table below preserves the original checkpoint lineage.
 
-### Verified H0 resource infrastructure (2026-11-21)
+### Verified native D3D12/Vulkan foundation
 
 | Milestone | Verified capability | Evidence |
 | --- | --- | --- |
-| BH-001 | CPU/GPU GGX direction-light/material prototype, normals, normal matrices and opt-in classic mesh preview | [BH-001 research and tests](BLACK_HORIZON_BH001.md) |
-| H0.1A | D3D12 RGBA8 sampled graphics texture (render-to-texture -> shader read -> GPU pixel readback) | [H0.1A](BLACK_HORIZON_H0_1A.md) |
-| H0.1B | Vulkan sampled combined image/sampler descriptor sets, per-draw snapshots and in-flight resource lifetime | [H0.1B](BLACK_HORIZON_H0_1B.md) |
-| H0.1C.1 | D3D12 1,024-slot per-command-ring descriptor pages, 1,040-bind page-rollover stress test and distinct same-frame pixels | [H0.1C.1](BLACK_HORIZON_H0_1C_1.md) |
-| H0.1C.2 | Versioned resource-binding declaration: logical binding 3 maps to HLSL t3/s3 and Vulkan set=0,binding=3; native GPU readback **20,217,33** on both backends | [H0.1C.2](BLACK_HORIZON_H0_1C_2.md) |
+| BH-001 | CPU/GPU GGX directional-light/material prototype, normals and normal matrices | [BH-001](BLACK_HORIZON_BH001.md) |
+| H0.1A–C.3 | sampled Texture2D resources, immutable descriptor snapshots, logical graphics bindings, multi-texture + UBO layouts | [H0.1C.3](BLACK_HORIZON_H0_1C_3.md) |
+| H0.2A–C.3A | RGBA16F HDR targets, Cube faces/mips, CPU Cube upload, equirectangular conversion, Radiance RGBE file ingress | [H0.2C](BLACK_HORIZON_H0_2C.md) |
+| H0.2C.3B.1/.2 | real HDR scene/tone-map graph and joint Texture2D + Cube + UBO graphics layout | [HDR scene](BLACK_HORIZON_H0_2C_3B_1.md) · [mixed resources](BLACK_HORIZON_H0_2C_3B_2.md) |
+| H1.0A | view-dependent textured Cook–Torrance GGX direct-light shader with CPU/GPU oracle cases | [H1.0A](BLACK_HORIZON_H1_0A.md) |
+| **H1.0B.1–B.6** | UV0, hardware sRGB, immutable MaterialAsset, native RGBA8 upload/cache/scene submission, independent Repeat/Clamp U/V samplers, deterministic full Texture2D mip chains | [H1.0B](BLACK_HORIZON_H1_0B.md) |
+| **H1.0C.1–C.3** | strict GLB geometry/material ingress, embedded PNG decode, sRGB base color, packed linear metallic/roughness maps, independent base/MR samplers and four-resource PBR submission | [H1.0C](BLACK_HORIZON_H1_0C.md) |
+| **H1.0D.1–D.3** | authored tangents, linear normalTexture + signed scale, reflection-correct tangent-space PBR shading and vector-aware normal-map mip generation/upload | [H1.0D](BLACK_HORIZON_H1_0D.md) |
+| **H1.0E.1–E.2** | core glTF emissiveFactor + sRGB emissiveTexture, stable 256-byte factor ABI, bounded five-/six-resource emissive submission | [H1.0E](BLACK_HORIZON_H1_0E.md) |
 
-**Precisely what H0.1C.2 supports:** one fragment-stage sampled RGBA8 Texture2D bound through a declared resource-layout version. Future binding kinds are reserved in the data type but **not implemented** yet. Unsupported backends fail closed.
+Current exact hardware evidence on **both D3D12 and Vulkan** includes:
+- varying UV centroid **(129,132,86)**;
+- real scene MaterialAsset output **(105,52,44)**;
+- Repeat/Repeat material output **(96,162,61)**;
+- address probes CC **(255,255,0)**, RC **(0,0,255)**, CR **(0,255,0)**, RR **(255,0,0)**;
+- explicit uploaded Texture2D LOD1 **(17,203,91)**;
+- exact RGBA8_UNORM and RGBA8_SRGB upload/copyback.
 
-**Next active task — H0.1C.3:** simultaneous multi-resource graphics bindings (two sampled 2D textures plus at least one frame/light uniform buffer), complete-binding validation, per-draw immutable descriptor snapshots, and D3D12/Vulkan pixel verification. Then H0.2 HDR targets and sampled cubemaps, sky/IBL infrastructure.
+H1.0B.6 material mip generation filters RGB in linear light, re-encodes sRGB, keeps alpha linear, and area-filters odd dimensions. CPU regressions distinguish correct sRGB downsampling (~188 for black/white) from encoded-space averaging (~128).
 
 ### Not yet a Black-Horizon v1 release
 
-No physically based Sky Atmosphere rendering pass, integrated sun/sky lighting, real IBL, shadow maps, skybox/cubemap asset path, general HDR render pipeline, probe GI, editor lighting authoring, or full Black-Mesh shader parity is complete. The old sphere studio and reflection-card shader are diagnostic placeholders, not a rendering-quality acceptance.
+Still open: anisotropic texture filtering quality; alpha mask/blend and double-sided material/raster completeness; AO/occlusion for the future indirect term; broader glTF image/primitive support; physically filtered diffuse/specular IBL; procedural sky/atmosphere and coherent sun; real shadows; production exposure/color management; bounded GI; editor authoring; and full classic/Black-Mesh shading parity.
+
+The temporary zero-weight black Cube in the current direct material path is a typed-layout placeholder, **not IBL**.
 
 ## 3. Build/test evidence
 
 - Machine: THINKCOCO (Windows, NVIDIA RTX 4060 Laptop GPU)
 - Configuration: CMake multi-config Debug and Release
-- **Full Debug build** succeeded; CTest: **57 passed / 57 enabled / 58 registered / 1 disabled (Vulkan iGPU) / 0 failed**.
-- **Full Release build** succeeded; same **57/57 enabled passing**, one disabled test, no enabled failures.
-- Focused native RHI GPU tests showed matching `H0.1C.2 binding=3 GPU pixel: 20,217,33` on D3D12 and Vulkan.
-- Exact logs: `build/h0-1c2-full-Debug-build.log`, `build/h0-1c2-full-Debug-ctest.log`, `build/h0-1c2-full-Release-build.log`, `build/h0-1c2-full-Release-ctest.log`. These are local `build/` products and intentionally **not committed**.
-- Disabled Vulkan iGPU test is **not counted as passing**.
-- Historical Black-Mesh 51-test and early BH 55-test snapshots in milestone journals remain valid for their historical date only; current cross-subsystem total is 57 enabled.
-- These tests do not demonstrate visual parity, photorealism, throughput parity with Nanite, or stable operation on every driver and GPU.
+- Fresh full **Debug and Release builds succeeded** through H1.0E.2. Full-tree Debug earlier exposed repeatable MSVC C1041 compiler-PDB write collisions across independent targets; global MSVC `/FS` synchronizes PDB writes. D3D12 RHI CTest dGPU/iGPU entries now launch through `${CMAKE_COMMAND} -E env`, which preserves real child exit codes while avoiding the observed CTest-only late Windows teardown exception.
+- Current registry: **67 tests**, **66 enabled**, one deliberately disabled `rhi_vulkan_igpu`; disabled is not counted as pass.
+- Monolithic CTest now passes **66/66 enabled** tests in both Debug and Release.
+- Vulkan HDR and material acceptance are separate processes (`renderer_hdr_scene_vulkan` and `renderer_hdr_material_vulkan`), removing the prior second-device teardown/reinitialization harness failure.
+- H1.0E exact evidence is recorded in [BLACK_HORIZON_H1_0E.md](BLACK_HORIZON_H1_0E.md): factor-only emissive `(73,127,170)`, textured emissive `(127,0,173)` and normal+emissive `(133,0,175)` on both D3D12/Vulkan. H1.0D normal evidence remains identity `(22,0,23)`, reflected-X `(0,0,0)` and generated normal LOD1 `(180,180,231)`. Build products remain local artifacts.
+- This acceptance does not prove photorealism, every GPU/driver, Nanite parity, or complete Horizon One v1.
 
-## 4. Research updates and provenance
+## 4. Active next engineering gate
 
-- New [21 — Horizon One lighting research](../research/21-black-horizon-v1-lighting-foundations.md) ties published atmosphere, GGX/IBL, cascaded shadows, D3D12/Vulkan descriptors and probe GI to the actual milestones.
-- The research index and all curated original Markdown research studies now include a **dated current-status pointer**; their prior measurements, hypotheses, author and source chronology are preserved.
-- Existing PDF/JSON research archives, source-extracted materials, and untrusted reference pages are preserved as archival evidence; they were **not regenerated, redated or represented as newly verified**.
-- Developer docs, status/handoff/roadmap, RHI/Frame Graph limitations and publishing guidance are linked or reconciled to this checkpoint.
+**Alpha mask/blend and double-sided material/raster policy**:
+1. preserve base-color alpha through immutable material ownership and shader sampling;
+2. import core glTF `alphaMode` OPAQUE/MASK/BLEND and finite `alphaCutoff`;
+3. implement MASK discard/coverage deterministically and BLEND with explicit native blend state;
+4. implement double-sided culling plus correct back-face normal/tangent orientation;
+5. prove native D3D12/Vulkan coverage, blending and back-face behavior without changing opaque C/D/E pixels.
 
-## 5. Next engineering and release risk register
+After that: AO + filtered IBL, sky/sun, shadows, and Black-Mesh material parity.
 
-- **H0.1C.3:** multi-sampled textures + descriptor-backed per-light/frame data; error on missing resources, lifetime and race validation.
-- **H0.2:** HDR image capabilities, cube/array/mipmap and depth-comparison sampling, basic tonemapping pipeline and frame-graph lifetime tests.
-- **BH atmosphere/lighting:** sun-derived sky LUTs, skylight irradiance and GGX prefiltered IBL, real shadows, view-correct PBR, and bounded probe GI.
-- **Black-Mesh integration:** preserve virtual-page residency and LOD ownership; shader/material, caster visibility and in-flight streaming parity are future v1 release gates.
-- **Backend honesty:** native D3D12 and Vulkan lead; reduced/legacy backends must explicitly reject unsupported resources.
-- **Performance:** quality tiers and benchmarks must measure active frames (not idle on-demand FPS), GPU pass costs and comparative baselines.
-- **Security and publishing:** private source backup/commit is separate from approval to publish publicly. Do not add licensing/asset distribution claims without verification.
-
-## 6. Source-of-truth hierarchy
+## 5. Source-of-truth hierarchy
 
 1. Source code, actual GPU readbacks and test logs.
-2. [RHI contract](RHI_CONTRACT.md), [Frame Graph contract](FRAME_GRAPH_CONTRACT.md) and actual capabilities.
-3. [CURRENT_STATUS.md](CURRENT_STATUS.md) and this dated checkpoint.
+2. [RHI contract](RHI_CONTRACT.md), [Frame Graph contract](FRAME_GRAPH_CONTRACT.md), and actual capabilities.
+3. [CURRENT_STATUS.md](CURRENT_STATUS.md), [H1.0E](BLACK_HORIZON_H1_0E.md), and this checkpoint.
 4. [Horizon scope charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md), [BACKEND_OPEN_TASKS.md](BACKEND_OPEN_TASKS.md), [NEXT.md](NEXT.md).
 5. Dated research and milestone records, whose historical observations do not automatically equal the latest state.
 
-**Git practice:** stage all intended source/asset/docs files, scan for secrets and oversized/nonredistributable accidental files, run `git diff --cached --check`, confirm a private remote, then commit and push. Keep build logs, credentials and machine-specific markers ignored. The actual final commit SHA and push result are observed from Git, not predicted by this document.
+**Git practice:** do not reset, clean, commit, push, change visibility, enable Pages, select a public license, or publish assets unless explicitly authorized. Keep build logs, credentials and machine-specific markers out of source commits.

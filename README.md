@@ -1,6 +1,8 @@
 # Black Engine
 
-**2026-11-21 live checkpoint:** Black-Mesh v1 static virtual geometry is accepted for its defined scope (not Nanite parity). Black-Horizon v1/Horizon One is an active lighting project; graphics resource infrastructure H0.1A, H0.1B, H0.1C.1 and H0.1C.2 are GPU-verified on D3D12/Vulkan. Current enabled regression baseline: **57/57 Debug and 57/57 Release passed**, one registered Vulkan iGPU test disabled. Atmosphere, HDR, IBL, shadows and multi-resource lighting descriptors are **not yet implemented**. For scope, progress and sources see [current status](docs/CURRENT_STATUS.md), [Horizon One charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md) and [2026 checkpoint](docs/REPOSITORY_CHECKPOINT_2026-11-21.md).
+**2026-11-23 wrap-up checkpoint:** see [docs/REPOSITORY_CHECKPOINT_2026-11-23.md](docs/REPOSITORY_CHECKPOINT_2026-11-23.md). It is the authoritative resume point for the pushed H3.4 snapshot and records the final split-harness verification used at wrap-up.
+
+**2026-11-22 live checkpoint:** Black-Mesh v1 static virtual geometry is accepted for its defined scope (not Nanite parity). Black-Horizon v1/Horizon One has reached **H3.4 / BH-040 sky-view + physical Sun background** on native D3D12/Vulkan. H1.0G/H2 provides the authorable Scene Sun; H3.1 adds validated Earth-like atmosphere physics; H3.2 adds a **256x64 RGBA16F** transmittance LUT with **0.000477672 max CPU/GPU error**; H3.3 adds a **32x32 RGBA16F** approximate multiple-scattering LUT that consumes the real transmittance texture and matches the independent CPU `Psi_ms` oracle with **4.25056e-05 max absolute error** on both APIs. Complete Debug and Release acceptance remains **67/67 enabled passed** in each configuration (68 registered; Vulkan iGPU deliberately disabled). Renderer/FrameGraph atmosphere integration, direct-Sun atmospheric tinting, aerial perspective, filtered IBL, shadows, AO/indirect lighting and broader glTF coverage are **not yet complete**. See [current status](docs/CURRENT_STATUS.md), [Horizon One charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md), [H3 evidence](docs/BLACK_HORIZON_H3.md), and [H1.0G evidence](docs/BLACK_HORIZON_H1_0G.md).
 
 Black Engine is an independent C++23 real-time rendering and engine project focused on first-party systems, explicit backend contracts, and measurable performance. Its current crown subsystem is **Black-Mesh**, a GPU-driven virtualized-geometry system for dense static meshes.
 
@@ -8,7 +10,7 @@ Black Engine is an independent C++23 real-time rendering and engine project focu
 
 ## Current lighting work — Black-Horizon v1
 
-**Horizon One** is the planned coherent outdoor/indoor lighting stack. Verified infrastructure through **H0.1C.2** includes GPU-tested D3D12/Vulkan RGBA8 sampled textures, fence-safe descriptor snapshots, D3D12 paged descriptor allocation, and versioned logical texture bindings (including GPU-tested slot 3). Its sun, atmosphere, skylight, reflections, HDR, shadows and bounded GI are **not yet implemented as a complete production renderer**. Next engineering gate: **H0.1C.3 multi-resource texture/light-buffer binding**. See [scope charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md), [roadmap](docs/BLACK_HORIZON_V1_ROADMAP.md), [research](research/21-black-horizon-v1-lighting-foundations.md) and [private checkpoint](docs/REPOSITORY_CHECKPOINT_2026-11-21.md).
+**Horizon One** is the planned coherent outdoor/indoor lighting stack. H1.0G/H2 completed the Scene Sun foundation; **H3.1-H3.4 now establish atmosphere physics, transmittance, approximate multiple scattering, sky-view radiance and a physical HDR sky/Sun background**. The atmosphere uses validated SI-unit Rayleigh/Mie/ozone inputs and independent CPU references; every native LUT/background stage is cross-API oracle checked rather than an aesthetic gradient. The next engineering gate is **Renderer/FrameGraph atmosphere integration**, followed by atmospheric direct-Sun coupling and aerial perspective. H4/BH-050 then turns sky/HDRI radiance into filtered diffuse/specular IBL. AO remains tied to future indirect/ambient lighting. See [H3 progress](docs/BLACK_HORIZON_H3.md), [H1.0G](docs/BLACK_HORIZON_H1_0G.md), the [scope charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md), [roadmap](docs/BLACK_HORIZON_V1_ROADMAP.md), and [research](research/21-black-horizon-v1-lighting-foundations.md).
 
 ## Black-Mesh 1.0 status
 
@@ -54,7 +56,7 @@ D3D12 HZB keeps a pyramid-sized readback-heap compatibility residency reserve on
 
 ## Verification
 
-Latest accepted exact-state verification registers **51 tests: 50 enabled passing in Debug and 50 enabled passing in Release, with 1 disabled Intel Vulkan-iGPU test**. Disabled is not pass.
+Latest whole-repository verification registers **68 tests: 67 enabled and covered passing in Debug and Release, with 1 deliberately disabled Intel Vulkan-iGPU test**. The 2026-11-23 wrap-up used split CTest coverage for the D3D12 entries because the monolithic Windows CTest driver can hang at the documented D3D12 wrapper boundary; see `docs/REPOSITORY_CHECKPOINT_2026-11-23.md`. Disabled is not pass.
 
 Final logs:
 - build/bm91-clean-final-debug-build.log
