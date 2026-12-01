@@ -1,16 +1,33 @@
 # Black Engine
 
-**2026-11-23 wrap-up checkpoint:** see [docs/REPOSITORY_CHECKPOINT_2026-11-23.md](docs/REPOSITORY_CHECKPOINT_2026-11-23.md). It is the authoritative resume point for the pushed H3.4 snapshot and records the final split-harness verification used at wrap-up.
+## Research and roadmap checkpoint - 2026-12-01
 
-**2026-11-22 live checkpoint:** Black-Mesh v1 static virtual geometry is accepted for its defined scope (not Nanite parity). Black-Horizon v1/Horizon One has reached **H3.4 / BH-040 sky-view + physical Sun background** on native D3D12/Vulkan. H1.0G/H2 provides the authorable Scene Sun; H3.1 adds validated Earth-like atmosphere physics; H3.2 adds a **256x64 RGBA16F** transmittance LUT with **0.000477672 max CPU/GPU error**; H3.3 adds a **32x32 RGBA16F** approximate multiple-scattering LUT that consumes the real transmittance texture and matches the independent CPU `Psi_ms` oracle with **4.25056e-05 max absolute error** on both APIs. Complete Debug and Release acceptance remains **67/67 enabled passed** in each configuration (68 registered; Vulkan iGPU deliberately disabled). Renderer/FrameGraph atmosphere integration, direct-Sun atmospheric tinting, aerial perspective, filtered IBL, shadows, AO/indirect lighting and broader glTF coverage are **not yet complete**. See [current status](docs/CURRENT_STATUS.md), [Horizon One charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md), [H3 evidence](docs/BLACK_HORIZON_H3.md), and [H1.0G evidence](docs/BLACK_HORIZON_H1_0G.md).
+[Master roadmap](docs/BLACK_ENGINE_MASTER_ROADMAP.md) contains 746 tasks across 38 areas, including Black Cinema, animation, procedural modeling, AI integration and 2D. [Research coverage](research/RESEARCH_COVERAGE_2026-12-01.md) maps 91 selected research/documentation/measurement candidates; eight standalone CPU experiments pass. This is a research/documentation checkpoint, not a release or publication of the latest local renderer. Later local Horizon v31 / Station 04 v63 evidence is described in [scene repair record](docs/BLACK_HORIZON_QUALITY_V31_SCENE_REPAIR.md). The working implementation and large assets remain local; historical implementation descriptions below are dated. No native 1080p 120 FPS, Unreal parity or production-ready claim.
 
-Black Engine is an independent C++23 real-time rendering and engine project focused on first-party systems, explicit backend contracts, and measurable performance. Its current crown subsystem is **Black-Mesh**, a GPU-driven virtualized-geometry system for dense static meshes.
+---
 
-> **Private development snapshot.** This repository is not public or production-released. No open-source license has been selected. Public performance and competitor claims remain evidence-gated.
+## Current reconciliation — 2026-11-29
 
-## Current lighting work — Black-Horizon v1
+Black Engine is an independent C++23 engine under active development. Latest local demo: **Project Horizon v0.23** (native Vulkan/D3D12, 991,036 scene triangles). Core features include scoped Black Mesh static virtual geometry, physical atmosphere, experimental depth-aware fog/volumetric clouds, clustered lights and persistent virtualized shadows. Native PBR cluster adapter is bounded full-source; no Nanite/Lumen parity, GI completion, production release or 120 FPS claim. Latest local envelope culling cuts close shadow submissions 26.3% and draws 5.5% with exact tested LDR output, pending timings. [Live status](docs/CURRENT_STATUS.md) · [Demo evidence](docs/PROJECT_HORIZON_FINDINGS.md) · [Next work](docs/NEXT.md) · [Research](research/README.md). Committed HEAD d85b696 predates current uncommitted work.
 
-**Horizon One** is the planned coherent outdoor/indoor lighting stack. H1.0G/H2 completed the Scene Sun foundation; **H3.1-H3.4 now establish atmosphere physics, transmittance, approximate multiple scattering, sky-view radiance and a physical HDR sky/Sun background**. The atmosphere uses validated SI-unit Rayleigh/Mie/ozone inputs and independent CPU references; every native LUT/background stage is cross-API oracle checked rather than an aesthetic gradient. The next engineering gate is **Renderer/FrameGraph atmosphere integration**, followed by atmospheric direct-Sun coupling and aerial perspective. H4/BH-050 then turns sky/HDRI radiance into filtered diffuse/specular IBL. AO remains tied to future indirect/ambient lighting. See [H3 progress](docs/BLACK_HORIZON_H3.md), [H1.0G](docs/BLACK_HORIZON_H1_0G.md), the [scope charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md), [roadmap](docs/BLACK_HORIZON_V1_ROADMAP.md), and [research](research/21-black-horizon-v1-lighting-foundations.md).
+---
+
+## Historical material (retained; not current status)
+
+**Live project snapshot reconciled 2026-11-23 — private and uncommitted.**
+The last committed checkpoint is [d85b696 / H3.4](docs/REPOSITORY_CHECKPOINT_2026-11-23.md). The worktree has advanced beyond that frozen snapshot.
+
+Black Engine is an original C++23 renderer/engine. Its Black-Mesh **v1/1.x static virtual-geometry milestone** is accepted for its scoped requirements, not equivalent to Nanite or the whole engine.
+
+## Black-Horizon current state
+
+- **Technically implemented:** H3.4 physical Sun/sky atmosphere and real HDR renderer; H3.5A atmosphere-attenuated direct surface Sun; H3.5B.1 opt-in classic GGX aerial preview; **H3.6A.1 experimental sky-background exponential fog + procedural six-step clouds** on D3D12/Vulkan.
+- **Important visual rejection:** the current weather prototype's cloud/fog appearance has **NOT been approved**. Its physical appearance, all-material depth fog, real cloud self-shadowing and weather simulation remain unfinished. The rejected terrain shortcut is removed.
+- **Required architecture:** layered modular fog and cloud providers, separate density/lighting models, versioned Scene weather configurations, correct HDR depth/atmosphere composition, capability/fallback contracts. [Approved ADR](docs/BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) is **design only**, not implemented support for all types.
+- **QA:** 22 bounded Black-Lab modules (12 core + 10 research). **81 tests registered (80 enabled, 1 deliberately disabled)**; latest Release main 78/78 and NVIDIA D3D12 passed, Intel D3D12 *failed once at teardown then passed on rerun*. Latest Debug focused weather/Horizon checks **5/5 passed**, NOT a fresh full Debug sweep. See [CURRENT_STATUS](docs/CURRENT_STATUS.md).
+- **Next:** research and design the modular weather interfaces and production acceptance tests, not further cosmetic noise tuning. [NEXT](docs/NEXT.md) / [Horizon scope charter](docs/BLACK_HORIZON_V1_SCOPE_CHARTER.md).
+
+---
 
 ## Black-Mesh 1.0 status
 
@@ -56,7 +73,7 @@ D3D12 HZB keeps a pyramid-sized readback-heap compatibility residency reserve on
 
 ## Verification
 
-Latest whole-repository verification registers **68 tests: 67 enabled and covered passing in Debug and Release, with 1 deliberately disabled Intel Vulkan-iGPU test**. The 2026-11-23 wrap-up used split CTest coverage for the D3D12 entries because the monolithic Windows CTest driver can hang at the documented D3D12 wrapper boundary; see `docs/REPOSITORY_CHECKPOINT_2026-11-23.md`. Disabled is not pass.
+At the **historical committed H3.4 checkpoint**, the registry had **68 tests (67 enabled passed Debug and Release; one disabled Vulkan-iGPU)**. For the **current** 81-entry worktree and qualified iGPU shutdown result, use [CURRENT_STATUS](docs/CURRENT_STATUS.md). The 2026-11-23 wrap-up used split CTest coverage for the D3D12 entries because the monolithic Windows CTest driver can hang at the documented D3D12 wrapper boundary; see `docs/REPOSITORY_CHECKPOINT_2026-11-23.md`. Disabled is not pass.
 
 Final logs:
 - build/bm91-clean-final-debug-build.log
@@ -70,12 +87,8 @@ Final logs:
 
 **No claim of Nanite parity or superiority is currently made.** A fair comparison requires equivalent imported assets, camera paths, output quality, hardware, memory accounting and reproducible side-by-side measurements.
 
-## Documentation
+## Current documentation
 
-- docs/CURRENT_STATUS.md — current accepted state
-- docs/KNOWN_FAILURES.md — caveats and intentionally unverified areas
-- docs/NEXT.md — post-1.0 work
-- docs/MASTER_PLAN.md — broader plan
-- research/BLACK_MESH_FINDINGS.md — research notes
+[Documentation map](docs/README.md) · [Current status](docs/CURRENT_STATUS.md) · [Next work](docs/NEXT.md) · [AI handoff](docs/AI_HANDOFF.md) · [Modular weather architecture](docs/BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) · [Known failures](docs/KNOWN_FAILURES.md) · [H3.6 research record](docs/BLACK_HORIZON_H3_6_WEATHER.md).
 
-Black Engine and Black-Mesh remain under active private development. Public visibility, publishing and release decisions require separate explicit approval.
+The repository and Pages site remain private. No license, production-release decision, commit or push follows from this documentation update.

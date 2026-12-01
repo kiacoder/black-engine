@@ -1,0 +1,12 @@
+# Black Horizon v31: Station 04 scene repair
+
+Inspected all 14 original tour views and all four galleries of the 16-image repaired tour. Original scene v62 preserved; v63_operations_repaired generated separately.
+
+- Two original south camera poses were behind the z=-5.42..-5.58 partition. New poses show the workbench and workstation. Sleeping-area pose corrected to show actual beds; original storage shot retained and relabeled. 12 interior camera origins checked against the local GI triangle set: all at least 0.49 m from nearest triangle. This is not a continuous navigation or full collision-system test.
+- Plant leaves originally reached x=9.48, penetrating the x=9.41 wall. Shifted and scaled the plant; minimum wall clearance 0.166975 m. Cabinet books and radio previously began at 1.684m, below 1.734m countertop; corrected and stacked books without 3mm gaps. Radio antenna moved with housing. Cart display atlas cropped to match 5.27:1 physical aspect rather than 2:1, and surface offset reduced.
+- New scene retains 2,635,790 source triangles and 146,860 local GI triangles, zero degenerate triangles. Fresh GI/reflective field and conservative cache generated. 40,000 sampled triangle-ray tests, 11,165 blocking leaves, no missing blocking leaves. Native Release build and all 16 1080p captures passed.
+- GI diagnostic: no GI, no GI/no point shadows, no baked AO, exact full BVH GI and cached GI rendered. Sharp floor streak disappears without GI, remains with exact BVH GI, and cached and exact GI match pixel-for-pixel for all three tested angles. Therefore cache is not implicated in these views. GI visibility reconstruction still exhibits hard probe-visibility transitions.
+- Five-ray grazing-receiver footprint candidate compiled and rendered. Bright floor streak softened but remains visible. GPU pair (48 measured frames/run, 720p) 25.420 ms baseline versus 44.521 ms candidate. Not promoted due to cost and incomplete fix. Saved generator and binary in checkpoint, restored prior source; previous renderer retained. This is not a physical reference or exhaustive leak test.
+- Exterior terrain texture repetition, flat architecture and simplistic material response remain visual quality work. Existing ceiling/wall GI discontinuities remain unresolved. No commit/push.
+
+Captures: cinematics/v63_station_repaired_tour (16 original PNGs, four galleries, camera_clearance.json); cinematics/v63_bug_audit; cinematics/v63_gi_footprint_experiment. Checkpoint: analysis/gi_quality_v31_operations_checkpoint.

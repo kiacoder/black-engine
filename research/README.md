@@ -1,5 +1,22 @@
 # Black Engine research library
 
+## Creative and rendering research update - 2026-12-01
+
+[Coverage registry](RESEARCH_COVERAGE_2026-12-01.md) tracks 91 reviewed research, documentation and benchmark candidates without marking production tasks complete. New original research notes: [3D/GPU frontiers](23-rendering-frontiers-2026-12-01.md), [Black Cinema and 2D](24-black-cinema-animation-2d-2026-12-01.md), [procedural modeling and AI](25-procedural-modeling-ai-2026-12-01.md), [platforms and production](26-platform-production-research-2026-12-01.md), [acceptance fixtures](27-acceptance-and-documentation-design-2026-12-01.md). [Standalone CPU experiments](experiments/creative_reference_spikes.py) and [results](experiments/creative_reference_results_2026-12-01.json) document eight passing reference checks. Sources are linked, not redistributed. The research is an initial feasibility review and does not replace future independent experiments.
+
+---
+
+## Current reconciliation — 2026-11-29
+
+Latest repository-derived research synthesis: [Project Horizon evidence and research directions](22-project-horizon-empirical-findings.md). [Current engine status](../docs/CURRENT_STATUS.md) and [active queue](../docs/NEXT.md) supersede older status text. Existing paper summaries retain their source dates; no external literature revalidation performed in this pass.
+
+---
+
+## Historical material (retained; not current status)
+
+**2026-11-23 modular weather research direction:** Multiple interchangeable fog/cloud model families are an approved Black-Horizon architectural requirement. See [ADR](../docs/BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md), [live implementation](../docs/CURRENT_STATUS.md) and [active research priority](../docs/NEXT.md). Current H3.6A.1 clouds/fog were **visually rejected** and remain an experimental reference, not an approved visual baseline. Existing research documents below retain their dated findings.
+
+
 **Research map refreshed 2026-11-21:** New [Black-Horizon atmosphere/IBL/shadows/GI synthesis](21-black-horizon-v1-lighting-foundations.md) connects primary references to the implemented H0.1C.2 D3D12/Vulkan resource-binding work and Horizon One charter. Earlier papers/briefs remain dated evidence, not live implementation claims.
 
 **Last curated:** 2026-11-21

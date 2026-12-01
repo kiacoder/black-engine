@@ -1,0 +1,65 @@
+{
+  "passed": 8,
+  "results": {
+    "alpha_order": {
+      "blue_over_red": [
+        0.25,
+        0.0,
+        0.5,
+        0.75
+      ],
+      "maximum_rgb_difference": 0.25,
+      "red_over_blue": [
+        0.5,
+        0.0,
+        0.25,
+        0.75
+      ]
+    },
+    "hzb": {
+      "dimensions": 1089,
+      "max_reduction_mismatches": 0
+    },
+    "procedural_box": {
+      "closed_edges": 18,
+      "signed_volume": 8.0,
+      "triangles": 12,
+      "vertices": 8
+    },
+    "quantized_bounds": {
+      "containment_failures": 0,
+      "max_expansion": 0.028613743469577457,
+      "precision": "FP64",
+      "scalar_boxes": 30000
+    },
+    "reservoir": {
+      "counts": [
+        0,
+        9877,
+        29961,
+        60162
+      ],
+      "max_probability_error": 0.0016200000000000658,
+      "trials": 100000
+    },
+    "rollback": {
+      "late_input_cases": 300,
+      "mismatches": 0,
+      "ticks": 1000
+    },
+    "sdf": {
+      "hits": 500,
+      "mismatches": 0,
+      "non_grazing_external_rays": 3806,
+      "seeded_rays": 4000,
+      "total_steps": 19668
+    },
+    "timeline": {
+      "duration_seconds": 1001,
+      "end_audio_sample": 48048000,
+      "frame_boundaries": 30001,
+      "maximum_allowed_sample_error": 0.5
+    }
+  },
+  "seed": 20261201
+}
