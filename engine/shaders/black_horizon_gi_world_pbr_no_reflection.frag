@@ -1,0 +1,428 @@
+#version 450
+layout(location=0) in vec3 fragColor;
+layout(location=1) in vec3 fragNormal;
+layout(location=2) in vec2 fragUv;
+layout(location=3) in vec3 fragTangent;
+layout(location=4) in float fragTangentSign;
+layout(location=0) out vec4 outColor;
+layout(set=0,binding=3) uniform sampler2D albedoTexture;
+layout(set=0,binding=4) uniform sampler2D metallicRoughnessTexture;
+layout(set=0,binding=5,std140) uniform TexturedPbrParams {
+    vec4 baseFactorMetallic;
+    vec4 roughnessEnvScale;
+    vec4 directionIntensity;
+    vec4 lightRgb;
+    vec4 viewDirection;
+    vec4 emissiveFactor;
+    vec4 alphaPolicy;
+} params;
+layout(set=0,binding=9,std140) uniform SceneLightingV1 {
+    vec4 directionToLight;
+    vec4 colorAndLux;
+    vec4 ambientRadiance;
+    vec4 parameters;
+} sceneLighting;
+layout(set=0,binding=6) uniform sampler2D normalTexture;
+layout(set=0,binding=7) uniform samplerCube environment;
+layout(set=0,binding=8) uniform sampler2D emissiveTexture;
+layout(std430,set=0,binding=10) readonly buffer Lights {uint lights[];};
+layout(std430,set=0,binding=11) readonly buffer Grid {uint grid[];};
+#define F(x) uintBitsToFloat(x)
+layout(set=0,binding=14) uniform sampler2D pointShadowDepth;
+layout(std430,set=0,binding=15) readonly buffer PointShadowLive {uint pointTable[];};
+float PointShadowVisibilityV1(vec3 q,vec3 planeNormal,uint pointOffset){
+    vec4 pointLightRadius=vec4(F(pointTable[pointOffset+0u]),F(pointTable[pointOffset+1u]),F(pointTable[pointOffset+2u]),F(pointTable[pointOffset+3u]));
+    vec4 pointProjection=vec4(F(pointTable[pointOffset+4u]),F(pointTable[pointOffset+5u]),F(pointTable[pointOffset+6u]),F(pointTable[pointOffset+7u]));
+    uvec4 pointLayout=uvec4(pointTable[pointOffset+8u],pointTable[pointOffset+9u],pointTable[pointOffset+10u],pointTable[pointOffset+11u]);
+    uvec4 pointSlots0=uvec4(pointTable[pointOffset+12u],pointTable[pointOffset+13u],pointTable[pointOffset+14u],pointTable[pointOffset+15u]);
+    uvec4 pointSlots1=uvec4(pointTable[pointOffset+16u],pointTable[pointOffset+17u],pointTable[pointOffset+18u],pointTable[pointOffset+19u]);
+
+    vec3 a=abs(q);
+    uint axis=a.x>=a.y&&a.x>=a.z?0u:(a.y>=a.z?1u:2u);
+    float z=a[axis];
+    if(z<pointProjection.x||dot(q,q)>pointLightRadius.w*pointLightRadius.w)return 1.0;
+    uint f=axis*2u+(q[axis]<0?1u:0u);
+    uint slot=f<4u?pointSlots0[f]:pointSlots1[f-4u];
+    if(slot>=pointLayout.z)return 1.0;
+    vec2 p;
+    if(f==0u)p=vec2(-q.z,q.y);else if(f==1u)p=vec2(q.z,q.y);
+    else if(f==2u)p=vec2(q.x,-q.z);else if(f==3u)p=vec2(q.x,q.z);
+    else if(f==4u)p=q.xy;else p=vec2(-q.x,q.y);
+    vec2 uv=0.5+vec2(p.x,-p.y)/(2.0*z*pointProjection.y);
+    int tile=int(pointLayout.x);
+    ivec2 local=clamp(ivec2(floor(uv*tile)),ivec2(0),ivec2(tile-1));
+    ivec2 base=ivec2(slot%pointLayout.y,slot/pointLayout.y)*tile;
+    float depth=pointLightRadius.w/(pointLightRadius.w-pointProjection.x)*(1.0-pointProjection.x/z);
+    if(pointProjection.w<0.5)return depth-pointProjection.z<=texelFetch(pointShadowDepth,base+local,0).r?1.0:0.0;
+    // Four independent point comparisons, bilinearly weighted. Clamp in
+    // tile-local coordinates; never sample an adjacent atlas allocation.
+    vec2 center=uv*tile-0.5;
+    ivec2 origin=ivec2(floor(center));
+    vec2 t=fract(center);
+    vec2 gradient=vec2(0.0,0.0);
+    if(pointProjection.w>1.5){
+        float planeDistance=dot(planeNormal,q);
+        if(abs(planeDistance)>1.e-4*max(length(q),1.e-4)){
+            vec2 planeXY;
+            if(f==0u)planeXY=vec2(-planeNormal.z,planeNormal.y);else if(f==1u)planeXY=vec2(planeNormal.z,planeNormal.y);
+            else if(f==2u)planeXY=vec2(planeNormal.x,-planeNormal.z);else if(f==3u)planeXY=vec2(planeNormal.x,planeNormal.z);
+            else if(f==4u)planeXY=planeNormal.xy;else planeXY=vec2(-planeNormal.x,planeNormal.y);
+            gradient=-pointLightRadius.w/(pointLightRadius.w-pointProjection.x)*pointProjection.x*2.0*pointProjection.y*vec2(planeXY.x,-planeXY.y)/(planeDistance*float(tile));
+        }
+    }
+    float visibility=0.0;
+    for(int y=0;y<2;++y)for(int x=0;x<2;++x){
+        ivec2 tap=clamp(origin+ivec2(x,y),ivec2(0,0),ivec2(tile-1,tile-1));
+        float w=(x==0?1.0-t.x:t.x)*(y==0?1.0-t.y:t.y);
+        visibility+=w*(depth+clamp(dot(gradient,vec2(tap)-center),-0.002,0.002)-pointProjection.z<=texelFetch(pointShadowDepth,base+tap,0).r?1.0:0.0);
+    }
+    return visibility;
+}
+vec3 lightValue(uint index,vec3 p,vec3 n,vec3 v,float rough,float metal,vec3 base,vec3 gn){
+    uint i=index*16;
+    vec3 delta=vec3(F(lights[i]),F(lights[i+1]),F(lights[i+2]))-p;
+    float radius=F(lights[i+3]);
+    vec3 color=vec3(F(lights[i+4]),F(lights[i+5]),F(lights[i+6]));
+    float intensity=F(lights[i+7]);
+    float d2=dot(delta,delta),r2=radius*radius;
+    if(d2<=0.0||d2>=r2||intensity<=0.0||all(equal(color,vec3(0.0,0.0,0.0))))return vec3(0.0,0.0,0.0);
+    vec3 l=delta*inversesqrt(d2);
+    float q=d2/r2,window=1.0-q*q;
+    float attenuation=window*window/max(d2,0.0001);
+    if(lights[i+12]!=0u){
+        vec3 axis=vec3(F(lights[i+8]),F(lights[i+9]),F(lights[i+10]));
+        float outer=F(lights[i+11]),inner=F(lights[i+13]);
+        float t=clamp((dot(-l,axis)-outer)/(inner-outer),0.0,1.0);
+        attenuation*=t*t*(3.0-2.0*t);
+    }
+    float lux=attenuation*intensity;
+    float nl=max(dot(n,l),0.0),nv=max(dot(n,v),0.0);
+    if(nl<=0.0||nv<=0.0||lux<=0.0)return vec3(0.0,0.0,0.0);
+    vec3 h=l+v;
+    float h2=dot(h,h);
+    if(h2<=1.e-7)return vec3(0.0,0.0,0.0);
+    h*=inversesqrt(h2);
+    float nh=max(dot(n,h),0.0),vh=max(dot(v,h),0.0);
+    float a=rough*rough,a2=a*a;
+    float denom=nh*nh*(a2-1.0)+1.0;
+    float D=a2/(3.14159265358979323846*denom*denom);
+    float k=(rough+1.0)*(rough+1.0)/8.0;
+    float G=(nl/(nl*(1.0-k)+k))*(nv/(nv*(1.0-k)+k));
+    vec3 f0=0.04*(1.0-metal)+base*metal;
+    vec3 fresnel=f0+(1.0-f0)*pow(max(1.0-vh,0.0),5.0);
+    vec3 specular=D*G*fresnel/(4.0*nl*nv+1.e-7);
+    vec3 diffuse=(1.0-fresnel)*(1.0-metal)*base/3.14159265358979323846;
+    uint pointOffset=0xffffffffu;
+    if(index<64u)pointOffset=pointTable[80u+index];
+    if(pointOffset<80u){
+        uint camera=grid[0];
+        vec3 relative=-delta.x*vec3(F(grid[camera+4]),F(grid[camera+5]),F(grid[camera+6]))
+            -delta.y*vec3(F(grid[camera+7]),F(grid[camera+8]),F(grid[camera+9]))
+            -delta.z*vec3(F(grid[camera+10]),F(grid[camera+11]),F(grid[camera+12]));
+        vec3 planeNormal=gn.x*vec3(F(grid[camera+4]),F(grid[camera+5]),F(grid[camera+6]))
+            +gn.y*vec3(F(grid[camera+7]),F(grid[camera+8]),F(grid[camera+9]))
+            +gn.z*vec3(F(grid[camera+10]),F(grid[camera+11]),F(grid[camera+12]));
+        lux*=PointShadowVisibilityV1(relative,planeNormal,pointOffset);
+    }
+    return (diffuse+specular)*color*lux*nl;
+}
+uint locateAxis(float p,uint start,uint count){
+    if(p<F(grid[start])||p>F(grid[start+count]))return 0xffffffffu;
+    uint lo=0u,hi=count;
+    while(hi-lo>1u){
+        uint m=(lo+hi)/2u;
+        if(p<F(grid[start+m]))hi=m;else lo=m;
+    }
+    return lo;
+}
+vec3 localRadiance(float px,float py,float deviceDepth,vec3 worldNormal,float rough,float metal,vec3 base){
+    if(grid[1]==0u)return vec3(0.0,0.0,0.0);
+    uint camera=grid[0];
+    float depth=F(grid[camera+14])/(deviceDepth+F(grid[camera+13]));
+    vec3 pos=vec3((px*F(grid[camera])-1.0)*depth*F(grid[camera+2]),
+        (1.0-py*F(grid[camera+1]))*depth*F(grid[camera+3]),depth);
+    vec3 n=normalize(vec3(dot(worldNormal,vec3(F(grid[camera+4]),F(grid[camera+5]),F(grid[camera+6]))),
+        dot(worldNormal,vec3(F(grid[camera+7]),F(grid[camera+8]),F(grid[camera+9]))),
+        dot(worldNormal,vec3(F(grid[camera+10]),F(grid[camera+11]),F(grid[camera+12])))));
+        vec3 gn=cross(dFdx(pos),dFdy(pos));
+    float gn2=dot(gn,gn);
+    gn=gn2>1.e-24?gn/sqrt(max(gn2,1.e-24)):n;
+    vec3 v=normalize(-pos);
+    uint nx=grid[2],ny=grid[3],nz=grid[4],words=grid[5];
+    uint x=0xffffffffu,y=x,z=x;
+    if(pos.z>0.0){
+        x=locateAxis(pos.x/pos.z,8u,nx);
+        y=locateAxis(pos.y/pos.z,9u+nx,ny);
+        z=locateAxis(pos.z,10u+nx+ny,nz);
+    }
+    vec3 sum=vec3(0.0,0.0,0.0);
+    uint evaluated=0u;
+    if(grid[6]==0u||x>=nx||y>=ny||z>=nz){
+        for(uint i=0u;i<grid[1];++i)sum+=lightValue(i,pos,n,v,rough,metal,base,gn);
+        evaluated=grid[1];
+    }else{
+        uint begin=grid[7];
+        for(uint w=0u;w<words;++w){
+            uint mask=grid[begin+x*words+w]&grid[begin+(nx+y)*words+w]&grid[begin+(nx+ny+z)*words+w];
+            while(mask!=0u){
+                uint b=uint(findLSB(mask));
+                sum+=lightValue(w*32u+b,pos,n,v,rough,metal,base,gn);
+                ++evaluated;mask&=mask-1u;
+            }
+        }
+    }
+    return sum;
+}
+layout(set=0,binding=12) uniform sampler2D sunShadow;
+layout(std140,set=0,binding=13) uniform SunShadowParams {vec4 clipParams;uvec4 tableLayout;vec4 lightRight;vec4 lightUp;vec4 lightDepth;vec4 levels[4];uvec4 slots[16];vec4 shadowProjection;vec4 shadowViewport;vec4 worldX;vec4 worldY;vec4 worldZ;};
+float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
+    if(clipParams.x<0.5)return 1.0;
+    float d=shadowProjection.w/(deviceDepth+shadowProjection.z);
+    vec4 p=vec4((px*shadowViewport.x-1.0)*d*shadowProjection.x,
+        (1.0-py*shadowViewport.y)*d*shadowProjection.y,-d,1.0);
+    vec3 world=vec3(dot(p,worldX),dot(p,worldY),dot(p,worldZ));
+    vec2 xy=vec2(dot(world,lightRight.xyz),dot(world,lightUp.xyz));
+    float z=dot(vec4(world,1.0),lightDepth);
+    // Derivatives in common light-space metres, before divergent page lookup.
+    vec2 sx=dFdx(xy),sy=dFdy(xy);
+    float zx=dFdx(z),zy=dFdy(z),det=sx.x*sy.y-sx.y*sy.x;
+    vec2 grad=vec2(0,0);
+    if(abs(det)>1.e-8)grad=vec2(zx*sy.y-zy*sx.y,sx.x*zy-sy.x*zx)/det;
+    // Depth reconstruction can amplify quantization in small derivative
+    // quads. For a constant authored normal, use its analytic plane slope.
+    // On varying normals keep the geometric derivative except on collapse.
+    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
+    float normalVariation=length(dFdx(worldNormal))+length(dFdy(worldNormal));
+    if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(params.roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
+        grad=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    if(z<0.0||z>1.0)return 1.0;
+    for(uint l=0u;l<tableLayout.x;++l){
+        float texel=levels[l].z,size=texel*clipParams.z;
+        vec2 page=floor(xy/size),local=page-levels[l].xy;
+        if(local.x<0.0||local.y<0.0||local.x>=float(tableLayout.y)||local.y>=float(tableLayout.y))continue;
+        uint index=l*16u+uint(local.y)*tableLayout.y+uint(local.x),slot=slots[index/4u][index%4u];
+        if(slot>=tableLayout.w)continue;
+        float physical=clipParams.z+2.0*clipParams.w;
+        vec2 f=xy/size-page;
+        vec2 uv=vec2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
+        ivec2 pixel=ivec2(floor(uv)),base=ivec2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
+        vec2 slope=vec2(grad.x,-grad.y)*texel;
+        bool tent=(uint(params.roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
+        int radius=clipParams.x>1.5?(tent?2:1):0;
+        float sum=0.0;
+        bool continuous=tent&&(uint(params.roughnessEnvScale.w)&256u)!=0u;
+        float totalWeight=0.0;
+        for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
+            ivec2 t=clamp(pixel+ivec2(x,y),ivec2(0,0),ivec2(int(physical)-1,int(physical)-1));
+            float receiverDepth=z+dot(slope,vec2(t)+vec2(.5,.5)-uv);
+            float stored=texelFetch(sunShadow,base+t,0).r;
+            float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
+            if(continuous){
+                vec2 delta=abs(vec2(pixel+ivec2(x,y))+vec2(.5,.5)-uv);
+                vec2 w=max(vec2(0,0),vec2(2.5,2.5)-delta);
+                weight=w.x*w.y;
+                totalWeight+=weight;
+            }
+            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+        }
+        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+    }
+    return 1.0;
+}
+vec3 giLoad3(uint p){return vec3(F(pointTable[160u+p]),F(pointTable[160u+p+1u]),F(pointTable[160u+p+2u]));}
+bool giBoxHit(vec3 lo,vec3 hi,vec3 o,vec3 d,float mn,float mx){
+    for(uint a=0u;a<3u;++a){
+        if(d[a]==0.0){if(o[a]<lo[a]||o[a]>hi[a])return false;continue;}
+        float t0=(lo[a]-o[a])/d[a],t1=(hi[a]-o[a])/d[a];
+        mn=max(mn,min(t0,t1));mx=min(mx,max(t0,t1));if(mn>mx)return false;
+    }
+    return true;
+}
+bool giTriHit(uint p,vec3 o,vec3 d,float mn,float mx,out float t){
+    vec3 a=giLoad3(p),e1=giLoad3(p+4u)-a,e2=giLoad3(p+8u)-a;
+    vec3 v=cross(d,e2);float det=dot(e1,v);
+    if(abs(det)<=1.e-7*sqrt(dot(e1,e1)*dot(e2,e2)*dot(d,d)))return false;
+    vec3 s=o-a;float u=dot(s,v)/det;if(u< -8.e-6||u>1.0+8.e-6)return false;
+    vec3 q=cross(s,e1);float w=dot(d,q)/det;if(w< -8.e-6||u+w>1.0+8.e-6)return false;
+    t=dot(e2,q)/det;return t>=mn&&t<=mx;
+}
+
+
+// 0 clear, 1 blocked, 2 budget exhausted. Never treat failure as visibility.
+uint giSegment(vec3 o,vec3 d,float distance,inout uint nt,inout uint tt){
+    uint n=0u;
+    while(n<pointTable[160u]){
+        if(nt>=pointTable[150u])return 2u;
+        ++nt;
+        uint a=4u+n*12u,c=pointTable[160u+a+7u],escape=pointTable[160u+a+8u];
+        if(!giBoxHit(giLoad3(a),giLoad3(a+4u),o,d,0.0,distance)){n=escape;continue;}
+        if(c==0u){++n;continue;}
+        for(uint j=0u;j<c;++j){
+            if(tt>=pointTable[151u])return 2u;
+            ++tt;
+            uint b=pointTable[162u]+(pointTable[160u+a+3u]+j)*12u;
+            float t=0.0;
+            if(giTriHit(b,o,d,0.0,distance,t)&&t<distance)return 1u;
+        }
+        n=escape;
+    }
+    return 0u;
+}
+vec3 giWorldRead(uint p){return vec3(F(pointTable[p]),F(pointTable[p+1u]),F(pointTable[p+2u]));}
+vec3 giWorldBounce(float px,float py,float depth,vec3 normal,vec3 geometricNormal,vec3 base,float metal){
+    if(metal>=0.999||dot(base,base)<=3e-12)return vec3(0,0,0);
+    float d=shadowProjection.w/(depth+shadowProjection.z);
+    vec4 p=vec4((px*shadowViewport.x-1.0)*d*shadowProjection.x,
+        (1.0-py*shadowViewport.y)*d*shadowProjection.y,-d,1.0);
+    vec3 world=vec3(dot(p,worldX),dot(p,worldY),dot(p,worldZ));
+    vec3 origin=giWorldRead(152u),spacing=giWorldRead(156u);
+    uint packed=pointTable[159u];
+    uvec3 dims=uvec3(packed&255u,(packed>>8u)&255u,(packed>>16u)&255u);
+    vec3 u=(world-origin)/spacing;
+    vec3 margin=vec3(.03,.03,.03)/spacing;
+    bool edgeReceiver=any(lessThan(u,vec3(0,0,0)))||any(greaterThan(u,vec3(dims-uvec3(1,1,1))));
+    if(any(lessThan(u,-margin))||any(greaterThan(u,vec3(dims-uvec3(1,1,1))+margin)))return vec3(0,0,0);
+    u=clamp(u,vec3(0,0,0),vec3(dims-uvec3(1,1,1)));
+    uvec3 cell=min(uvec3(u),dims-uvec3(2,2,2));
+    vec3 f=u-vec3(cell);
+    uvec3 sub=min(uvec3(f*8.0),uvec3(7,7,7));
+    uvec3 subDims=(dims-uvec3(1,1,1))*8u;
+    uvec3 si=cell*8u+sub;
+    uint start=144u+pointTable[148u];
+    uint fieldMagic=pointTable[144u];
+    uint compactLobes=(fieldMagic==0x47495735u||fieldMagic==0x47495736u||fieldMagic==0x47495737u)?1u:0u;
+    uint fastUnknown=fieldMagic==0x47495736u?1u:0u;
+    uint cert=edgeReceiver?0u:pointTable[start+96u*pointTable[149u]+(si.z*subDims.y+si.y)*subDims.x+si.x];
+    float bias=F(pointTable[155u]);
+    vec3 rayOrigin=world+normalize(geometricNormal)*bias;
+    vec3 energy=vec3(0,0,0);
+    float coverage=0.0,unresolvedWeight=0.0;
+    uint nt=0u,tt=0u;
+    // Continuous tensor-product weights remove artificial tetrahedral planes.
+    // All eight corners share the same face interpolation across grid cells.
+    for(uint k=0u;k<8u;++k){
+        uvec3 corner=cell+uvec3(k&1u,(k>>1u)&1u,(k>>2u)&1u);
+        float wx=(k&1u)!=0u?f.x:1.0-f.x;
+        float wy=(k&2u)!=0u?f.y:1.0-f.y;
+        float wz=(k&4u)!=0u?f.z:1.0-f.z;
+        float w=wx*wy*wz;
+        if(w<=0.0)continue;
+        uint visibility=(cert>>(2u*k))&3u;
+        if(visibility==2u)continue;
+        if(visibility==0u&&fastUnknown==0u){
+            vec3 delta=origin+spacing*vec3(corner)-rayOrigin;
+            float dist=length(delta);
+            if(dist>bias){
+                uint state=giSegment(rayOrigin,delta/dist,dist,nt,tt);
+                if(state==2u){unresolvedWeight+=w;continue;}
+                if(state==1u)continue;
+            }
+        }
+        uint probe=(corner.z*dims.y+corner.y)*dims.x+corner.x;
+        for(uint a=0u;a<3u;++a){
+            float nw=normal[a]*normal[a];
+            if(nw>1e-8){
+                uint l=(probe*6u+a*2u+(normal[a]<0.0?1u:0u))*16u;
+                vec3 lobe=giWorldRead(start+l);
+                if(compactLobes==0u)lobe+=giWorldRead(start+l+4u);
+                energy+=lobe*(w*nw);
+            }
+        }
+        coverage+=w;
+    }
+    // Do not magnify a nearly invisible probe to full brightness.
+    // Low supported weight fades smoothly to zero instead of jumping.
+    return energy/max(coverage+unresolvedWeight,0.25)*base*((1.0-metal)/3.14159265358979323846);
+}
+
+void main() {
+    vec2 uvDx=dFdx(fragUv),uvDy=dFdy(fragUv);
+    bool useMip=(uint(params.roughnessEnvScale.w)&1u)!=0u;
+    vec3 n=normalize(fragNormal);
+    vec3 t=normalize(fragTangent-n*dot(n,fragTangent));
+    vec3 b=normalize(cross(n,t))*fragTangentSign;
+    vec3 sampled=(useMip?textureGrad(normalTexture,fragUv,uvDx,uvDy):textureLod(normalTexture,fragUv,0.0)).rgb;
+    vec3 tangentNormal=vec3(
+        (sampled.r*2.0-1.0)*params.roughnessEnvScale.z,
+        (sampled.g*2.0-1.0)*params.roughnessEnvScale.z,
+        sampled.b*2.0-1.0);
+    tangentNormal=normalize(tangentNormal);
+    n=normalize(t*tangentNormal.x+b*tangentNormal.y+n*tangentNormal.z);
+    if (params.alphaPolicy.w>0.5 && !gl_FrontFacing) n=-n;
+
+    vec3 v=normalize(params.viewDirection.xyz);
+    if((uint(params.roughnessEnvScale.w)&4u)!=0u){
+        vec3 ray=vec3((gl_FragCoord.x*shadowViewport.x-1.0)*shadowProjection.x,
+            (1.0-gl_FragCoord.y*shadowViewport.y)*shadowProjection.y,-1.0);
+        v=normalize(-vec3(dot(ray,worldX.xyz),dot(ray,worldY.xyz),dot(ray,worldZ.xyz)));
+    }
+    vec3 l=normalize(sceneLighting.directionToLight.xyz);
+    vec4 albedoSample=(useMip?textureGrad(albedoTexture,fragUv,uvDx,uvDy):textureLod(albedoTexture,fragUv,0.0));
+    float combinedAlpha=clamp(
+        albedoSample.a*params.alphaPolicy.x,0.0,1.0);
+    if (params.alphaPolicy.z>0.5 && params.alphaPolicy.z<1.5 &&
+        combinedAlpha<params.alphaPolicy.y) discard;
+    vec3 base=albedoSample.rgb*params.baseFactorMetallic.xyz;
+    vec4 mr=(useMip?textureGrad(metallicRoughnessTexture,fragUv,uvDx,uvDy):textureLod(metallicRoughnessTexture,fragUv,0.0));
+    float metal=clamp(params.baseFactorMetallic.w*mr.b,0.0,1.0);
+    float rough=max(0.045,clamp(params.roughnessEnvScale.x*mr.g,0.0,1.0));
+    float nl=max(dot(n,l),0.0), nv=max(dot(n,v),0.0);
+    vec3 directRadiance=vec3(0.0);
+    if (nl>0.0 && nv>0.0 && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
+        vec3 halfVec=normalize(l+v);
+        float nh=max(dot(n,halfVec),0.0), vh=max(dot(v,halfVec),0.0);
+        float alpha=rough*rough, a2=alpha*alpha;
+        float denom=nh*nh*(a2-1.0)+1.0;
+        float D=a2/(3.14159265358979323846*denom*denom);
+        float k=(rough+1.0)*(rough+1.0)/8.0;
+        float g1l=nl/(nl*(1.0-k)+k), g1v=nv/(nv*(1.0-k)+k);
+        vec3 F0=vec3(0.04)*(1.0-metal)+base*metal;
+        vec3 F=F0+(vec3(1.0)-F0)*pow(1.0-vh,5.0);
+        vec3 spec=D*g1l*g1v*F/(4.0*nl*nv+0.0000001);
+        vec3 diffuse=(vec3(1.0)-F)*(1.0-metal)*base/3.14159265358979323846;
+        directRadiance=(diffuse+spec)*sceneLighting.colorAndLux.xyz*sceneLighting.colorAndLux.w*nl;
+    }
+    if(clipParams.x>0.5)directRadiance*=sunVisibility(gl_FragCoord.x,gl_FragCoord.y,gl_FragCoord.z,fragNormal);
+    if(grid[1]!=0u)directRadiance+=localRadiance(gl_FragCoord.x,gl_FragCoord.y,gl_FragCoord.z,n,rough,metal,base);
+    directRadiance+=giWorldBounce(gl_FragCoord.x,gl_FragCoord.y,gl_FragCoord.z,n,(dot(n,fragNormal)<0.0?-fragNormal:fragNormal),base,metal);
+    vec3 diagnosticEnvironment=vec3(0.0);
+    if (params.roughnessEnvScale.y>0.0) {
+        vec3 incoming=textureLod(environment,n,0.0).rgb;
+        if((uint(params.roughnessEnvScale.w)&64u)!=0u){
+            float diffuseMip=(uint(params.roughnessEnvScale.w)&128u)!=0u?4.0:0.0;
+            incoming=textureLod(environment,vec3(n.x>=0?1:-1,0,0),diffuseMip).rgb*n.x*n.x+
+                textureLod(environment,vec3(0,n.y>=0?1:-1,0),diffuseMip).rgb*n.y*n.y+
+                textureLod(environment,vec3(0,0,n.z>=0?1:-1),diffuseMip).rgb*n.z*n.z;
+        }
+        if((uint(params.roughnessEnvScale.w)&16u)!=0u)incoming*=mix(vec3(.38,.32,.23),vec3(1),clamp(n.y*.5+.5,0.0,1.0));
+        diagnosticEnvironment=incoming*params.roughnessEnvScale.y*base*(1.0-metal);
+        if((uint(params.roughnessEnvScale.w)&128u)!=0u) {
+            float nv=clamp(dot(n,v),0.0,1.0);
+            vec3 f0=mix(vec3(.04),base,metal);
+            vec3 f=f0+(max(vec3(1-rough),f0)-f0)*pow(1-nv,5);
+            float mip=clamp(rough,0.0,1.0)*3.0;
+            vec3 reflected=reflect(-v,n);
+            vec3 rad=mix(textureLod(environment,reflected,floor(mip)).rgb,
+                textureLod(environment,reflected,ceil(mip)).rgb,fract(mip));
+            diagnosticEnvironment=diagnosticEnvironment*(1-f)+rad*f*params.roughnessEnvScale.y/(1+2*rough*rough);
+        }
+        if((uint(params.roughnessEnvScale.w)&32u)!=0u) {
+            float nv=clamp(dot(n,v),0.0,1.0);
+            vec3 f0=mix(vec3(.04),base,metal);
+            vec3 f=f0+(max(vec3(1-rough),f0)-f0)*pow(1-nv,5);
+            vec3 reflected=reflect(-v,n);
+            float width=.035+.65*rough*rough;
+            float sky=smoothstep(-width,width,reflected.y);
+            float horizon=exp(-abs(reflected.y)/(width+.12));
+            vec3 env=textureLod(environment,n,0.0).rgb;
+            vec3 radiance=env*mix(vec3(.28,.23,.16),mix(vec3(.48,.77,1.25),vec3(1.55,1.38,1.10),horizon),sky);
+            float visibility=1.0/(1.0+rough*rough*2.0);
+            diagnosticEnvironment=diagnosticEnvironment*(1-f)+radiance*f*visibility*params.roughnessEnvScale.y;
+        }
+    }
+    if((uint(params.roughnessEnvScale.w)&512u)!=0u)diagnosticEnvironment*=clamp(fragColor.r,0.0,1.0);
+    float outputAlpha=params.alphaPolicy.z>1.5 ? combinedAlpha : 1.0;
+    outColor=vec4(
+        directRadiance+diagnosticEnvironment+(params.emissiveFactor.xyz*(useMip?textureGrad(emissiveTexture,fragUv,uvDx,uvDy):textureLod(emissiveTexture,fragUv,0.0)).rgb),
+        outputAlpha);
+}

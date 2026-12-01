@@ -1,0 +1,20 @@
+# PR005-S11/S12 — controlled warmup replay and cause isolation
+Date: 2026-11-28
+Status: diagnostic improvements retained; cold production determinism unresolved.
+
+## S11
+Benchmark fixture tests/renderer_mixed_local_light_benchmark.cpp: BLACK_JOINT_REPLAY_WARMUP_FRAMES accepts bounded unsigned count0..240 (legacy WARMUP presence still36); measures elapsed warmup including initial render and verification. Production replay1..3 optional BLACK_JOINT_REPLAY_CAPTURE prefix writes first per-pose HDR and sky raw bytes; BLACK_JOINT_REPLAY_COMPARE checks equality; BLACK_JOINT_REPLAY_STRICT gates internal and optional cross-process exact comparisons. No changes to normal render or existing tolerance. All Vulkan runs at1920x1080, engine pipeline cache disabled. Sweep warmup0/1/2/4/8/16/36: HDR exact12/12/12/12/18/24/24 out of24 each; sky24/24 all. Warm wall ms0.0388/2668.77/2506.03/2944.78/3853.96/5189.04/7492.05. Three independent strict runs each at16 and36:72/72 exact within-process HDR and24/24 cross-process HDR each, all sky exact, all strict exits0. First captures 16 vs36 also12/12 exact HDR and sky. Files build/pratm30-hdr/warm{16,36}-{pose}-{hdr,sky}.bin; logs build/pratm30-warm-*.log and pratm30-cross-*.log. Procedural36:19/24 HDR,5/24 sky,14.127s warmup; not stable. No universal warmup claim.
+
+## S12
+Added BLACK_JOINT_REPLAY_IDLE_MS (bounded0..60000), BLACK_JOINT_REPLAY_IDLE_AFTER_FIRST, BLACK_JOINT_REPLAY_WARMUP_FIXED (pose9 during warmup only), BLACK_JOINT_REPLAY_WARMUP_NO_READBACK (temporarily disables both verification readback and LUT verification, restores before observed frames; active path checks during warmup). Diagnostic-only. Native cached replay, independent process per condition, cache off, comparison to S11 warm16 reference. Internal HDR /24, cross-process HDR /12, warm wall ms:
+- idle6000ms before any rendered frame:12,6,6000.44
+- one frame then idle6000ms:14,7,8581.73
+- fixed pose16 frames:24,12,7294.97
+- rotating12 frames:24,12,5627.81
+- rotating16 frames:24,12,7036.77
+- rotating no-readback12:23,12,6493.17
+- rotating no-readback16:11,12,4138.85
+- rotating no-readback36:19,12,6346.67
+All cross-process sky12/12, internal sky24/24 except no-readback36=13/24. Logs build/pratm31-{idle,first-idle,fixed16,rotate12,rotate16,noread-12,noread-16,noread-36}.log. First observed captures may be exact but later frames diverge; elapsed time alone or camera motion not sufficient explanation. Readback-disabled warmup fails strict replay, suggests verification scheduling/conditions matter; no causality established, no production workaround selected. No performance claim from diagnostic wall times. No production shader changes, tolerance changes, commits/push. Next isolate per-frame GPU waits independently of readback, and split LUT verification vs HDR readback; inspect actual in-flight resources/barriers and validation layer when installed. Cold strict parity still blocked, PR005-T remains blocked.
+
+**2026-11-28 PR005-S11/S12 closeout:** Configurable warmup and exact per-pose cross-process HDR/sky captures with optional strict gate; cached native1080p sweep0/1/2/4/8/16/36=12/12/12/12/18/24/24 exact out of24. Three independent strict runs each16 and36 gave72/72 internal and24/24 cross-process HDR per length, saved16 vs36 all12 HDR and sky exact. Procedural36=19/24 HDR,5/24 sky. S12 added idle, stationary and no-readback warmup controls: idle6s12/24, one frame+idle14/24, stationary16/rotating12/rotating16 all24/24 and12/12 cross-process; no-readback12/16/36=23/11/19 of24, all first reference captures12/12. Internal sky all24/24 except no-readback36=13/24. Readback scheduling hypothesis, not proof; no production workaround. Release benchmark build,20/20 focused tests first pass74.74s, diff check and81 DXBC sync passed. No full suite, production shader/tolerance changes, performance claim, commits/push. Next isolate explicit GPU waits from HDR/LUT verification and inspect in-flight resource state. PR005-T blocked on cold strict parity. See BLACK_ENGINE_PR005S11_S12_WARMUP_REPLAY.md.

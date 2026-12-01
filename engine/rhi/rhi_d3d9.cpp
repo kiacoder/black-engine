@@ -328,6 +328,10 @@ public:
 
     PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
+        // H3.6B-007: only D3D12/Vulkan implement opt-in RGB-only writes.
+        // Other backends must refuse rather than silently ignore the mask.
+        if (desc.colorWriteMaskV1 != 0xFu)
+            return FailHandle("CreatePipeline: color write mask V1 unsupported");
         // H0.1C.2 native-only for now: never silently accept an unbound
         // versioned graphics resource layout on a reduced backend.
         if (desc.graphicsResourceLayoutV1)

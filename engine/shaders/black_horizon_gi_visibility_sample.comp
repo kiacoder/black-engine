@@ -1,0 +1,81 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Scene {uint scene[];};
+layout(std430,set=0,binding=1) readonly buffer Rays {uint params[];};
+layout(std430,set=0,binding=2) readonly buffer Lobes {uint lobes[];};
+layout(std430,set=0,binding=3) writeonly buffer Results {uint results[];};
+#define V3 vec3
+#define F uintBitsToFloat
+#define U floatBitsToUint
+#define OUT out
+V3 read3(uint p){return V3(F(params[p]),F(params[p+1u]),F(params[p+2u]));}
+#define U3 uvec3
+
+V3 readLobe(uint p){return V3(F(lobes[p]),F(lobes[p+1u]),F(lobes[p+2u]));}
+
+#define I2 ivec2
+bool cacheVisible(uint probe,V3 delta,float bias){
+    V3 a=abs(delta);
+    uint axis=a.x>=a.y&&a.x>=a.z?0u:(a.y>=a.z?1u:2u);
+    float z=a[axis];if(z<=bias)return true;
+    uint f=2u*axis+(delta[axis]<0.0?1u:0u);
+    vec2 p;
+    if(f==0u)p=vec2(-delta.z,delta.y);else if(f==1u)p=vec2(delta.z,delta.y);
+    else if(f==2u)p=vec2(delta.x,-delta.z);else if(f==3u)p=vec2(delta.x,delta.z);
+    else if(f==4u)p=delta.xy;else p=vec2(-delta.x,delta.y);
+    uint res=params[16u+params[0]*12u+0u],base=(probe*6u+f)*res*res;
+    vec2 uv=(vec2(p.x,-p.y)/z*.5+.5)*float(res);
+    I2 nearest=clamp(I2(floor(uv)),I2(0,0),I2(int(res)-1,int(res)-1));
+    float depth=F(scene[base+uint(nearest.y)*res+uint(nearest.x)]);
+    if(params[16u+params[0]*12u+3u]!=0u){
+        I2 start=I2(floor(uv-.5));
+        for(int y=0;y<2;++y)for(int x=0;x<2;++x){
+            I2 t=clamp(start+I2(x,y),I2(0,0),I2(int(res)-1,int(res)-1));
+            depth=min(depth,F(scene[base+uint(t.y)*res+uint(t.x)]));
+        }
+    }
+    // Zero means invalid ray; fail closed. Finite-range misses store max depth.
+    return depth>0.0&&z<=depth+F(params[16u+params[0]*12u+2u]);
+}
+void receiver(uint i){
+    if(i>=params[0])return;
+    uint p=16u+i*12u;
+    V3 pos=read3(p),normal=normalize(read3(p+4u)),origin=read3(4u),spacing=read3(8u);
+    float bias=F(params[7]),metal=F(params[p+7u]);
+    U3 dims=U3(params[12],params[13],params[14]);
+    V3 u=(pos-origin)/spacing;
+    V3 r=V3(0,0,0),e=r,v=r;
+    float coverage=0.0;uint accepted=0u,blocked=0u,nt=0u,tt=0u,status=0u;
+    if(any(lessThan(u,V3(0,0,0)))||any(greaterThan(u,V3(dims-U3(1,1,1)))))status=4u;
+    else{
+        U3 base=min(U3(u),dims-U3(2,2,2));
+        V3 f=u-V3(base),rayOrigin=pos+normal*bias;
+        for(uint k=0u;k<8u;++k){
+            U3 corner=base+U3(k&1u,(k>>1u)&1u,(k>>2u)&1u);
+            float w=((k&1u)!=0u?f.x:1.0-f.x)*((k&2u)!=0u?f.y:1.0-f.y)*((k&4u)!=0u?f.z:1.0-f.z);
+            if(w<=0.0)continue;
+            uint probe=(corner.z*dims.y+corner.y)*dims.x+corner.x;
+            if(params[p+3u]!=0u&&!cacheVisible(probe,rayOrigin-(origin+spacing*V3(corner)),bias)){++blocked;continue;}
+            for(uint a=0u;a<3u;++a){
+                float weight=w*normal[a]*normal[a];if(weight==0.0)continue;
+                uint l=(probe*6u+a*2u+(normal[a]<0.0?1u:0u))*16u;
+                if(lobes[l+3u]!=0u){status=8u;break;}
+                r+=readLobe(l)*weight;e+=readLobe(l+4u)*weight;v+=readLobe(l+8u)*weight;
+            }
+            if(status!=0u)break;
+            coverage+=w;++accepted;
+        }
+    }
+    if(status!=0u||coverage<=0.0){r=V3(0,0,0);e=r;v=r;coverage=0.0;}
+    else{r/=coverage;e/=coverage;v/=coverage;}
+    // Only reflected+emissive indirect energy. Environment is separate
+    // to avoid counting existing sky lighting twice. Lambert diffuse
+    // reference, no specular or Fresnel term.
+    V3 diffuse=(r+e)*read3(p+8u)*((1.0-metal)/3.14159265358979323846);
+    uint q=i*24u;
+    for(uint a=0u;a<3u;++a){results[q+a]=U(r[a]);results[q+4u+a]=U(e[a]);results[q+8u+a]=U(v[a]);results[q+12u+a]=U(diffuse[a]);}
+    results[q+3u]=status;results[q+7u]=U(coverage);results[q+11u]=accepted;results[q+15u]=blocked;
+    results[q+16u]=nt;results[q+17u]=tt;
+    for(uint a=18u;a<24u;++a)results[q+a]=0u;
+}
+void main(){receiver(gl_GlobalInvocationID.x);}

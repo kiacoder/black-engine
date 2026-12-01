@@ -1,0 +1,43 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Inputs { uint inputWords[]; };
+layout(std430,set=0,binding=1) writeonly buffer Results { uint resultWords[]; };
+void main(){
+    uint i=gl_GlobalInvocationID.x, k=i*12u, o=i*32u;
+    vec3 v=vec3(uintBitsToFloat(inputWords[k]),uintBitsToFloat(inputWords[k+1u]),uintBitsToFloat(inputWords[k+2u]));
+    vec3 sun=vec3(uintBitsToFloat(inputWords[k+3u]),uintBitsToFloat(inputWords[k+4u]),uintBitsToFloat(inputWords[k+5u]));
+    float alt=uintBitsToFloat(inputWords[k+6u]),scale=uintBitsToFloat(inputWords[k+7u]);
+    vec3 beta=vec3(uintBitsToFloat(inputWords[k+8u]),uintBitsToFloat(inputWords[k+9u]),uintBitsToFloat(inputWords[k+10u]));
+    float t=uintBitsToFloat(inputWords[k+11u]);
+    for(uint j=0u;j<12u;++j)resultWords[o+j]=inputWords[k+j];
+    vec3 n=normalize(v),s=normalize(sun);
+    float d=dot(v,v), inv=inversesqrt(d), e=exp(-alt/scale);
+    vec3 r=beta*e;
+    precise float pd=(v.x*v.x+v.y*v.y)+v.z*v.z;
+    precise float pi=inversesqrt(pd);
+    precise vec3 pn=v*pi;
+    precise float pe=exp(-alt/scale);
+    precise vec3 pr=beta*pe;
+    // Distinguish fused and non-contracted arithmetic on runtime operands.
+    precise float nonfused=v.x*t+v.y;
+    resultWords[o+12u]=floatBitsToUint(n.x);
+    resultWords[o+13u]=floatBitsToUint(n.y);
+    resultWords[o+14u]=floatBitsToUint(n.z);
+    resultWords[o+15u]=floatBitsToUint(s.x);
+    resultWords[o+16u]=floatBitsToUint(s.y);
+    resultWords[o+17u]=floatBitsToUint(s.z);
+    resultWords[o+18u]=floatBitsToUint(d);
+    resultWords[o+19u]=floatBitsToUint(inv);
+    resultWords[o+20u]=floatBitsToUint(e);
+    resultWords[o+21u]=floatBitsToUint(r.x);
+    resultWords[o+22u]=floatBitsToUint(r.y);
+    resultWords[o+23u]=floatBitsToUint(r.z);
+    resultWords[o+24u]=floatBitsToUint(pn.x);
+    resultWords[o+25u]=floatBitsToUint(pn.y);
+    resultWords[o+26u]=floatBitsToUint(pn.z);
+    resultWords[o+27u]=floatBitsToUint(pr.x);
+    resultWords[o+28u]=floatBitsToUint(pr.y);
+    resultWords[o+29u]=floatBitsToUint(pr.z);
+    resultWords[o+30u]=floatBitsToUint(v.x*t+v.y);
+    resultWords[o+31u]=floatBitsToUint(nonfused);
+}

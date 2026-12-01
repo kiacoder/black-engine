@@ -1,8 +1,20 @@
-# Black-Horizon v1 — Complete Production Lighting Roadmap
+# Black-Horizon v1 — production lighting roadmap
 
-**2026-11-23 resume point:** [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) freezes the accepted H3.4 state and the next Renderer/FrameGraph atmosphere-integration gate.
+## Current reconciliation — 2026-11-29
 
-**2026-11-22 execution pointer:** Scoped H0 infrastructure, the classic material track through H1.0F.4, H1.0G/H2 Scene Sun, and **H3.1-H3.4 atmosphere LUT + sky-background foundations are accepted on native D3D12/Vulkan**. H3.1 adds validated SI-unit planet/Rayleigh/Mie/ozone physics. H3.2 adds a **256x64 RGBA16F** transmittance LUT with **0.000477672 max CPU/GPU error**. H3.3 adds a dependent **32x32 RGBA16F** approximate multiple-scattering LUT, consuming H3.2 rather than duplicating transmittance, and matching CPU `Psi_ms` with **4.25056e-05 max error** on both APIs. Full Debug/Release builds and **67/67 enabled tests** pass in each configuration (68 registered). **Next: Renderer/FrameGraph atmosphere integration**, then atmospheric direct-Sun coupling and aerial perspective, followed by H4/BH-050 filtered skylight/IBL. AO remains tied to the indirect/ambient term rather than direct sunlight. See [H3 proof](BLACK_HORIZON_H3.md), [H1.0G proof](BLACK_HORIZON_H1_0G.md), and [scope charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md).
+Modular provider contracts, depth-aware HDR fog and planetary cloud paths have advanced beyond the design-only historical stage below. Current Project Horizon includes optional analytic hemisphere lighting/specular and virtualized clipmap shadows; physical sky irradiance, filtered specular IBL, real scene reflections, bounded GI and production weather quality remain open. [Current status](CURRENT_STATUS.md) · [Demo evidence](PROJECT_HORIZON_FINDINGS.md). Scope charter remains authoritative.
+
+---
+
+## Historical material (retained; not current status)
+
+**Reconciled 2026-11-23:** This is a **roadmap**, not the current acceptance ledger. The last pushed H3.4 [checkpoint](REPOSITORY_CHECKPOINT_2026-11-23.md) is historical; see [CURRENT_STATUS](CURRENT_STATUS.md) for live worktree and [NEXT](NEXT.md) for highest-priority work.
+
+**Now implemented/tested, but bounded:** H3.4 HDR sky/Sun, H3.5A attenuated surface Sun, H3.5B.1 opt-in local classic GGX aerial preview, and H3.6A.1 **sky-background-only** fog/cloud experimental first slice. **The user rejected the latest weather visuals**; no production cloud self-shadowing, all-material depth fog or complete environmental IBL is claimed.
+
+**Architecture decision for future features:** fog and clouds must be **independently replaceable, layered, multi-type** Scene modules with separate fog physics, cloud density and cloud lighting providers, HDR composition, capability tiers and validated fallback. This is accepted **design only**, not already implemented multi-provider runtime. See [modular-weather ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md).
+
+**Current recommended phase order:** finalize architecture and feature/test contracts → production depth-aware fog and one genuine 3D cloud volume/lighting provider → multi-layer weather/shadows/wind/temporal quality → H4 filtered irradiance/GGX IBL and other Horizon One lighting scope. Historical roadmap milestones below retain original dates/acceptance meanings, not present CTest counts.
 
 > **Scope authority (2026-11-21):** [BLACK_HORIZON_V1_SCOPE_CHARTER.md](BLACK_HORIZON_V1_SCOPE_CHARTER.md) is the decided v1 feature/release scope. This roadmap provides implementation details. In conflicts, the charter controls (especially bounded probe GI, no mandatory full volumetric clouds or Lumen-class GI, D3D12/Vulkan first, and Black-Mesh shading parity).
 
@@ -261,3 +273,7 @@ Parallelization allowed: begin shader authoring contracts and artistic scene wor
 - Only then start BH-020 and BH-030.
 
 **End of roadmap.**
+
+**2026-11-23 H3.5B.1 progress (not final aerial perspective):** Integrated 1000-m reference local atmosphere optical coefficients and single Sun in-scattering into the classic GGX preview under an opt-in scene-world metres scale. Bounded CPU finite-segment reference uses physical extinction and transmittance. Fixed D3D12 vs Vulkan reciprocal clip-depth mismatch and synchronized canonical GLSL with Vulkan SPIR-V generated header; new CTest `renderer_horizon_h35b_aerial_preview` passes D3D12/Vulkan 4/25-unit near/far capture. This proves correct monotonic first-slice distance response, **not** final froxel volume, full RGB per-pixel integration or textured PBR materials. See [BLACK_HORIZON_H3_5B.md](BLACK_HORIZON_H3_5B.md).
+
+**2026-11-23 H3.6A provisional weather implementation:** Removed the discarded large procedural terrain from interactive Black-Horizon scene. Added first HDR sky-background exponential height fog and lightweight, procedural 10-sample 3D cloud volume on both D3D12 and Vulkan. Backend-neutral fog optical-depth reference; sky shader binds fog/cloud settings through spare atmosphere UBO fields; independent F/C live toggles reuse cached atmosphere LUTs. New CTest and implementation gaps in [BLACK_HORIZON_H3_6_WEATHER.md](BLACK_HORIZON_H3_6_WEATHER.md). All-material/scene-depth fog, true material-driven volumetric clouds, cloud shadows and physical ground are **not** implied.

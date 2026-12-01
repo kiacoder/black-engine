@@ -74,7 +74,8 @@ void UpdateProjection() {
     const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
     const float aspect = diagnostics.height
         ? static_cast<float>(diagnostics.width) / static_cast<float>(diagnostics.height) : 1.0f;
-    gRenderer->SetProjection(black::math::PerspectiveFovRH(verticalFov, aspect, 0.1f, 100.0f));
+    const bool planetary=black::EnvAnsi("BLACK_ENGINE_H36B_PLANETARY_DEMO")=="1";
+    gRenderer->SetProjection(black::math::PerspectiveFovRH(verticalFov, aspect, 0.1f, planetary?100000.f:100.f));
 }
 
 void UpdateCameraView(HWND) {
@@ -279,6 +280,28 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else { BeginLook(hwnd); gToggleLook = gLooking; }
             return 0;
         }
+        // Planetary showcase altitude presets preserve normal controls elsewhere.
+        if ((lp & (1LL << 30)) == 0 && black::EnvAnsi("BLACK_ENGINE_H36B_PLANETARY_DEMO")=="1" &&
+            (wp=='1'||wp=='2'||wp=='3')){
+            gCamera.position={0,wp=='1'?100.f:wp=='2'?3000.f:7000.f,12};
+            gCamera.pitch=wp=='3'?-.25f:.16f;
+            UpdateCameraView(hwnd);
+            return 0;
+        }
+        // H3.6A live environment toggles. The Renderer re-packs only the
+        // spare weather parameters in the next fence-safe atmosphere UBO,
+        // without invalidating physical sky LUT caches or moving the camera.
+        if ((lp & (1LL << 30)) == 0 &&
+            (wp == 'F' || wp == 'C')) {
+            const char* setting=wp=='F'
+                ? "BLACK_ENGINE_HEIGHT_FOG"
+                : "BLACK_ENGINE_VOLUMETRIC_CLOUDS";
+            const bool previous=black::EnvAnsi(setting)=="1";
+            SetEnvironmentVariableA(setting,previous?"0":"1");
+            gRenderDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            return 0;
+        }
         if ((lp & (1LL << 30)) == 0 && wp == 'M') {
             black::math::Mat4 moved{};
             if (gScene.GetTransform(gMovableCube, moved)) {
@@ -420,6 +443,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend)) return 2;
     UpdateProjection();
     const bool lightingShowcase = black::EnvAnsi("BLACK_ENGINE_DEMO") == "horizon";
+    const bool animatedCloud=lightingShowcase && black::EnvAnsi("BLACK_ENGINE_H36B_CLOUD_DEMO")=="1";
     if (lightingShowcase) {
         if (black::EnvAnsi("BLACK_ENGINE_BLACK_HORIZON") != "1") {
             MessageBoxW(hwnd, L"The Horizon showcase requires BLACK_ENGINE_BLACK_HORIZON=1.",
@@ -429,7 +453,109 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         gCamera.position={0.0f,1.36f,7.75f};
         gCamera.pitch=-0.17f;
         renderer.SetView(gCamera.View());
-        if (!black::showcase::Create(gScene,gMovableCube)) return 2;
+        const bool localFogGallery=black::EnvAnsi("BLACK_ENGINE_H36B_LOCAL_DEMO")=="1";
+        if(localFogGallery) {
+            if(black::EnvAnsi("BLACK_ENGINE_H36B_FOG")!="1" ||
+               !black::showcase::CreateLocalFogGallery(gScene,gMovableCube))return 2;
+            gCamera.position={0.f,3.0f,12.f};
+            gCamera.pitch=-.08f;
+            renderer.SetView(gCamera.View());
+        } else if (!black::showcase::Create(gScene,gMovableCube)) return 2;
+        // Separate opt-in showcase profile: authored height-dependent fog.
+        // The existing H3.6B launcher retains the homogeneous fallback.
+        if (!animatedCloud && !localFogGallery && black::EnvAnsi("BLACK_ENGINE_H36B_HEIGHT_DEMO")=="1") {
+            if (black::EnvAnsi("BLACK_ENGINE_H36B_FOG")!="1") return 2;
+            auto providers=black::horizon::MakeBuiltinWeatherRegistryV1();
+            black::horizon::WeatherEnvironmentV1 weather{};
+            black::horizon::FogLayerV1 layer{};
+            layer.id="showcase_height_fog";
+            layer.enabled=true;
+            layer.modelId="fog.height.exp";
+            layer.parameters={0.04f,0.30f,0.0f,0.0f,100.0f};
+            weather.fogLayers.push_back(std::move(layer));
+            if(!gScene.SetWeatherV1(weather,providers)) {
+                MessageBoxW(hwnd,L"Could not author the height fog showcase.",
+                            L"Black-Horizon preview",MB_OK | MB_ICONERROR);
+                return 2;
+            }
+        }
+        // Interactive H3.5A evaluation is opt-in: preserve the original
+        // sphere showcase unless its physical atmosphere is requested.
+        // HDR/FrameGraph requirements are validated by the Renderer.
+        if (!localFogGallery && black::EnvAnsi("BLACK_ENGINE_ATMOSPHERE") == "1") {
+            auto atmosphere=gScene.AtmosphereV1();
+            atmosphere.enabled=true;
+            if (!gScene.SetAtmosphereV1(atmosphere) ||
+                !gScene.SetSunAnglesV1(0.35f,0.67f)) {
+                MessageBoxW(hwnd,L"Could not initialize interactive physical sky.",
+                            L"Black-Horizon preview",MB_OK | MB_ICONERROR);
+                return 2;
+            }
+        }
+        if(animatedCloud) {
+            if(black::EnvAnsi("BLACK_ENGINE_H36B_FOG")!="1")return 2;
+            auto registry=black::horizon::MakeBuiltinWeatherRegistryV1();
+            black::horizon::WeatherEnvironmentV1 weather{};
+            black::horizon::CloudLayerV1 cloud{};
+            cloud.id="moving_lobed_cloud";
+            cloud.enabled=true;
+            cloud.densityId=std::string(black::horizon::kCloudLobedV1);
+            cloud.densityParameters={12,5,8,.9f,.22f,1.f};
+            if(black::EnvAnsi("BLACK_ENGINE_H36B_CLOUD_DETAIL")=="1") {
+                cloud.densityId=std::string(black::horizon::kCloudDetailedV1);
+                cloud.densityParameters.push_back(1.f);
+            }
+            cloud.lightingId=std::string(black::horizon::kCloudSunLightV1);
+            cloud.lightingParameters={.95f,.45f};
+            if(black::EnvAnsi("BLACK_ENGINE_H36B_CLOUD_CELLULAR")=="1") {
+                cloud.densityId=std::string(black::horizon::kCloudCellularV1);
+                cloud.densityParameters={12,5,8,.9f,.22f,1.f,1.f,1.f};
+                cloud.lightingId=std::string(black::horizon::kCloudBroadLightV1);
+                cloud.lightingParameters.push_back(.4f);
+            }
+            cloud.placement.originMeters={-8,9,-28};
+            if(black::EnvAnsi("BLACK_ENGINE_H36B_CLOUD_CUMULUS")=="1") {
+                cloud.densityId=std::string(black::horizon::kCloudCumulusV1);
+                cloud.densityParameters={12,8,8,.95f,.24f,1.f,.7f,1.f};
+                cloud.lightingId=std::string(black::horizon::kCloudBroadLightV1);
+                cloud.lightingParameters={.99f,.15f,.5f};
+                cloud.placement.originMeters={-3,12,-28};
+            }
+            cloud.placement.windMetersPerSecond={.8f,0,0};
+            const bool planetary=black::EnvAnsi("BLACK_ENGINE_H36B_PLANETARY_DEMO")=="1";
+            if(planetary){
+                const auto atmosphere=gScene.AtmosphereV1();
+                const float radius=atmosphere.settings.planetRadiusMeters;
+                cloud.id="planetary_cloud_deck";
+                cloud.densityId=std::string(black::horizon::kCloudPlanetaryV1);
+                cloud.densityParameters={radius,1500,4500,.65f,12000,.85f,.0005f};
+                cloud.lightingId=std::string(black::horizon::kCloudBroadLightV1);
+                cloud.lightingParameters={.95f,.35f,.4f};
+                cloud.placement.originMeters={0,atmosphere.worldGroundY-radius,0};
+                cloud.placement.windMetersPerSecond={18,0,6};
+            }
+            weather.cloudLayers={cloud};
+            if(black::EnvAnsi("BLACK_ENGINE_H36B_SKY_FOG")=="1") {
+                black::horizon::FogLayerV1 fog{};
+                fog.id="atmosphere_height_fog";
+                fog.enabled=true;
+                fog.modelId="fog.height.exp";
+                // Distant lower hemisphere fills smoothly; nearby meshes
+                // retain their real depth and the upper sky stays clear.
+                fog.parameters=planetary?std::vector<float>{.00012f,.001f,0.f,0.f,100000.f}:
+                    std::vector<float>{.012f,.10f,0.f,0.f,4000.f};
+                weather.fogLayers.push_back(fog);
+            }
+            auto light=gScene.LightingV1();
+            light.sun.directional.illuminanceLux=9.f;
+            light.environment.ambientRadiance={.10f,.13f,.18f};
+            if(black::EnvAnsi("BLACK_ENGINE_H36B_CLOUD_CUMULUS")=="1")
+                light.environment.ambientRadiance={.22f,.25f,.30f};
+            if(!gScene.SetWeatherV1(weather,registry)||!gScene.SetLightingV1(light))return 2;
+            gCamera.position={0,planetary?100.f:3.f,12};
+            gCamera.pitch=planetary?.16f:.08f;
+            renderer.SetView(gCamera.View());
+        }
     } else {
         renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
         if (!CreateSampleScene()) return 2;
@@ -454,10 +580,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     using clock = std::chrono::steady_clock;
     auto lastDiagnostics = clock::now();
     auto lastUpdate = clock::time_point{};
+    const auto weatherStart=clock::now();
     MSG msg{};
     bool running = true;
     while (running) {
-        const DWORD waitMs = gMinimized ? INFINITE : (Moving(hwnd) ? 16 : 1000);
+        const DWORD waitMs = gMinimized ? INFINITE : (Moving(hwnd) ? 16 : animatedCloud ? 33 : 1000);
         const DWORD result = MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
         if (result == WAIT_FAILED) {
             MessageBoxW(nullptr, L"MsgWaitForMultipleObjects failed.", L"Black Engine", MB_OK | MB_ICONERROR);
@@ -477,8 +604,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const float strafe = static_cast<float>(KeyDown('D')) - static_cast<float>(KeyDown('A'));
             const float vertical = static_cast<float>(KeyDown(VK_SPACE)) - static_cast<float>(KeyDown(VK_CONTROL));
             const float forward = static_cast<float>(KeyDown('W')) - static_cast<float>(KeyDown('S'));
-            gCamera.Move(strafe, vertical, forward, (std::min)(elapsed, 0.05f));
+            const bool fastPlanet=black::EnvAnsi("BLACK_ENGINE_H36B_PLANETARY_DEMO")=="1" && KeyDown(VK_SHIFT);
+            gCamera.Move(strafe, vertical, forward, (std::min)(elapsed, 0.05f)*(fastPlanet?100.f:1.f));
             UpdateCameraView(hwnd);
+        }
+        if(animatedCloud && !gMinimized && !gResizeFailed) {
+            if(!renderer.SetWeatherTimeSecondsV1(std::chrono::duration<float>(now-weatherStart).count()))
+                gResizeFailed=true;
+            else gRenderDirty=true;
         }
         if (!gMinimized && !gResizeFailed && gRenderDirty) {
             if (gRenderer->Render(gScene)) ++gFramesSinceSample;

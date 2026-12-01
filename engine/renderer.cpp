@@ -2,6 +2,8 @@
 #include "frame_graph.h"
 #include "transient_texture_allocator.h"
 #include "black_mesh_clusters.h"
+#include "black_mesh_native_cluster_raster.h"
+#include "black_mesh_shadow_source_ranges.h"
 #include "black_mesh_culling.h"
 #include "black_mesh_gpu_lod.h"
 #include "black_mesh_lod_runtime.h"
@@ -23,6 +25,8 @@
 
 #include "black_horizon_gpu.h"
 #include "black_horizon_atmosphere.h"
+#include "black_horizon_environment_asset.h"
+#include "black_horizon_weather.h"
 #include "black_horizon_material.h"
 #include "black_horizon_normal.h"
 #include "black_horizon_textured_pbr.h"
@@ -31,18 +35,57 @@
 #include "shaders/black_horizon_atmosphere_transmittance_sources.h"
 #include "shaders/black_horizon_atmosphere_multiscatter_sources.h"
 #include "shaders/black_horizon_atmosphere_skyview_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_fog_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_planetary_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_planetary_solar_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_planetary_solar_sparse_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_planetary_solar_opaque_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_planetary_solar_replay_probe_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_planetary_solar_coherent_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_planetary_solar_gradient_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_planetary_solar_empty_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_build_sources.h"
+#include "shaders/black_horizon_atmosphere_aerial_cached_sources.h"
 #include "shaders/black_horizon_atmosphere_background_sources.h"
 #include "shaders/black_horizon_material_sources.h"
 #include "shaders/black_horizon_normal_mapped_pbr_sources.h"
 #include "shaders/black_horizon_emissive_pbr_sources.h"
+#include "shaders/black_horizon_pbr_work_skip_sources.h"
+#include "shaders/black_horizon_clustered_lighting_sources.h"
+#include "shaders/black_horizon_shadow_sources.h"
+#include "black_horizon_shadow_pages.h"
+#include "black_horizon_local_shadow.h"
+#include "shaders/black_horizon_local_shadow_live_sources.h"
+#include "shaders/black_horizon_gi_floor_live_sources.h"
+#include "shaders/black_horizon_gi_room_live_sources.h"
+#include "shaders/black_horizon_gi_world_sources.h"
+#include "black_horizon_gi_world_field.h"
+#include "black_horizon_gi_surface_table.h"
+#include "black_horizon_gi_live_update.h"
+#include "black_horizon_gi_region_paging.h"
+#include <bit>
 #include "shaders/black_horizon_preview_sources.h"
 #include "shaders/black_horizon_sampled_sources.h"
+#include "shaders/black_horizon_weather_per_pixel_sources.h"
+#include "shaders/black_horizon_planetary_reference_sources.h"
+#include "shaders/black_horizon_planetary_clean_sources.h"
+#include "shaders/black_cloud_planetary_cached_sources.h"
+#include "shaders/black_cloud_planetary_coherent_sources.h"
+#include "shaders/black_cloud_planetary_shared_sources.h"
+#include "shaders/black_cloud_planetary_terminate_sources.h"
+#include "shaders/black_cloud_planetary_batched_sources.h"
+#include "shaders/black_cloud_planetary_history_sources.h"
+#include "shaders/black_cloud_planetary_empty_sources.h"
+#include "shaders/black_cloud_solar_compute_sources.h"
+#include "black_horizon_weather_environment.h"
 #include "shaders/black_horizon_uv_normal_sources.h"
 #include "shaders/black_horizon_uv_textured_pbr_sources.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <future>
 #include <cstddef>
 #include <cstring>
 #include <cstdlib>
@@ -73,6 +116,7 @@ struct Renderer::Impl {
         rhi::BufferHandle texcoords0{}; // H1.0B; separate optional float2 UV0 stream
         rhi::BufferHandle tangents{};  // H1.0D.2; separate optional float4 tangent stream
         std::uint32_t indexCount = 0;
+        std::uint32_t nativeRasterClusters=0,nativeRasterVertices=0;
     };
     struct MeshCacheEntry {
         std::weak_ptr<const MeshData> owner;
@@ -257,6 +301,7 @@ struct Renderer::Impl {
         MeshGpu lodMesh;
         std::shared_ptr<const MeshData> sourceMesh;
         std::shared_ptr<const MeshData> activeCpuMesh;
+        std::shared_ptr<const mesh::ShadowSourceRangesV1> shadowSourceRanges;
         std::shared_ptr<const mesh::GpuLodHierarchy> preprocessedHierarchy;
         std::unique_ptr<mesh::BlackMeshLodRuntime> lodRuntime;
         std::unique_ptr<BatchLodAtlas> lodAtlas;
@@ -277,6 +322,7 @@ struct Renderer::Impl {
         bool materialDoubleSided = false;
         horizon::AlphaModeV1 materialAlphaMode =
             horizon::AlphaModeV1::Opaque;
+        horizon::ShadowMaskCoverageV1 shadowMaskCoverage=horizon::ShadowMaskCoverageV1::Full;
         math::Vec3 materialSortCenterLocal{};
         // [0] positive determinant, [1] reflected/negative determinant.
         std::array<rhi::PipelineHandle,2> materialTexturedPipelines{};
@@ -315,13 +361,316 @@ struct Renderer::Impl {
         std::uint32_t rootClusterIndex = UINT32_MAX;
         bool ready = false;
         bool oracleValidated = false;
+        bool adaptiveDirect=false;
+        bool sharedInstances=false;
+        bool refitReady=false;
+        bool sparseRefit=false;
+        std::uint64_t lastUseFence=0;
+        std::uint64_t refitStructure=0,refitMesh=0,refitLod=0;
+        MeshData refitSource;
+        mesh::ClusterRefitIndexV1 refitIndex;
+        std::vector<std::uint32_t> refitOffsets,refitNodeRemap;
+        std::vector<math::Mat4> refitWorlds;
+        std::vector<GpuClusterCullInput> refitClusterInputs;
+        std::vector<GpuHierarchyNodeInput> refitHierarchyInputs;
     };
 
     std::unique_ptr<rhi::IDevice> device;
     TransientTextureAllocator transientTextures;
+    FrameGraphCacheV1 frameGraphCache_;
+    bool frameGraphCacheEnabled_=false;
     bool offscreenFrameGraphEnabled = false;
     bool hdrSceneGraphEnabled = false; // BLACK_ENGINE_HDR_SCENE=1 opt-in
+    bool temporalResolveEnabled_=false;
+    std::array<rhi::TextureHandle,2> temporalHistory_{};
+    std::array<bool,2> temporalReady_{};
+    rhi::TextureHandle temporalDepth_{};
+    rhi::ShaderHandle temporalShader_{};
+    rhi::PipelineHandle temporalPipeline_{};
+    unsigned temporalIndex_=0;
+    std::array<std::uint64_t,10> temporalSceneKey_{};
+    math::Mat4 temporalPreviousVp_{},temporalPreviousProjection_{},temporalPreviousView_{};
+    float temporalPreviousWeatherTime_=0;
+    bool temporalHasPrevious_=false;
+    struct TemporalCameraV1 {
+        std::array<float,16> inverse,previous;
+        std::array<float,4> controls,depthProjection;
+        std::array<float,24> padding{};
+    };
+    static_assert(sizeof(TemporalCameraV1)==256);
     float hdrSceneExposure = 1.0f;
+    // H3.6B-006: opt-in live per-pixel HDR fog. Off by default.
+    bool weatherHdrEnabled_ = false;
+    bool nativeHorizonProfile_=false;
+    std::uint64_t nativeBlackMeshSourceTriangleBudget_=0;
+    bool nativeBlackMeshClusterRaster_=false;
+    float nativeShadowReceiverBiasV1_=.0001f;
+    bool nativeShadowReceiverBypassV1_=false;
+    std::uint32_t pointShadowLightIndex_=UINT32_MAX,pointShadowLightCount_=1;
+    bool pointShadowRanges_=false,pointShadowPcf_=false,pointShadowReceiverPlane_=false;
+    float pointShadowEmitterRadius_=0.f;
+    bool pointShadowClusterRanges_=false,pointShadowSelectiveFaces_=false;
+    struct PointCasterSnapshot {
+        EntityHandle entity{};
+        std::shared_ptr<const MeshData> source;
+        math::Mat4 world{};
+        rhi::BufferHandle vertices{},indices{},normals{},uv{},material{};
+        rhi::TextureHandle base{};
+        std::uint32_t indexCount=0;
+        std::uint8_t sampler=0;
+        horizon::ShadowMaskCoverageV1 mask=horizon::ShadowMaskCoverageV1::Empty;
+        horizon::ShadowCasterV1 caster{};
+        bool SameDepthInput(const PointCasterSnapshot& b)const noexcept{
+            return entity==b.entity&&source==b.source&&world.values==b.world.values&&
+                vertices==b.vertices&&indices==b.indices&&normals==b.normals&&uv==b.uv&&
+                material==b.material&&base==b.base&&indexCount==b.indexCount&&sampler==b.sampler&&mask==b.mask;
+        }
+    };
+    std::vector<PointCasterSnapshot> pointCasterSnapshots_,pointCasterPending_;
+    std::array<horizon::PointShadowPlanV1,4> pointShadowCommittedPlans_{};
+    std::array<std::uint64_t,24> pointFaceRevisions_{},pointFacePendingRevisions_{};
+    rhi::TextureHandle pointShadowDepth_{};
+    rhi::BufferHandle pointShadowUniform_{};
+    std::shared_ptr<const horizon::MaterialAssetV1> giFloorMaterial_;
+    std::vector<std::uint32_t> giFloorCache_,giWorldField_;
+    std::uint64_t giWorldLobeOffsetBytes_=0,giWorldGeometryOffsetBytes_=0,giWorldMaskOffsetBytes_=0,giWorldMaskBytes_=0;
+    bool giWorldLive_=false;
+    std::vector<std::shared_ptr<const horizon::MaterialAssetV1>> giSurfaceGroups_;
+    std::vector<std::uint32_t> giSurfaceTable_;
+    std::vector<std::uint32_t> giLiveSnapshot_;
+    horizon::GiLiveUpdateV1 giLive_;
+    std::vector<horizon::GiRegionAssetV1> giRegions_;
+    horizon::GiRegionAtlasV1 giAtlas_;
+    bool giAtlasTwoBounce_=false,giAtlasPaging_=false,giRegionEnabled_=false;
+    horizon::GiRegionPageSwitcherV1 giPager_;
+    std::vector<horizon::LocalLightV1> giAtlasBaselineLights_;
+    static constexpr std::uint64_t giAtlasCapacityWords_=1+16*12+4ull*262144;
+    bool giLiveOptimized_=false,giLiveAdaptive_=false,giLiveMarginal_=false,giLiveMoving_=false;
+    unsigned giLiveBlendFrames_=0;
+    bool giChunkedMask_=false,giPrecomputedBvh_=false,giGeometryPrecomputed_=false,giTwoBounce_=false,giSelectiveMask_=false;
+    bool giLiveGeometry_=false,giCachedGeometry_=false,giAsyncGeometry_=false;
+    horizon::GiGeometryCacheV1 giGeometryCache_;
+    horizon::GiGeometryWorkerV1 giGeometryWorker_;
+    double giGeometryLaunchMs_=0;
+    unsigned giGeometryChanged_=0,giGeometryReused_=0;
+    bool giGeometryRefitted_=false;
+    double giGeometryBuildMs_=0,giGeometryUploadMs_=0,giGeometryRefitRatio_=1;
+    std::uint64_t giGeometryTransformRevision_=0;
+    std::vector<std::pair<EntityHandle,math::Mat4>> giChartTransforms_;
+    std::array<std::uint64_t,5> giFloorKey_{};
+    bool giFloorKeyValid_=false;
+    std::uint64_t pointShadowFence_=0;
+    std::array<std::uint64_t,7> pointShadowKey_{},pointShadowPendingKey_{};
+    bool pointShadowValid_=false,pointShadowDirty_=false;
+    horizon::PointShadowAtlasStateV1 pointShadowAtlas_{},pointShadowPendingAtlas_{};
+    std::array<horizon::PointShadowPlanV1,4> pointShadowPlans_{};
+    std::vector<horizon::PointShadowAtlasAssignmentV1> pointShadowAssignments_;
+
+    std::array<float,3> nativeDiffuseEnvironmentV1_{};
+    unsigned nativeShadowClipmapExponentStepV1_=1;
+    bool nativeOpaqueMaterialMipFilteringV1_=false;
+    std::uint32_t nativeOpaqueMaterialAnisotropyV1_=1;
+    bool nativeShadowTentFilterV1_=false,nativeShadowContinuousTentV1_=false,nativeBakedVertexOcclusionV1_=false;
+    bool nativePerspectiveMaterialViewV1_=false;
+    bool nativeGeometricReceiverPlaneV1_=false;
+    bool nativeHemisphericalDiffuseV1_=false,nativeAtmosphereDiffuseV1_=false,nativeAtmosphereReflectionV1_=false,nativeAtmosphereCachedLutV1_=false;
+    bool atmosphereDiffuseReady_=false;
+    std::uint64_t atmosphereEnvironmentBuilds_=0;
+    double atmosphereEnvironmentBuildMs_=0;
+    std::uint64_t atmosphereDiffuseScene_=0,atmosphereDiffuseLight_=0,atmosphereDiffuseAtmosphere_=0;
+    bool nativeAnalyticEnvironmentSpecularV1_=false;
+    bool nativeOrdinaryShadowRangesV1_=false,nativeOrdinaryShadowEnvelopeV1_=false,nativeOrdinaryShadowEndpointV1_=false,nativeOrdinaryShadowPreparedV1_=false;
+    bool nativeBlackMeshShadowSourceRanges_=false,nativeBlackMeshShadowSourceHierarchy_=false,nativeBlackMeshShadowSourceAdaptive_=false;
+    std::uint64_t shadowAdaptiveFlatLeaves_=0;
+    bool nativeBlackMeshShadowSourceBatchGaps_=false;
+    std::uint64_t shadowBridgedTriangles_=0,shadowBridgedGaps_=0;
+    std::uint64_t shadowBoundsTests_=0,shadowBulkRejected_=0,shadowBulkAccepted_=0;
+    std::uint64_t shadowRangeTests_=0,shadowRangesRejected_=0,shadowRangeTriangles_=0,shadowRangeOmitted_=0;
+    std::uint32_t nativeBlackMeshSourceFallbackEntities_=0;
+    std::uint64_t nativeBlackMeshSourceFallbackTriangles_=0;
+    bool aerialPerspectiveEnabled_=false,aerialPerspectiveActive_=false;
+    rhi::ShaderHandle aerialPerspectivePixel_{};
+    rhi::PipelineHandle aerialPerspectivePipeline_{};
+    bool aerialFogActive_=false,aerialPlanetaryActive_=false;
+    bool jointSkyEnabled_=false,jointSkyActive_=false;
+    bool jointSkyHistoryEnabled_=false,planetaryFrameJoint_=false;
+    std::uint64_t jointSkyHistoryHits_=0,jointSkyHistoryMisses_=0;
+    rhi::ShaderHandle aerialPlanetaryPixel_{};
+    rhi::PipelineHandle aerialPlanetaryPipeline_{};
+    rhi::ShaderHandle aerialPlanetarySolarPixel_{};
+    rhi::PipelineHandle aerialPlanetarySolarPipeline_{};
+    rhi::ShaderHandle aerialPlanetarySparseSolarPixel_{};
+    rhi::PipelineHandle aerialPlanetarySparseSolarPipeline_{};
+    rhi::ShaderHandle aerialPlanetaryOpaqueSolarPixel_{};
+    rhi::PipelineHandle aerialPlanetaryOpaqueSolarPipeline_{};
+    rhi::ShaderHandle aerialPlanetaryReplayProbeSolarPixel_{};
+    rhi::PipelineHandle aerialPlanetaryReplayProbeSolarPipeline_{};
+    rhi::ShaderHandle aerialPlanetaryCoherentSolarPixel_{};
+    rhi::PipelineHandle aerialPlanetaryCoherentSolarPipeline_{};
+    rhi::ShaderHandle aerialPlanetaryGradientSolarPixel_{};
+    rhi::PipelineHandle aerialPlanetaryGradientSolarPipeline_{};
+    rhi::ShaderHandle aerialPlanetaryEmptySolarPixel_{};
+    rhi::PipelineHandle aerialPlanetaryEmptySolarPipeline_{};
+    bool jointSparseSolarEnabled_=false,jointSparseSolarSelected_=false;
+    bool jointOpaqueSolarEnabled_=false,jointOpaqueSolarSelected_=false;
+    bool jointReplayProbeEnabled_=false,jointReplayProbeSelected_=false;
+    bool jointCoherentSolarEnabled_=false,jointCoherentSolarSelected_=false;
+    bool jointGradientSolarEnabled_=false,jointGradientSolarSelected_=false;
+    bool jointEmptySolarEnabled_=false,jointEmptySolarSelected_=false;
+    rhi::ShaderHandle aerialFogPixel_{};
+    rhi::PipelineHandle aerialFogPipeline_{};
+    bool aerialCacheEnabled_=false,aerialCacheCandidate_=false,aerialCacheValid_=false;
+    bool aerialCacheEligible_=false,aerialCacheBuild_=false,aerialCacheHit_=false,aerialCacheUnavailable_=false;
+    rhi::ShaderHandle aerialCacheBuildPixel_{},aerialCachePixel_{};
+    rhi::PipelineHandle aerialCacheBuildPipeline_{},aerialCachePipeline_{};
+    rhi::TextureHandle aerialCacheColor_{},aerialCacheDepth_{};
+    std::array<float,15> aerialCacheCameraKey_{};
+    horizon::SceneAtmosphereV1 aerialCacheAtmosphere_{};
+    horizon::Float3 aerialCacheSunDirection_{};
+    bool aerialCacheSunEnabled_=false;
+    std::uint64_t aerialCacheFence_=0,aerialCacheBuilds_=0,aerialCacheHits_=0;
+    bool aerialRefreshEnabled_=false,aerialRefreshBuild_=false;
+    struct AerialDepthKey {
+        std::array<std::uint64_t,5> revision{};
+        math::Mat4 view{};
+        bool operator==(const AerialDepthKey& b) const noexcept {
+            return revision==b.revision&&std::memcmp(view.values.data(),b.view.values.data(),sizeof(math::Mat4))==0;
+        }
+    };
+    AerialDepthKey aerialDepthLast_{},aerialDepthBuilt_{},aerialDepthPending_{};
+    unsigned aerialDepthStable_=0,aerialDepthAge_=0;
+    std::uint64_t aerialRefreshes_=0;
+    float weatherTimeSeconds_=0.0f;
+    bool weatherFastSolar_=false;
+    bool weatherFastPlanetary_=false;
+    bool weatherAnalyticPlanetarySolar_=false;
+    bool weatherExactPlanetary_=false;
+    bool weatherPlanetaryLatticeCache_=false;
+    bool weatherPlanetaryCornerHash_=false;
+    bool weatherPlanetaryFrameCache_=false,planetaryFrameValid_=false,planetaryFrameHit_=false,planetaryFrameEligible_=false;
+    bool solarHistoryEnabled_=false,planetaryFrameSolar_=false;
+    bool solarMotionEnabled_=false,solarMotionActive_=false,solarMotionValid_=false,solarMotionBuild_=false,solarMotionDebug_=false;
+    rhi::ShaderHandle solarMotionPixel_{},solarMotionCompute_{};
+    rhi::PipelineHandle solarMotionGraphics_{};
+    rhi::ComputePipelineHandle solarMotionPipeline_{};
+    rhi::BufferHandle solarMotionMeta_{},solarMotionBuffer_{},solarMotionReadback_{};
+    unsigned solarMotionCertificates_=0;
+    std::uint64_t solarMotionFence_=0,solarMotionBuilds_=0,solarMotionReuses_=0;
+    unsigned solarMotionAge_=0,solarMotionWidth_=0,solarMotionHeight_=0;
+    horizon::PlanetaryCloudSettingsV1 solarMotionSettings_{};
+    std::array<float,448> solarMotionPacked_{};
+    static constexpr std::uint64_t solarMotionBytes_=(448ull+128ull*72*7)*4;
+    std::uint64_t planetaryFrameSceneIdentity_=0,solarHistoryHits_=0,solarHistoryMisses_=0;
+    std::array<float,448> planetaryFramePacked_{},planetaryPendingPacked_{};
+    math::Mat4 planetaryFrameView_{},planetaryFrameProjection_{};
+    horizon::SceneLightingV1 planetaryFrameLighting_{};
+    horizon::SceneAtmosphereV1 planetaryFrameAtmosphere_{};
+    bool weatherPlanetaryHalfResAllocated_=false,weatherPlanetaryHalfRes_=false,weatherPlanetaryHalfResActive_=false;
+    rhi::TextureHandle planetaryTransport_{},planetaryTransportDepth_{};
+    bool weatherAdaptiveMarch_=false;
+    bool weatherEmptySpaceSkip_=false;
+    bool weatherDensityCache_=false;
+    bool weatherCacheActive_=false;
+    bool weatherAsyncDensityCache_=false;
+    struct WeatherBakeResult {
+        horizon::MaterialImageRgba8V1 atlas{};
+        std::uint64_t elapsedNs=0;
+        bool ok=false;
+    };
+    std::future<WeatherBakeResult> weatherBake_;
+    std::array<float,3> weatherBakeKey_{};
+    std::uint64_t weatherCacheBakeDiscardCount_=0;
+    rhi::TextureHandle weatherCache_{};
+    std::array<float,3> weatherCacheKey_{};
+    std::uint64_t weatherCacheBuildCount_=0;
+    std::uint64_t weatherCacheLastBakeNs_=0;
+    std::uint64_t weatherCacheResolveNs_=0;
+    std::uint64_t weatherCacheLastUploadSubmitNs_=0;
+    bool weatherSceneLighting_ = false;
+    bool weatherSkyFog_=false;
+    bool skyFogSourceValid_=false;
+    horizon::SceneAtmosphereV1 skyFogAtmosphere_{};
+    horizon::SunLightV1 skyFogSun_{};
+    horizon::Float3 skyFogRadiance_{};
+    rhi::TextureHandle weatherHdrColor_{};
+    rhi::TextureHandle weatherHdrDepth_{};
+    rhi::ShaderHandle weatherPixelShader_{};
+    rhi::PipelineHandle weatherPipeline_{};
+    rhi::ShaderHandle planetaryReferenceShader_{};
+    rhi::PipelineHandle planetaryReferencePipeline_{};
+    rhi::ShaderHandle planetaryExperimentalShader_{};
+    rhi::PipelineHandle planetaryExperimentalPipeline_{};
+    bool planetaryExperimentalActive_=false;
+    bool solarGpuEnabled_=false,solarGpuActive_=false,solarGpuValid_=false,solarGpuHit_=false;
+    rhi::ShaderHandle solarGpuPixel_{},solarGpuCompute_{};
+    rhi::PipelineHandle solarGpuGraphics_{},solarCoherentGraphics_{};
+    rhi::ShaderHandle solarCoherentPixel_{};
+    bool solarCoherentEnabled_=false,solarSharedEnabled_=false,solarTerminateEnabled_=false;
+    bool solarEmptyEnabled_=false,solarEmptyKey_=false,solarEmptyIncremental_=false,solarEmptyIncrementalKey_=false;
+    struct EmptyResidentCell {std::array<std::uint32_t,108> words{};std::uint64_t stamp=0;};
+    std::map<std::array<int,3>,EmptyResidentCell> solarEmptyResident_;
+    std::array<int,3> solarEmptyProgressOrigin_{};
+    std::vector<std::uint32_t> solarEmptyProgressWords_,solarEmptyBaseTable_;
+    std::array<bool,64> solarEmptyProgressValid_{};
+    std::uint64_t solarEmptyRevision_=0,solarEmptyUploadedRevision_=0,solarEmptyStamp_=0;
+    std::uint64_t solarEmptyCellsBuilt_=0,solarEmptyCellsReused_=0,solarEmptyWindows_=0;
+    unsigned solarEmptyReady_=0,solarEmptyLastCells_=0;
+    bool solarEmptyProgressSupported_=false,solarEmptyTableTransition_=false;
+    rhi::PipelineHandle solarEmptyGraphics_{};
+    rhi::ShaderHandle solarEmptyPixel_{};
+    std::array<int,3> solarEmptyOrigin_{};
+    std::vector<std::uint32_t> solarEmptyWords_;
+    std::uint64_t solarEmptyBuilds_=0,solarEmptyBuildNs_=0;
+    bool solarBatchedEnabled_=false;
+    rhi::PipelineHandle solarBatchedGraphics_{};
+    rhi::ShaderHandle solarBatchedPixel_{};
+    rhi::PipelineHandle solarTerminateGraphics_{};
+    rhi::ShaderHandle solarTerminatePixel_{};
+    rhi::PipelineHandle solarSharedGraphics_{};
+    rhi::ShaderHandle solarSharedPixel_{};
+    rhi::ComputePipelineHandle solarGpuPipeline_{};
+    rhi::BufferHandle solarGpuColumns_{},solarGpuMeta_{},solarGpuTable_{},solarGpuOptical_{};
+    std::uint64_t solarGpuFence_=0,solarGpuColumnBytes_=0,solarGpuOpticalBytes_=0;
+    unsigned solarGpuCount_=0,solarGpuBuilds_=0;
+    bool solarRingEnabled_=false,solarRingActive_=false,solarRingKey_=false;
+    struct SolarRingSlot {
+        rhi::BufferHandle upload{},columns{},meta{},table{},optical{};
+        std::uint64_t columnCapacity=0,tableCapacity=0,opticalCapacity=0,fence=0;
+    };
+    std::array<SolarRingSlot,3> solarRing_{};
+    unsigned solarRingSlot_=0;
+    std::uint64_t solarRingAllocations_=0,solarRingReuses_=0,solarRingWaits_=0,solarRingTableBytes_=0,solarGpuPrepareNs_=0;
+    bool solarOpticalVerify_=false;
+    rhi::BufferHandle solarOpticalReadback_{};
+    std::vector<std::uint32_t> solarOpticalWords_;
+    std::uint64_t solarOpticalReadbackCapacity_=0;
+    bool solarGeometryReuseEnabled_=false,solarGeometryValid_=false;
+    horizon::PlanetarySolarGpuLayoutV1 solarGeometryPacket_{};
+    horizon::PlanetaryCloudSettingsV1 solarGeometrySettings_{};
+    horizon::PlanetarySolarVolumeDescV1 solarGeometryDesc_{};
+    std::array<double,3> solarGeometrySun_{};
+    std::uint64_t solarGeometryBuilds_=0,solarGeometryReuses_=0;
+    horizon::PlanetaryCloudSettingsV1 solarGpuSettings_{};
+    horizon::PlanetarySolarVolumeDescV1 solarGpuDesc_{};
+    std::array<double,3> solarGpuSun_{},solarGpuOffset_{};
+    std::uint32_t planetaryExperimentalBuilds_=0;
+    std::uint64_t planetaryExperimentalBuildNs_=0;
+    bool planetarySpecialization_=false;
+    bool planetaryZeroWork_=false;
+    bool planetaryGradientEnabled_=false,planetaryGradientActive_=false;
+    bool planetarySolarReuse_=false;
+    rhi::TextureHandle planetaryGradientAtlas_{};
+    std::uint64_t planetaryGradientFence_=0;
+    horizon::PlanetaryGradientOriginsV1 planetaryGradientOrigins_{};
+    std::uint64_t planetaryGradientBuilds_=0,planetaryGradientBuildNs_=0;
+    bool planetarySpecializationActive_=false;
+    std::uint32_t universalWeatherPipelineBuilds_=0,planetaryPipelineBuilds_=0;
+    std::uint64_t universalWeatherPipelineBuildNs_=0,planetaryPipelineBuildNs_=0;
+    static constexpr std::size_t kWeatherUniformSlots = 3;
+    std::array<rhi::BufferHandle,kWeatherUniformSlots> weatherUniforms_{};
+    std::array<std::uint64_t,kWeatherUniformSlots> weatherUniformFences_{};
+    std::size_t weatherUniformCursor_ = 0;
+    rhi::BufferHandle activeWeatherUniform_{};
     rhi::ShaderHandle hdrCompositePixelShader{};
     rhi::PipelineHandle hdrCompositePipeline{};
     rhi::BufferHandle hdrCompositeVertices{};
@@ -365,6 +714,10 @@ struct Renderer::Impl {
     };
     rhi::TextureHandle blackHorizonFallbackEnvironment{};
     bool blackHorizonClassicEnabled = false;
+    // H3.5B local aerial-perspective *preview*. Zero preserves the original
+    // renderer. A nonzero opt-in maps demo units to atmosphere metres.
+    float aerialPreviewMetersPerWorldUnit_ = 0.0f;
+    horizon::LocalAerialPreviewV1 activeAerialPreview_{};
     horizon::SceneLightingV1 activeSceneLighting_{};
     horizon::DirectionalLight activeDirectionalLight_ =
         activeSceneLighting_.sun.directional;
@@ -394,6 +747,8 @@ struct Renderer::Impl {
         std::array<std::uint64_t,kRingSlots> fences{};
         std::array<std::uint64_t,kRingSlots>
             atmosphereUniformRevisions{UINT64_MAX,UINT64_MAX,UINT64_MAX};
+        std::array<horizon::GpuAtmosphereV1,kRingSlots>
+            atmosphereUniformValues{};
         std::array<float,kRingSlots> atmosphereUniformAltitudes{
             std::numeric_limits<float>::quiet_NaN(),
             std::numeric_limits<float>::quiet_NaN(),
@@ -409,6 +764,7 @@ struct Renderer::Impl {
         float skyCameraAltitudeMeters=
             std::numeric_limits<float>::quiet_NaN();
         float activeCameraAltitudeMeters=0.0f;
+        float activeSkyAltitudeMeters=0.0f;
 
         std::uint32_t transmittanceBuilds=0;
         std::uint32_t multipleScatteringBuilds=0;
@@ -428,6 +784,20 @@ struct Renderer::Impl {
     rhi::ComputePipelineHandle pageRequestComputePipeline;
     GpuDrivenScene gpuDrivenScene;
     bool gpuDrivenSupported = false;
+    bool adaptiveGeometrySubmission_=false;
+    bool sharedInstanceGeometry_=false;
+    std::shared_ptr<const MeshData> sharedInstanceOwner_;
+    std::array<float,3> sharedInstanceMin_{},sharedInstanceMax_{};
+    std::uint64_t sharedInstanceBytes_=0,sharedInstanceExpandedBytes_=0;
+    std::uint32_t sharedInstanceVisible_=0;
+    bool fastGeometryBuild_=false;
+    bool incrementalGeometryRefit_=false;
+    bool sparseGeometryRefit_=false,refitUploadFailed_=false;
+    bool orderedGeometryRefit_=false,geometryRefitOrderedActive_=false;
+    std::uint64_t geometryRefitWaitNs_=0;
+    std::uint32_t geometryRefitRanges_=0;
+    std::uint64_t geometryRefitCount_=0,geometryRefitUploadBytes_=0;
+    std::uint32_t geometryRefitClusters_=0,geometryRefitNodes_=0;
     using OwnerMap = std::map<std::shared_ptr<const MeshData>, MeshGpu,
                               std::owner_less<std::shared_ptr<const MeshData>>>;
     using PreprocessedHierarchyMap = std::map<
@@ -456,6 +826,15 @@ struct Renderer::Impl {
         sceneLightingRingRevisions_{UINT64_MAX,UINT64_MAX,UINT64_MAX};
     std::size_t sceneLightingRingCursor_ = 0;
     rhi::BufferHandle activeSceneLightingBuffer_{};
+    // H3.5A: surface direct-Sun receives atmospheric extinction at the
+    // camera reference altitude. The sky-background/LUT pipelines MUST keep
+    // the authored, unattenuated Sun above (binding 9), since they integrate
+    // optical transmittance themselves. Both copies share the same fence.
+    std::array<rhi::BufferHandle,kSceneLightingRingSlots>
+        surfaceLightingRingBuffers_{};
+    std::array<horizon::GpuDirectionalLightingV1,kSceneLightingRingSlots>
+        surfaceLightingRingValues_{};
+    rhi::BufferHandle activeSurfaceSceneLightingBuffer_{};
     struct StreamingBinding {
         struct PageRequestFeedbackSlot {
             rhi::BufferHandle buffer{};
@@ -500,13 +879,14 @@ struct Renderer::Impl {
     // scene order; BLEND classic-material batches are sorted back-to-front.
     std::vector<std::size_t> classicDrawOrder_;
     std::vector<std::size_t> transparentDrawOrder_;
-    const Scene* renderedSceneIdentity_ = nullptr;
+    std::uint64_t renderedSceneIdentity_ = 0;
     std::uint64_t renderedSceneRevision = 0;
     std::uint64_t renderedStructureRevision = 0;
     std::uint64_t renderedMeshRevision = 0;
     std::uint64_t renderedLodRevision = 0;
     std::uint64_t renderedLightingRevision = 0;
     std::uint64_t renderedAtmosphereRevision = 0;
+    std::uint64_t renderedWeatherRevision_ = 0;
     std::uint64_t renderGeometryRevision_ = 1;
     std::uint64_t renderedTransformRevision = 0;
     // Map of entity slot index -> index inside geometryBatches_ for O(dirty) refresh (§4.16).
@@ -539,6 +919,98 @@ struct Renderer::Impl {
     RendererDiagnostics frameDiagnostics_{};
     std::uint32_t directDrawCalls_ = 0;
     std::uint32_t blackHorizonLitDrawCalls_ = 0;
+    bool pbrWorkSkipActive_=false;
+    std::uint32_t pbrWorkSkipDraws_=0;
+    unsigned localLightMode_=0,localLightPreparedMode_=0,sunShadowMode_=0,sunShadowDraws_=0;
+    std::uint64_t sunShadowSubmittedTriangles_=0;
+    static constexpr unsigned kSunShadowSize=1024;
+    rhi::TextureHandle sunShadowDepth_{},sunShadowScratch_{};
+    rhi::BufferHandle sunShadowUniform_{};
+    static constexpr std::size_t kSunShadowUniformSlots=3;
+    std::array<rhi::BufferHandle,kSunShadowUniformSlots> sunShadowUniformRing_{};
+    std::array<std::uint64_t,kSunShadowUniformSlots> sunShadowUniformFences_{};
+    std::size_t sunShadowUniformSlot_=0;
+    bool sunShadowUniformRingEnabled_=false;
+    unsigned sunShadowUniformAllocations_=0,sunShadowUniformUpdates_=0;
+    rhi::PipelineHandle sunShadowPipeline_{};
+    std::array<rhi::PipelineHandle,4> sunShadowMaskPipelines_{};
+    math::Mat4 sunShadowMatrix_{};
+    std::array<float,128> sunShadowParams_{};
+    bool sunClipmap_=false;
+    static constexpr unsigned kClipmapColumns=8,kClipmapRows=8;
+    unsigned nativeShadowPageTexelsV1_=128;
+    unsigned ClipmapTile() const noexcept {return nativeShadowPageTexelsV1_+4;}
+    horizon::DirectionalShadowPlanV1 sunClipmapPlan_{};
+    std::array<math::Mat4,64> sunClipmapMatrices_{};
+    unsigned sunClipmapPagesDrawn_=0,sunClipmapPagesReused_=0;
+    bool sunClipmapCache_=false,sunClipmapValid_=false;
+    bool sunClipmapFastPlan_=false,sunClipmapPlanHit_=false;
+    bool sunClipmapPanPlan_=false,sunClipmapPanHit_=false;
+    bool sunClipmapEmptyAlias_=false,sunClipmapHierarchyDemand_=false;
+    bool sunClipmapPersistent_=false,sunClipmapAdaptiveAtlas_=false,sunShadowDepthOnly_=false;
+    unsigned sunClipmapAtlasRows_=kClipmapRows,sunClipmapAtlasAllocations_=0;
+    unsigned sunClipmapAtlasResizes_=0;
+    std::uint64_t sunShadowAtlasFence_=0;
+    struct ClipmapPhysicalTileV1 {
+        horizon::DirectionalShadowPageV1 page{};
+        std::uint64_t lastUse=0;
+        bool valid=false;
+    };
+    std::array<ClipmapPhysicalTileV1,64> sunClipmapTileHistory_{},sunClipmapPendingHistory_{};
+    std::uint64_t sunClipmapHistoryClock_=0;
+    unsigned sunClipmapHistoryHits_=0,sunClipmapHistoryEvictions_=0,sunClipmapHistoryRetained_=0;
+    unsigned sunClipmapCommittedHistoryRetained_=0;
+    bool sunClipmapCommittedClearTile_=false;
+    unsigned sunClipmapUndemanded_=0,sunClipmapCommittedUndemanded_=0;
+    unsigned sunClipmapDormant_=0,sunClipmapCommittedDormant_=0,sunClipmapRestored_=0;
+    std::array<std::uint8_t,64> sunClipmapCommittedDemanded_{};
+    std::array<std::uint8_t,64> sunClipmapDemanded_{};
+    unsigned sunClipmapSharedEmptySlot_=UINT32_MAX,sunClipmapEmptyRepresentative_=UINT32_MAX;
+    unsigned sunClipmapEmptyAliases_=0,sunClipmapPhysicalPages_=64;
+    unsigned sunClipmapCommittedPhysicalPages_=64;
+    std::uint64_t sunClipmapOverlapTests_=0;
+    unsigned sunClipmapAssignmentsReused_=0;
+    horizon::ShadowBoundsV1 sunClipmapCommittedBounds_{},sunClipmapPendingBounds_{};
+    horizon::ShadowClipmapTableV1 sunClipmapCommittedTable_{},sunClipmapPendingTable_{};
+    std::uint64_t sunClipmapPlanBuilds_=0;
+    horizon::DirectionalShadowPlanV1 sunClipmapCommittedPlan_{};
+    std::array<std::uint32_t,64> sunClipmapSlots_{},sunClipmapCommittedSlots_{};
+    std::array<std::uint8_t,64> sunClipmapReusable_{};
+    struct ClipCasterSnapshotV1 {
+        std::shared_ptr<const MeshData> mesh;
+        math::Mat4 world{};
+        horizon::ShadowCasterV1 caster{};
+    };
+    std::unordered_map<std::uint64_t,ClipCasterSnapshotV1> sunClipmapCommittedCasters_,sunClipmapPendingCasters_;
+    std::uint64_t sunClipmapCommittedScene_=0,sunClipmapPendingScene_=0;
+    bool sunClipmapCommittedActive_=false;
+    bool sunShadowActive_=false;
+    struct SunShadowKeyV1 {
+        std::uint64_t scene=0,structure=0,mesh=0,transform=0,lod=0,geometry=0;
+        horizon::Float3 direction{};
+        bool active=false;
+        bool operator==(const SunShadowKeyV1&) const noexcept=default;
+    };
+    SunShadowKeyV1 sunShadowCommittedKey_{},sunShadowPendingKey_{},sunClipmapCommittedKey_{};
+    bool sunShadowCacheEnabled_=false,sunShadowCacheValid_=false,sunShadowCacheHit_=false;
+    bool sunShadowRecorded_=false;
+    std::uint64_t sunShadowBoundsVertices_=0,sunShadowPrepareNs_=0;
+    bool localLightClustered_=false;
+    unsigned localLightBroadCount_=0;
+    rhi::BufferHandle localLightsBuffer_{},localLightGridBuffer_{};
+    rhi::ComputePipelineHandle localLightAssignPipeline_{},localLightTransformPipeline_{};
+    rhi::BufferHandle localLightWorldBuffer_{};
+    bool localLightGpuTransform_=false;
+    unsigned localLightTransforms_=0;
+    std::uint64_t localLightSceneId_=0,localLightRevision_=UINT64_MAX;
+    math::Mat4 localLightView_{},localLightProjection_{};
+    unsigned localLightWidth_=0,localLightHeight_=0,localLightCount_=0,localLightMaskWords_=0;
+    std::uint64_t localLightBytes_=0,localLightGridBytes_=0;
+    bool localLightPending_=false,localLightOrdered_=false;
+    std::vector<std::uint32_t> localLightPackedCache_,localLightGridCache_;
+    std::uint32_t localLightAllocations_=0,localLightUploadRanges_=0;
+    std::uint64_t localLightUploadBytes_=0,localLightPrepareNs_=0;
+    std::uint32_t localLightDraws_=0,localLightBuilds_=0;
     std::uint32_t instancedDrawCalls_ = 0;
     std::uint32_t gpuIndirectDrawCalls_ = 0;
     std::uint32_t blackMeshLodEntities_ = 0;
@@ -599,8 +1071,24 @@ struct Renderer::Impl {
     rhi::ApiVersion d3dGeneration = {12, 0}; // v1.5 D3D generation selector
     bool vsync = true; // v1.5 vsync preference, applied at Initialize
     bool verificationReadbackEnabled = false;
+    bool replayWarmupWait_=false,replayWarmupLutOnly_=false;
+    unsigned replayPrePresentDelayMs_=0,replayPostPresentDelayMs_=0;
+    ReplayReadbackModeV1 replayReadbackMode_=ReplayReadbackModeV1::Both;
+    unsigned replayReadbackDelayMs_=0;
+    bool offscreenReplay_=false;
+    bool replayToneTargetEnabled_=false;
+    bool replaySplitPresent_=false;
+    rhi::TextureHandle replayToneTarget_{};
     bool blackMeshVisibilityFeedbackEnabled = false;
     std::vector<std::uint8_t> verificationPixels;
+    bool verificationHdrEnabled_=false,verificationWeatherHdr_=false;
+    bool atmosphereLutVerify_=false,atmosphereSkyReplayRebuild_=false;
+    std::array<rhi::BufferHandle,3> atmosphereLutReadback_{};
+    std::array<std::uint64_t,3> atmosphereLutHashes_{};
+    std::vector<std::uint8_t> atmosphereSkyVerificationBytes_;
+    rhi::BufferHandle verificationHdrBuffer_{};
+    std::uint64_t verificationHdrBytes_=0;
+    std::vector<std::uint8_t> verificationHdrPixels_;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::string adapterName = "Unknown adapter";
@@ -887,7 +1375,1155 @@ void main() {
         {"wgsl", kWgslModule, kWgslModule, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
     };
 
-    bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api) {
+    static bool InvertTemporalMatrix(const math::Mat4& in,math::Mat4& out) {
+        double a[4][8]{};
+        for(unsigned i=0;i<4;++i)for(unsigned j=0;j<4;++j){
+            a[i][j]=in.at(i,j);if(!std::isfinite(a[i][j]))return false;
+            a[i][j+4]=i==j?1.0:0.0;
+        }
+        for(unsigned i=0;i<4;++i){
+            unsigned pivot=i;
+            for(unsigned j=i+1;j<4;++j)if(std::abs(a[j][i])>std::abs(a[pivot][i]))pivot=j;
+            if(std::abs(a[pivot][i])<1.e-12)return false;
+            for(unsigned k=0;k<8;++k)std::swap(a[i][k],a[pivot][k]);
+            const double scale=a[i][i];
+            for(double& x:a[i])x/=scale;
+            for(unsigned j=0;j<4;++j)if(j!=i){
+                const double factor=a[j][i];
+                for(unsigned k=0;k<8;++k)a[j][k]-=factor*a[i][k];
+            }
+        }
+        for(unsigned i=0;i<4;++i)for(unsigned j=0;j<4;++j){
+            out.at(i,j)=float(a[i][j+4]);if(!std::isfinite(out.at(i,j)))return false;
+        }
+        return true;
+    }
+    bool EnsureTemporalTargets() {
+        if(!temporalResolveEnabled_||temporalHistory_[0])return true;
+        rhi::TextureDesc desc{};
+        desc.width=width;desc.height=height;desc.format=rhi::TextureFormat::RGBA32_Float;
+        desc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+        for(auto& h:temporalHistory_)h=device->CreateTexture(desc);
+        desc.format=rhi::TextureFormat::Depth32_Float;
+        desc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+        temporalDepth_=device->CreateTexture(desc);
+        if(!temporalHistory_[0]||!temporalHistory_[1]||!temporalDepth_)return Fail("Temporal targets: "+device->LastError());
+        return true;
+    }
+    static bool TemporalSmallCameraMove(const math::Mat4& a,const math::Mat4& b) {
+        double posA[3]{},posB[3]{},rotation=0;
+        for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j){
+            posA[i]-=double(a.at(3,j))*a.at(i,j);
+            posB[i]-=double(b.at(3,j))*b.at(i,j);
+            rotation+=double(a.at(i,j))*b.at(i,j);
+        }
+        double dist=0;for(unsigned i=0;i<3;++i)dist+=(posA[i]-posB[i])*(posA[i]-posB[i]);
+        return dist<=4.0&&rotation>=2.4;
+    }
+
+    bool CreateWeatherTargets() {
+        if (!weatherHdrEnabled_) return true;
+        rhi::TextureDesc color{};
+        color.width=width;
+        color.height=height;
+        color.format=rhi::TextureFormat::RGBA16_Float;
+        color.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                    static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+        if(verificationWeatherHdr_)color.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+        weatherHdrColor_=device->CreateTexture(color);
+        if (!weatherHdrColor_)
+            return Fail("H3.6B weather HDR target: "+device->LastError());
+        rhi::TextureDesc depthDesc{};
+        depthDesc.width=width;
+        depthDesc.height=height;
+        depthDesc.format=rhi::TextureFormat::Depth32_Float;
+        depthDesc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+        weatherHdrDepth_=device->CreateTexture(depthDesc);
+        if (!weatherHdrDepth_)
+            return Fail("H3.6B weather pass depth: "+device->LastError());
+        if(weatherPlanetaryHalfResAllocated_){
+            color.width=(width+1)/2;color.height=(height+1)/2;
+            depthDesc.width=color.width;depthDesc.height=color.height;
+            planetaryTransport_=device->CreateTexture(color);
+            planetaryTransportDepth_=device->CreateTexture(depthDesc);
+            if(!planetaryTransport_||!planetaryTransportDepth_)
+                return Fail("Planetary transport targets: "+device->LastError());
+        }
+        return true;
+    }
+
+    bool PrepareWeatherUniform(const Scene& scene) {
+        if (!weatherHdrEnabled_) return true;
+        // H3.6B-010: bounded, static AABB and unbounded physical fog.
+        // All layers share one lighting source; add optical depths before
+        // compositing once. No ordering or blending of already-fogged colors.
+        // H3.6B-012: first isolated cloud adapter. Until joint optical
+        // integration exists, reject mixed participating fog/cloud layers.
+        const horizon::CloudLayerV1* activeCloud=nullptr;
+        const auto cloudRegistry=horizon::MakeBuiltinWeatherRegistryV1();
+        for(const auto& cloud:scene.WeatherV1().cloudLayers) {
+            if(!cloud.enabled)continue;
+            if(cloud.blend!=horizon::WeatherBlendV1::Physical)
+                return Fail("H3.6B unsupported cloud blend");
+            if(cloud.densityId=="cloud.density.none" &&
+               cloud.lightingId=="cloud.lighting.none")continue;
+            const auto* density=cloudRegistry.FindDensity(cloud.densityId);
+            const auto* lighting=cloudRegistry.FindLighting(cloud.lightingId);
+            if(activeCloud || (cloud.densityId!=horizon::kCloudEllipsoidV1 &&
+                               cloud.densityId!=horizon::kCloudLobedV1 &&
+                               cloud.densityId!=horizon::kCloudDetailedV1 &&
+                               cloud.densityId!=horizon::kCloudCellularV1 &&
+                               cloud.densityId!=horizon::kCloudCumulusV1 &&
+                               cloud.densityId!=horizon::kCloudPlanetaryV1) ||
+               (cloud.lightingId!=horizon::kCloudConstantLightV1 &&
+                cloud.lightingId!=horizon::kCloudSunLightV1 &&
+                cloud.lightingId!=horizon::kCloudBroadLightV1 &&
+                cloud.lightingId!="cloud.lighting.none") ||
+               !density || !lighting || density->Version()!=cloud.densityVersion ||
+               lighting->Version()!=cloud.lightingVersion ||
+               !density->Validate(cloud.densityParameters) ||
+               !lighting->Validate(cloud.lightingParameters))
+                return Fail("H3.6B-014 supports one ellipsoid/lobed cloud with supported lighting");
+            if(cloud.densityId==horizon::kCloudPlanetaryV1 && cloud.placement.bounded)
+                return Fail("VQ015 planetary slice requires unbounded shell");
+            activeCloud=&cloud;
+        }
+        // Engine PerspectiveFovRH is right-handed forward Z with m[2][2]
+        // =-f/(f-n), m[3][2]=-nf/(f-n), and m[1][1]=cot(fovY/2).
+        const float a=projection.at(2,2);
+        const float b=projection.at(3,2);
+        const float tanHalf=1.0f/projection.at(1,1);
+        const float aspect=projection.at(1,1)/projection.at(0,0);
+        const float nearPlane=b/a;
+        const float farPlane=b/(a+1.0f);
+        if (!std::isfinite(nearPlane) || !std::isfinite(farPlane) ||
+            nearPlane<=0.0f || farPlane<=nearPlane ||
+            !std::isfinite(tanHalf) || tanHalf<=0.0f ||
+            !std::isfinite(aspect) || aspect<=0.0f)
+            return Fail("H3.6B live weather camera parameters invalid");
+        // 128-byte header, 32 layers of three vec4s, padded to 256-byte CBV alignment.
+        static_assert(horizon::kWeatherMaxLayersV1==32);
+        weatherCacheActive_=false;
+        planetaryGradientActive_=false;
+        weatherPlanetaryHalfResActive_=false;
+        weatherCacheResolveNs_=0;
+        std::array<float,448> packed{};
+        packed[1]=nearPlane;
+        packed[2]=farPlane;
+        packed[4]=0.13f; packed[5]=0.20f; packed[6]=0.31f;
+        for(int axis=0;axis<3;++axis) {
+            packed[8+axis]=-view.at(axis,2);
+            packed[12+axis]=view.at(axis,0);
+            packed[16+axis]=view.at(axis,1);
+        }
+        packed[11]=tanHalf;
+        packed[15]=aspect;
+        packed[19]=0.5f; // explicit scene HDR opaque-coverage threshold
+        packed[31]=(weatherAdaptiveMarch_?1.f:0.f)+(weatherEmptySpaceSkip_?2.f:0.f); // independent weather flags
+        math::Vec3 cameraWorld{};
+        double cameraFov=0.0,cameraNear=0.0;
+        if(!mesh::BlackMeshLodRuntime::ComputeCameraState(
+               view,projection,cameraWorld,cameraFov,cameraNear))
+            return Fail("H3.6B weather camera inversion failed");
+        packed[22]=1.0f; // array mode (standalone single-layer oracle uses 0)
+        std::size_t layerCount=0;
+        const auto packLayer=[&](const horizon::ExponentialHeightFogV1& model,
+                                 const horizon::WeatherPlacementV1& place) {
+            if(!horizon::Validate(model) || layerCount>=horizon::kWeatherMaxLayersV1)
+                return false;
+            const std::size_t b=32+12*layerCount;
+            packed[b]=model.densityPerMeter;
+            packed[b+1]=model.heightFalloffPerMeter;
+            packed[b+2]=model.startDistanceMeters;
+            packed[b+3]=model.maxDistanceMeters;
+            const float camera[3]={cameraWorld.x,cameraWorld.y,cameraWorld.z};
+            packed[b+7]=static_cast<float>(double(camera[1])-place.originMeters[1]-
+                                           model.referenceHeightMeters);
+            if(!std::isfinite(packed[b+7]))return false;
+            if(place.bounded) {
+                for(int axis=0;axis<3;++axis) {
+                    const double offset=double(place.originMeters[axis])-camera[axis];
+                    packed[b+4+axis]=static_cast<float>(offset+place.localMinMeters[axis]);
+                    packed[b+8+axis]=static_cast<float>(offset+place.localMaxMeters[axis]);
+                    if(!std::isfinite(packed[b+4+axis]) ||
+                       !std::isfinite(packed[b+8+axis]) ||
+                       packed[b+4+axis]>packed[b+8+axis])return false;
+                }
+                packed[b+11]=1.0f;
+            }
+            packed[7]=(std::max)(packed[7],model.maxDistanceMeters);
+            ++layerCount;
+            return true;
+        };
+        const auto& layers=scene.WeatherV1().fogLayers;
+        // Preserve the original opt-in demonstration fallback only for an
+        // entirely empty list. Explicit disabled/no-op layers mean no fog.
+        if(!nativeHorizonProfile_ && layers.empty() && !activeCloud &&
+           !packLayer(horizon::ExponentialHeightFogV1{0.006f,0,0,0,100},{}))
+            return Fail("H3.6B fog fallback packing");
+        for(const auto& fog:layers) {
+            if(!fog.enabled)continue;
+            if(fog.blend!=horizon::WeatherBlendV1::Physical || fog.modelVersion!=1)
+                return Fail("H3.6B unsupported fog blend/version");
+            if(fog.modelId=="fog.none" && fog.parameters.empty())continue;
+            if(fog.modelId!="fog.height.exp" || fog.parameters.size()!=5)
+                return Fail("H3.6B unsupported fog provider");
+            const auto& a=fog.parameters;
+            if(!packLayer(horizon::ExponentialHeightFogV1{a[0],a[1],a[2],a[3],a[4]},
+                          fog.placement))
+                return Fail("H3.6B invalid fog layer GPU packing");
+        }
+        packed[23]=static_cast<float>(layerCount);
+        if(activeCloud) {
+            // Native profile supports overlapping height layers with a shared
+            // sky source. Preserve the historical legacy configuration contract.
+            if(layerCount!=0 && (!weatherSkyFog_ ||
+                (!nativeHorizonProfile_&&(layerCount!=1||packed[43]>0.5f))))
+                return Fail("Joint sky fog/cloud requires sky lighting (legacy: one unbounded height layer)");
+            // The last two records in mode5 overlap the historical solar/gradient
+            // metadata slots (403..415). Never silently overwrite authored fog.
+            if(activeCloud->densityId==horizon::kCloudPlanetaryV1&&layerCount>30)
+                return Fail("Planetary cloud/fog composition supports up to 30 active height layers");
+            // Caller-owned simulation time keeps captures deterministic and
+            // permits explicit pause/seek without editing the Scene.
+            if(activeCloud->densityId==horizon::kCloudPlanetaryV1){
+                const auto& dp=activeCloud->densityParameters;
+                const float cam[]={cameraWorld.x,cameraWorld.y,cameraWorld.z};
+                std::array<double,3> p{};
+                for(int i=0;i<3;++i){
+                    p[i]=double(cam[i])-activeCloud->placement.originMeters[i];
+                    const double offset=double(activeCloud->placement.windMetersPerSecond[i])*
+                        (double(weatherTimeSeconds_)+activeCloud->placement.timeOffsetSeconds);
+                    if(!std::isfinite(p[i])||std::abs(p[i])>1.e9||!std::isfinite(offset)||std::abs(offset)>1.e9)
+                        return Fail("VQ015 planetary coordinate budget exceeded");
+                    packed[416+i]=static_cast<float>(p[i]);
+                    packed[424+i]=static_cast<float>(offset);
+                    packed[432+i]=0.f;
+                }
+                const auto& lp=activeCloud->lightingParameters;
+                if(activeCloud->lightingId==horizon::kCloudSunLightV1 ||
+                   activeCloud->lightingId==horizon::kCloudBroadLightV1){
+                    auto light=scene.LightingV1();
+                    const auto& atmosphere=scene.AtmosphereV1();
+                    // First lighting slice: representative mid-shell atmospheric attenuation.
+                    if(atmosphere.enabled && !horizon::AttenuateSceneSunAtCameraAltitudeV1(
+                        scene.LightingV1(),atmosphere,.5f*(dp[1]+dp[2]),light))
+                        return Fail("VQ015 planetary atmospheric sunlight failed");
+                    const auto& sun=light.sun.directional;
+                    const double norm=std::hypot(double(sun.directionToLight[0]),
+                        double(sun.directionToLight[1]),double(sun.directionToLight[2]));
+                    if(!std::isfinite(norm)||norm<=0)return Fail("VQ015 invalid sun direction");
+                    const double g=std::abs(double(lp[1])),maxPhase=(1+g)/((1-g)*(1-g));
+                    for(int i=0;i<3;++i){
+                        const double ambient=light.environment.ambientRadiance[i];
+                        const double direct=light.sun.enabled?double(sun.color[i])*sun.illuminanceLux*.07957747154594767:0;
+                        if(!std::isfinite(ambient)||!std::isfinite(direct)||ambient<0||direct<0||
+                           ambient+direct*maxPhase>65504)return Fail("VQ015 planetary source exceeds HDR budget");
+                        packed[432+i]=static_cast<float>(ambient);
+                        packed[436+i]=static_cast<float>(direct);
+                        packed[440+i]=static_cast<float>(sun.directionToLight[i]/norm);
+                    }
+                    packed[435]=1.f;packed[439]=lp[1];packed[443]=lp[0];
+                    packed[447]=lp.size()==3?lp[2]:0.f;
+                }else if(activeCloud->lightingId==horizon::kCloudConstantLightV1){
+                    for(int i=0;i<3;++i)packed[432+i]=lp[i];
+                }
+                packed[419]=5.f; // distinct planetary dispatch, never local/cache path
+                packed[420]=dp[0];packed[421]=dp[1];packed[422]=dp[2];packed[423]=dp[5];
+                packed[427]=dp[6];packed[431]=dp[3];packed[444]=dp[4];
+                packed[428]=static_cast<float>(std::hypot(p[0],p[1],p[2])-dp[0]);
+                packed[429]=weatherFastPlanetary_?1.f:0.f;
+                packed[430]=weatherAnalyticPlanetarySolar_?1.f:0.f;
+                weatherPlanetaryHalfResActive_=weatherPlanetaryHalfRes_&&(width>1||height>1);
+                packed[445]=weatherPlanetaryHalfResActive_?2.f:(planetaryZeroWork_?1.f:0.f);
+                packed[446]=(weatherExactPlanetary_?1.f:0.f)+(weatherPlanetaryLatticeCache_?2.f:0.f)+(weatherPlanetaryCornerHash_?4.f:0.f)+((solarMotionEnabled_&&solarMotionDebug_)?16.f:0.f);
+                packed[403]=planetarySolarReuse_?1.f:0.f; // mode5 unused fogLayers[92].w
+                packed[7]=1000000.f; // bounded planetary sky path, metres
+                if(planetaryGradientEnabled_&&planetarySpecialization_&&(!jointGradientSolarEnabled_||device->ShaderLanguage()!="hlsl")&&
+                   (!jointGradientSolarEnabled_||dp[3]<=.30f||dp[3]>=1.f)&&!weatherFastPlanetary_&&!weatherAnalyticPlanetarySolar_&&
+                   !weatherPlanetaryHalfResActive_&&!weatherExactPlanetary_&&!weatherPlanetaryLatticeCache_&&!weatherPlanetaryCornerHash_&&
+                   !ResolvePlanetaryGradientAtlas(packed))return false;
+            } else {
+            horizon::Float3 origin{},source{};
+            if(!horizon::ResolveCloudOriginV1(activeCloud->placement,weatherTimeSeconds_,origin))
+                return Fail("H3.6B-013 cloud transform evaluation failed");
+            if(activeCloud->lightingId==horizon::kCloudSunLightV1 ||
+               activeCloud->lightingId==horizon::kCloudBroadLightV1) {
+                auto light=scene.LightingV1();
+                const auto& atmosphere=scene.AtmosphereV1();
+                if(atmosphere.enabled) {
+                    float altitude=0;
+                    if(!horizon::ResolveAtmosphereCameraAltitudeV1(atmosphere,origin[1],altitude) ||
+                       !horizon::AttenuateSceneSunAtCameraAltitudeV1(
+                            scene.LightingV1(),atmosphere,altitude,light))
+                        return Fail("H3.6B-013 cloud atmospheric sun evaluation failed");
+                }
+                const auto& sun=light.sun.directional;
+                const auto& lp=activeCloud->lightingParameters;
+                const double length=std::sqrt(double(sun.directionToLight[0])*sun.directionToLight[0]+
+                    double(sun.directionToLight[1])*sun.directionToLight[1]+
+                    double(sun.directionToLight[2])*sun.directionToLight[2]);
+                if(!std::isfinite(length)||length<=0)
+                    return Fail("H3.6B-013 cloud invalid sun direction");
+                constexpr double invFourPi=.07957747154594767;
+                const double absG=std::abs(double(lp[1]));
+                const double maxPhase=(1+absG)/((1-absG)*(1-absG));
+                for(int i=0;i<3;++i){
+                    const double ambient=light.environment.ambientRadiance[i];
+                    const double direct=light.sun.enabled?double(sun.color[i])*sun.illuminanceLux*invFourPi:0;
+                    if(!std::isfinite(ambient)||!std::isfinite(direct)||
+                       ambient<0||direct<0||ambient+direct*maxPhase>65504)
+                        return Fail("H3.6B-013 cloud source exceeds finite HDR16F range");
+                    source[i]=static_cast<float>(ambient);
+                    packed[436+i]=static_cast<float>(direct);
+                    packed[440+i]=static_cast<float>(sun.directionToLight[i]/length);
+                }
+                packed[435]=1.f; // independent sunlight provider
+                packed[439]=lp[1];
+                packed[443]=lp[0];
+                packed[447]=lp.size()==3?lp[2]:0.f;
+            } else if(!cloudRegistry.FindLighting(activeCloud->lightingId)->Evaluate(
+                       {},activeCloud->lightingParameters,source))
+                return Fail("H3.6B-013 cloud constant light evaluation failed");
+            const auto& dp=activeCloud->densityParameters;
+            const float cam[]={cameraWorld.x,cameraWorld.y,cameraWorld.z};
+            for(int i=0;i<3;++i) {
+                const double center=double(origin[i])-cam[i];
+                if(!std::isfinite(center)||std::abs(center)>100000.0)
+                    return Fail("H3.6B-012 cloud outside camera-relative numerical budget");
+                packed[416+i]=static_cast<float>(center);
+                packed[420+i]=1.0f/dp[i];
+                float lo=-dp[i],hi=dp[i];
+                if(activeCloud->placement.bounded) {
+                    lo=(std::max)(lo,activeCloud->placement.localMinMeters[i]);
+                    hi=(std::min)(hi,activeCloud->placement.localMaxMeters[i]);
+                }
+                packed[424+i]=static_cast<float>(center+lo);
+                packed[428+i]=static_cast<float>(center+hi);
+                packed[432+i]=source[i];
+            }
+            packed[419]=weatherFastSolar_?2.0f:1.0f;
+            if(weatherDensityCache_&&activeCloud->densityId==horizon::kCloudCumulusV1){
+                const std::array<float,3> key{dp[5],dp[6],dp[7]};
+                const auto resolveBegin=std::chrono::steady_clock::now();
+                const bool resolved=ResolveWeatherDensityCache(key);
+                weatherCacheResolveNs_=std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now()-resolveBegin).count();
+                if(!resolved)return false;
+                // Never bind an atlas baked for a different authored shape.
+                weatherCacheActive_=weatherCache_&&key==weatherCacheKey_;
+                if(weatherCacheActive_)packed[419]+=2.f;
+            }
+            packed[423]=dp[3];
+            packed[444]=dp.size()>=6?dp[5]:0.f;
+            packed[445]=dp.size()>=7?dp[6]:0.f;
+            packed[446]=dp.size()==8?dp[7]:0.f;
+            packed[427]=dp[4];
+            packed[431]=activeCloud->densityId==horizon::kCloudCumulusV1?1.f:0.f;
+            packed[7]=100000.0f; // explicit finite sky integration horizon
+            }
+        }
+        // H3.6B-009: unit scattering albedo, isotropic authored ambient,
+        // HG directional sunlight; hold illumination constant along each ray.
+        // Use original Scene sun, never the already attenuated surface copy.
+        if(weatherSkyFog_ && (!nativeHorizonProfile_||layerCount!=0)) {
+            const auto& atmosphere=scene.AtmosphereV1();
+            const auto& sun=scene.LightingV1().sun;
+            if(!atmosphere.enabled)return Fail("Sky-lit fog requires Scene atmosphere");
+            // Representative horizontal sky radiance perpendicular to Sun.
+            // Fixed reference altitude prevents recomputing CPU LUT samples
+            // while flying. This is an art-directed ambient approximation.
+            if(!skyFogSourceValid_ || skyFogAtmosphere_!=atmosphere || skyFogSun_!=sun) {
+                const auto& d=sun.directional.directionToLight;
+                const float len=std::sqrt(d[0]*d[0]+d[2]*d[2]);
+                const horizon::Float3 ray=len>1.e-6f?
+                    horizon::Float3{-d[2]/len,0,d[0]/len}:horizon::Float3{1,0,0};
+                const float altitude=(std::min)(100.0f,
+                    .5f*(atmosphere.settings.atmosphereRadiusMeters-atmosphere.settings.planetRadiusMeters));
+                const horizon::Float3 position{0,atmosphere.settings.planetRadiusMeters+altitude,0};
+                horizon::Float3 rgb{};
+                if(!horizon::EvaluateAtmosphereBackgroundRadianceLutApproxV1(
+                       atmosphere.settings,sun,position,ray,rgb))
+                    return Fail("Sky-lit fog atmosphere radiance failed");
+                for(float c:rgb)if(!std::isfinite(c)||c<0||c>65504)
+                    return Fail("Sky-lit fog radiance exceeds HDR16F range");
+                skyFogRadiance_=rgb;skyFogAtmosphere_=atmosphere;
+                skyFogSun_=sun;skyFogSourceValid_=true;
+            }
+            for(int ch=0;ch<3;++ch)packed[4+ch]=skyFogRadiance_[ch];
+        } else if(weatherSceneLighting_ && (!nativeHorizonProfile_||layerCount!=0)) {
+            auto light=scene.LightingV1();
+            const auto& atmosphere=scene.AtmosphereV1();
+            if(atmosphere.enabled) {
+                float altitude=0.0f;
+                if(!horizon::ResolveAtmosphereCameraAltitudeV1(
+                       atmosphere,cameraWorld.y,altitude) ||
+                   !horizon::AttenuateSceneSunAtCameraAltitudeV1(
+                       scene.LightingV1(),atmosphere,altitude,light))
+                    return Fail("H3.6B fog illumination atmosphere evaluation failed");
+            }
+            const auto& sun=light.sun.directional;
+            const double norm=std::sqrt(double(sun.directionToLight[0])*sun.directionToLight[0]+
+                double(sun.directionToLight[1])*sun.directionToLight[1]+
+                double(sun.directionToLight[2])*sun.directionToLight[2]);
+            if(!std::isfinite(norm) || norm<=0.0)
+                return Fail("H3.6B fog invalid sun direction");
+            constexpr double invFourPi=0.07957747154594767;
+            constexpr float g=0.35f;
+            constexpr double maxPhase=(1.0+g)/((1.0-g)*(1.0-g));
+            for(int ch=0;ch<3;++ch) {
+                const double ambient=light.environment.ambientRadiance[ch];
+                const double direct=light.sun.enabled ?
+                    double(sun.color[ch])*sun.illuminanceLux*invFourPi : 0.0;
+                if(!std::isfinite(ambient) || !std::isfinite(direct) ||
+                   ambient<0.0 || direct<0.0 || ambient+direct*maxPhase>65504.0)
+                    return Fail("H3.6B fog source exceeds finite HDR16F range");
+                packed[4+ch]=static_cast<float>(ambient);
+                packed[24+ch]=static_cast<float>(direct);
+                packed[28+ch]=static_cast<float>(sun.directionToLight[ch]/norm);
+            }
+            packed[27]=g;
+        }
+        // Reserved legacy single-layer density is unused in native array mode.
+        // Only the opt-in combined shaders consume this flag.
+        packed[0]=nativeHorizonProfile_&&aerialPerspectiveEnabled_&&jointSkyEnabled_?1.f:0.f;
+        planetaryPendingPacked_=packed;
+        const auto slot=weatherUniformCursor_;
+        if(weatherUniformFences_[slot] &&
+           !device->WaitForValue(weatherUniformFences_[slot]))
+            return Fail("H3.6B weather UBO ring wait: "+device->LastError());
+        auto& ubo=weatherUniforms_[slot];
+        if(!ubo) {
+            rhi::BufferDesc desc{};
+            desc.sizeBytes=sizeof(packed);
+            desc.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Uniform);
+            desc.residency=rhi::MemoryResidency::HostVisible;
+            desc.initialData=packed.data();
+            desc.persistentMap=true;
+            ubo=device->CreateBuffer(desc);
+            if(!ubo)return Fail("H3.6B weather UBO: "+device->LastError());
+        } else if(!device->UpdateBuffer(ubo,0,packed.data(),sizeof(packed))) {
+            return Fail("H3.6B weather UBO update: "+device->LastError());
+        }
+        activeWeatherUniform_=ubo;
+        return true;
+    }
+
+    // Build on the render thread before command recording. Retain successful
+    // pipelines for device lifetime, never substitute a lower-quality shader.
+    bool EnsureAerialCacheResources(){
+        if(aerialCacheUnavailable_)return false;
+        const auto make=[&](bool build){
+            auto& pipelineHandle=build?aerialCacheBuildPipeline_:aerialCachePipeline_;
+            auto& shaderHandle=build?aerialCacheBuildPixel_:aerialCachePixel_;
+            if(pipelineHandle)return true;
+            const bool gl=device->ShaderLanguage()=="glsl";
+            const char* source=build?(gl?horizon::shaders::kAtmosphereAerialBuildPixelGlsl:horizon::shaders::kAtmosphereAerialBuildPixelHlsl):
+                (gl?horizon::shaders::kAtmosphereAerialCachedPixelGlsl:horizon::shaders::kAtmosphereAerialCachedPixelHlsl);
+            if(!shaderHandle)shaderHandle=device->CreateShader(rhi::ShaderStage::Pixel,source,std::strlen(source),"PSMain","ps_5_0");
+            if(!shaderHandle)return false;
+            const unsigned slots[]={3,5,7,9,10,11,12,8};
+            rhi::GraphicsResourceBindingV1 bindings[8]{};
+            for(unsigned i=0;i<8;++i){
+                bindings[i].binding=slots[i];
+                if(slots[i]==5||slots[i]==9||slots[i]==10)bindings[i].kind=rhi::GraphicsResourceKindV1::UniformBuffer;
+            }
+            const rhi::GraphicsResourceLayoutV1 layout{1,bindings,build?7u:8u};
+            auto desc=baseGraphicsPipelineDesc_;desc.pixelShader=shaderHandle;
+            desc.renderTargetFormats[0]=build?rhi::TextureFormat::RGBA32_Float:rhi::TextureFormat::RGBA16_Float;
+            desc.depthTest=false;desc.depthWrite=false;desc.graphicsResourceLayoutV1=&layout;
+            pipelineHandle=device->CreatePipeline(desc);return bool(pipelineHandle);
+        };
+        if(!aerialCacheColor_){
+            rhi::TextureDesc td{};td.width=width*2;td.height=height;td.format=rhi::TextureFormat::RGBA32_Float;
+            td.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+            auto color=device->CreateTexture(td);
+            td.format=rhi::TextureFormat::Depth32_Float;td.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+            auto depthTarget=color?device->CreateTexture(td):rhi::TextureHandle{};
+            if(!color||!depthTarget){if(color)device->Destroy(color);if(depthTarget)device->Destroy(depthTarget);aerialCacheUnavailable_=true;return false;}
+            aerialCacheColor_=color;aerialCacheDepth_=depthTarget;
+        }
+        if(!make(true)||!make(false)){aerialCacheUnavailable_=true;return false;}
+        return true;
+    }
+    std::array<float,15> AerialCacheCameraKey() const noexcept {
+        // Exactly the camera inputs consumed by the finite-depth shader.
+        // Its spherical local-Y atmosphere is independent of absolute X/Z.
+        std::array<float,15> key{};
+        key[0]=atmosphereGpu_.activeCameraAltitudeMeters;
+        key[1]=planetaryPendingPacked_[1];key[2]=planetaryPendingPacked_[2];
+        std::copy_n(planetaryPendingPacked_.begin()+8,12,key.begin()+3);
+        return key;
+    }
+    void PrepareAerialCache(const Scene& scene){
+        aerialCacheBuild_=aerialCacheHit_=aerialRefreshBuild_=false;
+        // Cap payload at native1080p (80 MiB including build depth).
+        // Larger extents or unsupported hardware retain the exact reference.
+        aerialCacheEligible_=aerialPerspectiveActive_&&!aerialFogActive_&&!aerialPlanetaryActive_&&aerialCacheEnabled_&&width<=4096&&
+            std::uint64_t(width)*height<=1920ull*1080ull&&!aerialCacheUnavailable_;
+        if(!aerialCacheEligible_){aerialCacheCandidate_=aerialCacheValid_=false;aerialDepthStable_=aerialDepthAge_=0;return;}
+        aerialDepthPending_={{scene.IdentityV1(),scene.StructureRevision(),scene.TransformRevision(),scene.MeshRevision(),scene.LodRevision()},view};
+        const auto& sun=scene.LightingV1().sun;
+        const auto cameraKey=AerialCacheCameraKey();
+        const bool same=aerialCacheCandidate_&&
+            std::memcmp(aerialCacheCameraKey_.data(),cameraKey.data(),sizeof(cameraKey))==0&&
+            aerialCacheAtmosphere_==scene.AtmosphereV1()&&aerialCacheSunDirection_==sun.directional.directionToLight&&
+            aerialCacheSunEnabled_==sun.enabled;
+        if(!same){aerialCacheCandidate_=aerialCacheValid_=false;aerialDepthStable_=aerialDepthAge_=0;return;}
+        // Require two consecutive stable frames before investing in the atlas.
+        if(aerialCacheValid_){
+            // Four prior successfully submitted stable depth keys, plus
+            // the current frame, and at least eight submits since build.
+            // This is a refresh heuristic, never a correctness criterion.
+            if(aerialRefreshEnabled_&&aerialDepthAge_>=8&&aerialDepthStable_>=4&&
+                aerialDepthPending_==aerialDepthLast_&&!(aerialDepthPending_==aerialDepthBuilt_)){
+                aerialCacheBuild_=aerialRefreshBuild_=true;
+            }else aerialCacheHit_=true;
+            return;
+        }
+        if(EnsureAerialCacheResources())aerialCacheBuild_=true;
+        else aerialCacheEligible_=false;
+    }
+    bool EnsureJointSolarPipeline(bool sparse=false,bool coherent=false,bool gradient=false,bool empty=false,bool opaque=false,bool probe=false){
+        auto& selectedPipeline=probe?aerialPlanetaryReplayProbeSolarPipeline_:opaque?aerialPlanetaryOpaqueSolarPipeline_:empty?aerialPlanetaryEmptySolarPipeline_:(gradient?aerialPlanetaryGradientSolarPipeline_:(coherent?aerialPlanetaryCoherentSolarPipeline_:(sparse?aerialPlanetarySparseSolarPipeline_:aerialPlanetarySolarPipeline_)));
+        auto& selectedPixel=probe?aerialPlanetaryReplayProbeSolarPixel_:opaque?aerialPlanetaryOpaqueSolarPixel_:empty?aerialPlanetaryEmptySolarPixel_:(gradient?aerialPlanetaryGradientSolarPixel_:(coherent?aerialPlanetaryCoherentSolarPixel_:(sparse?aerialPlanetarySparseSolarPixel_:aerialPlanetarySolarPixel_)));
+        if(selectedPipeline)return true;
+        const char* src=probe?horizon::shaders::kAtmosphereAerialPlanetarySolarReplayProbePixelGlsl:
+            opaque?horizon::shaders::kAtmosphereAerialPlanetarySolarOpaquePixelGlsl:
+            empty?horizon::shaders::kAtmosphereAerialPlanetarySolarEmptyPixelGlsl:
+            gradient?horizon::shaders::kAtmosphereAerialPlanetarySolarGradientPixelGlsl:
+            coherent?horizon::shaders::kAtmosphereAerialPlanetarySolarCoherentPixelGlsl:
+            sparse?horizon::shaders::kAtmosphereAerialPlanetarySolarSparsePixelGlsl:
+            device->ShaderLanguage()=="hlsl"?horizon::shaders::kAtmosphereAerialPlanetarySolarPixelHlsl:
+            horizon::shaders::kAtmosphereAerialPlanetarySolarPixelGlsl;
+        if(!selectedPixel)selectedPixel=device->CreateShader(rhi::ShaderStage::Pixel,src,std::strlen(src),"PSMain","ps_5_0");
+        if(!selectedPixel)return Fail("Joint solar shader: "+device->LastError());
+        const rhi::GraphicsResourceBindingV1 bindings[]={
+            {3,rhi::GraphicsResourceKindV1::SampledTexture2D},{5,rhi::GraphicsResourceKindV1::UniformBuffer},
+            {7,rhi::GraphicsResourceKindV1::SampledTexture2D},{9,rhi::GraphicsResourceKindV1::UniformBuffer},
+            {10,rhi::GraphicsResourceKindV1::UniformBuffer},{11,rhi::GraphicsResourceKindV1::SampledTexture2D},
+            {12,rhi::GraphicsResourceKindV1::SampledTexture2D},{14,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+            {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}};
+        const rhi::GraphicsResourceLayoutV1 layout{1,bindings,9};
+        const rhi::GraphicsResourceBindingV1 gradientBindings[]={{3,rhi::GraphicsResourceKindV1::SampledTexture2D},{5,rhi::GraphicsResourceKindV1::UniformBuffer},
+            {7,rhi::GraphicsResourceKindV1::SampledTexture2D},{8,rhi::GraphicsResourceKindV1::SampledTexture2D},{9,rhi::GraphicsResourceKindV1::UniformBuffer},
+            {10,rhi::GraphicsResourceKindV1::UniformBuffer},{11,rhi::GraphicsResourceKindV1::SampledTexture2D},{12,rhi::GraphicsResourceKindV1::SampledTexture2D},
+            {14,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},{15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}};
+        const rhi::GraphicsResourceLayoutV1 gradientLayout{1,gradientBindings,10};
+        auto pd=baseGraphicsPipelineDesc_;pd.pixelShader=selectedPixel;
+        pd.renderTargetFormats[0]=rhi::TextureFormat::RGBA16_Float;pd.depthTest=false;pd.depthWrite=false;pd.graphicsResourceLayoutV1=(gradient||empty)?&gradientLayout:&layout;
+        selectedPipeline=device->CreatePipeline(pd);
+        return selectedPipeline?true:Fail("Joint solar pipeline: "+device->LastError());
+    }
+    bool EnsureAerialPerspectivePipeline(){
+        auto& selectedPipeline=aerialPlanetaryActive_?aerialPlanetaryPipeline_:aerialFogActive_?aerialFogPipeline_:aerialPerspectivePipeline_;
+        auto& selectedPixel=aerialPlanetaryActive_?aerialPlanetaryPixel_:aerialFogActive_?aerialFogPixel_:aerialPerspectivePixel_;
+        if(selectedPipeline)return true;
+        const bool hlsl=device->ShaderLanguage()=="hlsl";
+        const char* source=aerialPlanetaryActive_?(hlsl?horizon::shaders::kAtmosphereAerialPlanetaryPixelHlsl:horizon::shaders::kAtmosphereAerialPlanetaryPixelGlsl):
+            aerialFogActive_?(hlsl?horizon::shaders::kAtmosphereAerialFogPixelHlsl:horizon::shaders::kAtmosphereAerialFogPixelGlsl):
+            (hlsl?horizon::shaders::kAtmosphereAerialPixelHlsl:horizon::shaders::kAtmosphereAerialPixelGlsl);
+        if(!selectedPixel)selectedPixel=device->CreateShader(rhi::ShaderStage::Pixel,source,std::strlen(source),"PSMain","ps_5_0");
+        if(!selectedPixel)return Fail("Aerial perspective shader: "+device->LastError());
+        rhi::GraphicsResourceBindingV1 bindings[7]{};
+        const unsigned slots[]={3,5,7,9,10,11,12};
+        for(unsigned i=0;i<7;++i){
+            bindings[i].binding=slots[i];
+            if(slots[i]==5||slots[i]==9||slots[i]==10)bindings[i].kind=rhi::GraphicsResourceKindV1::UniformBuffer;
+        }
+        const rhi::GraphicsResourceLayoutV1 layout{1,bindings,7};
+        auto desc=baseGraphicsPipelineDesc_;
+        desc.pixelShader=selectedPixel;
+        desc.renderTargetFormats[0]=rhi::TextureFormat::RGBA16_Float;
+        desc.depthTest=false;desc.depthWrite=false;desc.graphicsResourceLayoutV1=&layout;
+        selectedPipeline=device->CreatePipeline(desc);
+        return selectedPipeline?true:Fail("Aerial perspective pipeline: "+device->LastError());
+    }
+    bool EnsureWeatherPipeline(bool specialized,bool experimental=false) {
+        auto& pipelineHandle=specialized?(experimental?planetaryExperimentalPipeline_:planetaryReferencePipeline_):weatherPipeline_;
+        auto& shaderHandle=specialized?(experimental?planetaryExperimentalShader_:planetaryReferenceShader_):weatherPixelShader_;
+        if(pipelineHandle)return true;
+        const auto start=std::chrono::steady_clock::now();
+        const bool hlsl=device->ShaderLanguage()=="hlsl";
+        const char* source=specialized?
+            (experimental?(hlsl?horizon::shaders::kPlanetaryReferenceHlsl:horizon::shaders::kPlanetaryReferenceGlsl):
+                (hlsl?horizon::shaders::kPlanetaryCleanHlsl:horizon::shaders::kPlanetaryCleanGlsl)):
+            (hlsl?horizon::shaders::kWeatherPerPixelHlsl:horizon::shaders::kWeatherPerPixelGlsl);
+        if(!shaderHandle)shaderHandle=device->CreateShader(rhi::ShaderStage::Pixel,source,std::strlen(source),"PSMain","ps_5_0");
+        if(!shaderHandle)return Fail("Weather shader: "+device->LastError());
+        rhi::GraphicsResourceBindingV1 bindings[4]{};
+        bindings[0].binding=3;bindings[1].binding=5;
+        bindings[1].kind=rhi::GraphicsResourceKindV1::UniformBuffer;
+        bindings[2].binding=7;bindings[3].binding=8;
+        const rhi::GraphicsResourceLayoutV1 layout{1,bindings,4};
+        rhi::PipelineDesc desc=baseGraphicsPipelineDesc_;
+        desc.pixelShader=shaderHandle;desc.renderTargetFormats[0]=rhi::TextureFormat::RGBA16_Float;
+        desc.depthTest=false;desc.depthWrite=false;desc.graphicsResourceLayoutV1=&layout;
+        pipelineHandle=device->CreatePipeline(desc);
+        if(!pipelineHandle)return Fail("Weather pipeline: "+device->LastError());
+        const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();
+        if(specialized){if(experimental){++planetaryExperimentalBuilds_;planetaryExperimentalBuildNs_=elapsed;}
+            else{++planetaryPipelineBuilds_;planetaryPipelineBuildNs_=elapsed;}}
+        else{++universalWeatherPipelineBuilds_;universalWeatherPipelineBuildNs_=elapsed;}
+        return true;
+    }
+
+    // BC018-E: bounded CPU occupancy construction. Missing cells encode
+    // 65535 (never certify empty); resident keys are exact lattice cells.
+    void AdvanceEmptyOccupancy(const std::array<double,3>& camera,double r,
+        const horizon::PlanetaryCloudSettingsV1& s,const std::array<double,3>& offset) {
+        solarEmptyLastCells_=0;solarEmptyBuildNs_=0;
+        const auto start=std::chrono::steady_clock::now();
+        std::array<int,3> center{};
+        bool supported=true,reusable=solarEmptyProgressSupported_;
+        for(unsigned i=0;i<3;++i){
+            const double q=(camera[i]*(s.planetRadiusMeters/r)-offset[i])/s.weatherScaleMeters;
+            if(!std::isfinite(q)||std::abs(q)>1020){supported=false;break;}
+            center[i]=int(std::floor(q+17.0));
+            const int local=center[i]-solarEmptyProgressOrigin_[i];
+            if(local<1||local>=3)reusable=false;
+        }
+        if(!supported){
+            if(solarEmptyProgressSupported_){solarEmptyProgressSupported_=false;++solarEmptyRevision_;}
+            solarEmptyReady_=0;return;
+        }
+        const auto cellAt=[&](unsigned i){return std::array<int,3>{solarEmptyProgressOrigin_[0]+int(i%4),
+            solarEmptyProgressOrigin_[1]+int((i/4)%4),solarEmptyProgressOrigin_[2]+int(i/16)};};
+        const auto install=[&](unsigned i,const EmptyResidentCell& cell){
+            std::copy(cell.words.begin(),cell.words.end(),solarEmptyProgressWords_.begin()+i*108);
+            solarEmptyProgressValid_[i]=true;++solarEmptyReady_;
+        };
+        if(!reusable){
+            for(unsigned i=0;i<3;++i)solarEmptyProgressOrigin_[i]=center[i]-2;
+            solarEmptyProgressWords_.assign(64*108,0xffffffffu);
+            solarEmptyProgressValid_.fill(false);solarEmptyReady_=0;solarEmptyProgressSupported_=true;
+            ++solarEmptyWindows_;++solarEmptyRevision_;
+            for(unsigned i=0;i<64;++i){
+                auto it=solarEmptyResident_.find(cellAt(i));
+                if(it!=solarEmptyResident_.end()){it->second.stamp=++solarEmptyStamp_;install(i,it->second);++solarEmptyCellsReused_;}
+            }
+        }
+        // Prioritize the nearest cell, with a deterministic index tie break.
+        unsigned best=64;int bestDistance=100;
+        for(unsigned i=0;i<64;++i)if(!solarEmptyProgressValid_[i]){
+            const auto c=cellAt(i);int distance=0;
+            for(unsigned j=0;j<3;++j)distance+=std::abs(c[j]-center[j]);
+            if(distance<bestDistance){bestDistance=distance;best=i;}
+        }
+        if(best<64){
+            const auto key=cellAt(best);
+            horizon::PlanetaryWeatherRefinedBoundsV1 bounds{};
+            if(horizon::BuildPlanetaryWeatherRefinedBoundsV1(key,bounds)){
+                EmptyResidentCell cell{};
+                for(unsigned i=0;i<216;++i)cell.words[i/2]|=std::uint32_t(bounds.leafUpper[i])<<((i&1)*16);
+                cell.stamp=++solarEmptyStamp_;
+                if(solarEmptyResident_.size()>=256){
+                    auto oldest=std::min_element(solarEmptyResident_.begin(),solarEmptyResident_.end(),
+                        [](const auto& a,const auto& b){return a.second.stamp<b.second.stamp;});
+                    solarEmptyResident_.erase(oldest);
+                }
+                solarEmptyResident_.emplace(key,cell);install(best,cell);
+                ++solarEmptyCellsBuilt_;++solarEmptyRevision_;solarEmptyLastCells_=1;
+                if(solarEmptyReady_==64)++solarEmptyBuilds_;
+            }
+        }
+        solarEmptyBuildNs_=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();
+    }
+    void AppendEmptyProgress(std::vector<std::uint32_t>& table) const {
+        table.push_back(solarEmptyProgressSupported_?1u:0u);
+        if(!solarEmptyProgressSupported_)return;
+        for(int x:solarEmptyProgressOrigin_)table.push_back(std::bit_cast<std::uint32_t>(float(x)));
+        table.insert(table.end(),solarEmptyProgressWords_.begin(),solarEmptyProgressWords_.end());
+    }
+    // BC017-B: separate experimental receiver; exact reference on miss.
+    bool PrepareSolarRing(const horizon::PlanetarySolarGpuLayoutV1& packet){
+        // Only select a slot whose most recent submit is known complete.
+        // Never overwrite the current valid cache on allocation failure.
+        const auto completed=device->CompletedValue();
+        unsigned index=3;
+        for(unsigned i=0;i<3;++i){
+            if(solarRingKey_&&solarGpuValid_&&i==solarRingSlot_)continue;
+            if(solarRing_[i].fence<=completed){index=i;break;}
+        }
+        if(index==3){
+            for(unsigned i=0;i<3;++i){
+                if(solarRingKey_&&solarGpuValid_&&i==solarRingSlot_)continue;
+                if(index==3||solarRing_[i].fence<solarRing_[index].fence)index=i;
+            }
+            if(index==3||!device->WaitForValue(solarRing_[index].fence))return false;
+            ++solarRingWaits_;
+        }
+        auto& slot=solarRing_[index];
+        const std::uint64_t cb=packet.columns.size()*4,tb=packet.receiverTable.size()*4,ob=std::uint64_t(packet.nodeCount)*4;
+        const auto align=[](std::uint64_t n){return (n+65535ull)&~65535ull;};
+        if(!slot.upload||slot.columnCapacity<cb||slot.tableCapacity<tb||slot.opticalCapacity<ob){
+            SolarRingSlot next{};
+            next.columnCapacity=align(cb);next.tableCapacity=align(tb);next.opticalCapacity=align(ob);
+            const auto make=[&](std::uint64_t bytes,std::uint16_t usage,bool upload=false){
+                rhi::BufferDesc d{};d.sizeBytes=bytes;d.usage=usage;
+                d.residency=upload?rhi::MemoryResidency::HostVisible:rhi::MemoryResidency::DeviceLocal;d.persistentMap=upload;
+                return device->CreateBuffer(d);
+            };
+            const auto ro=static_cast<std::uint16_t>(rhi::BufferUsage::StorageReadOnly)|static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+            next.upload=make(next.columnCapacity+next.tableCapacity+60,static_cast<std::uint16_t>(rhi::BufferUsage::CopySource),true);
+            next.columns=make(next.columnCapacity,ro);next.table=make(next.tableCapacity,ro);
+            next.meta=make(60,ro);next.optical=make(next.opticalCapacity,static_cast<std::uint16_t>(rhi::BufferUsage::Storage)|static_cast<std::uint16_t>(rhi::BufferUsage::CopySource));
+            if(!next.upload||!next.columns||!next.table||!next.meta||!next.optical){
+                for(auto b:{next.upload,next.columns,next.table,next.meta,next.optical})if(b)device->Destroy(b);
+                return false;
+            }
+            for(auto b:{slot.upload,slot.columns,slot.table,slot.meta,slot.optical})if(b)device->Destroy(b);
+            slot=next;solarRingAllocations_+=5;
+        }else ++solarRingReuses_;
+        if(!device->UpdateBuffer(slot.upload,0,packet.columns.data(),cb)||
+            !device->UpdateBuffer(slot.upload,slot.columnCapacity,packet.receiverTable.data(),tb)||
+            !device->UpdateBuffer(slot.upload,slot.columnCapacity+slot.tableCapacity,packet.meta.data(),60))return false;
+        solarRingSlot_=index;solarRingTableBytes_=tb;solarRingActive_=true;
+        return true;
+    }
+    bool PrepareSolarGpu() {
+        solarGpuActive_=solarGpuHit_=solarRingActive_=jointReplayProbeSelected_=jointOpaqueSolarSelected_=jointSparseSolarSelected_=jointCoherentSolarSelected_=jointGradientSolarSelected_=jointEmptySolarSelected_=false;
+        const bool sharedAtlasOnly=!solarBatchedEnabled_&&solarSharedEnabled_&&!solarCoherentEnabled_&&!solarTerminateEnabled_&&!solarEmptyEnabled_&&planetaryGradientActive_&&
+            !planetaryZeroWork_&&!planetarySolarReuse_;
+        const bool joint=aerialPlanetaryActive_;
+        const bool ring=joint&&solarRingEnabled_&&device->SupportsCompletionWait();
+        if(joint&&(solarCoherentEnabled_||solarSharedEnabled_||solarTerminateEnabled_||(solarEmptyEnabled_&&!jointEmptySolarEnabled_)||solarBatchedEnabled_))return true;
+        if(!solarGpuEnabled_||(!joint&&!planetarySpecializationActive_)||(planetaryExperimentalActive_&&!sharedAtlasOnly)||
+           weatherPlanetaryFrameCache_||!device->SupportsCompute()||!device->SupportsStorageBuffers())return true;
+        const auto& p=planetaryPendingPacked_;
+        if(p[435]<=.5f||p[427]<=0||p[431]<=0||p[423]<=0||
+            (p[436]==0&&p[437]==0&&p[438]==0))return true;
+        horizon::PlanetaryCloudSettingsV1 s{};
+        s.planetRadiusMeters=p[420];s.baseAltitudeMeters=p[421];s.topAltitudeMeters=p[422];
+        s.peakDensity=p[423];s.extinctionPerMeter=p[427];s.coverage=p[431];s.weatherScaleMeters=p[444];
+        std::array<double,3> camera{p[416],p[417],p[418]},sun{p[440],p[441],p[442]},offset{p[424],p[425],p[426]};
+        const double r=std::hypot(camera[0],camera[1],camera[2]),n=std::hypot(sun[0],sun[1],sun[2]);
+        if(r<=0||n<=0)return true;
+        for(auto& x:sun)x/=n;
+        const double mu=(camera[0]*sun[0]+camera[1]*sun[1]+camera[2]*sun[2])/r;
+        if(mu<.2)return true; // low sun uses original transport
+        horizon::PlanetarySolarVolumeDescV1 desc{};
+        const double radius=s.planetRadiusMeters+.5*(s.baseAltitudeMeters+s.topAltitudeMeters);
+        for(int i=0;i<3;++i)desc.center[i]=float(camera[i]*radius/r);
+        desc.halfWidthMeters=desc.halfHeightMeters=12000;desc.backMeters=8000;desc.forwardMeters=24000;
+        desc.width=desc.height=129;desc.depth=257;desc.compactColumns=true;desc.minimumOutwardCosine=.15;
+        const bool hlsl=device->ShaderLanguage()=="hlsl";
+        if(!solarGpuPipeline_){
+            const char* src=hlsl?horizon::shaders::kSolarColumnComputeHlsl:horizon::shaders::kSolarColumnComputeGlsl;
+            if(!solarGpuCompute_)solarGpuCompute_=device->CreateShader(rhi::ShaderStage::Compute,src,std::strlen(src),"main",hlsl?"cs_5_0":"comp");
+            if(!solarGpuCompute_)return Fail("Solar cache compute shader: "+device->LastError());
+            const rhi::ComputeStorageBindingDesc bindings[]={{0,rhi::StorageBufferAccess::ReadOnly},{1,rhi::StorageBufferAccess::ReadOnly},{2,rhi::StorageBufferAccess::ReadWrite}};
+            rhi::ComputePipelineDesc pd{solarGpuCompute_,bindings,3};solarGpuPipeline_=device->CreateComputePipeline(pd);
+            if(!solarGpuPipeline_)return Fail("Solar cache compute pipeline: "+device->LastError());
+        }
+        const bool useEmpty=!solarBatchedEnabled_&&solarEmptyEnabled_&&s.coverage<=(solarEmptyIncremental_?.3:.5)&&(!joint||!hlsl)&&(!joint||!jointEmptySolarEnabled_||s.coverage>=.20);
+        const bool incremental=useEmpty&&solarEmptyIncremental_;
+        solarEmptyLastCells_=0;
+        if(incremental)AdvanceEmptyOccupancy(camera,r,s,offset);
+        auto& solarGraphics=solarBatchedEnabled_?solarBatchedGraphics_:useEmpty?solarEmptyGraphics_:(solarTerminateEnabled_?solarTerminateGraphics_:(solarCoherentEnabled_?solarCoherentGraphics_:(solarSharedEnabled_?solarSharedGraphics_:solarGpuGraphics_)));
+        auto& solarPixel=solarBatchedEnabled_?solarBatchedPixel_:useEmpty?solarEmptyPixel_:(solarTerminateEnabled_?solarTerminatePixel_:(solarCoherentEnabled_?solarCoherentPixel_:(solarSharedEnabled_?solarSharedPixel_:solarGpuPixel_)));
+        if(joint){
+            jointEmptySolarSelected_=jointEmptySolarEnabled_&&useEmpty&&!hlsl&&planetaryGradientActive_;
+            jointGradientSolarSelected_=!jointEmptySolarSelected_&&jointGradientSolarEnabled_&&planetaryGradientActive_&&!hlsl&&(s.coverage<=.30||s.coverage>=1.0);
+            // Coherent detail-lattice reuse is beneficial only when coverage is fully dense;
+            // partial coverage keeps the cheaper original noise path.
+            jointCoherentSolarSelected_=!jointEmptySolarSelected_&&!jointGradientSolarSelected_&&jointCoherentSolarEnabled_&&!hlsl&&s.coverage>=1.0;
+            jointSparseSolarSelected_=!jointEmptySolarSelected_&&!jointGradientSolarSelected_&&!jointCoherentSolarSelected_&&jointSparseSolarEnabled_&&!hlsl&&s.coverage<=.25;
+            // Empirical opt-in domain: high-extinction, medium/dense coverage.
+            // Existing explicitly selected atlas/empty/coherent/sparse paths retain priority.
+            jointOpaqueSolarSelected_=jointOpaqueSolarEnabled_&&!hlsl&&!jointEmptySolarSelected_&&!jointGradientSolarSelected_&&
+                !jointCoherentSolarSelected_&&!jointSparseSolarSelected_&&s.coverage>=double(.65f)&&s.extinctionPerMeter>=double(.12f);
+            jointReplayProbeSelected_=jointReplayProbeEnabled_&&!hlsl&&verificationReadbackEnabled&&verificationWeatherHdr_&&
+                width>=496&&height>=140&&!jointEmptySolarSelected_&&!jointGradientSolarSelected_&&!jointCoherentSolarSelected_&&
+                !jointSparseSolarSelected_&&!jointOpaqueSolarSelected_;
+            if(!EnsureJointSolarPipeline(jointSparseSolarSelected_,jointCoherentSolarSelected_,jointGradientSolarSelected_,jointEmptySolarSelected_,jointOpaqueSolarSelected_,jointReplayProbeSelected_))return false;
+        }
+        else if(!solarGraphics){
+            const char* src=solarBatchedEnabled_?(hlsl?horizon::shaders::kPlanetaryBatchedHlsl:horizon::shaders::kPlanetaryBatchedGlsl):useEmpty?(hlsl?horizon::shaders::kPlanetaryEmptyHlsl:horizon::shaders::kPlanetaryEmptyGlsl):solarTerminateEnabled_?(hlsl?horizon::shaders::kPlanetaryTerminateHlsl:horizon::shaders::kPlanetaryTerminateGlsl):solarCoherentEnabled_?(hlsl?horizon::shaders::kPlanetaryCoherentHlsl:horizon::shaders::kPlanetaryCoherentGlsl):
+                (solarSharedEnabled_?(hlsl?horizon::shaders::kPlanetarySharedHlsl:horizon::shaders::kPlanetarySharedGlsl):
+                (hlsl?horizon::shaders::kPlanetaryCachedHlsl:horizon::shaders::kPlanetaryCachedGlsl));
+            if(!solarPixel)solarPixel=device->CreateShader(rhi::ShaderStage::Pixel,src,std::strlen(src),"PSMain","ps_5_0");
+            if(!solarPixel)return Fail("Solar cache pixel shader: "+device->LastError());
+            const rhi::GraphicsResourceBindingV1 bindings[]={{3,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                {5,rhi::GraphicsResourceKindV1::UniformBuffer},{7,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                {8,rhi::GraphicsResourceKindV1::SampledTexture2D},{10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}};
+            const rhi::GraphicsResourceLayoutV1 layout{1,bindings,6};
+            auto pd=baseGraphicsPipelineDesc_;pd.pixelShader=solarPixel;pd.renderTargetFormats[0]=rhi::TextureFormat::RGBA16_Float;
+            pd.depthTest=false;pd.depthWrite=false;pd.graphicsResourceLayoutV1=&layout;
+            solarGraphics=device->CreatePipeline(pd);
+            if(!solarGraphics)return Fail("Solar cache graphics pipeline: "+device->LastError());
+        }
+        if(solarGpuValid_&&solarRingKey_==ring&&solarEmptyKey_==useEmpty&&solarEmptyIncrementalKey_==incremental&&
+           solarGpuSettings_==s&&solarGpuDesc_==desc&&solarGpuSun_==sun&&solarGpuOffset_==offset){
+            if(incremental&&solarEmptyUploadedRevision_!=solarEmptyRevision_){
+                auto words=solarEmptyBaseTable_;AppendEmptyProgress(words);
+                rhi::BufferDesc b{};b.sizeBytes=words.size()*4;
+                b.usage=static_cast<std::uint16_t>(rhi::BufferUsage::StorageReadOnly)|static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+                b.residency=rhi::MemoryResidency::DeviceLocal;b.initialData=words.data();
+                auto table=device->CreateBuffer(b);
+                if(table){
+                    if(solarGpuFence_&&!device->WaitForValue(solarGpuFence_)){device->Destroy(table);return Fail("Solar table fence: "+device->LastError());}
+                    device->Destroy(solarGpuTable_);solarGpuTable_=table;
+                    solarEmptyUploadedRevision_=solarEmptyRevision_;solarEmptyTableTransition_=true;
+                }
+            }
+            solarGpuActive_=solarGpuHit_=true;solarRingActive_=ring;return true;
+        }
+        horizon::PlanetarySolarGpuLayoutV1 packet;
+        // Compact column geometry depends on shell, grid and Sun, never wind.
+        // Reuse the exact builder output only for an identical geometry key.
+        const bool reuseGeometry=joint&&solarGeometryReuseEnabled_&&
+            std::all_of(offset.begin(),offset.end(),[](double x){return std::isfinite(x)&&std::abs(x)<=1.e9;});
+        if(reuseGeometry&&solarGeometryValid_&&solarGeometrySettings_==s&&solarGeometryDesc_==desc&&solarGeometrySun_==sun){
+            packet=solarGeometryPacket_;
+            for(unsigned i=0;i<3;++i)packet.meta[8+i]=std::bit_cast<std::uint32_t>(float(offset[i]));
+            ++solarGeometryReuses_;
+        }else{
+            if(!horizon::BuildPlanetarySolarGpuLayoutV1(s,sun,offset,desc,packet)||!packet.nodeCount)return true;
+            if(reuseGeometry){
+                solarGeometryPacket_=packet;solarGeometrySettings_=s;solarGeometryDesc_=desc;solarGeometrySun_=sun;
+                solarGeometryValid_=true;++solarGeometryBuilds_;
+            }
+        }
+        // Basis matches the geometry builder. Store it as a table tail.
+        const std::array<double,3> axis=std::abs(sun[1])<.9?std::array<double,3>{0,1,0}:std::array<double,3>{1,0,0};
+        const auto cross=[](const auto& a,const auto& b){return std::array<double,3>{a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};};
+        auto right=cross(axis,sun);const double rn=std::hypot(right[0],right[1],right[2]);
+        for(auto& x:right)x/=rn;
+        const auto up=cross(sun,right);
+        const auto put=[&](double x){packet.receiverTable.push_back(std::bit_cast<std::uint32_t>(float(x)));};
+        for(double x:desc.center)put(x);put(desc.halfWidthMeters);
+        for(double x:right)put(x);put(desc.halfHeightMeters);
+        for(double x:up)put(x);put(desc.forwardMeters);
+        std::vector<std::uint32_t> emptyBase;
+        if(incremental){
+            emptyBase=packet.receiverTable;AppendEmptyProgress(packet.receiverTable);
+        }else if(useEmpty){
+            std::array<int,3> center{};
+            bool supported=true,reusable=!solarEmptyWords_.empty();
+            for(unsigned i=0;i<3;++i){
+                const double q=(camera[i]*(s.planetRadiusMeters/r)-offset[i])/s.weatherScaleMeters;
+                if(!std::isfinite(q)||std::abs(q)>1020){supported=false;break;}
+                center[i]=int(std::floor(q+17.0));
+                const int local=center[i]-solarEmptyOrigin_[i];
+                if(local<1||local>=3)reusable=false;
+            }
+            if(supported&&!reusable){
+                const auto start=std::chrono::steady_clock::now();
+                std::array<int,3> origin{center[0]-2,center[1]-2,center[2]-2};
+                std::vector<std::uint32_t> words(64*216/2,0);
+                for(int z=0;z<4;++z)for(int y=0;y<4;++y)for(int x=0;x<4;++x){
+                    horizon::PlanetaryWeatherRefinedBoundsV1 bounds{};
+                    if(!horizon::BuildPlanetaryWeatherRefinedBoundsV1({origin[0]+x,origin[1]+y,origin[2]+z},bounds)){
+                        supported=false;break;
+                    }
+                    const unsigned first=unsigned(x+4*(y+4*z))*216;
+                    for(unsigned i=0;i<216;++i)words[(first+i)/2]|=std::uint32_t(bounds.leafUpper[i])<<((i&1)*16);
+                }
+                if(supported){solarEmptyWords_=std::move(words);solarEmptyOrigin_=origin;++solarEmptyBuilds_;
+                    solarEmptyBuildNs_=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();}
+            }
+            packet.receiverTable.push_back(supported?1u:0u);
+            if(supported){
+                for(int x:solarEmptyOrigin_)put(x);
+                packet.receiverTable.insert(packet.receiverTable.end(),solarEmptyWords_.begin(),solarEmptyWords_.end());
+            }
+        }
+        const auto ro=static_cast<std::uint16_t>(rhi::BufferUsage::StorageReadOnly)|static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        const auto make=[&](std::uint64_t bytes,std::uint16_t usage,const void* data){
+            rhi::BufferDesc b{};b.sizeBytes=bytes;b.usage=usage;b.residency=rhi::MemoryResidency::DeviceLocal;b.initialData=data;
+            return device->CreateBuffer(b);
+        };
+        if(ring){
+            if(!PrepareSolarRing(packet))return true; // procedural fallback
+        }else{
+        auto columns=make(packet.columns.size()*4,ro,packet.columns.data());
+        auto meta=make(packet.meta.size()*4,ro,packet.meta.data());
+        auto table=make(packet.receiverTable.size()*4,ro,packet.receiverTable.data());
+        auto optical=make(std::uint64_t(packet.nodeCount)*4,static_cast<std::uint16_t>(rhi::BufferUsage::Storage)|static_cast<std::uint16_t>(rhi::BufferUsage::CopySource),nullptr);
+        if(!columns||!meta||!table||!optical){for(auto b:{columns,meta,table,optical})if(b)device->Destroy(b);return true;}
+        if(solarGpuFence_&&!device->WaitForValue(solarGpuFence_)){
+            for(auto b:{columns,meta,table,optical})device->Destroy(b);return Fail("Solar cache fence: "+device->LastError());
+        }
+        for(auto b:{solarGpuColumns_,solarGpuMeta_,solarGpuTable_,solarGpuOptical_})if(b)device->Destroy(b);
+        solarGpuColumns_=columns;solarGpuMeta_=meta;solarGpuTable_=table;solarGpuOptical_=optical;
+        }
+        solarRingKey_=ring;
+        solarGpuColumnBytes_=packet.columns.size()*4;solarGpuOpticalBytes_=std::uint64_t(packet.nodeCount)*4;
+        solarGpuCount_=packet.meta[0];solarGpuSettings_=s;solarGpuDesc_=desc;solarGpuSun_=sun;solarGpuOffset_=offset;
+        solarEmptyBaseTable_=std::move(emptyBase);
+        solarEmptyKey_=useEmpty;solarEmptyIncrementalKey_=incremental;
+        solarEmptyUploadedRevision_=solarEmptyRevision_;solarEmptyTableTransition_=true;
+        solarGpuValid_=false;solarGpuActive_=true;return true;
+    }
+    // BC019-D: persistent, low-resolution *certificate* grid, not a color image.
+    // Only sky intervals can use it; every miss runs the original marcher.
+    bool PrepareSolarMotion() {
+        solarMotionActive_=solarMotionBuild_=false;
+        if(aerialPlanetaryActive_||!solarMotionEnabled_||!solarGpuActive_||solarHistoryEnabled_||solarCoherentEnabled_||
+            solarSharedEnabled_||solarTerminateEnabled_||solarEmptyEnabled_||solarBatchedEnabled_||planetaryExperimentalActive_||
+            weatherCacheActive_||solarGpuSettings_.coverage>.45||
+            planetaryPendingPacked_[428]<=planetaryPendingPacked_[422]+100.f){
+            solarMotionValid_=false;return true;
+        }
+        const auto& p=planetaryPendingPacked_;
+        const bool hlsl=device->ShaderLanguage()=="hlsl";
+        if(!solarMotionGraphics_){
+            const char* src=hlsl?horizon::shaders::kPlanetaryHistoryHlsl:horizon::shaders::kPlanetaryHistoryGlsl;
+            if(!solarMotionPixel_)solarMotionPixel_=device->CreateShader(rhi::ShaderStage::Pixel,src,std::strlen(src),"PSMain","ps_5_0");
+            if(!solarMotionPixel_)return Fail("Motion history pixel: "+device->LastError());
+            const rhi::GraphicsResourceBindingV1 bindings[]={{3,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                {5,rhi::GraphicsResourceKindV1::UniformBuffer},{7,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                {8,rhi::GraphicsResourceKindV1::SampledTexture2D},{10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},{12,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}};
+            const rhi::GraphicsResourceLayoutV1 layout{1,bindings,7};
+            auto pd=baseGraphicsPipelineDesc_;pd.pixelShader=solarMotionPixel_;pd.renderTargetFormats[0]=rhi::TextureFormat::RGBA16_Float;
+            pd.depthTest=false;pd.depthWrite=false;pd.graphicsResourceLayoutV1=&layout;
+            solarMotionGraphics_=device->CreatePipeline(pd);
+            if(!solarMotionGraphics_)return Fail("Motion history graphics: "+device->LastError());
+        }
+        if(!solarMotionPipeline_){
+            const char* src=hlsl?horizon::shaders::kPlanetaryHistoryBuildHlsl:horizon::shaders::kPlanetaryHistoryBuildGlsl;
+            if(!solarMotionCompute_)solarMotionCompute_=device->CreateShader(rhi::ShaderStage::Compute,src,std::strlen(src),"main",hlsl?"cs_5_0":"comp");
+            if(!solarMotionCompute_)return Fail("Motion history compute: "+device->LastError());
+            const rhi::ComputeStorageBindingDesc bindings[]={{0,rhi::StorageBufferAccess::ReadOnly},{1,rhi::StorageBufferAccess::ReadWrite}};
+            const rhi::ComputePipelineDesc pd{solarMotionCompute_,bindings,2};
+            solarMotionPipeline_=device->CreateComputePipeline(pd);
+            if(!solarMotionPipeline_)return Fail("Motion history pipeline: "+device->LastError());
+        }
+        const auto distance=[&](unsigned i){return std::hypot(double(p[i])-solarMotionPacked_[i],
+            double(p[i+1])-solarMotionPacked_[i+1],double(p[i+2])-solarMotionPacked_[i+2]);};
+        if(solarMotionValid_&&solarMotionSettings_==solarGpuSettings_&&solarMotionAge_<16&&
+            solarMotionWidth_==width&&solarMotionHeight_==height&&p[7]==solarMotionPacked_[7]&&
+            distance(416)<1000.&&distance(424)<250.&&distance(8)<.1){
+            solarMotionActive_=true;return true;
+        }
+        rhi::BufferDesc m{};m.sizeBytes=sizeof(p);
+        m.usage=static_cast<std::uint16_t>(rhi::BufferUsage::StorageReadOnly)|static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        m.residency=rhi::MemoryResidency::DeviceLocal;m.initialData=p.data();
+        auto meta=device->CreateBuffer(m);
+        rhi::BufferDesc b{};b.sizeBytes=solarMotionBytes_;b.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Storage)|static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
+        b.residency=rhi::MemoryResidency::DeviceLocal;
+        auto buffer=device->CreateBuffer(b);
+        if(!meta||!buffer){if(meta)device->Destroy(meta);if(buffer)device->Destroy(buffer);return true;}
+        if(solarMotionFence_&&!device->WaitForValue(solarMotionFence_)){
+            device->Destroy(meta);device->Destroy(buffer);return Fail("Motion history fence: "+device->LastError());
+        }
+        if(solarMotionMeta_)device->Destroy(solarMotionMeta_);
+        if(solarMotionBuffer_)device->Destroy(solarMotionBuffer_);
+        solarMotionMeta_=meta;solarMotionBuffer_=buffer;
+        solarMotionPacked_=p;solarMotionSettings_=solarGpuSettings_;
+        solarMotionWidth_=width;solarMotionHeight_=height;solarMotionAge_=0;
+        solarMotionValid_=false;solarMotionActive_=solarMotionBuild_=true;return true;
+    }
+    bool RecordSolarMotion(rhi::CommandListHandle cmd){
+        if(!solarMotionActive_||!solarMotionBuild_)return true;
+        return device->TransitionBuffer(cmd,solarMotionMeta_,rhi::BufferState::StorageRead)&&
+            device->TransitionBuffer(cmd,solarMotionBuffer_,rhi::BufferState::StorageReadWrite)&&
+            device->BindComputePipeline(cmd,solarMotionPipeline_)&&
+            device->BindStorageBuffer(cmd,0,solarMotionMeta_,0,sizeof(solarMotionPacked_))&&
+            device->BindStorageBuffer(cmd,1,solarMotionBuffer_,0,solarMotionBytes_)&&
+            device->Dispatch(cmd,144,1,1)&&device->TransitionBuffer(cmd,solarMotionBuffer_,rhi::BufferState::FragmentStorageRead);
+    }
+    bool RecordSolarGpu(rhi::CommandListHandle cmd) {
+        if(!solarGpuActive_)return true;
+        auto& slot=solarRing_[solarRingSlot_];
+        const auto columns=solarRingActive_?slot.columns:solarGpuColumns_;
+        const auto meta=solarRingActive_?slot.meta:solarGpuMeta_;
+        const auto optical=solarRingActive_?slot.optical:solarGpuOptical_;
+        const auto table=solarRingActive_?slot.table:solarGpuTable_;
+        if(solarGpuHit_)return !solarEmptyTableTransition_||device->TransitionBuffer(cmd,table,rhi::BufferState::FragmentStorageRead);
+        if(solarRingActive_){
+            if(!device->TransitionBuffer(cmd,slot.upload,rhi::BufferState::CopySource)||
+                !device->TransitionBuffer(cmd,columns,rhi::BufferState::CopyDestination)||
+                !device->TransitionBuffer(cmd,table,rhi::BufferState::CopyDestination)||
+                !device->TransitionBuffer(cmd,meta,rhi::BufferState::CopyDestination)||
+                !device->CopyBuffer(cmd,slot.upload,0,columns,0,solarGpuColumnBytes_)||
+                !device->CopyBuffer(cmd,slot.upload,slot.columnCapacity,table,0,solarRingTableBytes_)||
+                !device->CopyBuffer(cmd,slot.upload,slot.columnCapacity+slot.tableCapacity,meta,0,60))return false;
+        }
+        return device->TransitionBuffer(cmd,columns,rhi::BufferState::StorageRead)&&
+            device->TransitionBuffer(cmd,meta,rhi::BufferState::StorageRead)&&
+            device->TransitionBuffer(cmd,optical,rhi::BufferState::StorageReadWrite)&&
+            device->BindComputePipeline(cmd,solarGpuPipeline_)&&
+            device->BindStorageBuffer(cmd,0,columns,0,solarGpuColumnBytes_)&&
+            device->BindStorageBuffer(cmd,1,meta,0,15*4)&&
+            device->BindStorageBuffer(cmd,2,optical,0,solarGpuOpticalBytes_)&&
+            device->Dispatch(cmd,(solarGpuCount_+63)/64,1,1)&&
+            device->TransitionBuffer(cmd,optical,rhi::BufferState::FragmentStorageRead)&&
+            device->TransitionBuffer(cmd,table,rhi::BufferState::FragmentStorageRead);
+    }
+    bool UsePlanetarySpecialization() const noexcept {
+        return planetarySpecialization_&&planetaryPendingPacked_[419]==5.f&&
+            !weatherFastPlanetary_&&!weatherAnalyticPlanetarySolar_&&!weatherPlanetaryHalfResActive_&&
+            !weatherExactPlanetary_&&!weatherPlanetaryLatticeCache_&&!weatherPlanetaryCornerHash_;
+    }
+
+    bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api,
+              const RendererOptionsV1& options={}) {
+        if(options.profile!=RendererProfileV1::Legacy&&options.profile!=RendererProfileV1::NativeHorizonV1)
+            return Fail("Unknown renderer profile");
+        const bool native=options.profile==RendererProfileV1::NativeHorizonV1;
+        nativeHorizonProfile_=native;
+        temporalResolveEnabled_=options.nativeTemporalResolveV1;
+        if(temporalResolveEnabled_&&(!native||api!=rhi::Api::Vulkan||
+            !options.nativeGiLiveSnapshotV1.empty()||!options.nativeGiLiveRegionsV1.empty()))
+            return Fail("Temporal resolve currently supports static native Vulkan scenes only");
+        pointShadowLightIndex_=options.nativePointShadowLightIndexV1;
+        pointShadowLightCount_=options.nativePointShadowLightCountV1;
+        giFloorMaterial_=options.nativeGiFloorMaterialV1;
+        giFloorCache_=options.nativeGiFloorCacheV1;
+        giSurfaceGroups_=options.nativeGiSurfaceGroupsV1;
+        giSurfaceTable_=options.nativeGiSurfaceTableV1;
+        giWorldField_=options.nativeGiWorldFieldV1;
+        if(!giWorldField_.empty()&&(!native||pointShadowLightIndex_==UINT32_MAX||giFloorMaterial_||
+            !giSurfaceGroups_.empty()||!options.nativeGiLiveRegionsV1.empty()||
+            !horizon::ValidateGiWorldFieldV1(giWorldField_)||
+            (options.nativeGiLiveSnapshotV1.empty()?!giSurfaceTable_.empty():
+                (!horizon::GiWorldMatchesSnapshotV1(giWorldField_,options.nativeGiLiveSnapshotV1)||
+                 !horizon::ValidateGiSurfaceTableV1(giSurfaceTable_,5)))))
+            return Fail("Invalid world GI field or mismatched live transport snapshot");
+        if(!giWorldField_.empty()&&giWorldField_[0]==horizon::kGiWorldMagicV4&&api!=rhi::Api::Vulkan)return Fail("Static local reflections currently require Vulkan");
+        if(!giWorldField_.empty()&&(giWorldField_[0]==horizon::kGiWorldMagicV5||giWorldField_[0]==horizon::kGiWorldMagicV6)&&
+            (api!=rhi::Api::Vulkan||options.nativePointShadowEmitterRadiusV1>0.f||!options.nativeGiLiveSnapshotV1.empty()))
+            return Fail("Static GI candidate lists require Vulkan without live transport or penumbra");
+        giWorldLobeOffsetBytes_=giWorldField_.empty()?0ull:(144ull+giWorldField_[4])*4ull;
+        const std::uint64_t giWorldMaskWord=giWorldField_.empty()?0ull:(giWorldField_[4]+96ull*giWorldField_[5]);
+        giWorldGeometryOffsetBytes_=giWorldField_.empty()?0ull:(144ull+giWorldField_[2])*4ull;
+        giWorldMaskOffsetBytes_=giWorldField_.empty()?0ull:(144ull+giWorldMaskWord)*4ull;
+        giWorldMaskBytes_=giWorldField_.empty()?0ull:(giWorldField_.size()-giWorldMaskWord)*4ull;
+        giRegions_=options.nativeGiLiveRegionsV1;giAtlasTwoBounce_=options.nativeGiRegionTwoBounceV1;giAtlasPaging_=options.nativeGiRegionPagingV1;giRegionEnabled_=!giRegions_.empty();
+        if(giAtlasPaging_&&giRegions_.empty())return Fail("GI paging requires initial resident assets");
+        if(!giRegions_.empty()){
+            horizon::GiRegionAtlasLayoutV1 layout;
+            if(!options.nativeGiLiveSnapshotV1.empty()||!giSurfaceTable_.empty()||giFloorMaterial_||!native||
+               pointShadowLightIndex_==UINT32_MAX||!horizon::BuildGiRegionAtlasV1(giRegions_,unsigned(giSurfaceGroups_.size()),layout,giAtlasPaging_))
+                return Fail("Invalid resident GI atlas options");
+            giSurfaceTable_=std::move(layout.table);
+        }
+        giLiveSnapshot_=options.nativeGiLiveSnapshotV1;giLiveOptimized_=options.nativeGiLiveOptimizedV1;giLiveAdaptive_=options.nativeGiLiveAdaptiveV1;giLiveMarginal_=options.nativeGiLiveMarginalV1;giLiveBlendFrames_=options.nativeGiLiveBlendFramesV1;giLiveMoving_=options.nativeGiLiveMovingLightsV1;giLiveGeometry_=options.nativeGiLiveDynamicGeometryV1;giCachedGeometry_=options.nativeGiLiveCachedGeometryV1;giAsyncGeometry_=options.nativeGiLiveAsyncGeometryV1;giChunkedMask_=options.nativeGiLiveChunkedMaskV1;giPrecomputedBvh_=options.nativeGiLivePrecomputedBvhV1;giTwoBounce_=options.nativeGiLiveTwoBounceV1;giSelectiveMask_=options.nativeGiLiveSelectiveMaskV1;
+        giWorldLive_=!giWorldField_.empty()&&!giLiveSnapshot_.empty();
+        if(giWorldLive_&&(!giLiveOptimized_||!giLiveMoving_||!giTwoBounce_||
+            giCachedGeometry_||giAsyncGeometry_||giChunkedMask_||giSelectiveMask_||giLiveBlendFrames_))
+            return Fail("World GI live updates require optimized two-bounce transport and synchronous geometry updates");
+        if(giSelectiveMask_&&(!giCachedGeometry_||!giChunkedMask_))return Fail("Selective mask requires cached geometry and chunked mask");
+        if(giTwoBounce_&&(!giLiveMoving_||!giLiveOptimized_))return Fail("Two-bounce GI requires optimized moving transport");
+        if(giPrecomputedBvh_&&!giCachedGeometry_)return Fail("Precomputed BVH requires cached geometry");
+        giGeometryCache_.EnablePrecomputed(giPrecomputedBvh_);
+        if(!giGeometryWorker_.EnablePrecomputed(giPrecomputedBvh_))return Fail("Geometry worker busy at initialization");
+        if(giChunkedMask_&&!giLiveOptimized_)return Fail("Chunked GI mask requires optimized transport");
+        if(giAsyncGeometry_&&!giCachedGeometry_)return Fail("Async GI requires cached geometry");
+        if(giCachedGeometry_&&!giLiveGeometry_)return Fail("Cached GI requires dynamic geometry");
+        if(giLiveGeometry_&&(!giLiveMoving_||giLiveSnapshot_.empty()))return Fail("Dynamic GI requires moving-light snapshot");
+        if(giLiveMoving_&&giLiveSnapshot_.empty())return Fail("Moving GI requires live snapshot");
+        if(giLiveBlendFrames_&&(!giLiveOptimized_||giLiveSnapshot_.empty()||giLiveBlendFrames_<2||giLiveBlendFrames_>32))return Fail("Invalid temporal GI options");
+        if(giLiveMarginal_&&!giLiveAdaptive_)return Fail("Marginal GI requires adaptive GI");
+        if(giLiveAdaptive_&&(!giLiveOptimized_||giLiveSnapshot_.empty()))return Fail("Adaptive GI requires optimized live snapshot");
+        if(!giLiveSnapshot_.empty()&&((giWorldLive_?!giSurfaceGroups_.empty():giSurfaceGroups_.size()!=5)||giFloorMaterial_||!native||pointShadowLightIndex_==UINT32_MAX))return Fail("Invalid live GI options");
+        if(!giWorldLive_&&(!giSurfaceGroups_.empty()||!giSurfaceTable_.empty())){
+            if(giFloorMaterial_||!native||pointShadowLightIndex_==UINT32_MAX||!horizon::ValidateGiSurfaceTableV1(giSurfaceTable_,unsigned(giSurfaceGroups_.size()),giAtlasPaging_))return Fail("Invalid static GI surface table");
+            for(unsigned i=0;i<giSurfaceGroups_.size();++i){
+                const auto& m=giSurfaceGroups_[i];if(!m||m->alphaMode!=horizon::AlphaModeV1::Opaque)return Fail("Invalid GI surface group");
+                for(unsigned j=0;j<i;++j)if(m==giSurfaceGroups_[j])return Fail("Duplicate GI surface group");
+            }
+        }
+        if(bool(giFloorMaterial_)!=!giFloorCache_.empty())return Fail("Incomplete GI floor chart");
+        if(giFloorMaterial_){
+            if(!native||pointShadowLightIndex_==UINT32_MAX||giFloorCache_.size()!=128u*128u*4u||giFloorMaterial_->alphaMode!=horizon::AlphaModeV1::Opaque)return Fail("Invalid GI floor chart options");
+            for(std::size_t i=0;i<giFloorCache_.size();i+=4){
+                const auto m=giFloorCache_[i+3];if(m!=0&&(m<257||m>264))return Fail("Invalid GI floor coverage");
+                for(unsigned c=0;c<3;++c){const float v=std::bit_cast<float>(giFloorCache_[i+c]);if(!std::isfinite(v)||v<0||v>1.e6f||(!m&&v!=0))return Fail("Invalid GI floor irradiance");}
+            }
+        }
+        if(pointShadowLightCount_<1||pointShadowLightCount_>4||
+            (pointShadowLightIndex_==UINT32_MAX?pointShadowLightCount_!=1:
+            pointShadowLightIndex_>=64||pointShadowLightCount_>64-pointShadowLightIndex_))
+            return Fail("Point shadow selection outside bounded four-light/64-index table");
+        pointShadowRanges_=options.nativePointShadowRangesV1;
+        pointShadowClusterRanges_=options.nativePointShadowClusterRangesV1;
+        pointShadowSelectiveFaces_=options.nativePointShadowSelectiveFacesV1;
+        if(pointShadowSelectiveFaces_&&pointShadowLightIndex_==UINT32_MAX)return Fail("Selective faces require point shadow light");
+        if(pointShadowClusterRanges_&&!pointShadowRanges_)return Fail("Point cluster ranges require point shadow ranges");
+        pointShadowPcf_=options.nativePointShadowPcfV1;
+        pointShadowReceiverPlane_=options.nativePointShadowReceiverPlaneV1;
+        pointShadowEmitterRadius_=options.nativePointShadowEmitterRadiusV1;
+        if(!std::isfinite(pointShadowEmitterRadius_)||pointShadowEmitterRadius_<0.f||pointShadowEmitterRadius_>.5f||
+            (pointShadowEmitterRadius_>0.f&&(!native||api!=rhi::Api::Vulkan||!pointShadowReceiverPlane_||
+                giWorldField_.empty()||!options.nativeGiLiveSnapshotV1.empty()||!options.nativeGiLiveRegionsV1.empty())))
+            return Fail("Point shadow penumbra requires static Vulkan world GI, receiver plane, radius 0..0.5 m");
+        if(pointShadowReceiverPlane_&&!pointShadowPcf_)return Fail("Point receiver plane requires PCF");
+        if(pointShadowPcf_&&(!native||pointShadowLightIndex_==UINT32_MAX))return Fail("Point PCF requires selected native light");
+        if(pointShadowRanges_&&(!native||pointShadowLightIndex_==UINT32_MAX))return Fail("Point shadow ranges require selected native light");
+        if(!native&&pointShadowLightIndex_!=UINT32_MAX)return Fail("Local shadow requires native profile");
+        if(!std::isfinite(options.nativeShadowReceiverBiasV1)||options.nativeShadowReceiverBiasV1<0||options.nativeShadowReceiverBiasV1>.002f||
+           (!native&&(options.nativeShadowReceiverBiasV1!=.0001f||options.nativeShadowReceiverBypassV1)))return Fail("Invalid native shadow receiver diagnostic options");
+        nativeShadowReceiverBiasV1_=options.nativeShadowReceiverBiasV1;
+        nativeShadowReceiverBypassV1_=options.nativeShadowReceiverBypassV1;
+        for(float c:options.nativeDiffuseEnvironmentV1)
+            if(!std::isfinite(c)||c<0||c>16||(!native&&c!=0))return Fail("Invalid native diffuse environment");
+        nativeDiffuseEnvironmentV1_=options.nativeDiffuseEnvironmentV1;
+        if(options.nativeShadowClipmapExponentStepV1<1||options.nativeShadowClipmapExponentStepV1>2||(!native&&options.nativeShadowClipmapExponentStepV1!=1))return Fail("Invalid native shadow clipmap exponent step");
+        nativeShadowClipmapExponentStepV1_=options.nativeShadowClipmapExponentStepV1;
+        if((options.nativeShadowPageTexelsV1!=128&&options.nativeShadowPageTexelsV1!=256&&options.nativeShadowPageTexelsV1!=512)||(!native&&options.nativeShadowPageTexelsV1!=128))return Fail("Invalid native shadow page resolution");
+        nativeShadowPageTexelsV1_=options.nativeShadowPageTexelsV1;
+        if(options.nativeOpaqueMaterialMipFilteringV1&&!native)return Fail("Native opaque mip filtering requires native profile");
+        nativeOpaqueMaterialMipFilteringV1_=options.nativeOpaqueMaterialMipFilteringV1;
+        nativeOpaqueMaterialAnisotropyV1_=options.nativeOpaqueMaterialAnisotropyV1;
+        const auto af=nativeOpaqueMaterialAnisotropyV1_;
+        if(af!=1&&((af!=2&&af!=4&&af!=8&&af!=16)||!native||!nativeOpaqueMaterialMipFilteringV1_))return Fail("Anisotropy requires native opaque mip filtering and level 1/2/4/8/16");
+        if(options.nativeShadowTentFilterV1&&!native)return Fail("Native shadow tent filter requires native profile");
+        nativeShadowTentFilterV1_=options.nativeShadowTentFilterV1;
+        if(options.nativeShadowContinuousTentV1&&!nativeShadowTentFilterV1_)return Fail("Continuous tent requires native tent filter");
+        nativeShadowContinuousTentV1_=options.nativeShadowContinuousTentV1;
+        if(options.nativeBakedVertexOcclusionV1&&!native)return Fail("Baked occlusion requires native profile");
+        nativeBakedVertexOcclusionV1_=options.nativeBakedVertexOcclusionV1;
+        if(options.nativePerspectiveMaterialViewV1&&!native)return Fail("Native perspective material view requires native profile");
+        nativePerspectiveMaterialViewV1_=options.nativePerspectiveMaterialViewV1;
+        if(options.nativeGeometricReceiverPlaneV1&&!native)return Fail("Native geometric receiver plane requires native profile");
+        nativeGeometricReceiverPlaneV1_=options.nativeGeometricReceiverPlaneV1;
+        if(options.nativeHemisphericalDiffuseV1&&!native)return Fail("Native hemispherical diffuse requires native profile");
+        nativeHemisphericalDiffuseV1_=options.nativeHemisphericalDiffuseV1;
+        if(options.nativeAtmosphereDiffuseV1&&(!native||options.nativeHemisphericalDiffuseV1||options.nativeAnalyticEnvironmentSpecularV1||options.nativeDiffuseEnvironmentV1!=std::array<float,3>{}))return Fail("Atmosphere diffuse requires exclusive native environment mode");
+        nativeAtmosphereDiffuseV1_=options.nativeAtmosphereDiffuseV1;
+        if(options.nativeAtmosphereReflectionV1&&(!nativeAtmosphereDiffuseV1_||!options.nativePerspectiveMaterialViewV1))return Fail("Atmosphere reflection requires physical diffuse and perspective view");
+        nativeAtmosphereReflectionV1_=options.nativeAtmosphereReflectionV1;
+        if(options.nativeAtmosphereCachedLutV1&&!nativeAtmosphereReflectionV1_)return Fail("Cached sky requires atmosphere reflection");
+        nativeAtmosphereCachedLutV1_=options.nativeAtmosphereCachedLutV1;
+        if(options.nativeAnalyticEnvironmentSpecularV1&&(!native||!options.nativePerspectiveMaterialViewV1))return Fail("Native analytic specular requires native perspective view");
+        nativeAnalyticEnvironmentSpecularV1_=options.nativeAnalyticEnvironmentSpecularV1;
+        if(!native&&options.nativeBlackMeshSourceTriangleBudget)return Fail("Native Black Mesh source budget requires NativeHorizonV1");
+        nativeBlackMeshSourceTriangleBudget_=options.nativeBlackMeshSourceTriangleBudget;
+        if(options.nativeBlackMeshClusterRaster&&(!native||!nativeBlackMeshSourceTriangleBudget_))return Fail("Native cluster raster requires native source budget");
+        nativeBlackMeshClusterRaster_=options.nativeBlackMeshClusterRaster;
+        if(options.nativeBlackMeshShadowSourceRanges&&(!native||!nativeBlackMeshSourceTriangleBudget_))return Fail("Native shadow source ranges require native source budget");
+        nativeBlackMeshShadowSourceRanges_=options.nativeBlackMeshShadowSourceRanges;
+        if(options.nativeOrdinaryShadowRangesV1&&!native)return Fail("Ordinary shadow ranges require native profile");
+        nativeOrdinaryShadowRangesV1_=options.nativeOrdinaryShadowRangesV1;
+        if(options.nativeOrdinaryShadowEnvelopeV1&&!nativeOrdinaryShadowRangesV1_)return Fail("Shadow envelope requires ordinary ranges");
+        nativeOrdinaryShadowEnvelopeV1_=options.nativeOrdinaryShadowEnvelopeV1;
+        if(options.nativeOrdinaryShadowEndpointV1&&!nativeOrdinaryShadowEnvelopeV1_)return Fail("Shadow endpoint requires envelope");
+        nativeOrdinaryShadowEndpointV1_=options.nativeOrdinaryShadowEndpointV1;
+        if(options.nativeOrdinaryShadowPreparedV1&&!nativeOrdinaryShadowEndpointV1_)return Fail("Prepared shadow projection requires endpoint search");
+        nativeOrdinaryShadowPreparedV1_=options.nativeOrdinaryShadowPreparedV1;
+        if(options.nativeBlackMeshShadowSourceHierarchy&&!nativeBlackMeshShadowSourceRanges_)return Fail("Native shadow source hierarchy requires source ranges");
+        nativeBlackMeshShadowSourceHierarchy_=options.nativeBlackMeshShadowSourceHierarchy;
+        if(options.nativeBlackMeshShadowSourceAdaptive&&!nativeBlackMeshShadowSourceHierarchy_)return Fail("Native adaptive shadow source traversal requires hierarchy");
+        nativeBlackMeshShadowSourceAdaptive_=options.nativeBlackMeshShadowSourceAdaptive;
+        if(options.nativeBlackMeshShadowSourceBatchGaps&&!nativeBlackMeshShadowSourceRanges_)return Fail("Native shadow gap batching requires source ranges");
+        nativeBlackMeshShadowSourceBatchGaps_=options.nativeBlackMeshShadowSourceBatchGaps;
+        if(options.verifyWeatherHdr&&!options.verifyLinearHdr)
+            return Fail("Weather HDR verification requires linear HDR verification");
+        if(native&&api!=rhi::Api::Direct3D&&api!=rhi::Api::Vulkan)
+            return Fail("NativeHorizonV1 requires D3D12 or Vulkan");
+        const auto legacyFlag=[&](const char* key){return !native&&EnvAnsi(key)=="1";};
+        frameGraphCacheEnabled_=EnvAnsi("BLACK_ENGINE_FRAME_GRAPH_CACHE")=="1";
+        adaptiveGeometrySubmission_=EnvAnsi("BLACK_ENGINE_ADAPTIVE_GEOMETRY_SUBMISSION")=="1";
+        sharedInstanceGeometry_=EnvAnsi("BLACK_ENGINE_SHARED_INSTANCE_GEOMETRY")=="1";
+        fastGeometryBuild_=EnvAnsi("BLACK_ENGINE_FAST_GEOMETRY_BUILD")=="1";
+        incrementalGeometryRefit_=EnvAnsi("BLACK_ENGINE_INCREMENTAL_GEOMETRY_REFIT")=="1";
+        sparseGeometryRefit_=incrementalGeometryRefit_&&EnvAnsi("BLACK_ENGINE_SPARSE_GEOMETRY_REFIT")=="1";
+        orderedGeometryRefit_=sparseGeometryRefit_&&EnvAnsi("BLACK_ENGINE_ORDERED_GEOMETRY_REFIT")=="1";
         width = w;
         height = h;
         rhi::DeviceDesc desc;
@@ -905,11 +2541,37 @@ void main() {
 
         swapChain = device->CreateSwapChain(desc);
         if (!swapChain) return Fail(device->LastError());
+        weatherHdrEnabled_=native||legacyFlag("BLACK_ENGINE_H36B_FOG");
+        weatherSceneLighting_=weatherHdrEnabled_ &&
+            (native||legacyFlag("BLACK_ENGINE_H36B_SCENE_LIGHTING"));
+        weatherSkyFog_=weatherHdrEnabled_ &&
+            (native||legacyFlag("BLACK_ENGINE_H36B_SKY_FOG"));
+        skyFogSourceValid_=false;
+        weatherFastSolar_=legacyFlag("BLACK_ENGINE_H36B_FAST_SOLAR");
+        weatherFastPlanetary_=legacyFlag("BLACK_ENGINE_H36B_FAST_PLANETARY");
+        weatherAnalyticPlanetarySolar_=legacyFlag("BLACK_ENGINE_H36B_ANALYTIC_PLANETARY_SOLAR");
+        weatherExactPlanetary_=legacyFlag("BLACK_ENGINE_H36B_EXACT_PLANETARY");
+        weatherPlanetaryLatticeCache_=legacyFlag("BLACK_ENGINE_H36B_PLANETARY_LATTICE_CACHE");
+        weatherPlanetaryCornerHash_=legacyFlag("BLACK_ENGINE_H36B_PLANETARY_CORNER_HASH");
+        weatherPlanetaryFrameCache_=legacyFlag("BLACK_ENGINE_H36B_PLANETARY_FRAME_CACHE");
+        solarHistoryEnabled_=legacyFlag("BLACK_ENGINE_BC019_EXACT_HISTORY");
+        solarMotionEnabled_=legacyFlag("BLACK_ENGINE_BC019_MOTION_HISTORY");
+        weatherPlanetaryHalfResAllocated_=weatherPlanetaryHalfRes_=legacyFlag("BLACK_ENGINE_H36B_PLANETARY_HALF_RES");
+        weatherAdaptiveMarch_=legacyFlag("BLACK_ENGINE_H36B_ADAPTIVE_MARCH");
+        weatherEmptySpaceSkip_=legacyFlag("BLACK_ENGINE_H36B_EMPTY_SKIP");
+        weatherDensityCache_=legacyFlag("BLACK_ENGINE_H36B_DENSITY_CACHE");
+        weatherAsyncDensityCache_=legacyFlag("BLACK_ENGINE_H36B_ASYNC_DENSITY_CACHE");
+        if (weatherHdrEnabled_ &&
+            ((!native&&EnvAnsi("BLACK_ENGINE_HDR_SCENE")!="1") ||
+             !device->SupportsSampledDepth32V1()))
+            return Fail("H3.6B fog needs BLACK_ENGINE_HDR_SCENE=1 and sampled D32 support");
         rhi::TextureDesc depthDesc;
         depthDesc.width = w;
         depthDesc.height = h;
         depthDesc.format = rhi::TextureFormat::Depth32_Float;
         depthDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+        if (weatherHdrEnabled_)
+            depthDesc.usage |= static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
         if (device->BackendName() == "Direct3D 12" ||
             device->Api() == rhi::Api::Vulkan)
             depthDesc.usage |= static_cast<std::uint16_t>(
@@ -935,8 +2597,10 @@ void main() {
         const bool backendSupportsOffscreenGraph =
             device->BackendName() == "Direct3D 12" || device->Api() == rhi::Api::Vulkan;
         offscreenFrameGraphEnabled = backendSupportsOffscreenGraph &&
-            frameGraphOverride != "0";
-        hdrSceneGraphEnabled = EnvAnsi("BLACK_ENGINE_HDR_SCENE") == "1";
+            (native||frameGraphOverride != "0");
+        hdrSceneGraphEnabled = native||EnvAnsi("BLACK_ENGINE_HDR_SCENE") == "1";
+        verificationHdrEnabled_=hdrSceneGraphEnabled&&(native?options.verifyLinearHdr:(options.verifyLinearHdr||EnvAnsi("BLACK_ENGINE_VERIFY_LINEAR_HDR")=="1"));
+        verificationWeatherHdr_=verificationHdrEnabled_&&(native?options.verifyWeatherHdr:(options.verifyWeatherHdr||EnvAnsi("BLACK_ENGINE_VERIFY_WEATHER_HDR")=="1"));
         if (hdrSceneGraphEnabled && !offscreenFrameGraphEnabled)
             return Fail("BLACK_ENGINE_HDR_SCENE requires a native D3D12/Vulkan frame graph");
         if (hdrSceneGraphEnabled) {
@@ -953,6 +2617,7 @@ void main() {
             colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
                               static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
         }
+        if(verificationHdrEnabled_)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
         if (offscreenFrameGraphEnabled) {
             std::string allocatorError;
             if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);
@@ -987,9 +2652,17 @@ void main() {
             // A real scene-wide sampled HDR post-process path, not a
             // center-texel-only shader. The full-screen triangle uses the
             // existing position/color vertex ABI and 64-byte WVP.
-            const char* toneSource = language == "hlsl"
-                ? horizon::shaders::kHdrSceneCompositePixelHlsl
-                : horizon::shaders::kHdrSceneCompositePixelGlsl;
+            const char* toneSource = options.nativeHdrBloomV1
+                ? (language == "hlsl" ? horizon::shaders::kHdrSceneBloomPixelHlsl
+                                      : horizon::shaders::kHdrSceneBloomPixelGlsl)
+                : options.nativeFilmicCompositeV1
+                ? (language == "hlsl" ? horizon::shaders::kHdrSceneFilmicPixelHlsl
+                                      : horizon::shaders::kHdrSceneFilmicPixelGlsl)
+                : options.nativeSpatialAntialiasV1
+                ? (language == "hlsl" ? horizon::shaders::kHdrSceneSpatialAAPixelHlsl
+                                      : horizon::shaders::kHdrSceneSpatialAAPixelGlsl)
+                : (language == "hlsl" ? horizon::shaders::kHdrSceneCompositePixelHlsl
+                                      : horizon::shaders::kHdrSceneCompositePixelGlsl);
             hdrCompositePixelShader = device->CreateShader(
                 rhi::ShaderStage::Pixel, toneSource, std::strlen(toneSource),
                 "PSMain", "ps_5_0");
@@ -1028,11 +2701,90 @@ void main() {
             hdrCompositeIndices = device->CreateBuffer(indexBufferDesc);
             if (!hdrCompositeVertices || !hdrCompositeIndices)
                 return Fail("HDR composite fullscreen geometry: " + device->LastError());
+            if(temporalResolveEnabled_){
+                static constexpr char temporalSource[]=
+#include "shaders/generated/black_horizon_temporal_resolve_source.h"
+                ;
+                temporalShader_=device->CreateShader(rhi::ShaderStage::Pixel,temporalSource,std::strlen(temporalSource),"main","ps_5_0");
+                rhi::GraphicsResourceBindingV1 bindings[5]{};
+                for(unsigned i=0;i<5;++i)bindings[i].binding=i;
+                bindings[4].kind=rhi::GraphicsResourceKindV1::UniformBuffer;
+                const rhi::GraphicsResourceLayoutV1 layout{1,bindings,5};
+                auto desc=post;desc.pixelShader=temporalShader_;
+                desc.renderTargetFormats[0]=rhi::TextureFormat::RGBA32_Float;
+                desc.sampledColorTextureV1=false;desc.graphicsResourceLayoutV1=&layout;
+                temporalPipeline_=temporalShader_?device->CreatePipeline(desc):rhi::PipelineHandle{};
+                if(!temporalPipeline_)return Fail("Temporal resolve pipeline: "+device->LastError());
+            }
+        }
+
+        // H3.6B-006: first live, opt-in, perspective-correct fog post-pass.
+        // Disabled by default; separate output avoids HDR feedback hazards.
+        if (weatherHdrEnabled_) {
+            planetarySpecialization_=native||legacyFlag("BLACK_ENGINE_H36B_PLANETARY_SPECIALIZATION");
+            planetaryZeroWork_=legacyFlag("BLACK_ENGINE_H36B_PLANETARY_ZERO_WORK");
+            planetaryGradientEnabled_=legacyFlag("BLACK_ENGINE_H36B_PLANETARY_GRADIENT_ATLAS");
+            planetarySolarReuse_=legacyFlag("BLACK_ENGINE_H36B_PLANETARY_SOLAR_REUSE");
+            solarGpuEnabled_=legacyFlag("BLACK_ENGINE_BC017_SOLAR_CACHE");
+            solarCoherentEnabled_=legacyFlag("BLACK_ENGINE_BC018_COHERENT");
+            solarSharedEnabled_=legacyFlag("BLACK_ENGINE_BC018_SHARED");
+            solarTerminateEnabled_=legacyFlag("BLACK_ENGINE_BC018_TERMINATE");
+            solarBatchedEnabled_=legacyFlag("BLACK_ENGINE_BC020_BATCHED");
+            solarEmptyEnabled_=legacyFlag("BLACK_ENGINE_BC018_EMPTY");
+            solarEmptyIncremental_=legacyFlag("BLACK_ENGINE_BC018_INCREMENTAL_EMPTY");
+            const bool deferUniversal=planetarySpecialization_&&(native||legacyFlag("BLACK_ENGINE_H36B_DEFER_UNIVERSAL"));
+            if(!deferUniversal&&!EnsureWeatherPipeline(false))return false;
+            if(planetarySpecialization_&&!EnsureWeatherPipeline(true))return false;
+            if (!CreateWeatherTargets())return false;
         }
 
         // BH-001D preview: explicitly opt-in, classic meshes with authored normals
         // only. Atlas, virtual page and GPU-driven submissions remain unlit.
-        blackHorizonClassicEnabled = EnvAnsi("BLACK_ENGINE_BLACK_HORIZON") == "1";
+        blackHorizonClassicEnabled = native||EnvAnsi("BLACK_ENGINE_BLACK_HORIZON") == "1";
+        const auto localMode=EnvAnsi("BLACK_ENGINE_LOCAL_LIGHTS");
+        localLightMode_=native?3u:localMode=="3"?3u:localMode=="2"?2u:localMode=="1"?1u:0u;
+        const auto shadowMode=EnvAnsi("BLACK_ENGINE_SUN_SHADOWS");
+        sunShadowMode_=native?2u:shadowMode=="2"?2u:shadowMode=="1"?1u:0u;
+        sunShadowCacheEnabled_=sunShadowMode_&&legacyFlag("BLACK_ENGINE_SUN_SHADOW_CACHE");
+        sunClipmap_=sunShadowMode_&&(native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_CLIPMAP"));
+        if(sunClipmap_&&sunShadowCacheEnabled_)return Fail("Clipmap preview does not support whole-map cache");
+        sunClipmapCache_=sunClipmap_&&(native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_CLIPMAP_CACHE"));
+        sunClipmapFastPlan_=sunClipmapCache_&&(native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_CLIPMAP_FAST_PLAN"));
+        sunClipmapPanPlan_=sunClipmapFastPlan_&&(native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_CLIPMAP_PAN_PLAN"));
+        sunClipmapEmptyAlias_=sunClipmap_&&(native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_EMPTY_ALIAS"));
+        sunClipmapHierarchyDemand_=sunClipmap_&&(native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_HIERARCHY_DEMAND"));
+        sunClipmapPersistent_=sunClipmapPanPlan_&&sunClipmapEmptyAlias_&&
+            (native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_PERSISTENT"));
+        sunClipmapAdaptiveAtlas_=sunClipmapPersistent_&&
+            (native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_ADAPTIVE_ATLAS"));
+        sunShadowDepthOnly_=sunClipmap_&&(native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_DEPTH_ONLY"))&&
+            device->SupportsDepthOnlyRegionPassV1();
+        if(pointShadowLightIndex_!=UINT32_MAX&&(!sunShadowDepthOnly_||!device->SupportsSampledDepth32V1()))return Fail("Point shadow requires native depth-only region passes");
+        sunShadowUniformRingEnabled_=sunClipmap_&&(native||legacyFlag("BLACK_ENGINE_SUN_SHADOW_UNIFORM_RING"))&&
+            (device->BackendName()=="Direct3D 12"||device->Api()==rhi::Api::Vulkan);
+        if(sunShadowMode_){
+            if(!device->SupportsSampledDepth32V1())return Fail("Sun shadows require sampled D32");
+            if(!localLightMode_)localLightMode_=1;
+        }
+        localLightOrdered_=localLightMode_&&(native||legacyFlag("BLACK_ENGINE_LOCAL_LIGHT_ORDERED_UPLOAD"))&&
+            device->SupportsOrderedBufferUpdatesV1();
+        localLightGpuTransform_=localLightOrdered_&&(native||legacyFlag("BLACK_ENGINE_LOCAL_LIGHT_GPU_TRANSFORM"));
+        if(localLightMode_&&(!blackHorizonClassicEnabled||!hdrSceneGraphEnabled||
+            (device->BackendName()!="Direct3D 12"&&device->Api()!=rhi::Api::Vulkan)))
+            return Fail("Local lights require native Black-Horizon HDR rendering");
+        const std::string aerialScaleRequest =
+            native?std::string{}:EnvAnsi("BLACK_ENGINE_AERIAL_WORLD_SCALE");
+        if (!aerialScaleRequest.empty()) {
+            char* end=nullptr;
+            const float scale=std::strtof(
+                aerialScaleRequest.c_str(),&end);
+            if (!end || end==aerialScaleRequest.c_str() ||
+                *end!='\0' || !std::isfinite(scale) ||
+                scale<1.0f || scale>10000.0f ||
+                !blackHorizonClassicEnabled || !hdrSceneGraphEnabled)
+                return Fail("BLACK_ENGINE_AERIAL_WORLD_SCALE must be 1..10000 metres/unit in native HDR Black-Horizon preview");
+            aerialPreviewMetersPerWorldUnit_=scale;
+        }
         if (blackHorizonClassicEnabled) {
             if (device->BackendName() != "Direct3D 12" && device->Api() != rhi::Api::Vulkan)
                 return Fail("Black-Horizon classic preview requires native D3D12 or Vulkan");
@@ -1068,7 +2820,7 @@ void main() {
                 const char* texturedVs = language == "hlsl"
                     ? horizon::shaders::kUvNormalVertexHlsl
                     : horizon::shaders::kUvNormalVertexGlsl;
-                const char* texturedPs = language == "hlsl"
+                const char* texturedPs = !giWorldField_.empty()?(language=="hlsl"?horizon::shaders::kGiWorldTexturedPixelHlsl:(giWorldField_[0]==horizon::kGiWorldMagicV6?horizon::shaders::kGiWorldTexturedCandidatesReflectionPixelGlsl:giWorldField_[0]==horizon::kGiWorldMagicV5?horizon::shaders::kGiWorldTexturedCandidatesPixelGlsl:giWorldField_[0]==horizon::kGiWorldMagicV4?(pointShadowEmitterRadius_>0.f?horizon::shaders::kGiWorldTexturedPenumbraPixelGlsl:horizon::shaders::kGiWorldTexturedPixelGlsl):(pointShadowEmitterRadius_>0.f?horizon::shaders::kGiWorldTexturedPenumbraNoReflectionPixelGlsl:horizon::shaders::kGiWorldTexturedNoReflectionPixelGlsl))):sunClipmap_ ? (pointShadowLightIndex_!=UINT32_MAX?(!giSurfaceGroups_.empty()?(language=="hlsl"?horizon::shaders::kGiRoomTexturedPixelHlsl:horizon::shaders::kGiRoomTexturedPixelGlsl):(language=="hlsl"?horizon::shaders::kLocalShadowTexturedPixelHlsl:horizon::shaders::kLocalShadowTexturedPixelGlsl)):(language=="hlsl"?horizon::shaders::kSunClipmapTexturedPixelHlsl:horizon::shaders::kSunClipmapTexturedPixelGlsl)) : sunShadowMode_ ? (language=="hlsl"?horizon::shaders::kSunShadowTexturedPixelHlsl:horizon::shaders::kSunShadowTexturedPixelGlsl) : localLightMode_ ? (language=="hlsl"?horizon::shaders::kLocalLightTexturedPixelHlsl:horizon::shaders::kLocalLightTexturedPixelGlsl) : language == "hlsl"
                     ? horizon::shaders::kUvTexturedPbrPixelHlsl
                     : horizon::shaders::kUvTexturedPbrPixelGlsl;
                 texturedVertexShader = device->CreateShader(
@@ -1097,7 +2849,7 @@ void main() {
                     const auto mrV = (mrMode & 2u)
                         ? rhi::GraphicsTextureAddressV1::Repeat
                         : rhi::GraphicsTextureAddressV1::Clamp;
-                    const rhi::GraphicsResourceBindingV1 materialBindings[5] = {
+                    const rhi::GraphicsResourceBindingV1 materialBindings[11] = {
                         {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
                            rhi::GraphicsResourceStageV1::Fragment,baseU,baseV},
                         {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
@@ -1107,10 +2859,16 @@ void main() {
                         {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
                            rhi::GraphicsResourceStageV1::Fragment},
                         {9,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment}
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                        {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                        {12,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                        {13,rhi::GraphicsResourceKindV1::UniformBuffer},
+                        {14,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                        {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}
                     };
                     const rhi::GraphicsResourceLayoutV1 materialLayout{
-                        1, materialBindings, 5};
+                        1, materialBindings, pointShadowLightIndex_!=UINT32_MAX?11u:sunShadowMode_?9u:localLightMode_?7u:5u};
                     rhi::PipelineDesc texturedDesc = pipelineDesc;
                     texturedDesc.vertexShader = texturedVertexShader;
                     texturedDesc.pixelShader = texturedPixelShader;
@@ -1123,8 +2881,9 @@ void main() {
                     texturedDesc.graphicsResourceLayoutV1 = &materialLayout;
                     // glTF triangle fronts are counter-clockwise. These
                     // no-cull variants are the double-sided material family.
-                    texturedDesc.frontFaceV1 =
-                        rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    texturedDesc.frontFaceV1 = device->Api() == rhi::Api::Vulkan
+                        ? rhi::GraphicsFrontFaceV1::Clockwise
+                        : rhi::GraphicsFrontFaceV1::CounterClockwise;
                     texturedPipelines[samplerMode] = device->CreatePipeline(texturedDesc);
                     if (!texturedPipelines[samplerMode])
                         return Fail("Black-Horizon textured sampler pipeline creation: " +
@@ -1138,7 +2897,7 @@ void main() {
                 const char* normalMappedVs = language == "hlsl"
                     ? horizon::shaders::kNormalMappedPbrVertexHlsl
                     : horizon::shaders::kNormalMappedPbrVertexGlsl;
-                const char* normalMappedPs = language == "hlsl"
+                const char* normalMappedPs = !giWorldField_.empty()?(language=="hlsl"?horizon::shaders::kGiWorldNormalPixelHlsl:(giWorldField_[0]==horizon::kGiWorldMagicV6?horizon::shaders::kGiWorldNormalCandidatesReflectionPixelGlsl:giWorldField_[0]==horizon::kGiWorldMagicV5?horizon::shaders::kGiWorldNormalCandidatesPixelGlsl:giWorldField_[0]==horizon::kGiWorldMagicV4?(pointShadowEmitterRadius_>0.f?horizon::shaders::kGiWorldNormalPenumbraPixelGlsl:horizon::shaders::kGiWorldNormalPixelGlsl):(pointShadowEmitterRadius_>0.f?horizon::shaders::kGiWorldNormalPenumbraNoReflectionPixelGlsl:horizon::shaders::kGiWorldNormalNoReflectionPixelGlsl))):sunClipmap_ ? (pointShadowLightIndex_!=UINT32_MAX?(giFloorMaterial_?(language=="hlsl"?horizon::shaders::kGiFloorNormalPixelHlsl:horizon::shaders::kGiFloorNormalPixelGlsl):(!giSurfaceGroups_.empty()?(language=="hlsl"?horizon::shaders::kGiRoomNormalPixelHlsl:horizon::shaders::kGiRoomNormalPixelGlsl):(language=="hlsl"?horizon::shaders::kLocalShadowNormalPixelHlsl:horizon::shaders::kLocalShadowNormalPixelGlsl))):(language=="hlsl"?horizon::shaders::kSunClipmapNormalPixelHlsl:horizon::shaders::kSunClipmapNormalPixelGlsl)) : sunShadowMode_ ? (language=="hlsl"?horizon::shaders::kSunShadowNormalPixelHlsl:horizon::shaders::kSunShadowNormalPixelGlsl) : localLightMode_ ? (language=="hlsl"?horizon::shaders::kLocalLightNormalPixelHlsl:horizon::shaders::kLocalLightNormalPixelGlsl) : language == "hlsl"
                     ? horizon::shaders::kNormalMappedPbrPixelHlsl
                     : horizon::shaders::kNormalMappedPbrPixelGlsl;
                 normalMappedVertexShader = device->CreateShader(
@@ -1160,7 +2919,7 @@ void main() {
                     const std::uint32_t baseMode=samplerMode&3u;
                     const std::uint32_t mrMode=(samplerMode>>2u)&3u;
                     const std::uint32_t normalMode=(samplerMode>>4u)&3u;
-                    const rhi::GraphicsResourceBindingV1 materialBindings[6] = {
+                    const rhi::GraphicsResourceBindingV1 materialBindings[12] = {
                         {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
                            rhi::GraphicsResourceStageV1::Fragment,
                            address(baseMode,1u),address(baseMode,2u)},
@@ -1175,10 +2934,16 @@ void main() {
                         {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
                            rhi::GraphicsResourceStageV1::Fragment},
                         {9,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment}
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                        {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                        {12,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                        {13,rhi::GraphicsResourceKindV1::UniformBuffer},
+                        {14,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                        {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}
                     };
                     const rhi::GraphicsResourceLayoutV1 materialLayout{
-                        1,materialBindings,6};
+                        1,materialBindings,pointShadowLightIndex_!=UINT32_MAX?12u:sunShadowMode_?10u:localLightMode_?8u:6u};
                     rhi::PipelineDesc normalMappedDesc=pipelineDesc;
                     normalMappedDesc.vertexShader=normalMappedVertexShader;
                     normalMappedDesc.pixelShader=normalMappedPixelShader;
@@ -1190,8 +2955,9 @@ void main() {
                     normalMappedDesc.tangentFrameV1=true;
                     normalMappedDesc.materialV1=false;
                     normalMappedDesc.graphicsResourceLayoutV1=&materialLayout;
-                    normalMappedDesc.frontFaceV1=
-                        rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    normalMappedDesc.frontFaceV1=device->Api() == rhi::Api::Vulkan
+                        ? rhi::GraphicsFrontFaceV1::Clockwise
+                        : rhi::GraphicsFrontFaceV1::CounterClockwise;
                     normalMappedPipelines[samplerMode]=
                         device->CreatePipeline(normalMappedDesc);
                     if (!normalMappedPipelines[samplerMode])
@@ -1203,12 +2969,16 @@ void main() {
                 // H1.0E.2b: emissive texture is an independent sRGB
                 // resource at binding 8. Preserve authored wrap state without
                 // changing the accepted C.3/D.2 pipeline families.
-                const char* emissivePs = language == "hlsl"
+                const char* emissivePs = !giWorldField_.empty()?(language=="hlsl"?horizon::shaders::kGiWorldEmissivePixelHlsl:(giWorldField_[0]==horizon::kGiWorldMagicV6?horizon::shaders::kGiWorldEmissiveCandidatesReflectionPixelGlsl:giWorldField_[0]==horizon::kGiWorldMagicV5?horizon::shaders::kGiWorldEmissiveCandidatesPixelGlsl:giWorldField_[0]==horizon::kGiWorldMagicV4?(pointShadowEmitterRadius_>0.f?horizon::shaders::kGiWorldEmissivePenumbraPixelGlsl:horizon::shaders::kGiWorldEmissivePixelGlsl):(pointShadowEmitterRadius_>0.f?horizon::shaders::kGiWorldEmissivePenumbraNoReflectionPixelGlsl:horizon::shaders::kGiWorldEmissiveNoReflectionPixelGlsl))):sunClipmap_ ? (pointShadowLightIndex_!=UINT32_MAX?(!giSurfaceGroups_.empty()?(language=="hlsl"?horizon::shaders::kGiRoomEmissivePixelHlsl:horizon::shaders::kGiRoomEmissivePixelGlsl):(language=="hlsl"?horizon::shaders::kLocalShadowEmissivePixelHlsl:horizon::shaders::kLocalShadowEmissivePixelGlsl)):(language=="hlsl"?horizon::shaders::kSunClipmapEmissivePixelHlsl:horizon::shaders::kSunClipmapEmissivePixelGlsl)) : sunShadowMode_ ? (language=="hlsl"?horizon::shaders::kSunShadowEmissivePixelHlsl:horizon::shaders::kSunShadowEmissivePixelGlsl) : localLightMode_ ? (language=="hlsl"?horizon::shaders::kLocalLightEmissivePixelHlsl:horizon::shaders::kLocalLightEmissivePixelGlsl) : language == "hlsl"
                     ? horizon::shaders::kUvEmissivePbrPixelHlsl
                     : horizon::shaders::kUvEmissivePbrPixelGlsl;
-                const char* emissiveNormalPs = language == "hlsl"
-                    ? horizon::shaders::kNormalEmissivePbrPixelHlsl
-                    : horizon::shaders::kNormalEmissivePbrPixelGlsl;
+                const bool pbrWorkSkip=!localLightMode_&&EnvAnsi("BLACK_ENGINE_PBR_WORK_SKIP")=="1";
+                pbrWorkSkipActive_=pbrWorkSkip;
+                const char* emissiveNormalPs = !giWorldField_.empty()?(language=="hlsl"?horizon::shaders::kGiWorldPbrPixelHlsl:(giWorldField_[0]==horizon::kGiWorldMagicV6?horizon::shaders::kGiWorldPbrCandidatesReflectionPixelGlsl:giWorldField_[0]==horizon::kGiWorldMagicV5?horizon::shaders::kGiWorldPbrCandidatesPixelGlsl:giWorldField_[0]==horizon::kGiWorldMagicV4?(pointShadowEmitterRadius_>0.f?horizon::shaders::kGiWorldPbrPenumbraPixelGlsl:horizon::shaders::kGiWorldPbrPixelGlsl):(pointShadowEmitterRadius_>0.f?horizon::shaders::kGiWorldPbrPenumbraNoReflectionPixelGlsl:horizon::shaders::kGiWorldPbrNoReflectionPixelGlsl))):sunClipmap_ ? (pointShadowLightIndex_!=UINT32_MAX?(giFloorMaterial_?(language=="hlsl"?horizon::shaders::kGiFloorPbrPixelHlsl:horizon::shaders::kGiFloorPbrPixelGlsl):(!giSurfaceGroups_.empty()?(language=="hlsl"?horizon::shaders::kGiRoomPbrPixelHlsl:horizon::shaders::kGiRoomPbrPixelGlsl):(language=="hlsl"?horizon::shaders::kLocalShadowPbrPixelHlsl:horizon::shaders::kLocalShadowPbrPixelGlsl))):(language=="hlsl"?horizon::shaders::kSunClipmapPbrPixelHlsl:horizon::shaders::kSunClipmapPbrPixelGlsl)) : sunShadowMode_ ? (language=="hlsl"?horizon::shaders::kSunShadowPbrPixelHlsl:horizon::shaders::kSunShadowPbrPixelGlsl) : localLightMode_
+                    ? (language=="hlsl"?horizon::shaders::kLocalLightPbrPixelHlsl:horizon::shaders::kLocalLightPbrPixelGlsl)
+                    : pbrWorkSkip
+                    ? (language=="hlsl"?horizon::shaders::kPbrWorkSkipPixelHlsl:horizon::shaders::kPbrWorkSkipPixelGlsl)
+                    : (language=="hlsl"?horizon::shaders::kNormalEmissivePbrPixelHlsl:horizon::shaders::kNormalEmissivePbrPixelGlsl);
                 emissivePixelShader = device->CreateShader(
                     rhi::ShaderStage::Pixel,emissivePs,
                     std::strlen(emissivePs),"PSMain","ps_5_0");
@@ -1228,7 +2998,7 @@ void main() {
                     const std::uint32_t baseMode=samplerMode&3u;
                     const std::uint32_t mrMode=(samplerMode>>2u)&3u;
                     const std::uint32_t emissiveMode=(samplerMode>>4u)&3u;
-                    const rhi::GraphicsResourceBindingV1 bindings[6] = {
+                    const rhi::GraphicsResourceBindingV1 bindings[12] = {
                         {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
                            rhi::GraphicsResourceStageV1::Fragment,
                            address(baseMode,1u),address(baseMode,2u)},
@@ -1243,9 +3013,15 @@ void main() {
                            rhi::GraphicsResourceStageV1::Fragment,
                            address(emissiveMode,1u),address(emissiveMode,2u)},
                         {9,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment}
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                        {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                        {12,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                        {13,rhi::GraphicsResourceKindV1::UniformBuffer},
+                        {14,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                        {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}
                     };
-                    const rhi::GraphicsResourceLayoutV1 layout{1,bindings,6};
+                    const rhi::GraphicsResourceLayoutV1 layout{1,bindings,pointShadowLightIndex_!=UINT32_MAX?12u:sunShadowMode_?10u:localLightMode_?8u:6u};
                     rhi::PipelineDesc desc=pipelineDesc;
                     desc.vertexShader=texturedVertexShader;
                     desc.pixelShader=emissivePixelShader;
@@ -1255,8 +3031,9 @@ void main() {
                     desc.normalMatrixV1=true;
                     desc.materialV1=false;
                     desc.graphicsResourceLayoutV1=&layout;
-                    desc.frontFaceV1=
-                        rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    desc.frontFaceV1=device->Api() == rhi::Api::Vulkan
+                        ? rhi::GraphicsFrontFaceV1::Clockwise
+                        : rhi::GraphicsFrontFaceV1::CounterClockwise;
                     emissivePipelines[samplerMode]=device->CreatePipeline(desc);
                     if (!emissivePipelines[samplerMode])
                         return Fail(
@@ -1274,7 +3051,7 @@ void main() {
                     const std::uint32_t mrMode=(samplerMode>>2u)&3u;
                     const std::uint32_t normalMode=(samplerMode>>4u)&3u;
                     const std::uint32_t emissiveMode=(samplerMode>>6u)&3u;
-                    const rhi::GraphicsResourceBindingV1 bindings[7] = {
+                    const rhi::GraphicsResourceBindingV1 bindings[13] = {
                         {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
                            rhi::GraphicsResourceStageV1::Fragment,
                            address(baseMode,1u),address(baseMode,2u)},
@@ -1292,9 +3069,15 @@ void main() {
                            rhi::GraphicsResourceStageV1::Fragment,
                            address(emissiveMode,1u),address(emissiveMode,2u)},
                         {9,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment}
+                           rhi::GraphicsResourceStageV1::Fragment},
+                        {10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                        {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
+                        {12,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                        {13,rhi::GraphicsResourceKindV1::UniformBuffer},
+                        {14,rhi::GraphicsResourceKindV1::SampledTexture2D},
+                        {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}
                     };
-                    const rhi::GraphicsResourceLayoutV1 layout{1,bindings,7};
+                    const rhi::GraphicsResourceLayoutV1 layout{1,bindings,pointShadowLightIndex_!=UINT32_MAX?13u:sunShadowMode_?11u:localLightMode_?9u:7u};
                     rhi::PipelineDesc desc=pipelineDesc;
                     desc.vertexShader=normalMappedVertexShader;
                     desc.pixelShader=emissiveNormalMappedPixelShader;
@@ -1306,8 +3089,9 @@ void main() {
                     desc.tangentFrameV1=true;
                     desc.materialV1=false;
                     desc.graphicsResourceLayoutV1=&layout;
-                    desc.frontFaceV1=
-                        rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    desc.frontFaceV1=device->Api() == rhi::Api::Vulkan
+                        ? rhi::GraphicsFrontFaceV1::Clockwise
+                        : rhi::GraphicsFrontFaceV1::CounterClockwise;
                     emissiveNormalMappedPipelines[samplerMode]=
                         device->CreatePipeline(desc);
                     if (!emissiveNormalMappedPipelines[samplerMode])
@@ -1334,7 +3118,7 @@ void main() {
                 const auto cubeDepth = device->CreateTexture(cubeDepthDesc);
                 if (!blackHorizonFallbackEnvironment || !cubeDepth)
                     return Fail("Black-Horizon fallback environment allocation: " + device->LastError());
-                const float black[4] = {0,0,0,1};
+                const float diffuseEnvironment[4] = {nativeDiffuseEnvironmentV1_[0],nativeDiffuseEnvironmentV1_[1],nativeDiffuseEnvironmentV1_[2],1};
                 auto prepareEnvironment = device->BeginCommandList();
                 bool environmentReady = prepareEnvironment &&
                     device->TransitionTexture(prepareEnvironment,cubeDepth,
@@ -1345,7 +3129,7 @@ void main() {
                 for (std::uint32_t face=0; face<6 && environmentReady; ++face) {
                     environmentReady = device->BeginTextureCubeFacePass(
                         prepareEnvironment,blackHorizonFallbackEnvironment,
-                        cubeDepth,face,0,black);
+                        cubeDepth,face,0,diffuseEnvironment);
                     if (environmentReady) device->EndRenderPass(prepareEnvironment);
                 }
                 environmentReady = environmentReady &&
@@ -1504,7 +3288,7 @@ void main() {
         return true;
     }
 
-    bool CreateMeshGpu(const MeshData& mesh, MeshGpu& gpu) {
+    bool CreateMeshGpu(const MeshData& mesh, MeshGpu& gpu,bool updateable=false) {
         // The Scene guarantees validated indexed triangle lists (mesh.h
         // contract); the renderer trusts that boundary and does not re-validate.
         // 4.1 frame-level validation: D3D12 and Vulkan honor DeviceLocal
@@ -1518,6 +3302,7 @@ void main() {
         rhi::BufferDesc vertexDesc;
         vertexDesc.sizeBytes = mesh.vertices.size() * sizeof(MeshVertex);
         vertexDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+        if(updateable)vertexDesc.usage|=static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
         vertexDesc.residency = deviceLocalArena ? rhi::MemoryResidency::DeviceLocal
                                                 : rhi::MemoryResidency::HostVisible;
         vertexDesc.initialData = mesh.vertices.data();
@@ -1593,6 +3378,102 @@ void main() {
         return true;
     }
 
+    static WeatherBakeResult BakeWeatherDensity(std::array<float,3> key) {
+        WeatherBakeResult result{};
+        result.atlas.width=horizon::kCloudCacheWidthV1;
+        result.atlas.height=horizon::kCloudCacheHeightV1;
+        result.atlas.encoding=horizon::ColorEncodingV1::Linear;
+        const auto begin=std::chrono::steady_clock::now();
+        result.ok=horizon::BuildCumulusDensityAtlasV1(key[0],key[1],key[2],result.atlas.rgba);
+        result.elapsedNs=std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now()-begin).count();
+        return result;
+    }
+
+    bool PublishWeatherDensity(const std::array<float,3>& key,WeatherBakeResult& result) {
+        if(!result.ok)return Fail("Weather density cache build failed");
+        const auto begin=std::chrono::steady_clock::now();
+        rhi::TextureHandle replacement{};
+        if(!UploadMaterialImageGpu(result.atlas,replacement,false))return false;
+        const auto end=std::chrono::steady_clock::now();
+        if(weatherCache_)device->Destroy(weatherCache_);
+        weatherCache_=replacement;weatherCacheKey_=key;
+        ++weatherCacheBuildCount_;
+        weatherCacheLastBakeNs_=result.elapsedNs;
+        weatherCacheLastUploadSubmitNs_=std::chrono::duration_cast<std::chrono::nanoseconds>(end-begin).count();
+        return true;
+    }
+
+    bool ResolvePlanetaryGradientAtlas(std::array<float,448>& packed) {
+        const double x=packed[416],y=packed[417],z=packed[418];
+        const double radial=std::hypot(x,y,z);
+        if(radial<=0)return true;
+        const double factor=packed[420]/radial;
+        const double scale=packed[444];
+        const double p[3]={x,y,z};
+        horizon::PlanetaryGradientOriginsV1 requested{};
+        bool reusable=bool(planetaryGradientAtlas_);
+        for(int o=0;o<3;++o)for(int axis=0;axis<3;++axis){
+            const double frequency=o==0?1.0:o==1?3.0:8.0;
+            const double center=std::floor(((p[axis]*(o==2?1.0:factor)-packed[424+axis])/scale)*frequency+17.0);
+            if(!std::isfinite(center)||std::abs(center)>1000000)return true;
+            const int cell=static_cast<int>(center);
+            requested[o][axis]=cell-16;
+            const int local=cell-planetaryGradientOrigins_[o][axis];
+            if(local<8||local>=24)reusable=false;
+        }
+        if(!reusable){
+            const auto begin=std::chrono::steady_clock::now();
+            horizon::MaterialImageRgba8V1 image{};
+            image.width=horizon::kPlanetaryGradientWidthV1;
+            image.height=horizon::kPlanetaryGradientHeightV1;
+            image.encoding=horizon::ColorEncodingV1::Linear;
+            if(!horizon::BuildPlanetaryGradientAtlasV1(requested,image.rgba))return Fail("Planetary gradient atlas build failed");
+            rhi::TextureHandle replacement{};
+            if(!UploadMaterialImageGpu(image,replacement,false))return false;
+            if(planetaryGradientAtlas_){
+                if(planetaryGradientFence_&&!device->WaitForValue(planetaryGradientFence_)){
+                    device->Destroy(replacement);return Fail("Planetary gradient fence: "+device->LastError());
+                }
+                device->Destroy(planetaryGradientAtlas_);
+            }
+            planetaryGradientAtlas_=replacement;planetaryGradientOrigins_=requested;
+            ++planetaryGradientBuilds_;
+            planetaryGradientBuildNs_=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count();
+        }
+        for(int o=0;o<3;++o)for(int axis=0;axis<3;++axis)
+            packed[404+4*o+axis]=float(planetaryGradientOrigins_[o][axis]);
+        packed[415]=1.f;
+        planetaryGradientActive_=true;
+        return true;
+    }
+
+    bool ResolveWeatherDensityCache(const std::array<float,3>& key) {
+        // At most one worker; captures only the immutable shape key.
+        // Poll without waiting. GPU operations and publication stay here.
+        try {
+            if(weatherBake_.valid()&&weatherBake_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+                auto result=weatherBake_.get();
+                if(weatherAsyncDensityCache_&&weatherBakeKey_==key&&
+                   (!weatherCache_||weatherCacheKey_!=key)) {
+                    if(!PublishWeatherDensity(key,result))return false;
+                } else ++weatherCacheBakeDiscardCount_;
+            }
+            if(weatherCache_&&weatherCacheKey_==key)return true;
+            if(!weatherAsyncDensityCache_) {
+                auto result=BakeWeatherDensity(key);
+                return PublishWeatherDensity(key,result);
+            }
+            if(!weatherBake_.valid()) {
+                weatherBake_=std::async(std::launch::async,[key]{return BakeWeatherDensity(key);});
+                weatherBakeKey_=key;
+            }
+            return true; // procedural path while waiting, never stale texture
+        } catch(const std::exception& e) {
+            return Fail(std::string("Weather density worker: ")+e.what());
+        }
+    }
+
     bool UploadMaterialImageGpu(
         const horizon::MaterialImageRgba8V1& image,
         rhi::TextureHandle& output,
@@ -1602,43 +3483,52 @@ void main() {
         if (!image.width || !horizon::ValidateMaterialImageRgba8V1(image))
             return Fail("Black-Horizon material image upload received invalid image");
 
+        // Single-mip images with an aligned tight row pitch already satisfy
+        // the native copy footprint (offset zero, 256-byte row alignment).
+        // Borrow the immutable source until CreateBuffer copies initialData.
+        const bool directSource=!generateColorMips && (image.width%64u)==0;
         std::vector<horizon::MaterialMipLevelRgba8V1> mipChain;
         std::vector<std::uint64_t> mipOffsets;
         std::vector<std::uint32_t> mipRowPitches;
         std::vector<std::uint8_t> uploadBytes;
         try {
-            if (generateColorMips) {
-                const bool built = normalVectorMips
-                    ? horizon::BuildNormalMapMipChainRgba8V1(image,mipChain)
-                    : horizon::BuildMaterialMipChainRgba8V1(image,mipChain);
-                if (!built || mipChain.empty())
-                    return Fail(normalVectorMips
-                        ? "Black-Horizon normal-map mip generation failed"
-                        : "Black-Horizon material mip generation failed");
+            if (directSource) {
+                mipOffsets.push_back(0);
+                mipRowPitches.push_back(image.width*4u);
             } else {
-                mipChain.push_back({image.width,image.height,image.rgba});
-            }
-            mipOffsets.resize(mipChain.size());
-            mipRowPitches.resize(mipChain.size());
-            std::uint64_t totalBytes=0;
-            for (std::size_t mip=0;mip<mipChain.size();++mip) {
-                const auto& level=mipChain[mip];
-                const std::uint32_t tightPitch=level.width*4u;
-                const std::uint32_t rowPitch=(tightPitch+255u)&~255u;
-                totalBytes=(totalBytes+511ull)&~511ull;
-                mipOffsets[mip]=totalBytes;
-                mipRowPitches[mip]=rowPitch;
-                totalBytes+=static_cast<std::uint64_t>(rowPitch)*level.height;
-            }
-            uploadBytes.resize(static_cast<std::size_t>(totalBytes));
-            for (std::size_t mip=0;mip<mipChain.size();++mip) {
-                const auto& level=mipChain[mip];
-                const std::uint32_t tightPitch=level.width*4u;
-                for (std::uint32_t y=0;y<level.height;++y) {
-                    std::memcpy(uploadBytes.data()+mipOffsets[mip]+
-                                    static_cast<std::size_t>(y)*mipRowPitches[mip],
-                                level.rgba.data()+static_cast<std::size_t>(y)*tightPitch,
-                                tightPitch);
+                if (generateColorMips) {
+                    const bool built = normalVectorMips
+                        ? horizon::BuildNormalMapMipChainRgba8V1(image,mipChain)
+                        : horizon::BuildMaterialMipChainRgba8V1(image,mipChain);
+                    if (!built || mipChain.empty())
+                        return Fail(normalVectorMips
+                            ? "Black-Horizon normal-map mip generation failed"
+                            : "Black-Horizon material mip generation failed");
+                } else {
+                    mipChain.push_back({image.width,image.height,image.rgba});
+                }
+                mipOffsets.resize(mipChain.size());
+                mipRowPitches.resize(mipChain.size());
+                std::uint64_t totalBytes=0;
+                for (std::size_t mip=0;mip<mipChain.size();++mip) {
+                    const auto& level=mipChain[mip];
+                    const std::uint32_t tightPitch=level.width*4u;
+                    const std::uint32_t rowPitch=(tightPitch+255u)&~255u;
+                    totalBytes=(totalBytes+511ull)&~511ull;
+                    mipOffsets[mip]=totalBytes;
+                    mipRowPitches[mip]=rowPitch;
+                    totalBytes+=static_cast<std::uint64_t>(rowPitch)*level.height;
+                }
+                uploadBytes.resize(static_cast<std::size_t>(totalBytes));
+                for (std::size_t mip=0;mip<mipChain.size();++mip) {
+                    const auto& level=mipChain[mip];
+                    const std::uint32_t tightPitch=level.width*4u;
+                    for (std::uint32_t y=0;y<level.height;++y) {
+                        std::memcpy(uploadBytes.data()+mipOffsets[mip]+
+                                        static_cast<std::size_t>(y)*mipRowPitches[mip],
+                                    level.rgba.data()+static_cast<std::size_t>(y)*tightPitch,
+                                    tightPitch);
+                    }
                 }
             }
         } catch (const std::bad_alloc&) {
@@ -1648,7 +3538,7 @@ void main() {
         rhi::TextureDesc textureDesc{};
         textureDesc.width = image.width;
         textureDesc.height = image.height;
-        textureDesc.mipLevels=static_cast<std::uint8_t>(mipChain.size());
+        textureDesc.mipLevels=static_cast<std::uint8_t>(mipOffsets.size());
         textureDesc.format = image.encoding == horizon::ColorEncodingV1::SRGB
             ? rhi::TextureFormat::RGBA8_SRGB
             : rhi::TextureFormat::RGBA8_Unorm;
@@ -1660,10 +3550,10 @@ void main() {
             return Fail("Black-Horizon material texture: " + device->LastError());
 
         rhi::BufferDesc uploadDesc{};
-        uploadDesc.sizeBytes = uploadBytes.size();
+        uploadDesc.sizeBytes = directSource?image.rgba.size():uploadBytes.size();
         uploadDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
         uploadDesc.residency = rhi::MemoryResidency::HostVisible;
-        uploadDesc.initialData = uploadBytes.data();
+        uploadDesc.initialData = directSource?image.rgba.data():uploadBytes.data();
         rhi::BufferHandle upload = device->CreateBuffer(uploadDesc);
         if (!upload) {
             const std::string uploadError = device->LastError();
@@ -1674,7 +3564,7 @@ void main() {
         auto copy = device->BeginCommandList();
         bool copied = copy &&
             device->TransitionTexture(copy, texture, rhi::TextureState::CopyDestination);
-        for (std::uint32_t mip=0;copied && mip<mipChain.size();++mip)
+        for (std::uint32_t mip=0;copied && mip<mipOffsets.size();++mip)
             copied=device->CopyBufferToTexture2DMipV1(
                 copy,upload,mipOffsets[mip],mipRowPitches[mip],texture,mip);
         copied=copied &&
@@ -1695,7 +3585,7 @@ void main() {
 
     rhi::PipelineHandle ResolveMaterialRasterPipeline(
         HorizonMaterialPipelineFamily family,std::uint8_t samplerMode,
-        bool doubleSided,bool reflected,bool blend) {
+        bool doubleSided,bool reflected,bool blend,std::uint32_t anisotropy=1) {
         const bool normalMapped =
             family==HorizonMaterialPipelineFamily::NormalMapped ||
             family==HorizonMaterialPipelineFamily::EmissiveNormalMapped;
@@ -1716,7 +3606,7 @@ void main() {
         // must reach SV_IsFrontFace/gl_FrontFacing unchanged so the shader can
         // flip only true back-face shading normals. Transform parity only
         // compensates single-sided culling.
-        if (doubleSided && !blend) {
+        if (doubleSided && !blend && anisotropy==1) {
             switch(family) {
             case HorizonMaterialPipelineFamily::Textured:
                 return texturedPipelines[samplerMode & 15u];
@@ -1735,7 +3625,7 @@ void main() {
             (std::uint32_t(family) << 8u) |
             (doubleSided ? (1u << 10u) : 0u) |
             (rasterReflected ? (1u << 11u) : 0u) |
-            (blend ? (1u << 12u) : 0u);
+            (blend ? (1u << 12u) : 0u) | (anisotropy << 13u);
         if (const auto found=horizonMaterialRasterPipelines_.find(key);
             found!=horizonMaterialRasterPipelines_.end())
             return found->second;
@@ -1752,7 +3642,7 @@ void main() {
         const std::uint32_t emissiveMode=emissive
             ? ((samplerMode >> (normalMapped ? 6u : 4u)) & 3u) : 0u;
 
-        std::array<rhi::GraphicsResourceBindingV1,7> bindings{};
+        std::array<rhi::GraphicsResourceBindingV1,13> bindings{};
         std::uint32_t count=0;
         bindings[count++]={3,rhi::GraphicsResourceKindV1::SampledTexture2D,
             rhi::GraphicsResourceStageV1::Fragment,
@@ -1776,6 +3666,16 @@ void main() {
         }
         bindings[count++]={9,rhi::GraphicsResourceKindV1::UniformBuffer,
             rhi::GraphicsResourceStageV1::Fragment};
+        if(localLightMode_){
+            bindings[count++]={10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer};
+            bindings[count++]={11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer};
+        }
+        if(sunShadowMode_){
+            bindings[count++]={12,rhi::GraphicsResourceKindV1::SampledTexture2D};
+            bindings[count++]={13,rhi::GraphicsResourceKindV1::UniformBuffer};
+        }
+        if(pointShadowLightIndex_!=UINT32_MAX){bindings[count++]={14,rhi::GraphicsResourceKindV1::SampledTexture2D};bindings[count++]={15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer};}
+        for(std::uint32_t i=0;i<count;++i){auto& b=bindings[i];if(b.binding==3||b.binding==4||b.binding==6||b.binding==8)b.maxAnisotropy=anisotropy;}
         const rhi::GraphicsResourceLayoutV1 layout{1,bindings.data(),count};
 
         rhi::PipelineDesc desc=horizonMaterialPipelineBaseDesc;
@@ -1796,7 +3696,15 @@ void main() {
         desc.cullModeV1=doubleSided
             ? rhi::GraphicsCullModeV1::None
             : rhi::GraphicsCullModeV1::Back;
-        desc.frontFaceV1=rasterReflected
+        // Renderer camera clip Y is inverted on Vulkan to preserve the
+        // Direct3D upright-image convention with its positive-height viewport.
+        // That reflection also reverses the scene triangle winding. Apply it
+        // together with the existing negative-determinant world transform
+        // rule, so MASK/BLEND, single-sided culling and gl_FrontFacing stay
+        // consistent across backends. Raw-RHI pipeline winding is unchanged.
+        const bool windingReflected = rasterReflected ^
+            (device->Api() == rhi::Api::Vulkan);
+        desc.frontFaceV1=windingReflected
             ? rhi::GraphicsFrontFaceV1::Clockwise
             : rhi::GraphicsFrontFaceV1::CounterClockwise;
         if (blend) {
@@ -1854,9 +3762,13 @@ void main() {
         const horizon::MaterialAssetV1& owner,
         const horizon::DirectionalLight& light,
         horizon::GpuTexturedPbrV1& output) const noexcept {
-        const auto material=MaterialParametersFromAsset(owner);
-        return horizon::PackTexturedPbrV1(
-            material,light,{0,0,1},output);
+        auto material=MaterialParametersFromAsset(owner);
+        if(nativeAtmosphereDiffuseV1_||nativeDiffuseEnvironmentV1_!=std::array<float,3>{})material.diagnosticEnvironmentWeight=1.f;
+        if(!horizon::PackTexturedPbrV1(material,light,{0,0,1},output))return false;
+        unsigned giGroup=giFloorMaterial_.get()==&owner?1u:0u;
+        for(unsigned i=0;i<giSurfaceGroups_.size();++i)if(giSurfaceGroups_[i].get()==&owner)giGroup=i+1;
+        output.roughnessEnvScale[3]=(nativeOpaqueMaterialMipFilteringV1_&&owner.alphaMode==horizon::AlphaModeV1::Opaque?1.f:0.f)+(nativeShadowTentFilterV1_?2.f:0.f)+(nativePerspectiveMaterialViewV1_?4.f:0.f)+(nativeGeometricReceiverPlaneV1_?8.f:0.f)+(nativeHemisphericalDiffuseV1_?16.f:0.f)+(nativeAnalyticEnvironmentSpecularV1_?32.f:0.f)+(nativeAtmosphereDiffuseV1_?64.f:0.f)+(nativeAtmosphereReflectionV1_?128.f:0.f)+(nativeShadowContinuousTentV1_?256.f:0.f)+(nativeBakedVertexOcclusionV1_&&owner.bakedVertexOcclusionV1?512.f:0.f)+(nativeHorizonProfile_&&owner.nativeThinGlassV1?1024.f:0.f)+(owner.nativePackedTerrainDetailV1?2048.f:0.f)+(owner.nativePackedTerrainNormalV1?4096.f:0.f)+(owner.nativePackedTerrainPortableFilterV1?8192.f:0.f)+(owner.nativePackedTerrainAdaptiveFilterV1?16384.f:0.f)+(32768.f*float(giGroup));
+        return true;
     }
 
     bool ApplySceneLighting(const Scene& scene) {
@@ -1872,8 +3784,1003 @@ void main() {
         return true;
     }
 
+    // Initial narrow live path. New allocations on changed light/view state
+    // keep previous submissions immutable; unchanged frames reuse the buffers.
+    // BEP025 bounded opaque directional shadow reference. Fit the whole
+    // scene, including offscreen casters; no virtual residency or culling.
+    // Shared by full and stationary-plan paths: identical arithmetic for
+    // camera anchor and power-of-two resolution selection.
+    bool ConfigureSunClipmapWindow(const horizon::ShadowBoundsV1& bounds,
+        const horizon::DirectionalShadowPlanV1& basis,horizon::DirectionalShadowDescV1& desc){
+        desc.pagesPerAxis=4;desc.levels=4;desc.pageTexels=nativeShadowPageTexelsV1_;desc.finestTexelWorld=.015625*128.0/desc.pageTexels;
+        desc.levelExponentStep=nativeShadowClipmapExponentStepV1_;
+        // No ordinary receivers: keep a neutral camera-independent clear atlas.
+        if(nativeHorizonProfile_&&geometryBatches.empty()){desc.cameraPosition={0,0,0};return true;}
+        for(unsigned j=0;j<3;++j){
+            double eye=0;for(unsigned k=0;k<3;++k)eye-=double(view.at(3,k))*view.at(j,k);
+            if(!std::isfinite(eye)||std::abs(eye)>1.e5)return false;
+            desc.cameraPosition[j]=float(eye);
+        }
+        double extent=0;
+        for(const auto& axis:{basis.right,basis.up}){
+            double center=0,lo=0,hi=0;
+            for(unsigned j=0;j<3;++j){
+                center+=desc.cameraPosition[j]*axis[j];
+                double a=bounds.min[j]*axis[j],b=bounds.max[j]*axis[j];
+                lo+=(std::min)(a,b);hi+=(std::max)(a,b);
+            }
+            extent=(std::max)(extent,(std::max)(std::abs(lo-center),std::abs(hi-center)));
+        }
+        const double outerScale=std::ldexp(1.0,int((desc.levels-1)*desc.levelExponentStep));
+        while(desc.finestTexelWorld*desc.pageTexels*outerScale<extent+.01)desc.finestTexelWorld*=2;
+        return true;
+    }
+    bool SunClipmapWindowMatches(const horizon::DirectionalShadowPlanV1& old,
+        const horizon::DirectionalShadowDescV1& desc) const noexcept{
+        if(old.pages.size()!=64||old.pageTexels!=desc.pageTexels||old.guardTexels!=desc.guardTexels)return false;
+        const double cx=double(desc.cameraPosition[0])*old.right[0]+double(desc.cameraPosition[1])*old.right[1]+double(desc.cameraPosition[2])*old.right[2];
+        const double cy=double(desc.cameraPosition[0])*old.up[0]+double(desc.cameraPosition[1])*old.up[1]+double(desc.cameraPosition[2])*old.up[2];
+        for(unsigned l=0;l<4;++l){
+            const auto& first=old.pages[l*16];
+            const double texel=std::ldexp(desc.finestTexelWorld,int(l*desc.levelExponentStep)),size=texel*desc.pageTexels;
+            if(first.texelWorld!=texel||first.key.level!=l||
+                first.key.x!=static_cast<std::int64_t>(std::floor(cx/size))-2||
+                first.key.y!=static_cast<std::int64_t>(std::floor(cy/size))-2)return false;
+        }
+        return true;
+    }
+    bool EnsureSunShadowAtlas(unsigned rows){
+        if(sunShadowDepth_&&(sunShadowDepthOnly_||sunShadowScratch_)&&(!sunClipmap_||rows==sunClipmapAtlasRows_))return true;
+        const bool replacing=bool(sunShadowDepth_)||bool(sunShadowScratch_);
+        // Wait only when replacing an allocation. Old descriptors and GPU
+        // work must be finished before the handles are retired.
+        if(replacing&&sunShadowAtlasFence_&&!device->WaitForValue(sunShadowAtlasFence_))
+            return Fail("Shadow atlas resize wait: "+device->LastError());
+        rhi::TextureDesc td{};
+        td.width=sunClipmap_?kClipmapColumns*ClipmapTile():kSunShadowSize;
+        td.height=sunClipmap_?rows*ClipmapTile():kSunShadowSize;
+        td.format=rhi::TextureFormat::Depth32_Float;
+        td.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil)|static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+        auto nextDepth=device->CreateTexture(td);
+        if(!nextDepth)return Fail(device->LastError());
+        td.format=rhi::TextureFormat::RGBA8_Unorm;
+        td.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget);
+        rhi::TextureHandle nextScratch{};
+        if(!sunShadowDepthOnly_){
+            nextScratch=device->CreateTexture(td);
+            if(!nextScratch){auto why=device->LastError();device->Destroy(nextDepth);return Fail(why);}
+        }
+        if(sunShadowDepth_)device->Destroy(sunShadowDepth_);
+        if(sunShadowScratch_)device->Destroy(sunShadowScratch_);
+        sunShadowDepth_=nextDepth;sunShadowScratch_=nextScratch;
+        sunClipmapAtlasRows_=rows;sunShadowAtlasFence_=0;
+        ++sunClipmapAtlasAllocations_;
+        if(replacing)++sunClipmapAtlasResizes_;
+        return true;
+    }
+    bool InstallSunClipmapSlots(std::span<const std::uint32_t> oldPages){
+        if(oldPages.size()!=64)return Fail("Clipmap slot mapping invalid");
+        sunClipmapReusable_.fill(0);sunClipmapSlots_.fill(UINT32_MAX);
+        std::array<bool,64> used{};
+        // Only an exact-key successful camera-only pan proves the entire
+        // historical caster/depth domain unchanged, including off-window pages.
+        sunClipmapPendingHistory_={};
+        if(sunClipmapPersistent_&&sunClipmapPanHit_)
+            sunClipmapPendingHistory_=sunClipmapTileHistory_;
+        sunClipmapDemanded_.fill(1);
+        if(sunClipmapHierarchyDemand_){
+            std::vector<std::uint8_t> demand;
+            if(horizon::SelectDirectionalShadowHierarchyDemandV1(sunClipmapPlan_,demand)&&demand.size()==64)
+                std::copy(demand.begin(),demand.end(),sunClipmapDemanded_.begin());
+        }
+        sunClipmapUndemanded_=unsigned(std::count(sunClipmapDemanded_.begin(),sunClipmapDemanded_.end(),0));
+        sunClipmapPhysicalPages_=64-sunClipmapUndemanded_;
+        // A missing logical page would fall back to coarser resolution.
+        // Instead all empty pages select the same explicitly cleared tile.
+        sunClipmapSharedEmptySlot_=UINT32_MAX;sunClipmapEmptyRepresentative_=UINT32_MAX;
+        unsigned empty=0;
+        if(sunClipmapEmptyAlias_)for(unsigned i=0;i<64;++i)
+            if(sunClipmapDemanded_[i]&&horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty()){
+                if(!empty)sunClipmapEmptyRepresentative_=i;
+                ++empty;
+            }
+        if(empty){sunClipmapEmptyAliases_=empty-1;sunClipmapPhysicalPages_-=empty-1;}
+        // Keep 8 spare slots when possible. Grow on demand, but shrink
+        // only at a full replan with a different scene/depth key, avoiding
+        // reallocating every time the camera crosses a window boundary.
+        unsigned rows=kClipmapRows;
+        if(sunClipmapAdaptiveAtlas_){
+            rows=2;
+            const auto wanted=(std::min)(64u,sunClipmapPhysicalPages_+8);
+            while(rows*kClipmapColumns<wanted)rows*=2;
+            if(sunShadowDepth_&&(sunClipmapPanHit_||sunShadowPendingKey_==sunClipmapCommittedKey_))
+                rows=(std::max)(rows,sunClipmapAtlasRows_);
+        }
+        const bool resetAtlas=!sunShadowDepth_||(!sunShadowDepthOnly_&&!sunShadowScratch_)||rows!=sunClipmapAtlasRows_;
+        if(!EnsureSunShadowAtlas(rows))return false;
+        const unsigned capacity=kClipmapColumns*sunClipmapAtlasRows_;
+        std::array<std::uint32_t,64> noPrior;
+        if(resetAtlas){
+            noPrior.fill(UINT32_MAX);oldPages=noPrior;
+            sunClipmapPendingHistory_={};
+        }
+        if(empty){
+            const auto shared=capacity-1;
+            sunClipmapSharedEmptySlot_=shared;used[shared]=true;
+            for(unsigned i=0;i<64;++i)if(sunClipmapDemanded_[i]&&horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty())
+                sunClipmapSlots_[i]=shared;
+            if(!resetAtlas&&sunClipmapPersistent_&&sunClipmapPanHit_&&sunClipmapCommittedClearTile_){
+                sunClipmapReusable_[sunClipmapEmptyRepresentative_]=1;
+                ++sunClipmapPagesReused_;
+            }
+            sunClipmapPendingHistory_[shared]={};
+        }
+        for(unsigned i=0;i<64;++i)if(sunClipmapDemanded_[i]&&oldPages[i]!=UINT32_MAX&&sunClipmapSlots_[i]==UINT32_MAX){
+            if(oldPages[i]>=64)return Fail("Clipmap prior page invalid");
+            auto slot=sunClipmapCommittedSlots_[oldPages[i]];
+            if(slot==UINT32_MAX||slot==sunClipmapSharedEmptySlot_)continue; // omitted or reserved
+            if(slot>=capacity||used[slot])return Fail("Clipmap cached slot alias");
+            sunClipmapSlots_[i]=slot;used[slot]=true;sunClipmapReusable_[i]=1;++sunClipmapPagesReused_;
+            if(sunClipmapHierarchyDemand_&&!sunClipmapCommittedDemanded_[oldPages[i]])++sunClipmapRestored_;
+        }
+        // A valid occupied coarse page may become unneeded while its
+        // world-grid key stays in the window. Retain it in spare capacity,
+        // but never expose its slot in the receiver table until demanded.
+        // There is at most one dormant slot per omitted logical page.
+        if(sunClipmapHierarchyDemand_)for(unsigned i=0;i<64;++i){
+            if(sunClipmapDemanded_[i]||oldPages[i]==UINT32_MAX||
+                horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty())continue;
+            if(oldPages[i]>=64)return Fail("Clipmap dormant prior page invalid");
+            const auto slot=sunClipmapCommittedSlots_[oldPages[i]];
+            if(slot>=capacity||used[slot]||sunClipmapDormant_>=capacity-sunClipmapPhysicalPages_)continue;
+            sunClipmapSlots_[i]=slot;used[slot]=true;++sunClipmapDormant_;
+        }
+        // Restore historical pages before any new allocation can evict them.
+        // No hash collisions: compare the exact world-grid projection.
+        if(sunClipmapPersistent_&&sunClipmapPanHit_)for(unsigned i=0;i<64;++i){
+            if(!sunClipmapDemanded_[i]||sunClipmapSlots_[i]!=UINT32_MAX||
+                horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty())continue;
+            const auto& a=sunClipmapPlan_.pages[i];
+            for(unsigned slot=0;slot<capacity;++slot){
+                const auto& e=sunClipmapPendingHistory_[slot];const auto& b=e.page;
+                if(used[slot]||!e.valid||a.key!=b.key||a.texelWorld!=b.texelWorld||
+                    a.guardWorld!=b.guardWorld||a.minX!=b.minX||a.maxX!=b.maxX||
+                    a.minY!=b.minY||a.maxY!=b.maxY)continue;
+                sunClipmapSlots_[i]=slot;used[slot]=true;sunClipmapReusable_[i]=1;
+                ++sunClipmapPagesReused_;++sunClipmapHistoryHits_;break;
+            }
+        }
+        for(unsigned i=0;i<64;++i)if(sunClipmapDemanded_[i]&&!sunClipmapReusable_[i]&&sunClipmapSlots_[i]==UINT32_MAX){
+            unsigned slot=UINT32_MAX;
+            if(sunClipmapPersistent_){
+                // Prefer invalid slots; otherwise evict the least recently
+                // used unpinned tile. Active and dormant mappings are pinned.
+                for(unsigned j=0;j<capacity;++j)if(!used[j]){
+                    if(!sunClipmapPendingHistory_[j].valid){slot=j;break;}
+                    if(slot==UINT32_MAX||sunClipmapPendingHistory_[j].lastUse<sunClipmapPendingHistory_[slot].lastUse)slot=j;
+                }
+            }else{
+                auto free=std::find(used.begin(),used.begin()+capacity,false);
+                if(free!=used.begin()+capacity)slot=unsigned(free-used.begin());
+            }
+            if(slot>=capacity)return Fail("Clipmap atlas exhausted");
+            if(sunClipmapPendingHistory_[slot].valid)++sunClipmapHistoryEvictions_;
+            sunClipmapSlots_[i]=slot;used[slot]=true;
+            std::array<double,16> mat;
+            if(!horizon::DirectionalShadowPageMatrixV1(sunClipmapPlan_,i,mat))return Fail("Clipmap projection invalid");
+            for(unsigned j=0;j<16;++j)sunClipmapMatrices_[i].values[j]=float(mat[j]);
+        }
+        if(sunClipmapPersistent_){
+            for(unsigned i=0;i<64;++i){
+                const auto slot=sunClipmapSlots_[i];
+                if(slot>=capacity||slot==sunClipmapSharedEmptySlot_)continue;
+                auto& entry=sunClipmapPendingHistory_[slot];
+                if(horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty()){entry={};continue;}
+                entry.page=sunClipmapPlan_.pages[i];entry.valid=true;
+                if(sunClipmapDemanded_[i])entry.lastUse=sunClipmapHistoryClock_+1;
+            }
+            for(unsigned j=0;j<capacity;++j)
+                if(!used[j]&&sunClipmapPendingHistory_[j].valid)++sunClipmapHistoryRetained_;
+        }
+        return true;
+    }
+    bool EnsureSunShadowMaskPipeline(unsigned mode){
+        if(sunShadowMaskPipelines_[mode])return true;
+        const bool vk=device->Api()==rhi::Api::Vulkan;
+        const char* vs=vk?horizon::shaders::kShadowMaskVertexGlsl:horizon::shaders::kShadowMaskVertexHlsl;
+        const char* ps=vk?horizon::shaders::kShadowMaskPixelGlsl:horizon::shaders::kShadowMaskPixelHlsl;
+        auto v=device->CreateShader(rhi::ShaderStage::Vertex,vs,std::strlen(vs),"VSMain","vs_5_0");
+        auto p=device->CreateShader(rhi::ShaderStage::Pixel,ps,std::strlen(ps),"PSMain","ps_5_0");
+        if(!v||!p){if(v)device->Destroy(v);if(p)device->Destroy(p);return Fail(device->LastError());}
+        using namespace rhi;
+        const auto addr=[](unsigned m,unsigned bit){return m&bit?GraphicsTextureAddressV1::Repeat:GraphicsTextureAddressV1::Clamp;};
+        const GraphicsResourceBindingV1 bindings[]={
+            {3,GraphicsResourceKindV1::SampledTexture2D,GraphicsResourceStageV1::Fragment,addr(mode,1),addr(mode,2)},
+            {5,GraphicsResourceKindV1::UniformBuffer}};
+        const GraphicsResourceLayoutV1 layout{1,bindings,2};
+        PipelineDesc pd{};pd.vertexShader=v;pd.pixelShader=p;pd.renderTargetCount=0;
+        pd.depthFormat=TextureFormat::Depth32_Float;pd.normalStreamV1=true;pd.texcoordStreamV1=true;
+        pd.graphicsResourceLayoutV1=&layout;pd.depthAlphaTestV1=true;
+        sunShadowMaskPipelines_[mode]=device->CreatePipeline(pd);
+        device->Destroy(v);device->Destroy(p);
+        if(!sunShadowMaskPipelines_[mode])return Fail("Sun cutout shadow pipeline: "+device->LastError());
+        return true;
+    }
+    bool PrepareSunShadowFrame(const Scene& scene){
+        shadowRangeTests_=shadowRangesRejected_=shadowRangeTriangles_=shadowRangeOmitted_=0;
+        shadowBoundsTests_=shadowBulkRejected_=shadowBulkAccepted_=shadowAdaptiveFlatLeaves_=0;
+        shadowBridgedTriangles_=shadowBridgedGaps_=0;
+        sunShadowDraws_=0;sunShadowSubmittedTriangles_=0;sunShadowBoundsVertices_=0;sunShadowCacheHit_=false;sunShadowRecorded_=false;sunClipmapPagesDrawn_=0;sunClipmapPagesReused_=0;sunClipmapPlanHit_=false;sunClipmapPlanBuilds_=0;sunClipmapPanHit_=false;sunClipmapOverlapTests_=0;sunClipmapAssignmentsReused_=0;
+        sunShadowUniformAllocations_=0;sunShadowUniformUpdates_=0;
+        sunClipmapUndemanded_=0;sunClipmapDormant_=0;sunClipmapRestored_=0;sunClipmapEmptyAliases_=0;sunClipmapPhysicalPages_=sunClipmap_?64:0;
+        sunClipmapHistoryHits_=0;sunClipmapHistoryEvictions_=0;sunClipmapHistoryRetained_=0;
+        sunClipmapAtlasAllocations_=0;sunClipmapAtlasResizes_=0;
+        if(!sunShadowMode_)return true;
+        if(!width||!height)return Fail("Shadow viewport invalid");
+        for(float f:projection.values)if(!std::isfinite(f))return Fail("Shadow projection nonfinite");
+        for(int i=0;i<4;++i)for(int j=0;j<4;++j)
+            if(i!=j&&!(i==2&&j==3)&&!(i==3&&j==2)&&projection.at(i,j)!=0)
+                return Fail("Sun shadows require symmetric perspective");
+        if(projection.at(2,3)!=-1||projection.at(3,3)!=0||projection.at(2,2)>=-1||
+           projection.at(3,2)>=0||projection.at(0,0)<=0||projection.at(1,1)<=0)
+            return Fail("Sun shadows require finite RH perspective");
+        for(float f:view.values)if(!std::isfinite(f))return Fail("Shadow view nonfinite");
+        if(view.at(0,3)!=0||view.at(1,3)!=0||view.at(2,3)!=0||view.at(3,3)!=1)
+            return Fail("Shadow view must be affine");
+        for(int i=0;i<3;++i)for(int j=i;j<3;++j){
+            double dot=0;for(int k=0;k<3;++k)dot+=double(view.at(k,i))*view.at(k,j);
+            if(std::abs(dot-(i==j?1.:0.))>1.e-5)return Fail("Shadow view must be rigid");
+        }
+        // Only inputs to depth generation enter the key. Camera, local
+        // lighting, exposure and positive sun intensity changes do not.
+        // Scene mesh owners are immutable under the existing Scene contract.
+        sunShadowActive_=!geometryBatches.empty()&&scene.LightingV1().sun.enabled&&activeDirectionalLight_.illuminanceLux>0;
+        sunShadowPendingKey_={scene.IdentityV1(),scene.StructureRevision(),scene.MeshRevision(),
+            scene.TransformRevision(),scene.LodRevision(),renderGeometryRevision_,
+            activeDirectionalLight_.directionToLight,sunShadowActive_};
+        sunShadowCacheHit_=sunShadowCacheEnabled_&&sunShadowCacheValid_&&sunShadowDepth_&&
+            sunShadowPendingKey_==sunShadowCommittedKey_;
+        if(sunClipmapFastPlan_&&sunClipmapValid_&&sunShadowDepth_&&sunShadowPipeline_&&
+            sunShadowPendingKey_==sunClipmapCommittedKey_){
+            horizon::DirectionalShadowDescV1 desc;
+            if(!ConfigureSunClipmapWindow(sunClipmapCommittedBounds_,sunClipmapCommittedPlan_,desc))
+                return Fail("Clipmap camera outside preview range");
+            if(SunClipmapWindowMatches(sunClipmapCommittedPlan_,desc)){
+                sunClipmapPlanHit_=true;sunClipmapPagesReused_=sunClipmapCommittedPhysicalPages_;
+                sunClipmapPhysicalPages_=sunClipmapCommittedPhysicalPages_;
+                sunClipmapUndemanded_=sunClipmapCommittedUndemanded_;
+                sunClipmapDormant_=sunClipmapCommittedDormant_;
+                sunClipmapHistoryRetained_=sunClipmapCommittedHistoryRetained_;
+                sunClipmapEmptyAliases_=64-sunClipmapPhysicalPages_-sunClipmapUndemanded_;
+                // No depth writes, no copying CSR or caster snapshots.
+                // Commit validity again only after successful submit.
+                sunClipmapValid_=false;
+            }else if(sunClipmapPanPlan_){
+                desc.receiverBounds=sunClipmapCommittedBounds_;
+                desc.directionToLight=activeDirectionalLight_.directionToLight;
+                std::vector<std::uint32_t> oldPages;
+                // Exact scene key proves unchanged caster ordering/content.
+                // A failed incremental attempt can still use full planning.
+                if(horizon::PanDirectionalShadowPlanV1(desc,sunClipmapCommittedPlan_,sunClipmapPlan_,oldPages)){
+                    sunClipmapValid_=false;sunClipmapPanHit_=true;
+                    sunClipmapPendingScene_=scene.IdentityV1();
+                    sunClipmapPendingBounds_=sunClipmapCommittedBounds_;
+                    ++sunClipmapPlanBuilds_;
+                    sunClipmapOverlapTests_=sunClipmapPlan_.overlapTests;
+                    sunClipmapAssignmentsReused_=sunClipmapPlan_.reusedAssignments;
+                    if(!InstallSunClipmapSlots(oldPages))return false;
+                }
+            }
+        }
+        if(!sunShadowCacheHit_&&!sunClipmapPlanHit_&&!sunClipmapPanHit_){
+        // Invalidate before replacing the projection or recording any
+        // depth writes; a failed prepare/submit cannot publish this key.
+        sunShadowCacheValid_=false;
+        horizon::ShadowBoundsV1 bounds{};
+        std::vector<horizon::ShadowCasterV1> clipCasters;
+        if(sunClipmap_)clipCasters.reserve(geometryBatches.size());
+        sunClipmapPendingScene_=scene.IdentityV1();
+        const bool priorClipmap=sunClipmapCache_&&sunClipmapValid_&&sunShadowDepth_&&
+            sunClipmapCommittedScene_==sunClipmapPendingScene_;
+        // Never publish a plan whose prepare/record/submit may fail.
+        sunClipmapValid_=false;
+        sunClipmapPendingCasters_.clear();
+        if(sunClipmapCache_)sunClipmapPendingCasters_.reserve(geometryBatches.size());
+        bool any=false;
+        for(const auto& batch:geometryBatches){
+            // Thin glass has no opaque shadow caster (no colored transmission yet).
+            if(nativeHorizonProfile_&&batch.sourceMesh&&batch.sourceMesh->material&&batch.sourceMesh->material->nativeThinGlassV1)continue;
+            horizon::GpuTangentFrameV1 tangent{};horizon::GpuNormalMatrixV1 normal{};
+            if(!batch.texturedMaterialReady||!batch.sourceMesh||!batch.activeMesh.normals||!batch.activeMesh.texcoords0||
+               batch.blackMeshLodEnabled||batch.atlasDriven||
+               (batch.materialAlphaMode!=horizon::AlphaModeV1::Opaque&&(!nativeHorizonProfile_||
+                    (sunShadowActive_&&batch.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Unresolved&&
+                     !(sunShadowDepthOnly_&&batch.materialAlphaMode==horizon::AlphaModeV1::Mask))))||
+               (batch.normalMappedMaterialReady?(!batch.activeMesh.tangents||!horizon::PackTangentFrameV1(batch.world,tangent)):
+                    !horizon::PackNormalMatrixV1(batch.world,normal)))
+                return Fail("Sun shadow reference requires ordinary opaque textured PBR meshes or supported alpha masks");
+            if(sunShadowActive_&&batch.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Unresolved&&
+               !EnsureSunShadowMaskPipeline(batch.materialSamplerMode&3u))return false;
+            if(batch.world.at(0,3)!=0||batch.world.at(1,3)!=0||batch.world.at(2,3)!=0||batch.world.at(3,3)!=1)
+                return Fail("Shadow world must be affine");
+            horizon::ShadowBoundsV1 casterBounds{};
+            bool casterAny=false;
+            const std::uint64_t casterId=((std::uint64_t(batch.entity.generation)<<32)|batch.entity.index)+1;
+            std::uint64_t revision=1;
+            if(priorClipmap){
+                auto found=sunClipmapCommittedCasters_.find(casterId);
+                if(found!=sunClipmapCommittedCasters_.end()){
+                    const auto& old=found->second;
+                    revision=old.caster.contentRevision;
+                    if(old.mesh==batch.sourceMesh&&
+                        std::memcmp(old.world.values.data(),batch.world.values.data(),sizeof(float)*16)==0){
+                        casterBounds=old.caster.bounds;casterAny=true;
+                        for(unsigned j=0;j<3;++j){
+                            bounds.min[j]=any?(std::min)(bounds.min[j],casterBounds.min[j]):casterBounds.min[j];
+                            bounds.max[j]=any?(std::max)(bounds.max[j],casterBounds.max[j]):casterBounds.max[j];
+                        }
+                        any=true;
+                    }else{
+                        if(revision==UINT64_MAX)return Fail("Clipmap caster revision exhausted");
+                        ++revision;
+                    }
+                }
+            }
+            if(!casterAny)for(const auto& v:batch.sourceMesh->vertices){
+                ++sunShadowBoundsVertices_;
+                const auto p=math::TransformPoint({v.position[0],v.position[1],v.position[2]},batch.world);
+                const float a[]={p.x,p.y,p.z};
+                for(unsigned j=0;j<3;++j){
+                    if(!std::isfinite(a[j])||std::abs(a[j])>1.e5f)return Fail("Shadow world outside preview range");
+                    bounds.min[j]=any?(std::min)(bounds.min[j],a[j]):a[j];
+                    bounds.max[j]=any?(std::max)(bounds.max[j],a[j]):a[j];
+                    if(sunClipmap_){
+                        casterBounds.min[j]=casterAny?(std::min)(casterBounds.min[j],a[j]):a[j];
+                        casterBounds.max[j]=casterAny?(std::max)(casterBounds.max[j],a[j]):a[j];
+                    }
+                }
+                any=true;casterAny=true;
+            }
+            if(sunClipmap_){
+                if(!casterAny)return Fail("Empty clipmap caster");
+                clipCasters.push_back({casterId,revision,casterBounds});
+                if(sunClipmapCache_&&!sunClipmapPendingCasters_.emplace(casterId,
+                    ClipCasterSnapshotV1{batch.sourceMesh,batch.world,clipCasters.back()}).second)
+                    return Fail("Duplicate clipmap caster identity");
+            }
+        }
+        if(!any&&sunShadowActive_)return Fail("Shadow caster bounds empty");
+        // Reuse BEP022's origin-anchored light basis and orthographic
+        // matrix. The single fitted map is not a clipmap/virtual page.
+        horizon::DirectionalShadowDescV1 desc;desc.directionToLight=activeDirectionalLight_.directionToLight;
+        desc.receiverBounds=bounds;desc.pagesPerAxis=2;desc.levels=1;
+        horizon::DirectionalShadowPlanV1 plan;
+        if(!horizon::BuildDirectionalShadowPlanV1(desc,{},plan))return Fail("Shadow basis invalid");
+        if(sunClipmap_){
+            // Full resident four-level windows, anchored to the camera.
+            // Grow the finest power-of-two texel size only if necessary
+            // to cover the entire conservative scene at the coarsest level.
+            if(!ConfigureSunClipmapWindow(bounds,plan,desc))return Fail("Clipmap camera outside preview range");
+            sunClipmapPendingBounds_=bounds;
+            ++sunClipmapPlanBuilds_;
+            if(!horizon::BuildDirectionalShadowPlanV1(desc,clipCasters,sunClipmapPlan_)||
+                sunClipmapPlan_.pages.size()!=64)return Fail("Clipmap plan invalid");
+            std::array<std::uint32_t,64> oldPages;oldPages.fill(UINT32_MAX);
+            if(priorClipmap&&sunClipmapCommittedActive_==sunShadowActive_){
+                std::vector<std::uint8_t> reusable;
+                if(!horizon::MatchDirectionalShadowPagesV1(sunClipmapCommittedPlan_,sunClipmapPlan_,reusable)||
+                    reusable.size()!=64)return Fail("Clipmap cache match invalid");
+                for(unsigned i=0;i<64;++i)if(reusable[i]){
+                    auto found=std::find_if(sunClipmapCommittedPlan_.pages.begin(),sunClipmapCommittedPlan_.pages.end(),
+                        [&](const auto& a){return a.key==sunClipmapPlan_.pages[i].key;});
+                    if(found==sunClipmapCommittedPlan_.pages.end())return Fail("Clipmap cached page missing");
+                    oldPages[i]=unsigned(found-sunClipmapCommittedPlan_.pages.begin());
+                }
+            }
+            sunClipmapOverlapTests_=sunClipmapPlan_.overlapTests;
+            if(!InstallSunClipmapSlots(oldPages))return false;
+        }else{
+        double lo[2]{},hi[2]{};
+        for(unsigned j=0;j<2;++j){
+            const auto& basis=j?plan.up:plan.right;
+            for(unsigned k=0;k<3;++k){
+                double a=bounds.min[k]*basis[k],b=bounds.max[k]*basis[k];
+                lo[j]+=(std::min)(a,b);hi[j]+=(std::max)(a,b);
+            }
+            const double pad=(std::max)(.01,(hi[j]-lo[j])*.01);
+            lo[j]-=pad;hi[j]+=pad;
+        }
+        plan.pages[0].minX=lo[0];plan.pages[0].maxX=hi[0];plan.pages[0].minY=lo[1];plan.pages[0].maxY=hi[1];
+        plan.pages[0].guardWorld=0;
+        std::array<double,16> mat;
+        if(!horizon::DirectionalShadowPageMatrixV1(plan,0,mat))return Fail("Shadow projection invalid");
+        for(unsigned j=0;j<16;++j)sunShadowMatrix_.values[j]=float(mat[j]);
+        }
+        }
+        math::Mat4 inv=math::Identity();
+        for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j)inv.at(i,j)=view.at(j,i);
+        for(unsigned j=0;j<3;++j)for(unsigned k=0;k<3;++k)inv.at(3,j)-=view.at(3,k)*inv.at(k,j);
+        const auto viewToShadow=math::Multiply(inv,sunShadowMatrix_);
+        std::array<float,128> params{};
+        if(sunClipmap_){
+
+            if(!sunClipmapPlanHit_){
+                auto receiverSlots=sunClipmapSlots_;
+                for(unsigned i=0;i<64;++i)if(!sunClipmapDemanded_[i])receiverSlots[i]=UINT32_MAX;
+                if(!horizon::PackShadowClipmapTableV1(sunClipmapPlan_,receiverSlots,kClipmapColumns,sunClipmapAtlasRows_,
+                    sunShadowActive_&&!nativeShadowReceiverBypassV1_?sunShadowMode_:0,nativeShadowReceiverBiasV1_,sunClipmapPendingTable_,sunClipmapSharedEmptySlot_))return Fail("Clipmap table invalid");
+            }
+            const auto& table=sunClipmapPlanHit_?sunClipmapCommittedTable_:sunClipmapPendingTable_;
+            std::memcpy(params.data(),&table,sizeof(table));
+            // Table ABI: 5 float4 header, 4 level records, 16 slot records,
+            // then camera projection/viewport and inverse view columns.
+            params[100]=1/projection.at(0,0);params[101]=1/projection.at(1,1);
+            params[102]=projection.at(2,2);params[103]=projection.at(3,2);
+            params[104]=2.f/width;params[105]=2.f/height;
+            for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[108+4*j+i]=inv.at(i,j);
+        }else{
+        params[0]=1/projection.at(0,0);params[1]=1/projection.at(1,1);
+        params[2]=projection.at(2,2);params[3]=projection.at(3,2);
+        params[4]=2.f/width;params[5]=2.f/height;params[6]=sunShadowActive_?float(sunShadowMode_):0;
+        params[7]=float(kSunShadowSize);
+        for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[8+4*j+i]=viewToShadow.at(i,j);
+        for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[20+4*j+i]=sunShadowMatrix_.at(i,j);
+        }
+        const auto bytes=sunClipmap_?sizeof(params):sizeof(float)*64;
+        if(!sunShadowUniform_||std::memcmp(params.data(),sunShadowParams_.data(),bytes)!=0){
+            rhi::BufferDesc b{};b.sizeBytes=bytes;b.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Uniform);
+            b.residency=rhi::MemoryResidency::HostVisible;b.initialData=params.data();
+            if(sunShadowUniformRingEnabled_){
+                // Immutable until the last submission using this slot completes.
+                // Unchanged constants keep the current slot and refresh its fence.
+                const auto slot=sunShadowUniform_?(sunShadowUniformSlot_+1)%kSunShadowUniformSlots:0;
+                auto& buffer=sunShadowUniformRing_[slot];
+                if(sunShadowUniformFences_[slot]&&!device->WaitForValue(sunShadowUniformFences_[slot]))
+                    return Fail("Shadow uniform ring wait: "+device->LastError());
+                if(!buffer){
+                    b.persistentMap=true;
+                    buffer=device->CreateBuffer(b);
+                    if(!buffer)return Fail(device->LastError());
+                    ++sunShadowUniformAllocations_;
+                }else{
+                    if(!device->UpdateBuffer(buffer,0,params.data(),bytes))return Fail(device->LastError());
+                    ++sunShadowUniformUpdates_;
+                }
+                sunShadowUniformSlot_=slot;sunShadowUniform_=buffer;
+            }else{
+                auto next=device->CreateBuffer(b);if(!next)return Fail(device->LastError());
+                if(sunShadowUniform_)device->Destroy(sunShadowUniform_);
+                sunShadowUniform_=next;++sunShadowUniformAllocations_;
+            }
+            sunShadowParams_=params;
+        }
+        if(!sunShadowPipeline_){
+            const bool vk=device->Api()==rhi::Api::Vulkan;
+            const char* vs=vk?horizon::shaders::kShadowPageVertexGlsl:horizon::shaders::kShadowPageVertexHlsl;
+            const char* ps=vk?horizon::shaders::kShadowPagePixelGlsl:horizon::shaders::kShadowPagePixelHlsl;
+            auto v=device->CreateShader(rhi::ShaderStage::Vertex,vs,std::strlen(vs),"VSMain","vs_5_0");
+            rhi::ShaderHandle p{};
+            if(!sunShadowDepthOnly_)p=device->CreateShader(rhi::ShaderStage::Pixel,ps,std::strlen(ps),"PSMain","ps_5_0");
+            if(!v||(!sunShadowDepthOnly_&&!p))return Fail(device->LastError());
+            rhi::PipelineDesc pd{};pd.vertexShader=v;pd.pixelShader=p;pd.renderTargetFormats[0]=rhi::TextureFormat::RGBA8_Unorm;
+            if(sunShadowDepthOnly_){pd.renderTargetCount=0;pd.renderTargetFormats[0]=rhi::TextureFormat::Unknown;}
+            pd.depthFormat=rhi::TextureFormat::Depth32_Float;
+            sunShadowPipeline_=device->CreatePipeline(pd);
+            device->Destroy(v);if(p)device->Destroy(p);
+            if(!sunShadowPipeline_)return Fail(device->LastError());
+        }
+        if(!EnsureSunShadowAtlas(sunClipmapAtlasRows_))return false;
+        return true;
+    }
+    bool PreparePointShadowFrame(const Scene& scene){
+        pointShadowDirty_=false;
+        if(pointShadowLightIndex_==UINT32_MAX)return true;
+        if(std::uint64_t(pointShadowLightIndex_)+pointShadowLightCount_>scene.LocalLightsV1().size())return Fail("Point shadow light index missing");
+        for(unsigned l=0;l<pointShadowLightCount_;++l){
+            const auto& light=scene.LocalLightsV1()[pointShadowLightIndex_+l];
+            if(light.spot||light.radius<=.02f)return Fail("Point shadow requires valid point lights");
+        }
+        if(giFloorMaterial_||!giSurfaceGroups_.empty()||!giWorldField_.empty()){
+            const std::array<std::uint64_t,5> key{scene.IdentityV1(),scene.StructureRevision(),scene.MeshRevision(),scene.TransformRevision(),(giLiveSnapshot_.empty()&&!giRegionEnabled_)?scene.LocalLightsRevisionV1():0ull};
+            if(giLiveGeometry_&&giWorldLive_){
+                if(giFloorKeyValid_&&(key[0]!=giFloorKey_[0]||key[1]!=giFloorKey_[1]||key[2]!=giFloorKey_[2]))
+                    return Fail("Dynamic world GI structure or mesh changes require a regional rebake");
+            }else if(giLiveGeometry_){
+                if(!giFloorKeyValid_){
+                    for(const auto& e:scene.Enumerate())
+                        if(std::find(giSurfaceGroups_.begin(),giSurfaceGroups_.end(),e.instance.mesh->material)!=giSurfaceGroups_.end())
+                            giChartTransforms_.emplace_back(e.handle,e.instance.world);
+                    if(giChartTransforms_.empty())return Fail("Dynamic GI requires fixed chart receivers");
+                }else if(key!=giFloorKey_){
+                    if(key[0]!=giFloorKey_[0]||key[1]!=giFloorKey_[1]||key[2]!=giFloorKey_[2])return Fail("Dynamic GI structure or mesh change unsupported");
+                    for(const auto& [handle,world]:giChartTransforms_){
+                        math::Mat4 current;
+                        if(!scene.GetTransform(handle,current)||!std::equal(std::begin(current.values),std::end(current.values),std::begin(world.values)))return Fail("Dynamic GI chart receiver moved");
+                    }
+                }
+            }else if(giFloorKeyValid_&&key!=giFloorKey_)return Fail("Static GI floor chart invalidated by scene change");
+            giFloorKey_=key;giFloorKeyValid_=true;
+        }
+        pointShadowPendingKey_={scene.IdentityV1(),scene.StructureRevision(),scene.MeshRevision(),scene.TransformRevision(),scene.LodRevision(),renderGeometryRevision_,scene.LocalLightsRevisionV1()};
+        if(pointShadowValid_&&pointShadowPendingKey_==pointShadowKey_)return true;
+        // First live path waits only on a dirty cache, not camera changes.
+        if(pointShadowFence_&&!device->WaitForValue(pointShadowFence_))return Fail(device->LastError());
+        // Only compare committed depth inputs from the same scene and stable
+        // structure/mesh/LOD revision. Other changes force all faces dirty.
+        const bool compare=pointShadowSelectiveFaces_&&pointShadowValid_&&
+            pointShadowPendingKey_[0]==pointShadowKey_[0]&&pointShadowPendingKey_[1]==pointShadowKey_[1]&&
+            pointShadowPendingKey_[2]==pointShadowKey_[2]&&pointShadowPendingKey_[4]==pointShadowKey_[4]&&
+            pointCasterSnapshots_.size()==geometryBatches.size();
+        pointShadowValid_=false;
+        pointCasterPending_.clear();if(pointShadowSelectiveFaces_)pointCasterPending_.resize(geometryBatches.size());
+        horizon::PointShadowAtlasDescV1 atlasDesc;atlasDesc.columns=3*pointShadowLightCount_;atlasDesc.rows=2;
+        if(!pointShadowDepth_){
+            if(!horizon::InitPointShadowAtlasV1(atlasDesc,1,pointShadowAtlas_))return Fail("Point shadow atlas layout");
+            rhi::TextureDesc td{};td.width=pointShadowAtlas_.layout.width;td.height=pointShadowAtlas_.layout.height;td.format=rhi::TextureFormat::Depth32_Float;
+            td.usage=std::uint16_t(rhi::TextureUsage::DepthStencil)|std::uint16_t(rhi::TextureUsage::Sampled);
+            rhi::TextureMemoryRequirements mem{};
+            if(!device->GetTextureMemoryRequirements(td,mem)||!mem.sizeBytes||mem.sizeBytes>atlasDesc.maxPayloadBytes)return Fail("Point shadow native allocation budget");
+            pointShadowDepth_=device->CreateTexture(td);if(!pointShadowDepth_)return Fail(device->LastError());
+            std::cout<<"POINT_ATLAS lights="<<pointShadowLightCount_<<" slots="<<pointShadowAtlas_.layout.capacity<<" payload="<<pointShadowAtlas_.layout.payloadBytes<<" required="<<mem.sizeBytes<<"\n";
+        }
+        std::vector<horizon::ShadowCasterV1> casters;
+        const auto revision=pointShadowAtlas_.lastSubmitFence+1;
+        if(!revision)return Fail("Point shadow revision exhausted");
+        for(std::size_t i=0;i<geometryBatches.size();++i){
+            const auto& b=geometryBatches[i];
+            if(b.materialAlphaMode==horizon::AlphaModeV1::Blend||b.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Empty||
+               (b.sourceMesh&&b.sourceMesh->material&&b.sourceMesh->material->nativeThinGlassV1))continue;
+            if(!b.sourceMesh||b.sourceMesh->vertices.empty()||b.blackMeshLodEnabled||b.atlasDriven)return Fail("Point shadow unsupported caster");
+            if(b.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Unresolved&&!EnsureSunShadowMaskPipeline(b.materialSamplerMode&3u))return false;
+            PointCasterSnapshot snapshot{};
+            if(pointShadowSelectiveFaces_){
+                snapshot.entity=b.entity;snapshot.source=b.sourceMesh;snapshot.world=b.world;
+                snapshot.vertices=b.activeMesh.vertices;snapshot.indices=b.activeMesh.indices;
+                snapshot.normals=b.activeMesh.normals;snapshot.uv=b.activeMesh.texcoords0;
+                snapshot.material=b.materialParameters;snapshot.base=b.materialBaseColor;
+                snapshot.indexCount=b.activeMesh.indexCount;snapshot.sampler=b.materialSamplerMode;
+                snapshot.mask=b.shadowMaskCoverage;
+                if(compare&&snapshot.SameDepthInput(pointCasterSnapshots_[i])&&pointCasterSnapshots_[i].caster.id==i+1){
+                    snapshot.caster=pointCasterSnapshots_[i].caster;
+                    casters.push_back(snapshot.caster);pointCasterPending_[i]=std::move(snapshot);continue;
+                }
+            }
+            horizon::ShadowBoundsV1 bounds{};bool any=false;
+            for(const auto& v:b.sourceMesh->vertices){
+                const auto p=math::TransformPoint({v.position[0],v.position[1],v.position[2]},b.world);
+                const float a[]={p.x,p.y,p.z};
+                for(unsigned j=0;j<3;++j){if(!std::isfinite(a[j]))return Fail("Point shadow nonfinite caster");bounds.min[j]=any?(std::min)(bounds.min[j],a[j]):a[j];bounds.max[j]=any?(std::max)(bounds.max[j],a[j]):a[j];}
+                any=true;
+            }
+            casters.push_back({std::uint64_t(i)+1,revision,bounds});
+            if(pointShadowSelectiveFaces_){snapshot.caster=casters.back();pointCasterPending_[i]=std::move(snapshot);}
+        }
+        std::vector<horizon::PointShadowFaceRequestV1> requests;requests.reserve(6*pointShadowLightCount_);
+        for(unsigned l=0;l<pointShadowLightCount_;++l){
+            const auto index=pointShadowLightIndex_+l;const auto& light=scene.LocalLightsV1()[index];
+            horizon::PointShadowDescV1 desc;desc.lightId=std::uint64_t(index)+1;desc.position=light.position;desc.radius=light.radius;
+            auto& plan=pointShadowPlans_[l];
+            if(!horizon::BuildPointShadowPlanV1(desc,casters,plan))return Fail("Point shadow caster plan");
+            std::array<bool,6> reuse{};
+            if(compare&&!horizon::MatchPointShadowFacesV1(pointShadowCommittedPlans_[l],plan,reuse))return Fail("Point shadow face match");
+            for(unsigned f=0;f<6;++f){
+                const auto k=l*6+f;
+                pointFacePendingRevisions_[k]=reuse[f]?pointFaceRevisions_[k]:revision;
+                requests.push_back({desc.lightId,pointFacePendingRevisions_[k],f});
+            }
+        }
+        if(!horizon::PlanPointShadowAtlasSubmissionV1(pointShadowAtlas_,requests,pointShadowAtlas_.lastSubmitFence,revision,pointShadowPendingAtlas_,pointShadowAssignments_))return Fail("Point shadow slot plan");
+        std::array<horizon::PointShadowReceiverTableV1,4> tables{};
+        for(unsigned l=0;l<pointShadowLightCount_;++l){
+            auto& table=tables[l];
+            if(!horizon::PackPointShadowReceiverTableV1(pointShadowPlans_[l].desc,pointShadowPendingAtlas_,requests,pointShadowAssignments_,.0002f,table))return Fail("Point shadow receiver table");
+            table.layout[3]=pointShadowLightIndex_+l;
+            table.projection[3]=pointShadowEmitterRadius_>0.f?2.f+pointShadowEmitterRadius_:
+                pointShadowReceiverPlane_?2.f:(pointShadowPcf_?1.f:0.f);
+        }
+        horizon::PointShadowLiveTableV1 packed{};
+        if(!horizon::PackPointShadowLiveTableV1(std::span(tables).first(pointShadowLightCount_),packed))return Fail("Point shadow live table");
+        std::vector<std::uint32_t> combined;
+        if(giFloorMaterial_||!giSurfaceGroups_.empty()||!giWorldField_.empty()){
+            const auto& cache=!giWorldField_.empty()?giWorldField_:giFloorMaterial_?giFloorCache_:giSurfaceTable_;
+            combined.assign(packed.begin(),packed.end());combined.insert(combined.end(),cache.begin(),cache.end());
+            if(giAtlasPaging_)combined.resize(144+giAtlasCapacityWords_);
+        }
+        rhi::BufferDesc ub{};ub.sizeBytes=combined.empty()?sizeof(packed):combined.size()*4;ub.usage=std::uint16_t(rhi::BufferUsage::StorageReadOnly)|((giLiveSnapshot_.empty()&&!giRegionEnabled_)?0:std::uint16_t(rhi::BufferUsage::CopyDestination));ub.residency=rhi::MemoryResidency::DeviceLocal;ub.initialData=combined.empty()?packed.data():combined.data();
+        auto next=device->CreateBuffer(ub);if(!next)return Fail(device->LastError());
+        if(pointShadowUniform_)device->Destroy(pointShadowUniform_);pointShadowUniform_=next;
+        pointShadowDirty_=true;
+        return true;
+    }
+    bool RecordPointShadowFrame(rhi::CommandListHandle cmd){
+        if(pointShadowLightIndex_==UINT32_MAX)return true;
+        if(!device->TransitionBuffer(cmd,pointShadowUniform_,rhi::BufferState::FragmentStorageRead))return Fail(device->LastError());
+        if(!pointShadowDirty_)return device->TransitionTexture(cmd,pointShadowDepth_,rhi::TextureState::ShaderRead);
+        const auto dirtyFaces=std::count_if(pointShadowAssignments_.begin(),pointShadowAssignments_.end(),[](const auto& a){return a.redraw;});
+        if(dirtyFaces&&!device->TransitionTexture(cmd,pointShadowDepth_,rhi::TextureState::DepthAttachment))return Fail(device->LastError());
+        std::uint64_t draws=0,triangles=0,omitted=0,rangeTests=0;
+        std::array<unsigned,4> perLight{};
+        for(unsigned k=0;k<6*pointShadowLightCount_;++k){
+            if(!pointShadowAssignments_[k].redraw)continue;
+            const unsigned l=k/6,f=k%6;const auto& plan=pointShadowPlans_[l];++perLight[l];
+            horizon::PointShadowTileV1 tile{};std::array<double,16> matrix{};
+            if(!horizon::PointShadowAtlasTileV1(pointShadowPendingAtlas_.layout,pointShadowAssignments_[k].handle.slot,tile)||
+                !horizon::PointShadowFaceMatrixV1(plan.desc,f,matrix))return Fail("Point shadow face");
+            math::Mat4 face{};for(unsigned j=0;j<16;++j)face.values[j]=float(matrix[j]);
+            if(!device->BeginDepthRegionPassV1(cmd,pointShadowDepth_,tile.x,tile.y,tile.extent,tile.extent))return Fail(device->LastError());
+            for(auto casterIndex:horizon::PointShadowFaceCastersV1(plan,f)){
+                const auto i=plan.casters[casterIndex].id-1;const auto& b=geometryBatches[i];
+                const bool cutout=b.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Unresolved;
+                device->SetPipeline(cmd,cutout?sunShadowMaskPipelines_[b.materialSamplerMode&3u]:sunShadowPipeline_);
+                if(cutout&&(!device->BindNormalBuffer(cmd,b.activeMesh.normals,sizeof(MeshNormal))||!device->BindTexcoordBufferV1(cmd,b.activeMesh.texcoords0,sizeof(MeshTexcoord))||
+                    !device->BindGraphicsTexture2DV1(cmd,3,b.materialBaseColor)||!device->BindGraphicsUniformBufferV1(cmd,5,b.materialParameters)))return Fail(device->LastError());
+                const auto m=math::Multiply(b.world,face);device->SetPushConstants(cmd,m.values.data(),64);
+                device->BindVertexBuffer(cmd,b.activeMesh.vertices,sizeof(MeshVertex));device->BindIndexBuffer(cmd,b.activeMesh.indices);
+                std::uint32_t first=0,count=b.activeMesh.indexCount;
+                // PackNativeClusterRasterV1 proves exact corner attributes
+                // and writes indices at the original source triangle offsets.
+                // Do not apply these intervals to streamed/simplified LOD.
+                if(pointShadowRanges_&&b.shadowSourceRanges&&
+                    (!b.mesh.nativeRasterClusters||pointShadowClusterRanges_)&&
+                    !b.blackMeshLodEnabled&&!b.atlasDriven&&b.activeMesh.indices==b.mesh.indices&&
+                    b.activeMesh.vertices==b.mesh.vertices&&b.sourceMesh==b.activeCpuMesh&&
+                    b.sourceMesh->indices.size()==b.activeMesh.indexCount){
+                    if(!mesh::FindPointShadowSourceEnvelopeV1(*b.shadowSourceRanges,m,first,count,rangeTests)||
+                        std::uint64_t(first)+count>b.activeMesh.indexCount)return Fail("Point shadow range envelope");
+                    omitted+=(b.activeMesh.indexCount-count)/3;
+                }
+                if(count){
+                    if(count==b.activeMesh.indexCount)device->DrawIndexed(cmd,count);
+                    else if(!device->DrawIndexedRangeV1(cmd,b.activeMesh.indices,first,count))return Fail(device->LastError());
+                    ++draws;triangles+=count/3;
+                }
+            }
+            device->EndRenderPass(cmd);
+        }
+        if(pointShadowLightCount_>1){std::cout<<"POINT_LIGHT_FACES";for(unsigned l=0;l<pointShadowLightCount_;++l)std::cout<<" "<<perLight[l];std::cout<<"\n";}
+        std::cout<<"POINT_SHADOW draws="<<draws<<" triangles="<<triangles<<" faces="<<dirtyFaces<<" omitted="<<omitted<<" range_tests="<<rangeTests<<"\n";
+        return device->TransitionTexture(cmd,pointShadowDepth_,rhi::TextureState::ShaderRead);
+    }
+    bool RecordSunShadowFrame(rhi::CommandListHandle cmd){
+        if(!sunShadowMode_)return true;
+        // All uses and writes are ordered on the same graphics queue.
+        // A retained map stays in ShaderRead, without a CPU fence wait.
+        if(sunShadowCacheHit_||sunClipmapPlanHit_)return device->TransitionTexture(cmd,sunShadowDepth_,rhi::TextureState::ShaderRead);
+        const float clear[4]={0,0,0,1};
+        if(sunClipmap_){
+            // Retained slots remain untouched. New slots are initialized
+            // before receiver sampling on this same graphics queue.
+            for(unsigned i=0;i<sunClipmapPlan_.pages.size();++i){
+                if(!sunClipmapDemanded_[i]||sunClipmapReusable_[i])continue;
+                const unsigned slot=sunClipmapSlots_[i];
+                if(slot==UINT32_MAX||(slot==sunClipmapSharedEmptySlot_&&i!=sunClipmapEmptyRepresentative_))continue;
+                const unsigned x=slot%kClipmapColumns*ClipmapTile(),y=slot/kClipmapColumns*ClipmapTile();
+                if(!device->TransitionTexture(cmd,sunShadowDepth_,rhi::TextureState::DepthAttachment))
+                    return Fail(device->LastError());
+                if(sunShadowDepthOnly_){
+                    if(!device->BeginDepthRegionPassV1(cmd,sunShadowDepth_,x,y,ClipmapTile(),ClipmapTile()))
+                        return Fail(device->LastError());
+                }else if(!device->TransitionTexture(cmd,sunShadowScratch_,rhi::TextureState::ColorAttachment)||
+                    !device->BeginTextureRegionPassV1(cmd,sunShadowScratch_,sunShadowDepth_,x,y,ClipmapTile(),ClipmapTile(),clear))
+                    return Fail(device->LastError());
+                auto activePipeline=sunShadowPipeline_;
+                device->SetPipeline(cmd,activePipeline);
+                if(sunShadowActive_)for(auto j:horizon::ShadowPageCastersV1(sunClipmapPlan_,i)){
+                    const auto& b=geometryBatches[j];
+                    if(nativeHorizonProfile_&&b.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Empty)continue;
+                    const bool cutout=nativeHorizonProfile_&&b.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Unresolved;
+                    const auto next=cutout?sunShadowMaskPipelines_[b.materialSamplerMode&3u]:sunShadowPipeline_;
+                    if(next!=activePipeline){device->SetPipeline(cmd,next);activePipeline=next;}
+                    if(cutout&&(!device->BindNormalBuffer(cmd,b.activeMesh.normals,sizeof(MeshNormal))||
+                        !device->BindTexcoordBufferV1(cmd,b.activeMesh.texcoords0,sizeof(MeshTexcoord))||
+                        !device->BindGraphicsTexture2DV1(cmd,3,b.materialBaseColor)||
+                        !device->BindGraphicsUniformBufferV1(cmd,5,b.materialParameters)))
+                        return Fail("Sun cutout shadow bindings: "+device->LastError());
+                    const auto m=math::Multiply(b.world,sunClipmapMatrices_[i]);
+                    device->SetPushConstants(cmd,m.values.data(),64);
+                    device->BindVertexBuffer(cmd,b.activeMesh.vertices,sizeof(MeshVertex));
+                    device->BindIndexBuffer(cmd,b.activeMesh.indices);
+                    if(b.shadowSourceRanges&&sunShadowDepthOnly_&&nativeOrdinaryShadowEnvelopeV1_&&(!b.blackMeshLodEnabled||(nativeBlackMeshShadowSourceRanges_&&b.mesh.nativeRasterClusters))){
+                        std::uint32_t first=b.activeMesh.indexCount,last=0;
+                        mesh::ShadowSourceTraversalV1 stats{};
+                        const auto visit=[&](const mesh::ShadowSourceRangeV1& range,unsigned leaves,bool outside){
+                            shadowRangeTests_+=leaves;
+                            if(outside)shadowRangesRejected_+=leaves;
+                            else{first=(std::min)(first,range.firstIndex);last=(std::max)(last,range.firstIndex+range.indexCount);}
+                            return true;
+                        };
+                        if(nativeOrdinaryShadowEndpointV1_){
+                            std::uint32_t retained=0;
+                            const bool ok=nativeOrdinaryShadowPreparedV1_?
+                                mesh::FindShadowSourcePreparedEnvelopeV1(*b.shadowSourceRanges,m,first,retained,stats):
+                                mesh::FindShadowSourceEnvelopeV1(*b.shadowSourceRanges,m,first,retained,stats);
+                            if(!ok)return Fail("Shadow endpoint traversal failed");
+                            last=first+retained;
+                        }else if(!mesh::VisitShadowSourceAdaptiveV1(*b.shadowSourceRanges,m,stats,visit))return Fail("Shadow envelope traversal failed");
+                        shadowAdaptiveFlatLeaves_+=stats.adaptiveFlatLeaves;
+                        shadowBoundsTests_+=stats.boundsTests;shadowBulkRejected_+=stats.bulkRejected;shadowBulkAccepted_+=stats.bulkAccepted;
+                        const auto count=last>first?last-first:0u;
+                        if(count){
+                            if(!device->DrawIndexedRangeV1(cmd,b.activeMesh.indices,first,count))return Fail(device->LastError());
+                            ++sunShadowDraws_;sunShadowSubmittedTriangles_+=count/3;shadowRangeTriangles_+=count/3;
+                        }
+                        shadowRangeOmitted_+=(b.activeMesh.indexCount-count)/3;
+                    }else if(b.shadowSourceRanges&&sunShadowDepthOnly_){
+                        mesh::ShadowSourceDrawBatchV1 batcher(b.activeMesh.indexCount,nativeBlackMeshShadowSourceBatchGaps_);
+                        const auto emit=[&](std::uint32_t first,std::uint32_t count){
+                            if(!device->DrawIndexedRangeV1(cmd,b.activeMesh.indices,first,count))return false;
+                            ++sunShadowDraws_;sunShadowSubmittedTriangles_+=count/3;shadowRangeTriangles_+=count/3;return true;
+                        };
+                        const auto visit=[&](const mesh::ShadowSourceRangeV1& range,unsigned leaves,bool outside){
+                            shadowRangeTests_+=leaves;
+                            if(outside){
+                                shadowRangesRejected_+=leaves;shadowRangeOmitted_+=range.indexCount/3;
+                            }else if(!batcher.Add(range.firstIndex,range.indexCount,emit))return false;
+                            return true;
+                        };
+                        if((nativeOrdinaryShadowRangesV1_||nativeBlackMeshShadowSourceHierarchy_)&&!b.shadowSourceRanges->nodes.empty()){
+                            mesh::ShadowSourceTraversalV1 stats{};
+                            const bool ok=nativeBlackMeshShadowSourceAdaptive_?
+                                mesh::VisitShadowSourceAdaptiveV1(*b.shadowSourceRanges,m,stats,visit):
+                                mesh::VisitShadowSourceHierarchyV1(b.shadowSourceRanges->nodes,m,stats,visit);
+                            if(!ok)return Fail(device->LastError());
+                            shadowAdaptiveFlatLeaves_+=stats.adaptiveFlatLeaves;
+                            shadowBoundsTests_+=stats.boundsTests;shadowBulkRejected_+=stats.bulkRejected;shadowBulkAccepted_+=stats.bulkAccepted;
+                        }else for(const auto& range:b.shadowSourceRanges->ranges){
+                            ++shadowBoundsTests_;
+                            if(!visit(range,1,mesh::ShadowSourceRangeOutsideV1(range,m)))return Fail(device->LastError());
+                        }
+                        if(!batcher.Flush(emit))return Fail(device->LastError());
+                        shadowBridgedTriangles_+=batcher.bridgedIndices/3;shadowBridgedGaps_+=batcher.bridgedGaps;
+                        shadowRangeOmitted_-=batcher.bridgedIndices/3;
+                    }else{device->DrawIndexed(cmd,b.activeMesh.indexCount);++sunShadowDraws_;sunShadowSubmittedTriangles_+=b.activeMesh.indexCount/3;}
+                }
+                device->EndRenderPass(cmd);++sunClipmapPagesDrawn_;
+            }
+            if(!device->TransitionTexture(cmd,sunShadowDepth_,rhi::TextureState::ShaderRead))return Fail(device->LastError());
+            sunShadowRecorded_=sunClipmapPagesDrawn_!=0;return true;
+        }
+        if(!device->TransitionTexture(cmd,sunShadowScratch_,rhi::TextureState::ColorAttachment)||
+           !device->TransitionTexture(cmd,sunShadowDepth_,rhi::TextureState::DepthAttachment)||
+           !device->BeginTextureRenderPass(cmd,sunShadowScratch_,sunShadowDepth_,clear))return Fail(device->LastError());
+        device->SetViewport(cmd,kSunShadowSize,kSunShadowSize);
+        device->SetPipeline(cmd,sunShadowPipeline_);
+        if(sunShadowActive_)for(const auto& b:geometryBatches){
+            if(nativeHorizonProfile_&&b.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Empty)continue;
+            const auto m=math::Multiply(b.world,sunShadowMatrix_);
+            device->SetPushConstants(cmd,m.values.data(),64);
+            device->BindVertexBuffer(cmd,b.activeMesh.vertices,sizeof(MeshVertex));
+            device->BindIndexBuffer(cmd,b.activeMesh.indices);
+            device->DrawIndexed(cmd,b.activeMesh.indexCount);++sunShadowDraws_;sunShadowSubmittedTriangles_+=b.activeMesh.indexCount/3;
+        }
+        device->EndRenderPass(cmd);
+        if(!device->TransitionTexture(cmd,sunShadowDepth_,rhi::TextureState::ShaderRead))return Fail(device->LastError());
+        sunShadowRecorded_=true;
+        return true;
+    }
+
+    bool PrepareLocalLightFrame(const Scene& scene){
+        const auto count=static_cast<unsigned>(scene.LocalLightsV1().size());
+        if(!localLightMode_){
+            localLightRevision_=scene.LocalLightsRevisionV1();
+            if(count)return Fail("Scene local lights require BLACK_ENGINE_LOCAL_LIGHTS=1 or 2");
+            return true;
+        }
+        if(count){
+            for(const auto& batch:geometryBatches){
+                horizon::GpuTangentFrameV1 frame{};
+                horizon::GpuNormalMatrixV1 normal{};
+                const bool tangent=batch.normalMappedMaterialReady;
+                if(!batch.texturedMaterialReady||!batch.activeMesh.normals||!batch.activeMesh.texcoords0||
+                    batch.blackMeshLodEnabled||batch.atlasDriven||
+                    (tangent?(!batch.activeMesh.tangents||!horizon::PackTangentFrameV1(batch.world,frame)):
+                        !horizon::PackNormalMatrixV1(batch.world,normal)))
+                    return Fail("Local light preview requires ordinary textured PBR meshes with valid normals");
+            }
+        }
+        if(localLightsBuffer_&&localLightGridBuffer_&&localLightPreparedMode_==localLightMode_&&localLightSceneId_==scene.IdentityV1()&&
+            localLightRevision_==scene.LocalLightsRevisionV1()&&localLightView_.values==view.values&&
+            localLightProjection_.values==projection.values&&localLightWidth_==width&&localLightHeight_==height)return true;
+        horizon::LightClusterDescV1 desc;
+        if(count){
+            // Only the engine's symmetric, finite RH perspective convention.
+            for(float f:projection.values)if(!std::isfinite(f))return Fail("Local light projection nonfinite");
+            for(int i=0;i<4;++i)for(int j=0;j<4;++j)
+                if(i!=j&&!(i==2&&j==3)&&!(i==3&&j==2)&&projection.at(i,j)!=0)
+                    return Fail("Local lights require symmetric perspective");
+            const float a=projection.at(2,2),b=projection.at(3,2);
+            if(projection.at(2,3)!=-1||projection.at(3,3)!=0||a>=-1||b>=0||
+                projection.at(0,0)<=0||projection.at(1,1)<=0||!width||!height)
+                return Fail("Local lights require finite RH perspective");
+            desc.nearZ=b/a;desc.farZ=b/(a+1);
+            desc.tanHalfX=1/projection.at(0,0);desc.tanHalfY=1/projection.at(1,1);
+        }
+        std::vector<std::uint32_t> packed,grid;
+        if(count){
+            if(localLightGpuTransform_){
+                // Validate rigid affine view even when no records are packed
+                // on the CPU. Bound coordinates to avoid float overflow.
+                for(float f:view.values)if(!std::isfinite(f)||std::abs(f)>1.e12f)return Fail("GPU local light view outside supported range");
+                if(view.at(0,3)!=0||view.at(1,3)!=0||view.at(2,3)!=0||view.at(3,3)!=1)return Fail("GPU local light view must be affine");
+                for(int i=0;i<3;++i)for(int j=i;j<3;++j){
+                    double dot=0;for(int k=0;k<3;++k)dot+=double(view.at(k,i))*view.at(k,j);
+                    if(std::abs(dot-(i==j?1.:0.))>1.e-5)return Fail("GPU local light view must be rigid");
+                }
+                if(localLightSceneId_==scene.IdentityV1()&&localLightRevision_==scene.LocalLightsRevisionV1())
+                    packed=localLightPackedCache_;
+                else{
+                    for(const auto& l:scene.LocalLightsV1())for(float f:l.position)
+                        if(std::abs(f)>1.e12f)return Fail("GPU local light position outside supported range");
+                    if(!scene.PackLocalLightsViewV1(math::Identity(),packed))return Fail("World light packing failed");
+                }
+                if(!scene.PatchLocalLightViewSpotAxesV1(view,packed))return Fail("Spot axis packing failed");
+            }else if(!scene.PackLocalLightsViewV1(view,packed))return Fail("Local light view packing failed");
+        }
+        if(!count)packed.resize(16);
+        std::uint32_t totalWords=0;
+        if(!horizon::BuildLightAxisLayoutV1(desc,(std::max)(1u,count),1,grid,totalWords))
+            return Fail("Local light grid layout invalid");
+        const auto headerWords=static_cast<unsigned>(grid.size());
+        const auto maskWords=totalWords-headerWords;
+        const auto camera=totalWords;
+        // Adaptive mode is a performance choice only: both paths use
+        // identical local light equations and the authored light array.
+        // The cheap broad-overlap estimate uses the eight frustum corners.
+        // Count only spheres containing the entire view volume; this is
+        // deliberately conservative about choosing brute force.
+        unsigned broad=0;
+        if(localLightMode_==3&&count>1){
+            for(unsigned i=0;i<count;++i){
+                const auto* p=packed.data()+i*16;
+                double x=std::bit_cast<float>(p[0]),y=std::bit_cast<float>(p[1]),z=std::bit_cast<float>(p[2]);
+                const double r=std::bit_cast<float>(p[3]);
+                if(localLightGpuTransform_){
+                    const auto pos=math::TransformPoint({float(x),float(y),float(-z)},view);
+                    x=pos.x;y=pos.y;z=-pos.z;
+                }
+                if(std::bit_cast<float>(p[7])<=0||(std::bit_cast<float>(p[4])==0&&std::bit_cast<float>(p[5])==0&&std::bit_cast<float>(p[6])==0))continue;
+                const double ax=std::abs(x),ay=std::abs(y);
+                const auto farthest=[&](double depth){
+                    const double dx=ax+depth*desc.tanHalfX,dy=ay+depth*desc.tanHalfY,dz=depth-z;
+                    return dx*dx+dy*dy+dz*dz;
+                };
+                if((std::max)(farthest(desc.nearZ),farthest(desc.farZ))<=r*r)++broad;
+            }
+        }
+        const bool clustered=count&&(localLightMode_==2||
+            (localLightMode_==3&&count>1&&std::uint64_t(broad)*4<std::uint64_t(count)*3));
+        grid[0]=camera;grid[1]=count;grid[6]=clustered?1:0;
+        grid.resize(totalWords);
+        auto put=[&](float f){grid.push_back(std::bit_cast<std::uint32_t>(f));};
+        put(width?2.f/width:0);put(height?2.f/height:0);
+        put(desc.tanHalfX);put(desc.tanHalfY);
+        for(int j=0;j<3;++j)for(int i=0;i<3;++i)put(view.at(i,j)*(j==2?-1.f:1.f));
+        put(projection.at(2,2));put(projection.at(3,2));
+        if(localLightGpuTransform_){
+            for(int j=0;j<3;++j)put(view.at(3,j)*(j==2?-1.f:1.f));
+            if(count&&!localLightTransformPipeline_){
+                const bool vk=device->Api()==rhi::Api::Vulkan;
+                const char* src=vk?horizon::shaders::kLocalLightTransformGlsl:horizon::shaders::kLocalLightTransformHlsl;
+                auto shader=device->CreateShader(rhi::ShaderStage::Compute,src,std::strlen(src),"main",vk?"comp":"cs_5_0");
+                if(!shader)return Fail(device->LastError());
+                const rhi::ComputeStorageBindingDesc bindings[]={{0,rhi::StorageBufferAccess::ReadOnly},{1,rhi::StorageBufferAccess::ReadOnly},{2,rhi::StorageBufferAccess::ReadWrite}};
+                localLightTransformPipeline_=device->CreateComputePipeline({shader,bindings,3});
+                device->Destroy(shader);
+                if(!localLightTransformPipeline_)return Fail(device->LastError());
+            }
+        }
+        if(clustered&&!localLightAssignPipeline_){
+            const bool vk=device->Api()==rhi::Api::Vulkan;
+            const char* src=vk?horizon::shaders::kClusterAxisAssignGlsl:horizon::shaders::kClusterAxisAssignHlsl;
+            const auto shader=device->CreateShader(rhi::ShaderStage::Compute,src,std::strlen(src),"main",vk?"comp":"cs_5_0");
+            if(!shader)return Fail(device->LastError());
+            const rhi::ComputeStorageBindingDesc bindings[]={{0,rhi::StorageBufferAccess::ReadOnly},{1,rhi::StorageBufferAccess::ReadWrite}};
+            localLightAssignPipeline_=device->CreateComputePipeline({shader,bindings,2});
+            device->Destroy(shader);
+            if(!localLightAssignPipeline_)return Fail(device->LastError());
+        }
+        const auto make=[&](const auto& data,rhi::BufferUsage usage){
+            rhi::BufferDesc b{};b.sizeBytes=data.size()*4;b.usage=static_cast<std::uint16_t>(usage)|
+                static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+            b.residency=rhi::MemoryResidency::DeviceLocal;b.initialData=data.data();return device->CreateBuffer(b);
+        };
+        const bool reuse=localLightOrdered_&&localLightsBuffer_&&localLightGridBuffer_&&
+            packed.size()*4==localLightBytes_&&grid.size()*4==localLightGridBytes_;
+        bool changed=true;
+        if(reuse){
+            std::vector<rhi::IDevice::OrderedBufferUpdateV1> updates;
+            const auto lightUpload=localLightGpuTransform_?localLightWorldBuffer_:localLightsBuffer_;
+            const auto add=[&](rhi::BufferHandle buffer,const auto& data,std::size_t first,std::size_t last){
+                if(first<last)updates.push_back({buffer,first*4,data.data()+first,(last-first)*4});
+            };
+            // Coalesce adjacent changed light records. For fragmented edits,
+            // one complete light upload is cheaper than hundreds of copies.
+            std::size_t begin=packed.size();
+            for(std::size_t i=0;i<packed.size();i+=16){
+                if(localLightGpuTransform_&&
+                    std::equal(packed.begin()+i,packed.begin()+i+8,localLightPackedCache_.begin()+i)&&
+                    std::equal(packed.begin()+i+11,packed.begin()+i+16,localLightPackedCache_.begin()+i+11)){
+                    if(begin!=packed.size()){add(lightUpload,packed,begin,i);begin=packed.size();}
+                    if(!std::equal(packed.begin()+i+8,packed.begin()+i+11,localLightPackedCache_.begin()+i+8))
+                        add(lightUpload,packed,i+8,i+11);
+                    continue;
+                }
+                const bool differs=!std::equal(packed.begin()+i,packed.begin()+i+16,localLightPackedCache_.begin()+i);
+                if(differs&&begin==packed.size())begin=i;
+                if(!differs&&begin!=packed.size()){add(lightUpload,packed,begin,i);begin=packed.size();}
+            }
+            if(begin!=packed.size())add(lightUpload,packed,begin,packed.size());
+            if(updates.size()>(localLightGpuTransform_?256u:64u)){updates.clear();add(lightUpload,packed,0,packed.size());}
+            if(!std::equal(grid.begin(),grid.begin()+headerWords,localLightGridCache_.begin()))
+                add(localLightGridBuffer_,grid,0,headerWords);
+            if(!std::equal(grid.begin()+camera,grid.end(),localLightGridCache_.begin()+camera))
+                add(localLightGridBuffer_,grid,camera,grid.size());
+            changed=!updates.empty();
+            if(changed&&!device->QueueOrderedBufferUpdatesV1(updates.data(),updates.size()))
+                return Fail(device->LastError());
+            for(const auto& u:updates){localLightUploadBytes_+=u.bytes;++localLightUploadRanges_;}
+        }else{
+            const auto world=localLightGpuTransform_?make(packed,rhi::BufferUsage::StorageReadOnly):rhi::BufferHandle{};
+            rhi::BufferHandle lights{};
+            if(localLightGpuTransform_){
+                rhi::BufferDesc b{};b.sizeBytes=packed.size()*4;b.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Storage);
+                b.residency=rhi::MemoryResidency::DeviceLocal;lights=device->CreateBuffer(b);
+            }else lights=make(packed,rhi::BufferUsage::StorageReadOnly);
+            const auto masks=make(grid,rhi::BufferUsage::Storage);
+            if(!lights||!masks||(localLightGpuTransform_&&!world)){
+                if(lights)device->Destroy(lights);if(masks)device->Destroy(masks);if(world)device->Destroy(world);return Fail(device->LastError());}
+            if(localLightWorldBuffer_)device->Destroy(localLightWorldBuffer_);
+            localLightWorldBuffer_=world;
+            if(localLightsBuffer_)device->Destroy(localLightsBuffer_);
+            if(localLightGridBuffer_)device->Destroy(localLightGridBuffer_);
+            localLightsBuffer_=lights;localLightGridBuffer_=masks;
+            localLightAllocations_=localLightGpuTransform_?3:2;localLightUploadRanges_=2;
+            localLightUploadBytes_=(packed.size()+grid.size())*4;
+        }
+        if(localLightOrdered_){localLightPackedCache_=std::move(packed);localLightGridCache_=std::move(grid);}
+        localLightPreparedMode_=localLightMode_;
+        localLightSceneId_=scene.IdentityV1();localLightRevision_=scene.LocalLightsRevisionV1();
+        localLightView_=view;localLightProjection_=projection;localLightWidth_=width;localLightHeight_=height;
+        localLightCount_=count;localLightMaskWords_=maskWords;
+        localLightClustered_=clustered;localLightBroadCount_=broad;
+        localLightBytes_=(localLightOrdered_?localLightPackedCache_.size():packed.size())*4;
+        localLightGridBytes_=(localLightOrdered_?localLightGridCache_.size():grid.size())*4;
+        localLightPending_=localLightPending_||changed;return true;
+    }
+    bool RecordLocalLightFrame(rhi::CommandListHandle cmd){
+        if(!localLightMode_||(!localLightPending_&&!localLightOrdered_))return true;
+        if(localLightPending_&&localLightGpuTransform_&&localLightCount_){
+            if(!device->TransitionBuffer(cmd,localLightWorldBuffer_,rhi::BufferState::StorageRead)||
+                !device->TransitionBuffer(cmd,localLightGridBuffer_,rhi::BufferState::StorageRead)||
+                !device->TransitionBuffer(cmd,localLightsBuffer_,rhi::BufferState::StorageReadWrite)||
+                !device->BindComputePipeline(cmd,localLightTransformPipeline_)||
+                !device->BindStorageBuffer(cmd,0,localLightWorldBuffer_,0,localLightBytes_)||
+                !device->BindStorageBuffer(cmd,1,localLightGridBuffer_,0,localLightGridBytes_)||
+                !device->BindStorageBuffer(cmd,2,localLightsBuffer_,0,localLightBytes_)||
+                !device->Dispatch(cmd,(localLightCount_+63)/64,1,1)||
+                !device->TransitionBuffer(cmd,localLightWorldBuffer_,rhi::BufferState::Undefined))
+                return Fail(device->LastError());
+            ++localLightTransforms_;
+        }
+        if(localLightPending_&&localLightClustered_){
+            if(!device->TransitionBuffer(cmd,localLightsBuffer_,rhi::BufferState::StorageRead)||
+                !device->TransitionBuffer(cmd,localLightGridBuffer_,rhi::BufferState::StorageReadWrite)||
+                !device->BindComputePipeline(cmd,localLightAssignPipeline_)||
+                !device->BindStorageBuffer(cmd,0,localLightsBuffer_,0,localLightBytes_)||
+                !device->BindStorageBuffer(cmd,1,localLightGridBuffer_,0,localLightGridBytes_)||
+                !device->Dispatch(cmd,(localLightMaskWords_+63)/64,1,1))
+                return Fail(device->LastError());
+            ++localLightBuilds_;
+        }
+        if(!device->TransitionBuffer(cmd,localLightsBuffer_,rhi::BufferState::FragmentStorageRead)||
+            !device->TransitionBuffer(cmd,localLightGridBuffer_,rhi::BufferState::FragmentStorageRead))return Fail(device->LastError());
+        return true;
+    }
+
     bool PrepareSceneLightingBuffer() {
+        activeAerialPreview_={};
         activeSceneLightingBuffer_={};
+        activeSurfaceSceneLightingBuffer_={};
         if (!blackHorizonClassicEnabled &&
             !activeSceneAtmosphere_.enabled)
             return true;
@@ -1925,9 +4832,128 @@ void main() {
         }
 
         activeSceneLightingBuffer_=buffer;
+        activeSurfaceSceneLightingBuffer_=buffer;
+        activeDirectionalLight_=activeSceneLighting_.sun.directional;
+        if (!activeSceneLighting_.sun.enabled)
+            activeDirectionalLight_.illuminanceLux=0.0f;
+        if (activeSceneAtmosphere_.enabled) {
+            horizon::SceneLightingV1 surfaceLighting{};
+            if (!horizon::AttenuateSceneSunAtCameraAltitudeV1(
+                    activeSceneLighting_,activeSceneAtmosphere_,
+                    atmosphereGpu_.activeCameraAltitudeMeters,surfaceLighting))
+                return Fail("Black-Horizon H3.5A surface Sun transmittance evaluation failed");
+            horizon::GpuDirectionalLightingV1 surfacePacked{};
+            if (!horizon::PackSceneLightingV1(surfaceLighting,surfacePacked))
+                return Fail("Black-Horizon H3.5A surface Sun pack failed");
+            auto& surfaceBuffer=surfaceLightingRingBuffers_[slot];
+            if (!surfaceBuffer) {
+                std::array<std::uint8_t,256> initial{};
+                std::memcpy(initial.data(),&surfacePacked,sizeof(surfacePacked));
+                rhi::BufferDesc desc{};
+                desc.sizeBytes=initial.size();
+                desc.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Uniform);
+                desc.residency=rhi::MemoryResidency::HostVisible;
+                desc.initialData=initial.data();
+                desc.persistentMap=true;
+                desc.debugName=L"Black-Horizon Atmosphere-Attenuated Surface Sun";
+                surfaceBuffer=device->CreateBuffer(desc);
+                if (!surfaceBuffer)
+                    return Fail("Black-Horizon H3.5A surface-light UBO allocation: " +
+                                device->LastError());
+            } else if (std::memcmp(
+                           &surfaceLightingRingValues_[slot],&surfacePacked,
+                           sizeof(surfacePacked))!=0) {
+                if (!device->UpdateBuffer(
+                        surfaceBuffer,0,&surfacePacked,sizeof(surfacePacked)))
+                    return Fail("Black-Horizon H3.5A surface-light UBO update: " +
+                                device->LastError());
+                bufferUpdateBytes_+=sizeof(surfacePacked);
+            }
+            surfaceLightingRingValues_[slot]=surfacePacked;
+            activeSurfaceSceneLightingBuffer_=surfaceBuffer;
+            activeDirectionalLight_=surfaceLighting.sun.directional;
+            if (!surfaceLighting.sun.enabled)
+                activeDirectionalLight_.illuminanceLux=0.0f;
+            if (aerialPreviewMetersPerWorldUnit_>0.0f &&
+                !horizon::EvaluateLocalAerialPreviewV1(
+                    activeSceneAtmosphere_.settings,activeSceneLighting_.sun,
+                    atmosphereGpu_.activeCameraAltitudeMeters,
+                    activeAerialPreview_))
+                return Fail("Black-Horizon local aerial-preview physics evaluation failed");
+        }
         return true;
     }
 
+
+    bool PrepareAtmosphereDiffuse(const Scene& scene){
+        if(!nativeAtmosphereDiffuseV1_)return true;
+        if(atmosphereDiffuseReady_&&atmosphereDiffuseScene_==scene.IdentityV1()&&
+           atmosphereDiffuseLight_==scene.LightingRevision()&&atmosphereDiffuseAtmosphere_==scene.AtmosphereRevision())return true;
+        const auto envStart=std::chrono::steady_clock::now();
+        if(nativeAtmosphereReflectionV1_){
+            horizon::PreparedHdrCube cube;std::string error;
+            auto sun=activeSceneLighting_.sun;if(!activeSceneAtmosphere_.enabled)sun.enabled=false;
+            if(!horizon::PrepareAtmosphereReflectionCubeV1(activeSceneAtmosphere_.settings,sun,40.f,cube,error,nativeAtmosphereCachedLutV1_))
+                return Fail("Atmosphere reflection: "+error);
+            rhi::TextureDesc desc{};desc.width=desc.height=cube.faceSize;
+            desc.dimension=rhi::TextureDimensionV1::Cube;desc.mipLevels=static_cast<std::uint8_t>(cube.mipLevels);
+            desc.format=rhi::TextureFormat::RGBA16_Float;
+            desc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::Sampled)|static_cast<std::uint16_t>(rhi::TextureUsage::CopyDestination)|static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget);
+            auto texture=device->CreateTexture(desc);if(!texture)return Fail(device->LastError());
+            rhi::BufferDesc uploadDesc{};uploadDesc.sizeBytes=cube.bytes.size();
+            uploadDesc.usage=static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
+            uploadDesc.residency=rhi::MemoryResidency::HostVisible;uploadDesc.initialData=cube.bytes.data();
+            const auto upload=device->CreateBuffer(uploadDesc);
+            if(!upload){device->Destroy(texture);return Fail(device->LastError());}
+            const auto cmd=device->BeginCommandList();
+            bool ok=cmd&&device->TransitionTexture(cmd,texture,rhi::TextureState::CopyDestination);
+            for(const auto& slice:cube.slices)if(ok)
+                ok=device->CopyBufferToCubeFaceMipV1(cmd,upload,slice.bufferOffset,slice.rowPitchBytes,texture,slice.face,slice.mip);
+            ok=ok&&device->TransitionTexture(cmd,texture,rhi::TextureState::ShaderRead);
+            if(cmd)device->EndCommandList(cmd);
+            const auto fence=ok?device->Submit(cmd):0u;
+            if(fence)ok=device->WaitForValue(fence);
+            device->Destroy(upload);
+            if(!ok||!fence){device->Destroy(texture);return Fail("Atmosphere reflection upload: "+device->LastError());}
+            // Upload completion on the same queue also retires earlier users.
+            device->Destroy(blackHorizonFallbackEnvironment);blackHorizonFallbackEnvironment=texture;
+            atmosphereDiffuseScene_=scene.IdentityV1();atmosphereDiffuseLight_=scene.LightingRevision();
+            atmosphereDiffuseAtmosphere_=scene.AtmosphereRevision();atmosphereDiffuseReady_=true;
+        ++atmosphereEnvironmentBuilds_;atmosphereEnvironmentBuildMs_=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-envStart).count();
+            return true;
+        }
+        std::array<horizon::Float3,6> faces{};
+        if(activeSceneAtmosphere_.enabled&&!horizon::EvaluateAtmosphereDiffuseCubeV1(
+            activeSceneAtmosphere_.settings,activeSceneLighting_.sun,40.f,faces))
+            return Fail("Atmosphere diffuse evaluation failed");
+        // Rare revision update; synchronize before mutating the existing cube.
+        // Prototype intentionally avoids introducing another descriptor lifetime.
+        const auto previous=frameDiagnostics_.lastSubmittedSerial;
+        if(previous&&!device->WaitForValue(previous))return Fail(device->LastError());
+        rhi::TextureDesc desc{};desc.width=desc.height=1;
+        desc.format=rhi::TextureFormat::Depth32_Float;
+        desc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+        const auto depth=device->CreateTexture(desc);
+        if(!depth)return Fail(device->LastError());
+        const auto cmd=device->BeginCommandList();
+        bool ok=cmd&&device->TransitionTexture(cmd,depth,rhi::TextureState::DepthAttachment)&&
+            device->TransitionTexture(cmd,blackHorizonFallbackEnvironment,rhi::TextureState::ColorAttachment);
+        for(unsigned i=0;i<6&&ok;++i){
+            const float rgba[4]={faces[i][0],faces[i][1],faces[i][2],1};
+            ok=device->BeginTextureCubeFacePass(cmd,blackHorizonFallbackEnvironment,depth,i,0,rgba);
+            if(ok)device->EndRenderPass(cmd);
+        }
+        ok=ok&&device->TransitionTexture(cmd,blackHorizonFallbackEnvironment,rhi::TextureState::ShaderRead);
+        if(cmd)device->EndCommandList(cmd);
+        const auto fence=ok?device->Submit(cmd):0u;
+        if(fence)ok=device->WaitForValue(fence);
+        device->Destroy(depth);
+        if(!ok||!fence)return Fail("Atmosphere diffuse cube preparation: "+device->LastError());
+        atmosphereDiffuseScene_=scene.IdentityV1();atmosphereDiffuseLight_=scene.LightingRevision();
+        atmosphereDiffuseAtmosphere_=scene.AtmosphereRevision();atmosphereDiffuseReady_=true;
+        ++atmosphereEnvironmentBuilds_;atmosphereEnvironmentBuildMs_=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-envStart).count();
+        return true;
+    }
 
     bool ApplySceneAtmosphere(const Scene& scene) {
         const auto next=scene.AtmosphereV1();
@@ -1961,6 +4987,7 @@ void main() {
             desc.usage=
                 static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
                 static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+            if(verificationHdrEnabled_)desc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
             return device->CreateTexture(desc);
         };
         const auto makeDepth=[&](std::uint32_t w,std::uint32_t h) {
@@ -2105,6 +5132,11 @@ void main() {
             desc.sampledColorTextureV1=false;
             desc.depthTest=false;
             desc.depthWrite=false;
+            // H3.6B-007: the opt-in sky/background draw writes RGB but
+            // leaves the Scene HDR alpha coverage marker untouched at zero.
+            // Opaque scene geometry uses the normal RGBA write mask.
+            if (weatherHdrEnabled_ && pixel==atmosphereGpu_.backgroundPixel)
+                desc.colorWriteMaskV1=0x7u;
             return device->CreatePipeline(desc);
         };
         atmosphereGpu_.transmittancePipeline=makePipeline(
@@ -2165,7 +5197,16 @@ void main() {
             output[i].position[1]=y;
             output[i].position[2]=0.0f;
             const float vx=x/xScale;
-            const float vy=y/yScale;
+            // H3.5A cross-API sky-image parity: the native Vulkan RHI uses
+            // a positive-height viewport, so clip-space +Y maps downward.
+            // Geometry projection already compensates independently. Ray
+            // COLOR is only consumed by the background shader (LUT pixel
+            // shaders derive coordinates from SV_Position/gl_FragCoord).
+            // Negate the interpolated sky ray's vertical component on Vulkan
+            // without changing the fullscreen triangle or the LUT UVs.
+            const float clipY=(device && device->Api()==rhi::Api::Vulkan)
+                ? -y : y;
+            const float vy=clipY/yScale;
             output[i].color[0]=
                 right.x*vx+up.x*vy-backward.x;
             output[i].color[1]=
@@ -2190,17 +5231,23 @@ void main() {
                 view,projection,height,cameraState))
             return Fail(
                 "Black-Horizon atmosphere requires a valid renderer camera");
-        const float cameraAltitude=
-            cameraState.cameraPosition.y-
-            activeSceneAtmosphere_.worldGroundY;
-        const float thickness=
-            activeSceneAtmosphere_.settings.atmosphereRadiusMeters-
-            activeSceneAtmosphere_.settings.planetRadiusMeters;
-        if (!std::isfinite(cameraAltitude) ||
-            cameraAltitude<0.0f || cameraAltitude>=thickness)
+        // Free-flight geometry cameras can enter meshes or move below the
+        // configured planet ground reference. Only the *atmosphere lookup*
+        // altitude is clamped; the real view and geometry camera are not.
+        // Keep genuine NaN/invalid scene settings as errors.
+        float cameraAltitude=0.0f;
+        if (!horizon::ResolveAtmosphereCameraAltitudeV1(
+                activeSceneAtmosphere_,cameraState.cameraPosition.y,
+                cameraAltitude))
             return Fail(
-                "Black-Horizon atmosphere camera altitude must be inside the atmosphere");
+                "Black-Horizon atmosphere camera position or settings are invalid");
         atmosphereGpu_.activeCameraAltitudeMeters=cameraAltitude;
+        const auto& physics=activeSceneAtmosphere_.settings;
+        const float requestedAltitude=cameraState.cameraPosition.y-activeSceneAtmosphere_.worldGroundY;
+        const bool orbital=nativeHorizonProfile_&&requestedAltitude>=physics.atmosphereRadiusMeters-physics.planetRadiusMeters;
+        // Surface illumination and interior LUTs retain their accepted
+        // bounded input; only the sky LUT switches to true orbital height.
+        atmosphereGpu_.activeSkyAltitudeMeters=orbital?requestedAltitude:cameraAltitude;
 
         const std::size_t slot=atmosphereGpu_.ringCursor;
         const std::uint64_t priorFence=atmosphereGpu_.fences[slot];
@@ -2219,12 +5266,35 @@ void main() {
             return Fail(
                 "Black-Horizon atmosphere/view GPU packing failed");
 
+        // H3.6A: independent fog/cloud environment flags occupy only the
+        // previously unused atmosphere UBO reserved channels. Existing
+        // Rayleigh/Mie/ozone LUT shader inputs and cache revisions remain
+        // unchanged. Physical fog math and cloud layer presets are checked
+        // against backend-independent contracts.
+        constexpr horizon::ExponentialHeightFogV1 heightFog{};
+        constexpr horizon::VolumetricCloudLayerV1 cloudLayer{};
+        if (!horizon::Validate(heightFog) ||
+            !horizon::Validate(cloudLayer))
+            return Fail("Black-Horizon environment settings invalid");
+        // Native weather is authored in the scene and composited once.
+        // Do not inject the legacy background-only approximations as well.
+        const bool heightFogEnabled=!nativeHorizonProfile_&&EnvAnsi("BLACK_ENGINE_HEIGHT_FOG")=="1";
+        const bool cloudsEnabled=!nativeHorizonProfile_&&EnvAnsi("BLACK_ENGINE_VOLUMETRIC_CLOUDS")=="1";
+        packed.ozoneLayer[2]=orbital?requestedAltitude:0.f;
+        packed.reserved[1]=heightFogEnabled
+            ? heightFog.densityPerMeter : 0.0f;
+        packed.reserved[2]=heightFog.heightFalloffPerMeter;
+        packed.reserved[3]=cloudsEnabled
+            ? cloudLayer.coverage : 0.0f;
+
         auto& uniform=atmosphereGpu_.atmosphereUniforms[slot];
         const bool uniformChanged=
             atmosphereGpu_.atmosphereUniformRevisions[slot]!=
                 renderedAtmosphereRevision ||
             atmosphereGpu_.atmosphereUniformAltitudes[slot]!=
-                cameraAltitude;
+                cameraAltitude ||
+            std::memcmp(&atmosphereGpu_.atmosphereUniformValues[slot],
+                        &packed,sizeof(packed))!=0;
         if (!uniform) {
             std::array<std::uint8_t,256> initial{};
             std::memcpy(initial.data(),&packed,sizeof(packed));
@@ -2249,6 +5319,7 @@ void main() {
                     device->LastError());
             bufferUpdateBytes_+=sizeof(packed);
         }
+        atmosphereGpu_.atmosphereUniformValues[slot]=packed;
         atmosphereGpu_.atmosphereUniformRevisions[slot]=
             renderedAtmosphereRevision;
         atmosphereGpu_.atmosphereUniformAltitudes[slot]=
@@ -2292,12 +5363,13 @@ void main() {
             atmosphereGpu_.multipleAtmosphereRevision!=
                 renderedAtmosphereRevision;
         atmosphereGpu_.skyViewDirty=
+            (atmosphereSkyReplayRebuild_&&atmosphereLutVerify_&&verificationReadbackEnabled) ||
             atmosphereGpu_.multipleScatteringDirty ||
             atmosphereGpu_.skyAtmosphereRevision!=
                 renderedAtmosphereRevision ||
             atmosphereGpu_.skyLightingRevision!=
                 renderedLightingRevision ||
-            atmosphereGpu_.skyCameraAltitudeMeters!=cameraAltitude;
+            atmosphereGpu_.skyCameraAltitudeMeters!=atmosphereGpu_.activeSkyAltitudeMeters;
         atmosphereGpu_.frameEnabled=true;
         return true;
     }
@@ -3987,6 +7059,7 @@ void main() {
         std::uint64_t gpuBudgetBytes) {
         if (!initialized || !device)
             return Fail("Black-Mesh streaming source requires an initialized renderer");
+        if(nativeHorizonProfile_)return Fail("Native Horizon does not yet support streamed Black Mesh geometry");
         if (!meshOwner || !Scene::ValidateMeshData(*meshOwner) ||
             !pageLayout || bsxPath.empty() || ranges.empty() ||
             cpuBudgetBytes == 0u || gpuBudgetBytes == 0u)
@@ -4597,6 +7670,24 @@ void main() {
         ++sceneReconciliations_;
         PruneMaterialGpuCache();
         auto entities = scene.Enumerate();
+        // Preflight the full-source fallback before creating any new GPU mesh.
+        // This is a deliberate non-virtualized path until native atlas PBR is supported.
+        std::uint32_t fallbackEntities=0;
+        std::uint64_t fallbackTriangles=0;
+        if(nativeHorizonProfile_)for(const auto& entity:entities){
+            if(!scene.IsBlackMeshLodEnabled(entity.handle))continue;
+            if(!nativeBlackMeshSourceTriangleBudget_)
+                return Fail("Native Black Mesh LOD requires explicit source fallback budget until native atlas PBR is supported");
+            const auto& owner=entity.instance.mesh;
+            if(!owner||!owner->material||!owner->material->baseColor.width||
+               owner->material->alphaMode!=horizon::AlphaModeV1::Opaque||
+               owner->normals.empty()||owner->texcoords0.empty())
+                return Fail("Native Black Mesh source fallback requires ordinary opaque textured PBR");
+            const auto triangles=std::uint64_t(owner->indices.size()/3);
+            if(triangles>nativeBlackMeshSourceTriangleBudget_-fallbackTriangles)
+                return Fail("Native Black Mesh source triangle budget exceeded");
+            fallbackTriangles+=triangles;++fallbackEntities;
+        }
         std::vector<GeometryBatch> nextBatches;
         nextBatches.reserve(entities.size());
         std::vector<MeshCacheEntry> nextCache;
@@ -4605,11 +7696,16 @@ void main() {
         createdMeshes.reserve(entities.size());
         std::vector<MeshGpu> expiredExistingMeshes;
         expiredExistingMeshes.reserve(meshCache.size());
-        OwnerMap existingByOwner;
-        OwnerMap nextByOwner;
+        std::array<OwnerMap,2> existingByRepresentation;
+        std::array<OwnerMap,2> nextByRepresentation;
+        std::map<std::shared_ptr<const MeshData>,std::shared_ptr<const mesh::ShadowSourceRangesV1>,
+            std::owner_less<std::shared_ptr<const MeshData>>> sourceRanges;
+        if(nativeBlackMeshShadowSourceRanges_||nativeOrdinaryShadowRangesV1_)for(const auto& old:geometryBatches)
+            if(old.shadowSourceRanges)sourceRanges.emplace(old.sourceMesh,old.shadowSourceRanges);
         for (const auto& entry : meshCache) {
             if (auto owner = entry.owner.lock()) {
-                auto [existing, inserted] = existingByOwner.emplace(std::move(owner), entry.gpu);
+                auto& map=existingByRepresentation[entry.gpu.nativeRasterClusters?1:0];
+                auto [existing, inserted] = map.emplace(std::move(owner), entry.gpu);
                 if (!inserted && entry.gpu.vertices != existing->second.vertices) {
                     expiredExistingMeshes.push_back(entry.gpu);
                 }
@@ -4631,6 +7727,9 @@ void main() {
         for (const auto& entity : entities) {
             const auto& owner = entity.instance.mesh;
             MeshGpu gpuMesh;
+            const bool clusterRaster=nativeBlackMeshClusterRaster_&&scene.IsBlackMeshLodEnabled(entity.handle);
+            auto& existingByOwner=existingByRepresentation[clusterRaster?1:0];
+            auto& nextByOwner=nextByRepresentation[clusterRaster?1:0];
             auto existing = existingByOwner.find(owner);
             if (existing != existingByOwner.end()) {
                 gpuMesh = existing->second;
@@ -4641,7 +7740,16 @@ void main() {
                 if (pending != nextByOwner.end()) {
                     gpuMesh = pending->second;
                 } else {
-                    if (!CreateMeshGpu(*owner, gpuMesh)) {
+                    if(clusterRaster){
+                        mesh::ClusteredMesh clusters;MeshData packed;
+                        const auto built=mesh::BuildClusters(*owner,clusters);
+                        if(!built||!mesh::PackNativeClusterRasterV1(*owner,clusters,packed)){
+                            rollbackCreatedMeshes();return Fail("Native cluster raster requires exact lossless single-material PBR sidecars");
+                        }
+                        if(!CreateMeshGpu(packed,gpuMesh)){rollbackCreatedMeshes();return false;}
+                        gpuMesh.nativeRasterClusters=static_cast<std::uint32_t>(clusters.clusters.size());
+                        gpuMesh.nativeRasterVertices=static_cast<std::uint32_t>(packed.vertices.size());
+                    }else if (!CreateMeshGpu(*owner, gpuMesh)) {
                         rollbackCreatedMeshes();
                         return false;
                     }
@@ -4656,6 +7764,19 @@ void main() {
             batch.activeMesh = gpuMesh;
             batch.sourceMesh = owner;
             batch.activeCpuMesh = owner;
+            const bool ordinaryRanges=nativeOrdinaryShadowRangesV1_&&!scene.IsBlackMeshLodEnabled(entity.handle)&&owner->material&&owner->material->alphaMode==horizon::AlphaModeV1::Opaque&&owner->indices.size()>=12288;
+            if(ordinaryRanges||(nativeBlackMeshShadowSourceRanges_&&scene.IsBlackMeshLodEnabled(entity.handle))){
+                auto it=sourceRanges.find(owner);
+                if(it==sourceRanges.end()){
+                    auto ranges=std::make_shared<mesh::ShadowSourceRangesV1>();
+                    if(!mesh::BuildShadowSourceRangesV1(*owner,ranges->ranges)||
+                       ((nativeOrdinaryShadowRangesV1_||nativeBlackMeshShadowSourceHierarchy_)&&!mesh::BuildShadowSourceHierarchyV1(ranges->ranges,ranges->nodes))){
+                        rollbackCreatedMeshes();return Fail("Native shadow source range construction failed");
+                    }
+                    it=sourceRanges.emplace(owner,std::move(ranges)).first;
+                }
+                batch.shadowSourceRanges=it->second;
+            }
             if (owner->material) {
                 if (!ResolveMaterialGpu(owner->material,
                                         batch.materialBaseColor,
@@ -4689,6 +7810,11 @@ void main() {
                     (emissiveMode << 6u));
                 batch.materialDoubleSided=owner->material->doubleSided;
                 batch.materialAlphaMode=owner->material->alphaMode;
+                if(owner->material->nativePackedTerrainPortableFilterV1&&nativeOpaqueMaterialAnisotropyV1_!=1){rollbackCreatedMeshes();return Fail("Portable packed filter requires hardware anisotropy 1x");}
+                if(owner->material->nativePackedTerrainDetailV1&&(!nativeHorizonProfile_||!sunClipmap_||!nativeOpaqueMaterialMipFilteringV1_||!gpuMesh.tangents||batch.atlasDriven)){rollbackCreatedMeshes();return Fail("Packed terrain detail requires native mip-filtered normal-mapped clipmap draws");}
+                if(owner->material->nativeThinGlassV1&&(!nativeHorizonProfile_||!nativeAtmosphereReflectionV1_||!nativePerspectiveMaterialViewV1_||batch.blackMeshLodEnabled||batch.atlasDriven)){rollbackCreatedMeshes();return Fail("Thin glass requires ordinary native perspective atmosphere-reflection draws");}
+                if(nativeHorizonProfile_&&batch.materialAlphaMode!=horizon::AlphaModeV1::Opaque)
+                    batch.shadowMaskCoverage=owner->material->nativeThinGlassV1?horizon::ShadowMaskCoverageV1::Empty:horizon::ClassifyShadowMaskCoverageV1(*owner->material);
                 if (!owner->vertices.empty()) {
                     float minX=owner->vertices[0].position[0];
                     float minY=owner->vertices[0].position[1];
@@ -4709,6 +7835,7 @@ void main() {
                 const bool blendMaterial=
                     batch.materialAlphaMode==horizon::AlphaModeV1::Blend;
 
+                const auto materialAnisotropy=batch.materialAlphaMode==horizon::AlphaModeV1::Opaque?nativeOpaqueMaterialAnisotropyV1_:1u;
                 // Pre-resolve both transform parities during scene
                 // reconciliation. Transform-only edits can then switch winding
                 // at draw time without creating PSOs while recording commands.
@@ -4719,7 +7846,7 @@ void main() {
                             HorizonMaterialPipelineFamily::Textured,
                             batch.materialSamplerMode,
                             batch.materialDoubleSided,reflected,
-                            blendMaterial);
+                            blendMaterial,materialAnisotropy);
                     if (!batch.materialTexturedPipelines[parity]) {
                         rollbackCreatedMeshes();
                         return false;
@@ -4730,7 +7857,7 @@ void main() {
                                 HorizonMaterialPipelineFamily::NormalMapped,
                                 batch.materialSamplerMode,
                                 batch.materialDoubleSided,reflected,
-                                blendMaterial);
+                                blendMaterial,materialAnisotropy);
                         if (!batch.materialNormalMappedPipelines[parity]) {
                             rollbackCreatedMeshes();
                             return false;
@@ -4742,7 +7869,7 @@ void main() {
                                 HorizonMaterialPipelineFamily::Emissive,
                                 batch.materialSamplerMode,
                                 batch.materialDoubleSided,reflected,
-                                blendMaterial);
+                                blendMaterial,materialAnisotropy);
                         if (!batch.materialEmissivePipelines[parity]) {
                             rollbackCreatedMeshes();
                             return false;
@@ -4756,7 +7883,7 @@ void main() {
                                     EmissiveNormalMapped,
                                 batch.materialSamplerMode,
                                 batch.materialDoubleSided,reflected,
-                                blendMaterial);
+                                blendMaterial,materialAnisotropy);
                         if (!batch.materialEmissiveNormalMappedPipelines[parity]) {
                             rollbackCreatedMeshes();
                             return false;
@@ -4786,7 +7913,7 @@ void main() {
             if (const auto preprocessed = preprocessedHierarchies_.find(owner);
                 preprocessed != preprocessedHierarchies_.end())
                 batch.preprocessedHierarchy = preprocessed->second;
-            batch.blackMeshLodEnabled = scene.IsBlackMeshLodEnabled(entity.handle);
+            batch.blackMeshLodEnabled = !nativeHorizonProfile_&&scene.IsBlackMeshLodEnabled(entity.handle);
             batch.world = entity.instance.world;
 
             // Preserve expensive Black-Mesh state across unrelated structural
@@ -4794,7 +7921,7 @@ void main() {
             // entities are added/removed or LOD flags change; an unchanged
             // entity with the same mesh owner must not rebuild its CPU
             // hierarchy and GPU atlas just because a neighbor disappeared.
-            if (renderedSceneIdentity_ == &scene && batch.blackMeshLodEnabled &&
+            if (renderedSceneIdentity_ == scene.IdentityV1() && batch.blackMeshLodEnabled &&
                 entity.handle.index < entityToBatch_.size()) {
                 const std::uint32_t oldIndex = entityToBatch_[entity.handle.index];
                 if (oldIndex < geometryBatches.size()) {
@@ -4816,8 +7943,9 @@ void main() {
         // Both maps are keyed by shared ownership identity, matching the cache's
         // existing owner_before semantics. Only resources absent from the fully
         // prepared next map are retired, and only after all new uploads succeed.
-        for (const auto& [owner, gpu] : existingByOwner) {
-            if (nextByOwner.find(owner) == nextByOwner.end()) {
+        for(unsigned variant=0;variant<2;++variant)for (const auto& [owner, gpu] : existingByRepresentation[variant]) {
+            const auto& next=nextByRepresentation[variant];
+            if (next.find(owner) == next.end()) {
                 device->Destroy(gpu.vertices);
                 device->Destroy(gpu.indices);
                 if (gpu.normals) device->Destroy(gpu.normals);
@@ -4857,15 +7985,18 @@ void main() {
         viewProjectionRevision_ = 0;
         instanceBufferDirty_ = true;
         instanceFullUploadNeeded_ = true;
-        renderedSceneIdentity_ = &scene;
+        renderedSceneIdentity_ = scene.IdentityV1();
         renderedSceneRevision = scene.Revision();
         renderedStructureRevision = scene.StructureRevision();
         renderedMeshRevision = scene.MeshRevision();
         renderedLodRevision = scene.LodRevision();
         renderedLightingRevision = scene.LightingRevision();
         renderedAtmosphereRevision = scene.AtmosphereRevision();
+        renderedWeatherRevision_ = scene.WeatherRevision();
         ++renderGeometryRevision_;
         renderedTransformRevision = scene.TransformRevision();
+        nativeBlackMeshSourceFallbackEntities_=fallbackEntities;
+        nativeBlackMeshSourceFallbackTriangles_=fallbackTriangles;
         return true;
     }
 
@@ -5157,6 +8288,65 @@ void main() {
         if (traceFailRec) std::cerr << "BTRACE DestroyGpuDrivenScene begin" << std::endl;
         DestroyGpuDrivenScene();
         if (traceFailRec) std::cerr << "BTRACE DestroyGpuDrivenScene end" << std::endl;
+        // BEP008: homogeneous ordinary instances use the existing shared
+        // mesh cache and hardware instance stream, not a merged world mesh.
+        // No LOD/streaming/material or visibility-feedback path is replaced.
+        if(sharedInstanceGeometry_&&!blackHorizonClassicEnabled&&geometryBatches.size()>=4&&
+            geometryBatches.size()<=65536&&streamingBindings_.empty()&&!blackMeshVisibilityFeedbackEnabled&&
+            !ValidateGpuLodEveryCameraChange()&&device->SupportsInstanceStream()&&
+            device->SupportsBufferUpdates()&&device->SupportsCompletionWait()&&
+            rhi::HasFeature(rhi::TierFeatures(device->CapabilityTier()),rhi::Feature::Instancing)){
+            const auto& first=geometryBatches.front();
+            const auto owner=first.sourceMesh;
+            bool eligible=owner&&first.activeMesh.vertices&&first.activeMesh.indices;
+            for(const auto& b:geometryBatches){
+                if(!eligible||b.blackMeshLodEnabled||b.atlasDriven||b.preprocessedHierarchy||
+                    b.activeCpuMesh!=owner||b.sourceMesh!=owner||b.activeMesh.vertices!=first.activeMesh.vertices||
+                    b.activeMesh.indices!=first.activeMesh.indices){eligible=false;break;}
+            }
+            if(eligible){
+                if(sharedInstanceOwner_!=owner){
+                    sharedInstanceMin_.fill((std::numeric_limits<float>::max)());
+                    sharedInstanceMax_.fill((std::numeric_limits<float>::lowest)());
+                    for(const auto& v:owner->vertices)for(unsigned a=0;a<3;++a){
+                        sharedInstanceMin_[a]=(std::min)(sharedInstanceMin_[a],v.position[a]);
+                        sharedInstanceMax_[a]=(std::max)(sharedInstanceMax_[a],v.position[a]);
+                    }
+                    sharedInstanceOwner_=owner;
+                }
+                sharedInstanceBytes_=owner->vertices.size()*sizeof(MeshVertex)+owner->indices.size()*sizeof(std::uint32_t);
+                sharedInstanceExpandedBytes_=sharedInstanceBytes_*geometryBatches.size();
+                gpuDrivenScene.sceneRevision=scene.Revision();
+                gpuDrivenScene.geometryRevision=renderGeometryRevision_;
+                gpuDrivenScene.sharedInstances=true;
+                return true;
+            }
+        }
+        sharedInstanceOwner_.reset();
+        sharedInstanceBytes_=sharedInstanceExpandedBytes_=0;
+        // BEP003: measured small-scene crossover experiment. Retain the
+        // existing full-detail direct/instanced path; never bypass LOD,
+        // streaming, or explicit visibility-feedback workloads.
+        if(adaptiveGeometrySubmission_&&!geometryBatches.empty()&&geometryBatches.size()<=256&&
+            streamingBindings_.empty()&&!blackMeshVisibilityFeedbackEnabled&&!ValidateGpuLodEveryCameraChange()){
+            constexpr std::uint64_t triangleLimit=110592;
+            std::uint64_t triangles=0;
+            bool eligible=true;
+            for(const auto& batch:geometryBatches){
+                if(batch.blackMeshLodEnabled||batch.atlasDriven||batch.preprocessedHierarchy||!batch.activeCpuMesh){
+                    eligible=false;break;
+                }
+                const auto n=batch.activeCpuMesh->indices.size()/3;
+                if(n>triangleLimit-triangles){eligible=false;break;}
+                triangles+=n;
+            }
+            if(eligible&&triangles){
+                gpuDrivenScene.sceneRevision=scene.Revision();
+                gpuDrivenScene.geometryRevision=renderGeometryRevision_;
+                gpuDrivenScene.adaptiveDirect=true;
+                return true;
+            }
+        }
         std::uint32_t hierarchyFanout = 4;
         char configuredFanout[16]{};
         const DWORD configuredFanoutLength =
@@ -5174,6 +8364,18 @@ void main() {
             }
         }
         MeshData worldMesh;
+        // Preflight exact totals once, instead of reallocating at every instance.
+        if(fastGeometryBuild_){
+            std::size_t vertices=0,indices=0;
+            for(const auto& batch:geometryBatches){
+                if(batch.atlasDriven||!batch.activeCpuMesh)continue;
+                const auto& m=*batch.activeCpuMesh;
+                if(m.vertices.size()>UINT32_MAX-vertices||m.indices.size()>UINT32_MAX-indices)
+                    return Fail("Black-Mesh GPU scene exceeds the 32-bit geometry address limit");
+                vertices+=m.vertices.size();indices+=m.indices.size();
+            }
+            worldMesh.vertices.reserve(vertices);worldMesh.indices.reserve(indices);
+        }
         bool anyAtlasBatch = false;
         for (GeometryBatch& batch : geometryBatches) {
             // Atlas-driven entities render through their persistent GPU LOD
@@ -5229,6 +8431,7 @@ void main() {
         mesh::ClusterBuildOptions options;
         options.maxTrianglesPerCluster = 64;
         options.spatialSort = true;
+        options.fastMortonBuilder=fastGeometryBuild_;
         const mesh::ClusterBuildResult built = mesh::BuildClusters(worldMesh, clustered, options);
         if (!built) return Fail(std::string("Black-Mesh cluster build failed: ") +
                                 mesh::ClusterBuildErrorMessage(built.error));
@@ -5270,7 +8473,7 @@ void main() {
             destroyNext();
             return Fail(message);
         };
-        if (!CreateMeshGpu(clusterMesh, next.mesh)) {
+        if (!CreateMeshGpu(clusterMesh, next.mesh,sparseGeometryRefit_)) {
             destroyNext();
             return false;
         }
@@ -5504,6 +8707,26 @@ void main() {
         nodeReadbackDesc.residency = rhi::MemoryResidency::Readback;
         next.nodeReadbackBuffer = device->CreateBuffer(nodeReadbackDesc);
         if (!next.nodeReadbackBuffer) return failNext(device->LastError());
+        if(incrementalGeometryRefit_&&!anyAtlasBatch&&streamingBindings_.empty()&&
+            !blackMeshVisibilityFeedbackEnabled&&!ValidateGpuLodEveryCameraChange()){
+            bool eligible=true;std::uint64_t offset=0;
+            for(const auto& batch:geometryBatches){
+                if(batch.blackMeshLodEnabled||!batch.activeCpuMesh){eligible=false;break;}
+                next.refitOffsets.push_back(static_cast<std::uint32_t>(offset));
+                next.refitWorlds.push_back(batch.world);
+                offset+=batch.activeCpuMesh->vertices.size();
+            }
+            if(eligible&&offset==worldMesh.vertices.size()&&
+                mesh::BuildClusterRefitIndexV1(worldMesh,clustered,hierarchy,next.refitIndex)){
+                next.refitSource.vertices=std::move(worldMesh.vertices);
+                next.refitNodeRemap=std::move(nodeRemap);
+                next.refitClusterInputs=std::move(clusterInputs);
+                next.refitHierarchyInputs=std::move(hierarchyInputs);
+                next.refitStructure=scene.StructureRevision();next.refitMesh=scene.MeshRevision();next.refitLod=scene.LodRevision();
+                next.refitReady=true;
+                next.sparseRefit=sparseGeometryRefit_&&device->SupportsCompletionWait();
+            }
+        }
         next.clustered = std::move(clustered);
         next.hierarchy = std::move(hierarchy);
         next.clusterCount = clusterCount;
@@ -5516,6 +8739,132 @@ void main() {
         next.geometryRevision = renderGeometryRevision_;
         next.ready = true;
         gpuDrivenScene = std::move(next);
+        return true;
+    }
+
+    bool TryRefitGpuDrivenScene(const Scene& scene) {
+        auto& g=gpuDrivenScene;
+        if(!incrementalGeometryRefit_||!g.refitReady||!g.ready||
+            scene.StructureRevision()!=g.refitStructure||scene.MeshRevision()!=g.refitMesh||scene.LodRevision()!=g.refitLod||
+            geometryBatches.size()!=g.refitWorlds.size()||!streamingBindings_.empty()||
+            blackMeshVisibilityFeedbackEnabled||ValidateGpuLodEveryCameraChange())return false;
+        // The original CPU world positions are regenerated from local
+        // geometry and absolute transforms, never by accumulating deltas.
+        std::vector<std::uint32_t> dirty;
+        for(std::size_t i=0;i<geometryBatches.size();++i){
+            const auto& batch=geometryBatches[i];
+            if(batch.atlasDriven||batch.blackMeshLodEnabled||!batch.activeCpuMesh)return false;
+            if(batch.world.values==g.refitWorlds[i].values)continue;
+            const auto& src=batch.activeCpuMesh->vertices;
+            const auto base=g.refitOffsets[i];
+            if(std::uint64_t(base)+src.size()>g.refitSource.vertices.size())return false;
+            const auto& world=batch.world;
+            for(std::size_t j=0;j<src.size();++j){
+                auto& v=g.refitSource.vertices[base+j];
+                const float x=src[j].position[0],y=src[j].position[1],z=src[j].position[2];
+                v.position[0]=x*world.at(0,0)+y*world.at(1,0)+z*world.at(2,0)+world.at(3,0);
+                v.position[1]=x*world.at(0,1)+y*world.at(1,1)+z*world.at(2,1)+world.at(3,1);
+                v.position[2]=x*world.at(0,2)+y*world.at(1,2)+z*world.at(2,2)+world.at(3,2);
+                dirty.push_back(static_cast<std::uint32_t>(base+j));
+            }
+        }
+        if(dirty.empty())return false;
+        mesh::ClusterRefitStatsV1 stats{};
+        if(!mesh::RefitClusterPositionsV1(g.refitSource,g.refitIndex,dirty,g.clustered,g.hierarchy,stats))return false;
+        if(g.sparseRefit){
+            const bool ordered=orderedGeometryRefit_&&device->SupportsOrderedBufferUpdatesV1();
+            const auto start=std::chrono::steady_clock::now();
+            if(!ordered&&g.lastUseFence&&device->CompletedValue()<g.lastUseFence&&
+                !device->WaitForValue(g.lastUseFence)){
+                refitUploadFailed_=true;g.refitReady=false;return Fail(device->LastError());
+            }
+            geometryRefitWaitNs_=ordered?0:std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now()-start).count();
+            struct Range{std::uint64_t first,count;};
+            std::vector<Range> vertices,clusters,nodes;
+            const auto append=[](std::vector<Range>& ranges,std::uint64_t first,std::uint64_t count){
+                if(!ranges.empty()&&ranges.back().first+ranges.back().count==first)ranges.back().count+=count;
+                else ranges.push_back({first,count});
+            };
+            for(auto i:stats.clusterIds){
+                const auto& c=g.clustered.clusters[i];
+                append(vertices,c.vertexOffset,c.vertexCount);append(clusters,i,1);
+                for(int a=0;a<3;++a){
+                    g.refitClusterInputs[i].boundsMin[a]=c.bounds.min[a];
+                    g.refitClusterInputs[i].boundsMax[a]=c.bounds.max[a];
+                }
+            }
+            std::vector<std::uint32_t> packed;
+            packed.reserve(stats.nodeIds.size());
+            for(auto i:stats.nodeIds){
+                const auto j=g.refitNodeRemap[i];packed.push_back(j);
+                for(int a=0;a<3;++a){
+                    g.refitHierarchyInputs[j].boundsMin[a]=g.hierarchy.nodes[i].bounds.min[a];
+                    g.refitHierarchyInputs[j].boundsMax[a]=g.hierarchy.nodes[i].bounds.max[a];
+                }
+            }
+            std::sort(packed.begin(),packed.end());
+            for(auto i:packed)append(nodes,i,1);
+            std::vector<rhi::IDevice::OrderedBufferUpdateV1> updates;
+            const auto upload=[&](rhi::BufferHandle target,const auto& data,const std::vector<Range>& ranges){
+                for(auto r:ranges){
+                    const auto stride=sizeof(data[0]),bytes=r.count*stride;
+                    if(ordered)updates.push_back({target,r.first*stride,data.data()+r.first,bytes});
+                    else if(!device->UpdateBuffer(target,r.first*stride,data.data()+r.first,bytes))return false;
+                    geometryRefitUploadBytes_+=bytes;++geometryRefitRanges_;
+                }
+                return true;
+            };
+            if(!upload(g.mesh.vertices,g.clustered.vertices,vertices)||
+                !upload(g.clusterBuffer,g.refitClusterInputs,clusters)||
+                !upload(g.hierarchyBuffer,g.refitHierarchyInputs,nodes)||
+                (ordered&&!device->QueueOrderedBufferUpdatesV1(updates.data(),updates.size()))){
+                // Do not submit a partially patched frame.
+                refitUploadFailed_=true;g.refitReady=false;return Fail(device->LastError());
+            }
+            for(std::size_t i=0;i<geometryBatches.size();++i)g.refitWorlds[i]=geometryBatches[i].world;
+            g.sceneRevision=scene.Revision();g.geometryRevision=renderGeometryRevision_;
+            geometryRefitOrderedActive_=ordered;
+            ++geometryRefitCount_;geometryRefitClusters_=stats.dirtyClusters;geometryRefitNodes_=stats.dirtyNodes;
+            return true;
+        }
+        // Publish fresh vertex and bounds buffers as a group. Keep immutable
+        // indices, packed child references, frontier and argument allocations.
+        // Old buffers use the same deferred retirement mechanism as rebuild.
+        for(std::size_t i=0;i<g.clustered.clusters.size();++i)
+            for(int a=0;a<3;++a){
+                g.refitClusterInputs[i].boundsMin[a]=g.clustered.clusters[i].bounds.min[a];
+                g.refitClusterInputs[i].boundsMax[a]=g.clustered.clusters[i].bounds.max[a];
+            }
+        for(std::size_t i=0;i<g.hierarchy.nodes.size();++i)
+            for(int a=0;a<3;++a){
+                auto& dst=g.refitHierarchyInputs[g.refitNodeRemap[i]];
+                dst.boundsMin[a]=g.hierarchy.nodes[i].bounds.min[a];dst.boundsMax[a]=g.hierarchy.nodes[i].bounds.max[a];
+            }
+        const auto make=[&](const void* data,std::uint64_t bytes,std::uint16_t usage){
+            rhi::BufferDesc d{};d.sizeBytes=bytes;d.usage=usage;d.residency=rhi::MemoryResidency::DeviceLocal;
+            d.initialData=data;return device->CreateBuffer(d);
+        };
+        const auto storage=static_cast<std::uint16_t>(rhi::BufferUsage::Storage)|
+            static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        auto v=make(g.clustered.vertices.data(),g.clustered.vertices.size()*sizeof(MeshVertex),
+            static_cast<std::uint16_t>(rhi::BufferUsage::Vertex));
+        auto c=make(g.refitClusterInputs.data(),g.refitClusterInputs.size()*sizeof(GpuClusterCullInput),storage);
+        auto n=g.refitHierarchyInputs.empty()?rhi::BufferHandle{}:
+            make(g.refitHierarchyInputs.data(),g.refitHierarchyInputs.size()*sizeof(GpuHierarchyNodeInput),storage);
+        if(!v||!c||(!g.refitHierarchyInputs.empty()&&!n)){
+            if(v)device->Destroy(v);if(c)device->Destroy(c);if(n)device->Destroy(n);
+            return false; // caller rebuilds from authoritative scene
+        }
+        device->Destroy(g.mesh.vertices);g.mesh.vertices=v;
+        device->Destroy(g.clusterBuffer);g.clusterBuffer=c;
+        if(n){device->Destroy(g.hierarchyBuffer);g.hierarchyBuffer=n;}
+        for(std::size_t i=0;i<geometryBatches.size();++i)g.refitWorlds[i]=geometryBatches[i].world;
+        g.sceneRevision=scene.Revision();g.geometryRevision=renderGeometryRevision_;
+        ++geometryRefitCount_;
+        geometryRefitClusters_=stats.dirtyClusters;geometryRefitNodes_=stats.dirtyNodes;
+        geometryRefitUploadBytes_=g.clustered.vertices.size()*sizeof(MeshVertex)+
+            g.refitClusterInputs.size()*sizeof(GpuClusterCullInput)+g.refitHierarchyInputs.size()*sizeof(GpuHierarchyNodeInput);
         return true;
     }
 
@@ -5569,7 +8918,8 @@ void main() {
             std::cerr << "RTRACE start sceneRev=" << scene.Revision()
                       << " renderedRev=" << renderedSceneRevision << std::endl;
         directDrawCalls_ = 0;
-        blackHorizonLitDrawCalls_ = 0;
+        blackHorizonLitDrawCalls_ = 0;pbrWorkSkipDraws_=0;localLightDraws_=0;localLightBuilds_=0;
+        localLightAllocations_=localLightUploadRanges_=localLightTransforms_=0;localLightUploadBytes_=localLightPrepareNs_=0;
         instancedDrawCalls_ = 0;
         gpuIndirectDrawCalls_ = 0;
         blackMeshLodEntities_ = 0;
@@ -5589,11 +8939,23 @@ void main() {
             (void)EnsureBlackMeshHzbResources();
 #endif
         const auto cpuSceneSyncStart = cpuProfileNow();
-        const bool sceneIdentityChanged=renderedSceneIdentity_ != &scene;
+        const bool sceneIdentityChanged=renderedSceneIdentity_ != scene.IdentityV1();
+        if(sceneIdentityChanged){
+            // Revisions belong to a scene, not to the renderer. Invalidate
+            // all revision-keyed lighting and atmosphere slots on identity
+            // changes even if both scenes start with the same revisions.
+            sceneLightingRingRevisions_.fill(UINT64_MAX);
+            atmosphereGpu_.transmittanceAtmosphereRevision=UINT64_MAX;
+            atmosphereGpu_.multipleAtmosphereRevision=UINT64_MAX;
+            atmosphereGpu_.skyAtmosphereRevision=UINT64_MAX;
+            atmosphereGpu_.skyLightingRevision=UINT64_MAX;
+        }
         const bool lightingChanged=sceneIdentityChanged ||
             scene.LightingRevision()!=renderedLightingRevision;
         const bool atmosphereChanged=sceneIdentityChanged ||
             scene.AtmosphereRevision()!=renderedAtmosphereRevision;
+        const bool weatherChanged=sceneIdentityChanged ||
+            scene.WeatherRevision()!=renderedWeatherRevision_;
         if (lightingChanged && !ApplySceneLighting(scene)) return false;
         if (atmosphereChanged && !ApplySceneAtmosphere(scene)) return false;
 
@@ -5606,17 +8968,165 @@ void main() {
                 if (!ReconcileScene(scene)) return false;
             } else if (scene.TransformRevision() != renderedTransformRevision) {
                 if (!RefreshTransforms(scene)) return false;
-            } else if (lightingChanged || atmosphereChanged) {
-                // Lighting/atmosphere-only edits update environment state
-                // without touching geometry ownership, materials or meshes.
+            } else if (lightingChanged || atmosphereChanged || weatherChanged ||
+                       scene.LocalLightsRevisionV1()!=localLightRevision_) {
+                // Environment-only edits do not change mesh ownership.
                 renderedSceneRevision=scene.Revision();
+                renderedWeatherRevision_=scene.WeatherRevision();
             } else {
                 return Fail("Scene revision changed without a classified change");
             }
         }
         cpuSceneSyncNs = cpuProfileNsSince(cpuSceneSyncStart);
-        if (!PrepareSceneLightingBuffer()) return false;
+        // The full-screen weather pass consumes opaque depth, not the depth
+        // of blended fragments. Refuse unsupported native composition rather
+        // than fog translucent foreground radiance at the background distance.
+        if(nativeHorizonProfile_&&!geometryBatches.empty()){
+            const auto& authored=scene.WeatherV1();
+            const bool participatingFog=std::any_of(authored.fogLayers.begin(),authored.fogLayers.end(),
+                [](const auto& f){return f.enabled&&f.modelId!="fog.none"&&
+                    (f.modelId!="fog.height.exp"||f.parameters.size()!=5||
+                     (f.parameters[0]>0&&f.parameters[4]>f.parameters[3]));});
+            const bool participatingCloud=std::any_of(authored.cloudLayers.begin(),authored.cloudLayers.end(),
+                [](const auto& c){return c.enabled&&
+                    (c.densityId!="cloud.density.none"||c.lightingId!="cloud.lighting.none");});
+            const bool aerialMedia=aerialPerspectiveEnabled_&&scene.AtmosphereV1().enabled;
+            if((participatingFog||participatingCloud||aerialMedia)&&
+               std::any_of(geometryBatches.begin(),geometryBatches.end(),[](const auto& b){
+                   return b.materialAlphaMode==horizon::AlphaModeV1::Blend;}))
+                return Fail("Blended surfaces with participating media require per-fragment transport");
+        }
+        if (!PrepareAtmosphereDiffuse(scene)) return false;
         if (!PrepareAtmosphereFrame()) return false;
+        if (!PrepareSceneLightingBuffer()) return false;
+        const auto localLightStart=cpuProfileNow();
+        if(!PrepareLocalLightFrame(scene))return false;
+        localLightPrepareNs_=cpuProfileNsSince(localLightStart);
+        const auto shadowStart=cpuProfileNow();
+        if(!PrepareSunShadowFrame(scene))return false;
+        if(!PreparePointShadowFrame(scene))return false;
+        if(giRegionEnabled_){
+            if(giAtlasPaging_){
+                if(!giPager_.Ready()){
+                    giAtlasBaselineLights_.assign(scene.LocalLightsV1().begin(),scene.LocalLightsV1().end());
+                    if(!giPager_.Init(*device,giRegions_,unsigned(giSurfaceGroups_.size()),giAtlasBaselineLights_,giAtlasCapacityWords_*4,giAtlasTwoBounce_))return Fail("GI pager initialization: "+device->LastError());
+                    std::vector<horizon::GiRegionAssetV1>().swap(giRegions_);
+                }
+                if(!giPager_.Prepare(scene.LocalLightsV1()))return Fail("GI pager prepare: "+device->LastError());
+            }else{
+                if(!giAtlas_.Ready()){
+                    if(!giAtlas_.Init(*device,giRegions_,unsigned(giSurfaceGroups_.size()),scene.LocalLightsV1(),giAtlasTwoBounce_))return Fail("Resident GI atlas initialization: "+device->LastError());
+                    std::vector<horizon::GiRegionAssetV1>().swap(giRegions_);
+                }
+                if(!giAtlas_.Prepare(scene.LocalLightsV1()))return Fail("Resident GI atlas prepare: "+device->LastError());
+            }
+        }
+        if(!giLiveSnapshot_.empty()){
+            const bool fresh=!giLive_.Ready();
+            if(fresh&&!giLive_.Init(*device,giLiveSnapshot_,giSurfaceTable_,scene.LocalLightsV1(),giLiveOptimized_,giLiveAdaptive_,giLiveMarginal_,giLiveBlendFrames_,giLiveMoving_,giChunkedMask_,giTwoBounce_,false,{},giSelectiveMask_,giWorldLive_,giWorldLive_?giWorldMaskBytes_:0ull))return Fail("GI live snapshot initialization: "+device->LastError());
+            if(giLiveGeometry_&&!fresh&&!giLive_.PollCompleted())return Fail("Dynamic GI status drain failed");
+            giGeometryBuildMs_=giGeometryUploadMs_=giGeometryLaunchMs_=0;giGeometryChanged_=giGeometryReused_=0;giGeometryRefitted_=false;giGeometryPrecomputed_=false;
+            if(giLiveGeometry_){
+                horizon::GiSceneExtractDescV1 region;region.lo={-2,30,-6};region.hi={13,39,8};
+                auto install=[&](horizon::GiGeometrySnapshotV1&& next,std::uint64_t revision,double buildMs){
+                    giGeometryBuildMs_=buildMs;
+                    giGeometryChanged_=next.changedEntities;giGeometryReused_=next.reusedEntities;
+                    giGeometryRefitted_=next.refitted;giGeometryPrecomputed_=next.precomputed;giGeometryRefitRatio_=next.refitCostRatio;
+                    if(fresh){
+                        const auto words=std::span<const unsigned>(giLiveSnapshot_).subspan(4,giLiveSnapshot_[1]);
+                        if(!std::equal(words.begin(),words.end(),next.geometry.begin(),next.geometry.end())||
+                           !std::equal(giLive_.TransportTemplate().begin(),giLive_.TransportTemplate().end(),next.params.begin(),next.params.end()))
+                            return Fail("Dynamic GI initial scene differs from trusted snapshot");
+                    }else{
+                        std::vector<unsigned> worldGeometry;
+                        if(giWorldLive_){
+                            if(next.geometry.size()!=giWorldField_[3])return Fail("Dynamic world GI topology changed; a regional field rebake is required");
+                            worldGeometry=next.geometry;
+                        }
+                        const auto upload=std::chrono::steady_clock::now();
+                        if(!giLive_.ReplaceGeometry(std::move(next)))return Fail("Dynamic GI geometry upload failed: "+device->LastError());
+                        giGeometryUploadMs_=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-upload).count();
+                        if(giWorldLive_){
+                            std::copy(worldGeometry.begin(),worldGeometry.end(),giWorldField_.begin()+giWorldField_[2]);
+                            const auto maskStart=giWorldField_[4]+96ull*giWorldField_[5];
+                            std::fill(giWorldField_.begin()+maskStart,giWorldField_.end(),0u);
+                            if(!horizon::ValidateGiWorldFieldV1(giWorldField_))return Fail("Dynamic world GI produced an invalid BVH field");
+                        }
+                    }
+                    giGeometryTransformRevision_=revision;return true;
+                };
+                if(fresh||(!giAsyncGeometry_&&!giLive_.Building()&&giGeometryTransformRevision_!=scene.TransformRevision())){
+                    horizon::GiGeometrySnapshotV1 next;
+                    const auto begin=std::chrono::steady_clock::now();
+                    const bool ok=giAsyncGeometry_?giGeometryWorker_.Initialize(scene,region,giLive_.TransportTemplate(),next):
+                        giCachedGeometry_?giGeometryCache_.Update(scene,region,giLive_.TransportTemplate(),next):
+                        horizon::RebuildGiGeometryV1(scene,region,giLive_.TransportTemplate(),next);
+                    if(!ok)return Fail("Dynamic GI regional rebuild failed");
+                    const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
+                    if(!install(std::move(next),scene.TransformRevision(),ms))return false;
+                }else if(giAsyncGeometry_){
+                    // Retain an immutable completed CPU result until the active
+                    // GPU job has drained. Polling never waits for the worker.
+                    if(!giLive_.Building()&&giGeometryWorker_.Busy()){
+                        horizon::GiGeometryWorkerResultV1 result;
+                        const int ready=giGeometryWorker_.Poll(result);
+                        if(ready<0)return Fail("Async GI regional rebuild failed");
+                        if(ready>0&&!install(std::move(result.snapshot),result.revision,result.buildMs))return false;
+                    }
+                    // Snapshot latest authored state, even while a GPU job
+                    // computes an older coherent geometry/light combination.
+                    if(!giGeometryWorker_.Busy()&&giGeometryTransformRevision_!=scene.TransformRevision()){
+                        const auto begin=std::chrono::steady_clock::now();
+                        if(!giGeometryWorker_.Start(scene,region,giLive_.TransportTemplate()))return Fail("Async GI worker start failed");
+                        giGeometryLaunchMs_=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
+                    }
+                }
+            }
+            giLive_.ObserveFrame(frameDiagnostics_.gpuTimestampSerial,frameDiagnostics_.gpuTimeNanoseconds);
+            if(!giLive_.Prepare(scene.LocalLightsV1()))return Fail("GI live update: unsupported light edit or GPU status failure: "+device->LastError());
+        }
+        sunShadowPrepareNs_=cpuProfileNsSince(shadowStart);
+        if (!PrepareWeatherUniform(scene)) return false;
+        aerialPerspectiveActive_=aerialFogActive_=aerialPlanetaryActive_=jointSkyActive_=false;
+        if(aerialPerspectiveEnabled_&&atmosphereGpu_.frameEnabled){
+            if(planetaryPendingPacked_[419]>0&&planetaryPendingPacked_[419]!=5.f)
+                return Fail("Aerial perspective supports planetary clouds only until local cloud joint media integration");
+            if(atmosphereGpu_.activeSkyAltitudeMeters>=activeSceneAtmosphere_.settings.atmosphereRadiusMeters-activeSceneAtmosphere_.settings.planetRadiusMeters&&
+                !geometryBatches.empty())return Fail("Orbital geometry aerial perspective is not supported");
+            bool positiveFog=false;
+            for(unsigned i=0;i<unsigned(planetaryPendingPacked_[23]);++i)
+                positiveFog|=planetaryPendingPacked_[32+12*i]>0.f;
+            jointSkyActive_=jointSkyEnabled_&&(positiveFog||planetaryPendingPacked_[419]==5.f);
+            if(jointSkyActive_&&atmosphereGpu_.activeSkyAltitudeMeters>=
+                activeSceneAtmosphere_.settings.atmosphereRadiusMeters-activeSceneAtmosphere_.settings.planetRadiusMeters)
+                return Fail("Joint sky transport requires an interior atmosphere camera");
+            aerialPerspectiveActive_=!geometryBatches.empty()||jointSkyActive_;
+            aerialFogActive_=aerialPerspectiveActive_&&positiveFog;
+            aerialPlanetaryActive_=aerialPerspectiveActive_&&planetaryPendingPacked_[419]==5.f;
+            if(aerialPlanetaryActive_){
+                const auto& p=planetaryPendingPacked_;
+                const auto& atm=activeSceneAtmosphere_.settings;
+                // Scope this local tangent-frame implementation to a shared
+                // planet and nearby camera. Do not pretend an arbitrary cloud
+                // planet is the atmosphere's planet.
+                if(p[420]!=atm.planetRadiusMeters||p[422]>atm.atmosphereRadiusMeters-atm.planetRadiusMeters||
+                    p[417]<=0.f||std::hypot(double(p[416]),double(p[418]))>5000.||
+                    std::abs(double(p[428])-atmosphereGpu_.activeCameraAltitudeMeters)>3.)
+                    return Fail("Joint planetary aerial perspective requires a co-located local planet");
+                if(weatherPlanetaryHalfResActive_||(planetaryGradientActive_&&!jointGradientSolarEnabled_))
+                    return Fail("Joint planetary aerial perspective requires full-quality procedural clouds");
+            }
+            if(aerialPerspectiveActive_&&!EnsureAerialPerspectivePipeline())return false;
+        }
+        PrepareAerialCache(scene);
+        planetarySpecializationActive_=weatherHdrEnabled_&&!aerialPlanetaryActive_&&UsePlanetarySpecialization();
+        planetaryExperimentalActive_=planetarySpecializationActive_&&(planetaryZeroWork_||planetaryGradientActive_||planetarySolarReuse_);
+        const auto solarPrepareStart=std::chrono::steady_clock::now();
+        if(!PrepareSolarGpu())return false;
+        solarGpuPrepareNs_=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-solarPrepareStart).count();
+        if(!PrepareSolarMotion())return false;
+        if(weatherHdrEnabled_&&!aerialPerspectiveActive_&&!solarGpuActive_&&!EnsureWeatherPipeline(planetarySpecializationActive_,planetaryExperimentalActive_))return false;
+        renderedWeatherRevision_=scene.WeatherRevision();
         if (traceFailRec) std::cerr << "RTRACE scene-sync done" << std::endl;
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod begin" << std::endl;
         const auto cpuLodUpdateStart = cpuProfileNow();
@@ -5624,10 +9134,14 @@ void main() {
         cpuLodUpdateNs = cpuProfileNsSince(cpuLodUpdateStart);
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod end" << std::endl;
         const auto cpuGpuSceneBuildStart = cpuProfileNow();
+        geometryRefitClusters_=geometryRefitNodes_=0;geometryRefitUploadBytes_=0;
+        geometryRefitWaitNs_=0;geometryRefitRanges_=0;refitUploadFailed_=false;geometryRefitOrderedActive_=false;
         if (gpuDrivenSupported &&
-            gpuDrivenScene.geometryRevision != renderGeometryRevision_) {
+            (gpuDrivenScene.geometryRevision != renderGeometryRevision_||
+             ((gpuDrivenScene.adaptiveDirect||gpuDrivenScene.sharedInstances)&&
+              (!streamingBindings_.empty()||blackMeshVisibilityFeedbackEnabled)))) {
             if (traceFailRec) std::cerr << "RTRACE BuildGpuDrivenScene begin" << std::endl;
-            if (!BuildGpuDrivenScene(scene)) {
+            if (!TryRefitGpuDrivenScene(scene)&&(refitUploadFailed_||!BuildGpuDrivenScene(scene))) {
                 if (traceFailRec)
                     std::cerr << "RTRACE BuildGpuDrivenScene failed: "
                               << lastError << std::endl;
@@ -5642,7 +9156,39 @@ void main() {
         // The world-mesh GPU path needs real buffers; atlas-only scenes keep
         // gpuDrivenScene not ready and render purely through the atlases.
         const bool worldMeshReady = gpuDrivenReady && gpuDrivenScene.mesh.vertices;
-        const math::Mat4 viewProjection = math::Multiply(view, projection);
+        // Only sky-only full-resolution reference frames qualify.  The key
+        // compares actual uniform bits and background inputs, not a hash.
+        const bool solarHistoryEligible=solarHistoryEnabled_&&solarGpuActive_&&
+            !solarCoherentEnabled_&&!solarSharedEnabled_&&!solarTerminateEnabled_&&!solarEmptyEnabled_&&!solarBatchedEnabled_&&
+            !planetaryExperimentalActive_&&!weatherCacheActive_;
+        const bool jointHistoryEligible=jointSkyActive_&&jointSkyHistoryEnabled_&&!solarGpuActive_;
+        const bool legacyHistoryEligible=!jointSkyActive_&&(solarHistoryEligible||weatherPlanetaryFrameCache_)&&
+            planetaryPendingPacked_[419]==5.f;
+        planetaryFrameEligible_=weatherHdrEnabled_&&(jointHistoryEligible||legacyHistoryEligible)&&
+            !weatherPlanetaryHalfResActive_&&!planetaryGradientActive_&&
+            !weatherFastPlanetary_&&!weatherAnalyticPlanetarySolar_&&
+            scene.Size()==0&&geometryBatches.empty()&&!worldMeshReady&&
+            EnvAnsi("BLACK_ENGINE_HEIGHT_FOG")!="1"&&EnvAnsi("BLACK_ENGINE_VOLUMETRIC_CLOUDS")!="1";
+        planetaryFrameHit_=planetaryFrameEligible_&&planetaryFrameValid_&&
+            planetaryFrameSolar_==solarHistoryEligible&&planetaryFrameJoint_==jointHistoryEligible&&
+            (!solarHistoryEligible||solarGpuHit_)&&
+            planetaryFrameSceneIdentity_==scene.IdentityV1()&&
+            (!atmosphereGpu_.frameEnabled||!atmosphereGpu_.skyViewDirty)&&
+            std::memcmp(planetaryFramePacked_.data(),planetaryPendingPacked_.data(),sizeof(planetaryFramePacked_))==0&&
+            std::memcmp(planetaryFrameView_.values.data(),view.values.data(),sizeof(math::Mat4))==0&&
+            std::memcmp(planetaryFrameProjection_.values.data(),projection.values.data(),sizeof(math::Mat4))==0&&
+            planetaryFrameLighting_==scene.LightingV1()&&planetaryFrameAtmosphere_==scene.AtmosphereV1();
+        if(!planetaryFrameHit_)planetaryFrameValid_=false;
+        // The RHI intentionally uses a positive-height Vulkan viewport, where
+        // clip-space +Y maps downward, unlike the Direct3D renderer contract.
+        // Adapt *scene camera* clip Y here (not the raw RHI or fullscreen LUT
+        // passes) so identical world-space cameras produce upright images on
+        // both APIs. This is a post-projection sign change: it does not alter
+        // depth, the view matrix, or physical light and material parameters.
+        math::Mat4 viewProjection = math::Multiply(view, projection);
+        if (device->Api() == rhi::Api::Vulkan)
+            for (int row = 0; row < 4; ++row)
+                viewProjection.at(row, 1) = -viewProjection.at(row, 1);
         const bool viewProjectionChanged =
             std::memcmp(viewProjection.values.data(), cachedViewProj_.values.data(), sizeof(math::Mat4)) != 0;
         if (viewProjectionChanged ||
@@ -5895,6 +9441,12 @@ void main() {
         const auto cpuFrameGraphPrepStart = cpuProfileNow();
         FrameGraph graph;
         FrameGraphResource colorResource{}, depthResource{}, swapChainResource{};
+        FrameGraphResource weatherColorResource{},weatherDepthResource{},weatherCacheResource{};
+        FrameGraphResource planetaryTransportResource{},planetaryTransportDepthResource{};
+        FrameGraphResource aerialCacheResource{},aerialCacheDepthResource{};
+        FrameGraphPass aerialCachePass{};
+        FrameGraphPass planetaryTransportPass{};
+        FrameGraphPass weatherPass{};
         FrameGraphResource atmosphereTransmittanceResource{};
         FrameGraphResource atmosphereTransmittanceDepthResource{};
         FrameGraphResource atmosphereMultipleResource{};
@@ -5904,8 +9456,69 @@ void main() {
         FrameGraphPass atmosphereTransmittancePass{};
         FrameGraphPass atmosphereMultiplePass{};
         FrameGraphPass atmosphereSkyPass{};
-        FrameGraphPass scenePass{}, compositePass{};
+        FrameGraphPass scenePass{}, compositePass{},temporalPass{};
+        FrameGraphResource temporalOutResource{},temporalInResource{},temporalDepthResource{};
+        const bool temporalActive=temporalResolveEnabled_;
+        if(temporalActive&&(!weatherHdrEnabled_||offscreenReplay_||replayToneTargetEnabled_))
+            return Fail("Temporal resolve requires the ordinary native HDR frame graph");
+        const unsigned temporalWrite=1u-temporalIndex_;
+        const std::array<std::uint64_t,10> temporalKey{
+            scene.IdentityV1(),scene.StructureRevision(),scene.TransformRevision(),scene.MeshRevision(),
+            scene.LodRevision(),scene.LightingRevision(),scene.LocalLightsRevisionV1(),
+            scene.AtmosphereRevision(),scene.WeatherRevision(),renderGeometryRevision_};
+        const bool temporalUse=temporalActive&&temporalHasPrevious_&&temporalReady_[temporalIndex_]&&
+            temporalSceneKey_==temporalKey&&temporalPreviousWeatherTime_==weatherTimeSeconds_&&
+            temporalPreviousProjection_.values==projection.values&&TemporalSmallCameraMove(temporalPreviousView_,view);
+        rhi::BufferHandle temporalUniform{};
+        struct TemporalUniformGuard {
+            rhi::IDevice* device; rhi::BufferHandle* buffer;
+            ~TemporalUniformGuard(){if(*buffer)device->Destroy(*buffer);}
+        } temporalGuard{device.get(),&temporalUniform};
+        if(temporalActive){
+            if(!EnsureTemporalTargets())return false;
+            math::Mat4 inverse{};
+            if(!InvertTemporalMatrix(viewProjection,inverse)||projection.at(2,3)!=-1.f||projection.at(3,3)!=0.f)
+                return Fail("Temporal resolve requires an invertible perspective camera");
+            TemporalCameraV1 params{inverse.values,temporalPreviousVp_.values,
+                {temporalUse?1.f:0.f,.75f,.025f,.01f},
+                {-projection.at(2,2),projection.at(3,2),1.f,0.f}};
+            rhi::BufferDesc ub{};ub.sizeBytes=sizeof(params);ub.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Uniform);
+            ub.residency=rhi::MemoryResidency::HostVisible;ub.initialData=&params;
+            temporalUniform=device->CreateBuffer(ub);
+            if(!temporalUniform)return Fail("Temporal camera buffer: "+device->LastError());
+        }
         CompiledFrameGraph compiledGraph;
+        const CompiledFrameGraph* graphPlan=&compiledGraph;
+        std::uint64_t graphResolveNs=0;
+        const bool captureLinear=verificationHdrEnabled_&&verificationReadbackEnabled&&
+            replayReadbackMode_!=ReplayReadbackModeV1::SwapchainOnly;
+        const bool readLinear=captureLinear&&(replayReadbackMode_==ReplayReadbackModeV1::Both||
+            replayReadbackMode_==ReplayReadbackModeV1::HdrOnly||
+            replayReadbackMode_==ReplayReadbackModeV1::HdrScratchOnly);
+        const bool mapLinear=captureLinear&&replayReadbackMode_==ReplayReadbackModeV1::HdrMapOnly;
+        const bool readSwapchain=!offscreenReplay_&&verificationReadbackEnabled&&
+            (replayReadbackMode_==ReplayReadbackModeV1::Both||replayReadbackMode_==ReplayReadbackModeV1::SwapchainOnly);
+        if((offscreenReplay_||replayToneTargetEnabled_)&&(!offscreenFrameGraphEnabled||!hdrSceneGraphEnabled||!readLinear))
+            return Fail("Offscreen replay requires the HDR graph and linear host verification");
+        if(replayToneTargetEnabled_&&!replayToneTarget_){
+            rhi::TextureDesc tone{};
+            tone.width=width;tone.height=height;tone.format=rhi::TextureFormat::RGBA8_Unorm;
+            tone.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|
+                static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+            replayToneTarget_=device->CreateTexture(tone);
+            if(!replayToneTarget_)return Fail("Replay tone target: "+device->LastError());
+        }
+        const bool captureLuts=atmosphereLutVerify_&&(captureLinear||replayWarmupLutOnly_)&&atmosphereGpu_.frameEnabled;
+        verificationHdrPixels_.clear();
+        const std::uint32_t hdrRowPitch=(width*8u+255u)&~255u;
+        const std::uint64_t hdrReadBytes=std::uint64_t(hdrRowPitch)*height;
+        if(captureLinear&&(!verificationHdrBuffer_||verificationHdrBytes_!=hdrReadBytes)){
+            rhi::BufferDesc b{};b.sizeBytes=hdrReadBytes;
+            b.usage=static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);b.residency=rhi::MemoryResidency::Readback;
+            auto next=device->CreateBuffer(b);if(!next)return Fail(device->LastError());
+            if(verificationHdrBuffer_)device->Destroy(verificationHdrBuffer_);
+            verificationHdrBuffer_=next;verificationHdrBytes_=hdrReadBytes;
+        }
         rhi::TextureHandle frameColor{};
         bool transientLeaseActive = false;
         struct TransientLeaseGuard {
@@ -5925,11 +9538,14 @@ void main() {
             colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
                 static_cast<std::uint16_t>(hdrSceneGraphEnabled
                     ? rhi::TextureUsage::Sampled : rhi::TextureUsage::CopySource);
+            if(verificationHdrEnabled_)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
             rhi::TextureDesc depthGraphDesc;
             depthGraphDesc.width = width;
             depthGraphDesc.height = height;
             depthGraphDesc.format = rhi::TextureFormat::Depth32_Float;
             depthGraphDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+            if (weatherHdrEnabled_)
+                depthGraphDesc.usage |= static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
             rhi::TextureDesc swapChainGraphDesc = colorDesc;
             swapChainGraphDesc.format = rhi::TextureFormat::RGBA8_Unorm;
             swapChainGraphDesc.usage = static_cast<std::uint16_t>(hdrSceneGraphEnabled
@@ -5957,6 +9573,44 @@ void main() {
             swapChainResourceDesc.hasInitialUsage = true;
             swapChainResourceDesc.initialUsage = FrameGraphUsage::Present;
             swapChainResource = graph.CreateResource("swap-chain", swapChainResourceDesc);
+            if (weatherHdrEnabled_) {
+                FrameGraphResourceDesc weatherColorDesc{};
+                weatherColorDesc.texture.width=width;
+                weatherColorDesc.texture.height=height;
+                weatherColorDesc.texture.format=rhi::TextureFormat::RGBA16_Float;
+                weatherColorDesc.texture.usage=
+                    static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
+                    static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+                if(verificationWeatherHdr_)weatherColorDesc.texture.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+                weatherColorDesc.transient=false;
+                if(planetaryFrameHit_){
+                    weatherColorDesc.imported=true;weatherColorDesc.hasInitialUsage=true;
+                    weatherColorDesc.initialUsage=FrameGraphUsage::ShaderRead;
+                }
+                weatherColorResource=graph.CreateResource(
+                    "h36b-weather-hdr",weatherColorDesc);
+                FrameGraphResourceDesc weatherDepthDesc{};
+                weatherDepthDesc.texture.width=width;
+                weatherDepthDesc.texture.height=height;
+                weatherDepthDesc.texture.format=rhi::TextureFormat::Depth32_Float;
+                weatherDepthDesc.texture.usage=
+                    static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+                weatherDepthDesc.transient=false;
+                if(!planetaryFrameHit_)weatherDepthResource=graph.CreateResource(
+                    "h36b-weather-depth",weatherDepthDesc);
+                if(!weatherColorResource || (!planetaryFrameHit_&&!weatherDepthResource))
+                    return Fail("H3.6B weather FrameGraph resource declaration");
+                if(weatherPlanetaryHalfResActive_){
+                    weatherColorDesc.texture.width=(width+1)/2;
+                    weatherColorDesc.texture.height=(height+1)/2;
+                    weatherDepthDesc.texture.width=weatherColorDesc.texture.width;
+                    weatherDepthDesc.texture.height=weatherColorDesc.texture.height;
+                    planetaryTransportResource=graph.CreateResource("planetary-transport",weatherColorDesc);
+                    planetaryTransportDepthResource=graph.CreateResource("planetary-transport-depth",weatherDepthDesc);
+                    if(!planetaryTransportResource||!planetaryTransportDepthResource)
+                        return Fail("Planetary transport graph resources");
+                }
+            }
 
             std::vector<FrameGraphPass> expectedOrder;
             if (atmosphereGpu_.frameEnabled) {
@@ -6077,7 +9731,103 @@ void main() {
             scenePass=graph.AddPass("scene",std::move(sceneUses));
             expectedOrder.push_back(scenePass);
 
-            if (hdrSceneGraphEnabled) {
+            if (weatherHdrEnabled_ && planetaryFrameHit_) {
+                compositePass=graph.AddPass("hdr-tone-map",{
+                    {weatherColorResource,FrameGraphUsage::ShaderRead},
+                    {depthResource,FrameGraphUsage::DepthAttachmentWrite},
+                    {swapChainResource,FrameGraphUsage::ColorAttachmentWrite}
+                },{scenePass});
+            } else if (weatherHdrEnabled_) {
+                std::vector<FrameGraphUse> weatherUses{
+                    {colorResource,FrameGraphUsage::ShaderRead},
+                    {depthResource,FrameGraphUsage::ShaderRead},
+                    {weatherColorResource,FrameGraphUsage::ColorAttachmentWrite},
+                    {weatherDepthResource,FrameGraphUsage::DepthAttachmentWrite}
+                };
+                if(aerialPerspectiveActive_){
+                    weatherUses.push_back({atmosphereTransmittanceResource,FrameGraphUsage::ShaderRead});
+                    weatherUses.push_back({atmosphereMultipleResource,FrameGraphUsage::ShaderRead});
+                }
+                if(aerialCacheBuild_||aerialCacheHit_){
+                    FrameGraphResourceDesc cd{};cd.texture.width=width*2;cd.texture.height=height;
+                    cd.texture.format=rhi::TextureFormat::RGBA32_Float;
+                    cd.texture.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+                    cd.transient=false;
+                    if(aerialCacheHit_){cd.imported=true;cd.hasInitialUsage=true;cd.initialUsage=FrameGraphUsage::ShaderRead;}
+                    aerialCacheResource=graph.CreateResource("aerial-transport-fp32",cd);
+                    if(!aerialCacheResource)return Fail("Aerial cache graph resource");
+                    if(aerialCacheBuild_){
+                        cd.texture.format=rhi::TextureFormat::Depth32_Float;cd.texture.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+                        cd.imported=false;cd.hasInitialUsage=false;
+                        aerialCacheDepthResource=graph.CreateResource("aerial-transport-depth",cd);
+                        if(!aerialCacheDepthResource)return Fail("Aerial cache graph depth resource");
+                        aerialCachePass=graph.AddPass("aerial-transport-build",{
+                            {colorResource,FrameGraphUsage::ShaderRead},{depthResource,FrameGraphUsage::ShaderRead},
+                            {atmosphereTransmittanceResource,FrameGraphUsage::ShaderRead},{atmosphereMultipleResource,FrameGraphUsage::ShaderRead},
+                            {aerialCacheResource,FrameGraphUsage::ColorAttachmentWrite},{aerialCacheDepthResource,FrameGraphUsage::DepthAttachmentWrite}
+                        },{scenePass});
+                        expectedOrder.push_back(aerialCachePass);
+                    }
+                    weatherUses.push_back({aerialCacheResource,FrameGraphUsage::ShaderRead});
+                }
+                if(weatherCacheActive_||planetaryGradientActive_){
+                    FrameGraphResourceDesc cacheDesc{};
+                    cacheDesc.texture.width=planetaryGradientActive_?horizon::kPlanetaryGradientWidthV1:horizon::kCloudCacheWidthV1;
+                    cacheDesc.texture.height=planetaryGradientActive_?horizon::kPlanetaryGradientHeightV1:horizon::kCloudCacheHeightV1;
+                    cacheDesc.texture.format=rhi::TextureFormat::RGBA8_Unorm;
+                    cacheDesc.texture.usage=static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+                    cacheDesc.imported=true;cacheDesc.transient=false;
+                    cacheDesc.hasInitialUsage=true;cacheDesc.initialUsage=FrameGraphUsage::ShaderRead;
+                    weatherCacheResource=graph.CreateResource("cloud-density-cache",cacheDesc);
+                    weatherUses.push_back({weatherCacheResource,FrameGraphUsage::ShaderRead});
+                }
+                if(weatherPlanetaryHalfResActive_){
+                    planetaryTransportPass=graph.AddPass("planetary-half-res-transport",{
+                        {colorResource,FrameGraphUsage::ShaderRead},
+                        {depthResource,FrameGraphUsage::ShaderRead},
+                        {planetaryTransportResource,FrameGraphUsage::ColorAttachmentWrite},
+                        {planetaryTransportDepthResource,FrameGraphUsage::DepthAttachmentWrite}
+                    },{scenePass});
+                    expectedOrder.push_back(planetaryTransportPass);
+                    weatherUses.push_back({planetaryTransportResource,FrameGraphUsage::ShaderRead});
+                }
+                weatherPass=graph.AddPass("h36b-weather-composite",std::move(weatherUses),
+                    {aerialCacheBuild_?aerialCachePass:weatherPlanetaryHalfResActive_?planetaryTransportPass:scenePass});
+                expectedOrder.push_back(weatherPass);
+                if(temporalActive){
+                    FrameGraphResourceDesc historyDesc{};
+                    historyDesc.texture.width=width;historyDesc.texture.height=height;
+                    historyDesc.texture.format=rhi::TextureFormat::RGBA32_Float;
+                    historyDesc.texture.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+                    historyDesc.transient=false;
+                    historyDesc.imported=historyDesc.hasInitialUsage=temporalReady_[temporalWrite];
+                    historyDesc.initialUsage=FrameGraphUsage::ShaderRead;
+                    temporalOutResource=graph.CreateResource("temporal-output",historyDesc);
+                    if(temporalUse){
+                        historyDesc.imported=historyDesc.hasInitialUsage=true;
+                        temporalInResource=graph.CreateResource("temporal-history",historyDesc);
+                    }
+                    historyDesc.texture.format=rhi::TextureFormat::Depth32_Float;
+                    historyDesc.texture.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+                    historyDesc.imported=historyDesc.hasInitialUsage=false;
+                    temporalDepthResource=graph.CreateResource("temporal-dummy-depth",historyDesc);
+                    std::vector<FrameGraphUse> uses{
+                        {weatherColorResource,FrameGraphUsage::ShaderRead},{depthResource,FrameGraphUsage::ShaderRead},
+                        {temporalOutResource,FrameGraphUsage::ColorAttachmentWrite},{temporalDepthResource,FrameGraphUsage::DepthAttachmentWrite}};
+                    if(temporalUse)uses.push_back({temporalInResource,FrameGraphUsage::ShaderRead});
+                    temporalPass=graph.AddPass("temporal-reprojection",std::move(uses),{weatherPass});
+                    expectedOrder.push_back(temporalPass);
+                    compositePass=graph.AddPass("hdr-tone-map",{
+                        {temporalOutResource,FrameGraphUsage::ShaderRead},
+                        {depthResource,FrameGraphUsage::DepthAttachmentWrite},
+                        {swapChainResource,FrameGraphUsage::ColorAttachmentWrite}
+                    },{temporalPass});
+                }else compositePass=graph.AddPass("hdr-tone-map",{
+                    {weatherColorResource,FrameGraphUsage::ShaderRead},
+                    {depthResource,FrameGraphUsage::DepthAttachmentWrite},
+                    {swapChainResource,FrameGraphUsage::ColorAttachmentWrite}
+                },{weatherPass});
+            } else if (hdrSceneGraphEnabled) {
                 compositePass = graph.AddPass("hdr-tone-map", {
                     {colorResource, FrameGraphUsage::ShaderRead},
                     {swapChainResource, FrameGraphUsage::ColorAttachmentWrite}}, {scenePass});
@@ -6089,8 +9839,13 @@ void main() {
             expectedOrder.push_back(compositePass);
 
             std::string graphError;
-            if (!graph.Compile(compiledGraph, graphError)) return Fail(graphError);
-            if (compiledGraph.executionOrder!=expectedOrder)
+            const auto resolveStart=std::chrono::steady_clock::now();
+            if(frameGraphCacheEnabled_){
+                if(!frameGraphCache_.Resolve(graph,graphPlan,graphError))return Fail(graphError);
+            }else if(!graph.Compile(compiledGraph,graphError))return Fail(graphError);
+            graphResolveNs=std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now()-resolveStart).count();
+            if (!graphPlan||graphPlan->executionOrder!=expectedOrder)
                 return Fail("FrameGraph produced an unexpected atmosphere/scene pass order");
         }
         cpuFrameGraphPrepNs = cpuProfileNsSince(cpuFrameGraphPrepStart);
@@ -6148,6 +9903,23 @@ void main() {
         if (gpuTimingActive &&
             !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::Frame))
             return Fail(device->LastError());
+        if(!RecordLocalLightFrame(commandList))return false;
+        const bool shadowTiming=gpuTimingActive&&sunShadowMode_&&EnvAnsi("BLACK_ENGINE_GPU_SHADOW_TIMING")=="1";
+        if(shadowTiming&&!device->BeginGpuTimestamp(commandList,rhi::GpuTimestampScope::SunShadow))
+            return Fail(device->LastError());
+        if(!RecordSunShadowFrame(commandList))return false;
+        if(shadowTiming&&!device->EndGpuTimestamp(commandList,rhi::GpuTimestampScope::SunShadow))
+            return Fail(device->LastError());
+        const bool pointTiming=gpuTimingActive&&pointShadowLightIndex_!=UINT32_MAX&&EnvAnsi("BLACK_ENGINE_GPU_SHADOW_TIMING")=="1";
+        const bool giTiming=gpuTimingActive&&(giLive_.Ready()||giAtlas_.Ready()||giPager_.Ready());
+        if(giTiming&&!device->BeginGpuTimestamp(commandList,rhi::GpuTimestampScope::GlobalIllumination))return Fail(device->LastError());
+        if(giPager_.Ready()&&!giPager_.Record(commandList,pointShadowUniform_,pointShadowDirty_))return Fail("GI pager record: "+device->LastError());
+        if(giAtlas_.Ready()&&!giAtlas_.Record(commandList,pointShadowUniform_,pointShadowDirty_))return Fail("GI atlas record: "+device->LastError());
+        if(giLive_.Ready()&&!giLive_.Record(commandList,pointShadowUniform_,pointShadowDirty_,true,giWorldLive_?giWorldLobeOffsetBytes_:0ull,giWorldLive_?giWorldGeometryOffsetBytes_:0ull,giWorldLive_?giWorldMaskOffsetBytes_:0ull))return Fail("GI live record: "+device->LastError());
+        if(giTiming&&!device->EndGpuTimestamp(commandList,rhi::GpuTimestampScope::GlobalIllumination))return Fail(device->LastError());
+        if(pointTiming&&!device->BeginGpuTimestamp(commandList,rhi::GpuTimestampScope::PointShadow))return Fail(device->LastError());
+        if(!RecordPointShadowFrame(commandList))return false;
+        if(pointTiming&&!device->EndGpuTimestamp(commandList,rhi::GpuTimestampScope::PointShadow))return Fail(device->LastError());
         if (worldMeshReady) {
             if (gpuTimingActive &&
                 !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::Compute))
@@ -6499,6 +10271,22 @@ void main() {
             std::vector<rhi::TextureHandle> graphResources(graph.ResourceCount());
             graphResources[colorResource.index] = frameColor;
             graphResources[depthResource.index] = depth;
+            if(temporalActive){
+                graphResources[temporalOutResource.index]=temporalHistory_[temporalWrite];
+                graphResources[temporalDepthResource.index]=temporalDepth_;
+                if(temporalUse)graphResources[temporalInResource.index]=temporalHistory_[temporalIndex_];
+            }
+            if (weatherHdrEnabled_) {
+                graphResources[weatherColorResource.index]=weatherHdrColor_;
+                if(aerialCacheBuild_||aerialCacheHit_)graphResources[aerialCacheResource.index]=aerialCacheColor_;
+                if(aerialCacheBuild_)graphResources[aerialCacheDepthResource.index]=aerialCacheDepth_;
+                if(!planetaryFrameHit_)graphResources[weatherDepthResource.index]=weatherHdrDepth_;
+                if(weatherPlanetaryHalfResActive_){
+                    graphResources[planetaryTransportResource.index]=planetaryTransport_;
+                    graphResources[planetaryTransportDepthResource.index]=planetaryTransportDepth_;
+                }
+                if(weatherCacheActive_||planetaryGradientActive_)graphResources[weatherCacheResource.index]=planetaryGradientActive_?planetaryGradientAtlas_:weatherCache_;
+            }
             if (atmosphereGpu_.frameEnabled) {
                 graphResources[atmosphereTransmittanceResource.index]=
                     atmosphereGpu_.transmittance;
@@ -6514,7 +10302,23 @@ void main() {
                     atmosphereGpu_.skyViewDepth;
             }
             graphExecution = std::make_unique<FrameGraphExecution>(
-                *device, commandList, compiledGraph, std::move(graphResources));
+                *device, commandList, *graphPlan, std::move(graphResources));
+            if(EnvAnsi("BLACK_ENGINE_GRAPH_TIMING")=="1"){
+                using Scope=rhi::GpuTimestampScope;
+                const auto timing=[&](FrameGraphPass p,Scope scope){
+                    return !p||graphExecution->EnablePassTiming(p,scope,gpuTimingActive);
+                };
+                if(!timing(scenePass,Scope::SceneRaster)||!timing(compositePass,Scope::Composite)||
+                   !timing(temporalPass,Scope::TemporalResolve)||
+                   !timing(atmosphereTransmittancePass,Scope::AtmosphereTransmittance)||
+                   !timing(atmosphereMultiplePass,Scope::AtmosphereMultiple)||
+                   !timing(atmosphereSkyPass,Scope::AtmosphereSky)||
+                   !timing(planetaryTransportPass,Scope::PlanetaryTransport)||
+                   !timing(aerialCachePass,Scope::AerialCache)||
+                   // Existing weather GPU scope encloses this and its cache passes.
+                   !(!weatherPass||graphExecution->EnablePassTiming(weatherPass,Scope::Weather,false)))
+                    return Fail("FrameGraph timing configuration failed");
+            }
         }
         if (atmosphereGpu_.frameEnabled) {
             if (!graphExecution)
@@ -6649,11 +10453,15 @@ void main() {
                 atmosphereGpu_.skyLightingRevision=
                     renderedLightingRevision;
                 atmosphereGpu_.skyCameraAltitudeMeters=
-                    atmosphereGpu_.activeCameraAltitudeMeters;
+                    atmosphereGpu_.activeSkyAltitudeMeters;
                 ++atmosphereGpu_.skyViewBuilds;
             }
         }
-        const float clearColor[4] = {0.025f, 0.035f, 0.055f, 1.0f};
+        // Opt-in HDR alpha carries opaque coverage: clear/sky=0, actual
+        // opaque geometry=1. The sky background RGB-only mask preserves 0.
+        // This avoids guessing sky from forward-Z (far geometry can be ~1).
+        const float clearColor[4] = {
+            0.025f,0.035f,0.055f,weatherHdrEnabled_ ? 0.0f : 1.0f};
         if ((device->BackendName() == "Direct3D 12" ||
              device->Api() == rhi::Api::Vulkan) &&
             !device->TransitionTexture(
@@ -6831,6 +10639,66 @@ void main() {
             if (gpuTimingActive &&
                 !device->EndGpuTimestamp(commandList, rhi::GpuTimestampScope::IndirectDraw))
                 return Fail(device->LastError());
+        } else if (canHardwareInstance&&gpuDrivenScene.sharedInstances) {
+            const auto slot=instanceRingCursor_;
+            if(instanceRingFenceValues_[slot]>device->CompletedValue()&&
+                !device->WaitForValue(instanceRingFenceValues_[slot]))return Fail(device->LastError());
+            auto* packed=frameArena_.AllocateArray<math::Mat4>(batchCount);
+            if(!packed)return Fail("Shared instance transform allocation failed");
+            std::size_t visible=0;
+            for(const auto& batch:geometryBatches){
+                const auto wvp=math::Multiply(batch.world,viewProjection);
+                bool outside=false;
+                // Clip-space positive-support test in local coordinates.
+                // Keep near-boundary and nonfinite cases; margin accounts for
+                // GPU float dot products. Do not divide by W.
+                for(unsigned plane=0;plane<6&&!outside;++plane){
+                    const unsigned col=plane/2;
+                    double upper=0,scale=0;
+                    bool finite=true;
+                    for(unsigned a=0;a<4;++a){
+                        const double x=wvp.at(a,col),w=wvp.at(a,3);
+                        const double coeff=plane==4?x:plane==5?w-x:plane%2?w-x:w+x;
+                        const double lo=a==3?1.:sharedInstanceMin_[a];
+                        const double hi=a==3?1.:sharedInstanceMax_[a];
+                        upper+=coeff*(coeff>=0?hi:lo);
+                        scale+=(std::abs(w)+std::abs(x))*(std::max)(std::abs(lo),std::abs(hi));
+                        finite=finite&&std::isfinite(coeff)&&std::isfinite(upper)&&std::isfinite(scale);
+                    }
+                    outside=finite&&upper<-(scale*1.e-5+1.e-7);
+                }
+                if(!outside)packed[visible++]=wvp;
+            }
+            sharedInstanceVisible_=static_cast<std::uint32_t>(visible);
+            cachedValidInstanceCount_=visible;
+            // Do not reuse compacted indices through the ordinary dirty
+            // entity-index path when eligibility changes.
+            instanceRingInitialized_.fill(false);
+            instanceFullUploadNeeded_=true;instanceBufferDirty_=true;
+            if(visible){
+                const auto bytes=visible*sizeof(math::Mat4);
+                auto& buffer=instanceRingBuffers_[slot];
+                if(!buffer||instanceRingCapacities_[slot]<bytes){
+                    if(buffer)device->Destroy(buffer);
+                    rhi::BufferDesc d{};d.sizeBytes=batchCount*sizeof(math::Mat4);
+                    d.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+                    d.residency=rhi::MemoryResidency::HostVisible;d.persistentMap=true;
+                    buffer=device->CreateBuffer(d);
+                    if(!buffer)return Fail(device->LastError());
+                    instanceRingCapacities_[slot]=d.sizeBytes;
+                }
+                if(!device->UpdateBuffer(buffer,0,packed,bytes))return Fail(device->LastError());
+                bufferUpdateBytes_+=bytes;
+                const auto& m=geometryBatches.front().activeMesh;
+                const math::Mat4 zero{};
+                device->SetPushConstants(commandList,zero.values.data(),64);
+                device->BindInstanceBuffer(commandList,buffer,sizeof(math::Mat4));
+                device->BindVertexBuffer(commandList,m.vertices,sizeof(MeshVertex));
+                device->BindIndexBuffer(commandList,m.indices);
+                device->DrawIndexedInstanced(commandList,m.indexCount,static_cast<std::uint32_t>(visible),0);
+                ++instancedDrawCalls_;instancesSubmitted_+=visible;
+                device->BindInstanceBuffer(commandList,{},0);
+            }
         } else if (canHardwareInstance) {
             // Dirty transforms are tracked per entity and per ring slot by
             // RefreshTransforms. Do not expand the global "some data changed"
@@ -7008,8 +10876,9 @@ void main() {
                     const bool leftFinite=std::isfinite(leftZ);
                     const bool rightFinite=std::isfinite(rightZ);
                     if (leftFinite!=rightFinite) return leftFinite;
-                    if (leftFinite && rightFinite &&
-                        std::abs(leftZ-rightZ)>1.0e-6f)
+                    // Exact finite comparison is a strict weak ordering.
+                    // An epsilon comparator can violate transitivity.
+                    if (leftFinite && rightFinite && leftZ!=rightZ)
                         // Right-handed view: farther objects have a more
                         // negative view-space Z. Draw them first.
                         return leftZ<rightZ;
@@ -7066,6 +10935,8 @@ void main() {
                     horizon::GpuTangentFrameV1 gpuFrame{};
                     if (horizon::PackTangentFrameV1(batch.world,gpuFrame)) {
                         ++blackHorizonLitDrawCalls_;
+                        if(pbrWorkSkipActive_)++pbrWorkSkipDraws_;
+                        if(localLightMode_&&localLightCount_)++localLightDraws_;
                         device->SetPipeline(
                             commandList,emissiveNormalMappedPipeline);
                         device->SetPushConstants(
@@ -7085,13 +10956,18 @@ void main() {
                             !device->BindGraphicsUniformBufferV1(
                                 commandList,5,batch.materialParameters) ||
                             !device->BindGraphicsUniformBufferV1(
-                                commandList,9,activeSceneLightingBuffer_) ||
+                                commandList,9,activeSurfaceSceneLightingBuffer_) ||
                             !device->BindGraphicsTexture2DV1(
                                 commandList,6,batch.materialNormal) ||
                             !device->BindGraphicsCubeV1(
                                 commandList,7,blackHorizonFallbackEnvironment) ||
                             !device->BindGraphicsTexture2DV1(
-                                commandList,8,batch.materialEmissive))
+                                commandList,8,batch.materialEmissive) ||
+                            (localLightMode_&&(!device->BindGraphicsStorageBufferV1(commandList,10,localLightsBuffer_)||
+                                !device->BindGraphicsStorageBufferV1(commandList,11,localLightGridBuffer_)))||
+                            (sunShadowMode_&&(!device->BindGraphicsTexture2DV1(commandList,12,sunShadowDepth_)||
+                                !device->BindGraphicsUniformBufferV1(commandList,13,sunShadowUniform_)))||
+                            (pointShadowLightIndex_!=UINT32_MAX&&(!device->BindGraphicsTexture2DV1(commandList,14,pointShadowDepth_)||!device->BindGraphicsStorageBufferV1(commandList,15,pointShadowUniform_))))
                             return Fail(
                                 "Black-Horizon emissive normal-map draw binding: " +
                                 device->LastError());
@@ -7104,6 +10980,7 @@ void main() {
                     horizon::GpuNormalMatrixV1 gpuNormal{};
                     if (horizon::PackNormalMatrixV1(batch.world,gpuNormal)) {
                         ++blackHorizonLitDrawCalls_;
+                        if(localLightMode_&&localLightCount_)++localLightDraws_;
                         device->SetPipeline(commandList,emissivePipeline);
                         device->SetPushConstants(
                             commandList,worldViewProjection.values.data(),64);
@@ -7120,11 +10997,16 @@ void main() {
                             !device->BindGraphicsUniformBufferV1(
                                 commandList,5,batch.materialParameters) ||
                             !device->BindGraphicsUniformBufferV1(
-                                commandList,9,activeSceneLightingBuffer_) ||
+                                commandList,9,activeSurfaceSceneLightingBuffer_) ||
                             !device->BindGraphicsCubeV1(
                                 commandList,7,blackHorizonFallbackEnvironment) ||
                             !device->BindGraphicsTexture2DV1(
-                                commandList,8,batch.materialEmissive))
+                                commandList,8,batch.materialEmissive) ||
+                            (localLightMode_&&(!device->BindGraphicsStorageBufferV1(commandList,10,localLightsBuffer_)||
+                                !device->BindGraphicsStorageBufferV1(commandList,11,localLightGridBuffer_)))||
+                            (sunShadowMode_&&(!device->BindGraphicsTexture2DV1(commandList,12,sunShadowDepth_)||
+                                !device->BindGraphicsUniformBufferV1(commandList,13,sunShadowUniform_)))||
+                            (pointShadowLightIndex_!=UINT32_MAX&&(!device->BindGraphicsTexture2DV1(commandList,14,pointShadowDepth_)||!device->BindGraphicsStorageBufferV1(commandList,15,pointShadowUniform_))))
                             return Fail(
                                 "Black-Horizon emissive textured draw binding: " +
                                 device->LastError());
@@ -7137,6 +11019,7 @@ void main() {
                     horizon::GpuTangentFrameV1 gpuFrame{};
                     if (horizon::PackTangentFrameV1(batch.world,gpuFrame)) {
                         ++blackHorizonLitDrawCalls_;
+                        if(localLightMode_&&localLightCount_)++localLightDraws_;
                         device->SetPipeline(commandList,normalMappedPipeline);
                         device->SetPushConstants(
                             commandList,worldViewProjection.values.data(),64);
@@ -7155,11 +11038,16 @@ void main() {
                             !device->BindGraphicsUniformBufferV1(
                                 commandList,5,batch.materialParameters) ||
                             !device->BindGraphicsUniformBufferV1(
-                                commandList,9,activeSceneLightingBuffer_) ||
+                                commandList,9,activeSurfaceSceneLightingBuffer_) ||
                             !device->BindGraphicsTexture2DV1(
                                 commandList,6,batch.materialNormal) ||
                             !device->BindGraphicsCubeV1(
-                                commandList,7,blackHorizonFallbackEnvironment))
+                                commandList,7,blackHorizonFallbackEnvironment) ||
+                            (localLightMode_&&(!device->BindGraphicsStorageBufferV1(commandList,10,localLightsBuffer_)||
+                                !device->BindGraphicsStorageBufferV1(commandList,11,localLightGridBuffer_)))||
+                            (sunShadowMode_&&(!device->BindGraphicsTexture2DV1(commandList,12,sunShadowDepth_)||
+                                !device->BindGraphicsUniformBufferV1(commandList,13,sunShadowUniform_)))||
+                            (pointShadowLightIndex_!=UINT32_MAX&&(!device->BindGraphicsTexture2DV1(commandList,14,pointShadowDepth_)||!device->BindGraphicsStorageBufferV1(commandList,15,pointShadowUniform_))))
                             return Fail(
                                 "Black-Horizon normal-mapped draw binding: " +
                                 device->LastError());
@@ -7172,6 +11060,7 @@ void main() {
                     horizon::GpuNormalMatrixV1 gpuNormal{};
                     if (horizon::PackNormalMatrixV1(batch.world, gpuNormal)) {
                         ++blackHorizonLitDrawCalls_;
+                        if(localLightMode_&&localLightCount_)++localLightDraws_;
                         device->SetPipeline(commandList, texturedPipeline);
                         device->SetPushConstants(
                             commandList, worldViewProjection.values.data(), 64);
@@ -7188,9 +11077,14 @@ void main() {
                             !device->BindGraphicsUniformBufferV1(
                                 commandList,5,batch.materialParameters) ||
                             !device->BindGraphicsUniformBufferV1(
-                                commandList,9,activeSceneLightingBuffer_) ||
+                                commandList,9,activeSurfaceSceneLightingBuffer_) ||
                             !device->BindGraphicsCubeV1(
-                                commandList,7,blackHorizonFallbackEnvironment))
+                                commandList,7,blackHorizonFallbackEnvironment) ||
+                            (localLightMode_&&(!device->BindGraphicsStorageBufferV1(commandList,10,localLightsBuffer_)||
+                                !device->BindGraphicsStorageBufferV1(commandList,11,localLightGridBuffer_)))||
+                            (sunShadowMode_&&(!device->BindGraphicsTexture2DV1(commandList,12,sunShadowDepth_)||
+                                !device->BindGraphicsUniformBufferV1(commandList,13,sunShadowUniform_)))||
+                            (pointShadowLightIndex_!=UINT32_MAX&&(!device->BindGraphicsTexture2DV1(commandList,14,pointShadowDepth_)||!device->BindGraphicsStorageBufferV1(commandList,15,pointShadowUniform_))))
                             return Fail("Black-Horizon textured draw binding: " +
                                         device->LastError());
                     } else {
@@ -7216,6 +11110,22 @@ void main() {
                         horizon::PackNormalMatrixV1(batch.world, gpuNormal) &&
                         horizon::PackMaterialV1(material, {0,0,1}, gpuMaterial);
                     if (valid) {
+                        // The classic material preview uses reserved
+                        // directional-light push-constant fields:
+                        // direction.w = scalar extinction/m, ambient.w =
+                        // metres/world-unit, parameters.yzw = RGB single-
+                        // scattered source radiance. Sky and textured
+                        // material layouts are deliberately unaffected.
+                        if (aerialPreviewMetersPerWorldUnit_>0.0f &&
+                            activeSceneAtmosphere_.enabled) {
+                            gpuLight.directionToLight[3]=
+                                activeAerialPreview_.extinctionPerMeter;
+                            gpuLight.ambientRadiance[3]=
+                                aerialPreviewMetersPerWorldUnit_;
+                            for (int c=0;c<3;++c)
+                                gpuLight.parameters[c+1]=
+                                    activeAerialPreview_.sourceRadiance[c];
+                        }
                         ++blackHorizonLitDrawCalls_;
                         device->SetPipeline(commandList, litPipeline);
                         device->SetPushConstants(
@@ -7260,10 +11170,118 @@ void main() {
         if (offscreenFrameGraphEnabled) {
             std::string graphError;
             if (!graphExecution->EndPass(scenePass, graphError)) return Fail(graphError);
+            if (weatherHdrEnabled_ && !planetaryFrameHit_) {
+                if(gpuTimingActive && !device->BeginGpuTimestamp(commandList,rhi::GpuTimestampScope::Weather))
+                    return Fail("Weather timestamp begin: "+device->LastError());
+                if(!RecordSolarGpu(commandList)||!RecordSolarMotion(commandList))return Fail("Solar cache dispatch: "+device->LastError());
+                if(weatherPlanetaryHalfResActive_){
+                    if(!graphExecution->BeginPass(planetaryTransportPass,graphError))return Fail(graphError);
+                    const float invalid[4]={0,0,0,-1};
+                    if(!device->BeginTextureRenderPass(commandList,planetaryTransport_,planetaryTransportDepth_,invalid))
+                        return Fail("Planetary transport pass: "+device->LastError());
+                    device->SetViewport(commandList,(width+1)/2,(height+1)/2);
+                    device->SetPipeline(commandList,weatherPipeline_);
+                    const auto identity=math::Identity();
+                    device->SetPushConstants(commandList,identity.values.data(),64);
+                    if(!device->BindGraphicsTexture2DV1(commandList,3,frameColor)||
+                       !device->BindGraphicsTexture2DV1(commandList,7,depth)||
+                       !device->BindGraphicsTexture2DV1(commandList,8,frameColor)||
+                       !device->BindGraphicsUniformBufferV1(commandList,5,activeWeatherUniform_))
+                        return Fail("Planetary transport bindings: "+device->LastError());
+                    device->BindVertexBuffer(commandList,hdrCompositeVertices,sizeof(MeshVertex));
+                    device->BindIndexBuffer(commandList,hdrCompositeIndices);
+                    device->DrawIndexed(commandList,3);
+                    device->EndRenderPass(commandList);
+                    if(!graphExecution->EndPass(planetaryTransportPass,graphError))return Fail(graphError);
+                }
+                if(aerialCacheBuild_){
+                    if(!graphExecution->BeginPass(aerialCachePass,graphError))return Fail(graphError);
+                    const float invalid[4]={0,0,0,-1};
+                    if(!device->BeginTextureRenderPass(commandList,aerialCacheColor_,aerialCacheDepth_,invalid))return Fail(device->LastError());
+                    device->SetViewport(commandList,width*2,height);
+                    device->SetPipeline(commandList,aerialCacheBuildPipeline_);
+                    const auto identity=math::Identity();device->SetPushConstants(commandList,identity.values.data(),64);
+                    if(!device->BindGraphicsTexture2DV1(commandList,3,frameColor)||
+                       !device->BindGraphicsTexture2DV1(commandList,7,depth)||
+                       !device->BindGraphicsUniformBufferV1(commandList,5,activeWeatherUniform_)||
+                       !device->BindGraphicsUniformBufferV1(commandList,9,activeSceneLightingBuffer_)||
+                       !device->BindGraphicsUniformBufferV1(commandList,10,atmosphereGpu_.activeAtmosphereUniform)||
+                       !device->BindGraphicsTexture2DV1(commandList,11,atmosphereGpu_.transmittance)||
+                       !device->BindGraphicsTexture2DV1(commandList,12,atmosphereGpu_.multipleScattering))
+                        return Fail("Aerial cache build bindings: "+device->LastError());
+                    device->BindVertexBuffer(commandList,hdrCompositeVertices,sizeof(MeshVertex));
+                    device->BindIndexBuffer(commandList,hdrCompositeIndices);device->DrawIndexed(commandList,3);
+                    device->EndRenderPass(commandList);
+                    if(!graphExecution->EndPass(aerialCachePass,graphError))return Fail(graphError);
+                }
+                if (!graphExecution->BeginPass(weatherPass,graphError))
+                    return Fail(graphError);
+                const float black[4]={0.0f,0.0f,0.0f,1.0f};
+                if(!device->BeginTextureRenderPass(
+                       commandList,weatherHdrColor_,weatherHdrDepth_,black))
+                    return Fail("H3.6B weather render pass: "+device->LastError());
+                device->SetViewport(commandList,width,height);
+                device->SetPipeline(commandList,(aerialCacheBuild_||aerialCacheHit_)?aerialCachePipeline_:aerialPlanetaryActive_?(solarGpuActive_?(jointReplayProbeSelected_?aerialPlanetaryReplayProbeSolarPipeline_:jointOpaqueSolarSelected_?aerialPlanetaryOpaqueSolarPipeline_:jointEmptySolarSelected_?aerialPlanetaryEmptySolarPipeline_:(jointGradientSolarSelected_?aerialPlanetaryGradientSolarPipeline_:(jointCoherentSolarSelected_?aerialPlanetaryCoherentSolarPipeline_:(jointSparseSolarSelected_?aerialPlanetarySparseSolarPipeline_:aerialPlanetarySolarPipeline_)))):aerialPlanetaryPipeline_):aerialFogActive_?aerialFogPipeline_:aerialPerspectiveActive_?aerialPerspectivePipeline_:solarMotionActive_?solarMotionGraphics_:solarGpuActive_?(solarBatchedEnabled_?solarBatchedGraphics_:solarEmptyKey_?solarEmptyGraphics_:(solarTerminateEnabled_?solarTerminateGraphics_:(solarCoherentEnabled_?solarCoherentGraphics_:(solarSharedEnabled_?solarSharedGraphics_:solarGpuGraphics_)))):(planetarySpecializationActive_?(planetaryExperimentalActive_?planetaryExperimentalPipeline_:planetaryReferencePipeline_):weatherPipeline_));
+                const auto identity=math::Identity();
+                device->SetPushConstants(commandList,identity.values.data(),64);
+                if(!device->BindGraphicsTexture2DV1(commandList,3,frameColor) ||
+                   !device->BindGraphicsTexture2DV1(commandList,7,depth) ||
+                   ((!aerialPerspectiveActive_||jointGradientSolarSelected_||jointEmptySolarSelected_)&&!device->BindGraphicsTexture2DV1(commandList,8,(jointGradientSolarSelected_||jointEmptySolarSelected_)?planetaryGradientAtlas_:(weatherPlanetaryHalfResActive_?planetaryTransport_:(planetaryGradientActive_?planetaryGradientAtlas_:(weatherCacheActive_?weatherCache_:frameColor))))) ||
+                   !device->BindGraphicsUniformBufferV1(
+                       commandList,5,activeWeatherUniform_))
+                    return Fail("H3.6B weather bindings: "+device->LastError());
+                if((aerialCacheBuild_||aerialCacheHit_)&&!device->BindGraphicsTexture2DV1(commandList,8,aerialCacheColor_))
+                    return Fail("Aerial transport cache bindings: "+device->LastError());
+                if(aerialPerspectiveActive_&&(!device->BindGraphicsUniformBufferV1(commandList,9,activeSceneLightingBuffer_)||
+                    !device->BindGraphicsUniformBufferV1(commandList,10,atmosphereGpu_.activeAtmosphereUniform)||
+                    !device->BindGraphicsTexture2DV1(commandList,11,atmosphereGpu_.transmittance)||
+                    !device->BindGraphicsTexture2DV1(commandList,12,atmosphereGpu_.multipleScattering)))
+                    return Fail("Aerial perspective bindings: "+device->LastError());
+                if(solarGpuActive_&&(!device->BindGraphicsStorageBufferV1(commandList,aerialPlanetaryActive_?14:10,solarRingActive_?solarRing_[solarRingSlot_].optical:solarGpuOptical_)||
+                    !device->BindGraphicsStorageBufferV1(commandList,aerialPlanetaryActive_?15:11,solarRingActive_?solarRing_[solarRingSlot_].table:solarGpuTable_)))return Fail("Solar cache fragment bindings: "+device->LastError());
+                if(solarMotionActive_&&!device->BindGraphicsStorageBufferV1(commandList,12,solarMotionBuffer_))
+                    return Fail("Motion history fragment binding: "+device->LastError());
+                device->BindVertexBuffer(
+                    commandList,hdrCompositeVertices,sizeof(MeshVertex));
+                device->BindIndexBuffer(commandList,hdrCompositeIndices);
+                device->DrawIndexed(commandList,3);
+                device->EndRenderPass(commandList);
+                if(!graphExecution->EndPass(weatherPass,graphError))
+                    return Fail(graphError);
+                if(gpuTimingActive && !device->EndGpuTimestamp(commandList,rhi::GpuTimestampScope::Weather))
+                    return Fail("Weather timestamp end: "+device->LastError());
+            }
+            if(temporalActive){
+                if(!graphExecution->BeginPass(temporalPass,graphError))return Fail(graphError);
+                const float invalid[4]={0,0,0,1};
+                if(!device->BeginTextureRenderPass(commandList,temporalHistory_[temporalWrite],temporalDepth_,invalid))
+                    return Fail("Temporal resolve pass: "+device->LastError());
+                device->SetViewport(commandList,width,height);device->SetPipeline(commandList,temporalPipeline_);
+                const auto identity=math::Identity();device->SetPushConstants(commandList,identity.values.data(),64);
+                const auto prior=temporalUse?temporalHistory_[temporalIndex_]:weatherHdrColor_;
+                if(!device->BindGraphicsTexture2DV1(commandList,0,weatherHdrColor_)||
+                   !device->BindGraphicsTexture2DV1(commandList,1,depth)||
+                   !device->BindGraphicsTexture2DV1(commandList,2,prior)||
+                   !device->BindGraphicsTexture2DV1(commandList,3,prior)||
+                   !device->BindGraphicsUniformBufferV1(commandList,4,temporalUniform))
+                    return Fail("Temporal resolve bindings: "+device->LastError());
+                device->BindVertexBuffer(commandList,hdrCompositeVertices,sizeof(MeshVertex));
+                device->BindIndexBuffer(commandList,hdrCompositeIndices);device->DrawIndexed(commandList,3);
+                device->EndRenderPass(commandList);
+                if(!graphExecution->EndPass(temporalPass,graphError))return Fail(graphError);
+            }
             if (!graphExecution->BeginPass(compositePass, graphError)) return Fail(graphError);
-            if (hdrSceneGraphEnabled) {
+            if (offscreenReplay_&&!replayToneTargetEnabled_) {
+                // HDR output precedes tone mapping. Retain logical graph
+                // accounting, but issue no WSI composite/acquire commands.
+            } else if (hdrSceneGraphEnabled) {
                 const float black[4] = {0.0f,0.0f,0.0f,1.0f};
-                if (!device->BeginRenderPass(commandList,swapChain,depth,black))
+                if(replayToneTargetEnabled_){
+                    if(!device->TransitionTexture(commandList,replayToneTarget_,rhi::TextureState::ColorAttachment)||
+                       !device->TransitionTexture(commandList,depth,rhi::TextureState::DepthAttachment)||
+                       !device->BeginTextureRenderPass(commandList,replayToneTarget_,depth,black))
+                        return Fail("Replay offscreen tone-map pass: "+device->LastError());
+                }else if (!device->BeginRenderPass(commandList,swapChain,depth,black))
                     return Fail("HDR composite swap-chain pass: " + device->LastError());
                 device->SetViewport(commandList,width,height);
                 device->SetPipeline(commandList,hdrCompositePipeline);
@@ -7272,16 +11290,33 @@ void main() {
                 device->BindVertexBuffer(
                     commandList,hdrCompositeVertices,sizeof(MeshVertex));
                 device->BindIndexBuffer(commandList,hdrCompositeIndices);
-                if (!device->BindSampledColorTextureV1(commandList,frameColor))
+                if (!device->BindSampledColorTextureV1(
+                        commandList,temporalActive?temporalHistory_[temporalWrite]:(weatherHdrEnabled_?weatherHdrColor_:frameColor)))
                     return Fail("HDR scene texture binding: " + device->LastError());
                 device->DrawIndexed(commandList,3);
                 device->EndRenderPass(commandList);
+                if(replayToneTargetEnabled_&&!offscreenReplay_){
+                    if(!device->TransitionTexture(commandList,replayToneTarget_,rhi::TextureState::CopySource)||
+                       !device->CopyTextureToSwapChain(commandList,replayToneTarget_,swapChain))
+                        return Fail("Replay tone target present copy: "+device->LastError());
+                }
             } else {
                 if (!device->CopyTextureToSwapChain(commandList, frameColor, swapChain))
                     return Fail(device->LastError());
             }
             if (!graphExecution->EndPass(compositePass, graphError)) return Fail(graphError);
             if (!graphExecution->Complete(graphError)) return Fail(graphError);
+            for(const auto& t:graphExecution->Timings())
+                std::printf("GRAPH_CPU_TIMING scope=%u ns=%llu\n",unsigned(t.scope),
+                    static_cast<unsigned long long>(t.cpuNanoseconds));
+            // Verification-only copy after the graph has finished consuming
+            // scene color. Restore its declared final shader-readable state.
+            const auto captureColor=verificationWeatherHdr_&&weatherHdrEnabled_?weatherHdrColor_:frameColor;
+            if(captureLinear&&(!device->TransitionTexture(commandList,captureColor,rhi::TextureState::CopySource)||
+                !device->TransitionBuffer(commandList,verificationHdrBuffer_,rhi::BufferState::CopyDestination)||
+                !device->CopyTextureToBuffer(commandList,captureColor,verificationHdrBuffer_,0,hdrRowPitch)||
+                !device->TransitionBuffer(commandList,verificationHdrBuffer_,rhi::BufferState::HostRead)||
+                !device->TransitionTexture(commandList,captureColor,rhi::TextureState::ShaderRead)))return Fail(device->LastError());
         }
         if (worldMeshReady) {
             if (validateGpuCulling) {
@@ -7422,12 +11457,146 @@ void main() {
                     return Fail(device->LastError());
             }
         }
+        // Queue-ordered updates require both allocations to finish in COMMON/
+        // Undefined. Static frames transition back for reads without rebuilding.
+        if(localLightOrdered_&&(!device->TransitionBuffer(commandList,localLightsBuffer_,rhi::BufferState::Undefined)||
+            !device->TransitionBuffer(commandList,localLightGridBuffer_,rhi::BufferState::Undefined)))return Fail(device->LastError());
+        if(captureLuts){
+            const rhi::TextureHandle textures[]={atmosphereGpu_.transmittance,atmosphereGpu_.multipleScattering,atmosphereGpu_.skyView};
+            constexpr unsigned widths[]={horizon::kAtmosphereTransmittanceLutWidthV1,horizon::kAtmosphereMultipleScatteringLutWidthV1,horizon::kAtmosphereSkyViewLutWidthV1};
+            constexpr unsigned heights[]={horizon::kAtmosphereTransmittanceLutHeightV1,horizon::kAtmosphereMultipleScatteringLutHeightV1,horizon::kAtmosphereSkyViewLutHeightV1};
+            for(unsigned i=0;i<3;++i){
+                const unsigned pitch=(widths[i]*8u+255u)&~255u;
+                if(!atmosphereLutReadback_[i]){
+                    rhi::BufferDesc b{};b.sizeBytes=std::uint64_t(pitch)*heights[i];
+                    b.usage=static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);b.residency=rhi::MemoryResidency::Readback;
+                    atmosphereLutReadback_[i]=device->CreateBuffer(b);
+                }
+                if(!atmosphereLutReadback_[i]||!device->TransitionTexture(commandList,textures[i],rhi::TextureState::CopySource)||
+                    !device->TransitionBuffer(commandList,atmosphereLutReadback_[i],rhi::BufferState::CopyDestination)||
+                    !device->CopyTextureToBuffer(commandList,textures[i],atmosphereLutReadback_[i],0,pitch)||
+                    !device->TransitionBuffer(commandList,atmosphereLutReadback_[i],rhi::BufferState::HostRead)||
+                    !device->TransitionTexture(commandList,textures[i],rhi::TextureState::ShaderRead))return Fail("Atmosphere LUT verification copy: "+device->LastError());
+            }
+        }
+        if(solarOpticalVerify_&&solarGpuActive_&&verificationReadbackEnabled){
+            if(solarOpticalReadbackCapacity_<solarGpuOpticalBytes_){
+                if(solarOpticalReadback_)device->Destroy(solarOpticalReadback_);
+                rhi::BufferDesc d{};d.sizeBytes=solarGpuOpticalBytes_;
+                d.usage=static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+                d.residency=rhi::MemoryResidency::Readback;solarOpticalReadback_=device->CreateBuffer(d);
+                solarOpticalReadbackCapacity_=solarOpticalReadback_?d.sizeBytes:0;
+            }
+            const auto optical=solarRingActive_?solarRing_[solarRingSlot_].optical:solarGpuOptical_;
+            if(!solarOpticalReadback_||!device->TransitionBuffer(commandList,optical,rhi::BufferState::CopySource)||
+                !device->TransitionBuffer(commandList,solarOpticalReadback_,rhi::BufferState::CopyDestination)||
+                !device->CopyBuffer(commandList,optical,0,solarOpticalReadback_,0,solarGpuOpticalBytes_)||
+                !device->TransitionBuffer(commandList,solarOpticalReadback_,rhi::BufferState::HostRead)||
+                !device->TransitionBuffer(commandList,optical,rhi::BufferState::FragmentStorageRead))
+                return Fail("Solar optical diagnostic copy: "+device->LastError());
+        }
+        if(solarMotionActive_&&solarMotionDebug_&&verificationReadbackEnabled){
+            if(!solarMotionReadback_){
+                rhi::BufferDesc d{};d.sizeBytes=solarMotionBytes_;d.usage=static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+                d.residency=rhi::MemoryResidency::Readback;solarMotionReadback_=device->CreateBuffer(d);
+            }
+            if(!solarMotionReadback_||!device->TransitionBuffer(commandList,solarMotionBuffer_,rhi::BufferState::CopySource)||
+                !device->TransitionBuffer(commandList,solarMotionReadback_,rhi::BufferState::CopyDestination)||
+                !device->CopyBuffer(commandList,solarMotionBuffer_,0,solarMotionReadback_,0,solarMotionBytes_)||
+                !device->TransitionBuffer(commandList,solarMotionReadback_,rhi::BufferState::HostRead)||
+                !device->TransitionBuffer(commandList,solarMotionBuffer_,rhi::BufferState::FragmentStorageRead))return Fail("Motion history diagnostic copy: "+device->LastError());
+        }
         if (gpuTimingActive &&
             !device->EndGpuTimestamp(commandList, rhi::GpuTimestampScope::Frame))
             return Fail(device->LastError());
         device->EndCommandList(commandList);
+        const auto cpuMainSubmitStart=cpuProfileNow();
         const std::uint64_t fence = device->Submit(commandList);
+        const auto cpuMainSubmitNs=cpuProfileNsSince(cpuMainSubmitStart);
+        if(fence){
+            if(temporalActive){
+                temporalIndex_=temporalWrite;temporalReady_[temporalWrite]=true;temporalHasPrevious_=true;
+                temporalSceneKey_=temporalKey;temporalPreviousVp_=viewProjection;
+                temporalPreviousProjection_=projection;temporalPreviousView_=view;
+                temporalPreviousWeatherTime_=weatherTimeSeconds_;
+            }
+            localLightPending_=false;
+            if(sunClipmapCache_&&!sunClipmapPlanHit_){
+                sunClipmapCommittedKey_=sunShadowPendingKey_;
+                sunClipmapCommittedBounds_=sunClipmapPendingBounds_;
+                sunClipmapCommittedTable_=sunClipmapPendingTable_;
+                sunClipmapCommittedPlan_=std::move(sunClipmapPlan_);
+                sunClipmapCommittedSlots_=sunClipmapSlots_;
+                sunClipmapCommittedPhysicalPages_=sunClipmapPhysicalPages_;
+                sunClipmapCommittedUndemanded_=sunClipmapUndemanded_;
+                sunClipmapCommittedDormant_=sunClipmapDormant_;
+                sunClipmapCommittedDemanded_=sunClipmapDemanded_;
+                if(sunClipmapPersistent_){
+                    sunClipmapTileHistory_=sunClipmapPendingHistory_;
+                    ++sunClipmapHistoryClock_;
+                    sunClipmapCommittedHistoryRetained_=sunClipmapHistoryRetained_;
+                    sunClipmapCommittedClearTile_=sunClipmapSharedEmptySlot_!=UINT32_MAX;
+                }
+                if(!sunClipmapPanHit_)sunClipmapCommittedCasters_.swap(sunClipmapPendingCasters_);
+                sunClipmapCommittedScene_=sunClipmapPendingScene_;
+                sunClipmapCommittedActive_=sunShadowActive_;
+                sunClipmapValid_=true;
+            }
+            if(sunClipmapCache_&&sunClipmapPlanHit_)sunClipmapValid_=true;
+            if(sunShadowCacheEnabled_&&sunShadowRecorded_){
+                sunShadowCommittedKey_=sunShadowPendingKey_;
+                sunShadowCacheValid_=true;
+            }
+        }
         if (!fence) return Fail(device->LastError());
+        if(giPager_.Ready()&&!giPager_.Submitted(fence))return Fail("GI pager submission fence");
+        if(giAtlas_.Ready()&&!giAtlas_.Submitted(fence))return Fail("GI atlas submission fence");
+        if(giLive_.Ready()&&!giLive_.Submitted(fence))return Fail("GI live submission fence");
+        if(aerialCacheEligible_){
+            aerialCacheCandidate_=true;aerialCacheCameraKey_=AerialCacheCameraKey();
+            aerialCacheAtmosphere_=scene.AtmosphereV1();
+            aerialCacheSunDirection_=scene.LightingV1().sun.directional.directionToLight;
+            aerialCacheSunEnabled_=scene.LightingV1().sun.enabled;
+            aerialDepthStable_=aerialDepthPending_==aerialDepthLast_?
+                (std::min)(aerialDepthStable_+1,1000u):1u;
+            aerialDepthLast_=aerialDepthPending_;
+            if(aerialCacheBuild_){
+                aerialCacheValid_=true;++aerialCacheBuilds_;
+                aerialDepthBuilt_=aerialDepthPending_;aerialDepthAge_=0;
+                if(aerialRefreshBuild_)++aerialRefreshes_;
+            }else aerialDepthAge_=(std::min)(aerialDepthAge_+1,1000u);
+            if(aerialCacheHit_)++aerialCacheHits_;
+            if(aerialCacheBuild_||aerialCacheHit_)aerialCacheFence_=fence;
+        }
+        if(solarMotionActive_){solarMotionFence_=fence;solarMotionValid_=true;++solarMotionAge_;
+            if(solarMotionBuild_)++solarMotionBuilds_;else ++solarMotionReuses_;}
+        if(planetaryGradientActive_)planetaryGradientFence_=fence;
+        if(solarGpuActive_){if(solarRingActive_)solarRing_[solarRingSlot_].fence=fence;solarGpuFence_=fence;solarGpuValid_=true;solarEmptyTableTransition_=false;if(!solarGpuHit_)++solarGpuBuilds_;}
+        if(pointShadowLightIndex_!=UINT32_MAX){pointShadowFence_=fence;if(pointShadowDirty_){pointShadowAtlas_=std::move(pointShadowPendingAtlas_);pointShadowKey_=pointShadowPendingKey_;pointShadowValid_=true;
+            if(pointShadowSelectiveFaces_){pointShadowCommittedPlans_=std::move(pointShadowPlans_);pointCasterSnapshots_=std::move(pointCasterPending_);pointFaceRevisions_=pointFacePendingRevisions_;}}}
+        if(sunShadowMode_&&sunShadowDepth_)sunShadowAtlasFence_=fence;
+        if(sunShadowUniformRingEnabled_&&sunShadowUniform_)
+            sunShadowUniformFences_[sunShadowUniformSlot_]=fence;
+        if(worldMeshReady)gpuDrivenScene.lastUseFence=fence;
+        if(solarHistoryEnabled_){
+            if(planetaryFrameHit_&&solarHistoryEligible)++solarHistoryHits_;
+            else ++solarHistoryMisses_;
+        }
+        if(jointHistoryEligible&&planetaryFrameEligible_){
+            if(planetaryFrameHit_)++jointSkyHistoryHits_;else ++jointSkyHistoryMisses_;
+        }
+        if(planetaryFrameEligible_&&!planetaryFrameHit_){
+            planetaryFrameSolar_=solarHistoryEligible;planetaryFrameJoint_=jointHistoryEligible;
+            planetaryFrameSceneIdentity_=scene.IdentityV1();
+            planetaryFramePacked_=planetaryPendingPacked_;
+            planetaryFrameView_=view;planetaryFrameProjection_=projection;
+            planetaryFrameLighting_=scene.LightingV1();planetaryFrameAtmosphere_=scene.AtmosphereV1();
+            planetaryFrameValid_=true;
+        }
+        if (weatherHdrEnabled_) {
+            weatherUniformFences_[weatherUniformCursor_]=fence;
+            weatherUniformCursor_=(weatherUniformCursor_+1u)%kWeatherUniformSlots;
+        }
         if (activeSceneLightingBuffer_) {
             sceneLightingRingFenceValues_[sceneLightingRingCursor_]=fence;
             sceneLightingRingCursor_=
@@ -7472,10 +11641,17 @@ void main() {
             rhi::IDevice* device = nullptr;
             rhi::SwapChainHandle swapChain{};
             bool active = true;
+            bool offscreen = false;
+            std::uint64_t serial = 0;
             ~SubmittedFramePresentGuard() {
-                if (active && device) (void)device->Present(swapChain);
+                if (active && device) {
+                    if (offscreen) {
+                        if (device->WaitForValue(serial))
+                            (void)device->FinishOffscreenReplayFrameV1(serial);
+                    } else (void)device->Present(swapChain);
+                }
             }
-        } submittedFramePresentGuard{device.get(), swapChain, true};
+        } submittedFramePresentGuard{device.get(), swapChain, true, offscreenReplay_, fence};
 
         if (offscreenFrameGraphEnabled) {
             transientTextures.MarkSubmitted(frameColor, fence);
@@ -7648,19 +11824,106 @@ void main() {
             for (const BatchLodAtlas* atlas : activeAtlases)
                 blackMeshLodSelectedTriangles_ += atlas->lastSelectedTriangles;
         }
+        atmosphereLutHashes_.fill(0);
+        atmosphereSkyVerificationBytes_.clear();
+        if(captureLuts){
+            if(!device->WaitForValue(fence))return Fail(device->LastError());
+            constexpr unsigned widths[]={horizon::kAtmosphereTransmittanceLutWidthV1,horizon::kAtmosphereMultipleScatteringLutWidthV1,horizon::kAtmosphereSkyViewLutWidthV1};
+            constexpr unsigned heights[]={horizon::kAtmosphereTransmittanceLutHeightV1,horizon::kAtmosphereMultipleScatteringLutHeightV1,horizon::kAtmosphereSkyViewLutHeightV1};
+            for(unsigned i=0;i<3;++i){
+                const unsigned pitch=(widths[i]*8u+255u)&~255u;
+                std::vector<std::uint8_t> bytes(std::size_t(pitch)*heights[i]);
+                if(!device->ReadBuffer(atmosphereLutReadback_[i],0,bytes.data(),bytes.size()))return Fail(device->LastError());
+                std::uint64_t hash=14695981039346656037ull;
+                for(unsigned y=0;y<heights[i];++y)for(unsigned x=0;x<widths[i]*8u;++x){hash^=bytes[std::size_t(y)*pitch+x];hash*=1099511628211ull;}
+                atmosphereLutHashes_[i]=hash;
+                if(i==2){
+                    atmosphereSkyVerificationBytes_.resize(std::size_t(widths[i])*heights[i]*8u);
+                    for(unsigned y=0;y<heights[i];++y)std::memcpy(atmosphereSkyVerificationBytes_.data()+std::size_t(y)*widths[i]*8u,bytes.data()+std::size_t(y)*pitch,widths[i]*8u);
+                }
+            }
+        }
+        solarOpticalWords_.clear();
+        if(solarOpticalVerify_&&solarGpuActive_&&verificationReadbackEnabled){
+            if(!device->WaitForValue(fence))return Fail(device->LastError());
+            solarOpticalWords_.resize(solarGpuOpticalBytes_/4);
+            if(!device->ReadBuffer(solarOpticalReadback_,0,solarOpticalWords_.data(),solarGpuOpticalBytes_))return Fail(device->LastError());
+        }
+        if(solarMotionActive_&&solarMotionDebug_&&verificationReadbackEnabled){
+            if(!device->WaitForValue(fence))return Fail(device->LastError());
+            std::vector<std::uint32_t> words(solarMotionBytes_/4);
+            if(!device->ReadBuffer(solarMotionReadback_,0,words.data(),solarMotionBytes_))return Fail(device->LastError());
+            if(std::memcmp(words.data(),solarMotionPacked_.data(),sizeof(solarMotionPacked_)))return Fail("Motion history header mismatch");
+            solarMotionCertificates_=0;
+            for(unsigned i=0;i<9216;++i){
+                const float r=std::bit_cast<float>(words[448+i*7+6]);
+                if(!std::isfinite(r)||r<0)return Fail("Motion history invalid certificate radius");
+                solarMotionCertificates_+=r>0;
+            }
+            std::cout<<"BC019F LIVE certificates="<<solarMotionCertificates_<<" R="<<solarMotionPacked_[420]<<" alt="<<solarMotionPacked_[428]<<" center="<<std::bit_cast<float>(words[448+(36*128+64)*7+6])<<"\n";
+        }
         if (verificationReadbackEnabled) {
             verificationPixels.clear();
             if (device->SupportsCompletionWait() &&
                 !device->WaitForValue(fence))
                 return Fail(device->LastError());
-            if (!device->ReadSwapChainPixels(
+            if(mapLinear&&!device->ProbeReadbackMappingV1(verificationHdrBuffer_))
+                return Fail("Replay map-only probe: "+device->LastError());
+            if(readLinear){
+                std::vector<std::uint8_t> padded(static_cast<std::size_t>(hdrReadBytes));
+                if(!device->ReadBuffer(verificationHdrBuffer_,0,padded.data(),hdrReadBytes))return Fail(device->LastError());
+                if(replayReadbackMode_!=ReplayReadbackModeV1::HdrScratchOnly){
+                    verificationHdrPixels_.resize(std::size_t(width)*height*8);
+                    for(unsigned y=0;y<height;++y)
+                        std::memcpy(verificationHdrPixels_.data()+std::size_t(y)*width*8,padded.data()+std::size_t(y)*hdrRowPitch,std::size_t(width)*8);
+                }
+            }
+            if (readSwapchain && !device->ReadSwapChainPixels(
                     swapChain, 0u, 0u, width, height,
                     verificationPixels))
                 return Fail(device->LastError());
         }
-        const bool presented = device->Present(swapChain);
-        submittedFramePresentGuard.active = false;
+#if !defined(BLACK_PLATFORM_WASM)
+        if(replayReadbackDelayMs_&&verificationReadbackEnabled&&
+           replayReadbackMode_==ReplayReadbackModeV1::HdrCopyOnly)
+            ::Sleep(replayReadbackDelayMs_);
+#endif
+        if(replayWarmupWait_&&(!device->SupportsCompletionWait()||!device->WaitForValue(fence)))
+            return Fail("Replay warmup completion wait: "+device->LastError());
+#if !defined(BLACK_PLATFORM_WASM)
+        if(replayPrePresentDelayMs_)::Sleep(replayPrePresentDelayMs_);
+#endif
+        const auto cpuFrameFinishStart=cpuProfileNow();
+        bool presented=false;
+        if(replaySplitPresent_){
+            // The verification fence above has completed the entire HDR/tone
+            // graph. Reuse the SAME command slot before rotating once at
+            // Present; alternating twice would bias the two-slot ring.
+            if(!device->WaitForValue(fence))return Fail(device->LastError());
+            const auto presentCommands=device->BeginCommandList();
+            if(!presentCommands)return Fail("Replay split begin: "+device->LastError());
+            submittedFramePresentGuard.active=false;
+            if(!device->TransitionTexture(presentCommands,replayToneTarget_,rhi::TextureState::CopySource)||
+               !device->CopyTextureToSwapChain(presentCommands,replayToneTarget_,swapChain))
+                return Fail("Replay split copy: "+device->LastError());
+            device->EndCommandList(presentCommands);
+            const auto presentFence=device->Submit(presentCommands);
+            if(!presentFence)return Fail("Replay split submit: "+device->LastError());
+            presented=device->Present(swapChain);
+            // A single diagnostic RGBA8 target is reused next frame. Complete
+            // its transfer before the next write; not a production strategy.
+            if(presented&&!device->WaitForValue(presentFence))
+                return Fail("Replay split completion: "+device->LastError());
+        }else{
+            presented=offscreenReplay_?
+                device->FinishOffscreenReplayFrameV1(fence):device->Present(swapChain);
+            submittedFramePresentGuard.active=false;
+        }
+        const auto cpuFrameFinishNs=cpuProfileNsSince(cpuFrameFinishStart);
         if (!presented) return Fail(device->LastError());
+#if !defined(BLACK_PLATFORM_WASM)
+        if(replayPostPresentDelayMs_)::Sleep(replayPostPresentDelayMs_);
+#endif
         cpuPostSubmitNs = cpuProfileNsSince(cpuPostSubmitStart);
         const auto cpuHzbBuildStart = cpuProfileNow();
 
@@ -7713,6 +11976,62 @@ void main() {
         frameDiagnostics_.directDrawCalls = directDrawCalls_;
         frameDiagnostics_.blackHorizonClassicEnabled = blackHorizonClassicEnabled;
         frameDiagnostics_.blackHorizonLitDrawCalls = blackHorizonLitDrawCalls_;
+        frameDiagnostics_.pbrWorkSkipDraws=pbrWorkSkipDraws_;
+        frameDiagnostics_.localLightDraws=localLightDraws_;
+        frameDiagnostics_.localLightGridBuilds=localLightBuilds_;
+        frameDiagnostics_.localLightCount=localLightCount_;
+        frameDiagnostics_.sunShadowDraws=sunShadowDraws_;
+        frameDiagnostics_.sunShadowSubmittedTriangles=sunShadowSubmittedTriangles_;
+        frameDiagnostics_.sunShadowMode=sunShadowMode_;
+        frameDiagnostics_.sunClipmapEnabled=sunClipmap_;
+        frameDiagnostics_.sunClipmapPagesDrawn=sunClipmapPagesDrawn_;
+        const auto& diagnosticPlan=sunClipmapCache_?sunClipmapCommittedPlan_:sunClipmapPlan_;
+        frameDiagnostics_.sunClipmapFinestTexelWorld=sunClipmap_&&!diagnosticPlan.pages.empty()?float(diagnosticPlan.pages.front().texelWorld):0.f;
+        frameDiagnostics_.sunClipmapCoarsestTexelWorld=sunClipmap_&&!diagnosticPlan.pages.empty()?float(diagnosticPlan.pages.back().texelWorld):0.f;
+        frameDiagnostics_.sunClipmapCacheEnabled=sunClipmapCache_;
+        frameDiagnostics_.sunClipmapPagesReused=sunClipmapPagesReused_;
+        frameDiagnostics_.sunClipmapFastPlanEnabled=sunClipmapFastPlan_;
+        frameDiagnostics_.sunClipmapPlanHit=sunClipmapPlanHit_;
+        frameDiagnostics_.sunClipmapPlanBuilds=sunClipmapPlanBuilds_;
+        frameDiagnostics_.sunClipmapPanPlanEnabled=sunClipmapPanPlan_;
+        frameDiagnostics_.sunClipmapPanHit=sunClipmapPanHit_;
+        frameDiagnostics_.sunClipmapOverlapTests=sunClipmapOverlapTests_;
+        frameDiagnostics_.sunClipmapAssignmentsReused=sunClipmapAssignmentsReused_;
+        frameDiagnostics_.sunClipmapEmptyAliasEnabled=sunClipmapEmptyAlias_;
+        frameDiagnostics_.sunClipmapEmptyAliases=sunClipmapEmptyAliases_;
+        frameDiagnostics_.sunClipmapPhysicalPages=sunClipmapPhysicalPages_;
+        frameDiagnostics_.sunClipmapHierarchyDemandEnabled=sunClipmapHierarchyDemand_;
+        frameDiagnostics_.sunClipmapUndemanded=sunClipmapUndemanded_;
+        frameDiagnostics_.sunClipmapDormant=sunClipmapDormant_;
+        frameDiagnostics_.sunClipmapRestored=sunClipmapRestored_;
+        frameDiagnostics_.sunClipmapPersistentEnabled=sunClipmapPersistent_;
+        frameDiagnostics_.sunClipmapHistoryHits=sunClipmapHistoryHits_;
+        frameDiagnostics_.sunClipmapHistoryEvictions=sunClipmapHistoryEvictions_;
+        frameDiagnostics_.sunClipmapHistoryRetained=sunClipmapHistoryRetained_;
+        frameDiagnostics_.sunClipmapAdaptiveAtlasEnabled=sunClipmapAdaptiveAtlas_;
+        frameDiagnostics_.sunClipmapAtlasCapacity=sunClipmap_?kClipmapColumns*sunClipmapAtlasRows_:0;
+        frameDiagnostics_.sunClipmapAtlasAllocations=sunClipmapAtlasAllocations_;
+        frameDiagnostics_.sunClipmapAtlasResizes=sunClipmapAtlasResizes_;
+        frameDiagnostics_.sunShadowDepthOnlyEnabled=sunShadowDepthOnly_;
+        frameDiagnostics_.sunClipmapAtlasPayloadBytes=sunClipmap_&&sunShadowDepth_?
+            std::uint64_t(kClipmapColumns)*sunClipmapAtlasRows_*ClipmapTile()*ClipmapTile()*(sunShadowDepthOnly_?4:8):0;
+        frameDiagnostics_.sunShadowCacheEnabled=sunShadowCacheEnabled_;
+        frameDiagnostics_.sunShadowCacheHit=sunShadowCacheHit_;
+        frameDiagnostics_.sunShadowMapBuilds=unsigned(sunShadowRecorded_);
+        frameDiagnostics_.sunShadowBoundsVertices=sunShadowBoundsVertices_;
+        frameDiagnostics_.sunShadowPrepareNs=sunShadowPrepareNs_;
+        frameDiagnostics_.sunShadowUniformRingEnabled=sunShadowUniformRingEnabled_;
+        frameDiagnostics_.sunShadowUniformAllocations=sunShadowUniformAllocations_;
+        frameDiagnostics_.sunShadowUniformUpdates=sunShadowUniformUpdates_;
+        frameDiagnostics_.localLightAllocations=localLightAllocations_;
+        frameDiagnostics_.localLightUploadRanges=localLightUploadRanges_;
+        frameDiagnostics_.localLightUploadBytes=localLightUploadBytes_;
+        frameDiagnostics_.localLightPrepareNs=localLightPrepareNs_;
+        frameDiagnostics_.localLightOrdered=localLightOrdered_;
+        frameDiagnostics_.localLightGpuTransform=localLightGpuTransform_;
+        frameDiagnostics_.localLightTransforms=localLightTransforms_;
+        frameDiagnostics_.localLightClustered=localLightClustered_;
+        frameDiagnostics_.localLightBroadCount=localLightBroadCount_;
         frameDiagnostics_.instancedDrawCalls = instancedDrawCalls_;
         frameDiagnostics_.instancesSubmitted = instancesSubmitted_;
         frameDiagnostics_.bufferUpdateBytes = bufferUpdateBytes_;
@@ -7726,6 +12045,18 @@ void main() {
             std::all_of(activeAtlases.begin(), activeAtlases.end(),
                         [](const BatchLodAtlas* atlas) { return atlas->oracleValidated; });
         frameDiagnostics_.gpuCullingEnabled = worldMeshReady || atlasActive;
+        frameDiagnostics_.adaptiveGeometryDirect=gpuDrivenScene.adaptiveDirect;
+        frameDiagnostics_.sharedInstanceGeometryActive=gpuDrivenScene.sharedInstances;
+        frameDiagnostics_.sharedInstanceVisible=gpuDrivenScene.sharedInstances?sharedInstanceVisible_:0;
+        frameDiagnostics_.sharedInstanceGeometryBytes=gpuDrivenScene.sharedInstances?sharedInstanceBytes_:0;
+        frameDiagnostics_.sharedInstanceExpandedBytes=gpuDrivenScene.sharedInstances?sharedInstanceExpandedBytes_:0;
+        frameDiagnostics_.geometryRefitCount=geometryRefitCount_;
+        frameDiagnostics_.geometryRefitClusters=geometryRefitClusters_;
+        frameDiagnostics_.geometryRefitNodes=geometryRefitNodes_;
+        frameDiagnostics_.geometryRefitUploadBytes=geometryRefitUploadBytes_;
+        frameDiagnostics_.geometryRefitWaitNs=geometryRefitWaitNs_;
+        frameDiagnostics_.geometryRefitRanges=geometryRefitRanges_;
+        frameDiagnostics_.geometryRefitOrderedActive=geometryRefitOrderedActive_;
         frameDiagnostics_.gpuCullingOracleValidated =
             (worldMeshReady && gpuDrivenScene.oracleValidated) ||
             (!worldMeshReady && atlasAllValidated);
@@ -7748,6 +12079,26 @@ void main() {
         frameDiagnostics_.gpuIndirectDrawCalls = gpuIndirectDrawCalls_;
         frameDiagnostics_.gpuIndirectCountDraw =
             (worldMeshReady || atlasActive) && device->SupportsIndirectDrawCount();
+        frameDiagnostics_.nativeBlackMeshSourceFallbackEntities=nativeBlackMeshSourceFallbackEntities_;
+        frameDiagnostics_.nativeBlackMeshSourceFallbackTriangles=nativeBlackMeshSourceFallbackTriangles_;
+        frameDiagnostics_.nativeBlackMeshClusterRasterEntities=0;
+        frameDiagnostics_.nativeBlackMeshClusterRasterClusters=0;
+        frameDiagnostics_.nativeBlackMeshClusterRasterVertices=0;
+        for(const auto& b:geometryBatches)if(b.mesh.nativeRasterClusters){
+            ++frameDiagnostics_.nativeBlackMeshClusterRasterEntities;
+            frameDiagnostics_.nativeBlackMeshClusterRasterClusters+=b.mesh.nativeRasterClusters;
+            frameDiagnostics_.nativeBlackMeshClusterRasterVertices+=b.mesh.nativeRasterVertices;
+        }
+        frameDiagnostics_.nativeShadowSourceRangeTests=shadowRangeTests_;
+        frameDiagnostics_.nativeShadowSourceRangesRejected=shadowRangesRejected_;
+        frameDiagnostics_.nativeShadowSourceTrianglesSubmitted=shadowRangeTriangles_;
+        frameDiagnostics_.nativeShadowSourceTrianglesOmitted=shadowRangeOmitted_;
+        frameDiagnostics_.nativeShadowSourceBoundsTests=shadowBoundsTests_;
+        frameDiagnostics_.nativeShadowSourceBulkRejected=shadowBulkRejected_;
+        frameDiagnostics_.nativeShadowSourceBulkAccepted=shadowBulkAccepted_;
+        frameDiagnostics_.nativeShadowSourceAdaptiveFlatLeaves=shadowAdaptiveFlatLeaves_;
+        frameDiagnostics_.nativeShadowSourceBridgedTriangles=shadowBridgedTriangles_;
+        frameDiagnostics_.nativeShadowSourceBridgedGaps=shadowBridgedGaps_;
         frameDiagnostics_.blackMeshLodEntities = blackMeshLodEntities_;
         frameDiagnostics_.blackMeshLodSourceLeaves = blackMeshLodSourceLeaves_;
         frameDiagnostics_.blackMeshLodSimplifiedGroups = blackMeshLodSimplifiedGroups_;
@@ -7912,7 +12263,11 @@ void main() {
         frameDiagnostics_.transientTextureSlots = transientTextures.SlotCount();
         frameDiagnostics_.frameGraphEnabled = offscreenFrameGraphEnabled;
         frameDiagnostics_.hdrSceneGraphEnabled = hdrSceneGraphEnabled;
+        frameDiagnostics_.temporalResolveEnabledV1=temporalActive;
+        frameDiagnostics_.temporalHistoryUsedV1=temporalUse;
         frameDiagnostics_.atmosphereEnabled = atmosphereGpu_.frameEnabled;
+        frameDiagnostics_.atmosphereEnvironmentBuildsV1=atmosphereEnvironmentBuilds_;
+        frameDiagnostics_.atmosphereEnvironmentBuildMsV1=atmosphereEnvironmentBuildMs_;
         frameDiagnostics_.atmosphereTransmittanceBuilds =
             atmosphereGpu_.transmittanceBuilds;
         frameDiagnostics_.atmosphereMultipleScatteringBuilds =
@@ -7921,6 +12276,18 @@ void main() {
             atmosphereGpu_.skyViewBuilds;
         frameDiagnostics_.atmosphereCameraAltitudeMeters =
             atmosphereGpu_.activeCameraAltitudeMeters;
+        frameDiagnostics_.atmosphereSkyAltitudeMeters=atmosphereGpu_.frameEnabled?atmosphereGpu_.activeSkyAltitudeMeters:0.f;
+        frameDiagnostics_.atmosphereAerialPerspectiveActive=aerialPerspectiveActive_;
+        frameDiagnostics_.atmosphereAerialFogActive=aerialFogActive_;
+        frameDiagnostics_.atmosphereAerialPlanetaryActive=aerialPlanetaryActive_;
+        frameDiagnostics_.atmosphereJointSkyActive=jointSkyActive_;
+        frameDiagnostics_.atmosphereAerialTransportCacheActive=aerialCacheBuild_||aerialCacheHit_;
+        frameDiagnostics_.atmosphereAerialTransportCacheHit=aerialCacheHit_;
+        frameDiagnostics_.atmosphereAerialTransportCacheBuilds=aerialCacheBuilds_;
+        frameDiagnostics_.atmosphereAerialTransportCacheRefreshes=aerialRefreshes_;
+        frameDiagnostics_.atmosphereAerialTransportCacheRefresh=aerialRefreshBuild_;
+        frameDiagnostics_.atmosphereAerialTransportCacheHits=aerialCacheHits_;
+        frameDiagnostics_.atmosphereAerialTransportCacheBytes=aerialCacheColor_?std::uint64_t(width)*height*40:0;
         frameDiagnostics_.gpuTimingAvailable = device->SupportsGpuTimestamps();
         frameDiagnostics_.gpuTimestampCount = static_cast<std::uint32_t>(
             device->CollectGpuTimestamps(frameDiagnostics_.gpuTimestampResults.data(),
@@ -7931,6 +12298,23 @@ void main() {
         // readback may issue backend-internal copy submissions after `fence`;
         // those are not the frame submission serial.
         frameDiagnostics_.lastSubmittedSerial = fence;
+        frameDiagnostics_.giPublishedRevisionV1=giPager_.Ready()?giPager_.Published():giAtlas_.Ready()?giAtlas_.Published():giLive_.Published();
+        frameDiagnostics_.giUpdateBuildingV1=giPager_.Ready()?giPager_.Building():giAtlas_.Ready()?giAtlas_.Building():giLive_.Building();
+        frameDiagnostics_.giResidentRegionsV1=giPager_.Ready()?giPager_.RegionCount():giAtlas_.RegionCount();frameDiagnostics_.giCompletedRegionsV1=giPager_.Ready()?giPager_.CompletedRegions():giAtlas_.CompletedRegions();
+        frameDiagnostics_.giRegionPageEpochV1=giPager_.Epoch();frameDiagnostics_.giReusedRegionsV1=giPager_.ReusedRegions();
+        for(unsigned j=0;j<frameDiagnostics_.gpuTimestampCount;++j)giLive_.ObserveTiming(frameDiagnostics_.gpuTimestampResults[j]);
+        frameDiagnostics_.giPublishedBouncesV1=giLive_.PublishedBounces();frameDiagnostics_.giSelectiveMaskV1=giLive_.SelectiveRefresh();frameDiagnostics_.giMaskCursorV1=giLive_.MaskCursor();frameDiagnostics_.giMaskBatchV1=giLive_.SubmittedMaskCount();
+        frameDiagnostics_.giBatchCountV1=giLive_.SubmittedCount();frameDiagnostics_.giBatchStageV1=giLive_.SubmittedStage();
+        frameDiagnostics_.giBatchSpecialV1=giLive_.SubmittedSpecial();frameDiagnostics_.giTimingMatchedV1=giLive_.MatchedTiming();
+        frameDiagnostics_.giEstimatedBaseNsV1=giLive_.EstimatedBaseNs();
+        frameDiagnostics_.giBlendStepV1=giLive_.BlendStep();frameDiagnostics_.giBlendFramesV1=giLive_.BlendFrames();
+        frameDiagnostics_.giRequestedGenerationV1=giLive_.RequestedGeneration();frameDiagnostics_.giPublishedGenerationV1=giLive_.PublishedGeneration();
+        frameDiagnostics_.giGeometryGenerationV1=giLive_.GeometryGeneration();frameDiagnostics_.giPublishedGeometryV1=giLive_.PublishedGeometry();
+        frameDiagnostics_.giGeometryChangedEntitiesV1=giGeometryChanged_;frameDiagnostics_.giGeometryReusedEntitiesV1=giGeometryReused_;
+        frameDiagnostics_.giGeometryRefittedV1=giGeometryRefitted_;frameDiagnostics_.giGeometryPrecomputedV1=giGeometryPrecomputed_;frameDiagnostics_.giGeometryRefitRatioV1=giGeometryRefitRatio_;
+        frameDiagnostics_.giGeometryBuildMsV1=giGeometryBuildMs_;frameDiagnostics_.giGeometryUploadMsV1=giGeometryUploadMs_;
+        frameDiagnostics_.giGeometryLaunchMsV1=giGeometryLaunchMs_;frameDiagnostics_.giGeometryWorkerBusyV1=giGeometryWorker_.Busy();
+        frameDiagnostics_.giGeometryInstalledTransformV1=giGeometryTransformRevision_;
         const std::uint64_t cpuDiagnosticsNs =
             cpuProfileNsSince(cpuDiagnosticsStart);
         frameDiagnostics_.cpuRenderTotalNanoseconds =
@@ -7947,6 +12331,10 @@ void main() {
         frameDiagnostics_.cpuLodViewSetupNanoseconds = cpuLodViewSetupNs;
         frameDiagnostics_.cpuAtlasUploadNanoseconds = cpuAtlasUploadNs;
         frameDiagnostics_.cpuFrameGraphPrepNanoseconds = cpuFrameGraphPrepNs;
+        frameDiagnostics_.cpuFrameGraphResolveNanoseconds=graphResolveNs;
+        frameDiagnostics_.frameGraphCacheHits=frameGraphCache_.Stats().hits;
+        frameDiagnostics_.frameGraphCacheCompiles=frameGraphCache_.Stats().compiles;
+        frameDiagnostics_.frameGraphCacheEvictions=frameGraphCache_.Stats().evictions;
         frameDiagnostics_.cpuFrameGraphAcquireNanoseconds = cpuFrameGraphAcquireNs;
         frameDiagnostics_.cpuPreCommandOtherNanoseconds = cpuPreCommandOtherNs;
         frameDiagnostics_.cpuStreamingNanoseconds = cpuStreamingNs;
@@ -7957,6 +12345,8 @@ void main() {
         frameDiagnostics_.cpuHzbQuerySubmitNanoseconds = cpuHzbQuerySubmitNs;
         frameDiagnostics_.cpuMainCommandNanoseconds = cpuMainCommandNs;
         frameDiagnostics_.cpuPostSubmitNanoseconds = cpuPostSubmitNs;
+        frameDiagnostics_.cpuMainSubmitNanoseconds = cpuMainSubmitNs;
+        frameDiagnostics_.cpuFrameFinishNanoseconds = cpuFrameFinishNs;
         frameDiagnostics_.cpuHzbBuildNanoseconds = cpuHzbBuildNs;
         frameDiagnostics_.cpuDiagnosticsNanoseconds = cpuDiagnosticsNs;
         return true;
@@ -7964,6 +12354,15 @@ void main() {
 
     bool Resize(std::uint32_t w, std::uint32_t h) {
         if (!w || !h) return true;
+        for(auto& t:temporalHistory_){if(t)device->Destroy(t);t={};}
+        if(temporalDepth_)device->Destroy(temporalDepth_);temporalDepth_={};
+        temporalReady_={};temporalHasPrevious_=false;temporalIndex_=0;
+        if(aerialCacheFence_&&!device->WaitForValue(aerialCacheFence_))return Fail(device->LastError());
+        if(aerialCacheColor_)device->Destroy(aerialCacheColor_);
+        if(aerialCacheDepth_)device->Destroy(aerialCacheDepth_);
+        aerialCacheColor_={};aerialCacheDepth_={};aerialCacheFence_=0;
+        aerialCacheCandidate_=aerialCacheValid_=aerialCacheUnavailable_=false;
+        aerialDepthStable_=aerialDepthAge_=0;
         if (blackMeshHzb_) {
             blackMeshHzb_->Reset();
             blackMeshHzb_.reset();
@@ -7977,6 +12376,18 @@ void main() {
         ++blackMeshSelectionEpoch_;
         if (blackMeshSelectionEpoch_ == 0u) ++blackMeshSelectionEpoch_;
         if (offscreenFrameGraphEnabled) transientTextures.Reset();
+        if (weatherHdrEnabled_) {
+            planetaryFrameValid_=false;planetaryFrameHit_=false;
+            if (weatherHdrColor_) device->Destroy(weatherHdrColor_);
+            if (weatherHdrDepth_) device->Destroy(weatherHdrDepth_);
+            weatherHdrColor_={};
+            weatherHdrDepth_={};
+            if(planetaryTransport_)device->Destroy(planetaryTransport_);
+            if(planetaryTransportDepth_)device->Destroy(planetaryTransportDepth_);
+            planetaryTransport_={};planetaryTransportDepth_={};
+        }
+        if(replayToneTarget_)device->Destroy(replayToneTarget_);
+        replayToneTarget_={};
         if (!device->ResizeSwapChain(w, h)) return Fail(device->LastError());
         width = w;
         height = h;
@@ -7988,12 +12399,16 @@ void main() {
         depthDesc.height = h;
         depthDesc.format = rhi::TextureFormat::Depth32_Float;
         depthDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+        if (weatherHdrEnabled_)
+            depthDesc.usage |= static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
         if (device->BackendName() == "Direct3D 12" ||
             device->Api() == rhi::Api::Vulkan)
             depthDesc.usage |= static_cast<std::uint16_t>(
                 rhi::TextureUsage::CopySource);
         depth = device->CreateTexture(depthDesc);
         if (!depth) return Fail(device->LastError());
+        if (weatherHdrEnabled_ && !CreateWeatherTargets())
+            return false;
         rhi::TextureDesc colorDesc;
         colorDesc.width = w;
         colorDesc.height = h;
@@ -8002,6 +12417,7 @@ void main() {
         colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
                            static_cast<std::uint16_t>(hdrSceneGraphEnabled
                                ? rhi::TextureUsage::Sampled : rhi::TextureUsage::CopySource);
+        if(verificationHdrEnabled_)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
         if (offscreenFrameGraphEnabled) {
             std::string allocatorError;
             if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);
@@ -8024,7 +12440,7 @@ void main() {
             MultiByteToWideChar(CP_UTF8, 0, message.c_str(), static_cast<int>(message.size()),
                                 wide.data(), length);
         }
-        if (EnvAnsi("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS") != "1")
+        if (!nativeHorizonProfile_ && EnvAnsi("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS") != "1")
             MessageBoxW(nullptr, wide.c_str(), L"Black Engine — startup/runtime error", MB_OK | MB_ICONERROR);
 #endif
         return false;
@@ -8036,6 +12452,10 @@ Renderer::~Renderer() = default;
 
 bool Renderer::Initialize(HWND hwnd, std::uint32_t width, std::uint32_t height, rhi::Api api) {
     return impl_->Init(hwnd, width, height, api);
+}
+
+bool Renderer::Initialize(HWND hwnd,std::uint32_t width,std::uint32_t height,rhi::Api api,const RendererOptionsV1& options) {
+    return impl_->Init(hwnd,width,height,api,options);
 }
 
 bool Renderer::Resize(std::uint32_t width, std::uint32_t height) {
@@ -8051,10 +12471,87 @@ void Renderer::SetGpuHint(const char* gpuHint) { impl_->gpuHint = gpuHint ? gpuH
 void Renderer::SetDirect3DGeneration(rhi::ApiVersion generation) { impl_->d3dGeneration = generation; }
 
 void Renderer::SetVsync(bool vsync) { impl_->vsync = vsync; }
+void Renderer::SetFrameGraphCacheV1(bool enabled) noexcept {impl_->frameGraphCacheEnabled_=enabled;}
+bool Renderer::SetAtmosphericAerialTransportCacheV1(bool enabled) noexcept {
+    if(!impl_->nativeHorizonProfile_)return false;
+    if(impl_->aerialCacheEnabled_!=enabled){
+        impl_->aerialCacheEnabled_=enabled;
+        impl_->aerialCacheCandidate_=impl_->aerialCacheValid_=impl_->aerialCacheUnavailable_=false;
+        impl_->aerialDepthStable_=impl_->aerialDepthAge_=0;
+    }
+    return true;
+}
+bool Renderer::SetAtmosphericAerialCacheRefreshV1(bool enabled) noexcept {
+    if(!impl_->nativeHorizonProfile_)return false;
+    impl_->aerialRefreshEnabled_=enabled;
+    return true;
+}
+bool Renderer::SetAtmosphericJointSkyV1(bool enabled) noexcept {
+    if(!impl_->nativeHorizonProfile_)return false;
+    if(impl_->jointSkyEnabled_!=enabled){
+        impl_->jointSkyEnabled_=enabled;impl_->planetaryFrameValid_=impl_->planetaryFrameHit_=false;
+    }
+    return true;
+}
+bool Renderer::SetAtmosphericJointSkyHistoryV1(bool enabled) noexcept {
+    if(!impl_->nativeHorizonProfile_)return false;
+    if(impl_->jointSkyHistoryEnabled_!=enabled){
+        impl_->jointSkyHistoryEnabled_=enabled;impl_->planetaryFrameValid_=impl_->planetaryFrameHit_=false;
+    }
+    return true;
+}
+bool Renderer::SetAtmosphericAerialPerspectiveV1(bool enabled) noexcept {
+    if(!impl_->nativeHorizonProfile_)return false;
+    impl_->aerialPerspectiveEnabled_=enabled;
+    return true;
+}
+bool Renderer::SetLocalLightPolicyV1(LocalLightPolicyV1 policy) noexcept {
+    const auto mode=static_cast<unsigned>(policy);
+    if(!impl_->localLightMode_||mode<1||mode>3)return false;
+    impl_->localLightMode_=mode;
+    return true;
+}
+void Renderer::InvalidateSunShadowCacheV1() noexcept {
+    impl_->sunShadowCacheValid_=false;
+    impl_->sunClipmapValid_=false;
+    impl_->sunClipmapTileHistory_={};
+    impl_->sunClipmapCommittedClearTile_=false;
+}
 
+void Renderer::SetAtmosphereSkyReplayRebuildV1(bool enabled) noexcept {impl_->atmosphereSkyReplayRebuild_=enabled;}
+void Renderer::SetAtmosphereLutVerificationV1(bool enabled) noexcept {impl_->atmosphereLutVerify_=enabled;if(!enabled)impl_->atmosphereSkyVerificationBytes_.clear();}
+bool Renderer::LastAtmosphereSkyViewVerificationV1(std::vector<std::uint8_t>& output) const {
+    if(!impl_||impl_->atmosphereSkyVerificationBytes_.empty())return false;
+    output=impl_->atmosphereSkyVerificationBytes_;return true;
+}
+void Renderer::SetReplayWarmupDiagnosticsV1(bool wait,bool lutOnly,unsigned prePresentDelayMs,unsigned postPresentDelayMs) noexcept {
+    impl_->replayWarmupWait_=wait;impl_->replayWarmupLutOnly_=lutOnly;
+    impl_->replayPrePresentDelayMs_=(std::min)(prePresentDelayMs,1000u);
+    impl_->replayPostPresentDelayMs_=(std::min)(postPresentDelayMs,1000u);
+}
+void Renderer::SetReplayReadbackModeV1(ReplayReadbackModeV1 mode,unsigned delayMs) noexcept {
+    impl_->replayReadbackMode_=mode;impl_->replayReadbackDelayMs_=(std::min)(delayMs,1000u);
+}
+bool Renderer::SetOffscreenReplayV1(bool enabled) noexcept {
+    if(enabled&&(!impl_->device||impl_->device->Api()!=rhi::Api::Vulkan||
+                !impl_->hdrSceneGraphEnabled||!impl_->offscreenFrameGraphEnabled))return false;
+    impl_->offscreenReplay_=enabled;impl_->replayToneTargetEnabled_=false;impl_->replaySplitPresent_=false;return true;
+}
+bool Renderer::SetReplayToneTargetV1(bool enabled,bool present,bool splitSubmission) noexcept {
+    if(splitSubmission&&(!enabled||!present))return false;
+    if(enabled&&(!impl_->device||impl_->device->Api()!=rhi::Api::Vulkan||
+                 !impl_->hdrSceneGraphEnabled||!impl_->offscreenFrameGraphEnabled))return false;
+    impl_->replayToneTargetEnabled_=enabled;impl_->replaySplitPresent_=splitSubmission;
+    impl_->offscreenReplay_=enabled&&(!present||splitSubmission);return true;
+}
 void Renderer::SetVerificationReadbackEnabled(bool enabled) noexcept {
     impl_->verificationReadbackEnabled = enabled;
-    if (!enabled) impl_->verificationPixels.clear();
+    if (!enabled){impl_->verificationPixels.clear();impl_->verificationHdrPixels_.clear();}
+}
+
+bool Renderer::LastVerificationLinearHdrV1(std::vector<std::uint8_t>& output) const {
+    if(!impl_||impl_->verificationHdrPixels_.empty())return false;
+    output=impl_->verificationHdrPixels_;return true;
 }
 
 bool Renderer::LastVerificationFramePixels(
@@ -8142,6 +12639,64 @@ void Renderer::SetView(const math::Mat4& view) noexcept { impl_->view = view; }
 
 void Renderer::SetProjection(const math::Mat4& projection) noexcept { impl_->projection = projection; }
 
+bool Renderer::SetWeatherTimeSecondsV1(float seconds) noexcept {
+    if(!std::isfinite(seconds)||std::abs(seconds)>1.e6f)return false;
+    impl_->weatherTimeSeconds_=seconds;return true;
+}
+
+void Renderer::SetWeatherDensityCacheV1(bool enabled) noexcept {impl_->weatherDensityCache_=enabled;}
+void Renderer::SetWeatherAsyncDensityCacheV1(bool enabled) noexcept {impl_->weatherAsyncDensityCache_=enabled;}
+
+void Renderer::SetWeatherAdaptiveMarchV1(bool enabled) noexcept {impl_->weatherAdaptiveMarch_=enabled;}
+void Renderer::SetWeatherEmptySpaceSkipV1(bool enabled) noexcept {impl_->weatherEmptySpaceSkip_=enabled;}
+
+void Renderer::SetWeatherFastPlanetaryV1(bool enabled) noexcept {impl_->weatherFastPlanetary_=enabled;}
+void Renderer::SetWeatherAnalyticPlanetarySolarV1(bool enabled) noexcept {impl_->weatherAnalyticPlanetarySolar_=enabled;}
+void Renderer::SetWeatherExactPlanetaryV1(bool enabled) noexcept {impl_->weatherExactPlanetary_=enabled;}
+void Renderer::SetWeatherPlanetaryLatticeCacheV1(bool enabled) noexcept {impl_->weatherPlanetaryLatticeCache_=enabled;}
+void Renderer::SetWeatherPlanetaryCornerHashV1(bool enabled) noexcept {impl_->weatherPlanetaryCornerHash_=enabled;}
+bool Renderer::SetWeatherPlanetarySpecializationV1(bool enabled) noexcept {
+    if(enabled&&!impl_->planetaryReferencePipeline_)return false;
+    impl_->planetarySpecialization_=enabled;impl_->planetaryFrameValid_=false;return true;
+}
+void Renderer::SetWeatherPlanetarySolarReuseV1(bool enabled) noexcept {impl_->planetarySolarReuse_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryGradientAtlasV1(bool enabled) noexcept {impl_->planetaryGradientEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryIncrementalEmptyV1(bool enabled) noexcept {impl_->solarEmptyIncremental_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryEmptyV1(bool enabled) noexcept {impl_->solarEmptyEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryBatchedV1(bool enabled) noexcept {impl_->solarBatchedEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryTerminateV1(bool enabled) noexcept {impl_->solarTerminateEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetarySharedV1(bool enabled) noexcept {impl_->solarSharedEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryCoherentV1(bool enabled) noexcept {impl_->solarCoherentEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetarySolarOpticalVerificationV1(bool enabled) noexcept {impl_->solarOpticalVerify_=enabled;}
+bool Renderer::LastWeatherPlanetarySolarOpticalV1(std::vector<std::uint32_t>& output) const {
+    output=impl_->solarOpticalWords_;return !output.empty();
+}
+void Renderer::SetWeatherPlanetarySolarGeometryReuseV1(bool enabled) noexcept {
+    impl_->solarGeometryReuseEnabled_=enabled;
+    if(!enabled){impl_->solarGeometryValid_=false;impl_->solarGeometryPacket_={};}
+}
+void Renderer::SetWeatherPlanetarySolarRingV1(bool enabled) noexcept {impl_->solarRingEnabled_=enabled;}
+void Renderer::SetWeatherJointReplayProbeV1(bool enabled) noexcept {impl_->jointReplayProbeEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherJointOpaqueSolarV1(bool enabled) noexcept {impl_->jointOpaqueSolarEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherJointSparseSolarV1(bool enabled) noexcept {impl_->jointSparseSolarEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherJointCoherentSolarV1(bool enabled) noexcept {impl_->jointCoherentSolarEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherJointGradientSolarV1(bool enabled) noexcept {impl_->jointGradientSolarEnabled_=enabled;impl_->planetaryGradientEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherJointEmptySolarV1(bool enabled) noexcept {impl_->jointEmptySolarEnabled_=enabled;impl_->solarEmptyEnabled_=enabled;if(enabled){impl_->solarEmptyIncremental_=true;impl_->jointGradientSolarEnabled_=true;impl_->planetaryGradientEnabled_=true;}impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetarySolarCacheV1(bool enabled) noexcept {impl_->solarGpuEnabled_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryZeroWorkV1(bool enabled) noexcept {impl_->planetaryZeroWork_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryMotionHistoryDebugV1(bool enabled) noexcept {impl_->solarMotionDebug_=enabled;impl_->planetaryFrameValid_=false;}
+void Renderer::SetWeatherPlanetaryMotionHistoryV1(bool enabled) noexcept {if(impl_->solarMotionEnabled_!=enabled){impl_->solarMotionEnabled_=enabled;impl_->solarMotionValid_=false;impl_->planetaryFrameValid_=false;}}
+void Renderer::SetWeatherPlanetaryExactHistoryV1(bool enabled) noexcept {if(impl_->solarHistoryEnabled_!=enabled){impl_->solarHistoryEnabled_=enabled;impl_->planetaryFrameValid_=false;impl_->planetaryFrameHit_=false;}}
+void Renderer::SetWeatherPlanetaryFrameCacheV1(bool enabled) noexcept {impl_->weatherPlanetaryFrameCache_=enabled;if(!enabled){impl_->planetaryFrameValid_=false;impl_->planetaryFrameHit_=false;}}
+bool Renderer::SetWeatherPlanetaryHalfResV1(bool enabled) noexcept {
+    if(enabled&&(!impl_->planetaryTransport_||!impl_->planetaryTransportDepth_))return false;
+    impl_->weatherPlanetaryHalfRes_=enabled;return true;
+}
+
+void Renderer::SetWeatherFastSolarV1(bool enabled) noexcept {
+    impl_->weatherFastSolar_=enabled;
+}
+
 bool Renderer::SetAdditionalLodViews(const RendererLodView* views,
                                      std::size_t count) noexcept {
     if (count > kMaxAdditionalLodViews || (count != 0u && !views)) return false;
@@ -8158,8 +12713,93 @@ void Renderer::ClearAdditionalLodViews() noexcept {
     ++impl_->lodViewRevision;
 }
 
+bool Renderer::CanStageNativeGiRegionPagesV1(){
+    return impl_->giAtlasPaging_&&impl_->giPager_.CanStage();
+}
+bool Renderer::CancelNativeGiRegionPagesV1(){
+    return impl_->giAtlasPaging_&&impl_->giPager_.CancelPending();
+}
+bool Renderer::StageNativeGiRegionPagesV1(std::span<const horizon::GiRegionAssetV1> assets){
+    if(!impl_->giAtlasPaging_||!impl_->giPager_.Ready())return false;
+    return impl_->giPager_.Stage(assets,unsigned(impl_->giSurfaceGroups_.size()),impl_->giAtlasBaselineLights_,impl_->giAtlasTwoBounce_);
+}
 RendererDiagnostics Renderer::Diagnostics() const {
     RendererDiagnostics diagnostics = impl_->frameDiagnostics_;
+    if(impl_->device){diagnostics.shaderStartup=impl_->device->ShaderStartupStats();
+        diagnostics.materialSnapshots=impl_->device->MaterialSnapshotStats();}
+    diagnostics.weatherCacheBuildCount=impl_->weatherCacheBuildCount_;
+    diagnostics.weatherCacheLastBakeNs=impl_->weatherCacheLastBakeNs_;
+    diagnostics.weatherCacheResolveNs=impl_->weatherCacheResolveNs_;
+    diagnostics.weatherCacheLastUploadSubmitNs=impl_->weatherCacheLastUploadSubmitNs_;
+    diagnostics.weatherCacheActive=impl_->weatherCacheActive_;
+    diagnostics.weatherPlanetaryMotionHistoryCertificates=impl_->solarMotionCertificates_;
+    diagnostics.weatherPlanetaryMotionHistoryActive=impl_->solarMotionActive_;
+    diagnostics.weatherPlanetaryMotionHistoryBuilds=impl_->solarMotionBuilds_;
+    diagnostics.weatherPlanetaryMotionHistoryReuses=impl_->solarMotionReuses_;
+    diagnostics.weatherPlanetaryExactHistoryHit=impl_->solarHistoryEnabled_&&impl_->planetaryFrameSolar_&&impl_->planetaryFrameHit_;
+    diagnostics.weatherPlanetaryExactHistoryHits=impl_->solarHistoryHits_;
+    diagnostics.weatherPlanetaryExactHistoryMisses=impl_->solarHistoryMisses_;
+    diagnostics.weatherPlanetaryFrameCacheHit=impl_->planetaryFrameHit_;
+    diagnostics.atmosphereJointSkyHistoryHit=impl_->jointSkyHistoryEnabled_&&impl_->planetaryFrameJoint_&&impl_->planetaryFrameHit_;
+    diagnostics.atmosphereJointSkyHistoryHits=impl_->jointSkyHistoryHits_;
+    diagnostics.atmosphereJointSkyHistoryMisses=impl_->jointSkyHistoryMisses_;
+    diagnostics.weatherPlanetaryEmptyActive=impl_->solarGpuActive_&&impl_->solarEmptyKey_;
+    diagnostics.weatherPlanetaryEmptyReady=impl_->solarEmptyReady_;
+    diagnostics.weatherPlanetaryEmptyLastCells=impl_->solarEmptyLastCells_;
+    diagnostics.weatherPlanetaryEmptyCellsBuilt=impl_->solarEmptyCellsBuilt_;
+    diagnostics.weatherPlanetaryEmptyCellsReused=impl_->solarEmptyCellsReused_;
+    diagnostics.weatherPlanetaryEmptyWindows=impl_->solarEmptyWindows_;
+    diagnostics.weatherPlanetaryEmptyBuilds=impl_->solarEmptyBuilds_;
+    diagnostics.weatherPlanetaryEmptyBuildNs=impl_->solarEmptyBuildNs_;
+    diagnostics.weatherPlanetarySolarCacheActive=impl_->solarGpuActive_;
+    diagnostics.weatherPlanetarySolarCacheHit=impl_->solarGpuHit_;
+    diagnostics.weatherPlanetarySolarCacheBuilds=impl_->solarGpuBuilds_;
+    diagnostics.weatherPlanetarySolarRingActive=impl_->solarRingActive_;
+    diagnostics.weatherJointReplayProbeActive=impl_->solarGpuActive_&&impl_->aerialPlanetaryActive_&&impl_->jointReplayProbeSelected_;
+    diagnostics.weatherJointOpaqueSolarActive=impl_->solarGpuActive_&&impl_->aerialPlanetaryActive_&&impl_->jointOpaqueSolarSelected_;
+    diagnostics.weatherJointSparseSolarActive=impl_->solarGpuActive_&&impl_->aerialPlanetaryActive_&&impl_->jointSparseSolarSelected_;
+    diagnostics.weatherJointCoherentSolarActive=impl_->solarGpuActive_&&impl_->aerialPlanetaryActive_&&impl_->jointCoherentSolarSelected_;
+    diagnostics.weatherJointGradientSolarActive=impl_->solarGpuActive_&&impl_->aerialPlanetaryActive_&&impl_->jointGradientSolarSelected_;
+    diagnostics.weatherJointEmptySolarActive=impl_->solarGpuActive_&&impl_->aerialPlanetaryActive_&&impl_->jointEmptySolarSelected_;
+    diagnostics.weatherPlanetarySolarRingAllocations=impl_->solarRingAllocations_;
+    diagnostics.weatherPlanetarySolarRingReuses=impl_->solarRingReuses_;
+    diagnostics.weatherPlanetarySolarRingWaits=impl_->solarRingWaits_;
+    diagnostics.weatherPlanetarySolarPrepareNs=impl_->solarGpuPrepareNs_;
+    diagnostics.weatherPlanetarySolarGeometryBuilds=impl_->solarGeometryBuilds_;
+    diagnostics.weatherPlanetarySolarGeometryReuses=impl_->solarGeometryReuses_;
+    diagnostics.weatherPlanetarySolarGeometryBytes=4ull*(impl_->solarGeometryPacket_.columns.size()+impl_->solarGeometryPacket_.meta.size()+impl_->solarGeometryPacket_.receiverTable.size());
+    const auto hashBytes=[](const void* ptr,std::size_t n){
+        const auto* p=static_cast<const unsigned char*>(ptr);
+        std::uint64_t h=14695981039346656037ull;
+        for(std::size_t i=0;i<n;++i){h^=p[i];h*=1099511628211ull;}
+        return h;
+    };
+    diagnostics.atmosphereLutHashes=impl_->atmosphereLutHashes_;
+    if(impl_->atmosphereLutVerify_){
+    diagnostics.weatherUniformHash=hashBytes(impl_->planetaryPendingPacked_.data(),sizeof(impl_->planetaryPendingPacked_));
+    const auto atmosphereSlot=(impl_->atmosphereGpu_.ringCursor+2)%3;
+    const auto& atm=impl_->atmosphereGpu_.atmosphereUniformValues[atmosphereSlot];
+    diagnostics.atmosphereUniformHash=hashBytes(&atm,sizeof(atm));
+    horizon::GpuDirectionalLightingV1 lighting{};
+    if(horizon::PackSceneLightingV1(impl_->activeSceneLighting_,lighting))diagnostics.sceneLightingUniformHash=hashBytes(&lighting,sizeof(lighting));
+    }
+    for(const auto& slot:impl_->solarRing_)if(slot.upload)
+        diagnostics.weatherPlanetarySolarRingBytes+=2*(slot.columnCapacity+slot.tableCapacity)+120+slot.opticalCapacity;
+    diagnostics.nativeHorizonProfile=impl_->nativeHorizonProfile_;
+    diagnostics.weatherActiveFogLayers=impl_->weatherHdrEnabled_?static_cast<unsigned>(impl_->planetaryPendingPacked_[23]):0u;
+    diagnostics.weatherPlanetarySpecializationActive=impl_->planetarySpecializationActive_;
+    diagnostics.weatherPlanetaryExperimentalActive=impl_->planetaryExperimentalActive_;
+    diagnostics.weatherPlanetaryExperimentalBuilds=impl_->planetaryExperimentalBuilds_;
+    diagnostics.weatherPlanetaryExperimentalBuildNs=impl_->planetaryExperimentalBuildNs_;
+    diagnostics.weatherPlanetaryGradientActive=impl_->planetaryGradientActive_;
+    diagnostics.weatherPlanetaryGradientBuilds=impl_->planetaryGradientBuilds_;
+    diagnostics.weatherPlanetaryGradientBuildNs=impl_->planetaryGradientBuildNs_;
+    diagnostics.weatherUniversalPipelineBuilds=impl_->universalWeatherPipelineBuilds_;
+    diagnostics.weatherPlanetaryPipelineBuilds=impl_->planetaryPipelineBuilds_;
+    diagnostics.weatherUniversalPipelineBuildNs=impl_->universalWeatherPipelineBuildNs_;
+    diagnostics.weatherPlanetaryPipelineBuildNs=impl_->planetaryPipelineBuildNs_;
+    diagnostics.weatherCacheBakePending=impl_->weatherBake_.valid();
+    diagnostics.weatherCacheBakeDiscardCount=impl_->weatherCacheBakeDiscardCount_;
     diagnostics.width = impl_->width;
     diagnostics.height = impl_->height;
     diagnostics.backendName = impl_->device ? std::string(impl_->device->BackendName()) : "none";

@@ -1,0 +1,385 @@
+"""Black-Lab: real native renderer experiments, replay and visual QA.
+
+Requires: Python 3.10+, Pillow; native black_lab_native target for GPU experiments.
+All artifacts are written to an isolated output directory, never into golden baselines.
+"""
+from __future__ import annotations
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import time
+from typing import Any
+
+try:
+    from PIL import Image, ImageChops, ImageOps, ImageStat
+except ImportError:
+    Image = ImageChops = ImageOps = ImageStat = None
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_OUTPUT = ROOT / "build" / "black_lab_runs"
+CORE_MODULES = ("chaos", "bug_hunter", "ghost", "twin", "pixel", "performance",
+                "disaster", "physics", "metamorphic", "replay", "mutation", "author")
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+from black_lab_research import MODULES as RESEARCH_MODULES, run as run_research
+MODULES = CORE_MODULES + RESEARCH_MODULES
+
+class LabError(RuntimeError):
+    pass
+
+def utc_stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def native_path(override: str | None = None) -> Path:
+    if override:
+        p = Path(override).resolve()
+        if not p.is_file():
+            raise LabError(f"Missing native harness: {p}")
+        return p
+    choices = [ROOT / "build" / "Release" / "black_lab_native.exe",
+               ROOT / "build" / "Debug" / "black_lab_native.exe"]
+    choices.extend(sorted(ROOT.glob("build_*/Release/black_lab_native.exe")))
+    for path in choices:
+        if path.is_file():
+            return path
+    raise LabError("Build the CMake target black_lab_native (Release or Debug) first")
+
+def verify_executable(name: str, exe: Path | None = None) -> Path:
+    choices = [exe] if exe else [
+        ROOT / "build" / "Release" / (name + ".exe"),
+        ROOT / "build" / "Debug" / (name + ".exe")]
+    for p in choices:
+        if p is not None and p.is_file():
+            return p
+    raise LabError(f"Missing native verification executable: {name}")
+
+def save_json(path: Path, obj: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+def native_run(exe: Path, destination: Path, *, mode: str = "showcase",
+               backend: str = "d3d12", seed: int = 12345,
+               count: int = 0, frames: int = 1, reverse: bool = False,
+               timeout: int = 90) -> dict[str, Any]:
+    destination.mkdir(parents=True, exist_ok=True)
+    prefix = destination / "capture"
+    cmd = [str(exe), mode, backend, str(prefix), str(seed), str(count),
+           str(frames), "1" if reverse else "0"]
+    start = time.monotonic()
+    try:
+        result = subprocess.run(cmd, cwd=destination, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                timeout=timeout, check=False,
+                                env={**os.environ, "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS":"1"})
+        code, log = result.returncode, result.stdout
+    except subprocess.TimeoutExpired as exc:
+        code, log = 124, f"Timed out after {timeout}s: {exc}"
+    (destination / "native.log").write_text(log, encoding="utf-8", errors="replace")
+    records = []
+    for line in log.splitlines():
+        if line.startswith('{"frame":'):
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    captures = [destination / f"capture-{i}.bmp" for i in range(frames)]
+    ok = code == 0 and len(records) == frames and all(p.is_file() for p in captures)
+    evidence = {"ok":ok, "returncode":code, "command":cmd,
+                "mode":mode,"backend":backend,"seed":seed,"count":count,
+                "frames":frames,"reverse":reverse,"duration_s":round(time.monotonic()-start,3),
+                "records":records,"captures":[str(p) for p in captures if p.is_file()]}
+    evidence["sha256"] = [sha256(p) for p in captures if p.is_file()]
+    save_json(destination / "manifest.json", evidence)
+    if not ok:
+        raise LabError(f"Native {mode}/{backend} failed ({code}); see {destination / 'native.log'}")
+    return evidence
+
+def image_metrics(first: Path, second: Path, difference: Path | None = None) -> dict[str, float | int]:
+    if Image is None:
+        raise LabError("Pillow required for visual analysis; install 'Pillow'")
+    with Image.open(first) as raw_a, Image.open(second) as raw_b:
+        a, b = raw_a.convert("RGB"), raw_b.convert("RGB")
+        if a.size != b.size:
+            raise LabError(f"Image dimensions differ: {a.size} vs {b.size}")
+        diff = ImageChops.difference(a,b)
+        extrema = diff.getextrema()
+        means = ImageStat.Stat(diff).mean
+        total = a.width * a.height
+        # number of pixels where any RGB component changed (not per-channel pixels)
+        pixel_values = diff.get_flattened_data() if hasattr(diff, 'get_flattened_data') else diff.getdata()
+        changed = sum(1 for px in pixel_values if px != (0,0,0))
+        if difference:
+            difference.parent.mkdir(parents=True, exist_ok=True)
+            diff.point(lambda x: min(255, int(x)*4)).save(difference)
+        return {"width":a.width,"height":a.height,
+                "mean_abs_channel":round(sum(means)/3,6),
+                "max_channel_diff":max(e[1] for e in extrema),
+                "changed_pixel_fraction":round(changed/total,8),
+                "exact_match":changed==0}
+
+def inspect_pixel(image: Path, x: int | None = None, y: int | None = None) -> dict[str, Any]:
+    if Image is None:
+        raise LabError("Pillow required for pixel probes")
+    with Image.open(image) as raw:
+        rgb = raw.convert("RGB")
+        w,h=rgb.size
+        px,py=(w//2 if x is None else x),(h//2 if y is None else y)
+        if not (0<=px<w and 0<=py<h):
+            raise LabError("Pixel coordinates are outside the image")
+        neighbors=[rgb.getpixel((xx,yy)) for yy in range(max(0,py-1),min(h,py+2))
+                   for xx in range(max(0,px-1),min(w,px+2))]
+        stats=ImageStat.Stat(rgb)
+        return {"image":str(image),"position":[px,py],
+                "rgb":list(rgb.getpixel((px,py))),
+                "neighbor_min":list(map(min,zip(*neighbors))),
+                "neighbor_max":list(map(max,zip(*neighbors))),
+                "scene_channel_mean":[round(x,3) for x in stats.mean],
+                "scene_channel_stddev":[round(x,3) for x in stats.stddev],
+                "scope":"post-tonemap swapchain RGB; not a shader contribution trace"}
+
+def module_run(module: str, exe: Path, dest: Path, *, backend: str,
+               seed: int, physics_exe: Path | None = None) -> dict[str,Any]:
+    dest.mkdir(parents=True,exist_ok=True)
+    def native(tag: str, **kwargs: Any) -> dict[str, Any]:
+        return native_run(exe,dest/tag,seed=seed,backend=backend,**kwargs)
+    if module == "chaos":
+        data=native("stress",mode="chaos",count=96,frames=5,timeout=180)
+        return {"status":"PASS","scenes":1,"frames":5,"entity_count":data["records"][0]["scene_entities"],
+                "evidence":str(dest/"stress"/"manifest.json")}
+    if module == "bug_hunter":
+        # Adaptive, reproducible adversarial search; minimize the object count if an error occurs.
+        tries=[]
+        failure=None
+        for i, count in enumerate((0,12,48,120)):
+            case_seed=(seed+i*7919)&0xffffffff or 1
+            try:
+                native_run(exe,dest/f"case_{i}",mode="chaos",backend=backend,
+                           count=count,seed=case_seed,frames=2,timeout=120)
+                tries.append({"seed":case_seed,"count":count,"pass":True})
+            except LabError as err:
+                failure=(case_seed,count,str(err));tries.append({"seed":case_seed,"count":count,"pass":False})
+                break
+        if failure:
+            bad_seed,bad_count,message=failure
+            low,high=0,bad_count
+            while low<high:
+                mid=(low+high)//2
+                try:
+                    native_run(exe,dest/f"minimize_{mid}",mode="chaos",backend=backend,
+                               count=mid,seed=bad_seed,frames=2,timeout=120)
+                    low=mid+1
+                except LabError:
+                    high=mid
+            save_json(dest/"failure.json",{"seed":bad_seed,"minimum_failing_count":low,"trials":tries})
+            return {"status":"FAIL","failure":message,"minimum_failing_count":low,"trials":tries}
+        return {"status":"PASS","trials":tries,"note":"No failure detected in bounded search; not proof of absence"}
+    if module == "ghost":
+        data=native("camera_path",mode="ghost",frames=7,count=0)
+        first=Path(data["captures"][0]); last=Path(data["captures"][-1])
+        metric=image_metrics(first,last,dest/"path_difference.png")
+        return {"status":"PASS" if metric["changed_pixel_fraction"]>=0.02 else "FAIL",
+                "frames":7,"movement_metric":metric,
+                "evidence":str(dest/"camera_path"/"manifest.json")}
+    if module == "twin":
+        a=native_run(exe,dest/"d3d12",backend="d3d12",seed=seed,mode="showcase")
+        b=native_run(exe,dest/"vulkan",backend="vulkan",seed=seed,mode="showcase")
+        reference,candidate=Path(a["captures"][0]),Path(b["captures"][0])
+        metric=image_metrics(reference,candidate,dest/"backend_difference.png")
+        # Diagnose orientation without silently normalizing or hiding a failure.
+        inverted_path=dest/"vulkan_vertically_flipped_diagnostic.png"
+        with Image.open(candidate) as captured:
+            ImageOps.flip(captured.convert("RGB")).save(inverted_path)
+        flipped=image_metrics(reference,inverted_path,dest/"flipped_difference.png")
+        inversion_likely=(flipped["mean_abs_channel"]<1 and
+                          metric["mean_abs_channel"]>flipped["mean_abs_channel"]*20)
+        # The raw cross-API framebuffer must agree without any vertical flip;
+        # permit small shader/driver quantization differences, but not broad
+        # image changes or a wrong camera orientation.
+        within_tolerance=(metric["mean_abs_channel"]<=2.0 and
+                          metric["max_channel_diff"]<=32 and
+                          metric["changed_pixel_fraction"]<=0.15)
+        return {"status":"PASS" if within_tolerance else "FAIL",
+                "comparison":metric,"vertical_flip_diagnostic":flipped,
+                "suspected_vertical_orientation_mismatch":inversion_likely,
+                "tolerances":{"mean_abs_channel":2.0,"max_channel_diff":32,
+                              "changed_pixel_fraction":0.15},
+                "note":"Raw swapchain images must share top-left orientation; flipped diagnostic is never accepted as a substitute"}
+    if module == "pixel":
+        data=native("pixel_probe",mode="showcase")
+        probe=inspect_pixel(Path(data["captures"][0]))
+        save_json(dest/"pixel_probe.json",probe)
+        return {"status":"PASS","probe":probe}
+    if module == "performance":
+        runs={}
+        for count in (0,32,96):
+            result=native(f"objects_{count}",mode="performance",count=count,frames=8,timeout=180)
+            samples=result["records"][1:]
+            runs[str(count)]={"median_cpu_render_ms":round(statistics.median(
+                    x["cpu_renderer_ns"]/1e6 for x in samples),4),
+                "median_wall_ms":round(statistics.median(x["cpu_wall_us"]/1e3 for x in samples),4),
+                "median_reported_gpu_ms":round(statistics.median(
+                    x["gpu_ns"]/1e6 for x in samples),4),
+                "scene_entities":samples[0]["scene_entities"]}
+        save_json(dest/"performance.json",runs)
+        return {"status":"PASS","runs":runs,"note":"Diagnostic timing; not a controlled performance claim"}
+    if module == "disaster":
+        data=native("malformed_mesh",mode="disaster",count=0,frames=1)
+        log=(dest/"malformed_mesh"/"native.log").read_text(encoding="utf-8")
+        if "BLACK_LAB_DISASTER malformed mesh rejected" not in log:
+            raise LabError("Fault-injection rejection was not executed")
+        return {"status":"PASS","recovery_capture":data["captures"][0],
+                "scope":"invalid indexed mesh rejected and renderer continues"}
+    if module == "physics":
+        executable=physics_exe or verify_executable("renderer_hdr_scene_verify")
+        argv=[str(executable)]+(["vulkan-hdr"] if backend=="vulkan" else [])
+        try:
+            result=subprocess.run(argv,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                  cwd=dest,timeout=180,env={**os.environ,"BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS":"1"})
+        except subprocess.TimeoutExpired as exc:
+            raise LabError(f"CPU/GPU HDR physical oracle timed out: {exc}")
+        (dest/"physics.log").write_text(result.stdout,encoding="utf-8",errors="replace")
+        if result.returncode:
+            raise LabError(f"Native HDR CPU/GPU oracle failed: exit {result.returncode}")
+        if "H3 Renderer" not in result.stdout:
+            raise LabError("Expected atmosphere CPU/GPU reference output is missing")
+        return {"status":"PASS","real_oracle":True,"evidence":str(dest/"physics.log")}
+    if module == "metamorphic":
+        first=native_run(exe,dest/"ordered",mode="metamorphic",backend=backend,
+                         seed=seed,count=20)
+        second=native_run(exe,dest/"permuted",mode="metamorphic",backend=backend,
+                          seed=seed,count=20,reverse=True)
+        metric=image_metrics(Path(first["captures"][0]),Path(second["captures"][0]),
+                             dest/"permutation_difference.png")
+        return {"status":"PASS" if metric["exact_match"] else "FAIL",
+                "comparison":metric,"invariant":"opaque scene image unchanged by draw insertion order",
+                "tolerance":"exact pixel equality"}
+    if module == "replay":
+        first=native_run(exe,dest/"first",mode="replay",backend=backend,seed=seed,count=12,frames=3)
+        second=native_run(exe,dest/"second",mode="replay",backend=backend,seed=seed,count=12,frames=3)
+        differences=[image_metrics(Path(a),Path(b),dest/f"replay_diff_{i}.png")
+                     for i,(a,b) in enumerate(zip(first["captures"],second["captures"]))]
+        exact=all(d["exact_match"] for d in differences)
+        return {"status":"PASS" if exact else "FAIL","all_frames_bitwise_identical":exact,
+                "differences":differences,"evidence":str(dest/"first"/"manifest.json")}
+    if module == "mutation":
+        first=native("real_capture",mode="showcase")
+        original=Path(first["captures"][0]); mutated=dest/"mutant.bmp"
+        with Image.open(original) as raw:
+            rgb=raw.convert("RGB")
+            x,y=rgb.width//2,rgb.height//2
+            r,g,b=rgb.getpixel((x,y))
+            rgb.putpixel((x,y),(255-r,255-g,255-b))
+            rgb.save(mutated)
+        diff=image_metrics(original,mutated,dest/"mutation_difference.png")
+        if diff["exact_match"]:
+            raise LabError("Image mutation escaped regression detector")
+        return {"status":"PASS","mutation_detected":True,"difference":diff,
+                "scope":"image-oracle mutation, NOT source-code mutation"}
+    if module == "author":
+        data=native("scene_api",mode="author")
+        log=(dest/"scene_api"/"native.log").read_text(encoding="utf-8")
+        if "BLACK_LAB_AUTHOR create-edit-remove verified" not in log:
+            raise LabError("Headless authoring checks did not execute")
+        return {"status":"PASS","capture":data["captures"][0],
+                "scope":"real Scene API create/edit/remove; GUI interaction unavailable"}
+    if module in RESEARCH_MODULES:
+        return run_research(module,sys.modules[__name__],exe,dest,backend=backend,seed=seed)
+    raise LabError(f"Unknown module: {module}")
+
+def run_suite(args: argparse.Namespace) -> int:
+    destination=Path(args.output or DEFAULT_OUTPUT/utc_stamp()).resolve()
+    destination.mkdir(parents=True,exist_ok=True)
+    selection=(MODULES if args.modules=="all" else
+               RESEARCH_MODULES if args.modules=="research" else
+               CORE_MODULES if args.modules=="core" else
+               tuple(args.modules.split(",")))
+    if not selection or any(x not in MODULES for x in selection):
+        raise LabError("Invalid module selection; choose: "+", ".join(MODULES))
+    exe=native_path(args.exe)
+    results={}
+    for name in selection:
+        print(f"[BLACK-LAB] {name}: starting",flush=True)
+        begin=time.monotonic()
+        try:
+            payload=module_run(name,exe,destination/name,backend=args.backend,seed=args.seed,
+                               physics_exe=Path(args.physics_exe) if args.physics_exe else None)
+            status=payload.pop("status")
+        except Exception as exc:
+            status="ERROR";payload={"error":str(exc)}
+        results[name]={"status":status,"duration_s":round(time.monotonic()-begin,3),**payload}
+        save_json(destination/"summary.json",{"run_dir":str(destination),"modules":results,
+            "generated_utc":datetime.now(timezone.utc).isoformat()})
+        print(f"[BLACK-LAB] {name}: {status}",flush=True)
+    print(f"[BLACK-LAB] report: {destination/'summary.json'}")
+    return 1 if any(x["status"]!="PASS" for x in results.values()) else 0
+
+def replay_manifest(args: argparse.Namespace) -> int:
+    manifest=Path(args.manifest).resolve()
+    params=json.loads(manifest.read_text(encoding="utf-8"))
+    if not params.get("ok"):
+        raise LabError("Cannot replay incomplete manifest")
+    # Explicitly validate recorded values; never execute an untrusted stored command.
+    executable=native_path(args.exe)
+    result=native_run(executable,Path(args.output or manifest.parent/"replay_verification"),
+                      mode=params["mode"],backend=params["backend"],seed=int(params["seed"]),
+                      count=int(params["count"]),frames=int(params["frames"]),
+                      reverse=bool(params["reverse"]))
+    match=result["sha256"]==params["sha256"]
+    print(json.dumps({"replay_hash_match":match,"source":str(manifest),
+                      "new_manifest":str(Path(args.output or manifest.parent/"replay_verification")/"manifest.json")},
+                     indent=2))
+    return 0 if match else 1
+
+def main() -> int:
+    parser=argparse.ArgumentParser(description="Black-Lab native rendering quality experiments")
+    commands=parser.add_subparsers(dest="command",required=True)
+    suite=commands.add_parser("suite",help="Run one or all real test modules")
+    suite.add_argument("--modules",default="all",help="Comma-separated names, core (12), research (10), or all (22)")
+    suite.add_argument("--backend",choices=("d3d12","vulkan"),default="d3d12")
+    suite.add_argument("--seed",type=int,default=12345)
+    suite.add_argument("--exe")
+    suite.add_argument("--physics-exe")
+    suite.add_argument("--output")
+    replay=commands.add_parser("replay",help="Replay native capture manifest and check SHA-256")
+    replay.add_argument("manifest")
+    replay.add_argument("--exe")
+    replay.add_argument("--output")
+    compare=commands.add_parser("compare",help="Compute visual regression metrics and difference image")
+    compare.add_argument("reference")
+    compare.add_argument("candidate")
+    compare.add_argument("--difference")
+    pixel=commands.add_parser("pixel",help="Inspect real captured RGB pixel and neighbors")
+    pixel.add_argument("image")
+    pixel.add_argument("--x",type=int)
+    pixel.add_argument("--y",type=int)
+    args=parser.parse_args()
+    if args.command=="suite":
+        return run_suite(args)
+    if args.command=="replay":
+        return replay_manifest(args)
+    if args.command=="compare":
+        print(json.dumps(image_metrics(Path(args.reference),Path(args.candidate),
+                                      Path(args.difference) if args.difference else None),indent=2))
+    if args.command=="pixel":
+        print(json.dumps(inspect_pixel(Path(args.image),args.x,args.y),indent=2))
+    return 0
+
+if __name__=="__main__":
+    try:
+        sys.exit(main())
+    except (LabError,OSError,ValueError,KeyError) as exc:
+        print(f"BLACK-LAB ERROR: {exc}",file=sys.stderr)
+        sys.exit(2)

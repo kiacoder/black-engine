@@ -1,0 +1,47 @@
+#version 450
+layout(location=0) in vec3 fragColor;
+layout(location=0) out vec4 outColor;
+layout(set=0,binding=0) uniform sampler2D sceneHdr;
+
+vec3 mappedAt(ivec2 p,ivec2 size,float exposure){
+    vec3 radiance=max(texelFetch(sceneHdr,clamp(p,ivec2(0,0),size-ivec2(1,1)),0).rgb,vec3(0,0,0))*exposure;
+    return radiance/(vec3(1,1,1)+radiance);
+}
+float perceptualLuma(vec3 c){return sqrt(max(dot(c,vec3(0.2126,0.7152,0.0722)),0.0));}
+vec3 mappedBilinear(vec2 p,ivec2 size,float exposure){
+    ivec2 i=ivec2(floor(p));vec2 f=p-vec2(i);
+    vec3 a=mix(mappedAt(i,size,exposure),mappedAt(i+ivec2(1,0),size,exposure),f.x);
+    vec3 b=mix(mappedAt(i+ivec2(0,1),size,exposure),mappedAt(i+ivec2(1,1),size,exposure),f.x);
+    return mix(a,b,f.y);
+}
+vec3 spatialAA(ivec2 p,ivec2 size,float exposure){
+    vec3 center=mappedAt(p,size,exposure);
+    float m=perceptualLuma(center);
+    float nw=perceptualLuma(mappedAt(p+ivec2(-1,-1),size,exposure));
+    float ne=perceptualLuma(mappedAt(p+ivec2(1,-1),size,exposure));
+    float sw=perceptualLuma(mappedAt(p+ivec2(-1,1),size,exposure));
+    float se=perceptualLuma(mappedAt(p+ivec2(1,1),size,exposure));
+    float lo=min(m,min(min(nw,ne),min(sw,se)));
+    float hi=max(m,max(max(nw,ne),max(sw,se)));
+    float contrast=hi-lo;
+    if(contrast<max(0.035,hi*0.12))return center;
+    vec2 tangent=vec2((sw+se)-(nw+ne),(nw+sw)-(ne+se));
+    float magnitude=max(abs(tangent.x),abs(tangent.y));
+    if(magnitude<1.e-5)return center;
+    // The local gradient determines the edge tangent. Limit the footprint
+    // to avoid erasing narrow features and monitor text.
+    tangent=tangent/magnitude;
+    vec3 a=mappedBilinear(vec2(p)-tangent*0.65,size,exposure);
+    vec3 b=mappedBilinear(vec2(p)+tangent*0.65,size,exposure);
+    vec3 candidate=(a+b)*0.5;
+    float l=perceptualLuma(candidate);
+    if(l<lo||l>hi)return center;
+    // Isolated and conflicting gradients indicate fine detail, not a
+    // coherent silhouette. Preserve those features instead of smearing them.
+    float coherence=magnitude/max(2.0*contrast,1.e-6);
+    float strength=min(0.75,contrast/max(hi,0.035))*smoothstep(0.60,0.95,coherence);
+    return mix(center,candidate,strength);
+}
+void main(){
+    outColor=vec4(spatialAA(ivec2(gl_FragCoord.xy),textureSize(sceneHdr,0),max(fragColor.r,0.00001)),1.0);
+}

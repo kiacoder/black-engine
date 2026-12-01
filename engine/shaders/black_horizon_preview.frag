@@ -42,6 +42,15 @@ void main() {
     vec3 ambient=baseColor*bh.bhAmbient.xyz*(1.0-metal)*0.70 +
                  f0*bh.bhAmbient.xyz*0.32;
     vec3 radiance=max(direct+ambient+cards,vec3(0.0));
+    // H3.5B local homogeneous prototype: gl_FragCoord.w is reciprocal
+    // view depth, matching SV_POSITION.w on native Direct3D.
+    if(bh.bhAmbient.w>0.0 && bh.bhDirection.w>0.0) {
+        // Vulkan gl_FragCoord.w is reciprocal view-space clip W.
+        float viewMeters=bh.bhAmbient.w/max(gl_FragCoord.w,0.000001);
+        float throughput=exp(-min(80.0,bh.bhDirection.w*viewMeters));
+        radiance=radiance*throughput+
+                 bh.bhParameters.yzw*(1.0-throughput);
+    }
     vec3 mapped=(radiance*(2.51*radiance+0.03))/
                 (radiance*(2.43*radiance+0.59)+0.14);
     vec3 displayColor=pow(clamp(mapped,0.0,1.0),vec3(1.0/2.2));

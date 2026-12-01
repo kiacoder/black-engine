@@ -7,3 +7,7 @@
 
 # Local tool/agent marker (not engine source)
 /.video_agent/
+
+# Local Python test-runner caches
+__pycache__/
+*.pyc

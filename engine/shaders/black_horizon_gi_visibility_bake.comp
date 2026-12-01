@@ -1,0 +1,71 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Scene {uint scene[];};
+layout(std430,set=0,binding=1) readonly buffer Rays {uint params[];};
+layout(std430,set=0,binding=2) writeonly buffer Results {uint results[];};
+#define V3 vec3
+#define F uintBitsToFloat
+#define U floatBitsToUint
+#define OUT out
+V3 load3(uint p){return V3(F(scene[p]),F(scene[p+1u]),F(scene[p+2u]));}
+bool boxHit(V3 lo,V3 hi,V3 o,V3 d,float mn,float mx){
+    for(uint a=0u;a<3u;++a){
+        if(d[a]==0.0){if(o[a]<lo[a]||o[a]>hi[a])return false;continue;}
+        float t0=(lo[a]-o[a])/d[a],t1=(hi[a]-o[a])/d[a];
+        mn=max(mn,min(t0,t1));mx=min(mx,max(t0,t1));if(mn>mx)return false;
+    }
+    return true;
+}
+bool triHit(uint p,V3 o,V3 d,float mn,float mx,OUT float t){
+    V3 a=load3(p),e1=load3(p+4u)-a,e2=load3(p+8u)-a;
+    V3 v=cross(d,e2);float det=dot(e1,v);
+    if(abs(det)<=1.e-7*sqrt(dot(e1,e1)*dot(e2,e2)*dot(d,d)))return false;
+    V3 s=o-a;float u=dot(s,v)/det;if(u< -8.e-6||u>1.0+8.e-6)return false;
+    V3 q=cross(s,e1);float w=dot(d,q)/det;if(w< -8.e-6||u+w>1.0+8.e-6)return false;
+    t=dot(e2,q)/det;return t>=mn&&t<=mx;
+}
+
+void trace(V3 o,V3 d,float mn,float mx,uint skip,OUT uint id,OUT uint hitOffset,OUT float best, inout uint nt,inout uint tt,inout uint status){
+    uint n=0u;id=0xffffffffu;hitOffset=0u;best=mx;
+    while(n<scene[0]){
+        if(nt>=params[1]){status=1u;break;}
+        ++nt;uint a=4u+n*12u;
+        uint count=scene[a+7u],escape=scene[a+8u];
+        if(!boxHit(load3(a),load3(a+4u),o,d,mn,best)){n=escape;continue;}
+        if(count==0u){++n;continue;}
+        for(uint j=0u;j<count;++j){
+            uint b=scene[2]+(scene[a+3u]+j)*12u,k=scene[b+3u];
+            if(k==skip)continue;
+            if(tt>=params[2]){status=2u;break;}++tt;
+            float t=0.0;
+            if(triHit(b,o,d,mn,best,t)&&t<mx&&(t<best||(t==best&&k<id))){id=k;best=t;hitOffset=b;}
+        }
+        if(status!=0u)break;
+        n=escape;
+    }
+
+}
+V3 read3(uint p){return V3(F(params[p]),F(params[p+1u]),F(params[p+2u]));}
+#define U3 uvec3
+
+
+// Face order +X,-X,+Y,-Y,+Z,-Z. Unnormalized rays store axis depth.
+V3 faceRay(uint f,float x,float y){
+    if(f==0u)return V3(1,y,-x);if(f==1u)return V3(-1,y,x);
+    if(f==2u)return V3(x,1,-y);if(f==3u)return V3(x,-1,y);
+    if(f==4u)return V3(x,y,1);return V3(-x,y,-1);
+}
+void cacheDepth(uint i){
+    uint res=params[16u+params[0]*12u+0u],faceSize=res*res;
+    if(i>=params[3]*6u*faceSize)return;
+    uint probe=i/(6u*faceSize),f=(i/faceSize)%6u,pixel=i%faceSize;
+    U3 dims=U3(params[12],params[13],params[14]);
+    U3 cell=U3(probe%dims.x,(probe/dims.x)%dims.y,probe/(dims.x*dims.y));
+    V3 origin=read3(4u)+read3(8u)*V3(cell);
+    float x=2.0*(float(pixel%res)+.5)/float(res)-1.0;
+    float y=1.0-2.0*(float(pixel/res)+.5)/float(res);
+    uint id,off,nt=0u,tt=0u,status=0u;float depth;
+    trace(origin,faceRay(f,x,y),F(params[7]),F(params[16u+params[0]*12u+1u]),0xffffffffu,id,off,depth,nt,tt,status);
+    results[i]=status==0u?U(depth):0u;
+}
+void main(){cacheDepth(gl_GlobalInvocationID.x);}

@@ -1,5 +1,6 @@
 #include "scene.h"
 #include <cmath>
+#include <bit>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -163,5 +164,35 @@ int main() {
        atmosphereScene.AtmosphereRevision()==1,
        "H3 invalid atmosphere physics is transactional");
 
+ // BEP010: address reuse and copy/assignment must not alias revision domains.
+ black::Scene identityA;
+ const auto aId=identityA.IdentityV1();
+ black::Scene identityB=identityA;
+ check(aId!=identityB.IdentityV1(),"BEP010 copied scene has new identity");
+ const auto bId=identityB.IdentityV1();
+ identityB=identityA;
+ check(bId!=identityB.IdentityV1()&&aId==identityA.IdentityV1(),"BEP010 assignment renews identity");
+ black::Scene identityC=std::move(identityB);
+ check(identityC.IdentityV1()!=identityB.IdentityV1()&&identityC.IdentityV1()!=aId,"BEP010 move has independent identity");
+ black::Scene localScene;
+ black::horizon::LocalLightV1 local;
+ local.position={1,2,3};
+ check(localScene.SetLocalLightsV1(std::span(&local,1))&&localScene.LocalLightsV1().size()==1&&
+       localScene.LocalLightsRevisionV1()==1&&localScene.Revision()==1&&localScene.MeshRevision()==0&&
+       localScene.LightingRevision()==0,"BEP015 local-light isolated revision");
+ check(localScene.SetLocalLightsV1(std::span(&local,1))&&localScene.Revision()==1,"BEP015 idempotent local lights");
+ std::vector<std::uint32_t> packed;
+ auto view=black::math::LookAtRH({1,2,5},{1,2,4},{0,1,0});
+ check(localScene.PackLocalLightsViewV1(view,packed)&&packed.size()==16&&
+       std::bit_cast<float>(packed[0])==0&&std::bit_cast<float>(packed[1])==0&&
+       std::bit_cast<float>(packed[2])==2,"BEP015 world to view packed position");
+ auto invalidView=view;invalidView.at(0,0)=2;
+ auto saved=packed;
+ check(!localScene.PackLocalLightsViewV1(invalidView,packed)&&packed==saved,"BEP015 nonrigid view rejected transactionally");
+ local.radius=-1;
+ check(!localScene.SetLocalLightsV1(std::span(&local,1))&&localScene.LocalLightsRevisionV1()==1&&
+       localScene.LocalLightsV1()[0].radius==5,"BEP015 invalid local light transactional");
+ check(localScene.SetLocalLightsV1({})&&localScene.LocalLightsV1().empty()&&
+       localScene.LocalLightsRevisionV1()==2,"BEP015 clear local lights");
  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

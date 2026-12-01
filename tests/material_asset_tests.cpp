@@ -197,6 +197,29 @@ int main() {
     check(!ValidateMaterialAssetV1(invalidEmissive),
           "nonfinite emissiveFactor rejected");
 
+
+    // S29: certify only cases with exact constant alpha coverage.
+    using Coverage=ShadowMaskCoverageV1;
+    MaterialAssetV1 cert{};
+    cert.alphaMode=AlphaModeV1::Mask;
+    cert.baseColor={2,1,ColorEncodingV1::SRGB,{0,0,0,255,255,255,255,255}};
+    check(ClassifyShadowMaskCoverageV1(cert)==Coverage::Full,"all-one alpha mask casts");
+    cert.baseColorFactor[3]=.5f;
+    check(ClassifyShadowMaskCoverageV1(cert)==Coverage::Full,"alpha equal to cutoff passes");
+    cert.baseColorFactor[3]=.25f;
+    check(ClassifyShadowMaskCoverageV1(cert)==Coverage::Empty,"all-one alpha below cutoff discards");
+    cert.baseColorFactor[3]=1.f;
+    cert.baseColor.rgba[3]=0;cert.baseColor.rgba[7]=0;
+    check(ClassifyShadowMaskCoverageV1(cert)==Coverage::Empty,"all-zero mask discards");
+    cert.baseColor.rgba[7]=255;
+    check(ClassifyShadowMaskCoverageV1(cert)==Coverage::Unresolved,"spatial cutout needs fragment shadow");
+    cert.alphaCutoff=0.f;
+    check(ClassifyShadowMaskCoverageV1(cert)==Coverage::Full,"zero cutoff accepts every sample");
+    cert.alphaCutoff=.5f;cert.baseColorFactor[3]=0.f;
+    check(ClassifyShadowMaskCoverageV1(cert)==Coverage::Empty,"zero factor discards every sample");
+    cert.alphaMode=AlphaModeV1::Blend;
+    check(ClassifyShadowMaskCoverageV1(cert)==Coverage::Unresolved,"blend not a cutout");
+
     MaterialAssetV1 alphaMaterial=material;
     alphaMaterial.alphaMode=AlphaModeV1::Mask;
     alphaMaterial.alphaCutoff=0.375f;
@@ -251,6 +274,63 @@ int main() {
     badMesh->texcoords0.pop_back();
     check(!Scene::ValidateMeshData(*badMesh),
           "UV0 stream must remain exactly vertex-aligned");
+
+    auto packed=normalMaterial;
+    packed.nativePackedTerrainDetailV1=true;
+    packed.metallicRoughness={1,1,ColorEncodingV1::Linear,{128,255,0,255}};
+    packed.metallicRoughnessWrapU=packed.metallicRoughnessWrapV=TextureAddressV1::Repeat;
+    check(ValidateMaterialAssetV1(packed),"packed detail opaque normal material accepted");
+    auto badPacked=packed;badPacked.metallicRoughnessWrapU=TextureAddressV1::Clamp;
+    check(!ValidateMaterialAssetV1(badPacked),"packed detail rejects clamp");
+    badPacked=packed;badPacked.normalMap={};
+    check(!ValidateMaterialAssetV1(badPacked),"packed detail rejects missing normal map");
+    badPacked=packed;badPacked.alphaMode=AlphaModeV1::Blend;
+    check(!ValidateMaterialAssetV1(badPacked),"packed detail rejects blend");
+
+    auto micro=packed;micro.nativePackedTerrainNormalV1=true;
+    check(!ValidateMaterialAssetV1(micro),"micro normal rejects clamp");
+    micro.normalWrapU=micro.normalWrapV=TextureAddressV1::Repeat;
+    check(ValidateMaterialAssetV1(micro),"packed micro normal accepts repeat");
+    micro.nativePackedTerrainDetailV1=false;
+    check(!ValidateMaterialAssetV1(micro),"micro normal requires packed detail");
+
+    micro.nativePackedTerrainNormalV1=true;
+    micro.nativePackedTerrainDetailV1=true;
+    micro.nativePackedTerrainPortableFilterV1=true;
+    check(!ValidateMaterialAssetV1(micro),"portable filter rejects non-2048 maps");
+    micro.nativePackedTerrainPortableFilterV1=false;
+    check(ValidateMaterialAssetV1(micro),"portable disabled preserves existing material");
+
+    micro.nativePackedTerrainAdaptiveFilterV1=true;
+    check(!ValidateMaterialAssetV1(micro),"adaptive filter requires portable filter");
+    micro.nativePackedTerrainAdaptiveFilterV1=false;
+    check(ValidateMaterialAssetV1(micro),"adaptive disabled preserves existing material");
+
+    // Thin glass is explicitly opt-in and cannot silently enable unsupported
+    // material families. Native GPU shader coverage is qualified separately.
+    MaterialAssetV1 glass{};
+    glass.nativeThinGlassV1=true;
+    check(!ValidateMaterialAssetV1(glass),"glass rejects opaque material");
+    glass.alphaMode=AlphaModeV1::Blend;
+    check(!ValidateMaterialAssetV1(glass),"glass requires double-sided pane");
+    glass.doubleSided=true;
+    check(ValidateMaterialAssetV1(glass),"valid ordinary dielectric glass");
+    auto badGlass=glass;badGlass.metallicFactor=.1f;
+    check(!ValidateMaterialAssetV1(badGlass),"glass rejects metallic pane");
+    badGlass=glass;badGlass.bakedVertexOcclusionV1=true;
+    check(!ValidateMaterialAssetV1(badGlass),"glass rejects baked AO");
+    badGlass=glass;badGlass.emissiveFactor={.1f,0,0};
+    check(!ValidateMaterialAssetV1(badGlass),"glass rejects emissive surface");
+    badGlass=glass;badGlass.normalMap={1,1,ColorEncodingV1::Linear,{128,128,255,255}};
+    check(!ValidateMaterialAssetV1(badGlass),"glass rejects unsupported normal map");
+    // Reference straight-alpha identity and Schlick boundary conditions.
+    for(int i=0;i<=100;++i){
+        const double nv=i/100.,f=.04+.96*std::pow(1-nv,5),opacity=.035;
+        const double a=f+(1-f)*opacity;
+        const double source=(.7*f+.3*(1-f)*opacity)/a;
+        check(a>=.04&&a<=1.00000001&&std::abs(source*a+.2*(1-a)-(.7*f+.3*(1-f)*opacity+.2*(1-f)*(1-opacity)))<1.e-12,
+            "thin-glass straight-alpha energy accounting");
+    }
 
     if(failures)
         std::cerr<<"H1.0B material asset contract: "<<failures

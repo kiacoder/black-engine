@@ -151,7 +151,8 @@ void main() {
     float unitV=fromSubUvToUnit(uv.y,108.0);
 
     float bottom=atmosphere.radiiScaleHeights.x;
-    float viewHeight=bottom+atmosphere.reserved.x;
+    bool orbital=atmosphere.ozoneLayer.z>0.0;
+    float viewHeight=bottom+(orbital?atmosphere.ozoneLayer.z:atmosphere.reserved.x);
     float horizonLength=sqrt(max(
         0.0,viewHeight*viewHeight-bottom*bottom));
     float cosBeta=clamp(horizonLength/viewHeight,0.0,1.0);
@@ -159,7 +160,15 @@ void main() {
     float zenithHorizonAngle=PI-beta;
 
     float viewZenithCos=1.0;
-    if (unitV<0.5) {
+    if(orbital){
+        // Separate limb and ground intervals. Concentrate texels at the
+        // tangent to solid ground where optical density changes fastest.
+        float top=atmosphere.radiiScaleHeights.y;
+        float q=unitV<0.5?1.0-2.0*unitV:2.0*unitV-1.0;
+        float impact=unitV<0.5?bottom+(top-bottom)*q*q:bottom*(1.0-q*q);
+        float ratio=impact/viewHeight;
+        viewZenithCos=-sqrt(max(0.0,(1.0-ratio)*(1.0+ratio)));
+    }else if (unitV<0.5) {
         float coord=2.0*unitV;
         coord=1.0-coord;
         coord*=coord;
@@ -185,11 +194,22 @@ void main() {
 
     float boundaryDistance=0.0;
     bool hitGround=false;
+    float entry=0.0,closest=0.0;
+    if(orbital){
+        float topRadius=atmosphere.radiiScaleHeights.y;
+        float q=unitV<0.5?1.0-2.0*unitV:2.0*unitV-1.0;
+        float impact=unitV<0.5?bottom+(topRadius-bottom)*q*q:bottom*(1.0-q*q);
+        closest=-viewHeight*viewDirection.y;
+        float halfChord=sqrt(max(0.0,(topRadius-impact)*(topRadius+impact)));
+        entry=max(0.0,closest-halfChord);
+        hitGround=unitV>=0.5;
+        boundaryDistance=hitGround?closest-sqrt(max(0.0,(bottom-impact)*(bottom+impact))):closest+halfChord;
+    }else {
     if (!nearestBoundary(
-            origin,viewDirection,boundaryDistance,hitGround) ||
-        boundaryDistance<=BOUNDARY_EPS) {
+            origin,viewDirection,boundaryDistance,hitGround)) {
         outColor=vec4(0.0,0.0,0.0,1.0);
         return;
+    }
     }
 
     float mu=clamp(dot(sunDirection,viewDirection),-1.0,1.0);
@@ -198,13 +218,28 @@ void main() {
 
     vec3 radiance=vec3(0.0);
     vec3 throughput=vec3(1.0);
-    for (int i=0;i<30;++i) {
+    int steps=orbital&&!hitGround?60:30;
+
+    for (int i=0;i<steps && boundaryDistance-entry>BOUNDARY_EPS;++i) {
         float s0=float(i)/30.0;
         float s1=float(i+1)/30.0;
         float t0=boundaryDistance*s0*s0;
         float t1=boundaryDistance*s1*s1;
+        if(orbital){
+            // More samples near closest approach or the dense surface.
+            if(i<30){
+                float end=hitGround?boundaryDistance:closest;
+                t0=end-(end-entry)*(1.0-s0)*(1.0-s0);
+                t1=end-(end-entry)*(1.0-s1)*(1.0-s1);
+            }else{
+                s0-=1.0;s1-=1.0;
+                t0=closest+(boundaryDistance-closest)*s0*s0;
+                t1=closest+(boundaryDistance-closest)*s1*s1;
+            }
+        }
         float dt=t1-t0;
-        float t=t0+0.3*dt;
+        if(orbital&&dt<=0.0)continue;
+        float t=t0+(orbital?0.5:0.3)*dt;
         vec3 p=origin+viewDirection*t;
         float altitude=max(0.0,length(p)-bottom);
 
@@ -213,7 +248,7 @@ void main() {
         vec3 extinction;
         mediumComponents(altitude,rayleigh,mie,extinction);
         vec3 sunT=sunTransmittance(p,sunDirection);
-        vec3 psi=multipleScattering(altitude,sunZenithCos);
+        vec3 psi=multipleScattering(altitude,orbital?dot(normalize(p),sunDirection):sunZenithCos);
         vec3 source=
             sunT*(rayleigh*phaseR+mie*phaseM)+
             psi*(rayleigh+mie);
@@ -224,6 +259,13 @@ void main() {
             source/safeExt*(vec3(1.0)-segmentT);
         radiance+=throughput*integrated;
         throughput*=segmentT;
+    }
+    if(hitGround) {
+        vec3 n=normalize(origin+viewDirection*boundaryDistance);
+        float nDotSun=max(0.0,dot(n,sunDirection));
+        if(nDotSun>0.0)
+            radiance+=throughput*atmosphere.groundAlbedo.rgb*(nDotSun/PI)*
+                sunTransmittance(n*bottom,sunDirection);
     }
     outColor=vec4(max(radiance,vec3(0.0)),1.0);
 }

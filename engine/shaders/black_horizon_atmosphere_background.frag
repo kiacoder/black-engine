@@ -35,6 +35,34 @@ vec2 raySphere(vec3 origin,vec3 direction,float radius) {
 float toSubUv(float u,float resolution) {
     return (clamp(u,0.0,1.0)*(resolution-1.0)+0.5)/resolution;
 }
+bool orbitalUv(vec3 view,vec3 sun,out vec2 uv) {
+    float bottom=atmosphere.radiiScaleHeights.x,top=atmosphere.radiiScaleHeights.y;
+    float r=bottom+atmosphere.ozoneLayer.z;
+    float impact=r*length(view.xz);
+    uv=vec2(0.0,0.0);
+    if(view.y>=0.0||impact>=top)return false;
+    float unitV=impact>=bottom?
+        0.5*(1.0-sqrt(clamp((impact-bottom)/(top-bottom),0.0,1.0))):
+        0.5+0.5*sqrt(clamp(1.0-impact/bottom,0.0,1.0));
+    // The two halves encode different solid-ground visibility. Clamp the
+    // interpolation footprint to its own half to avoid surface leakage.
+    float texV=toSubUv(unitV,108.0);
+    texV=impact>=bottom?min(texV,53.5/108.0):max(texV,54.5/108.0);
+    float l=length(view.xz)*length(sun.xz);
+    float cosine=l>1e-6?clamp(dot(view.xz,sun.xz)/l,-1.0,1.0):1.0;
+    uv=vec2(toSubUv(sqrt(clamp(0.5-0.5*cosine,0.0,1.0)),192.0),texV);
+    return true;
+}
+vec3 orbitalSunT(vec3 sun) {
+    float bottom=atmosphere.radiiScaleHeights.x,top=atmosphere.radiiScaleHeights.y;
+    float impact=(bottom+atmosphere.ozoneLayer.z)*length(sun.xz);
+    if(sun.y>=0.0||impact>=top)return vec3(1.0,1.0,1.0);
+    if(impact<bottom)return vec3(0.0,0.0,0.0);
+    float halfChord=sqrt(max(0.0,(top-impact)*(top+impact)));
+    float H=sqrt(max(0.0,(top-bottom)*(top+bottom)));
+    vec2 uv=vec2(clamp(halfChord/H,0.0,1.0),1.0);
+    return clamp(textureLod(transmittanceLut,uv,0.0).rgb,0.0,1.0);
+}
 bool skyUv(vec3 view,vec3 sun,out vec2 uv) {
     float bottom=atmosphere.radiiScaleHeights.x;
     float viewHeight=bottom+atmosphere.reserved.x;
@@ -115,6 +143,91 @@ bool transmittanceUv(
     return true;
 }
 
+
+float hashCloud2(vec2 p) {
+    uvec2 v=uvec2(ivec2(p));
+    uint h=(v.x*0x9e3779b1u)^(v.y*0x85ebca6bu);
+    h^=h>>16;
+    h*=0x7feb352du;
+    h^=h>>15;
+    h*=0x846ca68bu;
+    h^=h>>16;
+    return float(h&0x00ffffffu)*(1.0/16777216.0);
+}
+float noiseCloud2(vec2 p) {
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.0-2.0*f);
+    return mix(mix(hashCloud2(i),hashCloud2(i+vec2(1,0)),f.x),
+               mix(hashCloud2(i+vec2(0,1)),hashCloud2(i+vec2(1,1)),f.x),f.y);
+}
+float cloudWeatherMap(vec2 p,float coverage) {
+    vec2 warp=vec2(noiseCloud2(p*0.57+vec2(7.1,3.2)),
+                   noiseCloud2(p*0.57+vec2(21.0,8.7)))-0.5;
+    p+=warp*0.62;
+    float broad=0.64*noiseCloud2(p)+
+                0.36*noiseCloud2(p*2.3+vec2(3.0,9.0));
+    return smoothstep(0.59-coverage*0.12,
+                      0.73-coverage*0.12,broad);
+}
+vec3 weatherClouds(vec3 base,vec3 view,vec3 sun) {
+    if(atmosphere.reserved.w<=0.0 || view.y<=0.04) return base;
+    float entry=max(0.0,(1700.0-atmosphere.reserved.x)/view.y);
+    float exitT=min(52000.0,(3900.0-atmosphere.reserved.x)/view.y);
+    if(exitT<=entry) return base;
+    float mid=(entry+exitT)*0.5;
+    float mask=cloudWeatherMap(view.xz*mid*0.00062,atmosphere.reserved.w);
+    if(mask<=0.015) return base;
+    float dt=(exitT-entry)/6.0;
+    float transmission=1.0;
+    for(int i=0;i<6;++i) {
+        float t=entry+(float(i)+0.5)*dt;
+        float h=clamp((atmosphere.reserved.x+view.y*t-1700.0)/2200.0,0.0,1.0);
+        float vertical=pow(max(0.0,sin(PI*h)),0.83);
+        vec2 sampleCoord=view.xz*t*0.00062;
+        float detail=noiseCloud2(sampleCoord*3.1+vec2(11.0,4.0));
+        float density=mask*vertical*(0.55+0.45*detail);
+        transmission*=exp(-min(20.0,density*dt*0.0010));
+    }
+    float facing=clamp(dot(view,sun),0.0,1.0);
+    float day=clamp(0.12+sun.y*1.6,0.0,1.0);
+    vec3 cloudLight=base*(1.21+0.30*facing)+
+        sceneLighting.colorAndLux.rgb*sceneLighting.colorAndLux.w*
+        (0.025+0.075*day)*(0.65+0.35*facing);
+    float alpha=clamp(1.0-transmission,0.0,1.0)*
+        smoothstep(0.035,0.16,view.y);
+    return mix(base,max(cloudLight,vec3(0.0)),alpha);
+}
+float analyticFogDepth(float rayY,float distanceMeters) {
+    float altitude=max(0.0,atmosphere.reserved.x);
+    float k=atmosphere.reserved.z;
+    float above=distanceMeters;
+    if(rayY<0.0)
+        above=min(distanceMeters,altitude/max(0.000001,-rayY));
+    float beginDensity=exp(-k*altitude);
+    float endDensity=exp(-k*max(0.0,altitude+rayY*above));
+    float rate=k*rayY;
+    float aboveIntegral=abs(rate)<0.000001
+        ? above*beginDensity
+        : (beginDensity-endDensity)/rate;
+    return atmosphere.reserved.y*max(0.0,
+        aboveIntegral+distanceMeters-above);
+}
+vec3 weatherFog(vec3 radiance,vec3 view,vec3 sun) {
+    if(atmosphere.reserved.y<=0.0) return radiance;
+    float path=18000.0*(1.0-smoothstep(-0.12,0.36,view.y));
+    if(path<=0.0) return radiance;
+    float T=exp(-min(80.0,analyticFogDepth(view.y,path)));
+    vec3 horizonView=normalize(vec3(view.x,max(view.y,0.025),view.z));
+    vec2 uv;
+    if(!skyUv(horizonView,sun,uv)) return radiance;
+    vec3 horizon=max(vec3(0.0),textureLod(skyViewLut,uv,0.0).rgb)*
+        sceneLighting.colorAndLux.rgb*sceneLighting.colorAndLux.w;
+    float downward=clamp(-view.y,0.0,1.0);
+    float lowerGradient=1.0-0.61*smoothstep(0.02,0.75,downward);
+    vec3 fogColor=horizon*vec3(1.05,1.03,0.98)*lowerGradient;
+    return radiance*T+fogColor*(1.0-T);
+}
+
 void main() {
     if (sceneLighting.parameters.x<=0.5) {
         outColor=vec4(0.0,0.0,0.0,1.0);
@@ -123,6 +236,18 @@ void main() {
 
     vec3 view=normalize(fragColor);
     vec3 sun=normalize(sceneLighting.directionToLight.xyz);
+    if(atmosphere.ozoneLayer.z>0.0){
+        vec2 uv;
+        vec3 radiance=vec3(0.0,0.0,0.0);
+        if(orbitalUv(view,sun,uv))radiance=max(vec3(0.0,0.0,0.0),textureLod(skyViewLut,uv,0.0).rgb);
+        float angularRadius=0.5*sceneLighting.parameters.y;
+        if(angularRadius>0.0&&dot(view,sun)>=cos(angularRadius)){
+            float sr=sin(angularRadius);
+            radiance+=orbitalSunT(sun)/max(PI*sr*sr,1e-12);
+        }
+        radiance*=sceneLighting.colorAndLux.rgb*sceneLighting.colorAndLux.w;
+        outColor=vec4(min(max(radiance,vec3(0.0)),vec3(HALF_MAX)),1.0);return;
+    }
     vec2 suv;
     if (!skyUv(view,sun,suv)) {
         outColor=vec4(0.0,0.0,0.0,1.0);
@@ -154,6 +279,8 @@ void main() {
         }
     }
 
+    radiance=weatherClouds(radiance,view,sun);
+    radiance=weatherFog(radiance,view,sun);
     outColor=vec4(
         min(max(radiance,vec3(0.0)),vec3(HALF_MAX)),1.0);
 }

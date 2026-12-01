@@ -56,6 +56,17 @@ struct MaterialAssetV1 {
     AlphaModeV1 alphaMode = AlphaModeV1::Opaque;
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
+    // Custom static AO semantic imported into the existing vertex color stream.
+    bool bakedVertexOcclusionV1 = false;
+    // Explicit native thin-pane approximation; not generic glTF transmission.
+    bool nativeThinGlassV1 = false;
+    // Opt-in experimental planar terrain: MR red holds a repeatable luminance detail tile.
+    bool nativePackedTerrainDetailV1 = false;
+    // MR alpha and normal-map alpha hold planar micro-normal X/Y.
+    bool nativePackedTerrainNormalV1 = false;
+    // Portable bounded four-tap footprint for packed 2048-square detail.
+    bool nativePackedTerrainPortableFilterV1 = false;
+    bool nativePackedTerrainAdaptiveFilterV1 = false;
 };
 
 struct MaterialMipLevelRgba8V1 {
@@ -106,6 +117,11 @@ inline bool ValidateMaterialAssetV1(const MaterialAssetV1& asset) noexcept {
     if (asset.alphaMode!=AlphaModeV1::Opaque &&
         asset.alphaMode!=AlphaModeV1::Mask &&
         asset.alphaMode!=AlphaModeV1::Blend) return false;
+    if (asset.nativeThinGlassV1 && (asset.alphaMode!=AlphaModeV1::Blend || !asset.doubleSided || asset.metallicFactor!=0.f || asset.normalMap.width || asset.emissive.width || asset.emissiveFactor!=std::array<float,3>{} || asset.bakedVertexOcclusionV1)) return false;
+    if (asset.nativePackedTerrainDetailV1 && (asset.alphaMode!=AlphaModeV1::Opaque || !asset.baseColor.width || !asset.normalMap.width || !asset.metallicRoughness.width || asset.emissive.width || asset.emissiveFactor!=std::array<float,3>{} || asset.metallicRoughnessWrapU!=TextureAddressV1::Repeat || asset.metallicRoughnessWrapV!=TextureAddressV1::Repeat)) return false;
+    if (asset.nativePackedTerrainNormalV1 && (!asset.nativePackedTerrainDetailV1 || asset.normalWrapU!=TextureAddressV1::Repeat || asset.normalWrapV!=TextureAddressV1::Repeat)) return false;
+    if (asset.nativePackedTerrainPortableFilterV1 && (!asset.nativePackedTerrainNormalV1 || asset.normalMap.width!=2048 || asset.normalMap.height!=2048 || asset.metallicRoughness.width!=2048 || asset.metallicRoughness.height!=2048)) return false;
+    if (asset.nativePackedTerrainAdaptiveFilterV1 && !asset.nativePackedTerrainPortableFilterV1) return false;
     if (!std::isfinite(asset.alphaCutoff) ||
         asset.alphaCutoff<0.0f || asset.alphaCutoff>1.0f) return false;
     for (float value:asset.emissiveFactor)
@@ -120,6 +136,33 @@ inline bool ValidateMaterialAssetV1(const MaterialAssetV1& asset) noexcept {
         asset.normalMap.encoding!=ColorEncodingV1::Linear) return false;
     return !asset.emissive.width ||
         asset.emissive.encoding==ColorEncodingV1::SRGB;
+}
+
+
+// A deliberately bounded depth-only shadow classification. All-zero and
+// all-one alpha textures stay constant under the existing linear alpha mip
+// and sampler policy. Do not approximate a spatially varying cutout.
+enum class ShadowMaskCoverageV1 : std::uint8_t { Unresolved, Full, Empty };
+inline ShadowMaskCoverageV1 ClassifyShadowMaskCoverageV1(
+    const MaterialAssetV1& material) noexcept {
+    using C=ShadowMaskCoverageV1;
+    if(material.alphaMode==AlphaModeV1::Opaque)return C::Full;
+    if(material.alphaMode!=AlphaModeV1::Mask||!ValidateMaterialAssetV1(material))return C::Unresolved;
+    const float factor=material.baseColorFactor[3],cutoff=material.alphaCutoff;
+    if(cutoff==0.f)return C::Full; // shader discards strictly below cutoff
+    if(factor==0.f)return C::Empty;
+    // Ordinary textured draws only; missing textures remain unsupported by
+    // the native shadow material path even if a CPU sample would be white.
+    const auto& bytes=material.baseColor.rgba;
+    if(bytes.empty())return C::Unresolved;
+    bool allZero=true,allOne=true;
+    for(std::size_t i=3;i<bytes.size();i+=4){
+        allZero&=bytes[i]==0;allOne&=bytes[i]==255;
+        if(!allZero&&!allOne)break;
+    }
+    if(allZero)return C::Empty;
+    if(allOne)return factor>=cutoff?C::Full:C::Empty;
+    return C::Unresolved;
 }
 
 inline float SrgbUnormToLinearV1(std::uint8_t value) noexcept {

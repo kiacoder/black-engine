@@ -13,6 +13,9 @@
 
 #include "deferred_retirement.h"
 #include "rhi_capabilities.h"
+#include "material_snapshot_cache.h"
+#include "../shaders/generated/black_d3d12_builtin_bytecode.h"
+#include <chrono>
 
 #include <windows.h>
 #include <d3d12.h>
@@ -367,6 +370,24 @@ public:
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return true; }
+    bool SupportsSampledDepth32V1() const noexcept override {
+        if (!initialized_ || !device_) return false;
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT depth{};
+        depth.Format = DXGI_FORMAT_D32_FLOAT;
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT sampled{};
+        sampled.Format = DXGI_FORMAT_R32_FLOAT;
+        if (FAILED(device_->CheckFeatureSupport(
+                D3D12_FEATURE_FORMAT_SUPPORT, &depth, sizeof(depth))) ||
+            FAILED(device_->CheckFeatureSupport(
+                D3D12_FEATURE_FORMAT_SUPPORT, &sampled, sizeof(sampled))))
+            return false;
+        const UINT depthBits = D3D12_FORMAT_SUPPORT1_TEXTURE2D |
+                               D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL;
+        const UINT sampledBits = D3D12_FORMAT_SUPPORT1_TEXTURE2D |
+                                 D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE;
+        return (depth.Support1 & depthBits) == depthBits &&
+               (sampled.Support1 & sampledBits) == sampledBits;
+    }
     bool SupportsGpuTimestamps() const noexcept override {
         return timestampQueryHeap_ && timestampReadbackMapped_ && timestampFrequency_ != 0;
     }
@@ -636,10 +657,24 @@ public:
             barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
             commandList_->ResourceBarrier(1, &barrier);
         }
-        for (const PendingCopy& copy : pendingCopies_)
+        bool copied=false;
+        for (const PendingCopy& copy : pendingCopies_) {
+            if(copy.orderedBatchStart&&copied){
+                for(auto* slab:touched){
+                    barrier.Transition.pResource=slab;
+                    barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+                    barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COMMON;
+                    commandList_->ResourceBarrier(1,&barrier);
+                    barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COMMON;
+                    barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;
+                    commandList_->ResourceBarrier(1,&barrier);
+                }
+            }
+            copied=true;
             commandList_->CopyBufferRegion(
                 copy.dst, copy.dstOffset,
                 copy.srcResource, copy.srcOffset, copy.bytes);
+        }
         for (ID3D12Resource* slab : touched) {
             barrier.Transition.pResource = slab;
             barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
@@ -815,6 +850,43 @@ public:
         return buffers_.Add(std::move(entry));
     }
 
+    bool SupportsOrderedBufferUpdatesV1() const noexcept override {return true;}
+    bool QueueOrderedBufferUpdatesV1(const OrderedBufferUpdateV1* updates,std::size_t count) override {
+        if(!initialized_||commandListOpen_||!updates||!count||count>65536)
+            return FailText("OrderedBufferUpdates: invalid batch or encoder open");
+        for(std::size_t i=0;i<count;++i){
+            const auto& u=updates[i];const auto* e=buffers_.Get(u.buffer);
+            if(!e||!u.data||!u.bytes||u.offset>e->sizeBytes||u.bytes>e->sizeBytes-u.offset||
+                e->residency!=MemoryResidency::DeviceLocal||e->state!=BufferState::Undefined||
+                !(e->usage&static_cast<std::uint16_t>(BufferUsage::CopyDestination))||
+                (u.offset&3u)||(u.bytes&3u))
+                return FailText("OrderedBufferUpdates: invalid destination or range");
+        }
+        const auto checkpoint=pendingCopies_.size();
+        const auto overflowCheckpoint=pendingOverflowUploads_.size();
+        const auto overflowHead=overflowCheckpoint?pendingOverflowUploads_.back().head:0;
+        const auto rollback=[&](){
+            pendingCopies_.resize(checkpoint);
+            while(pendingOverflowUploads_.size()>overflowCheckpoint){
+                auto& slab=pendingOverflowUploads_.back();
+                if(slab.resource&&slab.mapped)slab.resource->Unmap(0,nullptr);
+                pendingOverflowUploads_.pop_back();
+            }
+            if(overflowCheckpoint)pendingOverflowUploads_.back().head=overflowHead;
+            // Unused staging spans retain normal retirement tags.
+        };
+        char inject[2]{};
+        const bool fail=GetEnvironmentVariableA("BLACK_ENGINE_TEST_ORDERED_UPLOAD_FAIL",inject,2)==1&&inject[0]=='1';
+        for(std::size_t i=0;i<count;++i){
+            const auto& u=updates[i];const auto* e=buffers_.Get(u.buffer);
+            if((fail&&i==1)||!QueueStagedCopy(e->resource.Get(),(e->arenaSlab>=0?e->arenaOffset:0)+u.offset,u.data,u.bytes)){
+                rollback();return FailText("OrderedBufferUpdates: staging batch failed");
+            }
+            pendingCopies_.back().orderedBatchStart=(i==0);
+        }
+        return true;
+    }
+
     bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
                       const void* data, std::uint64_t sizeBytes) override {
         if (!initialized_) return FailText("Device not initialized");
@@ -851,11 +923,15 @@ public:
             return FailHandle("CreateTexture: only D32_FLOAT depth is supported");
         if (color && desc.format != TextureFormat::RGBA8_Unorm &&
             desc.format != TextureFormat::RGBA8_SRGB &&
-            desc.format != TextureFormat::RGBA16_Float)
-            return FailHandle("CreateTexture: only RGBA8/RGBA16_Float render targets are supported");
-        if (desc.format == TextureFormat::RGBA16_Float) {
+            desc.format != TextureFormat::RGBA16_Float && desc.format != TextureFormat::RGBA32_Float)
+            return FailHandle("CreateTexture: unsupported color render target");
+        if(desc.format==TextureFormat::RGBA32_Float &&
+            (desc.dimension!=TextureDimensionV1::Texture2D||desc.mipLevels!=1||
+             desc.usage!=(static_cast<std::uint16_t>(TextureUsage::RenderTarget)|static_cast<std::uint16_t>(TextureUsage::Sampled))))
+            return FailHandle("RGBA32_Float requires committed single-mip sampled color");
+        if (desc.format == TextureFormat::RGBA16_Float || desc.format==TextureFormat::RGBA32_Float) {
             D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
-            support.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+            support.Format = ToDxgiFormat(desc.format);
             const HRESULT check = device_->CheckFeatureSupport(
                 D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support));
             const UINT required = D3D12_FORMAT_SUPPORT1_TEXTURE2D |
@@ -863,11 +939,16 @@ public:
                 (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)
                     ? D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE : 0u);
             if (FAILED(check) || (support.Support1 & required) != required)
-                return FailHandle("CreateTexture: RGBA16_Float render/sample format unsupported");
+                return FailHandle("CreateTexture: floating-point render/sample format unsupported");
         }
         const bool sampled = (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) != 0;
-        if (sampled && depth)
-            return FailHandle("CreateTexture: sampled depth textures are not implemented");
+        if (sampled && depth) {
+            if (desc.mipLevels != 1 ||
+                (desc.usage & static_cast<std::uint16_t>(TextureUsage::Storage)))
+                return FailHandle("CreateTexture: sampled D32 requires one mip and no storage usage");
+            if (!SupportsSampledDepth32V1())
+                return FailHandle("CreateTexture: native sampled D32 format unsupported");
+        }
         if (desc.dimension == TextureDimensionV1::Cube &&
             (!sampled || !color))
             return FailHandle("CreateTexture: H0.2B cube requires render target and sampled usage");
@@ -879,7 +960,8 @@ public:
         resourceDesc.DepthOrArraySize =
             desc.dimension == TextureDimensionV1::Cube ? 6 : 1;
         resourceDesc.MipLevels = desc.mipLevels;
-        resourceDesc.Format = color ? ToDxgiFormat(desc.format) : DXGI_FORMAT_D32_FLOAT;
+        resourceDesc.Format = color ? ToDxgiFormat(desc.format) :
+            (sampled ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_D32_FLOAT);
         resourceDesc.SampleDesc.Count = 1;
         resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         resourceDesc.Flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -887,11 +969,12 @@ public:
             resourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
         D3D12_CLEAR_VALUE clearValue{};
-        clearValue.Format = resourceDesc.Format;
+        clearValue.Format = depth ? DXGI_FORMAT_D32_FLOAT : resourceDesc.Format;
         if (depth) clearValue.DepthStencil.Depth = 1.0f;
         else clearValue.Color[3] = 1.0f;
         TextureEntry entry;
-        entry.format = resourceDesc.Format;
+        // Typeless D32 gets a D32_FLOAT DSV, but shaders sample R32_FLOAT.
+        entry.format = depth && sampled ? DXGI_FORMAT_R32_FLOAT : resourceDesc.Format;
         entry.depthStencil = depth;
         entry.sampled = sampled;
         entry.copyDestination =
@@ -912,8 +995,16 @@ public:
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
             hr = device_->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&entry.dsvHeap));
             if (FAILED(hr)) return FailHandle("Create texture-owned DSV heap", hr);
-            device_->CreateDepthStencilView(entry.resource.Get(), nullptr,
-                                            entry.dsvHeap->GetCPUDescriptorHandleForHeapStart());
+            if (sampled) {
+                D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
+                dsv.Format=DXGI_FORMAT_D32_FLOAT;
+                dsv.ViewDimension=D3D12_DSV_DIMENSION_TEXTURE2D;
+                device_->CreateDepthStencilView(entry.resource.Get(),&dsv,
+                    entry.dsvHeap->GetCPUDescriptorHandleForHeapStart());
+            } else {
+                device_->CreateDepthStencilView(entry.resource.Get(),nullptr,
+                    entry.dsvHeap->GetCPUDescriptorHandleForHeapStart());
+            }
             entry.state = TextureState::Undefined;
         } else {
             D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
@@ -1140,6 +1231,60 @@ public:
         return true;
     }
 
+    bool BeginTextureRegionPassV1(CommandListHandle handle, TextureHandle color,
+                                TextureHandle depth,std::uint32_t x,std::uint32_t y,
+                                std::uint32_t w,std::uint32_t h,const float clearColor[4]) override {
+        if (!ValidCommandList(handle) || renderPassActive_ || !clearColor)
+            return FailText("BeginTextureRegionPassV1: invalid command list or nested pass");
+        TextureEntry* colorEntry = textures_.Get(color);
+        const TextureEntry* depthEntry = textures_.Get(depth);
+        if (!colorEntry || colorEntry->cube ||
+            colorEntry->depthStencil || colorEntry->state != TextureState::ColorAttachment ||
+            !depthEntry || !depthEntry->depthStencil)
+            return FailText("BeginTextureRegionPassV1: requires a 2D color/depth target");
+        const auto c=colorEntry->resource->GetDesc(),z=depthEntry->resource->GetDesc();
+        if(depthEntry->cube||depthEntry->state!=TextureState::DepthAttachment||
+           !colorEntry->rtvHeap||!w||!h||c.Width!=z.Width||c.Height!=z.Height||
+           std::uint64_t(x)+w>c.Width||std::uint64_t(y)+h>c.Height)
+            return FailText("BeginTextureRegionPassV1: invalid rectangle or depth state");
+        const D3D12_RECT rect{LONG(x),LONG(y),LONG(x+w),LONG(y+h)};
+        const D3D12_CPU_DESCRIPTOR_HANDLE rtv = colorEntry->rtvHeap->GetCPUDescriptorHandleForHeapStart();
+        if (!depthEntry->dsvHeap)
+            return FailText("BeginRenderPass: depth texture has no DSV");
+        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = depthEntry->dsvHeap->GetCPUDescriptorHandleForHeapStart();
+        commandList_->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+        commandList_->ClearRenderTargetView(rtv, clearColor, 1, &rect);
+        commandList_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 1, &rect);
+        const D3D12_VIEWPORT viewport{float(x),float(y),float(w),float(h),0.f,1.f};
+        commandList_->RSSetViewports(1,&viewport);
+        commandList_->RSSetScissorRects(1,&rect);
+        activeOffscreenTexture_ = color;
+        offscreenPassActive_ = true;
+        renderPassActive_ = true;
+        return true;
+    }
+
+    bool SupportsDepthOnlyRegionPassV1() const noexcept override {return SupportsSampledDepth32V1();}
+    bool BeginDepthRegionPassV1(CommandListHandle handle,TextureHandle depth,
+        std::uint32_t x,std::uint32_t y,std::uint32_t w,std::uint32_t h) override {
+        if(!ValidCommandList(handle)||renderPassActive_)
+            return FailText("BeginDepthRegionPassV1: invalid command list or nested pass");
+        const auto* z=textures_.Get(depth);
+        if(!z||z->cube||!z->depthStencil||!z->dsvHeap||z->state!=TextureState::DepthAttachment)
+            return FailText("BeginDepthRegionPassV1: invalid depth attachment/state");
+        const auto extent=z->resource->GetDesc();
+        if(!w||!h||std::uint64_t(x)+w>extent.Width||std::uint64_t(y)+h>extent.Height)
+            return FailText("BeginDepthRegionPassV1: invalid rectangle");
+        const D3D12_RECT rect{LONG(x),LONG(y),LONG(x+w),LONG(y+h)};
+        const auto dsv=z->dsvHeap->GetCPUDescriptorHandleForHeapStart();
+        commandList_->OMSetRenderTargets(0,nullptr,FALSE,&dsv);
+        commandList_->ClearDepthStencilView(dsv,D3D12_CLEAR_FLAG_DEPTH,1.f,0,1,&rect);
+        const D3D12_VIEWPORT viewport{float(x),float(y),float(w),float(h),0.f,1.f};
+        commandList_->RSSetViewports(1,&viewport);
+        commandList_->RSSetScissorRects(1,&rect);
+        activeOffscreenTexture_={};offscreenPassActive_=true;renderPassActive_=true;
+        return true;
+    }
     bool BeginTextureCubeFacePass(CommandListHandle handle, TextureHandle cube,
                                   TextureHandle depth, std::uint32_t face,
                                   std::uint32_t mip, const float clearColor[4]) override {
@@ -1217,7 +1362,8 @@ public:
             (srcDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM &&
              srcDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB &&
              srcDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT &&
-             srcDesc.Format != DXGI_FORMAT_D32_FLOAT))
+             srcDesc.Format != DXGI_FORMAT_D32_FLOAT &&
+             !(src->depthStencil && src->sampled && srcDesc.Format == DXGI_FORMAT_R32_TYPELESS)))
             return FailText("CopyTextureToBuffer: only single-mip RGBA8/RGBA16_Float/D32 supported");
         const std::uint64_t texelBytes =
             srcDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8u : 4u;
@@ -1241,6 +1387,13 @@ public:
             dst->arenaSlab >= 0 ? dst->arenaOffset + destinationOffset
                                 : destinationOffset;
         dstLocation.PlacedFootprint.Footprint.Format = srcDesc.Format;
+        if(src->depthStencil && srcDesc.Format==DXGI_FORMAT_R32_TYPELESS){
+            // Sampleable D32 is backed by an R32 typeless resource.
+            // Use the native subresource footprint format for its depth plane.
+            D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+            device_->GetCopyableFootprints(&srcDesc,0,1,0,&footprint,nullptr,nullptr,nullptr);
+            dstLocation.PlacedFootprint.Footprint.Format=footprint.Footprint.Format;
+        }
         dstLocation.PlacedFootprint.Footprint.Width =
             static_cast<UINT>(srcDesc.Width);
         dstLocation.PlacedFootprint.Footprint.Height = srcDesc.Height;
@@ -1350,15 +1503,55 @@ public:
         return true;
     }
 
+    ShaderStartupStatsV1 ShaderStartupStats() const noexcept override {return shaderStartup_;}
+
     ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
                               const char* entryPoint, const char* stageTarget) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!source || !sourceSize || !entryPoint || !stageTarget)
             return FailHandle("CreateShader: missing source/entry/target");
-        ComPtr<ID3DBlob> blob;
-        ComPtr<ID3DBlob> errors;
+        ComPtr<ID3DBlob> blob,errors;
+        const auto enabled=[](const char* name){
+            char value[2]{};
+            return GetEnvironmentVariableA(name,value,2)==1&&value[0]=='1';
+        };
+        const auto ns=[](auto start){
+            return std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now()-start).count());
+        };
+        const builtin_dxbc::Entry* offline=nullptr;
+        if(enabled("BLACK_ENGINE_D3D12_OFFLINE_SHADERS")){
+            const auto start=std::chrono::steady_clock::now();
+            const char* expected=stage==ShaderStage::Vertex?"vs_5_0":stage==ShaderStage::Pixel?"ps_5_0":
+                stage==ShaderStage::Compute?"cs_5_0":"";
+            if(std::strcmp(stageTarget,expected)==0){
+                for(const auto& item:builtin_dxbc::kEntries){
+                    if(sourceSize==item.sourceSize&&std::strcmp(entryPoint,item.entry)==0&&
+                       std::strcmp(stageTarget,item.target)==0&&std::memcmp(source,item.source,item.sourceSize)==0){
+                        offline=&item;break;
+                    }
+                }
+            }
+            if(offline){
+                static_assert(builtin_dxbc::kCompileFlags==D3DCOMPILE_ENABLE_STRICTNESS);
+                const HRESULT alloc=D3DCreateBlob(offline->byteCount,&blob);
+                if(SUCCEEDED(alloc)&&blob){
+                    std::memcpy(blob->GetBufferPointer(),offline->bytes,offline->byteCount);
+                    ++shaderStartup_.offlineShaderHits;
+                }else{offline=nullptr;blob.Reset();}
+            }
+            shaderStartup_.offlineLookupNs+=ns(start);
+            if(offline&&!enabled("BLACK_ENGINE_D3D12_VERIFY_OFFLINE_SHADERS"))
+                return shaders_.Add(ShaderEntry{std::move(blob),stage});
+        }
+        // Unknown/modified source uses the original compiler. Verification
+        // also compares bytecode exactly, not merely displayed pixels.
+        ComPtr<ID3DBlob> compiled;
+        const auto compileStart=std::chrono::steady_clock::now();
+        ++shaderStartup_.onlineCompileCalls;
         HRESULT hr = D3DCompile(source, static_cast<SIZE_T>(sourceSize), "BlackEngine", nullptr, nullptr,
-                                entryPoint, stageTarget, D3DCOMPILE_ENABLE_STRICTNESS, 0, &blob, &errors);
+                                entryPoint, stageTarget, D3DCOMPILE_ENABLE_STRICTNESS, 0, &compiled, &errors);
+        shaderStartup_.onlineCompileNs+=ns(compileStart);
         if (FAILED(hr)) {
             const char* stageName = stage == ShaderStage::Vertex ? "vertex" :
                                     stage == ShaderStage::Pixel ? "pixel" : "compute";
@@ -1370,6 +1563,12 @@ public:
             lastError_ = message;
             return Handle{};
         }
+        if(offline){
+            if(!compiled||compiled->GetBufferSize()!=blob->GetBufferSize()||
+               std::memcmp(compiled->GetBufferPointer(),blob->GetBufferPointer(),blob->GetBufferSize())!=0)
+                return FailHandle("Offline DXBC verification mismatch");
+            ++shaderStartup_.offlineVerified;
+        }else blob=std::move(compiled);
         return shaders_.Add(ShaderEntry{std::move(blob), stage});
     }
 
@@ -1377,15 +1576,36 @@ public:
         if (!initialized_) return FailHandle("Device not initialized");
         const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
-        if (!vertex || !pixel || vertex->stage != ShaderStage::Vertex || pixel->stage != ShaderStage::Pixel)
+        const bool depthOnly=desc.renderTargetCount==0;
+        const bool depthCutout=desc.depthAlphaTestV1;
+        const bool hasPixel=!depthOnly||depthCutout;
+        if (!vertex || vertex->stage != ShaderStage::Vertex ||
+            (hasPixel&&(!pixel||pixel->stage!=ShaderStage::Pixel)))
             return FailHandle("CreatePipeline: invalid vertex/pixel shader handles or stages");
+        if(depthCutout){
+            const auto* l=desc.graphicsResourceLayoutV1;
+            if(!depthOnly||!desc.normalStreamV1||!desc.texcoordStreamV1||
+                !l||!IsGraphicsTextureUniformLayoutV1(*l)||
+                l->bindings[0].binding!=3||l->bindings[0].kind!=GraphicsResourceKindV1::SampledTexture2D||
+                l->bindings[1].binding!=5||l->bindings[1].kind!=GraphicsResourceKindV1::UniformBuffer)
+                return FailHandle("CreatePipeline: depth alpha-test requires D32 UV0 texture3 uniform5 layout");
+        }
+        if(depthOnly&&(desc.depthFormat!=TextureFormat::Depth32_Float||
+            !desc.depthTest||!desc.depthWrite||desc.directionalLightingV1||
+            desc.tangentStreamV1||desc.normalMatrixV1||desc.tangentFrameV1||
+            desc.materialV1||desc.sampledColorTextureV1||
+            (!depthCutout&&(desc.pixelShader||desc.normalStreamV1||desc.texcoordStreamV1||desc.graphicsResourceLayoutV1))||
+            desc.blendModeV1!=GraphicsBlendModeV1::Opaque))
+            return FailHandle("CreatePipeline: depth-only requires D32 opaque pipeline or explicit cutout ABI");
         if ((desc.cullModeV1 != GraphicsCullModeV1::None &&
              desc.cullModeV1 != GraphicsCullModeV1::Back) ||
             (desc.frontFaceV1 != GraphicsFrontFaceV1::Clockwise &&
              desc.frontFaceV1 != GraphicsFrontFaceV1::CounterClockwise) ||
             (desc.blendModeV1 != GraphicsBlendModeV1::Opaque &&
-             desc.blendModeV1 != GraphicsBlendModeV1::Alpha))
-            return FailHandle("CreatePipeline: invalid graphics raster/blend mode");
+             desc.blendModeV1 != GraphicsBlendModeV1::Alpha) ||
+            (desc.colorWriteMaskV1 != 0xFu &&
+             desc.colorWriteMaskV1 != 0x7u))
+            return FailHandle("CreatePipeline: invalid graphics raster/blend/color-write mode");
         if (desc.sampledColorTextureV1 && desc.graphicsResourceLayoutV1)
             return FailHandle("CreatePipeline: legacy and versioned sampled layouts cannot be combined");
         bool sampledTextureEnabled = desc.sampledColorTextureV1;
@@ -1416,12 +1636,18 @@ public:
                        IsGraphicsTextureUniformLayoutV1(*layout) ||
                        IsGraphicsAtmosphereSkyViewLayoutV1(*layout) ||
                        IsGraphicsAtmosphereBackgroundLayoutV1(*layout) ||
+                       IsGraphicsAtmosphereAerialLayoutV1(*layout) ||
+                       IsGraphicsAtmosphereAerialCachedLayoutV1(*layout) ||
+                       IsGraphicsAtmosphereAerialSolarLayoutV1(*layout) ||
+                       IsGraphicsAtmosphereAerialSolarGradientLayoutV1(*layout) ||
                        IsGraphicsTextureLightLayoutV1(*layout) ||
+                       IsGraphicsWeatherCacheLayoutV1(*layout) ||
                        IsGraphicsEnvironmentMaterialLayoutV1(*layout) ||
                        IsGraphicsPbrMaterialLayoutV1(*layout) ||
                        IsGraphicsNormalMappedPbrLayoutV1(*layout) ||
                        IsGraphicsEmissiveNormalMappedPbrLayoutV1(*layout) ||
-                       IsGraphicsSceneLitPbrLayoutV1(*layout)) {
+                       IsGraphicsSceneLitPbrLayoutV1(*layout) ||
+                       IsGraphicsLocalLightLayoutV1(*layout) || IsGraphicsSolarCacheLayoutV1(*layout) || IsGraphicsSolarHistoryLayoutV1(*layout) || IsGraphicsSunShadowLayoutV1(*layout) || IsGraphicsPointShadowLayoutV1(*layout)) {
                 textureLightLayoutEnabled = true;
                 textureLightBindingCount = layout->bindingCount;
                 std::copy_n(layout->bindings, layout->bindingCount,
@@ -1472,7 +1698,7 @@ public:
         colorParameter.DescriptorTable.NumDescriptorRanges = 1;
         colorParameter.DescriptorTable.pDescriptorRanges = &colorRange;
         colorParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        std::array<D3D12_ROOT_PARAMETER, 10> rootParameters{};
+        std::array<D3D12_ROOT_PARAMETER, 20> rootParameters{};
         UINT rootCount = 0;
         rootParameters[rootCount++] = rootParameter; // b0 WVP is always present.
         const UINT lightingRootIndex = desc.directionalLightingV1
@@ -1500,7 +1726,7 @@ public:
         const UINT resourceRootStart = textureLightLayoutEnabled
             ? rootCount : UINT32_MAX;
         std::array<D3D12_DESCRIPTOR_RANGE, 16> multiRanges{};
-        std::array<D3D12_STATIC_SAMPLER_DESC, 5> multiSamplers{};
+        std::array<D3D12_STATIC_SAMPLER_DESC, 7> multiSamplers{};
         std::uint32_t multiSamplerCount = 0;
         if (textureLightLayoutEnabled) {
             for (std::uint32_t i = 0; i < textureLightBindingCount; ++i) {
@@ -1520,7 +1746,7 @@ public:
                 if (binding.kind == GraphicsResourceKindV1::SampledTexture2D ||
                     binding.kind == GraphicsResourceKindV1::SampledTextureCube) {
                     auto& s = multiSamplers[multiSamplerCount++];
-                    s.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+                    s.Filter = binding.maxAnisotropy>1?D3D12_FILTER_ANISOTROPIC:D3D12_FILTER_MIN_MAG_MIP_LINEAR;
                     s.AddressU = binding.addressU == GraphicsTextureAddressV1::Repeat
                         ? D3D12_TEXTURE_ADDRESS_MODE_WRAP
                         : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -1528,7 +1754,7 @@ public:
                         ? D3D12_TEXTURE_ADDRESS_MODE_WRAP
                         : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
                     s.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-                    s.MaxAnisotropy = 1;
+                    s.MaxAnisotropy = binding.maxAnisotropy;
                     s.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
                     s.MaxLOD = D3D12_FLOAT32_MAX;
                     s.ShaderRegister = binding.binding;
@@ -1625,7 +1851,7 @@ public:
                     : D3D12_INPUT_LAYOUT_DESC{inputLayout,static_cast<UINT>(std::size(inputLayout))}));
         pso.pRootSignature = entry.rootSignature.Get();
         pso.VS = {vertex->blob->GetBufferPointer(), vertex->blob->GetBufferSize()};
-        pso.PS = {pixel->blob->GetBufferPointer(), pixel->blob->GetBufferSize()};
+        if(hasPixel)pso.PS = {pixel->blob->GetBufferPointer(), pixel->blob->GetBufferSize()};
         const bool wireframeDebug =
             ::GetEnvironmentVariableA(
                 "BLACK_ENGINE_WIREFRAME", nullptr, 0) != 0;
@@ -1654,7 +1880,7 @@ public:
             ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_ZERO;
         blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         blend.LogicOp = D3D12_LOGIC_OP_NOOP;
-        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        blend.RenderTargetWriteMask = desc.colorWriteMaskV1;
         for (auto& target : pso.BlendState.RenderTarget) target = blend;
         pso.SampleMask = UINT_MAX;
         pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -1672,13 +1898,21 @@ public:
         pso.Flags = D3D12_PIPELINE_STATE_FLAG_NONE;
         const std::wstring psoKey = ComputePsoCacheKey(pso);
         if (pipelineLibrary_) {
+            const auto start=std::chrono::steady_clock::now();
             hr = pipelineLibrary_->LoadGraphicsPipeline(psoKey.c_str(), &pso, IID_PPV_ARGS(&entry.pipelineState));
+            shaderStartup_.graphicsLibraryLookupNs+=std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now()-start).count();
+            if(SUCCEEDED(hr))++shaderStartup_.graphicsLibraryHits;
         } else {
             hr = E_FAIL;
         }
         if (FAILED(hr)) {
+            const auto start=std::chrono::steady_clock::now();
+            ++shaderStartup_.graphicsPsoCreates;
             hr = device_->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&entry.pipelineState));
-            if (FAILED(hr)) return FailHandle("CreateGraphicsPipelineState", hr);
+            shaderStartup_.graphicsPsoCreateNs+=std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now()-start).count();
+            if (FAILED(hr)) {FailHandle("CreateGraphicsPipelineState", hr);FlushInfoQueue();return {};}
             if (pipelineLibrary_) {
                 if (SUCCEEDED(pipelineLibrary_->StorePipeline(psoKey.c_str(), entry.pipelineState.Get()))) {
                     pipelineLibraryDirty_ = true;
@@ -1729,7 +1963,11 @@ public:
         D3D12_COMPUTE_PIPELINE_STATE_DESC pso{};
         pso.pRootSignature = entry.rootSignature.Get();
         pso.CS = {shader->blob->GetBufferPointer(), shader->blob->GetBufferSize()};
+        const auto start=std::chrono::steady_clock::now();
+        ++shaderStartup_.computePsoCreates;
         hr = device_->CreateComputePipelineState(&pso, IID_PPV_ARGS(&entry.pipelineState));
+        shaderStartup_.computePsoCreateNs+=std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now()-start).count();
         if (FAILED(hr)) return FailHandle("CreateComputePipeline: CreateComputePipelineState", hr);
         return computePipelines_.Add(std::move(entry));
     }
@@ -1806,6 +2044,7 @@ public:
             case BufferState::VertexRead: return D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
             case BufferState::IndexRead: return D3D12_RESOURCE_STATE_INDEX_BUFFER;
             case BufferState::UniformRead: return D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+            case BufferState::FragmentStorageRead: return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
             case BufferState::StorageRead: return D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
             case BufferState::StorageWrite: case BufferState::StorageReadWrite: return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             case BufferState::IndirectArgument: return D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
@@ -1814,6 +2053,13 @@ public:
             }
             return D3D12_RESOURCE_STATE_COMMON;
         };
+        // Upload heaps must remain GENERIC_READ, which includes COPY_SOURCE.
+        // Track the logical copy state without issuing an illegal native barrier.
+        if(entry->residency==MemoryResidency::HostVisible&&after==BufferState::CopySource){
+            if(!(entry->usage&static_cast<std::uint16_t>(BufferUsage::CopySource)))
+                return FailText("TransitionBuffer: upload heap lacks CopySource usage");
+            entry->state=after;return true;
+        }
         const D3D12_RESOURCE_STATES beforeNative = nativeState(entry->state);
         const D3D12_RESOURCE_STATES afterNative = nativeState(after);
         if (entry->state == after || beforeNative == afterNative) {
@@ -1998,6 +2244,10 @@ public:
 
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
+        materialSnapshotCache_.Clear();
+        char snapshotFlag[2]{};
+        materialSnapshotReuse_=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2)==1&&(snapshotFlag[0]=='1'||snapshotFlag[0]=='2');
+        materialSnapshotMulti_=materialSnapshotReuse_&&snapshotFlag[0]=='2';
         if (!initialized_) return FailHandle("Device not initialized");
         if (commandListOpen_) return FailHandle("BeginCommandList: encoder already open");
         // Wait for this ring slot's previous submission before resetting its
@@ -2090,6 +2340,7 @@ public:
         if (!ValidCommandList(handle)) return;
         const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
         if (!entry) { lastError_ = "SetPipeline: invalid pipeline handle"; return; }
+        materialCurrentPipeline_=pipelineHandle;
         commandList_->SetGraphicsRootSignature(entry->rootSignature.Get());
         graphicsLightingV1Bound_ = entry->directionalLightingV1;
         graphicsNormalStreamV1Bound_ = entry->normalStreamV1;
@@ -2194,7 +2445,7 @@ public:
             if (!ValidCommandList(handle) || !renderPassActive_)
                 return FailText("BindGraphicsTexture2DV1: active multi-resource pass required");
             const TextureEntry* entry = textures_.Get(texture);
-            if (!entry || !entry->sampled || !entry->resource || entry->depthStencil ||
+            if (!entry || !entry->sampled || !entry->resource ||
                 entry->cube || entry->state != TextureState::ShaderRead)
                 return FailText("BindGraphicsTexture2DV1: invalid multi-resource sampled texture");
             unsigned textureSlot = 0;
@@ -2218,7 +2469,7 @@ public:
             graphicsSampledTextureBinding_ != binding)
             return FailText("BindSampledColorTextureV1: sampled pipeline not bound in graphics pass");
         const TextureEntry* entry = textures_.Get(texture);
-        if (!entry || !entry->sampled || !entry->resource || entry->depthStencil ||
+        if (!entry || !entry->sampled || !entry->resource ||
             entry->cube || entry->state != TextureState::ShaderRead)
             return FailText("BindSampledColorTextureV1: texture requires Sampled usage and ShaderRead state");
         D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
@@ -2297,6 +2548,22 @@ public:
         return true;
     }
 
+    bool BindGraphicsStorageBufferV1(CommandListHandle handle,std::uint32_t binding,BufferHandle buffer) override {
+        if(!ValidCommandList(handle)||!renderPassActive_||!graphicsMultiLayoutActive_)return FailText("GraphicsStorage: active pass required");
+        const auto* e=buffers_.Get(buffer);
+        const auto usage=static_cast<std::uint16_t>(BufferUsage::StorageReadOnly)|static_cast<std::uint16_t>(BufferUsage::Storage);
+        if(!e||!(e->usage&usage)||e->residency!=MemoryResidency::DeviceLocal||
+            e->state!=BufferState::FragmentStorageRead||!e->sizeBytes||(e->sizeBytes&3u)||e->sizeBytes>64u*1024u*1024u)
+            return FailText("GraphicsStorage: invalid whole-buffer fragment SRV");
+        for(unsigned i=0;i<graphicsMultiBindingCount_;++i){
+            const auto& b=graphicsMultiBindings_[i];
+            if(b.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer&&b.binding==binding){
+                graphicsMultiUniforms_[binding]=buffer;return true;
+            }
+        }
+        return FailText("GraphicsStorage: undeclared slot");
+    }
+
     bool BindGraphicsUniformBufferV1(CommandListHandle handle, std::uint32_t binding,
                                     BufferHandle buffer) override {
         if (!ValidCommandList(handle) || !renderPassActive_ ||
@@ -2305,8 +2572,9 @@ public:
         const BufferEntry* entry = buffers_.Get(buffer);
         if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::Uniform)) ||
             entry->residency != MemoryResidency::HostVisible ||
-            entry->sizeBytes < 256 || (entry->gpuAddress & 255u))
-            return FailText("BindGraphicsUniformBufferV1: requires aligned 256-byte HostVisible uniform buffer");
+            entry->sizeBytes < 256 || entry->sizeBytes>16384 ||
+            (entry->sizeBytes & 255u) || (entry->gpuAddress & 255u))
+            return FailText("BindGraphicsUniformBufferV1: requires 256-aligned HostVisible uniform size in [256,16384]");
         for (std::uint32_t bindingIndex=0;
              bindingIndex<graphicsMultiBindingCount_;++bindingIndex) {
             const auto& b=graphicsMultiBindings_[bindingIndex];
@@ -2377,6 +2645,21 @@ public:
         const D3D12_INDEX_BUFFER_VIEW view{entry->gpuAddress, static_cast<UINT>(entry->sizeBytes),
                                            DXGI_FORMAT_R32_UINT};
         commandList_->IASetIndexBuffer(&view);
+    }
+
+    bool DrawIndexedRangeV1(CommandListHandle handle,BufferHandle buffer,
+                            std::uint32_t first,std::uint32_t count) override {
+        if(!ValidCommandList(handle)||!commandListOpen_||!renderPassActive_||
+           !count||first%3||count%3)return FailText("DrawIndexedRangeV1: invalid pass or triangle range");
+        const auto* entry=buffers_.Get(buffer);
+        if(!entry||!(entry->usage&static_cast<std::uint16_t>(BufferUsage::Index))||
+           entry->sizeBytes>UINT32_MAX||std::uint64_t(first)+count>entry->sizeBytes/4)
+            return FailText("DrawIndexedRangeV1: invalid index buffer/range");
+        if((graphicsTexcoordStreamV1Bound_&&!graphicsTexcoordReady_)||
+           (graphicsTangentStreamV1Bound_&&!graphicsTangentReady_))return FailText("DrawIndexedRangeV1: missing vertex stream");
+        if(graphicsMultiLayoutActive_&&!CommitGraphicsMultiResourceSnapshot())return false;
+        BindIndexBuffer(handle,buffer);
+        commandList_->DrawIndexedInstanced(count,1,first,0,0);return true;
     }
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
@@ -2700,6 +2983,7 @@ private:
         case TextureFormat::RGBA8_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
         case TextureFormat::BGRA8_Unorm: return DXGI_FORMAT_B8G8R8A8_UNORM;
         case TextureFormat::RGBA16_Float: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+        case TextureFormat::RGBA32_Float: return DXGI_FORMAT_R32G32B32A32_FLOAT;
         case TextureFormat::R32_Float: return DXGI_FORMAT_R32_FLOAT;
         case TextureFormat::Depth32_Float: return DXGI_FORMAT_D32_FLOAT;
         default: return DXGI_FORMAT_UNKNOWN;
@@ -2753,15 +3037,16 @@ private:
         return true;
     }
 
+    MaterialSnapshotStatsV1 MaterialSnapshotStats() const noexcept override {return materialSnapshotStats_;}
     bool CommitGraphicsMultiResourceSnapshot() {
         if (!graphicsMultiLayoutActive_ || graphicsMultiRootStart_ == UINT32_MAX)
             return FailText("H0.1C.3: no multi-resource graphics pipeline");
 
-        const TextureEntry* images[5]{};
+        const TextureEntry* images[7]{};
         std::array<const BufferEntry*,16> uniforms{};
         std::uint32_t imageSlot=0;
         std::uint32_t expectedImages=0;
-        std::uint32_t uniformCount=0;
+        std::uint32_t uniformCount=0,storageCount=0;
         for (std::uint32_t bindingIndex=0;
              bindingIndex<graphicsMultiBindingCount_;++bindingIndex) {
             const auto& binding=graphicsMultiBindings_[bindingIndex];
@@ -2776,7 +3061,7 @@ private:
                     binding.kind==GraphicsResourceKindV1::SampledTextureCube;
                 if (!image || !image->sampled || !image->resource ||
                     image->state!=TextureState::ShaderRead ||
-                    image->depthStencil || image->cube!=expectsCube)
+                    (image->depthStencil && expectsCube) || image->cube!=expectsCube)
                     return FailText(
                         "H0.2C.3B.2: missing valid per-draw typed sampled texture");
                 images[imageSlot++]=image;
@@ -2787,21 +3072,44 @@ private:
                 if (!uniform ||
                     !(uniform->usage &
                       static_cast<std::uint16_t>(BufferUsage::Uniform)) ||
-                    uniform->sizeBytes<256 ||
+                    uniform->sizeBytes<256 || uniform->sizeBytes>16384 ||
+                    (uniform->sizeBytes & 255u) ||
                     uniform->residency!=MemoryResidency::HostVisible ||
                     (uniform->gpuAddress & 255u))
                     return FailText(
                         "H1.0G: missing valid aligned graphics uniform buffer");
                 uniforms[binding.binding]=uniform;
+            } else if(binding.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer){
+                const auto* e=buffers_.Get(graphicsMultiUniforms_[binding.binding]);
+                const auto usage=static_cast<std::uint16_t>(BufferUsage::StorageReadOnly)|static_cast<std::uint16_t>(BufferUsage::Storage);
+                if(!e||!(e->usage&usage)||e->residency!=MemoryResidency::DeviceLocal||
+                    e->state!=BufferState::FragmentStorageRead||!e->sizeBytes||(e->sizeBytes&3u)||e->sizeBytes>64u*1024u*1024u)
+                    return FailText("GraphicsStorage: missing valid fragment SRV");
+                uniforms[binding.binding]=e;++storageCount;
             } else {
                 return FailText("H1.0G: unsupported multi-resource binding kind");
             }
         }
-        if (imageSlot!=expectedImages || imageSlot>5u ||
-            uniformCount<1u || uniformCount>2u)
+        if (imageSlot!=expectedImages || imageSlot>7u ||
+            (uniformCount<1u&&storageCount!=2u) || uniformCount>3u)
             return FailText(
                 "H3.2: expected zero-five sampled images and one-two uniforms");
 
+        ++materialSnapshotStats_.requests;
+        const UINT descriptorStride=device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        const MaterialSnapshotKeyV1 key{materialCurrentPipeline_,graphicsMultiTextures_,graphicsMultiUniforms_};
+        if(const auto* cached=materialSnapshotReuse_?materialSnapshotCache_.Find(key,materialSnapshotMulti_):nullptr){
+            if(graphicsActiveSampledDescriptorHeap_!=cached->heap){
+                ID3D12DescriptorHeap* heaps[]={cached->heap};
+                commandList_->SetDescriptorHeaps(1,heaps);
+                graphicsActiveSampledDescriptorHeap_=cached->heap;
+            }
+            for(std::uint32_t i=0;i<graphicsMultiBindingCount_;++i){
+                auto target=cached->gpu;target.ptr+=static_cast<UINT64>(i)*descriptorStride;
+                commandList_->SetGraphicsRootDescriptorTable(graphicsMultiRootStart_+i,target);
+            }
+            ++materialSnapshotStats_.hits;return true;
+        }
         D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
         D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
         ID3D12DescriptorHeap* heap=nullptr;
@@ -2832,13 +3140,27 @@ private:
                     srv.Texture2D.MipLevels=images[textureSlot]->mipLevels;
                 device_->CreateShaderResourceView(
                     images[textureSlot++]->resource.Get(),&srv,target);
+            } else if(binding.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer){
+                const auto* e=uniforms[binding.binding];
+                D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+                srv.Format=DXGI_FORMAT_UNKNOWN;srv.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;
+                srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                srv.Buffer.FirstElement=e->arenaSlab>=0?e->arenaOffset/4:0;
+                srv.Buffer.NumElements=static_cast<UINT>(e->sizeBytes/4);
+                srv.Buffer.StructureByteStride=4;
+                device_->CreateShaderResourceView(e->resource.Get(),&srv,target);
             } else {
                 const auto* uniform=uniforms[binding.binding];
                 D3D12_CONSTANT_BUFFER_VIEW_DESC cbv{};
                 cbv.BufferLocation=uniform->gpuAddress;
-                cbv.SizeInBytes=256;
+                cbv.SizeInBytes=static_cast<UINT>(uniform->sizeBytes);
                 device_->CreateConstantBufferView(&cbv,target);
             }
+        }
+        ++materialSnapshotStats_.builds;
+        materialSnapshotStats_.descriptorsWritten+=graphicsMultiBindingCount_;
+        if(materialSnapshotReuse_){
+            materialSnapshotCache_.Store(key,{gpu,heap},materialSnapshotMulti_);
         }
         if (graphicsActiveSampledDescriptorHeap_!=heap) {
             ID3D12DescriptorHeap* heaps[]={heap};
@@ -3052,7 +3374,13 @@ private:
     std::uint32_t graphicsMultiRootStart_ = UINT32_MAX;
     std::uint32_t graphicsMultiBindingCount_ = 0;
     std::array<GraphicsResourceBindingV1, 16> graphicsMultiBindings_{};
-    std::array<TextureHandle, 5> graphicsMultiTextures_{};
+    // Only immutable descriptor identities from the current command list.
+    MaterialSnapshotStatsV1 materialSnapshotStats_{};
+    bool materialSnapshotReuse_=false,materialSnapshotMulti_=false;
+    PipelineHandle materialCurrentPipeline_{};
+    struct MaterialSnapshotValue {D3D12_GPU_DESCRIPTOR_HANDLE gpu{};ID3D12DescriptorHeap* heap=nullptr;};
+    MaterialSnapshotCacheV1<MaterialSnapshotValue> materialSnapshotCache_;
+    std::array<TextureHandle, 7> graphicsMultiTextures_{};
     std::array<BufferHandle, 16> graphicsMultiUniforms_{};
     std::array<std::vector<GraphicsSampledDescriptorPage>, kCommandAllocatorCount>
         graphicsSampledDescriptorPages_{};
@@ -3076,6 +3404,7 @@ private:
         ID3D12Resource* srcResource = nullptr;
         std::uint64_t srcOffset = 0;
         std::uint64_t bytes = 0;
+        bool orderedBatchStart=false;
     };
     std::vector<PendingCopy> pendingCopies_;
     static constexpr std::uint64_t kOverflowUploadSlabBytes = 16ull << 20;
@@ -3131,6 +3460,7 @@ private:
     std::vector<std::uint8_t> pipelineLibraryBlob_;
     std::wstring pipelineCachePath_;
     bool pipelineLibraryDirty_ = false;
+    ShaderStartupStatsV1 shaderStartup_{};
 
     static std::uint64_t Fnv1a64(const void* data, std::size_t bytes, std::uint64_t seed = 14695981039346656037ull) noexcept {
         const auto* p = static_cast<const std::uint8_t*>(data);

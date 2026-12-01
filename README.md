@@ -1,5 +1,9 @@
 # Black Engine
 
+## Private renderer development checkpoint - 2026-12-01
+
+Renderer Foundations v4 adds opt-in conservative tiled direct PBR lighting. See [v4 evidence](docs/BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md) and [current status](docs/CURRENT_STATUS.md). Two matched native Vulkan resolution pairs have pixel-exact output versus the all-light reference; 315,934 CPU oracle checks and 3/3 focused regression tests passed. This source checkpoint contains accumulated experimental work, not a fully qualified production release. Large local scene assets, raw captures and build products are excluded.
+
 ## Research and roadmap checkpoint - 2026-12-01
 
 [Master roadmap](docs/BLACK_ENGINE_MASTER_ROADMAP.md) contains 746 tasks across 38 areas, including Black Cinema, animation, procedural modeling, AI integration and 2D. [Research coverage](research/RESEARCH_COVERAGE_2026-12-01.md) maps 91 selected research/documentation/measurement candidates; eight standalone CPU experiments pass. This is a research/documentation checkpoint, not a release or publication of the latest local renderer. Later local Horizon v31 / Station 04 v63 evidence is described in [scene repair record](docs/BLACK_HORIZON_QUALITY_V31_SCENE_REPAIR.md). The working implementation and large assets remain local; historical implementation descriptions below are dated. No native 1080p 120 FPS, Unreal parity or production-ready claim.

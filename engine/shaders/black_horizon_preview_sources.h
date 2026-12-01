@@ -44,6 +44,19 @@ float4 PSMain(PixelInput input) : SV_TARGET {
     float3 ambient=baseColor*bhAmbient.xyz*(1.0-metal)*0.70 +
                    f0*bhAmbient.xyz*0.32;
     float3 radiance=max(direct+ambient+cards,0.0);
+    // H3.5B preview: the source RGB and effective optical extinction are
+    // derived from the physical atmosphere CPU reference. This is a local
+    // homogeneous approximation using the fragment's view-space depth,
+    // not a full direction-dependent aerial perspective volume. Slot w=0
+    // disables the experiment and exactly preserves legacy shading.
+    if (bhAmbient.w>0.0 && bhDirection.w>0.0) {
+        // In D3D12 SV_POSITION.w is the interpolated view-space clip W.
+        // Unlike Vulkan gl_FragCoord.w it must NOT be reciprocated.
+        float viewMeters=bhAmbient.w*max(input.position.w,0.0);
+        float throughput=exp(-min(80.0,bhDirection.w*viewMeters));
+        radiance=radiance*throughput+
+                 bhParameters.yzw*(1.0-throughput);
+    }
     float3 mapped=(radiance*(2.51*radiance+0.03))/
                   (radiance*(2.43*radiance+0.59)+0.14);
     float3 displayColor=pow(saturate(mapped),1.0/2.2);
@@ -94,6 +107,15 @@ void main() {
     vec3 ambient=baseColor*bh.bhAmbient.xyz*(1.0-metal)*0.70 +
                  f0*bh.bhAmbient.xyz*0.32;
     vec3 radiance=max(direct+ambient+cards,vec3(0.0));
+    // H3.5B local homogeneous prototype: gl_FragCoord.w is reciprocal
+    // view depth, matching SV_POSITION.w on native Direct3D.
+    if(bh.bhAmbient.w>0.0 && bh.bhDirection.w>0.0) {
+        // Vulkan gl_FragCoord.w is reciprocal view-space clip W.
+        float viewMeters=bh.bhAmbient.w/max(gl_FragCoord.w,0.000001);
+        float throughput=exp(-min(80.0,bh.bhDirection.w*viewMeters));
+        radiance=radiance*throughput+
+                 bh.bhParameters.yzw*(1.0-throughput);
+    }
     vec3 mapped=(radiance*(2.51*radiance+0.03))/
                 (radiance*(2.43*radiance+0.59)+0.14);
     vec3 displayColor=pow(clamp(mapped,0.0,1.0),vec3(1.0/2.2));

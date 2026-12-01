@@ -26,13 +26,14 @@ public:
     bool Initialize(rhi::IDevice& device, const rhi::TextureDesc& desc,
                     std::uint32_t slotCount, std::string& error) {
         Reset();
+        if (!device.SupportsCompletionWait()) {error="TransientTextureAllocator: completion wait required";return false;}
         if (slotCount == 0) {
             error = "TransientTextureAllocator: slot count must be nonzero";
             return false;
         }
         rhi::TextureMemoryRequirements requirements{};
         if (!device.GetTextureMemoryRequirements(desc, requirements) ||
-            requirements.sizeBytes == 0 || requirements.alignmentBytes == 0) {
+            requirements.sizeBytes == 0 || requirements.alignmentBytes == 0 || requirements.dedicatedAllocationRequired) {
             error = "TransientTextureAllocator: native texture memory requirements unavailable: " +
                     device.LastError();
             return false;
@@ -95,7 +96,7 @@ public:
     void MarkSubmitted(rhi::TextureHandle texture, std::uint64_t fence) noexcept {
         if (!fence) return;
         for (std::size_t i = 0; i < slots_.size(); ++i) {
-            if (slots_[i].texture == texture) {
+            if (slots_[i].texture == texture && activeSlot_==i && fence>=slots_[i].lastFence) {
                 slots_[i].lastFence = fence;
                 if (activeSlot_ == i) activeSlot_ = kNoActiveSlot;
                 return;

@@ -1,5 +1,13 @@
 # Benchmark data — provenance and correctness
 
+## Current reconciliation — 2026-11-29
+
+Project Horizon v0.23 submission counts and image comparisons: [findings](../PROJECT_HORIZON_FINDINGS.md). Raw local engine.log and frame.png files live under artifacts/project-horizon/captures; these are not calibrated performance logs. Existing dated raw benchmark data is untouched.
+
+---
+
+## Historical material (retained; not current status)
+
 This directory holds the machine-readable benchmark logs for Black Engine.
 Read this before citing any number. The house rule is **verified, not promised**;
 this file records what is actually captured versus what is recorded only as a

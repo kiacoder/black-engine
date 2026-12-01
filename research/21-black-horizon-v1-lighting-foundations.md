@@ -1,5 +1,13 @@
 # Black-Horizon v1 (Horizon One) — Lighting Systems: Research-to-Implementation Map
 
+## Current reconciliation — 2026-11-29
+
+Current native implementation includes depth-aware fog, planetary clouds, clustered lights and persistent virtualized shadow pages. Authored hemisphere diffuse and analytic specular are approximations, not physical sky IBL or GI. [Current status](../docs/CURRENT_STATUS.md) · [Empirical findings](22-project-horizon-empirical-findings.md). Original external-source synthesis remains dated.
+
+---
+
+## Historical material (retained; not current status)
+
 **2026-11-23 implementation checkpoint:** see [REPOSITORY_CHECKPOINT_2026-11-23.md](../docs/REPOSITORY_CHECKPOINT_2026-11-23.md) for the exact H3.4 pushed state and next Renderer/FrameGraph atmosphere-integration task.
 
 **Research synthesis:** 2026-11-21

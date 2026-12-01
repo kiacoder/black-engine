@@ -1,0 +1,56 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Mask {uint mask[];};
+layout(std430,set=0,binding=4) readonly buffer RangeCfg {uint rangeCfg[];};
+layout(std430,set=0,binding=1) readonly buffer Rays {uint params[];};
+layout(std430,set=0,binding=2) readonly buffer Lobes {uint lobes[];};
+layout(std430,set=0,binding=3) writeonly buffer Results {uint results[];};
+#define V3 vec3
+#define F uintBitsToFloat
+#define U floatBitsToUint
+#define OUT out
+V3 read3(uint p){return V3(F(params[p]),F(params[p+1u]),F(params[p+2u]));}
+#define U3 uvec3
+
+V3 readLobe(uint p){return V3(F(lobes[p]),F(lobes[p+1u]),F(lobes[p+2u]));}
+void receiver(uint i){
+    if(i>=params[0])return;
+    uint p=16u+i*12u;
+    V3 pos=read3(p),normal=normalize(read3(p+4u)),origin=read3(4u),spacing=read3(8u);
+    float bias=F(params[7]),metal=F(params[p+7u]);
+    U3 dims=U3(params[12],params[13],params[14]);
+    V3 u=(pos-origin)/spacing;
+    V3 r=V3(0,0,0),e=r,v=r;
+    float coverage=0.0;uint accepted=0u,blocked=0u,nt=0u,tt=0u,status=0u;
+    if(any(lessThan(u,V3(0,0,0)))||any(greaterThan(u,V3(dims-U3(1,1,1)))))status=4u;
+    else{
+        U3 base=min(U3(u),dims-U3(2,2,2));
+        V3 f=u-V3(base),rayOrigin=pos+normal*bias;
+        for(uint k=0u;k<8u;++k){
+            U3 corner=base+U3(k&1u,(k>>1u)&1u,(k>>2u)&1u);
+            float w=((k&1u)!=0u?f.x:1.0-f.x)*((k&2u)!=0u?f.y:1.0-f.y)*((k&4u)!=0u?f.z:1.0-f.z);
+            if(w<=0.0)continue;
+            if((mask[i]&(1u<<k))==0u){++blocked;continue;}
+            uint probe=(corner.z*dims.y+corner.y)*dims.x+corner.x;
+            for(uint a=0u;a<3u;++a){
+                float weight=w*normal[a]*normal[a];if(weight==0.0)continue;
+                uint l=(probe*6u+a*2u+(normal[a]<0.0?1u:0u))*16u;
+                if(lobes[l+3u]!=0u){status=8u;break;}
+                r+=readLobe(l)*weight;e+=readLobe(l+4u)*weight;v+=readLobe(l+8u)*weight;
+            }
+            if(status!=0u)break;
+            coverage+=w;++accepted;
+        }
+    }
+    if(status!=0u||coverage<=0.0){r=V3(0,0,0);e=r;v=r;coverage=0.0;}
+    else{r/=coverage;e/=coverage;v/=coverage;}
+    uint q=rangeCfg[2]+i*4u;
+    if(q+3u>=rangeCfg[3])return;
+    V3 energy=r+e;
+    bool bad=status!=0u||!(coverage>=0.0&&coverage<=1.00001)||accepted>8u||((coverage>0.0)!=(accepted>0u));
+    for(uint c=0u;c<3u;++c)if(!(r[c]>=0.0&&e[c]>=0.0&&energy[c]<=1.e6))bad=true;
+    if(bad||coverage==0.0)energy=V3(0,0,0);
+    for(uint c=0u;c<3u;++c)results[q+c]=U(energy[c]);
+    results[q+3u]=bad?0x80000000u:(coverage>0.0?(256u|accepted):0u);
+}
+void main(){if(gl_GlobalInvocationID.x<rangeCfg[1])receiver(rangeCfg[0]+gl_GlobalInvocationID.x);}

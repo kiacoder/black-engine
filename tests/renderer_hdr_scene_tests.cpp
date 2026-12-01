@@ -15,6 +15,8 @@
 
 #include <windows.h>
 #include <array>
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -35,6 +37,7 @@ int main(int argc, char** argv) {
     const bool materialOnly = mode=="vulkan-material";
     const bool hdrOnly = mode=="vulkan-hdr";
     const bool vk = mode=="vulkan" || materialOnly || hdrOnly;
+    _putenv_s("BLACK_ENGINE_CPU_PROFILE","1");
     _putenv_s("BLACK_ENGINE_FRAME_GRAPH","1");
     _putenv_s("BLACK_ENGINE_HDR_SCENE","1");
     _putenv_s("BLACK_ENGINE_HDR_EXPOSURE","4");
@@ -124,6 +127,47 @@ int main(int argc, char** argv) {
                          <<diag.hdrSceneGraphEnabled<<"\n";
             };
             verify(width,height);
+            // BEP002: same-scene off/on full-frame equality, then timing
+            // with verification readback disabled.
+            std::vector<std::uint8_t> graphReference,graphCached;
+            renderer.SetFrameGraphCacheV1(false);
+            check(renderer.Render(scene)&&renderer.LastVerificationFramePixels(graphReference),"BEP002 uncached reference frame");
+            renderer.SetFrameGraphCacheV1(true);
+            check(renderer.Render(scene)&&renderer.LastVerificationFramePixels(graphCached)&&
+                graphReference==graphCached,"BEP002 cached full-frame exact RGBA");
+            renderer.SetVerificationReadbackEnabled(false);
+            const auto median=[](std::vector<std::uint64_t> a){
+                std::sort(a.begin(),a.end());return double(a[a.size()/2])/1000.;
+            };
+            for(int run=0;run<4;++run){
+                const bool enabled=run==1||run==2;
+                renderer.SetFrameGraphCacheV1(enabled);
+                bool ok=true;
+                for(int i=0;i<4;++i)if(!renderer.Render(scene)){ok=false;break;}
+                const auto before=renderer.Diagnostics();
+                std::vector<std::uint64_t> resolve,prep,render;
+                if(ok)for(int i=0;i<32;++i){
+                    const auto start=std::chrono::steady_clock::now();
+                    if(!renderer.Render(scene)){ok=false;break;}
+                    render.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now()-start).count());
+                    const auto d=renderer.Diagnostics();
+                    resolve.push_back(d.cpuFrameGraphResolveNanoseconds);
+                    prep.push_back(d.cpuFrameGraphPrepNanoseconds);
+                }
+                const auto after=renderer.Diagnostics();
+                check(ok&&resolve.size()==32,"BEP002 timing frames");
+                check(after.frameGraphCacheCompiles==before.frameGraphCacheCompiles&&
+                    after.frameGraphCacheHits-before.frameGraphCacheHits==(enabled?32u:0u),"BEP002 live cache hit accounting");
+                if(ok)std::cout<<"BEP002 LIVE "<<(vk?"Vulkan":"D3D12")<<" run="<<run
+                    <<" enabled="<<enabled<<" resolve_us="<<median(resolve)
+                    <<" prep_us="<<median(prep)<<" render_us="<<median(render)<<"\n";
+            }
+            renderer.SetVerificationReadbackEnabled(true);
+            renderer.SetFrameGraphCacheV1(true);
+            check(renderer.Render(scene)&&renderer.LastVerificationFramePixels(graphCached)&&
+                graphReference==graphCached,"BEP002 exact output after timing");
+
 
             // Post-H3.4: real Renderer/FrameGraph atmosphere integration.
             // Keep the scene empty so the center sample is pure sky. Engine
@@ -298,7 +342,10 @@ int main(int argc, char** argv) {
             const auto newHeight=(std::max)(height/2u,96u);
             if(renderer.Resize(newWidth,newHeight)) {
                 projection(newWidth,newHeight);
+                const auto beforeResizeGraph=renderer.Diagnostics().frameGraphCacheCompiles;
                 verify(newWidth,newHeight);
+                check(renderer.Diagnostics().frameGraphCacheCompiles>beforeResizeGraph,
+                    "BEP002 resized resource shape requires new plan");
             } else {
                 std::cerr<<"HDR resize failed: "<<renderer.LastError()<<"\n";
                 ++failures;

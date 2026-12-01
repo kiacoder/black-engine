@@ -1,0 +1,24 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer World {uint worldLights[];};
+layout(std430,set=0,binding=1) readonly buffer Grid {uint grid[];};
+layout(std430,set=0,binding=2) buffer View {uint transformed[];};
+#define F uintBitsToFloat
+#define U floatBitsToUint
+void main() {
+    uint id=gl_GlobalInvocationID.x;
+    if(id>=grid[1])return;
+    uint i=id*16u,c=grid[0];
+    for(uint k=0u;k<16u;++k)transformed[i+k]=worldLights[i+k];
+    // CPU identity packing uses reflected Z; recover authored RH axes.
+    vec3 p=vec3(F(worldLights[i]),F(worldLights[i+1]),-F(worldLights[i+2]));
+    precise vec3 pos;
+    for(uint j=0u;j<3u;++j){
+        uint a=c+4u+3u*j;
+        precise float x=p.x*F(grid[a])+p.y*F(grid[a+1]);
+        precise float y=x+p.z*F(grid[a+2]);
+        pos[j]=y+F(grid[c+15u+j]);
+    }
+    transformed[i]=U(pos.x);transformed[i+1]=U(pos.y);transformed[i+2]=U(pos.z);
+    // Spot axis words already contain the exact CPU-normalized view axis.
+}

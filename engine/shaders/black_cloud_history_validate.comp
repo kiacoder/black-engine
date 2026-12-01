@@ -1,0 +1,34 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Records {uint records[];};
+layout(std430,set=0,binding=1) readonly buffer Meta {uint meta[];};
+#define F uintBitsToFloat
+#define U floatBitsToUint
+layout(std430,set=0,binding=2) readonly buffer Radii {uint radii[];};
+layout(std430,set=0,binding=3) buffer Hits {uint hits[];};
+vec3 endpoint(uint rec,uint ep){
+    uint i=rec*16u+2u+ep*3u;
+    return vec3(F(records[i]),F(records[i+1u]),F(records[i+2u]));
+}
+bool supported(vec3 p){
+    // Experimental bounded FP32 domain. NaN fails the comparisons.
+    return length(p)<=10000000.0;
+}
+void main() {
+    uint id=gl_GlobalInvocationID.x;
+    if(id>=meta[1])return;
+    hits[id]=0u;
+    uint rec=meta[0]+id,i=rec*16u,count=records[i],previous=records[i+14u];
+    if(count==0u||count>2u||records[i+1u]!=1u||previous>=meta[0])return;
+    uint old=previous*16u;
+    if(records[old]!=count||records[old+1u]!=1u)return;
+    float radius=F(radii[previous]),wind=F(records[i+15u]);
+    if(!(radius>0.0&&wind>=0.0&&wind<=1000000.0))return;
+    float displacement=0.0;
+    for(uint ep=0u;ep<2u*count;++ep){
+        vec3 a=endpoint(previous,ep),b=endpoint(rec,ep);
+        if(!supported(a)||!supported(b))return;
+        displacement=max(displacement,length(b-a));
+    }
+    if(displacement+wind+4.0<radius)hits[id]=1u;
+}

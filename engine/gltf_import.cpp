@@ -757,7 +757,7 @@ GlbImportResult ImportGlbMeshV1(
             return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: morph targets/primitive extensions are not supported",error);
         for(const auto& [semantic,_] : attributes->object) {
             if(semantic!="POSITION" && semantic!="NORMAL" &&
-               semantic!="TANGENT" && semantic!="TEXCOORD_0")
+               semantic!="TANGENT" && semantic!="TEXCOORD_0" && semantic!="_BLACK_AO")
                 return Fail(GlbImportError::unsupportedFeature,0,
                     "ImportGlbMeshV1: unsupported vertex attribute semantic",error);
         }
@@ -811,6 +811,16 @@ GlbImportResult ImportGlbMeshV1(
         if(attributes->Find("TEXCOORD_1"))
             return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: TEXCOORD_1 is not supported yet",error);
 
+        std::vector<std::array<float,4>> bakedAo;
+        if(const auto* value=attributes->Find("_BLACK_AO")){
+            std::size_t index=0;
+            if(!AsIndex(value,index)||index>=accessors.size()||
+               !ReadFloatAccessor(accessors[index],views,bin,"VEC3",bakedAo)||bakedAo.size()!=positions.size())
+                return Fail(GlbImportError::inconsistentAttributes,0,"_BLACK_AO must be vertex-aligned FLOAT VEC3",error);
+            for(const auto& a:bakedAo)
+                if(a[0]<0||a[0]>1||a[1]!=a[0]||a[2]!=a[0])
+                    return Fail(GlbImportError::inconsistentAttributes,0,"_BLACK_AO must be grayscale in [0,1]",error);
+        }
         MeshData candidate;
         candidate.vertices.resize(positions.size());
         for(std::size_t i=0;i<positions.size();++i) {
@@ -818,6 +828,7 @@ GlbImportResult ImportGlbMeshV1(
             candidate.vertices[i].color[0]=1.0f;
             candidate.vertices[i].color[1]=1.0f;
             candidate.vertices[i].color[2]=1.0f;
+            if(!bakedAo.empty())for(unsigned c=0;c<3;++c)candidate.vertices[i].color[c]=bakedAo[i][c];
         }
         if(!normals.empty()) {
             candidate.normals.resize(normals.size());
@@ -841,6 +852,7 @@ GlbImportResult ImportGlbMeshV1(
 
         GlbImportResult success;
         auto material=std::make_shared<horizon::MaterialAssetV1>();
+        material->bakedVertexOcclusionV1=!bakedAo.empty();
         material->baseColorFactor={1,1,1,1};
         material->metallicFactor=1.0f;
         material->roughnessFactor=1.0f;

@@ -1,8 +1,11 @@
 #pragma once
 
 #include "black_horizon.h"
+#include "black_horizon_clustered_lighting.h"
 #include "black_horizon_atmosphere.h"
+#include "black_horizon_weather_environment.h"
 #include "mesh.h"
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -30,6 +33,16 @@ public:
     bool IsBlackMeshLodEnabled(EntityHandle handle) const noexcept;
     bool Remove(EntityHandle handle);
     bool SetLightingV1(const horizon::SceneLightingV1& lighting) noexcept;
+    // Authored lights in world space, stable order; no silent truncation.
+    bool SetLocalLightsV1(std::span<const horizon::LocalLightV1>);
+    std::span<const horizon::LocalLightV1> LocalLightsV1() const noexcept {return localLights_;}
+    std::uint64_t LocalLightsRevisionV1() const noexcept {return localLightsRevision_;}
+    // Transform authored world-space records into +Z-forward view space
+    // and pack the shared 16-word GPU ABI. Requires a rigid RH view matrix.
+    bool PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32_t>& output) const;
+    // Hybrid GPU position ABI: records already contain world positions;
+    // patch only spot directions using the exact CPU view-space reference.
+    bool PatchLocalLightViewSpotAxesV1(const math::Mat4& view,std::vector<std::uint32_t>& records) const;
     bool SetSunAnglesV1(float azimuthRadians,
                         float elevationRadians) noexcept;
     const horizon::SceneLightingV1& LightingV1() const noexcept {
@@ -40,6 +53,10 @@ public:
     const horizon::SceneAtmosphereV1& AtmosphereV1() const noexcept {
         return atmosphere_;
     }
+    bool SetWeatherV1(const horizon::WeatherEnvironmentV1& weather,
+                      const horizon::WeatherProviderRegistryV1& providers);
+    const horizon::WeatherEnvironmentV1& WeatherV1() const noexcept { return weather_; }
+    std::uint64_t WeatherRevision() const noexcept { return weatherRevision_; }
     bool GetTransform(EntityHandle handle, math::Mat4& outWorld) const noexcept;
     std::shared_ptr<const MeshData> GetMesh(EntityHandle handle) const noexcept;
     bool IsAlive(EntityHandle handle) const noexcept;
@@ -53,6 +70,7 @@ public:
     void GetDirtyTransforms(std::vector<std::uint32_t>& outIndices) const;
     void ClearDirtyTransforms() noexcept;
 
+    std::uint64_t IdentityV1() const noexcept { return identity_.value; }
     std::uint64_t Revision() const noexcept { return revision_; }
     std::uint64_t StructureRevision() const noexcept { return structureRevision_; }
     std::uint64_t TransformRevision() const noexcept { return transformRevision_; }
@@ -69,6 +87,17 @@ public:
     static bool ValidateMeshData(const MeshData& mesh) noexcept;
 
 private:
+    // A scene's revisions are only meaningful within its lifetime.
+    struct Identity {
+        inline static std::atomic<std::uint64_t> next{1};
+        std::uint64_t value=next.fetch_add(1,std::memory_order_relaxed);
+        Identity() noexcept=default;
+        Identity(const Identity&) noexcept:Identity(){}
+        Identity(Identity&& other) noexcept:Identity(){other.renew();}
+        Identity& operator=(const Identity& other) noexcept {if(this!=&other)renew();return *this;}
+        Identity& operator=(Identity&& other) noexcept {if(this!=&other){renew();other.renew();}return *this;}
+        void renew() noexcept {value=next.fetch_add(1,std::memory_order_relaxed);}
+    } identity_;
     void MarkTransformDirty(std::uint32_t index);
 
     // Data-Oriented SoA storage (§4.15): hot transform matrices live in a
@@ -91,7 +120,11 @@ private:
     std::uint64_t lodRevision_ = 0;
     std::uint64_t lightingRevision_ = 0;
     std::uint64_t atmosphereRevision_ = 0;
+    std::uint64_t weatherRevision_ = 0;
+    horizon::WeatherEnvironmentV1 weather_{};
     horizon::SceneLightingV1 lighting_{};
+    std::vector<horizon::LocalLightV1> localLights_;
+    std::uint64_t localLightsRevision_=0;
     horizon::SceneAtmosphereV1 atmosphere_{};
     std::size_t liveCount_ = 0;
 };

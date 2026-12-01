@@ -1,0 +1,77 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Meta {uint meta[];};
+layout(std430,set=0,binding=1) buffer History {uint history[];};
+#define F uintBitsToFloat
+#define U floatBitsToUint
+float cloudGradientNoise(vec3 q,float scale) {
+    vec3 p=q*scale+17.0;
+    ivec3 cell=ivec3(floor(p));
+    vec3 f=p-vec3(cell);
+    vec3 u=f*f*f*(f*(f*6.0-15.0)+10.0);
+    float sum=0.0;
+    for(int z=0;z<2;++z)
+    for(int y=0;y<2;++y)
+    for(int x=0;x<2;++x) {
+        uint h=uint(cell.x+x)*73856093u ^ uint(cell.y+y)*19349663u ^ uint(cell.z+z)*83492791u;
+        h^=h>>16;h*=0x7feb352du;h^=h>>15;
+        vec3 d=f-vec3(x,y,z);
+        uint g=h&15u;
+        float a=g<8u?d.x:d.y,b=g<4u?d.y:((g==12u||g==14u)?d.x:d.z);
+        float v=((g&1u)!=0u?-a:a)+((g&2u)!=0u?-b:b);
+        sum+=v*(x!=0?u.x:1.0-u.x)*(y!=0?u.y:1.0-u.y)*(z!=0?u.z:1.0-u.z);
+    }
+    return clamp(0.5+0.5*sum,0.0,1.0);
+}
+bool planetaryRootsAt(vec3 pos,float alt,vec3 ray,float h,out float lo,out float hi) {
+    float R=F(meta[420]);
+    float b=dot(pos,ray);
+    float c=(alt-h)*(2.0*R+alt+h);
+    float disc=b*b-c;
+    lo=0.0;hi=0.0;
+    if(disc<=0.0)return false;
+    float root=sqrt(disc);
+    float q=-b-(b>=0.0?root:-root);
+    if(q==0.0)return false;
+    float other=c/q;
+    lo=min(q,other);hi=max(q,other);
+    return true;
+}
+vec3 get3(uint i){return vec3(F(meta[i]),F(meta[i+1u]),F(meta[i+2u]));}
+void main() {
+    uint id=gl_GlobalInvocationID.x;
+    if(id>=9216u)return;
+    if(id==0u)for(uint j=0u;j<448u;++j)history[j]=meta[j];
+    uint dst=448u+id*7u;
+    history[dst+6u]=U(0.0);
+    float nx=2.0*(float(id%128u)+0.5)/128.0-1.0,ny=1.0-2.0*(float(id/128u)+0.5)/72.0;
+    vec3 eye=get3(416u),offset=get3(424u);
+    vec3 ray=normalize(get3(8u)+get3(12u)*(nx*F(meta[11])*F(meta[15]))+get3(16u)*(ny*F(meta[11])));
+    float R=F(meta[420]),alt=F(meta[428]),coverage=F(meta[431]),scale=F(meta[444]);
+    if(!(R>=1000000.0&&R<=9000000.0&&scale>=1000.0&&scale<=1000000.0&&coverage>=0.0&&coverage<=0.45&&alt>F(meta[422])+100.0))return;
+    float a,b,lo,hi,limit=F(meta[7]);
+    if(planetaryRootsAt(eye,alt,ray,0.0,lo,hi)&&hi>0.0)limit=min(limit,max(0.0,lo));
+    if(!planetaryRootsAt(eye,alt,ray,F(meta[422]),a,b))return;
+    a=max(a,0.0);b=min(b,limit);
+    if(planetaryRootsAt(eye,alt,ray,F(meta[421]),lo,hi))b=min(b,lo);
+    if(!(b>a&&b<=100000.0))return;
+    vec3 p0=eye+ray*a,p1=eye+ray*b;
+    // Publish geometry before the nested hash loops. FXC's cs_5_0
+    // optimizer previously produced corrupt live-out endpoint values.
+    // Radius remains zero on every rejected path.
+    vec3 relative0=ray*a,relative1=ray*b;
+    history[dst]=U(relative0.x);history[dst+1u]=U(relative0.y);history[dst+2u]=U(relative0.z);
+    history[dst+3u]=U(relative1.x);history[dst+4u]=U(relative1.y);history[dst+5u]=U(relative1.z);
+    float radius=1000000.0;
+    for(uint j=0u;j<64u;++j){
+        vec3 p=p0+(p1-p0)*((float(j)+0.5)/64.0);
+        float r=length(p);if(!(r>=R))return;
+        vec3 q=(p*(R/r)-offset)/scale;
+        if(!(length(q)<=1024.0))return;
+        float pattern=0.7*cloudGradientNoise(q,1.0)+0.3*cloudGradientNoise(q,3.0);
+        float margin=1.0-coverage-pattern-0.005;
+        if(!(margin>0.0))return;
+        radius=min(radius,margin*scale/12.8);
+    }
+    history[dst+6u]=U(max(0.0,radius-4.0));
+}

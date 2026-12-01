@@ -17,6 +17,37 @@ struct TriangleKey {
     std::uint32_t morton = 0;
 };
 
+// Stable radix preserves the original tie order, not merely the Morton key.
+void StableMortonRadix(std::vector<TriangleKey>& keys) {
+    std::vector<TriangleKey> scratch(keys.size());
+    for(unsigned shift=0;shift<32;shift+=8){
+        std::array<std::size_t,256> offsets{};
+        for(const auto& k:keys)++offsets[(k.morton>>shift)&255u];
+        std::size_t sum=0;
+        for(auto& n:offsets){const auto count=n;n=sum;sum+=count;}
+        for(const auto& k:keys)scratch[offsets[(k.morton>>shift)&255u]++]=k;
+        keys.swap(scratch);
+    }
+}
+// 126 triangles => <=378 unique vertices; fixed table below 37% load.
+struct ClusterLocalRemap {
+    struct Slot {std::uint32_t key=0,stamp=0;std::uint16_t value=0;};
+    std::array<Slot,1024> slots{};
+    std::uint32_t stamp=0,count=0;
+    void Begin() noexcept {if(++stamp==0){for(auto& s:slots)s.stamp=0;stamp=1;}count=0;}
+    bool FindOrInsert(std::uint32_t key,std::uint16_t& value) noexcept {
+        std::uint32_t hash=key;
+        hash^=hash>>16;hash*=0x7feb352du;hash^=hash>>15;
+        std::size_t i=hash&1023u;
+        while(slots[i].stamp==stamp){
+            if(slots[i].key==key){value=slots[i].value;return false;}
+            i=(i+1)&1023u;
+        }
+        value=static_cast<std::uint16_t>(count++);
+        slots[i]={key,stamp,value};return true;
+    }
+};
+
 struct ResidualSeedKey {
     std::uint32_t degree = 0;
     std::uint32_t spatialRank = 0;
@@ -134,13 +165,20 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
         order.push_back({tri, code});
     }
     if (options.spatialSort) {
-        std::stable_sort(order.begin(), order.end(), [](const TriangleKey& a, const TriangleKey& b) {
+        if(options.fastMortonBuilder&&order.size()>=256)StableMortonRadix(order);
+        else std::stable_sort(order.begin(), order.end(), [](const TriangleKey& a, const TriangleKey& b) {
             return a.morton < b.morton;
         });
     }
 
     output.clusters.reserve((triangleCount + options.maxTrianglesPerCluster - 1) / options.maxTrianglesPerCluster);
     output.sourceTriangleIds.reserve(triangleCount);
+    ClusterLocalRemap localRemap;
+    if(options.fastMortonBuilder){
+        output.indices.reserve(source.indices.size());
+        output.vertices.reserve((std::min)(source.vertices.size(),source.indices.size()));
+        if(!source.triangleMaterialIds.empty())output.triangleMaterialIds.reserve(triangleCount);
+    }
     for (std::size_t first = 0; first < order.size(); first += options.maxTrianglesPerCluster) {
         const std::size_t count = (std::min)(static_cast<std::size_t>(options.maxTrianglesPerCluster), order.size()-first);
         MeshCluster cluster{};
@@ -156,19 +194,25 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
             cluster.bounds.max[axis] = (std::numeric_limits<float>::lowest)();
         }
         std::unordered_map<std::uint32_t, std::uint16_t> remap;
-        remap.reserve(count * 3);
+        if(options.fastMortonBuilder)localRemap.Begin();else remap.reserve(count * 3);
         for (std::size_t n=0; n<count; ++n) {
             const std::uint32_t tri = order[first+n].triangle;
             output.sourceTriangleIds.push_back(tri);
             AppendTriangleAttributes(source, tri, output);
             for (int corner=0; corner<3; ++corner) {
                 const std::uint32_t globalIndex = source.indices[tri*3 + corner];
-                auto it = remap.find(globalIndex);
                 std::uint16_t localIndex = 0;
-                if (it == remap.end()) {
-                    if (remap.size() >= 65535) return {ClusterBuildError::tooManyVertices, tri*3+corner};
-                    localIndex = static_cast<std::uint16_t>(remap.size());
-                    remap.emplace(globalIndex, localIndex);
+                bool inserted=false;
+                if(options.fastMortonBuilder)inserted=localRemap.FindOrInsert(globalIndex,localIndex);
+                else{
+                    auto it=remap.find(globalIndex);
+                    if(it==remap.end()){
+                        if(remap.size()>=65535)return {ClusterBuildError::tooManyVertices,tri*3+corner};
+                        localIndex=static_cast<std::uint16_t>(remap.size());
+                        remap.emplace(globalIndex,localIndex);inserted=true;
+                    }else localIndex=it->second;
+                }
+                if(inserted){
                     const MeshVertex& vertex = source.vertices[globalIndex];
                     output.vertices.push_back(vertex);
                     AppendVertexAttributes(source, globalIndex, output);
@@ -176,8 +220,6 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
                         cluster.bounds.min[axis] = (std::min)(cluster.bounds.min[axis], vertex.position[axis]);
                         cluster.bounds.max[axis] = (std::max)(cluster.bounds.max[axis], vertex.position[axis]);
                     }
-                } else {
-                    localIndex = it->second;
                 }
                 output.indices.push_back(localIndex);
             }
@@ -187,7 +229,7 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
             cluster.bounds.maxEdgeLength = (std::max)(cluster.bounds.maxEdgeLength,
                 (std::max)({EdgeLength(a,b), EdgeLength(b,c), EdgeLength(c,a)}));
         }
-        cluster.vertexCount = static_cast<std::uint32_t>(remap.size());
+        cluster.vertexCount = options.fastMortonBuilder?localRemap.count:static_cast<std::uint32_t>(remap.size());
         for (int axis=0; axis<3; ++axis)
             cluster.bounds.sphereCenter[axis] = (cluster.bounds.min[axis] + cluster.bounds.max[axis]) * 0.5f;
         float radiusSq = 0.0f;

@@ -1,12 +1,22 @@
-# Black-Mesh — active engineering backlog
+# Black-Mesh — separate engineering backlog (not the whole-engine next task)
 
-**2026-11-23 parallel-track note:** This page is the *Black-Mesh* backlog, not the only whole-engine work queue. Black-Horizon is accepted through **H3.4 / BH-040 sky-view + physical HDR Sun background** on native D3D12/Vulkan: the Scene Sun, classic glTF/PBR material stack, transmittance LUT, dependent multiple-scattering LUT, 192x108 sky-view transfer LUT, and physical HDR sky/Sun background are all numerically cross-checked against CPU references. **Current Black-Horizon next task:** Renderer/FrameGraph ownership, caching, invalidation and scheduling of the accepted atmosphere chain; then direct-Sun atmospheric transmittance and aerial perspective. AO remains reserved for indirect/ambient lighting rather than direct-light attenuation. See [H3](BLACK_HORIZON_H3.md), [CURRENT_STATUS](CURRENT_STATUS.md), and [NEXT](NEXT.md). Existing Black-Mesh v1 static scope is accepted; the post-v1 optimization backlog remains open. Fresh full Debug/Release acceptance covers **67/67 enabled tests** (68 registered; Vulkan iGPU deliberately disabled).
+## Current reconciliation — 2026-11-29
+
+**Latest v0.32:** Horizon 2,226,166 triangles, 1,310,304 actual Black Mesh source triangles/20,474 clusters across high-density mountains, valley and rocks. Native full-source clustered path exact to ordinary raster in both APIs; optional prepared shadow envelope 61,240,791->23,844,421 submitted triangles, exact HDR/LDR in close fixture. Not streamed LOD; timings pending. [Findings](PROJECT_HORIZON_FINDINGS.md).
+
+Black Mesh next: S38 lossless native PBR cluster adapter is verified but full-source. S39 cluster-order representation, conservative camera/light selection, then native persistent PBR page streams and GPU frontier. Ordinary shadow envelope is a separate opt-in optimization, not streamed Black Mesh LOD. [S38](BLACK_ENGINE_PR005S38_NATIVE_CLUSTER_RASTER.md) · [Current status](CURRENT_STATUS.md) · [Next](NEXT.md).
+
+---
+
+## Historical material (retained; not current status)
+
+**Reconciled 2026-11-23:** this is Black-Mesh **v1/1.x** post-static-milestone optimization/extension backlog. Its Nov 17 dated task history and CTest counts below are preserved as historical evidence. The current engine status is [CURRENT_STATUS](CURRENT_STATUS.md); the live next decision is [NEXT](NEXT.md), namely Black-Horizon modular fog/cloud **research/design** under [ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md). The H3.6A.1 weather prototype is visually rejected. Latest registry 81 total/80 enabled/1 disabled; intermittent Intel D3D12 teardown failure remains. No commit/push authorization.
 
 **Snapshot:** 2026-11-17
 **Scope:** Black-Mesh only. Whole-engine completion is outside this task. Black-Mesh 1.0 is static-mesh focused; foliage/trees are deferred.
 **Current implementation:** see docs/CURRENT_STATUS.md.
 **AI continuation:** see docs/AI_HANDOFF.md and docs/NEXT.md.
-**Repository state:** use live `git status`; a private snapshot commit/push is authorized for the current publication-prep task. Public visibility is not authorized.
+**Repository state:** live Git status is authoritative. Earlier private-snapshot approval is historical; **no new commit, push or publication is authorized by this doc**.
 
 ## Backlog rules
 
@@ -14,7 +24,7 @@
 - A task moves to done only when acceptance evidence exists; code presence alone is not enough.
 - Every performance task needs a paired/comparable baseline. Absolute timings are not a win.
 - Keep RHI capabilities distinct from Frame Graph capabilities.
-- Preserve all work. No destructive Git cleanup. The current private snapshot commit/push is authorized; future commits/pushes or visibility changes require explicit approval.
+- Preserve all work; no destructive Git cleanup. **No new commit, push or visibility change without explicit user approval.**
 - Use serial builds/tests and hidden windows where possible; clean up assistant-created test processes immediately.
 
 ## P0 — recursive spatial LOD performance and GPU LOD hardening

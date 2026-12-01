@@ -3,6 +3,7 @@
 // geometry, so material/lighting development has a stable visual reference.
 #include "mesh.h"
 #include "scene.h"
+#include "black_horizon_weather_environment.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -108,5 +109,60 @@ inline bool Create(Scene& scene,EntityHandle& movable) {
     if(!AddMesh(scene,Box(.48f,.48f,.48f,{.71f,.60f,.36f},.80f,.26f),
                 4.08f,-.77f,.85f)) return false;
     return static_cast<bool>(movable);
+}
+// H3.6B-011: an open geometric depth gallery for inspecting real fog
+// volumes. No terrain or sky-masking workaround. The thin individual
+// pedestals and columns are visible reference geometry.
+inline horizon::WeatherEnvironmentV1 LocalFogWeather(bool enabled=true) {
+    horizon::WeatherEnvironmentV1 weather{};
+    auto add=[&](const char* id,float density,float falloff,
+                 horizon::Float3 origin,horizon::Float3 lo,horizon::Float3 hi) {
+        horizon::FogLayerV1 layer{};
+        layer.id=id;
+        layer.enabled=enabled;
+        layer.modelId="fog.height.exp";
+        layer.parameters={density,falloff,0.f,0.f,100.f};
+        layer.placement.originMeters=origin;
+        layer.placement.bounded=true;
+        layer.placement.localMinMeters=lo;
+        layer.placement.localMaxMeters=hi;
+        weather.fogLayers.push_back(std::move(layer));
+    };
+    add("west_bank",.045f,.16f,{-3,0,-13},{-6,-3,-12},{6,5,12});
+    add("east_bank",.035f,.09f,{3,0,-22},{-6,-3,-13},{6,6,13});
+    return weather;
+}
+
+inline bool CreateLocalFogGallery(Scene& scene,EntityHandle& movable) {
+    constexpr std::array<Color,4> colors{{
+        {{.76f,.20f,.12f}},{{.13f,.48f,.78f}},
+        {{.85f,.52f,.15f}},{{.25f,.68f,.42f}}
+    }};
+    constexpr float depths[]={0.f,-8.f,-17.f,-29.f,-42.f};
+    for(int row=0;row<5;++row) {
+        const float z=depths[row];
+        for(int lane=0;lane<3;++lane) {
+            const float x=(float(lane)-1.f)*4.2f;
+            if(!AddMesh(scene,Box(2.4f,.32f,2.4f,{.28f,.31f,.35f}),
+                        x,-.16f,z))return false;
+            EntityHandle id{};
+            const float height=2.0f+.45f*float((row+lane)%3);
+            if(!AddMesh(scene,Box(1.25f,height,1.25f,colors[(row+lane)%4],0.f,.72f),
+                        x,height*.5f,z,&id))return false;
+            if(row==0 && lane==1)movable=id;
+            if(!AddMesh(scene,Sphere(.43f,{.72f,.74f,.78f},0.f,.55f,24,14),
+                        x,height+.43f,z))return false;
+        }
+    }
+    auto light=scene.LightingV1();
+    light.sun.directional.illuminanceLux=2.4f;
+    light.environment.ambientRadiance={.12f,.16f,.22f};
+    auto atmosphere=scene.AtmosphereV1();
+    atmosphere.enabled=true;
+    atmosphere.worldGroundY=-2.0f;
+    auto registry=horizon::MakeBuiltinWeatherRegistryV1();
+    return movable && scene.SetLightingV1(light) &&
+        scene.SetAtmosphereV1(atmosphere) && scene.SetSunAnglesV1(.55f,.72f) &&
+        scene.SetWeatherV1(LocalFogWeather(),registry);
 }
 } // namespace black::showcase

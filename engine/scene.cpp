@@ -1,5 +1,7 @@
 #include "scene.h"
 #include "geometry_validation.h"
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -11,7 +13,61 @@ bool same_owner(const std::shared_ptr<T>& a, const std::shared_ptr<T>& b) noexce
     return !a.owner_before(b) && !b.owner_before(a);
 }
 
+// Shared CPU reference for spot direction. The authored direction is
+// deliberately not rounded to a normalized float before rotation.
+bool packSpotAxis(const horizon::LocalLightV1& l,const math::Mat4& view,float (&out)[3]){
+    if(!l.spot){out[0]=0;out[1]=0;out[2]=1;return true;}
+    double dir[3]{};
+    for(int i=0;i<3;++i)for(int k=0;k<3;++k)dir[i]+=double(l.direction[k])*view.at(k,i);
+    const double len=std::sqrt(dir[0]*dir[0]+dir[1]*dir[1]+dir[2]*dir[2]);
+    if(!std::isfinite(len)||len<=0)return false;
+    out[0]=float(dir[0]/len);out[1]=float(dir[1]/len);out[2]=float(-dir[2]/len);
+    return true;
+}
 } // namespace
+
+bool Scene::SetLocalLightsV1(std::span<const horizon::LocalLightV1> lights){
+    if(lights.size()>65536)return false;
+    for(const auto& l:lights)if(!horizon::Validate(l))return false;
+    if(std::equal(lights.begin(),lights.end(),localLights_.begin(),localLights_.end()))return true;
+    std::vector<horizon::LocalLightV1> next(lights.begin(),lights.end());
+    localLights_=std::move(next);++localLightsRevision_;++revision_;return true;
+}
+
+bool Scene::PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32_t>& output) const {
+    for(float x:view.values)if(!std::isfinite(x))return false;
+    if(view.at(0,3)!=0||view.at(1,3)!=0||view.at(2,3)!=0||view.at(3,3)!=1)return false;
+    for(int i=0;i<3;++i)for(int j=i;j<3;++j){
+        double dot=0;for(int k=0;k<3;++k)dot+=double(view.at(k,i))*view.at(k,j);
+        if(std::abs(dot-(i==j?1.:0.))>1.e-5)return false;
+    }
+    std::vector<std::uint32_t> words;words.reserve(localLights_.size()*16);
+    const auto put=[&](float f){words.push_back(std::bit_cast<std::uint32_t>(f));};
+    for(auto l:localLights_){
+        const auto p=math::TransformPoint({l.position[0],l.position[1],l.position[2]},view);
+        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return false;
+        put(p.x);put(p.y);put(-p.z);put(l.radius);
+        for(float c:l.color)put(c);put(l.intensityCandela);
+        float axis[3]{};
+        if(!packSpotAxis(l,view,axis))return false;
+        for(float x:axis)put(x);
+        put(l.outerCos);words.push_back(l.spot?1u:0u);put(l.innerCos);words.push_back(0);words.push_back(0);
+    }
+    output=std::move(words);return true;
+}
+
+bool Scene::PatchLocalLightViewSpotAxesV1(const math::Mat4& view,std::vector<std::uint32_t>& records) const {
+    if(records.size()!=localLights_.size()*16)return false;
+    for(float f:view.values)if(!std::isfinite(f))return false;
+    // Validate every spot before mutating any output.
+    for(const auto& l:localLights_)if(l.spot){float axis[3]{};if(!packSpotAxis(l,view,axis))return false;}
+    for(std::size_t i=0;i<localLights_.size();++i){
+        if(!localLights_[i].spot)continue;
+        float axis[3]{};packSpotAxis(localLights_[i],view,axis);
+        for(unsigned j=0;j<3;++j)records[i*16+8+j]=std::bit_cast<std::uint32_t>(axis[j]);
+    }
+    return true;
+}
 
 bool Scene::ValidateMeshData(const MeshData& mesh) noexcept {
     if (mesh.vertices.size() > std::numeric_limits<std::uint32_t>::max() ||
@@ -167,6 +223,16 @@ bool Scene::SetAtmosphereV1(
     atmosphere_=atmosphere;
     ++revision_;
     ++atmosphereRevision_;
+    return true;
+}
+
+bool Scene::SetWeatherV1(const horizon::WeatherEnvironmentV1& weather,
+                         const horizon::WeatherProviderRegistryV1& providers) {
+    if (!horizon::ValidateWeatherV1(weather, providers)) return false;
+    if (weather_ == weather) return true;
+    weather_ = weather;
+    ++revision_;
+    ++weatherRevision_;
     return true;
 }
 

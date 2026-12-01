@@ -138,6 +138,42 @@ int main() {
     invalid[1]=65505.0f;
     check(refuses(invalid,8,4,32,2),"reject unrepresentable HDR radiance");
 
+    {
+        AtmosphereSettingsV1 settings{};
+        SunLightV1 sun{};sun.enabled=true;sun.directional.directionToLight={0,.8f,.6f};
+        sun.directional.illuminanceLux=20;sun.directional.color={1,1,1};
+        PreparedHdrCube sky;
+        check(PrepareAtmosphereReflectionCubeV1(settings,sun,40,sky,error),"physical reflection cube");
+        if(sky.slices.size()==30){
+            check(sky.faceSize==16&&sky.mipLevels==5,"physical reflection layout");
+            std::array<Float3,6> diffuse{};
+            check(EvaluateAtmosphereDiffuseCubeV1(settings,sun,40,diffuse),"reference diffuse axes");
+            double minimum[4]={1e9,1e9,1e9,1e9},maximum[4]={};
+            for(const auto& slice:sky.slices){
+                check(slice.bufferOffset%512==0&&slice.rowPitchBytes==256,"reflection upload alignment");
+                for(unsigned y=0;y<slice.height;++y)for(unsigned x=0;x<slice.width;++x){
+                    check(HalfAt(sky,slice.face,slice.mip,x,y,3)==0x3c00,"reflection alpha");
+                    for(unsigned k=0;k<3;++k){
+                        const auto bits=HalfAt(sky,slice.face,slice.mip,x,y,k);
+                        check(bits<0x7c00,"reflection finite positive half");
+                        const auto value=UnpackHalf(bits);
+                        if(slice.mip==4)check(std::abs(value-diffuse[slice.face][k])<.001f,"diffuse mip oracle");
+                        else if(k==2){minimum[slice.mip]=(std::min)(minimum[slice.mip],double(value));maximum[slice.mip]=(std::max)(maximum[slice.mip],double(value));}
+                    }
+                }
+            }
+            check(maximum[0]-minimum[0]>maximum[3]-minimum[3],"roughness lobe broadening");
+            std::cout<<"REFLECTION bytes="<<sky.bytes.size()<<" slices="<<sky.slices.size()<<" sharp_range="<<minimum[0]<<","<<maximum[0]<<" rough_range="<<minimum[3]<<","<<maximum[3]<<"\n";
+        }else check(false,"reflection slice count");
+        auto previous=sky.bytes;
+        check(!PrepareAtmosphereReflectionCubeV1(settings,sun,-1,sky,error)&&sky.bytes==previous,"reflection invalid transactional");
+        sun.enabled=false;
+        check(PrepareAtmosphereReflectionCubeV1(settings,sun,40,sky,error),"reflection disabled Sun");
+        if(sky.slices.size()==30)for(const auto& slice:sky.slices)
+            for(unsigned y=0;y<slice.height;++y)for(unsigned x=0;x<slice.width;++x)for(unsigned k=0;k<3;++k)
+                check(HalfAt(sky,slice.face,slice.mip,x,y,k)==0,"reflection disabled black");
+    }
+
     if(failures)
         std::cerr<<"H0.2C.2 environment asset CPU tests: "
                  <<failures<<" failed\n";

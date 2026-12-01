@@ -1,0 +1,25 @@
+R"BH(#version 450
+layout(location=0) in vec3 fragColor;
+layout(location=1) in vec3 fragNormal;
+layout(location=2) in vec2 fragUv;
+layout(set=0,binding=3) uniform sampler2D albedoTexture;
+layout(set=0,binding=4) uniform sampler2D metallicRoughnessTexture;
+layout(set=0,binding=5,std140) uniform Material {
+    vec4 baseFactor;
+    vec4 material; // metal,rough,normalScale,doubleSided
+    vec4 alpha; // cutoff,mask,unused,unused
+} params;
+layout(location=0) out vec4 result;
+layout(location=1) out vec4 normalRoughness;
+void main(){
+    vec4 a=texture(albedoTexture,fragUv)*params.baseFactor;
+    if(params.alpha.y>0.5 && a.a<params.alpha.x)discard;
+    vec3 n=normalize(fragNormal);
+    vec4 mr=texture(metallicRoughnessTexture,fragUv);
+    float metal=clamp(mr.b*params.material.x,0.0,1.0);
+    float rough=clamp(mr.g*params.material.y,0.045,1.0);
+    if(params.material.w>0.5 && !gl_FrontFacing)n=-n;
+    result=vec4(clamp(a.rgb,0.0,1.0),metal);
+    normalRoughness=vec4(n,rough);
+}
+)BH"

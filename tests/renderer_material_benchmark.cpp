@@ -1,0 +1,134 @@
+// BEP009: same-renderer material descriptor A/B/B/A benchmark.
+#include "renderer.h"
+#include "scene.h"
+#include "rhi_test_common.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <map>
+#include <optional>
+#include "rhi/material_snapshot_cache.h"
+#include <vector>
+#include <string>
+using namespace black;
+using Clock=std::chrono::steady_clock;
+double p50(std::vector<double> v){std::sort(v.begin(),v.end());return v[v.size()/2];}
+std::shared_ptr<MeshData> Tile(bool alternate){
+    auto m=std::make_shared<MeshData>();
+    m->vertices={{{-.48f,-.48f,0},{1,1,1}},{{.48f,-.48f,0},{1,1,1}},{{.48f,.48f,0},{1,1,1}},{{-.48f,.48f,0},{1,1,1}}};
+    m->indices={0,1,2,0,2,3};
+    m->normals.assign(4,{0,0,1});m->tangents.assign(4,{1,0,0,1});
+    m->texcoords0={{0,1},{1,1},{1,0},{0,0}};
+    auto a=std::make_shared<horizon::MaterialAssetV1>();
+    a->baseColor={2,2,horizon::ColorEncodingV1::SRGB,{188,137,89,255,92,172,210,255,210,124,70,255,111,190,90,255}};
+    a->metallicRoughness={1,1,horizon::ColorEncodingV1::Linear,{255,120,170,255}};
+    a->normalMap={1,1,horizon::ColorEncodingV1::Linear,{144,110,250,255}};
+    a->metallicFactor=.6f;a->roughnessFactor=.8f;
+    a->emissiveFactor={.2f,.1f,.3f};
+    a->emissive={1,1,horizon::ColorEncodingV1::SRGB,{90,120,200,255}};
+    a->doubleSided=true;
+    if(alternate){a->baseColorFactor={.3f,.7f,1,1};a->alphaMode=horizon::AlphaModeV1::Mask;}
+    m->material=a;return m;
+}
+int main(int argc,char** argv){
+    std::cout<<std::unitbuf;
+    // Exercise exact identity, generations, collisions, eviction and reset.
+    rhi::MaterialSnapshotCacheV1<unsigned> cache;
+    rhi::MaterialSnapshotKeyV1 k{},other{},third{};
+    k.pipeline=rhi::Handle{1,1};
+    for(unsigned i=2;;++i){other.pipeline=rhi::Handle{i,1};if(other.Bucket()==k.Bucket())break;}
+    for(unsigned i=other.pipeline.index+1;;++i){third.pipeline=rhi::Handle{i,1};if(third.Bucket()==k.Bucket())break;}
+    cache.Store(k,11,true);cache.Store(other,22,true);
+    if(!cache.Find(k,true)||*cache.Find(k,true)!=11||!cache.Find(other,true)||*cache.Find(other,true)!=22)return 1;
+    cache.Store(third,33,true);
+    if(cache.Find(k,true)||!cache.Find(third,true))return 1;
+    auto stale=third;++stale.pipeline.generation;
+    if(cache.Find(stale,true))return 1;
+    cache.Clear();if(cache.Find(third,true))return 1;
+    const bool vk=argc>1&&std::string(argv[1])=="vulkan";
+    const bool smoke=argc>2&&std::string(argv[2])=="smoke";
+    const unsigned w=smoke?640:1920,h=smoke?360:1080,side=smoke?8:32;
+    for(auto name:{"BLACK_ENGINE_BLACK_HORIZON","BLACK_ENGINE_HDR_SCENE","BLACK_ENGINE_FRAME_GRAPH","BLACK_ENGINE_CPU_PROFILE","BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS","BLACK_ENGINE_D3D12_OFFLINE_SHADERS"})
+        _putenv_s(name,"1");
+    for(auto name:{"BLACK_ENGINE_GPU_CULLING","BLACK_ENGINE_H36B_WEATHER_HDR","BLACK_ENGINE_H36B_FOG"})
+        _putenv_s(name,"0");
+    HWND hwnd=rhi_test::CreateHiddenWindow(L"BlackMaterialSnapshotBenchmark");if(!hwnd)return 1;
+    struct Guard{HWND h;~Guard(){DestroyWindow(h);}} guard{hwnd};
+    Renderer r;r.SetGpuHint("nvidia");r.SetVsync(false);
+    if(!r.Initialize(hwnd,w,h,vk?rhi::Api::Vulkan:rhi::Api::Direct3D)){std::cerr<<r.LastError();return 1;}
+    r.SetProjection(math::PerspectiveFovRH(.78f,float(w)/h,.1f,200.f));
+    auto view=[&](int f){const float x=.15f*std::sin(float(f)*.1f);r.SetView(math::LookAtRH({x,0,float(side)*1.4f},{x,0,0},{0,1,0}));};
+    auto a=Tile(false),b=Tile(true);
+    // Reconstruct at the same address with equal revision counters.
+    // The renderer must distinguish lifetimes, not addresses.
+    std::optional<Scene> sceneStorage;
+    std::vector<std::uint8_t> repeatedReference;
+    std::uint64_t previousIdentity=0;
+    for(int track=0;track<3;++track){
+        Scene& scene=sceneStorage.emplace();
+        if(scene.IdentityV1()==previousIdentity)return 1;
+        previousIdentity=scene.IdentityV1();
+        const char* trackName=track==0?"repeated":track==1?"alternating":"unique";
+        const unsigned drawSide=track==2?8:side;
+        for(unsigned y=0;y<drawSide;++y)for(unsigned x=0;x<drawSide;++x){
+            auto owner=track&&((x+y*drawSide)%2)?b:a;
+            if(track==2){
+                owner=std::make_shared<MeshData>(*a);
+                auto material=std::make_shared<horizon::MaterialAssetV1>(*a->material);
+                material->baseColorFactor={float(1+x)/8.f,float(1+y)/8.f,.5f,1};
+                owner->material=material;
+            }
+            MeshInstance inst{owner};
+            inst.world=math::Identity();inst.world.at(3,0)=float(x)-float(drawSide-1)*.5f;
+            inst.world.at(3,1)=float(y)-float(drawSide-1)*.5f;
+            if(!scene.Add(inst))return 1;
+        }
+        std::vector<std::uint8_t> reference,output;
+        for(int mode=0;mode<3;++mode){
+            SetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",mode==2?"2":mode?"1":"0");
+            view(0);r.SetVerificationReadbackEnabled(true);
+            if(!r.Render(scene)||!r.LastVerificationFramePixels(output)){std::cerr<<r.LastError();return 1;}
+            if(output.size()!=std::size_t(w)*h*4||r.Diagnostics().blackHorizonLitDrawCalls!=scene.Size())return 1;
+            if(!mode)reference=output;else if(output!=reference){std::cerr<<"BEP009 exact output mismatch\n";return 1;}
+        }
+        if(!track)repeatedReference=reference;
+        else if(reference==repeatedReference){std::cerr<<"BEP009 distinct material scene not rendered\n";return 1;}
+        r.SetVerificationReadbackEnabled(false);
+        for(int run=0;run<6;++run){
+            const int mode=run<3?run:5-run;
+            SetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",mode==2?"2":mode?"1":"0");
+            for(int f=0;f<6;++f){view(f);if(!r.Render(scene))return 1;}
+            auto before=r.Diagnostics().materialSnapshots;
+            std::vector<double> cpu,main,gpu;
+            std::vector<std::uint64_t> serials;
+            std::map<std::uint64_t,double> timings;
+            for(int f=0;f<24;++f){
+                view(f+6);auto start=Clock::now();
+                if(!r.Render(scene)){std::cerr<<r.LastError();return 1;}
+                auto d=r.Diagnostics();
+                if(f<16){
+                    cpu.push_back(std::chrono::duration<double,std::milli>(Clock::now()-start).count());
+                    main.push_back(double(d.cpuMainCommandNanoseconds)/1.e6);
+                    serials.push_back(d.lastSubmittedSerial);
+                }
+                for(unsigned k=0;k<d.gpuTimestampCount;++k){auto t=d.gpuTimestampResults[k];if(t.scope==rhi::GpuTimestampScope::Frame&&t.durationNanoseconds)timings[t.submissionSerial]=double(t.durationNanoseconds)/1.e6;}
+            }
+            for(auto serial:serials){if(!timings.contains(serial))return 1;gpu.push_back(timings[serial]);}
+            auto after=r.Diagnostics().materialSnapshots;
+            auto requests=after.requests-before.requests,builds=after.builds-before.builds,hits=after.hits-before.hits,writes=after.descriptorsWritten-before.descriptorsWritten;
+            if(requests!=builds+hits||requests!=24*scene.Size()||
+                (!mode&&hits)||(mode&&track==0&&builds!=24)||
+                (mode==1&&track==1&&hits)||(mode==2&&track==1&&builds!=48)||
+                (track==2&&hits))return 1;
+            std::cout<<"BEP010 "<<trackName<<" mode="<<mode<<" draws="<<scene.Size()
+                <<" cpu_p50="<<p50(cpu)<<" main_p50="<<p50(main)<<" gpu_p50="<<p50(gpu)
+                <<" requests="<<requests<<" builds="<<builds<<" hits="<<hits<<" descriptors="<<writes<<"\n";
+        }
+        view(0);r.SetVerificationReadbackEnabled(true);
+        if(!r.Render(scene)||!r.LastVerificationFramePixels(output)||output!=reference)return 1;
+        std::cout<<"BEP010 exact RGBA "<<trackName<<" PASS\n";
+    }
+    return 0;
+}

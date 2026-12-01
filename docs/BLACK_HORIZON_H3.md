@@ -1,5 +1,8 @@
 # Horizon One H3.1–H3.4 / BH-040 — Atmosphere LUT + Sky Background Foundation
 
+> **2026-11-23 documentation navigation note:** This is **dated milestone / test-probe evidence**, not the latest whole-engine status. Use [CURRENT_STATUS](CURRENT_STATUS.md) for versions and qualified 81-test registry, [NEXT](NEXT.md) for active research, and the [modular-weather ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) for approved **design only**. Earlier pass counts are valid for their dated checkpoint, not automatically for the current worktree.
+
+
 **Date:** 2026-11-22
 **State:** H3.1–H3.4 accepted on CPU + native D3D12/Vulkan.
 **Previous:** [H1.0G / H2 Scene Sun](BLACK_HORIZON_H1_0G.md).

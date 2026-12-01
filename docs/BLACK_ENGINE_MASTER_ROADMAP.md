@@ -9,6 +9,11 @@ Consolidated: 2026-12-01. Checkpoint: Black Horizon v31 / Station 04 v63. Status
 - Original IDs and priorities retained. Unchecked means implementation or qualification remains open, including partially implemented prototypes. The future section is a proposal, not an implementation claim.
 - This consolidated backlog supplements existing design contracts and does not override the master plan.
 
+## Renderer foundations checkpoint (2026-12-01, v4)
+
+- Vulkan MRT, material G-buffer, per-pass timing, transient allocations and frame-graph hazards implemented in isolated native fixtures (v1/v2); v3 adds depth reconstruction and HDR direct PBR. V4 adds opt-in conservative 32x32 tiled lighting, about 60.5% fewer tile-light candidates, zero changed HDR pixels in two matched 720p/1080p pairs, 315,934 CPU oracle checks and 3/3 rebuilt targeted tests. Timing not consistently improved after CPU cost. [V4 evidence](BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md).
+- RHI-1, RHI-2 and SHD-10 stay open: production integration, larger light lists, GPU depth-cluster assignment and D3D12 qualification remain pending. Next: scalable indexed light storage and bounded overflow, depth slicing, then separate shadow visibility and GI reconstruction.
+
 ## Current baseline and engineering rules
 
 - Station 04 v63: 2,635,790 source triangles, 146,860 local GI triangles, zero degenerate triangles in latest export; 16 repaired views and 12 interior camera clearance checks passed. Full runtime collision qualification remains open.
@@ -1009,3 +1014,6 @@ The preceding selector had LAB-1 through LAB-13 selected. Recorded for continuit
 - 2026-12-01: Added Black Cinema and five connected creative systems; 240 additional tasks. Original 506 task rows preserved. Roadmap only; no engine code changed.
 - 2026-12-01: Initial source-linked feasibility review and test-design coverage for 91 selected research/documentation/benchmark candidates; eight independent CPU experiments passed. See [coverage registry](../research/RESEARCH_COVERAGE_2026-12-01.md). No task checkbox promoted solely on review.
 - 2026-12-01: Second research wave: deeper radiance transport, 2D vector/sprite rendering, animation and generative-model review; six additional CPU reference suites passed. See [integration and readiness](BLACK_ENGINE_RESEARCH_INTEGRATION_2026-12-01.md). Task IDs, priorities and completion status unchanged.
+- 2026-12-01: Renderer Foundations v1: partial RHI-1/2/7/9 and PERF-2 implemented and tested; native Vulkan two-color G-buffer proof, sampled resolve, per-pass graph timing, barrier spans and bounded transient plane allocation. 1080p Station 04 pixel-exact to prior binary; 144 measured 720p frames. See [verified checkpoint](BLACK_ENGINE_RENDERER_FOUNDATIONS_V1.md). Full deferred renderer and D3D12 MRT not yet complete.
+- 2026-12-01: Renderer Foundations v2: real Station 04 material G-buffer and separate diagnostic resolve, 117 opaque draws / 2.64M source triangles, full-plane CPU/forward parity within one 8-bit channel level at 720p/1080p. Optional mip-chain mode qualified; RHI-1/2 remain partial pending production PBR integration. See [verified checkpoint](BLACK_ENGINE_RENDERER_FOUNDATIONS_V2.md).
+- 2026-12-01: Renderer Foundations v3: native Vulkan HDR direct GGX lighting, world-position reconstruction and 16 scene point lights; 720p/1080p captures and 200,000 CPU BRDF samples. See [verified checkpoint](BLACK_ENGINE_RENDERER_FOUNDATIONS_V3.md). Standalone prototype; production deferred integration, clustered lights, shadows and GI remain open.

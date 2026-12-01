@@ -1,5 +1,16 @@
 # Black-Mesh — private snapshot checkpoint
 
+## Current reconciliation — 2026-11-29
+
+This remains a historical checkpoint, not current Git state. Current HEAD d85b696 with substantial uncommitted work; [CURRENT_STATUS](CURRENT_STATUS.md) and [Project Horizon findings](PROJECT_HORIZON_FINDINGS.md) supersede the old status.
+
+---
+
+## Historical material (retained; not current status)
+
+> **2026-11-23 historical snapshot reminder:** This file freezes an earlier Black-Mesh private worktree and is **not the latest Git state**. See [CURRENT_STATUS](CURRENT_STATUS.md) and [NEXT](NEXT.md) for uncommitted H3.6A.1 and modular-weather design, and [last committed checkpoint](REPOSITORY_CHECKPOINT_2026-11-23.md) for H3.4.
+
+
 **2026-11-21 subsequent checkpoint:** This document describes an earlier private snapshot, not the current uncommitted work. The new accumulated Black-Mesh and Black-Horizon checkpoint is documented in [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md). Use live `git status` and `git log` for actual committed state.
 
 **Date:** 2026-11-17

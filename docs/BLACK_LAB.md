@@ -1,0 +1,102 @@
+# Black-Lab: Native Renderer QA Laboratory
+
+> **2026-11-23 documentation navigation note:** This is **dated milestone / test-probe evidence**, not the latest whole-engine status. Use [CURRENT_STATUS](CURRENT_STATUS.md) for versions and qualified 81-test registry, [NEXT](NEXT.md) for active research, and the [modular-weather ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) for approved **design only**. Earlier pass counts are valid for their dated checkpoint, not automatically for the current worktree.
+
+
+**State: first working slices. Full product-grade implementations of all twelve ideas are NOT yet complete.**
+
+Black-Lab uses the actual Black Engine Scene and Renderer APIs, D3D12 or Vulkan, swapchain readback, and CPU/GPU diagnostic counters. It writes per-run manifests, frame captures and comparison reports to build/black_lab_runs. It does not modify production rendering code, autonomously rewrite source, or approve new visual baselines.
+
+## Setup
+
+Windows with an available D3D12/Vulkan device. Python 3.10+ and Pillow. Build the CMake targets black_lab_native (and renderer_hdr_scene_verify for the physics module).
+
+In PowerShell from the repository root:
+
+    cmake --build build --config Release --target black_lab_native renderer_hdr_scene_verify
+    python -m unittest discover -s tests -p test_black_lab_python.py -v
+    python tools/black_lab.py suite --modules all --backend d3d12
+    python tools/black_lab.py suite --modules pixel,disaster,author,metamorphic,replay,mutation
+    python tools/black_lab.py suite --modules twin,ghost --backend vulkan --output build/black_lab_runs/manual
+    python tools/black_lab.py pixel build/black_lab_runs/manual/ghost/camera_path/capture-0.bmp
+    python tools/black_lab.py compare first.bmp second.bmp --difference diff.png
+    python tools/black_lab.py replay build/black_lab_runs/manual/ghost/camera_path/manifest.json
+
+If cmake is not on PATH, use the CMake executable recorded in build/CMakeCache.txt.
+
+## Current scope: precise breakdown
+
+| Module | Implemented first slice | Production scope still missing |
+|---|---|---|
+| Chaos Monkey | Bounded seeded boxes, moving camera, actual native render and readback | Arbitrary scenes, materials and streaming fuzzing |
+| Intelligent Bug Hunter | Seeded cases with bounded procedural geometry counts; minimizes count after failure | Coverage-guided exploration and robust scene reduction |
+| Ghost Camera | Real moving camera with multiple captured GPU frames | Collision-aware navigation, automated temporal artifact detection |
+| Twin Universe | Real D3D12/Vulkan image difference on same scene | Isolated old/new engine binaries with equivalent quality settings |
+| Pixel Detective | Actual post-tonemap RGB pixel, neighbors, image statistics | Light/material/pass causal trace and HDR/depth/ID exports |
+| Performance Surgeon | Renderer-reported CPU/GPU times for different object counts | Frame-level attribution, carefully controlled A/B benchmarks |
+| Disaster Simulator | Invalid mesh rejected and valid scene still renders | Device-loss/VRAM/I/O fault injection and recovery |
+| Physics Judge | Existing real HDR renderer CPU/GPU atmosphere oracle run | More BRDF, shadows and offline reference ground truth |
+| Metamorphic Tester | Opaque scene output compared across reversed draw insertion order | More invariants and mathematically appropriate tolerances |
+| Time Machine | Manifest captures seed, backend, object count and frames; replay checks image hashes | Full asynchronous scheduling and input/event trace |
+| Mutation Lab | Deliberate image corruption detected by comparison pipeline | Disposable shader/source-code mutation builds |
+| Virtual Developer | Real scene API add/edit/remove and rendering | Actual GUI scripting, asset save/reopen, human workflow automation |
+
+## Validation and limitations
+
+Every native invocation saves manifest.json, native.log and capture-N.bmp. Manifests contain the command arguments, result code, duration, frame counters, and SHA-256 image hashes. Each module writes its evidence. Suite summary.json updates after every completed module, so an interrupted run preserves results.
+
+The image comparison uses mean absolute RGB channel difference, fraction of changed pixels, maximum difference, and difference heatmap. D3D12/Vulkan tolerances are provisional and should be calibrated per hardware/backend. The performance path explicitly enables verification readback, which adds synchronization and must not be used as a standalone production speed claim.
+
+A green result means the specific bounded scenario passed, not that the engine is bug-free. The mutation module currently proves image-detector sensitivity, not source fault sensitivity. The editor does not exist yet; the author module only tests Scene APIs. The pixel diagnostic does not yet expose individual lighting/shader contributions. Failure reduction currently tries smaller object counts using the same seed, not full general delta debugging. Never auto-update golden images without review.
+
+## Next engineering work
+
+1. Add HDR/depth/normal/object-ID export and frame/pass lineage for Pixel Detective.
+2. Add arbitrary-asset and streaming scene stress adapters with reproducible camera/scene event manifests.
+3. Introduce reviewed, separately versioned golden images and calibrated per-backend reference baselines.
+4. Add RHI/streaming fault-injection seams for device loss, memory pressure and delayed I/O.
+5. Build full GUI scenario automation once the editor exists.
+6. Build isolated source/shader mutation testing with automatic cleanup.
+7. Build isolated historical revisions for true old-vs-new Twin Universe comparisons.
+8. Add performance stabilization, regression thresholds and trend reports.
+
+**No automatic commits, pushes, unattended source modifications or reference-image replacements.**
+
+## First real validation result (2026-11-23)
+
+- Release native target built successfully on THINKCOCO; Python image-analysis tests passed (8/8 after adding an inversion detector regression).
+- CTest registered three new test entries: black_lab_smoke_d3d12, black_lab_smoke_vulkan, and black_lab_python. All three passed in Release.
+- In the first full D3D12 Black-Lab suite, the bounded scenarios for chaos, bug hunter, ghost, pixel, performance, disaster, metamorphic, replay, mutation and author passed. Physics initially reported an ERROR because the locally built renderer_hdr_scene_verify binary predates the atmosphere test source; after rebuilding that target, the true HDR/atmosphere CPU/GPU oracle passed.
+- Twin Universe detected a **real raw-image vertical orientation discrepancy**: D3D12 and Vulkan showcase captures differ by 30.041125 mean RGB levels and 41.43% changed pixels. Flipping the Vulkan capture vertically reduces mean absolute error to about 0.000001. The module intentionally FAILS, records original and diagnostic captures, and does NOT mask/normalize this difference. Determine whether it is a Vulkan presentation issue or readback coordinate convention before changing production rendering behavior.
+- Do not count this run as 12/12 green. The single reproducible Twin failure is a useful result of the new suite, not a harness success to paper over.
+
+**Final focused verification:** New target compiles in both Release and Debug. Three new CTest entries passed in both configurations; the full CTest registry now reports 71 registered tests on THINKCOCO (historical checkpoint: 68). Eight hermetic Python tests passed. Focused Vulkan ghost/metamorphic/replay also passed. The true HDR physics oracle passed after rebuilding its stale Release executable. The cross-backend Twin test continues to FAIL with an explicitly diagnosed vertical flip. No full 71-test regression run was performed in this session.
+
+## Vulkan vertical orientation repair (2026-11-23)
+
+This supplements the **historical initial failure record** above: the issue has been fixed, not merely flipped in Python. Cause: renderer camera WVP was supplied with a D3D-style vertical sign to Vulkan's positive-height viewport. `engine/renderer.cpp` now adapts scene camera clip-space Y on Vulkan, without changing raw RHI readback or fullscreen atmosphere LUT behavior. To preserve single-sided culling and double-sided `gl_FrontFacing`, it also adjusts Vulkan scene material PSO front-face state in the material pipeline and four prebuilt double-sided families. After this change the original 624x441 D3D12/Vulkan showcase images are **exactly equal** (mean RGB absolute difference 0, changed-pixel fraction 0).
+
+CTest now contains **four** Black-Lab tests: `black_lab_smoke_d3d12`, `black_lab_smoke_vulkan`, `black_lab_python`, and `black_lab_cross_api_visual`. The cross-API visual test compares original saved pixel data with strict but quantization-aware thresholds and writes an additional *diagnostic-only* flipped comparison. It never accepts a flipped image in place of the raw output. The current CTest registry has **72 registered entries** (compared with 68 in the last committed 2026-11-23 H3.4 checkpoint). Full Release build and targeted 17/17 Release Black-Lab/renderer suite passed; see `Desktop/work.md` for full-registry verification updates. The 12 first-slice modules remain bounded prototypes, not full end-state production systems.
+
+## Beyond the first twelve modules — research-grade test ideas
+
+These are proposals, not implemented or already passing checks. Prioritize grounded, falsifiable invariants over merely increasing a test count:
+
+1. **FrameGraph Hazard Archaeologist:** Randomize legal pass scheduling and resource alias decisions, then prove dependency ordering, synchronization and identical images. Track queue fence values and texture states per subresource; replay the smallest failing pass graph.
+2. **GPU Race / Memory Litmus Lab:** Inject randomized upload, readback, fence-completion and deferred-retirement interleavings around Black-Mesh residency and Renderer resource lifetimes. Prove no stale descriptor/page access or use-after-retire; compare GPU validation and fence traces.
+3. **Differential Shader Compiler Matrix:** Compile shader fixtures at multiple optimization levels and with independent HLSL/GLSL-to-SPIR-V routes, then compare sample outputs against CPU reference values; include fp16, denormal, NaN and texture-origin edge cases.
+4. **LOD Perceptual Budget Judge:** Move a camera through mixed-LOD/streaming transitions while capturing depth, normals, motion vectors and HDR output. Bound projected silhouette error, seam gaps, temporal shimmer and per-object quality change even when triangle counts differ.
+5. **Photometric Energy Accountant:** In calibrated radiometric scenes, check Sun lux-to-radiance conversion, material BRDF energy bounds, roughness response, exposure behavior, and sky contributions across camera and light angles. For complex cases use path-traced references with confidence intervals.
+6. **Memory Fragmentation Endurance Race:** Run many loading/eviction/resize/device-memory budget cycles and record reserved/committed/actual bytes, per-page utilization, fragmentation, peak leaks and latency tails. Test both CPU and GPU page caches.
+7. **Shader Source-to-Pixel Lineage:** Tag draw ID, cluster/page ID, primitive, material, texture/sample and light/pass contributions for an anomalous pixel. Compare that diagnostic chain across D3D12 and Vulkan to identify the *first* pass with a divergence.
+8. **Atmosphere Revision-State Explorer:** Exhaustively mutate Scene Sun, camera altitude, atmosphere settings, resize and material state; assert LUT cache invalidation minimality and strict FrameGraph transmittance→multiple scattering→sky-view→background resource ordering. Confirm unchanged inputs never rebuild LUTs.
+9. **Backends-as-Adversaries:** Cross-check not just RGBA8 frames but depth, normals, object-ID, HDR scene color, shadow maps and HZB tiles. Compare distributions and localized neighborhoods with physically appropriate tolerances, not one permissive whole-screen average.
+10. **Benchmark Confidence Scientist:** Randomize A/B run ordering and control warmup/temperature, report distributions, confidence intervals, CPU versus GPU stalls, and statistically significant regressions. Guard against optimization claims on noisy measurements.
+
+**Suggested next practical sequence:** add HDR/depth/normal/object ID and pass-lifetime instrumentation first, then build Pixel Lineage and multi-backend diagnostic parity. Next prioritize FrameGraph hazard and residency race stress; leave calibrated photometric ground truth and long-duration fragmentation/benchmark studies for stabilized hardware and CI runners.
+
+**Final verified acceptance:** After fixing Vulkan camera clip-Y and scene material winding, both Debug and Release whole-tree ALL_BUILD succeed. Exactly 72 CTest entries are registered, of which **71 enabled tests passed in each configuration** (the one disabled Intel Vulkan-iGPU entry is not a pass). The full registry was split into 69 enabled non-D3D12-wrapper cases plus two isolated D3D12 dGPU/iGPU CTest runs, following the previously documented Windows wrapper behavior. Fresh 12-module real-GPU Black-Lab suite: **12/12 PASS**, evidence `build/black_lab_runs/after-vulkan-fix/summary.json`; raw 624x441 D3D12/Vulkan showcase images match byte-for-byte. Git diff whitespace check passed (Windows CRLF conversion warnings only). No commit/push.
+
+## Ten new executable research first slices (2026-11-23)
+
+**Newer than the historical section above:** Ten more research probes have now been implemented, integrated into `black_lab.py` and initially verified 10/10 PASS. Run `--modules research` for the new ten, `--modules core` for the original twelve, or `--modules all` for all 22. The new [Black-Lab Research Pack](BLACK_LAB_RESEARCH.md) contains precise proven scope, limitations, run commands, and evidence. Full dedicated GPU memory accounting, GPU queue-race fault injection, and HDR/depth/normal/object-ID export remain future work—not implemented. A new native executable tests production FrameGraph, residency and photometry logic. Nine new/current Black-Lab CTest entries passed 9/9 in Release. The CTest registry now has 77 entries in the current worktree.

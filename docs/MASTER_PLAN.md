@@ -1,5 +1,15 @@
 # Black Engine — product constitution and master plan
 
+## Current reconciliation — 2026-11-29
+
+Current user direction: build Project Horizon and rendering technology together, editor later; preserve visual quality while optimizing. 120 FPS at native 1080p is a qualification target. [Current status](CURRENT_STATUS.md) · [Next work](NEXT.md) · [Demo evidence](PROJECT_HORIZON_FINDINGS.md). Historical scope decisions remain intact.
+
+---
+
+## Historical material (retained; not current status)
+
+**2026-11-23 architecture decision:** Black-Horizon fog/cloud must be modular, with multiple independent Scene layers and replaceable FogModel, CloudDensityProvider, CloudLightingProvider and HDR FrameGraph composition. This is [approved design](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md), **not implementation of all weather types** or a new Black-Mesh version. The latest H3.6A.1 visual prototype was rejected; the next stage is design/research, not new noise thresholds. [Current status](CURRENT_STATUS.md) / [NEXT](NEXT.md).
+
 **2026-11-21 scope amendment:** Horizon One is now active, not merely a hypothetical year-2 project. Its authoritative v1 scope is [BLACK_HORIZON_V1_SCOPE_CHARTER.md](BLACK_HORIZON_V1_SCOPE_CHARTER.md): coherent outdoor and indoor PBR lighting with sun/sky/IBL/shadows and bounded GI, plus Black-Mesh integration. Design for high-end scalability; THINKCOCO hardware is a development baseline, not a product ceiling. Historic phase labels remain provenance.
 
 **Status date:** 2026-11-17

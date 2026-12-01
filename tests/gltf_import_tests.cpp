@@ -604,6 +604,25 @@ int main() {
           sentinel.vertices[0].position[0]==42.0f,
           "unsupported vertex semantic is never silently ignored");
 
+    std::string aoJson=MakeJson();
+    const auto aoAt=aoJson.find(positionMarker);
+    check(aoAt!=std::string::npos,"AO attribute fixture marker");
+    aoJson.insert(aoAt+positionMarker.size(),"\"_BLACK_AO\":1,");
+    const auto aoBadPath=temp/"invalid-vertex-ao.glb";
+    check(WriteFixture(aoBadPath,MakeGlb(aoJson)),"invalid AO fixture");
+    check(!black::ImportGlbMeshV1(aoBadPath.wstring(),sentinel,error)&&
+          sentinel.vertices[0].position[0]==42.0f,"non-grayscale AO rejected transactionally");
+    auto aoGlb=MakeGlb(aoJson);
+    const auto jsonSize=std::size_t(aoGlb[12])|(std::size_t(aoGlb[13])<<8)|
+        (std::size_t(aoGlb[14])<<16)|(std::size_t(aoGlb[15])<<24);
+    for(unsigned i=0;i<9;++i)WriteF32(aoGlb,28+jsonSize+36+i*4,.577350269f);
+    const auto aoPath=temp/"vertex-ao.glb";
+    check(WriteFixture(aoPath,aoGlb),"valid AO fixture");
+    black::MeshData aoMesh;
+    check(bool(black::ImportGlbMeshV1(aoPath.wstring(),aoMesh,error))&&
+          aoMesh.material&&aoMesh.material->bakedVertexOcclusionV1&&
+          aoMesh.vertices.size()==3&&aoMesh.vertices[0].color[0]==.577350269f,
+          "valid custom AO stream imported");
     auto corruptPng=MakeGlb(MakeJson());
     const auto pngAt=std::search(corruptPng.begin(),corruptPng.end(),
         kBaseColorPng.begin(),kBaseColorPng.end());

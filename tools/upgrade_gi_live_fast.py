@@ -1,0 +1,103 @@
+"""Install opt-in pipelined/static-visibility update, preserving v91 mode."""
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]
+def edit(path,edits):
+    p=root/path;s=p.read_text()
+    for a,b in edits:
+        assert s.count(a)==1,(path,a,s.count(a))
+        s=s.replace(a,b)
+    p.write_text(s,encoding="utf-8",newline="\n")
+edit("engine/rhi/rhi_vulkan.cpp",[
+('#include "../shaders/black_horizon_gi_publication_sources.h"','#include "../shaders/black_horizon_gi_publication_sources.h"\n#include "../shaders/black_horizon_gi_fast_receiver_sources.h"'),
+("static const std::uint32_t kGiUpdateTransportComputeSpirv[] =",'''static const std::uint32_t kGiVisibilityComputeSpirv[] =
+#include "generated/black_horizon_gi_visibility_comp.h"
+;
+static const std::uint32_t kGiFastReceiverComputeSpirv[] =
+#include "generated/black_horizon_gi_fast_receiver_comp.h"
+;
+static const std::uint32_t kGiUpdateTransportComputeSpirv[] ='''),
+("        if (!spirv && stage == ShaderStage::Compute &&\n                   length == std::strlen(black::horizon::shaders::kGiUpdateTransportComputeGlsl) &&",'''        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiVisibilityComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiVisibilityComputeGlsl,length)==0) {
+            spirv=kGiVisibilityComputeSpirv;
+            spirvWords=sizeof(kGiVisibilityComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiFastReceiverComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiFastReceiverComputeGlsl,length)==0) {
+            spirv=kGiFastReceiverComputeSpirv;
+            spirvWords=sizeof(kGiFastReceiverComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiUpdateTransportComputeGlsl) &&''')
+])
+edit("engine/black_horizon_gi_live_update.h",[
+('#include "black_horizon_gi_update.h"','#include "black_horizon_gi_pipeline_schedule.h"\n#include "shaders/black_horizon_gi_fast_receiver_sources.h"'),
+("    GiUpdateScheduleV1 schedule_;\n    Words params_,requested_,job_,publishedParams_,failedParams_;","    GiPipelineScheduleV1<4> schedule_;\n    Words params_;\n    using Energy=std::array<unsigned,42>;\n    Energy requested_{},job_{},publishedParams_{},failedParams_{};\n    bool failed_=false,fast_=false,maskBuilt_=false,maskRecorded_=false;"),
+("    B scene_{},queries_{},lobes_{},receivers_{},status_{},read_{},slots_[2]{},paramsGpu_{};","    B scene_{},queries_{},lobes_{},receivers_{},mask_{},status_{},read_[4]{},slots_[2]{},paramsGpu_{};"),
+("    P bake_{},sample_{},pack_{},scan_{};","    P bake_{},sample_{},pack_{},scan_{},visibility_{};"),
+("tableBytes_=0,pendingFence_=0,revision_=0;","tableBytes_=0,revision_=0;"),
+("const unsigned rc[]{first,size,0,0}","const unsigned rc[]{first,size,offset_,unsigned(tableBytes_/4)}"),
+("probe?B{}:Upload(pc)","(probe||fast_)?B{}:Upload(pc)"),
+("(!probe&&!b.pack)","(!probe&&!fast_&&!b.pack)"),
+("for(auto p:{bake_,sample_,pack_,scan_})","for(auto p:{bake_,sample_,pack_,scan_,visibility_})"),
+("std::span<const LocalLightV1> lights){\n        if(dev_","std::span<const LocalLightV1> lights,bool fast=false){\n        if(dev_"),
+("initialLights_.assign(lights.begin(),lights.end());params_.assign(params.begin(),params.end());requested_=params_;job_=params_;publishedParams_=params_;","initialLights_.assign(lights.begin(),lights.end());params_.assign(params.begin(),params.end());fast_=fast;\n        for(unsigned i=0;i<14;++i)for(unsigned c=0;c<3;++c)requested_[i*3+c]=params_[params_[6]+i*8+4+c];\n        job_=publishedParams_=requested_;"),
+("lobes_=Make(lobeBytes_,rw);receivers_=Make(receiverBytes_,rw);","lobes_=Make(lobeBytes_,rw);\n        if(fast_)mask_=Make(count_*4ull,rw);else receivers_=Make(receiverBytes_,rw);"),
+("status_=Make(4,rw);read_=Make(4,std::uint16_t(rhi::BufferUsage::CopyDestination),nullptr,rhi::MemoryResidency::Readback);","status_=Make(4,rw);\n        for(auto& slot:read_)slot=Make(4,std::uint16_t(rhi::BufferUsage::CopyDestination),nullptr,rhi::MemoryResidency::Readback);"),
+("sample_=Pipeline(shaders::kGiUpdateReceiverComputeHlsl,shaders::kGiUpdateReceiverComputeGlsl,s);\n        pack_=Pipeline(shaders::kGiPackComputeHlsl,shaders::kGiPackComputeGlsl,b);","sample_=fast_?Pipeline(shaders::kGiFastReceiverComputeHlsl,shaders::kGiFastReceiverComputeGlsl,s):Pipeline(shaders::kGiUpdateReceiverComputeHlsl,shaders::kGiUpdateReceiverComputeGlsl,s);\n        if(fast_)visibility_=Pipeline(shaders::kGiVisibilityComputeHlsl,shaders::kGiVisibilityComputeGlsl,b);else pack_=Pipeline(shaders::kGiPackComputeHlsl,shaders::kGiPackComputeGlsl,b);"),
+("return scene_&&queries_&&lobes_&&receivers_&&status_&&read_&&slots_[0]&&slots_[1]&&bake_&&sample_&&pack_&&scan_&&Configs();","return scene_&&queries_&&lobes_&&status_&&read_[0]&&read_[1]&&read_[2]&&read_[3]&&slots_[0]&&slots_[1]&&bake_&&sample_&&scan_&&(fast_?(mask_&&visibility_):(receivers_&&pack_))&&Configs();"),
+("        Words desired=params_;","        Energy desired{};"),
+("auto& l=lights[lightMap_[i]];unsigned p=desired[6]+i*8;\n            for(unsigned c=0;c<3;++c)desired[p+4+c]","auto& l=lights[lightMap_[i]];\n            for(unsigned c=0;c<3;++c)desired[i*3+c]"),
+("requested_=std::move(desired);failedParams_.clear();","requested_=desired;failed_=false;"),
+('''        if(pendingFence_&&completed>=pendingFence_){
+            unsigned errors=UINT32_MAX;auto before=Published();
+            if(!dev_->ReadBuffer(read_,0,&errors,4)||!schedule_.Complete(pendingFence_,completed,errors==0))return false;
+            pendingFence_=0;
+            if(errors){failedParams_=job_;std::cout<<"GI_LIVE rejected="<<errors<<std::endl;}
+            if(Published()!=before){publishedParams_=job_;copyNeeded_=true;std::cout<<"GI_LIVE published="<<Published()<<std::endl;}
+        }
+        if(!schedule_.Building()&&requested_!=publishedParams_&&requested_!=failedParams_){''','''        while(schedule_.PendingCount()&&completed>=schedule_.OldestFence()){
+            unsigned errors=UINT32_MAX;auto before=Published();
+            if(!dev_->ReadBuffer(read_[schedule_.OldestStatusSlot()],0,&errors,4)||!schedule_.Complete(schedule_.OldestFence(),completed,errors==0))return false;
+            if(errors){failedParams_=job_;failed_=true;std::cout<<"GI_LIVE rejected="<<errors<<std::endl;}
+            if(Published()!=before){publishedParams_=job_;copyNeeded_=true;std::cout<<"GI_LIVE published="<<Published()<<std::endl;}
+        }
+        if(!schedule_.Building()&&requested_!=publishedParams_&&(!failed_||requested_!=failedParams_)){'''),
+("rhi::BufferDesc b{};b.sizeBytes=requested_.size()*4ull;b.usage=ro;b.initialData=requested_.data();","auto data=params_;for(unsigned i=0;i<14;++i)for(unsigned c=0;c<3;++c)data[data[6]+i*8+4+c]=requested_[i*3+c];\n            rhi::BufferDesc b{};b.sizeBytes=data.size()*4ull;b.usage=ro;b.initialData=data.data();"),
+("recorded_={};copyRecorded_=false;","recorded_={};copyRecorded_=false;maskRecorded_=false;"),
+("        auto range=schedule_.Next(probeBudget,receiverBudget);if(!range.count)return true;","""        if(fast_&&!maskBuilt_){
+            if(!transition(scene_,State::StorageRead)||!transition(queries_,State::StorageRead)||!transition(mask_,State::StorageReadWrite)||
+                !dev_->BindComputePipeline(cmd,visibility_)||!bind(0,scene_,sceneBytes_)||!bind(1,queries_,queryBytes_)||!bind(2,mask_,count_*4ull)||
+                !dev_->Dispatch(cmd,(count_+63)/64,1,1))return false;
+            maskRecorded_=true;
+        }
+        if(!fast_&&schedule_.PendingCount())return true;
+        auto range=schedule_.Next(probeBudget,receiverBudget);if(!range.count)return true;
+        auto read=read_[schedule_.NextStatusSlot()];"""),
+("        }else{\n            ok=ok&&transition(queries_,State::StorageRead)&&transition(lobes_,State::StorageRead)&&transition(receivers_,State::StorageReadWrite)","""        }else if(fast_){
+            ok=ok&&transition(queries_,State::StorageRead)&&transition(lobes_,State::StorageRead)&&transition(mask_,State::StorageRead)&&transition(dst,State::StorageReadWrite)&&
+                dev_->BindComputePipeline(cmd,sample_)&&bind(0,mask_,count_*4ull)&&bind(1,queries_,queryBytes_)&&bind(2,lobes_,lobeBytes_)&&bind(3,dst,tableBytes_)&&bind(4,cfg.range,16)&&dev_->Dispatch(cmd,(range.count+63)/64,1,1);
+        }else{
+            ok=ok&&transition(queries_,State::StorageRead)&&transition(lobes_,State::StorageRead)&&transition(receivers_,State::StorageReadWrite)"""),
+("transition(read_,State::CopyDestination)&&dev_->CopyBuffer(cmd,status_,0,read_,0,4)&&transition(read_,State::HostRead)","transition(read,State::CopyDestination)&&dev_->CopyBuffer(cmd,status_,0,read,0,4)&&transition(read,State::HostRead)"),
+("pendingFence_=fence;recorded_={};","recorded_={};"),
+("        if(copyRecorded_){","        if(maskRecorded_){maskBuilt_=true;maskRecorded_=false;}\n        if(copyRecorded_){")
+])
+edit("engine/renderer.h",[
+("    std::vector<std::uint32_t> nativeGiLiveSnapshotV1;","    std::vector<std::uint32_t> nativeGiLiveSnapshotV1;\n    bool nativeGiLiveOptimizedV1=false;")
+])
+edit("engine/renderer.cpp",[
+("    horizon::GiLiveUpdateV1 giLive_;","    horizon::GiLiveUpdateV1 giLive_;\n    bool giLiveOptimized_=false;"),
+("giLiveSnapshot_=options.nativeGiLiveSnapshotV1;","giLiveSnapshot_=options.nativeGiLiveSnapshotV1;giLiveOptimized_=options.nativeGiLiveOptimizedV1;"),
+("giLive_.Init(*device,giLiveSnapshot_,giSurfaceTable_,scene.LocalLightsV1())","giLive_.Init(*device,giLiveSnapshot_,giSurfaceTable_,scene.LocalLightsV1(),giLiveOptimized_)")
+])
+edit("tests/project_horizon_manifest_capture.cpp",[
+("bool giRuntime=false,giHalfControl=false;","bool giRuntime=false,giHalfControl=false,giRapid=false;"),
+("giRoom[0]!='5')||!pointLen","giRoom[0]!='5'&&giRoom[0]!='6'&&giRoom[0]!='7')||!pointLen"),
+("(benchmark&&giRoom[0]!='4'&&giRoom[0]!='5')","(benchmark&&giRoom[0]!='4'&&giRoom[0]!='5'&&giRoom[0]!='6'&&giRoom[0]!='7')"),
+("giRuntime=giRoom[0]=='4';giHalfControl=giRoom[0]=='5';","giRapid=giRoom[0]=='7';giRuntime=giRoom[0]=='4'||giRoom[0]=='6'||giRapid;giHalfControl=giRoom[0]=='5';\n        options.nativeGiLiveOptimizedV1=giRoom[0]=='6'||giRapid;"),
+("if(giRuntime&&i==warmup){auto next=localLights;for(auto& l:next)l.intensityCandela*=.5f;if(!scene.SetLocalLightsV1(next))return 1;}","if(giRuntime&&(i==warmup||(giRapid&&(i==warmup+4||i==warmup+8)))){auto next=localLights;float factor=giRapid?(i==warmup?.25f:i==warmup+4?.75f:.5f):.5f;for(auto& l:next)l.intensityCandela*=factor;if(!scene.SetLocalLightsV1(next))return 1;}"),
+("if(giRuntime&&frame==1){auto next=localLights;for(auto& l:next)l.intensityCandela*=.5f;if(!scene.SetLocalLightsV1(next))return 1;}","if(giRuntime&&(frame==1||(giRapid&&(frame==5||frame==9)))){auto next=localLights;float factor=giRapid?(frame==1?.25f:frame==5?.75f:.5f):.5f;for(auto& l:next)l.intensityCandela*=factor;if(!scene.SetLocalLightsV1(next))return 1;}")
+])
+print("Installed opt-in optimized mode6 and rapid edit mode7.")

@@ -170,6 +170,8 @@ bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
         return false;
     }
 
+    for(std::uint32_t from=0;from<passCount;++from)
+        for(auto to:edges[from])out.dependencies.push_back({{from},{to}});
     std::vector<std::uint32_t> position(passCount);
     out.executionOrder.reserve(passCount);
     for (std::uint32_t i = 0; i < order.size(); ++i) {
@@ -257,8 +259,52 @@ bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
         if (aPosition != bPosition) return aPosition < bPosition;
         return a.aliasing && !b.aliasing;
     });
+    out.barrierSpans.resize(passCount);
+    for(std::size_t i=0;i<out.barriers.size();++i){
+        auto& span=out.barrierSpans[out.barriers[i].beforePass.index];
+        if(!span.count)span.offset=i;
+        ++span.count;
+    }
     return true;
 }
+
+bool FrameGraph::SameSchedule(const FrameGraph& other) const noexcept {
+    if(resources_.size()!=other.resources_.size()||passes_.size()!=other.passes_.size())return false;
+    for(std::size_t i=0;i<resources_.size();++i){
+        const auto& a=resources_[i];const auto& b=other.resources_[i];
+        if(a.name!=b.name||!Compatible(a.desc.texture,b.desc.texture)||
+            a.desc.imported!=b.desc.imported||a.desc.transient!=b.desc.transient||
+            a.desc.hasInitialUsage!=b.desc.hasInitialUsage||a.desc.initialUsage!=b.desc.initialUsage)return false;
+    }
+    for(std::size_t i=0;i<passes_.size();++i){
+        const auto& a=passes_[i];const auto& b=other.passes_[i];
+        if(a.name!=b.name||a.dependsOn!=b.dependsOn||a.uses.size()!=b.uses.size())return false;
+        for(std::size_t j=0;j<a.uses.size();++j)
+            if(a.uses[j].resource!=b.uses[j].resource||a.uses[j].usage!=b.uses[j].usage)return false;
+    }
+    return true;
+}
+bool FrameGraphCacheV1::Resolve(const FrameGraph& graph,const CompiledFrameGraph*& plan,std::string& error) {
+    plan=nullptr;error.clear();
+    for(const auto& e:entries_)if(e.graph.SameSchedule(graph)){
+        ++stats_.hits;plan=&e.plan;return true;
+    }
+    ++stats_.misses;
+    CompiledFrameGraph compiled;
+    ++stats_.compiles;
+    if(!graph.Compile(compiled,error))return false;
+    Entry entry{graph,std::move(compiled)};
+    entry.graph.DropDebugNames();
+    constexpr std::size_t capacity=4;
+    if(entries_.size()<capacity){
+        entries_.push_back(std::move(entry));plan=&entries_.back().plan;
+    }else{
+        entries_[next_]=std::move(entry);plan=&entries_[next_].plan;
+        next_=(next_+1)%capacity;++stats_.evictions;
+    }
+    return true;
+}
+void FrameGraphCacheV1::Clear() noexcept {entries_.clear();next_=0;stats_={};}
 
 bool ValidateFrameGraphResourceBindings(
     const CompiledFrameGraph& graph,
@@ -287,6 +333,12 @@ FrameGraphExecution::FrameGraphExecution(
     const CompiledFrameGraph& graph, std::vector<rhi::TextureHandle> resources)
     : device_(&device), command_(command), graph_(&graph), resources_(std::move(resources)) {}
 
+bool FrameGraphExecution::EnablePassTiming(FrameGraphPass pass,rhi::GpuTimestampScope scope,bool gpu) {
+    if(!graph_||nextPass_||activePass_||!pass||pass.index>=graph_->executionOrder.size()||
+       scope==rhi::GpuTimestampScope::Frame||scope>=rhi::GpuTimestampScope::Count)return false;
+    for(const auto& t:timings_)if(t.pass==pass||t.scope==scope)return false;
+    timings_.push_back({pass,scope,0});timingGpu_.push_back(gpu&&device_->SupportsGpuTimestamps());return true;
+}
 bool FrameGraphExecution::BeginPass(FrameGraphPass pass, std::string& error) {
     error.clear();
     if (!device_ || !graph_ || !command_ || activePass_ ||
@@ -313,8 +365,24 @@ bool FrameGraphExecution::BeginPass(FrameGraphPass pass, std::string& error) {
         }
         return rhi::TextureState::Undefined;
     };
-    for (const FrameGraphBarrier& barrier : graph_->barriers) {
-        if (barrier.beforePass != pass) continue;
+    activeTiming_=SIZE_MAX;
+    for(std::size_t i=0;i<timings_.size();++i)if(timings_[i].pass==pass){
+        activeTiming_=i;timingStart_=std::chrono::steady_clock::now();
+        if(timingGpu_[i]&&!device_->BeginGpuTimestamp(command_,timings_[i].scope)){
+            error="FrameGraphExecution: begin timestamp failed: "+device_->LastError();return false;
+        }
+        break;
+    }
+    if(pass.index>=graph_->barrierSpans.size()){
+        error="FrameGraphExecution: missing barrier span";return false;
+    }
+    const auto span=graph_->barrierSpans[pass.index];
+    if(span.offset>graph_->barriers.size()||span.count>graph_->barriers.size()-span.offset){
+        error="FrameGraphExecution: invalid barrier span";return false;
+    }
+    for(std::size_t b=span.offset;b<span.offset+span.count;++b){
+        const auto& barrier=graph_->barriers[b];
+        if(barrier.beforePass!=pass){error="FrameGraphExecution: mismatched barrier span";return false;}
         const rhi::TextureHandle target = textureFor(barrier.resource);
         if (barrier.aliasing) {
             const rhi::TextureHandle previous = textureFor(barrier.previousOccupant);
@@ -338,6 +406,15 @@ bool FrameGraphExecution::EndPass(FrameGraphPass pass, std::string& error) {
     if (!activePass_ || activePass_ != pass) {
         error = "FrameGraphExecution: ending a pass that is not active";
         return false;
+    }
+    if(activeTiming_!=SIZE_MAX){
+        auto& t=timings_[activeTiming_];
+        if(timingGpu_[activeTiming_]&&!device_->EndGpuTimestamp(command_,t.scope)){
+            error="FrameGraphExecution: end timestamp failed: "+device_->LastError();return false;
+        }
+        t.cpuNanoseconds=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now()-timingStart_).count());
+        activeTiming_=SIZE_MAX;
     }
     activePass_ = {};
     ++nextPass_;

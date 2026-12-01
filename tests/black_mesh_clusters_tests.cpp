@@ -1,6 +1,11 @@
 #include "black_mesh_clusters.h"
+#include "black_mesh_native_cluster_raster.h"
+#include "black_mesh_shadow_source_ranges.h"
+#include "material_asset.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -257,6 +262,32 @@ int main() {
           "source-order mode preserves original triangle order");
 
 
+    // LS010: the native full-source repack must retain exactly the original
+    // index intervals and bounds, even when cluster storage is spatially sorted.
+    {
+        auto source=grid;
+        source.jointIndices.clear();source.jointWeights.clear();
+        source.triangleMaterialIds.assign(source.indices.size()/3,0);
+        source.material=std::make_shared<black::horizon::MaterialAssetV1>();
+        black::mesh::ClusteredMesh clusters;
+        black::MeshData packed;
+        check(bool(black::mesh::BuildClusters(source,clusters)),"point shadow repack build");
+        check(black::mesh::PackNativeClusterRasterV1(source,clusters,packed),"point shadow source-order repack");
+        std::vector<black::mesh::ShadowSourceRangeV1> a,b;
+        check(black::mesh::BuildShadowSourceRangesV1(source,a)&&black::mesh::BuildShadowSourceRangesV1(packed,b),"source/repack ranges");
+        check(a.size()==b.size()&&!a.empty(),"range count exact");
+        for(std::size_t i=0;i<a.size()&&i<b.size();++i)
+            check(a[i].firstIndex==b[i].firstIndex&&a[i].indexCount==b[i].indexCount&&a[i].lo==b[i].lo&&a[i].hi==b[i].hi,"source/repack interval bounds exact");
+        check(source.indices.size()==packed.indices.size(),"source/repack index count");
+        for(std::size_t i=0;i<source.indices.size()&&i<packed.indices.size();++i)
+            check(std::memcmp(&source.vertices[source.indices[i]],&packed.vertices[packed.indices[i]],sizeof(black::MeshVertex))==0,"source/repack corner exact");
+        if(!clusters.sourceTriangleIds.empty()){
+            clusters.sourceTriangleIds[0]=UINT32_MAX;
+            check(!black::mesh::PackNativeClusterRasterV1(source,clusters,packed),"corrupt source mapping rejected");
+        }
+        std::cout<<"Point shadow repack: "<<a.size()<<" exact source intervals, "<<source.indices.size()<<" original corners\n";
+    }
+
     // Connected clustering is a deterministic alternative when spatial LOD
     // construction requires every leaf cluster to be one edge-connected patch.
     black::mesh::ClusteredMesh connected, connectedAgain;
@@ -454,6 +485,59 @@ int main() {
     result = black::mesh::BuildClusters(grid, second, {127});
     check(result.error == black::mesh::ClusterBuildError::invalidOptions, "reject oversized cluster limit");
 
+    // BEP004: bit-identical output, not merely equal triangle counts.
+    const auto same=[](const black::mesh::ClusteredMesh& a,const black::mesh::ClusteredMesh& b){
+        if(a.indices!=b.indices||a.sourceTriangleIds!=b.sourceTriangleIds||
+            a.normals!=b.normals||a.tangents!=b.tangents||a.texcoords0!=b.texcoords0||
+            a.jointIndices!=b.jointIndices||a.jointWeights!=b.jointWeights||
+            a.triangleMaterialIds!=b.triangleMaterialIds||a.vertices.size()!=b.vertices.size()||
+            a.clusters.size()!=b.clusters.size())return false;
+        for(std::size_t i=0;i<a.vertices.size();++i)
+            if(std::memcmp(&a.vertices[i],&b.vertices[i],sizeof(black::MeshVertex)))return false;
+        for(std::size_t i=0;i<a.clusters.size();++i){
+            const auto& x=a.clusters[i];const auto& y=b.clusters[i];
+            if(x.vertexOffset!=y.vertexOffset||x.vertexCount!=y.vertexCount||
+                x.indexOffset!=y.indexOffset||x.indexCount!=y.indexCount||
+                x.sourceTriangleOffset!=y.sourceTriangleOffset||x.triangleCount!=y.triangleCount||
+                std::memcmp(&x.bounds,&y.bounds,sizeof(x.bounds)))return false;
+        }
+        return true;
+    };
+    for(unsigned cap:{1u,16u,64u,126u})for(bool spatial:{false,true}){
+        black::mesh::ClusteredMesh a,b;
+        check(bool(black::mesh::BuildClusters(grid,a,{cap,spatial,false}))&&
+              bool(black::mesh::BuildClusters(grid,b,{cap,spatial,true}))&&same(a,b),
+              "BEP004 attributes and partition exact");
+    }
+    // Equal Morton keys and adversarial remap collisions. All triangles
+    // have identical centroid; first-use local index order must survive.
+    black::MeshData tied;
+    for(unsigned i=0;i<384;++i){
+        const unsigned n=static_cast<unsigned>(tied.vertices.size());
+        tied.vertices.push_back({{1,0,0},{1,0,0}});
+        tied.vertices.push_back({{0,1,0},{0,1,0}});
+        tied.vertices.push_back({{-1,-1,0},{0,0,1}});
+        tied.indices.insert(tied.indices.end(),{n,n+1,n+2});
+    }
+    black::mesh::ClusteredMesh tiedA,tiedB;
+    check(bool(black::mesh::BuildClusters(tied,tiedA,{126,true,false}))&&
+        bool(black::mesh::BuildClusters(tied,tiedB,{126,true,true}))&&same(tiedA,tiedB),
+        "BEP004 equal Morton keys remain stable");
+    auto large=MakeWavyGrid(736);
+    double oldMs=0,newMs=0;
+    for(int run=0;run<4;++run){
+        const bool fast=run==1||run==2;
+        black::mesh::ClusteredMesh a;
+        const auto start=std::chrono::steady_clock::now();
+        const auto ok=black::mesh::BuildClusters(large,a,{64,true,fast});
+        const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        check(bool(ok),"BEP004 million triangle partition");
+        if(run==0)tiedA=std::move(a);else check(same(tiedA,a),"BEP004 million triangle exact");
+        (fast?newMs:oldMs)+=elapsed;
+        std::cout<<"BEP004 run="<<run<<" fast="<<fast<<" triangles="<<large.indices.size()/3
+            <<" ms="<<elapsed<<"\n";
+    }
+    std::cout<<"BEP004 mean_reference_ms="<<oldMs/2<<" mean_fast_ms="<<newMs/2<<"\n";
     std::cout << (failures ? "Black-Mesh cluster tests FAILED\n" : "Black-Mesh cluster tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

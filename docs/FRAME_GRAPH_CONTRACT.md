@@ -1,5 +1,10 @@
 # Black Engine Frame-Graph Contract — v0.3
 
+> **2026-11-29 implementation reconciliation:** Normative contract remains unchanged. Earlier live-state notes below are historical. Native HDR Scene/depth weather composition has since been integrated; preserve resource ownership, transitions and fence lifetime contracts. No claim of full multi-queue production support. [Current status](CURRENT_STATUS.md).
+
+> **2026-11-23 live-state note:** This is the normative FrameGraph contract, NOT the current test ledger. See [CURRENT_STATUS](CURRENT_STATUS.md) for uncommitted H3.6A.1 weather. Scene-depth HDR composition for modular layered fog/clouds is an **approved design, not implemented provider architecture** ([ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md)); preserve FrameGraph ownership and resource-lifetime semantics.
+
+
 **2026-11-23 continuation:** the accepted H3.2/H3.3/H3.4 atmosphere passes are still standalone RHI proofs; the immediate next task is real Renderer/FrameGraph ownership and scheduling. See [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md).
 
 **2026-11-21 scope note:** Native D3D12/Vulkan H0.1C.3 multi-resource bindings, H0.2A floating-point HDR render/sample and H0.2B six-face/mip HDR Cube sampling and H0.2C.1/.2 CPU-authored RGBA16F cube upload/equirectangular conversion and H0.2C.3A disk-backed RGBE .hdr decoding are **RHI + CPU asset capabilities**, not proof that the Frame Graph supports integrated HDR scene exposure, atmosphere LUTs, IBL convolution or shadow-pass orchestration. Those multipass resources/transitions remain Horizon One roadmap gates. See [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md).

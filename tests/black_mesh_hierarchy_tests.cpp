@@ -1,6 +1,8 @@
 #include "black_mesh_hierarchy.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -284,6 +286,67 @@ int main() {
           preserved.root.index==preservedRoot.index && preserved.root.kind==preservedRoot.kind,
           "invalid input does not partially publish or erase the previous hierarchy");
 
+    // BEP005: preserve a fixed partition while changing only positions.
+    // Compare every vertex and bound with a complete rebuild of the same
+    // partition (spatialSort=false so the triangle grouping stays fixed).
+    black::MeshData refitSource;
+    constexpr unsigned side=600;
+    for(unsigned y=0;y<=side;++y)for(unsigned x=0;x<=side;++x)
+        refitSource.vertices.push_back({{float(x),float(y),.1f*std::sin(float(x+y))},{1,1,1}});
+    for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x){
+        const unsigned a=y*(side+1)+x,b=a+1,c=a+side+1,d=c+1;
+        refitSource.indices.insert(refitSource.indices.end(),{a,b,d,a,d,c});
+    }
+    ClusteredMesh refitLeaves;
+    ClusterHierarchy refitHierarchy;
+    Check(bool(BuildClusters(refitSource,refitLeaves,{64,false,true})),"BEP005 initial partition");
+    Check(bool(BuildClusterHierarchy(refitLeaves,refitHierarchy,4)),"BEP005 initial hierarchy");
+    ClusterRefitIndexV1 refitIndex;
+    auto clock=std::chrono::steady_clock::now();
+    Check(BuildClusterRefitIndexV1(refitSource,refitLeaves,refitHierarchy,refitIndex),"BEP005 provenance index");
+    const double indexMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-clock).count();
+    const auto originalIndices=refitLeaves.indices;
+    const auto originalIds=refitLeaves.sourceTriangleIds;
+    std::vector<std::uint32_t> dirty;
+    for(unsigned y=280;y<300;++y)for(unsigned x=280;x<300;++x)dirty.push_back(y*(side+1)+x);
+    double updateMs=0,rebuildMs=0;
+    ClusterRefitStatsV1 refitStats{};
+    for(int frame=0;frame<4;++frame){
+        for(auto id:dirty){
+            refitSource.vertices[id].position[0]=float(id%(side+1))+.2f*frame;
+            refitSource.vertices[id].position[2]=.1f*std::sin(float(id))+.3f*frame;
+        }
+        clock=std::chrono::steady_clock::now();
+        Check(RefitClusterPositionsV1(refitSource,refitIndex,dirty,refitLeaves,refitHierarchy,refitStats),"BEP005 incremental refit");
+        updateMs+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-clock).count();
+        ClusteredMesh expected;ClusterHierarchy expectedHierarchy;
+        clock=std::chrono::steady_clock::now();
+        Check(bool(BuildClusters(refitSource,expected,{64,false,true}))&&
+              bool(BuildClusterHierarchy(expected,expectedHierarchy,4)),"BEP005 independent full rebuild");
+        rebuildMs+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-clock).count();
+        bool same=refitLeaves.indices==originalIndices&&refitLeaves.sourceTriangleIds==originalIds&&
+            refitLeaves.indices==expected.indices&&refitLeaves.vertices.size()==expected.vertices.size()&&
+            refitLeaves.clusters.size()==expected.clusters.size()&&refitHierarchy.nodes.size()==expectedHierarchy.nodes.size();
+        if(same)for(std::size_t i=0;i<refitLeaves.vertices.size();++i)
+            same&=std::memcmp(&refitLeaves.vertices[i],&expected.vertices[i],sizeof(black::MeshVertex))==0;
+        if(same)for(std::size_t i=0;i<refitLeaves.clusters.size();++i)
+            same&=std::memcmp(&refitLeaves.clusters[i].bounds,&expected.clusters[i].bounds,sizeof(ClusterBounds))==0;
+        if(same)for(std::size_t i=0;i<refitHierarchy.nodes.size();++i)
+            same&=std::memcmp(&refitHierarchy.nodes[i].bounds,&expectedHierarchy.nodes[i].bounds,sizeof(HierarchyBounds))==0;
+        Check(same,"BEP005 full geometry and bounds exact against fixed-partition rebuild");
+    }
+    Check(refitStats.dirtyClusters>0&&refitStats.dirtyClusters<refitLeaves.clusters.size(),"BEP005 sparse dirty leaves");
+    Check(refitStats.dirtyNodes>0&&refitStats.dirtyNodes<refitHierarchy.nodes.size(),"BEP005 sparse dirty ancestors");
+    auto badDirty=dirty;badDirty.push_back(UINT32_MAX);
+    const auto previousRoot=refitHierarchy.nodes.back().bounds;
+    Check(!RefitClusterPositionsV1(refitSource,refitIndex,badDirty,refitLeaves,refitHierarchy,refitStats)&&
+        std::memcmp(&previousRoot,&refitHierarchy.nodes.back().bounds,sizeof(previousRoot))==0,
+        "BEP005 invalid dirty index rejected before mutation");
+    std::cout<<"BEP005 triangles="<<refitSource.indices.size()/3<<" clusters="<<refitLeaves.clusters.size()
+        <<" nodes="<<refitHierarchy.nodes.size()<<" dirty_source="<<dirty.size()
+        <<" dirty_clusters="<<refitStats.dirtyClusters<<" dirty_nodes="<<refitStats.dirtyNodes
+        <<" updated_vertices="<<refitStats.updatedVertices<<" index_ms="<<indexMs
+        <<" mean_refit_ms="<<updateMs/4<<" mean_rebuild_ms="<<rebuildMs/4<<"\n";
     std::cout<<(failures?"Black-Mesh hierarchy tests FAILED\n":"Black-Mesh hierarchy tests passed\n");
     return failures?EXIT_FAILURE:EXIT_SUCCESS;
 }

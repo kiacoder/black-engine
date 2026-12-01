@@ -54,6 +54,8 @@ public:
     virtual std::string_view BackendName() const noexcept = 0;
     virtual Tier CapabilityTier() const noexcept = 0; // tier the device actually delivers
     virtual std::string AdapterName() const = 0;      // for diagnostics surfaces
+    // Optional API capability report; not a promise of enabled shader execution modes.
+    virtual std::string FloatingPointDiagnosticsV1() const { return {}; }
     // The shading language this backend ingests via CreateShader ("hlsl",
     // "glsl", "wgsl", ...). The renderer keeps one source per language and
     // supplies the matching variant.
@@ -61,6 +63,8 @@ public:
 
     // --- errors as data (never dialogs) ------------------------------------
     virtual std::string LastError() const = 0;
+    virtual ShaderStartupStatsV1 ShaderStartupStats() const noexcept {return {};}
+    virtual MaterialSnapshotStatsV1 MaterialSnapshotStats() const noexcept {return {};}
 
     // --- resources ----------------------------------------------------------
     // Creation returns a null handle on failure; LastError() explains. Every
@@ -106,9 +110,24 @@ public:
     // Drains every newly completed timestamp pair, ordered by submission serial.
     // This avoids dropping measurements when multiple frame slots complete at once.
     virtual std::size_t CollectGpuTimestamps(GpuTimestampResult*, std::size_t) { return 0; }
+    // Queue-ordered DeviceLocal updates before BeginCommandList. All
+    // prior access uses this graphics queue and destinations end Undefined.
+    // Host data copied immediately; no mapped-buffer access.
+    struct OrderedBufferUpdateV1 {
+        BufferHandle buffer{};
+        std::uint64_t offset=0;
+        const void* data=nullptr;
+        std::uint64_t bytes=0;
+    };
+    virtual bool SupportsOrderedBufferUpdatesV1() const noexcept {return false;}
+    virtual bool QueueOrderedBufferUpdatesV1(const OrderedBufferUpdateV1*,std::size_t){return false;}
     virtual bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
                               const void* data, std::uint64_t sizeBytes) = 0;
     virtual TextureHandle CreateTexture(const TextureDesc& desc) = 0;
+    // H3.6B-004: verified native ability to create a D32 texture as both
+    // depth attachment and sampled Texture2D, then transition and bind it.
+    // This does not imply multi-texture weather compositor support.
+    virtual bool SupportsSampledDepth32V1() const noexcept { return false; }
     // Driver-reported image allocation requirements (not an estimate from pixel count).
     // Vulkan exposes size/alignment/type bits; D3D12 exposes GetResourceAllocationInfo.
     virtual bool GetTextureMemoryRequirements(const TextureDesc&, TextureMemoryRequirements&) { return false; }
@@ -126,6 +145,22 @@ public:
     // Default implementation is unsupported; D3D12/Vulkan provide native paths.
     virtual bool BeginTextureRenderPass(CommandListHandle, TextureHandle, TextureHandle,
                                        const float[4]) { return false; }
+    // V1: two ordered opaque 2D color attachments, matching extent, D32 depth.
+    // Caller transitions each resource before entry. Unsupported backends refuse.
+    virtual bool SupportsTextureMrtV1() const noexcept { return false; }
+    virtual bool BeginTextureMrtPassV1(CommandListHandle, const TextureHandle*, std::uint32_t,
+                                      TextureHandle, const float (*)[4]) { return false; }
+    // Clear and rasterize only this rectangle of matching 2D attachments.
+    // Outside pixels are preserved; viewport and scissor are set to region.
+    // Caller supplies attachment states, and initializes all regions before sampling.
+    virtual bool BeginTextureRegionPassV1(CommandListHandle,TextureHandle,TextureHandle,
+        std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,const float[4]) {return false;}
+    // BEP038: native vertex-only D32 raster pipeline and depth-region clear.
+    // The caller must transition the 2D depth target to DepthAttachment.
+    // Clears only the specified rectangle to 1; preserves outside pixels.
+    virtual bool SupportsDepthOnlyRegionPassV1() const noexcept {return false;}
+    virtual bool BeginDepthRegionPassV1(CommandListHandle,TextureHandle,
+        std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t){return false;}
     // H0.2B: render one selected face/mip of a native cubemap, with a
     // same-sized depth attachment. Face order +X,-X,+Y,-Y,+Z,-Z.
     virtual bool BeginTextureCubeFacePass(CommandListHandle, TextureHandle, TextureHandle,
@@ -201,6 +236,8 @@ public:
     // ReadBuffer accepts only Readback-residency buffers in HostRead state
     // after the exact last-write submission has completed; it never waits implicitly.
     virtual bool ReadBuffer(BufferHandle, std::uint64_t, void*, std::uint64_t) { return false; }
+    // Vulkan replay diagnostic: map/unmap completed readback memory without touching it.
+    virtual bool ProbeReadbackMappingV1(BufferHandle) { return false; }
     // Indexed indirect draw with a GPU-generated command count. The count
     // buffer must be an IndirectArgs buffer in IndirectArgument state.
     virtual bool DrawIndexedIndirectCount(CommandListHandle, BufferHandle, std::uint64_t,
@@ -276,12 +313,17 @@ public:
     virtual bool BindGraphicsCubeV1(CommandListHandle, std::uint32_t,
                                     TextureHandle) { return false; }
     // H0.1C.3: descriptor-backed fragment uniform buffer (logical bN).
-    // Requires a graphics layout with two sampled 2D images and one UBO.
-    // The buffer must be immutable during in-flight use and at least 256 bytes.
+    // Requires a declared graphics uniform binding. Bind the entire buffer,
+    // 256-byte aligned size in [256,16384] (native portable minimum limit).
+    // The buffer must be immutable during in-flight use.
     virtual bool BindGraphicsUniformBufferV1(CommandListHandle, std::uint32_t,
                                              BufferHandle) { return false; }
+    // Whole DeviceLocal uint32 structured buffer, explicit fragment-read state.
+    virtual bool BindGraphicsStorageBufferV1(CommandListHandle,std::uint32_t,BufferHandle){return false;}
     virtual void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) = 0; // R32_UINT
     virtual void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) = 0;
+    // Validated R32 triangle-list range, using the supplied index buffer.
+    virtual bool DrawIndexedRangeV1(CommandListHandle,BufferHandle,std::uint32_t,std::uint32_t){return false;}
     // Hardware instanced draw (Tier 2+ Classic and above; Tier 1 Minimal may
     // loop or refuse honestly). Instance transforms live in a vertex-stream
     // slot 1 buffer (4x float4 rows = 64 bytes per instance) or bound storage.
@@ -311,6 +353,9 @@ public:
 
     // --- presentation -------------------------------------------------------
     virtual bool Present(SwapChainHandle handle) = 0;
+    // Diagnostic-only: rotate the native frame slot after a completed
+    // offscreen submission without acquiring or presenting a WSI image.
+    virtual bool FinishOffscreenReplayFrameV1(std::uint64_t) { return false; }
 
     // --- verification readback (v1.4) ----------------------------------------
     // Copies a region of the swap chain's current image to host memory as

@@ -1,0 +1,284 @@
+#version 450
+layout(location=0) in vec3 fragColor;
+layout(location=0) out vec4 outColor;
+layout(set=0,binding=3) uniform sampler2D sceneHdr;
+layout(set=0,binding=7) uniform sampler2D sceneDepth;
+layout(set=0,binding=8) uniform sampler2D cloudDensityAtlas;
+layout(set=0,binding=5,std140) uniform WeatherParams {
+    vec4 fogDistance;
+    vec4 fogSource;
+    vec4 cameraForwardTan;
+    vec4 cameraRightAspect;
+    vec4 cameraUpSky;
+    vec4 fogHeight;
+    vec4 fogSun;
+    vec4 fogSunDirection;
+    vec4 fogLayers[96];
+    vec4 cloudCenterActive;
+    vec4 cloudInvRadiiPeak;
+    vec4 cloudMinExtinction;
+    vec4 cloudMax;
+    vec4 cloudSource;
+    vec4 cloudSun;
+    vec4 cloudSunDirectionAlbedo;
+    vec4 cloudDetail;
+} weather;
+// Integrate the actual segment, not a difference of large cumulative
+// integrals. Split at the density datum; below it density stays capped.
+// Use the lower altitude endpoint and a stable exponential mean to
+// avoid overflow on descending rays and cancellation near horizontal.
+#define F uintBitsToFloat
+layout(std430,set=0,binding=10) readonly buffer SolarOptical {uint solarOptical[];};
+layout(std430,set=0,binding=11) readonly buffer SolarTable {uint solarTable[];};
+float heightIntegral(float h, float vy, float k, float lengthMeters) {
+    if (lengthMeters<=0.0 || k<=0.0) return max(lengthMeters,0.0);
+    float h1=h+vy*lengthMeters;
+    if (h<=0.0 && h1<=0.0) return lengthMeters;
+    float below=0.0;
+    if (h<0.0) below=lengthMeters*(-h)/(h1-h);
+    else if (h1<0.0) below=lengthMeters*(-h1)/(h-h1);
+    float above=max(0.0,lengthMeters-below);
+    float low=max(0.0,min(h,h1));
+    float x=k*abs(vy)*above;
+    float mean;
+    if (x<0.01) mean=1.0-x*(0.5-x*(1.0/6.0-x/24.0));
+    else mean=(1.0-exp(-x))/x;
+    return below+above*exp(-k*low)*mean;
+}
+float cloudGradientNoise(vec3 q,float scale) {
+    vec3 p=q*scale+17.0;
+    ivec3 cell=ivec3(floor(p));
+    vec3 f=p-vec3(cell);
+    vec3 u=f*f*f*(f*(f*6.0-15.0)+10.0);
+    float sum=0.0;
+    for(int z=0;z<2;++z)
+    for(int y=0;y<2;++y)
+    for(int x=0;x<2;++x) {
+        uint h=uint(cell.x+x)*73856093u ^ uint(cell.y+y)*19349663u ^ uint(cell.z+z)*83492791u;
+        h^=h>>16;h*=0x7feb352du;h^=h>>15;
+        vec3 d=f-vec3(x,y,z);
+        uint g=h&15u;
+        float a=g<8u?d.x:d.y,b=g<4u?d.y:((g==12u||g==14u)?d.x:d.z);
+        float v=((g&1u)!=0u?-a:a)+((g&2u)!=0u?-b:b);
+        sum+=v*(x!=0?u.x:1.0-u.x)*(y!=0?u.y:1.0-u.y)*(z!=0?u.z:1.0-u.z);
+    }
+    return clamp(0.5+0.5*sum,0.0,1.0);
+}
+float cloudLightTransport(float phase,float solar) {
+    float w=weather.cloudDetail.w;
+    if(w<=0.0)return phase*solar;
+    return (1.0-w)*phase*solar+w*pow(solar,0.35);
+}
+float jointFogTau(vec3 ray,float a,float b) {
+    int count=min(32,int(weather.fogHeight.w));
+    if(count<=0)return 0.0;
+    if(count==1&&weather.fogLayers[2].w<=0.5){
+        vec4 optical=weather.fogLayers[0];
+        float start=max(a,optical.z),end=min(b,optical.w);
+        if(end<=start)return 0.0;
+        return optical.x*heightIntegral(weather.fogLayers[1].w+ray.y*start,
+                                       ray.y,optical.y,end-start);
+    }
+    // Each participating fog layer uses the same source radiance.
+    // Integrate each clipped optical depth on the current cloud segment.
+    float tau=0.0;
+    for(int i=0;i<count;++i){
+        vec4 optical=weather.fogLayers[3*i],lo=weather.fogLayers[3*i+1],hi=weather.fogLayers[3*i+2];
+        float start=max(a,optical.z),end=min(b,optical.w);
+        if(end<=start||optical.x<=0.0)continue;
+        if(hi.w>0.5){
+            // Sequential slab calls: HLSL logical operators need not short circuit.
+            if(abs(ray.x)<1.0e-12){if(lo.x>0.0||hi.x<0.0)continue;}
+            else {float x=lo.x/ray.x,y=hi.x/ray.x;start=max(start,min(x,y));end=min(end,max(x,y));}
+            if(abs(ray.y)<1.0e-12){if(lo.y>0.0||hi.y<0.0)continue;}
+            else {float x=lo.y/ray.y,y=hi.y/ray.y;start=max(start,min(x,y));end=min(end,max(x,y));}
+            if(abs(ray.z)<1.0e-12){if(lo.z>0.0||hi.z<0.0)continue;}
+            else {float x=lo.z/ray.z,y=hi.z/ray.z;start=max(start,min(x,y));end=min(end,max(x,y));}
+            if(end<=start)continue;
+        }
+        tau+=optical.x*heightIntegral(lo.w+ray.y*start,ray.y,optical.y,end-start);
+    }
+    return tau;
+}
+void jointSegment(float tf,float tc,vec3 cloudLight,inout float T,inout vec3 scatter) {
+    float tau=tf+tc;
+    if(tau<=0.0)return;
+    float stepT=exp(-min(tau,100.0));
+    float weight=T*(tau<0.001?tau*(1.0-0.5*tau):1.0-stepT);
+    scatter+=weight*((tf*weather.fogSource.rgb+tc*cloudLight)/tau);
+    T*=stepT;
+}
+bool planetaryRootsAt(vec3 pos,float alt,vec3 ray,float h,out float lo,out float hi) {
+    float R=weather.cloudInvRadiiPeak.x;
+    float b=dot(pos,ray);
+    float c=(alt-h)*(2.0*R+alt+h);
+    float disc=b*b-c;
+    lo=0.0;hi=0.0;
+    if(disc<=0.0)return false;
+    float root=sqrt(disc);
+    float q=-b-(b>=0.0?root:-root);
+    if(q==0.0)return false;
+    float other=c/q;
+    lo=min(q,other);hi=max(q,other);
+    return true;
+}
+bool planetaryRoots(vec3 ray,float h,out float lo,out float hi) {
+    return planetaryRootsAt(weather.cloudCenterActive.xyz,weather.cloudMax.x,ray,h,lo,hi);
+}
+float planetaryAltitudeAt(vec3 pos,float alt,vec3 ray,float t) {
+    float R=weather.cloudInvRadiiPeak.x;
+    return alt+t*(2.0*dot(pos,ray)+t)/max(1.0,length(pos+ray*t)+R+alt);
+}
+float planetaryDensityAt(vec3 pos,float sampleAlt) {
+    float R=weather.cloudInvRadiiPeak.x;
+    float radial=length(pos);
+    float h=(sampleAlt-weather.cloudInvRadiiPeak.y)/(weather.cloudInvRadiiPeak.z-weather.cloudInvRadiiPeak.y);
+    float coverage=weather.cloudMax.w;
+    if(h<=0.0||h>=1.0||coverage<=0.0)return 0.0;
+    vec3 offset=weather.cloudMinExtinction.xyz;
+    float scale=weather.cloudDetail.x;
+    vec3 weatherPos=(pos*(R/radial)-offset)/scale;
+    vec3 detailPos=(pos-offset)/scale;
+    float pattern=0.7*cloudGradientNoise(weatherPos,1.0)+0.3*cloudGradientNoise(weatherPos,3.0);
+    float mask=coverage>=1.0?1.0:smoothstep(0.0,1.0,(pattern-(1.0-coverage))/max(0.05,coverage*0.3));
+    float vertical=smoothstep(0.0,1.0,h/0.18)*smoothstep(0.0,1.0,(1.0-h)/0.30);
+    return weather.cloudInvRadiiPeak.w*vertical*mask*(0.65+0.35*cloudGradientNoise(detailPos,8.0));
+}
+float planetarySolarTau(vec3 pos,float alt,vec3 sun,float a,float b) {
+    if(b<=a)return 0.0;
+    const int samples=12;
+    float ds=(b-a)/float(samples),sum=0.0;
+    for(int j=0;j<samples;++j){
+        float t=a+(float(j)+0.5)*ds;
+        sum+=planetaryDensityAt(pos+sun*t,planetaryAltitudeAt(pos,alt,sun,t));
+    }
+    return sum*ds*weather.cloudMinExtinction.w;
+}
+bool solarColumn(uint col,float lz,out float tau){
+    uint i=4u+4u*col,first=solarTable[i],segments=solarTable[i+1u];
+    tau=0.0;
+    if(segments==0u||segments>256u||first>=solarTable[2]||segments>=solarTable[2]-first)return false;
+    float q=clamp((lz-F(solarTable[i+2u]))*F(solarTable[i+3u]),0.0,1.0)*float(segments);
+    uint z=min(uint(q),segments-1u);
+    tau=mix(F(solarOptical[first+z]),F(solarOptical[first+z+1u]),q-float(z));
+    return true;
+}
+bool solarCache(vec3 pos,float alt,vec3 sun,out float result){
+    result=0.0;
+    if(alt<=weather.cloudInvRadiiPeak.y||alt>=weather.cloudInvRadiiPeak.z||dot(pos,sun)<0.15*length(pos))return false;
+    uint w=solarTable[0],h=solarTable[1],i=4u+4u*w*h;
+    vec3 center=vec3(F(solarTable[i]),F(solarTable[i+1u]),F(solarTable[i+2u]));
+    vec3 right=vec3(F(solarTable[i+4u]),F(solarTable[i+5u]),F(solarTable[i+6u]));
+    vec3 up=vec3(F(solarTable[i+8u]),F(solarTable[i+9u]),F(solarTable[i+10u]));
+    vec3 delta=pos-center;
+    float hw=F(solarTable[i+3u]),hh=F(solarTable[i+7u]),forward=F(solarTable[i+11u]),lz=dot(delta,sun);
+    float lx=dot(delta,right),ly=dot(delta,up);
+    if(abs(lx)>hw||abs(ly)>hh||lz<-8000.0||lz>forward)return false;
+    if(planetaryAltitudeAt(pos,alt,sun,forward-lz)<=weather.cloudInvRadiiPeak.z+1.0)return false;
+    float fx=clamp((lx+hw)/(2.0*hw),0.0,1.0)*float(w-1u);
+    float fy=clamp((ly+hh)/(2.0*hh),0.0,1.0)*float(h-1u);
+    uint x=min(uint(fx),w-2u),y=min(uint(fy),h-2u);
+    float ux=fx-float(x),uy=fy-float(y),tau=0.0;
+    for(uint dy=0u;dy<2u;++dy)for(uint dx=0u;dx<2u;++dx){
+        float v;
+        if(!solarColumn((y+dy)*w+x+dx,lz,v))return false;
+        tau+=v*(dx!=0u?ux:1.0-ux)*(dy!=0u?uy:1.0-uy);
+    }
+    result=exp(-min(tau,100.0));return true;
+}
+float planetarySolarT(vec3 pos,float alt) {
+    vec3 sun=weather.cloudSunDirectionAlbedo.xyz;
+    float cached; if(solarCache(pos,alt,sun,cached))return cached;
+    float lo,hi;
+    if(planetaryRootsAt(pos,alt,sun,0.0,lo,hi)&&lo>=0.0&&hi>0.0)return 0.0;
+    if(!planetaryRootsAt(pos,alt,sun,weather.cloudInvRadiiPeak.z,lo,hi))return 1.0;
+    float a=max(0.0,lo),b=hi,innerLo,innerHi,tau=0.0;
+    if(planetaryRootsAt(pos,alt,sun,weather.cloudInvRadiiPeak.y,innerLo,innerHi)){
+        tau+=planetarySolarTau(pos,alt,sun,a,min(b,innerLo));
+        tau+=planetarySolarTau(pos,alt,sun,max(a,innerHi),b);
+    }else tau=planetarySolarTau(pos,alt,sun,a,b);
+    return exp(-min(tau,100.0));
+}
+bool planetaryInterval(vec3 ray,float a,float b,float residualLimit,inout float T,inout vec3 scatter) {
+    if(b<=a)return false;
+    const int samples=64;
+    float ds=(b-a)/float(samples);
+    float g=weather.cloudSun.w,mu=clamp(dot(ray,weather.cloudSunDirectionAlbedo.xyz),-1.0,1.0);
+    float den=1.0+g*g-2.0*g*mu,phase=(1.0-g*g)/(den*sqrt(den));
+    for(int i=0;i<samples;++i){
+        float left=a+float(i)*ds,right=a+float(i+1)*ds;
+        float t=(left+right)*0.5;
+        vec3 pos=weather.cloudCenterActive.xyz+ray*t;
+        float alt=planetaryAltitudeAt(weather.cloudCenterActive.xyz,weather.cloudMax.x,ray,t);
+        float tc=planetaryDensityAt(pos,alt)*weather.cloudMinExtinction.w*ds;
+        vec3 source=weather.cloudSource.rgb;
+        if(tc>0.0&&weather.cloudSource.w>0.5){
+            float cachedSolar=planetarySolarT(pos,alt);
+            source=weather.cloudSunDirectionAlbedo.w*(source+weather.cloudSun.rgb*cloudLightTransport(phase,cachedSolar));
+        }
+        jointSegment(jointFogTau(ray,left,right),tc,source,T,scatter);
+        if(T<=residualLimit)return true;
+    }
+    return false;
+}
+vec4 planetaryWeather(vec3 ray,float path,vec3 hdr) {
+    float T=1.0;
+    vec3 scatter=vec3(0.0);
+    float groundLo,groundHi;
+    float limit=path;
+    // Conservative bound for all remaining cloud, fog and background radiance.
+    float g=weather.cloudSun.w,mu=clamp(dot(ray,weather.cloudSunDirectionAlbedo.xyz),-1.0,1.0);
+    float den=1.0+g*g-2.0*g*mu,phase=(1.0-g*g)/(den*sqrt(den));
+    vec3 upper=abs(weather.cloudSource.rgb);
+    if(weather.cloudSource.w>0.5)upper=abs(weather.cloudSunDirectionAlbedo.w)*(upper+abs(weather.cloudSun.rgb)*max(abs(phase),1.0));
+    upper=max(max(upper,abs(hdr)),abs(weather.fogSource.rgb));
+    float residualLimit=0.000005/max(1.0,max(upper.x,max(upper.y,upper.z)));
+    if(weather.cloudMax.x<0.0)limit=0.0;
+    else if(planetaryRoots(ray,0.0,groundLo,groundHi)&&groundHi>0.0)
+        limit=min(limit,max(0.0,groundLo));
+    float a,b;
+    float cursor=0.0;
+    if(planetaryRoots(ray,weather.cloudInvRadiiPeak.z,a,b)){
+        a=max(a,0.0);b=min(b,limit);
+        if(b>a){
+            float innerLo,innerHi;
+            bool inner=planetaryRoots(ray,weather.cloudInvRadiiPeak.y,innerLo,innerHi);
+            float firstEnd=inner?min(b,innerLo):b;
+            if(firstEnd>a){
+                jointSegment(jointFogTau(ray,cursor,a),0.0,vec3(0.0),T,scatter);
+                if(planetaryInterval(ray,a,firstEnd,residualLimit,T,scatter))return vec4(scatter,0.0);
+                cursor=firstEnd;
+            }
+            float secondStart=max(a,innerHi);
+            if(inner&&b>secondStart){
+                jointSegment(jointFogTau(ray,cursor,secondStart),0.0,vec3(0.0),T,scatter);
+                if(planetaryInterval(ray,secondStart,b,residualLimit,T,scatter))return vec4(scatter,0.0);
+                cursor=b;
+            }
+        }
+    }
+    jointSegment(jointFogTau(ray,cursor,path),0.0,vec3(0.0),T,scatter);
+    return vec4(scatter,T);
+}
+void main() {
+    ivec2 dimensions=textureSize(sceneHdr,0);
+    ivec2 rasterDims=dimensions;
+    vec2 uv=gl_FragCoord.xy/vec2(rasterDims);
+    ivec2 pixel=clamp(ivec2(uv*vec2(dimensions)),ivec2(0),dimensions-1);
+    vec2 ndc=vec2(2.0*uv.x-1.0,1.0-2.0*uv.y);
+    vec3 forward=weather.cameraForwardTan.xyz;
+    vec3 ray=normalize(forward +
+        weather.cameraRightAspect.xyz*
+            (ndc.x*weather.cameraForwardTan.w*weather.cameraRightAspect.w) +
+        weather.cameraUpSky.xyz*(ndc.y*weather.cameraForwardTan.w));
+    float projection=max(dot(ray,forward),0.00001);
+    float z=texelFetch(sceneDepth,pixel,0).r;
+    float n=weather.fogDistance.y,f=weather.fogDistance.z;
+    float axial=n*f/max(f-z*(f-n),0.00001);
+    vec4 sceneSample=texelFetch(sceneHdr,pixel,0);
+    bool sky=sceneSample.a<weather.cameraUpSky.w;
+    float path=sky ? weather.fogSource.w :
+                      min(axial/projection,weather.fogSource.w);
+    vec4 transport=planetaryWeather(ray,path,sceneSample.rgb);
+    outColor=vec4(transport.rgb+transport.a*sceneSample.rgb,1);
+}

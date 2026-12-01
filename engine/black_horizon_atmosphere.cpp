@@ -235,9 +235,15 @@ Float3 Bilinear(
     return result;
 }
 
+struct CpuSkyTexelCache {
+    std::array<Float3,kAtmosphereTransmittanceLutWidthV1*kAtmosphereTransmittanceLutHeightV1> trans{};
+    std::array<bool,kAtmosphereTransmittanceLutWidthV1*kAtmosphereTransmittanceLutHeightV1> transReady{};
+    std::array<Float3,kAtmosphereMultipleScatteringLutWidthV1*kAtmosphereMultipleScatteringLutHeightV1> multi{};
+    std::array<bool,kAtmosphereMultipleScatteringLutWidthV1*kAtmosphereMultipleScatteringLutHeightV1> multiReady{};
+};
 bool SampleCpuTransmittanceLut(
     const AtmosphereSettingsV1& s,float u,float v,
-    Float3& output) noexcept {
+    Float3& output,CpuSkyTexelCache* cache=nullptr) noexcept {
     const auto fp=LutFootprint(
         (std::clamp)(u,0.0f,1.0f),
         (std::clamp)(v,0.0f,1.0f),
@@ -248,6 +254,8 @@ bool SampleCpuTransmittanceLut(
     const std::uint32_t ys[2]{fp.y0,fp.y1};
     for (std::uint32_t y=0;y<2;++y) {
         for (std::uint32_t x=0;x<2;++x) {
+            const auto index=ys[y]*kAtmosphereTransmittanceLutWidthV1+xs[x];
+            if(cache&&cache->transReady[index]){samples[y*2u+x]=cache->trans[index];continue;}
             const float tu=
                 (static_cast<float>(xs[x])+0.5f)/
                 static_cast<float>(kAtmosphereTransmittanceLutWidthV1);
@@ -263,6 +271,7 @@ bool SampleCpuTransmittanceLut(
                     kAtmosphereTransmittanceSamplesV1,
                     samples[y*2u+x]))
                 return false;
+            if(cache){cache->trans[index]=samples[y*2u+x];cache->transReady[index]=true;}
         }
     }
     output=Bilinear(
@@ -272,7 +281,7 @@ bool SampleCpuTransmittanceLut(
 
 bool SampleCpuMultipleScatteringLut(
     const AtmosphereSettingsV1& s,float u,float v,
-    Float3& output) noexcept {
+    Float3& output,CpuSkyTexelCache* cache=nullptr) noexcept {
     const auto fp=LutFootprint(
         (std::clamp)(u,0.0f,1.0f),
         (std::clamp)(v,0.0f,1.0f),
@@ -283,6 +292,8 @@ bool SampleCpuMultipleScatteringLut(
     const std::uint32_t ys[2]{fp.y0,fp.y1};
     for (std::uint32_t y=0;y<2;++y) {
         for (std::uint32_t x=0;x<2;++x) {
+            const auto index=ys[y]*kAtmosphereMultipleScatteringLutWidthV1+xs[x];
+            if(cache&&cache->multiReady[index]){samples[y*2u+x]=cache->multi[index];continue;}
             const float tu=
                 (static_cast<float>(xs[x])+0.5f)/
                 static_cast<float>(
@@ -301,6 +312,7 @@ bool SampleCpuMultipleScatteringLut(
                     kAtmosphereMultipleScatteringRaySamplesV1,
                     samples[y*2u+x]))
                 return false;
+            if(cache){cache->multi[index]=samples[y*2u+x];cache->multiReady[index]=true;}
         }
     }
     output=Bilinear(
@@ -809,11 +821,8 @@ bool EvaluateAtmosphereSkyRadianceV1(
     if (!DistanceToNearestAtmosphereBoundary(
             s,cameraPosition,view,boundary))
         return false;
-    if (boundary.distanceMeters<=kGroundHitEpsilonMeters) {
-        output={0.0f,0.0f,0.0f};
-        return true;
-    }
-
+    // Ground is an optical boundary, not a black void. For very short
+    // segments skip volume integration but still evaluate reflected Sun.
     const float cosine=(std::clamp)(
         Dot(sun,view),-1.0f,1.0f);
     const float rayleighPhase=RayleighPhase(cosine);
@@ -825,7 +834,8 @@ bool EvaluateAtmosphereSkyRadianceV1(
     const float inverseSamples=
         1.0f/static_cast<float>(sampleCount);
 
-    for (std::uint32_t i=0;i<sampleCount;++i) {
+    for (std::uint32_t i=0;
+         i<sampleCount && boundary.distanceMeters>kGroundHitEpsilonMeters;++i) {
         const float s0=static_cast<float>(i)*inverseSamples;
         const float s1=static_cast<float>(i+1u)*inverseSamples;
         const float t0=
@@ -893,14 +903,31 @@ bool EvaluateAtmosphereSkyRadianceV1(
         }
     }
 
+    if (boundary.ground) {
+        const Float3 point=AddScaled(cameraPosition,view,boundary.distanceMeters);
+        Float3 normal{};
+        if(!Normalize(point,normal))return false;
+        const float cosineSun=(std::max)(0.0f,Dot(normal,sun));
+        if(cosineSun>0.0f) {
+            // Project to the physical sphere; avoids a rounded hit lying
+            // slightly inside it. Unit-Sun Lambertian boundary radiance.
+            const Float3 surface{normal[0]*s.planetRadiusMeters,
+                normal[1]*s.planetRadiusMeters,normal[2]*s.planetRadiusMeters};
+            Float3 solar{};
+            if(!EvaluateAtmosphereTransmittanceToSpaceV1(
+                s,surface,sun,kAtmosphereTransmittanceSamplesV1,solar))return false;
+            for(int ch=0;ch<3;++ch)
+                radiance[ch]+=throughput[ch]*s.groundAlbedo[ch]*kInvPi*cosineSun*solar[ch];
+        }
+    }
     output=radiance;
     return true;
 }
 
-bool EvaluateAtmosphereSkyRadianceLutApproxV1(
+static bool EvaluateSkyLutCached(
     const AtmosphereSettingsV1& s,const Float3& cameraPosition,
     const Float3& viewDirection,const Float3& sunDirection,
-    std::uint32_t sampleCount,Float3& output) noexcept {
+    std::uint32_t sampleCount,Float3& output,CpuSkyTexelCache* cache) noexcept {
     if (!Validate(s) || !Finite3(cameraPosition) ||
         sampleCount==0u || sampleCount>128u)
         return false;
@@ -920,11 +947,8 @@ bool EvaluateAtmosphereSkyRadianceLutApproxV1(
     if (!DistanceToNearestAtmosphereBoundary(
             s,cameraPosition,view,boundary))
         return false;
-    if (boundary.distanceMeters<=kGroundHitEpsilonMeters) {
-        output={0.0f,0.0f,0.0f};
-        return true;
-    }
-
+    // Ground is an optical boundary, not a black void. For very short
+    // segments skip volume integration but still evaluate reflected Sun.
     const float cosine=(std::clamp)(
         Dot(sun,view),-1.0f,1.0f);
     const float rayleighPhase=RayleighPhase(cosine);
@@ -940,7 +964,8 @@ bool EvaluateAtmosphereSkyRadianceLutApproxV1(
     const float inverseSamples=
         1.0f/static_cast<float>(sampleCount);
 
-    for (std::uint32_t i=0;i<sampleCount;++i) {
+    for (std::uint32_t i=0;
+         i<sampleCount && boundary.distanceMeters>kGroundHitEpsilonMeters;++i) {
         const float s0=static_cast<float>(i)*inverseSamples;
         const float s1=static_cast<float>(i+1u)*inverseSamples;
         const float t0=boundary.distanceMeters*s0*s0;
@@ -968,7 +993,7 @@ bool EvaluateAtmosphereSkyRadianceLutApproxV1(
         if (AtmosphereTransmittanceRayToLutUvV1(
                 s,point,sun,transU,transV)) {
             if (!SampleCpuTransmittanceLut(
-                    s,transU,transV,sunTransmittance))
+                    s,transU,transV,sunTransmittance,cache))
                 return false;
         }
 
@@ -976,7 +1001,7 @@ bool EvaluateAtmosphereSkyRadianceLutApproxV1(
         const float multipleV=(std::clamp)(
             altitude/thickness,0.0f,1.0f);
         if (!SampleCpuMultipleScatteringLut(
-                s,sunLutU,multipleV,psiMs))
+                s,sunLutU,multipleV,psiMs,cache))
             return false;
 
         for (std::size_t channel=0;channel<3;++channel) {
@@ -1007,7 +1032,41 @@ bool EvaluateAtmosphereSkyRadianceLutApproxV1(
         }
     }
 
+    if (boundary.ground) {
+        const Float3 point=AddScaled(cameraPosition,view,boundary.distanceMeters);
+        Float3 normal{};
+        if(!Normalize(point,normal))return false;
+        const float cosineSun=(std::max)(0.0f,Dot(normal,sun));
+        if(cosineSun>0.0f) {
+            // Project to the physical sphere; avoids a rounded hit lying
+            // slightly inside it. Unit-Sun Lambertian boundary radiance.
+            const Float3 surface{normal[0]*s.planetRadiusMeters,
+                normal[1]*s.planetRadiusMeters,normal[2]*s.planetRadiusMeters};
+            Float3 solar{};
+            float u=0,v=0;
+            if(AtmosphereTransmittanceRayToLutUvV1(s,surface,sun,u,v) &&
+               !SampleCpuTransmittanceLut(s,u,v,solar,cache))return false;
+            for(int ch=0;ch<3;++ch)
+                radiance[ch]+=throughput[ch]*s.groundAlbedo[ch]*kInvPi*cosineSun*solar[ch];
+        }
+    }
     output=radiance;
+    return true;
+}
+
+
+bool EvaluateAtmosphereSkyRadianceLutApproxV1(const AtmosphereSettingsV1& s,
+    const Float3& camera,const Float3& view,const Float3& sun,
+    std::uint32_t samples,Float3& output) noexcept {
+    return EvaluateSkyLutCached(s,camera,view,sun,samples,output,nullptr);
+}
+bool EvaluateAtmosphereSkyBatchLutV1(const AtmosphereSettingsV1& s,
+    const Float3& camera,const Float3& sun,std::span<const Float3> directions,
+    std::span<Float3> output) noexcept {
+    if(directions.size()!=output.size()||directions.size()>4096)return false;
+    CpuSkyTexelCache cache{};
+    for(std::size_t i=0;i<directions.size();++i)
+        if(!EvaluateSkyLutCached(s,camera,directions[i],sun,8,output[i],&cache))return false;
     return true;
 }
 
@@ -1063,6 +1122,41 @@ bool EvaluateAtmosphereSunDiskLuminanceV1(
     }
     output=next;
     return true;
+}
+
+bool EvaluateAtmosphereDiffuseCubeV1(const AtmosphereSettingsV1& s,
+    const SunLightV1& sun,float altitude,std::array<Float3,6>& output,bool cachedLut) noexcept {
+    if(!Validate(s)||!Validate(sun)||!Finite(altitude)||altitude<0||
+       altitude>=s.atmosphereRadiusMeters-s.planetRadiusMeters)return false;
+    std::array<Float3,6> next{};
+    if(!sun.enabled||sun.directional.illuminanceLux==0){output=next;return true;}
+    constexpr unsigned count=64;
+    std::array<double,6> weights{};
+    std::array<std::array<double,3>,6> accum{};
+    const Float3 camera{0,s.planetRadiusMeters+altitude,0};
+    std::array<Float3,count> directions{},radiances{};
+    for(unsigned i=0;i<count;++i){
+        const float y=1.f-2.f*(float(i)+.5f)/float(count);
+        const float phi=2*kPi*std::fmod(float(i)*kGoldenRatioConjugate,1.f);
+        const float ring=std::sqrt((std::max)(0.f,1.f-y*y));
+        directions[i]={ring*std::cos(phi),y,ring*std::sin(phi)};
+    }
+    if(cachedLut&&!EvaluateAtmosphereSkyBatchLutV1(s,camera,sun.directional.directionToLight,directions,radiances))return false;
+    for(unsigned i=0;i<count;++i){
+        const auto& dir=directions[i];auto& radiance=radiances[i];
+        if(!cachedLut&&!EvaluateAtmosphereSkyRadianceV1(s,camera,dir,sun.directional.directionToLight,8,radiance))return false;
+        for(unsigned face=0;face<6;++face){
+            const double w=(std::max)(0.f,dir[face/2]*(face%2?-1.f:1.f));
+            weights[face]+=w;
+            for(unsigned k=0;k<3;++k)accum[face][k]+=w*double(radiance[k])*sun.directional.illuminanceLux*sun.directional.color[k];
+        }
+    }
+    for(unsigned face=0;face<6;++face)for(unsigned k=0;k<3;++k){
+        const double v=accum[face][k]/weights[face];
+        if(!std::isfinite(v)||v<0||v>65504)return false;
+        next[face][k]=float(v);
+    }
+    output=next;return true;
 }
 
 bool EvaluateAtmosphereBackgroundRadianceLutApproxV1(
@@ -1295,6 +1389,260 @@ bool EvaluateAtmosphereTransmittanceToSpaceV1(
         next[channel]=std::exp(-opticalDepth[channel]);
         if (!Finite(next[channel])) return false;
         next[channel]=(std::clamp)(next[channel],0.0f,1.0f);
+    }
+    output=next;
+    return true;
+}
+
+bool ClipAtmosphereRaySegmentV1(const AtmosphereSettingsV1& s,
+    const Float3& origin,const Float3& direction,double distance,
+    AtmosphereRaySegmentV1& output) noexcept {
+    if(!Validate(s)||!Finite3(origin)||!Finite3(direction)||!std::isfinite(distance)||distance<0)
+        return false;
+    const double n=std::hypot(double(direction[0]),double(direction[1]),double(direction[2]));
+    const double radius=std::hypot(double(origin[0]),double(origin[1]),double(origin[2]));
+    if(n<=1.e-12||radius<s.planetRadiusMeters-kGroundHitEpsilonMeters)return false;
+    const std::array<double,3> d{direction[0]/n,direction[1]/n,direction[2]/n};
+    const double b=double(origin[0])*d[0]+double(origin[1])*d[1]+double(origin[2])*d[2];
+    // Cross-product impact parameter avoids subtracting two planet-scale
+    // squared lengths near grazing directions. Stable quadratic roots.
+    const double impact=std::hypot(double(origin[1])*d[2]-double(origin[2])*d[1],
+        double(origin[2])*d[0]-double(origin[0])*d[2],
+        double(origin[0])*d[1]-double(origin[1])*d[0]);
+    const auto roots=[&](double R,double& a,double& z){
+        const double discriminant=(R-impact)*(R+impact);
+        if(discriminant<0||!std::isfinite(discriminant))return false;
+        const double root=std::sqrt(discriminant),q=-b-std::copysign(root,b);
+        const double c=(radius-R)*(radius+R);
+        if(q==0){a=z=-b;return std::isfinite(a);}
+        a=q;z=c/q;if(a>z)std::swap(a,z);
+        return std::isfinite(a)&&std::isfinite(z);
+    };
+    AtmosphereRaySegmentV1 result{};
+    double a,z;
+    if(distance==0||!roots(s.atmosphereRadiusMeters,a,z)){
+        output=result;return true;
+    }
+    a=(std::max)(0.,a);z=(std::min)(distance,z);
+    if(z<=a){output=result;return true;}
+    double nearGround,farGround;
+    if(roots(s.planetRadiusMeters,nearGround,farGround)){
+        if(radius<=s.planetRadiusMeters+kGroundHitEpsilonMeters&&b<0&&nearGround<=kGroundHitEpsilonMeters){
+            result.groundClipped=true;output=result;return true;
+        }
+        if(nearGround>=a&&nearGround<z){z=nearGround;result.groundClipped=true;}
+        // A tolerated origin slightly inside solid ground, looking out.
+        if(radius<s.planetRadiusMeters&&farGround>a)a=farGround;
+    }
+    if(z>a){result.beginMeters=a;result.endMeters=z;result.participating=true;}
+    output=result;return true;
+}
+
+bool EvaluateAerialPerspectiveSegmentV1(
+    const AtmosphereSettingsV1& s,
+    const Float3& camera,
+    const Float3& viewDirection,
+    float distanceMeters,
+    const Float3& sunDirectionToLight,
+    std::uint32_t sampleCount,
+    Float3& outputTransmittance,
+    Float3& outputUnitSunInscatter) noexcept {
+    if (!Validate(s) || !Finite3(camera) ||
+        !Finite(distanceMeters) || distanceMeters<0.0f ||
+        sampleCount==0u || sampleCount>128u)
+        return false;
+    Float3 view{},sun{};
+    if (!Normalize(viewDirection,view) ||
+        !Normalize(sunDirectionToLight,sun))
+        return false;
+    const float cameraRadius=Length(camera);
+    if (!Finite(cameraRadius) ||
+        cameraRadius<s.planetRadiusMeters-kGroundHitEpsilonMeters)
+        return false;
+
+    Float3 transmittance{1.0f,1.0f,1.0f};
+    Float3 inscatter{};
+    if (distanceMeters==0.0f) {
+        outputTransmittance=transmittance;
+        outputUnitSunInscatter=inscatter;
+        return true;
+    }
+
+    double startDistance=0;
+    float marchDistance=0;
+    const bool outer=cameraRadius>=s.atmosphereRadiusMeters-kGroundHitEpsilonMeters;
+    if(outer){
+        AtmosphereRaySegmentV1 segment{};
+        if(!ClipAtmosphereRaySegmentV1(s,camera,view,distanceMeters,segment))return false;
+        if(!segment.participating){outputTransmittance=transmittance;outputUnitSunInscatter=inscatter;return true;}
+        startDistance=segment.beginMeters;
+        marchDistance=static_cast<float>(segment.endMeters-segment.beginMeters);
+    }else{
+        // Preserve the accepted interior reference quadrature.
+        AtmosphereBoundaryHit boundary{};
+        if (!DistanceToNearestAtmosphereBoundary(s,camera,view,boundary))return false;
+        marchDistance=(std::min)(distanceMeters,boundary.distanceMeters);
+    }
+    if (!Finite(marchDistance) || marchDistance<0.0f)return false;
+
+    const float cosine=(std::clamp)(Dot(view,sun),-1.0f,1.0f);
+    const float rayleighPhase=RayleighPhase(cosine);
+    const float miePhase=CornetteShanksMiePhase(s.miePhaseG,cosine);
+    const float step=marchDistance/static_cast<float>(sampleCount);
+    for (std::uint32_t i=0;i<sampleCount;++i) {
+        const float t=(static_cast<float>(i)+0.5f)*step;
+        Float3 point{};
+        if(outer){
+            for(unsigned c=0;c<3;++c)
+                point[c]=static_cast<float>(double(camera[c])+double(view[c])*(startDistance+t));
+        }else point=AddScaled(camera,view,t);
+        const float pointRadius=Length(point);
+        if (!Finite(pointRadius)) return false;
+        const float altitude=(std::max)(
+            0.0f,pointRadius-s.planetRadiusMeters);
+        Float3 rayleigh{},mie{},extinction{};
+        if (!MediumComponents(
+                s,altitude,rayleigh,mie,extinction))
+            return false;
+
+        // The same ground-occluded, spectrally attenuated Sun oracle used in
+        // H3.1/H3.5A. Sixteen Sun samples per view sample is a deliberately
+        // bounded single-scattering reference, not a full multi-order LUT.
+        Float3 solar{};
+        if (!EvaluateAtmosphereTransmittanceToSpaceV1(
+                s,point,sun,16u,solar))
+            return false;
+        for (std::size_t c=0;c<3;++c) {
+            const float source=solar[c]*(
+                rayleigh[c]*rayleighPhase+mie[c]*miePhase);
+            const float segmentT=std::exp(-extinction[c]*step);
+            if (!Finite(source) || source<0.0f ||
+                !Finite(segmentT) || segmentT<0.0f ||
+                segmentT>1.0f)
+                return false;
+            const float integrated=extinction[c]>1.0e-12f
+                ? (source/extinction[c])*(1.0f-segmentT)
+                : source*step;
+            inscatter[c]+=transmittance[c]*integrated;
+            transmittance[c]*=segmentT;
+            if (!Finite(inscatter[c]) || inscatter[c]<0.0f ||
+                !Finite(transmittance[c]) || transmittance[c]<0.0f ||
+                transmittance[c]>1.0f)
+                return false;
+        }
+    }
+    outputTransmittance=transmittance;
+    outputUnitSunInscatter=inscatter;
+    return true;
+}
+
+bool EvaluateLocalAerialPreviewV1(
+    const AtmosphereSettingsV1& settings,
+    const SunLightV1& sun,
+    float cameraAltitudeMeters,
+    LocalAerialPreviewV1& output) noexcept {
+    if (!Validate(settings) || !Validate(sun) ||
+        !Finite(cameraAltitudeMeters) ||
+        cameraAltitudeMeters<0.0f ||
+        cameraAltitudeMeters>=
+            settings.atmosphereRadiusMeters-settings.planetRadiusMeters)
+        return false;
+
+    // The local model samples horizontal medium attenuation and in-scatter
+    // over a representative 1000-m path. Curvature/altitude affect this
+    // physical reference; the prototype GPU preview applies an effective
+    // homogeneous coefficient at arbitrary (view-space) surface distances.
+    constexpr float kReferenceMeters=1000.0f;
+    const Float3 position{0.0f,
+        settings.planetRadiusMeters+cameraAltitudeMeters,0.0f};
+    const Float3 horizontalView{1.0f,0.0f,0.0f};
+    Float3 transmittance{},unitInscatter{};
+    if (!EvaluateAerialPerspectiveSegmentV1(
+            settings,position,horizontalView,kReferenceMeters,
+            sun.directional.directionToLight,32u,
+            transmittance,unitInscatter))
+        return false;
+
+    LocalAerialPreviewV1 next{};
+    float opticalDepth=0.0f;
+    for (std::size_t channel=0;channel<3;++channel) {
+        const float t=(std::clamp)(
+            transmittance[channel],1.0e-8f,1.0f);
+        opticalDepth+=-std::log(t);
+        const float alpha=1.0f-t;
+        // During night no direct Sun source is present, but a physical
+        // atmosphere still extinguishes existing surface illumination.
+        next.sourceRadiance[channel]=sun.enabled
+            ? (alpha>1.0e-8f
+                ? unitInscatter[channel]/alpha : 0.0f)*
+                sun.directional.color[channel]*
+                sun.directional.illuminanceLux
+            : 0.0f;
+        if (!Finite(next.sourceRadiance[channel]) ||
+            next.sourceRadiance[channel]<0.0f)
+            return false;
+    }
+    next.extinctionPerMeter=opticalDepth/
+        (3.0f*kReferenceMeters);
+    if (!Finite(next.extinctionPerMeter) ||
+        next.extinctionPerMeter<0.0f)
+        return false;
+    output=next;
+    return true;
+}
+
+bool ResolveAtmosphereCameraAltitudeV1(
+    const SceneAtmosphereV1& atmosphere,
+    float cameraWorldY,
+    float& outputAltitudeMeters) noexcept {
+    if (!Validate(atmosphere) || !Finite(cameraWorldY))
+        return false;
+    const auto& settings=atmosphere.settings;
+    const float requested=cameraWorldY-atmosphere.worldGroundY;
+    const float thickness=settings.atmosphereRadiusMeters-
+        settings.planetRadiusMeters;
+    if (!Finite(requested) || !Finite(thickness) || thickness<=1.0f)
+        return false;
+    // The outer boundary must stay strictly inside even after planet-radius
+    // floating-point rounding. Keep a modest one-metre safety clearance
+    // for Earth-scale settings and scale it down for tiny test planets.
+    const float radiusSafeTop=std::nextafter(
+        settings.atmosphereRadiusMeters,settings.planetRadiusMeters)-
+        settings.planetRadiusMeters;
+    const float clearance=(std::min)(1.0f,thickness*0.25f);
+    const float upper=(std::max)(0.0f,
+        (std::min)(radiusSafeTop,thickness-clearance));
+    outputAltitudeMeters=(std::clamp)(requested,0.0f,upper);
+    return true;
+}
+
+bool AttenuateSceneSunAtCameraAltitudeV1(
+    const SceneLightingV1& lighting,
+    const SceneAtmosphereV1& atmosphere,
+    float cameraAltitudeMeters,
+    SceneLightingV1& output) noexcept {
+    if (!Validate(lighting) || !Validate(atmosphere) ||
+        !Finite(cameraAltitudeMeters))
+        return false;
+    SceneLightingV1 next=lighting;
+    if (atmosphere.enabled && lighting.sun.enabled) {
+        const auto& settings=atmosphere.settings;
+        const float thickness=settings.atmosphereRadiusMeters-
+            settings.planetRadiusMeters;
+        if (cameraAltitudeMeters<0.0f || cameraAltitudeMeters>=thickness)
+            return false;
+        const Float3 origin{0.0f,
+            settings.planetRadiusMeters+cameraAltitudeMeters,0.0f};
+        Float3 sunlightTransmittance{};
+        if (!EvaluateAtmosphereTransmittanceToSpaceV1(
+                settings,origin,lighting.sun.directional.directionToLight,
+                kAtmosphereTransmittanceSamplesV1,sunlightTransmittance))
+            return false;
+        for (std::size_t channel=0;channel<3;++channel) {
+            next.sun.directional.color[channel]*=
+                sunlightTransmittance[channel];
+        }
+        if (!Validate(next)) return false;
     }
     output=next;
     return true;

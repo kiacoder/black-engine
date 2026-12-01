@@ -6,6 +6,10 @@
 #include "../engine/shaders/black_mesh_topdown_sources.h"
 
 #include "rhi_test_common.h"
+#include "black_horizon_depth_sampled_rhi_test.h"
+#include "black_horizon_weather_dual_gpu_test.h"
+#include "black_horizon_weather_per_pixel_gpu_test.h"
+#include "../engine/shaders/black_horizon_weather_per_pixel_sources.h"
 #include "black_horizon_cube_rhi_test.h"
 #include "black_horizon_atmosphere_rhi_test.h"
 #include "black_horizon_environment_material_rhi_test.h"
@@ -488,6 +492,57 @@ int main() {
         const auto sampledPipeline=device->CreatePipeline(sampledDesc);
         check(static_cast<bool>(sampledPipeline), "H0.1A descriptor-table pipeline created");
         if(sampledPipeline){
+            // H3.6B-004: capability-gated D32 GPU pixel proof.
+            if (device->SupportsSampledDepth32V1()) {
+                TextureDesc forbidden{};
+                forbidden.width=8;forbidden.height=8;
+                forbidden.format=TextureFormat::Depth32_Float;
+                forbidden.usage=static_cast<std::uint16_t>(TextureUsage::DepthStencil) |
+                                static_cast<std::uint16_t>(TextureUsage::Sampled);
+                forbidden.mipLevels=2;
+                check(!device->CreateTexture(forbidden),
+                      "H3.6B sampled D32 with mipmaps refused");
+                forbidden.mipLevels=1;
+                forbidden.usage|=static_cast<std::uint16_t>(TextureUsage::Storage);
+                check(!device->CreateTexture(forbidden),
+                      "H3.6B sampled D32 with storage usage refused");
+                std::string depthSampleReport;
+                const bool depthSampleOk=rhi_test::VerifySampledDepthGpu(
+                    *device,depth,swapChain,pipeline,sampledPipeline,
+                    vertexBuffer,indexBuffer,surfaceW,surfaceH,true,depthSampleReport);
+                std::cout<<"H3.6B sampled D32 GPU probe: "
+                         <<(depthSampleOk?"PASS":"FAIL")<<" | "
+                         <<depthSampleReport<<"\n";
+                check(depthSampleOk,"H3.6B sampled D32 pixel readback");
+            } else {
+                std::cout<<"H3.6B sampled D32: unsupported on adapter; "
+                            "GPU probe deliberately skipped\n";
+            }
+            if (device->SupportsSampledDepth32V1()) {
+                std::string weatherReport;
+                const bool weatherPass=rhi_test::VerifyWeatherDualGpuV1(
+                    *device,depth,pipeline,pipelineDesc,
+                    vertexBuffer,indexBuffer,surfaceW,surfaceH,
+                    true,
+                    black::horizon::shaders::kWeatherDualHdrDepthPixelHlsl,weatherReport);
+                std::cout<<"H3.6B-005 HDR+D32 dual GPU oracle: "
+                         <<(weatherPass?"PASS":"FAIL")<<" | "<<weatherReport<<"\n";
+                check(weatherPass,
+                      "H3.6B-005 actual HDR+D32 shader pixels match CPU weather oracle");
+            }
+            // H3.6B-006: three distinct fragment rays, sky and geometry,
+            // against independent CPU off-axis forward-Z perspective math.
+            if (device->SupportsSampledDepth32V1()) {
+                std::string pixelReport;
+                const bool pixelPass=rhi_test::VerifyWeatherPerPixelGpuV1(
+                    *device,depth,pipeline,pipelineDesc,
+                    vertexBuffer,indexBuffer,surfaceW,surfaceH,true,
+                    black::horizon::shaders::kWeatherPerPixelHlsl,pixelReport);
+                std::cout<<"H3.6B-006 per-pixel HDR fog oracle: "
+                         <<(pixelPass?"PASS":"FAIL")<<" | "<<pixelReport<<"\n";
+                check(pixelPass,
+                    "H3.6B-006 multiple real GPU pixel results match CPU perspective weather");
+            }
             bool sampledPipelineRetiredInFlight = false;
             TextureDesc sampledTextureDesc{};
             sampledTextureDesc.width=surfaceW;
@@ -559,6 +614,10 @@ int main() {
                 GraphicsResourceBindingV1 layoutBinding{};
                 layoutBinding.binding=3;
                 GraphicsResourceLayoutV1 layoutV1{1,&layoutBinding,1};
+                { GraphicsResourceBindingV1 afBinding{}; GraphicsResourceLayoutV1 afLayout{1,&afBinding,1};
+                  for(auto level:{1u,2u,4u,8u,16u}){afBinding.maxAnisotropy=level;check(ValidateGraphicsResourceLayoutV1(afLayout),"valid anisotropy level");}
+                  for(auto level:{0u,3u,17u}){afBinding.maxAnisotropy=level;check(!ValidateGraphicsResourceLayoutV1(afLayout),"invalid anisotropy level");}
+                  afBinding.maxAnisotropy=4;afBinding.kind=GraphicsResourceKindV1::SampledTextureCube;check(!ValidateGraphicsResourceLayoutV1(afLayout),"anisotropy restricted to 2D"); }
                 check(ValidateGraphicsResourceLayoutV1(layoutV1),
                       "H0.1C.2 valid versioned binding layout");
                 GraphicsResourceLayoutV1 invalidLayout=layoutV1;

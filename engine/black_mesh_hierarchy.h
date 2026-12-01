@@ -78,6 +78,25 @@ HierarchyBuildResult BuildClusterHierarchy(
     ClusterHierarchy& output,
     std::uint32_t fanout = 4);
 
+// BEP005: immutable partition provenance and incremental CPU refit.
+// Build from a validated source and its lossless Morton partition.
+// Refit takes absolute new source positions (not accumulated deltas).
+struct ClusterRefitIndexV1 {
+    std::vector<std::uint32_t> sourceVertex; // per clustered vertex
+    std::vector<std::uint32_t> sourceOffsets,sourceClusters;
+    std::vector<std::uint32_t> clusterParents,nodeParents;
+    std::uint32_t sourceVertexCount=0;
+};
+struct ClusterRefitStatsV1 {
+    std::uint32_t dirtyClusters=0,dirtyNodes=0,updatedVertices=0;
+    std::vector<std::uint32_t> clusterIds,nodeIds;
+};
+bool BuildClusterRefitIndexV1(const MeshData& source,const ClusteredMesh& leaves,
+    const ClusterHierarchy& hierarchy,ClusterRefitIndexV1& output);
+bool RefitClusterPositionsV1(const MeshData& source,const ClusterRefitIndexV1& index,
+    const std::vector<std::uint32_t>& dirtySourceVertices,ClusteredMesh& leaves,
+    ClusterHierarchy& hierarchy,ClusterRefitStatsV1& stats);
+
 const char* HierarchyBuildErrorMessage(HierarchyBuildError error) noexcept;
 
 } // namespace black::mesh

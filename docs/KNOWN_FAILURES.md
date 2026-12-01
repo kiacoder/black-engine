@@ -1,21 +1,36 @@
-# Black-Mesh — known gaps, caveats and unverified areas (2026-11-20)
+# Black Engine — known failures, caveats and unverified areas
 
-**2026-11-23 wrap-up:** use [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) for the exact pushed snapshot, including the known Windows CTest/D3D12 harness hang and split-harness final verification.
+## Current reconciliation — 2026-11-29
 
-**2026-11-22 addendum:** Current exact-state suite is **67/67 enabled tests accepted in Debug and Release** (68 registered, one deliberately disabled Vulkan iGPU test). Black-Horizon is accepted through **H3.4 / BH-040 sky-view + physical Sun background**: the classic material/raster stack and scene-owned Sun remain accepted; atmosphere now has validated Rayleigh/Mie/ozone physics, CPU transmittance, a native RGBA16F transmittance LUT, and a dependent native RGBA16F approximate multiple-scattering LUT with CPU/GPU agreement. Current gaps include Renderer/FrameGraph atmosphere integration, aerial perspective, direct-Sun atmospheric tint on scene surfaces, point/spot authoring, diffuse/specular IBL, production exposure/color management, sun/spot shadows, AO/indirect GI, OIT, broader glTF coverage and full Black-Mesh lighting/material parity. See [H3](BLACK_HORIZON_H3.md) and the [Horizon One charter](BLACK_HORIZON_V1_SCOPE_CHARTER.md); absence of failures does not mean lighting v1 is complete.
+**v0.27 open:** first moving-camera Vulkan envelope comparison failed strict HDR equality on one of six frames while LDR matched all six. Subsequent full two-API four-mode run exact. Preserve initial evidence, repeat references and retain raw failing baseline before promotion.
 
-This document lists what remains **outside** the accepted Black-Mesh 1.0 static virtual-geometry scope and the caveats that must accompany current evidence.
+Open: intermittent D3D12 teardown, strict cold Vulkan HDR PR005-T blocker, unqualified native weather speed, transparency policy, no true scene GI/reflections, incomplete native PBR streamed LOD, residual outpost shadow artifacts, stylized/sparse foliage and mountains. v0.14 fixed a controlled receiver-plane case but not all outpost artifacts. v0.23 fine ranges inflate draws; envelope timings/motion unqualified. Historical rejected sky-only prototype is not the current depth-aware renderer. [Current status](CURRENT_STATUS.md) · [Demo findings](PROJECT_HORIZON_FINDINGS.md).
 
-## Test state
+---
 
-There are no currently known failing **enabled** tests in the accepted exact state.
+## Historical material (retained; not current status)
 
-- Debug: **67/67 enabled tests accepted**.
-- Release: **67/67 enabled tests accepted**.
-- One Intel Vulkan-iGPU test remains intentionally disabled; disabled is not pass.
-- Vulkan HDR-graph and material acceptance run as separate fresh CTest processes (`renderer_hdr_scene_vulkan` and `renderer_hdr_material_vulkan`), so monolithic CTest no longer creates a second Vulkan Renderer lifetime in the same Windows process. Full monolithic CTest passes in both configurations.
+**H3.6B-007 (2026-11-24):** Opt-in opaque sky/geometry discrimination no longer relies on z=1; RGBA16F Scene HDR alpha=0 sky, alpha=1 opaque mesh, RGB-only atmosphere pipeline. D3D12/Vulkan GPU readback passed sky and synthetic opaque far-plane with identical z=1. **Limit:** blended/translucent surfaces do not yet have an explicit independent coverage policy, and material-family alpha behavior beyond opaque must be audited. Runtime performance of monolithic RHI Release tests was abnormally long (~93s Vulkan, ~97s D3D12), even though both passed. Do not treat this as proof earlier intermittent D3D12 teardown issue is permanently resolved. [Record](BLACK_HORIZON_H3_6B_SKY_COVERAGE.md).
 
-The absence of enabled-test failures does not prove correctness for every GPU, asset or driver.
+**H3.6B-006 live renderer (2026-11-23):** New opt-in HDR weather pass passes independent D3D12/Vulkan live Renderer GPU tests with actual swapchain readback, moving camera, resize and Scene-weather edits. **But** the separate pre-existing/earlier monolithic D3D12 RHI test intermittently terminates with access violation during process teardown even after correct GPU assertions. That underlying RHI cleanup bug is still open; new live renderer test success does not close it. New fog has only homogeneous extinction, provisional depth=1 sky heuristic, and no production visual quality acceptance. [Live renderer record](BLACK_HORIZON_H3_6B_LIVE_RENDERER.md).
+
+**H3.6B-006 fresh evidence (2026-11-23):** New per-pixel HDR+D32 native GPU oracle matches the CPU reference for six samples on the RTX 4060 (both APIs). Vulkan full Release RHI passes; D3D12 **fails after outputting passing GPU assertions** due to intermittent Windows access violation during teardown, and a direct exe also exited with `-1073741819` (`0xC0000005`). A prior H3.6B-005 CTest run passed, so treat this as nondeterministic unresolved reliability. Need D3D12 lifetime debugging, not another silent retry; do not claim all native regressions passed. [Details](BLACK_HORIZON_H3_6B_PER_PIXEL_GPU.md).
+
+**Reconciled 2026-11-23 for the live uncommitted worktree.** Prior H3.4 67/67 counts describe the [last committed checkpoint](REPOSITORY_CHECKPOINT_2026-11-23.md), not the latest registry. [CURRENT_STATUS](CURRENT_STATUS.md) is the current implementation/QA authority.
+
+## Top unresolved problems
+
+1. **Intel D3D12 RHI teardown:** isolated test reported successful GPU assertions and frames, but process terminated with Windows access violation on first attempt; immediate rerun passed. This remains a live, **intermittent** teardown issue. Do NOT report clean 80/80 on first attempt.
+2. **Black-Horizon weather visuals rejected:** H3.6A.1 clouds look like flat cut-out/patchy forms and background fog is an approximation; current result is not visually approved. No actual scene-wide HDR depth fog, accurate cloud self-shadowing, world-space weather, or physically calibrated sky/environment lighting. [H3.6 evidence](BLACK_HORIZON_H3_6_WEATHER.md).
+3. **Modular weather not yet implemented:** approved [ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) calls for interchangeable fog optical models, cloud density/lighting providers and layered HDR Scene composition. These are research/design goals, **not existing runtime modules**.
+4. **User-rejected terrain workaround remains removed**, and must not return to conceal the black lower-hemisphere issue.
+5. **Black-Lab is bounded:** 22 real first-slice probes, not comprehensive GPU race/device-loss injection, pixel ancestry or full HDR/depth/normal/object-ID exports.
+6. **Real performance not established at 3200×1859:** on-demand/idle frame labels are not a sustainable throughput benchmark. A six-step cloud shader does not alone prove a GPU FPS improvement.
+7. **NVIDIA D3D12 HZB compatibility reserve** remains needed on some driver-sensitive paths; no hidden per-frame readback (details below).
+
+## Most recent test result — QUALIFIED
+
+The live worktree registers **81 CTests: 80 enabled, one deliberately disabled Vulkan-iGPU**. Release full-tree build passed; 78/78 enabled non-wrapper tests passed; separate NVIDIA D3D12 passed; Intel D3D12 failed at teardown first attempt and passed on retry. Most recent Debug five focused H3.5/H3.6/atmosphere tests passed; **no full Debug rerun claim**. See [CURRENT_STATUS](CURRENT_STATUS.md).
 
 ## D3D12 HZB compatibility path
 
@@ -102,3 +117,43 @@ A comparison requires equivalent imported assets, camera paths, output resolutio
 ## Publishing state
 
 The repository remains a private development worktree. Completion of the Black-Mesh 1.0 engineering milestone is not authorization to publish, change repository visibility, commit, push or enable Pages.
+
+## 2026-11-23 — Black-Lab cross-backend capture orientation discrepancy (resolved; historical evidence retained)
+
+The new real D3D12/Vulkan Black-Horizon showcase captures differ by a vertical flip. Baseline unaligned mean absolute RGB channel error is 30.041125 with ~41.43% pixels different (624x441). Vertically reversing the Vulkan image reduces mean absolute error to roughly 0.000001, i.e. almost exactly the same rendered pixels. Reproduction: python tools/black_lab.py suite --modules twin --backend d3d12. Raw comparison intentionally FAILS; diagnostic images are written to build/black_lab_runs/<run>/twin. Investigate whether this is actual Vulkan presentation orientation or an RHI swapchain-readback convention mismatch before attempting renderer fixes. Do not mark the test green simply by suppressing this signal.
+
+**Resolution (2026-11-23):** Fixed, not suppressed. The high-level Renderer now flips *scene camera clip-space Y* for Vulkan's deliberately positive-height viewport while retaining the raw RHI readback/viewport contract and fullscreen LUT passes. Scene material pipeline front-face is corrected for Vulkan + reflected transforms; all four prebuilt no-cull double-sided material families also get the matching front-face convention, restoring shader `gl_FrontFacing` normal flipping. After the fix, the D3D12/Vulkan Black-Horizon showcase is **byte-identical at 624x441** (mean RGB error 0; no image normalization). New `black_lab_cross_api_visual` CTest fails if raw captured images differ. `renderer_hdr_material_vulkan` initially exposed a double-sided regression during this fix; it was corrected and the Release targeted 17/17 CTest suite passed. The section above is retained as historical bug evidence; this issue is **resolved**.
+
+## Resolved 2026-11-23 — fly-camera below atmosphere planet ground
+
+Free-flight into lower portions of the five-sphere showcase triggered `Black-Horizon atmosphere camera altitude must be inside the atmosphere` because the scene's atmospheric world ground was y=0 while sphere geometry extends beneath it. Fixed in Renderer by clamping atmosphere-only sampling altitude while preserving actual camera transforms. Added CPU and cross-API five-frame GPU regression CTest `renderer_horizon_camera_boundary_flight`, including returning to original view. The historical dialog is not a valid camera restriction; a free-flight camera may move into mesh geometry. **Known boundary:** below-ground atmosphere uses a sea-level approximation until true below-ground/interior environment lighting exists. See `BLACK_HORIZON_H3_5.md`.
+
+## Intermittent Intel D3D12 shutdown access violation (2026-11-23)
+
+On the H3.6A.1 Release all-tests checkpoint, the isolated
+`rhi_d3d12_igpu` CTest printed its complete successful GPU pixel/HDR/texture
+aliasing/timestamp assertions and all 30 frames, but the child process
+returned **Windows access violation** during shutdown. The existing
+`tests/run_d3d12_ctest.cmake` wrapper surfaced the exception correctly and
+the test failed. An immediate isolated rerun succeeded (14.09s); NVIDIA
+`rhi_d3d12` passed (14.12s), and all 78 other enabled tests in the main
+batch passed. This is an **intermittent RHI teardown/driver process-lifetime
+issue, not a fixed or intentionally skipped test**. Preserve the failure in
+QA history; do not alter the wrapper to swallow access violations. A future
+dedicated fault-hunter milestone should collect minidumps/driver versions,
+isolate device/resource destructor order, and repeat teardown under GPU
+validation before claiming a fix.
+
+**H3.6B-005 new observation (2026-11-23):** The NVIDIA RTX 4060 native D3D12 RHI test with new dual HDR+D32 weather probe passed all shader/pixel assertions but the CTest isolation wrapper reported an access-violation **twice at teardown**. The same test returned 0 in direct native process execution and passed later CTest reruns with the new probe enabled. Temporarily disabling only the new probe also passed, but the diagnostic opt-out was removed from source. This is **intermittent and unresolved**, and the mere presence of correct GPU pixels must not be reported as a clean run when process shutdown fails. Vulkan full Release RHI test passed.
+
+**H3.6B-008 observation:** Initial native D3D12/Vulkan monolithic tests both failed in expanded height-fog fixture due to non-mapped HostVisible uniform update. Corrected fixture with persistentMap=true; the actual live renderer already used mapped fence-protected ring and passed both APIs. D3D12 also repeated intermittent teardown access violation. Do not interpret a fixture failure as a live fog shader math failure; do not claim full native green without retest.
+
+**H3.6B-008 final native QA (2026-11-24):** After correcting the test-only UBO allocation to persistentMap=true, rebuilt both native RHI Release targets. Combined CTest D3D12 + Vulkan **2/2 PASS** (89.41s / 87.60s; total 177.08s). Both logs contain passing 21-sample HDR CPU oracle (7 cases x 3 pixels, RGB checked). Different fixture centroid Y across backends yields different height-dependent values; do not claim those isolated values are identical across APIs. The separate live-renderer 9-pixel tests do produce identical RGB. Shader sync + live 3/3 PASS; main Release target PASS; git diff --check exit 0. Initial UBO fixture failures resolved on retest; intermittent D3D12 teardown issue remains open. Full registry and Debug not rerun, no full interactive visual signoff.
+
+**H3.6B-010:** Initial volume tests exposed hardcoded 256-byte graphics uniform descriptor ranges and HLSL eager evaluation of mutating clipping functions. Fixed both, final focused 10/10 PASS, no weakened oracle. Earlier D3D12 teardown instability still open. Static fog bounds/shared light source only, no translucent coverage/visual signoff.
+
+**Visual quality pass 001 (2026-11-24, user screenshot feedback):** Corrected missing Lambertian planet-boundary solar reflection in both sky-view shaders and CPU full/LUT references; zero-length downward rays now retain physical ground reflection. New sky-view shader regeneration/check script, Vulkan SPIR-V synchronized. CPU daylight/night/absorbing albedo tests and actual lower-corner GPU checks added. Main Release executable rebuilt, focused 11/11 PASS, git diff --check exit 0. Actual prior/new D3D12 gallery RGB (0,0,0)->(39,36,30), identical Vulkan after; whole-frame cross-API max channel difference 1. Before/after comparison `build/Testing/HorizonBefore/horizon_comparison.png` inspected; dark uniform lower surface remains, no terrain workaround. Cloud density/lighting unchanged; visual signoff not granted. Next prioritize coherent multiscale cloud noise/erosion and lighting quality, actual captures and user feedback before further breadth. Joint fog/cloud H3.6B-015 pending. [Record](BLACK_HORIZON_VISUAL_QUALITY_001.md). No commit/push/reset/clean.
+
+**Visual quality pass 002 (2026-11-24, user requested Epic's approach):** Epic official Sky Atmosphere FAQ confirms Exponential Height Fog as lower-hemisphere filler. Original opt-in sky-lit exponential height fog using cached representative horizon radiance from Black-Horizon CPU atmosphere, and first depth-ordered joint one-unbounded-fog/one-cloud view integration, preserving other paths. `run-black-horizon-sky-fog.cmd` adds .012/m fog, .10/m falloff, 4000m range to animated cloud profile. Main Release rebuilt; new two native tests + shader sync 3/3 PASS, independent CPU quadrature, actual showcase comparison `build/Testing/SkyFogCaptures/sky_fog_comparison.png` inspected: lower pixel (100,92,80)->(164,176,183), dark horizon visibly blends into sky. Both showcase cross-API max channel difference 1; fogless controlled fixtures max 22, precision investigation open. 102 tests registered, diff check exit 0; no full sweep/visual acceptance. Cloud detail unchanged; next coherent noise/erosion and lighting improvement. See [record](BLACK_HORIZON_VISUAL_QUALITY_002.md). No commit/push/reset/clean.
+
+**Visual quality pass 003 (2026-11-24):** New opt-in cloud.density.gradient v1 with two-scale 3D gradient noise, core density remap and erosion, matching view/solar GPU and CPU density. New `run-black-horizon-detailed-cloud.cmd` preserves sky-lit height fog and animated clouds. Main Release rebuilt, shader sync PASS. Initial D3D12 timeout 180s resolved in retest by replacing forced lattice unroll with compact 8-corner loop (8.84s PASS), Vulkan detailed test PASS. Final regressions 9/9 PASS, 13 distinct focused tests ultimately passed across batches, registry 106 not fully run. Actual comparisons `build/Testing/DetailedCloudCaptures/density_comparison.png`, `build/Testing/DetailedSkyCaptures/cloud_detail_comparison.png`, inspected: denser silhouette but still gray/smooth; no visual signoff. Combined showcase changed 11141 pixels >3 channel levels, D3D12/Vulkan max diff 1. No Worley or lighting/multiple scattering change yet. Next stronger cellular morphology, illumination and GPU timing budget. Git diff check exit 0. [Record](BLACK_HORIZON_VISUAL_QUALITY_003.md). No commit/push/reset/clean.

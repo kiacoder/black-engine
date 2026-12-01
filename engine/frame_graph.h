@@ -9,6 +9,7 @@
 namespace black::rhi { class IDevice; }
 
 #include <cstdint>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -67,9 +68,18 @@ struct FrameGraphResourcePlan {
     bool imported = false;
 };
 
+struct FrameGraphDependency { FrameGraphPass producer{},consumer{}; };
+struct FrameGraphBarrierSpan { std::size_t offset=0,count=0; };
+struct FrameGraphPassTimingV1 {
+    FrameGraphPass pass{};
+    rhi::GpuTimestampScope scope=rhi::GpuTimestampScope::Count;
+    std::uint64_t cpuNanoseconds=0;
+};
 struct CompiledFrameGraph {
     std::vector<FrameGraphPass> executionOrder;
     std::vector<FrameGraphBarrier> barriers;
+    std::vector<FrameGraphDependency> dependencies;
+    std::vector<FrameGraphBarrierSpan> barrierSpans; // indexed by pass handle
     std::vector<FrameGraphResourcePlan> resources;
     std::uint32_t transientAllocationCount = 0;
 };
@@ -90,6 +100,9 @@ public:
     FrameGraphExecution(rhi::IDevice& device, rhi::CommandListHandle command,
                         const CompiledFrameGraph& graph,
                         std::vector<rhi::TextureHandle> resources);
+    // Configure before execution; each GPU scope may appear once per list.
+    bool EnablePassTiming(FrameGraphPass pass,rhi::GpuTimestampScope scope,bool gpu);
+    const std::vector<FrameGraphPassTimingV1>& Timings() const noexcept {return timings_;}
     bool BeginPass(FrameGraphPass pass, std::string& error);
     bool EndPass(FrameGraphPass pass, std::string& error);
     bool Complete(std::string& error) const;
@@ -101,6 +114,10 @@ private:
     std::vector<rhi::TextureHandle> resources_;
     std::size_t nextPass_ = 0;
     FrameGraphPass activePass_{};
+    std::vector<FrameGraphPassTimingV1> timings_;
+    std::vector<bool> timingGpu_;
+    std::chrono::steady_clock::time_point timingStart_{};
+    std::size_t activeTiming_=SIZE_MAX;
 };
 
 class FrameGraph {
@@ -109,6 +126,8 @@ public:
     FrameGraphPass AddPass(std::string name, std::vector<FrameGraphUse> uses,
                            std::vector<FrameGraphPass> dependsOn = {});
     bool Compile(CompiledFrameGraph& out, std::string& error) const;
+    bool SameSchedule(const FrameGraph& other) const noexcept;
+    void DropDebugNames() noexcept {for(auto& r:resources_)r.desc.texture.debugName=nullptr;}
     void Clear() noexcept;
     std::size_t ResourceCount() const noexcept { return resources_.size(); }
     std::size_t PassCount() const noexcept { return passes_.size(); }
@@ -122,6 +141,23 @@ private:
     };
     std::vector<ResourceRecord> resources_;
     std::vector<PassRecord> passes_;
+};
+
+// BEP-002: CPU-only bounded schedule cache. No GPU handles.
+// Returned pointer remains valid until next Resolve or Clear.
+struct FrameGraphCacheStatsV1 {
+    std::uint64_t hits=0,misses=0,compiles=0,evictions=0;
+};
+class FrameGraphCacheV1 {
+public:
+    bool Resolve(const FrameGraph& graph,const CompiledFrameGraph*& plan,std::string& error);
+    void Clear() noexcept;
+    const FrameGraphCacheStatsV1& Stats() const noexcept {return stats_;}
+private:
+    struct Entry {FrameGraph graph;CompiledFrameGraph plan;};
+    std::vector<Entry> entries_;
+    std::size_t next_=0;
+    FrameGraphCacheStatsV1 stats_{};
 };
 
 } // namespace black

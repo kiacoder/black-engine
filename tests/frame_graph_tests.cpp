@@ -1,6 +1,7 @@
 #include "frame_graph.h"
 
 #include <algorithm>
+#include <chrono>
 
 #include <cstdlib>
 #include <iostream>
@@ -199,6 +200,55 @@ int main() {
     check(!invalidImport.CreateResource("invalid-state", missingInitial),
           "imported resource with an invalid initial state is rejected");
 
+    // BEP002: exact topology equality and bounded cache lifecycle.
+    using namespace black;
+    FrameGraphCacheV1 cache;
+    auto fixture=[](unsigned w,bool imported,bool alternate){
+        FrameGraph g;
+        auto d=Texture(imported,!imported);d.texture.width=w;
+        if(imported&&alternate)d.initialUsage=FrameGraphUsage::ColorAttachmentWrite;
+        const auto a=g.CreateResource("a",d);
+        if(!imported)g.AddPass("write",{{a,FrameGraphUsage::ColorAttachmentWrite}});
+        g.AddPass("read",{{a,FrameGraphUsage::ShaderRead}});
+        return g;
+    };
+    const CompiledFrameGraph* cached=nullptr;
+    auto g=fixture(1280,false,false);
+    check(cache.Resolve(g,cached,error)&&cached&&cache.Stats().compiles==1,"BEP002 first compile");
+    const auto* first=cached;
+    check(cache.Resolve(fixture(1280,false,false),cached,error)&&cached==first&&cache.Stats().hits==1,
+        "BEP002 identical graph reuses immutable plan");
+    check(cache.Resolve(fixture(1920,false,false),cached,error)&&cache.Stats().compiles==2,"BEP002 resize misses");
+    check(cache.Resolve(fixture(1280,true,false),cached,error)&&cached->barriers.empty(),"BEP002 imported state");
+    check(cache.Resolve(fixture(1280,true,true),cached,error)&&cached->barriers.size()==1,"BEP002 changed state misses");
+    check(!cache.Resolve(invalidRead,cached,error)&&!cached,"BEP002 invalid graph rejected");
+    check(cache.Resolve(fixture(1280,false,false),cached,error)&&cache.Stats().hits==2,"BEP002 failed compile preserves cache");
+    check(cache.Resolve(fixture(2560,false,false),cached,error)&&cache.Stats().evictions==1,"BEP002 bounded eviction");
+    cache.Clear();check(cache.Stats().hits==0&&cache.Stats().compiles==0,"BEP002 clear");
+
+    FrameGraph bench;
+    for(int i=0;i<8;++i){
+        const auto r=bench.CreateResource("r"+std::to_string(i),Texture());
+        const auto p=bench.AddPass("w"+std::to_string(i),{{r,FrameGraphUsage::ColorAttachmentWrite}});
+        bench.AddPass("r"+std::to_string(i),{{r,FrameGraphUsage::ShaderRead}},{p});
+    }
+    constexpr int repetitions=20000;
+    std::uint64_t checksum=0;
+    auto start=std::chrono::steady_clock::now();
+    for(int i=0;i<repetitions;++i){
+        if(!bench.Compile(compiled,error)){check(false,"BEP002 compile benchmark");break;}
+        checksum+=compiled.barriers.size();
+    }
+    const double compileMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    start=std::chrono::steady_clock::now();
+    for(int i=0;i<repetitions;++i){
+        if(!cache.Resolve(bench,cached,error)||!cached){check(false,"BEP002 cache benchmark");break;}
+        checksum+=cached->barriers.size();
+    }
+    const double cacheMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    check(cache.Stats().compiles==1&&cache.Stats().hits==repetitions-1&&checksum>0,"BEP002 benchmark accounting");
+    std::cout<<"BEP002 iterations="<<repetitions<<" compile_ms="<<compileMs
+        <<" cached_ms="<<cacheMs<<" checksum="<<checksum<<"\n";
     std::cout << (failures ? "FrameGraph tests FAILED\n" : "FrameGraph tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

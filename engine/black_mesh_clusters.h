@@ -14,6 +14,7 @@ struct ClusterBuildOptions {
     // up to 65,535 unique vertices, though this builder emits at most 3*T.
     std::uint32_t maxTrianglesPerCluster = 64;
     bool spatialSort = true;
+    bool fastMortonBuilder = false; // BEP004 exact stable order and bounded remap
 };
 
 struct ClusterBounds {

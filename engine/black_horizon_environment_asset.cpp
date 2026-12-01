@@ -184,4 +184,64 @@ bool PrepareHdrCubeFromEquirectangular(
     return true;
 }
 
+bool PrepareAtmosphereReflectionCubeV1(const AtmosphereSettingsV1& settings,
+    const SunLightV1& sun,float altitude,PreparedHdrCube& out,std::string& error,bool cachedLut){
+    error.clear();
+    std::array<Float3,6> diffuse{};
+    if(!EvaluateAtmosphereDiffuseCubeV1(settings,sun,altitude,diffuse,cachedLut)){
+        error="Invalid atmosphere reflection inputs";return false;
+    }
+    constexpr unsigned samples=192;
+    std::array<Float3,samples> directions{},radiances{};
+    if(sun.enabled&&sun.directional.illuminanceLux>0){
+        const Float3 position{0,settings.planetRadiusMeters+altitude,0};
+        for(unsigned i=0;i<samples;++i){
+            const double y=1-2*(i+.5)/samples,phi=2*kPi*std::fmod(i*.6180339887498948482,1.);
+            const double ring=std::sqrt(1-y*y);
+            auto& d=directions[i];d={float(ring*std::cos(phi)),float(y),float(ring*std::sin(phi))};
+        }
+        if(cachedLut&&!EvaluateAtmosphereSkyBatchLutV1(settings,position,sun.directional.directionToLight,directions,radiances)){
+            error="Cached sky batch failed";return false;
+        }
+        for(unsigned i=0;i<samples;++i){
+            auto& rad=radiances[i];const auto& d=directions[i];
+            if(!cachedLut&&!EvaluateAtmosphereSkyRadianceV1(settings,position,d,sun.directional.directionToLight,8,rad)){
+                error="Atmosphere reflection sample failed";return false;
+            }
+            for(unsigned k=0;k<3;++k){
+                rad[k]*=sun.directional.illuminanceLux*sun.directional.color[k];
+                if(!std::isfinite(rad[k])||rad[k]<0||rad[k]>65504){error="Reflection radiance exceeds HDR range";return false;}
+            }
+        }
+    }
+    PreparedHdrCube next;next.faceSize=16;next.mipLevels=5;
+    constexpr double powers[4]={64.,16.,4.,1.};
+    std::uint64_t cursor=0;
+    for(unsigned face=0;face<6;++face)for(unsigned mip=0;mip<5;++mip){
+        const unsigned size=16u>>mip;
+        cursor=(cursor+511u)&~std::uint64_t(511u);
+        next.slices.push_back({face,mip,size,size,256,cursor});cursor+=size*256u;
+    }
+    next.bytes.resize(std::size_t(cursor),0);
+    for(const auto& slice:next.slices)for(unsigned y=0;y<slice.height;++y)for(unsigned x=0;x<slice.width;++x){
+        Float3 rgb{};
+        if(slice.mip==4)rgb=diffuse[slice.face];
+        else if(sun.enabled&&sun.directional.illuminanceLux>0){
+            const auto dir=CubeDirection(slice.face,2*(x+.5)/slice.width-1,2*(y+.5)/slice.height-1);
+            double total=0;std::array<double,3> accum{};
+            for(unsigned i=0;i<samples;++i){
+                const auto& d=directions[i];
+                const double cosine=(std::max)(0.,dir[0]*d[0]+dir[1]*d[1]+dir[2]*d[2]);
+                const double weight=std::pow(cosine,powers[slice.mip]);
+                total+=weight;for(unsigned k=0;k<3;++k)accum[k]+=weight*radiances[i][k];
+            }
+            if(!(total>0)){error="Empty reflection lobe";return false;}
+            for(unsigned k=0;k<3;++k)rgb[k]=float(accum[k]/total);
+        }
+        const std::uint16_t half[4]={PositiveFloatToHalf(rgb[0]),PositiveFloatToHalf(rgb[1]),PositiveFloatToHalf(rgb[2]),0x3c00};
+        std::memcpy(next.bytes.data()+slice.bufferOffset+y*slice.rowPitchBytes+x*8,half,sizeof(half));
+    }
+    out=std::move(next);return true;
+}
+
 } // namespace black::horizon

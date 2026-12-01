@@ -1,0 +1,22 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Input {uint data[];};
+layout(std430,set=0,binding=1) readonly buffer Config {uint cfg[];};
+layout(std430,set=0,binding=2) writeonly buffer Result {uint result[];};
+shared uint invalid[64];
+
+void scan(uint lane){
+    uint errors=0u;
+    for(uint i=lane;i<cfg[1];i+=64u){
+        uint v=data[cfg[0]+i*cfg[2]];
+        if(cfg[3]==0u?v!=0u:(v!=0u&&(v<257u||v>264u)))++errors;
+    }
+    invalid[lane]=errors;
+    barrier();
+    for(uint stride=32u;stride>0u;stride>>=1u){
+        if(lane<stride)invalid[lane]+=invalid[lane+stride];
+        barrier();
+    }
+    if(lane==0u)result[0]=invalid[0];
+}
+void main(){scan(gl_LocalInvocationID.x);}

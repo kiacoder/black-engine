@@ -202,6 +202,7 @@ enum class TextureFormat : std::uint8_t {
     // H1.0B.2: hardware sRGB decode for sampled base-color textures.
     // Appended to preserve earlier enum values.
     RGBA8_SRGB,
+    RGBA32_Float, // native committed sampled render target, no placed/copy support
     // Formats are enumerated per need; a backend must validate every format
     // it is asked to create and report unsupported ones as errors.
 };
@@ -229,12 +230,29 @@ enum class GpuTimestampScope : std::uint8_t {
     Frame = 0,
     Compute = 1,
     IndirectDraw = 2,
-    Count = 3,
+    Weather = 3,
+    SunShadow = 4, // caster raster/clear/transitions, excludes receiver sampling
+    PointShadow = 5, // local caster raster/clear/transitions, excludes receiver sampling
+    GlobalIllumination = 6, // live GI record, including visibility, validation and publication
+    SceneRaster = 7, TemporalResolve = 8, Composite = 9,
+    AtmosphereTransmittance = 10, AtmosphereMultiple = 11, AtmosphereSky = 12,
+    PlanetaryTransport = 13, AerialCache = 14, GeometryBuffer = 15, Readback = 16,
+    Count = 17,
 };
 
 constexpr std::uint32_t kGpuTimestampScopeCount =
     static_cast<std::uint32_t>(GpuTimestampScope::Count);
 
+// BEP-00 device-lifetime CPU creation timings, not GPU execution.
+struct MaterialSnapshotStatsV1 {
+    std::uint64_t requests=0,builds=0,hits=0,descriptorsWritten=0;
+};
+struct ShaderStartupStatsV1 {
+    std::uint64_t offlineShaderHits=0,onlineCompileCalls=0,offlineVerified=0;
+    std::uint64_t offlineLookupNs=0,onlineCompileNs=0;
+    std::uint64_t graphicsLibraryHits=0,graphicsPsoCreates=0,computePsoCreates=0;
+    std::uint64_t graphicsLibraryLookupNs=0,graphicsPsoCreateNs=0,computePsoCreateNs=0;
+};
 struct GpuTimestampResult {
     std::uint64_t submissionSerial = 0;
     std::uint64_t durationNanoseconds = 0;
@@ -320,6 +338,7 @@ struct ComputePipelineDesc {
 enum class BufferState : std::uint8_t {
     Undefined, VertexRead, IndexRead, UniformRead, StorageRead, StorageWrite,
     StorageReadWrite, IndirectArgument, CopySource, CopyDestination, HostRead,
+    FragmentStorageRead,
 };
 
 // Binary-compatible with D3D12_DRAW_INDEXED_ARGUMENTS and
@@ -374,6 +393,8 @@ struct GraphicsResourceBindingV1 {
     GraphicsResourceStageV1 stage = GraphicsResourceStageV1::Fragment;
     GraphicsTextureAddressV1 addressU = GraphicsTextureAddressV1::Clamp;
     GraphicsTextureAddressV1 addressV = GraphicsTextureAddressV1::Clamp;
+    // Explicit sampled-2D anisotropy; 1 preserves linear filtering.
+    std::uint32_t maxAnisotropy = 1;
 };
 struct GraphicsResourceLayoutV1 {
     std::uint32_t version = 1;
@@ -399,6 +420,8 @@ inline constexpr bool ValidateGraphicsResourceLayoutV1(
         if (b.kind != GraphicsResourceKindV1::SampledTexture2D &&
             (b.addressU != GraphicsTextureAddressV1::Clamp ||
              b.addressV != GraphicsTextureAddressV1::Clamp)) return false;
+        if (b.maxAnisotropy!=1 && b.maxAnisotropy!=2 && b.maxAnisotropy!=4 && b.maxAnisotropy!=8 && b.maxAnisotropy!=16) return false;
+        if (b.maxAnisotropy!=1 && b.kind!=GraphicsResourceKindV1::SampledTexture2D) return false;
         switch (b.kind) {
         case GraphicsResourceKindV1::SampledTexture2D:
         case GraphicsResourceKindV1::SampledTextureCube:
@@ -444,6 +467,67 @@ inline constexpr bool IsGraphicsTextureUniformLayoutV1(
     return textures==1u && uniforms==1u;
 }
 
+// Scene geometry material: exact texture3/4, uniform5, optional normal6.
+inline constexpr bool IsGraphicsSceneGeometryMaterialLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||(l.bindingCount!=3&&l.bindingCount!=4))return false;
+    unsigned mask=0;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding<3||b.binding>6||b.stage!=GraphicsResourceStageV1::Fragment||
+            b.kind!=(b.binding==5?GraphicsResourceKindV1::UniformBuffer:GraphicsResourceKindV1::SampledTexture2D))return false;
+        mask|=1u<<b.binding;
+    }
+    return mask==(l.bindingCount==3?56u:120u);
+}
+// PBR prototype: the existing material or resolve ABI plus camera/light UBO7.
+inline constexpr bool IsGraphicsScenePbrLayoutV1(const GraphicsResourceLayoutV1& l,bool resolve) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount<4||l.bindingCount>5)return false;
+    GraphicsResourceBindingV1 base[4]{};unsigned n=0;bool camera=false;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==7){
+            if(b.kind!=GraphicsResourceKindV1::UniformBuffer||b.stage!=GraphicsResourceStageV1::Fragment)return false;
+            camera=true;
+        }else{if(n==4)return false;base[n++]=b;}
+    }
+    if(!camera)return false;
+    if(!resolve)return IsGraphicsSceneGeometryMaterialLayoutV1({1,base,n});
+    if(n!=3)return false;
+    unsigned mask=0;for(unsigned i=0;i<n;++i){
+        const auto& b=base[i];
+        if(b.binding>=3||b.kind!=GraphicsResourceKindV1::SampledTexture2D||b.stage!=GraphicsResourceStageV1::Fragment||
+            b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp||b.maxAnisotropy!=1)return false;
+        mask|=1u<<b.binding;
+    }
+    return mask==7u;
+}
+// Geometry resolve V1: ordered albedo, normal/roughness, and D32 depth.
+inline constexpr bool IsGraphicsGeometryResolveLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=3)return false;
+    unsigned mask=0;
+    for(unsigned i=0;i<3;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding>=3||b.stage!=GraphicsResourceStageV1::Fragment||
+            b.kind!=GraphicsResourceKindV1::SampledTexture2D||
+            b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp||b.maxAnisotropy!=1)return false;
+        mask|=1u<<b.binding;
+    }
+    return mask==7u;
+}
+// Temporal reconstruction: four sampled images plus a fragment camera UBO.
+inline constexpr bool IsGraphicsTemporalResolveLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount!=5)return false;
+    unsigned mask=0;
+    for(unsigned i=0;i<5;++i){
+        const auto& b=layout.bindings[i];
+        if(b.binding>4||b.stage!=GraphicsResourceStageV1::Fragment||
+            b.kind!=(b.binding==4?GraphicsResourceKindV1::UniformBuffer:GraphicsResourceKindV1::SampledTexture2D)||
+            b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp||b.maxAnisotropy!=1)return false;
+        mask|=1u<<b.binding;
+    }
+    return mask==31u;
+}
+
 // H3.4 / BH-040 sky-view LUT: exact bounded atmosphere dependency graph.
 // b9 = Scene Sun, b10 = atmosphere/view, t11 = transmittance,
 // t12 = multiple-scattering. No other resource family is accepted.
@@ -472,6 +556,53 @@ inline constexpr bool IsGraphicsAtmosphereSkyViewLayoutV1(
 // H3.4B real atmosphere background: Scene Sun + atmosphere/view plus the
 // transmittance and sky-view LUTs. The sky LUT remains unit-Sun transfer;
 // this composite applies authored color/lux and the physical disk.
+// PR-ATM-02: finite scene-depth atmosphere transport. Explicit seven
+// fragment bindings; no arbitrary-layout admission.
+inline constexpr bool IsGraphicsAtmosphereAerialLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount!=7)return false;
+    unsigned mask=0;
+    for(unsigned i=0;i<7;++i){
+        const auto& b=layout.bindings[i];
+        if(b.stage!=GraphicsResourceStageV1::Fragment)return false;
+        if(b.kind==GraphicsResourceKindV1::UniformBuffer&&(b.binding==5||b.binding==9||b.binding==10))
+            mask|=1u<<b.binding;
+        else if(b.kind==GraphicsResourceKindV1::SampledTexture2D&&(b.binding==3||b.binding==7||b.binding==11||b.binding==12))
+            mask|=1u<<b.binding;
+        else return false;
+    }
+    return mask==((1u<<3)|(1u<<5)|(1u<<7)|(1u<<9)|(1u<<10)|(1u<<11)|(1u<<12));
+}
+inline constexpr bool IsGraphicsAtmosphereAerialCachedLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount!=8)return false;
+    GraphicsResourceBindingV1 base[7]{};unsigned n=0;bool cache=false;
+    for(unsigned i=0;i<8;++i){
+        const auto& b=layout.bindings[i];
+        if(b.binding==8&&b.kind==GraphicsResourceKindV1::SampledTexture2D&&b.stage==GraphicsResourceStageV1::Fragment)cache=true;
+        else {if(n>=7)return false;base[n++]=b;}
+    }
+    return cache&&n==7&&IsGraphicsAtmosphereAerialLayoutV1({1,base,n});
+}
+inline constexpr bool IsGraphicsAtmosphereAerialSolarLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount!=9)return false;
+    GraphicsResourceBindingV1 base[7]{};unsigned n=0,mask=0;
+    for(unsigned i=0;i<9;++i){
+        const auto& b=layout.bindings[i];
+        if((b.binding==14||b.binding==15)&&b.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer&&b.stage==GraphicsResourceStageV1::Fragment)
+            mask|=1u<<b.binding;
+        else {if(n>=7)return false;base[n++]=b;}
+    }
+    return mask==((1u<<14)|(1u<<15))&&n==7&&IsGraphicsAtmosphereAerialLayoutV1({1,base,n});
+}
+inline constexpr bool IsGraphicsAtmosphereAerialSolarGradientLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount!=10)return false;
+    GraphicsResourceBindingV1 base[9]{};unsigned n=0;bool atlas=false;
+    for(unsigned i=0;i<10;++i){
+        const auto& b=layout.bindings[i];
+        if(b.binding==8&&b.kind==GraphicsResourceKindV1::SampledTexture2D&&b.stage==GraphicsResourceStageV1::Fragment)atlas=true;
+        else {if(n>=9)return false;base[n++]=b;}
+    }
+    return atlas&&n==9&&IsGraphicsAtmosphereAerialSolarLayoutV1({1,base,n});
+}
 inline constexpr bool IsGraphicsAtmosphereBackgroundLayoutV1(
     const GraphicsResourceLayoutV1& layout) noexcept {
     if (!ValidateGraphicsResourceLayoutV1(layout) ||
@@ -514,6 +645,23 @@ inline constexpr bool IsGraphicsTextureLightLayoutV1(
     return images == 2 && uniforms == 1;
 }
 
+// VQ007: exact weather layout: HDR t3, UBO b5, depth t7, density atlas t8.
+inline constexpr bool IsGraphicsWeatherCacheLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount!=4)return false;
+    unsigned mask=0;
+    for(unsigned i=0;i<4;++i){
+        const auto& b=layout.bindings[i];
+        if(b.stage!=GraphicsResourceStageV1::Fragment)return false;
+        if(b.binding==5&&b.kind==GraphicsResourceKindV1::UniformBuffer)mask|=1;
+        else if(b.kind==GraphicsResourceKindV1::SampledTexture2D){
+            if(b.binding==3)mask|=2;
+            else if(b.binding==7)mask|=4;
+            else if(b.binding==8)mask|=8;
+            else return false;
+        }else return false;
+    }
+    return mask==15;
+}
 // H0.2C.3B.2: an explicitly bounded environment/material consumer.
 // One fragment Texture2D, one fragment HDR TextureCube and one UBO.
 // The binding numbers are versioned and may appear in any declaration order.
@@ -636,9 +784,81 @@ inline constexpr bool IsGraphicsSceneLitPbrLayoutV1(
 // ({ float3 position, float3 color }) and a single 64-byte root-constant
 // block — the exact verified demo surface; generalization is a later,
 // explicit contract change.
+// BEP015: two whole-buffer fragment SRVs, either a diagnostic-only
+// layout or the existing scene-lit PBR layout plus bindings 10 and 11.
+inline constexpr bool IsGraphicsLocalLightLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout))return false;
+    std::uint32_t mask=0,n=0;
+    GraphicsResourceBindingV1 legacy[7]{};
+    for(unsigned i=0;i<layout.bindingCount;++i){
+        const auto& b=layout.bindings[i];
+        if(b.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer){
+            if(b.stage!=GraphicsResourceStageV1::Fragment||(b.binding!=10&&b.binding!=11))return false;
+            mask|=1u<<(b.binding-10);
+        }else{
+            if(n>=7)return false;
+            legacy[n++]=b;
+        }
+    }
+    return mask==3&&(n==0||IsGraphicsSceneLitPbrLayoutV1({1,legacy,n}));
+}
+// BC017-B: exact weather layout extended with two fragment storage buffers.
+inline constexpr bool IsGraphicsSolarCacheLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount!=6)return false;
+    unsigned mask=0;GraphicsResourceBindingV1 legacy[4]{};unsigned n=0;
+    for(unsigned i=0;i<layout.bindingCount;++i){
+        const auto& b=layout.bindings[i];
+        if(b.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer){
+            if(b.stage!=GraphicsResourceStageV1::Fragment||(b.binding!=10&&b.binding!=11))return false;
+            mask|=1u<<(b.binding-10);
+        }else{if(n>=4)return false;legacy[n++]=b;}
+    }
+    return mask==3&&n==4&&IsGraphicsWeatherCacheLayoutV1({1,legacy,n});
+}
+inline constexpr bool IsGraphicsSolarHistoryLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount!=7)return false;
+    GraphicsResourceBindingV1 base[6]{};unsigned n=0;bool history=false;
+    for(unsigned i=0;i<layout.bindingCount;++i){
+        const auto& b=layout.bindings[i];
+        if(b.binding==12){if(b.kind!=GraphicsResourceKindV1::ReadOnlyStorageBuffer||b.stage!=GraphicsResourceStageV1::Fragment)return false;history=true;}
+        else {if(n>=6)return false;base[n++]=b;}
+    }
+    return history&&n==6&&IsGraphicsSolarCacheLayoutV1({1,base,n});
+}
+// Exact extension of scene-lit local PBR: one sampled shadow and UBO.
+inline constexpr bool IsGraphicsSunShadowLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout))return false;
+    GraphicsResourceBindingV1 legacy[9]{};
+    unsigned n=0,mask=0;
+    for(unsigned i=0;i<layout.bindingCount;++i){
+        const auto& b=layout.bindings[i];
+        if(b.binding==12||b.binding==13){
+            if(b.stage!=GraphicsResourceStageV1::Fragment||
+               b.kind!=(b.binding==12?GraphicsResourceKindV1::SampledTexture2D:GraphicsResourceKindV1::UniformBuffer))return false;
+            mask|=1u<<(b.binding-12);
+        }else{if(n>=9)return false;legacy[n++]=b;}
+    }
+    return mask==3&&n>=7&&IsGraphicsLocalLightLayoutV1({1,legacy,n});
+}
+// LS006: exact existing sun-shadow layout plus a point depth atlas and table.
+inline constexpr bool IsGraphicsPointShadowLayoutV1(const GraphicsResourceLayoutV1& layout) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(layout)||layout.bindingCount<11||layout.bindingCount>13)return false;
+    GraphicsResourceBindingV1 base[11]{};unsigned n=0,mask=0;
+    for(unsigned i=0;i<layout.bindingCount;++i){
+        const auto& b=layout.bindings[i];
+        if(b.binding==14||b.binding==15){
+            if(b.stage!=GraphicsResourceStageV1::Fragment||b.kind!=(b.binding==14?GraphicsResourceKindV1::SampledTexture2D:GraphicsResourceKindV1::ReadOnlyStorageBuffer)||
+                b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp||b.maxAnisotropy!=1)return false;
+            mask|=1u<<(b.binding-14);
+        }else{if(n>=11)return false;base[n++]=b;}
+    }
+    return mask==3&&IsGraphicsSunShadowLayoutV1({1,base,n});
+}
 struct PipelineDesc {
     ShaderHandle vertexShader;
     ShaderHandle pixelShader;
+    // Native depth-only region pipelines use zero color targets, no pixel
+    // shader, D32 depth test/write, and the ordinary vertex transform ABI.
     std::uint8_t renderTargetCount = 1;
     TextureFormat renderTargetFormats[4] = {};
     TextureFormat depthFormat = TextureFormat::Unknown;
@@ -676,6 +896,12 @@ struct PipelineDesc {
     GraphicsCullModeV1 cullModeV1 = GraphicsCullModeV1::None;
     GraphicsFrontFaceV1 frontFaceV1 = GraphicsFrontFaceV1::Clockwise;
     GraphicsBlendModeV1 blendModeV1 = GraphicsBlendModeV1::Opaque;
+    // H3.6B-007 opt-in native color-attachment write mask.
+    // 0xF writes RGBA (legacy behavior); 0x7 writes RGB and preserves the
+    // existing alpha/opaque-coverage bit. Other masks fail closed on native.
+    std::uint8_t colorWriteMaskV1 = 0xFu;
+    // Explicit depth-only cutout ABI: UV0/normal streams, texture3 and UBO5.
+    bool depthAlphaTestV1 = false;
 };
 
 // ---------------------------------------------------------------------------

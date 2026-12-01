@@ -17,6 +17,13 @@ set_target_properties(black_geometry_validation PROPERTIES CXX_EXTENSIONS OFF)
 
 add_library(black_horizon STATIC
     engine/black_horizon.cpp
+    engine/black_horizon_clustered_lighting.cpp
+    engine/black_horizon_shadow_pages.cpp
+    engine/black_horizon_local_shadow.cpp
+    engine/black_horizon_gi_reference.cpp
+    engine/black_horizon_gi_probes.cpp
+    engine/black_horizon_weather_environment.cpp
+    engine/black_horizon_weather_composition.cpp
     engine/black_horizon_atmosphere.cpp
     engine/black_horizon_normal.cpp
     engine/black_horizon_environment_asset.cpp
@@ -43,7 +50,7 @@ target_include_directories(black_gltf_import PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/
 target_link_libraries(black_gltf_import PUBLIC black_png_image)
 set_target_properties(black_gltf_import PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(black_math STATIC engine/black_math.cpp engine/camera.cpp engine/scene.cpp engine/bsx_asset.cpp)
+add_library(black_math STATIC engine/black_math.cpp engine/camera.cpp engine/scene.cpp engine/bsx_asset.cpp engine/black_horizon_gi_scene.cpp)
 target_compile_features(black_math PUBLIC cxx_std_23)
 target_include_directories(black_math PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_math PROPERTIES CXX_EXTENSIONS OFF)
@@ -149,6 +156,13 @@ add_library(black_frame_graph STATIC engine/frame_graph.cpp)
 target_compile_features(black_frame_graph PUBLIC cxx_std_23)
 target_include_directories(black_frame_graph PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_frame_graph PROPERTIES CXX_EXTENSIONS OFF)
+
+# H3.6B-003 weather graph declarations remain separate from the renderer.
+add_library(black_horizon_weather_graph STATIC engine/black_horizon_weather_graph.cpp)
+target_compile_features(black_horizon_weather_graph PUBLIC cxx_std_23)
+target_include_directories(black_horizon_weather_graph PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+target_link_libraries(black_horizon_weather_graph PUBLIC black_frame_graph)
+set_target_properties(black_horizon_weather_graph PROPERTIES CXX_EXTENSIONS OFF)
 
 add_library(black_renderer STATIC engine/renderer.cpp)
 target_compile_features(black_renderer PUBLIC cxx_std_23)
@@ -259,11 +273,51 @@ if(BUILD_TESTING)
     add_executable(black_horizon_tests tests/black_horizon_tests.cpp)
 target_link_libraries(black_horizon_tests PRIVATE black_horizon)
 add_test(NAME black_horizon COMMAND black_horizon_tests)
+    add_executable(black_horizon_shadow_pages_tests tests/black_horizon_shadow_pages_tests.cpp)
+    target_link_libraries(black_horizon_shadow_pages_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_shadow_pages COMMAND black_horizon_shadow_pages_tests)
+    add_executable(black_horizon_local_shadow_tests tests/black_horizon_local_shadow_tests.cpp)
+    target_link_libraries(black_horizon_local_shadow_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_local_shadow COMMAND black_horizon_local_shadow_tests)
+    add_executable(black_horizon_gi_reference_tests tests/black_horizon_gi_reference_tests.cpp)
+    target_link_libraries(black_horizon_gi_reference_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_gi_reference COMMAND black_horizon_gi_reference_tests)
+    add_executable(black_horizon_gi_probes_tests tests/black_horizon_gi_probes_tests.cpp)
+    target_link_libraries(black_horizon_gi_probes_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_gi_probes COMMAND black_horizon_gi_probes_tests)
+    add_executable(black_horizon_gi_scene_tests tests/black_horizon_gi_scene_tests.cpp)
+    target_link_libraries(black_horizon_gi_scene_tests PRIVATE black_math)
+    add_test(NAME black_horizon_gi_scene COMMAND black_horizon_gi_scene_tests)
+    add_executable(black_horizon_gi_surface_table_tests tests/black_horizon_gi_surface_table_tests.cpp)
+    target_link_libraries(black_horizon_gi_surface_table_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_gi_surface_table COMMAND black_horizon_gi_surface_table_tests)
+    add_executable(black_horizon_gi_update_tests tests/black_horizon_gi_update_tests.cpp)
+    target_link_libraries(black_horizon_gi_update_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_gi_update COMMAND black_horizon_gi_update_tests)
+    add_executable(black_horizon_gi_pipeline_schedule_tests tests/black_horizon_gi_pipeline_schedule_tests.cpp)
+    target_link_libraries(black_horizon_gi_pipeline_schedule_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_gi_pipeline_schedule COMMAND black_horizon_gi_pipeline_schedule_tests)
+    add_executable(black_horizon_clustered_lighting_tests tests/black_horizon_clustered_lighting_tests.cpp)
+    target_link_libraries(black_horizon_clustered_lighting_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_clustered_lighting COMMAND black_horizon_clustered_lighting_tests)
+
 
     add_executable(black_horizon_atmosphere_tests
         tests/black_horizon_atmosphere_tests.cpp)
     target_link_libraries(black_horizon_atmosphere_tests PRIVATE black_horizon)
     add_test(NAME black_horizon_atmosphere COMMAND black_horizon_atmosphere_tests)
+
+    add_executable(black_horizon_weather_foundation_tests tests/black_horizon_weather_foundation_tests.cpp)
+    target_link_libraries(black_horizon_weather_foundation_tests PRIVATE black_math)
+    add_test(NAME black_horizon_weather_foundation COMMAND black_horizon_weather_foundation_tests)
+
+    add_executable(black_horizon_weather_composition_tests tests/black_horizon_weather_composition_tests.cpp)
+    target_link_libraries(black_horizon_weather_composition_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_weather_composition COMMAND black_horizon_weather_composition_tests)
+
+    add_executable(black_horizon_weather_graph_tests tests/black_horizon_weather_graph_tests.cpp)
+    target_link_libraries(black_horizon_weather_graph_tests PRIVATE black_horizon_weather_graph)
+    add_test(NAME black_horizon_weather_graph COMMAND black_horizon_weather_graph_tests)
 
     add_executable(black_horizon_environment_asset_tests
         tests/black_horizon_environment_asset_tests.cpp)
@@ -368,6 +422,57 @@ add_executable(scene_tests tests/scene_tests.cpp)
     target_link_libraries(black_mesh_hzb_tests PRIVATE black_mesh_hzb)
     add_test(NAME black_mesh_hzb COMMAND black_mesh_hzb_tests)
 
+    add_executable(black_horizon_light_transform_precision_tests tests/black_horizon_light_transform_precision_tests.cpp)
+    target_link_libraries(black_horizon_light_transform_precision_tests PRIVATE black_math black_horizon black_rhi)
+    add_test(NAME black_horizon_light_transform_precision_d3d12 COMMAND black_horizon_light_transform_precision_tests d3d12)
+    add_test(NAME black_horizon_light_transform_precision_vulkan COMMAND black_horizon_light_transform_precision_tests vulkan)
+    add_executable(black_horizon_shadow_receiver_tests tests/black_horizon_shadow_receiver_tests.cpp)
+    target_link_libraries(black_horizon_shadow_receiver_tests PRIVATE black_horizon black_rhi)
+    add_test(NAME black_horizon_shadow_receiver_d3d12 COMMAND black_horizon_shadow_receiver_tests d3d12)
+    add_test(NAME black_horizon_shadow_receiver_vulkan COMMAND black_horizon_shadow_receiver_tests vulkan)
+    add_executable(black_horizon_shadow_clipmap_tests tests/black_horizon_shadow_clipmap_tests.cpp)
+    target_link_libraries(black_horizon_shadow_clipmap_tests PRIVATE black_math black_horizon black_rhi)
+    add_test(NAME black_horizon_shadow_clipmap_d3d12 COMMAND black_horizon_shadow_clipmap_tests d3d12)
+    add_test(NAME black_horizon_shadow_clipmap_vulkan COMMAND black_horizon_shadow_clipmap_tests vulkan)
+    add_test(NAME black_horizon_shadow_depth_only_d3d12 COMMAND black_horizon_shadow_clipmap_tests d3d12 depth-only)
+    add_test(NAME black_horizon_shadow_depth_only_vulkan COMMAND black_horizon_shadow_clipmap_tests vulkan depth-only)
+    add_executable(black_horizon_shadow_atlas_receiver_tests tests/black_horizon_shadow_atlas_receiver_tests.cpp)
+    target_link_libraries(black_horizon_shadow_atlas_receiver_tests PRIVATE black_horizon black_rhi)
+    add_test(NAME black_horizon_shadow_atlas_receiver_d3d12 COMMAND black_horizon_shadow_atlas_receiver_tests d3d12)
+    add_test(NAME black_horizon_shadow_atlas_receiver_vulkan COMMAND black_horizon_shadow_atlas_receiver_tests vulkan)
+    add_executable(black_horizon_shadow_atlas_tests tests/black_horizon_shadow_atlas_tests.cpp)
+    target_link_libraries(black_horizon_shadow_atlas_tests PRIVATE black_horizon black_rhi)
+    add_test(NAME black_horizon_shadow_atlas_d3d12 COMMAND black_horizon_shadow_atlas_tests d3d12)
+    add_test(NAME black_horizon_shadow_atlas_vulkan COMMAND black_horizon_shadow_atlas_tests vulkan)
+    add_executable(black_horizon_shadow_raster_tests tests/black_horizon_shadow_raster_tests.cpp)
+    target_link_libraries(black_horizon_shadow_raster_tests PRIVATE black_horizon black_rhi)
+    add_test(NAME black_horizon_shadow_raster_d3d12 COMMAND black_horizon_shadow_raster_tests d3d12)
+    add_test(NAME black_horizon_shadow_raster_vulkan COMMAND black_horizon_shadow_raster_tests vulkan)
+    add_executable(black_horizon_local_light_raster_tests tests/black_horizon_local_light_raster_tests.cpp)
+    target_link_libraries(black_horizon_local_light_raster_tests PRIVATE black_math black_horizon black_rhi)
+    add_test(NAME black_horizon_local_light_raster_d3d12 COMMAND black_horizon_local_light_raster_tests d3d12)
+    add_test(NAME black_horizon_local_light_raster_vulkan COMMAND black_horizon_local_light_raster_tests vulkan)
+    add_executable(black_cloud_history_gpu_tests tests/black_cloud_history_gpu_tests.cpp)
+    target_link_libraries(black_cloud_history_gpu_tests PRIVATE black_horizon black_rhi)
+    add_test(NAME black_cloud_history_live_producer_d3d12 COMMAND black_cloud_history_gpu_tests d3d12 liveproducer)
+    add_test(NAME black_cloud_history_live_producer_vulkan COMMAND black_cloud_history_gpu_tests vulkan liveproducer)
+    add_test(NAME black_cloud_history_gpu_d3d12 COMMAND black_cloud_history_gpu_tests d3d12)
+    add_test(NAME black_cloud_history_gpu_vulkan COMMAND black_cloud_history_gpu_tests vulkan)
+    add_executable(black_fp32_replay_probe_tests tests/black_fp32_replay_probe_tests.cpp)
+    target_link_libraries(black_fp32_replay_probe_tests PRIVATE black_horizon black_rhi)
+    add_test(NAME black_fp32_replay_probe_vulkan COMMAND black_fp32_replay_probe_tests)
+    add_test(NAME black_fp32_replay_fragment_vulkan COMMAND black_fp32_replay_probe_tests nvidia fragment)
+    foreach(mode ubo nested mixed multi interleaved dependency)
+        add_test(NAME black_fp32_replay_${mode}_vulkan COMMAND black_fp32_replay_probe_tests nvidia ${mode})
+    endforeach()
+    add_executable(black_cloud_solar_gpu_tests tests/black_cloud_solar_gpu_tests.cpp)
+    target_link_libraries(black_cloud_solar_gpu_tests PRIVATE black_horizon black_rhi)
+    add_test(NAME black_cloud_solar_gpu_d3d12 COMMAND black_cloud_solar_gpu_tests d3d12)
+    add_test(NAME black_cloud_solar_gpu_vulkan COMMAND black_cloud_solar_gpu_tests vulkan)
+    add_executable(black_horizon_clustered_gpu_tests tests/black_horizon_clustered_gpu_tests.cpp)
+    target_link_libraries(black_horizon_clustered_gpu_tests PRIVATE black_horizon black_rhi)
+    add_test(NAME black_horizon_clustered_gpu_d3d12 COMMAND black_horizon_clustered_gpu_tests d3d12)
+    add_test(NAME black_horizon_clustered_gpu_vulkan COMMAND black_horizon_clustered_gpu_tests vulkan)
     add_executable(black_mesh_hzb_gpu_tests tests/black_mesh_hzb_gpu_tests.cpp)
     target_link_libraries(black_mesh_hzb_gpu_tests PRIVATE black_mesh_hzb_gpu black_rhi)
     add_test(NAME black_mesh_hzb_gpu_d3d12 COMMAND black_mesh_hzb_gpu_tests d3d12)
@@ -427,6 +532,134 @@ add_executable(scene_tests tests/scene_tests.cpp)
     add_test(NAME frame_arena COMMAND frame_arena_tests)
 
     if(WIN32)
+        # Black-Lab: native deterministic visual/chaos/replay/authoring harness.
+        add_executable(black_lab_native tests/black_lab_native.cpp)
+        target_include_directories(black_lab_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(black_lab_native PRIVATE cxx_std_23)
+        target_compile_definitions(black_lab_native PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(black_lab_native PRIVATE black_renderer black_rhi user32 gdi32 psapi)
+        # Black-Lab native CPU policy/physics probes (actual production classes).
+        add_executable(black_lab_research_native tests/black_lab_research_native.cpp)
+        target_compile_features(black_lab_research_native PRIVATE cxx_std_23)
+        target_include_directories(black_lab_research_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+        target_link_libraries(black_lab_research_native PRIVATE
+            black_frame_graph black_mesh_page_residency black_horizon)
+        add_test(NAME black_lab_framegraph_fuzz COMMAND black_lab_research_native framegraph 9871 200)
+        add_test(NAME black_lab_residency_fuzz COMMAND black_lab_research_native residency 9871 3000)
+        add_test(NAME black_lab_photometry_oracle COMMAND black_lab_research_native photometry 9871 16)
+        add_test(NAME black_lab_smoke_d3d12 COMMAND black_lab_native showcase d3d12
+            ${CMAKE_CURRENT_BINARY_DIR}/black-lab-ctest-d3d12 12345 0 1 0)
+        add_test(NAME black_lab_smoke_vulkan COMMAND black_lab_native showcase vulkan
+            ${CMAKE_CURRENT_BINARY_DIR}/black-lab-ctest-vulkan 12345 0 1 0)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME black_fp32_replay_probe_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_fp32_replay_probe.py --check)
+            # H3.6B-005: exact canonical GLSL -> validated checked-in SPIR-V.
+            # Unlike a GLSL-only diff, this catches stale Vulkan bytecode.
+            add_test(NAME black_horizon_weather_dual_shader_sync
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_weather_dual_shader.py --check)
+            set_tests_properties(black_horizon_weather_dual_shader_sync PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+            add_test(NAME black_horizon_weather_per_pixel_shader_sync
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_weather_per_pixel_shader.py --check)
+            set_tests_properties(black_horizon_weather_per_pixel_shader_sync PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+            add_test(NAME black_horizon_planetary_reference_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_planetary_reference_shader.py --check)
+            add_test(NAME black_horizon_shadow_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_shadow_page_shader.py --check)
+            add_test(NAME black_cloud_solar_empty_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_solar_empty_shader.py --check)
+            add_test(NAME black_cloud_solar_batched_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_solar_batched_shader.py --check)
+            add_test(NAME black_cloud_solar_terminate_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_solar_terminate_shader.py --check)
+            add_test(NAME black_cloud_solar_shared_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_solar_shared_shader.py --check)
+            add_test(NAME black_cloud_solar_coherent_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_solar_coherent_shader.py --check)
+            add_test(NAME black_cloud_solar_fragment_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_solar_fragment_shader.py --check)
+            add_test(NAME black_cloud_planetary_history_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_planetary_history_shader.py --check)
+            add_test(NAME black_cloud_history_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_cloud_history_shader.py --check)
+            add_test(NAME black_cloud_solar_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_solar_column_shader.py --check)
+            add_test(NAME black_horizon_clustered_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_clustered_lighting_shader.py --check)
+            add_test(NAME black_horizon_pbr_work_skip_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_pbr_work_skip_shader.py --check)
+            add_test(NAME black_d3d12_builtin_bytecode_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_d3d12_builtin_bytecode.py --check)
+            add_test(NAME black_lab_python
+                COMMAND ${Python3_EXECUTABLE} -m unittest discover -s tests -p test_black_lab_python.py -v)
+            set_tests_properties(black_lab_python PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+            # Permanent raw-frame parity gate: no screenshot-only vertical
+            # normalization may conceal a renderer camera-origin regression.
+            add_test(NAME black_lab_cross_api_visual
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/black_lab.py
+                    suite --modules twin --exe $<TARGET_FILE:black_lab_native>
+                    --output ${CMAKE_CURRENT_BINARY_DIR}/black_lab_ctest_twin_$<CONFIG>)
+            set_tests_properties(black_lab_cross_api_visual PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 90)
+            # H3.5A: inspect the *complete* physical HDR sky+lit-surface
+            # frame, not only the object's center pixel or a flipped capture.
+            add_test(NAME renderer_horizon_h35_sun_coupling
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/black_horizon_h35_verify.py
+                    --exe $<TARGET_FILE:black_lab_native>
+                    --output ${CMAKE_CURRENT_BINARY_DIR}/black_horizon_h35_$<CONFIG>)
+            set_tests_properties(renderer_horizon_h35_sun_coupling PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 180)
+            # Regression for free-fly camera passing below the physical
+            # atmosphere ground without crashing or modifying its view.
+            add_test(NAME renderer_horizon_camera_boundary_flight
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/black_horizon_camera_boundary_verify.py
+                    --exe $<TARGET_FILE:black_lab_native>
+                    --output ${CMAKE_CURRENT_BINARY_DIR}/black_horizon_camera_boundary_$<CONFIG>)
+            set_tests_properties(renderer_horizon_camera_boundary_flight PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 180)
+            # H3.5B.1 opt-in local atmospheric depth preview must change
+            # distant scene objects more than near ones on BOTH graphics APIs.
+            # Also checks that canonical GLSL/SPIR-V shader artifacts match.
+            add_test(NAME renderer_horizon_h35b_aerial_preview
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/black_horizon_aerial_verify.py
+                    --exe $<TARGET_FILE:black_lab_native>
+                    --output ${CMAKE_CURRENT_BINARY_DIR}/black_horizon_h35b_$<CONFIG>)
+            set_tests_properties(renderer_horizon_h35b_aerial_preview PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 180)
+            # H3.6A: verify independently toggled exponential sky fog and
+            # procedural cloud-volume ray marching; static and live toggle
+            # captures on D3D12/Vulkan with no stale SPIR-V or LUT rebuilds.
+            add_test(NAME renderer_horizon_weather_fog_clouds
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/black_horizon_weather_verify.py
+                    --exe $<TARGET_FILE:black_lab_native>
+                    --output ${CMAKE_CURRENT_BINARY_DIR}/black_horizon_weather_$<CONFIG>)
+            set_tests_properties(renderer_horizon_weather_fog_clouds PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 180)
+            add_test(NAME black_lab_research_python
+                COMMAND ${Python3_EXECUTABLE} -m unittest discover -s tests
+                    -p test_black_lab_research_python.py -v)
+            set_tests_properties(black_lab_research_python PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+            # Ten bounded research probes using the real renderer and native
+            # production FrameGraph, residency, shader and atmosphere code.
+            # Intentionally separate from short per-commit smoke gates.
+            add_test(NAME black_lab_research_suite
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/black_lab.py
+                    suite --modules research --exe $<TARGET_FILE:black_lab_native>
+                    --output ${CMAKE_CURRENT_BINARY_DIR}/black_lab_ctest_research_$<CONFIG>)
+            set_tests_properties(black_lab_research_suite PROPERTIES
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 300
+                LABELS "extended;gpu;research")
+        endif()
+
         add_executable(renderer_black_horizon_showcase_tests tests/renderer_black_horizon_showcase_tests.cpp)
 target_include_directories(renderer_black_horizon_showcase_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 target_compile_features(renderer_black_horizon_showcase_tests PRIVATE cxx_std_23)
@@ -466,6 +699,165 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_scene_opengl COMMAND renderer_scene_tests)
         set_tests_properties(renderer_scene_opengl PROPERTIES ENVIRONMENT "BLACK_ENGINE_BACKEND=opengl")
 
+        add_executable(renderer_adaptive_light_benchmark tests/renderer_adaptive_light_benchmark.cpp)
+        target_include_directories(renderer_adaptive_light_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_adaptive_light_benchmark PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_adaptive_light_benchmark PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(renderer_adaptive_light_benchmark PRIVATE black_renderer black_rhi user32 gdi32)
+        if(Python3_Interpreter_FOUND)
+            foreach(api d3d12 vulkan)
+                add_test(NAME renderer_adaptive_light_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_adaptive_lighting.py
+                        $<TARGET_FILE:renderer_adaptive_light_benchmark> ${api} smoke)
+                add_test(NAME renderer_adaptive_light_transform_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_adaptive_lighting.py
+                        $<TARGET_FILE:renderer_adaptive_light_benchmark> ${api} smoke transform)
+            endforeach()
+        endif()
+        add_executable(renderer_sun_shadow_benchmark tests/renderer_sun_shadow_benchmark.cpp)
+        target_include_directories(renderer_sun_shadow_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_sun_shadow_benchmark PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_sun_shadow_benchmark PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(renderer_sun_shadow_benchmark PRIVATE black_renderer black_rhi user32 gdi32)
+        if(Python3_Interpreter_FOUND)
+            foreach(api d3d12 vulkan)
+                add_test(NAME renderer_sun_shadow_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadows.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadows.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke clipmap)
+                add_test(NAME renderer_sun_shadow_cache_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadow_cache.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_cache_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadow_cache.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke clipmap)
+                add_test(NAME renderer_sun_clipmap_fast_plan_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_fast_plan.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_pan_plan_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_pan_plan.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_shadow_uniform_ring_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadow_uniform_ring.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_populated_pan_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_populated_pan.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_empty_alias_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_empty_alias.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_hierarchy_demand_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_hierarchy_demand.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_persistent_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_persistent.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_adaptive_atlas_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_adaptive_atlas.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_depth_only_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_depth_only.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+                add_test(NAME renderer_sun_clipmap_gpu_timing_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_clipmap_gpu_timing.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
+            endforeach()
+        endif()
+        add_executable(renderer_mixed_local_light_benchmark tests/renderer_mixed_local_light_benchmark.cpp)
+        target_include_directories(renderer_mixed_local_light_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_mixed_local_light_benchmark PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_mixed_local_light_benchmark PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(renderer_mixed_local_light_benchmark PRIVATE black_renderer black_rhi user32 gdi32)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME black_horizon_atmosphere_skyview_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_atmosphere_skyview_shader.py --check)
+            add_test(NAME black_horizon_atmosphere_background_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_atmosphere_background_shader.py --check)
+            add_test(NAME black_horizon_atmosphere_aerial_planetary_solar_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_aerial_planetary_solar_shader.py --check)
+            add_test(NAME black_horizon_atmosphere_aerial_planetary_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_aerial_planetary_shader.py --check)
+            add_test(NAME black_horizon_atmosphere_aerial_fog_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_aerial_fog_shader.py --check)
+            add_test(NAME black_horizon_atmosphere_aerial_cache_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_aerial_transport_cache_shader.py --check)
+            add_test(NAME black_horizon_atmosphere_aerial_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_aerial_perspective_shader.py --check)
+            # Strict GPU uniform/transport probe coverage; HDR repeat counts remain diagnostic.
+            add_test(NAME renderer_native_jointreplayprobe_vulkan COMMAND renderer_mixed_local_light_benchmark vulkan nativejointreplayprobe)
+            foreach(api d3d12 vulkan)
+                add_test(NAME renderer_native_jointgeometry_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointgeometry)
+                add_test(NAME renderer_native_jointring_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointring)
+                add_test(NAME renderer_native_jointsolar_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointsolar)
+                add_test(NAME renderer_native_jointsparse_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointsparse)
+                add_test(NAME renderer_native_jointcoherent_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointcoherent)
+                add_test(NAME renderer_native_jointgradient_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointgradient)
+                add_test(NAME renderer_native_jointempty_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointempty)
+                add_test(NAME renderer_native_jointopaque_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointopaque)
+                add_test(NAME renderer_native_jointsky_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativejointsky)
+                add_test(NAME renderer_native_aerialcache_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeaerialcache)
+                add_test(NAME renderer_native_aerial_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeaerial)
+                add_test(NAME renderer_native_orbit_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeorbit)
+                add_test(NAME renderer_native_horizon_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeprofile)
+                add_test(NAME renderer_native_fogmaterial_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativefogmaterial)
+                add_test(NAME renderer_native_meshsource_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativemeshsource)
+                add_test(NAME renderer_native_meshsourcezero_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativemeshsourcezero)
+                add_test(NAME renderer_native_shadowranges_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeshadowranges)
+                add_test(NAME renderer_native_shadowhierarchy_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeshadowhierarchy)
+                add_test(NAME renderer_native_shadowadaptive_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeshadowadaptive)
+                add_test(NAME renderer_native_clusterraster_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeclusterraster)
+                add_test(NAME renderer_native_clusterlifecycle_${api} COMMAND renderer_mixed_local_light_benchmark ${api} nativeclusterlifecycle)
+                add_test(NAME renderer_mixed_local_light_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_mixed_local_lights.py
+                        $<TARGET_FILE:renderer_mixed_local_light_benchmark> ${api} smoke)
+            endforeach()
+        endif()
+        add_executable(renderer_local_light_benchmark tests/renderer_local_light_benchmark.cpp)
+        target_include_directories(renderer_local_light_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_local_light_benchmark PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_local_light_benchmark PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(renderer_local_light_benchmark PRIVATE black_renderer black_rhi user32 gdi32)
+        if(Python3_Interpreter_FOUND)
+            foreach(api d3d12 vulkan)
+                add_test(NAME renderer_local_light_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_local_light_pbr.py
+                        $<TARGET_FILE:renderer_local_light_benchmark> ${api} smoke)
+                add_test(NAME renderer_local_light_ordered_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_local_light_ordered.py
+                        $<TARGET_FILE:renderer_local_light_benchmark> ${api} smoke)
+                add_test(NAME renderer_local_light_transform_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_local_light_transform.py
+                        $<TARGET_FILE:renderer_local_light_benchmark> ${api} smoke)
+            endforeach()
+        endif()
+        add_executable(renderer_pbr_work_benchmark tests/renderer_pbr_work_benchmark.cpp)
+        target_include_directories(renderer_pbr_work_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_pbr_work_benchmark PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_pbr_work_benchmark PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(renderer_pbr_work_benchmark PRIVATE black_renderer black_rhi user32 gdi32)
+        if(Python3_Interpreter_FOUND)
+            foreach(api d3d12 vulkan)
+                add_test(NAME renderer_pbr_work_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_pbr_work_skip.py
+                        $<TARGET_FILE:renderer_pbr_work_benchmark> ${api} smoke)
+            endforeach()
+        endif()
+        add_executable(renderer_material_benchmark tests/renderer_material_benchmark.cpp)
+        target_include_directories(renderer_material_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_material_benchmark PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_material_benchmark PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(renderer_material_benchmark PRIVATE black_renderer black_rhi user32 gdi32)
+        add_test(NAME renderer_material_benchmark_d3d12 COMMAND renderer_material_benchmark d3d12 smoke)
+        add_test(NAME renderer_material_benchmark_vulkan COMMAND renderer_material_benchmark vulkan smoke)
+        add_executable(project_horizon_manifest_capture tests/project_horizon_manifest_capture.cpp)
+        target_include_directories(project_horizon_manifest_capture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(project_horizon_manifest_capture PRIVATE cxx_std_23)
+        target_compile_definitions(project_horizon_manifest_capture PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(project_horizon_manifest_capture PRIVATE black_renderer black_rhi black_gltf_import user32 gdi32)
+        add_executable(black_scene_gbuffer_capture tests/black_scene_gbuffer_capture.cpp)
+        target_link_libraries(black_scene_gbuffer_capture PRIVATE black_rhi black_frame_graph black_horizon black_math black_gltf_import user32 gdi32)
+        add_executable(black_scene_pbr_capture tests/black_scene_pbr_capture.cpp)
+        target_link_libraries(black_scene_pbr_capture PRIVATE black_rhi black_frame_graph black_horizon black_math black_gltf_import user32 gdi32)
+        add_executable(project_horizon_capture tests/project_horizon_capture.cpp)
+        target_include_directories(project_horizon_capture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(project_horizon_capture PRIVATE cxx_std_23)
+        target_compile_definitions(project_horizon_capture PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(project_horizon_capture PRIVATE black_renderer black_rhi black_gltf_import user32 gdi32)
         add_executable(renderer_hdr_scene_verify tests/renderer_hdr_scene_tests.cpp)
         target_include_directories(renderer_hdr_scene_verify PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_compile_features(renderer_hdr_scene_verify PRIVATE cxx_std_23)
@@ -479,6 +871,113 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_hdr_scene_vulkan COMMAND renderer_hdr_scene_verify vulkan-hdr)
         add_test(NAME renderer_hdr_material_vulkan COMMAND renderer_hdr_scene_verify vulkan-material)
 
+        # H3.6B-006: isolated process for new opt-in live weather path,
+        # real D3D12/Vulkan swaps, camera movement, three-frame UBO reuse.
+        add_executable(renderer_h36b_weather_live_tests tests/renderer_h36b_weather_live_tests.cpp)
+        target_include_directories(renderer_h36b_weather_live_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_h36b_weather_live_tests PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_h36b_weather_live_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_compile_options(renderer_h36b_weather_live_tests PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
+        target_link_libraries(renderer_h36b_weather_live_tests PRIVATE black_renderer black_rhi user32 gdi32)
+        add_test(NAME renderer_h36b_weather_live_d3d12 COMMAND renderer_h36b_weather_live_tests)
+        add_test(NAME renderer_h36b_weather_live_vulkan COMMAND renderer_h36b_weather_live_tests vulkan)
+        add_test(NAME renderer_h36b_lighting_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 lighting)
+        add_test(NAME renderer_h36b_lighting_vulkan COMMAND renderer_h36b_weather_live_tests vulkan lighting)
+        add_test(NAME renderer_h36b_volumes_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 volumes)
+        add_test(NAME renderer_h36b_volumes_vulkan COMMAND renderer_h36b_weather_live_tests vulkan volumes)
+        add_test(NAME renderer_h36b_gallery_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 gallery)
+        add_test(NAME renderer_h36b_gallery_vulkan COMMAND renderer_h36b_weather_live_tests vulkan gallery)
+        add_test(NAME renderer_h36b_cloud_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cloud)
+        add_test(NAME renderer_h36b_cloud_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cloud)
+        add_test(NAME renderer_h36b_suncloud_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 suncloud)
+        add_test(NAME renderer_h36b_suncloud_vulkan COMMAND renderer_h36b_weather_live_tests vulkan suncloud)
+        add_test(NAME renderer_h36b_lobed_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 lobed)
+        add_test(NAME renderer_h36b_lobed_vulkan COMMAND renderer_h36b_weather_live_tests vulkan lobed)
+        add_test(NAME renderer_h36b_skyfog_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 skyfog)
+        add_test(NAME renderer_h36b_skyfog_vulkan COMMAND renderer_h36b_weather_live_tests vulkan skyfog)
+        add_test(NAME renderer_h36b_detailed_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 detailed)
+        add_test(NAME renderer_h36b_detailed_vulkan COMMAND renderer_h36b_weather_live_tests vulkan detailed)
+        add_test(NAME renderer_h36b_detailedsky_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 detailedsky)
+        add_test(NAME renderer_h36b_detailedsky_vulkan COMMAND renderer_h36b_weather_live_tests vulkan detailedsky)
+        add_test(NAME renderer_h36b_cellular_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cellular)
+        add_test(NAME renderer_h36b_cellular_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cellular)
+        add_test(NAME renderer_h36b_cellularsky_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cellularsky)
+        add_test(NAME renderer_h36b_cellularsky_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cellularsky)
+        add_test(NAME renderer_h36b_cumulus_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cumulus)
+        add_test(NAME renderer_h36b_cumulus_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cumulus)
+        add_test(NAME renderer_h36b_cumulusbench_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cumulusbench)
+        add_test(NAME renderer_h36b_cumulusbench_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cumulusbench)
+        add_test(NAME renderer_h36b_solarbench_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarbench)
+        add_test(NAME renderer_h36b_solarbench_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarbench)
+        add_test(NAME renderer_h36b_fastcumulus_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 fastcumulus)
+        add_test(NAME renderer_h36b_fastcumulus_vulkan COMMAND renderer_h36b_weather_live_tests vulkan fastcumulus)
+        add_test(NAME renderer_h36b_cachebench_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cachebench)
+        add_test(NAME renderer_h36b_cachebench_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cachebench)
+        add_test(NAME renderer_h36b_cachecumulus_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cachecumulus)
+        add_test(NAME renderer_h36b_cachecumulus_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cachecumulus)
+        add_test(NAME renderer_h36b_cachelifecycle_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cachelifecycle)
+        add_test(NAME renderer_h36b_cachelifecycle_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cachelifecycle)
+        add_test(NAME renderer_h36b_asynccache_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 asynccache)
+        add_test(NAME renderer_h36b_asynccache_vulkan COMMAND renderer_h36b_weather_live_tests vulkan asynccache)
+        add_test(NAME renderer_h36b_cachelatency_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 cachelatency)
+        add_test(NAME renderer_h36b_cachelatency_vulkan COMMAND renderer_h36b_weather_live_tests vulkan cachelatency)
+        add_test(NAME renderer_h36b_adaptivemarch_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 adaptivemarch)
+        add_test(NAME renderer_h36b_adaptivemarch_vulkan COMMAND renderer_h36b_weather_live_tests vulkan adaptivemarch)
+        add_test(NAME renderer_h36b_emptyskip_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 emptyskip)
+        add_test(NAME renderer_h36b_emptyskip_vulkan COMMAND renderer_h36b_weather_live_tests vulkan emptyskip)
+        add_test(NAME renderer_h36b_planetary_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetary)
+        add_test(NAME renderer_h36b_planetary_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetary)
+        add_test(NAME renderer_h36b_planetlight_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetlight)
+        add_test(NAME renderer_h36b_planetshow_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetshow)
+        add_test(NAME renderer_h36b_planetshow_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetshow)
+        add_test(NAME renderer_h36b_planetfast_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetfast)
+        add_test(NAME renderer_h36b_planetfast_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetfast)
+        add_test(NAME renderer_h36b_planetanalytic_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetanalytic)
+        add_test(NAME renderer_h36b_planetanalytic_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetanalytic)
+        add_test(NAME renderer_h36b_planethalf_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planethalf)
+        add_test(NAME renderer_h36b_planethalf_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planethalf)
+        add_test(NAME renderer_h36b_planetexact_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetexact)
+        add_test(NAME renderer_h36b_planetexact_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetexact)
+        add_test(NAME renderer_h36b_planetlattice_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetlattice)
+        add_test(NAME renderer_h36b_planetframecache_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetframecache)
+        add_test(NAME renderer_h36b_planetframecache_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetframecache)
+        add_test(NAME renderer_h36b_planetlattice_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetlattice)
+        add_test(NAME renderer_h36b_planetcornerhash_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetcornerhash)
+        add_test(NAME renderer_h36b_planetcornerhash_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetcornerhash)
+        add_test(NAME renderer_h36b_planetspecialized_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetspecialized)
+        add_test(NAME renderer_h36b_planetspecialized_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetspecialized)
+        add_test(NAME renderer_h36b_planetdeferred_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetdeferred)
+        add_test(NAME renderer_h36b_planetdeferred_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetdeferred)
+        add_test(NAME renderer_h36b_solarmotionhistory_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarmotionhistory smoke)
+        add_test(NAME renderer_h36b_solarmotionhistory_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarmotionhistory smoke)
+        add_test(NAME renderer_h36b_solarexacthistory_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarexacthistory smoke)
+        add_test(NAME renderer_h36b_solarexacthistory_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarexacthistory smoke)
+        add_test(NAME renderer_h36b_solaremptyincremental_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solaremptyincremental smoke)
+        add_test(NAME renderer_h36b_solaremptyincremental_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solaremptyincremental smoke)
+        add_test(NAME renderer_h36b_solarempty_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarempty smoke)
+        add_test(NAME renderer_h36b_solarempty_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarempty smoke)
+        add_test(NAME renderer_h36b_solarbatched_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarbatched smoke)
+        add_test(NAME renderer_h36b_solarbatched_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarbatched smoke)
+        add_test(NAME renderer_h36b_solarterminate_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarterminate smoke)
+        add_test(NAME renderer_h36b_solarterminate_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarterminate smoke)
+        add_test(NAME renderer_h36b_solarshared_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarshared smoke)
+        add_test(NAME renderer_h36b_solarshared_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarshared smoke)
+        add_test(NAME renderer_h36b_solarcoherent_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarcoherent smoke)
+        add_test(NAME renderer_h36b_solarcoherent_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarcoherent smoke)
+        add_test(NAME renderer_h36b_solarcachedynamic_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarcachedynamic smoke)
+        add_test(NAME renderer_h36b_solarcachedynamic_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarcachedynamic smoke)
+        add_test(NAME renderer_h36b_solarcachegpu_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 solarcachegpu)
+        add_test(NAME renderer_h36b_solarcachegpu_vulkan COMMAND renderer_h36b_weather_live_tests vulkan solarcachegpu)
+        add_test(NAME renderer_h36b_planetabove_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetabove)
+        add_test(NAME renderer_h36b_planetabove_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetabove)
+        add_test(NAME renderer_h36b_planetgradient_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetgradient)
+        add_test(NAME renderer_h36b_planetgradient_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetgradient)
+        add_test(NAME renderer_h36b_planetsolarreuse_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetsolarreuse)
+        add_test(NAME renderer_h36b_planetsolarreuse_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetsolarreuse)
+        add_test(NAME renderer_h36b_planetrefbench_d3d12 COMMAND renderer_h36b_weather_live_tests d3d12 planetrefbench smoke)
+        add_test(NAME renderer_h36b_planetrefbench_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetrefbench smoke)
+        add_test(NAME renderer_h36b_planetlight_vulkan COMMAND renderer_h36b_weather_live_tests vulkan planetlight)
+
         add_executable(renderer_gpu_culling_tests tests/renderer_gpu_culling_tests.cpp)
         target_include_directories(renderer_gpu_culling_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_compile_features(renderer_gpu_culling_tests PRIVATE cxx_std_23)
@@ -488,6 +987,24 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_gpu_culling_d3d12 COMMAND renderer_gpu_culling_tests)
         add_test(NAME renderer_gpu_culling_vulkan COMMAND renderer_gpu_culling_tests)
         set_tests_properties(renderer_gpu_culling_vulkan PROPERTIES ENVIRONMENT "BLACK_ENGINE_BACKEND=vulkan")
+
+        add_executable(renderer_geometry_benchmark tests/renderer_geometry_benchmark.cpp)
+        target_include_directories(renderer_geometry_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_features(renderer_geometry_benchmark PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_geometry_benchmark PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(renderer_geometry_benchmark PRIVATE black_renderer black_rhi user32 gdi32)
+        add_test(NAME renderer_geometry_benchmark_d3d12 COMMAND renderer_geometry_benchmark d3d12 smoke)
+        add_test(NAME renderer_geometry_benchmark_vulkan COMMAND renderer_geometry_benchmark vulkan smoke)
+        if(Python3_Interpreter_FOUND)
+            foreach(api d3d12 vulkan)
+                add_test(NAME renderer_shared_instances_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_shared_instance_geometry.py
+                        $<TARGET_FILE:renderer_geometry_benchmark> ${api})
+                add_test(NAME renderer_geometry_refit_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_geometry_refit.py
+                        $<TARGET_FILE:renderer_geometry_benchmark> ${api})
+            endforeach()
+        endif()
 
         add_executable(renderer_gpu_lod_atlas_tests tests/renderer_gpu_lod_atlas_tests.cpp)
         target_include_directories(renderer_gpu_lod_atlas_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -518,6 +1035,9 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     target_link_libraries(rhi_capabilities_tests PRIVATE black_rhi)
     add_test(NAME rhi_capabilities COMMAND rhi_capabilities_tests)
 
+    add_executable(rhi_d3d12_shader_startup_tests tests/rhi_d3d12_shader_startup_tests.cpp)
+    target_link_libraries(rhi_d3d12_shader_startup_tests PRIVATE black_rhi)
+    add_test(NAME rhi_d3d12_shader_startup COMMAND rhi_d3d12_shader_startup_tests)
     add_executable(rhi_d3d12_tests tests/rhi_d3d12_tests.cpp)
     target_link_libraries(rhi_d3d12_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)
     # CTest's direct Windows process wrapper intermittently reports a late
@@ -532,6 +1052,67 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         COMMAND ${CMAKE_COMMAND}
                 "-DTEST_EXE=$<TARGET_FILE:rhi_d3d12_tests>"
                 -P "${BLACK_ENGINE_D3D12_CTEST_WRAPPER}")
+
+    add_executable(black_horizon_temporal_resolve_gpu_tests tests/black_horizon_temporal_resolve_gpu_tests.cpp)
+    target_link_libraries(black_horizon_temporal_resolve_gpu_tests PRIVATE black_rhi black_horizon)
+    add_test(NAME black_horizon_temporal_resolve_gpu COMMAND black_horizon_temporal_resolve_gpu_tests)
+    add_executable(black_scene_light_tiles_tests tests/black_scene_light_tiles_tests.cpp)
+    target_link_libraries(black_scene_light_tiles_tests PRIVATE black_horizon)
+    add_test(NAME black_scene_light_tiles COMMAND black_scene_light_tiles_tests)
+    add_executable(black_geometry_buffer_gpu_tests tests/black_geometry_buffer_gpu_tests.cpp)
+    target_link_libraries(black_geometry_buffer_gpu_tests PRIVATE black_rhi black_frame_graph)
+    add_test(NAME black_geometry_buffer_gpu COMMAND black_geometry_buffer_gpu_tests)
+    add_executable(black_horizon_gi_adaptive_raster_tests tests/black_horizon_gi_adaptive_raster_tests.cpp)
+    target_link_libraries(black_horizon_gi_adaptive_raster_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_candidate_field_tests tests/black_horizon_gi_candidate_field_tests.cpp)
+    target_link_libraries(black_horizon_gi_candidate_field_tests PRIVATE black_horizon)
+    add_test(NAME black_horizon_gi_candidate_field COMMAND black_horizon_gi_candidate_field_tests)
+    add_executable(black_horizon_gi_world_bake tests/black_horizon_gi_world_bake.cpp)
+    target_link_libraries(black_horizon_gi_world_bake PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_region_atlas_gpu_tests tests/black_horizon_gi_region_atlas_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_region_atlas_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_fast_live_gpu_tests tests/black_horizon_gi_fast_live_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_fast_live_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_publication_gpu_tests tests/black_horizon_gi_publication_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_publication_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_update_gpu_tests tests/black_horizon_gi_update_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_update_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_pack_gpu_tests tests/black_horizon_gi_pack_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_pack_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_room_gpu_tests tests/black_horizon_gi_room_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_room_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_adaptive_gpu_tests tests/black_horizon_gi_adaptive_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_adaptive_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_surface_gpu_tests tests/black_horizon_gi_surface_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_surface_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_dense_gpu_tests tests/black_horizon_gi_dense_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_dense_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_hybrid_gpu_tests tests/black_horizon_gi_hybrid_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_hybrid_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_visibility_gpu_tests tests/black_horizon_gi_visibility_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_visibility_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_scene_gpu_tests tests/black_horizon_gi_scene_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_scene_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_horizon_gi_receiver_gpu_tests tests/black_horizon_gi_receiver_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_receiver_gpu_tests PRIVATE black_rhi black_horizon)
+    add_test(NAME black_horizon_gi_receiver_vk COMMAND black_horizon_gi_receiver_gpu_tests vulkan)
+    add_test(NAME black_horizon_gi_receiver_dx12 COMMAND black_horizon_gi_receiver_gpu_tests d3d12)
+    set_tests_properties(black_horizon_gi_receiver_vk black_horizon_gi_receiver_dx12 PROPERTIES RUN_SERIAL TRUE)
+    add_executable(black_horizon_gi_transport_gpu_tests tests/black_horizon_gi_transport_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_transport_gpu_tests PRIVATE black_rhi black_horizon)
+    add_test(NAME black_horizon_gi_transport_vk COMMAND black_horizon_gi_transport_gpu_tests vulkan)
+    add_test(NAME black_horizon_gi_transport_dx12 COMMAND black_horizon_gi_transport_gpu_tests d3d12)
+    set_tests_properties(black_horizon_gi_transport_vk black_horizon_gi_transport_dx12 PROPERTIES RUN_SERIAL TRUE)
+    add_executable(black_horizon_gi_trace_gpu_tests tests/black_horizon_gi_trace_gpu_tests.cpp)
+    target_link_libraries(black_horizon_gi_trace_gpu_tests PRIVATE black_rhi black_horizon)
+    add_test(NAME black_horizon_gi_trace_vk COMMAND black_horizon_gi_trace_gpu_tests vulkan)
+    add_test(NAME black_horizon_gi_trace_dx12 COMMAND black_horizon_gi_trace_gpu_tests d3d12)
+    set_tests_properties(black_horizon_gi_trace_vk black_horizon_gi_trace_dx12 PROPERTIES RUN_SERIAL TRUE)
+    add_executable(black_horizon_local_shadow_atlas_gpu_tests tests/black_horizon_local_shadow_atlas_gpu_tests.cpp)
+    target_link_libraries(black_horizon_local_shadow_atlas_gpu_tests PRIVATE black_rhi black_horizon)
+    add_test(NAME black_horizon_local_shadow_atlas_vk COMMAND black_horizon_local_shadow_atlas_gpu_tests vulkan)
+    add_test(NAME black_horizon_local_shadow_atlas_dx12 COMMAND black_horizon_local_shadow_atlas_gpu_tests d3d12)
+    set_tests_properties(black_horizon_local_shadow_atlas_vk black_horizon_local_shadow_atlas_dx12 PROPERTIES RUN_SERIAL TRUE)
 
     add_executable(rhi_vulkan_tests tests/rhi_vulkan_tests.cpp)
     target_link_libraries(rhi_vulkan_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)

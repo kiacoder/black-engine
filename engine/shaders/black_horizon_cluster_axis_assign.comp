@@ -1,0 +1,31 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) readonly buffer Lights {uint lights[];};
+layout(std430,set=0,binding=1) buffer Grid {uint grid[];};
+#define F uintBitsToFloat
+void main() {
+    uint id=gl_GlobalInvocationID.x;
+    uint nx=grid[2],ny=grid[3],nz=grid[4],words=grid[5];
+    if(id>=(nx+ny+nz)*words)return;
+    uint cell=id/words,word=id%words;
+    uint axis=cell<nx?0u:cell<nx+ny?1u:2u;
+    uint edge=8u+cell+axis;
+    float lo=F(grid[edge]),hi=F(grid[edge+1]);
+    float normLo=sqrt(1.0+lo*lo),normHi=sqrt(1.0+hi*hi);
+    uint mask=0u;
+    for(uint b=0u;b<32u;++b){
+        uint index=word*32u+b;
+        if(index>=grid[1])break;
+        uint i=index*16u;
+        if(F(lights[i+7])<=0.0||(lights[i+4]==0u&&lights[i+5]==0u&&lights[i+6]==0u))continue;
+        float z=F(lights[i+2]),r=F(lights[i+3]);
+        float p=F(lights[i+axis]);
+        // Float rounding guard covers edge upload and lookup at boundaries.
+        // Conservative extra work is allowed, missing contributions are not.
+        float pad=1.e-5*(1.0+abs(p)+abs(z)+r)*(1.0+abs(lo)+abs(hi));
+        bool hit=axis==2u?(z+r+pad>=lo&&z-r-pad<=hi):
+            (p-lo*z>=-r*normLo-pad&&hi*z-p>=-r*normHi-pad);
+        if(hit)mask|=1u<<b;
+    }
+    grid[grid[7]+id]=mask;
+}

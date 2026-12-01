@@ -1,0 +1,6 @@
+# VQ020 - Exact planetary lattice cache
+
+**VQ020 implementation (2026-11-25):** Independent opt-in BLACK_ENGINE_H36B_PLANETARY_LATTICE_CACHE and setter. Per-ray, per-octave cell-keyed gradient ID cache; eight exact 4-bit gradient IDs packed into uint32, recomputed only when cell changes. Fresh caches per view interval and solar interval. Retain all eight floating-point corner contributions, identical order, full original samples/resolution. No texture approximation. Flags packed independently (VQ019 bit0, VQ020 bit1); cache density path bypasses VQ019 mask short-circuit when both set; tests isolate VQ020. Added six-scenario byte-identical RGBA test on both APIs and A/B/B/A timings at 320x180, no claim of exact HDR or speed until verified. SPIR-V validated 108084 bytes, Release build/test initiated PID41280. 148 registered pending configure. Risk: extra register pressure and miss overhead; reject if no gain. No commit/push/reset/clean.
+
+
+**VQ020 result (2026-11-25):** 2/3 focused CTest PASS (55.82s). D3D12 strict RGBA equality PASS all six scenarios; Vulkan sparse max RGB 1, MAE .000127315, other five exact, strict FAIL. Vulkan normal interior mean two medians 9.551215->9.20357ms (3.64% lower). No default enable; modest gains and possible register-pressure overhead. 148 registered. Not full suite.

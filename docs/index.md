@@ -1,47 +1,37 @@
 ---
 layout: default
-title: "Black Engine — Black-Mesh Virtualized Geometry"
-description: "Black Engine is a C++23 real-time rendering project building Black-Mesh, a GPU-driven virtualized-geometry system for dense static meshes on D3D12 and Vulkan."
+title: "Black Engine — Experimental Real-Time Engine"
+description: "Private C++23 rendering project with Black-Mesh static virtual geometry, D3D12/Vulkan and experimental Black-Horizon lighting."
 ---
 
 # Black Engine
 
-**2026-11-23 authoritative checkpoint:** [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) is the current private-development resume point.
+## Current reconciliation — 2026-11-29
 
-**2026-11-22 status:** Black-Mesh v1 static virtualized-geometry scope is accepted. Black-Horizon v1 is active through **H3.4 / BH-040 sky-view + physical Sun background** on native D3D12/Vulkan. The classic material path and scene-owned Sun remain accepted; atmosphere now includes validated Rayleigh/Mie/ozone physics, **256x64** transmittance, **32x32** multiple scattering, a **192x108 RGBA16F** sky-view transfer LUT, and a physical HDR sky/Sun background composite with CPU/GPU agreement. Full Debug/Release acceptance is **67/67 enabled passed** in each configuration (68 registered). Renderer/FrameGraph atmosphere integration, aerial perspective, filtered IBL, shadows and AO/indirect GI remain roadmap work. This is a private development snapshot, not a public release. See [H3 evidence](BLACK_HORIZON_H3.md), [H1.0G](BLACK_HORIZON_H1_0G.md), [project checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) and [Horizon One scope](BLACK_HORIZON_V1_SCOPE_CHARTER.md).
+Unpublished landing draft. Project Horizon v0.23 demonstrates native 1080p Vulkan/D3D12 rendering, textured landscape, PBR architecture, persistent clipmap shadows and authored foliage. Experimental engine, no release or performance superiority claim. [Current status](CURRENT_STATUS.md) · [Demo findings](PROJECT_HORIZON_FINDINGS.md).
 
-**Black Engine** is an independent C++23 real-time rendering project. Its current flagship subsystem, **Black-Mesh**, is a GPU-driven virtualized-geometry pipeline for dense static meshes.
+---
 
-> This landing page is prepared for a future public launch. The repository and Pages site should remain private/disabled until publication is explicitly approved.
+## Historical material (retained; not current status)
 
-## Black-Mesh today
+**Private, unpublished landing-page draft — reconciled 2026-11-23.** This is not evidence of a public release, open-source license, or finished engine.
 
-Black-Mesh currently combines deterministic clustering, QEM-based hierarchical representations, conservative geometric-error estimation, mixed-LOD seam repair, GPU-resident hierarchy traversal, compacted-frontier selection, GPU culling and indirect drawing.
+Black Engine builds first-party real-time rendering and geometry systems. The accepted **Black-Mesh v1/1.x static-geometry milestone** includes source clustering, LOD hierarchy, BSX v2 persistence, bounded CPU/GPU page residency, D3D12/Vulkan streamed indirect drawing and conservative HZB occlusion. Its internal shared-static fixture represents **10,485,760 effective triangles**, not 10M unique triangles or an equivalent-quality Nanite comparison.
 
-The modern path is hardware-tested on **Direct3D 12** and **Vulkan**. Current work also includes multi-view refinement, material-aware simplification boundaries, optional normal/tangent/UV/material sidecars and shared immutable atlas payloads.
+## Active lighting research: Black-Horizon
 
-**Current verified state:** Black-Mesh v1 **100% of the defined static virtual-geometry acceptance scope**; this does not imply Nanite superiority, editor completeness, or the completion of future CPU-GPU optimization work. Earlier ~70% estimates are historical checkpoints.
+Native HDR sky/Sun H3.4 and H3.5A surface Sun attenuation are tested; H3.5B.1 provides a bounded opt-in aerial preview. **H3.6A.1** adds experimental sky-background fog and procedural clouds. **The user rejected the current cloud/fog appearance**; this is not physically realistic scene-wide fog, cloud self-shadowing, modular weather or finished GI.
 
-## What still has to ship
+A layered, interchangeable fog/cloud system is an **approved architecture goal**: versioned Scene weather, FogModel, CloudDensityProvider, CloudLightingProvider, physical HDR depth composition and cross-API capability tiers. The provider architecture itself **has not been implemented**. [Modular weather ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md).
 
-Production completion still requires larger topology/asset coverage, HZB occlusion, visibility/material resolve,
-deterministic external import/preprocess tooling,
-asynchronous page I/O/decompression/upload/prefetch/GPU-residency/eviction, production memory budgets, 10M+ triangle acceptance scenes and
-reproducible equivalent-quality competitor comparisons. Deterministic whole-cluster page layout, bounded CPU page residency, validated BSX v2 page-topology persistence and
-independently addressable page geometry payloads with exact file ranges are already implemented.
+## QA and honesty boundary
 
-No Nanite parity or superiority claim is currently made.
+Black-Lab contains 12 core and 10 research **bounded first-slice** modules. Current CTest registry has **81 entries (80 enabled, one disabled)**. The Release main 78 enabled and isolated NVIDIA D3D12 tests passed; the Intel D3D12 test failed at teardown on first attempt and passed on retry. This is **not a clean first-attempt full pass**. [Current status](CURRENT_STATUS.md) / [Known failures](KNOWN_FAILURES.md).
 
-## Scope
+No public performance/superiority claim or uncalibrated high-resolution FPS claim is made.
 
-Black-Mesh 1.0 targets **static meshes**. Foliage and tree-specific rendering/LOD policies are intentionally deferred.
+## Engineering navigation
 
-## Technical keywords
+[Current implementation](CURRENT_STATUS.md) · [Open issues](KNOWN_FAILURES.md) · [Modular weather design](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) · [Horizon roadmap](BLACK_HORIZON_V1_ROADMAP.md) · [Active priorities](NEXT.md) · [Project README](../README.md).
 
-C++23 · virtualized geometry · GPU-driven rendering · level of detail · mesh simplification · D3D12 · Vulkan · indirect rendering · real-time rendering
-
-For engineering details, see [Current status](CURRENT_STATUS.md), [Known gaps](KNOWN_FAILURES.md), [Active checkpoint](NEXT.md) and the repository [README](../README.md).
-
-### 70% raw page-buffer decode checkpoint
-
-Black-Mesh page decoding is now independent of mapped-file lifetime. `DecodeBlackMeshPagePayload(std::span<const std::uint8_t>, ...)` validates and reconstructs one logical page from caller-owned bytes using alignment-independent copies, while `LoadBlackMeshPagePayload` is only the mapped-BSX adapter. Tests prove exact page-range copying, mapped/raw equivalence, successful decode after the file mapping closes, and transactional rejection of truncated or corrupted raw buffers. Actual random-access file reads, asynchronous scheduling, residency integration, GPU staging/upload, prefetch and production eviction remain open.
+**Publishing, licensing, pushing and GitHub Pages activation require separate approval.**

@@ -5,6 +5,10 @@
 #include "rhi/rhi_device.h"
 
 #include "rhi_test_common.h"
+#include "black_horizon_depth_sampled_rhi_test.h"
+#include "black_horizon_weather_dual_gpu_test.h"
+#include "black_horizon_weather_per_pixel_gpu_test.h"
+#include "../engine/shaders/black_horizon_weather_per_pixel_sources.h"
 #include "black_horizon_cube_rhi_test.h"
 #include "black_horizon_atmosphere_rhi_test.h"
 #include "black_horizon_environment_material_rhi_test.h"
@@ -475,6 +479,57 @@ int main() {
         const auto sampledPipeline=device->CreatePipeline(sampledDesc);
         check(static_cast<bool>(sampledPipeline), "H0.1B Vulkan sampled descriptor-set pipeline created");
         if(sampledPipeline){
+            // H3.6B-004: capability-gated D32 GPU pixel proof.
+            if (device->SupportsSampledDepth32V1()) {
+                TextureDesc forbidden{};
+                forbidden.width=8;forbidden.height=8;
+                forbidden.format=TextureFormat::Depth32_Float;
+                forbidden.usage=static_cast<std::uint16_t>(TextureUsage::DepthStencil) |
+                                static_cast<std::uint16_t>(TextureUsage::Sampled);
+                forbidden.mipLevels=2;
+                check(!device->CreateTexture(forbidden),
+                      "H3.6B sampled D32 with mipmaps refused");
+                forbidden.mipLevels=1;
+                forbidden.usage|=static_cast<std::uint16_t>(TextureUsage::Storage);
+                check(!device->CreateTexture(forbidden),
+                      "H3.6B sampled D32 with storage usage refused");
+                std::string depthSampleReport;
+                const bool depthSampleOk=rhi_test::VerifySampledDepthGpu(
+                    *device,depth,swapChain,pipeline,sampledPipeline,
+                    vertexBuffer,indexBuffer,surfaceW,surfaceH,false,depthSampleReport);
+                std::cout<<"H3.6B sampled D32 GPU probe: "
+                         <<(depthSampleOk?"PASS":"FAIL")<<" | "
+                         <<depthSampleReport<<"\n";
+                check(depthSampleOk,"H3.6B sampled D32 pixel readback");
+            } else {
+                std::cout<<"H3.6B sampled D32: unsupported on adapter; "
+                            "GPU probe deliberately skipped\n";
+            }
+            if (device->SupportsSampledDepth32V1()) {
+                std::string weatherReport;
+                const bool weatherPass=rhi_test::VerifyWeatherDualGpuV1(
+                    *device,depth,pipeline,pipelineDesc,
+                    vertexBuffer,indexBuffer,surfaceW,surfaceH,
+                    false,
+                    black::horizon::shaders::kWeatherDualHdrDepthPixelGlsl,weatherReport);
+                std::cout<<"H3.6B-005 HDR+D32 dual GPU oracle: "
+                         <<(weatherPass?"PASS":"FAIL")<<" | "<<weatherReport<<"\n";
+                check(weatherPass,
+                      "H3.6B-005 actual HDR+D32 shader pixels match CPU weather oracle");
+            }
+            // H3.6B-006: three distinct fragment rays, sky and geometry,
+            // against independent CPU off-axis forward-Z perspective math.
+            if (device->SupportsSampledDepth32V1()) {
+                std::string pixelReport;
+                const bool pixelPass=rhi_test::VerifyWeatherPerPixelGpuV1(
+                    *device,depth,pipeline,pipelineDesc,
+                    vertexBuffer,indexBuffer,surfaceW,surfaceH,false,
+                    black::horizon::shaders::kWeatherPerPixelGlsl,pixelReport);
+                std::cout<<"H3.6B-006 per-pixel HDR fog oracle: "
+                         <<(pixelPass?"PASS":"FAIL")<<" | "<<pixelReport<<"\n";
+                check(pixelPass,
+                    "H3.6B-006 multiple real GPU pixel results match CPU perspective weather");
+            }
             bool sampledPipelineRetiredInFlight = false;
             TextureDesc sampledTextureDesc{};
             sampledTextureDesc.width=surfaceW;
@@ -546,6 +601,10 @@ int main() {
                 GraphicsResourceBindingV1 layoutBinding{};
                 layoutBinding.binding=3;
                 GraphicsResourceLayoutV1 layoutV1{1,&layoutBinding,1};
+                { GraphicsResourceBindingV1 afBinding{}; GraphicsResourceLayoutV1 afLayout{1,&afBinding,1};
+                  for(auto level:{1u,2u,4u,8u,16u}){afBinding.maxAnisotropy=level;check(ValidateGraphicsResourceLayoutV1(afLayout),"valid anisotropy level");}
+                  for(auto level:{0u,3u,17u}){afBinding.maxAnisotropy=level;check(!ValidateGraphicsResourceLayoutV1(afLayout),"invalid anisotropy level");}
+                  afBinding.maxAnisotropy=4;afBinding.kind=GraphicsResourceKindV1::SampledTextureCube;check(!ValidateGraphicsResourceLayoutV1(afLayout),"anisotropy restricted to 2D"); }
                 check(ValidateGraphicsResourceLayoutV1(layoutV1),
                       "H0.1C.2 valid versioned binding layout");
                 GraphicsResourceLayoutV1 invalidLayout=layoutV1;
@@ -1621,6 +1680,57 @@ int main() {
     device->Destroy(testReadbackB);
     device->Destroy(testComputePipeline);
     device->Destroy(testComputeShader);
+
+    // WSI lifecycle: actual client resize, image-indexed present semaphore
+    // reuse over many frames, pixel readback, then rejection after Present.
+    bool resizeOk = true;
+    unsigned resizeFrames = 0;
+    for (unsigned round = 0; round < 3 && resizeOk; ++round) {
+        const int windowW = round % 2 ? 640 : 720;
+        const int windowH = round % 2 ? 480 : 540;
+        if (!SetWindowPos(hwnd, nullptr, 0, 0, windowW, windowH,
+                          SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)) { resizeOk = false; break; }
+        RECT resized{};
+        GetClientRect(hwnd, &resized);
+        const auto rw = static_cast<std::uint32_t>(resized.right);
+        const auto rh = static_cast<std::uint32_t>(resized.bottom);
+        if (!rw || !rh || !device->ResizeSwapChain(rw, rh)) { resizeOk = false; break; }
+        auto resizedDepthDesc = depthDesc;
+        resizedDepthDesc.width = rw;
+        resizedDepthDesc.height = rh;
+        const auto resizedDepth = device->CreateTexture(resizedDepthDesc);
+        if (!resizedDepth) { resizeOk = false; break; }
+        for (unsigned frame = 0; frame < 9 && resizeOk; ++frame) {
+            const auto cmd = device->BeginCommandList();
+            const float color[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+            if (!cmd || !device->BeginRenderPass(cmd, swapChain, resizedDepth, color)) {
+                resizeOk = false; break;
+            }
+            device->EndRenderPass(cmd);
+            device->EndCommandList(cmd);
+            const auto serial = device->Submit(cmd);
+            if (!serial) { resizeOk = false; break; }
+            if (frame == 8) {
+                std::vector<std::uint8_t> pixels;
+                resizeOk = device->WaitForValue(serial) &&
+                    !device->ReadSwapChainPixels(swapChain, rw, 0, 1, 1, pixels) &&
+                    device->ReadSwapChainPixels(swapChain, rw/2, rh/2, 1, 1, pixels) &&
+                    pixels.size() == 4 && pixels[0] >= 63 && pixels[0] <= 65 &&
+                    pixels[1] >= 127 && pixels[1] <= 129 &&
+                    pixels[2] >= 190 && pixels[2] <= 192 && pixels[3] == 255;
+            }
+            const bool presented = device->Present(swapChain);
+            resizeOk &= presented;
+            if (frame == 8 && presented) {
+                std::vector<std::uint8_t> pixels;
+                resizeOk &= !device->ReadSwapChainPixels(swapChain, 0, 0, 1, 1, pixels);
+            }
+            if (resizeOk) ++resizeFrames;
+        }
+        device->Destroy(resizedDepth);
+    }
+    std::cout << "WSI resize/present frames: " << resizeFrames << "/27\n";
+    check(resizeOk && resizeFrames == 27, "Vulkan resize, semaphore reuse and readback lifecycle");
 
     device->Destroy(vertexBuffer);
     device->Destroy(indexBuffer);

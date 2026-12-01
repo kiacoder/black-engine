@@ -17,17 +17,65 @@
 
 #include "rhi_vulkan.h"
 #include "../shaders/black_mesh_topdown_sources.h"
+#include "../shaders/black_horizon_clustered_lighting_sources.h"
+#include "../shaders/black_horizon_gi_trace_sources.h"
+#include "../shaders/black_horizon_gi_transport_sources.h"
+#include "../shaders/black_horizon_gi_receiver_sources.h"
+#include "../shaders/black_horizon_gi_pack_sources.h"
+#include "../shaders/black_horizon_gi_update_sources.h"
+#include "../shaders/black_horizon_gi_publication_sources.h"
+#include "../shaders/black_horizon_gi_fast_receiver_sources.h"
+#include "../shaders/black_horizon_gi_blend_sources.h"
+#include "../shaders/black_horizon_gi_visibility_range_sources.h"
+#include "../shaders/black_horizon_gi_visibility_selective_sources.h"
+#include "../shaders/black_horizon_gi_moving_transport_sources.h"
+#include "../shaders/black_horizon_gi_two_bounce_sources.h"
+#include "../shaders/black_horizon_gi_visibility_sources.h"
+#include "../shaders/black_horizon_gi_hybrid_sources.h"
+#include "../shaders/black_horizon_gi_surface_sources.h"
+#include "../shaders/black_horizon_gi_adaptive_surface_sources.h"
+#include "../shaders/black_horizon_gi_floor_live_sources.h"
+#include "../shaders/black_horizon_gi_room_live_sources.h"
+#include "../shaders/black_horizon_gi_world_sources.h"
+#include "../shaders/black_cloud_solar_compute_sources.h"
+#include "../shaders/black_fp32_replay_probe_sources.h"
+#include "../shaders/black_cloud_history_compute_sources.h"
+#include "../shaders/black_horizon_shadow_sources.h"
+#include "../shaders/black_horizon_local_shadow_live_sources.h"
 #include "../shaders/black_horizon_lit_sources.h"
 #include "../shaders/black_horizon_atmosphere_transmittance_sources.h"
 #include "../shaders/black_horizon_atmosphere_multiscatter_sources.h"
 #include "../shaders/black_horizon_atmosphere_skyview_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_fog_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_planetary_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_planetary_solar_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_planetary_solar_sparse_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_planetary_solar_opaque_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_planetary_solar_replay_probe_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_planetary_solar_coherent_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_planetary_solar_gradient_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_planetary_solar_empty_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_cached_sources.h"
+#include "../shaders/black_horizon_atmosphere_aerial_build_sources.h"
 #include "../shaders/black_horizon_atmosphere_background_sources.h"
 #include "../shaders/black_horizon_matrix_sources.h"
 #include "../shaders/black_horizon_material_sources.h"
 #include "../shaders/black_horizon_normal_mapped_pbr_sources.h"
 #include "../shaders/black_horizon_emissive_pbr_sources.h"
+#include "../shaders/black_horizon_pbr_work_skip_sources.h"
 #include "../shaders/black_horizon_preview_sources.h"
 #include "../shaders/black_horizon_sampled_sources.h"
+#include "../shaders/black_horizon_weather_per_pixel_sources.h"
+#include "../shaders/black_horizon_planetary_reference_sources.h"
+#include "../shaders/black_horizon_planetary_clean_sources.h"
+#include "../shaders/black_cloud_planetary_cached_sources.h"
+#include "../shaders/black_cloud_planetary_coherent_sources.h"
+#include "../shaders/black_cloud_planetary_shared_sources.h"
+#include "../shaders/black_cloud_planetary_terminate_sources.h"
+#include "../shaders/black_cloud_planetary_batched_sources.h"
+#include "../shaders/black_cloud_planetary_history_sources.h"
+#include "../shaders/black_cloud_planetary_empty_sources.h"
 #include "../shaders/black_horizon_textured_pbr_sources.h"
 #include "../shaders/black_horizon_uv_normal_sources.h"
 #include "../shaders/black_horizon_uv_textured_pbr_sources.h"
@@ -60,10 +108,13 @@ static constexpr VkStructureType kVkStructureTypeWin32SurfaceCreateInfoKHR =
 
 #include "deferred_retirement.h"
 #include "rhi_capabilities.h"
+#include "material_snapshot_cache.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <cstdio>
+#include <cwchar>
 #include <limits>
 #include <string>
 #include <vector>
@@ -165,6 +216,42 @@ static const std::uint32_t kBlackHorizonAtmosphereMultiscatterFragSpirv[] =
 static const std::uint32_t kBlackHorizonAtmosphereSkyViewFragSpirv[] =
 #include "generated/black_horizon_atmosphere_skyview_frag.h"
 ;
+static const std::uint32_t kBlackHorizonAtmosphereAerialBuildFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_build_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialCachedFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_cached_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialPlanetaryEmptySolarFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_planetary_solar_empty_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialPlanetaryGradientSolarFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_planetary_solar_gradient_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialPlanetaryCoherentSolarFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_planetary_solar_coherent_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialPlanetarySparseSolarFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_planetary_solar_sparse_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialPlanetaryOpaqueSolarFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_planetary_solar_opaque_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialPlanetaryReplayProbeSolarFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_planetary_solar_replay_probe_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialPlanetarySolarFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_planetary_solar_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialPlanetaryFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_planetary_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialFogFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_fog_frag.h"
+;
+static const std::uint32_t kBlackHorizonAtmosphereAerialFragSpirv[] =
+#include "generated/black_horizon_atmosphere_aerial_frag.h"
+;
 static const std::uint32_t kBlackHorizonAtmosphereBackgroundFragSpirv[] =
 #include "generated/black_horizon_atmosphere_background_frag.h"
 ;
@@ -195,6 +282,42 @@ static const std::uint32_t kBlackHorizonMipProbeFragSpirv[] =
 static const std::uint32_t kBlackHorizonTextureLightFragSpirv[] =
 #include "generated/black_horizon_texture_light_frag.h"
 ;
+static const std::uint32_t kBlackHorizonWeatherDualFragSpirv[] =
+#include "generated/black_horizon_weather_dual_frag.h"
+;
+static const std::uint32_t kBlackHorizonWeatherPerPixelFragSpirv[] =
+#include "generated/black_horizon_weather_per_pixel_frag.h"
+;
+static const std::uint32_t kPlanetaryEmptyFragSpirv[] =
+#include "generated/black_cloud_planetary_empty_frag.h"
+;
+static const std::uint32_t kPlanetaryHistoryFragSpirv[] =
+#include "generated/black_cloud_planetary_history_frag.h"
+;
+static const std::uint32_t kPlanetaryHistoryBuildSpirv[] =
+#include "generated/black_cloud_planetary_history_comp.h"
+;
+static const std::uint32_t kPlanetaryBatchedFragSpirv[] =
+#include "generated/black_cloud_planetary_batched_frag.h"
+;
+static const std::uint32_t kPlanetaryTerminateFragSpirv[] =
+#include "generated/black_cloud_planetary_terminate_frag.h"
+;
+static const std::uint32_t kPlanetarySharedFragSpirv[] =
+#include "generated/black_cloud_planetary_shared_frag.h"
+;
+static const std::uint32_t kPlanetaryCoherentFragSpirv[] =
+#include "generated/black_cloud_planetary_coherent_frag.h"
+;
+static const std::uint32_t kPlanetaryCachedFragSpirv[] =
+#include "generated/black_cloud_planetary_cached_frag.h"
+;
+static const std::uint32_t kPlanetaryCleanFragSpirv[] =
+#include "generated/black_horizon_planetary_clean_frag.h"
+;
+static const std::uint32_t kPlanetaryReferenceFragSpirv[] =
+#include "generated/black_horizon_planetary_reference_frag.h"
+;
 static const std::uint32_t kBlackHorizonEnvironmentMaterialFragSpirv[] =
 #include "generated/black_horizon_environment_material_frag.h"
 ;
@@ -216,6 +339,9 @@ static const std::uint32_t kBlackHorizonNormalMappedPbrFragSpirv[] =
 static const std::uint32_t kBlackHorizonUvEmissivePbrFragSpirv[] =
 #include "generated/black_horizon_uv_emissive_pbr_frag.h"
 ;
+static const std::uint32_t kBlackHorizonPbrWorkSkipFragSpirv[] =
+#include "generated/black_horizon_pbr_work_skip_frag.h"
+;
 static const std::uint32_t kBlackHorizonNormalEmissivePbrFragSpirv[] =
 #include "generated/black_horizon_normal_emissive_pbr_frag.h"
 ;
@@ -227,6 +353,87 @@ static const std::uint32_t kBlackHorizonHdrToneFragSpirv[] =
 ;
 static const std::uint32_t kBlackHorizonHdrSceneCompositeFragSpirv[] =
 #include "generated/black_horizon_hdr_scene_composite_frag.h"
+;
+static const std::uint32_t kBlackHorizonHdrSceneSpatialAAFragSpirv[] =
+#include "generated/black_horizon_hdr_scene_spatial_aa_frag.h"
+;
+static const std::uint32_t kBlackHorizonHdrSceneFilmicFragSpirv[] =
+#include "generated/black_horizon_hdr_scene_filmic_frag.h"
+;
+static constexpr char kGeometryResolveGlsl[] =
+#include "generated/black_geometry_resolve_source.h"
+;
+static const std::uint32_t kGeometryResolveSpirv[] =
+#include "generated/black_geometry_resolve_frag.h"
+;
+static constexpr char kSceneGbufferGeometricGlsl[] =
+#include "generated/black_scene_gbuffer_geometric_source.h"
+;
+static const std::uint32_t kSceneGbufferGeometricSpirv[] =
+#include "generated/black_scene_gbuffer_geometric_frag.h"
+;
+static constexpr char kSceneGbufferMappedGlsl[] =
+#include "generated/black_scene_gbuffer_mapped_source.h"
+;
+static const std::uint32_t kSceneGbufferMappedSpirv[] =
+#include "generated/black_scene_gbuffer_mapped_frag.h"
+;
+static constexpr char kSceneForwardGeometricGlsl[] =
+#include "generated/black_scene_forward_geometric_source.h"
+;
+static const std::uint32_t kSceneForwardGeometricSpirv[] =
+#include "generated/black_scene_forward_geometric_frag.h"
+;
+static constexpr char kSceneForwardMappedGlsl[] =
+#include "generated/black_scene_forward_mapped_source.h"
+;
+static const std::uint32_t kSceneForwardMappedSpirv[] =
+#include "generated/black_scene_forward_mapped_frag.h"
+;
+static constexpr char kSceneDeferredResolveGlsl[] =
+#include "generated/black_scene_deferred_resolve_source.h"
+;
+static const std::uint32_t kSceneDeferredResolveSpirv[] =
+#include "generated/black_scene_deferred_resolve_frag.h"
+;
+static constexpr char kScenePbrForwardGeometricGlsl[] =
+#include "generated/black_scene_pbr_forward_geometric_source.h"
+;
+static const std::uint32_t kScenePbrForwardGeometricSpirv[] =
+#include "generated/black_scene_pbr_forward_geometric_frag.h"
+;
+static constexpr char kScenePbrForwardMappedGlsl[] =
+#include "generated/black_scene_pbr_forward_mapped_source.h"
+;
+static const std::uint32_t kScenePbrForwardMappedSpirv[] =
+#include "generated/black_scene_pbr_forward_mapped_frag.h"
+;
+static constexpr char kScenePbrTiledResolveGlsl[] =
+#include "generated/black_scene_pbr_tiled_resolve_source.h"
+;
+static const std::uint32_t kScenePbrTiledResolveSpirv[] =
+#include "generated/black_scene_pbr_tiled_resolve_frag.h"
+;
+static constexpr char kScenePbrResolveGlsl[] =
+#include "generated/black_scene_pbr_resolve_source.h"
+;
+static const std::uint32_t kScenePbrResolveSpirv[] =
+#include "generated/black_scene_pbr_resolve_frag.h"
+;
+static constexpr char kGeometryBufferGlsl[] =
+#include "generated/black_geometry_buffer_source.h"
+;
+static const std::uint32_t kGeometryBufferSpirv[] =
+#include "generated/black_geometry_buffer_frag.h"
+;
+static constexpr char kTemporalResolveGlsl[] =
+#include "generated/black_horizon_temporal_resolve_source.h"
+;
+static const std::uint32_t kTemporalResolveSpirv[] =
+#include "generated/black_horizon_temporal_resolve_frag.h"
+;
+static const std::uint32_t kBlackHorizonHdrSceneBloomFragSpirv[] =
+#include "generated/black_horizon_hdr_scene_bloom_frag.h"
 ;
 static const std::uint32_t kBlackHorizonCubeLod0FragSpirv[] =
 #include "generated/black_horizon_cube_lod0_frag.h"
@@ -252,6 +459,285 @@ static const std::uint32_t kBlackMeshPageRequestsSpirv[] =
 ;
 static const std::uint32_t kBlackMeshHzbReduceSpirv[] =
 #include "generated/black_mesh_hzb_reduce_comp.h"
+;
+static const std::uint32_t kLocalLightTexturedPixelSpirv[] =
+#include "generated/black_horizon_local_light_textured_frag.h"
+;
+static const std::uint32_t kLocalLightNormalPixelSpirv[] =
+#include "generated/black_horizon_local_light_normal_frag.h"
+;
+static const std::uint32_t kLocalLightEmissivePixelSpirv[] =
+#include "generated/black_horizon_local_light_emissive_frag.h"
+;
+static const std::uint32_t kLocalLightPbrPixelSpirv[] =
+#include "generated/black_horizon_local_light_pbr_frag.h"
+;
+static const std::uint32_t kShadowClipmapVertexSpirv[] =
+#include "generated/black_horizon_shadow_clipmap_vertex_vert.h"
+;
+static const std::uint32_t kShadowMaskVertexSpirv[] =
+#include "generated/black_horizon_shadow_mask_vertex_vert.h"
+;
+static const std::uint32_t kShadowMaskPixelSpirv[] =
+#include "generated/black_horizon_shadow_mask_pixel_frag.h"
+;
+static const std::uint32_t kShadowPageVertexSpirv[] =
+#include "generated/black_horizon_shadow_page_vertex_vert.h"
+;
+static const std::uint32_t kLocalShadowTexturedPixelSpirv[] =
+#include "generated/black_horizon_local_shadow_textured_frag.h"
+;
+static const std::uint32_t kSunClipmapTexturedPixelSpirv[] =
+#include "generated/black_horizon_sun_clipmap_textured_frag.h"
+;
+static const std::uint32_t kLocalShadowNormalPixelSpirv[] =
+#include "generated/black_horizon_local_shadow_normal_frag.h"
+;
+static const std::uint32_t kSunClipmapNormalPixelSpirv[] =
+#include "generated/black_horizon_sun_clipmap_normal_frag.h"
+;
+static const std::uint32_t kLocalShadowEmissivePixelSpirv[] =
+#include "generated/black_horizon_local_shadow_emissive_frag.h"
+;
+static const std::uint32_t kSunClipmapEmissivePixelSpirv[] =
+#include "generated/black_horizon_sun_clipmap_emissive_frag.h"
+;
+static const std::uint32_t kLocalShadowPbrPixelSpirv[] =
+#include "generated/black_horizon_local_shadow_pbr_frag.h"
+;
+static const std::uint32_t kSunClipmapPbrPixelSpirv[] =
+#include "generated/black_horizon_sun_clipmap_pbr_frag.h"
+;
+static const std::uint32_t kSunShadowTexturedPixelSpirv[] =
+#include "generated/black_horizon_sun_shadow_textured_frag.h"
+;
+static const std::uint32_t kSunShadowNormalPixelSpirv[] =
+#include "generated/black_horizon_sun_shadow_normal_frag.h"
+;
+static const std::uint32_t kSunShadowEmissivePixelSpirv[] =
+#include "generated/black_horizon_sun_shadow_emissive_frag.h"
+;
+static const std::uint32_t kSunShadowPbrPixelSpirv[] =
+#include "generated/black_horizon_sun_shadow_pbr_frag.h"
+;
+static const std::uint32_t kShadowClipmapPixelSpirv[] =
+#include "generated/black_horizon_shadow_clipmap_pixel_frag.h"
+;
+static const std::uint32_t kGiWorldTexturedPixelSpirv[] =
+#include "generated/black_horizon_gi_world_textured_frag.h"
+;
+static const std::uint32_t kGiWorldTexturedNoReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_textured_no_reflection_frag.h"
+;
+static const std::uint32_t kGiWorldTexturedCandidatesPixelSpirv[] =
+#include "generated/black_horizon_gi_world_textured_candidates_frag.h"
+;
+static const std::uint32_t kGiWorldTexturedCandidatesReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_textured_candidates_reflection_frag.h"
+;
+static const std::uint32_t kGiWorldTexturedPenumbraPixelSpirv[] =
+#include "generated/black_horizon_gi_world_textured_penumbra_frag.h"
+;
+static const std::uint32_t kGiWorldTexturedPenumbraNoReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_textured_penumbra_no_reflection_frag.h"
+;
+static const std::uint32_t kGiRoomTexturedPixelSpirv[] =
+#include "generated/black_horizon_gi_room_textured_frag.h"
+;
+static const std::uint32_t kGiWorldNormalPixelSpirv[] =
+#include "generated/black_horizon_gi_world_normal_frag.h"
+;
+static const std::uint32_t kGiWorldNormalNoReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_normal_no_reflection_frag.h"
+;
+static const std::uint32_t kGiWorldNormalCandidatesPixelSpirv[] =
+#include "generated/black_horizon_gi_world_normal_candidates_frag.h"
+;
+static const std::uint32_t kGiWorldNormalCandidatesReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_normal_candidates_reflection_frag.h"
+;
+static const std::uint32_t kGiWorldNormalPenumbraPixelSpirv[] =
+#include "generated/black_horizon_gi_world_normal_penumbra_frag.h"
+;
+static const std::uint32_t kGiWorldNormalPenumbraNoReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_normal_penumbra_no_reflection_frag.h"
+;
+static const std::uint32_t kGiRoomNormalPixelSpirv[] =
+#include "generated/black_horizon_gi_room_normal_frag.h"
+;
+static const std::uint32_t kGiWorldEmissivePixelSpirv[] =
+#include "generated/black_horizon_gi_world_emissive_frag.h"
+;
+static const std::uint32_t kGiWorldEmissiveNoReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_emissive_no_reflection_frag.h"
+;
+static const std::uint32_t kGiWorldEmissiveCandidatesPixelSpirv[] =
+#include "generated/black_horizon_gi_world_emissive_candidates_frag.h"
+;
+static const std::uint32_t kGiWorldEmissiveCandidatesReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_emissive_candidates_reflection_frag.h"
+;
+static const std::uint32_t kGiWorldEmissivePenumbraPixelSpirv[] =
+#include "generated/black_horizon_gi_world_emissive_penumbra_frag.h"
+;
+static const std::uint32_t kGiWorldEmissivePenumbraNoReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_emissive_penumbra_no_reflection_frag.h"
+;
+static const std::uint32_t kGiRoomEmissivePixelSpirv[] =
+#include "generated/black_horizon_gi_room_emissive_frag.h"
+;
+static const std::uint32_t kGiWorldPbrPixelSpirv[] =
+#include "generated/black_horizon_gi_world_pbr_frag.h"
+;
+static const std::uint32_t kGiWorldPbrNoReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_pbr_no_reflection_frag.h"
+;
+static const std::uint32_t kGiWorldPbrCandidatesPixelSpirv[] =
+#include "generated/black_horizon_gi_world_pbr_candidates_frag.h"
+;
+static const std::uint32_t kGiWorldPbrCandidatesReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_pbr_candidates_reflection_frag.h"
+;
+static const std::uint32_t kGiWorldPbrPenumbraPixelSpirv[] =
+#include "generated/black_horizon_gi_world_pbr_penumbra_frag.h"
+;
+static const std::uint32_t kGiWorldPbrPenumbraNoReflectionPixelSpirv[] =
+#include "generated/black_horizon_gi_world_pbr_penumbra_no_reflection_frag.h"
+;
+static const std::uint32_t kGiRoomPbrPixelSpirv[] =
+#include "generated/black_horizon_gi_room_pbr_frag.h"
+;
+static const std::uint32_t kGiFloorNormalPixelSpirv[] =
+#include "generated/black_horizon_gi_floor_normal_frag.h"
+;
+static const std::uint32_t kGiFloorPbrPixelSpirv[] =
+#include "generated/black_horizon_gi_floor_pbr_frag.h"
+;
+static const std::uint32_t kGiAdaptiveSurfacePixelSpirv[] =
+#include "generated/black_horizon_gi_adaptive_surface_frag.h"
+;
+static const std::uint32_t kGiSurfacePixelSpirv[] =
+#include "generated/black_horizon_gi_surface_frag.h"
+;
+static const std::uint32_t kPointShadowReceiverPixelSpirv[] =
+#include "generated/black_horizon_point_shadow_receiver_pixel_frag.h"
+;
+static const std::uint32_t kShadowAtlasReceiverPixelSpirv[] =
+#include "generated/black_horizon_shadow_atlas_receiver_pixel_frag.h"
+;
+static const std::uint32_t kShadowReceiverPixelSpirv[] =
+#include "generated/black_horizon_shadow_receiver_pixel_frag.h"
+;
+static const std::uint32_t kShadowPagePixelSpirv[] =
+#include "generated/black_horizon_shadow_page_pixel_frag.h"
+;
+static const std::uint32_t kClusterAxisRasterPixelSpirv[] =
+#include "generated/black_horizon_cluster_axis_raster_frag.h"
+;
+static const std::uint32_t kLocalLightTransformSpirv[] =
+#include "generated/black_horizon_local_light_transform_comp.h"
+;
+static const std::uint32_t kClusterAxisAssignSpirv[] =
+#include "generated/black_horizon_cluster_axis_assign_comp.h"
+;
+static const std::uint32_t kClusterAxisEvaluateSpirv[] =
+#include "generated/black_horizon_cluster_axis_evaluate_comp.h"
+;
+static const std::uint32_t kCloudHistoryBuildSpirv[] =
+#include "generated/black_cloud_history_build_comp.h"
+;
+static const std::uint32_t kCloudHistoryValidateSpirv[] =
+#include "generated/black_cloud_history_validate_comp.h"
+;
+static const std::uint32_t kSolarLookupComputeSpirv[] =
+#include "generated/black_cloud_solar_lookup_comp.h"
+;
+static const std::uint32_t kFp32ReplayUboSpirv[] =
+#include "generated/black_fp32_replay_probe_ubo_frag.h"
+;
+static const std::uint32_t kFp32ReplayDependencySpirv[] =
+#include "generated/black_fp32_replay_probe_dependency_frag.h"
+;
+static const std::uint32_t kFp32ReplayProducerSpirv[] =
+#include "generated/black_fp32_replay_probe_producer_comp.h"
+;
+static const std::uint32_t kFp32ReplayMultiSpirv[] =
+#include "generated/black_fp32_replay_probe_multi_frag.h"
+;
+static const std::uint32_t kFp32ReplayNestedSpirv[] =
+#include "generated/black_fp32_replay_probe_nested_frag.h"
+;
+static const std::uint32_t kFp32ReplayFragmentSpirv[] =
+#include "generated/black_fp32_replay_probe_frag.h"
+;
+static const std::uint32_t kFp32ReplayProbeSpirv[] =
+#include "generated/black_fp32_replay_probe_comp.h"
+;
+static const std::uint32_t kSolarColumnComputeSpirv[] =
+#include "generated/black_cloud_solar_compute_comp.h"
+;
+static const std::uint32_t kGiHybridComputeSpirv[] =
+#include "generated/black_horizon_gi_hybrid_comp.h"
+;
+static const std::uint32_t kGiVisibilityBakeComputeSpirv[] =
+#include "generated/black_horizon_gi_visibility_bake_comp.h"
+;
+static const std::uint32_t kGiVisibilitySampleComputeSpirv[] =
+#include "generated/black_horizon_gi_visibility_sample_comp.h"
+;
+static const std::uint32_t kGiPublicationPixelSpirv[] =
+#include "generated/black_horizon_gi_publication_frag.h"
+;
+static const std::uint32_t kGiFastTransportComputeSpirv[] =
+#include "generated/black_horizon_gi_fast_transport_comp.h"
+;
+static const std::uint32_t kGiVisibilityComputeSpirv[] =
+#include "generated/black_horizon_gi_visibility_comp.h"
+;
+static const std::uint32_t kGiTwoBounceTransportSpirv[] =
+#include "generated/black_horizon_gi_two_bounce_comp.h"
+;
+static const std::uint32_t kGiWorldTwoBounceTransportSpirv[] =
+#include "generated/black_horizon_gi_world_two_bounce_comp.h"
+;
+static const std::uint32_t kGiMovingTransportSpirv[] =
+#include "generated/black_horizon_gi_moving_transport_comp.h"
+;
+static const std::uint32_t kGiVisibilitySelectiveSpirv[] =
+#include "generated/black_horizon_gi_visibility_selective_comp.h"
+;
+static const std::uint32_t kGiVisibilityRangeSpirv[] =
+#include "generated/black_horizon_gi_visibility_range_comp.h"
+;
+static const std::uint32_t kGiBlendComputeSpirv[] =
+#include "generated/black_horizon_gi_blend_comp.h"
+;
+static const std::uint32_t kGiFastReceiverComputeSpirv[] =
+#include "generated/black_horizon_gi_fast_receiver_comp.h"
+;
+static const std::uint32_t kGiUpdateTransportComputeSpirv[] =
+#include "generated/black_horizon_gi_update_transport_comp.h"
+;
+static const std::uint32_t kGiUpdateReceiverComputeSpirv[] =
+#include "generated/black_horizon_gi_update_receiver_comp.h"
+;
+static const std::uint32_t kGiUpdateStatusComputeSpirv[] =
+#include "generated/black_horizon_gi_update_status_comp.h"
+;
+static const std::uint32_t kGiPackComputeSpirv[] =
+#include "generated/black_horizon_gi_pack_comp.h"
+;
+static const std::uint32_t kGiReceiverComputeSpirv[] =
+#include "generated/black_horizon_gi_receiver_comp.h"
+;
+static const std::uint32_t kGiTransportComputeSpirv[] =
+#include "generated/black_horizon_gi_transport_comp.h"
+;
+static const std::uint32_t kGiTraceComputeSpirv[] =
+#include "generated/black_horizon_gi_trace_comp.h"
+;
+static const std::uint32_t kClusteredLightingComputeSpirv[] =
+#include "generated/black_horizon_clustered_lighting_comp.h"
 ;
 static const std::uint32_t kBlackMeshHzbQuerySpirv[] =
 #include "generated/black_mesh_hzb_query_comp.h"
@@ -371,6 +857,7 @@ public:
         if (device_) {
             vkDeviceWaitIdle_(device_);
             SavePipelineCacheToDisk();
+            ReleaseSwapChainObjects(swapChainObjects_);
             for (const auto& object : pendingOverflowUploads_)
                 ReleaseObject(object);
             for (const auto& object : recordedOverflowUploads_)
@@ -403,7 +890,6 @@ public:
             if (signal.fence) vkDestroyFence_(device_, signal.fence, nullptr);
         signalFences_.clear();
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
-            if (renderDone_[i]) vkDestroySemaphore_(device_, renderDone_[i], nullptr);
             if (imageAvailable_[i]) vkDestroySemaphore_(device_, imageAvailable_[i], nullptr);
             if (inFlight_[i]) vkDestroyFence_(device_, inFlight_[i], nullptr);
         }
@@ -432,11 +918,44 @@ public:
     std::string_view BackendName() const noexcept override { return "Vulkan"; }
     Tier CapabilityTier() const noexcept override { return Tier::Crown; }
     std::string AdapterName() const override { return adapterName_; }
+    std::string FloatingPointDiagnosticsV1() const override {
+        if(!gipa_||!instance_||!physicalDevice_)return {};
+        auto query=reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+            gipa_(instance_,"vkGetPhysicalDeviceProperties2"));
+        if(!query)return {};
+        VkPhysicalDeviceFloatControlsProperties fp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES};
+        VkPhysicalDeviceProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        p.pNext=&fp;query(physicalDevice_,&p);
+        if(p.properties.apiVersion<VK_API_VERSION_1_2)return {};
+        return std::string(p.properties.deviceName)+" api="+std::to_string(VK_VERSION_MAJOR(p.properties.apiVersion))+"."+
+            std::to_string(VK_VERSION_MINOR(p.properties.apiVersion))+"."+std::to_string(VK_VERSION_PATCH(p.properties.apiVersion))+
+            " vendor="+std::to_string(p.properties.vendorID)+" device="+std::to_string(p.properties.deviceID)+
+            " driver_raw="+std::to_string(p.properties.driverVersion)+
+            " fp32_rte="+std::to_string(fp.shaderRoundingModeRTEFloat32)+
+            " fp32_rtz="+std::to_string(fp.shaderRoundingModeRTZFloat32)+
+            " fp32_denorm_preserve="+std::to_string(fp.shaderDenormPreserveFloat32)+
+            " fp32_denorm_flush="+std::to_string(fp.shaderDenormFlushToZeroFloat32)+
+            " fp32_signedzero_inf_nan="+std::to_string(fp.shaderSignedZeroInfNanPreserveFloat32)+
+            " denorm_independence="+std::to_string(fp.denormBehaviorIndependence)+
+            " rounding_independence="+std::to_string(fp.roundingModeIndependence);
+    }
     std::string_view ShaderLanguage() const noexcept override { return "glsl"; }
     std::string LastError() const override { return lastError_; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return true; }
+    bool SupportsSampledDepth32V1() const noexcept override {
+        if (!initialized_ || physicalDevice_ == VK_NULL_HANDLE ||
+            !vkGetPhysicalDeviceFormatProperties_) return false;
+        VkFormatProperties props{};
+        vkGetPhysicalDeviceFormatProperties_(
+            physicalDevice_, VK_FORMAT_D32_SFLOAT, &props);
+        const VkFormatFeatureFlags required =
+            VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        return (props.optimalTilingFeatures & required) == required;
+    }
     bool SupportsGpuTimestamps() const noexcept override {
         return timestampQueryPool_ != VK_NULL_HANDLE && timestampPeriodNs_ > 0.0f &&
                timestampValidBits_ != 0 && vkCmdWriteTimestamp_ && vkGetQueryPoolResults_;
@@ -715,7 +1234,16 @@ public:
             if (std::find(touched.begin(), touched.end(), copy.dst) == touched.end())
                 touched.push_back(copy.dst);
         }
+        // Prior queue submissions may still read this allocation. Queue
+        // order alone is not a Vulkan memory/execution dependency.
         for (const PendingCopy& copy : recordedCopies_) {
+            if(copy.orderedBatchStart){
+                VkMemoryBarrier before{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                before.srcAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
+                before.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+                vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_],VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&before,0,nullptr,0,nullptr);
+            }
             VkBufferCopy region{
                 copy.srcOffset, copy.dstOffset, copy.bytes};
             vkCmdCopyBuffer_(
@@ -734,7 +1262,7 @@ public:
             barrier.buffer = slab;
             vkCmdPipelineBarrier_(commandBuffers_[encoderSlot_],
                                   VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                  VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                  VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
                                       VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0,
                                   0, nullptr, 1, &barrier, 0, nullptr);
         }
@@ -868,6 +1396,40 @@ public:
         return handle;
     }
 
+    bool SupportsOrderedBufferUpdatesV1() const noexcept override {return true;}
+    bool QueueOrderedBufferUpdatesV1(const OrderedBufferUpdateV1* updates,std::size_t count) override {
+        if(!initialized_||encoderOpen_||!updates||!count||count>65536)
+            return FailText("OrderedBufferUpdates: invalid batch or encoder open");
+        for(std::size_t i=0;i<count;++i){
+            const auto& u=updates[i];const auto* e=buffers_.Get(u.buffer);
+            if(!e||!u.data||!u.bytes||u.offset>e->sizeBytes||u.bytes>e->sizeBytes-u.offset||
+                e->residency!=MemoryResidency::DeviceLocal||e->state!=BufferState::Undefined||
+                !(e->usage&static_cast<std::uint16_t>(BufferUsage::CopyDestination))||
+                (u.offset&3u)||(u.bytes&3u))
+                return FailText("OrderedBufferUpdates: invalid destination or range");
+        }
+        const auto checkpoint=pendingCopies_.size();
+        const auto overflowCheckpoint=pendingOverflowUploads_.size();
+
+        const auto rollback=[&](){
+            pendingCopies_.resize(checkpoint);
+            while(pendingOverflowUploads_.size()>overflowCheckpoint){
+                ReleaseObject(pendingOverflowUploads_.back());pendingOverflowUploads_.pop_back();
+            }
+            // Unused staging spans retain normal retirement tags.
+        };
+        char inject[2]{};
+        const bool fail=GetEnvironmentVariableA("BLACK_ENGINE_TEST_ORDERED_UPLOAD_FAIL",inject,2)==1&&inject[0]=='1';
+        for(std::size_t i=0;i<count;++i){
+            const auto& u=updates[i];const auto* e=buffers_.Get(u.buffer);
+            if((fail&&i==1)||!QueueStagedCopy(e->buffer,e->slabOffset+u.offset,u.data,u.bytes)){
+                rollback();return FailText("OrderedBufferUpdates: staging batch failed");
+            }
+            pendingCopies_.back().orderedBatchStart=(i==0);
+        }
+        return true;
+    }
+
     bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
                       const void* data, std::uint64_t sizeBytes) override {
         if (!initialized_) return FailText("Device not initialized");
@@ -904,14 +1466,19 @@ public:
             return FailHandle("CreateTexture: only D32 depth is supported");
         if (color && desc.format != TextureFormat::RGBA8_Unorm &&
             desc.format != TextureFormat::RGBA8_SRGB &&
-            desc.format != TextureFormat::RGBA16_Float)
-            return FailHandle("CreateTexture: only RGBA8/RGBA16_Float targets are supported");
+            desc.format != TextureFormat::RGBA16_Float && desc.format!=TextureFormat::RGBA32_Float)
+            return FailHandle("CreateTexture: unsupported color target");
+        if(desc.format==TextureFormat::RGBA32_Float &&
+            (desc.dimension!=TextureDimensionV1::Texture2D||desc.mipLevels!=1||
+             (desc.usage & ~static_cast<std::uint16_t>(TextureUsage::CopySource))!=(static_cast<std::uint16_t>(TextureUsage::RenderTarget)|static_cast<std::uint16_t>(TextureUsage::Sampled))))
+            return FailHandle("RGBA32_Float requires committed single-mip sampled color");
         const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT :
+            desc.format==TextureFormat::RGBA32_Float?VK_FORMAT_R32G32B32A32_SFLOAT:
             (desc.format == TextureFormat::RGBA16_Float
                 ? VK_FORMAT_R16G16B16A16_SFLOAT :
                 (desc.format == TextureFormat::RGBA8_SRGB
                     ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM));
-        if (format == VK_FORMAT_R16G16B16A16_SFLOAT ||
+        if (format == VK_FORMAT_R32G32B32A32_SFLOAT || format == VK_FORMAT_R16G16B16A16_SFLOAT ||
             format == VK_FORMAT_R8G8B8A8_SRGB) {
             if (!vkGetPhysicalDeviceFormatProperties_)
                 return FailHandle("CreateTexture: Vulkan format query unavailable");
@@ -922,7 +1489,16 @@ public:
                 required |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
                     VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
             if ((props.optimalTilingFeatures & required) != required)
-                return FailHandle("CreateTexture: RGBA16_Float render/sample format unsupported");
+                return FailHandle("CreateTexture: render/sample format unsupported");
+        }
+        // Shader-readable D32 requires attachment, sample, and linear
+        // filter capability for the existing combined-sampler path.
+        if (depth && (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled))) {
+            if (desc.mipLevels != 1 ||
+                (desc.usage & static_cast<std::uint16_t>(TextureUsage::Storage)))
+                return FailHandle("CreateTexture: sampled D32 requires one mip and no storage usage");
+            if (!SupportsSampledDepth32V1())
+                return FailHandle("CreateTexture: sampled D32 linear filtering unsupported");
         }
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         info.imageType = VK_IMAGE_TYPE_2D;
@@ -1007,6 +1583,7 @@ public:
             }
         }
         entry.depthStencil = depth;
+        entry.renderTarget = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
         entry.format = format;
         entry.copySource = (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) != 0u;
         entry.copyDestination =
@@ -1118,7 +1695,8 @@ public:
             (depth && desc.format != TextureFormat::Depth32_Float) ||
             (color && desc.format != TextureFormat::RGBA8_Unorm &&
              desc.format != TextureFormat::RGBA16_Float) ||
-            (depth && (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled))) ||
+            (depth && (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) &&
+             (!SupportsSampledDepth32V1() || (desc.usage & static_cast<std::uint16_t>(TextureUsage::Storage)))) ||
             desc.residency != MemoryResidency::DeviceLocal)
             return FailHandle("CreatePlacedTexture: supports sampled RGBA16F/RGBA8 color or D32 depth");
         const VkFormat format = depth ? VK_FORMAT_D32_SFLOAT :
@@ -1185,6 +1763,7 @@ public:
         entry.width = desc.width;
         entry.height = desc.height;
         entry.depthStencil = depth;
+        entry.renderTarget = (desc.usage & static_cast<std::uint16_t>(TextureUsage::RenderTarget)) != 0;
         entry.format = format;
         entry.sampled = (desc.usage & static_cast<std::uint16_t>(TextureUsage::Sampled)) != 0u;
         entry.copySource = (desc.usage & static_cast<std::uint16_t>(TextureUsage::CopySource)) != 0u;
@@ -1225,7 +1804,7 @@ public:
         // on Vulkan (notably the depth attachment reused by consecutive frames).
         const bool sameStateWrite = before == after &&
             (after == TextureState::ColorAttachment || after == TextureState::DepthAttachment ||
-             after == TextureState::Storage);
+             after == TextureState::Storage || after == TextureState::CopyDestination);
         if (before == after && !sameStateWrite) return true;
         struct StateInfo { VkImageLayout layout; VkAccessFlags access; VkPipelineStageFlags stage; };
         const auto stateInfo = [](TextureState state, bool depth) -> StateInfo {
@@ -1292,7 +1871,7 @@ public:
         depthAttachment.imageView = depthEntry->view;
         depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAttachment.storeOp = depthEntry->copySource
+        depthAttachment.storeOp = (depthEntry->copySource || depthEntry->sampled)
             ? VK_ATTACHMENT_STORE_OP_STORE
             : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         depthAttachment.clearValue.depthStencil = {1.0f, 0};
@@ -1308,6 +1887,110 @@ public:
         return true;
     }
 
+    bool SupportsTextureMrtV1() const noexcept override { return initialized_ && vkCmdBeginRendering_; }
+    bool BeginTextureMrtPassV1(CommandListHandle handle,const TextureHandle* colors,std::uint32_t count,
+                               TextureHandle depth,const float (*clear)[4]) override {
+        if(!ValidCommandList(handle)||skipFrame_||renderingActive_||!colors||!clear||count!=2)
+            return FailText("BeginTextureMrtPassV1: invalid pass/count");
+        auto* z=textures_.Get(depth);
+        if(!z||!z->depthStencil||z->cube||z->mipLevels!=1||z->state!=TextureState::DepthAttachment)
+            return FailText("BeginTextureMrtPassV1: invalid depth");
+        if(colors[0]==colors[1])return FailText("BeginTextureMrtPassV1: duplicate color");
+        VkRenderingAttachmentInfo a[2]{};
+        VkFormat formats[2]{};
+        for(unsigned i=0;i<2;++i){
+            auto* c=textures_.Get(colors[i]);
+            if(!c||!c->renderTarget||c->depthStencil||c->cube||c->mipLevels!=1||
+                c->state!=TextureState::ColorAttachment||c->width!=z->width||c->height!=z->height)
+                return FailText("BeginTextureMrtPassV1: incompatible color");
+            if(i==1&&c->heap&&c->heap==textures_.Get(colors[0])->heap)
+                return FailText("BeginTextureMrtPassV1: shared color heap unsupported");
+            if(c->heap&&c->heap==z->heap)return FailText("BeginTextureMrtPassV1: shared depth heap unsupported");
+            formats[i]=c->format;
+            a[i].sType=VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            a[i].imageView=c->view;a[i].imageLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            a[i].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;a[i].storeOp=VK_ATTACHMENT_STORE_OP_STORE;
+            for(unsigned k=0;k<4;++k)a[i].clearValue.color.float32[k]=clear[i][k];
+        }
+        VkRenderingAttachmentInfo d{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        d.imageView=z->view;d.imageLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        d.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;d.storeOp=VK_ATTACHMENT_STORE_OP_STORE;d.clearValue.depthStencil={1,0};
+        VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        info.renderArea={{0,0},{z->width,z->height}};info.layerCount=1;
+        info.colorAttachmentCount=2;info.pColorAttachments=a;info.pDepthAttachment=&d;
+        vkCmdBeginRendering_(commandBuffers_[encoderSlot_],&info);
+        mrtActive_=true;mrtFormats_[0]=formats[0];mrtFormats_[1]=formats[1];
+        boundPipeline_={};renderingActive_=true;renderingOffscreen_=true;return true;
+    }
+
+    bool BeginTextureRegionPassV1(CommandListHandle handle, TextureHandle color,
+                                TextureHandle depth,std::uint32_t x,std::uint32_t y,
+                                std::uint32_t w,std::uint32_t h,const float clearColor[4]) override {
+        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_ || !clearColor)
+            return FailText("BeginTextureRegionPassV1: invalid command list or nested pass");
+        TextureEntry* colorEntry = textures_.Get(color);
+        TextureEntry* depthEntry = textures_.Get(depth);
+        if (!colorEntry || colorEntry->cube || colorEntry->depthStencil ||
+            colorEntry->state != TextureState::ColorAttachment ||
+            !depthEntry || !depthEntry->depthStencil || depthEntry->state != TextureState::DepthAttachment)
+            return FailText("BeginTextureRegionPassV1: invalid attachment or state");
+        if(depthEntry->cube||!w||!h||colorEntry->width!=depthEntry->width||
+           colorEntry->height!=depthEntry->height||std::uint64_t(x)+w>colorEntry->width||
+           std::uint64_t(y)+h>colorEntry->height)
+            return FailText("BeginTextureRegionPassV1: invalid rectangle");
+        VkRenderingAttachmentInfo colorAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        colorAttachment.imageView = colorEntry->view;
+        colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        colorAttachment.clearValue.color = {clearColor[0], clearColor[1], clearColor[2], clearColor[3]};
+        VkRenderingAttachmentInfo depthAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        depthAttachment.imageView = depthEntry->view;
+        depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        depthAttachment.clearValue.depthStencil = {1.0f, 0};
+        VkRenderingInfo renderingInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        renderingInfo.renderArea = {{int32_t(x),int32_t(y)},{w,h}};
+        renderingInfo.layerCount = 1;
+        renderingInfo.colorAttachmentCount = 1;
+        renderingInfo.pColorAttachments = &colorAttachment;
+        renderingInfo.pDepthAttachment = &depthAttachment;
+        vkCmdBeginRendering_(commandBuffers_[encoderSlot_], &renderingInfo);
+        const VkViewport viewport{float(x),float(y),float(w),float(h),0.f,1.f};
+        const VkRect2D scissor{{int32_t(x),int32_t(y)},{w,h}};
+        vkCmdSetViewport_(commandBuffers_[encoderSlot_],0,1,&viewport);
+        vkCmdSetScissor_(commandBuffers_[encoderSlot_],0,1,&scissor);
+        renderingActive_ = true;
+        renderingOffscreen_ = true;
+        return true;
+    }
+
+    bool SupportsDepthOnlyRegionPassV1() const noexcept override {return SupportsSampledDepth32V1();}
+    bool BeginDepthRegionPassV1(CommandListHandle handle,TextureHandle depth,
+        std::uint32_t x,std::uint32_t y,std::uint32_t w,std::uint32_t h) override {
+        if(!ValidCommandList(handle)||skipFrame_||renderingActive_)
+            return FailText("BeginDepthRegionPassV1: invalid command list or nested pass");
+        const auto* z=textures_.Get(depth);
+        if(!z||z->cube||!z->depthStencil||z->state!=TextureState::DepthAttachment)
+            return FailText("BeginDepthRegionPassV1: invalid depth attachment/state");
+        if(!w||!h||std::uint64_t(x)+w>z->width||std::uint64_t(y)+h>z->height)
+            return FailText("BeginDepthRegionPassV1: invalid rectangle");
+        VkRenderingAttachmentInfo attachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        attachment.imageView=z->view;attachment.imageLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        attachment.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;attachment.storeOp=VK_ATTACHMENT_STORE_OP_STORE;
+        attachment.clearValue.depthStencil={1.f,0};
+        VkRenderingInfo renderingInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        renderingInfo.renderArea={{int32_t(x),int32_t(y)},{w,h}};
+        renderingInfo.layerCount=1;renderingInfo.pDepthAttachment=&attachment;
+        vkCmdBeginRendering_(commandBuffers_[encoderSlot_],&renderingInfo);
+        const VkViewport viewport{float(x),float(y),float(w),float(h),0.f,1.f};
+        const VkRect2D scissor{{int32_t(x),int32_t(y)},{w,h}};
+        vkCmdSetViewport_(commandBuffers_[encoderSlot_],0,1,&viewport);
+        vkCmdSetScissor_(commandBuffers_[encoderSlot_],0,1,&scissor);
+        renderingActive_=true;renderingOffscreen_=true;
+        return true;
+    }
     bool BeginTextureCubeFacePass(CommandListHandle handle, TextureHandle cube,
                                   TextureHandle depth, std::uint32_t face,
                                   std::uint32_t mip, const float clearColor[4]) override {
@@ -1363,12 +2046,12 @@ public:
         SwapChainEntry& swap = swapChainObjects_;
         const VkResult acquired = vkAcquireNextImageKHR_(device_, swap.swapChain, UINT64_MAX,
                                                          imageAvailable_[encoderSlot_], VK_NULL_HANDLE, &acquiredImage_);
-        if (acquired == VK_ERROR_OUT_OF_DATE_KHR || acquired == VK_SUBOPTIMAL_KHR) {
+        if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
             if (!DestroySwapChainObjects() || !CreateSwapChainObjects(width_, height_)) return false;
             skipFrame_ = true;
             return true;
         }
-        if (acquired != VK_SUCCESS) return FailText("CopyTextureToSwapChain: acquire failed");
+        if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) return FailText("CopyTextureToSwapChain: acquire failed");
         swapImageAcquired_ = true;
         VkImageMemoryBarrier toCopy{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         toCopy.srcAccessMask = 0;
@@ -1418,8 +2101,8 @@ public:
             dst->state != BufferState::CopyDestination)
             return FailText("CopyTextureToBuffer: source/destination state or usage mismatch");
         const std::uint32_t texelBytes =
-            src->format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8u : 4u;
-        if (src->format != VK_FORMAT_R16G16B16A16_SFLOAT &&
+            src->format == VK_FORMAT_R32G32B32A32_SFLOAT ? 16u : src->format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8u : 4u;
+        if (src->format != VK_FORMAT_R32G32B32A32_SFLOAT && src->format != VK_FORMAT_R16G16B16A16_SFLOAT &&
             src->format != VK_FORMAT_R8G8B8A8_UNORM &&
             src->format != VK_FORMAT_R8G8B8A8_SRGB &&
             src->format != VK_FORMAT_D32_SFLOAT)
@@ -1570,32 +2253,130 @@ public:
             std::memcmp(text, kCanonicalVertex, length) == 0) {
             spirv = kDemoVertSpirv;
             spirvWords = sizeof(kDemoVertSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Vertex &&
+        }
+        if (!spirv && stage == ShaderStage::Vertex &&
+                   length == std::strlen(black::horizon::shaders::kShadowClipmapVertexGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kShadowClipmapVertexGlsl,length)==0) {
+            spirv=kShadowClipmapVertexSpirv;
+            spirvWords=sizeof(kShadowClipmapVertexSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Vertex &&
+                   length == std::strlen(black::horizon::shaders::kShadowMaskVertexGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kShadowMaskVertexGlsl,length)==0) {
+            spirv=kShadowMaskVertexSpirv;
+            spirvWords=sizeof(kShadowMaskVertexSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kShadowMaskPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kShadowMaskPixelGlsl,length)==0) {
+            spirv=kShadowMaskPixelSpirv;
+            spirvWords=sizeof(kShadowMaskPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Vertex &&
+                   length == std::strlen(black::horizon::shaders::kShadowPageVertexGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kShadowPageVertexGlsl,length)==0) {
+            spirv=kShadowPageVertexSpirv;
+            spirvWords=sizeof(kShadowPageVertexSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Vertex &&
                    length == std::strlen(black::horizon::shaders::kNormalVertexGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kNormalVertexGlsl, length) == 0) {
             spirv = kBlackHorizonNormalVertSpirv;
             spirvWords = sizeof(kBlackHorizonNormalVertSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Vertex &&
+        }
+        if (!spirv && stage == ShaderStage::Vertex &&
                    length == std::strlen(black::horizon::shaders::kMatrixVertexGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kMatrixVertexGlsl, length) == 0) {
             spirv = kBlackHorizonMatrixVertSpirv;
             spirvWords = sizeof(kBlackHorizonMatrixVertSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kCubeLod0PixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kCubeLod0PixelGlsl, length) == 0) {
             spirv = kBlackHorizonCubeLod0FragSpirv;
             spirvWords = sizeof(kBlackHorizonCubeLod0FragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kCubeLod1PixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kCubeLod1PixelGlsl, length) == 0) {
             spirv = kBlackHorizonCubeLod1FragSpirv;
             spirvWords = sizeof(kBlackHorizonCubeLod1FragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kHdrSceneCompositePixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kHdrSceneCompositePixelGlsl, length) == 0) {
             spirv = kBlackHorizonHdrSceneCompositeFragSpirv;
             spirvWords = sizeof(kBlackHorizonHdrSceneCompositeFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kHdrSceneSpatialAAPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kHdrSceneSpatialAAPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonHdrSceneSpatialAAFragSpirv;
+            spirvWords = sizeof(kBlackHorizonHdrSceneSpatialAAFragSpirv) / sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kHdrSceneFilmicPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kHdrSceneFilmicPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonHdrSceneFilmicFragSpirv;
+            spirvWords = sizeof(kBlackHorizonHdrSceneFilmicFragSpirv) / sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kGeometryResolveGlsl) &&
+            std::memcmp(text,kGeometryResolveGlsl,length)==0) {
+            spirv=kGeometryResolveSpirv;spirvWords=sizeof(kGeometryResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferGeometricGlsl) &&
+            std::memcmp(text,kSceneGbufferGeometricGlsl,length)==0) {
+            spirv=kSceneGbufferGeometricSpirv;spirvWords=sizeof(kSceneGbufferGeometricSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferMappedGlsl) &&
+            std::memcmp(text,kSceneGbufferMappedGlsl,length)==0) {
+            spirv=kSceneGbufferMappedSpirv;spirvWords=sizeof(kSceneGbufferMappedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneForwardGeometricGlsl) &&
+            std::memcmp(text,kSceneForwardGeometricGlsl,length)==0) {
+            spirv=kSceneForwardGeometricSpirv;spirvWords=sizeof(kSceneForwardGeometricSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneForwardMappedGlsl) &&
+            std::memcmp(text,kSceneForwardMappedGlsl,length)==0) {
+            spirv=kSceneForwardMappedSpirv;spirvWords=sizeof(kSceneForwardMappedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneDeferredResolveGlsl) &&
+            std::memcmp(text,kSceneDeferredResolveGlsl,length)==0) {
+            spirv=kSceneDeferredResolveSpirv;spirvWords=sizeof(kSceneDeferredResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrForwardGeometricGlsl) &&
+            std::memcmp(text,kScenePbrForwardGeometricGlsl,length)==0) {
+            spirv=kScenePbrForwardGeometricSpirv;spirvWords=sizeof(kScenePbrForwardGeometricSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrForwardMappedGlsl) &&
+            std::memcmp(text,kScenePbrForwardMappedGlsl,length)==0) {
+            spirv=kScenePbrForwardMappedSpirv;spirvWords=sizeof(kScenePbrForwardMappedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrTiledResolveGlsl) &&
+            std::memcmp(text,kScenePbrTiledResolveGlsl,length)==0) {
+            spirv=kScenePbrTiledResolveSpirv;spirvWords=sizeof(kScenePbrTiledResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrResolveGlsl) &&
+            std::memcmp(text,kScenePbrResolveGlsl,length)==0) {
+            spirv=kScenePbrResolveSpirv;spirvWords=sizeof(kScenePbrResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kGeometryBufferGlsl) &&
+            std::memcmp(text,kGeometryBufferGlsl,length)==0) {
+            spirv=kGeometryBufferSpirv;
+            spirvWords=sizeof(kGeometryBufferSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kTemporalResolveGlsl) &&
+                   std::memcmp(text,kTemporalResolveGlsl,length)==0) {
+            spirv=kTemporalResolveSpirv;
+            spirvWords=sizeof(kTemporalResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kHdrSceneBloomPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kHdrSceneBloomPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonHdrSceneBloomFragSpirv;
+            spirvWords = sizeof(kBlackHorizonHdrSceneBloomFragSpirv) / sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(
                        black::horizon::shaders::kAtmosphereTransmittancePixelGlsl) &&
                    std::memcmp(
@@ -1606,7 +2387,8 @@ public:
             spirvWords =
                 sizeof(kBlackHorizonAtmosphereTransmittanceFragSpirv) /
                 sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(
                        black::horizon::shaders::kAtmosphereMultipleScatteringPixelGlsl) &&
                    std::memcmp(
@@ -1617,7 +2399,8 @@ public:
             spirvWords =
                 sizeof(kBlackHorizonAtmosphereMultiscatterFragSpirv) /
                 sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(
                        black::horizon::shaders::kAtmosphereSkyViewPixelGlsl) &&
                    std::memcmp(
@@ -1628,7 +2411,68 @@ public:
             spirvWords =
                 sizeof(kBlackHorizonAtmosphereSkyViewFragSpirv) /
                 sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialBuildPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialBuildPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialBuildFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialBuildFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialCachedPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialCachedPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialCachedFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialCachedFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPlanetarySolarEmptyPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPlanetarySolarEmptyPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialPlanetaryEmptySolarFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialPlanetaryEmptySolarFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPlanetarySolarGradientPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPlanetarySolarGradientPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialPlanetaryGradientSolarFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialPlanetaryGradientSolarFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPlanetarySolarCoherentPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPlanetarySolarCoherentPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialPlanetaryCoherentSolarFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialPlanetaryCoherentSolarFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPlanetarySolarSparsePixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPlanetarySolarSparsePixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialPlanetarySparseSolarFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialPlanetarySparseSolarFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPlanetarySolarOpaquePixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPlanetarySolarOpaquePixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialPlanetaryOpaqueSolarFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialPlanetaryOpaqueSolarFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPlanetarySolarReplayProbePixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPlanetarySolarReplayProbePixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialPlanetaryReplayProbeSolarFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialPlanetaryReplayProbeSolarFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPlanetarySolarPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPlanetarySolarPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialPlanetarySolarFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialPlanetarySolarFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPlanetaryPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPlanetaryPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialPlanetaryFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialPlanetaryFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialFogPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialFogPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialFogFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialFogFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel&&
+                   length==std::strlen(black::horizon::shaders::kAtmosphereAerialPixelGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kAtmosphereAerialPixelGlsl,length)==0){
+            spirv=kBlackHorizonAtmosphereAerialFragSpirv;
+            spirvWords=sizeof(kBlackHorizonAtmosphereAerialFragSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(
                        black::horizon::shaders::kAtmosphereBackgroundPixelGlsl) &&
                    std::memcmp(
@@ -1639,150 +2483,783 @@ public:
             spirvWords =
                 sizeof(kBlackHorizonAtmosphereBackgroundFragSpirv) /
                 sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kHdrRadiancePixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kHdrRadiancePixelGlsl, length) == 0) {
             spirv = kBlackHorizonHdrRadianceFragSpirv;
             spirvWords = sizeof(kBlackHorizonHdrRadianceFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kHdrTonePixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kHdrTonePixelGlsl, length) == 0) {
             spirv = kBlackHorizonHdrToneFragSpirv;
             spirvWords = sizeof(kBlackHorizonHdrToneFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Vertex &&
+        }
+        if (!spirv && stage == ShaderStage::Vertex &&
                    length == std::strlen(black::horizon::shaders::kUvNormalVertexGlsl) &&
                    std::memcmp(text,black::horizon::shaders::kUvNormalVertexGlsl,length)==0) {
             spirv=kBlackHorizonUvNormalVertSpirv;
             spirvWords=sizeof(kBlackHorizonUvNormalVertSpirv)/sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kUvTexturedPbrPixelGlsl) &&
                    std::memcmp(text,black::horizon::shaders::kUvTexturedPbrPixelGlsl,length)==0) {
             spirv=kBlackHorizonUvTexturedPbrFragSpirv;
             spirvWords=sizeof(kBlackHorizonUvTexturedPbrFragSpirv)/sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Vertex &&
+        }
+        if (!spirv && stage == ShaderStage::Vertex &&
                    length == std::strlen(black::horizon::shaders::kNormalMappedPbrVertexGlsl) &&
                    std::memcmp(text,black::horizon::shaders::kNormalMappedPbrVertexGlsl,length)==0) {
             spirv=kBlackHorizonNormalMappedPbrVertSpirv;
             spirvWords=sizeof(kBlackHorizonNormalMappedPbrVertSpirv)/sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kNormalMappedPbrPixelGlsl) &&
                    std::memcmp(text,black::horizon::shaders::kNormalMappedPbrPixelGlsl,length)==0) {
             spirv=kBlackHorizonNormalMappedPbrFragSpirv;
             spirvWords=sizeof(kBlackHorizonNormalMappedPbrFragSpirv)/sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kUvEmissivePbrPixelGlsl) &&
                    std::memcmp(text,black::horizon::shaders::kUvEmissivePbrPixelGlsl,length)==0) {
             spirv=kBlackHorizonUvEmissivePbrFragSpirv;
             spirvWords=sizeof(kBlackHorizonUvEmissivePbrFragSpirv)/sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLocalLightTexturedPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalLightTexturedPixelGlsl,length)==0) {
+            spirv=kLocalLightTexturedPixelSpirv;
+            spirvWords=sizeof(kLocalLightTexturedPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLocalLightNormalPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalLightNormalPixelGlsl,length)==0) {
+            spirv=kLocalLightNormalPixelSpirv;
+            spirvWords=sizeof(kLocalLightNormalPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLocalLightEmissivePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalLightEmissivePixelGlsl,length)==0) {
+            spirv=kLocalLightEmissivePixelSpirv;
+            spirvWords=sizeof(kLocalLightEmissivePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLocalLightPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalLightPbrPixelGlsl,length)==0) {
+            spirv=kLocalLightPbrPixelSpirv;
+            spirvWords=sizeof(kLocalLightPbrPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLocalShadowTexturedPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalShadowTexturedPixelGlsl,length)==0) {
+            spirv=kLocalShadowTexturedPixelSpirv;
+            spirvWords=sizeof(kLocalShadowTexturedPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSunClipmapTexturedPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSunClipmapTexturedPixelGlsl,length)==0) {
+            spirv=kSunClipmapTexturedPixelSpirv;
+            spirvWords=sizeof(kSunClipmapTexturedPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLocalShadowNormalPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalShadowNormalPixelGlsl,length)==0) {
+            spirv=kLocalShadowNormalPixelSpirv;
+            spirvWords=sizeof(kLocalShadowNormalPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSunClipmapNormalPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSunClipmapNormalPixelGlsl,length)==0) {
+            spirv=kSunClipmapNormalPixelSpirv;
+            spirvWords=sizeof(kSunClipmapNormalPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLocalShadowEmissivePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalShadowEmissivePixelGlsl,length)==0) {
+            spirv=kLocalShadowEmissivePixelSpirv;
+            spirvWords=sizeof(kLocalShadowEmissivePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSunClipmapEmissivePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSunClipmapEmissivePixelGlsl,length)==0) {
+            spirv=kSunClipmapEmissivePixelSpirv;
+            spirvWords=sizeof(kSunClipmapEmissivePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kLocalShadowPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalShadowPbrPixelGlsl,length)==0) {
+            spirv=kLocalShadowPbrPixelSpirv;
+            spirvWords=sizeof(kLocalShadowPbrPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSunClipmapPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSunClipmapPbrPixelGlsl,length)==0) {
+            spirv=kSunClipmapPbrPixelSpirv;
+            spirvWords=sizeof(kSunClipmapPbrPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSunShadowTexturedPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSunShadowTexturedPixelGlsl,length)==0) {
+            spirv=kSunShadowTexturedPixelSpirv;
+            spirvWords=sizeof(kSunShadowTexturedPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSunShadowNormalPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSunShadowNormalPixelGlsl,length)==0) {
+            spirv=kSunShadowNormalPixelSpirv;
+            spirvWords=sizeof(kSunShadowNormalPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSunShadowEmissivePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSunShadowEmissivePixelGlsl,length)==0) {
+            spirv=kSunShadowEmissivePixelSpirv;
+            spirvWords=sizeof(kSunShadowEmissivePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kSunShadowPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSunShadowPbrPixelGlsl,length)==0) {
+            spirv=kSunShadowPbrPixelSpirv;
+            spirvWords=sizeof(kSunShadowPbrPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kShadowClipmapPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kShadowClipmapPixelGlsl,length)==0) {
+            spirv=kShadowClipmapPixelSpirv;
+            spirvWords=sizeof(kShadowClipmapPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldTexturedPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldTexturedPixelGlsl,length)==0) {
+            spirv=kGiWorldTexturedPixelSpirv;
+            spirvWords=sizeof(kGiWorldTexturedPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldTexturedNoReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldTexturedNoReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldTexturedNoReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldTexturedNoReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldTexturedCandidatesPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldTexturedCandidatesPixelGlsl,length)==0) {
+            spirv=kGiWorldTexturedCandidatesPixelSpirv;
+            spirvWords=sizeof(kGiWorldTexturedCandidatesPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldTexturedCandidatesReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldTexturedCandidatesReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldTexturedCandidatesReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldTexturedCandidatesReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldTexturedPenumbraPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldTexturedPenumbraPixelGlsl,length)==0) {
+            spirv=kGiWorldTexturedPenumbraPixelSpirv;
+            spirvWords=sizeof(kGiWorldTexturedPenumbraPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldTexturedPenumbraNoReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldTexturedPenumbraNoReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldTexturedPenumbraNoReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldTexturedPenumbraNoReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiRoomTexturedPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiRoomTexturedPixelGlsl,length)==0) {
+            spirv=kGiRoomTexturedPixelSpirv;
+            spirvWords=sizeof(kGiRoomTexturedPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldNormalPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldNormalPixelGlsl,length)==0) {
+            spirv=kGiWorldNormalPixelSpirv;
+            spirvWords=sizeof(kGiWorldNormalPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldNormalNoReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldNormalNoReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldNormalNoReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldNormalNoReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldNormalCandidatesPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldNormalCandidatesPixelGlsl,length)==0) {
+            spirv=kGiWorldNormalCandidatesPixelSpirv;
+            spirvWords=sizeof(kGiWorldNormalCandidatesPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldNormalCandidatesReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldNormalCandidatesReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldNormalCandidatesReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldNormalCandidatesReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldNormalPenumbraPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldNormalPenumbraPixelGlsl,length)==0) {
+            spirv=kGiWorldNormalPenumbraPixelSpirv;
+            spirvWords=sizeof(kGiWorldNormalPenumbraPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldNormalPenumbraNoReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldNormalPenumbraNoReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldNormalPenumbraNoReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldNormalPenumbraNoReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiRoomNormalPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiRoomNormalPixelGlsl,length)==0) {
+            spirv=kGiRoomNormalPixelSpirv;
+            spirvWords=sizeof(kGiRoomNormalPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldEmissivePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldEmissivePixelGlsl,length)==0) {
+            spirv=kGiWorldEmissivePixelSpirv;
+            spirvWords=sizeof(kGiWorldEmissivePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldEmissiveNoReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldEmissiveNoReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldEmissiveNoReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldEmissiveNoReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldEmissiveCandidatesPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldEmissiveCandidatesPixelGlsl,length)==0) {
+            spirv=kGiWorldEmissiveCandidatesPixelSpirv;
+            spirvWords=sizeof(kGiWorldEmissiveCandidatesPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldEmissiveCandidatesReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldEmissiveCandidatesReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldEmissiveCandidatesReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldEmissiveCandidatesReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldEmissivePenumbraPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldEmissivePenumbraPixelGlsl,length)==0) {
+            spirv=kGiWorldEmissivePenumbraPixelSpirv;
+            spirvWords=sizeof(kGiWorldEmissivePenumbraPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldEmissivePenumbraNoReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldEmissivePenumbraNoReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldEmissivePenumbraNoReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldEmissivePenumbraNoReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiRoomEmissivePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiRoomEmissivePixelGlsl,length)==0) {
+            spirv=kGiRoomEmissivePixelSpirv;
+            spirvWords=sizeof(kGiRoomEmissivePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldPbrPixelGlsl,length)==0) {
+            spirv=kGiWorldPbrPixelSpirv;
+            spirvWords=sizeof(kGiWorldPbrPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldPbrNoReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldPbrNoReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldPbrNoReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldPbrNoReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldPbrCandidatesPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldPbrCandidatesPixelGlsl,length)==0) {
+            spirv=kGiWorldPbrCandidatesPixelSpirv;
+            spirvWords=sizeof(kGiWorldPbrCandidatesPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldPbrCandidatesReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldPbrCandidatesReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldPbrCandidatesReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldPbrCandidatesReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldPbrPenumbraPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldPbrPenumbraPixelGlsl,length)==0) {
+            spirv=kGiWorldPbrPenumbraPixelSpirv;
+            spirvWords=sizeof(kGiWorldPbrPenumbraPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldPbrPenumbraNoReflectionPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldPbrPenumbraNoReflectionPixelGlsl,length)==0) {
+            spirv=kGiWorldPbrPenumbraNoReflectionPixelSpirv;
+            spirvWords=sizeof(kGiWorldPbrPenumbraNoReflectionPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiRoomPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiRoomPbrPixelGlsl,length)==0) {
+            spirv=kGiRoomPbrPixelSpirv;
+            spirvWords=sizeof(kGiRoomPbrPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiFloorNormalPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiFloorNormalPixelGlsl,length)==0) {
+            spirv=kGiFloorNormalPixelSpirv;
+            spirvWords=sizeof(kGiFloorNormalPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiFloorPbrPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiFloorPbrPixelGlsl,length)==0) {
+            spirv=kGiFloorPbrPixelSpirv;
+            spirvWords=sizeof(kGiFloorPbrPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiAdaptiveSurfacePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiAdaptiveSurfacePixelGlsl,length)==0) {
+            spirv=kGiAdaptiveSurfacePixelSpirv;
+            spirvWords=sizeof(kGiAdaptiveSurfacePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiPublicationPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiPublicationPixelGlsl,length)==0) {
+            spirv=kGiPublicationPixelSpirv;
+            spirvWords=sizeof(kGiPublicationPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kGiSurfacePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiSurfacePixelGlsl,length)==0) {
+            spirv=kGiSurfacePixelSpirv;
+            spirvWords=sizeof(kGiSurfacePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kPointShadowReceiverPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kPointShadowReceiverPixelGlsl,length)==0) {
+            spirv=kPointShadowReceiverPixelSpirv;
+            spirvWords=sizeof(kPointShadowReceiverPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kShadowAtlasReceiverPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kShadowAtlasReceiverPixelGlsl,length)==0) {
+            spirv=kShadowAtlasReceiverPixelSpirv;
+            spirvWords=sizeof(kShadowAtlasReceiverPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kShadowReceiverPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kShadowReceiverPixelGlsl,length)==0) {
+            spirv=kShadowReceiverPixelSpirv;
+            spirvWords=sizeof(kShadowReceiverPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kShadowPagePixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kShadowPagePixelGlsl,length)==0) {
+            spirv=kShadowPagePixelSpirv;
+            spirvWords=sizeof(kShadowPagePixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kClusterAxisRasterPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kClusterAxisRasterPixelGlsl,length)==0) {
+            spirv=kClusterAxisRasterPixelSpirv;
+            spirvWords=sizeof(kClusterAxisRasterPixelSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kPbrWorkSkipPixelGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kPbrWorkSkipPixelGlsl,length)==0) {
+            spirv=kBlackHorizonPbrWorkSkipFragSpirv;
+            spirvWords=sizeof(kBlackHorizonPbrWorkSkipFragSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kNormalEmissivePbrPixelGlsl) &&
                    std::memcmp(text,black::horizon::shaders::kNormalEmissivePbrPixelGlsl,length)==0) {
             spirv=kBlackHorizonNormalEmissivePbrFragSpirv;
             spirvWords=sizeof(kBlackHorizonNormalEmissivePbrFragSpirv)/sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kTexturedPbrPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kTexturedPbrPixelGlsl, length) == 0) {
             spirv = kBlackHorizonTexturedPbrFragSpirv;
             spirvWords = sizeof(kBlackHorizonTexturedPbrFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kEnvironmentMaterialPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kEnvironmentMaterialPixelGlsl, length) == 0) {
             spirv = kBlackHorizonEnvironmentMaterialFragSpirv;
             spirvWords = sizeof(kBlackHorizonEnvironmentMaterialFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kTextureLightPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kTextureLightPixelGlsl, length) == 0) {
             spirv = kBlackHorizonTextureLightFragSpirv;
             spirvWords = sizeof(kBlackHorizonTextureLightFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kWeatherDualHdrDepthPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kWeatherDualHdrDepthPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonWeatherDualFragSpirv;
+            spirvWords = sizeof(kBlackHorizonWeatherDualFragSpirv) / sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetaryEmptyGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryEmptyGlsl,length)==0){
+            spirv=kPlanetaryEmptyFragSpirv;
+            spirvWords=sizeof(kPlanetaryEmptyFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetaryHistoryGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryHistoryGlsl,length)==0){
+            spirv=kPlanetaryHistoryFragSpirv;
+            spirvWords=sizeof(kPlanetaryHistoryFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetaryBatchedGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryBatchedGlsl,length)==0){
+            spirv=kPlanetaryBatchedFragSpirv;
+            spirvWords=sizeof(kPlanetaryBatchedFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetaryTerminateGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryTerminateGlsl,length)==0){
+            spirv=kPlanetaryTerminateFragSpirv;
+            spirvWords=sizeof(kPlanetaryTerminateFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetarySharedGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetarySharedGlsl,length)==0){
+            spirv=kPlanetarySharedFragSpirv;
+            spirvWords=sizeof(kPlanetarySharedFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetaryCoherentGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryCoherentGlsl,length)==0){
+            spirv=kPlanetaryCoherentFragSpirv;
+            spirvWords=sizeof(kPlanetaryCoherentFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetaryCachedGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryCachedGlsl,length)==0){
+            spirv=kPlanetaryCachedFragSpirv;
+            spirvWords=sizeof(kPlanetaryCachedFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetaryCleanGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryCleanGlsl,length)==0){
+            spirv=kPlanetaryCleanFragSpirv;
+            spirvWords=sizeof(kPlanetaryCleanFragSpirv)/sizeof(std::uint32_t);
+        } else if(stage==ShaderStage::Pixel &&
+                   length==std::strlen(black::horizon::shaders::kPlanetaryReferenceGlsl)&&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryReferenceGlsl,length)==0){
+            spirv=kPlanetaryReferenceFragSpirv;
+            spirvWords=sizeof(kPlanetaryReferenceFragSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kWeatherPerPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kWeatherPerPixelGlsl, length) == 0) {
+            spirv = kBlackHorizonWeatherPerPixelFragSpirv;
+            spirvWords = sizeof(kBlackHorizonWeatherPerPixelFragSpirv) / sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kSampledLayoutPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kSampledLayoutPixelGlsl, length) == 0) {
             spirv = kBlackHorizonSampledLayoutFragSpirv;
             spirvWords = sizeof(kBlackHorizonSampledLayoutFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kFp32ReplayUboGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kFp32ReplayUboGlsl,length)==0) {
+            spirv=kFp32ReplayUboSpirv;
+            spirvWords=sizeof(kFp32ReplayUboSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kFp32ReplayDependencyGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kFp32ReplayDependencyGlsl,length)==0) {
+            spirv=kFp32ReplayDependencySpirv;
+            spirvWords=sizeof(kFp32ReplayDependencySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kFp32ReplayMultiGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kFp32ReplayMultiGlsl,length)==0) {
+            spirv=kFp32ReplayMultiSpirv;
+            spirvWords=sizeof(kFp32ReplayMultiSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kFp32ReplayNestedGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kFp32ReplayNestedGlsl,length)==0) {
+            spirv=kFp32ReplayNestedSpirv;
+            spirvWords=sizeof(kFp32ReplayNestedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kFp32ReplayFragmentGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kFp32ReplayFragmentGlsl,length)==0) {
+            spirv=kFp32ReplayFragmentSpirv;
+            spirvWords=sizeof(kFp32ReplayFragmentSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kSampledPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kSampledPixelGlsl, length) == 0) {
             spirv = kBlackHorizonSampledFragSpirv;
             spirvWords = sizeof(kBlackHorizonSampledFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kAddressProbePixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kAddressProbePixelGlsl, length) == 0) {
             spirv = kBlackHorizonAddressProbeFragSpirv;
             spirvWords = sizeof(kBlackHorizonAddressProbeFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kMipProbePixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kMipProbePixelGlsl, length) == 0) {
             spirv = kBlackHorizonMipProbeFragSpirv;
             spirvWords = sizeof(kBlackHorizonMipProbeFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kPreviewPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kPreviewPixelGlsl, length) == 0) {
             spirv = kBlackHorizonPreviewFragSpirv;
             spirvWords = sizeof(kBlackHorizonPreviewFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kMaterialPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kMaterialPixelGlsl, length) == 0) {
             spirv = kBlackHorizonMaterialFragSpirv;
             spirvWords = sizeof(kBlackHorizonMaterialFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kNormalPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kNormalPixelGlsl, length) == 0) {
             spirv = kBlackHorizonNormalFragSpirv;
             spirvWords = sizeof(kBlackHorizonNormalFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel && length == std::strlen(kCanonicalPixel) &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kCanonicalPixel) &&
                    std::memcmp(text, kCanonicalPixel, length) == 0) {
             spirv = kDemoFragSpirv;
             spirvWords = sizeof(kDemoFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Pixel &&
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kLitPixelGlsl) &&
                    std::memcmp(text, black::horizon::shaders::kLitPixelGlsl, length) == 0) {
             spirv = kBlackHorizonLitFragSpirv;
             spirvWords = sizeof(kBlackHorizonLitFragSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute && length == std::strlen(kCanonicalCompute) &&
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kCanonicalCompute) &&
             std::memcmp(text, kCanonicalCompute, length) == 0) {
             spirv = kBlackMeshCullSpirv;
             spirvWords = sizeof(kBlackMeshCullSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute &&
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kHierarchyCullGlsl) &&
                    std::memcmp(text, black::shaders::kHierarchyCullGlsl, length) == 0) {
             spirv = kBlackMeshHierarchyCullSpirv;
             spirvWords = sizeof(kBlackMeshHierarchyCullSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute &&
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kLodSelectGlsl) &&
                    std::memcmp(text, black::shaders::kLodSelectGlsl, length) == 0) {
             spirv = kBlackMeshLodSelectSpirv;
             spirvWords = sizeof(kBlackMeshLodSelectSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute &&
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kPageRequestsGlsl) &&
                    std::memcmp(text, black::shaders::kPageRequestsGlsl, length) == 0) {
             spirv = kBlackMeshPageRequestsSpirv;
             spirvWords = sizeof(kBlackMeshPageRequestsSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute &&
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kHzbReduceGlsl) &&
                    std::memcmp(text, black::shaders::kHzbReduceGlsl, length) == 0) {
             spirv = kBlackMeshHzbReduceSpirv;
             spirvWords = sizeof(kBlackMeshHzbReduceSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute &&
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kLocalLightTransformGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kLocalLightTransformGlsl,length)==0) {
+            spirv=kLocalLightTransformSpirv;
+            spirvWords=sizeof(kLocalLightTransformSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kClusterAxisAssignGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kClusterAxisAssignGlsl,length)==0) {
+            spirv=kClusterAxisAssignSpirv;
+            spirvWords=sizeof(kClusterAxisAssignSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kClusterAxisEvaluateGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kClusterAxisEvaluateGlsl,length)==0) {
+            spirv=kClusterAxisEvaluateSpirv;
+            spirvWords=sizeof(kClusterAxisEvaluateSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kPlanetaryHistoryBuildGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kPlanetaryHistoryBuildGlsl,length)==0) {
+            spirv=kPlanetaryHistoryBuildSpirv;
+            spirvWords=sizeof(kPlanetaryHistoryBuildSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kCloudHistoryBuildGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kCloudHistoryBuildGlsl,length)==0) {
+            spirv=kCloudHistoryBuildSpirv;
+            spirvWords=sizeof(kCloudHistoryBuildSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kCloudHistoryValidateGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kCloudHistoryValidateGlsl,length)==0) {
+            spirv=kCloudHistoryValidateSpirv;
+            spirvWords=sizeof(kCloudHistoryValidateSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kSolarLookupComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSolarLookupComputeGlsl,length)==0) {
+            spirv=kSolarLookupComputeSpirv;
+            spirvWords=sizeof(kSolarLookupComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kFp32ReplayProducerGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kFp32ReplayProducerGlsl,length)==0) {
+            spirv=kFp32ReplayProducerSpirv;
+            spirvWords=sizeof(kFp32ReplayProducerSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kFp32ReplayProbeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kFp32ReplayProbeGlsl,length)==0) {
+            spirv=kFp32ReplayProbeSpirv;
+            spirvWords=sizeof(kFp32ReplayProbeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kSolarColumnComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kSolarColumnComputeGlsl,length)==0) {
+            spirv=kSolarColumnComputeSpirv;
+            spirvWords=sizeof(kSolarColumnComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiHybridComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiHybridComputeGlsl,length)==0) {
+            spirv=kGiHybridComputeSpirv;
+            spirvWords=sizeof(kGiHybridComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiVisibilityBakeComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiVisibilityBakeComputeGlsl,length)==0) {
+            spirv=kGiVisibilityBakeComputeSpirv;
+            spirvWords=sizeof(kGiVisibilityBakeComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiVisibilitySampleComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiVisibilitySampleComputeGlsl,length)==0) {
+            spirv=kGiVisibilitySampleComputeSpirv;
+            spirvWords=sizeof(kGiVisibilitySampleComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiFastTransportComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiFastTransportComputeGlsl,length)==0) {
+            spirv=kGiFastTransportComputeSpirv;
+            spirvWords=sizeof(kGiFastTransportComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiVisibilityComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiVisibilityComputeGlsl,length)==0) {
+            spirv=kGiVisibilityComputeSpirv;
+            spirvWords=sizeof(kGiVisibilityComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiTwoBounceTransportGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiTwoBounceTransportGlsl,length)==0) {
+            spirv=kGiTwoBounceTransportSpirv;
+            spirvWords=sizeof(kGiTwoBounceTransportSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiWorldTwoBounceTransportGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiWorldTwoBounceTransportGlsl,length)==0) {
+            spirv=kGiWorldTwoBounceTransportSpirv;
+            spirvWords=sizeof(kGiWorldTwoBounceTransportSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiMovingTransportGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiMovingTransportGlsl,length)==0) {
+            spirv=kGiMovingTransportSpirv;
+            spirvWords=sizeof(kGiMovingTransportSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiVisibilitySelectiveGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiVisibilitySelectiveGlsl,length)==0) {
+            spirv=kGiVisibilitySelectiveSpirv;
+            spirvWords=sizeof(kGiVisibilitySelectiveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiVisibilityRangeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiVisibilityRangeGlsl,length)==0) {
+            spirv=kGiVisibilityRangeSpirv;
+            spirvWords=sizeof(kGiVisibilityRangeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiBlendGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiBlendGlsl,length)==0) {
+            spirv=kGiBlendComputeSpirv;
+            spirvWords=sizeof(kGiBlendComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiFastReceiverComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiFastReceiverComputeGlsl,length)==0) {
+            spirv=kGiFastReceiverComputeSpirv;
+            spirvWords=sizeof(kGiFastReceiverComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiUpdateTransportComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiUpdateTransportComputeGlsl,length)==0) {
+            spirv=kGiUpdateTransportComputeSpirv;
+            spirvWords=sizeof(kGiUpdateTransportComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiUpdateReceiverComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiUpdateReceiverComputeGlsl,length)==0) {
+            spirv=kGiUpdateReceiverComputeSpirv;
+            spirvWords=sizeof(kGiUpdateReceiverComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiUpdateStatusComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiUpdateStatusComputeGlsl,length)==0) {
+            spirv=kGiUpdateStatusComputeSpirv;
+            spirvWords=sizeof(kGiUpdateStatusComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiPackComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiPackComputeGlsl,length)==0) {
+            spirv=kGiPackComputeSpirv;
+            spirvWords=sizeof(kGiPackComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiReceiverComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiReceiverComputeGlsl,length)==0) {
+            spirv=kGiReceiverComputeSpirv;
+            spirvWords=sizeof(kGiReceiverComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiTransportComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiTransportComputeGlsl,length)==0) {
+            spirv=kGiTransportComputeSpirv;
+            spirvWords=sizeof(kGiTransportComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kGiTraceComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kGiTraceComputeGlsl,length)==0) {
+            spirv=kGiTraceComputeSpirv;
+            spirvWords=sizeof(kGiTraceComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kClusteredLightingComputeGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kClusteredLightingComputeGlsl,length)==0) {
+            spirv=kClusteredLightingComputeSpirv;
+            spirvWords=sizeof(kClusteredLightingComputeSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kHzbQueryGlsl) &&
                    std::memcmp(text, black::shaders::kHzbQueryGlsl, length) == 0) {
             spirv = kBlackMeshHzbQuerySpirv;
             spirvWords = sizeof(kBlackMeshHzbQuerySpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute &&
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kHierarchyCullVulkanHlsl) &&
                    std::memcmp(text, black::shaders::kHierarchyCullVulkanHlsl, length) == 0) {
             spirv = kBlackMeshHierarchyCullVulkanHlslSpirv;
             spirvWords = sizeof(kBlackMeshHierarchyCullVulkanHlslSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute &&
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kLeafCullGlsl) &&
                    std::memcmp(text, black::shaders::kLeafCullGlsl, length) == 0) {
             spirv = kBlackMeshLeafCullSpirv;
             spirvWords = sizeof(kBlackMeshLeafCullSpirv) / sizeof(std::uint32_t);
-        } else if (stage == ShaderStage::Compute &&
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kLeafCullVulkanHlsl) &&
                    std::memcmp(text, black::shaders::kLeafCullVulkanHlsl, length) == 0) {
             spirv = kBlackMeshLeafCullVulkanHlslSpirv;
             spirvWords = sizeof(kBlackMeshLeafCullVulkanHlslSpirv) / sizeof(std::uint32_t);
-        } else {
+        }
+        if (!spirv) {
             lastError_ = "CreateShader: source/stage is not in the build-time-compiled Vulkan shader set";
             return Handle{};
         }
@@ -1794,7 +3271,14 @@ public:
             return FailHandle("vkCreateShaderModule failed");
         GpuObject object;
         object.shaderModule = module;
-        const ShaderHandle handle = shaders_.Add(ShaderEntry{module, stage});
+        const bool planetaryReplayCandidate=
+            spirv==kBlackHorizonAtmosphereAerialPlanetaryFragSpirv||
+            spirv==kBlackHorizonAtmosphereAerialPlanetarySolarFragSpirv||
+            spirv==kBlackHorizonAtmosphereAerialPlanetaryReplayProbeSolarFragSpirv;
+        const ShaderHandle handle = shaders_.Add(ShaderEntry{module, stage, planetaryReplayCandidate, (spirv==kGeometryBufferSpirv||spirv==kSceneGbufferGeometricSpirv||spirv==kSceneGbufferMappedSpirv),
+            static_cast<std::uint8_t>((spirv==kSceneGbufferMappedSpirv||spirv==kSceneForwardMappedSpirv)?2:
+                (spirv==kSceneGbufferGeometricSpirv||spirv==kSceneForwardGeometricSpirv)?1:0),
+            spirv==kSceneDeferredResolveSpirv, static_cast<std::uint8_t>(spirv==kScenePbrForwardGeometricSpirv?1:spirv==kScenePbrForwardMappedSpirv?2:(spirv==kScenePbrResolveSpirv||spirv==kScenePbrTiledResolveSpirv)?3:0)});
         Track(std::move(object));
         return handle;
     }
@@ -1803,15 +3287,36 @@ public:
         if (!initialized_) return FailHandle("Device not initialized");
         const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
-        if (!vertex || !pixel || vertex->stage != ShaderStage::Vertex || pixel->stage != ShaderStage::Pixel)
+        const bool depthOnly=desc.renderTargetCount==0;
+        const bool depthCutout=desc.depthAlphaTestV1;
+        const bool hasPixel=!depthOnly||depthCutout;
+        if (!vertex || vertex->stage != ShaderStage::Vertex ||
+            (hasPixel&&(!pixel||pixel->stage!=ShaderStage::Pixel)))
             return FailHandle("CreatePipeline: invalid vertex/pixel shader handles or stages");
+        if(depthCutout){
+            const auto* l=desc.graphicsResourceLayoutV1;
+            if(!depthOnly||!desc.normalStreamV1||!desc.texcoordStreamV1||
+                !l||!IsGraphicsTextureUniformLayoutV1(*l)||
+                l->bindings[0].binding!=3||l->bindings[0].kind!=GraphicsResourceKindV1::SampledTexture2D||
+                l->bindings[1].binding!=5||l->bindings[1].kind!=GraphicsResourceKindV1::UniformBuffer)
+                return FailHandle("CreatePipeline: depth alpha-test requires D32 UV0 texture3 uniform5 layout");
+        }
+        if(depthOnly&&(desc.depthFormat!=TextureFormat::Depth32_Float||
+            !desc.depthTest||!desc.depthWrite||desc.directionalLightingV1||
+            desc.tangentStreamV1||desc.normalMatrixV1||desc.tangentFrameV1||
+            desc.materialV1||desc.sampledColorTextureV1||
+            (!depthCutout&&(desc.pixelShader||desc.normalStreamV1||desc.texcoordStreamV1||desc.graphicsResourceLayoutV1))||
+            desc.blendModeV1!=GraphicsBlendModeV1::Opaque))
+            return FailHandle("CreatePipeline: depth-only requires D32 opaque pipeline or explicit cutout ABI");
         if ((desc.cullModeV1 != GraphicsCullModeV1::None &&
              desc.cullModeV1 != GraphicsCullModeV1::Back) ||
             (desc.frontFaceV1 != GraphicsFrontFaceV1::Clockwise &&
              desc.frontFaceV1 != GraphicsFrontFaceV1::CounterClockwise) ||
             (desc.blendModeV1 != GraphicsBlendModeV1::Opaque &&
-             desc.blendModeV1 != GraphicsBlendModeV1::Alpha))
-            return FailHandle("CreatePipeline: invalid graphics raster/blend mode");
+             desc.blendModeV1 != GraphicsBlendModeV1::Alpha) ||
+            (desc.colorWriteMaskV1 != 0xFu &&
+             desc.colorWriteMaskV1 != 0x7u))
+            return FailHandle("CreatePipeline: invalid graphics raster/blend/color-write mode");
         if (desc.sampledColorTextureV1 && desc.graphicsResourceLayoutV1)
             return FailHandle("CreatePipeline: legacy and versioned sampled layouts cannot be combined");
         bool sampledTextureEnabled = desc.sampledColorTextureV1;
@@ -1838,16 +3343,26 @@ public:
                 sampledTextureEnabled = true;
                 sampledCubeEnabled = true;
                 sampledTextureBinding = graphicsLayout->bindings[0].binding;
-            } else if (IsGraphicsUniformOnlyLayoutV1(*graphicsLayout) ||
+            } else if (IsGraphicsScenePbrLayoutV1(*graphicsLayout,false) || IsGraphicsScenePbrLayoutV1(*graphicsLayout,true) ||
+                       IsGraphicsSceneGeometryMaterialLayoutV1(*graphicsLayout) ||
+                       IsGraphicsGeometryResolveLayoutV1(*graphicsLayout) ||
+                       IsGraphicsTemporalResolveLayoutV1(*graphicsLayout) ||
+                       IsGraphicsUniformOnlyLayoutV1(*graphicsLayout) ||
                        IsGraphicsTextureUniformLayoutV1(*graphicsLayout) ||
                        IsGraphicsAtmosphereSkyViewLayoutV1(*graphicsLayout) ||
                        IsGraphicsAtmosphereBackgroundLayoutV1(*graphicsLayout) ||
+                       IsGraphicsAtmosphereAerialLayoutV1(*graphicsLayout) ||
+                       IsGraphicsAtmosphereAerialCachedLayoutV1(*graphicsLayout) ||
+                       IsGraphicsAtmosphereAerialSolarLayoutV1(*graphicsLayout) ||
+                       IsGraphicsAtmosphereAerialSolarGradientLayoutV1(*graphicsLayout) ||
                        IsGraphicsTextureLightLayoutV1(*graphicsLayout) ||
+                       IsGraphicsWeatherCacheLayoutV1(*graphicsLayout) ||
                        IsGraphicsEnvironmentMaterialLayoutV1(*graphicsLayout) ||
                        IsGraphicsPbrMaterialLayoutV1(*graphicsLayout) ||
                        IsGraphicsNormalMappedPbrLayoutV1(*graphicsLayout) ||
                        IsGraphicsEmissiveNormalMappedPbrLayoutV1(*graphicsLayout) ||
-                       IsGraphicsSceneLitPbrLayoutV1(*graphicsLayout)) {
+                       IsGraphicsSceneLitPbrLayoutV1(*graphicsLayout) ||
+                       IsGraphicsLocalLightLayoutV1(*graphicsLayout) || IsGraphicsSolarCacheLayoutV1(*graphicsLayout) || IsGraphicsSolarHistoryLayoutV1(*graphicsLayout) || IsGraphicsSunShadowLayoutV1(*graphicsLayout) || IsGraphicsPointShadowLayoutV1(*graphicsLayout)) {
                 textureLightLayoutEnabled = true;
                 textureLightBindingCount = graphicsLayout->bindingCount;
                 std::copy_n(graphicsLayout->bindings, graphicsLayout->bindingCount,
@@ -1862,11 +3377,35 @@ public:
              !vkAllocateDescriptorSets_ || !vkUpdateDescriptorSets_ ||
              !vkCmdBindDescriptorSets_ || !vkCreateSampler_ || !vkDestroySampler_))
             return FailHandle("CreatePipeline: H0.1B Vulkan descriptor/sampler functions unavailable");
-        if (desc.renderTargetCount != 1) return FailHandle("CreatePipeline: v1 supports one render target");
-        if (desc.renderTargetFormats[0] != TextureFormat::RGBA8_Unorm &&
-            desc.renderTargetFormats[0] != TextureFormat::RGBA8_SRGB &&
-            desc.renderTargetFormats[0] != TextureFormat::RGBA16_Float)
-            return FailHandle("CreatePipeline: graphics target format must be RGBA8 or RGBA16_Float");
+        if(pixel&&pixel->geometryMrt!=(desc.renderTargetCount==2))return FailHandle("CreatePipeline: fragment output count mismatch");
+        if(pixel&&pixel->sceneMaterial){
+            const bool mapped=pixel->sceneMaterial==2;
+            if(!desc.graphicsResourceLayoutV1||!IsGraphicsSceneGeometryMaterialLayoutV1(*desc.graphicsResourceLayoutV1)||
+               desc.graphicsResourceLayoutV1->bindingCount!=(mapped?4u:3u)||!desc.normalStreamV1||!desc.texcoordStreamV1||
+               desc.tangentStreamV1!=mapped||desc.tangentFrameV1!=mapped||desc.normalMatrixV1==mapped)
+                return FailHandle("CreatePipeline: scene material vertex/layout mismatch");
+        }
+        if(pixel&&pixel->sceneResolve&&(!desc.graphicsResourceLayoutV1||
+            !IsGraphicsGeometryResolveLayoutV1(*desc.graphicsResourceLayoutV1)||desc.depthTest||desc.depthWrite))
+            return FailHandle("CreatePipeline: scene resolve ABI mismatch");
+        if(pixel&&pixel->scenePbr){
+            const bool resolve=pixel->scenePbr==3,mapped=pixel->scenePbr==2;
+            if(!desc.graphicsResourceLayoutV1||!IsGraphicsScenePbrLayoutV1(*desc.graphicsResourceLayoutV1,resolve)||
+               desc.graphicsResourceLayoutV1->bindingCount!=(mapped?5u:4u)||desc.renderTargetCount!=1||
+               desc.renderTargetFormats[0]!=TextureFormat::RGBA32_Float||
+               (resolve?(desc.depthTest||desc.depthWrite):(!desc.normalStreamV1||!desc.texcoordStreamV1||
+                desc.tangentStreamV1!=mapped||desc.tangentFrameV1!=mapped||desc.normalMatrixV1==mapped)))
+                return FailHandle("CreatePipeline: PBR prototype ABI mismatch");
+        }
+        if(desc.renderTargetCount>2 || (desc.renderTargetCount==2 &&
+            desc.blendModeV1!=GraphicsBlendModeV1::Opaque))
+            return FailHandle("CreatePipeline: MRT V1 requires two opaque targets");
+        for(unsigned i=0;i<desc.renderTargetCount;++i)
+            if(desc.renderTargetFormats[i]!=TextureFormat::RGBA8_Unorm &&
+               desc.renderTargetFormats[i]!=TextureFormat::RGBA8_SRGB &&
+               desc.renderTargetFormats[i]!=TextureFormat::RGBA16_Float &&
+               desc.renderTargetFormats[i]!=TextureFormat::RGBA32_Float)
+                return FailHandle("CreatePipeline: unsupported graphics target format");
         if (desc.depthFormat != TextureFormat::Depth32_Float)
             return FailHandle("CreatePipeline: v1 requires a D32_FLOAT depth attachment");
 
@@ -1924,7 +3463,8 @@ public:
         const auto createAddressedSampler =
             [&](GraphicsTextureAddressV1 addressU,
                 GraphicsTextureAddressV1 addressV,
-                float maxLod,VkSampler& out) {
+                float maxLod,VkSampler& out,std::uint32_t anisotropy=1) {
+                if(anisotropy>1&&(!samplerAnisotropyEnabled_||float(anisotropy)>properties.limits.maxSamplerAnisotropy))return false;
                 VkSamplerCreateInfo samplerDesc{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
                 samplerDesc.magFilter = VK_FILTER_LINEAR;
                 samplerDesc.minFilter = VK_FILTER_LINEAR;
@@ -1937,7 +3477,8 @@ public:
                     : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
                 samplerDesc.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
                 samplerDesc.maxLod = maxLod;
-                samplerDesc.maxAnisotropy = 1.0f;
+                samplerDesc.anisotropyEnable=anisotropy>1?VK_TRUE:VK_FALSE;
+                samplerDesc.maxAnisotropy = float(anisotropy);
                 return vkCreateSampler_(device_, &samplerDesc, nullptr, &out) == VK_SUCCESS;
             };
         if (sampledTextureEnabled || textureLightLayoutEnabled) {
@@ -1951,7 +3492,8 @@ public:
                 b.descriptorType = (textureLightLayoutEnabled &&
                     textureLightBindings[i].kind == GraphicsResourceKindV1::UniformBuffer)
                     ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-                    : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                    : (textureLightLayoutEnabled&&textureLightBindings[i].kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer
+                        ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
                 b.descriptorCount = 1;
                 b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
             }
@@ -1968,7 +3510,7 @@ public:
                         continue;
                     const float maxLod = 16.0f;
                     if (!createAddressedSampler(
-                            binding.addressU,binding.addressV,maxLod,multiSamplers[i])) {
+                            binding.addressU,binding.addressV,maxLod,multiSamplers[i],binding.maxAnisotropy)) {
                         destroyCreatedSamplers();
                         vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
                         return FailHandle("CreatePipeline: multi-resource sampler failed");
@@ -2005,7 +3547,7 @@ public:
         stages[0].pName = "main";
         stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-        stages[1].module = pixel->module;
+        stages[1].module = hasPixel?pixel->module:VK_NULL_HANDLE;
         stages[1].pName = "main";
 
         if (desc.texcoordStreamV1 && !desc.normalStreamV1)
@@ -2086,10 +3628,12 @@ public:
                 ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ZERO;
         attachmentBlend.alphaBlendOp = VK_BLEND_OP_ADD;
         attachmentBlend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                                         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+            VK_COLOR_COMPONENT_B_BIT |
+            (desc.colorWriteMaskV1 == 0xFu ? VK_COLOR_COMPONENT_A_BIT : 0u);
         VkPipelineColorBlendStateCreateInfo colorBlend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-        colorBlend.attachmentCount = 1;
-        colorBlend.pAttachments = &attachmentBlend;
+        const VkPipelineColorBlendAttachmentState blends[2]={attachmentBlend,attachmentBlend};
+        colorBlend.attachmentCount = desc.renderTargetCount;
+        colorBlend.pAttachments = depthOnly?nullptr:blends;
 
         VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         VkPipelineDynamicStateCreateInfo dynamicState{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
@@ -2097,19 +3641,30 @@ public:
         dynamicState.pDynamicStates = dynamicStates;
 
         VkPipelineRenderingCreateInfo renderingInfo{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-        renderingInfo.colorAttachmentCount = 1;
-        const VkFormat colorFormat =
-            desc.renderTargetFormats[0] == TextureFormat::RGBA16_Float
-                ? VK_FORMAT_R16G16B16A16_SFLOAT :
-                (desc.renderTargetFormats[0] == TextureFormat::RGBA8_SRGB
-                    ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
-        renderingInfo.pColorAttachmentFormats = &colorFormat;
+        renderingInfo.colorAttachmentCount = desc.renderTargetCount;
+        VkFormat colorFormats[2]{};
+        for(unsigned i=0;i<desc.renderTargetCount;++i){
+            const auto f=desc.renderTargetFormats[i];
+            colorFormats[i]=f==TextureFormat::RGBA32_Float?VK_FORMAT_R32G32B32A32_SFLOAT:
+                f==TextureFormat::RGBA16_Float?VK_FORMAT_R16G16B16A16_SFLOAT:
+                f==TextureFormat::RGBA8_SRGB?VK_FORMAT_R8G8B8A8_SRGB:VK_FORMAT_R8G8B8A8_UNORM;
+        }
+        renderingInfo.pColorAttachmentFormats = depthOnly?nullptr:colorFormats;
         renderingInfo.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
         renderingInfo.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
 
         VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        // Diagnostic only. Scope this to the affected three fragment modules.
+        if(pixel&&pixel->planetaryReplayCandidate){
+            char noOpt[2]{};
+            if(GetEnvironmentVariableA("BLACK_VK_REPLAY_DISABLE_OPTIMIZATION",noOpt,2)==1&&noOpt[0]=='1'){
+                info.flags|=VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
+                std::printf("PRWSI_PIPELINE disable_optimization=1\n");
+                std::fflush(stdout);
+            }
+        }
         info.pNext = &renderingInfo;
-        info.stageCount = 2;
+        info.stageCount = hasPixel?2u:1u;
         info.pStages = stages;
         info.pVertexInputState = &vertexInput;
         info.pInputAssemblyState = &inputAssembly;
@@ -2136,6 +3691,8 @@ public:
         PipelineEntry pipelineEntry{};
         pipelineEntry.pipeline = pipeline;
         pipelineEntry.layout = layout;
+        pipelineEntry.mrt=desc.renderTargetCount==2;
+        if(pipelineEntry.mrt){pipelineEntry.mrtFormats[0]=colorFormats[0];pipelineEntry.mrtFormats[1]=colorFormats[1];}
         pipelineEntry.directionalLightingV1 = desc.directionalLightingV1;
         pipelineEntry.normalStreamV1 = desc.normalStreamV1;
         pipelineEntry.texcoordStreamV1 = desc.texcoordStreamV1;
@@ -2381,6 +3938,7 @@ public:
             case BufferState::VertexRead: return {VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT};
             case BufferState::IndexRead: return {VK_ACCESS_INDEX_READ_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT};
             case BufferState::UniformRead: return {VK_ACCESS_UNIFORM_READ_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
+            case BufferState::FragmentStorageRead: return {VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT};
             case BufferState::StorageRead: return {VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
             case BufferState::StorageWrite: return {VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
             case BufferState::StorageReadWrite: return {VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
@@ -2423,6 +3981,18 @@ public:
         vkCmdCopyBuffer_(commandBuffers_[encoderSlot_], src->buffer, dst->buffer, 1, &region);
         if (std::find(pendingBufferWrites_.begin(), pendingBufferWrites_.end(), destination) == pendingBufferWrites_.end())
             pendingBufferWrites_.push_back(destination);
+        return true;
+    }
+
+    bool ProbeReadbackMappingV1(BufferHandle buffer) override {
+        BufferEntry* entry = buffers_.Get(buffer);
+        if (!entry || entry->residency != MemoryResidency::Readback ||
+            entry->state != BufferState::HostRead || entry->lastWriteFence > CompletedValue())
+            return FailText("ProbeReadbackMappingV1: requires completed HostRead Readback buffer");
+        void* mapped = nullptr;
+        if (vkMapMemory_(device_, entry->memory, 0, entry->sizeBytes, 0, &mapped) != VK_SUCCESS)
+            return FailText("ProbeReadbackMappingV1: vkMapMemory failed");
+        vkUnmapMemory_(device_, entry->memory);
         return true;
     }
 
@@ -2473,6 +4043,7 @@ public:
     bool DrawIndexedIndirectCount(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
                                   BufferHandle countBuffer, std::uint64_t countOffset,
                                   std::uint32_t maxCount, std::uint32_t stride) override {
+        if(mrtActive_)return FailText("MRT V1 indirect unsupported");
         if (!ValidCommandList(handle) || !renderingActive_ || !vkCmdDrawIndexedIndirectCount_ ||
             !maxCount || stride != sizeof(DrawIndexedIndirectArgs))
             return FailText("DrawIndexedIndirectCount: invalid pass/count/stride or Vulkan entry point");
@@ -2499,6 +4070,7 @@ public:
     }
     bool DrawIndexedIndirect(CommandListHandle handle, BufferHandle args, std::uint64_t offset,
                              std::uint32_t count, std::uint32_t stride) override {
+        if(mrtActive_)return FailText("MRT V1 indirect unsupported");
         if (!ValidCommandList(handle) || !renderingActive_ || !vkCmdDrawIndexedIndirect_ || !count ||
             stride != sizeof(DrawIndexedIndirectArgs))
             return FailText("DrawIndexedIndirect: invalid pass/count/stride");
@@ -2572,6 +4144,10 @@ public:
 
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
+        materialSnapshotCache_.Clear();
+        char snapshotFlag[2]{};
+        materialSnapshotReuse_=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2)==1&&(snapshotFlag[0]=='1'||snapshotFlag[0]=='2');
+        materialSnapshotMulti_=materialSnapshotReuse_&&snapshotFlag[0]=='2';
         if (!initialized_) return FailHandle("Device not initialized");
         if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
         const std::uint32_t slot = currentFrame_;
@@ -2615,14 +4191,14 @@ public:
         const VkResult acquired = vkAcquireNextImageKHR_(device_, swap.swapChain, UINT64_MAX,
                                                          imageAvailable_[encoderSlot_],
                                                          VK_NULL_HANDLE, &imageIndex);
-        if (acquired == VK_ERROR_OUT_OF_DATE_KHR || acquired == VK_SUBOPTIMAL_KHR) {
+        if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
             // Transient swap-chain state (window moved/resized by the OS):
             // recreate and report an honestly empty frame for this cycle.
             if (!DestroySwapChainObjects() || !CreateSwapChainObjects(width_, height_)) return false;
             skipFrame_ = true;
             return true;
         }
-        if (acquired != VK_SUCCESS) return FailText("vkAcquireNextImageKHR failed");
+        if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) return FailText("vkAcquireNextImageKHR failed");
         acquiredImage_ = imageIndex;
         swapImageAcquired_ = true;
 
@@ -2665,7 +4241,7 @@ public:
         depthAttachment.imageView = depthEntry->view;
         depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
         depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAttachment.storeOp = depthEntry->copySource
+        depthAttachment.storeOp = (depthEntry->copySource || depthEntry->sampled)
             ? VK_ATTACHMENT_STORE_OP_STORE
             : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         depthAttachment.clearValue.depthStencil = {1.0f, 0};
@@ -2693,6 +4269,9 @@ public:
         if (!ValidCommandList(handle) || skipFrame_) return;
         const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
         if (!entry) { lastError_ = "SetPipeline: invalid pipeline handle"; return; }
+        if(entry->mrt!=mrtActive_||(mrtActive_&&(entry->mrtFormats[0]!=mrtFormats_[0]||entry->mrtFormats[1]!=mrtFormats_[1]))){
+            boundPipeline_={};FailText("SetPipeline: incompatible MRT attachments");return;
+        }
         vkCmdBindPipeline_(commandBuffers_[encoderSlot_], VK_PIPELINE_BIND_POINT_GRAPHICS, entry->pipeline);
         boundPipeline_ = pipelineHandle;
         graphicsTexcoordReady_ = false;
@@ -2710,7 +4289,7 @@ public:
         if (!pipeline.sampledLayout || slot >= kFramesInFlight)
             return FailText("H0.1B: invalid graphics descriptor layout or frame slot");
         std::uint32_t sampledImageCount=1u;
-        std::uint32_t uniformCount=0u;
+        std::uint32_t uniformCount=0u,storageCount=0u;
         if (pipeline.textureLightLayoutV1) {
             sampledImageCount=0u;
             for (std::uint32_t i=0;i<pipeline.multiBindingCount;++i) {
@@ -2720,9 +4299,10 @@ public:
                     ++sampledImageCount;
                 else if (kind==GraphicsResourceKindV1::UniformBuffer)
                     ++uniformCount;
+                else if(kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer)++storageCount;
             }
         }
-        std::array<VkDescriptorPoolSize,2> poolSizes{};
+        std::array<VkDescriptorPoolSize,3> poolSizes{};
         std::uint32_t poolSizeCount=0u;
         if (sampledImageCount>0u) {
             poolSizes[poolSizeCount++]={
@@ -2734,6 +4314,7 @@ public:
                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
                 kPageSets*uniformCount};
         }
+        if(storageCount)poolSizes[poolSizeCount++]={VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,kPageSets*storageCount};
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = kPageSets;
         poolInfo.poolSizeCount = poolSizeCount;
@@ -2779,8 +4360,7 @@ public:
                 return FailText("H0.1C.3: active graphics pass required");
             const TextureEntry* entry = textures_.Get(texture);
             if (!entry || !entry->sampled || entry->cube ||
-                entry->depthStencil || !entry->view ||
-                entry->state != TextureState::ShaderRead)
+                !entry->view || entry->state != TextureState::ShaderRead)
                 return FailText("H0.1C.3: invalid sampled texture");
             std::uint32_t imageSlot = 0;
             for (std::uint32_t bindingIndex=0;
@@ -2806,8 +4386,7 @@ public:
             pipeline->sampledCube || pipeline->sampledBinding != binding)
             return FailText("BindGraphicsTexture2DV1: sampled graphics binding not declared");
         if (!entry || !entry->sampled || entry->cube ||
-            entry->depthStencil || !entry->view ||
-            entry->state != TextureState::ShaderRead)
+            !entry->view || entry->state != TextureState::ShaderRead)
             return FailText("BindSampledColorTextureV1: Texture2D needs Sampled usage and ShaderRead state");
         const std::uint32_t slot = encoderSlot_;
         if (pipeline->sampledEpoch[slot] != descriptorFrameEpoch_[slot]) {
@@ -2897,6 +4476,23 @@ public:
         return true;
     }
 
+    bool BindGraphicsStorageBufferV1(CommandListHandle handle,std::uint32_t binding,BufferHandle buffer) override {
+        if(!ValidCommandList(handle)||skipFrame_||!renderingActive_)return FailText("GraphicsStorage: active pass required");
+        const auto* pipeline=pipelines_.Get(boundPipeline_);if(!pipeline||!pipeline->textureLightLayoutV1)return false;
+        const auto* e=buffers_.Get(buffer);
+        const auto usage=static_cast<std::uint16_t>(BufferUsage::StorageReadOnly)|static_cast<std::uint16_t>(BufferUsage::Storage);
+        if(!e||!(e->usage&usage)||e->residency!=MemoryResidency::DeviceLocal||
+            e->state!=BufferState::FragmentStorageRead||!e->sizeBytes||(e->sizeBytes&3u)||e->sizeBytes>64u*1024u*1024u)
+            return FailText("GraphicsStorage: invalid whole-buffer fragment SRV");
+        for(unsigned i=0;i<pipeline->multiBindingCount;++i){
+            const auto& b=pipeline->multiBindings[i];
+            if(b.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer&&b.binding==binding){
+                graphicsMultiUniforms_[binding]=buffer;return true;
+            }
+        }
+        return FailText("GraphicsStorage: undeclared slot");
+    }
+
     bool BindGraphicsUniformBufferV1(CommandListHandle handle, std::uint32_t binding,
                                      BufferHandle buffer) override {
         if (!ValidCommandList(handle) || skipFrame_ || !renderingActive_)
@@ -2907,7 +4503,8 @@ public:
         const BufferEntry* entry = buffers_.Get(buffer);
         if (!entry || !(entry->usage & static_cast<std::uint16_t>(BufferUsage::Uniform)) ||
             entry->residency != MemoryResidency::HostVisible ||
-            entry->sizeBytes < 256 || !entry->buffer)
+            entry->sizeBytes < 256 || entry->sizeBytes>16384 ||
+            (entry->sizeBytes & 255u) || !entry->buffer)
             return FailText("H0.1C.3: expected valid 256-byte HostVisible uniform buffer");
         for (std::uint32_t bindingIndex=0;
              bindingIndex<pipeline->multiBindingCount;++bindingIndex) {
@@ -2921,17 +4518,18 @@ public:
         return FailText("H0.1C.3: uniform binding was not declared");
     }
 
+    MaterialSnapshotStatsV1 MaterialSnapshotStats() const noexcept override {return materialSnapshotStats_;}
     bool CommitGraphicsMultiResourceSnapshot() {
         PipelineEntry* pipeline=pipelines_.Get(boundPipeline_);
         if (!pipeline || !pipeline->textureLightLayoutV1 ||
             !pipeline->sampledLayout)
             return FailText("H0.1C.3: no multi-resource pipeline");
 
-        const TextureEntry* textures[5]{};
+        const TextureEntry* textures[7]{};
         std::array<const BufferEntry*,16> uniforms{};
         std::uint32_t validatedImageSlot=0;
         std::uint32_t expectedImages=0;
-        std::uint32_t uniformCount=0;
+        std::uint32_t uniformCount=0,storageCount=0;
         for (std::uint32_t bindingIndex=0;
              bindingIndex<pipeline->multiBindingCount;++bindingIndex) {
             const auto& binding=pipeline->multiBindings[bindingIndex];
@@ -2945,7 +4543,7 @@ public:
                 const bool expectsCube=
                     binding.kind==GraphicsResourceKindV1::SampledTextureCube;
                 if (!image || !image->view || !image->sampled ||
-                    image->depthStencil ||
+                    (image->depthStencil && expectsCube) ||
                     image->state!=TextureState::ShaderRead ||
                     image->cube!=expectsCube)
                     return FailText(
@@ -2959,21 +4557,38 @@ public:
                     !(uniform->usage &
                       static_cast<std::uint16_t>(BufferUsage::Uniform)) ||
                     uniform->residency!=MemoryResidency::HostVisible ||
-                    uniform->sizeBytes<256)
+                    uniform->sizeBytes<256 || uniform->sizeBytes>16384 ||
+                    (uniform->sizeBytes & 255u))
                     return FailText(
-                        "H1.0G: missing uniform buffer before draw");
+                        "H1.0G: missing valid aligned uniform buffer before draw");
                 uniforms[binding.binding]=uniform;
+            } else if(binding.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer){
+                const auto* e=buffers_.Get(graphicsMultiUniforms_[binding.binding]);
+                const auto usage=static_cast<std::uint16_t>(BufferUsage::StorageReadOnly)|static_cast<std::uint16_t>(BufferUsage::Storage);
+                if(!e||!(e->usage&usage)||e->residency!=MemoryResidency::DeviceLocal||
+                    e->state!=BufferState::FragmentStorageRead||!e->sizeBytes||(e->sizeBytes&3u)||e->sizeBytes>64u*1024u*1024u)
+                    return FailText("GraphicsStorage: missing valid fragment SRV");
+                uniforms[binding.binding]=e;++storageCount;
             } else {
                 return FailText("H1.0G: unsupported multi-resource binding kind");
             }
         }
         if (validatedImageSlot!=expectedImages ||
-            validatedImageSlot>5u ||
-            uniformCount<1u || uniformCount>2u)
+            validatedImageSlot>7u ||
+            (uniformCount<1u&&storageCount!=2u&&
+              !IsGraphicsGeometryResolveLayoutV1(GraphicsResourceLayoutV1{1,pipeline->multiBindings.data(),pipeline->multiBindingCount})) ||
+            uniformCount>3u)
             return FailText(
                 "H3.2: expected zero-five images and one-two uniforms");
 
+        ++materialSnapshotStats_.requests;
         const std::uint32_t slot=encoderSlot_;
+        const MaterialSnapshotKeyV1 key{boundPipeline_,graphicsMultiTextures_,graphicsMultiUniforms_};
+        if(const auto* cached=materialSnapshotReuse_?materialSnapshotCache_.Find(key,materialSnapshotMulti_):nullptr){
+            vkCmdBindDescriptorSets_(commandBuffers_[slot],VK_PIPELINE_BIND_POINT_GRAPHICS,
+                pipeline->layout,0,1,cached,0,nullptr);
+            ++materialSnapshotStats_.hits;return true;
+        }
         if (pipeline->sampledEpoch[slot]!=descriptorFrameEpoch_[slot]) {
             pipeline->sampledEpoch[slot]=descriptorFrameEpoch_[slot];
             pipeline->sampledCursor[slot]=0;
@@ -2984,7 +4599,7 @@ public:
             return false;
         const VkDescriptorSet set=sets[pipeline->sampledCursor[slot]++];
 
-        std::array<VkDescriptorImageInfo,5> imageInfos{};
+        std::array<VkDescriptorImageInfo,7> imageInfos{};
         std::array<VkDescriptorBufferInfo,16> bufferInfos{};
         std::array<VkWriteDescriptorSet,16> writes{};
         std::uint32_t imageSlot=0;
@@ -2999,9 +4614,13 @@ public:
                 auto& info=bufferInfos[i];
                 info.buffer=uniforms[binding.binding]->buffer;
                 info.offset=0;
-                info.range=256;
+                info.range=uniforms[binding.binding]->sizeBytes;
                 write.descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
                 write.pBufferInfo=&info;
+            } else if(binding.kind==GraphicsResourceKindV1::ReadOnlyStorageBuffer){
+                auto& info=bufferInfos[i];const auto* e=uniforms[binding.binding];
+                info.buffer=e->buffer;info.offset=e->slabOffset;info.range=e->sizeBytes;
+                write.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;write.pBufferInfo=&info;
             } else {
                 if (!pipeline->multiSamplers[i])
                     return FailText(
@@ -3018,6 +4637,11 @@ public:
         }
         vkUpdateDescriptorSets_(
             device_,pipeline->multiBindingCount,writes.data(),0,nullptr);
+        ++materialSnapshotStats_.builds;
+        materialSnapshotStats_.descriptorsWritten+=pipeline->multiBindingCount;
+        if(materialSnapshotReuse_){
+            materialSnapshotCache_.Store(key,set,materialSnapshotMulti_);
+        }
         vkCmdBindDescriptorSets_(
             commandBuffers_[slot],VK_PIPELINE_BIND_POINT_GRAPHICS,
             pipeline->layout,0,1,&set,0,nullptr);
@@ -3181,9 +4805,26 @@ public:
         vkCmdBindIndexBuffer_(commandBuffers_[encoderSlot_], entry->buffer, offset, VK_INDEX_TYPE_UINT32);
     }
 
+    bool DrawIndexedRangeV1(CommandListHandle handle,BufferHandle buffer,
+                            std::uint32_t first,std::uint32_t count) override {
+        if(!ValidCommandList(handle)||!encoderOpen_||skipFrame_||!renderingActive_||
+           !count||first%3||count%3)return FailText("DrawIndexedRangeV1: invalid pass or triangle range");
+        const auto* entry=buffers_.Get(buffer);
+        if(!entry||!(entry->usage&static_cast<std::uint16_t>(BufferUsage::Index))||
+           std::uint64_t(first)+count>entry->sizeBytes/4)
+            return FailText("DrawIndexedRangeV1: invalid index buffer/range");
+        const auto* pipeline=pipelines_.Get(boundPipeline_);
+        if(!pipeline||(pipeline->texcoordStreamV1&&!graphicsTexcoordReady_)||
+           (pipeline->tangentStreamV1&&!graphicsTangentReady_))return FailText("DrawIndexedRangeV1: missing pipeline/stream");
+        if(pipeline->textureLightLayoutV1&&!CommitGraphicsMultiResourceSnapshot())return false;
+        BindIndexBuffer(handle,buffer);
+        vkCmdDrawIndexed_(commandBuffers_[encoderSlot_],count,1,first,0,0);return true;
+    }
+
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle) || skipFrame_) return;
         const PipelineEntry* pipeline = pipelines_.Get(boundPipeline_);
+        if(mrtActive_&&!pipeline){FailText("DrawIndexed: missing MRT pipeline");return;}
         if (pipeline && pipeline->texcoordStreamV1 && !graphicsTexcoordReady_) {
             FailText("DrawIndexed: UV0 stream required before draw");
             return;
@@ -3214,6 +4855,7 @@ public:
                               std::uint32_t instanceCount,
                               std::uint32_t firstInstance = 0) override {
         if (!ValidCommandList(handle) || skipFrame_ || !instanceCount) return;
+        if(mrtActive_){FailText("DrawIndexedInstanced: MRT V1 unsupported");return;}
         const PipelineEntry* pipeline = pipelines_.Get(boundPipeline_);
         if (pipeline && pipeline->textureLightLayoutV1 &&
             !CommitGraphicsMultiResourceSnapshot()) return;
@@ -3224,7 +4866,7 @@ public:
         if (!ValidCommandList(handle) || skipFrame_) return;
         if (!renderingActive_) { lastError_ = "EndRenderPass: no active render pass"; return; }
         vkCmdEndRendering_(commandBuffers_[encoderSlot_]);
-        if (renderingOffscreen_) { renderingOffscreen_ = false; renderingActive_ = false; return; }
+        if (renderingOffscreen_) { if(mrtActive_)boundPipeline_={};mrtActive_=false; renderingOffscreen_ = false; renderingActive_ = false; return; }
         if (!swapChainPopulated_) { lastError_ = "EndRenderPass: no swap chain"; return; }
         SwapChainEntry& swap = swapChainObjects_;
         VkImageMemoryBarrier toPresent{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -3253,41 +4895,20 @@ public:
     std::uint64_t Submit(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
         const std::uint64_t fenceValue = submittedFrames_ + 1;
-        if (skipFrame_) {
-            // Preserve queue ordering even for an intentionally empty frame:
-            // its fence must not jump ahead of earlier in-flight submissions.
-            VkSubmitInfo emptySubmit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-            if (vkQueueSubmit_(queue_, 1, &emptySubmit, inFlight_[encoderSlot_]) != VK_SUCCESS) {
-                lastError_ = "Submit: empty Vulkan queue submission failed";
-                return 0;
-            }
-            submittedFrames_ = fenceValue;
-            lastSubmitted_[encoderSlot_] = fenceValue;
-            timestampRecorded_[encoderSlot_].fill(false);
-            timestampRecording_[encoderSlot_].fill(false);
-            // The recorded copy commands were intentionally not submitted;
-            // preserve both their descriptors and any overflow upload owners
-            // for the next real command buffer.
-            pendingCopies_.insert(
-                pendingCopies_.begin(),
-                recordedCopies_.begin(), recordedCopies_.end());
-            recordedCopies_.clear();
-            for (auto& object : recordedOverflowUploads_)
-                pendingOverflowUploads_.push_back(std::move(object));
-            recordedOverflowUploads_.clear();
-            retired_.TagPendingWith(fenceValue);
-            skipFrame_ = false;
-            return fenceValue;
-        }
         VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        info.waitSemaphoreCount = 1;
-        info.pWaitSemaphores = &imageAvailable_[encoderSlot_];
-        info.pWaitDstStageMask = &waitStage;
+        if (swapImageAcquired_) {
+            info.waitSemaphoreCount = 1;
+            info.pWaitSemaphores = &imageAvailable_[encoderSlot_];
+            info.pWaitDstStageMask = &waitStage;
+            info.signalSemaphoreCount = 1;
+            info.pSignalSemaphores = &swapChainObjects_.renderDone[acquiredImage_];
+        }
+        // Offscreen-only or out-of-date acquisition: submit the recorded
+        // work without waiting on an unsignaled WSI semaphore. Keep skipFrame_
+        // until Present consumes it; preserve resource transitions and copies.
         info.commandBufferCount = 1;
         info.pCommandBuffers = &commandBuffers_[encoderSlot_];
-        info.signalSemaphoreCount = 1;
-        info.pSignalSemaphores = &renderDone_[encoderSlot_];
         if (vkQueueSubmit_(queue_, 1, &info, inFlight_[encoderSlot_]) != VK_SUCCESS) {
             lastError_ = "vkQueueSubmit failed";
             return 0;
@@ -3416,7 +5037,17 @@ public:
                              std::vector<std::uint8_t>& outRgba) override {
         if (!initialized_ || handle != swapChainHandle_)
             return FailText("ReadSwapChainPixels: invalid swap chain");
-        if (!width || !height) return FailText("ReadSwapChainPixels: empty region");
+        if (!swapChainPopulated_ || !swapImageAcquired_ || skipFrame_ ||
+            acquiredImage_ >= swapChainObjects_.imageCount)
+            return FailText("ReadSwapChainPixels: requires an acquired image before Present");
+        if (!swapChainObjects_.transferSource)
+            return FailText("ReadSwapChainPixels: surface does not support transfer-source usage");
+        if (!width || !height || x > width_ || y > height_ ||
+            width > width_-x || height > height_-y)
+            return FailText("ReadSwapChainPixels: invalid region");
+        if (encoderOpen_ || !lastSubmitted_[encoderSlot_] ||
+            CompletedValue() < lastSubmitted_[encoderSlot_])
+            return FailText("ReadSwapChainPixels: requires completed frame submission");
         if (vkCmdCopyImageToBuffer_ == nullptr)
             return FailText("ReadSwapChainPixels: vkCmdCopyImageToBuffer unavailable");
 
@@ -3437,16 +5068,16 @@ public:
             return FailText("ReadSwapChainPixels: no host-visible memory type");
         }
         if (vkBindBufferMemory_(device_, staging, memory, 0) != VK_SUCCESS) {
-            vkFreeMemory_(device_, memory, nullptr);
             vkDestroyBuffer_(device_, staging, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
             return FailText("ReadSwapChainPixels: vkBindBufferMemory failed");
         }
 
         VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         VkFence fence = VK_NULL_HANDLE;
         if (vkCreateFence_(device_, &fenceInfo, nullptr, &fence) != VK_SUCCESS) {
-            vkFreeMemory_(device_, memory, nullptr);
             vkDestroyBuffer_(device_, staging, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
             return FailText("ReadSwapChainPixels: vkCreateFence failed");
         }
 
@@ -3457,8 +5088,8 @@ public:
         VkCommandBuffer readback = VK_NULL_HANDLE;
         if (vkAllocateCommandBuffers_(device_, &allocate, &readback) != VK_SUCCESS) {
             vkDestroyFence_(device_, fence, nullptr);
-            vkFreeMemory_(device_, memory, nullptr);
             vkDestroyBuffer_(device_, staging, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
             return FailText("ReadSwapChainPixels: vkAllocateCommandBuffers failed");
         }
 
@@ -3467,8 +5098,8 @@ public:
         if (vkBeginCommandBuffer_(readback, &begin) != VK_SUCCESS) {
             vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
             vkDestroyFence_(device_, fence, nullptr);
-            vkFreeMemory_(device_, memory, nullptr);
             vkDestroyBuffer_(device_, staging, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
             return FailText("ReadSwapChainPixels: vkBeginCommandBuffer failed");
         }
 
@@ -3504,11 +5135,21 @@ public:
         vkCmdPipelineBarrier_(readback, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1,
                               &backToPresent);
+        VkBufferMemoryBarrier hostRead{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        hostRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        hostRead.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        hostRead.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        hostRead.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        hostRead.buffer = staging;
+        hostRead.offset = 0;
+        hostRead.size = stagingSize;
+        vkCmdPipelineBarrier_(readback, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                              0, 0, nullptr, 1, &hostRead, 0, nullptr);
         if (vkEndCommandBuffer_(readback) != VK_SUCCESS) {
             vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
             vkDestroyFence_(device_, fence, nullptr);
-            vkFreeMemory_(device_, memory, nullptr);
             vkDestroyBuffer_(device_, staging, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
             return FailText("ReadSwapChainPixels: vkEndCommandBuffer failed");
         }
 
@@ -3518,15 +5159,15 @@ public:
         if (vkQueueSubmit_(queue_, 1, &submit, fence) != VK_SUCCESS) {
             vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
             vkDestroyFence_(device_, fence, nullptr);
-            vkFreeMemory_(device_, memory, nullptr);
             vkDestroyBuffer_(device_, staging, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
             return FailText("ReadSwapChainPixels: vkQueueSubmit failed");
         }
         if (vkWaitForFences_(device_, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
             vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
             vkDestroyFence_(device_, fence, nullptr);
-            vkFreeMemory_(device_, memory, nullptr);
             vkDestroyBuffer_(device_, staging, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
             return FailText("ReadSwapChainPixels: vkWaitForFences failed");
         }
 
@@ -3534,8 +5175,8 @@ public:
         if (vkMapMemory_(device_, memory, 0, stagingSize, 0, &mapped) != VK_SUCCESS) {
             vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
             vkDestroyFence_(device_, fence, nullptr);
-            vkFreeMemory_(device_, memory, nullptr);
             vkDestroyBuffer_(device_, staging, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
             return FailText("ReadSwapChainPixels: vkMapMemory failed");
         }
         outRgba.assign(static_cast<std::uint8_t*>(mapped),
@@ -3544,16 +5185,25 @@ public:
 
         vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
         vkDestroyFence_(device_, fence, nullptr);
-        vkFreeMemory_(device_, memory, nullptr);
         vkDestroyBuffer_(device_, staging, nullptr);
+        vkFreeMemory_(device_, memory, nullptr);
         return true;
     }
 
     // --- IDevice: presentation ----------------------------------------------
+    bool FinishOffscreenReplayFrameV1(std::uint64_t serial) override {
+        if (!initialized_ || encoderOpen_ || swapImageAcquired_ || skipFrame_ ||
+            !serial || serial != submittedFrames_ || serial != lastSubmitted_[encoderSlot_] ||
+            CompletedValue() < serial || currentFrame_ != encoderSlot_)
+            return FailText("FinishOffscreenReplayFrameV1: requires completed offscreen frame");
+        AdvanceFrame();
+        return true;
+    }
+
     bool Present(SwapChainHandle handle) override {
         if (!ValidSwap(handle)) return FailText("Present: invalid swap chain");
         if (skipFrame_) {
-            skipFrame_ = false; // empty frame: nothing presented
+            skipFrame_ = false; // acquisition skipped: no swapchain image to present
             AdvanceFrame();
             return true;
         }
@@ -3561,12 +5211,13 @@ public:
         SwapChainEntry& swap = swapChainObjects_;
         VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
         info.waitSemaphoreCount = 1;
-        info.pWaitSemaphores = &renderDone_[encoderSlot_];
+        info.pWaitSemaphores = &swap.renderDone[acquiredImage_];
         info.swapchainCount = 1;
         info.pSwapchains = &swap.swapChain;
         info.pImageIndices = &acquiredImage_;
         const VkResult presented = vkQueuePresentKHR_(queue_, &info);
         if (presented == VK_ERROR_OUT_OF_DATE_KHR) {
+            swapImageAcquired_ = false;
             if (!DestroySwapChainObjects() || !CreateSwapChainObjects(width_, height_))
                 return false;
             AdvanceFrame();
@@ -3612,6 +5263,7 @@ private:
         bool copySource = false;
         bool copyDestination = false;
         bool sampled = false;
+        bool renderTarget = false;
         TextureHeapHandle heap{};
     };
     struct TextureHeapEntry {
@@ -3625,10 +5277,17 @@ private:
     struct ShaderEntry {
         VkShaderModule module = VK_NULL_HANDLE;
         ShaderStage stage = ShaderStage::Pixel;
+        bool planetaryReplayCandidate = false;
+        bool geometryMrt=false;
+        std::uint8_t sceneMaterial=0;
+        bool sceneResolve=false;
+        std::uint8_t scenePbr=0;
     };
     struct PipelineEntry {
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
+        bool mrt=false;
+        VkFormat mrtFormats[2]{};
         bool directionalLightingV1 = false;
         bool normalStreamV1 = false;
         bool texcoordStreamV1 = false;
@@ -3670,6 +5329,9 @@ private:
         VkSwapchainKHR swapChain = VK_NULL_HANDLE;
         std::vector<VkImage> images;
         std::vector<VkImageView> views;
+        // Present waits outlive submit fences: reuse only on reacquisition of this image.
+        std::vector<VkSemaphore> renderDone;
+        bool transferSource=false;
         std::vector<VkBool32> firstUse;
         std::uint32_t imageCount = 0;
     };
@@ -3719,6 +5381,8 @@ private:
         vkDestroyInstance_ = InstanceProc<PFN_vkDestroyInstance>("vkDestroyInstance");
         vkEnumeratePhysicalDevices_ =
             InstanceProc<PFN_vkEnumeratePhysicalDevices>("vkEnumeratePhysicalDevices");
+        vkGetPhysicalDeviceFeatures_ = InstanceProc<PFN_vkGetPhysicalDeviceFeatures>("vkGetPhysicalDeviceFeatures");
+        if(!vkGetPhysicalDeviceFeatures_)return FailText("Vulkan feature query unavailable");
         vkGetPhysicalDeviceProperties_ =
             InstanceProc<PFN_vkGetPhysicalDeviceProperties>("vkGetPhysicalDeviceProperties");
         vkGetPhysicalDeviceQueueFamilyProperties_ =
@@ -3819,6 +5483,11 @@ private:
         VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         features13.dynamicRendering = VK_TRUE;
         VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        VkPhysicalDeviceFeatures supported{}, enabled{};
+        vkGetPhysicalDeviceFeatures_(physicalDevice_, &supported);
+        enabled.samplerAnisotropy=supported.samplerAnisotropy;
+        samplerAnisotropyEnabled_=enabled.samplerAnisotropy==VK_TRUE;
+        info.pEnabledFeatures=&enabled;
         info.pNext = &features13;
         info.queueCreateInfoCount = 1;
         info.pQueueCreateInfos = &queueInfo;
@@ -4004,8 +5673,7 @@ private:
             return FailText("vkAllocateCommandBuffers failed");
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-            if (vkCreateSemaphore_(device_, &semaphoreInfo, nullptr, &imageAvailable_[i]) != VK_SUCCESS ||
-                vkCreateSemaphore_(device_, &semaphoreInfo, nullptr, &renderDone_[i]) != VK_SUCCESS)
+            if (vkCreateSemaphore_(device_, &semaphoreInfo, nullptr, &imageAvailable_[i]) != VK_SUCCESS)
                 return FailText("vkCreateSemaphore failed");
             VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
             fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
@@ -4063,6 +5731,18 @@ private:
             }
         }
 
+        // Explicit diagnostic override, never silently fall back from a
+        // requested presentation mode. Default selection remains unchanged.
+        char replayWsi[32]{};
+        const DWORD replayWsiLength=GetEnvironmentVariableA("BLACK_VK_REPLAY_WSI_MODE",replayWsi,sizeof(replayWsi));
+        if(replayWsiLength){
+            if(replayWsiLength>=sizeof(replayWsi))return FailText("Invalid replay WSI mode");
+            if(std::strcmp(replayWsi,"fifo")==0)presentMode=VK_PRESENT_MODE_FIFO_KHR;
+            else if(std::strcmp(replayWsi,"mailbox")==0)presentMode=VK_PRESENT_MODE_MAILBOX_KHR;
+            else if(std::strcmp(replayWsi,"auto")!=0)return FailText("Invalid replay WSI mode");
+            if(std::find(presentModes.begin(),presentModes.end(),presentMode)==presentModes.end())
+                return FailText("Requested replay WSI mode unsupported");
+        }
         if ((capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) == 0)
             return FailText("Vulkan surface images do not support transfer-destination usage required by offscreen composite");
         VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
@@ -4073,6 +5753,8 @@ private:
         info.imageExtent = {width, height};
         info.imageArrayLayers = 1;
         info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        entry.transferSource = (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+        if (entry.transferSource) info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
         info.preTransform = capabilities.currentTransform;
         info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -4081,13 +5763,19 @@ private:
         if (vkCreateSwapchainKHR_(device_, &info, nullptr, &entry.swapChain) != VK_SUCCESS)
             return FailText("vkCreateSwapchainKHR failed");
         std::uint32_t imageCount = 0;
+        const auto failCreate = [&](const char* message) {
+            ReleaseSwapChainObjects(entry);
+            return FailText(message);
+        };
         if (vkGetSwapchainImagesKHR_(device_, entry.swapChain, &imageCount, nullptr) != VK_SUCCESS || !imageCount)
-            return FailText("vkGetSwapchainImagesKHR failed");
+            return failCreate("vkGetSwapchainImagesKHR failed");
         entry.images.resize(imageCount);
         if (vkGetSwapchainImagesKHR_(device_, entry.swapChain, &imageCount, entry.images.data()) != VK_SUCCESS)
-            return FailText("vkGetSwapchainImagesKHR failed");
+            return failCreate("vkGetSwapchainImagesKHR failed");
+        entry.images.resize(imageCount);
         entry.imageCount = imageCount;
         entry.views.resize(imageCount);
+        entry.renderDone.resize(imageCount);
         entry.firstUse.assign(imageCount, VK_TRUE);
         for (std::uint32_t i = 0; i < imageCount; ++i) {
             VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -4096,20 +5784,37 @@ private:
             viewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
             viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
             if (vkCreateImageView_(device_, &viewInfo, nullptr, &entry.views[i]) != VK_SUCCESS)
-                return FailText("vkCreateImageView failed");
+                return failCreate("vkCreateImageView failed");
+            VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            if (vkCreateSemaphore_(device_, &semaphoreInfo, nullptr, &entry.renderDone[i]) != VK_SUCCESS)
+                return failCreate("vkCreateSemaphore (swapchain image) failed");
         }
         swapChainObjects_ = std::move(entry);
         swapChainPopulated_ = true;
+        if(replayWsiLength){
+            std::printf("PRWSI requested=%s actual=%s images=%u\n",replayWsi,
+                presentMode==VK_PRESENT_MODE_MAILBOX_KHR?"mailbox":"fifo",imageCount);
+            std::fflush(stdout);
+        }
         return true;
+    }
+
+    // Caller has drained device work, or this entry was never submitted.
+    void ReleaseSwapChainObjects(SwapChainEntry& entry) {
+        for (VkSemaphore semaphore : entry.renderDone)
+            if (semaphore) vkDestroySemaphore_(device_, semaphore, nullptr);
+        for (VkImageView view : entry.views)
+            if (view) vkDestroyImageView_(device_, view, nullptr);
+        if (entry.swapChain) vkDestroySwapchainKHR_(device_, entry.swapChain, nullptr);
+        entry = SwapChainEntry{};
     }
 
     bool DestroySwapChainObjects() {
         if (!swapChainPopulated_) return true;
         if (vkDeviceWaitIdle_(device_) != VK_SUCCESS) return FailText("vkDeviceWaitIdle failed");
-        for (VkImageView view : swapChainObjects_.views) vkDestroyImageView_(device_, view, nullptr);
-        vkDestroySwapchainKHR_(device_, swapChainObjects_.swapChain, nullptr);
-        swapChainObjects_ = SwapChainEntry{};
+        ReleaseSwapChainObjects(swapChainObjects_);
         swapChainPopulated_ = false;
+        swapImageAcquired_ = false;
         return true;
     }
 
@@ -4280,7 +5985,6 @@ private:
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
     std::array<VkCommandBuffer, kFramesInFlight> commandBuffers_{};
     std::array<VkSemaphore, kFramesInFlight> imageAvailable_{};
-    std::array<VkSemaphore, kFramesInFlight> renderDone_{};
     std::array<VkFence, kFramesInFlight> inFlight_{};
     std::array<std::uint64_t, kFramesInFlight> lastSubmitted_{};
     VkQueryPool timestampQueryPool_ = VK_NULL_HANDLE;
@@ -4307,6 +6011,8 @@ private:
     std::uint32_t acquiredImage_ = 0;
     bool encoderOpen_ = false;
     bool renderingActive_ = false;
+    bool mrtActive_=false;
+    VkFormat mrtFormats_[2]{};
     bool renderingOffscreen_ = false;
     bool swapImageAcquired_ = false;
     bool skipFrame_ = false;
@@ -4341,6 +6047,7 @@ private:
         VkBuffer srcBuffer = VK_NULL_HANDLE;
         std::uint64_t srcOffset = 0;
         std::uint64_t bytes = 0;
+        bool orderedBatchStart=false;
     };
     std::vector<PendingCopy> pendingCopies_;    // queued, not yet recorded
     std::vector<PendingCopy> recordedCopies_;   // recorded into the open command buffer
@@ -4361,7 +6068,11 @@ private:
     PipelineHandle boundPipeline_;
     bool graphicsTexcoordReady_ = false;
     bool graphicsTangentReady_ = false;
-    std::array<TextureHandle, 5> graphicsMultiTextures_{};
+    // Only immutable descriptor identities from the current command list.
+    MaterialSnapshotStatsV1 materialSnapshotStats_{};
+    bool materialSnapshotReuse_=false,materialSnapshotMulti_=false;
+    MaterialSnapshotCacheV1<VkDescriptorSet> materialSnapshotCache_;
+    std::array<TextureHandle, 7> graphicsMultiTextures_{};
     std::array<BufferHandle, 16> graphicsMultiUniforms_{};
     std::vector<GpuObject> liveObjects_;
     DeferredRetirement<GpuObject> retired_;
@@ -4372,6 +6083,8 @@ private:
     PFN_vkEnumerateInstanceExtensionProperties vkEnumerateInstanceExtensionProperties_ = nullptr;
     PFN_vkDestroyInstance vkDestroyInstance_ = nullptr;
     PFN_vkEnumeratePhysicalDevices vkEnumeratePhysicalDevices_ = nullptr;
+    PFN_vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceFeatures_ = nullptr;
+    bool samplerAnisotropyEnabled_=false;
     PFN_vkGetPhysicalDeviceProperties vkGetPhysicalDeviceProperties_ = nullptr;
     PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties_ = nullptr;
     PFN_vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceMemoryProperties_ = nullptr;
@@ -4426,6 +6139,16 @@ private:
 
     void LoadPipelineCacheFromDisk() {
         if (!vkCreatePipelineCache_) return;
+        // Diagnostic isolation only: never erase or overwrite the user's disk cache.
+        wchar_t mode[16]{};
+        if(GetEnvironmentVariableW(L"BLACK_VK_PIPELINE_CACHE_MODE",mode,16)){
+            if(std::wcscmp(mode,L"off")==0)return;
+            if(std::wcscmp(mode,L"empty")==0){
+                VkPipelineCacheCreateInfo empty{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+                vkCreatePipelineCache_(device_,&empty,nullptr,&pipelineCache_);
+                return;
+            }
+        }
         wchar_t localAppData[MAX_PATH]{};
         if (!GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH)) return;
         std::wstring dir = std::wstring(localAppData) + L"\\BlackEngine";

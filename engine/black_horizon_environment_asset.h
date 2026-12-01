@@ -4,6 +4,7 @@
 // pixels for the native six-face, RGBA16_Float cubemap upload contract.
 // No dependency on graphics APIs, file formats or external image libraries.
 #include <cstdint>
+#include "black_horizon_atmosphere.h"
 #include <span>
 #include <string>
 #include <vector>
@@ -40,5 +41,11 @@ bool PrepareHdrCubeFromEquirectangular(
     std::uint32_t inputHeight, std::uint32_t cubeFaceSize,
     std::uint32_t mipLevels, PreparedHdrCube& out,
     std::string& error);
+
+// 16x16 cube, four power-cosine reflection levels plus final 1x1 diffuse
+// level. Fixed local reference altitude; excludes explicit solar disk.
+// Low-order approximation, not GGX split-sum or scene reflections.
+bool PrepareAtmosphereReflectionCubeV1(const AtmosphereSettingsV1& settings,
+    const SunLightV1& sun,float altitude,PreparedHdrCube& out,std::string& error,bool cachedLut=false);
 
 } // namespace black::horizon
