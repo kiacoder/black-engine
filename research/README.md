@@ -1,5 +1,11 @@
 # Black Engine research library
 
+## Second research wave - 2026-12-01
+
+Deeper primary-source overview and experiment plans: [radiance transport and sparse probes](28-radiance-transport-deep-dive-2026-12-01.md), [2D vector/sprite rendering](29-2d-vector-rendering-and-sprite-pipeline-2026-12-01.md), [animation and generative models](30-creative-animation-and-generative-models-2026-12-01.md). Six new [CPU reference checks](experiments/frontier_reference_spikes.py), [measured results](experiments/frontier_reference_results_2026-12-01.json), and [implementation readiness](../docs/BLACK_ENGINE_RESEARCH_INTEGRATION_2026-12-01.md). Together with the first wave, 14 independent CPU suites pass; neither wave establishes new GPU runtime support.
+
+---
+
 ## Creative and rendering research update - 2026-12-01
 
 [Coverage registry](RESEARCH_COVERAGE_2026-12-01.md) tracks 91 reviewed research, documentation and benchmark candidates without marking production tasks complete. New original research notes: [3D/GPU frontiers](23-rendering-frontiers-2026-12-01.md), [Black Cinema and 2D](24-black-cinema-animation-2d-2026-12-01.md), [procedural modeling and AI](25-procedural-modeling-ai-2026-12-01.md), [platforms and production](26-platform-production-research-2026-12-01.md), [acceptance fixtures](27-acceptance-and-documentation-design-2026-12-01.md). [Standalone CPU experiments](experiments/creative_reference_spikes.py) and [results](experiments/creative_reference_results_2026-12-01.json) document eight passing reference checks. Sources are linked, not redistributed. The research is an initial feasibility review and does not replace future independent experiments.

@@ -15,7 +15,7 @@ Consolidated: 2026-12-01. Checkpoint: Black Horizon v31 / Station 04 v63. Status
 - Repaired scene measured 25.420 ms median GPU time at 720p with tight static GI and local reflections, or about 39.3 GPU-equivalent FPS, not displayed FPS. Rejected five-ray footprint filter cost 44.521 ms and only partially softened the streak.
 - Goal: sustainable native 1080p 120 FPS at comparable quality (8.333 ms/frame). No claim of Unreal superiority.
 - Black Mesh 1.0 scoped static virtual geometry accepted. Full PBR streamed integration remains open. Static Vulkan GI and reflections are prototypes. Dynamic geometry, complete TAA, D3D12 parity and dense moving-cloud performance remain open.
-- Repository inspection: 1,023 git status entries; committed HEAD d85b696 predates current local work. No reset, clean, commit, push or release without explicit approval.
+- Historical repository inspection: 1,023 collapsed git status entries before research checkpoints. Renderer source baseline d85b696 predates current local implementation; first research-only checkpoint 6c6a409 has been pushed. No reset, clean, commit, push or release without explicit approval.
 - Keep stable IDs, mark completed only with evidence, record dependencies, status, date and limitations. Preserve working reference implementations and rejected experiment evidence.
 - Every implementation batch: inspect source/contracts, checkpoint, implement, compile, test, inspect native screenshots where applicable, benchmark warmed moving workloads with comparable settings, document results. Monitor GPU temperature. Keep Black Studio deferred until the rendering foundations are ready.
 
@@ -1008,3 +1008,4 @@ The preceding selector had LAB-1 through LAB-13 selected. Recorded for continuit
 - 2026-12-01: Consolidated original 291 tasks; added 215 future tasks. No engine code changed.
 - 2026-12-01: Added Black Cinema and five connected creative systems; 240 additional tasks. Original 506 task rows preserved. Roadmap only; no engine code changed.
 - 2026-12-01: Initial source-linked feasibility review and test-design coverage for 91 selected research/documentation/benchmark candidates; eight independent CPU experiments passed. See [coverage registry](../research/RESEARCH_COVERAGE_2026-12-01.md). No task checkbox promoted solely on review.
+- 2026-12-01: Second research wave: deeper radiance transport, 2D vector/sprite rendering, animation and generative-model review; six additional CPU reference suites passed. See [integration and readiness](BLACK_ENGINE_RESEARCH_INTEGRATION_2026-12-01.md). Task IDs, priorities and completion status unchanged.

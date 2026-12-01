@@ -1,0 +1,39 @@
+{
+  "passed": 6,
+  "results": {
+    "bezier_bounds": {
+      "curves": 1500,
+      "max_dense_sampling_slack": 0.0020559041905556796,
+      "samples": 385500,
+      "violations": 0
+    },
+    "clip_lookup": {
+      "mismatches": 0,
+      "sections": 150,
+      "seeks": 20000
+    },
+    "intervals": {
+      "max_associativity_error": 1.7763568394002505e-15,
+      "triples": 12000
+    },
+    "quaternion": {
+      "cases": 12000,
+      "max_norm_error": 4.440892098500626e-16,
+      "max_sign_error": 2.220446049250313e-16
+    },
+    "shading_order": {
+      "mean_analytic_variance": 0.04174735085943567,
+      "mean_filter_before_bias": 0.041747350859435685,
+      "pairs": 10000
+    },
+    "tiled_sprites": {
+      "binned_candidate_checks": 29003,
+      "brute_candidate_checks": 670140,
+      "mismatched_pixels": 0,
+      "pixels": 3723,
+      "rectangles": 180,
+      "tile_count": 70
+    }
+  },
+  "seed": 20261202
+}

@@ -1,5 +1,11 @@
 # Black Engine — documentation map
 
+## Research integration update - 2026-12-01
+
+Read [implementation readiness](BLACK_ENGINE_RESEARCH_INTEGRATION_2026-12-01.md) for the distinction between local v31 renderer evidence and published research-only checkpoints, new 2D and creative-system contracts, dependency ordering and experimental acceptance. The [research library](../research/README.md) contains the second-wave source review and six additional reference checks. No change to release or production qualification.
+
+---
+
 ## Research and roadmap checkpoint - 2026-12-01
 
 Start with [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [research coverage](../research/RESEARCH_COVERAGE_2026-12-01.md), and [v31 local scene repair](BLACK_HORIZON_QUALITY_V31_SCENE_REPAIR.md). The 746 tasks are open backlog, not completed functionality. Black Cinema, animation, 2D and AI/modeling contracts are proposed. This checkpoint does not publish the later local engine implementation. Older current-status material is historical until reconciled with source in a separate implementation checkpoint.
