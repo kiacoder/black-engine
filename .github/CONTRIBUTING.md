@@ -8,3 +8,5 @@ Black Engine is a public development preview. Feedback and reproducible reports 
 - For Black-Mesh changes, include scoped CPU correctness and modern-backend validation. Respect the RHI contract and do not silently widen backend capabilities.
 
 Keep secrets, private logs, and unlicensed assets out of public reports. See the [security policy](SECURITY.md) for sensitive findings.
+
+See the [Code of Conduct](../CODE_OF_CONDUCT.md) and [accessibility statement](../ACCESSIBILITY.md).
