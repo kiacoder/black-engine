@@ -103,37 +103,12 @@ std::shared_ptr<MeshData> Forest() {
     return m;
 }
 
-void Paint(MeshData& mesh,unsigned width,unsigned height,std::array<float,3> solid={}) {
-    auto material=std::make_shared<horizon::MaterialAssetV1>();
-    material->metallicFactor=mesh.pbrMetallic;
-    material->roughnessFactor=mesh.pbrRoughness;
-    material->wrapU=material->wrapV=horizon::TextureAddressV1::Clamp;
-    auto& image=material->baseColor;
-    image.width=width;image.height=height;image.encoding=horizon::ColorEncodingV1::Linear;
-    mesh.texcoords0.reserve(mesh.vertices.size());
-    const bool constant=width==1&&height==1;
-    auto put=[&](const float* rgb) {
-        for(unsigned j=0;j<3;++j)image.rgba.push_back(static_cast<std::uint8_t>(
-            std::lround(255.f*std::clamp(rgb[j],0.f,1.f))));
-        image.rgba.push_back(255);
-    };
-    if(constant)put(solid.data());
-    for(std::size_t i=0;i<mesh.vertices.size();++i){
-        auto& v=mesh.vertices[i];
-        if(!constant)put(v.color);
-        mesh.texcoords0.push_back(constant?MeshTexcoord{.5f,.5f}:MeshTexcoord{
-            (float(i%width)+.5f)/float(width),(float(i/width)+.5f)/float(height)});
-        for(float& channel:v.color)channel=1.f;
-    }
-    mesh.material=std::move(material);
-}
-
 bool CreateScene(Scene& scene) {
     auto terrain=Terrain(),forest=Forest();
     if(terrain->vertices.size()!=side*side || terrain->indices.size()!=6*(side-1)*(side-1)
         || forest->indices.empty())return false;
-    Paint(*terrain,side,side);
-    Paint(*forest,1,1,{.075f,.16f,.12f});
+    // Use the vertex-color path for these procedural assets. The legacy UV
+    // material treats horizontal surfaces as grazing a fixed view vector.
     if(!showcase::AddMesh(scene,std::move(terrain),0,0,0)
         ||!showcase::AddMesh(scene,std::move(forest),0,0,0))
         return false;
@@ -155,7 +130,7 @@ void Configure() {
     // Explicit, demo-owned settings. No runtime assets or installed SDK are read.
     for(const auto& [key,val]:std::array<std::pair<const wchar_t*,const wchar_t*>,8>{{
         {L"BLACK_ENGINE_BLACK_HORIZON",L"1"},{L"BLACK_ENGINE_FRAME_GRAPH",L"1"},
-        {L"BLACK_ENGINE_HDR_SCENE",L"1"},{L"BLACK_ENGINE_HDR_EXPOSURE",L"3.2"},
+        {L"BLACK_ENGINE_HDR_SCENE",L"1"},{L"BLACK_ENGINE_HDR_EXPOSURE",L"2.25"},
         {L"BLACK_ENGINE_ATMOSPHERE",L"1"},{L"BLACK_ENGINE_SUN_SHADOWS",L"0"},
         {L"BLACK_ENGINE_SUN_SHADOW_CACHE",L"0"},{L"BLACK_ENGINE_H36B_FOG",L"0"}
     }}) SetEnvironmentVariableW(key,val);

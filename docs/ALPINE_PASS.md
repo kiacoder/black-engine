@@ -25,3 +25,5 @@ ctest --test-dir build -C Release -R '^(black_engine_mountain_terrain|frame_grap
 ~~~
 
 `--verify-terrain` validates the generated scene without creating a graphics device. The hosted Windows workflow runs this CPU smoke check and three focused CPU tests. Local D3D12 rendering from an extracted package is an independent check, not part of GPU-less hosted CI.
+
+The v2 preview uses vertex-color terrain lighting, avoiding the legacy textured material's fixed-view dropout on horizontal surfaces. Release qualification captures all 48 camera poses with the Direct3D 12 path and checks the lower image region for near-black coverage with tools/verify_alpine_frames.py. This gate is specific to the included scene.
