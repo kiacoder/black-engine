@@ -4,7 +4,19 @@
 
 **An independent C++23 game engine and real-time renderer.** Black Engine explores GPU-driven virtualized geometry with Black-Mesh and physically motivated lighting and weather with Black-Horizon. Vulkan and Direct3D 12 are the primary native targets.
 
-[Download the Windows dev preview](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) | [Start here](docs/PUBLIC_PREVIEW.md) | [Roadmap](docs/BLACK_ENGINE_MASTER_ROADMAP.md) | [Research](research/README.md) | [Graphics Wiki](wiki/README.md) | [Discussions](https://github.com/kiacoder/black-engine/discussions)
+## Try the demo: Alpine Pass
+
+**[Download the Windows x64 demo](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev-20261208/black-engine-alpine-pass-windows-x64.zip)** · [Watch the actual capture](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev-20261208/alpine-pass-demo.mp4) · [Quickstart](docs/ALPINE_PASS.md) · [Release and checksum](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev-20261208)
+
+1. Extract the ZIP, then open **Black-Engine-Alpine-Pass.exe**.
+2. Watch the camera tour the procedural mountains. No editor or asset download is needed.
+3. Press **Space** to pause or resume and **Esc** to close.
+
+Windows 10/11 x64 with Direct3D 12. This is a small, unsigned development preview, separate from the research gallery below.
+
+![Alpine Pass captured directly from the packaged Black Engine executable](docs/media/alpine-pass-preview.jpg)
+
+[Renderer Foundations v4 research release](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) | [Start here](docs/PUBLIC_PREVIEW.md) | [Roadmap](docs/BLACK_ENGINE_MASTER_ROADMAP.md) | [Research](research/README.md) | [Graphics Wiki](wiki/README.md) | [Discussions](https://github.com/kiacoder/black-engine/discussions)
 
 The source is public as of 2026-12-08. Original engine software is [0BSD-licensed](LICENSE): use it, modify it, and ship commercial work without attribution. See [licensing scope](docs/LICENSING.md) for third-party materials and branding. This is still a development preview.
 
