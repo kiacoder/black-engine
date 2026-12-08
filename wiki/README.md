@@ -4,7 +4,14 @@ An independent technical reference for building and studying graphics systems: f
 
 ## Learn by building
 
-Start with [Learn computers and graphics](Learn.md) for five hands-on lessons, including four offline programs. The tutorials work independently from the reference and the engine.
+Start with [Learn computers and graphics](Learn.md) for nine hands-on lessons, including eight offline programs. You can run them without Black Engine.
+
+## Deeper reference
+
+- **Math and visibility:** [Coordinate spaces](Coordinate-Spaces.md) and [Depth buffers](Depth-Buffers.md).
+- **From bytes to frame:** [Memory layout](Memory-Layout-for-Graphics.md), [GPU synchronization and frame graphs](GPU-Synchronization-and-Frame-Graphs.md), and [Material import](Material-Import-Checklist.md).
+- **Light and motion:** [Monte Carlo light transport](Monte-Carlo-Light-Transport.md) and [Temporal debugging](Temporal-Debugging-Playbook.md).
+- **Find what broke:** [Rendering bug triage](Rendering-Bug-Triage.md) pairs visible symptoms with small test scenes.
 
 ## Start with a question
 
@@ -28,4 +35,4 @@ Start with [Learn computers and graphics](Learn.md) for five hands-on lessons, i
 
 Reference articles explain general concepts and point to specifications, original papers and author presentations. Project findings report what was actually tested. A prototype, an accepted bounded milestone and a proposal are labeled separately. Measurements should include hardware, workload and a matching baseline; never substitute a screenshot for evidence it cannot provide.
 
-This is the first edition of a growing reference. Advanced sampling, lighting transport, 2D and production systems have starter coverage rather than comprehensive treatment. See [Contributing](../.github/CONTRIBUTING.md) to report an error or propose an article. Third-party sources retain their terms; the wiki links to them rather than rehosting papers or slides.
+This second edition deepens geometry, GPU execution, light transport, asset import and debugging. Coverage of other topics varies by article. See [Contributing](../.github/CONTRIBUTING.md) to report an error or propose an article. Third-party sources retain their terms; the wiki links to them rather than rehosting papers or slides.

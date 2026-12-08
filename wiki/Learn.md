@@ -1,6 +1,6 @@
 # Learn computers and graphics
 
-Use these as practical lessons, in order or independently. Each tutorial starts with a small experiment, gives an expected result, and ends with a change you can try. You do not need Black Engine or a graphics card for the first four lessons. Python examples use the standard library only.
+Use these as practical lessons, in order or independently. Each tutorial starts with a small experiment, gives an expected result, and ends with a change you can try. Neither Black Engine nor a GPU is needed for the eight offline code lessons. Python examples use the standard library only.
 
 | Lesson | Time | You will be able to… |
 |---|---:|---|
@@ -10,8 +10,17 @@ Use these as practical lessons, in order or independently. Each tutorial starts 
 | [Measure a frame-time budget](Tutorial-Frame-Timing.md) | 15–25 min | Read median and tail latency without confusing a benchmark with FPS |
 | [Capture your first real GPU frame](Tutorial-GPU-Frame-Capture.md) | 30–45 min | Follow one pixel or draw from data to shader to final output |
 
+## Four follow-up labs
+
+| Lab | Time | You will be able to… |
+|---|---:|---|
+| [Shared-edge rasterizer](Lab-Shared-Edge-Rasterizer.md) | 20–30 min | Prove two triangles cover a quad without cracks or double hits |
+| [Depth precision](Lab-Depth-Precision.md) | 20–30 min | Measure conventional and reversed floating-point depth precision |
+| [Importance sampling](Lab-Importance-Sampling.md) | 20–30 min | Estimate the same integral with less noise |
+| [Texture row stride](Lab-Texture-Row-Stride.md) | 15–25 min | Decode a padded pixel buffer and spot bad stride |
+
 ## After the tutorials
 
 Build a small offline demo with a fixed camera, one opaque object, one light and a reproducible timeline. Write down what you expect before rendering. Add one feature at a time: depth, texturing, material response, then shadows or motion. Save one accepted capture for each step. If a change makes it worse, keep the evidence and explain why.
 
-Jump to the matching [reference articles](README.md) when you need definitions, limitations, or sources. A future general-computing track can build from here into operating systems, data representations and networking without assuming anyone already knows how to code.
+Jump to the matching [reference articles](README.md) when you need definitions, limitations, or sources. For a systems starting point, pair the fundamentals lesson with [Memory layout](Memory-Layout-for-Graphics.md).

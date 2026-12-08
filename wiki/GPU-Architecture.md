@@ -22,3 +22,7 @@ Stress two in-flight frames, resize, a shader-to-copy barrier, two subresources 
 **Related:** [Geometry](Geometry-and-Visibility.md) · [Validation](Validation-and-Benchmarks.md)
 
 **Sources:** [Khronos synchronization](https://docs.vulkan.org/spec/latest/chapters/synchronization.html), [D3D12 resource barriers](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12), [WebGPU specification](https://www.w3.org/TR/2026/CRD-webgpu-20261116/), [Black Engine frame-graph contract](../docs/FRAME_GRAPH_CONTRACT.md).
+
+## Next steps
+
+Continue with [GPU synchronization and frame graphs](GPU-Synchronization-and-Frame-Graphs.md) and [Memory layout](Memory-Layout-for-Graphics.md).

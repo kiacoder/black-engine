@@ -13,3 +13,7 @@ Reserve modeled topology for silhouette, deformation and real geometric visibili
 **Fixture:** one material receding into the distance, a grazing sweep, tiny alpha detail, a repeated UV seam, and a neutral normal-map control. Capture mip choices, internal resolution, texture footprint, frame sequence, and stable exposure. Evaluate image quality separately from the fetch and cache cost.
 
 **Sources:** [Khronos glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), [PBRT texture filtering](https://pbr-book.org/4ed/Textures_and_Materials/Texture_Sampling_and_Antialiasing), [Filament PBR reference](https://google.github.io/filament/Filament.html).
+
+## Next steps
+
+Trace pixel addresses with [the row-stride lab](Lab-Texture-Row-Stride.md) or inspect [graphics memory layout](Memory-Layout-for-Graphics.md).

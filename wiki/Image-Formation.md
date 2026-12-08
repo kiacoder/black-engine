@@ -23,3 +23,7 @@ Reversed-Z is a coordinated choice: projection, clear value, comparison, and eve
 **Related:** [GPU architecture](GPU-Architecture.md) · [Color](Color-and-HDR.md) · [Validation](Validation-and-Benchmarks.md)
 
 **Sources:** [Vulkan rasterization chapter](https://docs.vulkan.org/spec/latest/chapters/primsrast.html), [WebGPU specification](https://www.w3.org/TR/2026/CRD-webgpu-20261116/), [PBRT 4e](https://pbr-book.org/4ed/contents).
+
+## Next steps
+
+Continue with [Coordinate spaces](Coordinate-Spaces.md), [Depth buffers](Depth-Buffers.md), and the [shared-edge lab](Lab-Shared-Edge-Rasterizer.md).

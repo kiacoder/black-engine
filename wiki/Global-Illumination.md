@@ -18,3 +18,7 @@ A cache entry needs a producer revision, lifetime/validity rules and a strategy 
 **Acceptance fixture:** two rooms with a sealed dividing wall, a moving occluder, a bright colored emissive patch, a mirror, and a camera cut. Compare scene-linear direct-only and GI-on controls with identical scene/camera settings; their difference is only interpretable if other passes remain invariant. Compare a high-sample physically based reference and log temporal lag and leakage, not just average image error.
 
 **Sources:** [PBRT 4e light transport](https://pbr-book.org/4ed/contents), [Majercik et al., DDGI, 2019](https://jcgt.org/published/0008/02/01/), [Bitterli et al., ReSTIR DI, 2020](https://doi.org/10.1145/3386569.3392481), [SIGGRAPH 2022 Lumen course](https://advances.realtimerendering.com/s2022/index.html).
+
+## Next steps
+
+Continue with [Monte Carlo light transport](Monte-Carlo-Light-Transport.md) and [the importance-sampling exercise](Lab-Importance-Sampling.md).
