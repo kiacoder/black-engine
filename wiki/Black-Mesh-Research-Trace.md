@@ -19,3 +19,5 @@ The engineering record describes a 2:1 neighbor-level constraint and a seam pass
 The consolidated findings identify **10,485,760 effective triangles** for a shared-static case. Effective instanced source triangles are not the number of unique mesh triangles, nor are they all necessarily shaded. The S38 Horizon adapter is described as lossless full-source clustered PBR, not a streamed GPU-selected LOD demo. A shadow-only submission reduction belongs to shadow policy evidence, not proof of geometry virtualization. See [S38 evidence](../docs/BLACK_ENGINE_PR005S38_NATIVE_CLUSTER_RASTER.md) and [the Horizon empirical record](../research/22-project-horizon-empirical-findings.md).
 
 **Suggested next measurement:** Reuse one camera path with identical input, record unique source triangles, tested instances, post-cull commands, actual visible LOD triangles and critical-path time. Separate cold and warm runs. See [Geometry and visibility](Geometry-and-Visibility.md) and [the benchmarking guide](Validation-and-Benchmarks.md).
+
+See [LOD error and hysteresis](LOD-Error-and-Hysteresis.md) for the actual selection formula and numeric fixture.

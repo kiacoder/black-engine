@@ -23,3 +23,5 @@ Use this library to follow an idea from a primary source to a Black Engine exper
 Text was extracted across 308 PDF pages from four documents. For Lumen, the extracted material includes speaker notes. The PSSR source has speaker notes plus slide graphics; text extraction alone cannot establish details only shown in a diagram or video. Page ranges throughout this library are **one-based PDF page numbers**, not printed page numbers. Source-reported performance has not been independently reproduced here.
 
 The original papers remain the source of record; these guides explain and compare them without republishing their figures. The [original research index](Original-Research-Index.md) remains available alongside the [research and inventions register](Research-and-Inventions.md).
+
+See the [implementation evidence guide](Implementation-Evidence-Guide.md) for source-and-fixture walkthroughs and a fresh scoped build.

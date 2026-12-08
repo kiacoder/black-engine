@@ -24,3 +24,5 @@ Black Engine's public repository contains literature notes, design proposals, so
 2. **Design:** State the problem, assumptions, alternatives, and what would make the preferred approach fail.
 3. **Source:** Use the public tree or a pinned commit. Separate a code path from its active configuration.
 4. **Validation:** Record hardware, driver, build, input, assertions and limitations. A proposed follow-up remains proposed until it runs.
+
+Start with the [implementation evidence guide](Implementation-Evidence-Guide.md) to compare dated research with code and fresh test results.

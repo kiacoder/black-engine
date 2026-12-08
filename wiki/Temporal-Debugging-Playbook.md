@@ -17,3 +17,5 @@ Record direction (current→previous or previous→current), units (UV, pixels, 
 Store synchronized captures of current color, history before blend, depth, velocity, rejection mask, and final output. Compare fixed shutter/exposure first. Test paused scenes, pans, and moving objects as separate cases; some problems only appear at subpixel speeds. Report persistence across frames, not just the worst screenshot.
 
 Reference implementation and input conventions: [AMD FidelityFX temporal super-resolution manual](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-temporal/). See [Temporal reconstruction](Temporal-Reconstruction.md) and [Validation and benchmarks](Validation-and-Benchmarks.md).
+
+See the [native temporal resolve fixture](Temporal-Resolve-Evidence.md) for five scalar checks.
