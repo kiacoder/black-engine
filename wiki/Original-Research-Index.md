@@ -1,0 +1,56 @@
+# Original Black Engine research catalogue
+
+This catalogue links already-public project notes. Each entry keeps the original title and evidence context. Survey, spikes, authored hypotheses, and implementation evidence are distinct. See the [research and inventions register](Research-and-Inventions.md) for a curated status view.
+
+## Rendering foundations and technique surveys
+
+- [Real-Time Geometry Virtualization — State of the Art](../research/01-geometry-virtualization-sota.md)
+- [Black Engine Research — 02: Real-Time Dynamic Global Illumination, State of the Art (Low-End Focus)](../research/02-dynamic-gi-sota.md)
+- [Black Engine Research 03 — System-Level Memory & Native Upscaler Support (SOTA)](../research/03-memory-and-upscaling-sota.md)
+- [Black Engine Research 04 — Wild-Card Frontier: Post-Triangle and Post-Pipeline Rendering](../research/04-wildcard-frontier.md)
+- [Black Engine Research 05 — Physics & Destruction: Beyond Rigid-Body Incumbents](../research/05-physics.md)
+- [Black Engine Research 06 — Character Animation: Skeletons, Skinning and the VTuber Problem](../research/06-characters.md)
+- [Black Engine Research 07 — Materials, Textures & Transparency](../research/07-materials.md)
+- [Black Engine Research 08 — Reflections, Many-Lights & Post-Processing/AA](../research/08-reflections-lights-post.md)
+- [Black Engine Research 09 — Shadows & Terrain](../research/09-shadows-terrain.md)
+- [Black Engine Research 10 — Audio & VFX (BX + the Black-Echo audio fabric)](../research/10-audio-vfx.md)
+
+## Geometry, lighting and engine literature
+
+- [Black Engine Research 11 — Nanite Deep Dive (2024–2026 developments)](../research/11-nanite-deep.md)
+- [Black Engine Research 12 — Lumen Deep Dive (update talks, surface cache internals, probe evolution)](../research/12-lumen-deep.md)
+- [Black Engine Research 13 — The Corners: Lumen Graveyard (full read) + Simplification + Honest Gap Ledger](../research/13-corners.md)
+- [Black Engine Research 14 — Lumen SIGGRAPH 2022 Deck: Full Read Notes](../research/14-lumen-deck-notes.md)
+- [Black Engine Research 15 — DDGI Internals + Occlusion-Culling Lineage (ledger items #2 & #3)](../research/15-ddgi-culling.md)
+- [Black Engine Research 16 — GigaVoxels DP (2024): Detailed Paper Read](../research/16-gigavoxels-dp.md)
+- [Black Engine Research 17 — Advances in Real-Time Rendering Archive Catalog & Crawl Ledger](../research/17-advances-archive-catalog.md)
+- [Black Engine Research 18 — Upgrading PSSR: a primary-source reading](../research/18-pssr-deep.md)
+- [Competitor Intelligence: Unreal, Unity, and Godot — 2026-11-15](../research/19-competitor-cheat-codes-unity-godot-unreal.md)
+- [Black-Mesh Continuous LOD and GPU LOD Atlas — Engineering Record](../research/20-black-mesh-continuous-lod.md)
+
+## Design, experiments and frontier studies
+
+- [Black-Horizon v1 (Horizon One) — Lighting Systems: Research-to-Implementation Map](../research/21-black-horizon-v1-lighting-foundations.md)
+- [Project Horizon — empirical rendering research and hypotheses](../research/22-project-horizon-empirical-findings.md)
+- [Rendering frontiers: 3D and 2D light transport, GPU scheduling and temporal reconstruction](../research/23-rendering-frontiers-2026-12-01.md)
+- [Black Cinema, animation and 2D engine research](../research/24-black-cinema-animation-2d-2026-12-01.md)
+- [Code-first procedural modeling and AI creative integration](../research/25-procedural-modeling-ai-2026-12-01.md)
+- [Platform, production and evidence research](../research/26-platform-production-research-2026-12-01.md)
+- [Acceptance fixtures and documentation design](../research/27-acceptance-and-documentation-design-2026-12-01.md)
+- [Radiance transport frontier: intervals, sparse probes and temporal reuse](../research/28-radiance-transport-deep-dive-2026-12-01.md)
+- [2D graphics frontier: vector coverage, stable tile bins, sprite atlases and hybrid lighting](../research/29-2d-vector-rendering-and-sprite-pipeline-2026-12-01.md)
+- [Creative systems: exact timeline semantics, constrained motion and generator deployment](../research/30-creative-animation-and-generative-models-2026-12-01.md)
+
+## Supporting registers and Black-Mesh experiments
+
+- [Black-Mesh — consolidated engineering findings](../research/BLACK_MESH_FINDINGS.md)
+- [BLACK-MESH — PRODUCT VISION & COMPLETION CONTRACT](../research/BLACK_MESH_VISION.md)
+- [Black Engine research library](../research/README.md)
+- [Research and documentation coverage registry](../research/RESEARCH_COVERAGE_2026-12-01.md)
+- [Black-Mesh RHI Compute + Buffer-Graph Contract Proposal](../research/black-mesh-rhi-compute-contract-proposal.md)
+- [Black-Mesh Spike A — deterministic cluster builder](../research/black-mesh-spike-a-cluster-builder.md)
+- [Black-Mesh Spike B — bottom-up cluster hierarchy](../research/black-mesh-spike-b-cluster-hierarchy.md)
+- [Black-Mesh Spike C — conservative CPU frustum reference and GPU-path audit](../research/black-mesh-spike-c-culling.md)
+- [Black-Mesh GPU Spike D — GPU hierarchy culling and indexed-indirect rendering](../research/black-mesh-spike-d-gpu-driven-culling.md)
+
+Source measurements and experiment packages remain in their original locations. This index does not publish private notes, copied papers, or unreviewed local inventions.

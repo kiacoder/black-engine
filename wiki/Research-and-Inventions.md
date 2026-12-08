@@ -1,0 +1,19 @@
+# Kiacoder's research and inventions register
+
+This register credits and tracks Kiacoder's project work separately from the published literature that inspired it. Terms such as *original experiment* and *project design* describe authorship and scope; they do not assert patent novelty, exclusivity, or parity with another engine. New entries should identify evidence rather than inheriting the status of the whole project.
+
+| Record | Current evidence class | What the evidence supports | Follow-up |
+|---|---|---|---|
+| KI-001 Black-Mesh | Implemented, bounded native evidence | Shared-static cluster hierarchy, BSX residency and GPU-driven culling/draw path on tested Vulkan and D3D12 configurations | Test dynamic rigs, alpha foliage and alternate hardware separately |
+| KI-002 Black-Horizon | Implemented foundations and opt-in experiments | Physical atmosphere foundations and scoped native lighting, visibility and weather work | Keep acceptance fixtures for full scene weather and indirect light independent |
+| KI-003 Frame-graph/RHI contracts | Design contract and implemented portions | Resource ownership, lifetime rules and backend capability tiers; tested paths depend on backend | Define and test exact boundaries before exposing features broadly |
+| KI-004 Station 04 tiled PBR | Bounded Vulkan experiment | Exact output under tested conditions and reduced candidates, not a robust frame-time win | Profile list construction and dense cases independently |
+| KI-005 Radiance interval and sparse-probe study | Research / CPU references | Candidate representations and independently authored numerical checks | Validate against native capture and physical reference |
+| KI-006 2D vector/sprite pipeline | Design proposal / CPU reference | Stable compositing order, coverage and texture contracts | Prototype raster/animation on a fixed timeline fixture |
+| KI-007 Creative tooling and animation | Research / design | Capture, editing and animation workflow proposals | Document real runs before promoting any design to implementation |
+| KI-008 Visual Guardian | Development validation approach | Evidence-oriented checks for render buffers and repeatable fixtures; not a claim that the public v4 ZIP meets newer internal gates | Publish matched evidence and keep archived baseline separate from current results |
+
+## Add a finding
+Use the [record template](Research-Record-Template.md), include an exact reproducible scope, and link related literature. A negative result is an entry if it changes the project's choices. Keep unreviewed materials out of public entries. A contribution can be a new implementation, a measurement, a failed experiment or a clearer test; it need not be labeled an invention.
+
+**Primary project records:** [original research index](Original-Research-Index.md), [Black-Mesh findings](../research/BLACK_MESH_FINDINGS.md), [Horizon lighting foundations](../research/21-black-horizon-v1-lighting-foundations.md), [RHI contract](../docs/RHI_CONTRACT.md), [creative and rendering research](../research/README.md).

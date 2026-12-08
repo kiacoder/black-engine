@@ -4,7 +4,7 @@
 
 **An independent C++23 game engine and real-time renderer.** Black Engine explores GPU-driven virtualized geometry with Black-Mesh and physically motivated lighting and weather with Black-Horizon. Vulkan and Direct3D 12 are the primary native targets.
 
-[Download the Windows dev preview](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) | [Start here](docs/PUBLIC_PREVIEW.md) | [Roadmap](docs/BLACK_ENGINE_MASTER_ROADMAP.md) | [Research](research/README.md) | [Discussions](https://github.com/kiacoder/black-engine/discussions)
+[Download the Windows dev preview](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) | [Start here](docs/PUBLIC_PREVIEW.md) | [Roadmap](docs/BLACK_ENGINE_MASTER_ROADMAP.md) | [Research](research/README.md) | [Graphics Wiki](wiki/README.md) | [Discussions](https://github.com/kiacoder/black-engine/discussions)
 
 The source is public as of 2026-12-08. Original engine software is [0BSD-licensed](LICENSE): use it, modify it, and ship commercial work without attribution. See [licensing scope](docs/LICENSING.md) for third-party materials and branding. This is still a development preview.
 

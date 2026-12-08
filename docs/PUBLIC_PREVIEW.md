@@ -5,6 +5,7 @@ Black Engine is an independently developed C++23 game engine and real-time rende
 ## Start here
 
 - [Download the Windows Renderer Foundations v4 preview and checksum](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201).
+- Learn with the [Kiacoder Graphics & Rendering Wiki](../wiki/README.md), from computer basics to graphics research.
 - Read the [release scope](BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md) and [repository README](../README.md).
 - Browse the [implementation status](CURRENT_STATUS.md), [known limitations](KNOWN_FAILURES.md), [roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [research library](../research/README.md), and [publishing checklist](PUBLISHING.md).
 - For a reproducible engine bug, use [GitHub Issues](https://github.com/kiacoder/black-engine/issues). For setup questions or project feedback, use [GitHub Discussions](https://github.com/kiacoder/black-engine/discussions). Do not use either for sensitive security reports; see the [security policy](../.github/SECURITY.md).
