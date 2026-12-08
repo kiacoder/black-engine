@@ -33,17 +33,24 @@ jobs:
           path: .ci-deps/vulkan-headers
           persist-credentials: false
 
-      - name: Configure x64 Release
+      - name: Build with the runner's installed MSVC and run CPU tests
         shell: pwsh
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-
-      - name: Build preview and CPU test targets
-        shell: pwsh
-        run: |
-          cmake --build build --config Release --parallel 3 --target black_engine_mountain frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests
-
-      - name: Test generated terrain, frame graph, LOD and shadow planning
-        shell: pwsh
-        run: |
-          ctest --test-dir build -C Release -R '^(black_engine_mountain_terrain|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages)$' --output-on-failure --timeout 90 --no-tests=error
+          $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found on the Windows runner' }
+          $batch = @"
+          @echo off
+          call "$vs\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if errorlevel 1 exit /b 1
+          cmake --build build --parallel 3 --target black_engine_mountain frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests
+          if errorlevel 1 exit /b 1
+          ctest --test-dir build -R "^(black_engine_mountain_terrain|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages)$" --output-on-failure --timeout 90 --no-tests=error
+          exit /b %ERRORLEVEL%
+          "@
+          $file = Join-Path $env:RUNNER_TEMP 'black-engine-windows-build.cmd'
+          Set-Content -LiteralPath $file -Value $batch -Encoding ascii
+          & $env:ComSpec /d /c $file
+          exit $LASTEXITCODE
