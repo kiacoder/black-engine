@@ -6,7 +6,7 @@
 
 ## Try the demo: Alpine Pass
 
-**[Download the Windows x64 demo](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev-20261208/black-engine-alpine-pass-windows-x64.zip)** · [Watch the actual capture](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev-20261208/alpine-pass-demo.mp4) · [Quickstart](docs/ALPINE_PASS.md) · [Release and checksum](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev-20261208)
+**[Download the Windows x64 demo](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/black-engine-alpine-pass-windows-x64.zip)** · [Watch the actual capture](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/alpine-pass-demo.mp4) · [Quickstart](docs/ALPINE_PASS.md) · [Release and checksum](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208)
 
 1. Extract the ZIP, then open **Black-Engine-Alpine-Pass.exe**.
 2. Watch the camera tour the procedural mountains. No editor or asset download is needed.
