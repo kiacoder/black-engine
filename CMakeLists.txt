@@ -204,7 +204,9 @@ target_link_libraries(black_rhi PRIVATE d3d12 d3d11 d3d9 dxgi dxguid d3dcompiler
 # staged into the BUILD directory (never the repo) so the NDK sysroot does not
 # pollute MSVC's standard header lookup with Bionic headers.
 set(BLACK_VULKAN_INCLUDE "" CACHE INTERNAL "Vulkan platform header directory")
+set(BLACK_ENGINE_VULKAN_HEADERS "" CACHE PATH "Directory containing vulkan/ and vk_video/ headers")
 foreach(candidate
+    "${BLACK_ENGINE_VULKAN_HEADERS}"
     "$ENV{VULKAN_SDK}/Include"
     "C:/Users/kiacoder/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include"
     "C:/Users/kiacoder/AppData/Local/Android/Sdk/ndk/23.1.7779620/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include")
@@ -1180,4 +1182,14 @@ if(WIN32)
         "/DELAYLOAD:pdh.dll"
         "/DELAYLOAD:imm32.dll")
     set_target_properties(black_engine PROPERTIES CXX_EXTENSIONS OFF)
+
+    add_executable(black_engine_mountain WIN32 apps/engine/mountain_preview.cpp apps/engine/app.rc)
+    target_compile_features(black_engine_mountain PRIVATE cxx_std_23)
+    target_compile_definitions(black_engine_mountain PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(black_engine_mountain PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
+    target_link_libraries(black_engine_mountain PRIVATE black_renderer black_math user32 gdi32)
+    set_target_properties(black_engine_mountain PROPERTIES CXX_EXTENSIONS OFF)
+    if(BUILD_TESTING)
+        add_test(NAME black_engine_mountain_terrain COMMAND black_engine_mountain --verify-terrain)
+    endif()
 endif()

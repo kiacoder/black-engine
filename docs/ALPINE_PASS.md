@@ -1,0 +1,27 @@
+# Alpine Pass: Windows development preview
+
+Alpine Pass is a short, automatic camera pass through procedural terrain. The preview uses the existing Black Engine renderer, a generated heightfield, pine geometry, a daylight sky, and terrain shadows baked at scene generation. The scene data and shaders travel inside the executable. It is separate from the older Renderer Foundations v4 preview and from the larger research galleries.
+
+## Run it
+
+1. Download the [Alpine Pass Windows x64 ZIP and SHA-256 checksum](https://github.com/kiacoder/black-engine/releases), then extract the entire ZIP.
+2. Open **Black-Engine-Alpine-Pass.exe**. The camera moves automatically. Windows 10 or 11 x64 and a Direct3D 12-capable GPU and driver are required. No editor, graphics SDK or separate asset download is needed at runtime.
+3. Press **Space** to pause or resume and **Esc** to close.
+
+The executable is unsigned. Use the repository’s release page and compare the published SHA-256 with your ZIP before opening it. If an organization blocks unsigned preview software, use its approved process rather than disabling the protection.
+
+## What this preview is not
+
+This package is a single scene, not an engine editor, performance benchmark, production-ready release, or all the scenes in the screenshots. This build of the viewer targets Direct3D 12 only. The fixed-sun heightfield shadow is baked into the terrain; it does not include moving casters or tree shadows. Performance and compatibility beyond the tested hardware are not assumed. [Share setup feedback](https://github.com/kiacoder/black-engine/discussions) or [file a reproducible engine bug](https://github.com/kiacoder/black-engine/issues).
+
+## Build and test from source
+
+In an x64 Visual Studio developer shell with a recent MSVC toolchain and CMake, give CMake the path to the official Vulkan headers' include folder. These headers are needed to compile the engine's backend library; the packaged scene itself uses D3D12.
+
+~~~powershell
+cmake -S . -B build -A x64 -DBLACK_ENGINE_VULKAN_HEADERS=C:/path/to/Vulkan-Headers/include -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake --build build --config Release --target black_engine_mountain frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests
+ctest --test-dir build -C Release -R '^(black_engine_mountain_terrain|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages)$' --output-on-failure --no-tests=error
+~~~
+
+`--verify-terrain` validates the generated scene without creating a graphics device. The hosted Windows workflow runs this CPU smoke check and three focused CPU tests. Local D3D12 rendering from an extracted package is an independent check, not part of GPU-less hosted CI.

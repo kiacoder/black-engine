@@ -1,0 +1,49 @@
+name: Windows build and CPU smoke
+
+on:
+  push:
+    branches: [main]
+    paths: ['CMakeLists.txt', 'apps/**', 'engine/**', 'tests/**', '.github/workflows/windows-build.yml']
+  pull_request:
+    paths: ['CMakeLists.txt', 'apps/**', 'engine/**', 'tests/**', '.github/workflows/windows-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - name: Check out Black Engine
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned Vulkan headers
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe # v1.4.321
+          path: .ci-deps/vulkan-headers
+          persist-credentials: false
+
+      - name: Configure x64 Release
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+      - name: Build preview and CPU test targets
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel 3 --target black_engine_mountain frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests
+
+      - name: Test generated terrain, frame graph, LOD and shadow planning
+        shell: pwsh
+        run: |
+          ctest --test-dir build -C Release -R '^(black_engine_mountain_terrain|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages)$' --output-on-failure --timeout 90 --no-tests=error
