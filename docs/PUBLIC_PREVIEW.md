@@ -1,6 +1,6 @@
 # Black Engine public development preview
 
-Black Engine is an independently developed C++23 game engine and real-time renderer. The source repository became public on 2026-12-08. It is an experimental preview, not a production release. The repository does not currently contain a project-wide open-source license.
+Black Engine is an independently developed C++23 game engine and real-time renderer. The source repository became public on 2026-12-08. It is an experimental preview, not a production release. The original software is available under [0BSD](../LICENSE). See [licensing scope](LICENSING.md).
 
 ## Start here
 

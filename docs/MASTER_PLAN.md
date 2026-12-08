@@ -18,7 +18,7 @@ Current user direction: build Project Horizon and rendering technology together,
 
 ## 1. Mission
 
-Build an original engine foundation whose most important subsystems are designed from first principles, measured against public prior art, and made to work across a wide hardware spectrum. A public development preview exists, but no project-wide open-source license has been selected yet. The project includes the engine, native/browser backends, asset formats, research, diagnostics, and creator-facing tools.
+Build an original engine foundation whose most important subsystems are designed from first principles, measured against public prior art, and made to work across a wide hardware spectrum. A public development preview exists, and the original software is available under [0BSD](../LICENSE). The project includes the engine, native/browser backends, asset formats, research, diagnostics, and creator-facing tools.
 
 The defining systems are:
 

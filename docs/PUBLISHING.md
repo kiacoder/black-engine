@@ -1,6 +1,6 @@
 # Black Engine / Black-Mesh — publishing checklist
 
-**2026-12-08 status:** [Black Engine](https://github.com/kiacoder/black-engine) is public as a development preview. The [public preview guide](PUBLIC_PREVIEW.md) describes the scope. A project-wide license and GitHub Pages activation are separate decisions. The November visibility instructions below are historical.
+**2026-12-08 status:** [Black Engine](https://github.com/kiacoder/black-engine) is public as a development preview. The [public preview guide](PUBLIC_PREVIEW.md) describes the scope. Original software is now [0BSD-licensed](../LICENSE); GitHub Pages activation remains a separate decision. The November visibility instructions below are historical.
 
 **2026-11-21 checkpoint:** This Git operation is an explicitly authorized private commit/push only; **do not change GitHub repository visibility or enable Pages**. GitHub CLI confirmed the remote repository was PRIVATE. A future public release still requires licensing, rights audit and explicit approval.
 
@@ -12,7 +12,7 @@
 - Re-run direct D3D12 and Vulkan Black-Mesh atlas acceptance tests.
 - Run `git diff --check` and confirm the worktree is clean.
 - Re-scan the repository for credentials, private keys, tokens, machine-only files and private datasets.
-- Decide and add the public software license. No open-source license is selected today.
+- Verify the [0BSD license](../LICENSE) and [third-party material boundaries](LICENSING.md) for the next release.
 - Replace any machine-specific or internal-only documentation that should not be public.
 - Verify every performance claim against raw evidence and current hardware/build provenance.
 - Capture reproducible 10M+ static-mesh acceptance scenes before making scale claims.
