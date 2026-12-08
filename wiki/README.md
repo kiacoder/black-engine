@@ -4,7 +4,9 @@ An independent technical reference for building and studying graphics systems: f
 
 ## Learn by building
 
-Start with [Learn computers and graphics](Learn.md) for ten hands-on lessons, including nine offline programs. You can run them without Black Engine.
+Start with [Learn computers and graphics](Learn.md) for fifteen hands-on lessons and a capstone. You can run them without Black Engine.
+
+Follow the [graphics workshop](Graphics-Workshop.md) for a guided sequence and a capstone that generates two reference images.
 
 ## Deeper reference
 

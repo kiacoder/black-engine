@@ -1,6 +1,6 @@
 # Learn computers and graphics
 
-Use these as practical lessons, in order or independently. Each tutorial starts with a small experiment, gives an expected result, and ends with a change you can try. Neither Black Engine nor a GPU is needed for the nine offline code lessons. Python examples use the standard library only.
+Use these as practical lessons, in order or independently. Each tutorial starts with a small experiment, gives an expected result, and ends with a change you can try. Neither Black Engine nor a GPU is needed for the fourteen offline code lessons or the capstone. Python examples use the standard library only.
 
 | Lesson | Time | You will be able to… |
 |---|---:|---|
@@ -23,6 +23,18 @@ Use these as practical lessons, in order or independently. Each tutorial starts 
 
 - [Reproduce a virtual texture seam](Lab-Virtual-Texture-Seam.md): see how an atlas can sample the wrong physical neighbor and how border texels fix it. Python, 15–25 min.
 - [Explore the research library](Research-Library.md): follow Lumen, GigaVoxels DP, virtual textures and PSSR through primary sources and project experiments.
+
+## Graphics workshop: five additional labs
+
+| Lab | You will be able to… |
+|---|---|
+| [Perspective-correct UVs](Lab-Perspective-Correct-UVs.md) | Predict the difference between affine and perspective-correct interpolation |
+| [Alpha-aware mipmaps](Lab-Alpha-Aware-Mipmaps.md) | Keep fully transparent texels out of visible color |
+| [Fog transmittance](Lab-Fog-Transmittance.md) | Check that splitting a homogeneous slab preserves the result |
+| [History rejection](Lab-History-Rejection.md) | Keep valid motion history and reject a disocclusion |
+| [Pass dependency graph](Lab-Pass-Dependency-Graph.md) | Schedule passes and reject a dependency cycle |
+
+The [guided graphics workshop](Graphics-Workshop.md) puts these into an order and ends with a [rendered fog-wall capstone](Workshop-Capstone-Fog-Wall.md).
 
 ## After the tutorials
 

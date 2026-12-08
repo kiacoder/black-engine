@@ -24,3 +24,5 @@ Given screen barycentrics λ and per-vertex values a and w, compute a = Σ(λᵢ
 **Debug loop:** Draw one point on each camera axis. Next, render a near-plane crossing and a rotated checkerboard. A sign mismatch usually appears in the axes test; wrong UV interpolation appears on the checkerboard. Continue with [Depth buffers](Depth-Buffers.md) and [Shared-edge rasterizer](Lab-Shared-Edge-Rasterizer.md).
 
 Primary source: [WebGPU coordinate systems](https://www.w3.org/TR/webgpu/#coordinate-systems).
+
+Test the midpoint yourself with the [perspective-correct UV lab](Lab-Perspective-Correct-UVs.md).

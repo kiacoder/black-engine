@@ -14,3 +14,5 @@ For ordered near/far segments, store radiance contributions E and remaining tran
 Use a constant-density slab with known transmittance, then test split-segment equivalence. Use a dark foreground wall and bright sky, confirm fog stops at the wall, and repeat across a depth discontinuity. For clouds, compare under/inside/above views across a fixed weather seed. Log optical samples, step count, shadow samples, cache hits, and exposure. Gradient banding may be sampling, precision, phase, or output quantization; isolate each before attributing it to the noise field.
 
 **Sources:** [Bruneton and Neyret, Precomputed Atmospheric Scattering](https://doi.org/10.1111/j.1467-8659.2008.01245.x), [Bruneton's documented implementation](https://ebruneton.github.io/precomputed_atmospheric_scattering/index.html), [Guerrilla Decima lighting and weather](https://www.guerrilla-games.com/media/News/Files/DecimaSiggraph2017.pdf), [PBRT 4e](https://pbr-book.org/4ed/contents).
+
+Prove the composition rule with the [fog slab lab](Lab-Fog-Transmittance.md) and the [fog-wall image exercise](Workshop-Capstone-Fog-Wall.md).

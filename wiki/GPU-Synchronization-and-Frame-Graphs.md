@@ -24,3 +24,5 @@ A transient resource can reuse memory once all real consumers have finished. Gra
 Primary sources: [Khronos Vulkan synchronization examples](https://docs.vulkan.org/guide/latest/synchronization_examples.html) and [Direct3D 12 engineering specifications](https://microsoft.github.io/DirectX-Specs/). Related: [GPU architecture](GPU-Architecture.md).
 
 See [Black Engine frame graph evidence](Frame-Graph-Evidence.md) for tests of slot reuse, cache identity, and invalid graphs.
+
+Practice the scheduling step with the [pass dependency lab](Lab-Pass-Dependency-Graph.md).

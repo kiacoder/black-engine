@@ -19,3 +19,5 @@ Store synchronized captures of current color, history before blend, depth, veloc
 Reference implementation and input conventions: [AMD FidelityFX temporal super-resolution manual](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-temporal/). See [Temporal reconstruction](Temporal-Reconstruction.md) and [Validation and benchmarks](Validation-and-Benchmarks.md).
 
 See the [native temporal resolve fixture](Temporal-Resolve-Evidence.md) for five scalar checks.
+
+Try a one-row [history rejection lab](Lab-History-Rejection.md) before debugging a native frame.
