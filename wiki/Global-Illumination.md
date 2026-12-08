@@ -22,3 +22,5 @@ A cache entry needs a producer revision, lifetime/validity rules and a strategy 
 ## Next steps
 
 Continue with [Monte Carlo light transport](Monte-Carlo-Light-Transport.md) and [the importance-sampling exercise](Lab-Importance-Sampling.md).
+
+Compare three distinct pieces of the pipeline in the [Lumen reading guide](Lumen-Research-Guide.md).

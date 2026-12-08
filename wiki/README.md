@@ -4,7 +4,7 @@ An independent technical reference for building and studying graphics systems: f
 
 ## Learn by building
 
-Start with [Learn computers and graphics](Learn.md) for nine hands-on lessons, including eight offline programs. You can run them without Black Engine.
+Start with [Learn computers and graphics](Learn.md) for ten hands-on lessons, including nine offline programs. You can run them without Black Engine.
 
 ## Deeper reference
 
@@ -24,6 +24,10 @@ Start with [Learn computers and graphics](Learn.md) for nine hands-on lessons, i
 | How the same principles apply to art and video | [2D and vector rendering](2D-and-Vector-Rendering.md), [Animation and assets](Animation-and-Asset-Pipelines.md) |
 | How to prove a change is better | [Validation and benchmarks](Validation-and-Benchmarks.md), [Research record template](Research-Record-Template.md) |
 
+## Research library
+
+Read the [source-by-source research guides](Research-Library.md) or use the [repository research atlas](Repository-Research-Atlas.md) to trace an idea from a paper to a public implementation or a dated test. The [public document inventory](Public-Document-Inventory.md) indexes the original material.
+
 ## Kiacoder's work
 
 - [Research and inventions register](Research-and-Inventions.md): own designs, experiments, evidence class and open questions.
@@ -35,4 +39,4 @@ Start with [Learn computers and graphics](Learn.md) for nine hands-on lessons, i
 
 Reference articles explain general concepts and point to specifications, original papers and author presentations. Project findings report what was actually tested. A prototype, an accepted bounded milestone and a proposal are labeled separately. Measurements should include hardware, workload and a matching baseline; never substitute a screenshot for evidence it cannot provide.
 
-This second edition deepens geometry, GPU execution, light transport, asset import and debugging. Coverage of other topics varies by article. See [Contributing](../.github/CONTRIBUTING.md) to report an error or propose an article. Third-party sources retain their terms; the wiki links to them rather than rehosting papers or slides.
+This edition adds source-guided research, original experiment traces, and a public document inventory. Coverage of other topics varies by article. See [Contributing](../.github/CONTRIBUTING.md) to report an error or propose an article. Third-party sources retain their terms; the wiki links to them rather than rehosting papers or slides.

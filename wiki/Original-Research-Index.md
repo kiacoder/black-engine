@@ -2,6 +2,8 @@
 
 This catalogue links already-public project notes. Each entry keeps the original title and evidence context. Survey, spikes, authored hypotheses, and implementation evidence are distinct. See the [research and inventions register](Research-and-Inventions.md) for a curated status view.
 
+For paper-by-paper summaries, start at the [research library](Research-Library.md). For the full set of tracked public Markdown, see the [public document inventory](Public-Document-Inventory.md).
+
 ## Rendering foundations and technique surveys
 
 - [Real-Time Geometry Virtualization — State of the Art](../research/01-geometry-virtualization-sota.md)

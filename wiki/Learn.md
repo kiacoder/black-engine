@@ -1,6 +1,6 @@
 # Learn computers and graphics
 
-Use these as practical lessons, in order or independently. Each tutorial starts with a small experiment, gives an expected result, and ends with a change you can try. Neither Black Engine nor a GPU is needed for the eight offline code lessons. Python examples use the standard library only.
+Use these as practical lessons, in order or independently. Each tutorial starts with a small experiment, gives an expected result, and ends with a change you can try. Neither Black Engine nor a GPU is needed for the nine offline code lessons. Python examples use the standard library only.
 
 | Lesson | Time | You will be able to… |
 |---|---:|---|
@@ -18,6 +18,11 @@ Use these as practical lessons, in order or independently. Each tutorial starts 
 | [Depth precision](Lab-Depth-Precision.md) | 20–30 min | Measure conventional and reversed floating-point depth precision |
 | [Importance sampling](Lab-Importance-Sampling.md) | 20–30 min | Estimate the same integral with less noise |
 | [Texture row stride](Lab-Texture-Row-Stride.md) | 15–25 min | Decode a padded pixel buffer and spot bad stride |
+
+### Research into practice
+
+- [Reproduce a virtual texture seam](Lab-Virtual-Texture-Seam.md): see how an atlas can sample the wrong physical neighbor and how border texels fix it. Python, 15–25 min.
+- [Explore the research library](Research-Library.md): follow Lumen, GigaVoxels DP, virtual textures and PSSR through primary sources and project experiments.
 
 ## After the tutorials
 

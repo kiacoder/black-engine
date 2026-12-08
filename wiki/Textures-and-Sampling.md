@@ -17,3 +17,5 @@ Reserve modeled topology for silhouette, deformation and real geometric visibili
 ## Next steps
 
 Trace pixel addresses with [the row-stride lab](Lab-Texture-Row-Stride.md) or inspect [graphics memory layout](Memory-Layout-for-Graphics.md).
+
+Compare explicit atlas borders and hardware sparse mappings in [Virtual textures](Virtual-Texturing-Research-Guide.md).

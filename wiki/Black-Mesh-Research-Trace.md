@@ -1,0 +1,21 @@
+# Black-Mesh: from source geometry to an LOD frontier
+
+This article connects Kiacoder's dated design records to public implementation and bounded evidence. Begin with [the consolidated findings](../research/BLACK_MESH_FINDINGS.md) and [the continuous LOD engineering record](../research/20-black-mesh-continuous-lod.md). A reusable algorithm, integrated renderer path and streaming product are separate milestones.
+
+| Stage | Public trail | Invariant to check |
+|---|---|---|
+| Build bounded source clusters | [Cluster builder](../engine/black_mesh_clusters.cpp), [Spike A](../research/black-mesh-spike-a-cluster-builder.md) | Input faces must not be dropped or duplicated by packaging. |
+| Form a multiresolution hierarchy | [LOD hierarchy](../engine/black_mesh_lod_hierarchy.cpp), [engineering record](../research/20-black-mesh-continuous-lod.md) | Source ancestry remains accounted for at each level; conservative error cannot decrease along a coarsening path. |
+| Select a frontier | [CPU selection](../engine/black_mesh_lod_selection.cpp) | Selected regions cover the visible source hierarchy without ancestor/descendant double selection. |
+| Resolve mixed-level seams | [Transitions](../engine/black_mesh_lod_transition.cpp) | Coarse and fine shared boundaries agree; a failed stitch must not publish half a frontier. |
+| Reject invisible work | [Culling](../engine/black_mesh_culling.cpp), [GPU-driven culling spike](../research/black-mesh-spike-d-gpu-driven-culling.md) | Compare against a conservative oracle; reject only what is safe to remove. |
+
+## Why seams and traversal deserve separate fixtures
+
+The engineering record describes a 2:1 neighbor-level constraint and a seam pass that inserts boundary vertices into affected coarse edges and retriangulates. A good single-object image can hide topology errors; inspect a moving camera that triggers different neighboring LOD decisions, and compare shared edges before submitting. Track selection count, transition count and output validity as separate metrics. The dated reference case reduces 256 source triangles to 144 and then 86; it establishes behavior on that fixture, not a universal simplification ratio.
+
+## Do not mix the benchmarks
+
+The consolidated findings identify **10,485,760 effective triangles** for a shared-static case. Effective instanced source triangles are not the number of unique mesh triangles, nor are they all necessarily shaded. The S38 Horizon adapter is described as lossless full-source clustered PBR, not a streamed GPU-selected LOD demo. A shadow-only submission reduction belongs to shadow policy evidence, not proof of geometry virtualization. See [S38 evidence](../docs/BLACK_ENGINE_PR005S38_NATIVE_CLUSTER_RASTER.md) and [the Horizon empirical record](../research/22-project-horizon-empirical-findings.md).
+
+**Suggested next measurement:** Reuse one camera path with identical input, record unique source triangles, tested instances, post-cull commands, actual visible LOD triangles and critical-path time. Separate cold and warm runs. See [Geometry and visibility](Geometry-and-Visibility.md) and [the benchmarking guide](Validation-and-Benchmarks.md).

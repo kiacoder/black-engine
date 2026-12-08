@@ -1,0 +1,26 @@
+# Repository research atlas
+
+Black Engine's public repository contains literature notes, design proposals, source code and dated evidence. Read them in that order when investigating how a feature evolved. Start with [current public status](../docs/CURRENT_STATUS.md) for the checked-in scope; a historical milestone title alone cannot tell you what is qualified today.
+
+| Track | Start at these public records | What not to infer |
+|---|---|---|
+| Geometry and scene submission | [Virtual geometry literature](../research/01-geometry-virtualization-sota.md), [Black-Mesh source trace](Black-Mesh-Research-Trace.md), [RHI compute contract](../research/black-mesh-rhi-compute-contract-proposal.md) | A geometry atlas is not a proof of out-of-core streaming. |
+| Light and shadows | [Horizon evidence trace](Black-Horizon-Research-Trace.md), [dynamic GI literature](../research/02-dynamic-gi-sota.md), [shadows and terrain](../research/09-shadows-terrain.md) | Cached shadow visibility does not provide indirect lighting. |
+| Radiance research | [DDGI reading](../research/15-ddgi-culling.md), [radiance intervals and sparse probes](../research/28-radiance-transport-deep-dive-2026-12-01.md) | A CPU reference or cited paper is not a native implementation. |
+| Memory and reconstruction | [Memory and upscaler review](../research/03-memory-and-upscaling-sota.md), [Virtual textures](Virtual-Texturing-Research-Guide.md), [PSSR](PSSR-Research-Guide.md) | Lower sampling cost does not prove lower residency churn or lower end-to-end latency. |
+| 2D and creators | [Vector and sprite pipeline](../research/29-2d-vector-rendering-and-sprite-pipeline-2026-12-01.md), [timeline design](Cinematic-Time-and-Reproducible-Export.md), [procedural asset design](Procedural-Asset-Validation.md) | Proposals and interchange examples do not imply a shipping editor. |
+| Simulation, physics and audio | [Physics survey](../research/05-physics.md), [characters](../research/06-characters.md), [audio and VFX](../research/10-audio-vfx.md) | Surveys compare open questions; they establish no feature parity. |
+| Platforms and validation | [Platform planning](../research/26-platform-production-research-2026-12-01.md), [acceptance design](../research/27-acceptance-and-documentation-design-2026-12-01.md), [benchmark methods](Validation-and-Benchmarks.md) | A fallback or design candidate is not verified on every vendor or browser. |
+
+## Look up dates and coverage
+
+- [Public document inventory](Public-Document-Inventory.md) indexes tracked research, documentation and design Markdown as of this Wiki edition, including historical records. A link indicates discovery, not validation of everything in that document.
+- [Original research index](Original-Research-Index.md) is the shorter editorial map. [Coverage ledger](../research/RESEARCH_COVERAGE_2026-12-01.md) reports work recorded at its own date.
+- [Advances archive notes](../research/17-advances-archive-catalog.md) describe the 2006–2026 course inventory and acknowledge gaps from changing archive formats. A metadata record is not a read transcript; an empty extraction is not an empty year.
+
+## Reader’s evidence checklist
+
+1. **Literature:** Record edition and page or section. Keep authors' benchmarks separate from ours.
+2. **Design:** State the problem, assumptions, alternatives, and what would make the preferred approach fail.
+3. **Source:** Use the public tree or a pinned commit. Separate a code path from its active configuration.
+4. **Validation:** Record hardware, driver, build, input, assertions and limitations. A proposed follow-up remains proposed until it runs.

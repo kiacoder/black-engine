@@ -25,3 +25,5 @@ Temporal antialiasing and temporal upscaling may share inputs, but reconstructio
 ## Next steps
 
 Use the [temporal debugging playbook](Temporal-Debugging-Playbook.md) for minimal test scenes and input checks.
+
+Read the [PSSR guide](PSSR-Research-Guide.md) for a dated case study in combining analytical filtering with learned decisions.
