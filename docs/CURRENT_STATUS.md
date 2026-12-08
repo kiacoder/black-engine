@@ -1,5 +1,9 @@
 # Black Engine — current implementation status
 
+## Public preview status (2026-12-08)
+
+The public source and Windows prerelease are Renderer Foundations v4. Newer local Station 04 experiments remain separate; this page retains dated implementation records. [Public preview guide](PUBLIC_PREVIEW.md).
+
 ## Renderer foundation reconciliation — 2026-12-01
 
 V1-v3 Vulkan diagnostics establish MRT/G-buffer, transient allocations, timing, actual Station 04 material geometry and depth-reconstructed HDR direct PBR. V4 adds opt-in 32x32 tile masks (16 point lights, up to 1080p), no HDR changes versus reference and no omitted covered light-pixel pairs, about 60.5% fewer tile-light candidates. CPU oracle 315,934 checks and 3/3 rebuilt targeted tests passed; variable timings, no default promotion. Production integration and D3D12 parity remain open. [V4 record](BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md).
@@ -120,7 +124,7 @@ HEAD d85b696 is the older committed H3.4 checkpoint, not the current source. No 
 
 | Area | Implemented/verified | Important limitations |
 |---|---|---|
-| Black Engine | Independent private C++23 engine with D3D12/Vulkan tested GPU paths and additional bounded backends | Not production/publicly released |
+| Black Engine | Independent C++23 engine with D3D12/Vulkan tested GPU paths and additional bounded backends | Public development preview; not production-qualified |
 | **Black-Mesh v1 / 1.x** | **100% of its defined static virtualized-geometry acceptance scope**; 10,485,760 **effective shared-static** triangle fixture | Not 10M unique triangles, Nanite parity, or finished editor; separate CPU–GPU optimization rewrite is **18%** |
 | Black-Horizon H3.4 and H3.5A | Physical sky/Sun LUTs integrated in real native HDR renderer, spectrally attenuated surface Sun | Not GI/IBL/shadow system completion |
 | H3.5B.1 | CPU finite-segment transmittance/in-scatter reference and opt-in homogeneous **classic GGX demo** preview | Not scene-depth-aware fog on all materials |

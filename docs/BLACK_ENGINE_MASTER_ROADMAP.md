@@ -1,5 +1,9 @@
 # Black Engine — Master Development Roadmap
 
+## Public preview status (2026-12-08)
+
+The public preview is available; roadmap entries below still describe development goals and acceptance gates. [Public preview guide](PUBLIC_PREVIEW.md).
+
 Consolidated: 2026-12-01. Checkpoint: Black Horizon v31 / Station 04 v63. Status: local development, not release-qualified.
 
 ## Scope and inventory

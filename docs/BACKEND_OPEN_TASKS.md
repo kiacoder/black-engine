@@ -1,5 +1,9 @@
 # Black-Mesh — separate engineering backlog (not the whole-engine next task)
 
+## Public preview status (2026-12-08)
+
+The v4 preview is public, but backend support remains scoped by the capability contract and verified tests. [Public preview guide](PUBLIC_PREVIEW.md).
+
 ## Current reconciliation — 2026-11-29
 
 **Latest v0.32:** Horizon 2,226,166 triangles, 1,310,304 actual Black Mesh source triangles/20,474 clusters across high-density mountains, valley and rocks. Native full-source clustered path exact to ordinary raster in both APIs; optional prepared shadow envelope 61,240,791->23,844,421 submitted triangles, exact HDR/LDR in close fixture. Not streamed LOD; timings pending. [Findings](PROJECT_HORIZON_FINDINGS.md).

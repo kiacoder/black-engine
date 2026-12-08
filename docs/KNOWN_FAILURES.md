@@ -1,5 +1,9 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Public preview status (2026-12-08)
+
+Public visibility does not qualify the engine as production-ready. Treat dated observations below as specific to their test builds. [Public preview guide](PUBLIC_PREVIEW.md).
+
 ## Current reconciliation — 2026-11-29
 
 **v0.27 open:** first moving-camera Vulkan envelope comparison failed strict HDR equality on one of six frames while LDR matched all six. Subsequent full two-API four-mode run exact. Preserve initial evidence, repeat references and retain raw failing baseline before promotion.
@@ -116,7 +120,7 @@ A comparison requires equivalent imported assets, camera paths, output resolutio
 
 ## Publishing state
 
-The repository remains a private development worktree. Completion of the Black-Mesh 1.0 engineering milestone is not authorization to publish, change repository visibility, commit, push or enable Pages.
+The repository is public as a development preview; active local work remains separate. Completion of the Black-Mesh 1.0 engineering milestone is not authorization to publish, change repository visibility, commit, push or enable Pages.
 
 ## 2026-11-23 — Black-Lab cross-backend capture orientation discrepancy (resolved; historical evidence retained)
 

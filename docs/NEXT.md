@@ -1,5 +1,9 @@
 # Black Engine — active next work (2026-12-01)
 
+## Public preview status (2026-12-08)
+
+The repo and v4 prerelease are public. Keep experimental renderer milestones, release qualification, and project licensing separate. [Public preview guide](PUBLIC_PREVIEW.md).
+
 ## Active renderer checkpoint (2026-12-01)
 
 V4 conservative tiled direct PBR validated in native Vulkan, two matched resolution pairs pixel-exact to the full-light reference, 315,934 CPU oracle checks and 3/3 targeted CTest. No default promotion. [Evidence](BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md). Next: scalable indexed light storage with bounded overflow/fallback, depth-sliced cluster assignment and dense synthetic stress tests, then separate shadow visibility and indirect lighting reconstruction. Prior production and v3 reference preserved; no commit/push.

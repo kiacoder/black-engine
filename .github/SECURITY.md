@@ -1,9 +1,7 @@
 # Security policy
 
-Black Engine is currently under private development.
+Black Engine is a public development preview, with no supported production security branch or response-time promise.
 
-Do not publish security-sensitive reports, credentials, private tokens, crash dumps containing secrets, or machine-specific private data in public issues if the repository is later opened.
+Do not post sensitive vulnerability details, proof material, credentials, private tokens, or unredacted crash dumps in Issues or Discussions. No dedicated private vulnerability-reporting channel is advertised yet. If you have a sensitive report, contact the maintainer privately through an existing trusted channel and first coordinate a safe way to share the details.
 
-A public vulnerability-reporting channel will be selected before public launch. Until then, no public security-reporting endpoint is advertised by this repository.
-
-The project does not intentionally require committed credentials or API keys. Repository snapshots should be scanned for secrets before every public release.
+Scan release candidates for committed secrets and review logs and screenshots before publishing them. The engine does not intentionally require checked-in credentials.

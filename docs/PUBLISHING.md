@@ -1,10 +1,12 @@
 # Black Engine / Black-Mesh — publishing checklist
 
+**2026-12-08 status:** [Black Engine](https://github.com/kiacoder/black-engine) is public as a development preview. The [public preview guide](PUBLIC_PREVIEW.md) describes the scope. A project-wide license and GitHub Pages activation are separate decisions. The November visibility instructions below are historical.
+
 **2026-11-21 checkpoint:** This Git operation is an explicitly authorized private commit/push only; **do not change GitHub repository visibility or enable Pages**. GitHub CLI confirmed the remote repository was PRIVATE. A future public release still requires licensing, rights audit and explicit approval.
 
-**Status:** private development repository at `https://github.com/kiacoder/black-engine`. The repository is **PRIVATE** and GitHub Pages is disabled. This file prepares a future public launch; it is not authorization to change visibility or enable Pages.
+**Historical November status:** private development repository at `https://github.com/kiacoder/black-engine`. The repository is **PRIVATE** and GitHub Pages is disabled. This file prepares a future public launch; it is not authorization to change visibility or enable Pages.
 
-## Before any public release
+## Before the next broader release
 
 - Re-run full Debug and Release builds/tests from a clean checkout.
 - Re-run direct D3D12 and Vulkan Black-Mesh atlas acceptance tests.
@@ -35,7 +37,7 @@ Featured subsystem: **Black-Mesh**
 
 A Pages-ready landing page exists at [index.md](index.md). Do **not** enable GitHub Pages while the repository is intended to remain private/secret.
 
-On public-launch day:
+Before a separate Pages launch:
 
 1. Confirm the repository visibility decision.
 2. Set the final canonical project URL in `docs/_config.yml`.

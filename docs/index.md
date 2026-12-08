@@ -1,10 +1,12 @@
 ---
 layout: default
 title: "Black Engine — Experimental Real-Time Engine"
-description: "Private C++23 rendering project with Black-Mesh static virtual geometry, D3D12/Vulkan and experimental Black-Horizon lighting."
+description: "Public development preview of an independent C++23 game engine and renderer with Black-Mesh static virtual geometry, D3D12/Vulkan and experimental Black-Horizon lighting."
 ---
 
 # Black Engine
+
+The repository is public. Read the [public preview guide](PUBLIC_PREVIEW.md) or view the [project and screenshots](https://github.com/kiacoder/black-engine). This file is a landing-page draft; it is not evidence that GitHub Pages is live.
 
 ## Current reconciliation — 2026-11-29
 
@@ -14,7 +16,7 @@ Unpublished landing draft. Project Horizon v0.23 demonstrates native 1080p Vulka
 
 ## Historical material (retained; not current status)
 
-**Private, unpublished landing-page draft — reconciled 2026-11-23.** This is not evidence of a public release, open-source license, or finished engine.
+**Historical landing-page draft — reconciled 2026-11-23.** This is not evidence of a public release, open-source license, or finished engine.
 
 Black Engine builds first-party real-time rendering and geometry systems. The accepted **Black-Mesh v1/1.x static-geometry milestone** includes source clustering, LOD hierarchy, BSX v2 persistence, bounded CPU/GPU page residency, D3D12/Vulkan streamed indirect drawing and conservative HZB occlusion. Its internal shared-static fixture represents **10,485,760 effective triangles**, not 10M unique triangles or an equivalent-quality Nanite comparison.
 

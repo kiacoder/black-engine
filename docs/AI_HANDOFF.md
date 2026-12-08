@@ -1,5 +1,9 @@
 # Black Engine — active AI handoff (2026-11-29)
 
+## Public preview status (2026-12-08)
+
+The repository is public as a development preview. Do not assume local captures or current uncommitted code are part of the preview. [Public preview guide](PUBLIC_PREVIEW.md).
+
 ## Current reconciliation — 2026-11-30
 
 **v0.91 / GI006D actual runtime GI:** renderer-owned fixed snapshot GPU update/cache slots, one completion poll/frame, real submit fences, complete chart GPU copy after shadow prefix. Intensity-only, static geometry, trusted initial provenance. Both native APIs44-frame actual PBR sequence: halve16 authored lights,38 pending frames exact, publish frame39,5 stable frames. VK static half oracle pixel-exact, DX2 pixels differ1;751303/751309 changed, cross API MAE.005088. No-readback144-frame bench each mode/API, edit8 publish122 (114 intervals); GPU building median/p95/max VK3.573/9.073/11.193ms DX3.898/5.315/5.815ms, CPU spikes; not production120FPS or low-latency qualified. Release/CTest9/9/diff pass, no shader changes. Next batch pipelining/cost, rapid edit cancellation, temporal blending, moving geometry. [GI006D](BLACK_HORIZON_GI006_LIVE.md).
