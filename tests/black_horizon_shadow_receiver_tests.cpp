@@ -120,7 +120,7 @@ int main(int argc,char** argv){
             if(!d.ReadBuffer(read,0,raw.data(),raw.size()))return fail("HDR read");
             std::vector<std::uint16_t> pixels(std::size_t(pages)*n*n*4);
             for(unsigned p=0;p<pages;++p)for(unsigned y=0;y<n;++y)
-                std::memcpy(pixels.data()+(std::size_t(p)*n*n+y*n)*4,raw.data()+stride*p+pitch*y,n*8);
+                std::memcpy(pixels.data()+(std::size_t(p)*n*n+std::size_t(y)*n)*4,raw.data()+stride*p+pitch*y,n*8);
             if(mode==0)off=pixels;
             if(frame==2&&pixels!=off)return fail("clear/self-shadow parity");
             if(mode==1&&frame==0)initialHard=pixels;
@@ -139,7 +139,7 @@ int main(int argc,char** argv){
                     }
                     double vis=double(visible)/taps;
                     const double expected[]={.125+2*vis,.25+vis,.5+.5*vis,1};
-                    const auto index=(std::size_t(p)*n*n+y*n+x)*4;
+                    const auto index=(std::size_t(p)*n*n+std::size_t(y)*n+x)*4;
                     for(unsigned k=0;k<4;++k){
                         const double got=half(pixels[index+k]),error=std::abs(got-expected[k]);
                         maxError=(std::max)(maxError,error);
@@ -155,16 +155,16 @@ int main(int argc,char** argv){
                 const auto& A=plan.pages[a].key;const auto& B=plan.pages[b].key;
                 if(B.x==A.x+1&&B.y==A.y){
                     for(unsigned y=1;y<n-1;++y)for(unsigned x=1;x<3;++x){
-                        auto ia=(std::size_t(a)*n*n+y*n+desc.pageTexels+x)*4;
-                        auto ibb=(std::size_t(b)*n*n+y*n+x)*4;
+                        auto ia=(std::size_t(a)*n*n+std::size_t(y)*n+desc.pageTexels+x)*4;
+                        auto ibb=(std::size_t(b)*n*n+std::size_t(y)*n+x)*4;
                         if(!std::equal(pixels.begin()+ia,pixels.begin()+ia+4,pixels.begin()+ibb))return fail("horizontal seam");
                         ++seams;
                     }
                 }
                 if(B.y==A.y+1&&B.x==A.x){
                     for(unsigned x=1;x<n-1;++x)for(unsigned y=1;y<3;++y){
-                        auto ia=(std::size_t(a)*n*n+y*n+x)*4;
-                        auto ibb=(std::size_t(b)*n*n+(desc.pageTexels+y)*n+x)*4;
+                        auto ia=(std::size_t(a)*n*n+std::size_t(y)*n+x)*4;
+                        auto ibb=(std::size_t(b)*n*n+(desc.pageTexels+std::size_t(y))*n+x)*4;
                         if(!std::equal(pixels.begin()+ia,pixels.begin()+ia+4,pixels.begin()+ibb))return fail("vertical seam");
                         ++seams;
                     }

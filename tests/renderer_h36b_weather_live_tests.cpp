@@ -107,7 +107,7 @@ static bool VerifySceneFogLighting(HWND hwnd,black::rhi::Api api) {
         std::cout<<"H3.6B-009 LIGHT case="<<c<<" actual=";
         for(int ch=0;ch<3;++ch) {
             const double source=lighting.environment.ambientRadiance[ch]+
-                (lighting.sun.enabled?sun.illuminanceLux*sun.color[ch]*solarT[ch]*phase:0.0);
+                (lighting.sun.enabled?double(sun.illuminanceLux)*sun.color[ch]*solarT[ch]*phase:0.0);
             const double hdr=t*sky[ch]+(1-t)*source;
             const int expected=int(std::lround(255.0*4*hdr/(1+4*hdr)));
             const int actual=pixels[offset+ch];

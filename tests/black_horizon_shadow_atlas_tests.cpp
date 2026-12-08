@@ -154,8 +154,8 @@ int main(int argc,char** argv){
             if(!d.ReadBuffer(read,0,bytes.data(),bytes.size()))return false;
             result.resize(std::size_t(pages)*n*n);
             for(unsigned p=0;p<pages;++p)for(unsigned y=0;y<n;++y)
-                std::memcpy(result.data()+std::size_t(p)*n*n+y*n,
-                    bytes.data()+(cached?std::uint64_t(atlasPitch)*(slots[p]/columns*n+y)+std::uint64_t(slots[p]%columns)*n*4:stride*p+pitch*y),n*4);
+                std::memcpy(result.data()+std::size_t(p)*n*n+std::size_t(y)*n,
+                    bytes.data()+(cached?std::uint64_t(atlasPitch)*(std::uint64_t(slots[p]/columns)*n+y)+std::uint64_t(slots[p]%columns)*n*4:stride*p+std::uint64_t(pitch)*y),n*4);
             return true;
         };
         double refMs=0,cacheMs=0;unsigned refDraws=0,cacheDraws=0;
@@ -183,7 +183,7 @@ int main(int argc,char** argv){
                     if(worldX>r.x0&&worldX<r.x1&&worldY>r.y0&&worldY<r.y1)
                         expected=(std::min)(expected,(-double(r.z)-plan.minDepth)/(plan.maxDepth-plan.minDepth));
                 }
-                float got=actual[std::size_t(p)*n*n+row*n+col];
+                float got=actual[std::size_t(p)*n*n+std::size_t(row)*n+col];
                 if(!std::isfinite(got)||got<0||got>1)return fail("invalid depth");
                 if(edge)continue;
                 const double error=std::abs(got-expected);maxError=(std::max)(maxError,error);

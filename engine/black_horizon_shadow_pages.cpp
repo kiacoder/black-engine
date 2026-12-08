@@ -242,7 +242,7 @@ bool SelectDirectionalShadowHierarchyDemandV1(const DirectionalShadowPlanV1& p,
     if(p.pages.empty()||p.pages.size()>64||!p.pageTexels)return false;
     const auto levels=p.pages.back().key.level+1;
     if(!levels||levels>4||p.pages.size()%levels)return false;
-    const unsigned per=unsigned(p.pages.size()/levels);
+    const std::size_t per=p.pages.size()/levels;
     unsigned n=0;for(unsigned i=1;i<=4;++i)if(i*i==per)n=i;
     if(!n)return false;
     struct Window{double x0,y0,x1,y1;};
