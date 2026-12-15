@@ -1,0 +1,31 @@
+name: Linux CPU research and Vulkan discovery
+
+on:
+  push:
+    branches: [main]
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', '.github/workflows/linux-research.yml']
+  pull_request:
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', '.github/workflows/linux-research.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install system Vulkan development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev
+      - name: Configure with system SDK discovery
+        run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON
+      - name: Build research libraries and tests
+        run: cmake --build build-cpu --parallel 2
+      - name: Run CPU tests
+        run: ctest --test-dir build-cpu --output-on-failure --timeout 90 --no-tests=error

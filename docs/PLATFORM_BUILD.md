@@ -20,6 +20,22 @@ graphics application or a native Vulkan executable. On Windows the same subset
 can be selected with -DBLACK_ENGINE_CPU_ONLY=ON. Non-Windows runtime support
 remains unqualified; reports and patches are welcome.
 
+## Vulkan SDK discovery
+
+The native build now uses standard CMake Vulkan discovery and system include
+paths. No developer-specific SDK directory is embedded in the build. An
+explicit -DBLACK_ENGINE_VULKAN_HEADERS=/path/to/include override is supported
+for header-only SDKs. The RHI loads Vulkan dynamically, so headers alone are
+sufficient to configure the native Windows build.
+
+On Linux, install the Vulkan development package (e.g. libvulkan-dev on
+Debian/Ubuntu, vulkan-devel on Fedora, vulkan-headers and vulkan-icd-loader
+on Arch). To validate header discovery without the Windows renderer:
+
+    cmake -S . -B build-cpu -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON
+
+This is a discovery check, not a Linux graphics executable.
+
 ## Windows native application
 
 Use Visual Studio with Desktop development with C++, a Windows SDK, CMake 3.25+

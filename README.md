@@ -20,6 +20,10 @@ Windows 10/11 x64 with Direct3D 12. This is a small, unsigned development previe
 
 The source is public as of 2026-12-08. Original engine software is [0BSD-licensed](LICENSE): use it, modify it, and ship commercial work without attribution. See [licensing scope](docs/LICENSING.md) for third-party materials and branding. This is still a development preview.
 
+## Platform support
+
+The native graphics executable currently targets Windows x64. Linux users can build the CPU research subset without the Windows Resource Compiler. Vulkan SDK discovery uses standard CMake search paths, with an explicit header-directory override. See the [platform build guide](docs/PLATFORM_BUILD.md). Full Linux graphics support is still in development.
+
 ## Engine screenshots
 
 ![Station 04 interior rendered in Black Engine, showing a lit operations room](docs/media/station-04-interior.jpg)

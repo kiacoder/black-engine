@@ -1,8 +1,13 @@
 cmake_minimum_required(VERSION 3.25)
 project(BlackEngine VERSION 0.1.0 LANGUAGES CXX)
 option(BLACK_ENGINE_CPU_ONLY "Build the portable CPU research subset" OFF)
+option(BLACK_ENGINE_CHECK_VULKAN_HEADERS "Check Vulkan SDK headers in the CPU research build" OFF)
 if(NOT WIN32 OR BLACK_ENGINE_CPU_ONLY)
     message(STATUS "Black Engine: CPU research subset only; native graphics application currently requires Windows")
+    if(BLACK_ENGINE_CHECK_VULKAN_HEADERS)
+        include(cmake/FindBlackVulkanHeaders.cmake)
+        black_find_vulkan_headers()
+    endif()
     include(cmake/PortableResearch.cmake)
     return()
 endif()
@@ -206,32 +211,19 @@ target_compile_definitions(black_rhi PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEA
 target_compile_options(black_rhi PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
 target_link_libraries(black_rhi PRIVATE d3d12 d3d11 d3d9 dxgi dxguid d3dcompiler opengl32)
 
-# Vulkan platform header (the loader ABI definition) is a platform component —
-# same category as the Windows SDK headers. Searched from known locations and
-# staged into the BUILD directory (never the repo) so the NDK sysroot does not
-# pollute MSVC's standard header lookup with Bionic headers.
-set(BLACK_VULKAN_INCLUDE "" CACHE INTERNAL "Vulkan platform header directory")
-set(BLACK_ENGINE_VULKAN_HEADERS "" CACHE PATH "Directory containing vulkan/ and vk_video/ headers")
-foreach(candidate
-    "${BLACK_ENGINE_VULKAN_HEADERS}"
-    "$ENV{VULKAN_SDK}/Include"
-    "C:/Users/kiacoder/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include"
-    "C:/Users/kiacoder/AppData/Local/Android/Sdk/ndk/23.1.7779620/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include")
-    if(EXISTS "${candidate}/vulkan/vulkan_core.h")
-        set(BLACK_VULKAN_INCLUDE "${candidate}" CACHE INTERNAL "" FORCE)
-        break()
-    endif()
-endforeach()
-if(NOT BLACK_VULKAN_INCLUDE)
-    message(FATAL_ERROR "Vulkan platform headers (vulkan/vulkan_core.h) not found — needed by the Vulkan RHI backend")
-endif()
-message(STATUS "Vulkan platform headers: ${BLACK_VULKAN_INCLUDE}")
+# Discover Vulkan through CMake or a user-supplied header-only SDK.
+# Native RHI loads the Vulkan loader dynamically; no import library is required.
+include(cmake/FindBlackVulkanHeaders.cmake)
+black_find_vulkan_headers()
+# Stage only Vulkan ABI headers, avoiding unrelated Android NDK sysroot headers.
 file(COPY "${BLACK_VULKAN_INCLUDE}/vulkan/vulkan_core.h"
           "${BLACK_VULKAN_INCLUDE}/vulkan/vk_platform.h"
      DESTINATION "${CMAKE_BINARY_DIR}/vulkan-platform/include/vulkan")
-file(COPY "${BLACK_VULKAN_INCLUDE}/vk_video/"
-     DESTINATION "${CMAKE_BINARY_DIR}/vulkan-platform/include/vk_video"
-     FILES_MATCHING PATTERN "*.h")
+if(IS_DIRECTORY "${BLACK_VULKAN_INCLUDE}/vk_video")
+    file(COPY "${BLACK_VULKAN_INCLUDE}/vk_video/"
+         DESTINATION "${CMAKE_BINARY_DIR}/vulkan-platform/include/vk_video"
+         FILES_MATCHING PATTERN "*.h")
+endif()
 target_include_directories(black_rhi PRIVATE "${CMAKE_BINARY_DIR}/vulkan-platform/include")
 target_include_directories(black_rhi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders)
 
