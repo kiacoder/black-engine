@@ -1,11 +1,44 @@
 # Black Engine
 
+<p align="center"><img src="design/logos/logo-1-black-cube.png" alt="Black Engine cube logo" width="116"></p>
+
+**An independent C++23 game engine and real-time renderer.** Black Engine explores GPU-driven virtualized geometry with Black-Mesh and physically motivated lighting and weather with Black-Horizon. Vulkan and Direct3D 12 are the primary native targets.
+
+## Try the demo: Alpine Pass
+
+**[Download the Windows x64 demo](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/black-engine-alpine-pass-windows-x64.zip)** · [Watch the actual capture](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/alpine-pass-demo.mp4) · [Quickstart](docs/ALPINE_PASS.md) · [Release and checksum](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208)
+
+1. Extract the ZIP, then open **Black-Engine-Alpine-Pass.exe**.
+2. Watch the camera tour the procedural mountains. No editor or asset download is needed.
+3. Press **Space** to pause or resume and **Esc** to close.
+
+Windows 10/11 x64 with Direct3D 12. This is a small, unsigned development preview, separate from the research gallery below.
+
+![Alpine Pass captured directly from the packaged Black Engine executable](docs/media/alpine-pass-preview.jpg)
+
+[Renderer Foundations v4 research release](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) | [Start here](docs/PUBLIC_PREVIEW.md) | [Roadmap](docs/BLACK_ENGINE_MASTER_ROADMAP.md) | [Research](research/README.md) | [Graphics Wiki](wiki/README.md) | [Discussions](https://github.com/kiacoder/black-engine/discussions)
+
+The source is public as of 2026-12-08. Original engine software is [0BSD-licensed](LICENSE): use it, modify it, and ship commercial work without attribution. See [licensing scope](docs/LICENSING.md) for third-party materials and branding. This is still a development preview.
+
+## Engine screenshots
+
+![Station 04 interior rendered in Black Engine, showing a lit operations room](docs/media/station-04-interior.jpg)
+
+![Close view of the Station 04 workstations rendered in Black Engine](docs/media/station-04-workstations.jpg)
+
+![Black Engine Project Horizon exterior with mountain terrain, trees, and an outpost](docs/media/project-horizon-exterior.jpg)
+
+*Actual Black Engine development captures. These scenes and settings may differ from the downloadable v4 build.*
+
+
+
 ## Current BVG checkpoint (2026-12-08)
 
-**Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. This is a private experimental checkpoint, not a release. [Current evidence and gate ledger](docs/BVG_CURRENT_EVIDENCE.md).
+**Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. This is a public experimental source checkpoint, not a production release. [Current evidence and gate ledger](docs/BVG_CURRENT_EVIDENCE.md).
 
 
-## Private renderer development checkpoint - 2026-12-01
+
+## Renderer Foundations v4 checkpoint - 2026-12-01
 
 Renderer Foundations v4 adds opt-in conservative tiled direct PBR lighting. See [v4 evidence](docs/BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md) and [current status](docs/CURRENT_STATUS.md). Two matched native Vulkan resolution pairs have pixel-exact output versus the all-light reference; 315,934 CPU oracle checks and 3/3 focused regression tests passed. This source checkpoint contains accumulated experimental work, not a fully qualified production release. Large local scene assets, raw captures and build products are excluded.
 
@@ -15,7 +48,7 @@ Renderer Foundations v4 adds opt-in conservative tiled direct PBR lighting. See 
 
 ---
 
-## Current reconciliation — 2026-11-29
+## Historical reconciliation — 2026-11-29
 
 Black Engine is an independent C++23 engine under active development. Latest local demo: **Project Horizon v0.23** (native Vulkan/D3D12, 991,036 scene triangles). Core features include scoped Black Mesh static virtual geometry, physical atmosphere, experimental depth-aware fog/volumetric clouds, clustered lights and persistent virtualized shadows. Native PBR cluster adapter is bounded full-source; no Nanite/Lumen parity, GI completion, production release or 120 FPS claim. Latest local envelope culling cuts close shadow submissions 26.3% and draws 5.5% with exact tested LDR output, pending timings. [Live status](docs/CURRENT_STATUS.md) · [Demo evidence](docs/PROJECT_HORIZON_FINDINGS.md) · [Next work](docs/NEXT.md) · [Research](research/README.md). Committed HEAD d85b696 predates current uncommitted work.
 
@@ -100,4 +133,4 @@ Final logs:
 
 [Documentation map](docs/README.md) · [Current status](docs/CURRENT_STATUS.md) · [Next work](docs/NEXT.md) · [AI handoff](docs/AI_HANDOFF.md) · [Modular weather architecture](docs/BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) · [Known failures](docs/KNOWN_FAILURES.md) · [H3.6 research record](docs/BLACK_HORIZON_H3_6_WEATHER.md).
 
-The repository and Pages site remain private. No license, production-release decision, commit or push follows from this documentation update.
+The repository is public as a development preview. GitHub Pages was not enabled as part of this publication. See the [public preview guide](docs/PUBLIC_PREVIEW.md) for release, license and support scope.

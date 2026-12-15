@@ -1,16 +1,18 @@
 # Black Engine / Black-Mesh — publishing checklist
 
+**2026-12-08 status:** [Black Engine](https://github.com/kiacoder/black-engine) is public as a development preview. The [public preview guide](PUBLIC_PREVIEW.md) describes the scope. Original software is now [0BSD-licensed](../LICENSE); GitHub Pages activation remains a separate decision. The November visibility instructions below are historical.
+
 **2026-11-21 checkpoint:** This Git operation is an explicitly authorized private commit/push only; **do not change GitHub repository visibility or enable Pages**. GitHub CLI confirmed the remote repository was PRIVATE. A future public release still requires licensing, rights audit and explicit approval.
 
-**Status:** private development repository at `https://github.com/kiacoder/black-engine`. The repository is **PRIVATE** and GitHub Pages is disabled. This file prepares a future public launch; it is not authorization to change visibility or enable Pages.
+**Historical November status:** private development repository at `https://github.com/kiacoder/black-engine`. The repository is **PRIVATE** and GitHub Pages is disabled. This file prepares a future public launch; it is not authorization to change visibility or enable Pages.
 
-## Before any public release
+## Before the next broader release
 
 - Re-run full Debug and Release builds/tests from a clean checkout.
 - Re-run direct D3D12 and Vulkan Black-Mesh atlas acceptance tests.
 - Run `git diff --check` and confirm the worktree is clean.
 - Re-scan the repository for credentials, private keys, tokens, machine-only files and private datasets.
-- Decide and add the public software license. No open-source license is selected today.
+- Verify the [0BSD license](../LICENSE) and [third-party material boundaries](LICENSING.md) for the next release.
 - Replace any machine-specific or internal-only documentation that should not be public.
 - Verify every performance claim against raw evidence and current hardware/build provenance.
 - Capture reproducible 10M+ static-mesh acceptance scenes before making scale claims.
@@ -35,7 +37,7 @@ Featured subsystem: **Black-Mesh**
 
 A Pages-ready landing page exists at [index.md](index.md). Do **not** enable GitHub Pages while the repository is intended to remain private/secret.
 
-On public-launch day:
+Before a separate Pages launch:
 
 1. Confirm the repository visibility decision.
 2. Set the final canonical project URL in `docs/_config.yml`.

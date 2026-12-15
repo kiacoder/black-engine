@@ -245,7 +245,7 @@ def main():
     if contacts["resolution"]!=a.resolution or contacts["target_hdr_sha256"]!=digest(cap/"plane3.raw") or contacts["control_hdr_sha256"]!=digest(ctl/"plane3.raw"):raise ValueError("contact capture provenance mismatch")
     for f,hsh in contacts["source_sha256"].items():
         if digest(cap/f)!=hsh:raise ValueError("capture source changed: "+f)
-    for f in ("plane0.raw","plane1.raw","plane2.raw","visibility.raw","emission.raw","light_records.raw","shadow_depth.raw","point_depth.raw","shadow_uniform.raw","raster_plane.raw"): 
+    for f in ("plane0.raw","plane1.raw","plane2.raw","visibility.raw","emission.raw","light_records.raw","shadow_depth.raw","point_depth.raw","shadow_uniform.raw","raster_plane.raw"):
         if digest(cap/f)!=digest(ctl/f):raise ValueError("GI-zero control input mismatch: "+f)
     c=np.fromfile(cap/"camera.raw","<f4").astype("f8").reshape(48,4)
     cc=np.fromfile(ctl/"camera.raw","<f4").astype("f8").reshape(48,4);c0=c.copy();c0[46,0]=0

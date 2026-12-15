@@ -151,7 +151,7 @@ int main(int argc,char** argv){
                     if(worldX>r.x0&&worldX<r.x1&&worldY>r.y0&&worldY<r.y1)
                         expected=(std::min)(expected,(-double(r.z)-plan.minDepth)/(plan.maxDepth-plan.minDepth));
                 }
-                float got=actual[std::size_t(p)*n*n+row*n+col];
+                float got=actual[std::size_t(p)*n*n+std::size_t(row)*n+col];
                 if(!std::isfinite(got)||got<0||got>1)return fail("invalid depth");
                 if(edge)continue;
                 const double error=std::abs(got-expected);maxError=(std::max)(maxError,error);

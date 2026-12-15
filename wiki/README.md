@@ -1,0 +1,44 @@
+# Kiacoder Graphics & Rendering Wiki
+
+An independent technical reference for building and studying graphics systems: from the equations behind a pixel through real-time renderer architecture, asset production, and reproducible experiments. Black Engine is a worked example, not the boundary of the subject.
+
+## Learn by building
+
+Start with [Learn computers and graphics](Learn.md) for fifteen hands-on lessons and a capstone. You can run them without Black Engine.
+
+Follow the [graphics workshop](Graphics-Workshop.md) for a guided sequence and a capstone that generates two reference images.
+
+## Deeper reference
+
+- **Math and visibility:** [Coordinate spaces](Coordinate-Spaces.md) and [Depth buffers](Depth-Buffers.md).
+- **From bytes to frame:** [Memory layout](Memory-Layout-for-Graphics.md), [GPU synchronization and frame graphs](GPU-Synchronization-and-Frame-Graphs.md), and [Material import](Material-Import-Checklist.md).
+- **Light and motion:** [Monte Carlo light transport](Monte-Carlo-Light-Transport.md) and [Temporal debugging](Temporal-Debugging-Playbook.md).
+- **Find what broke:** [Rendering bug triage](Rendering-Bug-Triage.md) pairs visible symptoms with small test scenes.
+
+## Start with a question
+
+| If you want to understand… | Start here |
+|---|---|
+| How triangles become pixels | [Image formation](Image-Formation.md), [GPU architecture](GPU-Architecture.md) |
+| How engines draw complex scenes | [Geometry and visibility](Geometry-and-Visibility.md), [Terrain and procedural worlds](Terrain-and-Procedural-Worlds.md) |
+| Why surfaces, light and weather look the way they do | [PBR materials](Materials-and-Lighting.md), [Shadows](Shadows-and-Visibility.md), [GI](Global-Illumination.md), [Ray tracing](Ray-Tracing-and-Acceleration.md), [Textures](Textures-and-Sampling.md), [Atmosphere](Atmosphere-and-Volumes.md) |
+| Why images ghost, shimmer, clip or look washed out | [Temporal reconstruction](Temporal-Reconstruction.md), [Color and HDR](Color-and-HDR.md) |
+| How the same principles apply to art and video | [2D and vector rendering](2D-and-Vector-Rendering.md), [Animation and assets](Animation-and-Asset-Pipelines.md) |
+| How to prove a change is better | [Validation and benchmarks](Validation-and-Benchmarks.md), [Research record template](Research-Record-Template.md) |
+
+## Research library
+
+Read the [source-by-source research guides](Research-Library.md) or use the [repository research atlas](Repository-Research-Atlas.md) to trace an idea from a paper to a public implementation or a dated test. The [public document inventory](Public-Document-Inventory.md) indexes the original material.
+
+## Kiacoder's work
+
+- [Research and inventions register](Research-and-Inventions.md): own designs, experiments, evidence class and open questions.
+- [Original research index](Original-Research-Index.md): existing notes by topic, including negative findings and proposal tracks.
+- [Black Engine case studies](Black-Engine-Case-Studies.md): measured examples with boundaries, not product claims.
+- [Primary sources](Primary-Sources.md) and [glossary](Glossary.md).
+
+## How to read and contribute
+
+Reference articles explain general concepts and point to specifications, original papers and author presentations. Project findings report what was actually tested. A prototype, an accepted bounded milestone and a proposal are labeled separately. Measurements should include hardware, workload and a matching baseline; never substitute a screenshot for evidence it cannot provide.
+
+This edition adds source-guided research, original experiment traces, and a public document inventory. Coverage of other topics varies by article. See [Contributing](../.github/CONTRIBUTING.md) to report an error or propose an article. Third-party sources retain their terms; the wiki links to them rather than rehosting papers or slides.

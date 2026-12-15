@@ -18,7 +18,7 @@
 | v7_no_cert_720p | 61/61 | 8.132080 | 8.537521 | 1.047691 |
 
 All six captures have all 99 raw files byte-identical to matched V6 references. Inspected actual latest 1080p filmic image. 1080p immediate vs host staging same executable; later variants changed executable. Single-run comparisons, not controlled repeatability or end-to-end frame rate. Peak sampled GPU temperatures across these runs <=68.54C. V7 1080p host stage motion median CPU read/write 219.818 ms vs immediate 349.862 ms; cert stage 223.441 ms vs cached stage 4.686 ms (97.9% reduction). Fixed-pose host time 156.961 ->4.383 ms. Cached stage flush 554.311 ms after rendering. 720p no-cert host time motion 3.280 ms, fixed 1.413 ms; flush 114.048 ms. Staging and cache preference are useful diagnostics improvements, but neither establishes underlying 1080p GI budget closure. 720p cert variant misses median budget; retained optional.
- 
+
 Final Release build passed; native legacy two-target MRT test passed (12 samples); 18 CPU checker tests and 19 selected CTests passed. Host telemetry validation exercised on all three final captures. Existing MSBuild and line-ending warnings remain. No commit/push. Exact mesh intersection audit still open.
 
 ## Usage

@@ -1,0 +1,15 @@
+# Animation, modeling, scene assets and cinematic timelines
+
+**Reference article.** An animation pipeline links source art, asset import, rig evaluation, edits, capture and delivery. A rig skeleton specifies joint relationships; a skinned mesh includes which vertices are influenced by which joints, the weights, and the bind transforms. A blend shape changes mesh attributes locally; an animation channel may instead change node transforms or morph weights over time.
+
+## Import and runtime
+Choose one internal axis, scale, matrix convention and time unit. Convert once at import boundaries and test mirrored transforms, winding, bind-pose preservation, joint order and material texture channels. For skinning, work in a documented coordinate space and compare the bind pose against the original mesh. If a render buffer needs velocities, deformation must be evaluated at both the current and previous sample positions or marked invalid.
+
+Keep identity stable across rename and save operations. An atlas manifest should retain each layer's role, size, anchor, color and alpha convention. Fine appearance belongs in maps with stable UVs; geometry should earn its cost through shape, shading or deformation. Record triangle counts by part and distinguish authored base mesh from evaluated render mesh.
+
+## Timeline evidence
+For scripted video inserts, separate timing data, camera, animation, narration and sound effects. Use explicit rational rates and frame ranges. A source-frame timestamp, a timeline-frame number and an audio-sample index are not interchangeable. On export, check that edited clips retain lip sync, subtitles remain accessible and typographic contrast survives compression. A still montage can expose geometry and typography defects but cannot certify motion or audio.
+
+**Fixture:** same character at rest/wink/talk plus one camera cut, subtitle and audio cue. Verify deterministic random seed or timeline replay, coverage when the head turns, and visual continuity at the cut.
+
+**Sources:** [Khronos glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), [OpenTimelineIO](https://opentimelineio.readthedocs.io/en/latest/), [Kiacoder's animation research](../research/30-creative-animation-and-generative-models-2026-12-01.md).

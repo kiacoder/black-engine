@@ -1,5 +1,9 @@
 # Black Engine — current implementation status
 
+## Public source status
+
+The source now includes the accumulated experimental renderer development through BVG V58. This is not a qualified production release. The earlier Alpine Pass download remains a separate Windows preview. See [platform build guide](PLATFORM_BUILD.md).
+
 ## Current BVG checkpoint (2026-12-08)
 
 **Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. Native 1080p GI-on and matched GI-zero captures completed using proven metadata-only cache rebinding. Lighting and timing qualification are still open. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).
@@ -416,7 +420,7 @@ HEAD d85b696 is the older committed H3.4 checkpoint, not the current source. No 
 
 | Area | Implemented/verified | Important limitations |
 |---|---|---|
-| Black Engine | Independent private C++23 engine with D3D12/Vulkan tested GPU paths and additional bounded backends | Not production/publicly released |
+| Black Engine | Independent C++23 engine with D3D12/Vulkan tested GPU paths and additional bounded backends | Public development preview; not production-qualified |
 | **Black-Mesh v1 / 1.x** | **100% of its defined static virtualized-geometry acceptance scope**; 10,485,760 **effective shared-static** triangle fixture | Not 10M unique triangles, Nanite parity, or finished editor; separate CPU–GPU optimization rewrite is **18%** |
 | Black-Horizon H3.4 and H3.5A | Physical sky/Sun LUTs integrated in real native HDR renderer, spectrally attenuated surface Sun | Not GI/IBL/shadow system completion |
 | H3.5B.1 | CPU finite-segment transmittance/in-scatter reference and opt-in homogeneous **classic GGX demo** preview | Not scene-depth-aware fog on all materials |

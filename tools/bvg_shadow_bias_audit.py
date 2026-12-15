@@ -1,4 +1,4 @@
-﻿"""Trace changed shadow decisions to receiver plane, raster depth and source mesh."""
+"""Trace changed shadow decisions to receiver plane, raster depth and source mesh."""
 import argparse,json
 from pathlib import Path
 import numpy as np
@@ -68,4 +68,3 @@ if __name__=="__main__":
     r=audit(a.capture,a.mask,a.root,a.manifest);a.output.write_text(json.dumps(r,indent=2,default=lambda v:v.item()));print("receivers",len(r["receivers"]),"changed taps",len(r["changed_taps"]))
     for v in r["receivers"]:print(v["pixel"],v["hit"]["asset"],v["normal_dot"])
     for v in r["changed_taps"][:20]:print(v["pixel"],v["light"],v["sample"],"same",v["same_instance"],"plane error",v["plane_error_m"],"gap",v["exact_gap_m"])
-

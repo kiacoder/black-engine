@@ -1,0 +1,56 @@
+name: Windows build and CPU smoke
+
+on:
+  push:
+    branches: [main]
+    paths: ['CMakeLists.txt', 'apps/**', 'engine/**', 'tests/**', '.github/workflows/windows-build.yml']
+  pull_request:
+    paths: ['CMakeLists.txt', 'apps/**', 'engine/**', 'tests/**', '.github/workflows/windows-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - name: Check out Black Engine
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned Vulkan headers
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe # v1.4.321
+          path: .ci-deps/vulkan-headers
+          persist-credentials: false
+
+      - name: Build with the runner's installed MSVC and run CPU tests
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found on the Windows runner' }
+          $batch = @"
+          @echo off
+          call "$vs\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if errorlevel 1 exit /b 1
+          cmake --build build --parallel 3 --target black_engine_mountain frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests
+          if errorlevel 1 exit /b 1
+          ctest --test-dir build -R "^(black_engine_mountain_terrain|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages)$" --output-on-failure --timeout 90 --no-tests=error
+          exit /b %ERRORLEVEL%
+          "@
+          $file = Join-Path $env:RUNNER_TEMP 'black-engine-windows-build.cmd'
+          Set-Content -LiteralPath $file -Value $batch -Encoding ascii
+          & $env:ComSpec /d /c $file
+          exit $LASTEXITCODE

@@ -1,0 +1,22 @@
+# Rendering bug triage: from symptom to evidence
+
+A single screenshot rarely establishes a cause. First collect a small reproduction, then prove which stage first turns a good signal into a bad one. Report the first bad observable even if the implementation defect is still unknown.
+
+## Decision tree
+
+1. **Make it repeatable.** Lock camera, resolution, scene state, seed where available, exposure, and relevant quality settings. Save the exact commit, backend, and driver for each capture.
+2. **Locate the stage.** Inspect visibility, depth, material inputs, direct light, indirect light, temporal history and final display separately where capture tools allow. A constant-color replacement can test geometry and bindings without also changing the light.
+3. **Choose a comparison.** Use a trusted reference image, an analytic invariant, or a previous accepted build under the same conditions. Record whether pixels are compared in linear or display space. Use thresholds fixed before reviewing the candidate.
+4. **Test a counterexample.** If the proposed fix only works at one viewpoint, test motion or another depth range before accepting it. If changing a filter trades ghosting for shimmer, save both outcomes.
+
+| First bad signal | Repro to keep | Next check |
+|---|---|---|
+| Missing or extra geometry | Isolated frustum edge or near-plane crossing | Coordinate or culling convention |
+| Seams in a quad | Two triangles sharing an edge | Fill rule, precision, interpolation |
+| Moving dark halo | Foreground over a static wall | Velocity and disocclusion |
+| Upside-down texture region | Hand-labeled corners and non-tight rows | Origin, stride, orientation |
+| Random spikes with correct images | Timestamp and host trace of the same captured frame | CPU waits, residency, copies, GPU work |
+
+**Evidence rule:** Keep visual and timing acceptance separate. Repeated, matched measurements can support a performance claim. A beautiful screenshot cannot tell you whether frame pacing improved. An empty diff in a debug buffer cannot tell you the GPU executed less work.
+
+Example to try: [Shared-edge rasterizer](Lab-Shared-Edge-Rasterizer.md). Tools and reporting: [GPU capture tutorial](Tutorial-GPU-Frame-Capture.md), [Research record template](Research-Record-Template.md), and [Khronos's Vulkan profiling and synchronization example](https://docs.vulkan.org/samples/latest/samples/performance/pipeline_barriers/README.html).

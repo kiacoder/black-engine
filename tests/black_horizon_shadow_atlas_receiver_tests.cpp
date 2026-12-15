@@ -157,7 +157,7 @@ int main(int argc,char** argv){
             if(!d.ReadBuffer(read,0,raw.data(),raw.size()))return fail("HDR read");
             std::vector<std::uint16_t> pixels(std::size_t(pages)*n*n*4);
             for(unsigned p=0;p<pages;++p)for(unsigned y=0;y<n;++y)
-                std::memcpy(pixels.data()+(std::size_t(p)*n*n+y*n)*4,raw.data()+stride*p+pitch*y,n*8);
+                std::memcpy(pixels.data()+(std::size_t(p)*n*n+std::size_t(y)*n)*4,raw.data()+stride*p+pitch*y,n*8);
             // A single receiver draw covers the entire logical window.
             // GPU selects logical page from pixel position, reads the table,
             // and addresses the shuffled physical slot. Missing slot sentinel
@@ -189,7 +189,7 @@ int main(int argc,char** argv){
                 for(unsigned y=0;y<full;++y)for(unsigned x=0;x<full;++x){
                     const unsigned p=(1-y/desc.pageTexels)*2+x/desc.pageTexels;
                     const unsigned localY=y%desc.pageTexels+desc.guardTexels,localX=x%desc.pageTexels+desc.guardTexels;
-                    const auto index=(std::size_t(p)*n*n+localY*n+localX)*4;
+                    const auto index=(std::size_t(p)*n*n+std::size_t(localY)*n+localX)*4;
                     const auto* expected=(missing&&p==0?off:pixels).data()+index;
                     if(missing&&p==0&&std::memcmp(expected,pixels.data()+index,8)!=0)++missingChanged;
                     if(std::memcmp(expected,packed.data()+std::size_t(y)*fullPitch+x*8,8)!=0){
@@ -219,7 +219,7 @@ int main(int argc,char** argv){
                     }
                     double vis=double(visible)/taps;
                     const double expected[]={.125+2*vis,.25+vis,.5+.5*vis,1};
-                    const auto index=(std::size_t(p)*n*n+y*n+x)*4;
+                    const auto index=(std::size_t(p)*n*n+std::size_t(y)*n+x)*4;
                     for(unsigned k=0;k<4;++k){
                         const double got=half(pixels[index+k]),error=std::abs(got-expected[k]);
                         maxError=(std::max)(maxError,error);
@@ -235,16 +235,16 @@ int main(int argc,char** argv){
                 const auto& A=plan.pages[a].key;const auto& B=plan.pages[b].key;
                 if(B.x==A.x+1&&B.y==A.y){
                     for(unsigned y=1;y<n-1;++y)for(unsigned x=1;x<3;++x){
-                        auto ia=(std::size_t(a)*n*n+y*n+desc.pageTexels+x)*4;
-                        auto ibb=(std::size_t(b)*n*n+y*n+x)*4;
+                        auto ia=(std::size_t(a)*n*n+std::size_t(y)*n+desc.pageTexels+x)*4;
+                        auto ibb=(std::size_t(b)*n*n+std::size_t(y)*n+x)*4;
                         if(!std::equal(pixels.begin()+ia,pixels.begin()+ia+4,pixels.begin()+ibb))return fail("horizontal seam");
                         ++seams;
                     }
                 }
                 if(B.y==A.y+1&&B.x==A.x){
                     for(unsigned x=1;x<n-1;++x)for(unsigned y=1;y<3;++y){
-                        auto ia=(std::size_t(a)*n*n+y*n+x)*4;
-                        auto ibb=(std::size_t(b)*n*n+(desc.pageTexels+y)*n+x)*4;
+                        auto ia=(std::size_t(a)*n*n+std::size_t(y)*n+x)*4;
+                        auto ibb=(std::size_t(b)*n*n+(desc.pageTexels+std::size_t(y))*n+x)*4;
                         if(!std::equal(pixels.begin()+ia,pixels.begin()+ia+4,pixels.begin()+ibb))return fail("vertical seam");
                         ++seams;
                     }

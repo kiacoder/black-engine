@@ -1,5 +1,9 @@
 # Black Engine — Master Development Roadmap
 
+## Public preview status (2026-12-08)
+
+The public preview is available; roadmap entries below still describe development goals and acceptance gates. [Public preview guide](PUBLIC_PREVIEW.md).
+
 ## Current BVG checkpoint (2026-12-08)
 
 **Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. Current BVG priority: isolate lighting failures and repeat the p99 check on the verified scene pair without changing thresholds. No roadmap completion or release status changes. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).

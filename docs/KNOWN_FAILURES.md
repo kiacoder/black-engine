@@ -1,5 +1,8 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Public preview status (2026-12-08)
+
+Public visibility does not qualify the engine as production-ready. Treat dated observations below as specific to their test builds. [Public preview guide](PUBLIC_PREVIEW.md).
 ## Current BVG checkpoint (2026-12-08)
 
 **Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. Open on the current capture: BVG-PERF-002 plus seven original lighting masks; the expanded suite adds two more lighting masks. The previous manifest mismatch no longer blocks this diagnostic pair. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).
@@ -121,7 +124,7 @@ A comparison requires equivalent imported assets, camera paths, output resolutio
 
 ## Publishing state
 
-The repository remains a private development worktree. Completion of the Black-Mesh 1.0 engineering milestone is not authorization to publish, change repository visibility, commit, push or enable Pages.
+The repository is public as a development preview; active local work remains separate. Completion of the Black-Mesh 1.0 engineering milestone is not authorization to publish, change repository visibility, commit, push or enable Pages.
 
 ## 2026-11-23 — Black-Lab cross-backend capture orientation discrepancy (resolved; historical evidence retained)
 
