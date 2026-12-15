@@ -237,7 +237,9 @@ enum class GpuTimestampScope : std::uint8_t {
     SceneRaster = 7, TemporalResolve = 8, Composite = 9,
     AtmosphereTransmittance = 10, AtmosphereMultiple = 11, AtmosphereSky = 12,
     PlanetaryTransport = 13, AerialCache = 14, GeometryBuffer = 15, Readback = 16,
-    Count = 17,
+    BvgQueueReset = 17, BvgQueueClassify = 18, BvgQueuePrefix = 19,
+    BvgQueueScatter = 20, BvgQueueTrace = 21,
+    Count = 22,
 };
 
 constexpr std::uint32_t kGpuTimestampScopeCount =
@@ -326,6 +328,9 @@ enum class StorageBufferAccess : std::uint8_t { ReadOnly, WriteOnly, ReadWrite }
 struct ComputeStorageBindingDesc {
     std::uint32_t binding = 0;
     StorageBufferAccess access = StorageBufferAccess::ReadOnly;
+    // Opt-in samplerless read-only 2D image; unsupported backends reject.
+    bool sampledTexture2D = false;
+    bool uniformBuffer = false;
 };
 struct ComputePipelineDesc {
     ShaderHandle computeShader;
@@ -480,6 +485,18 @@ inline constexpr bool IsGraphicsSceneGeometryMaterialLayoutV1(const GraphicsReso
     return mask==(l.bindingCount==3?56u:120u);
 }
 // PBR prototype: the existing material or resolve ABI plus camera/light UBO7.
+inline constexpr bool IsGraphicsSceneFusedMaterialLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||(l.bindingCount!=4&&l.bindingCount!=5))return false;
+    GraphicsResourceBindingV1 base[4]{};unsigned n=0;bool emission=false;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==8){
+            if(b.kind!=GraphicsResourceKindV1::SampledTexture2D||b.stage!=GraphicsResourceStageV1::Fragment)return false;
+            emission=true;
+        }else{if(n==4)return false;base[n++]=b;}
+    }
+    return emission&&IsGraphicsSceneGeometryMaterialLayoutV1({1,base,n});
+}
 inline constexpr bool IsGraphicsScenePbrLayoutV1(const GraphicsResourceLayoutV1& l,bool resolve) noexcept {
     if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount<4||l.bindingCount>5)return false;
     GraphicsResourceBindingV1 base[4]{};unsigned n=0;bool camera=false;
@@ -500,6 +517,140 @@ inline constexpr bool IsGraphicsScenePbrLayoutV1(const GraphicsResourceLayoutV1&
         mask|=1u<<b.binding;
     }
     return mask==7u;
+}
+// BDL1 resolve: three sampled G-buffer planes, camera UBO, two read-only SSBOs.
+inline constexpr bool IsGraphicsSceneClusteredResolveLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=6)return false;
+    GraphicsResourceBindingV1 base[4]{};unsigned n=0,mask=0;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==8||b.binding==9){
+            if(b.kind!=GraphicsResourceKindV1::ReadOnlyStorageBuffer||
+               b.stage!=GraphicsResourceStageV1::Fragment)return false;
+            mask|=1u<<(b.binding-8);
+        }else{if(n==4)return false;base[n++]=b;}
+    }
+    return mask==3u&&IsGraphicsScenePbrLayoutV1({1,base,n},true);
+}
+inline constexpr bool IsGraphicsSceneShadowResolveLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=7)return false;
+    GraphicsResourceBindingV1 base[6]{};unsigned n=0;bool mask=false;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==10){
+            if(b.kind!=GraphicsResourceKindV1::SampledTexture2D||b.stage!=GraphicsResourceStageV1::Fragment||
+               b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp||b.maxAnisotropy!=1)return false;
+            mask=true;
+        }else{if(n==6)return false;base[n++]=b;}
+    }
+    return mask&&IsGraphicsSceneClusteredResolveLayoutV1({1,base,n});
+}
+inline constexpr bool IsGraphicsSceneLocalShadowResolveLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=8)return false;
+    GraphicsResourceBindingV1 base[7]{};unsigned n=0;bool point=false;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==11){
+            if(b.kind!=GraphicsResourceKindV1::SampledTexture2D||b.stage!=GraphicsResourceStageV1::Fragment||
+               b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp||b.maxAnisotropy!=1)return false;
+            point=true;
+        }else{if(n==7)return false;base[n++]=b;}
+    }
+    return point&&IsGraphicsSceneShadowResolveLayoutV1({1,base,n});
+}
+inline constexpr bool IsGraphicsSceneEmissiveResolveLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=9)return false;
+    GraphicsResourceBindingV1 base[8]{};unsigned n=0;bool emission=false;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==12){
+            if(b.kind!=GraphicsResourceKindV1::SampledTexture2D||b.stage!=GraphicsResourceStageV1::Fragment||
+               b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp||b.maxAnisotropy!=1)return false;
+            emission=true;
+        }else{if(n==8)return false;base[n++]=b;}
+    }
+    return emission&&IsGraphicsSceneLocalShadowResolveLayoutV1({1,base,n});
+}
+inline constexpr bool IsGraphicsScenePlanarGlassLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=6)return false;
+    unsigned mask=0;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.stage!=GraphicsResourceStageV1::Fragment)return false;
+        if(b.binding==7&&b.kind==GraphicsResourceKindV1::UniformBuffer)mask|=32;
+        else if(b.binding<5&&b.kind==GraphicsResourceKindV1::SampledTexture2D&&
+            b.addressU==GraphicsTextureAddressV1::Clamp&&b.addressV==GraphicsTextureAddressV1::Clamp&&b.maxAnisotropy==1)mask|=1u<<b.binding;
+        else return false;
+    }
+    return mask==63;
+}
+inline constexpr bool IsGraphicsSceneLitPlanarLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount<9||l.bindingCount>10)return false;
+    GraphicsResourceBindingV1 base[5]{};unsigned n=0,mask=0;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.stage!=GraphicsResourceStageV1::Fragment)return false;
+        if(b.binding==8||b.binding==10||b.binding==11){
+            if(b.kind!=GraphicsResourceKindV1::SampledTexture2D||b.maxAnisotropy!=1)return false;
+            if(b.binding!=8&&(b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp))return false;
+            mask|=1u<<(b.binding==8?0:b.binding==10?1:2);
+        }else if(b.binding==13){
+            if(b.kind!=GraphicsResourceKindV1::ReadOnlyStorageBuffer)return false;mask|=8;
+        }else if(b.binding==14){
+            if(b.kind!=GraphicsResourceKindV1::UniformBuffer)return false;mask|=16;
+        }else{if(n==5)return false;base[n++]=b;}
+    }
+    return mask==31&&IsGraphicsScenePbrLayoutV1({1,base,n},false);
+}
+inline constexpr bool IsGraphicsSceneGiResolveLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=10)return false;
+    GraphicsResourceBindingV1 base[9]{};unsigned n=0;bool field=false;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==13){
+            if(b.kind!=GraphicsResourceKindV1::ReadOnlyStorageBuffer||b.stage!=GraphicsResourceStageV1::Fragment)return false;
+            field=true;
+        }else{if(n==9)return false;base[n++]=b;}
+    }
+    return field&&IsGraphicsSceneEmissiveResolveLayoutV1({1,base,n});
+}
+inline constexpr bool IsGraphicsSceneGiLocalMetricLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=11)return false;
+    GraphicsResourceBindingV1 base[10]{};unsigned n=0;bool plane=false;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==14){
+            if(b.kind!=GraphicsResourceKindV1::SampledTexture2D||b.stage!=GraphicsResourceStageV1::Fragment||
+               b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp||b.maxAnisotropy!=1)return false;
+            plane=true;
+        }else{if(n==10)return false;base[n++]=b;}
+    }
+    return plane&&IsGraphicsSceneGiResolveLayoutV1({1,base,n});
+}
+inline constexpr bool IsGraphicsBvgLiveQueueLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=12)return false;
+    GraphicsResourceBindingV1 base[11]{};unsigned n=0;bool cache=false;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.binding==15){
+            if(b.kind!=GraphicsResourceKindV1::ReadOnlyStorageBuffer||b.stage!=GraphicsResourceStageV1::Fragment)return false;
+            cache=true;
+        }else{if(n==11)return false;base[n++]=b;}
+    }
+    return cache&&IsGraphicsSceneGiLocalMetricLayoutV1({1,base,n});
+}
+inline constexpr bool IsGraphicsSceneGlassResolveLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
+    if(!ValidateGraphicsResourceLayoutV1(l)||l.bindingCount!=5)return false;
+    unsigned mask=0;
+    for(unsigned i=0;i<l.bindingCount;++i){
+        const auto& b=l.bindings[i];
+        if(b.stage!=GraphicsResourceStageV1::Fragment)return false;
+        if(b.binding==7&&b.kind==GraphicsResourceKindV1::UniformBuffer)mask|=16;
+        else if(b.binding<4&&b.kind==GraphicsResourceKindV1::SampledTexture2D&&
+            b.addressU==GraphicsTextureAddressV1::Clamp&&b.addressV==GraphicsTextureAddressV1::Clamp&&b.maxAnisotropy==1)mask|=1u<<b.binding;
+        else return false;
+    }
+    return mask==31;
 }
 // Geometry resolve V1: ordered albedo, normal/roughness, and D32 depth.
 inline constexpr bool IsGraphicsGeometryResolveLayoutV1(const GraphicsResourceLayoutV1& l) noexcept {
@@ -902,6 +1053,8 @@ struct PipelineDesc {
     std::uint8_t colorWriteMaskV1 = 0xFu;
     // Explicit depth-only cutout ABI: UV0/normal streams, texture3 and UBO5.
     bool depthAlphaTestV1 = false;
+    // Opt-in read-only equality test for a matching depth prepass.
+    bool depthEqualV1 = false;
 };
 
 // ---------------------------------------------------------------------------

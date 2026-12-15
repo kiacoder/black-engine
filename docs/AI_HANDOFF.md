@@ -1,4 +1,9 @@
-# Black Engine — active AI handoff (2026-11-29)
+# Black Engine — active AI handoff (2026-12-08)
+
+## Current BVG checkpoint (2026-12-08)
+
+**Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. Resume from the existing current-scene capture pair. Preserve the dirty worktree, the original scene, and all validation thresholds. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).
+
 
 ## Current reconciliation — 2026-11-30
 

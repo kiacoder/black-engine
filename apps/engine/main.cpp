@@ -6,7 +6,10 @@
 #include "renderer.h"
 #include "scene.h"
 #include "black_horizon_showcase.h"
+#include "project_horizon_game.h"
 #include <windowsx.h>
+#include <filesystem>
+#include <fstream>
 
 #include <windows.h>
 #include <imm.h>
@@ -31,6 +34,8 @@ black::EntityHandle gMovableCube;
 black::EntityHandle gExtraCube;
 bool gExtraCubePresent = false;
 black::Camera gCamera;
+black::ProjectHorizonGame gProjectHorizon;
+bool gProjectHorizonDemo = false;
 bool gMinimized = false;
 bool gResizeFailed = false;
 bool gLooking = false;
@@ -53,6 +58,7 @@ bool KeyDown(int key) noexcept {
 
 bool Moving(HWND hwnd) {
     if (GetForegroundWindow() != hwnd) return false;
+    if (gProjectHorizonDemo) return true; // fixed-step input polling; rendering remains on-demand
     return KeyDown('W') || KeyDown('A') || KeyDown('S') || KeyDown('D') || KeyDown(VK_SPACE) || KeyDown(VK_CONTROL);
 }
 
@@ -70,17 +76,18 @@ void ResetInput(HWND hwnd) {
 void UpdateProjection() {
     if (!gRenderer) return;
     const float verticalFov = black::EnvAnsi("BLACK_ENGINE_DEMO") == "horizon"
-        ? 0.872664626f : 1.0471975512f; // showcase 50°, stress scene 60°
+        ? 0.872664626f : 1.0471975512f; // showcase 50°, game/stress scene 60°
     const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
     const float aspect = diagnostics.height
         ? static_cast<float>(diagnostics.width) / static_cast<float>(diagnostics.height) : 1.0f;
     const bool planetary=black::EnvAnsi("BLACK_ENGINE_H36B_PLANETARY_DEMO")=="1";
-    gRenderer->SetProjection(black::math::PerspectiveFovRH(verticalFov, aspect, 0.1f, planetary?100000.f:100.f));
+    const float farPlane=gProjectHorizonDemo?5000.f:(planetary?100000.f:100.f);
+    gRenderer->SetProjection(black::math::PerspectiveFovRH(verticalFov, aspect, 0.1f, farPlane));
 }
 
 void UpdateCameraView(HWND) {
     if (!gRenderer) return;
-    gRenderer->SetView(gCamera.View());
+    gRenderer->SetView(gProjectHorizonDemo ? gProjectHorizon.View(gCamera.yaw,gCamera.pitch) : gCamera.View());
     gRenderDirty = true;
 }
 
@@ -265,6 +272,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) { ResetInput(hwnd); return 0; }
+        if (gProjectHorizonDemo && wp == 'R' && (lp & (1LL << 30)) == 0) {
+            gProjectHorizon.Reset(gScene); UpdateCameraView(hwnd); return 0;
+        }
         if (wp == 'L' && (lp & (1LL << 30)) == 0) {
             ResetInput(hwnd);
             gLegacyMouse = !gLegacyMouse;
@@ -380,10 +390,13 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    std::ofstream bootLog("project_horizon_boot.log",std::ios::app);
+    bootLog<<"\nSTART process\n"<<std::flush;
     LARGE_INTEGER qpcFreq{}, qpcStart{}, qpcWindowShown{}, qpcFirstFrame{};
     QueryPerformanceFrequency(&qpcFreq);
     QueryPerformanceCounter(&qpcStart);
     SetProcessDPIAware();
+    gProjectHorizonDemo = black::EnvAnsi("BLACK_ENGINE_DEMO") == "project_horizon";
     const wchar_t* cls = L"BlackEngineFoundationWindow";
     WNDCLASSEXW wc{sizeof(wc)};
     wc.lpfnWndProc = WindowProc; wc.hInstance = instance;
@@ -400,7 +413,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         nullptr, nullptr, instance, nullptr);
     if (!hwnd) { MessageBoxW(nullptr, L"CreateWindowExW failed.", L"Black Engine", MB_OK | MB_ICONERROR); return 1; }
     // Show the native window immediately before delay-loaded RHI DLLs initialize (Task 4.10).
-    ShowWindow(hwnd, SW_SHOW);
+    ShowWindow(hwnd, gProjectHorizonDemo ? SW_MAXIMIZE : SW_SHOW);
     UpdateWindow(hwnd);
     QueryPerformanceCounter(&qpcWindowShown);
     // Detach the input method editor from the game window: Ctrl+Space is the
@@ -439,12 +452,50 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             renderer.SetGpuHint(gpuHint.c_str());
         }
     }
+    if (gProjectHorizonDemo) {
+        SetWindowTextW(hwnd,L"Project Horizon | Loading world assets...");
+        bootLog<<"LOAD begin\n"<<std::flush;
+        std::string loadError;
+        if (!gProjectHorizon.Load(gScene, std::filesystem::path(BLACK_ENGINE_SOURCE_DIR), loadError, black::EnvAnsi("BLACK_HORIZON_PLAYABLE_REMASTER")=="1")) {
+            bootLog<<"LOAD failed: "<<loadError<<"\n"<<std::flush;
+            MessageBoxA(hwnd, loadError.c_str(), "Project Horizon load failed", MB_OK | MB_ICONERROR);
+            return 2;
+        }
+        bootLog<<"LOAD ok entities="<<gScene.Enumerate().size()<<" cluster_triangles="<<gProjectHorizon.ClusterTriangles()<<"\n"<<std::flush;
+        SetWindowTextW(hwnd,L"Project Horizon | Initializing native renderer...");
+    }
     RECT client{}; GetClientRect(hwnd, &client);
-    if (!renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend)) return 2;
+    bool rendererReady=false;
+    if (gProjectHorizonDemo) {
+        const auto options=gProjectHorizon.RendererOptions();
+        rendererReady=renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend, options);
+    } else {
+        rendererReady=renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend);
+    }
+    if (!rendererReady) {
+        bootLog<<"RENDERER init failed: "<<renderer.LastError()<<"\n"<<std::flush;
+        MessageBoxW(hwnd,L"The native Project Horizon renderer could not initialize. See project_horizon_boot.log.",L"Project Horizon renderer",MB_OK | MB_ICONERROR);
+        return 2;
+    }
+    bootLog<<"RENDERER init ok\n"<<std::flush;
+    // Native Horizon owns its clustered local-light path. Do not switch to the
+    // legacy LocalLightPolicy preview, which intentionally rejects Black-Mesh scenes.
     UpdateProjection();
     const bool lightingShowcase = black::EnvAnsi("BLACK_ENGINE_DEMO") == "horizon";
     const bool animatedCloud=lightingShowcase && black::EnvAnsi("BLACK_ENGINE_H36B_CLOUD_DEMO")=="1";
-    if (lightingShowcase) {
+    if (gProjectHorizonDemo) {
+        bootLog<<"PLAYER create begin\n"<<std::flush;
+        if (!gProjectHorizon.CreatePlayer(gScene)) {
+            bootLog<<"PLAYER create failed\n"<<std::flush;
+            MessageBoxW(hwnd,L"Could not create the Project Horizon player character.",L"Project Horizon",MB_OK | MB_ICONERROR);
+            return 2;
+        }
+        bootLog<<"PLAYER create ok parts="<<gProjectHorizon.PlayerPartCount()<<"\n"<<std::flush;
+        gCamera.yaw=3.14159265f; gCamera.pitch=-0.14f;
+        UpdateCameraView(hwnd);
+        SetWindowTextW(hwnd,L"Project Horizon | WASD move | Shift sprint | Space jump | Hold RMB to look | R reset");
+        bootLog<<"READY player at world spawn\n"<<std::flush;
+    } else if (lightingShowcase) {
         if (black::EnvAnsi("BLACK_ENGINE_BLACK_HORIZON") != "1") {
             MessageBoxW(hwnd, L"The Horizon showcase requires BLACK_ENGINE_BLACK_HORIZON=1.",
                         L"Black-Horizon preview", MB_OK | MB_ICONERROR);
@@ -560,9 +611,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
         if (!CreateSampleScene()) return 2;
     }
-    if (gRenderer->Render(gScene)) {
+    const bool firstRenderOk=gRenderer->Render(gScene);
+    if(firstRenderOk) {
         ++gFramesSinceSample;
         gRenderDirty = false;
+    }
+    if(gProjectHorizonDemo) {
+        const auto shadowDiag=gRenderer->Diagnostics();
+        bootLog<<"SHADOW_PIPELINE mode="<<shadowDiag.sunShadowMode
+               <<" clipmap="<<(shadowDiag.sunClipmapEnabled?"on":"off")
+               <<" pages="<<shadowDiag.sunClipmapPagesDrawn
+               <<" draws="<<shadowDiag.sunShadowDraws
+               <<" triangles="<<shadowDiag.sunShadowSubmittedTriangles
+               <<" render="<<(firstRenderOk?"ok":"failed")<<"\n"<<std::flush;
     }
     QueryPerformanceCounter(&qpcFirstFrame);
     const double windowBootMs = static_cast<double>(qpcWindowShown.QuadPart - qpcStart.QuadPart) * 1000.0 /
@@ -601,12 +662,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (!Moving(hwnd)) lastUpdate = clock::time_point{};
         else lastUpdate = now;
         if (!gMinimized && !gResizeFailed && Moving(hwnd)) {
-            const float strafe = static_cast<float>(KeyDown('D')) - static_cast<float>(KeyDown('A'));
-            const float vertical = static_cast<float>(KeyDown(VK_SPACE)) - static_cast<float>(KeyDown(VK_CONTROL));
-            const float forward = static_cast<float>(KeyDown('W')) - static_cast<float>(KeyDown('S'));
-            const bool fastPlanet=black::EnvAnsi("BLACK_ENGINE_H36B_PLANETARY_DEMO")=="1" && KeyDown(VK_SHIFT);
-            gCamera.Move(strafe, vertical, forward, (std::min)(elapsed, 0.05f)*(fastPlanet?100.f:1.f));
-            UpdateCameraView(hwnd);
+            if (gProjectHorizonDemo) {
+                if (gProjectHorizon.Update(gScene,(std::min)(elapsed,0.05f),
+                    KeyDown('W'),KeyDown('S'),KeyDown('A'),KeyDown('D'),
+                    KeyDown(VK_SHIFT),KeyDown(VK_SPACE),gCamera.yaw))
+                    UpdateCameraView(hwnd);
+            } else {
+                const float strafe = static_cast<float>(KeyDown('D')) - static_cast<float>(KeyDown('A'));
+                const float vertical = static_cast<float>(KeyDown(VK_SPACE)) - static_cast<float>(KeyDown(VK_CONTROL));
+                const float forward = static_cast<float>(KeyDown('W')) - static_cast<float>(KeyDown('S'));
+                const bool fastPlanet=black::EnvAnsi("BLACK_ENGINE_H36B_PLANETARY_DEMO")=="1" && KeyDown(VK_SHIFT);
+                gCamera.Move(strafe, vertical, forward, (std::min)(elapsed, 0.05f)*(fastPlanet?100.f:1.f));
+                UpdateCameraView(hwnd);
+            }
         }
         if(animatedCloud && !gMinimized && !gResizeFailed) {
             if(!renderer.SetWeatherTimeSecondsV1(std::chrono::duration<float>(now-weatherStart).count()))
@@ -614,7 +682,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             else gRenderDirty=true;
         }
         if (!gMinimized && !gResizeFailed && gRenderDirty) {
-            if (gRenderer->Render(gScene)) ++gFramesSinceSample;
+            const bool rendered=gRenderer->Render(gScene);
+            static bool horizonFirstRenderLogged=false;
+            if(gProjectHorizonDemo && !horizonFirstRenderLogged) {
+                bootLog<<"FIRST_RENDER "<<(rendered?"ok":"failed")<<"\n";
+                if(!rendered) bootLog<<"RENDER_ERROR "<<gRenderer->LastError()<<"\n";
+                bootLog<<std::flush;
+                horizonFirstRenderLogged=true;
+            }
+            if (rendered) ++gFramesSinceSample;
             else gResizeFailed = true;
             gRenderDirty = false;
         }
@@ -630,16 +706,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const black::ProcessDiagnostics process = black::QueryProcessDiagnostics();
             const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
             wchar_t title[300]{};
+            const wchar_t* appName=gProjectHorizonDemo?L"Project Horizon":L"Black Engine";
             if (process.gpuCountersAvailable) {
-                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %ls | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls%ls",
-                    diagnostics.backendName.c_str(),
+                swprintf_s(title, L"%ls [%hs] | %ux%u | %ls | GPU %.1f%% / %.0f MiB (BE) | RAM %.0f MiB (BE) | %ls%ls",
+                    appName, diagnostics.backendName.c_str(),
                     diagnostics.width, diagnostics.height, renderRate,
                     process.gpuUtilizationPercent, process.gpuDedicatedBytes / 1048576.0,
                     process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str(),
                     gInvertLookY ? L" | look: inverted-Y" : L"");
             } else {
-                swprintf_s(title, L"Black Engine [%hs] | %ux%u | %ls | GPU counters unavailable | RAM %.0f MiB (BE) | %ls%ls",
-                    diagnostics.backendName.c_str(),
+                swprintf_s(title, L"%ls [%hs] | %ux%u | %ls | GPU counters unavailable | RAM %.0f MiB (BE) | %ls%ls",
+                    appName, diagnostics.backendName.c_str(),
                     diagnostics.width, diagnostics.height, renderRate,
                     process.ramPrivateBytes / 1048576.0, diagnostics.adapterName.c_str(),
                     gInvertLookY ? L" | look: inverted-Y" : L"");

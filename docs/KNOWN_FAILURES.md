@@ -1,5 +1,10 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Current BVG checkpoint (2026-12-08)
+
+**Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. Open on the current capture: BVG-PERF-002 plus seven original lighting masks; the expanded suite adds two more lighting masks. The previous manifest mismatch no longer blocks this diagnostic pair. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).
+
+
 ## Current reconciliation — 2026-11-29
 
 **v0.27 open:** first moving-camera Vulkan envelope comparison failed strict HDR equality on one of six frames while LDR matched all six. Subsequent full two-API four-mode run exact. Preserve initial evidence, repeat references and retain raw failing baseline before promotion.

@@ -1,0 +1,3 @@
+# BVG V47 - 2026-12-05
+
+Paired V46 deferred-only non-readback timing audit, frames 8..63 inclusive. All eight budget failures contiguous frames 8..15; 48 other frames pass. Slow/other whole median 10.442400/7.907984ms. Per-pass slow/other median ratios geometry 1.307, resolve 1.369, queue 1.354, sun visibility 1.385, planar 1.296; Pearson correlation to whole command .948/.992/.982/.988/.980 respectively. Common scaling compatible with clock/power-state change, not proof: no synchronized GPU clock measurements in archived capture. Do not remove any slow frames from qualification. Evidence artifacts/visual_guardian/v47_frame_tail.json, tools/bvg_frame_tail_audit.py. Next collect clock/power/utilization telemetry without changing power policy or filtering timing window.

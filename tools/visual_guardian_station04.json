@@ -1,0 +1,75 @@
+{
+  "id": "station04-v63-main-room-v1",
+  "description": "Fixed authored Station 04 main-room camera. Thresholds for historical defect detection; visual targets are provisional, not universal physical requirements.",
+  "regions": {
+    "floor": [
+      0.15,
+      0.84,
+      0.23,
+      0.88
+    ],
+    "left_window": [
+      0.1016,
+      0.2986,
+      0.2852,
+      0.4167
+    ],
+    "right_window": [
+      0.4766,
+      0.3194,
+      0.6016,
+      0.4167
+    ],
+    "corner": [
+      0.63,
+      0.222,
+      0.6875,
+      0.389
+    ],
+    "ceiling_hot": [
+      0.17,
+      0.085,
+      0.38,
+      0.12
+    ],
+    "ceiling_dark": [
+      0.53,
+      0.1,
+      0.64,
+      0.155
+    ],
+    "wall_lit": [
+      0.22,
+      0.19,
+      0.3,
+      0.28
+    ]
+  },
+  "min_geometry_fraction": 0.98,
+  "max_backface_fraction": 0.003,
+  "max_floor_shadow_std": 1,
+  "min_floor_shadow_p05": 254,
+  "max_dark_fraction": 0.01,
+  "max_region_dark_fraction": 0.02,
+  "min_emission_fraction": 0.015,
+  "min_leaf_fraction": 0.005,
+  "min_leaf_luminance": 0.05,
+  "min_window_chroma": 0.2,
+  "max_ceiling_ratio": 6,
+  "max_wall_ratio": 5,
+  "min_glass_fraction": 0.04,
+  "min_reflection_fraction": 0.9,
+  "max_black_reflection_background": 0.01,
+  "max_white_fraction": 0.005,
+  "frame_budget_ms": 8.333333333333334,
+  "camera_eye": [
+    2.2584558,
+    34.31,
+    -0.13731177
+  ],
+  "camera_forward": [
+    0.97287148,
+    -0.094660372,
+    0.21109393
+  ]
+}

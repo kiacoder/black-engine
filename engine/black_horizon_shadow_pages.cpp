@@ -111,7 +111,7 @@ bool BuildDirectionalShadowPlanV1(const DirectionalShadowDescV1& d,
     std::span<const ShadowCasterV1> casters,DirectionalShadowPlanV1& output){
     if(!valid(d.receiverBounds)||!std::isfinite(d.finestTexelWorld)||d.finestTexelWorld<1.e-5||
         d.finestTexelWorld>1.e5||!d.levels||d.levels>16||d.levelExponentStep<1||d.levelExponentStep>2||d.pagesPerAxis<2||d.pagesPerAxis>64||
-        d.pagesPerAxis%2||d.pageTexels<16||d.pageTexels>1024||
+        (d.pagesPerAxis%2&&d.pagesPerAxis!=3)||d.pageTexels<16||d.pageTexels>1024||
         d.guardTexels>d.pageTexels/4||casters.size()>1000000||!d.maxReferences)return false;
     for(float f:d.cameraPosition)if(!std::isfinite(f)||std::abs(f)>1.e10f)return false;
     DirectionalShadowPlanV1 p;
@@ -147,7 +147,7 @@ bool PanDirectionalShadowPlanV1(const DirectionalShadowDescV1& d,const Direction
     DirectionalShadowPlanV1& output,std::vector<std::uint32_t>& oldPages){
     if(!valid(d.receiverBounds)||d.receiverBounds!=old.receiverBounds||d.directionToLight!=old.directionToLight||
         !std::isfinite(d.finestTexelWorld)||d.finestTexelWorld<1.e-5||d.finestTexelWorld>1.e5||
-        !d.levels||d.levels>16||d.levelExponentStep<1||d.levelExponentStep>2||d.pagesPerAxis<2||d.pagesPerAxis>64||d.pagesPerAxis%2||
+        !d.levels||d.levels>16||d.levelExponentStep<1||d.levelExponentStep>2||d.pagesPerAxis<2||d.pagesPerAxis>64||(d.pagesPerAxis%2&&d.pagesPerAxis!=3)||
         d.pageTexels!=old.pageTexels||d.guardTexels!=old.guardTexels||!d.maxReferences||
         old.pages.size()!=std::size_t(d.pagesPerAxis)*d.pagesPerAxis*d.levels||
         old.projectedCasters.size()!=old.casters.size()||old.offsets.size()!=old.pages.size()+1||

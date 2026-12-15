@@ -32,7 +32,7 @@ static bool inside(const fs::path& root,const fs::path& candidate){
 int wmain(int argc,wchar_t**argv){
     if(argc<5||argc>10)return 2;
     const std::wstring spacing=argc>=9?argv[8]:L"standard";
-    if(spacing!=L"standard"&&spacing!=L"wide"&&spacing!=L"wide2x"&&spacing!=L"wide4x")return 2;
+    if(spacing!=L"standard"&&spacing!=L"standard4x"&&spacing!=L"wide"&&spacing!=L"wide2x"&&spacing!=L"wide4x"&&spacing!=L"precision1024")return 2;
     const std::wstring diagnostic=argc>=6?argv[5]:L"reference";
     const std::wstring resolution=argc>=7?argv[6]:L"720p";
     const std::wstring environment=argc>=8?argv[7]:L"off";
@@ -227,16 +227,28 @@ int wmain(int argc,wchar_t**argv){
     RendererOptionsV1 options{RendererProfileV1::NativeHorizonV1,!benchmark,!benchmark};
     if(diagnostic==L"bias5")options.nativeShadowReceiverBiasV1=.0005f;
     if(diagnostic==L"bias20")options.nativeShadowReceiverBiasV1=.002f;
-    options.nativeShadowReceiverBypassV1=diagnostic==L"bypass";
+    // Independent receiver control: preserve the selected caster culling mode.
+    char receiverBypassFlag[8]{};
+    options.nativeShadowReceiverBypassV1=diagnostic==L"bypass"||
+        (GetEnvironmentVariableA("BLACK_HORIZON_MANIFEST_RECEIVER_BYPASS",receiverBypassFlag,sizeof(receiverBypassFlag))==1&&receiverBypassFlag[0]=='1');
     options.nativeOrdinaryShadowRangesV1=diagnostic==L"ranges"||diagnostic==L"envelope"||diagnostic==L"endpoint"||diagnostic==L"prepared";
     options.nativeOrdinaryShadowEnvelopeV1=diagnostic==L"envelope"||diagnostic==L"endpoint"||diagnostic==L"prepared";
     options.nativeOrdinaryShadowEndpointV1=diagnostic==L"endpoint"||diagnostic==L"prepared";
     options.nativeOrdinaryShadowPreparedV1=diagnostic==L"prepared";
-    options.nativeShadowClipmapExponentStepV1=spacing==L"standard"?1:2;
-    options.nativeShadowPageTexelsV1=spacing==L"wide4x"?512:spacing==L"wide2x"?256:128;
+    options.nativeShadowClipmapExponentStepV1=(spacing==L"standard"||spacing==L"standard4x")?1:2;
+    options.nativeShadowPageTexelsV1=spacing==L"precision1024"?1024:(spacing==L"wide4x"||spacing==L"standard4x")?512:spacing==L"wide2x"?256:128;
     if(environment==L"skyfill"||environment==L"filtered")options.nativeDiffuseEnvironmentV1={.42f,.57f,.82f};
     if(environment==L"forest"||environment==L"forestsoft"||environment==L"forestview"||environment==L"forestplane"||environment==L"foresthemi")options.nativeDiffuseEnvironmentV1={.95f,1.08f,1.20f};
     options.nativeOpaqueMaterialMipFilteringV1=environment==L"filtered"||environment==L"forest"||environment==L"forestsoft"||environment==L"forestview"||environment==L"forestplane"||environment==L"foresthemi"||environment==L"cinematic"||environment==L"reflective"||environment==L"physicalsky"||environment==L"physicalreflection"||environment==L"physicalfast";
+    if(environment==L"physicalfast"){
+        // Match the playable Project Horizon profile; previous fast captures
+        // omitted its atmosphere, perspective view vector and tent receiver.
+        options.nativePerspectiveMaterialViewV1=true;
+        options.nativeShadowTentFilterV1=true;
+        options.nativeAtmosphereDiffuseV1=true;
+        options.nativeAtmosphereReflectionV1=true;
+        options.nativeAtmosphereCachedLutV1=true;
+    }
     char pointFlag[12]{};const auto pointLen=GetEnvironmentVariableA("BLACK_HORIZON_MANIFEST_POINT_SHADOW",pointFlag,sizeof(pointFlag));
     if(dynamicCaster!=UINT32_MAX&&!pointLen)return 2;
     if(pointLen){if(pointLen>=sizeof(pointFlag))return 2;const std::string val(pointFlag);if(val.find_first_not_of("0123456789")!=std::string::npos||val.size()>4)return 2;options.nativePointShadowLightIndexV1=std::stoul(val);}

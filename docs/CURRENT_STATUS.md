@@ -1,5 +1,301 @@
 # Black Engine — current implementation status
 
+## Current BVG checkpoint (2026-12-08)
+
+**Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. Native 1080p GI-on and matched GI-zero captures completed using proven metadata-only cache rebinding. Lighting and timing qualification are still open. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).
+
+
+## BVG-driven renderer repair V57 - 2026-12-08
+
+Queue-vector + chart50 archived capture gates: 61/68 original, 62/71 expanded; performance recovered (7.851248 ms summed median). Opt-in 16-sample area-light candidate builds and completes two 80-frame captures, but scores 60/68 and 61/71; 9.42504 ms fails median budget. Sharp boundary 15031 -> 13473, direct-only discontinuity 27353 -> 23795; other masks mixed, none closed. Reject promotion. Current Dec 7 scene manifest mismatches baked GI surface field; archived hash-matched fixture used, current scene unchanged. Next: matched geometry reference, current-scene GI rebake, efficient emitter/sun visibility and physically grounded GI repairs. No gate relaxation or default changes. [V57 evidence](BLACK_ENGINE_BVG_REPAIR_V57.md).
+
+## BVG-driven renderer repair V56 - 2026-12-06
+
+Residual lighting audit: 60 spatially stratified receiver samples across LFX-001/002/003/006/007 checked 409 unique opaque shadow texels: 408 match, 1 repeats the known V37 LFX-002 subpixel-coverage ambiguity, 0 missing casters. LFX-004 chroma: 52/52 pixels reproduce; direct-only threshold 6, GI-residual 0, neither isolated component 46; chroma is non-additive and the mask remains open. LFX-008: all 15 underlit pixels select chart 1 and exact chart replay matches (max scaled RGB error 1.573421e-6); regional probe reintegration also predicts the low value closely, but is not path-traced ground truth. Current candidate still 59/68; all 7 LFX masks remain failed.
+
+Performance: matched same-build no-chart50/chart50 captures (executable SHA-256 `284269...`, same scene/flags otherwise, 48 steady frames) measured 11.384656/12.818492 ms vs 11.367168/13.067457 ms for summed median/p99. Difference is negligible; both fail 8.333333/10.416667 ms limits, so chart-50 is not the cause. The same current executable with V46 live-queue-vector flags passes both timing gates at 7.829728/7.988779 ms, but that capture is ungated and does not include chart-50. Next: test chart-50 with the queue-vector path and verify image equivalence/Visual Guardian. No production shader/default changes, no threshold relaxation, no promotion, no commit/push. [V56 evidence](BLACK_ENGINE_BVG_REPAIR_V56.md).
+
+## BVG-driven renderer repair V55 - 2026-12-06
+
+Independent deferred-shader volume/probe replay: **74/74** sampled volume receivers match the GI-on minus matched GI-zero capture (max scaled error 2.723056e-6; p95 1.112675e-6; median 5.878051e-9). Full contact inventory: 56 chart + 2 triangle + 74 volume = 132 unique pixels; no oriented selections. Zero budget exhaustion/unresolved weight. Initial 11/74 replay was an audit-only BVH walker bug (internal-node children skipped); fixed to shader preorder/escape semantics and guarded by 2/2 unit tests. No production shader/default changes. Evidence: [V55 report](BLACK_ENGINE_BVG_REPAIR_V55.md), [machine report](../artifacts/visual_guardian/v55_volume_probe_audit_verified.json). Next work is tracked in V56 above.
+
+## BVG-driven renderer repair V54 - 2026-12-06
+
+Path-aware GI witness replay resolves chart-47 mismatch: triangle 3 takes precedence, scaled error 7.029e-7. 268/268 search comparisons exact; at this checkpoint, 58 non-volume receivers were validated and 74 volume receivers remained open (closed in V55). Chart-50 candidate rejected (seven LFX gates still open); LFX007 102/102 sampled shadow texels match, one separate LFX002 sample repeats V37 subpixel ambiguity. No default changes. [Evidence](BLACK_ENGINE_BVG_REPAIR_V54.md).
+
+## BVG-driven renderer repair V53 - 2026-12-06
+
+Eight native captures; four diagnostic A/B comparisons, 19 exact non-reflection buffers each and exact queue membership. Main/side/close final reflection queries 6362/2187/3603, zero empty-list/full-fallback/budget exhaustion. No V52 promotion. [Evidence](BLACK_ENGINE_BVG_REPAIR_V53.md).
+
+## BVG-driven renderer repair V52 - 2026-12-05
+
+Opt-in exact empty cached-list early return; 21,147/81,103 unknown field entries empty (not executed-ray frequency). 960 native frames, 13x97 exact file comparisons, dense and V27 telemetry exact. Main candidate medians 7.965/7.965ms vs four baseline medians 7.923–7.966ms; faster 720p runs not sufficient for promotion. Both Guardian reports 61/68, all 3 performance gates pass; 54/54 CTests. Keep experimental; V46 baseline. [Evidence](BLACK_ENGINE_BVG_REPAIR_V52.md).
+
+## BVG-driven renderer repair V51 - 2026-12-05
+
+Bounded repeatability harness, all preflights 0% utilization and <=65C, one safe preflight stop/resume. Four main baseline runs: median of medians 7.946ms, MAD .012ms, pooled p99 10.720ms, 62/224 frames over budget. Tail and 720p variance persist. [Evidence](BLACK_ENGINE_BVG_REPAIR_V51.md). Next V53/V54 actual reflected workload telemetry and physically grounded lighting evidence; avoid speculative reflection micro-optimization.
+
+## BVG-driven renderer repair V50 - 2026-12-05
+
+Opt-in zero direct-contribution reflection branch tested on 9x80 frames. Nine 97-file exact comparisons and dense/V27 telemetry exact, but main GPU median 9.060ms and p99 15.959ms; Guardian 59/68, two performance failures alongside seven unchanged lighting candidates. Timing variability also present in baseline. Reject promotion; retain V46 baseline. 53/53 CTests pass. [Evidence](BLACK_ENGINE_BVG_REPAIR_V50.md).
+
+## BVG-driven renderer repair V49 - 2026-12-05
+
+Read-only timestamp-aligned driver telemetry: 295 complete samples, actual 31ms interval, 17 unique nearest samples across 56 frames, weak clock correlation (-.2701), no causal confirmation. One incomplete terminal sample excluded, all frames retained. Monitor capture exact against same-build base. [Evidence](BLACK_ENGINE_BVG_REPAIR_V49.md). Next V51/V52 repeatable timing qualification and reflection GI workload/certified cache optimization.
+
+## BVG-driven renderer repair V48 - 2026-12-05
+
+Opt-in aligned vector reads for planar reflection. Nine 97-file exact comparisons, dense results/V27 telemetry exact, no extra allocation. Main reflection median 2.016→1.989ms; whole-command gain not consistent across views/repeats. Main deferred median 7.892ms/p99 10.470ms; 61/68 Guardian gates, all three performance gates pass; 53/53 CTests. Keep experimental, V46 remains baseline. [Evidence](BLACK_ENGINE_BVG_REPAIR_V48.md).
+
+## BVG-driven renderer repair V47 - 2026-12-05
+
+All eight V46 main budget failures contiguous frames 8..15, slow/other median 10.442/7.908ms; geometry, resolve, queue, sun and planar scale together 1.30–1.39x. Common GPU performance-state hypothesis unproven without clock telemetry. No outlier removal. [Evidence](BLACK_ENGINE_BVG_REPAIR_V47.md). Next V49/V50 synchronized clock/state diagnostics and actual reflection shader work reduction.
+
+## BVG-driven renderer repair V46 - 2026-12-05
+
+Opt-in final-only forward diagnostic (not a renderer speedup). Native whole-command deferred-only main median 7.922ms passes 8.333ms budget, p99 10.528ms does not; full diagnostic baselines 9.691/9.711ms. Nine 97-file exact comparisons include final forward reference, dense/V27 telemetry exact, all performance gates pass, 61/68 quality unchanged. 53/53 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V46.md).
+
+## BVG-driven renderer repair V45 - 2026-12-05
+
+Paired V44 scope accounting identifies redundant diagnostic forward pass 1.770ms main; estimated deferred command 7.890ms, signed residual .032ms. [Evidence](BLACK_ENGINE_BVG_REPAIR_V45.md). Next V47/V48 actual renderer tail and planar reflection/geometry/traversal optimization; preserve diagnostic reference and seven LFX investigations.
+
+## BVG-driven renderer repair V44 - 2026-12-05
+
+Opt-in vector-alias BVH trace, existing aligned geometry allocation; all nine strict comparisons and dense/V27 telemetry exact. Profile trace 2.252→2.073ms, native whole-command 9.842→9.655ms main, both 720p views improve; all three views improve vs both A repeats. Full gate 61/68, summed-pass median 7.831ms and p99 7.980ms pass; whole-command still above 8.333ms. 52/52 CTests and separate native tests pass. Seven LFX candidates remain; no default promotion. [Evidence](BLACK_ENGINE_BVG_REPAIR_V44.md).
+
+## BVG-driven renderer repair V43 - 2026-12-05
+
+Exact 16-byte-aligned geometry prefix proof for 97,111 BVH nodes and 146,860 triangles; no extra allocation. Eight CPU tests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V43.md).
+
+## BVG-driven renderer repair V42 - 2026-12-05
+
+Weighted traversal ordering native A/B/A all nine comparisons exact. Main/close improve, side whole-command neutral/slightly worse; main trace 2.372→2.253ms. Summed median 8.041ms, full gate 61/68. [Evidence](BLACK_ENGINE_BVG_REPAIR_V42.md).
+
+## BVG-driven renderer repair V41 - 2026-12-05
+
+Seven queue ordering policies compared on actual V40 order plus archived telemetry; weighted key selected and tested in V42. [Evidence](BLACK_ENGINE_BVG_REPAIR_V41.md). Next V45/V46 whole-command gap and bounded traversal optimization, retain geometry-qualified lighting work.
+
+## BVG-driven renderer repair V40 - 2026-12-05
+
+Opt-in compact queue parallel prefix and result-map reuse: prefix 0.29256→0.004896 ms, 1080p queue payload 33.63→25.72 MiB; same-build nine strict comparisons and forced overflow pass, 48 native scan cases and 51/51 CTests pass. Full gate 61/68, all performance gates pass (summed-pass median 8.168 ms), whole-command main 10.006 ms. Seven LFX candidates unchanged, not promoted. [Evidence](BLACK_ENGINE_BVG_REPAIR_V40.md).
+
+## BVG-driven renderer repair V39 - 2026-12-05
+
+Native five-stage queue profiling: trace ~81–82% stage sum; serial prefix ~0.26–0.29 ms. [Evidence](BLACK_ENGINE_BVG_REPAIR_V39.md). Next V41 actual queued workload and V42 alternative ordering.
+
+## BVG-driven renderer repair V38 - 2026-12-05
+
+Opt-in Vulkan fused G-buffer compute receiver extraction removes both receiver render targets and raster prepass; queue payload 96.91→33.63 MiB at 1080p (-65.30%, -83.65% vs V32). Nine same-build strict comparisons and full dense records exact; V27 telemetry exact. Whole-command GPU main 10.279→10.284 ms (neutral), side slight regression; no speedup claim. Full gate 60/68, median summed 8.460 ms, p99 8.625 ms passes. Native uniform/depth ABI and empty scene test, Release/shader sync, 51/51 selected CTests pass. Not promoted. [Evidence](BLACK_ENGINE_BVG_REPAIR_V38.md).
+
+## BVG-driven renderer repair V37 - 2026-12-05
+
+Atlas mismatch traced to subpixel coverage sensitivity: 1/256-texel shift reproduces orange caster depth; projected vertex rounding reverses edge inclusion at the center. Original mismatch retained, no shadow-bias change or threshold relaxation. [Evidence](BLACK_ENGINE_BVG_REPAIR_V37.md). Next V39/V40 queue stage profiling and bounded work/bandwidth optimization, remaining physically grounded lighting attribution.
+
+## BVG-driven renderer repair V36 - 2026-12-04
+
+- Opt-in Vulkan direct sampled receiver inputs eliminate both texture-to-buffer copies, save 63.28 MiB queue payload at 1080p (39.5%). Nine strict comparisons and native negative/empty-queue test pass. Main whole-command GPU median 11.860→10.392 ms; summed-pass median 8.490 ms (target 8.333), summed-pass p99 9.827 ms passes. Full quality 60/68, unchanged LFX masks. Not promoted.
+- Evidence: BLACK_ENGINE_BVG_REPAIR_V36.md; artifacts/visual_guardian/v36_qualification.json.
+
+## BVG-driven renderer repair V35 - 2026-12-04
+
+- Replayed all 26,613 LFX mask occurrences against matched GI-zero control. Three physically certified false-lit taps corrected by guarded bias-cap experiment, native witness error <=6.437e-9; broader LFX masks increased, so rejected promotion. All 15 underlit witnesses consistent with regional integration, not independent physical truth. One unresolved atlas mismatch.
+- Evidence: BLACK_ENGINE_BVG_REPAIR_V35.md. Next V37: atlas/visibility attribution and targeted repair. V38: receiver-prepass elimination or fusion, exact input parity and whole-command qualification.
+- Release/shader sync, 50/50 selected CTests and separate native GPU test pass; defaults unchanged.
+
+## BVG-driven renderer repair V34 - 2026-12-04
+
+Bounded sparse GPU queue payload -45.48MiB at 1080p (-22.1%), all-or-nothing overflow fallback exact. Whole-command GPU median A/B/A2 13.946/11.530/14.029ms main, 8.840/7.894/8.688 side, 10.218/8.245/10.114 close; p99 improves versus both references in this sweep. 10 successful 80-frame captures, 49/49 targeted CTests, no promotion. CPU record rises main/side; 8.33ms quality budget remains unmet. [Evidence](BLACK_ENGINE_BVG_REPAIR_V34.md).
+
+## BVG-driven renderer repair V33 - 2026-12-04
+
+Strict same-build A/B/A all three views: 96 files exact across original repeats, six queued comparisons pass including motion/temporal HDR and V27 telemetry membership. Forced overflow exact fallback. Fixed queue timing accounting in Guardian. Full authored-camera gate 59 pass/9 fail both A/B: seven identical LFX failures and two timing thresholds. No relaxation/default promotion; prior V32 nondeterminism not reproduced but cause unknown. [Evidence](BLACK_ENGINE_BVG_REPAIR_V33.md).
+
+## BVG-driven renderer repair V32 - 2026-12-04
+
+Opt-in native Vulkan Station 04 resolve integrates live queue: combined GPU median 7.636->5.480ms main1080, 4.154->3.309ms side720, 5.428->3.436ms close720 repeat. Three final HDR/display exact; main/side and close repeat all captured motion/temporal bytes exact. Initial close motion HDR discrepancy max 4.77e-7 retained; original baseline repeat differs on checked frame, queued repeat exact. Close repeat p99 regressed 6.724->8.371ms. 47/47 selected CTests and Release pass. No promotion; full quality, failure/tail/VRAM qualification remains. [Evidence](BLACK_ENGINE_BVG_REPAIR_V32.md).
+
+## BVG-driven renderer repair V31 - 2026-12-04
+
+GPU receiver prepass, 2304-bucket histogram/prefix/scatter, indirect traversal and per-frame result publication. Final-frame queue memberships 139358/41598/49168 exact against archived diagnostic traces; no duplicates, call/blocked/exhausted totals match per pixel. Seven generated shaders validated. GPU-only queue construction; conservative prototype memory ~205.7MiB at 1080p excluding readbacks. [Evidence](BLACK_ENGINE_BVG_REPAIR_V31.md).
+
+## BVG-driven renderer repair V30 - 2026-12-04
+
+Native Vulkan isolated fine-cache traversal replay on RTX 4060: row-major vs hybrid 4.367->2.843ms main1080, 2.535->2.185ms side720, 2.996->2.210ms close720. 72 timed dispatches, six warmups, exact per-receiver state/counter words. CPU prebuilt queue and surrogate shading normals; no live classification, HDR equivalence, end-to-end speedup or baseline promotion. Release and 46 selected CTests pass. [Evidence](BLACK_ENGINE_BVG_REPAIR_V30.md).
+
+## BVG-driven renderer repair V29 - 2026-12-04
+
+Six archived traces: GIW8/BFR1 pre-traversal feature classifier matches full-BVH call counts on 460248 receiver-mode observations. Hybrid grouping reduces fine-cache node-slot proxy by 36.77%/52.28%/38.71% main/side/close vs raster; known fallback membership, no actual subgroup claims. Four new unit tests pass. [Evidence](BLACK_ENGINE_BVG_REPAIR_V29.md).
+
+## BVG-driven renderer repair V28 - 2026-12-04
+
+Offline sparse queue feasibility on six hash-verified V27 traces. Fine cache queue covers 6.72%/4.51%/5.34% of pixels; row-major node-slot proxy changes +5.41%/-9.53%/+2.58% main/side/close, triangle proxy improves. Naive compaction not justified by sparsity alone. Four new unit tests and two targeted CTests pass. No native renderer change or promotion. [Evidence](BLACK_ENGINE_BVG_REPAIR_V28.md).
+
+## BVG-driven renderer repair V27 - 2026-12-03
+
+Actual diagnostic GPU traversal counts across three views; 1080p full BVH 15.715M nodes, cached 21.754M, 8.128M triangle tests, no budget exhaustion. V26 fine reduces total nodes 14.21%, triangles 2.78%, exact state counts. BFS1 selective 105 cells/139 rays, 992052 bytes, 10008 fresh CPU segments with -36.36% node visits, zero visibility/budget mismatches. Three native sentinel pairs exact to archived outputs; no meaningful resolve improvement, no promotion. 94 BVG tests,35 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V27.md).
+
+## BVG-driven renderer repair V26 - 2026-12-03
+
+Optional narrow shell and BFR1 510-pair refined cache (1.26MiB). 65280 CPU segments, zero visibility mismatches. Cached leaf-candidate upper bound -23.96% main1080, -22.13% side720, -19.47% close720. Four same-binary native comparisons exact; side older-shader HDR max difference 4.77e-7, strict byte gate fails. Main1080 resolve 7.353->7.299ms but p99 worsens; all fine summed medians worse than archived originals. No promotion. 90 BVG tests,32 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V26.md).
+
+## BVG-driven renderer repair V25 - 2026-12-03
+
+Two held-out 720p camera views: 1587646 chart lookups and 1840765 unambiguous direct BRDF pixels, zero mismatches; zero negative GI. Same-binary fallback diagnostic close view 4.475->.465ms resolve, 47210 changed HDR pixels all in fallback region, on HDR exact to original. Compile-out comparison close failed two outliers; retained. 41 ranked source receivers, soil/teal top candidates. 88 BVG tests, 29 CTests. No production shading change or promotion. [Evidence](BLACK_ENGINE_BVG_REPAIR_V25.md).
+
+## BVG-driven renderer repair V24 - 2026-12-03
+
+All 55 V23 sharp-boundary witnesses source-matched; 54 improve contrast vs regional integration. Coarse lattices rejected, BTG2 edge-concentrated sampling retains 8050 samples and 579920 bytes. Both native audits pass; boundary sample mean error further down 30%/55%, 244/545 changed HDR pixels vs V23. Original six ridge centers remain absent. Sharp boundaries -7/-17, dark ridges +2/+3. Median 7.393/10.914ms, no promotion. 85 BVG tests, 26 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V24.md).
+
+## BVG-driven renderer repair V23 - 2026-12-03
+
+BTG1 arbitrary triangle GI lattice on four blue equipment faces: 8050 samples, 579920 bytes. Both native audits pass: 271/603 changed HDR pixels, zero outside triangle coverage or prior rectangles; targeted regional model error down 98.93/98.76%, all six prior ridge centers disappear. GI-zero 15 buffers exact. Dark ridges net -5/-19, sharp boundaries +15/+11. Median 7.662/10.797ms; 720p tail and 1080p timing gates fail. No promotion. 82 BVG tests, 24 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V23.md).
+
+## BVG-driven renderer repair V22 - 2026-12-03
+
+Quarter-meter oriented spatial masks and early rejection: 99.54% fewer candidate checks, four native audits pass with 15 buffers each bit-identical. Early median 7.405/10.723ms, p99 7.759/11.173ms; 1080p timing still fails. Six newly flagged dark ridge centers unchanged, source witnesses on blue.glb; regional model finds fallback underlighting at 720p and chart47 overlighting at 1080p. No shading repair or promotion. 79 BVG tests, 22 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V22.md).
+
+## BVG-driven renderer repair V21 - 2026-12-03
+
+Oriented GI expansion 60 patches, 26496 texels, 1.82MiB across five assets; 16 prior patches preserved. Both native audits pass: 235/530 changed pixels, zero outside or on prior patches, 78/96 source-matched reference samples, mean model error reduced 98.6/97.0%. One source edge ambiguity excluded. GI-zero 15 buffers exact. Sharp boundaries down 11/13, dark ridges up 1/3; median 7.637/10.993ms. No promotion, 1080p budget unmet. 76 BVG tests, 19 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V21.md).
+
+## BVG-driven renderer repair V20 - 2026-12-03
+
+Oriented GI BOG1 cache: 16 source-derived teal bevel patches, 5368 texels, 387584 bytes. Native 69/127 changed HDR pixels at 720p/1080p, zero outside intended regions; 15/15 transition contrast signs corrected vs regional model, mean error -96.5%. GI-zero 15 buffers bit-identical. Contacts 1389->1379 / 2280->2265. Median 7.418/10.946ms; 1080p timing still fails. Inventory 60 eligible patches across 5 assets; no general defect claim. 74 default tests + 1 optional, 18 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V20.md).
+
+## BVG-driven renderer repair V19 - 2026-12-03
+
+V18 native 720p/1080p validated: chart-delta audit 6465/14602 changed HDR pixels, zero outside refined regions, direct and chart oracles pass. 7.413/10.918ms summed-pass median; 1080p timing fails, 720p contacts increase. New oriented GI audit: all 15 chart transition pairs on teal.glb 10.9-degree bevel reverse contrast relative to the regional model. Diagnose consistent fallback next, no baseline promotion. BVG 4.8, 72 default tests + 1 optional, 16 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V19.md).
+
+## BVG-driven renderer repair V18 - 2026-12-03
+
+V17 full-frame GI-zero oracle passes (2,064,344 unambiguous, zero mismatches). GI contact audit: 900 same-chart and 15 chart-boundary pairs. Four whole charts refined within existing ABI, 145 unchanged, 261223 texels. CPU receiver-model contrast error reduced 60% on refined pairs; archived preview GI-only 5486->5414, contacts 1889->1877, sharp boundaries 14315->14331. Native qualification blocked by busy GPU. 70 selftests, 15 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V18.md).
+
+## BVG-driven renderer repair V17 - 2026-12-03
+
+Local contact FP64 replay 1646/1646 matched pixels; 471 visibility-dominated, 367 sunlight-dominated pairs. Independent targeted 64 taps confirm seven false-lit decisions, zero with compact primitive slopes + 5mm metric bias. Optional native policy 5 matches all 863 predicted pair deltas within 5.635e-7 but grows broader review masks; 1080p timing fails, GI-zero qualification deferred. No promotion. BVG 4.6 65 selftests, 13 CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V17.md).
+
+## BVG-driven renderer repair V16 - 2026-12-03
+
+Scaled FP16 fourth attachment halves memory, 13 buffers match V15 at both resolutions, 48/48 sampled visibility and normal checks pass. Median 7.386/10.772ms; p99 worsens and 1080p misses budget. New contact attribution matches 1778 near-page candidates: 863 direct-dominated, 587 GI-dominated, 328 mixed. 514 far-page candidates excluded. V12 remains preferred. [Evidence](BLACK_ENGINE_BVG_REPAIR_V16.md).
+
+## BVG-driven renderer repair V15 - 2026-12-03
+
+Vulkan four-target fused G-buffer primitive depth slopes: independent sun-tap and normal audits pass at both resolutions (0/24 failures each; max normal errors .403/.539 degrees); near visibility exact, V12 flag-off replay 13 buffers exact. 720p 61/68, median 7.735ms; 1080p 62/71, median 11.032ms fails 8.33ms target. Several review masks increase; V12 stays preferred. 59 BVG selftests, native build and shader checks pass. [Evidence](BLACK_ENGINE_BVG_REPAIR_V15.md).
+
+## BVG-driven renderer repair V14 - 2026-12-03
+
+Independent 384-tap projected-mesh audit: 0 atlas errors >2cm; connected receiver patches classify 78.14% filter weight. Optional shaded-normal fallback reduces sampled interval failures 16 (V12) -> 5/3 (V13) -> 1 (V14); 720p 61/68, median 7.337ms, p99 8.540ms, near visibility unchanged. Remaining review failures and one geometry sample; V12 stays preferred. 56 BVG selftests, native build and shader checks pass. Flag-off replay blocked by GPU utilization, 1080p pending. [Evidence](BLACK_ENGINE_BVG_REPAIR_V14.md).
+
+## BVG-driven renderer repair V13 - 2026-12-03
+
+Optional far-page slope cap and coherent depth-quad experiments: 24/24 source receivers matched; clear-ray sample mean .561 -> .855 / .877, blocked samples unchanged, near visibility exact. 720p 61/68 / 60/68; median 7.749 / 7.389ms, coherent p99 10.943ms fails. Several review masks increase; V12 remains preferred. BVG adds standalone far-receiver-audit, 51 selftests passed; native builds and shader validation pass. 1080p and full native regression pending. [Evidence](BLACK_ENGINE_BVG_REPAIR_V13.md).
+
+## BVG-driven renderer repair V12 - 2026-12-03
+
+Optional 128m secondary sun shadow page, unchanged near atlas and visibility. Zero outside receivers at both resolutions; 384/384 sampled source mesh depths within 2cm, max 6.33mm. 1080p far chromatic candidates 604 to zero (23 near remain); contacts mostly improved outdoors. Native 720p 7.322ms median, 1080p 10.462ms; final BVG 61/68 and attributed 63/74, direct oracle 2071200 comparisons zero mismatches. Remaining filtering/contact and 1080p budgets open. 21/21 targeted CTests. [Evidence](BLACK_ENGINE_BVG_REPAIR_V12.md).
+
+## BVG-driven renderer repair V11 - 2026-12-02
+
+28 sampled acne taps traced to discarded receiver normals (21.24mm error; atlas agrees with source within .091mm). One-sided reconstruction removes V10's eight acne candidates. Receiver-only optional path: 59/66 at 720p 7.539ms, 60/69 at 1080p 10.710ms. Direct oracles 916625 and 2071200 unambiguous comparisons, zero mismatches; 21/21 targeted CTests. V9 remains faster reference; remaining review and 1080p timing failures open. [Evidence](BLACK_ENGINE_BVG_REPAIR_V11.md).
+
+## BVG-driven renderer repair V10 - 2026-12-02
+
+Rejected optional 5mm metric-bias experiment: 720p 7.291ms median but 58/66 checks, introduces eight acne candidate pixels and increases boundary/contact candidates. V9 remains preferred experimental candidate. Release build, 17 standalone tests and five targeted CTests passed. [Evidence](BLACK_ENGINE_BVG_REPAIR_V10.md).
+
+## BVG-driven renderer repair V9 - 2026-12-02
+
+149 mesh-derived filtered GI charts; 1080p GI-only candidates 11901 to 5484, 219513 new chart receiver pixels verified by independent FP64 lookup. Native 720p 7.302ms, 1080p 10.449ms median; 21/21 targeted CTests. Contact candidates increased slightly; seven lighting review gates remain, plus 1080p timing failures. [Evidence](BLACK_ENGINE_BVG_REPAIR_V9.md).
+
+## BVG-driven renderer repair V8 - 2026-12-02
+
+Opt-in filtered world-surface GI and four-sample rectangular area-light candidate. Wheel bright streak and boundary masks zero at both resolutions, vent boundary candidates reduced over 91%. Native 720p 59/66 at 7.684ms median, 1080p 60/69 at 11.033ms; matched attribution 61/72. Independent 1080p direct oracle 2,071,035 comparisons, zero mismatches; 20/20 targeted CTests. Seven lighting review failures and two 1080p performance failures remain (plus two attribution review failures). No threshold changes or baseline promotion. [Evidence](BLACK_ENGINE_BVG_REPAIR_V8.md).
+
+## Black Visual Guardian V4 lighting forensics - 2026-12-02
+
+CPU-only geometry/material-aware multiscale lighting review LFX-000..008 plus matched GI-zero LFX-009..011. Archived 720p now 62/70 and 1080p 64/76; cart/vent/orange case defects localized at both resolutions, non-leaf GI invariant passes. Sampled opaque-mesh point-atlas oracle 75/75 texels match. 60 archived/selftest cases, three targeted CTests, 300 component-label parity cases passed; no new dependencies. Review findings are not proven defects; renderer unchanged and repairs remain open. [Evidence](BLACK_VISUAL_GUARDIAN_V4_LIGHTING_FORENSICS.md).
+
+## BVG-driven renderer repair V7 - 2026-12-02
+
+Optional host staging and cached-coherent Vulkan readback preference; 1080p host readback/staging median 223.441 to 4.686 ms; latest 1080p 62/64 checks, 11.633ms median, 12.233ms p99, 1.050 pacing ratio passes. Final 720p without optional --clear-cert 61/61, 8.132ms median, 8.538ms p99. All six captures 99/99 raw files exact vs V6. 19 selected CTests and native legacy MRT passed. Remaining 1080p budgets and geometry audit. [Evidence](BLACK_ENGINE_BVG_REPAIR_V7.md).
+
+## BVG-driven renderer repair V6 - 2026-12-02
+
+Stable explicit depth-quad reconstruction and regularized grazing receiver-plane correction: 1080p direct oracle 2,073,073/2,073,073 unambiguous comparisons pass, max scaled error .000593. Matched full/selective 1080p 99/99 raw files byte-identical; new BVG-TMP-004 strict repeatability rejects archived V5 and passes V6. 720p 61/61, 8.229ms median, 9.104ms p99; 1080p selective 61/64, three performance failures remain. Nineteen selected CTests passed. [Evidence](BLACK_ENGINE_BVG_REPAIR_V6.md).
+
+## BVG-driven renderer repair V5 - 2026-12-02
+
+Follow-up qualification: both full and selective 720p runs 60/60, summed medians 8.206/8.223 ms. 1080p 60/63 each; final-only pacing control 1.102 ratio. Measured copy bytes reduced 66.35%; strict paired raw equality fails (6/18 of 99 changed files), same-pose HDR alternates within tolerance. Independent 1080p GI-zero oracle one mismatch of 2,073,073 unambiguous samples, traced to graphite.glb triangle 699. Nineteen selected CTests passed; 1080p timing, strict repeatability and oracle discrepancy remain open.
+
+Legacy native two-target MRT regression passed. Exact zero-angular local-light rejection in GI and reflected shaders; 720p 59/60, 8.667ms summed medians, 10.335ms p99, eight final buffers byte-identical. Optional selective diagnostic readback and separate transfer telemetry implemented, compiled and CPU-tested; native 1080p qualification initially skipped by thermal gate. Six targeted CTests passed. Remaining performance budget and exact intersection audit open. [Evidence](BLACK_ENGINE_BVG_REPAIR_V5.md).
+
+## BVG-driven renderer repair V4 - 2026-12-02
+
+Optional Vulkan three-target geometry/emission fusion, eight final buffers byte-identical at both resolutions. Native 720p 59/60 (8.723ms median, 9.849ms p99), 1080p 60/63 (13.198ms median, 20.318ms p99). 45 BVG selftests and six targeted CTests passed; legacy standalone GPU test compiled but thermal preflight skipped execution. Remaining timing failures and geometry intersection audit open. [Evidence](BLACK_ENGINE_BVG_REPAIR_V4.md).
+
+## BVG-driven renderer repair V3 - 2026-12-02
+
+Optional conservative frustum culling removes median 45 draws/492995 triangles per main and emission pass; eight final buffers byte-identical at both resolutions. CPU 100000 randomized cases, zero rejection disagreement. Native 720p 59/60 (9.241ms median, 10.212ms p99), 1080p 60/63 (13.050ms median, 27.839ms p99). BVG now diagnoses correlated multi-pass spikes and rejects incomplete timing inputs; 44 software tests and five CTests passed. Rejected shader candidates reverted. Remaining timing failures and geometry intersection audit open. [Evidence](BLACK_ENGINE_BVG_REPAIR_V3.md).
+
+## BVG-driven renderer repair V2 - 2026-12-02
+
+Conservative boundary-shell GI leaf cache, 80,000 FP64 ray comparisons zero disagreements; byte-identical native HDR/glass/reflection/display at both resolutions. Narrow 720p 59/60 checks, median 9.634 ms, p99 9.960 ms (pass); final 1080p 61/63, median 13.603 ms, p99 20.029 ms, pacing ratio 1.473 (pass). Optional --boundary-gi; remaining median and 1080p p99 budget failures, historical unpaired timings. Rejected hoist preserved; Release and four targeted CTests passed. [Evidence](BLACK_ENGINE_BVG_REPAIR_V2.md).
+
+## BVG-driven renderer repair V1 - 2026-12-02
+
+Four visual failures repaired at both 720p and 1080p without relaxing thresholds. Native oracle 921297 unambiguous pixels, zero mismatches; GI/emission controls passed. Exact traversal and planar prepass reduced 720p summed median passes from 15.821 to 10.968 ms; final display differs at most one code value from full repair reference. 720p 54/56 and 1080p 56/59 checks pass; performance budgets and 1080p pacing remain open. Half-resolution GI and triangle-cache experiments rejected and preserved. UV findings classified as constant samples, overlaps remain broad-phase candidates. Final build, 43 BVG tests and six CTests passed. [Evidence](BLACK_ENGINE_BVG_REPAIR_V1.md).
+
+## Black Visual Guardian V3 - 2026-12-02
+
+Standalone CLI and portable source distribution, 59-check main gate, native static and motion checks passed, native GI/emission controls, independent FP64 analytic and native direct oracles, generated GLB worlds, X-Ray/asset/UV/diagnosis, seeded fuzzing/minimization, disposable worktree bisect and Pareto analysis. 43/43 tests; noncontact native lab 1,396,200 direct pixel comparisons zero misses, exact light scale/order controls. Station 53/59 passes; native GI-zero oracle one discrepancy above tolerance remains open. See [V3 evidence](BLACK_VISUAL_GUARDIAN_V3.md) and [standalone manual](BLACK_VISUAL_GUARDIAN_STANDALONE.md).
+
+## Black Visual Guardian V2 - 2026-12-02
+
+Up to 56 checks (50 base, 3 cross-resolution, 3 temporal). Native Release build and 29/29 checker tests passed; archived scale consistency 3/3, mean code error .956/255. Forensic replay 47/53 passed; six failures including new p99 gate. Regression ledger: eight recovered checks, no comparable pass-to-fail changes. HTML, JSON and SHA-256 fingerprints saved. Eight-frame native temporal mode compiled but GPU preflight blocked; no native temporal qualification. Next qualify temporal mode, add analytic metamorphic fixtures, object IDs and independent transport oracle. [Evidence](BLACK_VISUAL_GUARDIAN_V2.md).
+
+## Black Visual Guardian V1 - 2026-12-02
+
+Deterministic native Station 04 graphics gate with 46 checks, stable IDs, JSON, pixel masks, independent Fresnel/planar oracle and thermal-guarded runner. Fresh 720p run automatically rejected five known visual/performance defects (41/46 passed); archived 1080p same outcome, 78133 unambiguous planar samples with zero mismatches. Checker tests 21/21; focused CTest 4/4. Fixed fixture, not general graphics correctness certification; temporal, UV, intersection and independent transport validation remain open. [Contract and evidence](BLACK_VISUAL_GUARDIAN.md).
+
+## Visual repair V4 — GI and environment — 2026-12-02
+
+Five native render/inspect/revise runs restored baked probe GI, atmospheric diffuse and surface sun attenuation, shadowed/emissive planar reflections, filmic spatial AA and tagged foliage transmission. Matched 720p near-black count 120351→2982; 10086 leaf pixels median radiance +85.75%, no nonleaf changes above 1e-5; 1080p 121111 visible glass pixels, zero unexpected changes. Focused CTest 15/15. Final image still not accepted: ceiling hotspot, uneven lighting, exterior and reflection limitations. Main GI + planar medians 17.416 ms at 1080p exceed 120 FPS budget. Next fix fixture lighting/probe coverage, sky and shadow quality, then independent GI and reflection optimization. [Evidence](BLACK_ENGINE_VISUAL_REPAIR_V4_GI.md).
+
+## Visual repair V3 — glass — 2026-12-02
+
+All 34 formerly skipped glass draws now submitted in opt-in native Vulkan thin-glass pass with dielectric Fresnel, authored tint, SSR and opaque-depth rejection. Optional half-resolution planar reflection for selected Station window plane restores off-screen reflected geometry; 720p fixed window reflection-effect coverage 1126→36572 of 36851 visible pixels, opaque HDR byte-identical across modes. 720p/1080p planar captures passed coverage checks, 13/13 focused CTests. Reflection shading remains direct-only, landscape still poorly illuminated; GI/environment, full refraction, multi-plane/layer support and production integration remain open. [Evidence](BLACK_ENGINE_VISUAL_REPAIR_V3_GLASS.md).
+
+## Visual repair V2 — 2026-12-02
+
+Native authored 16-light static point atlas qualified in matched 720p scene captures: 96 faces, 127457 pixels with direct light reduced, median resolve 0.162064→0.164608 ms, static raster 42.512576 ms. Independent authored emissive raster and resolve implemented; final same-shader paired runs pass with identical point atlas and 19210 emissive pixels, maximum scaled HDR-addition error 5.96e-8. Initial repeatability discrepancy remains unexplained. Emission raster 0.827408 ms; no indirect transport claim. GI, environment, residual shadow defects, transparency and production integration remain open. [Evidence](BLACK_ENGINE_VISUAL_REPAIR_V2.md).
+
+## Visual repair V1 — 2026-12-02
+
+Prioritize visual correctness before new features. Opt-in diagnostic front-face correction and receiver-plane slope bias native verified at 720p: 35037→563 back-facing pixels, floor ROI visibility std 11.09→0. Visual gate passes; exterior residual artifacts remain. Static authored point shadow atlas implemented and Release compiled; native test blocked by GPU temperature. GI, environment, emissive, transparency, contact shadows and material polish remain open. [Evidence](BLACK_ENGINE_VISUAL_REPAIR_V1.md).
+
+## Renderer foundations V6.2 — 2026-12-02
+
+Implemented opt-in continuous tent PCF (16 weighted comparisons), 6cm/3cm bias modes and fractional CPU verifier. All six native Vulkan benchmarks (720p/1080p, hard/6cm PCF/3cm PCF) passed; 8,568,130 unambiguous mask checks, zero mismatches beyond tolerance. 6cm PCF visibility pass 0.060/0.125248 ms at 720p/1080p; all six screenshots inspected. Peak sampled GPU 76.74 C, no cutoff. Retain 6cm comparison baseline; receiver-plane bias, geometry accuracy, virtualized atlas and production integration remain open. [Evidence](BLACK_ENGINE_RENDERER_FOUNDATIONS_V6_2.md).
+
+## Renderer foundations V6.1 — 2026-12-02
+
+Opt-in native Vulkan separate sun visibility pass consumes G-buffer depth and static bounded D32 sun map, writes RGBA8 mask consumed by clustered PBR. 128 lights/720p, 884755 unambiguous CPU visibility checks, zero mismatches; 4 raw disagreements in excluded edge cases. Visibility 0.023824 ms, lighting resolve 0.186352 ms, initial full map raster 13.985440 ms once. Independent removed-sun radiance oracle passed; hard edges/window speckle remain. CTest 7/7. Next filtered bias/coverage and persistent clipmap integration, then local shadows/GI. Production unchanged. [Evidence](BLACK_ENGINE_RENDERER_FOUNDATIONS_V6_1.md).
+
+## Renderer foundations V5.4 — 2026-12-02
+
+Persistent device-local axis and transformed-light buffers: two allocations and 79 reuses over 80 frames; dynamic 129/513-light native Vulkan 720p fixtures match all-light and CSR final outputs byte-for-byte. 538,573 CSR memberships checked, zero omissions. 513-light assignment/resolve medians 0.01424/0.526512 ms vs 2.474464 ms brute-force resolve; 6308 vs 1758072 metadata bytes. Focused CTest 5/5, temperature guarded. Fixed-size synchronous fixture only; intermediate-frame parity, max capacity, frame-slot lifecycle, native edge cases and production/D3D12 remain open. Next shadow visibility separation. [Evidence](BLACK_ENGINE_RENDERER_FOUNDATIONS_V5_4.md).
+
+## Renderer foundations V5.3 — 2026-12-02
+
+Opt-in Vulkan GPU axis-mask assignment plus deferred PBR resolve. Native 128-light 720p/1080p captures bit-identical to saved V5.2 controls; 375,091 CSR memberships checked, zero omissions. 1080p CPU prep 0.0071 ms vs prior 1.469 ms CSR build, GPU assignment 0.0154 ms and resolve 0.5813 ms; metadata 2404 vs 1227484 bytes. Prior controls reused, not contemporaneous timing pairs. Focused CTest 5/5. Next bounded persistent buffers and many-light stress, then shadow/GI separation. Production unchanged. [Evidence](BLACK_ENGINE_RENDERER_FOUNDATIONS_V5_3.md).
+
+## Renderer foundations V5.2 — 2026-12-02
+
+Opt-in native Vulkan BDL1 fragment resolve consumes original scalable world-space lights and CPU depth-sliced CSR via two SSBOs. Three real-scene pairs (16/128 lights, 720p/1080p) bit-identical to forced all-light mode; 11,700,233 independent contributing light-pixel pairs, zero omissions. 128-light 1080p resolve 1.376→0.467 ms; CPU list build 1.469 ms, so no whole-frame speedup claim. Original V4 HDR capture exact. Native 128-light capacity demonstrated; 4096 not native-qualified. Next GPU-generated assignment, bounded frame resources, fallback/edge fixtures and repeated timings. Production path unchanged. [Evidence](BLACK_ENGINE_RENDERER_FOUNDATIONS_V5_2.md).
+
+## Renderer foundations V5.1 — 2026-12-02
+
+Bounded CPU packed CSR light-list ABI reuses BEP012 conservative depth clustering, up to 4096 lights, explicit all-light overflow/out-of-domain fallback. Final Release CTest 3/3; 65,536,000 membership checks, zero omissions, 512 exact scalar BRDF sums, verified indexed ID4095. Synthetic CPU candidates reduced 99.51%; no GPU speedup claim. Next: native Vulkan scalable light buffers and packed-table shader consumer, exact camera mapping, fallback and native comparison. Production/V4 unchanged; roadmap tasks remain open. [Evidence](BLACK_ENGINE_RENDERER_FOUNDATIONS_V5_1.md).
+
 ## Renderer foundation reconciliation — 2026-12-01
 
 V1-v3 Vulkan diagnostics establish MRT/G-buffer, transient allocations, timing, actual Station 04 material geometry and depth-reconstructed HDR direct PBR. V4 adds opt-in 32x32 tile masks (16 point lights, up to 1080p), no HDR changes versus reference and no omitted covered light-pixel pairs, about 60.5% fewer tile-light candidates. CPU oracle 315,934 checks and 3/3 rebuilt targeted tests passed; variable timings, no default promotion. Production integration and D3D12 parity remain open. [V4 record](BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md).

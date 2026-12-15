@@ -937,11 +937,13 @@ struct Renderer::Impl {
     math::Mat4 sunShadowMatrix_{};
     std::array<float,128> sunShadowParams_{};
     bool sunClipmap_=false;
-    static constexpr unsigned kClipmapColumns=8,kClipmapRows=8;
+    static constexpr unsigned kClipmapLevels=4,kClipmapPagesPerAxis=3,kClipmapPagesPerLevel=9,kClipmapPageCount=36;
+    static constexpr unsigned kClipmapColumns=6,kClipmapRows=6,kClipmapMaxRows=8;
+    static constexpr unsigned kClipmapPhysicalCapacity=kClipmapColumns*kClipmapMaxRows;
     unsigned nativeShadowPageTexelsV1_=128;
     unsigned ClipmapTile() const noexcept {return nativeShadowPageTexelsV1_+4;}
     horizon::DirectionalShadowPlanV1 sunClipmapPlan_{};
-    std::array<math::Mat4,64> sunClipmapMatrices_{};
+    std::array<math::Mat4,kClipmapPageCount> sunClipmapMatrices_{};
     unsigned sunClipmapPagesDrawn_=0,sunClipmapPagesReused_=0;
     bool sunClipmapCache_=false,sunClipmapValid_=false;
     bool sunClipmapFastPlan_=false,sunClipmapPlanHit_=false;
@@ -956,26 +958,26 @@ struct Renderer::Impl {
         std::uint64_t lastUse=0;
         bool valid=false;
     };
-    std::array<ClipmapPhysicalTileV1,64> sunClipmapTileHistory_{},sunClipmapPendingHistory_{};
+    std::array<ClipmapPhysicalTileV1,kClipmapPhysicalCapacity> sunClipmapTileHistory_{},sunClipmapPendingHistory_{};
     std::uint64_t sunClipmapHistoryClock_=0;
     unsigned sunClipmapHistoryHits_=0,sunClipmapHistoryEvictions_=0,sunClipmapHistoryRetained_=0;
     unsigned sunClipmapCommittedHistoryRetained_=0;
     bool sunClipmapCommittedClearTile_=false;
     unsigned sunClipmapUndemanded_=0,sunClipmapCommittedUndemanded_=0;
     unsigned sunClipmapDormant_=0,sunClipmapCommittedDormant_=0,sunClipmapRestored_=0;
-    std::array<std::uint8_t,64> sunClipmapCommittedDemanded_{};
-    std::array<std::uint8_t,64> sunClipmapDemanded_{};
+    std::array<std::uint8_t,kClipmapPageCount> sunClipmapCommittedDemanded_{};
+    std::array<std::uint8_t,kClipmapPageCount> sunClipmapDemanded_{};
     unsigned sunClipmapSharedEmptySlot_=UINT32_MAX,sunClipmapEmptyRepresentative_=UINT32_MAX;
-    unsigned sunClipmapEmptyAliases_=0,sunClipmapPhysicalPages_=64;
-    unsigned sunClipmapCommittedPhysicalPages_=64;
+    unsigned sunClipmapEmptyAliases_=0,sunClipmapPhysicalPages_=kClipmapPageCount;
+    unsigned sunClipmapCommittedPhysicalPages_=kClipmapPageCount;
     std::uint64_t sunClipmapOverlapTests_=0;
     unsigned sunClipmapAssignmentsReused_=0;
     horizon::ShadowBoundsV1 sunClipmapCommittedBounds_{},sunClipmapPendingBounds_{};
     horizon::ShadowClipmapTableV1 sunClipmapCommittedTable_{},sunClipmapPendingTable_{};
     std::uint64_t sunClipmapPlanBuilds_=0;
     horizon::DirectionalShadowPlanV1 sunClipmapCommittedPlan_{};
-    std::array<std::uint32_t,64> sunClipmapSlots_{},sunClipmapCommittedSlots_{};
-    std::array<std::uint8_t,64> sunClipmapReusable_{};
+    std::array<std::uint32_t,kClipmapPageCount> sunClipmapSlots_{},sunClipmapCommittedSlots_{};
+    std::array<std::uint8_t,kClipmapPageCount> sunClipmapReusable_{};
     struct ClipCasterSnapshotV1 {
         std::shared_ptr<const MeshData> mesh;
         math::Mat4 world{};
@@ -2465,7 +2467,7 @@ void main() {
         nativeDiffuseEnvironmentV1_=options.nativeDiffuseEnvironmentV1;
         if(options.nativeShadowClipmapExponentStepV1<1||options.nativeShadowClipmapExponentStepV1>2||(!native&&options.nativeShadowClipmapExponentStepV1!=1))return Fail("Invalid native shadow clipmap exponent step");
         nativeShadowClipmapExponentStepV1_=options.nativeShadowClipmapExponentStepV1;
-        if((options.nativeShadowPageTexelsV1!=128&&options.nativeShadowPageTexelsV1!=256&&options.nativeShadowPageTexelsV1!=512)||(!native&&options.nativeShadowPageTexelsV1!=128))return Fail("Invalid native shadow page resolution");
+        if((options.nativeShadowPageTexelsV1!=128&&options.nativeShadowPageTexelsV1!=256&&options.nativeShadowPageTexelsV1!=512&&options.nativeShadowPageTexelsV1!=1024)||(!native&&options.nativeShadowPageTexelsV1!=128))return Fail("Invalid native shadow page resolution");
         nativeShadowPageTexelsV1_=options.nativeShadowPageTexelsV1;
         if(options.nativeOpaqueMaterialMipFilteringV1&&!native)return Fail("Native opaque mip filtering requires native profile");
         nativeOpaqueMaterialMipFilteringV1_=options.nativeOpaqueMaterialMipFilteringV1;
@@ -3789,10 +3791,10 @@ void main() {
     // BEP025 bounded opaque directional shadow reference. Fit the whole
     // scene, including offscreen casters; no virtual residency or culling.
     // Shared by full and stationary-plan paths: identical arithmetic for
-    // camera anchor and power-of-two resolution selection.
+    // camera anchor and power-of-two world-page selection.
     bool ConfigureSunClipmapWindow(const horizon::ShadowBoundsV1& bounds,
         const horizon::DirectionalShadowPlanV1& basis,horizon::DirectionalShadowDescV1& desc){
-        desc.pagesPerAxis=4;desc.levels=4;desc.pageTexels=nativeShadowPageTexelsV1_;desc.finestTexelWorld=.015625*128.0/desc.pageTexels;
+        desc.pagesPerAxis=kClipmapPagesPerAxis;desc.levels=kClipmapLevels;desc.pageTexels=nativeShadowPageTexelsV1_;desc.finestTexelWorld=.015625*128.0/desc.pageTexels;
         desc.levelExponentStep=nativeShadowClipmapExponentStepV1_;
         // No ordinary receivers: keep a neutral camera-independent clear atlas.
         if(nativeHorizonProfile_&&geometryBatches.empty()){desc.cameraPosition={0,0,0};return true;}
@@ -3817,15 +3819,17 @@ void main() {
     }
     bool SunClipmapWindowMatches(const horizon::DirectionalShadowPlanV1& old,
         const horizon::DirectionalShadowDescV1& desc) const noexcept{
-        if(old.pages.size()!=64||old.pageTexels!=desc.pageTexels||old.guardTexels!=desc.guardTexels)return false;
+        const unsigned per=desc.pagesPerAxis*desc.pagesPerAxis;
+        if(old.pages.size()!=std::size_t(per)*desc.levels||desc.pagesPerAxis!=kClipmapPagesPerAxis||
+            desc.levels!=kClipmapLevels||old.pageTexels!=desc.pageTexels||old.guardTexels!=desc.guardTexels)return false;
         const double cx=double(desc.cameraPosition[0])*old.right[0]+double(desc.cameraPosition[1])*old.right[1]+double(desc.cameraPosition[2])*old.right[2];
         const double cy=double(desc.cameraPosition[0])*old.up[0]+double(desc.cameraPosition[1])*old.up[1]+double(desc.cameraPosition[2])*old.up[2];
-        for(unsigned l=0;l<4;++l){
-            const auto& first=old.pages[l*16];
+        for(unsigned l=0;l<desc.levels;++l){
+            const auto& first=old.pages[l*per];
             const double texel=std::ldexp(desc.finestTexelWorld,int(l*desc.levelExponentStep)),size=texel*desc.pageTexels;
             if(first.texelWorld!=texel||first.key.level!=l||
-                first.key.x!=static_cast<std::int64_t>(std::floor(cx/size))-2||
-                first.key.y!=static_cast<std::int64_t>(std::floor(cy/size))-2)return false;
+                first.key.x!=static_cast<std::int64_t>(std::floor(cx/size))-desc.pagesPerAxis/2||
+                first.key.y!=static_cast<std::int64_t>(std::floor(cy/size))-desc.pagesPerAxis/2)return false;
         }
         return true;
     }
@@ -3859,9 +3863,9 @@ void main() {
         return true;
     }
     bool InstallSunClipmapSlots(std::span<const std::uint32_t> oldPages){
-        if(oldPages.size()!=64)return Fail("Clipmap slot mapping invalid");
+        if(oldPages.size()!=kClipmapPageCount)return Fail("Clipmap slot mapping invalid");
         sunClipmapReusable_.fill(0);sunClipmapSlots_.fill(UINT32_MAX);
-        std::array<bool,64> used{};
+        std::array<bool,kClipmapPhysicalCapacity> used{};
         // Only an exact-key successful camera-only pan proves the entire
         // historical caster/depth domain unchanged, including off-window pages.
         sunClipmapPendingHistory_={};
@@ -3870,28 +3874,28 @@ void main() {
         sunClipmapDemanded_.fill(1);
         if(sunClipmapHierarchyDemand_){
             std::vector<std::uint8_t> demand;
-            if(horizon::SelectDirectionalShadowHierarchyDemandV1(sunClipmapPlan_,demand)&&demand.size()==64)
+            if(horizon::SelectDirectionalShadowHierarchyDemandV1(sunClipmapPlan_,demand)&&demand.size()==kClipmapPageCount)
                 std::copy(demand.begin(),demand.end(),sunClipmapDemanded_.begin());
         }
         sunClipmapUndemanded_=unsigned(std::count(sunClipmapDemanded_.begin(),sunClipmapDemanded_.end(),0));
-        sunClipmapPhysicalPages_=64-sunClipmapUndemanded_;
+        sunClipmapPhysicalPages_=kClipmapPageCount-sunClipmapUndemanded_;
         // A missing logical page would fall back to coarser resolution.
         // Instead all empty pages select the same explicitly cleared tile.
         sunClipmapSharedEmptySlot_=UINT32_MAX;sunClipmapEmptyRepresentative_=UINT32_MAX;
         unsigned empty=0;
-        if(sunClipmapEmptyAlias_)for(unsigned i=0;i<64;++i)
+        if(sunClipmapEmptyAlias_)for(unsigned i=0;i<kClipmapPageCount;++i)
             if(sunClipmapDemanded_[i]&&horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty()){
                 if(!empty)sunClipmapEmptyRepresentative_=i;
                 ++empty;
             }
         if(empty){sunClipmapEmptyAliases_=empty-1;sunClipmapPhysicalPages_-=empty-1;}
-        // Keep 8 spare slots when possible. Grow on demand, but shrink
+        // Keep 8 spare physical slots when possible. Grow on demand, but shrink
         // only at a full replan with a different scene/depth key, avoiding
         // reallocating every time the camera crosses a window boundary.
         unsigned rows=kClipmapRows;
         if(sunClipmapAdaptiveAtlas_){
             rows=2;
-            const auto wanted=(std::min)(64u,sunClipmapPhysicalPages_+8);
+            const auto wanted=(std::min)(kClipmapPhysicalCapacity,sunClipmapPhysicalPages_+8);
             while(rows*kClipmapColumns<wanted)rows*=2;
             if(sunShadowDepth_&&(sunClipmapPanHit_||sunShadowPendingKey_==sunClipmapCommittedKey_))
                 rows=(std::max)(rows,sunClipmapAtlasRows_);
@@ -3899,7 +3903,7 @@ void main() {
         const bool resetAtlas=!sunShadowDepth_||(!sunShadowDepthOnly_&&!sunShadowScratch_)||rows!=sunClipmapAtlasRows_;
         if(!EnsureSunShadowAtlas(rows))return false;
         const unsigned capacity=kClipmapColumns*sunClipmapAtlasRows_;
-        std::array<std::uint32_t,64> noPrior;
+        std::array<std::uint32_t,kClipmapPageCount> noPrior;
         if(resetAtlas){
             noPrior.fill(UINT32_MAX);oldPages=noPrior;
             sunClipmapPendingHistory_={};
@@ -3907,7 +3911,7 @@ void main() {
         if(empty){
             const auto shared=capacity-1;
             sunClipmapSharedEmptySlot_=shared;used[shared]=true;
-            for(unsigned i=0;i<64;++i)if(sunClipmapDemanded_[i]&&horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty())
+            for(unsigned i=0;i<kClipmapPageCount;++i)if(sunClipmapDemanded_[i]&&horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty())
                 sunClipmapSlots_[i]=shared;
             if(!resetAtlas&&sunClipmapPersistent_&&sunClipmapPanHit_&&sunClipmapCommittedClearTile_){
                 sunClipmapReusable_[sunClipmapEmptyRepresentative_]=1;
@@ -3915,8 +3919,8 @@ void main() {
             }
             sunClipmapPendingHistory_[shared]={};
         }
-        for(unsigned i=0;i<64;++i)if(sunClipmapDemanded_[i]&&oldPages[i]!=UINT32_MAX&&sunClipmapSlots_[i]==UINT32_MAX){
-            if(oldPages[i]>=64)return Fail("Clipmap prior page invalid");
+        for(unsigned i=0;i<kClipmapPageCount;++i)if(sunClipmapDemanded_[i]&&oldPages[i]!=UINT32_MAX&&sunClipmapSlots_[i]==UINT32_MAX){
+            if(oldPages[i]>=kClipmapPageCount)return Fail("Clipmap prior page invalid");
             auto slot=sunClipmapCommittedSlots_[oldPages[i]];
             if(slot==UINT32_MAX||slot==sunClipmapSharedEmptySlot_)continue; // omitted or reserved
             if(slot>=capacity||used[slot])return Fail("Clipmap cached slot alias");
@@ -3927,17 +3931,17 @@ void main() {
         // world-grid key stays in the window. Retain it in spare capacity,
         // but never expose its slot in the receiver table until demanded.
         // There is at most one dormant slot per omitted logical page.
-        if(sunClipmapHierarchyDemand_)for(unsigned i=0;i<64;++i){
+        if(sunClipmapHierarchyDemand_)for(unsigned i=0;i<kClipmapPageCount;++i){
             if(sunClipmapDemanded_[i]||oldPages[i]==UINT32_MAX||
                 horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty())continue;
-            if(oldPages[i]>=64)return Fail("Clipmap dormant prior page invalid");
+            if(oldPages[i]>=kClipmapPageCount)return Fail("Clipmap dormant prior page invalid");
             const auto slot=sunClipmapCommittedSlots_[oldPages[i]];
             if(slot>=capacity||used[slot]||sunClipmapDormant_>=capacity-sunClipmapPhysicalPages_)continue;
             sunClipmapSlots_[i]=slot;used[slot]=true;++sunClipmapDormant_;
         }
         // Restore historical pages before any new allocation can evict them.
         // No hash collisions: compare the exact world-grid projection.
-        if(sunClipmapPersistent_&&sunClipmapPanHit_)for(unsigned i=0;i<64;++i){
+        if(sunClipmapPersistent_&&sunClipmapPanHit_)for(unsigned i=0;i<kClipmapPageCount;++i){
             if(!sunClipmapDemanded_[i]||sunClipmapSlots_[i]!=UINT32_MAX||
                 horizon::ShadowPageCastersV1(sunClipmapPlan_,i).empty())continue;
             const auto& a=sunClipmapPlan_.pages[i];
@@ -3950,7 +3954,7 @@ void main() {
                 ++sunClipmapPagesReused_;++sunClipmapHistoryHits_;break;
             }
         }
-        for(unsigned i=0;i<64;++i)if(sunClipmapDemanded_[i]&&!sunClipmapReusable_[i]&&sunClipmapSlots_[i]==UINT32_MAX){
+        for(unsigned i=0;i<kClipmapPageCount;++i)if(sunClipmapDemanded_[i]&&!sunClipmapReusable_[i]&&sunClipmapSlots_[i]==UINT32_MAX){
             unsigned slot=UINT32_MAX;
             if(sunClipmapPersistent_){
                 // Prefer invalid slots; otherwise evict the least recently
@@ -3971,7 +3975,7 @@ void main() {
             for(unsigned j=0;j<16;++j)sunClipmapMatrices_[i].values[j]=float(mat[j]);
         }
         if(sunClipmapPersistent_){
-            for(unsigned i=0;i<64;++i){
+            for(unsigned i=0;i<kClipmapPageCount;++i){
                 const auto slot=sunClipmapSlots_[i];
                 if(slot>=capacity||slot==sunClipmapSharedEmptySlot_)continue;
                 auto& entry=sunClipmapPendingHistory_[slot];
@@ -4012,7 +4016,7 @@ void main() {
         shadowBridgedTriangles_=shadowBridgedGaps_=0;
         sunShadowDraws_=0;sunShadowSubmittedTriangles_=0;sunShadowBoundsVertices_=0;sunShadowCacheHit_=false;sunShadowRecorded_=false;sunClipmapPagesDrawn_=0;sunClipmapPagesReused_=0;sunClipmapPlanHit_=false;sunClipmapPlanBuilds_=0;sunClipmapPanHit_=false;sunClipmapOverlapTests_=0;sunClipmapAssignmentsReused_=0;
         sunShadowUniformAllocations_=0;sunShadowUniformUpdates_=0;
-        sunClipmapUndemanded_=0;sunClipmapDormant_=0;sunClipmapRestored_=0;sunClipmapEmptyAliases_=0;sunClipmapPhysicalPages_=sunClipmap_?64:0;
+        sunClipmapUndemanded_=0;sunClipmapDormant_=0;sunClipmapRestored_=0;sunClipmapEmptyAliases_=0;sunClipmapPhysicalPages_=sunClipmap_?kClipmapPageCount:0;
         sunClipmapHistoryHits_=0;sunClipmapHistoryEvictions_=0;sunClipmapHistoryRetained_=0;
         sunClipmapAtlasAllocations_=0;sunClipmapAtlasResizes_=0;
         if(!sunShadowMode_)return true;
@@ -4051,7 +4055,7 @@ void main() {
                 sunClipmapUndemanded_=sunClipmapCommittedUndemanded_;
                 sunClipmapDormant_=sunClipmapCommittedDormant_;
                 sunClipmapHistoryRetained_=sunClipmapCommittedHistoryRetained_;
-                sunClipmapEmptyAliases_=64-sunClipmapPhysicalPages_-sunClipmapUndemanded_;
+                sunClipmapEmptyAliases_=kClipmapPageCount-sunClipmapPhysicalPages_-sunClipmapUndemanded_;
                 // No depth writes, no copying CSR or caster snapshots.
                 // Commit validity again only after successful submit.
                 sunClipmapValid_=false;
@@ -4157,20 +4161,20 @@ void main() {
         horizon::DirectionalShadowPlanV1 plan;
         if(!horizon::BuildDirectionalShadowPlanV1(desc,{},plan))return Fail("Shadow basis invalid");
         if(sunClipmap_){
-            // Full resident four-level windows, anchored to the camera.
-            // Grow the finest power-of-two texel size only if necessary
-            // to cover the entire conservative scene at the coarsest level.
+            // Full resident four-level 3x3 windows, anchored to the camera.
+            // The three-page side retains at least one full page around the
+            // camera; grow the finest texel only to cover the complete scene.
             if(!ConfigureSunClipmapWindow(bounds,plan,desc))return Fail("Clipmap camera outside preview range");
             sunClipmapPendingBounds_=bounds;
             ++sunClipmapPlanBuilds_;
             if(!horizon::BuildDirectionalShadowPlanV1(desc,clipCasters,sunClipmapPlan_)||
-                sunClipmapPlan_.pages.size()!=64)return Fail("Clipmap plan invalid");
-            std::array<std::uint32_t,64> oldPages;oldPages.fill(UINT32_MAX);
+                sunClipmapPlan_.pages.size()!=kClipmapPageCount)return Fail("Clipmap plan invalid");
+            std::array<std::uint32_t,kClipmapPageCount> oldPages;oldPages.fill(UINT32_MAX);
             if(priorClipmap&&sunClipmapCommittedActive_==sunShadowActive_){
                 std::vector<std::uint8_t> reusable;
                 if(!horizon::MatchDirectionalShadowPagesV1(sunClipmapCommittedPlan_,sunClipmapPlan_,reusable)||
-                    reusable.size()!=64)return Fail("Clipmap cache match invalid");
-                for(unsigned i=0;i<64;++i)if(reusable[i]){
+                    reusable.size()!=kClipmapPageCount)return Fail("Clipmap cache match invalid");
+                for(unsigned i=0;i<kClipmapPageCount;++i)if(reusable[i]){
                     auto found=std::find_if(sunClipmapCommittedPlan_.pages.begin(),sunClipmapCommittedPlan_.pages.end(),
                         [&](const auto& a){return a.key==sunClipmapPlan_.pages[i].key;});
                     if(found==sunClipmapCommittedPlan_.pages.end())return Fail("Clipmap cached page missing");
@@ -4206,7 +4210,7 @@ void main() {
 
             if(!sunClipmapPlanHit_){
                 auto receiverSlots=sunClipmapSlots_;
-                for(unsigned i=0;i<64;++i)if(!sunClipmapDemanded_[i])receiverSlots[i]=UINT32_MAX;
+                for(unsigned i=0;i<kClipmapPageCount;++i)if(!sunClipmapDemanded_[i])receiverSlots[i]=UINT32_MAX;
                 if(!horizon::PackShadowClipmapTableV1(sunClipmapPlan_,receiverSlots,kClipmapColumns,sunClipmapAtlasRows_,
                     sunShadowActive_&&!nativeShadowReceiverBypassV1_?sunShadowMode_:0,nativeShadowReceiverBiasV1_,sunClipmapPendingTable_,sunClipmapSharedEmptySlot_))return Fail("Clipmap table invalid");
             }

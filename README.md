@@ -1,5 +1,10 @@
 # Black Engine
 
+## Current BVG checkpoint (2026-12-08)
+
+**Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. This is a private experimental checkpoint, not a release. [Current evidence and gate ledger](docs/BVG_CURRENT_EVIDENCE.md).
+
+
 ## Private renderer development checkpoint - 2026-12-01
 
 Renderer Foundations v4 adds opt-in conservative tiled direct PBR lighting. See [v4 evidence](docs/BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md) and [current status](docs/CURRENT_STATUS.md). Two matched native Vulkan resolution pairs have pixel-exact output versus the all-light reference; 315,934 CPU oracle checks and 3/3 focused regression tests passed. This source checkpoint contains accumulated experimental work, not a fully qualified production release. Large local scene assets, raw captures and build products are excluded.

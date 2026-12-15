@@ -146,8 +146,11 @@ public:
     virtual bool BeginTextureRenderPass(CommandListHandle, TextureHandle, TextureHandle,
                                        const float[4]) { return false; }
     // V1: two ordered opaque 2D color attachments, matching extent, D32 depth.
+    // Optional three-target extension is separately advertised.
     // Caller transitions each resource before entry. Unsupported backends refuse.
     virtual bool SupportsTextureMrtV1() const noexcept { return false; }
+    virtual bool SupportsTextureMrt3V1() const noexcept { return false; }
+    virtual bool SupportsTextureMrt4V1() const noexcept { return false; }
     virtual bool BeginTextureMrtPassV1(CommandListHandle, const TextureHandle*, std::uint32_t,
                                       TextureHandle, const float (*)[4]) { return false; }
     // Clear and rasterize only this rectangle of matching 2D attachments.
@@ -214,6 +217,7 @@ public:
     // unsupported backends. Current native implementations are D3D12/Vulkan;
     // dispatch is recorded on the graphics queue and buffer state is whole-buffer.
     virtual bool SupportsCompute() const noexcept { return false; }
+    virtual bool SupportsComputeSampledTexture2D() const noexcept { return false; }
     virtual bool SupportsStorageBuffers() const noexcept { return false; }
     virtual bool SupportsIndirectDraw() const noexcept { return false; }
     virtual bool SupportsIndirectDrawCount() const noexcept { return false; }
@@ -224,6 +228,8 @@ public:
     // storage-buffer binding; unchanged bindings may be dispatched repeatedly.
     // Backends preserve each recorded dispatch's descriptor/resource snapshot.
     virtual bool BindComputePipeline(CommandListHandle, ComputePipelineHandle) { return false; }
+    virtual bool BindComputeUniformBuffer(CommandListHandle, std::uint32_t, BufferHandle) { return false; }
+    virtual bool BindComputeSampledTexture2D(CommandListHandle, std::uint32_t, TextureHandle) { return false; }
     virtual bool BindStorageBuffer(CommandListHandle, std::uint32_t, BufferHandle,
                                    std::uint64_t, std::uint64_t) { return false; }
     virtual bool Dispatch(CommandListHandle, std::uint32_t, std::uint32_t, std::uint32_t) { return false; }

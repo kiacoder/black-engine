@@ -1,0 +1,7 @@
+# BVG V53 - 2026-12-06
+
+Diagnostic-only reflected-camera workload instrumentation generated from both equal-depth planar fragment shaders. Per-fragment exact integer counters in RGBA32F; no default path changes, no global atomics. Replaces mirror radiance and therefore glass/display output in diagnostic mode; not a quality or performance candidate. The existing eight 80-frame captures cover main A/B/A/B, side A/B, close A/B. Four comparisons passed 19 non-reflection buffer hashes and exact sorted receiver membership; atomic publication order is not deterministic. Repeated main telemetry raw SHA256 is identical (586b9a429ac19c88feecd59de5e3226358423c10347352cc04985327f3fe2d58).
+
+Main/side/close visible reflected fragments: 308759/134271/138701; GI query pixels 2220/780/1072; queries 6362/2187/3603, all bounded; cached node visits 59632/14489/41252; triangle tests 48053/16319/26942. Zero empty-list, full-fallback, narrow-override or budget-exhaustion events in the final sampled frames. Does not characterize unobserved frames/scenes. Empty-list V52 table counts do not imply execution frequency. No production timing claim; diagnostic compiler removes ordinary reflection shading. V52 stays experimental, V46 remains baseline.
+
+Evidence: artifacts/visual_guardian/v53_reflection_schedule.json, v53_{main,side,close}_b1_audit/report.json, v53_main_b2_audit/report.json, v53_main_a1_quality/report.json (61/68, seven unchanged LFX candidates). Workload shader sync and six decoder tests passed in preceding session. No default promotion or commit/push.

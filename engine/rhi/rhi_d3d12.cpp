@@ -1573,6 +1573,7 @@ public:
     }
 
     PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
+        if(desc.depthEqualV1&&(!desc.depthTest||desc.depthWrite||!desc.renderTargetCount))return FailHandle("CreatePipeline: depth equality requires read-only color pass");
         if (!initialized_) return FailHandle("Device not initialized");
         const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
@@ -1891,7 +1892,7 @@ public:
         pso.DepthStencilState.DepthEnable = desc.depthTest ? TRUE : FALSE;
         pso.DepthStencilState.DepthWriteMask = desc.depthWrite ? D3D12_DEPTH_WRITE_MASK_ALL
                                                                : D3D12_DEPTH_WRITE_MASK_ZERO;
-        pso.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
+        pso.DepthStencilState.DepthFunc = desc.depthEqualV1 ? D3D12_COMPARISON_FUNC_EQUAL : D3D12_COMPARISON_FUNC_LESS;
         pso.DepthStencilState.StencilEnable = FALSE;
         pso.DSVFormat = ToDxgiFormat(desc.depthFormat);
         pso.NodeMask = 0;
@@ -1938,6 +1939,7 @@ public:
         std::vector<D3D12_ROOT_PARAMETER> parameters(desc.storageBindingCount);
         ComputePipelineEntry entry;
         entry.bindings.assign(desc.storageBindings, desc.storageBindings + desc.storageBindingCount);
+        for(const auto& b:entry.bindings)if(b.sampledTexture2D||b.uniformBuffer)return FailHandle("CreateComputePipeline: compute sampled/uniform binding unsupported");
         entry.bound.assign(desc.storageBindingCount, std::uint8_t{0});
         std::uint32_t srvRegister = 0, uavRegister = 0;
         for (std::uint32_t i = 0; i < desc.storageBindingCount; ++i) {

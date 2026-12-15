@@ -2688,7 +2688,7 @@ float4 PSMain(PixelInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET {
     float rough=max(0.045,saturate(roughnessEnvScale.x*mr.g));
     float nl=saturate(dot(n,l)), nv=saturate(dot(n,v));
     float3 directRadiance=float3(0,0,0);
-    if (nl>0.0 && nv>0.0 && sceneLightingParameters.x>0.5 && sceneColorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (frontFace && alphaPolicy.z<0.5 && (uint(roughnessEnvScale.w)&4u)!=0u)) && sceneLightingParameters.x>0.5 && sceneColorAndLux.w>0.0) {
         float3 halfVec=normalize(l+v);
         float nh=saturate(dot(n,halfVec));
         float vh=saturate(dot(v,halfVec));
@@ -2999,7 +2999,7 @@ void main() {
     float rough=max(0.045,clamp(params.roughnessEnvScale.x*mr.g,0.0,1.0));
     float nl=max(dot(n,l),0.0), nv=max(dot(n,v),0.0);
     vec3 directRadiance=vec3(0.0);
-    if (nl>0.0 && nv>0.0 && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (gl_FrontFacing && params.alphaPolicy.z<0.5 && (uint(params.roughnessEnvScale.w)&4u)!=0u)) && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
         vec3 halfVec=normalize(l+v);
         float nh=max(dot(n,halfVec),0.0), vh=max(dot(v,halfVec),0.0);
         float alpha=rough*rough, a2=alpha*alpha;
@@ -3756,7 +3756,7 @@ float4 PSMain(PixelInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET {
     float rough=max(0.045,saturate(roughnessEnvScale.x*mr.g));
     float nl=saturate(dot(n,l)), nv=saturate(dot(n,v));
     float3 directRadiance=float3(0,0,0);
-    if (nl>0.0 && nv>0.0 && sceneLightingParameters.x>0.5 && sceneColorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (frontFace && alphaPolicy.z<0.5 && (uint(roughnessEnvScale.w)&4u)!=0u)) && sceneLightingParameters.x>0.5 && sceneColorAndLux.w>0.0) {
         float3 halfVec=normalize(l+v);
         float nh=saturate(dot(n,halfVec));
         float vh=saturate(dot(v,halfVec));
@@ -4013,7 +4013,7 @@ void main() {
     float rough=max(0.045,clamp(params.roughnessEnvScale.x*mr.g,0.0,1.0));
     float nl=max(dot(n,l),0.0), nv=max(dot(n,v),0.0);
     vec3 directRadiance=vec3(0.0);
-    if (nl>0.0 && nv>0.0 && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (gl_FrontFacing && params.alphaPolicy.z<0.5 && (uint(params.roughnessEnvScale.w)&4u)!=0u)) && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
         vec3 halfVec=normalize(l+v);
         float nh=max(dot(n,halfVec),0.0), vh=max(dot(v,halfVec),0.0);
         float alpha=rough*rough, a2=alpha*alpha;

@@ -22,6 +22,7 @@
 #include "../shaders/black_horizon_gi_transport_sources.h"
 #include "../shaders/black_horizon_gi_receiver_sources.h"
 #include "../shaders/black_horizon_gi_pack_sources.h"
+#include "../shaders/black_bvg_queue_replay_sources.h"
 #include "../shaders/black_horizon_gi_update_sources.h"
 #include "../shaders/black_horizon_gi_publication_sources.h"
 #include "../shaders/black_horizon_gi_fast_receiver_sources.h"
@@ -366,6 +367,42 @@ static constexpr char kGeometryResolveGlsl[] =
 static const std::uint32_t kGeometryResolveSpirv[] =
 #include "generated/black_geometry_resolve_frag.h"
 ;
+static constexpr char kSceneGbufferGeometricCompactPlaneGlsl[] =
+#include "generated/black_scene_gbuffer_geometric_fused_compact_plane_source.h"
+;
+static const std::uint32_t kSceneGbufferGeometricCompactPlaneSpirv[] =
+#include "generated/black_scene_gbuffer_geometric_fused_compact_plane_frag.h"
+;
+static constexpr char kSceneGbufferMappedCompactPlaneGlsl[] =
+#include "generated/black_scene_gbuffer_mapped_fused_compact_plane_source.h"
+;
+static const std::uint32_t kSceneGbufferMappedCompactPlaneSpirv[] =
+#include "generated/black_scene_gbuffer_mapped_fused_compact_plane_frag.h"
+;
+static constexpr char kSceneGbufferGeometricRasterPlaneGlsl[] =
+#include "generated/black_scene_gbuffer_geometric_fused_raster_plane_source.h"
+;
+static const std::uint32_t kSceneGbufferGeometricRasterPlaneSpirv[] =
+#include "generated/black_scene_gbuffer_geometric_fused_raster_plane_frag.h"
+;
+static constexpr char kSceneGbufferMappedRasterPlaneGlsl[] =
+#include "generated/black_scene_gbuffer_mapped_fused_raster_plane_source.h"
+;
+static const std::uint32_t kSceneGbufferMappedRasterPlaneSpirv[] =
+#include "generated/black_scene_gbuffer_mapped_fused_raster_plane_frag.h"
+;
+static constexpr char kSceneGbufferGeometricFusedGlsl[] =
+#include "generated/black_scene_gbuffer_geometric_fused_source.h"
+;
+static const std::uint32_t kSceneGbufferGeometricFusedSpirv[] =
+#include "generated/black_scene_gbuffer_geometric_fused_frag.h"
+;
+static constexpr char kSceneGbufferMappedFusedGlsl[] =
+#include "generated/black_scene_gbuffer_mapped_fused_source.h"
+;
+static const std::uint32_t kSceneGbufferMappedFusedSpirv[] =
+#include "generated/black_scene_gbuffer_mapped_fused_frag.h"
+;
 static constexpr char kSceneGbufferGeometricGlsl[] =
 #include "generated/black_scene_gbuffer_geometric_source.h"
 ;
@@ -413,6 +450,366 @@ static constexpr char kScenePbrTiledResolveGlsl[] =
 ;
 static const std::uint32_t kScenePbrTiledResolveSpirv[] =
 #include "generated/black_scene_pbr_tiled_resolve_frag.h"
+;
+static constexpr char kScenePlanarGeomGlsl[] =
+#include "generated/black_scene_planar_geometric_source.h"
+;
+static const std::uint32_t kScenePlanarGeomSpirv[] =
+#include "generated/black_scene_planar_geometric_frag.h"
+;
+static constexpr char kScenePlanarMappedGlsl[] =
+#include "generated/black_scene_planar_mapped_source.h"
+;
+static const std::uint32_t kScenePlanarMappedSpirv[] =
+#include "generated/black_scene_planar_mapped_frag.h"
+;
+static constexpr char kSceneGlassPlanarResolveGlsl[] =
+#include "generated/black_scene_glass_planar_resolve_source.h"
+;
+static const std::uint32_t kSceneGlassPlanarResolveSpirv[] =
+#include "generated/black_scene_glass_planar_resolve_frag.h"
+;
+static constexpr char kSceneGlassRasterGlsl[] =
+#include "generated/black_scene_glass_raster_source.h"
+;
+static const std::uint32_t kSceneGlassRasterSpirv[] =
+#include "generated/black_scene_glass_raster_frag.h"
+;
+static constexpr char kSceneGlassResolveGlsl[] =
+#include "generated/black_scene_glass_resolve_source.h"
+;
+static const std::uint32_t kSceneGlassResolveSpirv[] =
+#include "generated/black_scene_glass_resolve_frag.h"
+;
+static constexpr char kSceneLitPlanarGeomEmptyEqualGlsl[] =
+#include "generated/black_scene_lit_planar_geometric_empty_equal_source.h"
+;
+static const std::uint32_t kSceneLitPlanarGeomEmptyEqualSpirv[] =
+#include "generated/black_scene_lit_planar_geometric_empty_equal_frag.h"
+;
+static constexpr char kSceneLitPlanarMappedEmptyEqualGlsl[] =
+#include "generated/black_scene_lit_planar_mapped_empty_equal_source.h"
+;
+static const std::uint32_t kSceneLitPlanarMappedEmptyEqualSpirv[] =
+#include "generated/black_scene_lit_planar_mapped_empty_equal_frag.h"
+;
+static constexpr char kSceneLitPlanarGeomWorkloadGlsl[] =
+#include "generated/black_scene_lit_planar_geometric_workload_source.h"
+;
+static const std::uint32_t kSceneLitPlanarGeomWorkloadSpirv[] =
+#include "generated/black_scene_lit_planar_geometric_workload_frag.h"
+;
+static constexpr char kSceneLitPlanarMappedWorkloadGlsl[] =
+#include "generated/black_scene_lit_planar_mapped_workload_source.h"
+;
+static const std::uint32_t kSceneLitPlanarMappedWorkloadSpirv[] =
+#include "generated/black_scene_lit_planar_mapped_workload_frag.h"
+;
+static constexpr char kSceneLitPlanarGeomZeroEqualGlsl[] =
+#include "generated/black_scene_lit_planar_geometric_zero_equal_source.h"
+;
+static const std::uint32_t kSceneLitPlanarGeomZeroEqualSpirv[] =
+#include "generated/black_scene_lit_planar_geometric_zero_equal_frag.h"
+;
+static constexpr char kSceneLitPlanarMappedZeroEqualGlsl[] =
+#include "generated/black_scene_lit_planar_mapped_zero_equal_source.h"
+;
+static const std::uint32_t kSceneLitPlanarMappedZeroEqualSpirv[] =
+#include "generated/black_scene_lit_planar_mapped_zero_equal_frag.h"
+;
+static constexpr char kSceneLitPlanarGeomVectorEqualGlsl[] =
+#include "generated/black_scene_lit_planar_geometric_vector_equal_source.h"
+;
+static const std::uint32_t kSceneLitPlanarGeomVectorEqualSpirv[] =
+#include "generated/black_scene_lit_planar_geometric_vector_equal_frag.h"
+;
+static constexpr char kSceneLitPlanarMappedVectorEqualGlsl[] =
+#include "generated/black_scene_lit_planar_mapped_vector_equal_source.h"
+;
+static const std::uint32_t kSceneLitPlanarMappedVectorEqualSpirv[] =
+#include "generated/black_scene_lit_planar_mapped_vector_equal_frag.h"
+;
+static constexpr char kSceneLitPlanarGeomDepthGlsl[] =
+#include "generated/black_scene_lit_planar_geometric_depth_source.h"
+;
+static const std::uint32_t kSceneLitPlanarGeomDepthSpirv[] =
+#include "generated/black_scene_lit_planar_geometric_depth_frag.h"
+;
+static constexpr char kSceneLitPlanarGeomEqualGlsl[] =
+#include "generated/black_scene_lit_planar_geometric_equal_source.h"
+;
+static const std::uint32_t kSceneLitPlanarGeomEqualSpirv[] =
+#include "generated/black_scene_lit_planar_geometric_equal_frag.h"
+;
+static constexpr char kSceneLitPlanarMappedDepthGlsl[] =
+#include "generated/black_scene_lit_planar_mapped_depth_source.h"
+;
+static const std::uint32_t kSceneLitPlanarMappedDepthSpirv[] =
+#include "generated/black_scene_lit_planar_mapped_depth_frag.h"
+;
+static constexpr char kSceneLitPlanarMappedEqualGlsl[] =
+#include "generated/black_scene_lit_planar_mapped_equal_source.h"
+;
+static const std::uint32_t kSceneLitPlanarMappedEqualSpirv[] =
+#include "generated/black_scene_lit_planar_mapped_equal_frag.h"
+;
+static constexpr char kSceneLitPlanarGeomGlsl[] =
+#include "generated/black_scene_lit_planar_geometric_source.h"
+;
+static const std::uint32_t kSceneLitPlanarGeomSpirv[] =
+#include "generated/black_scene_lit_planar_geometric_frag.h"
+;
+static constexpr char kSceneLitPlanarMappedGlsl[] =
+#include "generated/black_scene_lit_planar_mapped_source.h"
+;
+static const std::uint32_t kSceneLitPlanarMappedSpirv[] =
+#include "generated/black_scene_lit_planar_mapped_frag.h"
+;
+static constexpr char kScenePbrGiSentinelCacheGlsl[] =
+#include "generated/black_scene_pbr_gi_sentinel_cache_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiSentinelCacheSpirv[] =
+#include "generated/black_scene_pbr_gi_sentinel_cache_resolve_frag.h"
+;
+static constexpr char kScenePbrGiTraversalTelemetryGlsl[] =
+#include "generated/black_scene_pbr_gi_traversal_telemetry_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiTraversalTelemetrySpirv[] =
+#include "generated/black_scene_pbr_gi_traversal_telemetry_resolve_frag.h"
+;
+static constexpr char kBvgLiveReceiverGlsl[]=
+#include "generated/black_bvg_live_queue_receiver_source.h"
+;
+static const std::uint32_t kBvgLiveReceiverSpirv[]=
+#include "generated/black_bvg_live_queue_receiver_frag.h"
+;
+static constexpr char kArea16QueueGlsl[]=
+#include "generated/black_bvg_live_queue_resolve_area16_source.h"
+;
+static const std::uint32_t kArea16QueueSpirv[]=
+#include "generated/black_bvg_live_queue_resolve_area16_frag.h"
+;
+static constexpr char kArea16ZeroGlsl[]=
+#include "generated/black_scene_pbr_gi_warped_triangle_resolve_area16_source.h"
+;
+static const std::uint32_t kArea16ZeroSpirv[]=
+#include "generated/black_scene_pbr_gi_warped_triangle_resolve_area16_frag.h"
+;
+static constexpr char kArea16GeomGlsl[]=
+#include "generated/black_scene_lit_planar_geometric_equal_area16_source.h"
+;
+static const std::uint32_t kArea16GeomSpirv[]=
+#include "generated/black_scene_lit_planar_geometric_equal_area16_frag.h"
+;
+static constexpr char kArea16MappedGlsl[]=
+#include "generated/black_scene_lit_planar_mapped_equal_area16_source.h"
+;
+static const std::uint32_t kArea16MappedSpirv[]=
+#include "generated/black_scene_lit_planar_mapped_equal_area16_frag.h"
+;
+static constexpr char kBvgLiveResolveGlsl[]=
+#include "generated/black_bvg_live_queue_resolve_source.h"
+;
+static const std::uint32_t kBvgLiveResolveSpirv[]=
+#include "generated/black_bvg_live_queue_resolve_frag.h"
+;
+static constexpr char kBvgLiveResetGlsl[]=
+#include "generated/black_bvg_live_queue_reset_source.h"
+;
+static const std::uint32_t kBvgLiveResetSpirv[]=
+#include "generated/black_bvg_live_queue_reset_comp.h"
+;
+static constexpr char kBvgLiveParallelPrefixGlsl[]=
+#include "generated/black_bvg_live_queue_parallel_prefix_source.h"
+;
+static const std::uint32_t kBvgLiveParallelPrefixSpirv[]=
+#include "generated/black_bvg_live_queue_parallel_prefix_comp.h"
+;
+static constexpr char kBvgLiveVectorTraceGlsl[]=
+#include "generated/black_bvg_live_queue_vector_trace_source.h"
+;
+static const std::uint32_t kBvgLiveVectorTraceSpirv[]=
+#include "generated/black_bvg_live_queue_vector_trace_comp.h"
+;
+static constexpr char kBvgLiveWeightedClassifyGlsl[]=
+#include "generated/black_bvg_live_queue_weighted_classify_source.h"
+;
+static const std::uint32_t kBvgLiveWeightedClassifySpirv[]=
+#include "generated/black_bvg_live_queue_weighted_classify_comp.h"
+;
+static constexpr char kBvgLiveCompactClassifyGlsl[]=
+#include "generated/black_bvg_live_queue_compact_classify_source.h"
+;
+static const std::uint32_t kBvgLiveCompactClassifySpirv[]=
+#include "generated/black_bvg_live_queue_compact_classify_comp.h"
+;
+static constexpr char kBvgLiveCompactScatterGlsl[]=
+#include "generated/black_bvg_live_queue_compact_scatter_source.h"
+;
+static const std::uint32_t kBvgLiveCompactScatterSpirv[]=
+#include "generated/black_bvg_live_queue_compact_scatter_comp.h"
+;
+static constexpr char kBvgLiveFusedClassifyGlsl[]=
+#include "generated/black_bvg_live_queue_fused_classify_source.h"
+;
+static const std::uint32_t kBvgLiveFusedClassifySpirv[]=
+#include "generated/black_bvg_live_queue_fused_classify_comp.h"
+;
+static constexpr char kBvgLiveFusedTraceGlsl[]=
+#include "generated/black_bvg_live_queue_fused_trace_source.h"
+;
+static const std::uint32_t kBvgLiveFusedTraceSpirv[]=
+#include "generated/black_bvg_live_queue_fused_trace_comp.h"
+;
+static constexpr char kBvgLiveDirectClassifyGlsl[]=
+#include "generated/black_bvg_live_queue_direct_classify_source.h"
+;
+static const std::uint32_t kBvgLiveDirectClassifySpirv[]=
+#include "generated/black_bvg_live_queue_direct_classify_comp.h"
+;
+static constexpr char kBvgLiveDirectTraceGlsl[]=
+#include "generated/black_bvg_live_queue_direct_trace_source.h"
+;
+static const std::uint32_t kBvgLiveDirectTraceSpirv[]=
+#include "generated/black_bvg_live_queue_direct_trace_comp.h"
+;
+static constexpr char kBvgBiasCapGlsl[]=
+#include "generated/black_bvg_live_queue_bias_cap_source.h"
+;
+static const std::uint32_t kBvgBiasCapSpirv[]=
+#include "generated/black_bvg_live_queue_bias_cap_frag.h"
+;
+static constexpr char kBvgLiveClassifyGlsl[]=
+#include "generated/black_bvg_live_queue_classify_source.h"
+;
+static const std::uint32_t kBvgLiveClassifySpirv[]=
+#include "generated/black_bvg_live_queue_classify_comp.h"
+;
+static constexpr char kBvgLivePrefixGlsl[]=
+#include "generated/black_bvg_live_queue_prefix_source.h"
+;
+static const std::uint32_t kBvgLivePrefixSpirv[]=
+#include "generated/black_bvg_live_queue_prefix_comp.h"
+;
+static constexpr char kBvgLiveScatterGlsl[]=
+#include "generated/black_bvg_live_queue_scatter_source.h"
+;
+static const std::uint32_t kBvgLiveScatterSpirv[]=
+#include "generated/black_bvg_live_queue_scatter_comp.h"
+;
+static constexpr char kBvgLiveTraceGlsl[]=
+#include "generated/black_bvg_live_queue_trace_source.h"
+;
+static const std::uint32_t kBvgLiveTraceSpirv[]=
+#include "generated/black_bvg_live_queue_trace_comp.h"
+;
+static constexpr char kScenePbrGiFallbackFineGlsl[] =
+#include "generated/black_scene_pbr_gi_fallback_fine_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiFallbackFineSpirv[] =
+#include "generated/black_scene_pbr_gi_fallback_fine_resolve_frag.h"
+;
+static constexpr char kScenePbrGiFallbackShellGlsl[] =
+#include "generated/black_scene_pbr_gi_fallback_shell_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiFallbackShellSpirv[] =
+#include "generated/black_scene_pbr_gi_fallback_shell_resolve_frag.h"
+;
+static constexpr char kScenePbrGiProfileToggleGlsl[] =
+#include "generated/black_scene_pbr_gi_profile_toggle_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiProfileToggleSpirv[] =
+#include "generated/black_scene_pbr_gi_profile_toggle_resolve_frag.h"
+;
+static constexpr char kScenePbrGiProfileNoFallbackGlsl[] =
+#include "generated/black_scene_pbr_gi_profile_no_fallback_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiProfileNoFallbackSpirv[] =
+#include "generated/black_scene_pbr_gi_profile_no_fallback_resolve_frag.h"
+;
+static constexpr char kScenePbrGiWarpedTriangleGlsl[] =
+#include "generated/black_scene_pbr_gi_warped_triangle_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiWarpedTriangleSpirv[] =
+#include "generated/black_scene_pbr_gi_warped_triangle_resolve_frag.h"
+;
+static constexpr char kScenePbrGiTriangleGlsl[] =
+#include "generated/black_scene_pbr_gi_triangle_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiTriangleSpirv[] =
+#include "generated/black_scene_pbr_gi_triangle_resolve_frag.h"
+;
+static constexpr char kScenePbrGiOrientedGridEarlyGlsl[] =
+#include "generated/black_scene_pbr_gi_oriented_grid_early_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiOrientedGridEarlySpirv[] =
+#include "generated/black_scene_pbr_gi_oriented_grid_early_resolve_frag.h"
+;
+static constexpr char kScenePbrGiOrientedGridGlsl[] =
+#include "generated/black_scene_pbr_gi_oriented_grid_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiOrientedGridSpirv[] =
+#include "generated/black_scene_pbr_gi_oriented_grid_resolve_frag.h"
+;
+static constexpr char kScenePbrGiOrientedGlsl[] =
+#include "generated/black_scene_pbr_gi_oriented_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiOrientedSpirv[] =
+#include "generated/black_scene_pbr_gi_oriented_resolve_frag.h"
+;
+static constexpr char kScenePbrGiLocalMetricGlsl[] =
+#include "generated/black_scene_pbr_gi_local_metric_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiLocalMetricSpirv[] =
+#include "generated/black_scene_pbr_gi_local_metric_resolve_frag.h"
+;
+static constexpr char kScenePbrGiResolveGlsl[] =
+#include "generated/black_scene_pbr_gi_resolve_source.h"
+;
+static const std::uint32_t kScenePbrGiResolveSpirv[] =
+#include "generated/black_scene_pbr_gi_resolve_frag.h"
+;
+static constexpr char kSceneEmissiveRasterGlsl[] =
+#include "generated/black_scene_emissive_raster_source.h"
+;
+static const std::uint32_t kSceneEmissiveRasterSpirv[] =
+#include "generated/black_scene_emissive_raster_frag.h"
+;
+static constexpr char kScenePbrEmissiveResolveGlsl[] =
+#include "generated/black_scene_pbr_emissive_resolve_source.h"
+;
+static const std::uint32_t kScenePbrEmissiveResolveSpirv[] =
+#include "generated/black_scene_pbr_emissive_resolve_frag.h"
+;
+static constexpr char kScenePbrLocalShadowResolveGlsl[] =
+#include "generated/black_scene_pbr_local_shadow_resolve_source.h"
+;
+static const std::uint32_t kScenePbrLocalShadowResolveSpirv[] =
+#include "generated/black_scene_pbr_local_shadow_resolve_frag.h"
+;
+static constexpr char kSceneSunVisibilityGlsl[] =
+#include "generated/black_scene_sun_visibility_source.h"
+;
+static const std::uint32_t kSceneSunVisibilitySpirv[] =
+#include "generated/black_scene_sun_visibility_frag.h"
+;
+static constexpr char kScenePbrShadowResolveGlsl[] =
+#include "generated/black_scene_pbr_shadow_resolve_source.h"
+;
+static const std::uint32_t kScenePbrShadowResolveSpirv[] =
+#include "generated/black_scene_pbr_shadow_resolve_frag.h"
+;
+static constexpr char kScenePbrAxisResolveGlsl[] =
+#include "generated/black_scene_pbr_axis_resolve_source.h"
+;
+static const std::uint32_t kScenePbrAxisResolveSpirv[] =
+#include "generated/black_scene_pbr_axis_resolve_frag.h"
+;
+static constexpr char kScenePbrClusteredResolveGlsl[] =
+#include "generated/black_scene_pbr_clustered_resolve_source.h"
+;
+static const std::uint32_t kScenePbrClusteredResolveSpirv[] =
+#include "generated/black_scene_pbr_clustered_resolve_frag.h"
 ;
 static constexpr char kScenePbrResolveGlsl[] =
 #include "generated/black_scene_pbr_resolve_source.h"
@@ -726,6 +1123,9 @@ static const std::uint32_t kGiUpdateStatusComputeSpirv[] =
 ;
 static const std::uint32_t kGiPackComputeSpirv[] =
 #include "generated/black_horizon_gi_pack_comp.h"
+;
+static const std::uint32_t kBvgQueueReplaySpirv[] =
+#include "generated/black_bvg_queue_replay_comp.h"
 ;
 static const std::uint32_t kGiReceiverComputeSpirv[] =
 #include "generated/black_horizon_gi_receiver_comp.h"
@@ -1342,8 +1742,13 @@ public:
         VkMemoryRequirements requirements{};
         vkGetBufferMemoryRequirements_(device_, buffer, &requirements);
         VkDeviceMemory memory = VK_NULL_HANDLE;
-        if (!AllocateMemory(requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory)) {
+        // CPU-readback buffers should use cached coherent host memory where
+        // available. Retain the coherent fallback and existing fence/map rules.
+        constexpr VkMemoryPropertyFlags coherentHost=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        const bool cachedReadback=desc.residency==MemoryResidency::Readback &&
+            AllocateMemory(requirements,coherentHost|VK_MEMORY_PROPERTY_HOST_CACHED_BIT,memory);
+        if (!cachedReadback && !AllocateMemory(requirements,coherentHost,memory)) {
             vkDestroyBuffer_(device_, buffer, nullptr);
             return FailHandle("CreateBuffer: no host-visible memory type");
         }
@@ -1817,7 +2222,7 @@ public:
                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                 VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT};
             case TextureState::ShaderRead: return {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT};
+                VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
             case TextureState::Storage: return {VK_IMAGE_LAYOUT_GENERAL,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT};
@@ -1888,23 +2293,26 @@ public:
     }
 
     bool SupportsTextureMrtV1() const noexcept override { return initialized_ && vkCmdBeginRendering_; }
+    bool SupportsTextureMrt3V1() const noexcept override { return SupportsTextureMrtV1(); }
+    bool SupportsTextureMrt4V1() const noexcept override { return SupportsTextureMrtV1(); }
     bool BeginTextureMrtPassV1(CommandListHandle handle,const TextureHandle* colors,std::uint32_t count,
                                TextureHandle depth,const float (*clear)[4]) override {
-        if(!ValidCommandList(handle)||skipFrame_||renderingActive_||!colors||!clear||count!=2)
+        if(!ValidCommandList(handle)||skipFrame_||renderingActive_||!colors||!clear||(count!=2&&count!=3&&count!=4))
             return FailText("BeginTextureMrtPassV1: invalid pass/count");
         auto* z=textures_.Get(depth);
         if(!z||!z->depthStencil||z->cube||z->mipLevels!=1||z->state!=TextureState::DepthAttachment)
             return FailText("BeginTextureMrtPassV1: invalid depth");
-        if(colors[0]==colors[1])return FailText("BeginTextureMrtPassV1: duplicate color");
-        VkRenderingAttachmentInfo a[2]{};
-        VkFormat formats[2]{};
-        for(unsigned i=0;i<2;++i){
+        VkRenderingAttachmentInfo a[4]{};
+        VkFormat formats[4]{};
+        for(unsigned i=0;i<count;++i){
             auto* c=textures_.Get(colors[i]);
             if(!c||!c->renderTarget||c->depthStencil||c->cube||c->mipLevels!=1||
                 c->state!=TextureState::ColorAttachment||c->width!=z->width||c->height!=z->height)
                 return FailText("BeginTextureMrtPassV1: incompatible color");
-            if(i==1&&c->heap&&c->heap==textures_.Get(colors[0])->heap)
-                return FailText("BeginTextureMrtPassV1: shared color heap unsupported");
+            for(unsigned j=0;j<i;++j){
+                if(colors[i]==colors[j])return FailText("BeginTextureMrtPassV1: duplicate color");
+                if(c->heap&&c->heap==textures_.Get(colors[j])->heap)return FailText("BeginTextureMrtPassV1: shared color heap unsupported");
+            }
             if(c->heap&&c->heap==z->heap)return FailText("BeginTextureMrtPassV1: shared depth heap unsupported");
             formats[i]=c->format;
             a[i].sType=VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -1917,9 +2325,9 @@ public:
         d.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;d.storeOp=VK_ATTACHMENT_STORE_OP_STORE;d.clearValue.depthStencil={1,0};
         VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
         info.renderArea={{0,0},{z->width,z->height}};info.layerCount=1;
-        info.colorAttachmentCount=2;info.pColorAttachments=a;info.pDepthAttachment=&d;
+        info.colorAttachmentCount=count;info.pColorAttachments=a;info.pDepthAttachment=&d;
         vkCmdBeginRendering_(commandBuffers_[encoderSlot_],&info);
-        mrtActive_=true;mrtFormats_[0]=formats[0];mrtFormats_[1]=formats[1];
+        mrtActive_=true;mrtCount_=count;std::copy_n(formats,count,mrtFormats_);
         boundPipeline_={};renderingActive_=true;renderingOffscreen_=true;return true;
     }
 
@@ -2324,6 +2732,30 @@ public:
             std::memcmp(text,kGeometryResolveGlsl,length)==0) {
             spirv=kGeometryResolveSpirv;spirvWords=sizeof(kGeometryResolveSpirv)/sizeof(std::uint32_t);
         }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferGeometricCompactPlaneGlsl) &&
+            std::memcmp(text,kSceneGbufferGeometricCompactPlaneGlsl,length)==0) {
+            spirv=kSceneGbufferGeometricCompactPlaneSpirv;spirvWords=sizeof(kSceneGbufferGeometricCompactPlaneSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferMappedCompactPlaneGlsl) &&
+            std::memcmp(text,kSceneGbufferMappedCompactPlaneGlsl,length)==0) {
+            spirv=kSceneGbufferMappedCompactPlaneSpirv;spirvWords=sizeof(kSceneGbufferMappedCompactPlaneSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferGeometricRasterPlaneGlsl) &&
+            std::memcmp(text,kSceneGbufferGeometricRasterPlaneGlsl,length)==0) {
+            spirv=kSceneGbufferGeometricRasterPlaneSpirv;spirvWords=sizeof(kSceneGbufferGeometricRasterPlaneSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferMappedRasterPlaneGlsl) &&
+            std::memcmp(text,kSceneGbufferMappedRasterPlaneGlsl,length)==0) {
+            spirv=kSceneGbufferMappedRasterPlaneSpirv;spirvWords=sizeof(kSceneGbufferMappedRasterPlaneSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferGeometricFusedGlsl) &&
+            std::memcmp(text,kSceneGbufferGeometricFusedGlsl,length)==0) {
+            spirv=kSceneGbufferGeometricFusedSpirv;spirvWords=sizeof(kSceneGbufferGeometricFusedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferMappedFusedGlsl) &&
+            std::memcmp(text,kSceneGbufferMappedFusedGlsl,length)==0) {
+            spirv=kSceneGbufferMappedFusedSpirv;spirvWords=sizeof(kSceneGbufferMappedFusedSpirv)/sizeof(std::uint32_t);
+        }
         if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGbufferGeometricGlsl) &&
             std::memcmp(text,kSceneGbufferGeometricGlsl,length)==0) {
             spirv=kSceneGbufferGeometricSpirv;spirvWords=sizeof(kSceneGbufferGeometricSpirv)/sizeof(std::uint32_t);
@@ -2355,6 +2787,225 @@ public:
         if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrTiledResolveGlsl) &&
             std::memcmp(text,kScenePbrTiledResolveGlsl,length)==0) {
             spirv=kScenePbrTiledResolveSpirv;spirvWords=sizeof(kScenePbrTiledResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneSunVisibilityGlsl) &&
+            std::memcmp(text,kSceneSunVisibilityGlsl,length)==0) {
+            spirv=kSceneSunVisibilitySpirv;spirvWords=sizeof(kSceneSunVisibilitySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePlanarGeomGlsl) &&
+            std::memcmp(text,kScenePlanarGeomGlsl,length)==0) {
+            spirv=kScenePlanarGeomSpirv;spirvWords=sizeof(kScenePlanarGeomSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePlanarMappedGlsl) &&
+            std::memcmp(text,kScenePlanarMappedGlsl,length)==0) {
+            spirv=kScenePlanarMappedSpirv;spirvWords=sizeof(kScenePlanarMappedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGlassPlanarResolveGlsl) &&
+            std::memcmp(text,kSceneGlassPlanarResolveGlsl,length)==0) {
+            spirv=kSceneGlassPlanarResolveSpirv;spirvWords=sizeof(kSceneGlassPlanarResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGlassRasterGlsl) &&
+            std::memcmp(text,kSceneGlassRasterGlsl,length)==0) {
+            spirv=kSceneGlassRasterSpirv;spirvWords=sizeof(kSceneGlassRasterSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneGlassResolveGlsl) &&
+            std::memcmp(text,kSceneGlassResolveGlsl,length)==0) {
+            spirv=kSceneGlassResolveSpirv;spirvWords=sizeof(kSceneGlassResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarGeomEmptyEqualGlsl) &&
+            std::memcmp(text,kSceneLitPlanarGeomEmptyEqualGlsl,length)==0) {
+            spirv=kSceneLitPlanarGeomEmptyEqualSpirv;spirvWords=sizeof(kSceneLitPlanarGeomEmptyEqualSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarMappedEmptyEqualGlsl) &&
+            std::memcmp(text,kSceneLitPlanarMappedEmptyEqualGlsl,length)==0) {
+            spirv=kSceneLitPlanarMappedEmptyEqualSpirv;spirvWords=sizeof(kSceneLitPlanarMappedEmptyEqualSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarGeomWorkloadGlsl) &&
+            std::memcmp(text,kSceneLitPlanarGeomWorkloadGlsl,length)==0) {
+            spirv=kSceneLitPlanarGeomWorkloadSpirv;spirvWords=sizeof(kSceneLitPlanarGeomWorkloadSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarMappedWorkloadGlsl) &&
+            std::memcmp(text,kSceneLitPlanarMappedWorkloadGlsl,length)==0) {
+            spirv=kSceneLitPlanarMappedWorkloadSpirv;spirvWords=sizeof(kSceneLitPlanarMappedWorkloadSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarGeomZeroEqualGlsl) &&
+            std::memcmp(text,kSceneLitPlanarGeomZeroEqualGlsl,length)==0) {
+            spirv=kSceneLitPlanarGeomZeroEqualSpirv;spirvWords=sizeof(kSceneLitPlanarGeomZeroEqualSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarMappedZeroEqualGlsl) &&
+            std::memcmp(text,kSceneLitPlanarMappedZeroEqualGlsl,length)==0) {
+            spirv=kSceneLitPlanarMappedZeroEqualSpirv;spirvWords=sizeof(kSceneLitPlanarMappedZeroEqualSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarGeomVectorEqualGlsl) &&
+            std::memcmp(text,kSceneLitPlanarGeomVectorEqualGlsl,length)==0) {
+            spirv=kSceneLitPlanarGeomVectorEqualSpirv;spirvWords=sizeof(kSceneLitPlanarGeomVectorEqualSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarMappedVectorEqualGlsl) &&
+            std::memcmp(text,kSceneLitPlanarMappedVectorEqualGlsl,length)==0) {
+            spirv=kSceneLitPlanarMappedVectorEqualSpirv;spirvWords=sizeof(kSceneLitPlanarMappedVectorEqualSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarGeomDepthGlsl) &&
+            std::memcmp(text,kSceneLitPlanarGeomDepthGlsl,length)==0) {
+            spirv=kSceneLitPlanarGeomDepthSpirv;spirvWords=sizeof(kSceneLitPlanarGeomDepthSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarGeomEqualGlsl) &&
+            std::memcmp(text,kSceneLitPlanarGeomEqualGlsl,length)==0) {
+            spirv=kSceneLitPlanarGeomEqualSpirv;spirvWords=sizeof(kSceneLitPlanarGeomEqualSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarMappedDepthGlsl) &&
+            std::memcmp(text,kSceneLitPlanarMappedDepthGlsl,length)==0) {
+            spirv=kSceneLitPlanarMappedDepthSpirv;spirvWords=sizeof(kSceneLitPlanarMappedDepthSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarMappedEqualGlsl) &&
+            std::memcmp(text,kSceneLitPlanarMappedEqualGlsl,length)==0) {
+            spirv=kSceneLitPlanarMappedEqualSpirv;spirvWords=sizeof(kSceneLitPlanarMappedEqualSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarGeomGlsl) &&
+            std::memcmp(text,kSceneLitPlanarGeomGlsl,length)==0) {
+            spirv=kSceneLitPlanarGeomSpirv;spirvWords=sizeof(kSceneLitPlanarGeomSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneLitPlanarMappedGlsl) &&
+            std::memcmp(text,kSceneLitPlanarMappedGlsl,length)==0) {
+            spirv=kSceneLitPlanarMappedSpirv;spirvWords=sizeof(kSceneLitPlanarMappedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiSentinelCacheGlsl) &&
+            std::memcmp(text,kScenePbrGiSentinelCacheGlsl,length)==0) {
+            spirv=kScenePbrGiSentinelCacheSpirv;spirvWords=sizeof(kScenePbrGiSentinelCacheSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiTraversalTelemetryGlsl) &&
+            std::memcmp(text,kScenePbrGiTraversalTelemetryGlsl,length)==0) {
+            spirv=kScenePbrGiTraversalTelemetrySpirv;spirvWords=sizeof(kScenePbrGiTraversalTelemetrySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kBvgLiveReceiverGlsl) && std::memcmp(text,kBvgLiveReceiverGlsl,length)==0) {
+            spirv=kBvgLiveReceiverSpirv;spirvWords=sizeof(kBvgLiveReceiverSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kArea16QueueGlsl) && std::memcmp(text,kArea16QueueGlsl,length)==0) {
+            spirv=kArea16QueueSpirv;spirvWords=sizeof(kArea16QueueSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kArea16ZeroGlsl) && std::memcmp(text,kArea16ZeroGlsl,length)==0) {
+            spirv=kArea16ZeroSpirv;spirvWords=sizeof(kArea16ZeroSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kArea16GeomGlsl) && std::memcmp(text,kArea16GeomGlsl,length)==0) {
+            spirv=kArea16GeomSpirv;spirvWords=sizeof(kArea16GeomSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kArea16MappedGlsl) && std::memcmp(text,kArea16MappedGlsl,length)==0) {
+            spirv=kArea16MappedSpirv;spirvWords=sizeof(kArea16MappedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kBvgLiveResolveGlsl) && std::memcmp(text,kBvgLiveResolveGlsl,length)==0) {
+            spirv=kBvgLiveResolveSpirv;spirvWords=sizeof(kBvgLiveResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveResetGlsl) && std::memcmp(text,kBvgLiveResetGlsl,length)==0) {
+            spirv=kBvgLiveResetSpirv;spirvWords=sizeof(kBvgLiveResetSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveParallelPrefixGlsl) && std::memcmp(text,kBvgLiveParallelPrefixGlsl,length)==0) {
+            spirv=kBvgLiveParallelPrefixSpirv;spirvWords=sizeof(kBvgLiveParallelPrefixSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveVectorTraceGlsl) && std::memcmp(text,kBvgLiveVectorTraceGlsl,length)==0) {
+            spirv=kBvgLiveVectorTraceSpirv;spirvWords=sizeof(kBvgLiveVectorTraceSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveWeightedClassifyGlsl) && std::memcmp(text,kBvgLiveWeightedClassifyGlsl,length)==0) {
+            spirv=kBvgLiveWeightedClassifySpirv;spirvWords=sizeof(kBvgLiveWeightedClassifySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveCompactClassifyGlsl) && std::memcmp(text,kBvgLiveCompactClassifyGlsl,length)==0) {
+            spirv=kBvgLiveCompactClassifySpirv;spirvWords=sizeof(kBvgLiveCompactClassifySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveCompactScatterGlsl) && std::memcmp(text,kBvgLiveCompactScatterGlsl,length)==0) {
+            spirv=kBvgLiveCompactScatterSpirv;spirvWords=sizeof(kBvgLiveCompactScatterSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveFusedClassifyGlsl) && std::memcmp(text,kBvgLiveFusedClassifyGlsl,length)==0) {
+            spirv=kBvgLiveFusedClassifySpirv;spirvWords=sizeof(kBvgLiveFusedClassifySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveFusedTraceGlsl) && std::memcmp(text,kBvgLiveFusedTraceGlsl,length)==0) {
+            spirv=kBvgLiveFusedTraceSpirv;spirvWords=sizeof(kBvgLiveFusedTraceSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveDirectClassifyGlsl) && std::memcmp(text,kBvgLiveDirectClassifyGlsl,length)==0) {
+            spirv=kBvgLiveDirectClassifySpirv;spirvWords=sizeof(kBvgLiveDirectClassifySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveDirectTraceGlsl) && std::memcmp(text,kBvgLiveDirectTraceGlsl,length)==0) {
+            spirv=kBvgLiveDirectTraceSpirv;spirvWords=sizeof(kBvgLiveDirectTraceSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kBvgBiasCapGlsl) && std::memcmp(text,kBvgBiasCapGlsl,length)==0) {
+            spirv=kBvgBiasCapSpirv;spirvWords=sizeof(kBvgBiasCapSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveClassifyGlsl) && std::memcmp(text,kBvgLiveClassifyGlsl,length)==0) {
+            spirv=kBvgLiveClassifySpirv;spirvWords=sizeof(kBvgLiveClassifySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLivePrefixGlsl) && std::memcmp(text,kBvgLivePrefixGlsl,length)==0) {
+            spirv=kBvgLivePrefixSpirv;spirvWords=sizeof(kBvgLivePrefixSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveScatterGlsl) && std::memcmp(text,kBvgLiveScatterGlsl,length)==0) {
+            spirv=kBvgLiveScatterSpirv;spirvWords=sizeof(kBvgLiveScatterSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute && length == std::strlen(kBvgLiveTraceGlsl) && std::memcmp(text,kBvgLiveTraceGlsl,length)==0) {
+            spirv=kBvgLiveTraceSpirv;spirvWords=sizeof(kBvgLiveTraceSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiFallbackFineGlsl) &&
+            std::memcmp(text,kScenePbrGiFallbackFineGlsl,length)==0) {
+            spirv=kScenePbrGiFallbackFineSpirv;spirvWords=sizeof(kScenePbrGiFallbackFineSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiFallbackShellGlsl) &&
+            std::memcmp(text,kScenePbrGiFallbackShellGlsl,length)==0) {
+            spirv=kScenePbrGiFallbackShellSpirv;spirvWords=sizeof(kScenePbrGiFallbackShellSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiProfileToggleGlsl) &&
+            std::memcmp(text,kScenePbrGiProfileToggleGlsl,length)==0) {
+            spirv=kScenePbrGiProfileToggleSpirv;spirvWords=sizeof(kScenePbrGiProfileToggleSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiProfileNoFallbackGlsl) &&
+            std::memcmp(text,kScenePbrGiProfileNoFallbackGlsl,length)==0) {
+            spirv=kScenePbrGiProfileNoFallbackSpirv;spirvWords=sizeof(kScenePbrGiProfileNoFallbackSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiWarpedTriangleGlsl) &&
+            std::memcmp(text,kScenePbrGiWarpedTriangleGlsl,length)==0) {
+            spirv=kScenePbrGiWarpedTriangleSpirv;spirvWords=sizeof(kScenePbrGiWarpedTriangleSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiTriangleGlsl) &&
+            std::memcmp(text,kScenePbrGiTriangleGlsl,length)==0) {
+            spirv=kScenePbrGiTriangleSpirv;spirvWords=sizeof(kScenePbrGiTriangleSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiOrientedGridEarlyGlsl) &&
+            std::memcmp(text,kScenePbrGiOrientedGridEarlyGlsl,length)==0) {
+            spirv=kScenePbrGiOrientedGridEarlySpirv;spirvWords=sizeof(kScenePbrGiOrientedGridEarlySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiOrientedGridGlsl) &&
+            std::memcmp(text,kScenePbrGiOrientedGridGlsl,length)==0) {
+            spirv=kScenePbrGiOrientedGridSpirv;spirvWords=sizeof(kScenePbrGiOrientedGridSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiOrientedGlsl) &&
+            std::memcmp(text,kScenePbrGiOrientedGlsl,length)==0) {
+            spirv=kScenePbrGiOrientedSpirv;spirvWords=sizeof(kScenePbrGiOrientedSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiLocalMetricGlsl) &&
+            std::memcmp(text,kScenePbrGiLocalMetricGlsl,length)==0) {
+            spirv=kScenePbrGiLocalMetricSpirv;spirvWords=sizeof(kScenePbrGiLocalMetricSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrGiResolveGlsl) &&
+            std::memcmp(text,kScenePbrGiResolveGlsl,length)==0) {
+            spirv=kScenePbrGiResolveSpirv;spirvWords=sizeof(kScenePbrGiResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kSceneEmissiveRasterGlsl) &&
+            std::memcmp(text,kSceneEmissiveRasterGlsl,length)==0) {
+            spirv=kSceneEmissiveRasterSpirv;spirvWords=sizeof(kSceneEmissiveRasterSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrEmissiveResolveGlsl) &&
+            std::memcmp(text,kScenePbrEmissiveResolveGlsl,length)==0) {
+            spirv=kScenePbrEmissiveResolveSpirv;spirvWords=sizeof(kScenePbrEmissiveResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrLocalShadowResolveGlsl) &&
+            std::memcmp(text,kScenePbrLocalShadowResolveGlsl,length)==0) {
+            spirv=kScenePbrLocalShadowResolveSpirv;spirvWords=sizeof(kScenePbrLocalShadowResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrShadowResolveGlsl) &&
+            std::memcmp(text,kScenePbrShadowResolveGlsl,length)==0) {
+            spirv=kScenePbrShadowResolveSpirv;spirvWords=sizeof(kScenePbrShadowResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrAxisResolveGlsl) &&
+            std::memcmp(text,kScenePbrAxisResolveGlsl,length)==0) {
+            spirv=kScenePbrAxisResolveSpirv;spirvWords=sizeof(kScenePbrAxisResolveSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrClusteredResolveGlsl) &&
+            std::memcmp(text,kScenePbrClusteredResolveGlsl,length)==0) {
+            spirv=kScenePbrClusteredResolveSpirv;spirvWords=sizeof(kScenePbrClusteredResolveSpirv)/sizeof(std::uint32_t);
         }
         if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kScenePbrResolveGlsl) &&
             std::memcmp(text,kScenePbrResolveGlsl,length)==0) {
@@ -3206,6 +3857,12 @@ public:
             spirvWords=sizeof(kGiUpdateStatusComputeSpirv)/sizeof(std::uint32_t);
         }
         if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::horizon::shaders::kBvgQueueReplayGlsl) &&
+                   std::memcmp(text,black::horizon::shaders::kBvgQueueReplayGlsl,length)==0) {
+            spirv=kBvgQueueReplaySpirv;
+            spirvWords=sizeof(kBvgQueueReplaySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::horizon::shaders::kGiPackComputeGlsl) &&
                    std::memcmp(text,black::horizon::shaders::kGiPackComputeGlsl,length)==0) {
             spirv=kGiPackComputeSpirv;
@@ -3275,15 +3932,16 @@ public:
             spirv==kBlackHorizonAtmosphereAerialPlanetaryFragSpirv||
             spirv==kBlackHorizonAtmosphereAerialPlanetarySolarFragSpirv||
             spirv==kBlackHorizonAtmosphereAerialPlanetaryReplayProbeSolarFragSpirv;
-        const ShaderHandle handle = shaders_.Add(ShaderEntry{module, stage, planetaryReplayCandidate, (spirv==kGeometryBufferSpirv||spirv==kSceneGbufferGeometricSpirv||spirv==kSceneGbufferMappedSpirv),
-            static_cast<std::uint8_t>((spirv==kSceneGbufferMappedSpirv||spirv==kSceneForwardMappedSpirv)?2:
-                (spirv==kSceneGbufferGeometricSpirv||spirv==kSceneForwardGeometricSpirv)?1:0),
-            spirv==kSceneDeferredResolveSpirv, static_cast<std::uint8_t>(spirv==kScenePbrForwardGeometricSpirv?1:spirv==kScenePbrForwardMappedSpirv?2:(spirv==kScenePbrResolveSpirv||spirv==kScenePbrTiledResolveSpirv)?3:0)});
+        const ShaderHandle handle = shaders_.Add(ShaderEntry{module, stage, planetaryReplayCandidate, static_cast<std::uint8_t>((spirv==kSceneGbufferGeometricCompactPlaneSpirv||spirv==kSceneGbufferMappedCompactPlaneSpirv||spirv==kSceneGbufferGeometricRasterPlaneSpirv||spirv==kSceneGbufferMappedRasterPlaneSpirv)?4:(spirv==kSceneGbufferGeometricFusedSpirv||spirv==kSceneGbufferMappedFusedSpirv)?3:(spirv==kGeometryBufferSpirv||spirv==kSceneGbufferGeometricSpirv||spirv==kSceneGbufferMappedSpirv||spirv==kSceneGlassRasterSpirv||spirv==kBvgLiveReceiverSpirv)?2:0),
+            static_cast<std::uint8_t>(spirv==kSceneGbufferMappedCompactPlaneSpirv?8:spirv==kSceneGbufferGeometricCompactPlaneSpirv?7:spirv==kSceneGbufferMappedRasterPlaneSpirv?6:spirv==kSceneGbufferGeometricRasterPlaneSpirv?5:spirv==kSceneGbufferMappedFusedSpirv?4:spirv==kSceneGbufferGeometricFusedSpirv?3:(spirv==kSceneGbufferMappedSpirv||spirv==kSceneForwardMappedSpirv)?2:
+                (spirv==kSceneGbufferGeometricSpirv||spirv==kSceneForwardGeometricSpirv||spirv==kSceneGlassRasterSpirv)?1:0),
+            spirv==kSceneDeferredResolveSpirv, static_cast<std::uint8_t>(spirv==kBvgLiveReceiverSpirv?12:(spirv==kBvgLiveResolveSpirv||spirv==kArea16QueueSpirv)?13:(spirv==kScenePbrForwardGeometricSpirv||spirv==kScenePlanarGeomSpirv)?1:(spirv==kScenePbrForwardMappedSpirv||spirv==kScenePlanarMappedSpirv)?2:(spirv==kScenePbrResolveSpirv||spirv==kScenePbrTiledResolveSpirv)?3:(spirv==kScenePbrClusteredResolveSpirv||spirv==kScenePbrAxisResolveSpirv)?4:spirv==kScenePbrShadowResolveSpirv?5:spirv==kScenePbrLocalShadowResolveSpirv?6:spirv==kScenePbrEmissiveResolveSpirv?7:(spirv==kScenePbrGiLocalMetricSpirv||spirv==kScenePbrGiOrientedSpirv||spirv==kScenePbrGiOrientedGridSpirv||spirv==kScenePbrGiOrientedGridEarlySpirv||spirv==kScenePbrGiTriangleSpirv||spirv==kScenePbrGiWarpedTriangleSpirv||spirv==kArea16ZeroSpirv||spirv==kScenePbrGiProfileNoFallbackSpirv||spirv==kScenePbrGiProfileToggleSpirv||spirv==kScenePbrGiFallbackShellSpirv||spirv==kScenePbrGiFallbackFineSpirv||spirv==kBvgBiasCapSpirv||spirv==kScenePbrGiTraversalTelemetrySpirv||spirv==kScenePbrGiSentinelCacheSpirv)?11:spirv==kScenePbrGiResolveSpirv?8:(spirv==kSceneLitPlanarGeomSpirv||spirv==kSceneLitPlanarGeomDepthSpirv||spirv==kSceneLitPlanarGeomEqualSpirv||spirv==kArea16GeomSpirv||spirv==kSceneLitPlanarGeomVectorEqualSpirv||spirv==kSceneLitPlanarGeomZeroEqualSpirv||spirv==kSceneLitPlanarGeomEmptyEqualSpirv||spirv==kSceneLitPlanarGeomWorkloadSpirv)?9:(spirv==kSceneLitPlanarMappedSpirv||spirv==kSceneLitPlanarMappedDepthSpirv||spirv==kSceneLitPlanarMappedEqualSpirv||spirv==kArea16MappedSpirv||spirv==kSceneLitPlanarMappedVectorEqualSpirv||spirv==kSceneLitPlanarMappedZeroEqualSpirv||spirv==kSceneLitPlanarMappedEmptyEqualSpirv||spirv==kSceneLitPlanarMappedWorkloadSpirv)?10:0)});
         Track(std::move(object));
         return handle;
     }
 
     PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
+        if(desc.depthEqualV1&&(!desc.depthTest||desc.depthWrite||!desc.renderTargetCount))return FailHandle("CreatePipeline: depth equality requires read-only color pass");
         if (!initialized_) return FailHandle("Device not initialized");
         const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
@@ -3343,8 +4001,8 @@ public:
                 sampledTextureEnabled = true;
                 sampledCubeEnabled = true;
                 sampledTextureBinding = graphicsLayout->bindings[0].binding;
-            } else if (IsGraphicsScenePbrLayoutV1(*graphicsLayout,false) || IsGraphicsScenePbrLayoutV1(*graphicsLayout,true) ||
-                       IsGraphicsSceneGeometryMaterialLayoutV1(*graphicsLayout) ||
+            } else if (IsGraphicsSceneLitPlanarLayoutV1(*graphicsLayout) || IsGraphicsSceneGiResolveLayoutV1(*graphicsLayout) || IsGraphicsSceneGiLocalMetricLayoutV1(*graphicsLayout) || IsGraphicsBvgLiveQueueLayoutV1(*graphicsLayout) || IsGraphicsScenePlanarGlassLayoutV1(*graphicsLayout) || IsGraphicsSceneGlassResolveLayoutV1(*graphicsLayout) || IsGraphicsSceneEmissiveResolveLayoutV1(*graphicsLayout) || IsGraphicsSceneLocalShadowResolveLayoutV1(*graphicsLayout) || IsGraphicsSceneShadowResolveLayoutV1(*graphicsLayout) || IsGraphicsSceneClusteredResolveLayoutV1(*graphicsLayout) || IsGraphicsScenePbrLayoutV1(*graphicsLayout,false) || IsGraphicsScenePbrLayoutV1(*graphicsLayout,true) ||
+                       IsGraphicsSceneFusedMaterialLayoutV1(*graphicsLayout) || IsGraphicsSceneGeometryMaterialLayoutV1(*graphicsLayout) ||
                        IsGraphicsGeometryResolveLayoutV1(*graphicsLayout) ||
                        IsGraphicsTemporalResolveLayoutV1(*graphicsLayout) ||
                        IsGraphicsUniformOnlyLayoutV1(*graphicsLayout) ||
@@ -3377,18 +4035,41 @@ public:
              !vkAllocateDescriptorSets_ || !vkUpdateDescriptorSets_ ||
              !vkCmdBindDescriptorSets_ || !vkCreateSampler_ || !vkDestroySampler_))
             return FailHandle("CreatePipeline: H0.1B Vulkan descriptor/sampler functions unavailable");
-        if(pixel&&pixel->geometryMrt!=(desc.renderTargetCount==2))return FailHandle("CreatePipeline: fragment output count mismatch");
+        if(pixel&&pixel->geometryMrt!=(desc.renderTargetCount>1?desc.renderTargetCount:0))return FailHandle("CreatePipeline: fragment output count mismatch");
         if(pixel&&pixel->sceneMaterial){
-            const bool mapped=pixel->sceneMaterial==2;
-            if(!desc.graphicsResourceLayoutV1||!IsGraphicsSceneGeometryMaterialLayoutV1(*desc.graphicsResourceLayoutV1)||
-               desc.graphicsResourceLayoutV1->bindingCount!=(mapped?4u:3u)||!desc.normalStreamV1||!desc.texcoordStreamV1||
+            const bool fused=pixel->sceneMaterial>=3,rasterPlane=pixel->sceneMaterial>=5,compactPlane=pixel->sceneMaterial>=7,mapped=pixel->sceneMaterial==2||pixel->sceneMaterial==4||pixel->sceneMaterial==6||pixel->sceneMaterial==8;
+            if(fused&&(desc.renderTargetCount!=(rasterPlane?4u:3u)||(rasterPlane&&desc.renderTargetFormats[3]!=(compactPlane?TextureFormat::RGBA16_Float:TextureFormat::RGBA32_Float))||desc.renderTargetFormats[0]!=TextureFormat::RGBA8_Unorm||
+                desc.renderTargetFormats[1]!=TextureFormat::RGBA16_Float||desc.renderTargetFormats[2]!=TextureFormat::RGBA16_Float||
+                !desc.depthTest||!desc.depthWrite))return FailHandle("CreatePipeline: fused material attachment ABI mismatch");
+            if(!desc.graphicsResourceLayoutV1||!(fused?IsGraphicsSceneFusedMaterialLayoutV1(*desc.graphicsResourceLayoutV1):IsGraphicsSceneGeometryMaterialLayoutV1(*desc.graphicsResourceLayoutV1))||
+               desc.graphicsResourceLayoutV1->bindingCount!=(mapped?4u:3u)+(fused?1u:0u)||!desc.normalStreamV1||!desc.texcoordStreamV1||
                desc.tangentStreamV1!=mapped||desc.tangentFrameV1!=mapped||desc.normalMatrixV1==mapped)
                 return FailHandle("CreatePipeline: scene material vertex/layout mismatch");
         }
         if(pixel&&pixel->sceneResolve&&(!desc.graphicsResourceLayoutV1||
             !IsGraphicsGeometryResolveLayoutV1(*desc.graphicsResourceLayoutV1)||desc.depthTest||desc.depthWrite))
             return FailHandle("CreatePipeline: scene resolve ABI mismatch");
-        if(pixel&&pixel->scenePbr){
+        if(pixel&&(pixel->scenePbr==12||pixel->scenePbr==13)){
+            const bool receiver=pixel->scenePbr==12;
+            if(!desc.graphicsResourceLayoutV1||
+                !(receiver?IsGraphicsSceneGiLocalMetricLayoutV1(*desc.graphicsResourceLayoutV1):IsGraphicsBvgLiveQueueLayoutV1(*desc.graphicsResourceLayoutV1))||
+                desc.renderTargetCount!=(receiver?2u:1u)||desc.renderTargetFormats[0]!=TextureFormat::RGBA32_Float||
+                (receiver&&desc.renderTargetFormats[1]!=TextureFormat::RGBA32_Float)||desc.depthTest||desc.depthWrite)
+                return FailHandle("CreatePipeline: BVG live queue ABI mismatch");
+        }else if(pixel&&(pixel->scenePbr==4||pixel->scenePbr==5||pixel->scenePbr==6||pixel->scenePbr==7||pixel->scenePbr==8||pixel->scenePbr==11)){
+            if(!desc.graphicsResourceLayoutV1||
+               !(pixel->scenePbr==11?IsGraphicsSceneGiLocalMetricLayoutV1(*desc.graphicsResourceLayoutV1):pixel->scenePbr==8?IsGraphicsSceneGiResolveLayoutV1(*desc.graphicsResourceLayoutV1):pixel->scenePbr==7?IsGraphicsSceneEmissiveResolveLayoutV1(*desc.graphicsResourceLayoutV1):pixel->scenePbr==6?IsGraphicsSceneLocalShadowResolveLayoutV1(*desc.graphicsResourceLayoutV1):pixel->scenePbr==5?IsGraphicsSceneShadowResolveLayoutV1(*desc.graphicsResourceLayoutV1):IsGraphicsSceneClusteredResolveLayoutV1(*desc.graphicsResourceLayoutV1))||
+               desc.renderTargetCount!=1||desc.renderTargetFormats[0]!=TextureFormat::RGBA32_Float||
+               desc.depthTest||desc.depthWrite)
+                return FailHandle("CreatePipeline: BDL1 resolve ABI mismatch");
+        }else if(pixel&&(pixel->scenePbr==9||pixel->scenePbr==10)){
+            const bool mapped=pixel->scenePbr==10;
+            if(!desc.graphicsResourceLayoutV1||!IsGraphicsSceneLitPlanarLayoutV1(*desc.graphicsResourceLayoutV1)||
+               desc.graphicsResourceLayoutV1->bindingCount!=(mapped?10u:9u)||desc.renderTargetCount!=1||
+               desc.renderTargetFormats[0]!=TextureFormat::RGBA32_Float||!desc.normalStreamV1||!desc.texcoordStreamV1||
+               desc.tangentStreamV1!=mapped||desc.tangentFrameV1!=mapped||desc.normalMatrixV1==mapped)
+                return FailHandle("CreatePipeline: lit planar ABI mismatch");
+        }else if(pixel&&pixel->scenePbr){
             const bool resolve=pixel->scenePbr==3,mapped=pixel->scenePbr==2;
             if(!desc.graphicsResourceLayoutV1||!IsGraphicsScenePbrLayoutV1(*desc.graphicsResourceLayoutV1,resolve)||
                desc.graphicsResourceLayoutV1->bindingCount!=(mapped?5u:4u)||desc.renderTargetCount!=1||
@@ -3397,9 +4078,9 @@ public:
                 desc.tangentStreamV1!=mapped||desc.tangentFrameV1!=mapped||desc.normalMatrixV1==mapped)))
                 return FailHandle("CreatePipeline: PBR prototype ABI mismatch");
         }
-        if(desc.renderTargetCount>2 || (desc.renderTargetCount==2 &&
+        if(desc.renderTargetCount>4 || (desc.renderTargetCount>=2 &&
             desc.blendModeV1!=GraphicsBlendModeV1::Opaque))
-            return FailHandle("CreatePipeline: MRT V1 requires two opaque targets");
+            return FailHandle("CreatePipeline: MRT V1 requires two to four opaque targets");
         for(unsigned i=0;i<desc.renderTargetCount;++i)
             if(desc.renderTargetFormats[i]!=TextureFormat::RGBA8_Unorm &&
                desc.renderTargetFormats[i]!=TextureFormat::RGBA8_SRGB &&
@@ -3608,7 +4289,7 @@ public:
         VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         depth.depthTestEnable = desc.depthTest ? VK_TRUE : VK_FALSE;
         depth.depthWriteEnable = desc.depthWrite ? VK_TRUE : VK_FALSE;
-        depth.depthCompareOp = VK_COMPARE_OP_LESS;
+        depth.depthCompareOp = desc.depthEqualV1 ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_LESS;
         depth.minDepthBounds = 0.0f;
         depth.maxDepthBounds = 1.0f;
 
@@ -3631,7 +4312,7 @@ public:
             VK_COLOR_COMPONENT_B_BIT |
             (desc.colorWriteMaskV1 == 0xFu ? VK_COLOR_COMPONENT_A_BIT : 0u);
         VkPipelineColorBlendStateCreateInfo colorBlend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-        const VkPipelineColorBlendAttachmentState blends[2]={attachmentBlend,attachmentBlend};
+        const VkPipelineColorBlendAttachmentState blends[4]={attachmentBlend,attachmentBlend,attachmentBlend,attachmentBlend};
         colorBlend.attachmentCount = desc.renderTargetCount;
         colorBlend.pAttachments = depthOnly?nullptr:blends;
 
@@ -3642,7 +4323,7 @@ public:
 
         VkPipelineRenderingCreateInfo renderingInfo{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         renderingInfo.colorAttachmentCount = desc.renderTargetCount;
-        VkFormat colorFormats[2]{};
+        VkFormat colorFormats[4]{};
         for(unsigned i=0;i<desc.renderTargetCount;++i){
             const auto f=desc.renderTargetFormats[i];
             colorFormats[i]=f==TextureFormat::RGBA32_Float?VK_FORMAT_R32G32B32A32_SFLOAT:
@@ -3691,8 +4372,8 @@ public:
         PipelineEntry pipelineEntry{};
         pipelineEntry.pipeline = pipeline;
         pipelineEntry.layout = layout;
-        pipelineEntry.mrt=desc.renderTargetCount==2;
-        if(pipelineEntry.mrt){pipelineEntry.mrtFormats[0]=colorFormats[0];pipelineEntry.mrtFormats[1]=colorFormats[1];}
+        pipelineEntry.mrt=desc.renderTargetCount>=2;
+        if(pipelineEntry.mrt){pipelineEntry.mrtCount=desc.renderTargetCount;std::copy_n(colorFormats,desc.renderTargetCount,pipelineEntry.mrtFormats);}
         pipelineEntry.directionalLightingV1 = desc.directionalLightingV1;
         pipelineEntry.normalStreamV1 = desc.normalStreamV1;
         pipelineEntry.texcoordStreamV1 = desc.texcoordStreamV1;
@@ -3723,6 +4404,7 @@ public:
                vkDestroyPipelineLayout_ && vkCmdPipelineBarrier_ && vkCmdCopyBuffer_;
     }
     bool SupportsStorageBuffers() const noexcept override { return SupportsCompute(); }
+    bool SupportsComputeSampledTexture2D() const noexcept override { return SupportsCompute(); }
     bool SupportsIndirectDraw() const noexcept override { return initialized_ && vkCmdDrawIndexedIndirect_; }
     bool SupportsIndirectDrawCount() const noexcept override { return initialized_ && vkCmdDrawIndexedIndirectCount_; }
     bool SupportsIndirectDispatch() const noexcept override { return initialized_ && vkCmdDispatchIndirect_; }
@@ -3743,7 +4425,9 @@ public:
                 if (entry.bindings[i].binding == entry.bindings[j].binding)
                     return FailHandle("CreateComputePipeline: duplicate logical binding");
             layoutBindings[i].binding = entry.bindings[i].binding;
-            layoutBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            const auto& b=entry.bindings[i];
+            if((b.sampledTexture2D&&b.uniformBuffer)||((b.sampledTexture2D||b.uniformBuffer)&&b.access!=StorageBufferAccess::ReadOnly))return FailHandle("CreateComputePipeline: invalid sampled/uniform read-only binding");
+            layoutBindings[i].descriptorType = b.sampledTexture2D?VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:b.uniformBuffer?VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             layoutBindings[i].descriptorCount = 1;
             layoutBindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         }
@@ -3789,18 +4473,18 @@ public:
             return FailText(
                 "GrowComputeDescriptorSnapshots: invalid pipeline/slot");
 
-        const std::uint32_t bindingCount =
-            static_cast<std::uint32_t>(entry.bindings.size());
-        VkDescriptorPoolSize poolSize{
-            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            bindingCount * kComputeDescriptorPageSets
-        };
+        std::uint32_t buffers=0,images=0,uniforms=0;
+        for(const auto& b:entry.bindings){if(b.sampledTexture2D)++images;else if(b.uniformBuffer)++uniforms;else ++buffers;}
+        VkDescriptorPoolSize poolSizes[3]{};std::uint32_t poolCount=0;
+        if(buffers)poolSizes[poolCount++]={VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,buffers*kComputeDescriptorPageSets};
+        if(images)poolSizes[poolCount++]={VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,images*kComputeDescriptorPageSets};
+        if(uniforms)poolSizes[poolCount++]={VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,uniforms*kComputeDescriptorPageSets};
         VkDescriptorPoolCreateInfo poolInfo{
             VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
         };
         poolInfo.maxSets = kComputeDescriptorPageSets;
-        poolInfo.poolSizeCount = 1;
-        poolInfo.pPoolSizes = &poolSize;
+        poolInfo.poolSizeCount = poolCount;
+        poolInfo.pPoolSizes = poolSizes;
 
         VkDescriptorPool pool = VK_NULL_HANDLE;
         if (vkCreateDescriptorPool_(
@@ -3866,6 +4550,35 @@ public:
         return true;
     }
 
+    bool BindComputeUniformBuffer(CommandListHandle handle,std::uint32_t binding,BufferHandle buffer) override {
+        if(!ValidCommandList(handle)||renderingActive_)return FailText("BindComputeUniformBuffer: invalid command or active rendering");
+        auto* p=computePipelines_.Get(activeComputePipeline_);const auto* t=buffers_.Get(buffer);
+        if(!p||p->activeDescriptorSets[encoderSlot_]==VK_NULL_HANDLE||p->descriptorDispatched[encoderSlot_]||
+           !t||!(t->usage&uint16_t(BufferUsage::Uniform))||!t->buffer||t->residency!=MemoryResidency::HostVisible||
+           t->sizeBytes<256||t->sizeBytes>16384||(t->sizeBytes&255u))
+            return FailText("BindComputeUniformBuffer: invalid uniform or descriptor snapshot");
+        const auto it=std::find_if(p->bindings.begin(),p->bindings.end(),[binding](const auto& b){return b.binding==binding;});
+        if(it==p->bindings.end()||!it->uniformBuffer)return FailText("BindComputeUniformBuffer: binding not declared as uniform");
+        VkDescriptorBufferInfo info{t->buffer,t->slabOffset,t->sizeBytes};
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};write.dstSet=p->activeDescriptorSets[encoderSlot_];
+        write.dstBinding=binding;write.descriptorCount=1;write.descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;write.pBufferInfo=&info;
+        vkUpdateDescriptorSets_(device_,1,&write,0,nullptr);p->bound[encoderSlot_][it-p->bindings.begin()]=1;return true;
+    }
+
+    bool BindComputeSampledTexture2D(CommandListHandle handle,std::uint32_t binding,TextureHandle texture) override {
+        if(!ValidCommandList(handle)||renderingActive_)return FailText("BindComputeSampledTexture2D: invalid command or active rendering");
+        auto* p=computePipelines_.Get(activeComputePipeline_);const auto* t=textures_.Get(texture);
+        if(!p||p->activeDescriptorSets[encoderSlot_]==VK_NULL_HANDLE||p->descriptorDispatched[encoderSlot_]||
+           !t||!t->sampled||!t->view||t->cube||t->mipLevels!=1||t->state!=TextureState::ShaderRead)
+            return FailText("BindComputeSampledTexture2D: invalid sampled image/state or descriptor snapshot");
+        const auto it=std::find_if(p->bindings.begin(),p->bindings.end(),[binding](const auto& b){return b.binding==binding;});
+        if(it==p->bindings.end()||!it->sampledTexture2D)return FailText("BindComputeSampledTexture2D: binding not declared as image");
+        VkDescriptorImageInfo image{};image.imageView=t->view;image.imageLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};write.dstSet=p->activeDescriptorSets[encoderSlot_];
+        write.dstBinding=binding;write.descriptorCount=1;write.descriptorType=VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;write.pImageInfo=&image;
+        vkUpdateDescriptorSets_(device_,1,&write,0,nullptr);p->bound[encoderSlot_][it-p->bindings.begin()]=1;return true;
+    }
+
     bool BindStorageBuffer(CommandListHandle handle, std::uint32_t binding, BufferHandle buffer,
                            std::uint64_t offsetBytes, std::uint64_t sizeBytes) override {
         if (!ValidCommandList(handle) || renderingActive_)
@@ -3885,7 +4598,7 @@ public:
             return FailText("BindStorageBuffer: invalid pipeline, storage buffer, or range/alignment");
         const auto found = std::find_if(pipeline->bindings.begin(), pipeline->bindings.end(),
             [binding](const ComputeStorageBindingDesc& desc) { return desc.binding == binding; });
-        if (found == pipeline->bindings.end()) return FailText("BindStorageBuffer: binding is not declared by the pipeline");
+        if (found == pipeline->bindings.end()||found->sampledTexture2D||found->uniformBuffer) return FailText("BindStorageBuffer: binding is not declared as a buffer");
         const std::size_t bindingIndex = static_cast<std::size_t>(found - pipeline->bindings.begin());
         const bool writable = found->access != StorageBufferAccess::ReadOnly;
         if (writable && !(entry->usage & writableStorage))
@@ -4269,7 +4982,7 @@ public:
         if (!ValidCommandList(handle) || skipFrame_) return;
         const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
         if (!entry) { lastError_ = "SetPipeline: invalid pipeline handle"; return; }
-        if(entry->mrt!=mrtActive_||(mrtActive_&&(entry->mrtFormats[0]!=mrtFormats_[0]||entry->mrtFormats[1]!=mrtFormats_[1]))){
+        if(entry->mrt!=mrtActive_||(mrtActive_&&(entry->mrtCount!=mrtCount_||!std::equal(entry->mrtFormats,entry->mrtFormats+entry->mrtCount,mrtFormats_)))){
             boundPipeline_={};FailText("SetPipeline: incompatible MRT attachments");return;
         }
         vkCmdBindPipeline_(commandBuffers_[encoderSlot_], VK_PIPELINE_BIND_POINT_GRAPHICS, entry->pipeline);
@@ -5278,7 +5991,7 @@ private:
         VkShaderModule module = VK_NULL_HANDLE;
         ShaderStage stage = ShaderStage::Pixel;
         bool planetaryReplayCandidate = false;
-        bool geometryMrt=false;
+        std::uint8_t geometryMrt=0;
         std::uint8_t sceneMaterial=0;
         bool sceneResolve=false;
         std::uint8_t scenePbr=0;
@@ -5287,7 +6000,8 @@ private:
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
         bool mrt=false;
-        VkFormat mrtFormats[2]{};
+        unsigned mrtCount=0;
+        VkFormat mrtFormats[4]{};
         bool directionalLightingV1 = false;
         bool normalStreamV1 = false;
         bool texcoordStreamV1 = false;
@@ -6012,7 +6726,8 @@ private:
     bool encoderOpen_ = false;
     bool renderingActive_ = false;
     bool mrtActive_=false;
-    VkFormat mrtFormats_[2]{};
+    unsigned mrtCount_=0;
+    VkFormat mrtFormats_[4]{};
     bool renderingOffscreen_ = false;
     bool swapImageAcquired_ = false;
     bool skipFrame_ = false;

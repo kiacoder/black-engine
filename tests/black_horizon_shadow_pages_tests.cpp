@@ -173,6 +173,38 @@ int main(){
     check(BuildDirectionalShadowPlanV1(d,c,p),"initial fast");
     auto slow=d;slow.fastAssignment=false;
     check(BuildDirectionalShadowPlanV1(slow,c,ref)&&same(p,ref),"boundary reference exact");
+    // Project Horizon's 3x3 windows preserve the one-page minimum reach of
+    // the old 4x4 layout while allowing larger 1024-texel pages at four levels.
+    auto compact=d;compact.pagesPerAxis=3;compact.levels=4;compact.pageTexels=1024;
+    compact.finestTexelWorld=2.0/1024.0;
+    DirectionalShadowPlanV1 compactPlan,compactReference;
+    check(BuildDirectionalShadowPlanV1(compact,c,compactPlan)&&compactPlan.pages.size()==36,
+        "3x3 1024-texel four-level plan");
+    auto compactSlow=compact;compactSlow.fastAssignment=false;
+    check(BuildDirectionalShadowPlanV1(compactSlow,c,compactReference)&&same(compactPlan,compactReference),
+        "3x3 exact page assignment");
+    std::array<std::uint32_t,36> compactSlots{};
+    for(unsigned i=0;i<compactSlots.size();++i)compactSlots[i]=i;
+    ShadowClipmapTableV1 compactTable{};
+    check(PackShadowClipmapTableV1(compactPlan,compactSlots,6,6,1,1.e-5f,compactTable)&&
+        compactTable.layout==std::array<std::uint32_t,4>{4,3,6,36},
+        "3x3 receiver table packing");
+    for(unsigned l=0;l<4;++l)for(unsigned j=0;j<9;++j){
+        const unsigned slotIndex=l*16+j;
+        check(compactTable.slots[slotIndex/4][slotIndex%4]==compactSlots[l*9+j],
+            "3x3 reserved 16-slot level stride");
+    }
+    std::vector<std::uint8_t> compactDemand;
+    check(SelectDirectionalShadowHierarchyDemandV1(compactPlan,compactDemand)&&compactDemand.size()==36,
+        "3x3 hierarchy demand");
+    auto compactMoved=compact;compactMoved.cameraPosition={.125f,.125f,0};
+    DirectionalShadowPlanV1 compactPan;std::vector<std::uint32_t> compactOldPages;
+    check(PanDirectionalShadowPlanV1(compactMoved,compactPlan,compactPan,compactOldPages)&&
+        compactPan.pages.size()==36&&compactOldPages.size()==36,
+        "3x3 incremental pan");
+    auto invalidCompact=compact;invalidCompact.pagesPerAxis=5;
+    check(!BuildDirectionalShadowPlanV1(invalidCompact,c,compactReference),
+        "unsupported odd clipmap side rejected");
     unsigned border=0,upstream=0,far=0,guard=0;
     for(unsigned i=0;i<p.pages.size();++i)if(p.pages[i].key.level==0){
         for(auto index:ShadowPageCastersV1(p,i)){

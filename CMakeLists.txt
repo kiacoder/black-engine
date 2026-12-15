@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.25)
-project(BlackEngine VERSION 0.1.0 LANGUAGES CXX RC)
+project(BlackEngine VERSION 0.1.0 LANGUAGES CXX)
+option(BLACK_ENGINE_CPU_ONLY "Build the portable CPU research subset" OFF)
+if(NOT WIN32 OR BLACK_ENGINE_CPU_ONLY)
+    message(STATUS "Black Engine: CPU research subset only; native graphics application currently requires Windows")
+    include(cmake/PortableResearch.cmake)
+    return()
+endif()
+enable_language(RC)
 
 # MSVC's compiler PDB server can otherwise reject independent target builds
 # with C1041 when multiple compiler processes touch their vc*.pdb files.
@@ -243,6 +250,13 @@ if(BUILD_TESTING)
     add_executable(black_math_tests tests/black_math_tests.cpp)
     target_link_libraries(black_math_tests PRIVATE black_math)
     add_test(NAME black_math COMMAND black_math_tests)
+    add_executable(black_bvg_frustum_tests tests/black_bvg_frustum_tests.cpp)
+    target_link_libraries(black_bvg_frustum_tests PRIVATE black_math)
+    add_test(NAME black_bvg_frustum COMMAND black_bvg_frustum_tests)
+    add_executable(black_bvg_surface_transport_tests tests/black_bvg_surface_transport_tests.cpp)
+    target_include_directories(black_bvg_surface_transport_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+    target_compile_features(black_bvg_surface_transport_tests PRIVATE cxx_std_20)
+    add_test(NAME black_bvg_surface_transport COMMAND black_bvg_surface_transport_tests)
 
     add_executable(camera_tests tests/camera_tests.cpp)
     target_link_libraries(camera_tests PRIVATE black_math)
@@ -300,6 +314,9 @@ add_test(NAME black_horizon COMMAND black_horizon_tests)
     add_executable(black_horizon_clustered_lighting_tests tests/black_horizon_clustered_lighting_tests.cpp)
     target_link_libraries(black_horizon_clustered_lighting_tests PRIVATE black_horizon)
     add_test(NAME black_horizon_clustered_lighting COMMAND black_horizon_clustered_lighting_tests)
+    add_executable(black_deferred_light_lists_tests tests/black_deferred_light_lists_tests.cpp)
+    target_link_libraries(black_deferred_light_lists_tests PRIVATE black_horizon)
+    add_test(NAME black_deferred_light_lists COMMAND black_deferred_light_lists_tests)
 
 
     add_executable(black_horizon_atmosphere_tests
@@ -590,6 +607,114 @@ add_executable(scene_tests tests/scene_tests.cpp)
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_solar_column_shader.py --check)
             add_test(NAME black_horizon_clustered_shader_sync
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_clustered_lighting_shader.py --check)
+            add_test(NAME black_scene_clustered_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_clustered_shader.py --check)
+            add_test(NAME black_scene_axis_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_axis_shader.py --check)
+            add_test(NAME black_scene_shadow_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_shadow_shader.py --check)
+            add_test(NAME black_scene_local_shadow_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_local_shadow_shader.py --check)
+            add_test(NAME black_scene_emissive_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_emissive_shader.py --check)
+            add_test(NAME black_scene_glass_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_glass_shader.py --check)
+            add_test(NAME black_scene_planar_glass_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_planar_glass_shader.py --check)
+            add_test(NAME black_scene_gi_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_gi_shader.py --check)
+            add_test(NAME black_scene_lit_planar_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_lit_planar_shader.py --check)
+            add_test(NAME black_scene_lit_planar_workload_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_lit_planar_workload_shader.py --check)
+            add_test(NAME black_scene_fused_mrt_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_fused_mrt_shader.py --check)
+            add_test(NAME black_scene_traversal_telemetry_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_traversal_telemetry_shader.py --check)
+            add_test(NAME black_scene_sentinel_cache_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_sentinel_cache_shader.py --check)
+            add_test(NAME black_scene_fallback_shell_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_fallback_shell_shader.py --check)
+            add_test(NAME black_scene_fallback_fine_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_fallback_fine_shader.py --check)
+            add_test(NAME black_scene_profile_no_fallback_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_profile_no_fallback_shader.py --check)
+            add_test(NAME black_scene_profile_toggle_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_profile_toggle_shader.py --check)
+            add_test(NAME black_scene_warped_triangle_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_warped_triangle_shader.py --check)
+            add_test(NAME black_scene_triangle_gi_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_triangle_gi_shader.py --check)
+            add_test(NAME black_scene_oriented_grid_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_oriented_grid_shader.py --check)
+            add_test(NAME black_scene_oriented_grid_early_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_oriented_grid_early_shader.py --check)
+            add_test(NAME black_scene_oriented_gi_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_oriented_gi_shader.py --check)
+            add_test(NAME black_scene_local_metric_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_local_metric_shader.py --check)
+            add_test(NAME black_scene_compact_plane_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_compact_plane_shader.py --check)
+            add_test(NAME black_scene_raster_plane_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_raster_plane_shader.py --check)
+            add_test(NAME black_bvg_far_receiver_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_far_receiver_audit.py)
+            add_test(NAME black_bvg_traversal_telemetry_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_traversal_telemetry.py)
+            add_test(NAME black_bvg_reflection_workload_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_reflection_workload.py)
+            add_test(NAME black_bvg_queue_workload_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_queue_workload.py)
+            add_test(NAME black_bvg_queue_classify_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_queue_classify.py)
+            add_test(NAME black_bvg_queue_replay_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_bvg_queue_replay_shader.py --check)
+            add_test(NAME black_bvg_live_queue_shader_sync
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_bvg_live_queue_shaders.py --check)
+            add_test(NAME black_bvg_fallback_refinement_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_fallback_refinement.py)
+            add_test(NAME black_bvg_holdout_view_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_holdout_view.py)
+            add_test(NAME black_bvg_triangle_warp_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_triangle_warp.py)
+            add_test(NAME black_bvg_triangle_gi_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_triangle_gi.py)
+            add_test(NAME black_bvg_oriented_grid_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_oriented_grid.py)
+            add_test(NAME black_bvg_expanded_oriented_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_expanded_oriented.py)
+            add_test(NAME black_bvg_oriented_charts_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_oriented_charts.py)
+            add_test(NAME black_bvg_chart_delta_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_chart_delta_audit.py)
+            add_test(NAME black_bvg_chart_refinement_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_chart_refinement.py)
+            add_test(NAME black_bvg_local_tap_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_local_tap_oracle.py)
+            add_test(NAME black_bvg_contact_attribution_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_contact_attribution.py)
+            add_test(NAME black_bvg_raster_plane_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_raster_plane_audit.py)
+            add_test(NAME black_bvg_sun_tap_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_sun_tap_oracle.py)
+            add_test(NAME black_visual_guardian_standalone
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_standalone.py)
+            add_test(NAME black_bvg_lighting_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_lighting.py)
+            add_test(NAME black_bvg_lfx_attribution_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_lfx_attribution.py)
+            add_test(NAME black_bvg_shadow_subpixel_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_shadow_subpixel.py)
+            add_test(NAME black_bvg_geometry_vector_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_geometry_vector.py)
+            add_test(NAME black_bvg_frame_budget_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_frame_budget.py)
+            add_test(NAME black_bvg_planar_empty_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_planar_empty.py)
+            add_test(NAME black_visual_guardian_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_visual_guardian.py)
+            add_test(NAME black_scene_sun_filter_cpu
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_scene_sun_filter.py)
             add_test(NAME black_horizon_pbr_work_skip_shader_sync
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_pbr_work_skip_shader.py --check)
             add_test(NAME black_d3d12_builtin_bytecode_sync
@@ -844,6 +969,11 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         target_link_libraries(renderer_material_benchmark PRIVATE black_renderer black_rhi user32 gdi32)
         add_test(NAME renderer_material_benchmark_d3d12 COMMAND renderer_material_benchmark d3d12 smoke)
         add_test(NAME renderer_material_benchmark_vulkan COMMAND renderer_material_benchmark vulkan smoke)
+        add_executable(project_horizon_grounding_tests tests/project_horizon_grounding_tests.cpp)
+        target_compile_features(project_horizon_grounding_tests PRIVATE cxx_std_23)
+        target_compile_definitions(project_horizon_grounding_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(project_horizon_grounding_tests PRIVATE black_renderer black_gltf_import)
+        add_test(NAME project_horizon_grounding COMMAND project_horizon_grounding_tests)
         add_executable(project_horizon_manifest_capture tests/project_horizon_manifest_capture.cpp)
         target_include_directories(project_horizon_manifest_capture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_compile_features(project_horizon_manifest_capture PRIVATE cxx_std_23)
@@ -1079,6 +1209,12 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     target_link_libraries(black_horizon_gi_update_gpu_tests PRIVATE black_rhi black_horizon)
     add_executable(black_horizon_gi_pack_gpu_tests tests/black_horizon_gi_pack_gpu_tests.cpp)
     target_link_libraries(black_horizon_gi_pack_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_bvg_queue_replay_gpu_tests tests/black_bvg_queue_replay_gpu_tests.cpp)
+    target_link_libraries(black_bvg_queue_replay_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_bvg_direct_input_gpu_tests tests/black_bvg_direct_input_gpu_tests.cpp)
+    target_link_libraries(black_bvg_direct_input_gpu_tests PRIVATE black_rhi black_horizon)
+    add_executable(black_bvg_parallel_prefix_gpu_tests tests/black_bvg_parallel_prefix_gpu_tests.cpp)
+    target_link_libraries(black_bvg_parallel_prefix_gpu_tests PRIVATE black_rhi black_horizon)
     add_executable(black_horizon_gi_room_gpu_tests tests/black_horizon_gi_room_gpu_tests.cpp)
     target_link_libraries(black_horizon_gi_room_gpu_tests PRIVATE black_rhi black_horizon)
     add_executable(black_horizon_gi_adaptive_gpu_tests tests/black_horizon_gi_adaptive_gpu_tests.cpp)
@@ -1165,10 +1301,10 @@ if(WIN32)
         apps/engine/app.rc
     )
     target_compile_features(black_engine PRIVATE cxx_std_23)
-    target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX BLACK_ENGINE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_options(black_engine PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc
         $<$<CONFIG:Release>:/GL>)
-    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics imm32 user32 gdi32 delayimp)
+    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics black_gltf_import imm32 user32 gdi32 delayimp)
     target_link_options(black_engine PRIVATE
         $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
         "/DELAYLOAD:d3d12.dll"

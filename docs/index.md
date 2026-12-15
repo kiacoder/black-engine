@@ -6,6 +6,11 @@ description: "Private C++23 rendering project with Black-Mesh static virtual geo
 
 # Black Engine
 
+## Current BVG checkpoint (2026-12-08)
+
+**Current-scene diagnostic: 60/68 original, 61/71 expanded.** This landing page is a draft. The linked report is engineering evidence, not a public performance claim. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).
+
+
 ## Current reconciliation — 2026-11-29
 
 Unpublished landing draft. Project Horizon v0.23 demonstrates native 1080p Vulkan/D3D12 rendering, textured landscape, PBR architecture, persistent clipmap shadows and authored foliage. Experimental engine, no release or performance superiority claim. [Current status](CURRENT_STATUS.md) · [Demo findings](PROJECT_HORIZON_FINDINGS.md).
