@@ -2,6 +2,8 @@
 
 **Full Linux target is now formally planned, not shipped.** The [64-task native Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) covers Wayland and X11, Vulkan WSI, asset portability, input, CI, hardware verification and packaging. Current Linux commands below still build **only the CPU research subset**. Do not describe the Windows executable or this CPU subset as Linux renderer support.
 
+For precise target-by-target compile/start/pixel/qualification/shipping status, see the [Linux capability evidence matrix](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md).
+
 The native graphics application is currently Windows x64 only. Vulkan is an API,
 not an operating system abstraction: the current backend creates a Win32 surface,
 and the executable, diagnostics and several RHI backends use Windows APIs.
