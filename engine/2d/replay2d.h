@@ -118,7 +118,8 @@ public:
 };
 class ReplaySession2D {
     std::vector<std::uint8_t> masks_;
-    std::unique_ptr<ReferenceGame2D> game_=std::make_unique<ReferenceGame2D>();
+    Course2D course_;
+    std::unique_ptr<ReferenceGame2D> game_;
     std::size_t cursor_=0;
     bool playing_=false;
     static void apply(ReferenceGame2D& game,std::uint8_t mask) {
@@ -127,7 +128,8 @@ class ReplaySession2D {
         game.tick(input);
     }
 public:
-    explicit ReplaySession2D(const InputTrace2D& trace) {
+    explicit ReplaySession2D(const InputTrace2D& trace,Course2D course=Course2D::classic)
+        :course_(course),game_(std::make_unique<ReferenceGame2D>(course)) {
         masks_.reserve(trace.ticks());
         for(const auto& run:trace.runs()) masks_.insert(masks_.end(),run.ticks,run.mask);
     }
@@ -160,16 +162,25 @@ public:
     // Reconstruct from the start; publish only once reconstruction succeeds.
     void seek(std::size_t position) {
         if(position>masks_.size()) throw std::out_of_range("replay seek outside trace");
-        auto fresh=std::make_unique<ReferenceGame2D>();
+        auto fresh=std::make_unique<ReferenceGame2D>(course_);
         for(std::size_t i=0;i<position;++i) apply(*fresh,masks_[i]);
         game_=std::move(fresh);
         cursor_=position;
         pause();
     }
 };
-inline InputTrace2D winning_trace_2d() {
+inline InputTrace2D winning_trace_2d(Course2D course=Course2D::classic) {
     InputTrace2D trace;
-    trace.append(40,2); trace.append(24,8); trace.append(40,2);
+    switch(course) {
+    case Course2D::classic:
+        trace.append(40,2); trace.append(24,8); trace.append(40,2); break;
+    case Course2D::switchback:
+        trace.append(24,8); trace.append(24,2); trace.append(24,4);
+        trace.append(24,2); trace.append(24,8); break;
+    case Course2D::skyline:
+        trace.append(56,2); trace.append(16,8); break;
+    default:throw std::invalid_argument("invalid course");
+    }
     return trace;
 }
 } // namespace black::two_d

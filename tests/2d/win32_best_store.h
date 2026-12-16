@@ -27,26 +27,29 @@ inline fs::path best_profile_directory() {
     if (!base.is_absolute()) throw std::runtime_error("invalid local profile");
     return base/L"BlackEngine"/L"GhostTrial";
 }
-inline std::optional<InputTrace2D> load_local_best(const fs::path& directory) {
-    const auto path=directory/best_run_filename;
+inline std::optional<InputTrace2D> load_local_best(const fs::path& directory,
+                                                   Course2D course=Course2D::classic) {
+    const auto path=directory/course_spec_2d(course).record_file;
     if (!fs::exists(path)) return std::nullopt;
     constexpr auto max_bytes=8u*InputTrace2D::max_ticks+7u;
     if (fs::file_size(path)>max_bytes) throw std::invalid_argument("oversized personal best");
     std::ifstream in(path,std::ios::binary);
     if (!in) throw std::runtime_error("cannot open personal best");
-    return read_best_run(in);
+    return read_best_run(in,course);
 }
 // Keep the previous file until a flushed, verified replacement is ready.
 // The fixed lock serializes the read/compare/replace across app windows.
-inline bool save_local_best(const fs::path& directory,const InputTrace2D& trace) {
-    validate_best_run(trace);
+inline bool save_local_best(const fs::path& directory,const InputTrace2D& trace,
+                            Course2D course=Course2D::classic) {
+    validate_best_run(trace,course);
+    const auto& spec=course_spec_2d(course);
     fs::create_directories(directory);
-    const auto lock_path=directory/L"course-v1.lock";
+    const auto lock_path=directory/spec.lock_file;
     const LocalFileHandle lock(CreateFileW(lock_path.c_str(),GENERIC_WRITE,0,nullptr,
                                           OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr));
     if (lock.value==INVALID_HANDLE_VALUE) throw std::runtime_error("personal best is busy");
     try {
-        const auto old=load_local_best(directory);
+        const auto old=load_local_best(directory,course);
         if (old&&old->ticks()<=trace.ticks()) return false;
     } catch (const std::invalid_argument&) {
         // Repair a malformed record only when replacing it with a verified win.
@@ -71,7 +74,7 @@ inline bool save_local_best(const fs::path& directory,const InputTrace2D& trace)
             written!=expected||!FlushFileBuffers(f.value))
             throw std::runtime_error("cannot write personal best");
     }
-    const auto destination=directory/best_run_filename;
+    const auto destination=directory/spec.record_file;
     if (!MoveFileExW(temporary,destination.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
         throw std::runtime_error("cannot replace personal best");
     return true;

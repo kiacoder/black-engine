@@ -29,6 +29,7 @@ struct TrialFinish {
 };
 // Live play owns its recording. Entering replay never alters that live run.
 class Frontend {
+    Course2D course_=Course2D::classic;
     std::unique_ptr<ReferenceGame2D> game_=std::make_unique<ReferenceGame2D>();
     InputSnapshot2D input_;
     InputRecorder2D recorder_;
@@ -36,7 +37,9 @@ class Frontend {
     FixedStep2D replay_clock_;
     bool demo_=false;
     bool started_=false;
-    InputTrace2D best_trace_;
+    std::array<InputTrace2D,courses_2d.size()> best_traces_;
+    InputTrace2D& current_best() noexcept { return best_traces_[static_cast<std::size_t>(course_)]; }
+    const InputTrace2D& current_best() const noexcept { return best_traces_[static_cast<std::size_t>(course_)]; }
     std::optional<std::uint32_t> pace_;
     std::unique_ptr<ReplaySession2D> ghost_;
     std::optional<TrialFinish> finish_;
@@ -45,7 +48,7 @@ class Frontend {
         const auto candidate=recorder_.trace().ticks();
         // The observer runs after each simulation tick. A multi-tick frame may
         // record trailing input after victory, so keep exactly the winning prefix.
-        const bool improved=ticks<=candidate && (!best_trace_.ticks()||ticks<best_trace_.ticks());
+        const bool improved=ticks<=candidate && (!current_best().ticks()||ticks<current_best().ticks());
         if (improved) {
             InputTrace2D prefix;
             auto remaining=static_cast<std::uint32_t>(ticks);
@@ -55,12 +58,12 @@ class Frontend {
                 prefix.append(take,run.mask);
                 remaining-=take;
             }
-            best_trace_=std::move(prefix);
+            current_best()=std::move(prefix);
         }
         finish_=TrialFinish{ticks,pace_,improved};
     }
     void start_replay(const InputTrace2D& trace,bool demo) {
-        auto next=std::make_unique<ReplaySession2D>(trace);
+        auto next=std::make_unique<ReplaySession2D>(trace,course_);
         next->play();
         replay_=std::move(next);
         replay_clock_.reset();
@@ -80,17 +83,32 @@ public:
     std::size_t replay_length() const noexcept { return replay_?replay_->length():0; }
     std::uint32_t recorded_ticks() const noexcept { return recorder_.trace().ticks(); }
     bool recording_complete() const noexcept { return recorder_.complete(); }
-    std::uint32_t best_ticks() const noexcept { return best_trace_.ticks(); }
-    const InputTrace2D& best_trace() const & noexcept { return best_trace_; }
+    Course2D course() const noexcept { return course_; }
+    std::uint32_t best_ticks() const noexcept { return current_best().ticks(); }
+    std::uint32_t best_ticks(Course2D course) const {
+        return best_traces_.at(static_cast<std::size_t>(course)).ticks();
+    }
+    void select_course(Course2D course) { start_live(course); }
+    std::optional<std::uint64_t> ghost_split_tick() const noexcept {
+        if (const auto ghost=ghost_snapshot()) return ghost->split_tick;
+        return std::nullopt;
+    }
+    const InputTrace2D& best_trace() const & noexcept { return current_best(); }
     const InputTrace2D& best_trace() const && = delete;
+    void restore_other_best(Course2D course,InputTrace2D trace) {
+        if(course==course_) {restore_best(std::move(trace));return;}
+        validate_best_run(trace,course);
+        auto& best=best_traces_.at(static_cast<std::size_t>(course));
+        if(!best.ticks()||trace.ticks()<best.ticks())best=std::move(trace);
+    }
     void restore_best(InputTrace2D trace) {
         if (started_||replay_) throw std::logic_error("restore personal best before starting a race");
-        validate_best_run(trace);
-        if (best_trace_.ticks()&&best_trace_.ticks()<=trace.ticks()) return;
-        auto ghost=std::make_unique<ReplaySession2D>(trace);
+        validate_best_run(trace,course_);
+        if (current_best().ticks()&&current_best().ticks()<=trace.ticks()) return;
+        auto ghost=std::make_unique<ReplaySession2D>(trace,course_);
         ghost->play();
         pace_=trace.ticks();
-        best_trace_=std::move(trace);
+        current_best()=std::move(trace);
         ghost_=std::move(ghost);
     }
     const std::optional<TrialFinish>& trial_finish() const noexcept { return finish_; }
@@ -98,22 +116,27 @@ public:
         if (!ghost_||replay_) return std::nullopt;
         return ghost_->snapshot();
     }
-    void restart_live() {
-        auto fresh=std::make_unique<ReferenceGame2D>();
+    void restart_live() { start_live(course_); }
+private:
+    void start_live(Course2D course) {
+        const auto& best=best_traces_.at(static_cast<std::size_t>(course));
+        auto fresh=std::make_unique<ReferenceGame2D>(course);
         std::unique_ptr<ReplaySession2D> next_ghost;
-        if (best_trace_.ticks()) {
-            next_ghost=std::make_unique<ReplaySession2D>(best_trace_);
+        if (best.ticks()) {
+            next_ghost=std::make_unique<ReplaySession2D>(best,course);
             next_ghost->play();
         }
+        course_=course;
         game_=std::move(fresh);
         ghost_=std::move(next_ghost);
-        pace_=best_trace_.ticks()?std::optional{best_trace_.ticks()}:std::nullopt;
+        pace_=best.ticks()?std::optional{best.ticks()}:std::nullopt;
         finish_.reset();
         started_=false;
         replay_.reset();
         recorder_.reset();
         input_={};
     }
+public:
     void toggle_recorded_replay() {
         if (replay_) {
             replay_.reset();
@@ -122,7 +145,7 @@ public:
             start_replay(recorder_.trace(),false);
         }
     }
-    void play_demo() { start_replay(winning_trace_2d(),true); }
+    void play_demo() { start_replay(winning_trace_2d(course_),true); }
     void toggle_pause() noexcept {
         if (!replay_) return;
         if (replay_->playing()) replay_->pause();

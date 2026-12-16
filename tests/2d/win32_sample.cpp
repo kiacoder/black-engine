@@ -40,28 +40,51 @@ struct WindowState {
     std::optional<fs::path> profile;
     std::wstring save_notice;
     std::uint32_t last_save_attempt=0;
-    void restore_profile() noexcept {
+    bool menu=false;
+    void restore_profile() {
+        save_notice.clear();
         try {
             profile=best_profile_directory();
-            if (const auto saved=load_local_best(*profile)) {
+            if (const auto saved=load_local_best(*profile,front.course())) {
                 front.restore_best(*saved);
                 save_notice=L" | PB loaded";
             }
         } catch(...) {save_notice=L" | PB unavailable";}
     }
-    void save_win() noexcept {
+    void preload_course_records() {
+        restore_profile();
+        if(!profile)return;
+        for(const auto course:courses_2d) {
+            if(course==front.course())continue;
+            try {
+                if(auto trace=load_local_best(*profile,course))
+                    front.restore_other_best(course,std::move(*trace));
+            } catch(...) {
+                // A damaged record on another track does not block this one.
+            }
+        }
+    }
+    void select_course(Course2D course) {
+        front.select_course(course);
+        last_save_attempt=0;
+        if(profile)restore_profile();
+        menu=false; // smoke has no real player profile
+    }
+    void save_win() {
         const auto best=front.best_ticks();
         const auto& finish=front.trial_finish();
         if (!profile||!finish||!finish->new_best||!best||best==last_save_attempt) return;
         last_save_attempt=best;
         try {
-            save_notice=save_local_best(*profile,front.best_trace())?L" | SAVED":L" | PB kept";
+            save_notice=save_local_best(*profile,front.best_trace(),front.course())?L" | SAVED":L" | PB kept";
         } catch(...) {save_notice=L" | NOT SAVED";}
     }
     void refresh(){pixels=bgra_pixels(front.render());}
     void refresh_title(HWND window) {
         const auto snapshot=front.snapshot();
-        std::wstring title=L"Black Engine 2D | ";
+        std::wstring title=L"Black Engine | Ghost Circuit | ";
+        title+=course_spec_2d(front.course()).name;
+        title+=L" | ";
         if (front.replay_active()) {
             title+=front.demo_replay()?L"DEMO ":L"REPLAY ";
             title+=std::to_wstring(snapshot.ticks)+L"/"+std::to_wstring(front.replay_length());
@@ -83,7 +106,7 @@ struct WindowState {
             }
             if(!front.recording_complete())title+=L" (recording full)";
             title+=save_notice;
-            title+=L" | R: retry  T: replay  D: demo";
+            title+=L" | C: courses  R: retry  T: replay  D: demo";
         }
         if(title!=last_title && SetWindowTextW(window,title.c_str())) last_title=std::move(title);
     }
@@ -110,8 +133,11 @@ bool best_store_smoke() {
         fs::path dir;
         ~TestFiles() {
             std::error_code ec;
-            fs::remove(dir/best_run_filename,ec);
-            fs::remove(dir/L"course-v1.lock",ec);
+            for(const auto course:courses_2d) {
+                const auto& spec=course_spec_2d(course);
+                fs::remove(dir/spec.record_file,ec);
+                fs::remove(dir/spec.lock_file,ec);
+            }
             fs::remove(dir,ec);
         }
     } files{dir};
@@ -147,10 +173,28 @@ bool best_store_smoke() {
     try {load_local_best(dir);}
     catch(const std::invalid_argument&) {ignored=true;}
     const bool repaired=save_local_best(dir,slow)&&load_local_best(dir).value().ticks()==91;
+    bool separate=true;
+    for(const auto course:{Course2D::switchback,Course2D::skyline}) {
+        Frontend racer;
+        racer.select_course(course);
+        const auto demo=winning_trace_2d(course);
+        for(const auto& run:demo.runs()) {
+            for(std::size_t i=0;i<4;++i)
+                racer.key(static_cast<ReferenceGame2D::Button>(i),(run.mask&(1u<<i))!=0);
+            for(std::uint32_t i=0;i<run.ticks;++i) racer.advance(1.0/60.0);
+        }
+        if(!racer.best_ticks()) {separate=false;continue;}
+        separate=save_local_best(dir,racer.best_trace(),course)&&separate;
+        racer.select_course(course);
+        const auto saved=load_local_best(dir,course);
+        if(saved)racer.restore_best(*saved);
+        separate=separate&&saved&&racer.ghost_snapshot()&&racer.ghost_snapshot()->ticks==0;
+    }
+    separate=separate&&load_local_best(dir).value().ticks()==91;
     std::cout<<"Best store: empty="<<absent<<" save="<<first<<" locked="<<busy
              <<" preserved="<<preserved<<" faster="<<replace<<" reload="<<boot
-             <<" invalid="<<ignored<<" repair="<<repaired<<'\n';
-    return absent&&first&&busy&&preserved&&replace&&boot&&ignored&&repaired;
+             <<" invalid="<<ignored<<" repair="<<repaired<<" isolated="<<separate<<'\n';
+    return absent&&first&&busy&&preserved&&replace&&boot&&ignored&&repaired&&separate;
 }
 std::optional<ReferenceGame2D::Button> map_key(WPARAM key) noexcept {
     switch(key) {
@@ -176,6 +220,83 @@ bool paint_frame(HDC dc,const RECT& rect,const std::vector<std::uint32_t>& pixel
     const int lines=StretchDIBits(dc,viewport.x,viewport.y,viewport.width,viewport.height,
                                  0,0,160,96,pixels.data(),&bitmap,DIB_RGB_COLORS,SRCCOPY);
     return lines!=0&&lines!=static_cast<int>(GDI_ERROR);
+}
+void circuit_line(HDC dc,const RECT& rect,const std::wstring& text,COLORREF color,UINT align=DT_LEFT) {
+    auto bounds=rect;
+    SetBkMode(dc,TRANSPARENT);
+    SetTextColor(dc,color);
+    DrawTextW(dc,text.c_str(),-1,&bounds,align|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+}
+std::wstring delta_text(std::uint64_t time,std::uint64_t ghost) {
+    if(time==ghost)return L"TIED";
+    return (time<ghost?L"-":L"+")+elapsed_text(time<ghost?ghost-time:time-ghost);
+}
+bool paint_circuit(HDC dc,const RECT& rect,const WindowState& state) {
+    // Keep the original raw framebuffer and letterbox path intact for replay/export.
+    if(!FillRect(dc,&rect,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH))))return false;
+    const auto& front=state.front;
+    constexpr auto ink=RGB(230,239,250), mint=RGB(124,231,214), muted=RGB(169,196,219);
+    if(state.menu) {
+        circuit_line(dc,{18,16,rect.right-18,54},L"GHOST CIRCUIT  /  CHOOSE A COURSE",mint);
+        for(std::size_t i=0;i<courses_2d.size();++i) {
+            const auto course=courses_2d[i];
+            const auto& spec=course_spec_2d(course);
+            const auto top=58+static_cast<LONG>(i)*56;
+            std::wstring row=std::to_wstring(i+1)+L"   ";
+            row+=spec.name;
+            if(const auto pb=front.best_ticks(course)) row+=L"   |   PB "+elapsed_text(pb);
+            circuit_line(dc,{18,top,rect.right-18,top+24},row,ink);
+            circuit_line(dc,{42,top+24,rect.right-18,top+46},std::wstring(spec.description),muted);
+        }
+        circuit_line(dc,{18,234,rect.right-18,262},L"Press 1, 2, or 3 to race   |   C to return",mint);
+        return true;
+    }
+    if(rect.right<140||rect.bottom<120)return paint_frame(dc,rect,state.pixels);
+    const auto saved=SaveDC(dc);
+    if(!saved)return false;
+    SetViewportOrgEx(dc,0,35,nullptr);
+    const RECT viewport{0,0,rect.right,rect.bottom-106};
+    const bool visible=paint_frame(dc,viewport,state.pixels);
+    RestoreDC(dc,saved);
+    if(!visible)return false;
+    const auto snapshot=front.snapshot();
+    std::wstring header(course_spec_2d(front.course()).name);
+    header+=front.replay_active()?L"   /   REPLAY   ":L"   /   TIME TRIAL   ";
+    header+=elapsed_text(snapshot.win_tick.value_or(snapshot.ticks));
+    if(const auto pb=front.best_ticks())header+=L"   |   PB "+elapsed_text(pb);
+    circuit_line(dc,{12,0,rect.right-12,35},header,ink);
+    std::wstring split=L"Split: ";
+    if(snapshot.split_tick) {
+        split+=elapsed_text(*snapshot.split_tick);
+        if(const auto ghost=front.ghost_split_tick())split+=L"  ("+delta_text(*snapshot.split_tick,*ghost)+L")";
+    } else split+=L"--";
+    auto status=split;
+    if(const auto& finish=front.trial_finish();finish&&!front.replay_active()) {
+        status+=finish->new_best?L"    |    NEW BEST ":L"    |    FINISHED ";
+        status+=elapsed_text(finish->ticks);
+        if(finish->opponent_ticks)status+=L"  ("+delta_text(finish->ticks,*finish->opponent_ticks)+L")";
+        status+=L"    |    R: race again";
+        const LONG half=std::min<LONG>(205,rect.right/2-12);
+        const LONG left=rect.right/2-half,right=rect.right/2+half;
+        const LONG top=std::max<LONG>(38,(rect.bottom-100)/2-56);
+        const RECT card{left,top,right,top+112};
+        const auto brush=CreateSolidBrush(RGB(16,28,44));
+        if(brush) {
+            FillRect(dc,&card,brush);
+            DeleteObject(brush);
+            circuit_line(dc,{left+10,top+6,right-10,top+36},
+                         finish->new_best?L"NEW PERSONAL BEST":L"COURSE COMPLETE",mint,DT_CENTER);
+            auto summary=L"Finish  "+elapsed_text(finish->ticks);
+            if(finish->opponent_ticks)summary+=L"    |    "+delta_text(finish->ticks,*finish->opponent_ticks);
+            circuit_line(dc,{left+10,top+36,right-10,top+68},summary,ink,DT_CENTER);
+            circuit_line(dc,{left+10,top+70,right-10,top+102},
+                         L"R  Race again     /     C  Choose course",muted,DT_CENTER);
+        }
+    }
+    circuit_line(dc,{12,rect.bottom-70,rect.right-12,rect.bottom-39},status,mint);
+    circuit_line(dc,{12,rect.bottom-35,rect.right-12,rect.bottom-5},
+                 L"Arrows: steer    R: retry    C: courses    T: replay    D: demo",muted);
+    return true;
 }
 // Offscreen GDI presentation test; no user-visible window or hardware GPU claim.
 bool blit_smoke(const std::vector<std::uint32_t>& pixels) noexcept {
@@ -218,8 +339,19 @@ LRESULT CALLBACK window_proc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexc
         switch(message) {
         case WM_KEYDOWN:case WM_KEYUP:
             if(wp==VK_ESCAPE&&message==WM_KEYDOWN){PostMessageW(window,WM_CLOSE,0,0);return 0;}
-            if(message==WM_KEYDOWN && !(static_cast<ULONG_PTR>(lp)&(ULONG_PTR{1}<<30)) &&
-               showcase_key(state->front,wp)){state->present(window);return 0;}
+            if(message==WM_KEYDOWN && !(static_cast<ULONG_PTR>(lp)&(ULONG_PTR{1}<<30))) {
+                if(wp=='C') {
+                    state->menu=!state->menu;
+                    state->front.focus_lost();
+                    state->present(window);return 0;
+                }
+                if(wp>='1'&&wp<='3') {
+                    state->select_course(courses_2d[static_cast<std::size_t>(wp-'1')]);
+                    state->present(window);return 0;
+                }
+                if(!state->menu&&showcase_key(state->front,wp)){state->present(window);return 0;}
+            }
+            if(state->menu)return 0;
             if(auto button=map_key(wp)){state->front.key(*button,message==WM_KEYDOWN);return 0;}
             break;
         case WM_KILLFOCUS:state->front.focus_lost();return 0;
@@ -230,7 +362,7 @@ LRESULT CALLBACK window_proc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexc
             const HDC dc=BeginPaint(window,&paint);
             if(dc) {
                 RECT rect{};GetClientRect(window,&rect);
-                if(!paint_frame(dc,rect,state->pixels))state->failed=true;
+                if(!paint_circuit(dc,rect,*state))state->failed=true;
                 EndPaint(window,&paint);
             } else state->failed=true;
             return 0;
@@ -248,7 +380,7 @@ int main(int argc,char** argv) try {
     const bool smoke=argc==2&&std::string_view(argv[1])=="--smoke";
     if(argc!=1&&!smoke){std::cerr<<"Usage: black_2d_win32_sample [--smoke]\n";return 2;}
     WindowState state;
-    if(!smoke)state.restore_profile();
+    if(!smoke){state.preload_course_records();state.menu=true;}
     state.refresh();
     const HINSTANCE instance=GetModuleHandleW(nullptr);
     WNDCLASSW cls{};cls.lpfnWndProc=window_proc;cls.hInstance=instance;cls.lpszClassName=class_name;
@@ -302,6 +434,13 @@ int main(int argc,char** argv) try {
         const auto progress=state.front.ghost_snapshot();
         const bool ghost=start&&start->ticks==0&&progress&&progress->ticks==1&&
             progress->body.min.x==22&&state.front.snapshot().body.min.x==22;
+        SendMessageW(window,WM_KEYDOWN,'C',0);
+        const bool menu=state.menu;
+        SendMessageW(window,WM_KEYDOWN,'2',0);
+        const bool selected=!state.menu&&state.front.course()==Course2D::switchback&&
+            state.last_title.find(L"Switchback")!=std::wstring::npos;
+        SendMessageW(window,WM_KEYDOWN,'3',0);
+        const bool third=state.front.course()==Course2D::skyline;
         SendMessageW(window,WM_CLOSE,0,0);
         MSG msg{};const bool quit=PeekMessageW(&msg,nullptr,WM_QUIT,WM_QUIT,PM_REMOVE)!=0;
         const bool clean=state.closed&&!IsWindow(window)&&quit;
@@ -309,8 +448,9 @@ int main(int argc,char** argv) try {
         std::cout<<"Replay hotkeys: demo="<<demo<<" step="<<step<<" rewind="<<rewind
                  <<" title="<<label<<" live="<<back<<'\n';
         std::cout<<"Ghost trial: best="<<best<<" retry="<<ghost<<" best_ticks="<<pb<<'\n';
+        std::cout<<"Circuit menu: open="<<menu<<" select2="<<selected<<" select3="<<third<<'\n';
         const bool persisted=best_store_smoke();
-        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&best&&ghost&&persisted&&!state.failed?0:1;
+        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&best&&ghost&&menu&&selected&&third&&persisted&&!state.failed?0:1;
     }
     ShowWindow(window,SW_SHOW);UpdateWindow(window);
     auto previous=std::chrono::steady_clock::now();
@@ -326,7 +466,7 @@ int main(int argc,char** argv) try {
         const double elapsed=std::chrono::duration<double>(now-previous).count();
         if(elapsed>=1.0/60.0) {
             previous=now;
-            state.front.advance(elapsed);
+            if(!state.menu)state.front.advance(elapsed);
             state.present(window);
         }
         MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
