@@ -4,7 +4,7 @@
 
 namespace black::platform {
 // One transfer clear and present; no shader, pipeline or sustained render loop.
-inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueue queue,
+inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueue graphicsQueue, VkQueue presentQueue,
                             uint32_t family, VkSwapchainKHR swapchain) {
 #define BLACK_LOAD(name) auto name = reinterpret_cast<PFN_##name>(get(device,#name)); if (!name) return false
     BLACK_LOAD(vkGetSwapchainImagesKHR);
@@ -77,12 +77,12 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
         submit.waitSemaphoreCount=1; submit.pWaitSemaphores=&acquired; submit.pWaitDstStageMask=&stage;
         submit.commandBufferCount=1; submit.pCommandBuffers=&cmd;
         submit.signalSemaphoreCount=1; submit.pSignalSemaphores=&rendered;
-        if (vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE)!=VK_SUCCESS) break;
+        if (vkQueueSubmit(graphicsQueue,1,&submit,VK_NULL_HANDLE)!=VK_SUCCESS) break;
         VkPresentInfoKHR present{};
         present.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present.waitSemaphoreCount=1; present.pWaitSemaphores=&rendered;
         present.swapchainCount=1; present.pSwapchains=&swapchain; present.pImageIndices=&index;
-        result=vkQueuePresentKHR(queue,&present);
+        result=vkQueuePresentKHR(presentQueue,&present);
         ok=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
     } while(false);
     if (vkDeviceWaitIdle(device)!=VK_SUCCESS) ok=false;
