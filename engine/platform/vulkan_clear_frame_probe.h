@@ -76,62 +76,62 @@ inline bool ProbeClearFrame(PFN_vkGetInstanceProcAddr getInstance, VkInstance in
         if (frame && (vkResetFences(device,1,&acquireFence)!=VK_SUCCESS ||
                       vkResetFences(device,1,&frameFence)!=VK_SUCCESS ||
                       vkResetCommandPool(device,pool,0)!=VK_SUCCESS)) break;
-        uint32_t index=0;
-        auto result=vkAcquireNextImageKHR(device,swapchain,2000000000ULL,acquired,acquireFence,&index);
-        if (result!=VK_SUCCESS && result!=VK_SUBOPTIMAL_KHR) break;
-        // Fence completes acquisition before any later early-exit resource teardown.
-        if (vkWaitForFences(device,1,&acquireFence,VK_TRUE,2000000000ULL)!=VK_SUCCESS || index>=count) break;
-        VkCommandBufferBeginInfo begin{};
-        begin.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        if (vkBeginCommandBuffer(cmd,&begin)!=VK_SUCCESS) break;
-        VkImageMemoryBarrier barrier{};
-        barrier.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
-        barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
-        barrier.image=images[index];
-        barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
-        VkClearColorValue color{};
-        color.float32[0]=SmokeClearRed; color.float32[1]=SmokeClearGreen;
-        color.float32[2]=SmokeClearBlue; color.float32[3]=SmokeClearAlpha;
-        vkCmdClearColorImage(cmd,images[index],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&color,1,&barrier.subresourceRange);
-        barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.newLayout=verifyPixel ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask=verifyPixel ? VK_ACCESS_TRANSFER_READ_BIT : 0;
-        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,
-            verifyPixel ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-            0,0,nullptr,0,nullptr,1,&barrier);
-        if (verifyPixel) {
-            pixel.Record(cmd,images[index]);
-            barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            barrier.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-            barrier.srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
-            barrier.dstAccessMask=0;
-            vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                                 0,0,nullptr,0,nullptr,1,&barrier);
-        }
-        if (vkEndCommandBuffer(cmd)!=VK_SUCCESS) break;
-        const VkPipelineStageFlags stage=VK_PIPELINE_STAGE_TRANSFER_BIT;
-        VkSubmitInfo submit{};
-        submit.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        submit.waitSemaphoreCount=1; submit.pWaitSemaphores=&acquired; submit.pWaitDstStageMask=&stage;
-        submit.commandBufferCount=1; submit.pCommandBuffers=&cmd;
-        submit.signalSemaphoreCount=1; submit.pSignalSemaphores=&rendered[index];
-        if (vkQueueSubmit(graphicsQueue,1,&submit,frameFence)!=VK_SUCCESS) break;
-        VkPresentInfoKHR present{};
-        present.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-        present.waitSemaphoreCount=1; present.pWaitSemaphores=&rendered[index];
-        present.swapchainCount=1; present.pSwapchains=&swapchain; present.pImageIndices=&index;
-        result=vkQueuePresentKHR(presentQueue,&present);
-        const bool presented=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
-        if (vkWaitForFences(device,1,&frameFence,VK_TRUE,5000000000ULL)!=VK_SUCCESS) break;
-        if (!presented || (verifyPixel && !pixel.Verify(format))) break;
-        ++completed;
+            uint32_t index=0;
+            auto result=vkAcquireNextImageKHR(device,swapchain,2000000000ULL,acquired,acquireFence,&index);
+            if (result!=VK_SUCCESS && result!=VK_SUBOPTIMAL_KHR) break;
+            // Fence completes acquisition before any later early-exit resource teardown.
+            if (vkWaitForFences(device,1,&acquireFence,VK_TRUE,2000000000ULL)!=VK_SUCCESS || index>=count) break;
+            VkCommandBufferBeginInfo begin{};
+            begin.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+            begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            if (vkBeginCommandBuffer(cmd,&begin)!=VK_SUCCESS) break;
+            VkImageMemoryBarrier barrier{};
+            barrier.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+            barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            barrier.image=images[index];
+            barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+            vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
+            VkClearColorValue color{};
+            color.float32[0]=SmokeClearRed; color.float32[1]=SmokeClearGreen;
+            color.float32[2]=SmokeClearBlue; color.float32[3]=SmokeClearAlpha;
+            vkCmdClearColorImage(cmd,images[index],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&color,1,&barrier.subresourceRange);
+            barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barrier.newLayout=verifyPixel ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.dstAccessMask=verifyPixel ? VK_ACCESS_TRANSFER_READ_BIT : 0;
+            vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                verifyPixel ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                0,0,nullptr,0,nullptr,1,&barrier);
+            if (verifyPixel) {
+                pixel.Record(cmd,images[index]);
+                barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                barrier.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+                barrier.srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+                barrier.dstAccessMask=0;
+                vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                                     0,0,nullptr,0,nullptr,1,&barrier);
+            }
+            if (vkEndCommandBuffer(cmd)!=VK_SUCCESS) break;
+            const VkPipelineStageFlags stage=VK_PIPELINE_STAGE_TRANSFER_BIT;
+            VkSubmitInfo submit{};
+            submit.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO;
+            submit.waitSemaphoreCount=1; submit.pWaitSemaphores=&acquired; submit.pWaitDstStageMask=&stage;
+            submit.commandBufferCount=1; submit.pCommandBuffers=&cmd;
+            submit.signalSemaphoreCount=1; submit.pSignalSemaphores=&rendered[index];
+            if (vkQueueSubmit(graphicsQueue,1,&submit,frameFence)!=VK_SUCCESS) break;
+            VkPresentInfoKHR present{};
+            present.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+            present.waitSemaphoreCount=1; present.pWaitSemaphores=&rendered[index];
+            present.swapchainCount=1; present.pSwapchains=&swapchain; present.pImageIndices=&index;
+            result=vkQueuePresentKHR(presentQueue,&present);
+            const bool presented=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
+            if (vkWaitForFences(device,1,&frameFence,VK_TRUE,5000000000ULL)!=VK_SUCCESS) break;
+            if (!presented || (verifyPixel && !pixel.Verify(format))) break;
+            ++completed;
         }
         ok=completed==frameCount;
         std::printf("Vulkan bounded frames: %u/%u\n",completed,frameCount);
