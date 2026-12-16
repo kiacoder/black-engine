@@ -75,6 +75,7 @@ inline bool ProbePresentation(PFN_vkGetInstanceProcAddr get, VkInstance instance
         VkSurfaceFormatKHR chosen=choices.front();
         if (f==1 && chosen.format==VK_FORMAT_UNDEFINED) chosen.format=VK_FORMAT_B8G8R8A8_UNORM;
         else {
+            // Preserve a compositor-supported fallback if neither preferred UNORM format exists.
             for (const auto& candidate: choices)
                 if (candidate.format==VK_FORMAT_B8G8R8A8_UNORM || candidate.format==VK_FORMAT_R8G8B8A8_UNORM) {
                     chosen=candidate; break;
