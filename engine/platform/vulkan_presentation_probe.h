@@ -26,12 +26,14 @@ inline bool ProbePresentation(PFN_vkGetInstanceProcAddr get, VkInstance instance
     if (!enumerate || !queues || !support || !formats || !modes || !caps || !extensions) return false;
     uint32_t count=0;
     if (enumerate(instance,&count,nullptr)!=VK_SUCCESS || !count) return false;
+    if (count > 64) return false;
     std::vector<VkPhysicalDevice> devices(count);
-    if (enumerate(instance,&count,devices.data())!=VK_SUCCESS) return false;
+    if (enumerate(instance,&count,devices.data())!=VK_SUCCESS || count>devices.size()) return false;
     devices.resize(count);
     for (auto device: devices) {
         uint32_t n=0;
         queues(device,&n,nullptr);
+        if (!n || n>64) continue;
         std::vector<VkQueueFamilyProperties> families(n);
         queues(device,&n,families.data());
         constexpr uint32_t invalid=std::numeric_limits<uint32_t>::max();
@@ -53,9 +55,9 @@ inline bool ProbePresentation(PFN_vkGetInstanceProcAddr get, VkInstance instance
             caps(device,surface,&capabilities)!=VK_SUCCESS ||
             (capabilities.supportedUsageFlags & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) !=
                 (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-            extensions(device,nullptr,&e,nullptr)!=VK_SUCCESS || !e) continue;
+            extensions(device,nullptr,&e,nullptr)!=VK_SUCCESS || !e || f>256 || m>256 || e>1024) continue;
         std::vector<VkExtensionProperties> available(e);
-        if (extensions(device,nullptr,&e,available.data())!=VK_SUCCESS) continue;
+        if (extensions(device,nullptr,&e,available.data())!=VK_SUCCESS || e>available.size()) continue;
         bool swapchain=false;
         for (uint32_t i=0;i<e;++i)
             if (std::string_view(available[i].extensionName)==VK_KHR_SWAPCHAIN_EXTENSION_NAME) swapchain=true;
@@ -63,7 +65,8 @@ inline bool ProbePresentation(PFN_vkGetInstanceProcAddr get, VkInstance instance
         std::vector<VkSurfaceFormatKHR> choices(f);
         std::vector<VkPresentModeKHR> presentModes(m);
         if (formats(device,surface,&f,choices.data())!=VK_SUCCESS || !f ||
-            modes(device,surface,&m,presentModes.data())!=VK_SUCCESS || !m) continue;
+            modes(device,surface,&m,presentModes.data())!=VK_SUCCESS || !m ||
+            f>choices.size() || m>presentModes.size()) continue;
         choices.resize(f);
         presentModes.resize(m);
         if (std::find(presentModes.begin(),presentModes.end(),VK_PRESENT_MODE_FIFO_KHR)==presentModes.end()) continue;
