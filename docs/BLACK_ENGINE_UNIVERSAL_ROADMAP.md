@@ -1,5 +1,9 @@
 # Black Engine — Universal Platform Roadmap
 
+## Future systems and discoveries — 2026-12-16
+
+The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.
+
 2026-12-16. Proposed expansion; not a support claim. Preserve all 746 historical master tasks and 64 LNX tasks. New UNI tracks extend rather than replace them; overlapping Linux work is qualified by reference to LNX evidence, not counted as new implementation.
 
 ## Policy and dependencies
@@ -263,4 +267,4 @@ Status vocabulary: planned, partial, verified probe, qualified runtime, release-
 
 ## Inventory
 
-221 new tracked tasks across 10 areas. Combined inventory: 1031 task entries (not unique implementation efforts; cross-track dependencies overlap).
+221 new tracked tasks across 10 areas. Pre-FUT inventory: 1031 task entries (not unique implementation efforts; cross-track dependencies overlap).
