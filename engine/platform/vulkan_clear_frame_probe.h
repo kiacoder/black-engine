@@ -1,0 +1,94 @@
+#pragma once
+#include <vulkan/vulkan.h>
+#include <vector>
+
+namespace black::platform {
+// One transfer clear and present; no shader, pipeline or sustained render loop.
+inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueue queue,
+                            uint32_t family, VkSwapchainKHR swapchain) {
+#define BLACK_LOAD(name) auto name = reinterpret_cast<PFN_##name>(get(device,#name)); if (!name) return false
+    BLACK_LOAD(vkGetSwapchainImagesKHR);
+    BLACK_LOAD(vkCreateSemaphore);
+    BLACK_LOAD(vkDestroySemaphore);
+    BLACK_LOAD(vkCreateCommandPool);
+    BLACK_LOAD(vkDestroyCommandPool);
+    BLACK_LOAD(vkAllocateCommandBuffers);
+    BLACK_LOAD(vkAcquireNextImageKHR);
+    BLACK_LOAD(vkBeginCommandBuffer);
+    BLACK_LOAD(vkCmdPipelineBarrier);
+    BLACK_LOAD(vkCmdClearColorImage);
+    BLACK_LOAD(vkEndCommandBuffer);
+    BLACK_LOAD(vkQueueSubmit);
+    BLACK_LOAD(vkQueuePresentKHR);
+    BLACK_LOAD(vkDeviceWaitIdle);
+#undef BLACK_LOAD
+    uint32_t count=0;
+    if (vkGetSwapchainImagesKHR(device,swapchain,&count,nullptr)!=VK_SUCCESS || !count) return false;
+    std::vector<VkImage> images(count);
+    if (vkGetSwapchainImagesKHR(device,swapchain,&count,images.data())!=VK_SUCCESS) return false;
+    VkSemaphore acquired=VK_NULL_HANDLE, rendered=VK_NULL_HANDLE;
+    VkCommandPool pool=VK_NULL_HANDLE;
+    VkSemaphoreCreateInfo sem{};
+    sem.sType=VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    VkCommandPoolCreateInfo poolInfo{};
+    poolInfo.sType=VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    poolInfo.queueFamilyIndex=family;
+    bool ok=false;
+    do {
+        if (vkCreateSemaphore(device,&sem,nullptr,&acquired)!=VK_SUCCESS ||
+            vkCreateSemaphore(device,&sem,nullptr,&rendered)!=VK_SUCCESS ||
+            vkCreateCommandPool(device,&poolInfo,nullptr,&pool)!=VK_SUCCESS) break;
+        VkCommandBufferAllocateInfo alloc{};
+        alloc.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        alloc.commandPool=pool;
+        alloc.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        alloc.commandBufferCount=1;
+        VkCommandBuffer cmd=VK_NULL_HANDLE;
+        if (vkAllocateCommandBuffers(device,&alloc,&cmd)!=VK_SUCCESS) break;
+        uint32_t index=0;
+        auto result=vkAcquireNextImageKHR(device,swapchain,2000000000ULL,acquired,VK_NULL_HANDLE,&index);
+        if ((result!=VK_SUCCESS && result!=VK_SUBOPTIMAL_KHR) || index>=count) break;
+        VkCommandBufferBeginInfo begin{};
+        begin.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (vkBeginCommandBuffer(cmd,&begin)!=VK_SUCCESS) break;
+        VkImageMemoryBarrier barrier{};
+        barrier.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+        barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+        barrier.image=images[index];
+        barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
+        VkClearColorValue color{};
+        color.float32[0]=0.08f; color.float32[1]=0.24f; color.float32[2]=0.45f; color.float32[3]=1.0f;
+        vkCmdClearColorImage(cmd,images[index],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&color,1,&barrier.subresourceRange);
+        barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask=0;
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&barrier);
+        if (vkEndCommandBuffer(cmd)!=VK_SUCCESS) break;
+        const VkPipelineStageFlags stage=VK_PIPELINE_STAGE_TRANSFER_BIT;
+        VkSubmitInfo submit{};
+        submit.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit.waitSemaphoreCount=1; submit.pWaitSemaphores=&acquired; submit.pWaitDstStageMask=&stage;
+        submit.commandBufferCount=1; submit.pCommandBuffers=&cmd;
+        submit.signalSemaphoreCount=1; submit.pSignalSemaphores=&rendered;
+        if (vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE)!=VK_SUCCESS) break;
+        VkPresentInfoKHR present{};
+        present.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        present.waitSemaphoreCount=1; present.pWaitSemaphores=&rendered;
+        present.swapchainCount=1; present.pSwapchains=&swapchain; present.pImageIndices=&index;
+        result=vkQueuePresentKHR(queue,&present);
+        ok=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
+    } while(false);
+    if (vkDeviceWaitIdle(device)!=VK_SUCCESS) ok=false;
+    if (pool) vkDestroyCommandPool(device,pool,nullptr);
+    if (rendered) vkDestroySemaphore(device,rendered,nullptr);
+    if (acquired) vkDestroySemaphore(device,acquired,nullptr);
+    return ok;
+}
+}
