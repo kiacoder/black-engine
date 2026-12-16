@@ -9,7 +9,7 @@ The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the
 The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Pre-FUT inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
 
 **Initiated:** 2026-12-16  
-**Status:** Proposed / unimplemented Linux graphics runtime. Completion requires recorded evidence; native graphics remains unimplemented.  
+**Status:** Standalone native Linux X11 and Wayland Vulkan one-frame probes verified with CI Mesa software drivers. Full Linux graphics engine, renderer integration, hardware validation and shipping remain unimplemented; completion requires stronger evidence.  
 **Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md).  
 **Scope:** Native Linux desktop with Vulkan, Wayland and X11/XWayland, preserving Windows support and existing renderer validation. No Electron, Wine or Windows API emulation as the shipped Linux engine.
 
@@ -24,6 +24,12 @@ Black Engine's native executable and Vulkan backend are presently Win32-specific
 - **Independence:** reusable first-party OS/platform interfaces; third-party dependencies and licensing must be explicitly reviewed and documented, not introduced silently. Keep the existing Windows app operational.
 - **Compatibility:** explicit runtime feature detection, accurate error reporting and graceful fallback; no invented performance or parity claims.
 - **Safety:** short bounded GPU tests, temperature/driver checks and recoverable timeouts; do not stress-test overheated laptops without user consent.
+
+## Native Linux WSI smoke milestone — 2026-12-16
+
+[GitHub Actions run 49773348849](https://github.com/kiacoder/black-engine/actions/runs/49773348849), pinned to commit `51e2de649dab40d7fca110ad6a3ad2102fdbba31`, completed successfully on **Ubuntu 24.04 GCC and Clang**. Each job compiled the Xlib and Wayland/xdg-shell probe executables, passed **9/9 CTest tests**, discovered one Vulkan physical device, ran the **X11 Xvfb single-frame clear-and-present probe successfully**, and ran the **Wayland Weston headless xdg-shell configure and single-frame clear-and-present probe successfully**. GCC job `153337464549`, Clang job `153337465131`. Vulkan was supplied by available Mesa software drivers; this is not evidence of real GPU hardware or screenshot/readback color correctness. No Vulkan validation-layer result was recorded in this run.
+
+Both probes are **standalone platform smoke programs**, not Black Engine's production renderer; the root non-Windows build still only exposes CPU research libraries plus optional probes. Full renderer integration, live input/window loop, resize/recreate handling, compositor matrix, real hardware, cache/shader/asset paths, visual verification, and release packaging remain open. Linux task checkboxes retain full original acceptance criteria, so partial WSI probe implementation does not mark them complete.
 
 ## Verified checkpoint — 2026-12-16
 
