@@ -1,8 +1,12 @@
 # Black Engine — active next work (2026-12-08)
 
+## Universal platform expansion — 2026-12-16
+
+The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Combined inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
+
 ## New parallel priority: native Linux support (2026-12-16)
 
-**CPU CI verified; native graphics unimplemented.** Track LNX-001–LNX-064 in the [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md). Ubuntu CPU/Vulkan-discovery CI recovered 5/5 research tests (LNX-001/002 complete); next qualify strict GCC/Clang CI (LNX-003); audit Win32 and build dependencies (LNX-008); design platform-neutral OS/window/input/lifecycle contracts (LNX-009); then Linux headless executable and native Vulkan Wayland + X11 WSI before broader feature parity. Keep Windows CI passing and preserve BVG/renderer acceptance gates. Existing BVG work below remains open; this Linux track does not imply BVG promotion or graphics support.
+**CPU CI verified; native graphics unimplemented.** Track LNX-001–LNX-064 in the [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md). Ubuntu CPU/Vulkan-discovery CI recovered 5/5 research tests (LNX-001/002 complete); strict GCC/Clang CI is verified (LNX-003); audit Win32 and build dependencies (LNX-008); design platform-neutral OS/window/input/lifecycle contracts (LNX-009); then Linux headless executable and native Vulkan Wayland + X11 WSI before broader feature parity. Keep Windows CI passing and preserve BVG/renderer acceptance gates. Existing BVG work below remains open; this Linux track does not imply BVG promotion or graphics support.
 
 ## Current BVG checkpoint (2026-12-08)
 
