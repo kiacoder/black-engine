@@ -62,7 +62,7 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     desc.imageExtent=extent;
     desc.imageArrayLayers=1;
     desc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-        (readback ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0u);
+        (readback ? static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_TRANSFER_SRC_BIT) : VkImageUsageFlags{0});
     desc.imageSharingMode=separate ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
     desc.queueFamilyIndexCount=separate ? 2u : 0u;
     desc.pQueueFamilyIndices=separate ? families : nullptr;
