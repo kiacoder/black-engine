@@ -85,6 +85,7 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
 #include <windows.h>
+#include "platform/vulkan_loader.h"
 // The loader ABI header (platform component, like windows.h). vulkan_core.h
 // only — vulkan.h chains Android/Bionic headers that are not MSVC-compatible.
 #include <vulkan/vulkan_core.h>
@@ -1296,7 +1297,7 @@ public:
         if (commandPool_) vkDestroyCommandPool_(device_, commandPool_, nullptr);
         if (surface_) vkDestroySurfaceKHR_(instance_, surface_, nullptr);
         if (instance_) vkDestroyInstance_(instance_, nullptr);
-        if (vulkanLibrary_) FreeLibrary(vulkanLibrary_);
+        vulkanLibrary_.Close();
     }
 
     bool Initialize(const DeviceDesc& desc) {
@@ -6053,10 +6054,9 @@ private:
     static constexpr std::uint32_t kMaxLiveObjects = 4096;
 
     bool LoadLibraryProcs() {
-        vulkanLibrary_ = LoadLibraryW(L"vulkan-1.dll");
-        if (!vulkanLibrary_) return FailText("vulkan-1.dll (Vulkan loader) not found");
+        if (!vulkanLibrary_.Open()) return FailText("vulkan-1.dll (Vulkan loader) not found");
         const auto getInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
-            reinterpret_cast<void*>(GetProcAddress(vulkanLibrary_, "vkGetInstanceProcAddr")));
+            vulkanLibrary_.Symbol<void*>("vkGetInstanceProcAddr"));
         if (!getInstanceProcAddr) return FailText("vkGetInstanceProcAddr missing from loader");
         gipa_ = getInstanceProcAddr;
         vkCreateInstance_ = reinterpret_cast<PFN_vkCreateInstance>(gipa_(nullptr, "vkCreateInstance"));
@@ -6677,7 +6677,7 @@ private:
 
     void AdvanceFrame() { currentFrame_ = (currentFrame_ + 1) % kFramesInFlight; }
 
-    HMODULE vulkanLibrary_ = nullptr;
+    black::platform::VulkanLoader vulkanLibrary_;
     PFN_vkGetInstanceProcAddr gipa_ = nullptr;
     PFN_vkGetDeviceProcAddr gdpa_ = nullptr;
     VkInstance instance_ = VK_NULL_HANDLE;
