@@ -50,7 +50,7 @@ public:
     virtual ~IDevice() = default;
 
     // --- identity -----------------------------------------------------------
-    virtual Api Api() const noexcept = 0;
+    virtual black::rhi::Api Api() const noexcept = 0;
     virtual std::string_view BackendName() const noexcept = 0;
     virtual Tier CapabilityTier() const noexcept = 0; // tier the device actually delivers
     virtual std::string AdapterName() const = 0;      // for diagnostics surfaces
