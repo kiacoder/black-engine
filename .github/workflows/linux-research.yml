@@ -25,8 +25,7 @@ jobs:
     name: research (${{ matrix.compiler }})
     env:
       CXX: ${{ matrix.cxx }}
-      # Ubuntu 24.04 Mesa Lavapipe: reproducible software Vulkan, no hardware GPU required.
-      VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -36,7 +35,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18 libx11-dev xvfb xauth libwayland-dev libwayland-bin wayland-protocols weston vulkan-validationlayers
-          test -f /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          lvp="$(find /usr/share/vulkan/icd.d -maxdepth 1 -type f -name 'lvp_icd*.json' -print -quit)"
+          test -n "$lvp" && test -f "$lvp"
+          echo "VK_DRIVER_FILES=$lvp" >> "$GITHUB_ENV"
+          echo "Pinned Mesa Lavapipe software ICD: $lvp"
       - name: Configure with system SDK discovery
         run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON -DBLACK_ENGINE_X11_PROBE=ON -DBLACK_ENGINE_WAYLAND_PROBE=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
       - name: Build research libraries and tests
