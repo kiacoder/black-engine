@@ -35,7 +35,6 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
     poolInfo.sType=VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     poolInfo.queueFamilyIndex=family;
     bool ok=false;
-    bool submitted=false;
     do {
         if (vkCreateSemaphore(device,&sem,nullptr,&acquired)!=VK_SUCCESS ||
             vkCreateSemaphore(device,&sem,nullptr,&rendered)!=VK_SUCCESS ||
@@ -80,7 +79,6 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
         submit.commandBufferCount=1; submit.pCommandBuffers=&cmd;
         submit.signalSemaphoreCount=1; submit.pSignalSemaphores=&rendered;
         if (vkQueueSubmit(graphicsQueue,1,&submit,VK_NULL_HANDLE)!=VK_SUCCESS) break;
-        submitted=true;
         VkPresentInfoKHR present{};
         present.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present.waitSemaphoreCount=1; present.pWaitSemaphores=&rendered;
@@ -88,8 +86,7 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
         result=vkQueuePresentKHR(presentQueue,&present);
         ok=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
     } while(false);
-    // Wait for a submitted queue operation before releasing its command pool and semaphores.
-    // Note: one-frame smoke test still needs validation-layer review for presentation lifetime.
+    // Smoke-test teardown only; validate presentation semaphore lifetime on real WSI.
     if (vkDeviceWaitIdle(device)!=VK_SUCCESS) ok=false;
     if (pool) vkDestroyCommandPool(device,pool,nullptr);
     if (rendered) vkDestroySemaphore(device,rendered,nullptr);
