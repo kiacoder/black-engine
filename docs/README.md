@@ -1,5 +1,9 @@
 # Black Engine — documentation map
 
+## Universal platform expansion — 2026-12-16
+
+The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Combined inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
+
 ## Full Linux expansion — 2026-12-16
 
 The proposed [native Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) adds **64 tracked LNX tasks** alongside the historical 746-task master snapshot. Wayland/X11 Vulkan graphics and Linux binaries are not yet implemented; [current platform build instructions](PLATFORM_BUILD.md) cover the portable CPU-only subset. The [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md) and [active next work](NEXT.md) link the new track. Windows support remains required.
