@@ -1,5 +1,9 @@
 # Black Engine — Full Linux Platform Roadmap
 
+## Universal platform expansion — 2026-12-16
+
+The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Combined inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
+
 **Initiated:** 2026-12-16  
 **Status:** Proposed / unimplemented Linux graphics runtime. Completion requires recorded evidence; native graphics remains unimplemented.  
 **Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md).  
@@ -19,7 +23,7 @@ Black Engine's native executable and Vulkan backend are presently Win32-specific
 
 ## Verified checkpoint — 2026-12-16
 
-LNX-001/002 complete: [failed run](https://github.com/kiacoder/black-engine/actions/runs/49596509502) showed GCC rejecting the unqualified Api return type in IDevice; system Vulkan discovery succeeded. Qualified return type without changing interface. [Passing Ubuntu run](https://github.com/kiacoder/black-engine/actions/runs/49735668516): GCC 13.3, system headers /usr/include, all five CPU tests passed. LNX-003 verified: strict Clang and GCC matrices both passed [Actions run](https://github.com/kiacoder/black-engine/actions/runs/49738255743), following a GCC misleading-indentation fix. The first typed platform contract, portable environment/clock helpers and CPU contract test are committed (LNX-009/011 partial); [GCC and Clang both pass all six tests](https://github.com/kiacoder/black-engine/actions/runs/49739565986); the new platform test also passes on Windows MSVC Release locally. LNX-009/011 remain partial. LNX-010 Linux console probe added; CI pending. Full Windows renderer regression for this branch still pending. No native graphics claim.
+LNX-001/002 complete: [failed run](https://github.com/kiacoder/black-engine/actions/runs/49596509502) showed GCC rejecting the unqualified Api return type in IDevice; system Vulkan discovery succeeded. Qualified return type without changing interface. [Passing Ubuntu run](https://github.com/kiacoder/black-engine/actions/runs/49735668516): GCC 13.3, system headers /usr/include, all five CPU tests passed. LNX-003 verified: strict Clang and GCC matrices both passed [Actions run](https://github.com/kiacoder/black-engine/actions/runs/49738255743), following a GCC misleading-indentation fix. The first typed platform contract, portable environment/clock helpers and CPU contract test are committed (LNX-009/011 partial); [GCC and Clang both pass all six tests](https://github.com/kiacoder/black-engine/actions/runs/49739565986); the new platform test also passes on Windows MSVC Release locally. LNX-009/011 remain partial. LNX-010 console probe verified; Vulkan instance/device discovery passed on GCC and Clang (run 49742572786), X11 surface probe passed (run 49743170277). Wayland surface probe committed, qualification pending. These are standalone probes, not full runtime parity. Full Windows renderer regression for this branch still pending. No native graphics claim.
 
 ## Phase 0 — Baseline and CI (P0)
 
