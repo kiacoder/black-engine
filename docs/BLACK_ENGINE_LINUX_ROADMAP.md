@@ -10,7 +10,7 @@ The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI
 
 **Initiated:** 2026-12-16  
 **Status:** Standalone native Linux X11 and Wayland Vulkan one-frame probes verified with CI Mesa software drivers. Full Linux graphics engine, renderer integration, hardware validation and shipping remain unimplemented; completion requires stronger evidence.  
-**Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md).  
+**Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md), [verified Linux capability/status matrix](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md).  
 **Scope:** Native Linux desktop with Vulkan, Wayland and X11/XWayland, preserving Windows support and existing renderer validation. No Electron, Wine or Windows API emulation as the shipped Linux engine.
 
 ## Why this is a separate engineering program
