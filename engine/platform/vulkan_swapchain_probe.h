@@ -46,6 +46,9 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
         {caps.minImageExtent.width,caps.minImageExtent.height},{caps.maxImageExtent.width,caps.maxImageExtent.height});
     const VkExtent2D extent{selected.width,selected.height};
     const uint32_t count=ChooseImageCount(caps.minImageCount,caps.maxImageCount);
+    const bool readback=(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)!=0 &&
+        (plan.format.format==VK_FORMAT_B8G8R8A8_UNORM ||
+         plan.format.format==VK_FORMAT_R8G8B8A8_UNORM);
     VkCompositeAlphaFlagBitsKHR alpha=VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     for (auto candidate: {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
                          VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR})
@@ -58,7 +61,8 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     desc.imageColorSpace=plan.format.colorSpace;
     desc.imageExtent=extent;
     desc.imageArrayLayers=1;
-    desc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    desc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        (readback ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0u);
     desc.imageSharingMode=separate ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
     desc.queueFamilyIndexCount=separate ? 2u : 0u;
     desc.pQueueFamilyIndices=separate ? families : nullptr;
@@ -72,7 +76,8 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
         (caps.supportedCompositeAlpha & alpha) &&
         ContainsFlags(caps.supportedUsageFlags,desc.imageUsage) &&
         make(device,&desc,nullptr,&swapchain)==VK_SUCCESS) {
-        ok=ProbeClearFrame(getDevice,device,graphicsQueue,presentQueue,plan.queueFamily,swapchain);
+        ok=ProbeClearFrame(get,instance,getDevice,plan.physical,device,graphicsQueue,presentQueue,
+                           plan.queueFamily,swapchain,plan.format.format,readback);
         release(device,swapchain,nullptr);
     }
     destroyDevice(device,nullptr);
