@@ -10,6 +10,8 @@
 #include "sample_frontend.h"
 #include <chrono>
 #include <iostream>
+#include <iomanip>
+#include <sstream>
 #include <string>
 #include <string_view>
 using namespace black::two_d;
@@ -24,6 +26,11 @@ struct WindowCleanup {
         UnregisterClassW(class_name,instance);
     }
 };
+std::wstring elapsed_text(std::uint64_t ticks) {
+    std::wostringstream out;
+    out<<std::fixed<<std::setprecision(2)<<static_cast<double>(ticks)/60.0<<L"s";
+    return out.str();
+}
 struct WindowState {
     Frontend front;
     std::vector<std::uint32_t> pixels;
@@ -40,10 +47,20 @@ struct WindowState {
             if(snapshot.won)title+=L" | WIN";
             title+=L" | Space: pause  N: step  Home: rewind  T: live";
         } else {
-            title+=snapshot.won?L"WIN ":L"LIVE ";
-            title+=std::to_wstring(front.recorded_ticks())+L" ticks";
+            title+=front.ghost_snapshot()?L"GHOST TRIAL ":L"TIME TRIAL ";
+            title+=elapsed_text(snapshot.win_tick.value_or(snapshot.ticks));
+            if(front.best_ticks()) title+=L" | PB "+elapsed_text(front.best_ticks());
+            if(const auto& finish=front.trial_finish();finish) {
+                title+=finish->new_best?L" | NEW BEST":L" | FINISHED";
+                if(finish->opponent_ticks) {
+                    const auto pace=std::uint64_t(*finish->opponent_ticks);
+                    if(finish->ticks==pace) title+=L" | TIED";
+                    else if(finish->ticks<pace) title+=L" | -"+elapsed_text(pace-finish->ticks);
+                    else title+=L" | +"+elapsed_text(finish->ticks-pace);
+                }
+            }
             if(!front.recording_complete())title+=L" (recording full)";
-            title+=L" | Arrows: move  T: replay  D: demo  R: reset";
+            title+=L" | R: retry  T: replay  D: demo";
         }
         if(title!=last_title && SetWindowTextW(window,title.c_str())) last_title=std::move(title);
     }
@@ -192,13 +209,32 @@ int main(int argc,char** argv) try {
             std::wstring_view(title).find(L"DEMO 0/104 PAUSED")!=std::wstring_view::npos;
         SendMessageW(window,WM_KEYDOWN,'T',0);
         const bool back=!state.front.replay_active()&&state.front.snapshot().ticks==2;
+        // Win a live run via real window key messages, then retry against it.
+        SendMessageW(window,WM_KEYDOWN,'R',0);
+        const auto drive=[&](WPARAM key,int ticks) {
+            SendMessageW(window,WM_KEYDOWN,key,0);
+            for(int i=0;i<ticks;++i) state.front.advance(1.0/60.0);
+            SendMessageW(window,WM_KEYUP,key,0);
+        };
+        drive(VK_RIGHT,40); drive(VK_DOWN,24); drive(VK_RIGHT,40);
+        state.present(window);
+        const auto pb=state.front.best_ticks();
+        const bool best=pb!=0&&state.front.snapshot().won&&
+            state.last_title.find(L"NEW BEST")!=std::wstring::npos;
+        SendMessageW(window,WM_KEYDOWN,'R',0);
+        const auto start=state.front.ghost_snapshot();
+        drive(VK_RIGHT,1);
+        const auto progress=state.front.ghost_snapshot();
+        const bool ghost=start&&start->ticks==0&&progress&&progress->ticks==1&&
+            progress->body.min.x==22&&state.front.snapshot().body.min.x==22;
         SendMessageW(window,WM_CLOSE,0,0);
         MSG msg{};const bool quit=PeekMessageW(&msg,nullptr,WM_QUIT,WM_QUIT,PM_REMOVE)!=0;
         const bool clean=state.closed&&!IsWindow(window)&&quit;
         std::cout<<"Native hidden smoke: input="<<moved<<" focus="<<released<<" blit="<<blit<<" close="<<clean<<'\n';
         std::cout<<"Replay hotkeys: demo="<<demo<<" step="<<step<<" rewind="<<rewind
                  <<" title="<<label<<" live="<<back<<'\n';
-        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&!state.failed?0:1;
+        std::cout<<"Ghost trial: best="<<best<<" retry="<<ghost<<" best_ticks="<<pb<<'\n';
+        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&best&&ghost&&!state.failed?0:1;
     }
     ShowWindow(window,SW_SHOW);UpdateWindow(window);
     auto previous=std::chrono::steady_clock::now();

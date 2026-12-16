@@ -22,6 +22,11 @@ inline std::vector<std::uint32_t> bgra_pixels(const ReferenceImage2D& image) {
         result.push_back((p&0xff00ff00u)|((p&0x000000ffu)<<16)|((p&0x00ff0000u)>>16));
     return result;
 }
+struct TrialFinish {
+    std::uint64_t ticks;
+    std::optional<std::uint32_t> opponent_ticks;
+    bool new_best;
+};
 // Live play owns its recording. Entering replay never alters that live run.
 class Frontend {
     std::unique_ptr<ReferenceGame2D> game_=std::make_unique<ReferenceGame2D>();
@@ -30,7 +35,30 @@ class Frontend {
     std::unique_ptr<ReplaySession2D> replay_;
     FixedStep2D replay_clock_;
     bool demo_=false;
+    bool started_=false;
+    InputTrace2D best_trace_;
+    std::optional<std::uint32_t> pace_;
+    std::unique_ptr<ReplaySession2D> ghost_;
+    std::optional<TrialFinish> finish_;
 
+    void record_finish(std::uint64_t ticks) {
+        const auto candidate=recorder_.trace().ticks();
+        // The observer runs after each simulation tick. A multi-tick frame may
+        // record trailing input after victory, so keep exactly the winning prefix.
+        const bool improved=ticks<=candidate && (!best_trace_.ticks()||ticks<best_trace_.ticks());
+        if (improved) {
+            InputTrace2D prefix;
+            auto remaining=static_cast<std::uint32_t>(ticks);
+            for (const auto& run:recorder_.trace().runs()) {
+                const auto take=std::min(remaining,run.ticks);
+                if (!take) break;
+                prefix.append(take,run.mask);
+                remaining-=take;
+            }
+            best_trace_=std::move(prefix);
+        }
+        finish_=TrialFinish{ticks,pace_,improved};
+    }
     void start_replay(const InputTrace2D& trace,bool demo) {
         auto next=std::make_unique<ReplaySession2D>(trace);
         next->play();
@@ -52,9 +80,24 @@ public:
     std::size_t replay_length() const noexcept { return replay_?replay_->length():0; }
     std::uint32_t recorded_ticks() const noexcept { return recorder_.trace().ticks(); }
     bool recording_complete() const noexcept { return recorder_.complete(); }
+    std::uint32_t best_ticks() const noexcept { return best_trace_.ticks(); }
+    const std::optional<TrialFinish>& trial_finish() const noexcept { return finish_; }
+    std::optional<GameSnapshot2D> ghost_snapshot() const noexcept {
+        if (!ghost_||replay_) return std::nullopt;
+        return ghost_->snapshot();
+    }
     void restart_live() {
         auto fresh=std::make_unique<ReferenceGame2D>();
+        std::unique_ptr<ReplaySession2D> next_ghost;
+        if (best_trace_.ticks()) {
+            next_ghost=std::make_unique<ReplaySession2D>(best_trace_);
+            next_ghost->play();
+        }
         game_=std::move(fresh);
+        ghost_=std::move(next_ghost);
+        pace_=best_trace_.ticks()?std::optional{best_trace_.ticks()}:std::nullopt;
+        finish_.reset();
+        started_=false;
         replay_.reset();
         recorder_.reset();
         input_={};
@@ -83,17 +126,30 @@ public:
         if (replay_&&!replay_->playing()) replay_->step();
     }
     FixedStepResult2D advance(double seconds) {
+        if (!std::isfinite(seconds)||seconds<0) throw std::invalid_argument("invalid frame delta");
         if (replay_) {
             if (!replay_->playing()) return {};
             auto result=replay_clock_.advance(seconds);
             result.steps=static_cast<std::uint32_t>(replay_->advance(result.steps));
             return result;
         }
+        // No countdown or window-focus delay is charged before the first move.
+        if (!started_ && capture_buttons_2d(input_)==0) return {};
+        started_=true;
+        const auto before=game_->ticks();
         const auto result=recorder_.advance(*game_,seconds,input_);
+        const auto won=game_->snapshot().win_tick;
+        const auto through=won?std::min(*won,game_->ticks()):game_->ticks();
+        if (ghost_&&through>before) ghost_->advance(static_cast<std::size_t>(through-before));
+        if (won&&!finish_) record_finish(*won);
         input_.begin_frame();
         return result;
     }
     GameSnapshot2D snapshot() const noexcept { return replay_?replay_->snapshot():game_->snapshot(); }
-    ReferenceImage2D render() const { return replay_?replay_->render():game_->render(); }
+    ReferenceImage2D render() const {
+        if (replay_) return replay_->render();
+        const auto ghost=ghost_snapshot();
+        return game_->render(ghost?std::optional{ghost->body}:std::nullopt);
+    }
 };
 } // namespace black::two_d::sample

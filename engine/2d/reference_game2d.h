@@ -80,9 +80,19 @@ public:
     FixedStepResult2D advance(double elapsed,const InputSnapshot2D& input) {
         return advance_observed(elapsed,input,[](const InputSnapshot2D&) noexcept {});
     }
-    ReferenceImage2D render() const {
+    ReferenceImage2D render(std::optional<Bounds2D> ghost=std::nullopt) const {
         Camera2D camera{{80,48},{160,96},1,0};
-        const std::array sources{map_.collect(camera),sprites_.collect(camera).prepared};
+        RenderQueue2D overlay;
+        if (ghost) {
+            // Presentation only; no entity, collider or change to the live simulation.
+            Sprite2D echo;
+            echo.size=ghost->max-ghost->min+Vec2{2,2};
+            echo.transform=Affine2::trs((ghost->min+ghost->max)*0.5f,0);
+            echo.rgba=0x94ff83c8u; // translucent violet, packed RGBA8
+            overlay.submit(echo,{},1);
+        }
+        const std::array sources{map_.collect(camera),sprites_.collect(camera).prepared,
+                                 overlay.prepare()};
         ReferenceImage2D image(160,96,0xff000000u);
         render_reference_2d(image,merge_draws_2d(sources));
         return image;

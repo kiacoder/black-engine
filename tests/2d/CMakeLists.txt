@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(BlackEngine2DTests LANGUAGES CXX)
 enable_testing()
-foreach(suite IN ITEMS foundation pipeline runtime integration texture world game replay frontend hardening validation budget)
+foreach(suite IN ITEMS foundation pipeline runtime integration texture world game replay frontend hardening validation budget ghost_trial)
     set(target black_2d_${suite}_tests)
     add_executable(${target} ${suite}_tests.cpp)
     target_include_directories(${target} PRIVATE ../../engine/2d)
