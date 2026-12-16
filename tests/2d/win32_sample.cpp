@@ -7,8 +7,10 @@
 #define _UNICODE
 #endif
 #include <windows.h>
+#include <windowsx.h>
 #include "sample_frontend.h"
 #include "win32_best_store.h"
+#include "win32_circuit_paint.h"
 #include <chrono>
 #include <iostream>
 #include <iomanip>
@@ -34,8 +36,14 @@ std::wstring elapsed_text(std::uint64_t ticks) {
 }
 struct WindowState {
     Frontend front;
-    std::vector<std::uint32_t> pixels;
-    bool closed=false,failed=false;
+    std::vector<std::uint32_t> pixels,art_pixels;
+    ui::Focus input;
+    int mouse_x=-1,mouse_y=-1;
+    bool mouse_tracked=false;
+    bool closed=false,failed=false,reference_pixels=false;
+    art::Heading heading=art::Heading::right,ghost_heading=art::Heading::right;
+    std::optional<GameSnapshot2D> prior,prior_ghost;
+    Course2D last_course=Course2D::classic;
     std::wstring last_title;
     std::optional<fs::path> profile;
     std::wstring save_notice;
@@ -79,7 +87,29 @@ struct WindowState {
             save_notice=save_local_best(*profile,front.best_trace(),front.course())?L" | SAVED":L" | PB kept";
         } catch(...) {save_notice=L" | NOT SAVED";}
     }
-    void refresh(){pixels=bgra_pixels(front.render());}
+    ui::Screen screen() const noexcept {
+        if(menu)return ui::Screen::courses;
+        if(front.replay_active())return ui::Screen::replay;
+        return front.trial_finish()?ui::Screen::results:ui::Screen::race;
+    }
+    static art::Heading direction(const GameSnapshot2D& next,
+                                  const std::optional<GameSnapshot2D>& previous,art::Heading fallback) {
+        if(!previous||next.ticks<previous->ticks)return art::Heading::right;
+        const auto d=next.body.min-previous->body.min;
+        if(d.x==0&&d.y==0)return fallback;
+        if(std::abs(d.x)>=std::abs(d.y))return d.x>0?art::Heading::right:art::Heading::left;
+        return d.y>0?art::Heading::down:art::Heading::up;
+    }
+    void refresh(){
+        if(reference_pixels)pixels=bgra_pixels(front.render());
+        if(last_course!=front.course()){prior.reset();prior_ghost.reset();last_course=front.course();}
+        const auto next=front.snapshot();
+        const auto ghost=front.ghost_snapshot();
+        heading=direction(next,prior,heading);
+        if(ghost)ghost_heading=direction(*ghost,prior_ghost,ghost_heading);
+        prior=next;prior_ghost=ghost;
+        if(!menu)art_pixels=bgra_pixels(art::compose(front.course(),next,ghost,heading,ghost_heading));
+    }
     void refresh_title(HWND window) {
         const auto snapshot=front.snapshot();
         std::wstring title=L"Black Engine | Ghost Circuit | ";
@@ -221,82 +251,32 @@ bool paint_frame(HDC dc,const RECT& rect,const std::vector<std::uint32_t>& pixel
                                  0,0,160,96,pixels.data(),&bitmap,DIB_RGB_COLORS,SRCCOPY);
     return lines!=0&&lines!=static_cast<int>(GDI_ERROR);
 }
-void circuit_line(HDC dc,const RECT& rect,const std::wstring& text,COLORREF color,UINT align=DT_LEFT) {
-    auto bounds=rect;
-    SetBkMode(dc,TRANSPARENT);
-    SetTextColor(dc,color);
-    DrawTextW(dc,text.c_str(),-1,&bounds,align|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
-}
-std::wstring delta_text(std::uint64_t time,std::uint64_t ghost) {
-    if(time==ghost)return L"TIED";
-    return (time<ghost?L"-":L"+")+elapsed_text(time<ghost?ghost-time:time-ghost);
+ui::Layout window_layout(HWND window,WindowState& state) {
+    RECT rect{};
+    GetClientRect(window,&rect);
+    const auto screen=state.screen();
+    const auto layout=ui::layout(rect.right,rect.bottom,screen);
+    state.input.sync(screen,layout);
+    return layout;
 }
 bool paint_circuit(HDC dc,const RECT& rect,const WindowState& state) {
-    // Keep the original raw framebuffer and letterbox path intact for replay/export.
-    if(!FillRect(dc,&rect,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH))))return false;
-    const auto& front=state.front;
-    constexpr auto ink=RGB(230,239,250), mint=RGB(124,231,214), muted=RGB(169,196,219);
-    if(state.menu) {
-        circuit_line(dc,{18,16,rect.right-18,54},L"GHOST CIRCUIT  /  CHOOSE A COURSE",mint);
-        for(std::size_t i=0;i<courses_2d.size();++i) {
-            const auto course=courses_2d[i];
-            const auto& spec=course_spec_2d(course);
-            const auto top=58+static_cast<LONG>(i)*56;
-            std::wstring row=std::to_wstring(i+1)+L"   ";
-            row+=spec.name;
-            if(const auto pb=front.best_ticks(course)) row+=L"   |   PB "+elapsed_text(pb);
-            circuit_line(dc,{18,top,rect.right-18,top+24},row,ink);
-            circuit_line(dc,{42,top+24,rect.right-18,top+46},std::wstring(spec.description),muted);
-        }
-        circuit_line(dc,{18,234,rect.right-18,262},L"Press 1, 2, or 3 to race   |   C to return",mint);
-        return true;
+    const auto screen=state.screen();
+    const auto layout=ui::layout(rect.right,rect.bottom,screen);
+    return paint::draw(dc,{0,0,rect.right,rect.bottom},layout,screen,state.front,state.art_pixels,
+                       state.input,layout.hit(state.mouse_x,state.mouse_y),state.save_notice);
+}
+void activate(WindowState& state,HWND window,ui::Action action) {
+    switch(action) {
+    case ui::Action::underpass:state.select_course(Course2D::classic);break;
+    case ui::Action::switchback:state.select_course(Course2D::switchback);break;
+    case ui::Action::skyline:state.select_course(Course2D::skyline);break;
+    case ui::Action::courses:state.menu=!state.menu;state.front.focus_lost();break;
+    case ui::Action::retry:state.front.restart_live();break;
+    case ui::Action::demo:state.front.play_demo();break;
+    case ui::Action::replay:state.front.toggle_recorded_replay();break;
     }
-    if(rect.right<140||rect.bottom<120)return paint_frame(dc,rect,state.pixels);
-    const auto saved=SaveDC(dc);
-    if(!saved)return false;
-    SetViewportOrgEx(dc,0,35,nullptr);
-    const RECT viewport{0,0,rect.right,rect.bottom-106};
-    const bool visible=paint_frame(dc,viewport,state.pixels);
-    RestoreDC(dc,saved);
-    if(!visible)return false;
-    const auto snapshot=front.snapshot();
-    std::wstring header(course_spec_2d(front.course()).name);
-    header+=front.replay_active()?L"   /   REPLAY   ":L"   /   TIME TRIAL   ";
-    header+=elapsed_text(snapshot.win_tick.value_or(snapshot.ticks));
-    if(const auto pb=front.best_ticks())header+=L"   |   PB "+elapsed_text(pb);
-    circuit_line(dc,{12,0,rect.right-12,35},header,ink);
-    std::wstring split=L"Split: ";
-    if(snapshot.split_tick) {
-        split+=elapsed_text(*snapshot.split_tick);
-        if(const auto ghost=front.ghost_split_tick())split+=L"  ("+delta_text(*snapshot.split_tick,*ghost)+L")";
-    } else split+=L"--";
-    auto status=split;
-    if(const auto& finish=front.trial_finish();finish&&!front.replay_active()) {
-        status+=finish->new_best?L"    |    NEW BEST ":L"    |    FINISHED ";
-        status+=elapsed_text(finish->ticks);
-        if(finish->opponent_ticks)status+=L"  ("+delta_text(finish->ticks,*finish->opponent_ticks)+L")";
-        status+=L"    |    R: race again";
-        const LONG half=std::min<LONG>(205,rect.right/2-12);
-        const LONG left=rect.right/2-half,right=rect.right/2+half;
-        const LONG top=std::max<LONG>(38,(rect.bottom-100)/2-56);
-        const RECT card{left,top,right,top+112};
-        const auto brush=CreateSolidBrush(RGB(16,28,44));
-        if(brush) {
-            FillRect(dc,&card,brush);
-            DeleteObject(brush);
-            circuit_line(dc,{left+10,top+6,right-10,top+36},
-                         finish->new_best?L"NEW PERSONAL BEST":L"COURSE COMPLETE",mint,DT_CENTER);
-            auto summary=L"Finish  "+elapsed_text(finish->ticks);
-            if(finish->opponent_ticks)summary+=L"    |    "+delta_text(finish->ticks,*finish->opponent_ticks);
-            circuit_line(dc,{left+10,top+36,right-10,top+68},summary,ink,DT_CENTER);
-            circuit_line(dc,{left+10,top+70,right-10,top+102},
-                         L"R  Race again     /     C  Choose course",muted,DT_CENTER);
-        }
-    }
-    circuit_line(dc,{12,rect.bottom-70,rect.right-12,rect.bottom-39},status,mint);
-    circuit_line(dc,{12,rect.bottom-35,rect.right-12,rect.bottom-5},
-                 L"Arrows: steer    R: retry    C: courses    T: replay    D: demo",muted);
-    return true;
+    window_layout(window,state);
+    state.present(window);
 }
 // Offscreen GDI presentation test; no user-visible window or hardware GPU claim.
 bool blit_smoke(const std::vector<std::uint32_t>& pixels) noexcept {
@@ -337,19 +317,55 @@ LRESULT CALLBACK window_proc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexc
     if(!state)return DefWindowProcW(window,message,wp,lp);
     try {
         switch(message) {
+        case WM_GETMINMAXINFO:{
+            auto* limits=reinterpret_cast<MINMAXINFO*>(lp);
+            limits->ptMinTrackSize={590,410};
+            return 0;
+        }
+        case WM_MOUSEMOVE:{
+            state->mouse_x=GET_X_LPARAM(lp);state->mouse_y=GET_Y_LPARAM(lp);
+            if(!state->mouse_tracked) {
+                TRACKMOUSEEVENT event{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};
+                state->mouse_tracked=TrackMouseEvent(&event)!=FALSE;
+            }
+            InvalidateRect(window,nullptr,FALSE);return 0;
+        }
+        case WM_MOUSELEAVE:
+            state->mouse_x=state->mouse_y=-1;state->mouse_tracked=false;
+            InvalidateRect(window,nullptr,FALSE);return 0;
+        case WM_LBUTTONDOWN:{
+            const auto layout=window_layout(window,*state);
+            state->input.down(layout,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
+            SetCapture(window);InvalidateRect(window,nullptr,FALSE);return 0;
+        }
+        case WM_LBUTTONUP:{
+            const auto layout=window_layout(window,*state);
+            const auto chosen=state->input.up(layout,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
+            if(GetCapture()==window)ReleaseCapture();
+            if(chosen)activate(*state,window,*chosen);
+            return 0;
+        }
+        case WM_CAPTURECHANGED:state->input.cancel();return 0;
         case WM_KEYDOWN:case WM_KEYUP:
             if(wp==VK_ESCAPE&&message==WM_KEYDOWN){PostMessageW(window,WM_CLOSE,0,0);return 0;}
             if(message==WM_KEYDOWN && !(static_cast<ULONG_PTR>(lp)&(ULONG_PTR{1}<<30))) {
-                if(wp=='C') {
-                    state->menu=!state->menu;
-                    state->front.focus_lost();
-                    state->present(window);return 0;
+                if(wp==VK_TAB) {
+                    const auto layout=window_layout(window,*state);
+                    state->input.tab(layout,(GetKeyState(VK_SHIFT)&0x8000)!=0);
+                    InvalidateRect(window,nullptr,FALSE);return 0;
                 }
+                if(wp==VK_RETURN) {
+                    const auto layout=window_layout(window,*state);
+                    if(const auto action=state->input.confirm(layout))activate(*state,window,*action);
+                    return 0;
+                }
+                if(wp=='C'){activate(*state,window,ui::Action::courses);return 0;}
                 if(wp>='1'&&wp<='3') {
-                    state->select_course(courses_2d[static_cast<std::size_t>(wp-'1')]);
-                    state->present(window);return 0;
+                    activate(*state,window,static_cast<ui::Action>(wp-'1'));return 0;
                 }
-                if(!state->menu&&showcase_key(state->front,wp)){state->present(window);return 0;}
+                if(!state->menu&&showcase_key(state->front,wp)){
+                    window_layout(window,*state);state->present(window);return 0;
+                }
             }
             if(state->menu)return 0;
             if(auto button=map_key(wp)){state->front.key(*button,message==WM_KEYDOWN);return 0;}
@@ -380,6 +396,7 @@ int main(int argc,char** argv) try {
     const bool smoke=argc==2&&std::string_view(argv[1])=="--smoke";
     if(argc!=1&&!smoke){std::cerr<<"Usage: black_2d_win32_sample [--smoke]\n";return 2;}
     WindowState state;
+    state.reference_pixels=smoke;
     if(!smoke){state.preload_course_records();state.menu=true;}
     state.refresh();
     const HINSTANCE instance=GetModuleHandleW(nullptr);
@@ -387,10 +404,11 @@ int main(int argc,char** argv) try {
     cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     if(!RegisterClassW(&cls))throw std::runtime_error("RegisterClassW failed");
     WindowCleanup cleanup{instance};
-    const HWND window=CreateWindowExW(0,class_name,L"Black Engine 2D reference - arrows / Esc",
-        WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,800,540,nullptr,nullptr,instance,&state);
+    const HWND window=CreateWindowExW(0,class_name,L"Black Engine | Ghost Circuit",
+        WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1000,650,nullptr,nullptr,instance,&state);
     if(!window)throw std::runtime_error("CreateWindowExW failed");
     cleanup.window=window;
+    window_layout(window,state);
     state.refresh_title(window);
     if(smoke) {
         // Hidden window: exercise the native message path, without taking user focus.
@@ -441,6 +459,22 @@ int main(int argc,char** argv) try {
             state.last_title.find(L"Switchback")!=std::wstring::npos;
         SendMessageW(window,WM_KEYDOWN,'3',0);
         const bool third=state.front.course()==Course2D::skyline;
+        SendMessageW(window,WM_KEYDOWN,'C',0);
+        const auto cards=window_layout(window,state);
+        const auto first=cards.buttons[0].bounds,second=cards.buttons[1].bounds;
+        const auto point=[](ui::Bounds b){return MAKELPARAM(b.x+5,b.y+5);};
+        SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,point(first));
+        SendMessageW(window,WM_LBUTTONUP,0,point(second));
+        const bool cancelled=state.menu;
+        SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,point(second));
+        SendMessageW(window,WM_LBUTTONUP,0,point(second));
+        const bool clicked=!state.menu&&state.front.course()==Course2D::switchback;
+        SendMessageW(window,WM_KEYDOWN,'C',0);
+        SendMessageW(window,WM_KEYDOWN,VK_TAB,0);
+        SendMessageW(window,WM_KEYDOWN,VK_TAB,0);
+        SendMessageW(window,WM_KEYDOWN,VK_TAB,0);
+        SendMessageW(window,WM_KEYDOWN,VK_RETURN,0);
+        const bool tabbed=!state.menu&&state.front.course()==Course2D::skyline;
         SendMessageW(window,WM_CLOSE,0,0);
         MSG msg{};const bool quit=PeekMessageW(&msg,nullptr,WM_QUIT,WM_QUIT,PM_REMOVE)!=0;
         const bool clean=state.closed&&!IsWindow(window)&&quit;
@@ -449,8 +483,9 @@ int main(int argc,char** argv) try {
                  <<" title="<<label<<" live="<<back<<'\n';
         std::cout<<"Ghost trial: best="<<best<<" retry="<<ghost<<" best_ticks="<<pb<<'\n';
         std::cout<<"Circuit menu: open="<<menu<<" select2="<<selected<<" select3="<<third<<'\n';
+        std::cout<<"Circuit buttons: drag_cancel="<<cancelled<<" mouse="<<clicked<<" keyboard="<<tabbed<<'\n';
         const bool persisted=best_store_smoke();
-        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&best&&ghost&&menu&&selected&&third&&persisted&&!state.failed?0:1;
+        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&best&&ghost&&menu&&selected&&third&&cancelled&&clicked&&tabbed&&persisted&&!state.failed?0:1;
     }
     ShowWindow(window,SW_SHOW);UpdateWindow(window);
     auto previous=std::chrono::steady_clock::now();
@@ -466,8 +501,10 @@ int main(int argc,char** argv) try {
         const double elapsed=std::chrono::duration<double>(now-previous).count();
         if(elapsed>=1.0/60.0) {
             previous=now;
-            if(!state.menu)state.front.advance(elapsed);
-            state.present(window);
+            if(!state.menu&&state.front.advance(elapsed).steps) {
+                window_layout(window,state);
+                state.present(window);
+            }
         }
         MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     }

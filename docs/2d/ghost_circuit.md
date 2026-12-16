@@ -10,7 +10,7 @@ course to start it from the beginning, or press C again to return.
 - **Switchback:** weave below the first wall, above the second, and down
   to the goal.
 - **Skyline Sprint:** race along the top and dive at the right edge. Cross
-  the marked split on the new courses before going for the green goal.
+  the marked split on the new courses before going for the finish portal.
 
 Use the arrows to drive. The HUD shows elapsed time, best time, split and
 ghost split difference once both have crossed the split. The finish panel
