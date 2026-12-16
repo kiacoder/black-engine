@@ -1,8 +1,12 @@
 # Black Engine — Master Development Roadmap
 
+## Universal platform expansion — 2026-12-16
+
+The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Combined inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
+
 ## Linux native platform expansion — 2026-12-16
 
-A separate **64-task Linux support track (LNX-001–LNX-064)** has been proposed, spanning portable OS abstractions, first-party Wayland and X11 windowing, Vulkan loader/surface/presentation, real engine parity, CI, distro testing and release qualification. **LNX-001/002 are verified complete; 62 tasks remain open**; they extend the 2026-12-08 inventory of 746 tasks across 38 areas rather than silently altering that historical snapshot. Full Linux graphics is **not implemented**. Start with [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md), [platform build limitations](PLATFORM_BUILD.md), then [active next work](NEXT.md).
+A separate **64-task Linux support track (LNX-001–LNX-064)** has been proposed, spanning portable OS abstractions, first-party Wayland and X11 windowing, Vulkan loader/surface/presentation, real engine parity, CI, distro testing and release qualification. **LNX-001/002/003 are verified complete; 61 tasks remain open**; they extend the 2026-12-08 inventory of 746 tasks across 38 areas rather than silently altering that historical snapshot. Full Linux graphics is **not implemented**. Start with [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md), [platform build limitations](PLATFORM_BUILD.md), then [active next work](NEXT.md).
 
 ## Public preview status (2026-12-08)
 
