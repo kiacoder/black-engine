@@ -56,3 +56,7 @@ Shared Vulkan probe now enumerates physical devices, checks graphics/present que
 ## Swapchain creation source batch
 
 Selected actual physical device and combined graphics/present queue, enumerated formats and FIFO modes, negotiated extent and image count, selected supported composite alpha, created logical device with swapchain extension, retrieved queue, created swapchain and checked image count, destroyed resources. Integrated both Linux probes. Commits f12a583 through 551d56c. No image acquisition, command recording, submission or present yet. No local build while Agent B holds CPU slot; unverified source. LNX-027/028/029/030 partial.
+
+## Single-frame presentation source checkpoint
+
+Added swapchain image enumeration, binary semaphore synchronization, command pool/buffer allocation, bounded image acquisition, transfer layout transition, blue clear, present layout transition, queue submission/presentation and idle/cleanup. Requires transfer-destination swapchain usage. Commits 93eaa8a through 533eb13. Source only; no local GPU test or compile, no claim of displayed pixels. Device idle can block on driver failure; run probe with external timeout. Full renderer, resize/recreation and separate present queues remain open.
