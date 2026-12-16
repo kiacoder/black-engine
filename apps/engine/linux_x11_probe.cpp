@@ -41,6 +41,6 @@ int main() {
     }
     XDestroyWindow(display, window);
     XCloseDisplay(display);
-    std::printf("X11 window and Vulkan swapchain creation: %s\n", ok ? "passed" : "failed");
+    std::printf("X11 window and Vulkan single-frame presentation: %s\n", ok ? "passed" : "failed");
     return ok ? 0 : 1;
 }
