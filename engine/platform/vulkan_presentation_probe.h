@@ -6,11 +6,11 @@
 #include <string_view>
 
 namespace black::platform {
-// Probe only: require a graphics queue that can present to this exact surface.
-// Separate graphics/present queue support remains future work.
+// Prefer a combined queue, but allow separate graphics and present families.
 struct PresentationPlan {
     VkPhysicalDevice physical = VK_NULL_HANDLE;
     uint32_t queueFamily = 0;
+    uint32_t presentFamily = 0;
     VkSurfaceFormatKHR format{};
     VkSurfaceCapabilitiesKHR caps{};
 };
@@ -34,14 +34,18 @@ inline bool ProbePresentation(PFN_vkGetInstanceProcAddr get, VkInstance instance
         queues(device,&n,nullptr);
         std::vector<VkQueueFamilyProperties> families(n);
         queues(device,&n,families.data());
-        bool present=false;
-        uint32_t family=0;
+        constexpr uint32_t invalid=std::numeric_limits<uint32_t>::max();
+        uint32_t family=invalid, presentFamily=invalid;
         for (uint32_t i=0;i<n;++i) {
+            if (!families[i].queueCount) continue;
+            const bool graphics=(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)!=0;
             VkBool32 supported=VK_FALSE;
-            if (families[i].queueCount && (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
-                support(device,i,surface,&supported)==VK_SUCCESS && supported) { present=true; family=i; break; }
+            const bool present=support(device,i,surface,&supported)==VK_SUCCESS && supported;
+            if (graphics && family==invalid) family=i;
+            if (present && presentFamily==invalid) presentFamily=i;
+            if (graphics && present) { family=presentFamily=i; break; }
         }
-        if (!present) continue;
+        if (family==invalid || presentFamily==invalid) continue;
         uint32_t f=0,m=0,e=0;
         VkSurfaceCapabilitiesKHR capabilities{};
         if (formats(device,surface,&f,nullptr)!=VK_SUCCESS || !f ||
@@ -71,7 +75,7 @@ inline bool ProbePresentation(PFN_vkGetInstanceProcAddr get, VkInstance instance
                 }
         }
         if (chosen.format==VK_FORMAT_UNDEFINED) continue;
-        if (plan) *plan={device,family,chosen,capabilities};
+        if (plan) *plan={device,family,presentFamily,chosen,capabilities};
         return true;
     }
     return false;
