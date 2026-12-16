@@ -40,3 +40,7 @@ No project code, deployment, backend support status or release was changed by th
 ## Factory dispatch correction
 
 Found that Direct3D generation 10 and other unimplemented generations silently selected D3D12. Corrected factory to accept major 9, 11, 12 only and return explicit error otherwise. Native build/test verification pending. Registry tier entries are theoretical API targets, not runtime guarantees; actual IDevice capability methods must govern renderer paths. DeviceDesc still has untyped nativeWindow and a Windows-oriented debug name; typed surface migration remains open.
+
+## Portable RHI foundation batch — verified on THINKCOCO
+
+Commit 15ffa42 and preceding changes: shared D3D generation selector, appended typed NativeWindow to DeviceDesc preserving legacy aggregate field order, factory validation of conflicting/malformed descriptors, explicit rejection of unsupported typed protocols, feature-mask requirement helper, and portable capability library/test. Added missing FeaturesForTier definition forwarding to existing tier mapping. Local Ubuntu WSL GCC C++23 with -Wall -Wextra -Wpedantic -Werror passed 20 CHECK cases; local MSVC Release CTest rhi_selection passed 1/1. No GPU work. These tests exercise pure selection/registry logic, not the full factory or renderer. Full Windows backend compilation and Linux WSI integration remain pending. UNI-ARC-001/003/004 and LNX-014 remain partial. Server deployment deferred; THINKCOCO only.
