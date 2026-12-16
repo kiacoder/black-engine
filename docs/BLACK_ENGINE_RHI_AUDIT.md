@@ -36,3 +36,7 @@ Root CMake returns into `cmake/PortableResearch.cmake` whenever `NOT WIN32` or `
 5. Define unified 2D and 3D RHI conformance scenes. Mark UNI-ARC-001 complete only after platform/backend audit and evidence links.
 
 No project code, deployment, backend support status or release was changed by this audit.
+
+## Factory dispatch correction
+
+Found that Direct3D generation 10 and other unimplemented generations silently selected D3D12. Corrected factory to accept major 9, 11, 12 only and return explicit error otherwise. Native build/test verification pending. Registry tier entries are theoretical API targets, not runtime guarantees; actual IDevice capability methods must govern renderer paths. DeviceDesc still has untyped nativeWindow and a Windows-oriented debug name; typed surface migration remains open.
