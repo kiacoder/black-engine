@@ -1,7 +1,6 @@
 #include "scene_sprites2d.h"
 #include "atlas2d.h"
 #include "image_export2d.h"
-#include <fstream>
 #include <iostream>
 using namespace black::two_d;
 int main(int argc,char** argv) try {
@@ -26,8 +25,7 @@ int main(int argc,char** argv) try {
     ReferenceImage2D image(320,180,0xff161016u);
     const auto collected=sprites.collect(camera);
     render_reference_2d(image,collected.prepared,&textures);
-    std::ofstream out(argv[1],std::ios::binary);
-    write_ppm_2d(out,image);
+    write_ppm_file_2d(argv[1],image);
     std::cout<<"Rendered "<<collected.visible<<" sprites to 320x180 PPM\n";
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
