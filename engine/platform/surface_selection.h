@@ -7,7 +7,9 @@ struct SurfaceExtent { uint32_t width=0,height=0; };
 constexpr SurfaceExtent ChooseExtent(SurfaceExtent requested, SurfaceExtent current,
                                     SurfaceExtent minimum, SurfaceExtent maximum) noexcept {
     if (minimum.width>maximum.width || minimum.height>maximum.height) return {};
-    if (current.width!=std::numeric_limits<uint32_t>::max()) return current;
+    constexpr uint32_t variable=std::numeric_limits<uint32_t>::max();
+    if (current.width!=variable && current.height!=variable)
+        return current.width && current.height ? current : SurfaceExtent{};
     return {std::clamp(requested.width,minimum.width,maximum.width),
             std::clamp(requested.height,minimum.height,maximum.height)};
 }
