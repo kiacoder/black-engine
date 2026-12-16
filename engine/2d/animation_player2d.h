@@ -58,6 +58,7 @@ public:
         }
     }
     std::size_t frame_index() const { return animation_.frame_index(time_,mode_); }
-    const AnimationFrame2D& frame() const { return animation_.frame(time_,mode_); }
+    const AnimationFrame2D& frame() const & { return animation_.frame(time_,mode_); }
+    AnimationFrame2D frame() const && { return std::move(animation_).frame(time_,mode_); }
 };
 } // namespace black::two_d

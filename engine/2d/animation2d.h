@@ -52,7 +52,11 @@ public:
         if (playback==Playback2D::loop) elapsed=std::fmod(elapsed,duration());
         return static_cast<std::size_t>(std::upper_bound(ends_.begin(),ends_.end(),elapsed)-ends_.begin());
     }
-    const AnimationFrame2D& frame(double elapsed,Playback2D playback=Playback2D::loop) const {
+    // Borrow from named animations; a temporary must return its frame by value.
+    AnimationFrame2D frame(double elapsed,Playback2D playback=Playback2D::loop) const && {
+        return frames_.at(frame_index(elapsed,playback));
+    }
+    const AnimationFrame2D& frame(double elapsed,Playback2D playback=Playback2D::loop) const & {
         return frames_.at(frame_index(elapsed,playback));
     }
 };
