@@ -1,6 +1,7 @@
 #pragma once
 #include "vulkan_presentation_probe.h"
 #include "vulkan_clear_frame_probe.h"
+#include "surface_selection.h"
 
 namespace black::platform {
 // Single-frame presentation smoke test; requires transfer destination support.
@@ -34,13 +35,10 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     VkQueue presentQueue=VK_NULL_HANDLE;
     if (getQueue) getQueue(device,plan.queueFamily,0,&presentQueue);
     const auto& caps=plan.caps;
-    VkExtent2D extent=caps.currentExtent;
-    if (extent.width==std::numeric_limits<uint32_t>::max()) {
-        extent.width=std::clamp(width,caps.minImageExtent.width,caps.maxImageExtent.width);
-        extent.height=std::clamp(height,caps.minImageExtent.height,caps.maxImageExtent.height);
-    }
-    uint32_t count=caps.minImageCount;
-    if (count<std::numeric_limits<uint32_t>::max() && (!caps.maxImageCount || count<caps.maxImageCount)) ++count;
+    const auto selected=ChooseExtent({width,height},{caps.currentExtent.width,caps.currentExtent.height},
+        {caps.minImageExtent.width,caps.minImageExtent.height},{caps.maxImageExtent.width,caps.maxImageExtent.height});
+    const VkExtent2D extent{selected.width,selected.height};
+    const uint32_t count=ChooseImageCount(caps.minImageCount,caps.maxImageCount);
     VkCompositeAlphaFlagBitsKHR alpha=VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     for (auto candidate: {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
                          VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR})
@@ -61,9 +59,9 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     desc.clipped=VK_TRUE;
     VkSwapchainKHR swapchain=VK_NULL_HANDLE;
     bool ok=false;
-    if (make && release && images && presentQueue && extent.width && extent.height &&
+    if (make && release && images && presentQueue && count && extent.width && extent.height &&
         (caps.supportedCompositeAlpha & alpha) &&
-        (caps.supportedUsageFlags & desc.imageUsage)==desc.imageUsage &&
+        ContainsFlags(caps.supportedUsageFlags,desc.imageUsage) &&
         make(device,&desc,nullptr,&swapchain)==VK_SUCCESS) {
         uint32_t n=0;
         ok=images(device,swapchain,&n,nullptr)==VK_SUCCESS && n>=count &&
