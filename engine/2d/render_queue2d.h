@@ -8,10 +8,17 @@
 namespace black::two_d {
 enum class Blend2D { opaque, alpha, additive };
 enum class Filter2D { nearest, linear };
+inline constexpr bool valid_blend_2d(Blend2D mode) noexcept {
+    return mode==Blend2D::opaque||mode==Blend2D::alpha||mode==Blend2D::additive;
+}
+inline constexpr bool valid_filter_2d(Filter2D filter) noexcept {
+    return filter==Filter2D::nearest||filter==Filter2D::linear;
+}
 struct Material2D {
     std::uint64_t texture=0;
     Blend2D blend=Blend2D::alpha;
     Filter2D filter=Filter2D::linear;
+    constexpr bool valid() const noexcept {return valid_blend_2d(blend)&&valid_filter_2d(filter);}
     constexpr bool operator==(const Material2D& r) const noexcept {
         return texture==r.texture && blend==r.blend && filter==r.filter;
     }
@@ -38,6 +45,7 @@ class RenderQueue2D {
 public:
     void submit(const Sprite2D& sprite,Material2D material={},std::int32_t layer=0,
                 std::int32_t order=0,OptionalClip2D clip=std::nullopt) {
+        if (!material.valid()) throw std::invalid_argument("invalid material");
         if (clip && !clip->valid()) throw std::invalid_argument("invalid clip");
         auto vertices=sprite_vertices(sprite);
         if (clip && clip->empty()) return;

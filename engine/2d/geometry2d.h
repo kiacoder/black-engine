@@ -10,7 +10,7 @@ struct GeometryBatch2D {
 };
 // Each batch has its own local 16-bit indices and contiguous vertex stream.
 inline GeometryBatch2D expand_batch(const Prepared2D& prepared,const Batch2D& batch) {
-    if (!batch.count || batch.count>16384 || batch.first>prepared.draws.size() ||
+    if (!batch.material.valid() || !batch.count || batch.count>16384 || batch.first>prepared.draws.size() ||
         batch.count>prepared.draws.size()-batch.first || (batch.clip && !batch.clip->valid()))
         throw std::invalid_argument("invalid geometry batch");
     GeometryBatch2D result{batch.material,batch.clip,{},{}};

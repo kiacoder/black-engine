@@ -28,8 +28,29 @@ class TileMap2D {
 public:
     TileMap2D(std::uint32_t w,std::uint32_t h,Vec2 cell):
         width_(w),height_(h),cell_(cell),cells_(size_for(w,h,cell),0) {}
+    TileMap2D(const TileMap2D&)=default;
+    TileMap2D& operator=(const TileMap2D& other) {
+        if(this!=&other) {TileMap2D copy(other); *this=std::move(copy);}
+        return *this;
+    }
+    TileMap2D(TileMap2D&& other) noexcept
+        :width_(std::exchange(other.width_,0)),height_(std::exchange(other.height_,0)),
+         cell_(std::exchange(other.cell_,Vec2{})),cells_(std::move(other.cells_)),
+         definitions_(std::move(other.definitions_)) {
+        other.cells_.clear(); other.definitions_.clear();
+    }
+    TileMap2D& operator=(TileMap2D&& other) noexcept {
+        if(this!=&other) {
+            cells_=std::move(other.cells_); definitions_=std::move(other.definitions_);
+            width_=std::exchange(other.width_,0);height_=std::exchange(other.height_,0);
+            cell_=std::exchange(other.cell_,Vec2{});
+            other.cells_.clear();other.definitions_.clear();
+        }
+        return *this;
+    }
+    bool valid() const noexcept {return width_!=0&&height_!=0&&cells_.size()==std::size_t(width_)*height_;}
     void define(std::uint32_t id,TileDefinition2D definition) {
-        if(!id) throw std::invalid_argument("tile zero reserved for empty");
+        if(!valid()||!id||!definition.material.valid()) throw std::invalid_argument("invalid tile definition");
         sprite_vertices(definition.sprite);
         definitions_.insert_or_assign(id,std::move(definition));
     }
@@ -46,7 +67,7 @@ public:
     // Row-major collection is stable; sprite-local transform and pivot are respected.
     Prepared2D collect(const Camera2D& camera,Affine2 map_transform={},
                        std::int32_t layer=0,OptionalClip2D clip={}) const {
-        if(!map_transform.valid()||(clip&&!clip->valid()))
+        if(!valid()||!map_transform.valid()||(clip&&!clip->valid()))
             throw std::invalid_argument("invalid tile collection state");
         const auto view=camera.world_to_screen();
         RenderQueue2D queue;

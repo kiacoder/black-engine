@@ -22,8 +22,10 @@ class SceneSprites2D {
     std::vector<Entry> entries_;
 public:
     explicit SceneSprites2D(const Scene2D& scene):scene_(scene) {}
+    SceneSprites2D(const Scene2D&&) = delete;
     void set(Entity2D entity,SpriteComponent2D component) {
         if (!scene_.alive(entity)) throw std::invalid_argument("stale sprite entity");
+        if (!component.material.valid()) throw std::invalid_argument("invalid sprite material");
         if (component.clip && !component.clip->valid()) throw std::invalid_argument("invalid sprite clip");
         sprite_vertices(component.sprite);
         for (auto& entry:entries_) {

@@ -43,6 +43,7 @@ public:
     const std::vector<std::uint32_t>& pixels() const noexcept { return pixels_; }
 };
 inline std::uint32_t blend_pixel_2d(std::uint32_t src,std::uint32_t dst,Blend2D mode) {
+    if (!valid_blend_2d(mode)) throw std::invalid_argument("invalid blend mode");
     if (mode==Blend2D::opaque) return src;
     const auto channel=[](std::uint32_t c,unsigned shift){return (c>>shift)&255u;};
     const auto a=channel(src,24),da=channel(dst,24);
@@ -67,7 +68,9 @@ inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
                                std::uint32_t rgba,Blend2D blend,OptionalClip2D clip={},
                                const Texture2D* texture=nullptr,Filter2D filter=Filter2D::nearest,
                                Vec2 ua={},Vec2 ub={},Vec2 uc={}) {
-    if (!finite(a)||!finite(b)||!finite(c)||(clip&&!clip->valid()))
+    if (!image.valid()||!valid_blend_2d(blend)||!valid_filter_2d(filter)||
+        !finite(a)||!finite(b)||!finite(c)||!finite(ua)||!finite(ub)||!finite(uc)||
+        (texture&&!texture->valid())||(clip&&!clip->valid()))
         throw std::invalid_argument("invalid reference triangle");
     const auto area=edge_2d(a,b,c.x,c.y);
     if (area==0) return;
@@ -114,9 +117,7 @@ inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepar
     for (const auto& batch:prepared.batches) {
         if (batch.first!=next ||
             (batch.material.texture!=0 && (!textures || !textures->find(batch.material.texture))) ||
-            (batch.material.filter!=Filter2D::nearest && batch.material.filter!=Filter2D::linear) ||
-            (batch.material.blend!=Blend2D::opaque && batch.material.blend!=Blend2D::alpha &&
-             batch.material.blend!=Blend2D::additive))
+            !batch.material.valid())
             throw std::invalid_argument("unsupported reference batch");
         const auto g=expand_batch(prepared,batch);
         for (std::size_t i=0;i<g.vertices.size();i+=4)
