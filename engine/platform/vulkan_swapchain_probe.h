@@ -1,8 +1,9 @@
 #pragma once
 #include "vulkan_presentation_probe.h"
+#include "vulkan_clear_frame_probe.h"
 
 namespace black::platform {
-// Bounded creation smoke test, no image acquisition or rendering.
+// Single-frame presentation smoke test; requires transfer destination support.
 inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
                            VkSurfaceKHR surface, uint32_t width, uint32_t height) {
     PresentationPlan plan{};
@@ -52,7 +53,7 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     desc.imageColorSpace=plan.format.colorSpace;
     desc.imageExtent=extent;
     desc.imageArrayLayers=1;
-    desc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    desc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     desc.imageSharingMode=VK_SHARING_MODE_EXCLUSIVE;
     desc.preTransform=caps.currentTransform;
     desc.compositeAlpha=alpha;
@@ -62,9 +63,11 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     bool ok=false;
     if (make && release && images && presentQueue && extent.width && extent.height &&
         (caps.supportedCompositeAlpha & alpha) &&
+        (caps.supportedUsageFlags & desc.imageUsage)==desc.imageUsage &&
         make(device,&desc,nullptr,&swapchain)==VK_SUCCESS) {
         uint32_t n=0;
-        ok=images(device,swapchain,&n,nullptr)==VK_SUCCESS && n>=count;
+        ok=images(device,swapchain,&n,nullptr)==VK_SUCCESS && n>=count &&
+            ProbeClearFrame(getDevice,device,presentQueue,plan.queueFamily,swapchain);
         release(device,swapchain,nullptr);
     }
     destroyDevice(device,nullptr);
