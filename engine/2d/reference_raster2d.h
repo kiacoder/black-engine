@@ -64,6 +64,30 @@ inline double edge_2d(Vec2 a,Vec2 b,double x,double y) noexcept {
 inline bool top_left_2d(Vec2 a,Vec2 b) noexcept {
     return b.y<a.y || (b.y==a.y && b.x>a.x);
 }
+namespace detail {
+struct RasterBounds2D {
+    std::uint32_t left=0,top=0,right=0,bottom=0;
+    std::uint64_t pixel_tests() const noexcept {
+        return std::uint64_t(right-left)*(bottom-top);
+    }
+};
+// Inputs have already passed finite/clip checks. Clamp before integer conversion.
+inline RasterBounds2D raster_bounds_2d(const ReferenceImage2D& image,
+                                       Vec2 a,Vec2 b,Vec2 c,OptionalClip2D clip) noexcept {
+    double l=0,t=0,r=image.width(),bottom=image.height();
+    if (clip) {
+        l=std::max(l,double(clip->left)); t=std::max(t,double(clip->top));
+        r=std::min(r,double(clip->right)); bottom=std::min(bottom,double(clip->bottom));
+    }
+    l=std::max(l,std::floor(double(std::min({a.x,b.x,c.x}))));
+    t=std::max(t,std::floor(double(std::min({a.y,b.y,c.y}))));
+    r=std::min(r,std::ceil(double(std::max({a.x,b.x,c.x}))));
+    bottom=std::min(bottom,std::ceil(double(std::max({a.y,b.y,c.y}))));
+    if (l>=r || t>=bottom) return {};
+    return {static_cast<std::uint32_t>(l),static_cast<std::uint32_t>(t),
+            static_cast<std::uint32_t>(r),static_cast<std::uint32_t>(bottom)};
+}
+} // namespace detail
 inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
                                std::uint32_t rgba,Blend2D blend,OptionalClip2D clip={},
                                const Texture2D* texture=nullptr,Filter2D filter=Filter2D::nearest,
@@ -75,19 +99,10 @@ inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
     const auto area=edge_2d(a,b,c.x,c.y);
     if (area==0) return;
     if (area<0) { std::swap(b,c); std::swap(ub,uc); }
-    double l=0,t=0,r=image.width(),bottom=image.height();
-    if (clip) {
-        l=std::max(l,double(clip->left)); t=std::max(t,double(clip->top));
-        r=std::min(r,double(clip->right)); bottom=std::min(bottom,double(clip->bottom));
-    }
-    l=std::max(l,std::floor(double(std::min({a.x,b.x,c.x}))));
-    t=std::max(t,std::floor(double(std::min({a.y,b.y,c.y}))));
-    r=std::min(r,std::ceil(double(std::max({a.x,b.x,c.x}))));
-    bottom=std::min(bottom,std::ceil(double(std::max({a.y,b.y,c.y}))));
-    if (l>=r || t>=bottom) return;
+    const auto box=detail::raster_bounds_2d(image,a,b,c,clip);
     const auto inside=[](double e,bool inclusive){return e>0 || (e==0 && inclusive);};
-    for (auto y=static_cast<std::uint32_t>(t);y<static_cast<std::uint32_t>(bottom);++y)
-        for (auto x=static_cast<std::uint32_t>(l);x<static_cast<std::uint32_t>(r);++x) {
+    for (auto y=box.top;y<box.bottom;++y)
+        for (auto x=box.left;x<box.right;++x) {
             const double px=double(x)+0.5,py=double(y)+0.5;
             if (inside(edge_2d(a,b,px,py),top_left_2d(a,b)) &&
                 inside(edge_2d(b,c,px,py),top_left_2d(b,c)) &&
@@ -108,9 +123,24 @@ inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
             }
         }
 }
+struct ReferenceRenderBudget2D {
+    std::size_t max_draws=65536;
+    // Number of candidate pixel positions examined, including overdraw.
+    std::uint64_t max_pixel_tests=64ull*1024*1024;
+};
 inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepared,
-                                const TextureStore2D* textures=nullptr) {
+                                const TextureStore2D* textures=nullptr,
+                                ReferenceRenderBudget2D budget={}) {
     if(!image.valid()) throw std::invalid_argument("invalid reference image");
+    if (prepared.draws.size()>budget.max_draws || prepared.batches.size()>budget.max_draws)
+        throw std::length_error("reference draw budget exceeded");
+    auto remaining=budget.max_pixel_tests;
+    const auto charge=[&](Vec2 a,Vec2 b,Vec2 c,OptionalClip2D clip) {
+        if (edge_2d(a,b,c.x,c.y)==0) return;
+        const auto tests=detail::raster_bounds_2d(image,a,b,c,clip).pixel_tests();
+        if (tests>remaining) throw std::length_error("reference pixel-test budget exceeded");
+        remaining-=tests;
+    };
     // Prevalidate all commands, so malformed or unsupported draws do not
     // partially modify the destination.
     std::size_t next=0;
@@ -119,11 +149,15 @@ inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepar
             (batch.material.texture!=0 && (!textures || !textures->find(batch.material.texture))) ||
             !batch.material.valid())
             throw std::invalid_argument("unsupported reference batch");
-        const auto g=expand_batch(prepared,batch);
-        for (std::size_t i=0;i<g.vertices.size();i+=4)
+        validate_batch_2d(prepared,batch);
+        for (std::size_t i=0;i<batch.count;++i) {
+            const auto& v=prepared.draws[batch.first+i].vertices;
             for (std::size_t j=1;j<4;++j)
-                if (g.vertices[i].rgba!=g.vertices[i+j].rgba)
+                if (v[0].rgba!=v[j].rgba)
                     throw std::invalid_argument("reference renderer requires flat colors");
+            charge(v[0].position,v[1].position,v[2].position,batch.clip);
+            charge(v[0].position,v[2].position,v[3].position,batch.clip);
+        }
         next+=batch.count;
     }
     if (next!=prepared.draws.size()) throw std::invalid_argument("incomplete reference batches");
