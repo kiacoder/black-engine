@@ -83,7 +83,8 @@ inline bool ProbeClearFrame(PFN_vkGetInstanceProcAddr getInstance, VkInstance in
         barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
         vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
         VkClearColorValue color{};
-        color.float32[0]=0.08f; color.float32[1]=0.24f; color.float32[2]=0.45f; color.float32[3]=1.0f;
+        color.float32[0]=SmokeClearRed; color.float32[1]=SmokeClearGreen;
+        color.float32[2]=SmokeClearBlue; color.float32[3]=SmokeClearAlpha;
         vkCmdClearColorImage(cmd,images[index],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&color,1,&barrier.subresourceRange);
         barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         barrier.newLayout=verifyPixel ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
