@@ -33,12 +33,14 @@ jobs:
       - name: Install system Vulkan development headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18
+          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18 libx11-dev xvfb xauth
       - name: Configure with system SDK discovery
-        run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
+        run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON -DBLACK_ENGINE_X11_PROBE=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
       - name: Build research libraries and tests
         run: cmake --build build-cpu --parallel 2
       - name: Run CPU tests
         run: ctest --test-dir build-cpu --output-on-failure --timeout 90 --no-tests=error
       - name: Require Vulkan instance and physical device (software driver allowed)
         run: ./build-cpu/black_linux_probe --require-vulkan
+      - name: Require native X11 window and Vulkan surface
+        run: xvfb-run -a ./build-cpu/black_linux_x11_probe
