@@ -19,11 +19,15 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     queue.queueFamilyIndex=plan.queueFamily;
     queue.queueCount=1;
     queue.pQueuePriorities=&priority;
+    VkDeviceQueueCreateInfo queues[2]={queue,queue};
+    queues[1].queueFamilyIndex=plan.presentFamily;
+    const bool separate=plan.queueFamily!=plan.presentFamily;
+    const uint32_t families[2]={plan.queueFamily,plan.presentFamily};
     const char* extension=VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     VkDeviceCreateInfo info{};
     info.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    info.queueCreateInfoCount=1;
-    info.pQueueCreateInfos=&queue;
+    info.queueCreateInfoCount=separate ? 2u : 1u;
+    info.pQueueCreateInfos=queues;
     info.enabledExtensionCount=1;
     info.ppEnabledExtensionNames=&extension;
     VkDevice device=VK_NULL_HANDLE;
@@ -32,8 +36,11 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     auto release = reinterpret_cast<PFN_vkDestroySwapchainKHR>(getDevice(device,"vkDestroySwapchainKHR"));
     auto images = reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(getDevice(device,"vkGetSwapchainImagesKHR"));
     auto getQueue = reinterpret_cast<PFN_vkGetDeviceQueue>(getDevice(device,"vkGetDeviceQueue"));
-    VkQueue presentQueue=VK_NULL_HANDLE;
-    if (getQueue) getQueue(device,plan.queueFamily,0,&presentQueue);
+    VkQueue graphicsQueue=VK_NULL_HANDLE, presentQueue=VK_NULL_HANDLE;
+    if (getQueue) {
+        getQueue(device,plan.queueFamily,0,&graphicsQueue);
+        getQueue(device,plan.presentFamily,0,&presentQueue);
+    }
     const auto& caps=plan.caps;
     const auto selected=ChooseExtent({width,height},{caps.currentExtent.width,caps.currentExtent.height},
         {caps.minImageExtent.width,caps.minImageExtent.height},{caps.maxImageExtent.width,caps.maxImageExtent.height});
@@ -52,20 +59,22 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
     desc.imageExtent=extent;
     desc.imageArrayLayers=1;
     desc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    desc.imageSharingMode=VK_SHARING_MODE_EXCLUSIVE;
+    desc.imageSharingMode=separate ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
+    desc.queueFamilyIndexCount=separate ? 2u : 0u;
+    desc.pQueueFamilyIndices=separate ? families : nullptr;
     desc.preTransform=caps.currentTransform;
     desc.compositeAlpha=alpha;
     desc.presentMode=VK_PRESENT_MODE_FIFO_KHR;
     desc.clipped=VK_TRUE;
     VkSwapchainKHR swapchain=VK_NULL_HANDLE;
     bool ok=false;
-    if (make && release && images && presentQueue && count && extent.width && extent.height &&
+    if (make && release && images && graphicsQueue && presentQueue && count && extent.width && extent.height &&
         (caps.supportedCompositeAlpha & alpha) &&
         ContainsFlags(caps.supportedUsageFlags,desc.imageUsage) &&
         make(device,&desc,nullptr,&swapchain)==VK_SUCCESS) {
         uint32_t n=0;
         ok=images(device,swapchain,&n,nullptr)==VK_SUCCESS && n>=count &&
-            ProbeClearFrame(getDevice,device,presentQueue,plan.queueFamily,swapchain);
+            ProbeClearFrame(getDevice,device,graphicsQueue,presentQueue,plan.queueFamily,swapchain);
         release(device,swapchain,nullptr);
     }
     destroyDevice(device,nullptr);
