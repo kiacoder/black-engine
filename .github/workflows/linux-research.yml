@@ -30,10 +30,10 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-      - name: Install system Vulkan development headers
+      - name: Install Vulkan and native window development dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18 libx11-dev xvfb xauth libwayland-dev weston
+          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18 libx11-dev xvfb xauth libwayland-dev libwayland-bin wayland-protocols weston
       - name: Configure with system SDK discovery
         run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON -DBLACK_ENGINE_X11_PROBE=ON -DBLACK_ENGINE_WAYLAND_PROBE=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
       - name: Build research libraries and tests
@@ -42,9 +42,9 @@ jobs:
         run: ctest --test-dir build-cpu --output-on-failure --timeout 90 --no-tests=error
       - name: Require Vulkan instance and physical device (software driver allowed)
         run: ./build-cpu/black_linux_probe --require-vulkan
-      - name: Require native X11 window and Vulkan surface
-        run: xvfb-run -a ./build-cpu/black_linux_x11_probe
-      - name: Require native Wayland Vulkan surface
+      - name: Require native X11 single-frame Vulkan presentation
+        run: timeout 30s xvfb-run -a ./build-cpu/black_linux_x11_probe
+      - name: Require native Wayland single-frame Vulkan presentation
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           export WAYLAND_DISPLAY=black-ci
@@ -55,4 +55,5 @@ jobs:
             if test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"; then break; fi
             sleep 0.1
           done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
           timeout 20s ./build-cpu/black_linux_wayland_probe
