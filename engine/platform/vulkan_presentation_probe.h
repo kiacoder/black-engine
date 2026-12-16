@@ -51,7 +51,8 @@ inline bool ProbePresentation(PFN_vkGetInstanceProcAddr get, VkInstance instance
         if (formats(device,surface,&f,nullptr)!=VK_SUCCESS || !f ||
             modes(device,surface,&m,nullptr)!=VK_SUCCESS || !m ||
             caps(device,surface,&capabilities)!=VK_SUCCESS ||
-            !(capabilities.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) ||
+            (capabilities.supportedUsageFlags & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) !=
+                (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
             extensions(device,nullptr,&e,nullptr)!=VK_SUCCESS || !e) continue;
         std::vector<VkExtensionProperties> available(e);
         if (extensions(device,nullptr,&e,available.data())!=VK_SUCCESS) continue;
