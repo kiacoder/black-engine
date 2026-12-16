@@ -41,7 +41,7 @@ static void draw(HWND window,HDC dc,const State& st) {
     const auto old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
     const COLORREF white=RGB(225,237,248),steel=RGB(85,106,129);
     label(18,9,L"BLACK ENGINE   /   PHYSICS WORKBENCH",white);
-    label(18,31,L"[1] Bounce & friction     [2] Mass & momentum     [3] Thin-wall collision",white);
+    label(18,31,L"[1] Bounce & friction     [2] Mass & momentum     [3] Thin-wall     [4] Crate stack",white);
     box(18,61,622,373,RGB(22,35,48));
     for(int u=40;u<620;u+=20) box(u,65,u+1,372,RGB(29,46,63));
     for(int v=70;v<374;v+=20) box(18,v,622,v+1,RGB(29,46,63));
@@ -71,12 +71,14 @@ static void draw(HWND window,HDC dc,const State& st) {
         case s::Room::material: name=L"BOUNCE & FRICTION  /  Three materials, same fall"; break;
         case s::Room::impact: name=L"MASS & MOMENTUM  /  1 kg vs 3 kg"; break;
         case s::Room::thin_wall: name=L"THIN-WALL COLLISION  /  150 units per tick vs 2-unit wall"; break;
+        case s::Room::stacks: name=L"CRATE STACK  /  The dropped crate settles. Enter kicks the top crate."; break;
     }
     const auto& sandbox=st.sandbox;
     label(18,389,name,white);
     const auto status=sandbox.last()!=p::Status::advanced?L"   /   STEP REJECTED":
         st.paused?L"   /   PAUSED":L"";
-    label(18,409,L"Contacts: "+std::to_wstring(sandbox.hits())+status,white);
+        label(18,409,L"Impacts: "+std::to_wstring(sandbox.hits())+
+L"    Grounded: "+std::to_wstring(sandbox.held())+status,white);
     label(18,430,L"[Space] Pause     [N] Step     [Enter] Impulse     [R] Reset     [Esc] Exit",white);
     SelectObject(dc,old);
 }
@@ -103,6 +105,7 @@ static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM key,LPARAM dat
                         case '1': st->choose(s::Room::material); break;
                         case '2': st->choose(s::Room::impact); break;
                         case '3': st->choose(s::Room::thin_wall); break;
+                        case '4': st->choose(s::Room::stacks); break;
                         case 'R': st->choose(st->sandbox.room()); break;
                         case VK_SPACE: st->paused=!st->paused; st->clock.reset(); break;
                         case 'N': if(st->paused) st->sandbox.tick(); break;
@@ -140,6 +143,14 @@ int main(int argc,char** argv) try {
         SendMessageW(w,WM_KEYDOWN,'2',0);
         for(int i=0;i<80;++i) st.sandbox.tick();
         const bool impact=st.sandbox.hits()>0&&st.sandbox.last()==p::Status::advanced;
+        SendMessageW(w,WM_KEYDOWN,'4',0);
+        for(int i=0;i<180;++i) st.sandbox.tick();
+        const bool stacked=st.sandbox.held()==9&&st.sandbox.hits()==1&&
+            st.sandbox.last()==p::Status::advanced;
+        SendMessageW(w,WM_KEYDOWN,VK_RETURN,0);
+        for(int i=0;i<180;++i) st.sandbox.tick();
+        const bool woke=st.sandbox.world().read(st.sandbox.actors().back())->center.x>350&&
+            st.sandbox.last()==p::Status::advanced;
         const auto device=GetDC(w);
         const auto dc=device?CreateCompatibleDC(device):nullptr;
         RECT size{}; GetClientRect(w,&size);
@@ -155,8 +166,8 @@ int main(int argc,char** argv) try {
         SendMessageW(w,WM_KEYDOWN,VK_ESCAPE,0);
         const bool closed=!IsWindow(w);
         std::cout<<"Physics workbench: CCD="<<ccd<<" reset="<<reset<<" impact="<<impact
-                 <<" paint="<<blit<<" close="<<closed<<'\n';
-        return ccd&&reset&&impact&&blit&&closed?0:1;
+                 <<" stack="<<stacked<<" wake="<<woke<<" paint="<<blit<<" close="<<closed<<'\n';
+        return ccd&&reset&&impact&&stacked&&woke&&blit&&closed?0:1;
     }
     ShowWindow(w,SW_SHOW);
     using Clock=std::chrono::steady_clock;

@@ -3,6 +3,7 @@
 
 #include "collision2d.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <compare>
 #include <cstddef>
@@ -37,6 +38,7 @@ struct Config {
     double seconds_per_tick=1.0/60.0;
     double bounce_threshold=0.5;
     std::size_t body_capacity=96,contact_budget=128;
+    bool grounded_stacks=false; // opt-in arcade support for cardinal gravity
 };
 struct Contact {
     BodyId a,b;
@@ -47,9 +49,11 @@ enum class Status { advanced, contact_budget, numeric_limit };
 struct Step {
     Status status{};
     std::size_t pair_checks{},contacts{};
+    std::size_t resting_bodies{}; // counted before integration on successful ticks
 };
 
 namespace detail {
+inline constexpr std::size_t max_bodies=256;
 inline constexpr double skin=1e-8, max_coordinate=1e6, max_speed=1e5;
 inline bool bounded(Vector v,double m) noexcept {
     return std::abs(v.x)<=m && std::abs(v.y)<=m;
@@ -108,8 +112,62 @@ class World {
                                 [](const Entry& e,BodyId key){ return e.id<key; });
     }
     static double inv_mass(const Body& b) noexcept { return b.mass==0?0:1/b.mass; }
-    double respond(Body& a,Body& b,Vector n) const noexcept {
-        const double ia=inv_mass(a),ib=inv_mass(b);
+    // Purely stationary boxes can carry a gravity load down to a static
+    // floor. Derive support only from the current snapshot; nothing can stay
+    // asleep after an impulse, floor removal, teleport or filter mismatch.
+    struct Supports {
+        std::array<bool,detail::max_bodies> held{};
+        std::size_t count{};
+    };
+    Vector down() const noexcept {
+        const auto g=config_.gravity;
+        if(!config_.grounded_stacks||(g.x==0)==(g.y==0)) return {};
+        return {g.x==0?0:std::copysign(1.0,g.x),g.y==0?0:std::copysign(1.0,g.y)};
+    }
+    static bool stationary(const Body& body) noexcept {
+        return body.velocity.x==0&&body.velocity.y==0;
+    }
+    Supports supports(Vector axis) const noexcept {
+        Supports result;
+        if(axis.x==0&&axis.y==0) return result;
+        const Vector side{-axis.y,axis.x};
+        const Vector normal_size{std::abs(axis.x),std::abs(axis.y)};
+        const Vector tangent_size{std::abs(side.x),std::abs(side.y)};
+        std::array<std::size_t,detail::max_bodies> order{};
+        std::size_t used=0;
+        for(std::size_t i=0;i<scratch_.size();++i)
+            if(stationary(scratch_[i].body)) order[used++]=i;
+        const auto end=order.begin()+static_cast<std::ptrdiff_t>(used);
+        std::sort(order.begin(),end,[&](std::size_t a,std::size_t b){
+            const double x=dot(scratch_[a].body.center,axis),y=dot(scratch_[b].body.center,axis);
+            return x==y?a<b:x>y;
+        });
+        for(std::size_t i=0;i<used;++i) {
+            const auto idx=order[i];
+            const auto& above=scratch_[idx].body;
+            if(above.mass==0) { result.held[idx]=true; continue; }
+            for(std::size_t j=0;j<i;++j) {
+                const auto below_idx=order[j];
+                if(!result.held[below_idx]) continue;
+                const auto& below=scratch_[below_idx].body;
+                if(!can_collide_2d(above.filter,below.filter)) continue;
+                const auto delta=below.center-above.center;
+                const auto extents=above.half+below.half;
+                const double gap=dot(delta,axis)-dot(extents,normal_size);
+                if(std::abs(gap)<=4*detail::skin&&
+                   std::abs(dot(delta,side))<dot(extents,tangent_size)-detail::skin) {
+                    result.held[idx]=true;
+                    ++result.count;
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+    enum class Anchor { neither, first, second };
+    double respond(Body& a,Body& b,Vector n,Anchor anchor) const noexcept {
+        const double ia=anchor==Anchor::first?0:inv_mass(a);
+        const double ib=anchor==Anchor::second?0:inv_mass(b);
         const auto relative=a.velocity-b.velocity;
         const double approach=-dot(relative,n);
         const double bounce=approach>=config_.bounce_threshold?std::max(a.bounce,b.bounce):0;
@@ -120,13 +178,22 @@ class World {
         const auto impulse=n*j+tangent*drag;
         a.velocity=a.velocity+impulse*ia;
         b.velocity=b.velocity-impulse*ib;
+        // Exact normal speed for an anchored hit, including exact rest
+        // after inelastic impact rather than round-off-driven micro-bounces.
+        if(anchor==Anchor::second) {
+            if(n.x!=0) a.velocity.x=n.x*approach*bounce;
+            else a.velocity.y=n.y*approach*bounce;
+        } else if(anchor==Anchor::first) {
+            if(n.x!=0) b.velocity.x=-n.x*approach*bounce;
+            else b.velocity.y=-n.y*approach*bounce;
+        }
         return j;
     }
 public:
     explicit World(Config c={}) : config_(c) {
         if (!detail::bounded(c.gravity,detail::max_speed)||!(c.seconds_per_tick>=1e-4&&
             c.seconds_per_tick<=0.1)||!(c.bounce_threshold>=0&&c.bounce_threshold<=detail::max_speed)||
-            c.body_capacity==0||c.body_capacity>256||c.contact_budget==0||c.contact_budget>512)
+            c.body_capacity==0||c.body_capacity>detail::max_bodies||c.contact_budget==0||c.contact_budget>512)
             throw std::invalid_argument("invalid 2D physics configuration");
         bodies_.reserve(c.body_capacity); scratch_.reserve(c.body_capacity);
         events_.reserve(c.contact_budget); pending_.reserve(c.contact_budget);
@@ -185,9 +252,11 @@ public:
             }
             return true;
         };
-        for (auto& e:scratch_) {
-            auto& b=e.body;
-            if (b.mass!=0) b.velocity=b.velocity+config_.gravity*dt;
+        const auto axis=down();
+        const auto initial_supports=supports(axis);
+        for (std::size_t i=0;i<scratch_.size();++i) {
+            auto& b=scratch_[i].body;
+            if (b.mass!=0&&!initial_supports.held[i]) b.velocity=b.velocity+config_.gravity*dt;
             if (!detail::valid(b)) return {Status::numeric_limit,checks,0};
         }
         while (left>0) {
@@ -215,7 +284,13 @@ public:
             const double elapsed=std::max(0.0,nearest->seconds-detail::skin/speed);
             if (!move(elapsed)) return {Status::numeric_limit,checks,0};
             left=std::max(0.0,left-elapsed);
-            const double j=respond(a.body,b.body,nearest->normal);
+            Anchor anchor=Anchor::neither;
+            const double along=dot(nearest->normal,axis);
+            if(along<0&&a.body.mass!=0&&stationary(b.body)&&supports(axis).held[second])
+                anchor=Anchor::second;
+            else if(along>0&&b.body.mass!=0&&stationary(a.body)&&supports(axis).held[first])
+                anchor=Anchor::first;
+            const double j=respond(a.body,b.body,nearest->normal,anchor);
             if (!detail::valid(a.body)||!detail::valid(b.body))
                 return {Status::numeric_limit,checks,0};
             pending_.push_back({a.id,b.id,nearest->normal,(dt-left)/dt,j});
@@ -229,7 +304,7 @@ public:
                     return {Status::numeric_limit,checks,0};
             }
         bodies_.swap(scratch_); events_.swap(pending_);
-        return {Status::advanced,checks,events_.size()};
+        return {Status::advanced,checks,events_.size(),initial_supports.count};
     }
 };
 } // namespace black::two_d::physics

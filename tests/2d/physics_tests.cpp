@@ -159,7 +159,7 @@ static void randomized_conservation() {
 static void workbench_rooms() {
     namespace sample=p::sample;
     sample::Sandbox sandbox;
-    for(const auto room:{sample::Room::material,sample::Room::impact,sample::Room::thin_wall}) {
+    for(const auto room:{sample::Room::material,sample::Room::impact,sample::Room::thin_wall,sample::Room::stacks}) {
         sandbox.reset(room);
         for(int i=0;i<1200;++i) sandbox.tick();
         check(sandbox.last()==p::Status::advanced&&sandbox.hits()>0,"workbench scene failed endurance");
@@ -173,11 +173,90 @@ static void small_world_budget() {
         check(report.pair_checks==2016&&report.contacts==0,"unexpected pair work");
     }
 }
+static p::Config stacks() { p::Config c; c.grounded_stacks=true; return c; }
+static void tower_comparison() {
+    auto c=stacks(); c.contact_budget=24;
+    p::World revised(c);
+    c.grounded_stacks=false;
+    p::World original(c);
+    std::array<p::BodyId,12> crates{};
+    add(original,{{0,1},{5,.5}});
+    add(revised,{{0,1},{5,.5}});
+    for(std::size_t n=0;n<crates.size();++n) {
+        const p::Body crate{{0,-static_cast<double>(n)},{.5,.5},{},1};
+        add(original,crate);
+        crates[n]=add(revised,crate);
+    }
+    const auto baseline=original.tick();
+    check(baseline.status==p::Status::contact_budget,"baseline comparison fixture changed");
+    for(int tick=0;tick<6000;++tick) {
+        const auto r=step(revised);
+        check(r.resting_bodies==crates.size()&&r.contacts==0,"resting tower did solver work");
+    }
+    for(std::size_t n=0;n<crates.size();++n) {
+        const auto b=revised.read(crates[n]).value();
+        check(b.center.y==-static_cast<double>(n)&&b.velocity.y==0,"tower drifted");
+    }
+}
+static void loaded_tower() {
+    auto c=stacks(); c.contact_budget=16;
+    p::World w(c);
+    // Reverse insert order: support must derive from geometry, not body ID.
+    const auto drop=add(w,{{0,-8},{.5,.5},{},3});
+    for(int y=-4;y<=0;++y) add(w,{{0,double(y)},{.5,.5},{},1});
+    add(w,{{0,1},{5,.5}});
+    std::size_t impacts=0;
+    for(int i=0;i<600;++i) impacts+=step(w).contacts;
+    check(impacts==1&&near(w.read(drop)->center.y,-5)&&w.read(drop)->velocity.y==0,
+          "falling load did not settle on an anchored tower");
+    check(w.impulse(drop,{0,-6}),"wake impulse rejected");
+    step(w);
+    check(w.read(drop)->velocity.y<0&&w.read(drop)->center.y<-5,"impulse did not wake crate");
+}
+static void removed_support_and_masks() {
+    p::World w(stacks());
+    const auto floor=add(w,{{0,1},{5,.5}});
+    const auto lower=add(w,{{0,0},{.5,.5},{},1});
+    const auto upper=add(w,{{0,-1},{.5,.5},{},1});
+    const auto filtered=add(w,{{3,0},{.5,.5},{},1,0,.4,{2,2}});
+    check(step(w).resting_bodies==2&&w.read(filtered)->center.y>0,"invalid filtered support");
+    check(w.destroy(floor),"floor remove failed");
+    check(step(w).resting_bodies==0&&w.read(upper)->center.y>-1&&w.read(lower)->center.y>0,
+          "sleep persisted after floor removal");
+}
+static void axis_and_ledge() {
+    auto c=stacks(); c.gravity={-9.81,0};
+    p::World w(c);
+    add(w,{{-1,0},{.5,2}});
+    const auto held=add(w,{{0,0},{.5,.5},{},1});
+    const auto ledge=add(w,{{0,2.5},{.5,.5},{},1});
+    check(step(w).resting_bodies==1&&w.read(held)->center.x==0&&w.read(ledge)->center.x<0,
+          "horizontal or edge-only support was misclassified");
+    c.gravity={1,1};
+    p::World diagonal(c);
+    add(diagonal,{{0,1},{2,.5}});
+    const auto moving=add(diagonal,{{0,0},{.5,.5},{},1});
+    check(step(diagonal).resting_bodies==0&&diagonal.read(moving)->center.x>0,
+          "diagonal gravity incorrectly slept");
+}
+static void ungrounded_impacts_keep_mass_response() {
+    p::World falling(stacks());
+    const auto a=add(falling,{{0,0},{.5,.5},{0,120},1,0,0});
+    const auto b=add(falling,{{0,2},{.5,.5},{},1,0,0});
+    check(step(falling).contacts==1&&near(falling.read(a)->velocity.y,60+9.81/60)&&
+          near(falling.read(b)->velocity.y,60+9.81/60),"unanchored pair lost momentum");
+    p::World side(stacks());
+    add(side,{{0,1},{5,.5},{},0,0,0});
+    const auto box=add(side,{{0,0},{.5,.5},{},1,0,0});
+    add(side,{{-2,.0},{.5,.5},{120,0},1,0,0});
+    step(side);
+    check(near(side.read(box)->velocity.x,60),"side impact did not wake supported crate");
+}
 int main() {
     using Test=void(*)();
-    const std::array<Test,14> cases{lifecycle,integration,tunnel_and_bounce,equal_mass,unequal_mass,
+    const std::array<Test,19> cases{lifecycle,integration,tunnel_and_bounce,equal_mass,unequal_mass,
         filtering,resting_and_friction,tangent_and_separation,corner,rollback,replay_fixed_ticks,
-        randomized_conservation,workbench_rooms,small_world_budget};
+        randomized_conservation,workbench_rooms,small_world_budget,tower_comparison,loaded_tower,removed_support_and_masks,axis_and_ledge,ungrounded_impacts_keep_mass_response};
     for (std::size_t n=0;n<cases.size();++n) {
         try { cases[n](); }
         catch(const std::exception& e){ std::cerr<<"case "<<n+1<<": "<<e.what()<<'\n'; return 1; }

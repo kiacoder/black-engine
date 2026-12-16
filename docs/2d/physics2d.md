@@ -49,20 +49,48 @@ Body IDs are scoped to one world; don't pass them between worlds.
   in one build. Cross-architecture lockstep, save/restore rollback, network
   play, and thread safety are not promised.
 - Only axis-aligned boxes, no rotation, curved/convex shapes, joints,
-  sensors, sleep, stable tall stacks, warm-started manifolds, or 3D.
+  sensors, general-purpose sleeping, warm-started manifolds, or 3D.
   Coincident/conflicting constraints can hit the contact budget; test your
   scene before shipping. This is not a general-purpose rigid-body solver.
 - Ghost Circuit still uses its original replay-compatible kinematic code.
   This release does not change races, replay formats, or personal bests.
 
+## Optional grounded crates
+
+Set Config::grounded_stacks = true for arcade stacks on flat supports.
+This recognizes stationary, horizontally overlapping boxes resting in a
+chain rooted at a static collider (or the corresponding orientation
+for horizontal/inverted cardinal gravity). Collision masks apply at each
+link. Unsupported or moving crates use the normal dynamics path. With zero
+or diagonal gravity the feature is inactive.
+
+The support graph is computed from geometry every tick, in gravity order,
+not from creation order or saved sleep flags. A support removed between
+ticks takes effect on the next tick. Gravity is applied once at tick
+start, so a support displaced mid-tick can delay falling until the next
+tick. A falling body hitting a stationary supported chain along gravity
+responds as if it hit the static floor: the chain carries the normal load,
+does not receive tangential impulse, and is not bent or tipped. Side
+impacts and airborne pairs still use ordinary mass response. This is a
+deliberate arcade rule, not a general contact manifold or dense-pile
+solver. Resting chains are reported in Step::resting_bodies at tick start;
+they do not generate fake per-tick impact events.
+
+The verification tower has 12 dynamic boxes. With a 24-impact budget,
+the same initial fixture rejects its first tick with the feature off.
+With the feature on it holds all 12 positions for 6,000 ticks with
+no impacts or rejected ticks. Tests also cover drop, wake, floor removal,
+filtering, horizontal gravity, and airborne momentum.
+
 ## Physics Workbench (Windows, CPU only)
 
 Build from tests/2d with BLACK_2D_PHYSICS_WORKBENCH=ON. Run
-black_2d_physics_workbench.exe. There are three live scenes:
+black_2d_physics_workbench.exe. There are four live scenes:
 
 1. Three materials fall from the same height and bounce differently.
 2. A 1-mass box hits a 3-mass box in an elastic collision.
 3. A box moving 150 world units in one tick cannot cross a 2-unit wall.
+4. A falling crate settles on a tower; Enter kicks the top crate.
 
 Space pauses; N advances exactly one tick while paused. Enter adds an
 impulse to the first actor, R resets the scene and Escape exits. The
