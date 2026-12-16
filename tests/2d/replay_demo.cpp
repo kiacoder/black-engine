@@ -14,7 +14,11 @@ int main(int argc,char** argv) try {
     }
     ReferenceGame2D game;replay_trace_2d(game,trace);
     std::ofstream out(argv[2],std::ios::binary);
+    if(!out) throw std::runtime_error("cannot open PPM output");
     write_ppm_2d(out,game.render());
+    // Closing flushes the last buffered bytes; check before reporting success.
+    out.close();
+    if(!out) throw std::runtime_error("PPM export failed while closing output");
     std::cout<<"Ticks="<<game.ticks()<<" won="<<game.won()<<"\n";
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
