@@ -64,3 +64,7 @@ Added swapchain image enumeration, binary semaphore synchronization, command poo
 ## Separate graphics/present queues
 
 Source now prefers a combined family but falls back to distinct graphics and present families; creates one or two device queues, retrieves both, uses concurrent swapchain sharing for distinct families, submits on graphics and presents on presentation queue with semaphore dependency. Commits 8fab036 through 3de8f3d. Native compile/runtime unverified; local graphics headers absent. No local builds during B/C coordination.
+
+## Discovery resource safety
+
+First-frame probe bounds swapchain image count at 64; presentation probe bounds physical devices at 64, queue families at 64, formats and modes at 256 each and extensions at 1024, verifying second enumeration counts before using result buffers. Commits 916e575, 0f6d4cb and follow-up. Source-only; not native compiled or validated against a compositor. CI run discovery returned no run for prior 1242380 push (not evidence of success). Hardware, distro and compositor support remain unverified.
