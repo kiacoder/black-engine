@@ -34,5 +34,32 @@ int main() try {
     ReferenceGame2D reference;replay_trace_2d(reference,winning_trace_2d());
     check(game.snapshot().won&&game.snapshot().win_tick==reference.snapshot().win_tick,"frontend replay win tick");
     check(game.render().pixels()==reference.render().pixels(),"frontend replay frame parity");
+    const auto live_pixels=game.render().pixels();
+    check(game.recorded_ticks()==104&&game.recording_complete(),"live tick recording");
+    game.toggle_recorded_replay();
+    check(game.replay_active()&&game.replay_length()==104&&game.snapshot().ticks==0,"open recorded replay");
+    game.toggle_pause();
+    game.advance(1.0);
+    check(game.snapshot().ticks==0&&!game.replay_playing(),"paused replay does not accrue ticks");
+    game.key(ReferenceGame2D::left,true);
+    game.step_replay();
+    check(game.snapshot().ticks==1&&game.snapshot().body.min.x==22,"single step uses saved input");
+    game.rewind_replay();
+    check(game.snapshot().ticks==0&&!game.replay_playing(),"rewind stays paused");
+    game.toggle_pause();
+    for(int i=0;i<104;++i) game.advance(1.0/60.0);
+    check(game.replay_finished()&&game.snapshot().win_tick==reference.snapshot().win_tick,
+          "recorded replay finishes on same win tick");
+    check(game.render().pixels()==live_pixels,"recorded replay has identical final pixels");
+    game.toggle_recorded_replay();
+    check(!game.replay_active()&&game.snapshot().ticks==104&&game.render().pixels()==live_pixels,
+          "return to untouched live run");
+    game.restart_live();
+    game.toggle_recorded_replay();
+    check(!game.replay_active()&&game.recorded_ticks()==0&&game.snapshot().ticks==0,"reset clears recording");
+    game.play_demo();
+    check(game.demo_replay()&&game.replay_length()==104,"start built-in showcase");
+    for(int i=0;i<104;++i) game.advance(1.0/60.0);
+    check(game.replay_finished()&&game.render().pixels()==live_pixels,"showcase matches golden playthrough");
     std::cout<<"PASS: "<<checks<<" checks\n";return 0;
 } catch(const std::exception& e){std::cerr<<"FAIL after "<<checks<<" checks: "<<e.what()<<'\n';return 1;}

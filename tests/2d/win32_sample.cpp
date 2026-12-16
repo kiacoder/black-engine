@@ -10,6 +10,7 @@
 #include "sample_frontend.h"
 #include <chrono>
 #include <iostream>
+#include <string>
 #include <string_view>
 using namespace black::two_d;
 using namespace black::two_d::sample;
@@ -27,8 +28,40 @@ struct WindowState {
     Frontend front;
     std::vector<std::uint32_t> pixels;
     bool closed=false,failed=false;
+    std::wstring last_title;
     void refresh(){pixels=bgra_pixels(front.render());}
+    void refresh_title(HWND window) {
+        const auto snapshot=front.snapshot();
+        std::wstring title=L"Black Engine 2D | ";
+        if (front.replay_active()) {
+            title+=front.demo_replay()?L"DEMO ":L"REPLAY ";
+            title+=std::to_wstring(snapshot.ticks)+L"/"+std::to_wstring(front.replay_length());
+            title+=front.replay_finished()?L" DONE":front.replay_playing()?L" PLAYING":L" PAUSED";
+            if(snapshot.won)title+=L" | WIN";
+            title+=L" | Space: pause  N: step  Home: rewind  T: live";
+        } else {
+            title+=snapshot.won?L"WIN ":L"LIVE ";
+            title+=std::to_wstring(front.recorded_ticks())+L" ticks";
+            if(!front.recording_complete())title+=L" (recording full)";
+            title+=L" | Arrows: move  T: replay  D: demo  R: reset";
+        }
+        if(title!=last_title && SetWindowTextW(window,title.c_str())) last_title=std::move(title);
+    }
+    void present(HWND window) {
+        refresh(); refresh_title(window); InvalidateRect(window,nullptr,FALSE);
+    }
 };
+bool showcase_key(Frontend& front,WPARAM key) {
+    switch(key) {
+    case 'T':front.toggle_recorded_replay();return true;
+    case 'D':front.play_demo();return true;
+    case 'R':front.restart_live();return true;
+    case VK_SPACE:front.toggle_pause();return true;
+    case 'N':front.step_replay();return true;
+    case VK_HOME:front.rewind_replay();return true;
+    default:return false;
+    }
+}
 std::optional<ReferenceGame2D::Button> map_key(WPARAM key) noexcept {
     switch(key) {
     case VK_LEFT:return ReferenceGame2D::left;
@@ -95,6 +128,8 @@ LRESULT CALLBACK window_proc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexc
         switch(message) {
         case WM_KEYDOWN:case WM_KEYUP:
             if(wp==VK_ESCAPE&&message==WM_KEYDOWN){PostMessageW(window,WM_CLOSE,0,0);return 0;}
+            if(message==WM_KEYDOWN && !(static_cast<ULONG_PTR>(lp)&(ULONG_PTR{1}<<30)) &&
+               showcase_key(state->front,wp)){state->present(window);return 0;}
             if(auto button=map_key(wp)){state->front.key(*button,message==WM_KEYDOWN);return 0;}
             break;
         case WM_KILLFOCUS:state->front.focus_lost();return 0;
@@ -132,6 +167,7 @@ int main(int argc,char** argv) try {
         WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,800,540,nullptr,nullptr,instance,&state);
     if(!window)throw std::runtime_error("CreateWindowExW failed");
     cleanup.window=window;
+    state.refresh_title(window);
     if(smoke) {
         // Hidden window: exercise the native message path, without taking user focus.
         SendMessageW(window,WM_KEYDOWN,VK_RIGHT,0);
@@ -142,11 +178,27 @@ int main(int argc,char** argv) try {
         const bool released=!state.front.down(ReferenceGame2D::right)&&state.front.snapshot().body.min.x==22;
         state.refresh();
         const bool blit=blit_smoke(state.pixels);
+        SendMessageW(window,WM_KEYDOWN,'D',0);
+        const bool demo=state.front.demo_replay()&&state.front.replay_length()==104;
+        SendMessageW(window,WM_KEYDOWN,VK_SPACE,0);
+        SendMessageW(window,WM_KEYDOWN,'N',0);
+        // An autorepeated shortcut must not toggle mode or step again.
+        SendMessageW(window,WM_KEYDOWN,'N',LPARAM{1}<<30);
+        const bool step=state.front.snapshot().ticks==1&&!state.front.replay_playing();
+        SendMessageW(window,WM_KEYDOWN,VK_HOME,0);
+        const bool rewind=state.front.snapshot().ticks==0;
+        wchar_t title[256]{};
+        const bool label=GetWindowTextW(window,title,256)>0&&
+            std::wstring_view(title).find(L"DEMO 0/104 PAUSED")!=std::wstring_view::npos;
+        SendMessageW(window,WM_KEYDOWN,'T',0);
+        const bool back=!state.front.replay_active()&&state.front.snapshot().ticks==2;
         SendMessageW(window,WM_CLOSE,0,0);
         MSG msg{};const bool quit=PeekMessageW(&msg,nullptr,WM_QUIT,WM_QUIT,PM_REMOVE)!=0;
         const bool clean=state.closed&&!IsWindow(window)&&quit;
         std::cout<<"Native hidden smoke: input="<<moved<<" focus="<<released<<" blit="<<blit<<" close="<<clean<<'\n';
-        return moved&&released&&blit&&clean&&!state.failed?0:1;
+        std::cout<<"Replay hotkeys: demo="<<demo<<" step="<<step<<" rewind="<<rewind
+                 <<" title="<<label<<" live="<<back<<'\n';
+        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&!state.failed?0:1;
     }
     ShowWindow(window,SW_SHOW);UpdateWindow(window);
     auto previous=std::chrono::steady_clock::now();
@@ -162,8 +214,8 @@ int main(int argc,char** argv) try {
         const double elapsed=std::chrono::duration<double>(now-previous).count();
         if(elapsed>=1.0/60.0) {
             previous=now;
-            state.front.advance(elapsed);state.refresh();
-            InvalidateRect(window,nullptr,FALSE);
+            state.front.advance(elapsed);
+            state.present(window);
         }
         MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     }

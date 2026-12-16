@@ -2,6 +2,7 @@
 #include "replay2d.h"
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <vector>
 namespace black::two_d::sample {
 struct Viewport { int x=0,y=0,width=0,height=0; };
@@ -21,19 +22,78 @@ inline std::vector<std::uint32_t> bgra_pixels(const ReferenceImage2D& image) {
         result.push_back((p&0xff00ff00u)|((p&0x000000ffu)<<16)|((p&0x00ff0000u)>>16));
     return result;
 }
+// Live play owns its recording. Entering replay never alters that live run.
 class Frontend {
-    ReferenceGame2D game_;
+    std::unique_ptr<ReferenceGame2D> game_=std::make_unique<ReferenceGame2D>();
     InputSnapshot2D input_;
+    InputRecorder2D recorder_;
+    std::unique_ptr<ReplaySession2D> replay_;
+    FixedStep2D replay_clock_;
+    bool demo_=false;
+
+    void start_replay(const InputTrace2D& trace,bool demo) {
+        auto next=std::make_unique<ReplaySession2D>(trace);
+        next->play();
+        replay_=std::move(next);
+        replay_clock_.reset();
+        demo_=demo;
+        input_={};
+    }
 public:
-    void key(ReferenceGame2D::Button button,bool down) { input_.set_button(button,down); }
+    void key(ReferenceGame2D::Button button,bool down) {
+        if (!replay_) input_.set_button(button,down);
+    }
     void focus_lost() noexcept { input_.focus_lost(); }
     bool down(ReferenceGame2D::Button button) const { return input_.down(button); }
+    bool replay_active() const noexcept { return bool(replay_); }
+    bool replay_playing() const noexcept { return replay_ && replay_->playing(); }
+    bool replay_finished() const noexcept { return replay_ && replay_->finished(); }
+    bool demo_replay() const noexcept { return replay_ && demo_; }
+    std::size_t replay_length() const noexcept { return replay_?replay_->length():0; }
+    std::uint32_t recorded_ticks() const noexcept { return recorder_.trace().ticks(); }
+    bool recording_complete() const noexcept { return recorder_.complete(); }
+    void restart_live() {
+        auto fresh=std::make_unique<ReferenceGame2D>();
+        game_=std::move(fresh);
+        replay_.reset();
+        recorder_.reset();
+        input_={};
+    }
+    void toggle_recorded_replay() {
+        if (replay_) {
+            replay_.reset();
+            input_={};
+        } else if (recorded_ticks() && recording_complete()) {
+            start_replay(recorder_.trace(),false);
+        }
+    }
+    void play_demo() { start_replay(winning_trace_2d(),true); }
+    void toggle_pause() noexcept {
+        if (!replay_) return;
+        if (replay_->playing()) replay_->pause();
+        else replay_->play();
+        replay_clock_.reset();
+    }
+    void rewind_replay() {
+        if (!replay_) return;
+        replay_->seek(0);
+        replay_clock_.reset();
+    }
+    void step_replay() {
+        if (replay_&&!replay_->playing()) replay_->step();
+    }
     FixedStepResult2D advance(double seconds) {
-        const auto result=game_.advance(seconds,input_);
+        if (replay_) {
+            if (!replay_->playing()) return {};
+            auto result=replay_clock_.advance(seconds);
+            result.steps=static_cast<std::uint32_t>(replay_->advance(result.steps));
+            return result;
+        }
+        const auto result=recorder_.advance(*game_,seconds,input_);
         input_.begin_frame();
         return result;
     }
-    GameSnapshot2D snapshot() const noexcept { return game_.snapshot(); }
-    ReferenceImage2D render() const { return game_.render(); }
+    GameSnapshot2D snapshot() const noexcept { return replay_?replay_->snapshot():game_->snapshot(); }
+    ReferenceImage2D render() const { return replay_?replay_->render():game_->render(); }
 };
 } // namespace black::two_d::sample
