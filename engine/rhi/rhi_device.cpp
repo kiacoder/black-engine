@@ -17,8 +17,7 @@
 
 namespace black::rhi {
 
-// Backends #1 (Direct3D) and #2 (Vulkan) are migrated; the remaining families
-// report their absence honestly until their migration increments.
+// Dispatch only to compiled implementations; unsupported generations fail explicitly.
 std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::string& outError) {
 #if defined(BLACK_RHI_WEBGPU_ONLY)
     if (api == Api::WebGPU) return CreateWebGPUDevice(desc, outError);
@@ -48,7 +47,10 @@ std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::stri
         if (desc.direct3DGeneration.major == 9) return CreateD3D9Device(desc, outError);
         // The backend reports its own failure reason (adapter hint, feature
         // level, driver) — the factory no longer invents a generic message.
-        return CreateD3D12Device(desc, outError);
+        if (desc.direct3DGeneration.major == 12) return CreateD3D12Device(desc, outError);
+        outError = "Direct3D generation not implemented: " +
+            std::to_string(desc.direct3DGeneration.major);
+        return nullptr;
     }
     if (api == Api::Vulkan) {
         // The Vulkan backend reports its own detailed failure reason.
