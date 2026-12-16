@@ -595,9 +595,11 @@ inline constexpr bool IsGraphicsSceneLitPlanarLayoutV1(const GraphicsResourceLay
             if(b.binding!=8&&(b.addressU!=GraphicsTextureAddressV1::Clamp||b.addressV!=GraphicsTextureAddressV1::Clamp))return false;
             mask|=1u<<(b.binding==8?0:b.binding==10?1:2);
         }else if(b.binding==13){
-            if(b.kind!=GraphicsResourceKindV1::ReadOnlyStorageBuffer)return false;mask|=8;
+            if(b.kind!=GraphicsResourceKindV1::ReadOnlyStorageBuffer)return false;
+            mask|=8;
         }else if(b.binding==14){
-            if(b.kind!=GraphicsResourceKindV1::UniformBuffer)return false;mask|=16;
+            if(b.kind!=GraphicsResourceKindV1::UniformBuffer)return false;
+            mask|=16;
         }else{if(n==5)return false;base[n++]=b;}
     }
     return mask==31&&IsGraphicsScenePbrLayoutV1({1,base,n},false);
