@@ -101,6 +101,6 @@ int main() {
     if (state.compositor) wl_compositor_destroy(state.compositor);
     if (registry) wl_registry_destroy(registry);
     wl_display_disconnect(display);
-    std::printf("Native Wayland xdg-shell configure and Vulkan swapchain creation: %s\n", ok ? "passed" : "failed");
+    std::printf("Native Wayland xdg-shell configure and Vulkan single-frame presentation: %s\n", ok ? "passed" : "failed");
     return ok ? 0 : 1;
 }
