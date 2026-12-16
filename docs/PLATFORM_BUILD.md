@@ -38,6 +38,27 @@ on Arch). To validate header discovery without the Windows renderer:
 
 This is a discovery check, not a Linux graphics executable.
 
+## Linux X11 and Wayland Vulkan one-frame probes (standalone)
+
+The Linux research CMake project can optionally build two **real native WSI smoke executables**, separate from the production engine. Both successfully compiled and presented a single clear frame using Mesa software Vulkan on Ubuntu 24.04 in [Actions run 49773348849](https://github.com/kiacoder/black-engine/actions/runs/49773348849), commit `51e2de6` (GCC + Clang, 9/9 CPU tests per compiler). The X11 probe creates an Xlib window and Vulkan Xlib surface; the Wayland probe connects to a compositor, obtains an xdg-shell toplevel configure, and creates a Wayland Vulkan surface. Each creates a swapchain, clears one image and presents it. No visual readback, full renderer, resize loop, production shader or actual hardware validation is claimed.
+
+Ubuntu 24.04 development dependencies:
+
+```sh
+sudo apt-get install libvulkan-dev mesa-vulkan-drivers libx11-dev libwayland-dev \
+  libwayland-bin wayland-protocols xvfb xauth weston
+cmake -S . -B build-wsi -DCMAKE_BUILD_TYPE=Release \
+  -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON \
+  -DBLACK_ENGINE_X11_PROBE=ON -DBLACK_ENGINE_WAYLAND_PROBE=ON
+cmake --build build-wsi --parallel 2
+ctest --test-dir build-wsi --output-on-failure --timeout 90
+timeout 30s xvfb-run -a ./build-wsi/black_linux_x11_probe
+```
+
+For Wayland, start an existing native session or a **temporary headless Weston session**; the exact bounded test setup and cleanup are documented in `.github/workflows/linux-research.yml`. On headless CI software drivers are permitted. These tests are not a benchmark and should not be used to stress GPU hardware.
+
+
+
 ## Windows native application
 
 Use Visual Studio with Desktop development with C++, a Windows SDK, CMake 3.25+
