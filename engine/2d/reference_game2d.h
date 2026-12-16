@@ -9,6 +9,12 @@
 namespace black::two_d {
 // Small headless reference game: arrow-like mapped buttons, solid walls,
 // collect a goal by overlap. All coordinates in world pixels.
+struct GameSnapshot2D {
+    Bounds2D body;
+    bool won;
+    std::uint64_t ticks;
+    std::optional<std::uint64_t> win_tick;
+};
 class ReferenceGame2D {
     Scene2D scene_;
     SceneSprites2D sprites_{scene_};
@@ -20,6 +26,7 @@ class ReferenceGame2D {
     Bounds2D goal_bounds_{{116,68},{124,76}};
     bool won_=false;
     std::uint64_t ticks_=0;
+    std::optional<std::uint64_t> win_tick_;
 public:
     enum Button : std::size_t { left=0,right=1,up=2,down=3 };
     ReferenceGame2D() {
@@ -43,19 +50,35 @@ public:
     Bounds2D body() const noexcept { return body_; }
     bool won() const noexcept { return won_; }
     std::uint64_t ticks() const noexcept { return ticks_; }
-    FixedStepResult2D advance(double elapsed,const InputSnapshot2D& input) {
-        const auto step=clock_.advance(elapsed);
-        for(std::uint32_t i=0;i<step.steps;++i) {
-            ++ticks_;
-            if(won_) continue;
+    GameSnapshot2D snapshot() const noexcept { return {body_,won_,ticks_,win_tick_}; }
+    // One exact simulation tick, independent of the frame accumulator.
+    void tick(const InputSnapshot2D& input) {
+        if(ticks_==std::numeric_limits<std::uint64_t>::max())
+            throw std::overflow_error("simulation tick overflow");
+        if(!won_) {
             const float dx=float(int(input.down(right))-int(input.down(left)));
             const float dy=float(int(input.down(down))-int(input.down(up)));
             const float scale=(dx!=0&&dy!=0)?0.70710678118f:1.f;
             body_=move_and_slide_2d(world_,body_,{dx*scale*2,dy*scale*2}).bounds;
             scene_.set_local(player_,Affine2::trs((body_.min+body_.max)*0.5f,0));
-            if(overlaps_2d(body_,goal_bounds_)) { won_=true; sprites_.erase(goal_); }
+            if(overlaps_2d(body_,goal_bounds_)) {
+                won_=true; win_tick_=ticks_+1; sprites_.erase(goal_);
+            }
+        }
+        ++ticks_;
+    }
+    template<class Observer>
+    FixedStepResult2D advance_observed(double elapsed,const InputSnapshot2D& input,Observer&& observer) {
+        static_assert(noexcept(observer(input)),"tick observer must be noexcept");
+        const auto step=clock_.advance(elapsed);
+        for(std::uint32_t i=0;i<step.steps;++i) {
+            tick(input);
+            observer(input);
         }
         return step;
+    }
+    FixedStepResult2D advance(double elapsed,const InputSnapshot2D& input) {
+        return advance_observed(elapsed,input,[](const InputSnapshot2D&) noexcept {});
     }
     ReferenceImage2D render() const {
         Camera2D camera{{80,48},{160,96},1,0};

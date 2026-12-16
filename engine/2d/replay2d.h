@@ -1,6 +1,7 @@
 #pragma once
 #include "reference_game2d.h"
 #include <istream>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -76,9 +77,75 @@ inline void replay_trace_2d(ReferenceGame2D& game,const InputTrace2D& trace) {
     InputSnapshot2D input;
     for(const auto& run:trace.runs()) {
         for(std::size_t i=0;i<4;++i) input.set_button(i,(run.mask&(1u<<i))!=0);
-        for(std::uint32_t i=0;i<run.ticks;++i) game.advance(1.0/60.0,input);
+        for(std::uint32_t i=0;i<run.ticks;++i) game.tick(input);
     }
 }
+// Captures exactly the ticks actually executed. A full/failed recorder
+// retains its prefix and explicitly marks it incomplete; gameplay continues.
+class InputRecorder2D {
+    InputTrace2D trace_;
+    bool complete_=true;
+public:
+    void observe(const InputSnapshot2D& input) noexcept {
+        if(!complete_) return;
+        try { trace_.append(1,capture_buttons_2d(input)); }
+        catch(...) { complete_=false; }
+    }
+    const InputTrace2D& trace() const noexcept { return trace_; }
+    bool complete() const noexcept { return complete_; }
+    void reset() noexcept { trace_=InputTrace2D{}; complete_=true; }
+    FixedStepResult2D advance(ReferenceGame2D& game,double elapsed,const InputSnapshot2D& input) {
+        return game.advance_observed(elapsed,input,[this](const InputSnapshot2D& tick_input) noexcept {
+            observe(tick_input);
+        });
+    }
+};
+class ReplaySession2D {
+    std::vector<std::uint8_t> masks_;
+    std::unique_ptr<ReferenceGame2D> game_=std::make_unique<ReferenceGame2D>();
+    std::size_t cursor_=0;
+    bool playing_=false;
+    static void apply(ReferenceGame2D& game,std::uint8_t mask) {
+        InputSnapshot2D input;
+        for(std::size_t i=0;i<4;++i) input.set_button(i,(mask&(1u<<i))!=0);
+        game.tick(input);
+    }
+public:
+    explicit ReplaySession2D(const InputTrace2D& trace) {
+        masks_.reserve(trace.ticks());
+        for(const auto& run:trace.runs()) masks_.insert(masks_.end(),run.ticks,run.mask);
+    }
+    bool finished() const noexcept { return cursor_==masks_.size(); }
+    bool playing() const noexcept { return playing_; }
+    std::size_t position() const noexcept { return cursor_; }
+    std::size_t length() const noexcept { return masks_.size(); }
+    GameSnapshot2D snapshot() const noexcept { return game_->snapshot(); }
+    ReferenceImage2D render() const { return game_->render(); }
+    void pause() noexcept { playing_=false; }
+    void play() noexcept { playing_=!finished(); }
+    bool step() {
+        if(finished()) { pause(); return false; }
+        apply(*game_,masks_[cursor_]);
+        ++cursor_;
+        if(finished()) pause();
+        return true;
+    }
+    std::size_t advance(std::size_t budget) {
+        if(!playing_) return 0;
+        std::size_t executed=0;
+        while(executed<budget && step()) ++executed;
+        return executed;
+    }
+    // Reconstruct from the start; publish only once reconstruction succeeds.
+    void seek(std::size_t position) {
+        if(position>masks_.size()) throw std::out_of_range("replay seek outside trace");
+        auto fresh=std::make_unique<ReferenceGame2D>();
+        for(std::size_t i=0;i<position;++i) apply(*fresh,masks_[i]);
+        game_=std::move(fresh);
+        cursor_=position;
+        pause();
+    }
+};
 inline InputTrace2D winning_trace_2d() {
     InputTrace2D trace;
     trace.append(40,2); trace.append(24,8); trace.append(40,2);
