@@ -22,7 +22,7 @@ The source is public as of 2026-12-08. Original engine software is [0BSD-license
 
 ## Platform support
 
-The native graphics executable currently targets Windows x64. Linux users can build the CPU research subset without the Windows Resource Compiler. Vulkan SDK discovery uses standard CMake search paths, with an explicit header-directory override. See the [platform build guide](docs/PLATFORM_BUILD.md). Full Linux graphics support is still in development.
+The native graphics executable currently targets Windows x64. Linux users can build the CPU research subset without the Windows Resource Compiler. Vulkan SDK discovery uses standard CMake search paths, with an explicit header-directory override. See the [platform build guide](docs/PLATFORM_BUILD.md). Full Linux graphics support is still in development. The proposed [full Linux support roadmap](docs/BLACK_ENGINE_LINUX_ROADMAP.md) tracks 64 open tasks for native Wayland, X11, Vulkan and release qualification.
 
 ## Engine screenshots
 
