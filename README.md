@@ -1,5 +1,9 @@
 # Black Engine
 
+## Universal platform expansion — 2026-12-16
+
+The [universal platform roadmap](docs/BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Combined inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
+
 <p align="center"><img src="design/logos/logo-1-black-cube.png" alt="Black Engine cube logo" width="116"></p>
 
 **An independent C++23 game engine and real-time renderer.** Black Engine explores GPU-driven virtualized geometry with Black-Mesh and physically motivated lighting and weather with Black-Horizon. Vulkan and Direct3D 12 are the primary native targets.
