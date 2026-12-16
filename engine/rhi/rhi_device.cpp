@@ -1,4 +1,5 @@
 #include "rhi_device.h"
+#include "rhi_selection.h"
 
 #include "rhi/rhi_capabilities.h"
 #if defined(BLACK_RHI_WEBGPU_ONLY)
@@ -18,7 +19,21 @@
 namespace black::rhi {
 
 // Dispatch only to compiled implementations; unsupported generations fail explicitly.
-std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::string& outError) {
+std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& requested, std::string& outError) {
+    DeviceDesc desc = requested;
+    if (!ValidWindowSelection(desc.nativeWindow, desc.window)) {
+        outError = "invalid or conflicting native window descriptors";
+        return nullptr;
+    }
+    if (desc.window.system != platform::WindowSystem::None) {
+#if defined(_WIN32) && !defined(BLACK_RHI_WEBGPU_ONLY) && !defined(BLACK_RHI_WEBGL1_ONLY) && !defined(BLACK_RHI_WEBGL_ONLY)
+        if (NativeWindowsBackendAccepts(desc.window)) desc.nativeWindow = desc.window.surface;
+        else { outError = "window protocol not supported by compiled backend"; return nullptr; }
+#else
+        outError = "typed native window not supported by compiled backend";
+        return nullptr;
+#endif
+    }
 #if defined(BLACK_RHI_WEBGPU_ONLY)
     if (api == Api::WebGPU) return CreateWebGPUDevice(desc, outError);
     outError = "backend not compiled into the WASM target: " + std::string(NameOf(api));
@@ -43,11 +58,11 @@ std::unique_ptr<IDevice> CreateDevice(Api api, const DeviceDesc& desc, std::stri
     if (api == Api::Direct3D) {
         // Generation dispatch (v1.5): explicit selection, never silent
         // fallback — each backend reports its own failure reason.
-        if (desc.direct3DGeneration.major == 11) return CreateD3D11Device(desc, outError);
-        if (desc.direct3DGeneration.major == 9) return CreateD3D9Device(desc, outError);
+        if (SelectD3DImplementation(desc.direct3DGeneration) == D3DImplementation::D3D11) return CreateD3D11Device(desc, outError);
+        if (SelectD3DImplementation(desc.direct3DGeneration) == D3DImplementation::D3D9) return CreateD3D9Device(desc, outError);
         // The backend reports its own failure reason (adapter hint, feature
         // level, driver) — the factory no longer invents a generic message.
-        if (desc.direct3DGeneration.major == 12) return CreateD3D12Device(desc, outError);
+        if (SelectD3DImplementation(desc.direct3DGeneration) == D3DImplementation::D3D12) return CreateD3D12Device(desc, outError);
         outError = "Direct3D generation not implemented: " +
             std::to_string(desc.direct3DGeneration.major);
         return nullptr;
