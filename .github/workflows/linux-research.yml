@@ -3,9 +3,9 @@ name: Linux CPU research and Vulkan discovery
 on:
   push:
     branches: [main, 'feature/linux-platform-roadmap-20261216']
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', '.github/workflows/linux-research.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/linux-research.yml']
   pull_request:
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', '.github/workflows/linux-research.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/linux-research.yml']
   workflow_dispatch:
 
 permissions:
@@ -33,10 +33,12 @@ jobs:
       - name: Install system Vulkan development headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y libvulkan-dev clang-18
+          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18
       - name: Configure with system SDK discovery
         run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
       - name: Build research libraries and tests
         run: cmake --build build-cpu --parallel 2
       - name: Run CPU tests
         run: ctest --test-dir build-cpu --output-on-failure --timeout 90 --no-tests=error
+      - name: Require Vulkan instance and physical device (software driver allowed)
+        run: ./build-cpu/black_linux_probe --require-vulkan
