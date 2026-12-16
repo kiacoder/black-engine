@@ -1,5 +1,9 @@
 # Black Engine — active next work (2026-12-08)
 
+## New parallel priority: native Linux support (2026-12-16)
+
+**Open and unimplemented.** Track LNX-001–LNX-064 in the [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md). First: reproduce failing Ubuntu CPU/Vulkan-discovery CI and recover 5/5 research tests (LNX-001/002); audit Win32 and build dependencies (LNX-008); design platform-neutral OS/window/input/lifecycle contracts (LNX-009); then Linux headless executable and native Vulkan Wayland + X11 WSI before broader feature parity. Keep Windows CI passing and preserve BVG/renderer acceptance gates. Existing BVG work below remains open; this Linux track does not imply BVG promotion or graphics support.
+
 ## Current BVG checkpoint (2026-12-08)
 
 **Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. First verify the p99 miss with matched conditions and triage the remaining lighting masks using the existing capture pair; conserve disk space. Rerun holdout views and resolutions before any promotion. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).
