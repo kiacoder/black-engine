@@ -45,6 +45,7 @@ jobs:
       - name: Validate native X11 single-frame Vulkan presentation
         env:
           VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+          VK_LOADER_DEBUG: layer
         run: |
           set -o pipefail
           timeout 30s xvfb-run -a ./build-cpu/black_linux_x11_probe 2>&1 | tee /tmp/black-x11-validation.log
@@ -59,6 +60,7 @@ jobs:
       - name: Validate native Wayland single-frame Vulkan presentation
         env:
           VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+          VK_LOADER_DEBUG: layer
         run: |
           set -o pipefail
           export XDG_RUNTIME_DIR="$(mktemp -d)"
