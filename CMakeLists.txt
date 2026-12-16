@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(BlackEngine VERSION 0.1.0 LANGUAGES CXX)
+include(cmake/BlackPhysics2D.cmake)
 option(BLACK_ENGINE_CPU_ONLY "Build the portable CPU research subset" OFF)
 option(BLACK_ENGINE_CHECK_VULKAN_HEADERS "Check Vulkan SDK headers in the CPU research build" OFF)
 if(NOT WIN32 OR BLACK_ENGINE_CPU_ONLY)
