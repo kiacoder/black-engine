@@ -72,9 +72,7 @@ inline bool ProbeSwapchain(PFN_vkGetInstanceProcAddr get, VkInstance instance,
         (caps.supportedCompositeAlpha & alpha) &&
         ContainsFlags(caps.supportedUsageFlags,desc.imageUsage) &&
         make(device,&desc,nullptr,&swapchain)==VK_SUCCESS) {
-        uint32_t n=0;
-        ok=images(device,swapchain,&n,nullptr)==VK_SUCCESS && n>=count &&
-            ProbeClearFrame(getDevice,device,graphicsQueue,presentQueue,plan.queueFamily,swapchain);
+        ok=ProbeClearFrame(getDevice,device,graphicsQueue,presentQueue,plan.queueFamily,swapchain);
         release(device,swapchain,nullptr);
     }
     destroyDevice(device,nullptr);
