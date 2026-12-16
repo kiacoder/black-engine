@@ -52,3 +52,7 @@ Implemented xdg_wm_base discovery and ping/pong, xdg_surface and xdg_toplevel ro
 ## Linux presentation prerequisites batch
 
 Shared Vulkan probe now enumerates physical devices, checks graphics/present queue support on the actual surface, checks nonempty surface format and present mode lists, checks color attachment usage and VK_KHR_swapchain extension availability. Both X11 and Wayland probes use the helper. Combined graphics/present queue required for this probe; separate queues, actual format selection, logical device, swapchain creation and presentation remain open. Source-only, not yet compiled. Local Ubuntu dependency inspection command was rejected by device command policy; no workaround attempted. Agent B released build slot, but no GPU tests started.
+
+## Swapchain creation source batch
+
+Selected actual physical device and combined graphics/present queue, enumerated formats and FIFO modes, negotiated extent and image count, selected supported composite alpha, created logical device with swapchain extension, retrieved queue, created swapchain and checked image count, destroyed resources. Integrated both Linux probes. Commits f12a583 through 551d56c. No image acquisition, command recording, submission or present yet. No local build while Agent B holds CPU slot; unverified source. LNX-027/028/029/030 partial.
