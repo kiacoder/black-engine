@@ -1,5 +1,6 @@
 #include "replay2d.h"
 #include <sstream>
+#include <type_traits>
 #include <iostream>
 using namespace black::two_d;
 static int checks=0;
@@ -98,5 +99,26 @@ int main() try {
     ReferenceGame2D capped;
     auto capped_step=recorder.advance(capped,1.0,controls);
     check(capped_step.steps==8&&capped_step.dropped_seconds>0&&recorder.trace().ticks()==8,"only executed catchup ticks recorded");
+    static_assert(!std::is_move_constructible_v<ReplaySession2D>);
+    static_assert(!std::is_copy_constructible_v<ReplaySession2D>);
+    InputTrace2D source; source.append(7,2);
+    InputTrace2D moved(std::move(source));
+    check(source.ticks()==0&&source.runs().empty(),"moved trace resets source");
+    check(moved.ticks()==7&&moved.runs().size()==1,"move preserves trace");
+    source.append(2,8);
+    check(source.ticks()==2&&source.runs()[0].mask==8,"moved source reusable");
+    moved=std::move(source);
+    check(moved.ticks()==2&&source.ticks()==0&&source.runs().empty(),"move assignment resets source");
+    auto* self=&moved;
+    moved=std::move(*self);
+    check(moved.ticks()==2&&moved.runs().size()==1,"self move preserves trace");
+    InputTrace2D full;full.append(InputTrace2D::max_ticks,0);
+    InputTrace2D taken(std::move(full));
+    full.append(1,1);
+    check(taken.ticks()==InputTrace2D::max_ticks&&full.ticks()==1,"full moved trace reusable");
+    std::ostringstream moved_text;encode_trace_2d(moved_text,full);
+    check(moved_text.str()=="BE2D-1\n1 1\n","moved source encoding");
+    InputTrace2D copy=moved;
+    check(copy.ticks()==2&&copy.runs()[0].mask==8,"copy preserves invariant");
     std::cout<<"TRACE "<<std::hex<<hash<<std::dec<<"\nPASS: "<<checks<<" checks\n";return 0;
 } catch(const std::exception& e){std::cerr<<"FAIL after "<<checks<<" checks: "<<e.what()<<'\n';return 1;}

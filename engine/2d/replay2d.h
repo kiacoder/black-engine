@@ -5,6 +5,7 @@
 #include <ostream>
 #include <string>
 #include <vector>
+#include <utility>
 namespace black::two_d {
 // One input mask per 60 Hz simulation tick. Only four direction bits are legal.
 struct InputRun2D { std::uint32_t ticks; std::uint8_t mask; };
@@ -13,6 +14,21 @@ class InputTrace2D {
     std::uint32_t ticks_=0;
 public:
     static constexpr std::uint32_t max_ticks=36000;
+    InputTrace2D()=default;
+    InputTrace2D(const InputTrace2D&)=default;
+    InputTrace2D& operator=(const InputTrace2D&)=default;
+    InputTrace2D(InputTrace2D&& other) noexcept
+        :runs_(std::move(other.runs_)),ticks_(std::exchange(other.ticks_,0)) {
+        other.runs_.clear();
+    }
+    InputTrace2D& operator=(InputTrace2D&& other) noexcept {
+        if(this!=&other) {
+            runs_=std::move(other.runs_);
+            ticks_=std::exchange(other.ticks_,0);
+            other.runs_.clear();
+        }
+        return *this;
+    }
     void append(std::uint32_t ticks,std::uint8_t mask) {
         if (!ticks || ticks>max_ticks-ticks_ || mask>15)
             throw std::invalid_argument("invalid input run");
@@ -115,6 +131,11 @@ public:
         masks_.reserve(trace.ticks());
         for(const auto& run:trace.runs()) masks_.insert(masks_.end(),run.ticks,run.mask);
     }
+    // The session owns a game with internal references; keep its lifetime fixed.
+    ReplaySession2D(const ReplaySession2D&)=delete;
+    ReplaySession2D& operator=(const ReplaySession2D&)=delete;
+    ReplaySession2D(ReplaySession2D&&)=delete;
+    ReplaySession2D& operator=(ReplaySession2D&&)=delete;
     bool finished() const noexcept { return cursor_==masks_.size(); }
     bool playing() const noexcept { return playing_; }
     std::size_t position() const noexcept { return cursor_; }

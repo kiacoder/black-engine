@@ -1,5 +1,6 @@
 #include "replay2d.h"
 #include "image_export2d.h"
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 int main(int argc,char** argv) try {
@@ -8,13 +9,15 @@ int main(int argc,char** argv) try {
     InputTrace2D trace;
     if(std::string(argv[1])=="-") trace=winning_trace_2d();
     else {
-        std::ifstream in(argv[1],std::ios::binary);
+        const std::filesystem::path input_path(argv[1]), output_path(argv[2]);
+        std::ifstream in(input_path,std::ios::binary);
         if(!in) throw std::runtime_error("cannot open trace");
+        if(std::filesystem::exists(output_path) && std::filesystem::equivalent(input_path,output_path))
+            throw std::runtime_error("trace and PPM output refer to the same file");
         trace=decode_trace_2d(in);
     }
     ReferenceGame2D game;replay_trace_2d(game,trace);
-    std::ofstream out(argv[2],std::ios::binary);
-    write_ppm_2d(out,game.render());
+    write_ppm_file_2d(argv[2],game.render());
     std::cout<<"Ticks="<<game.ticks()<<" won="<<game.won()<<"\n";
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
