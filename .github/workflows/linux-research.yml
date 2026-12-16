@@ -33,7 +33,7 @@ jobs:
       - name: Install Vulkan and native window development dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18 libx11-dev xvfb xauth libwayland-dev libwayland-bin wayland-protocols weston
+          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18 libx11-dev xvfb xauth libwayland-dev libwayland-bin wayland-protocols weston vulkan-validationlayers
       - name: Configure with system SDK discovery
         run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON -DBLACK_ENGINE_X11_PROBE=ON -DBLACK_ENGINE_WAYLAND_PROBE=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
       - name: Build research libraries and tests
@@ -42,10 +42,21 @@ jobs:
         run: ctest --test-dir build-cpu --output-on-failure --timeout 90 --no-tests=error
       - name: Require Vulkan instance and physical device (software driver allowed)
         run: ./build-cpu/black_linux_probe --require-vulkan
-      - name: Require native X11 single-frame Vulkan presentation
-        run: timeout 30s xvfb-run -a ./build-cpu/black_linux_x11_probe
-      - name: Require native Wayland single-frame Vulkan presentation
+      - name: Validate native X11 single-frame Vulkan presentation
+        env:
+          VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
         run: |
+          set -o pipefail
+          timeout 30s xvfb-run -a ./build-cpu/black_linux_x11_probe 2>&1 | tee /tmp/black-x11-validation.log
+          if grep -Eq 'Validation Error|VUID-' /tmp/black-x11-validation.log; then
+            echo "Vulkan X11 validation reported an error"
+            exit 1
+          fi
+      - name: Validate native Wayland single-frame Vulkan presentation
+        env:
+          VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+        run: |
+          set -o pipefail
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           export WAYLAND_DISPLAY=black-ci
           weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 > "$XDG_RUNTIME_DIR/weston.log" 2>&1 &
@@ -56,4 +67,8 @@ jobs:
             sleep 0.1
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-          timeout 20s ./build-cpu/black_linux_wayland_probe
+          timeout 20s ./build-cpu/black_linux_wayland_probe 2>&1 | tee "$XDG_RUNTIME_DIR/black-wayland-validation.log"
+          if grep -Eq 'Validation Error|VUID-' "$XDG_RUNTIME_DIR/black-wayland-validation.log"; then
+            echo "Vulkan Wayland validation reported an error"
+            exit 1
+          fi
