@@ -14,6 +14,9 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
     BLACK_LOAD(vkDestroyCommandPool);
     BLACK_LOAD(vkAllocateCommandBuffers);
     BLACK_LOAD(vkAcquireNextImageKHR);
+    BLACK_LOAD(vkCreateFence);
+    BLACK_LOAD(vkDestroyFence);
+    BLACK_LOAD(vkWaitForFences);
     BLACK_LOAD(vkBeginCommandBuffer);
     BLACK_LOAD(vkCmdPipelineBarrier);
     BLACK_LOAD(vkCmdClearColorImage);
@@ -28,9 +31,12 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
     std::vector<VkImage> images(count);
     if (vkGetSwapchainImagesKHR(device,swapchain,&count,images.data())!=VK_SUCCESS || !count || count>images.size()) return false;
     VkSemaphore acquired=VK_NULL_HANDLE, rendered=VK_NULL_HANDLE;
+    VkFence acquireFence=VK_NULL_HANDLE;
     VkCommandPool pool=VK_NULL_HANDLE;
     VkSemaphoreCreateInfo sem{};
     sem.sType=VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    VkFenceCreateInfo fenceInfo{};
+    fenceInfo.sType=VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     VkCommandPoolCreateInfo poolInfo{};
     poolInfo.sType=VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     poolInfo.queueFamilyIndex=family;
@@ -38,6 +44,7 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
     do {
         if (vkCreateSemaphore(device,&sem,nullptr,&acquired)!=VK_SUCCESS ||
             vkCreateSemaphore(device,&sem,nullptr,&rendered)!=VK_SUCCESS ||
+            vkCreateFence(device,&fenceInfo,nullptr,&acquireFence)!=VK_SUCCESS ||
             vkCreateCommandPool(device,&poolInfo,nullptr,&pool)!=VK_SUCCESS) break;
         VkCommandBufferAllocateInfo alloc{};
         alloc.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -47,8 +54,10 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
         VkCommandBuffer cmd=VK_NULL_HANDLE;
         if (vkAllocateCommandBuffers(device,&alloc,&cmd)!=VK_SUCCESS) break;
         uint32_t index=0;
-        auto result=vkAcquireNextImageKHR(device,swapchain,2000000000ULL,acquired,VK_NULL_HANDLE,&index);
-        if ((result!=VK_SUCCESS && result!=VK_SUBOPTIMAL_KHR) || index>=count) break;
+        auto result=vkAcquireNextImageKHR(device,swapchain,2000000000ULL,acquired,acquireFence,&index);
+        if (result!=VK_SUCCESS && result!=VK_SUBOPTIMAL_KHR) break;
+        // Fence completes acquisition before any later early-exit resource teardown.
+        if (vkWaitForFences(device,1,&acquireFence,VK_TRUE,2000000000ULL)!=VK_SUCCESS || index>=count) break;
         VkCommandBufferBeginInfo begin{};
         begin.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -89,6 +98,7 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
     // Smoke-test teardown only; validate presentation semaphore lifetime on real WSI.
     if (vkDeviceWaitIdle(device)!=VK_SUCCESS) ok=false;
     if (pool) vkDestroyCommandPool(device,pool,nullptr);
+    if (acquireFence) vkDestroyFence(device,acquireFence,nullptr);
     if (rendered) vkDestroySemaphore(device,rendered,nullptr);
     if (acquired) vkDestroySemaphore(device,acquired,nullptr);
     return ok;
