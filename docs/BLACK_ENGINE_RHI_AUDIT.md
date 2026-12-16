@@ -44,3 +44,7 @@ Found that Direct3D generation 10 and other unimplemented generations silently s
 ## Portable RHI foundation batch — verified on THINKCOCO
 
 Commit 15ffa42 and preceding changes: shared D3D generation selector, appended typed NativeWindow to DeviceDesc preserving legacy aggregate field order, factory validation of conflicting/malformed descriptors, explicit rejection of unsupported typed protocols, feature-mask requirement helper, and portable capability library/test. Added missing FeaturesForTier definition forwarding to existing tier mapping. Local Ubuntu WSL GCC C++23 with -Wall -Wextra -Wpedantic -Werror passed 20 CHECK cases; local MSVC Release CTest rhi_selection passed 1/1. No GPU work. These tests exercise pure selection/registry logic, not the full factory or renderer. Full Windows backend compilation and Linux WSI integration remain pending. UNI-ARC-001/003/004 and LNX-014 remain partial. Server deployment deferred; THINKCOCO only.
+
+## Wayland desktop lifecycle source batch
+
+Implemented xdg_wm_base discovery and ping/pong, xdg_surface and xdg_toplevel roles, initial configure acknowledgement, size/close callbacks, ordered destruction, and generated protocol bindings in optional CMake target (commits 2e59f09 and 0461f83). Requires wayland-protocols and wayland-scanner. No buffer attached, no mapped desktop window or swapchain presentation claimed. Local builds deferred while Agent B holds CPU slot; source changes unverified. LNX-024/025 partial.
