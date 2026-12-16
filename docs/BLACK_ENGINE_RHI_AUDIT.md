@@ -48,3 +48,7 @@ Commit 15ffa42 and preceding changes: shared D3D generation selector, appended t
 ## Wayland desktop lifecycle source batch
 
 Implemented xdg_wm_base discovery and ping/pong, xdg_surface and xdg_toplevel roles, initial configure acknowledgement, size/close callbacks, ordered destruction, and generated protocol bindings in optional CMake target (commits 2e59f09 and 0461f83). Requires wayland-protocols and wayland-scanner. No buffer attached, no mapped desktop window or swapchain presentation claimed. Local builds deferred while Agent B holds CPU slot; source changes unverified. LNX-024/025 partial.
+
+## Linux presentation prerequisites batch
+
+Shared Vulkan probe now enumerates physical devices, checks graphics/present queue support on the actual surface, checks nonempty surface format and present mode lists, checks color attachment usage and VK_KHR_swapchain extension availability. Both X11 and Wayland probes use the helper. Combined graphics/present queue required for this probe; separate queues, actual format selection, logical device, swapchain creation and presentation remain open. Source-only, not yet compiled. Local Ubuntu dependency inspection command was rejected by device command policy; no workaround attempted. Agent B released build slot, but no GPU tests started.
