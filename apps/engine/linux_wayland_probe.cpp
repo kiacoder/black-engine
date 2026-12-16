@@ -3,7 +3,7 @@
 #include <wayland-client.h>
 #include "xdg-shell-client-protocol.h"
 #include "platform/vulkan_loader.h"
-#include "platform/vulkan_presentation_probe.h"
+#include "platform/vulkan_swapchain_probe.h"
 #include <cstdio>
 #include <cstring>
 
@@ -88,7 +88,7 @@ int main() {
             surfaceInfo.surface = window;
             VkSurfaceKHR surface = VK_NULL_HANDLE;
             if (make && release && destroy && make(instance, &surfaceInfo, nullptr, &surface) == VK_SUCCESS) {
-                ok = black::platform::ProbePresentation(get, instance, surface);
+                ok = black::platform::ProbeSwapchain(get, instance, surface, static_cast<uint32_t>(state.width), static_cast<uint32_t>(state.height));
                 release(instance, surface, nullptr);
             }
             if (destroy) destroy(instance, nullptr);
@@ -101,6 +101,6 @@ int main() {
     if (state.compositor) wl_compositor_destroy(state.compositor);
     if (registry) wl_registry_destroy(registry);
     wl_display_disconnect(display);
-    std::printf("Native Wayland xdg-shell configure and Vulkan presentation prerequisites: %s\n", ok ? "passed" : "failed");
+    std::printf("Native Wayland xdg-shell configure and Vulkan swapchain creation: %s\n", ok ? "passed" : "failed");
     return ok ? 0 : 1;
 }
