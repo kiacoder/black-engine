@@ -2,7 +2,7 @@ name: Windows build and CPU smoke
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/linux-platform-roadmap-20261216']
     paths: ['CMakeLists.txt', 'apps/**', 'engine/**', 'tests/**', '.github/workflows/windows-build.yml']
   pull_request:
     paths: ['CMakeLists.txt', 'apps/**', 'engine/**', 'tests/**', '.github/workflows/windows-build.yml']
