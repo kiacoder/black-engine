@@ -1,0 +1,172 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#include <windows.h>
+#include "sample_frontend.h"
+#include <chrono>
+#include <iostream>
+#include <string_view>
+using namespace black::two_d;
+using namespace black::two_d::sample;
+namespace {
+constexpr wchar_t class_name[]=L"BlackEngine2DReferenceSample";
+struct WindowCleanup {
+    HINSTANCE instance;
+    HWND window=nullptr;
+    ~WindowCleanup() {
+        if(window&&IsWindow(window))DestroyWindow(window);
+        UnregisterClassW(class_name,instance);
+    }
+};
+struct WindowState {
+    Frontend front;
+    std::vector<std::uint32_t> pixels;
+    bool closed=false,failed=false;
+    void refresh(){pixels=bgra_pixels(front.render());}
+};
+std::optional<ReferenceGame2D::Button> map_key(WPARAM key) noexcept {
+    switch(key) {
+    case VK_LEFT:return ReferenceGame2D::left;
+    case VK_RIGHT:return ReferenceGame2D::right;
+    case VK_UP:return ReferenceGame2D::up;
+    case VK_DOWN:return ReferenceGame2D::down;
+    default:return {};
+    }
+}
+bool paint_frame(HDC dc,const RECT& rect,const std::vector<std::uint32_t>& pixels) noexcept {
+    if(!FillRect(dc,&rect,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH))))return false;
+    const auto viewport=fit_viewport(static_cast<int>(rect.right-rect.left),
+                                     static_cast<int>(rect.bottom-rect.top));
+    if(viewport.width<=0||viewport.height<=0)return true;
+    if(pixels.size()!=160u*96u)return false;
+    BITMAPINFO bitmap{};
+    bitmap.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    bitmap.bmiHeader.biWidth=160;bitmap.bmiHeader.biHeight=-96;
+    bitmap.bmiHeader.biPlanes=1;bitmap.bmiHeader.biBitCount=32;
+    bitmap.bmiHeader.biCompression=BI_RGB;
+    if(!SetStretchBltMode(dc,COLORONCOLOR))return false;
+    const int lines=StretchDIBits(dc,viewport.x,viewport.y,viewport.width,viewport.height,
+                                 0,0,160,96,pixels.data(),&bitmap,DIB_RGB_COLORS,SRCCOPY);
+    return lines!=0&&lines!=static_cast<int>(GDI_ERROR);
+}
+// Offscreen GDI presentation test; no user-visible window or hardware GPU claim.
+bool blit_smoke(const std::vector<std::uint32_t>& pixels) noexcept {
+    const HDC dc=CreateCompatibleDC(nullptr);
+    if(!dc)return false;
+    BITMAPINFO bitmap{};
+    bitmap.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    bitmap.bmiHeader.biWidth=320;bitmap.bmiHeader.biHeight=-240;
+    bitmap.bmiHeader.biPlanes=1;bitmap.bmiHeader.biBitCount=32;
+    bitmap.bmiHeader.biCompression=BI_RGB;
+    void* bits=nullptr;
+    const HBITMAP image=CreateDIBSection(dc,&bitmap,DIB_RGB_COLORS,&bits,nullptr,0);
+    if(!image||!bits){if(image)DeleteObject(image);DeleteDC(dc);return false;}
+    const HGDIOBJ previous=SelectObject(dc,image);
+    bool ok=false;
+    if(previous&&previous!=HGDI_ERROR) {
+        const RECT rect{0,0,320,240};
+        if(paint_frame(dc,rect,pixels)&&GdiFlush()) {
+            const auto* p=static_cast<const std::uint32_t*>(bits);
+            // 2x scale, 24-pixel top/bottom bars. Compare RGB only.
+            ok=(p[0]&0xffffffu)==0;
+            for(std::size_t y=0;y<96&&ok;++y)
+                for(std::size_t x=0;x<160&&ok;++x)
+                    ok=(p[(24+y*2)*320+x*2]&0xffffffu)==(pixels[y*160+x]&0xffffffu);
+        }
+        SelectObject(dc,previous);
+    }
+    DeleteObject(image);DeleteDC(dc);
+    return ok;
+}
+LRESULT CALLBACK window_proc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexcept {
+    auto* state=reinterpret_cast<WindowState*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+    if(message==WM_NCCREATE) {
+        const auto* info=reinterpret_cast<const CREATESTRUCTW*>(lp);
+        state=static_cast<WindowState*>(info->lpCreateParams);
+        SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(state));
+    }
+    if(!state)return DefWindowProcW(window,message,wp,lp);
+    try {
+        switch(message) {
+        case WM_KEYDOWN:case WM_KEYUP:
+            if(wp==VK_ESCAPE&&message==WM_KEYDOWN){PostMessageW(window,WM_CLOSE,0,0);return 0;}
+            if(auto button=map_key(wp)){state->front.key(*button,message==WM_KEYDOWN);return 0;}
+            break;
+        case WM_KILLFOCUS:state->front.focus_lost();return 0;
+        case WM_ACTIVATEAPP:if(!wp)state->front.focus_lost();break;
+        case WM_ERASEBKGND:return 1;
+        case WM_PAINT:{
+            PAINTSTRUCT paint{};
+            const HDC dc=BeginPaint(window,&paint);
+            if(dc) {
+                RECT rect{};GetClientRect(window,&rect);
+                if(!paint_frame(dc,rect,state->pixels))state->failed=true;
+                EndPaint(window,&paint);
+            } else state->failed=true;
+            return 0;
+        }
+        case WM_CLOSE:if(!DestroyWindow(window))state->failed=true;return 0;
+        case WM_DESTROY:state->closed=true;PostQuitMessage(state->failed?1:0);return 0;
+        case WM_NCDESTROY:SetWindowLongPtrW(window,GWLP_USERDATA,0);break;
+        default:break;
+        }
+    } catch(...) {state->failed=true;PostMessageW(window,WM_CLOSE,0,0);return 0;}
+    return DefWindowProcW(window,message,wp,lp);
+}
+}
+int main(int argc,char** argv) try {
+    const bool smoke=argc==2&&std::string_view(argv[1])=="--smoke";
+    if(argc!=1&&!smoke){std::cerr<<"Usage: black_2d_win32_sample [--smoke]\n";return 2;}
+    WindowState state;state.refresh();
+    const HINSTANCE instance=GetModuleHandleW(nullptr);
+    WNDCLASSW cls{};cls.lpfnWndProc=window_proc;cls.hInstance=instance;cls.lpszClassName=class_name;
+    cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+    if(!RegisterClassW(&cls))throw std::runtime_error("RegisterClassW failed");
+    WindowCleanup cleanup{instance};
+    const HWND window=CreateWindowExW(0,class_name,L"Black Engine 2D reference - arrows / Esc",
+        WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,800,540,nullptr,nullptr,instance,&state);
+    if(!window)throw std::runtime_error("CreateWindowExW failed");
+    cleanup.window=window;
+    if(smoke) {
+        // Hidden window: exercise the native message path, without taking user focus.
+        SendMessageW(window,WM_KEYDOWN,VK_RIGHT,0);
+        state.front.advance(1.0/60.0);
+        const bool moved=state.front.snapshot().body.min.x==22;
+        SendMessageW(window,WM_KILLFOCUS,0,0);
+        state.front.advance(1.0/60.0);
+        const bool released=!state.front.down(ReferenceGame2D::right)&&state.front.snapshot().body.min.x==22;
+        state.refresh();
+        const bool blit=blit_smoke(state.pixels);
+        SendMessageW(window,WM_CLOSE,0,0);
+        MSG msg{};const bool quit=PeekMessageW(&msg,nullptr,WM_QUIT,WM_QUIT,PM_REMOVE)!=0;
+        const bool clean=state.closed&&!IsWindow(window)&&quit;
+        std::cout<<"Native hidden smoke: input="<<moved<<" focus="<<released<<" blit="<<blit<<" close="<<clean<<'\n';
+        return moved&&released&&blit&&clean&&!state.failed?0:1;
+    }
+    ShowWindow(window,SW_SHOW);UpdateWindow(window);
+    auto previous=std::chrono::steady_clock::now();
+    bool running=true;
+    while(running&&!state.failed) {
+        MSG msg{};
+        while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+            if(msg.message==WM_QUIT){running=false;break;}
+            TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+        if(!running||state.closed||state.failed)break;
+        const auto now=std::chrono::steady_clock::now();
+        const double elapsed=std::chrono::duration<double>(now-previous).count();
+        if(elapsed>=1.0/60.0) {
+            previous=now;
+            state.front.advance(elapsed);state.refresh();
+            InvalidateRect(window,nullptr,FALSE);
+        }
+        MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+    }
+    if(IsWindow(window)&&!DestroyWindow(window))state.failed=true;
+    return state.failed?1:0;
+} catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

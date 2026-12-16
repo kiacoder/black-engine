@@ -50,9 +50,9 @@ inline std::optional<SweepHit2D> sweep_aabb_2d(Bounds2D moving,Vec2 delta,Bounds
     const auto axis=[&](double lo,double hi,double tlo,double thi,double v,Vec2 n) {
         if (v==0) return lo<thi&&hi>tlo;
         const double a=(tlo-hi)/v,b=(thi-lo)/v;
-        const double near=std::min(a,b),far=std::max(a,b);
-        if (near>enter) { enter=near; normal=v>0?n:n*-1.f; }
-        exit=std::min(exit,far);
+        const double entry_fraction=std::min(a,b),exit_fraction=std::max(a,b);
+        if (entry_fraction>enter) { enter=entry_fraction; normal=v>0?n:n*-1.f; }
+        exit=std::min(exit,exit_fraction);
         return enter<=exit;
     };
     if (!axis(moving.min.x,moving.max.x,target.min.x,target.max.x,delta.x,{-1,0})||
