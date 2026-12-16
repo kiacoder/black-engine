@@ -141,7 +141,8 @@ Tier TierForVersion(Api api, ApiVersion version) {
     return closestLower ? closestLower->tier : Tier::Minimal;
 }
 
-FeatureSet TierFeatures(Tier tier) { return TierFeaturesImpl(tier); }
+FeatureSet FeaturesForTier(Tier tier) noexcept { return TierFeaturesImpl(tier); }
+FeatureSet TierFeatures(Tier tier) { return FeaturesForTier(tier); }
 
 bool Supports(Api api, ApiVersion version, Feature feature) {
     return HasFeature(TierFeatures(TierForVersion(api, version)), feature);
