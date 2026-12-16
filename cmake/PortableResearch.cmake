@@ -24,6 +24,7 @@ if(BUILD_TESTING)
     black_cpu_test(black_horizon_shadow_pages black_horizon)
     black_cpu_test(frame_graph black_frame_graph)
     black_cpu_test(rhi_selection black_rhi_capabilities)
+    black_cpu_test(surface_selection black_rhi_capabilities)
 endif()
 # First-party OS contract tests run without any graphics backend.
 add_executable(black_platform_tests tests/platform_tests.cpp)
