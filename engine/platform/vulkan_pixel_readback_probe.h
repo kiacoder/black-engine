@@ -2,6 +2,7 @@
 #include <vulkan/vulkan.h>
 #include <cstdint>
 #include <cstdio>
+#include "surface_selection.h"
 
 namespace black::platform {
 // One coherent 1x1 host-visible transfer destination for smoke-test pixel evidence.
@@ -89,8 +90,10 @@ struct PixelReadbackProbe {
         const uint32_t ri=format==VK_FORMAT_B8G8R8A8_UNORM ? 2u : 0u;
         const uint32_t bi=format==VK_FORMAT_B8G8R8A8_UNORM ? 0u : 2u;
         const int r=pixel[ri],g=pixel[1],b=pixel[bi],a=pixel[3];
-        const bool ok=r>=18 && r<=23 && g>=59 && g<=64 &&
-                      b>=112 && b<=118 && a==255;
+        const bool ok=MatchesSmokeClearRGBA(static_cast<std::uint8_t>(r),
+                                            static_cast<std::uint8_t>(g),
+                                            static_cast<std::uint8_t>(b),
+                                            static_cast<std::uint8_t>(a));
         std::printf("Vulkan 1x1 clear pixel readback RGBA=(%d,%d,%d,%d): %s\n",
                     r,g,b,a,ok ? "verified" : "mismatch");
         unmapMemory(device,memory);
