@@ -35,6 +35,7 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(black_linux_probe apps/engine/linux_probe.cpp)
+    target_link_libraries(black_linux_probe PRIVATE ${CMAKE_DL_LIBS})
     target_compile_features(black_linux_probe PRIVATE cxx_std_23)
     target_include_directories(black_linux_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/engine")
     set_target_properties(black_linux_probe PROPERTIES CXX_EXTENSIONS OFF)
