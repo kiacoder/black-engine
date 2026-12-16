@@ -52,7 +52,7 @@ jobs:
             echo "Vulkan X11 validation reported an error"
             exit 1
           fi
-          if ! grep -Eq 'Vulkan 1x1 clear pixel readback RGBA=\\([0-9]+,[0-9]+,[0-9]+,255\\): verified' /tmp/black-x11-validation.log; then
+          if ! grep -Eq 'Vulkan 1x1 clear pixel readback RGBA=\([0-9]+,[0-9]+,[0-9]+,255\): verified' /tmp/black-x11-validation.log; then
             echo "Vulkan X11 pixel readback was not verified"
             exit 1
           fi
@@ -76,7 +76,7 @@ jobs:
             echo "Vulkan Wayland validation reported an error"
             exit 1
           fi
-          if ! grep -Eq 'Vulkan 1x1 clear pixel readback RGBA=\\([0-9]+,[0-9]+,[0-9]+,255\\): verified' "$XDG_RUNTIME_DIR/black-wayland-validation.log"; then
+          if ! grep -Eq 'Vulkan 1x1 clear pixel readback RGBA=\([0-9]+,[0-9]+,[0-9]+,255\): verified' "$XDG_RUNTIME_DIR/black-wayland-validation.log"; then
             echo "Vulkan Wayland pixel readback was not verified"
             exit 1
           fi
