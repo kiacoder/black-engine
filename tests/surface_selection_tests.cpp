@@ -25,5 +25,15 @@ int main(){
     CHECK(ContainsFlags(7,3));
     CHECK(!ContainsFlags(1,3));
     CHECK(ContainsFlags(0,0));
+    CHECK(SmokeUnorm8(SmokeClearRed)==20);
+    CHECK(SmokeUnorm8(SmokeClearGreen)==61);
+    CHECK(SmokeUnorm8(SmokeClearBlue)==115);
+    CHECK(SmokeUnorm8(0.0f)==0);
+    CHECK(SmokeUnorm8(1.0f)==255);
+    CHECK(MatchesSmokeClearRGBA(20,61,115,255));
+    CHECK(MatchesSmokeClearRGBA(18,59,113,255));
+    CHECK(!MatchesSmokeClearRGBA(0,61,115,255));
+    CHECK(!MatchesSmokeClearRGBA(20,61,115,254));
+    CHECK(!MatchesSmokeClearRGBA(115,61,20,255));
     return 0;
 }
