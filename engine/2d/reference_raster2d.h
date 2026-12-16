@@ -1,9 +1,10 @@
 #pragma once
 #include "geometry2d.h"
+#include "texture2d.h"
 #include <limits>
 
 namespace black::two_d {
-// Tiny deterministic CPU reference for flat-color, untextured sprites.
+// Tiny deterministic CPU reference for flat-color and textured sprites.
 // RGBA8 straight alpha. Screen-space pixel centers, top-left fill rule.
 class ReferenceImage2D {
     std::uint32_t width_,height_;
@@ -45,12 +46,14 @@ inline bool top_left_2d(Vec2 a,Vec2 b) noexcept {
     return b.y<a.y || (b.y==a.y && b.x>a.x);
 }
 inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
-                               std::uint32_t rgba,Blend2D blend,OptionalClip2D clip={}) {
+                               std::uint32_t rgba,Blend2D blend,OptionalClip2D clip={},
+                               const Texture2D* texture=nullptr,Filter2D filter=Filter2D::nearest,
+                               Vec2 ua={},Vec2 ub={},Vec2 uc={}) {
     if (!finite(a)||!finite(b)||!finite(c)||(clip&&!clip->valid()))
         throw std::invalid_argument("invalid reference triangle");
     const auto area=edge_2d(a,b,c.x,c.y);
     if (area==0) return;
-    if (area<0) std::swap(b,c);
+    if (area<0) { std::swap(b,c); std::swap(ub,uc); }
     double l=0,t=0,r=image.width(),bottom=image.height();
     if (clip) {
         l=std::max(l,double(clip->left)); t=std::max(t,double(clip->top));
@@ -69,16 +72,30 @@ inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
                 inside(edge_2d(b,c,px,py),top_left_2d(b,c)) &&
                 inside(edge_2d(c,a,px,py),top_left_2d(c,a))) {
                 auto& d=image.pixel(x,y);
-                d=blend_pixel_2d(rgba,d,blend);
+                auto src=rgba;
+                if (texture) {
+                    const double inv=1.0/std::abs(area);
+                    const double wa=edge_2d(b,c,px,py)*inv;
+                    const double wb=edge_2d(c,a,px,py)*inv;
+                    const double wc=edge_2d(a,b,px,py)*inv;
+                    const Vec2 uv{
+                        float(std::clamp(wa*ua.x+wb*ub.x+wc*uc.x,0.0,1.0)),
+                        float(std::clamp(wa*ua.y+wb*ub.y+wc*uc.y,0.0,1.0))};
+                    src=tint_pixel_2d(sample_texture_2d(*texture,uv,filter),rgba);
+                }
+                d=blend_pixel_2d(src,d,blend);
             }
         }
 }
-inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepared) {
+inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepared,
+                                const TextureStore2D* textures=nullptr) {
     // Prevalidate all commands, so malformed or unsupported draws do not
     // partially modify the destination.
     std::size_t next=0;
     for (const auto& batch:prepared.batches) {
-        if (batch.first!=next || batch.material.texture!=0 ||
+        if (batch.first!=next ||
+            (batch.material.texture!=0 && (!textures || !textures->find(batch.material.texture))) ||
+            (batch.material.filter!=Filter2D::nearest && batch.material.filter!=Filter2D::linear) ||
             (batch.material.blend!=Blend2D::opaque && batch.material.blend!=Blend2D::alpha &&
              batch.material.blend!=Blend2D::additive))
             throw std::invalid_argument("unsupported reference batch");
@@ -92,8 +109,11 @@ inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepar
     if (next!=prepared.draws.size()) throw std::invalid_argument("incomplete reference batches");
     for (const auto& draw:prepared.draws) {
         const auto& v=draw.vertices;
-        raster_triangle_2d(image,v[0].position,v[1].position,v[2].position,v[0].rgba,draw.material.blend,draw.clip);
-        raster_triangle_2d(image,v[0].position,v[2].position,v[3].position,v[0].rgba,draw.material.blend,draw.clip);
+        const auto* texture=draw.material.texture?textures->find(draw.material.texture):nullptr;
+        raster_triangle_2d(image,v[0].position,v[1].position,v[2].position,v[0].rgba,
+                           draw.material.blend,draw.clip,texture,draw.material.filter,v[0].uv,v[1].uv,v[2].uv);
+        raster_triangle_2d(image,v[0].position,v[2].position,v[3].position,v[0].rgba,
+                           draw.material.blend,draw.clip,texture,draw.material.filter,v[0].uv,v[2].uv,v[3].uv);
     }
 }
 } // namespace black::two_d
