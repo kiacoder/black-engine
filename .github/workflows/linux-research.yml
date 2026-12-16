@@ -2,7 +2,7 @@ name: Linux CPU research and Vulkan discovery
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/linux-platform-roadmap-20261216']
     paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', '.github/workflows/linux-research.yml']
   pull_request:
     paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', '.github/workflows/linux-research.yml']
