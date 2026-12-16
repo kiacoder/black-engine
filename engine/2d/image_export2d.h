@@ -6,6 +6,7 @@
 namespace black::two_d {
 // P6 PPM RGB export. Alpha is omitted, not composited.
 inline void write_ppm_2d(std::ostream& out,const ReferenceImage2D& image) {
+    if(!image.valid()) throw std::invalid_argument("invalid reference image");
     out<<"P6\n"<<image.width()<<' '<<image.height()<<"\n255\n";
     for (auto pixel:image.pixels()) {
         const unsigned char rgb[]={static_cast<unsigned char>(pixel),
@@ -15,6 +16,7 @@ inline void write_ppm_2d(std::ostream& out,const ReferenceImage2D& image) {
     if (!out) throw std::runtime_error("PPM export failed");
 }
 inline void write_ppm_file_2d(const std::filesystem::path& path,const ReferenceImage2D& image) {
+    if(!image.valid()) throw std::invalid_argument("invalid reference image");
     std::ofstream out(path,std::ios::binary);
     if (!out) throw std::runtime_error("cannot open PPM output");
     write_ppm_2d(out,image);

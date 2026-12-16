@@ -12,6 +12,23 @@ public:
         if (!w || !h || w>4096 || h>4096 || pixels_.size()!=std::size_t(w)*h)
             throw std::invalid_argument("invalid CPU texture");
     }
+    Texture2D(const Texture2D&)=default;
+    Texture2D& operator=(const Texture2D& other) {
+        if(this!=&other) { Texture2D copy(other); *this=std::move(copy); }
+        return *this;
+    }
+    Texture2D(Texture2D&& other) noexcept
+        :width_(std::exchange(other.width_,0)),height_(std::exchange(other.height_,0)),
+         pixels_(std::move(other.pixels_)) {other.pixels_.clear();}
+    Texture2D& operator=(Texture2D&& other) noexcept {
+        if(this!=&other) {
+            pixels_=std::move(other.pixels_);
+            width_=std::exchange(other.width_,0); height_=std::exchange(other.height_,0);
+            other.pixels_.clear();
+        }
+        return *this;
+    }
+    bool valid() const noexcept {return width_!=0&&height_!=0&&pixels_.size()==std::size_t(width_)*height_;}
     std::uint32_t width() const noexcept { return width_; }
     std::uint32_t height() const noexcept { return height_; }
     std::uint32_t pixel(std::uint32_t x,std::uint32_t y) const {
@@ -23,7 +40,7 @@ class TextureStore2D {
     std::map<std::uint64_t,Texture2D> textures_;
 public:
     void set(std::uint64_t id,Texture2D texture) {
-        if (!id) throw std::invalid_argument("texture zero reserved");
+        if (!id || !texture.valid()) throw std::invalid_argument("invalid texture registration");
         textures_.insert_or_assign(id,std::move(texture));
     }
     bool erase(std::uint64_t id) { return textures_.erase(id)!=0; }
@@ -33,7 +50,7 @@ public:
     }
 };
 inline std::uint32_t sample_texture_2d(const Texture2D& texture,Vec2 uv,Filter2D filter) {
-    if (!finite(uv)) throw std::invalid_argument("invalid sample UV");
+    if (!texture.valid() || !finite(uv)) throw std::invalid_argument("invalid texture sample");
     const double u=std::clamp(double(uv.x),0.0,1.0),v=std::clamp(double(uv.y),0.0,1.0);
     const auto clamp_index=[](double n,std::uint32_t size) {
         return static_cast<std::uint32_t>(std::clamp(n,0.0,double(size-1)));

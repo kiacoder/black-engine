@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <optional>
+#include <limits>
 
 namespace black::two_d {
 struct Vec2 {
@@ -32,10 +33,14 @@ struct Affine2 {
         if (!valid()) return std::nullopt;
         const double det=double(a)*d-double(b)*c;
         if (det==0 || !std::isfinite(det)) return std::nullopt;
-        Affine2 r{float(d/det),float(-b/det),float(-c/det),float(a/det),0,0};
-        r.tx=float((double(c)*ty-double(d)*tx)/det);
-        r.ty=float((double(b)*tx-double(a)*ty)/det);
-        if (!r.valid()) return std::nullopt;
+        const double values[]={d/det,-b/det,-c/det,a/det,
+            (double(c)*ty-double(d)*tx)/det,(double(b)*tx-double(a)*ty)/det};
+        for(double v:values)
+            if(!std::isfinite(v)||std::abs(v)>std::numeric_limits<float>::max()) return std::nullopt;
+        Affine2 r{float(values[0]),float(values[1]),float(values[2]),float(values[3]),
+                  float(values[4]),float(values[5])};
+        // Reject inverse matrices that become singular after narrowing.
+        if(double(r.a)*r.d-double(r.b)*r.c==0) return std::nullopt;
         return r;
     }
 };

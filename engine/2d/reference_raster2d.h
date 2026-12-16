@@ -2,6 +2,7 @@
 #include "geometry2d.h"
 #include "texture2d.h"
 #include <limits>
+#include <utility>
 
 namespace black::two_d {
 // Tiny deterministic CPU reference for flat-color and textured sprites.
@@ -16,6 +17,23 @@ class ReferenceImage2D {
 public:
     ReferenceImage2D(std::uint32_t w,std::uint32_t h,std::uint32_t clear=0):
         width_(w),height_(h),pixels_(checked_size(w,h),clear) {}
+    ReferenceImage2D(const ReferenceImage2D&)=default;
+    ReferenceImage2D& operator=(const ReferenceImage2D& other) {
+        if(this!=&other) { ReferenceImage2D copy(other); *this=std::move(copy); }
+        return *this;
+    }
+    ReferenceImage2D(ReferenceImage2D&& other) noexcept
+        :width_(std::exchange(other.width_,0)),height_(std::exchange(other.height_,0)),
+         pixels_(std::move(other.pixels_)) {other.pixels_.clear();}
+    ReferenceImage2D& operator=(ReferenceImage2D&& other) noexcept {
+        if(this!=&other) {
+            pixels_=std::move(other.pixels_);
+            width_=std::exchange(other.width_,0); height_=std::exchange(other.height_,0);
+            other.pixels_.clear();
+        }
+        return *this;
+    }
+    bool valid() const noexcept {return width_!=0&&height_!=0&&pixels_.size()==std::size_t(width_)*height_;}
     std::uint32_t width() const noexcept { return width_; }
     std::uint32_t height() const noexcept { return height_; }
     std::uint32_t& pixel(std::uint32_t x,std::uint32_t y) {
@@ -89,6 +107,7 @@ inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
 }
 inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepared,
                                 const TextureStore2D* textures=nullptr) {
+    if(!image.valid()) throw std::invalid_argument("invalid reference image");
     // Prevalidate all commands, so malformed or unsupported draws do not
     // partially modify the destination.
     std::size_t next=0;

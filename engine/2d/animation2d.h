@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <vector>
+#include <utility>
 
 namespace black::two_d {
 struct AnimationFrame2D {
@@ -26,9 +27,26 @@ public:
             total=next;
         }
     }
-    double duration() const noexcept { return ends_.back(); }
+    Animation2D(const Animation2D&)=default;
+    Animation2D& operator=(const Animation2D& other) {
+        if(this!=&other) { Animation2D copy(other); *this=std::move(copy); }
+        return *this;
+    }
+    Animation2D(Animation2D&& other) noexcept
+        :frames_(std::move(other.frames_)),ends_(std::move(other.ends_)) {
+        other.frames_.clear(); other.ends_.clear();
+    }
+    Animation2D& operator=(Animation2D&& other) noexcept {
+        if(this!=&other) {
+            frames_=std::move(other.frames_); ends_=std::move(other.ends_);
+            other.frames_.clear(); other.ends_.clear();
+        }
+        return *this;
+    }
+    bool valid() const noexcept {return !frames_.empty()&&frames_.size()==ends_.size();}
+    double duration() const noexcept { return valid()?ends_.back():0; }
     std::size_t frame_index(double elapsed,Playback2D playback=Playback2D::loop) const {
-        if (!std::isfinite(elapsed) || elapsed<0)
+        if (!valid() || (playback!=Playback2D::once&&playback!=Playback2D::loop) || !std::isfinite(elapsed) || elapsed<0)
             throw std::invalid_argument("invalid animation time");
         if (playback==Playback2D::once && elapsed>=duration()) return frames_.size()-1;
         if (playback==Playback2D::loop) elapsed=std::fmod(elapsed,duration());

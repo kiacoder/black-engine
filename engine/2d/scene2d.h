@@ -1,5 +1,6 @@
 #pragma once
 #include "math2d.h"
+#include <atomic>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -10,6 +11,7 @@ namespace black::two_d {
 struct Entity2D {
     std::uint32_t index=0;
     std::uint32_t generation=0;
+    std::uint64_t scene=0;
     constexpr bool operator==(const Entity2D&) const noexcept = default;
 };
 class Scene2D {
@@ -19,6 +21,16 @@ class Scene2D {
         Affine2 local{};
         std::optional<Entity2D> parent{};
     };
+    static std::uint64_t allocate_identity() {
+        static std::atomic<std::uint64_t> next{1};
+        auto id=next.load(std::memory_order_relaxed);
+        for(;;) {
+            if(id==std::numeric_limits<std::uint64_t>::max())
+                throw std::length_error("scene identity exhausted");
+            if(next.compare_exchange_weak(id,id+1,std::memory_order_relaxed)) return id;
+        }
+    }
+    const std::uint64_t identity_=allocate_identity();
     std::vector<Slot> slots_;
     std::size_t count_=0;
     const Slot& checked(Entity2D e) const {
@@ -30,8 +42,13 @@ class Scene2D {
         return slots_[e.index];
     }
 public:
+    Scene2D()=default;
+    Scene2D(const Scene2D&)=delete;
+    Scene2D& operator=(const Scene2D&)=delete;
+    Scene2D(Scene2D&&)=delete;
+    Scene2D& operator=(Scene2D&&)=delete;
     bool alive(Entity2D e) const noexcept {
-        return e.index<slots_.size() && slots_[e.index].alive &&
+        return e.scene==identity_ && e.index<slots_.size() && slots_[e.index].alive &&
                slots_[e.index].generation==e.generation;
     }
     std::size_t size() const noexcept { return count_; }
@@ -41,14 +58,14 @@ public:
             auto& s=slots_[i];
             if (!s.alive && s.generation!=0) {
                 s.local=local; s.parent.reset(); s.alive=true; ++count_;
-                return {static_cast<std::uint32_t>(i),s.generation};
+                return {static_cast<std::uint32_t>(i),s.generation,identity_};
             }
         }
         if (slots_.size()>=std::numeric_limits<std::uint32_t>::max())
             throw std::length_error("2D entity capacity exhausted");
         slots_.push_back({1,true,local,{}});
         ++count_;
-        return {static_cast<std::uint32_t>(slots_.size()-1),1};
+        return {static_cast<std::uint32_t>(slots_.size()-1),1,identity_};
     }
     // Children become roots, keeping their local (not world) transforms.
     void destroy(Entity2D e) {
