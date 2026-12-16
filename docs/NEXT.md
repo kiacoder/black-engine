@@ -1,5 +1,7 @@
 # Black Engine — active next work (2026-12-08)
 
+RHI audit started on THINKCOCO: [initial code inventory](BLACK_ENGINE_RHI_AUDIT.md). UNI-ARC-001 is partial, not complete. Ubuntu 26.04.1 on WSL2 has g++, but CMake and Vulkan headers were not found. Server work deferred by user request.
+
 ## Future systems and discoveries — 2026-12-16
 
 The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.
