@@ -17,3 +17,13 @@ LNX-008 partial; source inspected on Linux development branch. This is not a ful
 ## Next audit pass
 
 Inventory all native targets and transitive headers, diagnostics, shader generation tools, resource paths, test fixtures and backend factory. Verify swapchain format negotiation and presentation queue selection before choosing WSI implementation. Preserve Windows ABI and existing feature gates. No completion claim for LNX-008 until these remaining checks are recorded.
+
+## Platform-contract implementation checkpoint — 2026-12-16
+
+- `engine/platform/platform.h`: typed `WindowSystem` and `NativeWindow` descriptor with explicit Win32/X11/Wayland invariants; basic display/window metrics and input events.
+- `engine/platform/os.h`: portable ANSI environment value/presence queries, monotonic clock and bounded thread sleep; delegates to Win32 API on Windows and standard C++/POSIX libc on Linux.
+- `engine/env.h`: original `EnvAnsi` and `EnvAnsiSet` routed through those helpers, preserving Windows-only wide environment access.
+- `tests/platform_tests.cpp`: platform-independent contracts and environment sentinel; registered in portable research CMake.
+- Native renderer/window launcher, typed RHI integration, Unicode/text input, WSI, presentation and full Linux native runtime **not implemented**. Initial CPU contract CI pending at record time.
+
+**Open issue to resolve before WSI:** define ownership/lifetime and thread-affinity of native display/window handles. `NativeWindow` is a non-owning descriptor, never a surface-creation guarantee.
