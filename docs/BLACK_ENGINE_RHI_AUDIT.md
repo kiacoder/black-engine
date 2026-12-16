@@ -68,3 +68,7 @@ Source now prefers a combined family but falls back to distinct graphics and pre
 ## Discovery resource safety
 
 First-frame probe bounds swapchain image count at 64; presentation probe bounds physical devices at 64, queue families at 64, formats and modes at 256 each and extensions at 1024, verifying second enumeration counts before using result buffers. Commits 916e575, 0f6d4cb and follow-up. Source-only; not native compiled or validated against a compositor. CI run discovery returned no run for prior 1242380 push (not evidence of success). Hardware, distro and compositor support remain unverified.
+
+## Source-only Vulkan probe follow-up — 2026-12-16
+
+At `51e2de6` the first-frame helper acquires with both semaphore and fence, waits on the fence within two seconds, submits a transfer clear on the graphics queue, and presents through the selected presentation queue. Zero-sized fixed surface extents are rejected. Strict portable CPU surface selection tests passed on Ubuntu GCC 15.2 and Windows MSVC (CTest 1/1). This is **not** native Vulkan compilation or a successful X11/Wayland first-present test: Linux WSI headers are unavailable locally, and a real compositor/validation-layer pass remains required. Vulkan `vkDeviceWaitIdle` does not independently prove presentation semaphore retirement on every implementation; WSI teardown/lifetime remains a validation item. No hardware GPU stress test ran.
