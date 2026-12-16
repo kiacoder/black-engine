@@ -2,7 +2,7 @@
 
 ## Full Linux expansion — 2026-12-16
 
-The proposed [native Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) adds **64 open LNX tasks** alongside the historical 746-task master snapshot. Wayland/X11 Vulkan graphics and Linux binaries are not yet implemented; [current platform build instructions](PLATFORM_BUILD.md) cover the portable CPU-only subset. The [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md) and [active next work](NEXT.md) link the new track. Windows support remains required.
+The proposed [native Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) adds **64 tracked LNX tasks** alongside the historical 746-task master snapshot. Wayland/X11 Vulkan graphics and Linux binaries are not yet implemented; [current platform build instructions](PLATFORM_BUILD.md) cover the portable CPU-only subset. The [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md) and [active next work](NEXT.md) link the new track. Windows support remains required.
 
 ## Research integration update - 2026-12-01
 
