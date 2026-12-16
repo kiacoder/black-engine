@@ -1,7 +1,7 @@
 #define VK_USE_PLATFORM_XLIB_KHR
 #include <vulkan/vulkan.h>
 #include "platform/vulkan_loader.h"
-#include "platform/vulkan_presentation_probe.h"
+#include "platform/vulkan_swapchain_probe.h"
 #include <cstdio>
 
 int main() {
@@ -33,7 +33,7 @@ int main() {
             surfaceInfo.window = window;
             VkSurfaceKHR surface = VK_NULL_HANDLE;
             if (surfaceCreate && surfaceDestroy && destroy && surfaceCreate(instance, &surfaceInfo, nullptr, &surface) == VK_SUCCESS) {
-                ok = black::platform::ProbePresentation(get, instance, surface);
+                ok = black::platform::ProbeSwapchain(get, instance, surface, 320, 240);
                 surfaceDestroy(instance, surface, nullptr);
             }
             if (destroy) destroy(instance, nullptr);
@@ -41,6 +41,6 @@ int main() {
     }
     XDestroyWindow(display, window);
     XCloseDisplay(display);
-    std::printf("X11 window and Vulkan presentation prerequisites: %s\n", ok ? "passed" : "failed");
+    std::printf("X11 window and Vulkan swapchain creation: %s\n", ok ? "passed" : "failed");
     return ok ? 0 : 1;
 }
