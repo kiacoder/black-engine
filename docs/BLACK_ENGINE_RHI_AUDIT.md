@@ -60,3 +60,7 @@ Selected actual physical device and combined graphics/present queue, enumerated 
 ## Single-frame presentation source checkpoint
 
 Added swapchain image enumeration, binary semaphore synchronization, command pool/buffer allocation, bounded image acquisition, transfer layout transition, blue clear, present layout transition, queue submission/presentation and idle/cleanup. Requires transfer-destination swapchain usage. Commits 93eaa8a through 533eb13. Source only; no local GPU test or compile, no claim of displayed pixels. Device idle can block on driver failure; run probe with external timeout. Full renderer, resize/recreation and separate present queues remain open.
+
+## Separate graphics/present queues
+
+Source now prefers a combined family but falls back to distinct graphics and present families; creates one or two device queues, retrieves both, uses concurrent swapchain sharing for distinct families, submits on graphics and presents on presentation queue with semaphore dependency. Commits 8fab036 through 3de8f3d. Native compile/runtime unverified; local graphics headers absent. No local builds during B/C coordination.
