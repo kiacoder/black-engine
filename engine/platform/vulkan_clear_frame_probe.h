@@ -1,11 +1,14 @@
 #pragma once
 #include <vulkan/vulkan.h>
 #include <vector>
+#include "vulkan_pixel_readback_probe.h"
 
 namespace black::platform {
 // One transfer clear and present; no shader, pipeline or sustained render loop.
-inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueue graphicsQueue, VkQueue presentQueue,
-                            uint32_t family, VkSwapchainKHR swapchain) {
+inline bool ProbeClearFrame(PFN_vkGetInstanceProcAddr getInstance, VkInstance instance,
+                            PFN_vkGetDeviceProcAddr get, VkPhysicalDevice physical, VkDevice device,
+                            VkQueue graphicsQueue, VkQueue presentQueue,
+                            uint32_t family, VkSwapchainKHR swapchain, VkFormat format, bool verifyPixel) {
 #define BLACK_LOAD(name) auto name = reinterpret_cast<PFN_##name>(get(device,#name)); if (!name) return false
     BLACK_LOAD(vkGetSwapchainImagesKHR);
     BLACK_LOAD(vkCreateSemaphore);
@@ -30,8 +33,14 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
     if (count > 64) return false;
     std::vector<VkImage> images(count);
     if (vkGetSwapchainImagesKHR(device,swapchain,&count,images.data())!=VK_SUCCESS || !count || count>images.size()) return false;
+    PixelReadbackProbe pixel{};
+    if (verifyPixel && !pixel.Create(getInstance,instance,get,physical,device)) {
+        pixel.Destroy();
+        return false;
+    }
+    if (!verifyPixel) std::puts("Vulkan one-pixel readback: skipped (format or transfer-src unsupported)");
     VkSemaphore acquired=VK_NULL_HANDLE, rendered=VK_NULL_HANDLE;
-    VkFence acquireFence=VK_NULL_HANDLE;
+    VkFence acquireFence=VK_NULL_HANDLE, frameFence=VK_NULL_HANDLE;
     VkCommandPool pool=VK_NULL_HANDLE;
     VkSemaphoreCreateInfo sem{};
     sem.sType=VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -45,6 +54,7 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
         if (vkCreateSemaphore(device,&sem,nullptr,&acquired)!=VK_SUCCESS ||
             vkCreateSemaphore(device,&sem,nullptr,&rendered)!=VK_SUCCESS ||
             vkCreateFence(device,&fenceInfo,nullptr,&acquireFence)!=VK_SUCCESS ||
+            vkCreateFence(device,&fenceInfo,nullptr,&frameFence)!=VK_SUCCESS ||
             vkCreateCommandPool(device,&poolInfo,nullptr,&pool)!=VK_SUCCESS) break;
         VkCommandBufferAllocateInfo alloc{};
         alloc.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -76,10 +86,21 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
         color.float32[0]=0.08f; color.float32[1]=0.24f; color.float32[2]=0.45f; color.float32[3]=1.0f;
         vkCmdClearColorImage(cmd,images[index],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&color,1,&barrier.subresourceRange);
         barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        barrier.newLayout=verifyPixel ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
         barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask=0;
-        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&barrier);
+        barrier.dstAccessMask=verifyPixel ? VK_ACCESS_TRANSFER_READ_BIT : 0;
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,
+            verifyPixel ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            0,0,nullptr,0,nullptr,1,&barrier);
+        if (verifyPixel) {
+            pixel.Record(cmd,images[index]);
+            barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barrier.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            barrier.srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+            barrier.dstAccessMask=0;
+            vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                                 0,0,nullptr,0,nullptr,1,&barrier);
+        }
         if (vkEndCommandBuffer(cmd)!=VK_SUCCESS) break;
         const VkPipelineStageFlags stage=VK_PIPELINE_STAGE_TRANSFER_BIT;
         VkSubmitInfo submit{};
@@ -87,20 +108,24 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
         submit.waitSemaphoreCount=1; submit.pWaitSemaphores=&acquired; submit.pWaitDstStageMask=&stage;
         submit.commandBufferCount=1; submit.pCommandBuffers=&cmd;
         submit.signalSemaphoreCount=1; submit.pSignalSemaphores=&rendered;
-        if (vkQueueSubmit(graphicsQueue,1,&submit,VK_NULL_HANDLE)!=VK_SUCCESS) break;
+        if (vkQueueSubmit(graphicsQueue,1,&submit,frameFence)!=VK_SUCCESS) break;
         VkPresentInfoKHR present{};
         present.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present.waitSemaphoreCount=1; present.pWaitSemaphores=&rendered;
         present.swapchainCount=1; present.pSwapchains=&swapchain; present.pImageIndices=&index;
         result=vkQueuePresentKHR(presentQueue,&present);
-        ok=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
+        const bool presented=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
+        if (vkWaitForFences(device,1,&frameFence,VK_TRUE,5000000000ULL)!=VK_SUCCESS) break;
+        ok=presented && (!verifyPixel || pixel.Verify(format));
     } while(false);
     // Smoke-test teardown only; validate presentation semaphore lifetime on real WSI.
     if (vkDeviceWaitIdle(device)!=VK_SUCCESS) ok=false;
     if (pool) vkDestroyCommandPool(device,pool,nullptr);
+    if (frameFence) vkDestroyFence(device,frameFence,nullptr);
     if (acquireFence) vkDestroyFence(device,acquireFence,nullptr);
     if (rendered) vkDestroySemaphore(device,rendered,nullptr);
     if (acquired) vkDestroySemaphore(device,acquired,nullptr);
+    pixel.Destroy();
     return ok;
 }
 }
