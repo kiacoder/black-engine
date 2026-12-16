@@ -19,13 +19,13 @@ Black Engine's native executable and Vulkan backend are presently Win32-specific
 
 ## Verified checkpoint — 2026-12-16
 
-LNX-001/002 complete: [failed run](https://github.com/kiacoder/black-engine/actions/runs/49596509502) showed GCC rejecting the unqualified Api return type in IDevice; system Vulkan discovery succeeded. Qualified return type without changing interface. [Passing Ubuntu run](https://github.com/kiacoder/black-engine/actions/runs/49735668516): GCC 13.3, system headers /usr/include, all five CPU tests passed. LNX-003 strict GCC/Clang matrix added; verification pending. Windows regression for this branch still pending. No native graphics claim.
+LNX-001/002 complete: [failed run](https://github.com/kiacoder/black-engine/actions/runs/49596509502) showed GCC rejecting the unqualified Api return type in IDevice; system Vulkan discovery succeeded. Qualified return type without changing interface. [Passing Ubuntu run](https://github.com/kiacoder/black-engine/actions/runs/49735668516): GCC 13.3, system headers /usr/include, all five CPU tests passed. LNX-003 verified: strict Clang and GCC matrices both passed [Actions run](https://github.com/kiacoder/black-engine/actions/runs/49738255743), following a GCC misleading-indentation fix. The first typed platform contract, portable environment/clock helpers and CPU contract test are committed (LNX-009/011 partial); verification is pending. Windows regression for this branch still pending. No native graphics claim.
 
 ## Phase 0 — Baseline and CI (P0)
 
 - [x] **LNX-001** Reproduce and diagnose failed Ubuntu 24.04 Linux CPU/Vulkan-discovery GitHub Actions run; retain actionable logs.
 - [x] **LNX-002** Repair portable CPU-only Linux CI; pass all five research test targets on Ubuntu with system Vulkan headers.
-- [ ] **LNX-003** Add Clang build and warnings-as-errors configuration for Linux CPU portable subset; fix portability warnings.
+- [x] **LNX-003** Add Clang build and warnings-as-errors configuration for Linux CPU portable subset; fix portability warnings.
 - [ ] **LNX-004** Define Linux distro/compiler/driver/WSI support matrix, hardware inventory and test ownership.
 - [ ] **LNX-005** Add reproducible CI container/dependency setup and cache discipline; pin action versions and record packages.
 - [ ] **LNX-006** Establish Windows CI nonregression and baseline smoke checks before platform refactors.
