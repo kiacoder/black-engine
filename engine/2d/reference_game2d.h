@@ -1,0 +1,68 @@
+#pragma once
+#include "kinematic2d.h"
+#include "fixed_step2d.h"
+#include "input2d.h"
+#include "scene_sprites2d.h"
+#include "tilemap2d.h"
+#include "draw_merge2d.h"
+#include "reference_raster2d.h"
+namespace black::two_d {
+// Small headless reference game: arrow-like mapped buttons, solid walls,
+// collect a goal by overlap. All coordinates in world pixels.
+class ReferenceGame2D {
+    Scene2D scene_;
+    SceneSprites2D sprites_{scene_};
+    TileMap2D map_{10,6,{16,16}};
+    CollisionWorld2D world_;
+    FixedStep2D clock_{1.0/60.0,8};
+    Entity2D player_,goal_;
+    Bounds2D body_{{20,20},{28,28}};
+    Bounds2D goal_bounds_{{116,68},{124,76}};
+    bool won_=false;
+    std::uint64_t ticks_=0;
+public:
+    enum Button : std::size_t { left=0,right=1,up=2,down=3 };
+    ReferenceGame2D() {
+        TileDefinition2D floor;
+        floor.sprite.size={16,16}; floor.sprite.rgba=0xff332820u;
+        floor.material.blend=Blend2D::opaque; map_.define(1,floor);
+        auto wall=floor; wall.sprite.rgba=0xff947659u; wall.solid=true; map_.define(2,wall);
+        for(std::uint32_t y=0;y<6;++y) for(std::uint32_t x=0;x<10;++x) {
+            const bool solid=x==0||x==9||y==0||y==5||(x==4&&y<4);
+            map_.set(x,y,solid?2u:1u);
+            if(solid) world_.add({{{float(x)*16,float(y)*16},{float(x+1)*16,float(y+1)*16}},{}});
+        }
+        player_=scene_.create(Affine2::trs({24,24},0));
+        goal_=scene_.create(Affine2::trs({120,72},0));
+        SpriteComponent2D c; c.sprite.size={8,8}; c.sprite.rgba=0xffe6c94au; c.layer=2;
+        c.material.blend=Blend2D::opaque; sprites_.set(player_,c);
+        c.sprite.rgba=0xff55d37fu; sprites_.set(goal_,c);
+    }
+    ReferenceGame2D(const ReferenceGame2D&)=delete;
+    ReferenceGame2D& operator=(const ReferenceGame2D&)=delete;
+    Bounds2D body() const noexcept { return body_; }
+    bool won() const noexcept { return won_; }
+    std::uint64_t ticks() const noexcept { return ticks_; }
+    FixedStepResult2D advance(double elapsed,const InputSnapshot2D& input) {
+        const auto step=clock_.advance(elapsed);
+        for(std::uint32_t i=0;i<step.steps;++i) {
+            ++ticks_;
+            if(won_) continue;
+            const float dx=float(int(input.down(right))-int(input.down(left)));
+            const float dy=float(int(input.down(down))-int(input.down(up)));
+            const float scale=(dx!=0&&dy!=0)?0.70710678118f:1.f;
+            body_=move_and_slide_2d(world_,body_,{dx*scale*2,dy*scale*2}).bounds;
+            scene_.set_local(player_,Affine2::trs((body_.min+body_.max)*0.5f,0));
+            if(overlaps_2d(body_,goal_bounds_)) { won_=true; sprites_.erase(goal_); }
+        }
+        return step;
+    }
+    ReferenceImage2D render() const {
+        Camera2D camera{{80,48},{160,96},1,0};
+        const std::array sources{map_.collect(camera),sprites_.collect(camera).prepared};
+        ReferenceImage2D image(160,96,0xff000000u);
+        render_reference_2d(image,merge_draws_2d(sources));
+        return image;
+    }
+};
+} // namespace black::two_d
