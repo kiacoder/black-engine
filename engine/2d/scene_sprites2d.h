@@ -1,0 +1,65 @@
+#pragma once
+#include "scene2d.h"
+#include "visibility2d.h"
+#include "render_queue2d.h"
+
+namespace black::two_d {
+struct SpriteComponent2D {
+    Sprite2D sprite{};
+    Material2D material{};
+    std::int32_t layer=0,order=0;
+    OptionalClip2D clip{};
+    bool enabled=true;
+};
+struct SpriteCollection2D {
+    Prepared2D prepared;
+    std::size_t visible=0,culled=0,disabled=0,stale=0;
+};
+// A store is bound to one Scene2D for its lifetime. Scene must outlive it.
+class SceneSprites2D {
+    struct Entry { Entity2D entity; SpriteComponent2D component; };
+    const Scene2D& scene_;
+    std::vector<Entry> entries_;
+public:
+    explicit SceneSprites2D(const Scene2D& scene):scene_(scene) {}
+    void set(Entity2D entity,SpriteComponent2D component) {
+        if (!scene_.alive(entity)) throw std::invalid_argument("stale sprite entity");
+        if (component.clip && !component.clip->valid()) throw std::invalid_argument("invalid sprite clip");
+        sprite_vertices(component.sprite);
+        for (auto& entry:entries_) {
+            if (entry.entity==entity) { entry.component=component; return; }
+        }
+        entries_.push_back({entity,component});
+    }
+    bool erase(Entity2D entity) {
+        const auto old=entries_.size();
+        std::erase_if(entries_,[&](const auto& entry){return entry.entity==entity;});
+        return old!=entries_.size();
+    }
+    std::size_t prune_stale() {
+        const auto old=entries_.size();
+        std::erase_if(entries_,[&](const auto& entry){return !scene_.alive(entry.entity);});
+        return old-entries_.size();
+    }
+    SpriteCollection2D collect(const Camera2D& camera,std::size_t max_batch=16384) const {
+        const auto view=camera.world_to_screen();
+        RenderQueue2D queue;
+        SpriteCollection2D result;
+        for (const auto& entry:entries_) {
+            if (!scene_.alive(entry.entity)) { ++result.stale; continue; }
+            const auto& c=entry.component;
+            if (!c.enabled) { ++result.disabled; continue; }
+            auto sprite=c.sprite;
+            sprite.transform=scene_.world(entry.entity)*sprite.transform;
+            if (!sprite_visible(sprite_vertices(sprite),camera,c.clip)) {
+                ++result.culled; continue;
+            }
+            sprite.transform=view*sprite.transform;
+            queue.submit(sprite,c.material,c.layer,c.order,c.clip);
+            ++result.visible;
+        }
+        result.prepared=queue.prepare(max_batch);
+        return result;
+    }
+};
+} // namespace black::two_d

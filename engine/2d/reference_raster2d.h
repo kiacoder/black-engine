@@ -1,0 +1,99 @@
+#pragma once
+#include "geometry2d.h"
+#include <limits>
+
+namespace black::two_d {
+// Tiny deterministic CPU reference for flat-color, untextured sprites.
+// RGBA8 straight alpha. Screen-space pixel centers, top-left fill rule.
+class ReferenceImage2D {
+    std::uint32_t width_,height_;
+    std::vector<std::uint32_t> pixels_;
+    static std::size_t checked_size(std::uint32_t w,std::uint32_t h) {
+        if (!w || !h || w>4096 || h>4096) throw std::invalid_argument("invalid reference image extent");
+        return std::size_t(w)*h;
+    }
+public:
+    ReferenceImage2D(std::uint32_t w,std::uint32_t h,std::uint32_t clear=0):
+        width_(w),height_(h),pixels_(checked_size(w,h),clear) {}
+    std::uint32_t width() const noexcept { return width_; }
+    std::uint32_t height() const noexcept { return height_; }
+    std::uint32_t& pixel(std::uint32_t x,std::uint32_t y) {
+        if (x>=width_ || y>=height_) throw std::out_of_range("pixel outside image");
+        return pixels_[std::size_t(y)*width_+x];
+    }
+    const std::vector<std::uint32_t>& pixels() const noexcept { return pixels_; }
+};
+inline std::uint32_t blend_pixel_2d(std::uint32_t src,std::uint32_t dst,Blend2D mode) {
+    if (mode==Blend2D::opaque) return src;
+    const auto channel=[](std::uint32_t c,unsigned shift){return (c>>shift)&255u;};
+    const auto a=channel(src,24),da=channel(dst,24);
+    const auto alpha_num=a*255u+da*(255u-a);
+    std::uint32_t out=((alpha_num+127u)/255u)<<24;
+    for (unsigned shift=0;shift<24;shift+=8) {
+        const auto s=channel(src,shift),d=channel(dst,shift);
+        const auto value=mode==Blend2D::additive?
+            std::min(255u,d+(s*a+127u)/255u):
+            (alpha_num?(s*a*255u+d*da*(255u-a)+alpha_num/2u)/alpha_num:0u);
+        out|=value<<shift;
+    }
+    return out;
+}
+inline double edge_2d(Vec2 a,Vec2 b,double x,double y) noexcept {
+    return (double(b.x)-a.x)*(y-a.y)-(double(b.y)-a.y)*(x-a.x);
+}
+inline bool top_left_2d(Vec2 a,Vec2 b) noexcept {
+    return b.y<a.y || (b.y==a.y && b.x>a.x);
+}
+inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
+                               std::uint32_t rgba,Blend2D blend,OptionalClip2D clip={}) {
+    if (!finite(a)||!finite(b)||!finite(c)||(clip&&!clip->valid()))
+        throw std::invalid_argument("invalid reference triangle");
+    const auto area=edge_2d(a,b,c.x,c.y);
+    if (area==0) return;
+    if (area<0) std::swap(b,c);
+    double l=0,t=0,r=image.width(),bottom=image.height();
+    if (clip) {
+        l=std::max(l,double(clip->left)); t=std::max(t,double(clip->top));
+        r=std::min(r,double(clip->right)); bottom=std::min(bottom,double(clip->bottom));
+    }
+    l=std::max(l,std::floor(double(std::min({a.x,b.x,c.x}))));
+    t=std::max(t,std::floor(double(std::min({a.y,b.y,c.y}))));
+    r=std::min(r,std::ceil(double(std::max({a.x,b.x,c.x}))));
+    bottom=std::min(bottom,std::ceil(double(std::max({a.y,b.y,c.y}))));
+    if (l>=r || t>=bottom) return;
+    const auto inside=[](double e,bool inclusive){return e>0 || (e==0 && inclusive);};
+    for (auto y=static_cast<std::uint32_t>(t);y<static_cast<std::uint32_t>(bottom);++y)
+        for (auto x=static_cast<std::uint32_t>(l);x<static_cast<std::uint32_t>(r);++x) {
+            const double px=double(x)+0.5,py=double(y)+0.5;
+            if (inside(edge_2d(a,b,px,py),top_left_2d(a,b)) &&
+                inside(edge_2d(b,c,px,py),top_left_2d(b,c)) &&
+                inside(edge_2d(c,a,px,py),top_left_2d(c,a))) {
+                auto& d=image.pixel(x,y);
+                d=blend_pixel_2d(rgba,d,blend);
+            }
+        }
+}
+inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepared) {
+    // Prevalidate all commands, so malformed or unsupported draws do not
+    // partially modify the destination.
+    std::size_t next=0;
+    for (const auto& batch:prepared.batches) {
+        if (batch.first!=next || batch.material.texture!=0 ||
+            (batch.material.blend!=Blend2D::opaque && batch.material.blend!=Blend2D::alpha &&
+             batch.material.blend!=Blend2D::additive))
+            throw std::invalid_argument("unsupported reference batch");
+        const auto g=expand_batch(prepared,batch);
+        for (std::size_t i=0;i<g.vertices.size();i+=4)
+            for (std::size_t j=1;j<4;++j)
+                if (g.vertices[i].rgba!=g.vertices[i+j].rgba)
+                    throw std::invalid_argument("reference renderer requires flat colors");
+        next+=batch.count;
+    }
+    if (next!=prepared.draws.size()) throw std::invalid_argument("incomplete reference batches");
+    for (const auto& draw:prepared.draws) {
+        const auto& v=draw.vertices;
+        raster_triangle_2d(image,v[0].position,v[1].position,v[2].position,v[0].rgba,draw.material.blend,draw.clip);
+        raster_triangle_2d(image,v[0].position,v[2].position,v[3].position,v[0].rgba,draw.material.blend,draw.clip);
+    }
+}
+} // namespace black::two_d
