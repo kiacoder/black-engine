@@ -3,6 +3,7 @@
 #include <istream>
 #include <ostream>
 #include <string>
+#include <utility>
 #include <vector>
 namespace black::two_d {
 // One input mask per 60 Hz simulation tick. Only four direction bits are legal.
@@ -12,6 +13,22 @@ class InputTrace2D {
     std::uint32_t ticks_=0;
 public:
     static constexpr std::uint32_t max_ticks=36000;
+    InputTrace2D()=default;
+    InputTrace2D(const InputTrace2D&)=default;
+    InputTrace2D& operator=(const InputTrace2D&)=default;
+    // Keep both traces internally consistent and leave the source reusable.
+    InputTrace2D(InputTrace2D&& other) noexcept
+        :runs_(std::move(other.runs_)),ticks_(std::exchange(other.ticks_,0)) {
+        other.runs_.clear();
+    }
+    InputTrace2D& operator=(InputTrace2D&& other) noexcept {
+        if(this!=&other) {
+            runs_=std::move(other.runs_);
+            ticks_=std::exchange(other.ticks_,0);
+            other.runs_.clear();
+        }
+        return *this;
+    }
     void append(std::uint32_t ticks,std::uint8_t mask) {
         if (!ticks || ticks>max_ticks-ticks_ || mask>15)
             throw std::invalid_argument("invalid input run");
