@@ -1,5 +1,9 @@
 # Black Engine — documentation map
 
+## Full Linux expansion — 2026-12-16
+
+The proposed [native Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) adds **64 open LNX tasks** alongside the historical 746-task master snapshot. Wayland/X11 Vulkan graphics and Linux binaries are not yet implemented; [current platform build instructions](PLATFORM_BUILD.md) cover the portable CPU-only subset. The [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md) and [active next work](NEXT.md) link the new track. Windows support remains required.
+
 ## Research integration update - 2026-12-01
 
 Read [implementation readiness](BLACK_ENGINE_RESEARCH_INTEGRATION_2026-12-01.md) for the distinction between local v31 renderer evidence and published research-only checkpoints, new 2D and creative-system contracts, dependency ordering and experimental acceptance. The [research library](../research/README.md) contains the second-wave source review and six additional reference checks. No change to release or production qualification.
