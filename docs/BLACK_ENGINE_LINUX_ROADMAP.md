@@ -1,13 +1,13 @@
 # Black Engine — Full Linux Platform Roadmap
 
 **Initiated:** 2026-12-16  
-**Status:** Proposed / unimplemented Linux graphics runtime. None of the tasks below are complete merely because they are listed.  
+**Status:** Proposed / unimplemented Linux graphics runtime. Completion requires recorded evidence; native graphics remains unimplemented.  
 **Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md).  
 **Scope:** Native Linux desktop with Vulkan, Wayland and X11/XWayland, preserving Windows support and existing renderer validation. No Electron, Wine or Windows API emulation as the shipped Linux engine.
 
 ## Why this is a separate engineering program
 
-Black Engine's native executable and Vulkan backend are presently Win32-specific (Win32 window/surface, Windows Vulkan loader, Windows API environment, file access and diagnostics). The CMake Linux path is currently CPU-only; portable header discovery is not proof of Linux renderer support. This program is a new roadmap track, **LNX-001 through LNX-064 (64 open tasks)**, additional to the 746 tasks already counted in the 2026-12-08 master snapshot. A working Linux build, Vulkan window, validated frame and distributable game are progressively stronger claims: document them separately.
+Black Engine's native executable and Vulkan backend are presently Win32-specific (Win32 window/surface, Windows Vulkan loader, Windows API environment, file access and diagnostics). The CMake Linux path is currently CPU-only; portable header discovery is not proof of Linux renderer support. This program is a new roadmap track, **LNX-001 through LNX-064 (64 tracked tasks)**, additional to the 746 tasks already counted in the 2026-12-08 master snapshot. A working Linux build, Vulkan window, validated frame and distributable game are progressively stronger claims: document them separately.
 
 ### Target and policy
 
@@ -17,10 +17,14 @@ Black Engine's native executable and Vulkan backend are presently Win32-specific
 - **Compatibility:** explicit runtime feature detection, accurate error reporting and graceful fallback; no invented performance or parity claims.
 - **Safety:** short bounded GPU tests, temperature/driver checks and recoverable timeouts; do not stress-test overheated laptops without user consent.
 
+## Verified checkpoint — 2026-12-16
+
+LNX-001/002 complete: [failed run](https://github.com/kiacoder/black-engine/actions/runs/49596509502) showed GCC rejecting the unqualified Api return type in IDevice; system Vulkan discovery succeeded. Qualified return type without changing interface. [Passing Ubuntu run](https://github.com/kiacoder/black-engine/actions/runs/49735668516): GCC 13.3, system headers /usr/include, all five CPU tests passed. LNX-003 strict GCC/Clang matrix added; verification pending. Windows regression for this branch still pending. No native graphics claim.
+
 ## Phase 0 — Baseline and CI (P0)
 
-- [ ] **LNX-001** Reproduce and diagnose failed Ubuntu 24.04 Linux CPU/Vulkan-discovery GitHub Actions run; retain actionable logs.
-- [ ] **LNX-002** Repair portable CPU-only Linux CI; pass all five research test targets on Ubuntu with system Vulkan headers.
+- [x] **LNX-001** Reproduce and diagnose failed Ubuntu 24.04 Linux CPU/Vulkan-discovery GitHub Actions run; retain actionable logs.
+- [x] **LNX-002** Repair portable CPU-only Linux CI; pass all five research test targets on Ubuntu with system Vulkan headers.
 - [ ] **LNX-003** Add Clang build and warnings-as-errors configuration for Linux CPU portable subset; fix portability warnings.
 - [ ] **LNX-004** Define Linux distro/compiler/driver/WSI support matrix, hardware inventory and test ownership.
 - [ ] **LNX-005** Add reproducible CI container/dependency setup and cache discipline; pin action versions and record packages.
