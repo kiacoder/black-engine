@@ -8,7 +8,7 @@
 | Linux Xlib/X11 *standalone probe* | **Yes** | **Yes**, Xvfb | **Yes**, one blue Vulkan clear, present and 1x1 RGBA readback verified | CI Mesa-capable driver only; layer checks; not a visual screenshot | **No** |
 | Linux Wayland/xdg-shell *standalone probe* | **Yes** | **Yes**, Weston headless | **Yes**, one blue Vulkan clear, present and 1x1 RGBA readback verified | CI Mesa-capable driver only; layer checks; not GNOME/KDE/wlroots matrix | **No** |
 | Linux production Black Engine Vulkan renderer | **No** | **No** | **Not implemented** | Native production WSI integration, input, shaders, resize, lifecycle and assets pending | **No** |
-| Windows production renderer on this Linux feature branch | Not established by these Linux CI jobs | Not established | Not established | Separate Windows regression is required; CPU MSVC tests do not prove full native renderer | No new release |
+| Windows production renderer on this Linux feature branch | Yes, mountain executable | CPU smoke only | Not tested | MSVC native build and 4/4 baseline CTest at 46d99b0 | No new release |
 | Linux hardware GPU vendor matrix | Not established | Not established | Not established | AMD/Intel/NVIDIA physical hardware and driver versions not tested here | **No** |
 
 ## Reproducible evidence
@@ -19,6 +19,8 @@
 - **[CI 49775242072](https://github.com/kiacoder/black-engine/actions/runs/49775242072), commit `d9a10d6`**: GCC/Clang X11/Wayland logs explicitly include Vulkan loader `Loading layer library libVkLayer_khronos_validation.so` and `Insert instance layer "VK_LAYER_KHRONOS_validation"`; all four readbacks verified. **[CI 49775573136](https://github.com/kiacoder/black-engine/actions/runs/49775573136), commit `081a42d`**, passed both GCC job `153345202177` and Clang job `153345201617`: 9/9 CTest each, X11 and Wayland presentation, RGBA=(20,61,115,255) readback, and explicit CI assertion for the Vulkan loader log `Insert instance layer "VK_LAYER_KHRONOS_validation"` on both WSI modes. No captured VUID/Validation Error in these paths.
 
 - **[CI 49776194933](https://github.com/kiacoder/black-engine/actions/runs/49776194933), commit `04e204e`**: GCC job `153347314113` and Clang job `153347313551` passed **9/9 CPU tests each, both one-frame presentation paths, four exact pixel readbacks, mandatory Khronos validation-layer insertion checks and no captured Vulkan VUID/Validation Error**. Installer log confirmed `/usr/share/vulkan/icd.d/lvp_icd.json`; the workflow pinned this Mesa **Lavapipe software ICD** with `VK_DRIVER_FILES`. This is explicit software rendering evidence with no physical GPU benchmark.
+
+- **[Windows CI 49776430287](https://github.com/kiacoder/black-engine/actions/runs/49776430287), commit `46d99b0`**: MSVC linked `black_engine_mountain.exe`; terrain, frame graph, mesh LOD and horizon shadow pages passed 4/4. No GPU runtime qualification.
 
 ## Gaps and interpretation
 
