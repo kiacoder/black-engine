@@ -1,5 +1,6 @@
 #include "sample_frontend.h"
 #include <iostream>
+#include <sstream>
 
 using namespace black::two_d;
 using namespace black::two_d::sample;
@@ -69,6 +70,24 @@ int main() try {
     check(trial.trial_finish()&&trial.trial_finish()->ticks==fast&&
           trial.trial_finish()->opponent_ticks==fast&&!trial.trial_finish()->new_best,
           "tied run preserves the original");
+    std::ostringstream saved;
+    encode_trace_2d(saved,trial.best_trace());
+    std::istringstream disk(saved.str());
+    Frontend fresh;
+    fresh.restore_best(read_best_run(disk));
+    check(fresh.best_ticks()==fast&&fresh.ghost_snapshot()&&fresh.ghost_snapshot()->ticks==0,
+          "round-trip restores the record and starts the ghost");
+    for(const auto* text:{"BE2D-1\n", "BE2D-1\n1 0\n", "BE2D-1\n20 2\n24 8\n28 2\n",
+                          "BE2D-1\n0 0\n","BE2D-1\n36001 2\n","BE2D-1\n20 2"}) {
+        std::istringstream bad(text);
+        bool rejected=false;
+        try {fresh.restore_best(read_best_run(bad));}
+        catch(const std::invalid_argument&) {rejected=true;}
+        check(rejected&&fresh.best_ticks()==fast,"invalid save must not alter loaded best");
+    }
+    drive(fresh,ReferenceGame2D::right,1);
+    check(fresh.ghost_snapshot()->ticks==1&&fresh.ghost_snapshot()->body.min.x==22,
+          "restored ghost plays the saved input");
     std::cout<<"Ghost trial PASS: "<<checks<<" checks; initial="<<slow
              <<" faster="<<fast<<" saved="<<trial.best_ticks()<<'\n';
 } catch(const std::exception& e) {std::cerr<<"Ghost trial FAIL: "<<e.what()<<'\n';return 1;}

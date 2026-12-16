@@ -8,6 +8,7 @@
 #endif
 #include <windows.h>
 #include "sample_frontend.h"
+#include "win32_best_store.h"
 #include <chrono>
 #include <iostream>
 #include <iomanip>
@@ -36,6 +37,27 @@ struct WindowState {
     std::vector<std::uint32_t> pixels;
     bool closed=false,failed=false;
     std::wstring last_title;
+    std::optional<fs::path> profile;
+    std::wstring save_notice;
+    std::uint32_t last_save_attempt=0;
+    void restore_profile() noexcept {
+        try {
+            profile=best_profile_directory();
+            if (const auto saved=load_local_best(*profile)) {
+                front.restore_best(*saved);
+                save_notice=L" | PB loaded";
+            }
+        } catch(...) {save_notice=L" | PB unavailable";}
+    }
+    void save_win() noexcept {
+        const auto best=front.best_ticks();
+        const auto& finish=front.trial_finish();
+        if (!profile||!finish||!finish->new_best||!best||best==last_save_attempt) return;
+        last_save_attempt=best;
+        try {
+            save_notice=save_local_best(*profile,front.best_trace())?L" | SAVED":L" | PB kept";
+        } catch(...) {save_notice=L" | NOT SAVED";}
+    }
     void refresh(){pixels=bgra_pixels(front.render());}
     void refresh_title(HWND window) {
         const auto snapshot=front.snapshot();
@@ -60,12 +82,13 @@ struct WindowState {
                 }
             }
             if(!front.recording_complete())title+=L" (recording full)";
+            title+=save_notice;
             title+=L" | R: retry  T: replay  D: demo";
         }
         if(title!=last_title && SetWindowTextW(window,title.c_str())) last_title=std::move(title);
     }
     void present(HWND window) {
-        refresh(); refresh_title(window); InvalidateRect(window,nullptr,FALSE);
+        save_win(); refresh(); refresh_title(window); InvalidateRect(window,nullptr,FALSE);
     }
 };
 bool showcase_key(Frontend& front,WPARAM key) {
@@ -78,6 +101,56 @@ bool showcase_key(Frontend& front,WPARAM key) {
     case VK_HOME:front.rewind_replay();return true;
     default:return false;
     }
+}
+bool best_store_smoke() {
+    const auto dir=fs::temp_directory_path()/
+        (L"black-ghost-smoke-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    if(!fs::create_directory(dir))return false;
+    struct TestFiles {
+        fs::path dir;
+        ~TestFiles() {
+            std::error_code ec;
+            fs::remove(dir/best_run_filename,ec);
+            fs::remove(dir/L"course-v1.lock",ec);
+            fs::remove(dir,ec);
+        }
+    } files{dir};
+    InputTrace2D slow,fast;
+    slow.append(40,2);slow.append(24,8);slow.append(27,2);
+    fast.append(20,2);fast.append(24,8);fast.append(27,2);
+    const bool absent=!load_local_best(dir);
+    const bool first=save_local_best(dir,slow);
+    bool busy=false;
+    {
+        const auto lockfile=dir/L"course-v1.lock";
+        const LocalFileHandle held(CreateFileW(lockfile.c_str(),GENERIC_WRITE,0,nullptr,
+                                               OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+        if(held.value==INVALID_HANDLE_VALUE)return false;
+        try {save_local_best(dir,fast);}
+        catch(const std::runtime_error&) {busy=true;}
+    }
+    const auto previous=load_local_best(dir);
+    const bool preserved=previous&&previous->ticks()==91;
+    const bool replace=save_local_best(dir,fast)&&!save_local_best(dir,slow);
+    Frontend restarted;
+    const auto loaded=load_local_best(dir);
+    if(loaded)restarted.restore_best(*loaded);
+    const bool boot=loaded&&restarted.best_ticks()==71&&restarted.ghost_snapshot()&&
+                    restarted.ghost_snapshot()->ticks==0;
+    bool ignored=false;
+    {
+        std::ofstream bad(dir/best_run_filename,std::ios::binary|std::ios::trunc);
+        bad<<"BE2D-1\n1 0\n";
+        bad.close();
+        if(!bad)return false;
+    }
+    try {load_local_best(dir);}
+    catch(const std::invalid_argument&) {ignored=true;}
+    const bool repaired=save_local_best(dir,slow)&&load_local_best(dir).value().ticks()==91;
+    std::cout<<"Best store: empty="<<absent<<" save="<<first<<" locked="<<busy
+             <<" preserved="<<preserved<<" faster="<<replace<<" reload="<<boot
+             <<" invalid="<<ignored<<" repair="<<repaired<<'\n';
+    return absent&&first&&busy&&preserved&&replace&&boot&&ignored&&repaired;
 }
 std::optional<ReferenceGame2D::Button> map_key(WPARAM key) noexcept {
     switch(key) {
@@ -174,7 +247,9 @@ LRESULT CALLBACK window_proc(HWND window,UINT message,WPARAM wp,LPARAM lp) noexc
 int main(int argc,char** argv) try {
     const bool smoke=argc==2&&std::string_view(argv[1])=="--smoke";
     if(argc!=1&&!smoke){std::cerr<<"Usage: black_2d_win32_sample [--smoke]\n";return 2;}
-    WindowState state;state.refresh();
+    WindowState state;
+    if(!smoke)state.restore_profile();
+    state.refresh();
     const HINSTANCE instance=GetModuleHandleW(nullptr);
     WNDCLASSW cls{};cls.lpfnWndProc=window_proc;cls.hInstance=instance;cls.lpszClassName=class_name;
     cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
@@ -234,7 +309,8 @@ int main(int argc,char** argv) try {
         std::cout<<"Replay hotkeys: demo="<<demo<<" step="<<step<<" rewind="<<rewind
                  <<" title="<<label<<" live="<<back<<'\n';
         std::cout<<"Ghost trial: best="<<best<<" retry="<<ghost<<" best_ticks="<<pb<<'\n';
-        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&best&&ghost&&!state.failed?0:1;
+        const bool persisted=best_store_smoke();
+        return moved&&released&&blit&&clean&&demo&&step&&rewind&&label&&back&&best&&ghost&&persisted&&!state.failed?0:1;
     }
     ShowWindow(window,SW_SHOW);UpdateWindow(window);
     auto previous=std::chrono::steady_clock::now();

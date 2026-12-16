@@ -1,5 +1,5 @@
 #pragma once
-#include "replay2d.h"
+#include "best_run.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -81,6 +81,18 @@ public:
     std::uint32_t recorded_ticks() const noexcept { return recorder_.trace().ticks(); }
     bool recording_complete() const noexcept { return recorder_.complete(); }
     std::uint32_t best_ticks() const noexcept { return best_trace_.ticks(); }
+    const InputTrace2D& best_trace() const & noexcept { return best_trace_; }
+    const InputTrace2D& best_trace() const && = delete;
+    void restore_best(InputTrace2D trace) {
+        if (started_||replay_) throw std::logic_error("restore personal best before starting a race");
+        validate_best_run(trace);
+        if (best_trace_.ticks()&&best_trace_.ticks()<=trace.ticks()) return;
+        auto ghost=std::make_unique<ReplaySession2D>(trace);
+        ghost->play();
+        pace_=trace.ticks();
+        best_trace_=std::move(trace);
+        ghost_=std::move(ghost);
+    }
     const std::optional<TrialFinish>& trial_finish() const noexcept { return finish_; }
     std::optional<GameSnapshot2D> ghost_snapshot() const noexcept {
         if (!ghost_||replay_) return std::nullopt;
