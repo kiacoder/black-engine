@@ -36,6 +36,8 @@ inline bool ProbePresentation(PFN_vkGetInstanceProcAddr get, VkInstance instance
         if (!n || n>64) continue;
         std::vector<VkQueueFamilyProperties> families(n);
         queues(device,&n,families.data());
+        if (n>families.size()) continue;
+        families.resize(n);
         constexpr uint32_t invalid=std::numeric_limits<uint32_t>::max();
         uint32_t family=invalid, presentFamily=invalid;
         for (uint32_t i=0;i<n;++i) {
