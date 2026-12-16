@@ -1,6 +1,7 @@
 #pragma once
 #include <vulkan/vulkan.h>
 #include <vector>
+#include <limits>
 
 namespace black::platform {
 // One transfer clear and present; no shader, pipeline or sustained render loop.
@@ -24,8 +25,9 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
 #undef BLACK_LOAD
     uint32_t count=0;
     if (vkGetSwapchainImagesKHR(device,swapchain,&count,nullptr)!=VK_SUCCESS || !count) return false;
+    if (count > 64) return false;
     std::vector<VkImage> images(count);
-    if (vkGetSwapchainImagesKHR(device,swapchain,&count,images.data())!=VK_SUCCESS) return false;
+    if (vkGetSwapchainImagesKHR(device,swapchain,&count,images.data())!=VK_SUCCESS || !count || count>images.size()) return false;
     VkSemaphore acquired=VK_NULL_HANDLE, rendered=VK_NULL_HANDLE;
     VkCommandPool pool=VK_NULL_HANDLE;
     VkSemaphoreCreateInfo sem{};
@@ -77,7 +79,10 @@ inline bool ProbeClearFrame(PFN_vkGetDeviceProcAddr get, VkDevice device, VkQueu
         submit.waitSemaphoreCount=1; submit.pWaitSemaphores=&acquired; submit.pWaitDstStageMask=&stage;
         submit.commandBufferCount=1; submit.pCommandBuffers=&cmd;
         submit.signalSemaphoreCount=1; submit.pSignalSemaphores=&rendered;
-        if (vkQueueSubmit(graphicsQueue,1,&submit,VK_NULL_HANDLE)!=VK_SUCCESS) break;
+        if (vkQueueSubmit(graphicsQueue,1,&submit,VK_NULL_HANDLE)!=VK_SUCCESS) {
+            // Submission failure may leave the acquisition semaphore signaled; do not reuse it.
+            break;
+        }
         VkPresentInfoKHR present{};
         present.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present.waitSemaphoreCount=1; present.pWaitSemaphores=&rendered;
