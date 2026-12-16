@@ -2,7 +2,7 @@
 
 ## Linux native platform expansion — 2026-12-16
 
-A separate **64-task Linux support track (LNX-001–LNX-064)** has been proposed, spanning portable OS abstractions, first-party Wayland and X11 windowing, Vulkan loader/surface/presentation, real engine parity, CI, distro testing and release qualification. **All 64 tasks are open**; they extend the 2026-12-08 inventory of 746 tasks across 38 areas rather than silently altering that historical snapshot. Full Linux graphics is **not implemented**. Start with [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md), [platform build limitations](PLATFORM_BUILD.md), then [active next work](NEXT.md).
+A separate **64-task Linux support track (LNX-001–LNX-064)** has been proposed, spanning portable OS abstractions, first-party Wayland and X11 windowing, Vulkan loader/surface/presentation, real engine parity, CI, distro testing and release qualification. **LNX-001/002 are verified complete; 62 tasks remain open**; they extend the 2026-12-08 inventory of 746 tasks across 38 areas rather than silently altering that historical snapshot. Full Linux graphics is **not implemented**. Start with [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md), [platform build limitations](PLATFORM_BUILD.md), then [active next work](NEXT.md).
 
 ## Public preview status (2026-12-08)
 
