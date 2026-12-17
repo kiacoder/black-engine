@@ -91,13 +91,28 @@ public:
             if (*p==child) throw std::invalid_argument("2D hierarchy cycle");
         s.parent=parent;
     }
-    Affine2 world(Entity2D e) const {
+    // Charge actual ancestor visits, including the entity itself. The caller's
+    // budget is only committed if the transform was successfully computed.
+    Affine2 world_bounded(Entity2D e,std::size_t& remaining) const {
         const auto& s=checked(e);
+        auto available=remaining;
+        if(!available) throw std::length_error("scene transform budget exceeded");
+        --available;
         Affine2 result=s.local;
-        for (auto p=s.parent;p;p=checked(*p).parent)
-            result=checked(*p).local*result;
-        if (!result.valid()) throw std::overflow_error("unrepresentable world transform");
+        for(auto p=s.parent;p;) {
+            if(!available) throw std::length_error("scene transform budget exceeded");
+            --available;
+            const auto& ancestor=checked(*p);
+            result=ancestor.local*result;
+            p=ancestor.parent;
+        }
+        if(!result.valid()) throw std::overflow_error("unrepresentable world transform");
+        remaining=available;
         return result;
+    }
+    Affine2 world(Entity2D e) const {
+        auto remaining=std::numeric_limits<std::size_t>::max();
+        return world_bounded(e,remaining);
     }
 };
 } // namespace black::two_d
