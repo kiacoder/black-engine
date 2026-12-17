@@ -10,6 +10,10 @@ struct TileDefinition2D {
     Material2D material{};
     bool solid=false;
 };
+struct TileCollectBudget2D {
+    std::size_t max_cells=4096ull*4096;
+    std::size_t max_draws=65536;
+};
 class TileMap2D {
     std::uint32_t width_,height_;
     Vec2 cell_;
@@ -66,10 +70,11 @@ public:
     // Local map origin is the upper-left corner; tile placement is at cell center.
     // Row-major collection is stable; sprite-local transform and pivot are respected.
     Prepared2D collect(const Camera2D& camera,Affine2 map_transform={},
-                       std::int32_t layer=0,OptionalClip2D clip={}) const {
+                       std::int32_t layer=0,OptionalClip2D clip={},TileCollectBudget2D budget={}) const {
         if(!valid()||!map_transform.valid()||(clip&&!clip->valid()))
             throw std::invalid_argument("invalid tile collection state");
         const auto view=camera.world_to_screen();
+        if(cells_.size()>budget.max_cells) throw std::length_error("tile cell budget exceeded");
         RenderQueue2D queue;
         for(std::uint32_t y=0;y<height_;++y) for(std::uint32_t x=0;x<width_;++x) {
             const auto id=get(x,y);
@@ -78,7 +83,8 @@ public:
             auto sprite=d.sprite;
             sprite.transform=map_transform*Affine2::trs(
                 {(float(x)+0.5f)*cell_.x,(float(y)+0.5f)*cell_.y},0)*sprite.transform;
-            if(!sprite_visible(sprite_vertices(sprite),camera,clip)) continue;
+            if(!detail::sprite_visible_projected(sprite_vertices(sprite),view,camera.viewport,clip)) continue;
+            if(queue.size()>=budget.max_draws) throw std::length_error("tile draw budget exceeded");
             sprite.transform=view*sprite.transform;
             queue.submit(sprite,d.material,layer,0,clip);
         }

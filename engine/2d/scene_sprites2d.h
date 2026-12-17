@@ -53,7 +53,7 @@ public:
             if (!c.enabled) { ++result.disabled; continue; }
             auto sprite=c.sprite;
             sprite.transform=scene_.world(entry.entity)*sprite.transform;
-            if (!sprite_visible(sprite_vertices(sprite),camera,c.clip)) {
+            if (!detail::sprite_visible_projected(sprite_vertices(sprite),view,camera.viewport,c.clip)) {
                 ++result.culled; continue;
             }
             sprite.transform=view*sprite.transform;
