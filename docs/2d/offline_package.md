@@ -1,0 +1,7 @@
+# BC-004: Offline Windows playtest packages
+
+The repository retains its original cross-directory Markdown links. The standalone tests/2d CMake project generates flat, package-specific documentation in its build directory, rewrites links to documents present in the PhysicsWorkbench package, and replaces references to deliberately omitted documents with descriptive text. Ghost Circuit remains a separate package (the default CMake Unspecified component); the physics package contains the workbench and Impact Lab. Neither package depends on the other's ZIP contents.
+
+Configure the standalone project with BLACK_2D_WIN32_SAMPLE=ON and BLACK_2D_PHYSICS_WORKBENCH=ON, build Release, then install into separate new empty prefixes using --component Unspecified and --component PhysicsWorkbench. ZIP the contents of each prefix, not its parent directory. Run offline_package_test.py with both ZIP paths and the Release binary directory. It verifies exact inventories, duplicate member rejection, CRC, PE header, byte-for-byte executable parity and local Markdown file targets without network access. The current Markdown link check is scoped to the project's inline links; it does not validate remote websites or fragment anchors.
+
+A playtest package is unsigned, local review output, not a public release. Keep existing packages and shortcuts unchanged. Test a fresh extraction using the applications' hidden --smoke modes and disposable storage. Human play, fresh-PC/DPI/accessibility qualification, signing and public distribution remain separate gates.
