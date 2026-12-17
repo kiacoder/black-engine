@@ -2,19 +2,37 @@
 #include "geometry2d.h"
 #include <span>
 namespace black::two_d {
+struct DrawMergeBudget2D {
+    std::size_t max_sources=4096;
+    std::size_t max_draws=65536;
+};
+// Validate the entire source using the shared allocation-free geometry check.
+inline void validate_merge_source_2d(const Prepared2D& source) {
+    std::size_t next=0;
+    for(const auto& batch:source.batches) {
+        if(batch.first!=next) throw std::invalid_argument("noncontiguous source batches");
+        validate_batch_2d(source,batch);
+        next+=batch.count;
+    }
+    if(next!=source.draws.size()) throw std::invalid_argument("incomplete source batches");
+}
 // Merge already prepared sources in caller order, preserving equal-key ties.
 // Rebuild batches rather than using source batch offsets.
-inline Prepared2D merge_draws_2d(std::span<const Prepared2D> sources,std::size_t max_batch=16384) {
+inline Prepared2D merge_draws_2d(std::span<const Prepared2D> sources,std::size_t max_batch=16384,DrawMergeBudget2D budget={}) {
     if (!max_batch||max_batch>16384) throw std::invalid_argument("invalid merge batch size");
+    if(sources.size()>budget.max_sources) throw std::length_error("merge source budget exceeded");
+    std::size_t total=0;
+    for(const auto& source:sources) {
+        if(source.draws.size()>budget.max_draws-total)
+            throw std::length_error("merge draw budget exceeded");
+        total+=source.draws.size();
+        if(source.batches.size()>source.draws.size())
+            throw std::invalid_argument("too many source batches");
+    }
+    for(const auto& source:sources) validate_merge_source_2d(source);
     Prepared2D result;
-    for (const auto& source:sources) {
-        std::size_t next=0;
-        for (const auto& batch:source.batches) {
-            if (batch.first!=next) throw std::invalid_argument("noncontiguous source batches");
-            expand_batch(source,batch);
-            next+=batch.count;
-        }
-        if (next!=source.draws.size()) throw std::invalid_argument("incomplete source batches");
+    result.draws.reserve(total);
+    for(const auto& source:sources) {
         result.draws.insert(result.draws.end(),source.draws.begin(),source.draws.end());
     }
     std::stable_sort(result.draws.begin(),result.draws.end(),[](const auto& a,const auto& b) {
