@@ -27,8 +27,8 @@ struct MovingComparisonState { Box left,right,witness; Step step; };
 inline Box moving_left() noexcept { return {{-1.5,0},{.5,.5},{150,0},1,0,0}; }
 inline Box moving_right(double offset=0) noexcept { return {{1.5,offset},{.5,.5},{-150,0},1,0,0}; }
 [[nodiscard]] inline MovingComparisonState run_moving_comparison(
-    bool enabled,unsigned substeps=1,bool reversed=false,double offset=0,unsigned budget=48) {
-    Config cfg; cfg.gravity={}; cfg.substeps=substeps; cfg.moving_ccd=enabled; cfg.sweep_budget=budget;
+    bool enabled,unsigned substeps=1,bool reversed=false,double offset=0,unsigned budget=48,unsigned continuation=0) {
+    Config cfg; cfg.gravity={}; cfg.substeps=substeps; cfg.moving_ccd=enabled; cfg.sweep_budget=budget; cfg.continuation_budget=continuation;
     World world(cfg);
     const auto a=moving_left(),b=moving_right(offset);
     const Material elastic{0,1};

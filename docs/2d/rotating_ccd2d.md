@@ -89,3 +89,32 @@ Verified on THINKCOCO: Windows CTest 23/23, Ubuntu GCC ASan+UBSan passed
 25 cases across moving CCD, full-tick timing, rotating contacts and static
 CCD. Both canonical CLI output hashes match the previous build. The native
 Win32 Workbench smoke exercises room 7 and all previously covered rooms.
+
+## Finish the tick: experimental room 8
+
+Press **8**, then **Enter**, or launch with --full-tick. Both panels detect
+the same head-on hit at 6.66659 ms of a 16.67 ms tick. Room 8 compares the
+H-018 stop at approximately −0.5/+0.5 with H-019's completed rebound at
+approximately −2/+2. The original room 7 remains available.
+
+Set Config::moving_ccd=true and Config::continuation_budget=1..8 to resolve
+up to that many impacts per substep, then sweep the remaining time. Zero
+preserves the H-018 first-hit behavior. A free tail still advances when all
+permitted events were consumed. If another impact is found after the cap,
+the world retains the most recently solved pose. A sweep iteration limit
+instead advances to its certified safe fraction without solving an
+uncertified impact. Step reports these separately as ccd_event_limited and
+ccd_limited; ccd_unspent_fraction measures the time not simulated, over the
+whole tick. The time-of-impact clock is still the nominal substep timeline.
+
+The reference path applies its gravity kick once per substep. It sweeps and
+solves on the same global clock and does not apply cached impulses twice
+inside that substep. This is still a small-scene, opt-in CPU experiment:
+start-contact rotation, robust simultaneous impacts, spatial partitioning,
+contact islands, and hardware parity are not claimed. A three-wall-hit
+ricochet, head-on motion at 1/2/4 substeps, gravity, and both work caps are
+covered by ccd_continuation_tests.cpp.
+
+Verified on THINKCOCO: Windows CTest 24/24, Ubuntu GCC ASan+UBSan 28
+cases/scenario groups across five suites, and both canonical CLI golden hashes
+unchanged. Native Workbench room 8 input and paint smoke passed.

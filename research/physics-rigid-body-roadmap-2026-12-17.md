@@ -76,3 +76,13 @@ reported separately. No GPU backend or parity result exists for this milestone.
 
 Next: process the remaining substep with a bounded event loop, cover persistent
 initial contacts, and measure sparse/dense cost before enabling CCD by default.
+
+### Finish-the-tick milestone
+
+The bounded [remaining-time mode](../docs/2d/rotating_ccd2d.md#finish-the-tick-experimental-room-8)
+keeps the original impact time but advances the post-impact drift. A two-wall
+fixture fits three impacts in one tick, and the solver reports time left
+unspent when the configured budget is reached. This does not resolve
+persistent initial contacts continuously. Next: isolate a resting and
+re-impacting pair, test simultaneous events and gather cost under sparse
+and dense loads before larger scenes or a GPU implementation.

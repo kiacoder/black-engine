@@ -17,6 +17,7 @@ struct Config {
     bool static_ccd=false;
     unsigned sweep_budget=48;
     bool moving_ccd=false; // experimental shared-clock CCD for dynamic pairs
+    unsigned continuation_budget=0; // 0 preserves first-hit clipping; max 8 events/substep
 };
 struct Contact {
     Id a{},b{};
@@ -28,11 +29,14 @@ struct Step {
     bool advanced{};
     std::size_t warm_points{},pair_checks{},ccd_hits{},ccd_limited{};
     std::optional<double> first_impact; // fraction of this 60 Hz tick
+    std::size_t ccd_event_limited{};
+    double ccd_unspent_fraction{}; // unsimulated fraction of the full tick, event mode
 };
 
 class World {
     struct Entry { Id id; Box box; Material material; };
     struct Prediction { Box end; SpinMotion motion; double radius; };
+    struct Stop { SweepStatus status; double fraction; };
     struct Pair { std::size_t a,b; Manifold m; };
     struct Constraint {
         std::size_t a,b;
@@ -122,13 +126,13 @@ class World {
         return true;
     }
 
-    // Predict every pose from the same start-of-substep snapshot. Query each
-    // unordered pair once, then advance on a shared clock to the first stop.
-    bool integrate_moving(double h,unsigned substep,Step& info) noexcept {
+    // Predict every pose from one shared snapshot; do not mutate it until the
+    // globally earliest safe boundary has been selected.
+    Stop plan_moving(double h,Vector gravity) noexcept {
         predictions_.clear();
         for(const auto& e:scratch_) {
             auto end=e.box;
-            if(!angular::advance(end,h,cfg_.gravity)) return false;
+            if(!angular::advance(end,h,gravity)) return {SweepStatus::invalid,0};
             predictions_.push_back({end,{end.center-e.box.center,e.box.spin*h},
                                     std::hypot(end.half.x,end.half.y)});
         }
@@ -149,25 +153,89 @@ class World {
                    std::min(start.y,end.y)>radius||std::max(start.y,end.y)<-radius)
                     continue;
                 const auto hit=sweep_rotating_boxes(a,pa.motion,b,pb.motion,cfg_.sweep_budget);
-                if(hit.status==SweepStatus::invalid) return false;
+                if(hit.status==SweepStatus::invalid) return {SweepStatus::invalid,0};
                 if((hit.status==SweepStatus::impact||hit.status==SweepStatus::limited)&&
                    (hit.fraction<fraction||(hit.fraction==fraction&&
                      (outcome==SweepStatus::miss||hit.status==SweepStatus::limited)))) {
                     fraction=hit.fraction; outcome=hit.status;
                 }
             }
-        if(outcome==SweepStatus::limited) ++info.ccd_limited;
-        if(outcome==SweepStatus::impact) {
-            ++info.ccd_hits;
-            const double when=(double(substep)+fraction)/cfg_.substeps;
-            if(!info.first_impact||when<*info.first_impact) info.first_impact=when;
-        }
+        return {outcome,fraction};
+    }
+    void apply_prediction(double fraction) noexcept {
         for(std::size_t i=0;i<scratch_.size();++i) {
             auto& box=scratch_[i].box;
             if(box.mass==0) continue;
             const auto& next=predictions_[i];
             box=fraction==1?next.end:pose_at(box,next.motion,fraction);
             box.velocity=next.end.velocity;
+        }
+    }
+
+    bool integrate_moving(double h,unsigned substep,Step& info) noexcept {
+        const auto stop=plan_moving(h,cfg_.gravity);
+        if(stop.status==SweepStatus::invalid) return false;
+        apply_prediction(stop.fraction);
+        if(stop.status==SweepStatus::limited) ++info.ccd_limited;
+        if(stop.status==SweepStatus::impact) record_impact(info,substep,stop.fraction);
+        return true;
+    }
+    void record_impact(Step& info,unsigned substep,double fraction) const noexcept {
+        ++info.ccd_hits;
+        const double when=(double(substep)+fraction)/cfg_.substeps;
+        if(!info.first_impact||when<*info.first_impact) info.first_impact=when;
+    }
+    bool resolve_contacts(Step& info,bool warm=true) {
+        gather(info.pair_checks); prepare(info.warm_points,warm); solve_velocity(); solve_position();
+        for(const auto& e:scratch_)
+            if(!angular::valid(e.box)) return false;
+        cache();
+        return true;
+    }
+    bool advance_events(double h,unsigned substep,Step& info) {
+        // Semi-implicit kick once per configured substep. Splitting drift
+        // after contacts must not multiply gravity by the number of events.
+        for(auto& e:scratch_) {
+            if(e.box.mass==0) continue;
+            e.box.velocity=e.box.velocity+cfg_.gravity*h;
+            if(!angular::valid(e.box)) return false;
+        }
+        double elapsed=0;
+        unsigned resolved=0;
+        bool first_solve=true;
+        while(elapsed<1) {
+            const double remaining=1-elapsed;
+            const auto stop=plan_moving(h*remaining,{});
+            if(stop.status==SweepStatus::invalid) return false;
+            if(stop.status==SweepStatus::impact&&resolved==cfg_.continuation_budget) {
+                // A free tail is allowed even after the last permitted
+                // impact. If another impact is found, stay at the last
+                // resolved pose rather than moving through it.
+                ++info.ccd_event_limited;
+                info.ccd_unspent_fraction+=remaining/cfg_.substeps;
+                return true;
+            }
+            apply_prediction(stop.fraction);
+            const double next=elapsed+stop.fraction*remaining;
+            if(stop.status==SweepStatus::impact) {
+                record_impact(info,substep,next);
+                ++resolved;
+            }
+            if(stop.status==SweepStatus::limited) {
+                ++info.ccd_limited;
+                info.ccd_unspent_fraction+=(1-next)/cfg_.substeps;
+                // The manifold skin is wider than the sweep margin.
+                // Do not generate an early bounce at an uncertified contact.
+                last_.clear();
+                return true;
+            }
+            if(!resolve_contacts(info,first_solve)) return false;
+            first_solve=false;
+            if(stop.status==SweepStatus::miss||next>=1) return true;
+            // Keep the most recent cache for publication if the next
+            // prediction stops on its event budget, but do not warm-start
+            // a second solve inside this substep with impulses just applied.
+            elapsed=next;
         }
         return true;
     }
@@ -183,7 +251,7 @@ class World {
                 if(m.count) pairs_.push_back({i,j,m});
             }
     }
-    void prepare(std::size_t& reused) {
+    void prepare(std::size_t& reused,bool warm) {
         constraints_.clear();
         const auto key=[](const Contact& c){ return std::pair{c.a,c.b}; };
         for(const auto& pair:pairs_) {
@@ -199,7 +267,7 @@ class World {
                     1/inverse_row(a.box,b.box,c.position,normal),
                     1/inverse_row(a.box,b.box,c.position,tangent(normal)),bounce,
                     std::sqrt(a.material.friction*b.material.friction)};
-                for(auto it=begin;it!=last_.end()&&it->a==a.id&&it->b==b.id;++it) {
+                for(auto it=begin;warm&&it!=last_.end()&&it->a==a.id&&it->b==b.id;++it) {
                     const auto delta=it->point-c.position;
                     if(it->feature==c.feature&&dot(delta,delta)<.02&&dot(it->normal,normal)>.98) {
                         row.total_n=it->impulse; row.total_t=it->tangent_impulse;
@@ -253,7 +321,8 @@ public:
     explicit World(Config c={}) : cfg_(c) {
         if(!angular::bounded(c.gravity,1e3)||(c.substeps!=1&&c.substeps!=2&&c.substeps!=4)||
            c.velocity_iterations==0||c.velocity_iterations>24||
-           c.position_iterations>12||c.capacity==0||c.capacity>96||c.sweep_budget==0||c.sweep_budget>128)
+           c.position_iterations>12||c.capacity==0||c.capacity>96||c.sweep_budget==0||c.sweep_budget>128||
+           c.continuation_budget>8||(c.continuation_budget&&!c.moving_ccd))
             throw std::invalid_argument("invalid rotating world config");
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);
@@ -293,11 +362,10 @@ public:
         Step info;
         for(unsigned step=0;step<cfg_.substeps;++step) {
             const double h=dt/cfg_.substeps;
-            if(!(cfg_.moving_ccd?integrate_moving(h,step,info):integrate(h,step,info))) return {};
-            gather(info.pair_checks); prepare(info.warm_points); solve_velocity(); solve_position();
-            for(const auto& e:scratch_)
-                if(!angular::valid(e.box)) return {};
-            cache();
+            if(cfg_.continuation_budget) {
+                if(!advance_events(h,step,info)) return {};
+            } else if(!(cfg_.moving_ccd?integrate_moving(h,step,info):integrate(h,step,info))||
+                      !resolve_contacts(info)) return {};
         }
         bodies_.swap(scratch_); visible_.swap(last_);
         info.advanced=true; return info;
