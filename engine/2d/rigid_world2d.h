@@ -16,6 +16,7 @@ struct Config {
     std::size_t capacity=48;
     bool static_ccd=false;
     unsigned sweep_budget=48;
+    bool moving_ccd=false; // experimental shared-clock CCD for dynamic pairs
 };
 struct Contact {
     Id a{},b{};
@@ -31,6 +32,7 @@ struct Step {
 
 class World {
     struct Entry { Id id; Box box; Material material; };
+    struct Prediction { Box end; SpinMotion motion; double radius; };
     struct Pair { std::size_t a,b; Manifold m; };
     struct Constraint {
         std::size_t a,b;
@@ -42,6 +44,7 @@ class World {
     Id next_id_=1;
     std::vector<Entry> bodies_,scratch_;
     std::vector<Pair> pairs_;
+    std::vector<Prediction> predictions_;
     std::vector<Constraint> constraints_;
     std::vector<Contact> visible_,last_,pending_;
     static constexpr double dt=1.0/60.0,skin=.002,slop=.0015;
@@ -115,6 +118,56 @@ class World {
                 }
             }
             e.box=end;
+        }
+        return true;
+    }
+
+    // Predict every pose from the same start-of-substep snapshot. Query each
+    // unordered pair once, then advance on a shared clock to the first stop.
+    bool integrate_moving(double h,unsigned substep,Step& info) noexcept {
+        predictions_.clear();
+        for(const auto& e:scratch_) {
+            auto end=e.box;
+            if(!angular::advance(end,h,cfg_.gravity)) return false;
+            predictions_.push_back({end,{end.center-e.box.center,e.box.spin*h},
+                                    std::hypot(end.half.x,end.half.y)});
+        }
+        double fraction=1;
+        auto outcome=SweepStatus::miss;
+        for(std::size_t i=0;i<scratch_.size();++i)
+            for(std::size_t j=i+1;j<scratch_.size();++j) {
+                const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
+                if((a.mass==0||b.mass==0)&&(!cfg_.static_ccd||(a.mass==0&&b.mass==0)))
+                    continue;
+                const auto& pa=predictions_[i]; const auto& pb=predictions_[j];
+                const auto relative=pb.motion.translation-pa.motion.translation;
+                if(relative.x==0&&relative.y==0&&pa.motion.radians==0&&pb.motion.radians==0)
+                    continue;
+                const auto start=b.center-a.center, end=start+relative*fraction;
+                const double radius=pa.radius+pb.radius+skin;
+                if(std::min(start.x,end.x)>radius||std::max(start.x,end.x)<-radius||
+                   std::min(start.y,end.y)>radius||std::max(start.y,end.y)<-radius)
+                    continue;
+                const auto hit=sweep_rotating_boxes(a,pa.motion,b,pb.motion,cfg_.sweep_budget);
+                if(hit.status==SweepStatus::invalid) return false;
+                if((hit.status==SweepStatus::impact||hit.status==SweepStatus::limited)&&
+                   (hit.fraction<fraction||(hit.fraction==fraction&&
+                     (outcome==SweepStatus::miss||hit.status==SweepStatus::limited)))) {
+                    fraction=hit.fraction; outcome=hit.status;
+                }
+            }
+        if(outcome==SweepStatus::limited) ++info.ccd_limited;
+        if(outcome==SweepStatus::impact) {
+            ++info.ccd_hits;
+            const double when=(double(substep)+fraction)/cfg_.substeps;
+            if(!info.first_impact||when<*info.first_impact) info.first_impact=when;
+        }
+        for(std::size_t i=0;i<scratch_.size();++i) {
+            auto& box=scratch_[i].box;
+            if(box.mass==0) continue;
+            const auto& next=predictions_[i];
+            box=fraction==1?next.end:pose_at(box,next.motion,fraction);
+            box.velocity=next.end.velocity;
         }
         return true;
     }
@@ -204,6 +257,7 @@ public:
             throw std::invalid_argument("invalid rotating world config");
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);
+        predictions_.reserve(c.capacity);
         constraints_.reserve(pair_count*2); visible_.reserve(pair_count*2);
         last_.reserve(pair_count*2); pending_.reserve(pair_count*2);
     }
@@ -238,7 +292,8 @@ public:
         last_.assign(visible_.begin(),visible_.end());
         Step info;
         for(unsigned step=0;step<cfg_.substeps;++step) {
-            if(!integrate(dt/cfg_.substeps,step,info)) return {};
+            const double h=dt/cfg_.substeps;
+            if(!(cfg_.moving_ccd?integrate_moving(h,step,info):integrate(h,step,info))) return {};
             gather(info.pair_checks); prepare(info.warm_points); solve_velocity(); solve_position();
             for(const auto& e:scratch_)
                 if(!angular::valid(e.box)) return {};

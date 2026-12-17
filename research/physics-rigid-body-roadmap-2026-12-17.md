@@ -63,4 +63,16 @@ See [implementation and current test evidence](../docs/2d/rigid_contacts2d.md).
 
 ## Rotating CCD follow-up (2026-12-17)
 
-The first [rotating CCD milestone](../docs/2d/rotating_ccd2d.md) is verified for a fast toss and pure rotation against static walls, with an analytic and sampling regression. Dynamic-vs-dynamic continuous integration and the larger speed/thickness/cost matrix remain separate gates.
+The first [rotating CCD milestone](../docs/2d/rotating_ccd2d.md) is verified for a fast toss and pure rotation against static walls, with an analytic and sampling regression. The larger speed/thickness/cost matrix remains a separate gate.
+
+### Moving-box CCD milestone
+
+An opt-in CPU reference now detects a rotating or translating dynamic pair
+before the boxes cross. The [side-by-side Workbench comparison](../docs/2d/rotating_ccd2d.md#moving-crates-experimental-room-7)
+uses identical bodies and inputs. It also provides a reproducible future
+hardware parity case: check hit/limit classification, full-tick impact fraction,
+signed velocity, and left/right ordering, with acceleration and fallback status
+reported separately. No GPU backend or parity result exists for this milestone.
+
+Next: process the remaining substep with a bounded event loop, cover persistent
+initial contacts, and measure sparse/dense cost before enabling CCD by default.

@@ -22,4 +22,20 @@ struct Comparison { Box discrete,continuous; Step before,after; };
     const auto before=legacy.tick(),after=protected_.tick();
     return {legacy.read(d).value(),protected_.read(c).value(),before,after};
 }
+
+struct MovingComparisonState { Box left,right,witness; Step step; };
+inline Box moving_left() noexcept { return {{-1.5,0},{.5,.5},{150,0},1,0,0}; }
+inline Box moving_right(double offset=0) noexcept { return {{1.5,offset},{.5,.5},{-150,0},1,0,0}; }
+[[nodiscard]] inline MovingComparisonState run_moving_comparison(
+    bool enabled,unsigned substeps=1,bool reversed=false,double offset=0,unsigned budget=48) {
+    Config cfg; cfg.gravity={}; cfg.substeps=substeps; cfg.moving_ccd=enabled; cfg.sweep_budget=budget;
+    World world(cfg);
+    const auto a=moving_left(),b=moving_right(offset);
+    const Material elastic{0,1};
+    const auto first=world.create(reversed?b:a,elastic).value(),second=world.create(reversed?a:b,elastic).value();
+    const auto distant=world.create({{0,8},{.5,.5},{60,0}}).value();
+    const auto step=world.tick();
+    return {world.read(reversed?second:first).value(),world.read(reversed?first:second).value(),
+            world.read(distant).value(),step};
+}
 } // namespace black::two_d::rigid::sample

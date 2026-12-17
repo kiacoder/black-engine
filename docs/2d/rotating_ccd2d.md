@@ -47,7 +47,7 @@ guards and conservative budget exhaustion. A dense time-sampling check of
 than the first sampled overlap. Sampling is a regression oracle, not a
 proof of accuracy for all geometry.
 
-World-level sweeps deliberately do not replace the discrete solver for
+The original static-only sweeps deliberately do not replace the discrete solver for
 existing contacts and do not resolve continuous dynamic-vs-dynamic
 interactions. Substep remainder is not re-simulated after an impact.
 This does not guarantee simultaneous-contact restitution, arbitrarily
@@ -55,3 +55,37 @@ slow/thin/near-grazing contact discovery, or throughput in large scenes.
 Start overlapping objects still follow the ordinary contact path. The
 continuous check is off by default. Keep [rotating contacts](rigid_contacts2d.md)
 and [research notes](../../research/physics-rigid-body-roadmap-2026-12-17.md) handy.
+
+## Moving crates: experimental room 7
+
+Press **7** then **Enter**, or launch with --moving-ccd. The two panels start
+with the same equal-mass boxes, heading toward each other at 150 units/s.
+At 60 Hz the discrete path jumps from centers −1.5/+1.5 to +1/−1 without
+contact. The continuous path detects contact at 6.66659 ms (analytic surface
+closure: 6.66667 ms), stops near −0.5/+0.5 and reverses velocities. **R** resets.
+
+Set Config::moving_ccd=true to opt in. Each substep predicts endpoints from a
+single snapshot. The relative swept bounds reject remote pairs; each surviving
+unordered pair is swept once, and the earliest impact or iteration-limit bound
+advances all dynamic bodies to the same fraction. This avoids assembling
+contacts from boxes at different times. With static_ccd also enabled, static
+hits compete for that same earliest stop. Without moving_ccd, the original
+static-only and discrete paths are unchanged.
+
+This is a **CPU reference experiment**, not an event scheduler or GPU solver.
+The shared stop clips even unrelated bodies and does not replay the remainder.
+Gravity uses the existing full-substep velocity update. Initial contacts are
+still handled discretely. Telemetry counts selected stops, not every simultaneous
+contact, and fractions are measured on the configured substep timeline. The
+next solver milestone is bounded remaining-time advancement and contact-island
+handling. Keep this mode off by default.
+
+Regression cases include the analytic head-on swap at 1/2/4 substeps with both
+insertion orders, a lateral near miss, safe iteration exhaustion, spin against
+a dynamic neighbor, and an earlier static hit in another lane. The separately
+promoted BC-002 accepted timing fixture still checks 12 static cases.
+
+Verified on THINKCOCO: Windows CTest 23/23, Ubuntu GCC ASan+UBSan passed
+25 cases across moving CCD, full-tick timing, rotating contacts and static
+CCD. Both canonical CLI output hashes match the previous build. The native
+Win32 Workbench smoke exercises room 7 and all previously covered rooms.
