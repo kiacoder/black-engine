@@ -101,3 +101,7 @@ non-visible test through the actual window procedure and paint path.
 ## 2D physics follow-up (2026-12-17)
 
 This is the legacy axis-aligned path. The native Workbench now also has [rotating crates (key 5) and the separate Impact Lab](rigid_contacts2d.md). The rotating path is discrete; the thin-wall sweep described above is still on the legacy path.
+
+## Rotating CCD follow-up (2026-12-17)
+
+Workbench key 6 now compares [rotating CCD on and off](rotating_ccd2d.md). It is opt-in and separate from the existing swept-AABB tests.

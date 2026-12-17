@@ -1,6 +1,6 @@
 
 #pragma once
-#include "box_manifold2d.h"
+#include "rotating_ccd2d.h"
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -14,6 +14,8 @@ struct Config {
     Vector gravity{0,9.81};
     unsigned substeps=4,velocity_iterations=8,position_iterations=4;
     std::size_t capacity=48;
+    bool static_ccd=false;
+    unsigned sweep_budget=48;
 };
 struct Contact {
     Id a{},b{};
@@ -21,7 +23,11 @@ struct Contact {
     unsigned feature{};
     double impulse{},tangent_impulse{},separation{};
 };
-struct Step { bool advanced{}; std::size_t warm_points{},pair_checks{}; };
+struct Step {
+    bool advanced{};
+    std::size_t warm_points{},pair_checks{},ccd_hits{},ccd_limited{};
+    std::optional<double> first_impact; // fraction of this 60 Hz tick
+};
 
 class World {
     struct Entry { Id id; Box box; Material material; };
@@ -65,6 +71,52 @@ class World {
         const auto delta=a.center-b.center;
         const double r=a.half.x+a.half.y+b.half.x+b.half.y+skin;
         return std::abs(delta.x)<=r&&std::abs(delta.y)<=r;
+    }
+    // Opt-in fast-body sweep versus static rectangles. First-hit clipping
+    // discards the remainder of this substep; ordinary manifold impulses
+    // handle the response. Existing contacts remain on the discrete solver.
+    bool integrate(double h,unsigned substep,Step& info) noexcept {
+        for(auto& e:scratch_) {
+            auto end=e.box;
+            if(!angular::advance(end,h,cfg_.gravity)) return false;
+            if(cfg_.static_ccd&&end.mass!=0) {
+                const SpinMotion motion{end.center-e.box.center,e.box.spin*h};
+                const double radius=std::hypot(end.half.x,end.half.y);
+                const double travel=std::hypot(motion.translation.x,motion.translation.y)+
+                                    radius*std::abs(motion.radians);
+                if(travel>=.5*std::min(end.half.x,end.half.y)) {
+                    double fraction=1; SweepStatus outcome=SweepStatus::miss;
+                    const auto mid=e.box.center+motion.translation*.5;
+                    const auto sweep_half=Vector{.5*std::abs(motion.translation.x)+radius+skin,
+                                                 .5*std::abs(motion.translation.y)+radius+skin};
+                    for(const auto& wall:scratch_) {
+                        if(wall.box.mass!=0) continue;
+                        const detail::Frame static_frame(wall.box);
+                        const auto d=static_frame.center-mid;
+                        if(std::abs(d.x)>sweep_half.x+static_frame.radius({1,0})||
+                           std::abs(d.y)>sweep_half.y+static_frame.radius({0,1})) continue;
+                        const auto hit=sweep_rotating_boxes(e.box,motion,wall.box,{},cfg_.sweep_budget);
+                        if(hit.status==SweepStatus::invalid) return false;
+                        if((hit.status==SweepStatus::impact||hit.status==SweepStatus::limited)&&
+                           (hit.fraction<fraction||(hit.fraction==fraction&&outcome==SweepStatus::miss))) {
+                            fraction=hit.fraction; outcome=hit.status;
+                        }
+                    }
+                    if(outcome==SweepStatus::impact||outcome==SweepStatus::limited) {
+                        auto clipped=pose_at(e.box,motion,fraction);
+                        clipped.velocity=end.velocity; end=clipped;
+                        if(outcome==SweepStatus::limited) ++info.ccd_limited;
+                        else {
+                            ++info.ccd_hits;
+                            const double when=(double(substep)+fraction)/cfg_.substeps;
+                            if(!info.first_impact||when<*info.first_impact) info.first_impact=when;
+                        }
+                    }
+                }
+            }
+            e.box=end;
+        }
+        return true;
     }
     void gather(std::size_t& checks) {
         pairs_.clear();
@@ -148,7 +200,7 @@ public:
     explicit World(Config c={}) : cfg_(c) {
         if(!angular::bounded(c.gravity,1e3)||(c.substeps!=1&&c.substeps!=2&&c.substeps!=4)||
            c.velocity_iterations==0||c.velocity_iterations>24||
-           c.position_iterations>12||c.capacity==0||c.capacity>96)
+           c.position_iterations>12||c.capacity==0||c.capacity>96||c.sweep_budget==0||c.sweep_budget>128)
             throw std::invalid_argument("invalid rotating world config");
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);
@@ -184,17 +236,16 @@ public:
     [[nodiscard]] Step tick() {
         scratch_.assign(bodies_.begin(),bodies_.end());
         last_.assign(visible_.begin(),visible_.end());
-        std::size_t warm=0,checks=0;
+        Step info;
         for(unsigned step=0;step<cfg_.substeps;++step) {
-            for(auto& e:scratch_)
-                if(!angular::advance(e.box,dt/cfg_.substeps,cfg_.gravity)) return {};
-            gather(checks); prepare(warm); solve_velocity(); solve_position();
+            if(!integrate(dt/cfg_.substeps,step,info)) return {};
+            gather(info.pair_checks); prepare(info.warm_points); solve_velocity(); solve_position();
             for(const auto& e:scratch_)
                 if(!angular::valid(e.box)) return {};
             cache();
         }
         bodies_.swap(scratch_); visible_.swap(last_);
-        return {true,warm,checks};
+        info.advanced=true; return info;
     }
 };
 } // namespace black::two_d::rigid

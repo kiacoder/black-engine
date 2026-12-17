@@ -60,3 +60,7 @@ cross-platform deterministic network simulation. They have different constraints
   material rules and snapshot/cache format before introducing backend selection.
 
 See [implementation and current test evidence](../docs/2d/rigid_contacts2d.md).
+
+## Rotating CCD follow-up (2026-12-17)
+
+The first [rotating CCD milestone](../docs/2d/rotating_ccd2d.md) is verified for a fast toss and pure rotation against static walls, with an analytic and sampling regression. Dynamic-vs-dynamic continuous integration and the larger speed/thickness/cost matrix remain separate gates.

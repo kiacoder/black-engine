@@ -150,3 +150,7 @@ The repository is public as a development preview. GitHub Pages was not enabled 
 ## 2D physics follow-up (2026-12-17)
 
 [2D rotating contacts and Workbench](docs/2d/rigid_contacts2d.md) · [Physics research and roadmap](research/physics-rigid-body-roadmap-2026-12-17.md). Both are review-branch work, not a public release.
+
+## Rotating CCD follow-up (2026-12-17)
+
+[Continuous 2D rotation experiment](docs/2d/rotating_ccd2d.md): bounded box sweeps and side-by-side static-wall comparison; review branch only.

@@ -5,6 +5,8 @@
 #include "physics_sandbox.h"
 #include "fixed_step2d.h"
 #include "rigid_fixture.h"
+#include "ccd_fixture.h"
+#include <cwchar>
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -19,13 +21,19 @@ struct State {
     black::two_d::FixedStep2D clock;
     bool paused=false;
     std::unique_ptr<r::sample::Scene> rigid;
+    std::optional<r::sample::ThrowCase> ccd;
+    std::optional<r::sample::Comparison> ccd_result;
+    void choose_ccd(r::sample::ThrowCase scenario) {
+        rigid.reset(); ccd=scenario; ccd_result.reset(); clock.reset(); paused=false;
+    }
     std::size_t warm=0;
     bool failed=false, markers=true;
-    void choose(s::Room room) { rigid.reset(); sandbox.reset(room); clock.reset(); paused=false; }
+    void choose(s::Room room) { rigid.reset(); ccd.reset(); ccd_result.reset(); sandbox.reset(room); clock.reset(); paused=false; }
     void choose_rigid() {
-        rigid=std::make_unique<r::sample::Scene>(); clock.reset(); paused=false; failed=false; warm=0;
+        ccd.reset(); ccd_result.reset(); rigid=std::make_unique<r::sample::Scene>(); clock.reset(); paused=false; failed=false; warm=0;
     }
     void tick() {
+        if(ccd) return;
         if(!rigid) { sandbox.tick(); return; }
         if(!failed) { const auto step=rigid->tick(); failed=!step.advanced; warm=step.warm_points; }
     }
@@ -53,10 +61,65 @@ static void draw(HWND window,HDC dc,const State& st) {
     const auto old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
     const COLORREF white=RGB(225,237,248),steel=RGB(85,106,129);
     label(18,9,L"BLACK ENGINE   /   PHYSICS WORKBENCH",white);
-    label(18,31,L"[1] Bounce & friction     [2] Mass & momentum     [3] Thin-wall     [4] Crate stack     [5] Rotating crates",white);
+    label(18,31,L"[1] Bounce & friction     [2] Mass & momentum     [3] Thin-wall     [4] Stack     [5] Rotation     [6] CCD lab",white);
     box(18,61,622,373,RGB(22,35,48));
     for(int u=40;u<620;u+=20) box(u,65,u+1,372,RGB(29,46,63));
     for(int v=70;v<374;v+=20) box(18,v,622,v+1,RGB(29,46,63));
+    if(st.ccd) {
+        const auto start=r::sample::ccd_actor(*st.ccd);
+        const auto wall=r::sample::ccd_wall(*st.ccd);
+        const auto brush=SelectObject(dc,GetStockObject(DC_BRUSH));
+        const auto null_pen=SelectObject(dc,GetStockObject(NULL_PEN));
+        for(unsigned lane=0;lane<2;++lane) {
+            const double left=18+306.0*lane, cx0=left+148;
+            const auto body=!st.ccd_result?start:lane==0?st.ccd_result->discrete:st.ccd_result->continuous;
+            const COLORREF color=lane==0?RGB(169,158,246):RGB(89,220,192);
+            const auto paint_box=[&](const r::Box& b,COLORREF tint,bool outline) {
+                const auto corners=black::two_d::angular::corners(b);
+                POINT points[5];
+                for(std::size_t i=0;i<corners.size();++i)
+                    points[i]={x(cx0+corners[i].x*25),y(212+corners[i].y*25)};
+                points[4]=points[0];
+                if(outline) {
+                    const auto pen=SelectObject(dc,GetStockObject(DC_PEN));
+                    SetDCPenColor(dc,tint); Polyline(dc,points,5); SelectObject(dc,pen);
+                } else {
+                    SetDCBrushColor(dc,tint); Polygon(dc,points,4);
+                }
+            };
+            box(left,65,left+296,368,RGB(14,26,38));
+            for(int i=1;i<12;++i) box(left+25*i,108,left+25*i+1,315,RGB(29,46,63));
+            for(int i=0;i<9;++i) box(left+2,112+23*i,left+294,113+23*i,RGB(29,46,63));
+            label(left+12,78,lane==0?L"BETWEEN-TICK CHECK OFF":L"CONTINUOUS CHECK ON",color);
+            paint_box(wall,RGB(245,219,120),false);
+            if(st.ccd_result) {
+                paint_box(start,steel,true);
+                if(lane==0) {
+                    const auto mid=r::pose_at(start,{start.velocity*(1.0/60),start.spin/60},.5);
+                    paint_box(mid,RGB(243,220,140),true);
+                    label(left+12,309,L"Yellow outline: halfway pose",RGB(243,220,140));
+                }
+            }
+            paint_box(body,color,false);
+            const auto mark=black::two_d::angular::world_point(body,{.63*body.half.x,0});
+            box(cx0+25*mark.x-2,210+25*mark.y,cx0+25*mark.x+2,214+25*mark.y,white);
+            if(st.ccd_result) {
+                if(lane==0) label(left+12,333,L"No contact at start or end",white);
+                else if(const auto t=st.ccd_result->after.first_impact) {
+                    wchar_t line[90]{};
+                    std::swprintf(line,90,L"First contact at %.2f ms of 16.67 ms",*t*(1000.0/60));
+                    label(left+12,333,line,white);
+                } else label(left+12,333,L"No certified contact",white);
+            } else label(left+12,333,L"Same start pose and velocities",white);
+        }
+        SelectObject(dc,null_pen); SelectObject(dc,brush);
+        label(18,389,*st.ccd==r::sample::ThrowCase::toss?
+            L"FAST TOSS   /   Crosses the thin wall between two sampled poses":
+            L"SPIN IN PLACE   /   The center starts still; a corner reaches the wall mid-tick",white);
+        label(18,411,L"[Enter] Simulate one tick    [T] Toggle toss / spin    [R] Reset    [Esc] Exit",white);
+        SelectObject(dc,old);
+        return;
+    }
     if(st.rigid) {
         const auto& scene=*st.rigid;
         const auto& world=scene.world();
@@ -159,12 +222,19 @@ static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM key,LPARAM dat
                         case '3': st->choose(s::Room::thin_wall); break;
                         case '4': st->choose(s::Room::stacks); break;
                         case '5': st->choose_rigid(); break;
-                        case 'R': if(st->rigid) st->choose_rigid(); else st->choose(st->sandbox.room()); break;
+                        case '6': st->choose_ccd(r::sample::ThrowCase::toss); break;
+                        case 'T': if(st->ccd) st->choose_ccd(*st->ccd==r::sample::ThrowCase::toss?
+                            r::sample::ThrowCase::spin:r::sample::ThrowCase::toss); break;
+                        case 'R': if(st->ccd) st->choose_ccd(*st->ccd); else if(st->rigid) st->choose_rigid(); else st->choose(st->sandbox.room()); break;
                         case 'D': if(st->rigid) (void)st->rigid->remove_floor(); break;
                         case 'M': st->markers=!st->markers; break;
                         case VK_SPACE: st->paused=!st->paused; st->clock.reset(); break;
                         case 'N': if(st->paused) st->tick(); break;
-                        case VK_RETURN: if(st->rigid) (void)st->rigid->kick(); else (void)st->sandbox.kick(); break;
+                        case VK_RETURN:
+                            if(st->ccd) st->ccd_result=r::sample::compare_ccd(*st->ccd);
+                            else if(st->rigid) (void)st->rigid->kick();
+                            else (void)st->sandbox.kick();
+                            break;
                         case VK_ESCAPE: DestroyWindow(window); return 0;
                         default: return DefWindowProcW(window,message,key,data);
                     }
@@ -179,7 +249,8 @@ static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM key,LPARAM dat
 int main(int argc,char** argv) try {
     const bool smoke=argc==2&&std::string_view(argv[1])=="--smoke";
     const bool rigid=argc==2&&std::string_view(argv[1])=="--rigid";
-    if(argc>1&&!smoke&&!rigid) return 2;
+    const bool ccd_lab=argc==2&&std::string_view(argv[1])=="--ccd";
+    if(argc>1&&!smoke&&!rigid&&!ccd_lab) return 2;
     State st;
     const auto instance=GetModuleHandleW(nullptr);
     WNDCLASSW cls{}; cls.hInstance=instance; cls.lpfnWndProc=procedure;
@@ -216,6 +287,15 @@ int main(int argc,char** argv) try {
         SendMessageW(w,WM_KEYDOWN,VK_RETURN,0);
         SendMessageW(w,WM_KEYDOWN,'N',0);
         const bool kicked=std::abs(st.rigid->world().read(top)->velocity.x)>1&&!st.failed;
+        SendMessageW(w,WM_KEYDOWN,'6',0);
+        SendMessageW(w,WM_KEYDOWN,VK_RETURN,0);
+        const bool toss=st.ccd_result&&st.ccd_result->after.ccd_hits==1&&
+            st.ccd_result->continuous.center.x<0&&st.ccd_result->discrete.center.x>0;
+        SendMessageW(w,WM_KEYDOWN,'T',0);
+        SendMessageW(w,WM_KEYDOWN,VK_RETURN,0);
+        const bool spin=st.ccd==r::sample::ThrowCase::spin&&st.ccd_result&&
+            st.ccd_result->after.first_impact&&std::abs(st.ccd_result->continuous.angle)<1&&
+            std::abs(st.ccd_result->discrete.angle)>3;
         const auto device=GetDC(w);
         const auto dc=device?CreateCompatibleDC(device):nullptr;
         RECT size{}; GetClientRect(w,&size);
@@ -231,10 +311,11 @@ int main(int argc,char** argv) try {
         SendMessageW(w,WM_KEYDOWN,VK_ESCAPE,0);
         const bool closed=!IsWindow(w);
         std::cout<<"Physics workbench: CCD="<<ccd<<" reset="<<reset<<" impact="<<impact
-                 <<" stack="<<stacked<<" wake="<<woke<<" settled="<<settled<<" kicked="<<kicked<<" paint="<<blit<<" close="<<closed<<'\n';
-        return ccd&&reset&&impact&&stacked&&woke&&settled&&kicked&&blit&&closed?0:1;
+                 <<" stack="<<stacked<<" wake="<<woke<<" settled="<<settled<<" kicked="<<kicked<<" toss="<<toss<<" spin="<<spin<<" paint="<<blit<<" close="<<closed<<'\n';
+        return ccd&&reset&&impact&&stacked&&woke&&settled&&kicked&&toss&&spin&&blit&&closed?0:1;
     }
     if(rigid) st.choose_rigid();
+    if(ccd_lab) st.choose_ccd(r::sample::ThrowCase::toss);
     ShowWindow(w,SW_SHOW);
     using Clock=std::chrono::steady_clock;
     auto last=Clock::now();

@@ -47,8 +47,9 @@ and Ghost Circuit suites still run separately. Use black_2d_rigid_tests
 
 ## Limitations
 
-This path can tunnel at sufficient speed: it uses discrete contact detection
-with substeps, not continuous detection for rotating boxes. No joints,
+The default rotating path is discrete and can tunnel. An opt-in
+[continuous rotating-box sweep and Workbench comparison](rotating_ccd2d.md)
+now cover fast moving boxes against static geometry. No joints,
 arbitrary convex shapes, sleeping islands or rollback serialization yet.
 Contact count in the HUD is the last substep; reused impulse count covers
 the last tick. Position correction permits a small overlap tolerance. No

@@ -66,3 +66,7 @@ See the [documentation audit record](DOCUMENTATION_AUDIT_2026-11-23.md) for reco
 ## 2D physics follow-up (2026-12-17)
 
 [2D rotating contacts and Workbench](2d/rigid_contacts2d.md) · [Physics research and roadmap](../research/physics-rigid-body-roadmap-2026-12-17.md). These supplement the existing 2D and platform documentation.
+
+## Rotating CCD follow-up (2026-12-17)
+
+See the [continuous rotation spike and two one-tick comparison scenes](2d/rotating_ccd2d.md).
