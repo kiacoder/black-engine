@@ -38,4 +38,25 @@ inline Box moving_right(double offset=0) noexcept { return {{1.5,offset},{.5,.5}
     return {world.read(reversed?second:first).value(),world.read(reversed?first:second).value(),
             world.read(distant).value(),step};
 }
+
+inline Box touching_wall() noexcept { return {{0,0},{.025,1.4},{},0}; }
+inline Box touching_crate(double gap=0,double speed=120) noexcept {
+    return {{-.275-gap,0},{.25,.25},{speed,0},1,0,0};
+}
+struct InitialContactComparison {Box crate; Step step;};
+[[nodiscard]] inline InitialContactComparison run_initial_contact(bool prepass,double gap=0,
+    double speed=120,bool second_wall=false,unsigned substeps=1) {
+    Config cfg;cfg.gravity={};cfg.substeps=substeps;cfg.moving_ccd=true;cfg.static_ccd=true;
+    cfg.continuation_budget=3;cfg.initial_contact_pass=prepass;
+    World world(cfg);
+    const Material elastic{0,1};
+    (void)world.create(touching_wall(),elastic).value();
+    if(second_wall) {
+        auto other=touching_wall(); other.center.x=-1.5;
+        (void)world.create(other,elastic).value();
+    }
+    const auto id=world.create(touching_crate(gap,speed),elastic).value();
+    const auto step=world.tick();
+    return {world.read(id).value(),step};
+}
 } // namespace black::two_d::rigid::sample

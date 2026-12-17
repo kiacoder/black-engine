@@ -86,3 +86,12 @@ unspent when the configured budget is reached. This does not resolve
 persistent initial contacts continuously. Next: isolate a resting and
 re-impacting pair, test simultaneous events and gather cost under sparse
 and dense loads before larger scenes or a GPU implementation.
+
+### Initial-contact milestone
+
+The optional [pre-drift pass](../docs/2d/rotating_ccd2d.md#touching-at-the-start-experimental-room-9)
+handles a fast crate already flush against a wall before any pose is advanced.
+The same pair can later break contact and re-hit. The pass deliberately does
+not reinterpret a separated pair as touching using the wider discrete
+manifold skin. Next: isolate rotational re-entry and simultaneous-contact
+fixtures and measure the cost of the extra pair pass before larger scenes.

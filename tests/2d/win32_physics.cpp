@@ -19,25 +19,29 @@ namespace r=black::two_d::rigid;
 struct State {
     s::Sandbox sandbox;
     black::two_d::FixedStep2D clock;
-    bool paused=false, moving=false, continuing=false;
+    bool paused=false;
+    enum class Compare { none,moving,continued,initial };
+    Compare comparison=Compare::none;
     std::array<std::optional<r::sample::MovingComparisonState>,2> moving_results{};
-    void choose_moving(bool carry=false) {
-        rigid.reset(); ccd.reset(); ccd_result.reset(); moving=true; continuing=carry; moving_results={}; clock.reset(); paused=false;
+    std::array<std::optional<r::sample::InitialContactComparison>,2> initial_results{};
+    void choose_comparison(Compare selection) {
+        rigid.reset(); ccd.reset(); ccd_result.reset(); comparison=selection;
+        moving_results={}; initial_results={}; clock.reset(); paused=false;
     }
     std::unique_ptr<r::sample::Scene> rigid;
     std::optional<r::sample::ThrowCase> ccd;
     std::optional<r::sample::Comparison> ccd_result;
     void choose_ccd(r::sample::ThrowCase scenario) {
-        moving=false; rigid.reset(); ccd=scenario; ccd_result.reset(); clock.reset(); paused=false;
+        comparison=Compare::none; rigid.reset(); ccd=scenario; ccd_result.reset(); clock.reset(); paused=false;
     }
     std::size_t warm=0;
     bool failed=false, markers=true;
-    void choose(s::Room room) { moving=false; rigid.reset(); ccd.reset(); ccd_result.reset(); sandbox.reset(room); clock.reset(); paused=false; }
+    void choose(s::Room room) { comparison=Compare::none; rigid.reset(); ccd.reset(); ccd_result.reset(); sandbox.reset(room); clock.reset(); paused=false; }
     void choose_rigid() {
-        moving=false; ccd.reset(); ccd_result.reset(); rigid=std::make_unique<r::sample::Scene>(); clock.reset(); paused=false; failed=false; warm=0;
+        comparison=Compare::none; ccd.reset(); ccd_result.reset(); rigid=std::make_unique<r::sample::Scene>(); clock.reset(); paused=false; failed=false; warm=0;
     }
     void tick() {
-        if(ccd||moving) return;
+        if(ccd||comparison!=Compare::none) return;
         if(!rigid) { sandbox.tick(); return; }
         if(!failed) { const auto step=rigid->tick(); failed=!step.advanced; warm=step.warm_points; }
     }
@@ -65,31 +69,43 @@ static void draw(HWND window,HDC dc,const State& st) {
     const auto old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
     const COLORREF white=RGB(225,237,248),steel=RGB(85,106,129);
     label(18,9,L"BLACK ENGINE   /   PHYSICS WORKBENCH",white);
-    label(18,31,L"[1] Friction   [2] Momentum   [3] Thin-wall   [4] Stack   [5] Rotation   [6] Static CCD   [7] Moving CCD   [8] Full Tick",white);
+    label(18,31,L"[1] Friction   [2] Momentum   [3] Thin-wall   [4] Stack   [5] Rotation   [6] Static CCD   [7] Moving CCD   [8] Full Tick   [9] Touching",white);
     box(18,61,622,373,RGB(22,35,48));
     for(int u=40;u<620;u+=20) box(u,65,u+1,372,RGB(29,46,63));
     for(int v=70;v<374;v+=20) box(18,v,622,v+1,RGB(29,46,63));
-    if(st.moving) {
+    if(st.comparison!=State::Compare::none) {
+        const bool initial=st.comparison==State::Compare::initial;
+        const bool continuing=st.comparison==State::Compare::continued;
         for(unsigned lane=0;lane<2;++lane) {
             const double left=18+306.0*lane,mid=left+148;
             box(left,65,left+296,368,RGB(14,26,38));
             for(int i=1;i<12;++i) box(left+25*i,108,left+25*i+1,315,RGB(29,46,63));
             box(mid,113,mid+1,310,steel);
-            const auto title=st.continuing?(lane==0?L"H-018: STOP AT CONTACT":L"H-019: FINISH THE TICK"):
+            const auto title=initial?(lane==0?L"H-019: DRIFT FIRST":L"H-020: SOLVE CONTACT FIRST"):
+                continuing?(lane==0?L"H-018: STOP AT CONTACT":L"H-019: FINISH THE TICK"):
                 (lane==0?L"BETWEEN-TICK CHECK OFF":L"MOVING-BOX CCD ON");
             label(left+12,78,title,white);
             const auto body=[&](r::Box b,COLORREF tint) {
-                const auto px=mid+b.center.x*60;
-                box(px-29,181,px+29,239,tint);
-                box(px-20,189,px+20,193,white);
+                const auto px=mid+b.center.x*(initial?51.0:60.0);
+                const auto radius=b.half.x*58;
+                box(px-radius,210-radius,px+radius,210+radius,tint);
+                box(px-.68*radius,212-.73*radius,px+.68*radius,214-.73*radius,white);
                 const auto arrow=b.velocity.x<0?L"<":L">";
                 label(px-4,201,arrow,RGB(14,22,32));
             };
+            if(initial) {
+                box(mid-2,129,mid+2,292,steel);
+                const auto& result=st.initial_results[lane];
+                body(result?result->crate:r::sample::touching_crate(),RGB(164,160,253));
+                label(left+12,332,!result?L"Crate starts flush with the thin wall":
+                    lane==0?L"Missed contact: crate crossed the wall":L"Contact resolved at start: crate rebounds",white);
+                continue;
+            }
             const auto& result=st.moving_results[lane];
             body(result?result->left:r::sample::moving_left(),RGB(164,160,253));
             body(result?result->right:r::sample::moving_right(),RGB(89,220,192));
             if(!result) label(left+12,332,L"Both crates approach at 150 units/s",white);
-            else if(st.continuing) label(left+12,332,lane==0?L"Hit at 6.67 ms; 10 ms left unspent":
+            else if(continuing) label(left+12,332,lane==0?L"Hit at 6.67 ms; 10 ms left unspent":
                                L"Hit at 6.67 ms; rebound for the last 10 ms",white);
             else if(lane==0) label(left+12,332,L"Missed contact: crates swapped sides",white);
             else if(const auto t=result->step.first_impact) {
@@ -98,7 +114,8 @@ static void draw(HWND window,HDC dc,const State& st) {
                 label(left+12,332,line,white);
             } else label(left+12,332,L"No certified contact",white);
         }
-        label(18,389,st.continuing?L"FULL TICK   /   The first impact is the same; only the remaining drift changes":
+        label(18,389,initial?L"TOUCHING AT START   /   Identical starting pose and incoming velocity":
+            continuing?L"FULL TICK   /   The first impact is the same; only the remaining drift changes":
             L"MOVING CRATES   /   Identical inputs, one 60 Hz tick",white);
         label(18,411,L"[Enter] Simulate one tick    [R] Reset    [Esc] Exit",white);
         SelectObject(dc,old);
@@ -261,21 +278,25 @@ static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM key,LPARAM dat
                         case '3': st->choose(s::Room::thin_wall); break;
                         case '4': st->choose(s::Room::stacks); break;
                         case '5': st->choose_rigid(); break;
-                        case '7': st->choose_moving(); break;
-                        case '8': st->choose_moving(true); break;
+                        case '7': st->choose_comparison(State::Compare::moving); break;
+                        case '8': st->choose_comparison(State::Compare::continued); break;
+                        case '9': st->choose_comparison(State::Compare::initial); break;
                         case '6': st->choose_ccd(r::sample::ThrowCase::toss); break;
                         case 'T': if(st->ccd) st->choose_ccd(*st->ccd==r::sample::ThrowCase::toss?
                             r::sample::ThrowCase::spin:r::sample::ThrowCase::toss); break;
-                        case 'R': if(st->moving) st->choose_moving(st->continuing); else if(st->ccd) st->choose_ccd(*st->ccd); else if(st->rigid) st->choose_rigid(); else st->choose(st->sandbox.room()); break;
+                        case 'R': if(st->comparison!=State::Compare::none) st->choose_comparison(st->comparison); else if(st->ccd) st->choose_ccd(*st->ccd); else if(st->rigid) st->choose_rigid(); else st->choose(st->sandbox.room()); break;
                         case 'D': if(st->rigid) (void)st->rigid->remove_floor(); break;
                         case 'M': st->markers=!st->markers; break;
                         case VK_SPACE: st->paused=!st->paused; st->clock.reset(); break;
                         case 'N': if(st->paused) st->tick(); break;
                         case VK_RETURN:
-                            if(st->moving) {
-                                st->moving_results[0]=r::sample::run_moving_comparison(st->continuing);
-                                st->moving_results[1]=r::sample::run_moving_comparison(true,1,false,0,48,
-                                                                                     st->continuing?3u:0u);
+                            if(st->comparison==State::Compare::initial) {
+                                st->initial_results[0]=r::sample::run_initial_contact(false);
+                                st->initial_results[1]=r::sample::run_initial_contact(true);
+                            } else if(st->comparison!=State::Compare::none) {
+                                const bool carry=st->comparison==State::Compare::continued;
+                                st->moving_results[0]=r::sample::run_moving_comparison(carry);
+                                st->moving_results[1]=r::sample::run_moving_comparison(true,1,false,0,48,carry?3u:0u);
                             } else if(st->ccd) st->ccd_result=r::sample::compare_ccd(*st->ccd);
                             else if(st->rigid) (void)st->rigid->kick();
                             else (void)st->sandbox.kick();
@@ -297,7 +318,8 @@ int main(int argc,char** argv) try {
     const bool ccd_lab=argc==2&&std::string_view(argv[1])=="--ccd";
     const bool moving_lab=argc==2&&std::string_view(argv[1])=="--moving-ccd";
     const bool full_tick_lab=argc==2&&std::string_view(argv[1])=="--full-tick";
-    if(argc>1&&!smoke&&!rigid&&!ccd_lab&&!moving_lab&&!full_tick_lab) return 2;
+    const bool touching_lab=argc==2&&std::string_view(argv[1])=="--touching";
+    if(argc>1&&!smoke&&!rigid&&!ccd_lab&&!moving_lab&&!full_tick_lab&&!touching_lab) return 2;
     State st;
     const auto instance=GetModuleHandleW(nullptr);
     WNDCLASSW cls{}; cls.hInstance=instance; cls.lpfnWndProc=procedure;
@@ -344,7 +366,7 @@ int main(int argc,char** argv) try {
             st.ccd_result->after.first_impact&&std::abs(st.ccd_result->continuous.angle)<1&&
             std::abs(st.ccd_result->discrete.angle)>3;
         SendMessageW(w,WM_KEYDOWN,'7',0);
-        const bool moving_start=st.moving&&!st.moving_results[0]&&!st.moving_results[1];
+        const bool moving_start=st.comparison==State::Compare::moving&&!st.moving_results[0]&&!st.moving_results[1];
         SendMessageW(w,WM_KEYDOWN,VK_RETURN,0);
         const auto& before=st.moving_results[0]; const auto& after=st.moving_results[1];
         const bool moving=moving_start&&before&&after&&before->left.center.x>before->right.center.x&&
@@ -353,9 +375,14 @@ int main(int argc,char** argv) try {
         SendMessageW(w,WM_KEYDOWN,'8',0);
         SendMessageW(w,WM_KEYDOWN,VK_RETURN,0);
         const auto& clipped=st.moving_results[0]; const auto& continued=st.moving_results[1];
-        const bool full_tick=st.continuing&&clipped&&continued&&
+        const bool full_tick=st.comparison==State::Compare::continued&&clipped&&continued&&
             clipped->step.first_impact==continued->step.first_impact&&clipped->step.first_impact&&
             std::abs(clipped->left.center.x+.5)<.001&&std::abs(continued->left.center.x+2)<.001;
+        SendMessageW(w,WM_KEYDOWN,'9',0);
+        SendMessageW(w,WM_KEYDOWN,VK_RETURN,0);
+        const bool touching=st.comparison==State::Compare::initial&&st.initial_results[0]&&st.initial_results[1]&&
+            st.initial_results[0]->crate.center.x>0&&st.initial_results[1]->crate.center.x<-2&&
+            st.initial_results[1]->step.ccd_initial_pairs==1;
         const auto device=GetDC(w);
         const auto dc=device?CreateCompatibleDC(device):nullptr;
         RECT size{}; GetClientRect(w,&size);
@@ -371,12 +398,13 @@ int main(int argc,char** argv) try {
         SendMessageW(w,WM_KEYDOWN,VK_ESCAPE,0);
         const bool closed=!IsWindow(w);
         std::cout<<"Physics workbench: CCD="<<ccd<<" reset="<<reset<<" impact="<<impact
-                 <<" stack="<<stacked<<" wake="<<woke<<" settled="<<settled<<" kicked="<<kicked<<" toss="<<toss<<" spin="<<spin<<" moving="<<moving<<" full_tick="<<full_tick<<" paint="<<blit<<" close="<<closed<<'\n';
-        return ccd&&reset&&impact&&stacked&&woke&&settled&&kicked&&toss&&spin&&moving&&full_tick&&blit&&closed?0:1;
+                 <<" stack="<<stacked<<" wake="<<woke<<" settled="<<settled<<" kicked="<<kicked<<" toss="<<toss<<" spin="<<spin<<" moving="<<moving<<" full_tick="<<full_tick<<" touching="<<touching<<" paint="<<blit<<" close="<<closed<<'\n';
+        return ccd&&reset&&impact&&stacked&&woke&&settled&&kicked&&toss&&spin&&moving&&full_tick&&touching&&blit&&closed?0:1;
     }
     if(rigid) st.choose_rigid();
     if(ccd_lab) st.choose_ccd(r::sample::ThrowCase::toss);
-    if(moving_lab||full_tick_lab) st.choose_moving(full_tick_lab);
+    if(moving_lab||full_tick_lab||touching_lab) st.choose_comparison(touching_lab?State::Compare::initial:
+        full_tick_lab?State::Compare::continued:State::Compare::moving);
     ShowWindow(w,SW_SHOW);
     using Clock=std::chrono::steady_clock;
     auto last=Clock::now();

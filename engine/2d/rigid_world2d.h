@@ -18,6 +18,7 @@ struct Config {
     unsigned sweep_budget=48;
     bool moving_ccd=false; // experimental shared-clock CCD for dynamic pairs
     unsigned continuation_budget=0; // 0 preserves first-hit clipping; max 8 events/substep
+    bool initial_contact_pass=false; // resolve touching pairs before event-mode drift
 };
 struct Contact {
     Id a{},b{};
@@ -31,6 +32,7 @@ struct Step {
     std::optional<double> first_impact; // fraction of this 60 Hz tick
     std::size_t ccd_event_limited{};
     double ccd_unspent_fraction{}; // unsimulated fraction of the full tick, event mode
+    std::size_t ccd_initial_pairs{}; // pre-drift manifolds, not new time-of-impact events
 };
 
 class World {
@@ -186,7 +188,11 @@ class World {
         if(!info.first_impact||when<*info.first_impact) info.first_impact=when;
     }
     bool resolve_contacts(Step& info,bool warm=true) {
-        gather(info.pair_checks); prepare(info.warm_points,warm); solve_velocity(); solve_position();
+        gather(info.pair_checks);
+        return solve_gathered_contacts(info,warm);
+    }
+    bool solve_gathered_contacts(Step& info,bool warm) {
+        prepare(info.warm_points,warm); solve_velocity(); solve_position();
         for(const auto& e:scratch_)
             if(!angular::valid(e.box)) return false;
         cache();
@@ -203,6 +209,17 @@ class World {
         double elapsed=0;
         unsigned resolved=0;
         bool first_solve=true;
+        // Already-touching pairs are deliberately not new sweep hits. Solve
+        // their narrow manifolds before we let either body drift through.
+        // Do not turn the wider discrete contact skin into an early bounce.
+        if(cfg_.initial_contact_pass) {
+            gather(info.pair_checks,true);
+            if(!pairs_.empty()) {
+                info.ccd_initial_pairs+=pairs_.size();
+                if(!solve_gathered_contacts(info,false)) return false;
+                first_solve=false;
+            }
+        }
         while(elapsed<1) {
             const double remaining=1-elapsed;
             const auto stop=plan_moving(h*remaining,{});
@@ -239,15 +256,16 @@ class World {
         }
         return true;
     }
-    void gather(std::size_t& checks) {
+    void gather(std::size_t& checks,bool initial=false) {
         pairs_.clear();
         for(std::size_t i=0;i<scratch_.size();++i)
             for(std::size_t j=i+1;j<scratch_.size();++j) {
                 const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
-                if(a.mass==0&&b.mass==0) continue;
+                if((a.mass==0&&b.mass==0)||(initial&&!cfg_.static_ccd&&(a.mass==0||b.mass==0)))
+                    continue;
                 ++checks;
                 if(!coarse(a,b)) continue;
-                const auto m=box_manifold(a,b);
+                const auto m=box_manifold(a,b,initial?rotating_sweep_skin:skin);
                 if(m.count) pairs_.push_back({i,j,m});
             }
     }
@@ -322,7 +340,8 @@ public:
         if(!angular::bounded(c.gravity,1e3)||(c.substeps!=1&&c.substeps!=2&&c.substeps!=4)||
            c.velocity_iterations==0||c.velocity_iterations>24||
            c.position_iterations>12||c.capacity==0||c.capacity>96||c.sweep_budget==0||c.sweep_budget>128||
-           c.continuation_budget>8||(c.continuation_budget&&!c.moving_ccd))
+           c.continuation_budget>8||(c.continuation_budget&&!c.moving_ccd)||
+           (c.initial_contact_pass&&!c.continuation_budget))
             throw std::invalid_argument("invalid rotating world config");
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);

@@ -118,3 +118,30 @@ covered by ccd_continuation_tests.cpp.
 Verified on THINKCOCO: Windows CTest 24/24, Ubuntu GCC ASan+UBSan 28
 cases/scenario groups across five suites, and both canonical CLI golden hashes
 unchanged. Native Workbench room 8 input and paint smoke passed.
+
+## Touching at the start: experimental room 9
+
+Press **9**, then **Enter**, or launch with --touching. The crate begins
+flush against a thin wall, moving toward it. The old remaining-time path
+ignores an initial sweep contact and ends on the far side (center x=+1.725).
+The pre-drift pass resolves the contact at time zero and lets the crate
+rebound for the full tick (center x=−2.275). Rooms 1–8 remain available.
+
+Enable Config::initial_contact_pass with moving CCD and a continuation budget.
+The optional pass runs after the gravity kick, before the first prediction
+of a substep. It gathers manifolds at the narrow CCD skin, does not warm
+start these impulses, and leaves subsequent event detection enabled. Static
+pairs participate in this prepass only if static_ccd is enabled. Touching
+pairs do not use up the later impact budget or set first_impact;
+ccd_initial_pairs counts the manifolds offered to the prepass, including
+resting and separating contacts. An actual gap outside the CCD skin is still
+tested by the sweep. The same pair can separate, then register a new timed
+hit later in the tick.
+
+This adds a bounded extra pair pass per substep and does not guarantee
+arbitrary rotational re-entry from initial overlap, simultaneous-contact
+ordering, or general stack stability. The regression fixtures cover thin-wall
+tunneling, a separating crate, a tiny positive gap, a later re-hit after an
+intervening bounce, the reverse-order dynamic pair, and a 6,000-tick rest.
+
+Verified on THINKCOCO: Windows CTest 25/25, Ubuntu GCC ASan+UBSan 33 cases/scenario groups across six suites, and both canonical CLI golden hashes unchanged. The single resting crate stayed within 0.000273 world units vertically over 6,000 ticks on both builds; residual spin and vertical speed are not zero. Native Room 9 uses the same initial-contact fixture.
