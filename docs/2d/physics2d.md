@@ -97,3 +97,7 @@ impulse to the first actor, R resets the scene and Escape exits. The
 contact count and last-step hit normals are debug views. The executable
 does not read or write user files or require a GPU. Pass --smoke for a
 non-visible test through the actual window procedure and paint path.
+
+## 2D physics follow-up (2026-12-17)
+
+This is the legacy axis-aligned path. The native Workbench now also has [rotating crates (key 5) and the separate Impact Lab](rigid_contacts2d.md). The rotating path is discrete; the thin-wall sweep described above is still on the legacy path.

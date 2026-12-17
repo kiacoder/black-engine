@@ -22,3 +22,7 @@ Windows saves one verified record per course under
 `%LOCALAPPDATA%\BlackEngine\GhostTrial`. No online account or service is used.
 The CPU reference renderer still emits the original classic replay bytes when
 called without the optional presentation overlays.
+
+## 2D physics follow-up (2026-12-17)
+
+Ghost Circuit continues to use its original kinematic solver and replay format. The [rotating contact experiments](rigid_contacts2d.md) are separate.

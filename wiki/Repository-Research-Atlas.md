@@ -26,3 +26,7 @@ Black Engine's public repository contains literature notes, design proposals, so
 4. **Validation:** Record hardware, driver, build, input, assertions and limitations. A proposed follow-up remains proposed until it runs.
 
 Start with the [implementation evidence guide](Implementation-Evidence-Guide.md) to compare dated research with code and fresh test results.
+
+## 2D physics follow-up (2026-12-17)
+
+[Rigid-body evidence and roadmap](../research/physics-rigid-body-roadmap-2026-12-17.md) → [rotating contacts implementation and tests](../docs/2d/rigid_contacts2d.md). This is not a production 3D solver or a public release.

@@ -90,3 +90,7 @@ Do not upgrade a hypothesis into a design decision because it appears in a ranke
 4. Update BLACK_MESH_FINDINGS.md when a Black-Mesh experiment changes an architectural conclusion or closes a notable question.
 5. Update docs/CURRENT_STATUS.md for implementation/test changes and docs/BACKEND_OPEN_TASKS.md when priorities or acceptance gates change.
 6. Do not create another handoff report to repeat the status. Replace docs/NEXT.md.
+
+## 2D physics follow-up (2026-12-17)
+
+[Rigid-body physics evidence and roadmap](physics-rigid-body-roadmap-2026-12-17.md) links primary sources, local engineering decisions, and test/benchmark gates.

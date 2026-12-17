@@ -204,3 +204,7 @@ Raw harness rows: `2026-11-15-wave2-offscreen.jsonl`. Release, RTX 4060 laptop, 
 Historical 2-cube CPU-only offscreen comparison: p50 CPU cost was +6.9% on D3D12 and +1.4% on Vulkan. Do not claim a performance win; p95/p99 tails remain noisy. GPU timestamps were not yet instrumented for this historical row; the final paired 20k campaign below supersedes it for current paired CPU/GPU comparison.
 
 DXGI process dedicated-memory samples were stable across both modes: 20.8 MiB D3D12, 20.4 MiB Vulkan. Native API allocation requirements for the three offscreen RGBA8 images total 11,796,480 bytes (11.25 MiB): 3,932,160 bytes/image; D3D12 alignment 64 KiB, Vulkan alignment 1 KiB. This is a three-image ring, not shared-heap aliasing; no net VRAM savings are claimed.
+
+## 2D physics follow-up (2026-12-17)
+
+The four-crate [rotating contacts experiment](../2d/rigid_contacts2d.md) compares 1/2/4 substeps using matching configured iteration budgets, not equal timing. Treat it as a local microbenchmark, not hardware qualification.

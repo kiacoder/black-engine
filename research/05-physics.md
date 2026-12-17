@@ -217,3 +217,7 @@ Relative ranking is an engineering hypothesis (**novelty × GTX 1650 feasibility
 17. [GPU Work Graphs — Microsoft](https://devblogs.microsoft.com/directx/d3d12-work-graphs/) — GPU scheduling only; distinction from heterogeneous CPU/GPU scheduling.
 
 **Unverified items called out explicitly in this report:** Blast’s cited secondary-source “0.5 ms/frame” stress-solver figure; GTX 1650 performance of all tested GPU physics/cloth/FEM papers; reasons for APEX/NvCloth/Omni deformable deprecations where official notices give none; named KilliInstability / Digital Element techniques; cross-vendor deterministic GPU rigid-body simulation; any specific Mechdyne cloth implementation; GPU attribution for the 2019 Small Steps 150K-cloth figure and device attribution to its other cited per-example timing rows; incomplete exact GPU Gems / FleX visual demo timings beyond quoted primary data.
+
+## 2D physics follow-up (2026-12-17)
+
+This is the historical survey. See the [2026-12-17 rigid-body follow-up](physics-rigid-body-roadmap-2026-12-17.md) for the new 2D contact, replay and benchmarking decisions.

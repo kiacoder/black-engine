@@ -365,3 +365,7 @@ A navigation index of public Markdown as of this wiki revision. Start with the [
 - [⬛ BLACK ENGINE — FULL PROJECT BRIEFING](../docs/archive/snapshots/PROJECT_BRIEFING-2026-11-13.md)
 - [Benchmark data — provenance and correctness](../docs/benchmarks/README.md)
 - [Black Engine](../docs/index.md)
+
+## 2D physics follow-up (2026-12-17)
+
+Review-only work, excluded from the dated public counts above: [rigid-body follow-up](../research/physics-rigid-body-roadmap-2026-12-17.md) and [rotating contacts implementation](../docs/2d/rigid_contacts2d.md).

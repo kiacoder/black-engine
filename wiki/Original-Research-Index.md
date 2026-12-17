@@ -56,3 +56,7 @@ For paper-by-paper summaries, start at the [research library](Research-Library.m
 - [Black-Mesh GPU Spike D — GPU hierarchy culling and indexed-indirect rendering](../research/black-mesh-spike-d-gpu-driven-culling.md)
 
 Source measurements and experiment packages remain in their original locations. This index does not publish private notes, copied papers, or unreviewed local inventions.
+
+## 2D physics follow-up (2026-12-17)
+
+Review-branch follow-up, not a retroactive change to the public catalogue: [Rigid-body physics evidence and roadmap](../research/physics-rigid-body-roadmap-2026-12-17.md).

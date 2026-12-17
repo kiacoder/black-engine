@@ -4,6 +4,7 @@
 #include <windows.h>
 #include "physics_sandbox.h"
 #include "fixed_step2d.h"
+#include "rigid_fixture.h"
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -12,11 +13,22 @@
 
 namespace p=black::two_d::physics;
 namespace s=p::sample;
+namespace r=black::two_d::rigid;
 struct State {
     s::Sandbox sandbox;
     black::two_d::FixedStep2D clock;
     bool paused=false;
-    void choose(s::Room room) { sandbox.reset(room); clock.reset(); paused=false; }
+    std::unique_ptr<r::sample::Scene> rigid;
+    std::size_t warm=0;
+    bool failed=false, markers=true;
+    void choose(s::Room room) { rigid.reset(); sandbox.reset(room); clock.reset(); paused=false; }
+    void choose_rigid() {
+        rigid=std::make_unique<r::sample::Scene>(); clock.reset(); paused=false; failed=false; warm=0;
+    }
+    void tick() {
+        if(!rigid) { sandbox.tick(); return; }
+        if(!failed) { const auto step=rigid->tick(); failed=!step.advanced; warm=step.warm_points; }
+    }
 };
 static void fill(HDC dc,RECT r,COLORREF color) {
     SetDCBrushColor(dc,color);
@@ -41,10 +53,50 @@ static void draw(HWND window,HDC dc,const State& st) {
     const auto old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
     const COLORREF white=RGB(225,237,248),steel=RGB(85,106,129);
     label(18,9,L"BLACK ENGINE   /   PHYSICS WORKBENCH",white);
-    label(18,31,L"[1] Bounce & friction     [2] Mass & momentum     [3] Thin-wall     [4] Crate stack",white);
+    label(18,31,L"[1] Bounce & friction     [2] Mass & momentum     [3] Thin-wall     [4] Crate stack     [5] Rotating crates",white);
     box(18,61,622,373,RGB(22,35,48));
     for(int u=40;u<620;u+=20) box(u,65,u+1,372,RGB(29,46,63));
     for(int v=70;v<374;v+=20) box(18,v,622,v+1,RGB(29,46,63));
+    if(st.rigid) {
+        const auto& scene=*st.rigid;
+        const auto& world=scene.world();
+        const auto px=[](double units){ return 320+units*28; };
+        const auto py=[](double units){ return 302+units*28; };
+        if(world.read(scene.floor())) box(px(-10),py(0),px(10),py(.8),steel);
+        const auto old_brush=SelectObject(dc,GetStockObject(DC_BRUSH));
+        const auto old_pen=SelectObject(dc,GetStockObject(NULL_PEN));
+        const COLORREF palette[]={RGB(76,205,234),RGB(164,160,253),RGB(101,228,190),RGB(123,183,238)};
+        std::size_t index=0;
+        for(auto id:scene.actors()) {
+            const auto body=world.read(id).value();
+            const auto poly=[&](double l,double t,double right,double b,COLORREF color){
+                const auto local=std::array{r::Vector{l,t},r::Vector{right,t},
+                    r::Vector{right,b},r::Vector{l,b}};
+                POINT points[4];
+                for(std::size_t k=0;k<local.size();++k) {
+                    const auto q=black::two_d::angular::world_point(body,local[k]);
+                    points[k]={x(px(q.x)),y(py(q.y))};
+                }
+                SetDCBrushColor(dc,color); Polygon(dc,points,4);
+            };
+            poly(-body.half.x,-body.half.y,body.half.x,body.half.y,palette[index++%4]);
+            poly(-.76*body.half.x,-.74*body.half.y,.76*body.half.x,-.40*body.half.y,white);
+            poly(-.12,-.12,.12,.12,RGB(25,49,69));
+        }
+        SelectObject(dc,old_pen); SelectObject(dc,old_brush);
+        if(st.markers)
+            for(const auto& contact:world.contacts()) {
+                const auto cx0=px(contact.point.x),cy0=py(contact.point.y);
+                box(cx0-2,cy0-2,cx0+2,cy0+2,RGB(255,235,118));
+            }
+        label(18,389,L"ROTATING CRATES   /   Corner landing, warm contacts and a crooked pile",white);
+        const auto status=st.failed?L"  /  STEP REJECTED":st.paused?L"  /  PAUSED":L"";
+        label(18,409,L"Contact points: "+std::to_wstring(world.contacts().size())+
+            L"    Reused this tick: "+std::to_wstring(st.warm)+status,white);
+        label(18,430,L"[Enter] Kick   [D] Drop floor   [M] Markers   [Space] Pause   [N] Step   [R] Reset",white);
+        SelectObject(dc,old);
+        return;
+    }
     const auto rect=[&](const p::Body& b,COLORREF color,const bool highlight){
         box(b.center.x-b.half.x,b.center.y-b.half.y+43,b.center.x+b.half.x,b.center.y+b.half.y+43,color);
         if(highlight) box(b.center.x-b.half.x+2,b.center.y-b.half.y+45,
@@ -106,10 +158,13 @@ static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM key,LPARAM dat
                         case '2': st->choose(s::Room::impact); break;
                         case '3': st->choose(s::Room::thin_wall); break;
                         case '4': st->choose(s::Room::stacks); break;
-                        case 'R': st->choose(st->sandbox.room()); break;
+                        case '5': st->choose_rigid(); break;
+                        case 'R': if(st->rigid) st->choose_rigid(); else st->choose(st->sandbox.room()); break;
+                        case 'D': if(st->rigid) (void)st->rigid->remove_floor(); break;
+                        case 'M': st->markers=!st->markers; break;
                         case VK_SPACE: st->paused=!st->paused; st->clock.reset(); break;
-                        case 'N': if(st->paused) st->sandbox.tick(); break;
-                        case VK_RETURN: (void)st->sandbox.kick(); break;
+                        case 'N': if(st->paused) st->tick(); break;
+                        case VK_RETURN: if(st->rigid) (void)st->rigid->kick(); else (void)st->sandbox.kick(); break;
                         case VK_ESCAPE: DestroyWindow(window); return 0;
                         default: return DefWindowProcW(window,message,key,data);
                     }
@@ -123,7 +178,8 @@ static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM key,LPARAM dat
 }
 int main(int argc,char** argv) try {
     const bool smoke=argc==2&&std::string_view(argv[1])=="--smoke";
-    if(argc>1&&!smoke) return 2;
+    const bool rigid=argc==2&&std::string_view(argv[1])=="--rigid";
+    if(argc>1&&!smoke&&!rigid) return 2;
     State st;
     const auto instance=GetModuleHandleW(nullptr);
     WNDCLASSW cls{}; cls.hInstance=instance; cls.lpfnWndProc=procedure;
@@ -151,6 +207,15 @@ int main(int argc,char** argv) try {
         for(int i=0;i<180;++i) st.sandbox.tick();
         const bool woke=st.sandbox.world().read(st.sandbox.actors().back())->center.x>350&&
             st.sandbox.last()==p::Status::advanced;
+        SendMessageW(w,WM_KEYDOWN,'5',0);
+        SendMessageW(w,WM_KEYDOWN,VK_SPACE,0);
+        for(int i=0;i<420;++i) SendMessageW(w,WM_KEYDOWN,'N',0);
+        const auto top=st.rigid->actors().back();
+        const auto calm=st.rigid->world().read(top).value();
+        const bool settled=calm.center.y<-1.5&&std::abs(calm.spin)<.05&&st.warm>0&&!st.failed;
+        SendMessageW(w,WM_KEYDOWN,VK_RETURN,0);
+        SendMessageW(w,WM_KEYDOWN,'N',0);
+        const bool kicked=std::abs(st.rigid->world().read(top)->velocity.x)>1&&!st.failed;
         const auto device=GetDC(w);
         const auto dc=device?CreateCompatibleDC(device):nullptr;
         RECT size{}; GetClientRect(w,&size);
@@ -166,9 +231,10 @@ int main(int argc,char** argv) try {
         SendMessageW(w,WM_KEYDOWN,VK_ESCAPE,0);
         const bool closed=!IsWindow(w);
         std::cout<<"Physics workbench: CCD="<<ccd<<" reset="<<reset<<" impact="<<impact
-                 <<" stack="<<stacked<<" wake="<<woke<<" paint="<<blit<<" close="<<closed<<'\n';
-        return ccd&&reset&&impact&&stacked&&woke&&blit&&closed?0:1;
+                 <<" stack="<<stacked<<" wake="<<woke<<" settled="<<settled<<" kicked="<<kicked<<" paint="<<blit<<" close="<<closed<<'\n';
+        return ccd&&reset&&impact&&stacked&&woke&&settled&&kicked&&blit&&closed?0:1;
     }
+    if(rigid) st.choose_rigid();
     ShowWindow(w,SW_SHOW);
     using Clock=std::chrono::steady_clock;
     auto last=Clock::now();
@@ -181,7 +247,7 @@ int main(int argc,char** argv) try {
         const auto now=Clock::now();
         if(!st.paused) {
             const auto time=st.clock.advance(std::chrono::duration<double>(now-last).count());
-            for(std::uint32_t i=0;i<time.steps;++i) st.sandbox.tick();
+            for(std::uint32_t i=0;i<time.steps;++i) st.tick();
             if(time.steps) InvalidateRect(w,nullptr,FALSE);
         }
         last=now;

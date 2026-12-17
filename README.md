@@ -146,3 +146,7 @@ Final logs:
 [Documentation map](docs/README.md) · [Current status](docs/CURRENT_STATUS.md) · [Next work](docs/NEXT.md) · [AI handoff](docs/AI_HANDOFF.md) · [Modular weather architecture](docs/BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) · [Known failures](docs/KNOWN_FAILURES.md) · [H3.6 research record](docs/BLACK_HORIZON_H3_6_WEATHER.md).
 
 The repository is public as a development preview. GitHub Pages was not enabled as part of this publication. See the [public preview guide](docs/PUBLIC_PREVIEW.md) for release, license and support scope.
+
+## 2D physics follow-up (2026-12-17)
+
+[2D rotating contacts and Workbench](docs/2d/rigid_contacts2d.md) · [Physics research and roadmap](research/physics-rigid-body-roadmap-2026-12-17.md). Both are review-branch work, not a public release.

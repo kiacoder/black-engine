@@ -62,3 +62,7 @@ Black-Mesh **v1/1.x static-geometry acceptance completed**, separate CPU–GPU r
 5. No documentation change authorizes commit, push, publication, license change, major-version bump or destructive Git operation. Keep Desktop/work.md current.
 
 See the [documentation audit record](DOCUMENTATION_AUDIT_2026-11-23.md) for reconciliation scope.
+
+## 2D physics follow-up (2026-12-17)
+
+[2D rotating contacts and Workbench](2d/rigid_contacts2d.md) · [Physics research and roadmap](../research/physics-rigid-body-roadmap-2026-12-17.md). These supplement the existing 2D and platform documentation.

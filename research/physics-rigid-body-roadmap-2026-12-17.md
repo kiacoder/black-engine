@@ -1,0 +1,62 @@
+
+# Black Engine physics: evidence, decisions and gates (2026-12-17)
+
+This is the follow-up to [historical physics and destruction research](05-physics.md),
+not a replacement for it. Scope: game-grade rigid bodies on modest CPUs. Do not
+equate a visually plausible demo, exact engineering simulation, and a
+cross-platform deterministic network simulation. They have different constraints.
+
+## Sources and findings
+
+| Primary source | What it supports | What it does not establish |
+|---|---|---|
+| [Box2D collision documentation](https://box2d.org/documentation/md_collision.html) | Geometry/shapes, contact manifolds, distance/shape casts, time-of-impact queries and a dynamic AABB tree are separable pieces. Polygon contacts can supply two points. | That all collision pairs or motion, including large rotations, have perfect CCD. |
+| [Erin Catto: Solver2D](https://box2d.org/posts/2024/02/solver2d/) and [2005 temporal coherence talk](https://box2d.org/files/ErinCatto_IterativeDynamicsSlides_GDC2005.pdf) | Sequential impulses with accumulated clamping and cached impulses are a sensible baseline. Substepping with local anchors, soft constraints and relaxation is a separate later experiment. A two-point block solve can improve certain stacking cases. | That Black Engine should clone Soft Step or that the most complex solver wins per CPU millisecond. |
+| [Small Steps in Physics Simulation, Macklin et al., SCA 2019](https://diglib.eg.org/items/322424d5-a24f-490a-a6bb-542233852032) and [authors' paper](https://mmacklin.com/smallsteps.pdf) | In the tested XPBD cases, dividing a visual step into smaller steps with fewer iterations reduced constraint error/damping versus taking more iterations in one big step. | Universal superiority across games, solver types, world sizes, or equal wall-clock cost. Collision work matters. |
+| [Box2D simulation documentation](https://box2d.org/documentation/md_simulation.html) | Fixed-step simulation, substeps, material response, per-contact events, selective CCD and repeatable ordering/FP configuration. | That the caller's scripts, entity lifecycle or replay serialization automatically become deterministic. |
+| [Erin Catto: Determinism](https://box2d.org/posts/2024/08/determinism/) | Distinguishes repeatability within one build, across thread counts, across platforms and after rollback; test sleep tick and transform hashes rather than relying on observation. | That equal initial poses are a complete snapshot once caches, sleep and constraints are present. |
+| [Box2D: Simulation Islands](https://box2d.org/posts/2023/10/simulation-islands/) | Contacts/joints form independent graphs useful for solving, sleeping and waking; parallel insertion order is a determinism hazard. | That CPU parallelism is a win before profiling. |
+| [Jolt architecture](https://jrouwe.github.io/JoltPhysics/), [GDC author notes](https://jrouwe.nl/architectingjolt/ArchitectingJoltPhysics_Rouwe_Jorrit_Notes.pdf), and [Jolt PerformanceTest](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/PerformanceTest.md) | A grounded 3D baseline with broad/narrow phases, islands, sleep, determinism constraints and repeatable scenes. | A basis for extrapolating any measured Jolt numbers to THINKCOCO without running the workload there. |
+
+## Decisions for Black Engine
+
+1. **Keep the three workloads separate.** Ghost Circuit keeps its original
+   replay-compatible kinematic path. Axis-locked arcade bodies retain the
+   translation-only swept AABB path (including fast thin-wall checks). New,
+   slower rotating crates opt into the rotating-rectangle module.
+2. **Implement and test the gap, not a feature list.** Replace one-point impact
+   response for the test world with SAT plus edge clipping, persistent face
+   features, bounded warm starts, normal and Coulomb-limited tangent impulses,
+   separate position correction, and true body/body contacts. Aim for a corner
+   landing that tips and settles and a crooked stack that responds to a kick.
+3. **A/B using the same inputs.** Compare 1/2/4 substeps with the same configured
+   iteration budget. Log peak depth, settle time and tail timing. Because
+   detection repeats, identical iteration counts do not imply equal cost.
+   Keep the default conservative until target scenes justify retuning.
+4. **Broaden coverage before optimizing.** Fixtures: edge/vertex kissing and
+   separation; corner/flat landings; mixed masses and crooked piles; removing
+   support; fast thin-wall paths; invalid inputs and small overlaps; replay
+   sequences and hashes. Track p50/p99 CPU tick time, peak depth/correction,
+   memory, pair/constraint counts and missed impacts. Add broadphase tree and
+   sleeping/islands only when representative CPU measurements justify them.
+5. **Use Box2D/Jolt as references, not unmeasured trophies.** Compare a pinned
+   Box2D build on the same scenes, units, compiler, hardware and camera-free
+   timing harness, then evaluate own versus library-backed 2D for a game
+   release. Benchmark Jolt before promising a native 3D solver. Defer GPU
+   rigid bodies, destruction, ragdolls, rollback and deformables.
+
+## Boundaries and future gates
+
+- Current rotating path is discrete, fixed-rate, single-thread and box-only.
+  No claim of rotating continuous detection, joints, arbitrary convex shape
+  support, cross-platform lockstep, network rollback or a scalable pile solver.
+- Next acceptance scene for rotating CCD: vary speed, angular speed and wall
+  thickness independently; verify misses against a higher-resolution reference.
+  Do not disable the existing translation-only fast path to pass the new demo.
+- Next scale benchmark: separate collision detection, constraint solve and
+  debug drawing; measure sparse scenery, dense piles and sustained load on
+  modest CPUs. Keep network and graphical timing out of solver measurements.
+- For durable replays explicitly version the simulation, command ordering,
+  material rules and snapshot/cache format before introducing backend selection.
+
+See [implementation and current test evidence](../docs/2d/rigid_contacts2d.md).

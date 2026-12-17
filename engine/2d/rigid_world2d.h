@@ -1,0 +1,200 @@
+
+#pragma once
+#include "box_manifold2d.h"
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <vector>
+
+namespace black::two_d::rigid {
+using Id=std::uint64_t;
+struct Material { double friction=.6,restitution=0; };
+struct Config {
+    Vector gravity{0,9.81};
+    unsigned substeps=4,velocity_iterations=8,position_iterations=4;
+    std::size_t capacity=48;
+};
+struct Contact {
+    Id a{},b{};
+    Vector point{},normal{};
+    unsigned feature{};
+    double impulse{},tangent_impulse{},separation{};
+};
+struct Step { bool advanced{}; std::size_t warm_points{},pair_checks{}; };
+
+class World {
+    struct Entry { Id id; Box box; Material material; };
+    struct Pair { std::size_t a,b; Manifold m; };
+    struct Constraint {
+        std::size_t a,b;
+        Vector point,normal;
+        unsigned feature;
+        double separation, inv_n,inv_t,bounce,mu,total_n=0,total_t=0;
+    };
+    Config cfg_;
+    Id next_id_=1;
+    std::vector<Entry> bodies_,scratch_;
+    std::vector<Pair> pairs_;
+    std::vector<Constraint> constraints_;
+    std::vector<Contact> visible_,last_,pending_;
+    static constexpr double dt=1.0/60.0,skin=.002,slop=.0015;
+    auto find(Id id) noexcept {
+        return std::lower_bound(bodies_.begin(),bodies_.end(),id,
+                               [](const Entry& e,Id key){ return e.id<key; });
+    }
+    auto find(Id id) const noexcept {
+        return std::lower_bound(bodies_.begin(),bodies_.end(),id,
+                               [](const Entry& e,Id key){ return e.id<key; });
+    }
+    static double im(const Box& a) noexcept {return a.mass==0?0:1/a.mass;}
+    static double ii(const Box& a) noexcept {return a.mass==0?0:1/angular::inertia(a);}
+    static Vector tangent(Vector n) noexcept {return {-n.y,n.x};}
+    static double inverse_row(const Box& a,const Box& b,Vector point,Vector n) noexcept {
+        const auto l=cross(point-a.center,n),r=cross(point-b.center,n);
+        return im(a)+im(b)+ii(a)*l*l+ii(b)*r*r;
+    }
+    static void push(Box& a,Box& b,Vector p,Vector impulse) noexcept {
+        angular::detail::change(a,p,impulse*(-1));
+        angular::detail::change(b,p,impulse);
+    }
+    static double relative_speed(const Box& a,const Box& b,Vector p,Vector axis) noexcept {
+        return dot(angular::velocity_at(b,p)-angular::velocity_at(a,p),axis);
+    }
+    static bool coarse(const Box& a,const Box& b) noexcept {
+        const auto delta=a.center-b.center;
+        const double r=a.half.x+a.half.y+b.half.x+b.half.y+skin;
+        return std::abs(delta.x)<=r&&std::abs(delta.y)<=r;
+    }
+    void gather(std::size_t& checks) {
+        pairs_.clear();
+        for(std::size_t i=0;i<scratch_.size();++i)
+            for(std::size_t j=i+1;j<scratch_.size();++j) {
+                const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
+                if(a.mass==0&&b.mass==0) continue;
+                ++checks;
+                if(!coarse(a,b)) continue;
+                const auto m=box_manifold(a,b);
+                if(m.count) pairs_.push_back({i,j,m});
+            }
+    }
+    void prepare(std::size_t& reused) {
+        constraints_.clear();
+        const auto key=[](const Contact& c){ return std::pair{c.a,c.b}; };
+        for(const auto& pair:pairs_) {
+            const auto& a=scratch_[pair.a]; const auto& b=scratch_[pair.b];
+            const auto begin=std::lower_bound(last_.begin(),last_.end(),std::pair{a.id,b.id},
+                [&](const Contact& c,const auto& k){ return key(c)<k; });
+            for(std::size_t n=0;n<pair.m.count;++n) {
+                const auto& c=pair.m.points[n];
+                const auto normal=pair.m.normal;
+                const auto closing=relative_speed(a.box,b.box,c.position,normal);
+                const auto bounce=closing<-1.0?-closing*std::max(a.material.restitution,b.material.restitution):0;
+                Constraint row{pair.a,pair.b,c.position,normal,c.feature,c.separation,
+                    1/inverse_row(a.box,b.box,c.position,normal),
+                    1/inverse_row(a.box,b.box,c.position,tangent(normal)),bounce,
+                    std::sqrt(a.material.friction*b.material.friction)};
+                for(auto it=begin;it!=last_.end()&&it->a==a.id&&it->b==b.id;++it) {
+                    const auto delta=it->point-c.position;
+                    if(it->feature==c.feature&&dot(delta,delta)<.02&&dot(it->normal,normal)>.98) {
+                        row.total_n=it->impulse; row.total_t=it->tangent_impulse;
+                        ++reused; break;
+                    }
+                }
+                constraints_.push_back(row);
+            }
+        }
+    }
+    void solve_velocity() noexcept {
+        for(const auto& c:constraints_)
+            push(scratch_[c.a].box,scratch_[c.b].box,c.point,
+                 c.normal*c.total_n+tangent(c.normal)*c.total_t);
+        for(unsigned iteration=0;iteration<cfg_.velocity_iterations;++iteration)
+            for(auto& c:constraints_) {
+                auto& a=scratch_[c.a].box; auto& b=scratch_[c.b].box;
+                const auto before=c.total_n;
+                c.total_n=std::max(0.0,before+(c.bounce-relative_speed(a,b,c.point,c.normal))*c.inv_n);
+                push(a,b,c.point,c.normal*(c.total_n-before));
+                const auto t=tangent(c.normal);
+                const auto old=c.total_t, limit=c.mu*c.total_n;
+                c.total_t=std::clamp(old-relative_speed(a,b,c.point,t)*c.inv_t,-limit,limit);
+                push(a,b,c.point,t*(c.total_t-old));
+            }
+    }
+    void solve_position() noexcept {
+        constexpr double two_pi=2*std::numbers::pi_v<double>;
+        for(unsigned it=0;it<cfg_.position_iterations;++it)
+            for(const auto& pair:pairs_) {
+                auto& a=scratch_[pair.a].box; auto& b=scratch_[pair.b].box;
+                const auto m=box_manifold(a,b);
+                for(std::size_t k=0;k<m.count;++k) {
+                    const auto& c=m.points[k];
+                    const double error=std::clamp(-c.separation-slop,0.0,.2);
+                    if(error==0) continue;
+                    const auto push_=m.normal*(.3*error/inverse_row(a,b,c.position,m.normal));
+                    a.angle=std::remainder(a.angle-ii(a)*cross(c.position-a.center,push_),two_pi);
+                    b.angle=std::remainder(b.angle+ii(b)*cross(c.position-b.center,push_),two_pi);
+                    a.center=a.center-push_*im(a); b.center=b.center+push_*im(b);
+                }
+            }
+    }
+    void cache() {
+        pending_.clear();
+        for(const auto& c:constraints_) pending_.push_back({scratch_[c.a].id,scratch_[c.b].id,
+            c.point,c.normal,c.feature,c.total_n,c.total_t,c.separation});
+        last_.swap(pending_);
+    }
+public:
+    explicit World(Config c={}) : cfg_(c) {
+        if(!angular::bounded(c.gravity,1e3)||(c.substeps!=1&&c.substeps!=2&&c.substeps!=4)||
+           c.velocity_iterations==0||c.velocity_iterations>24||
+           c.position_iterations>12||c.capacity==0||c.capacity>96)
+            throw std::invalid_argument("invalid rotating world config");
+        const auto pair_count=c.capacity*(c.capacity-1)/2;
+        bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);
+        constraints_.reserve(pair_count*2); visible_.reserve(pair_count*2);
+        last_.reserve(pair_count*2); pending_.reserve(pair_count*2);
+    }
+    World(const World&)=delete;
+    World& operator=(const World&)=delete;
+    [[nodiscard]] std::optional<Id> create(Box box,Material material={}) {
+        if(bodies_.size()==cfg_.capacity||next_id_==std::numeric_limits<Id>::max()||
+           !angular::valid(box)||!(material.friction>=0&&material.friction<=1)||
+           !(material.restitution>=0&&material.restitution<=1)) return {};
+        const auto id=next_id_++;
+        bodies_.push_back({id,box,material}); visible_.clear(); return id;
+    }
+    [[nodiscard]] std::optional<Box> read(Id id) const noexcept {
+        const auto it=find(id);
+        if(it==bodies_.end()||it->id!=id) return {};
+        return it->box;
+    }
+    [[nodiscard]] bool destroy(Id id) noexcept {
+        const auto it=find(id);
+        if(it==bodies_.end()||it->id!=id) return false;
+        bodies_.erase(it); visible_.clear(); return true;
+    }
+    [[nodiscard]] bool impulse(Id id,Vector point,Vector impulse_) noexcept {
+        const auto it=find(id);
+        if(it==bodies_.end()||it->id!=id||!angular::impulse_at(it->box,point,impulse_))
+            return false;
+        visible_.clear(); return true;
+    }
+    std::span<const Contact> contacts() const noexcept { return visible_; }
+    [[nodiscard]] Step tick() {
+        scratch_.assign(bodies_.begin(),bodies_.end());
+        last_.assign(visible_.begin(),visible_.end());
+        std::size_t warm=0,checks=0;
+        for(unsigned step=0;step<cfg_.substeps;++step) {
+            for(auto& e:scratch_)
+                if(!angular::advance(e.box,dt/cfg_.substeps,cfg_.gravity)) return {};
+            gather(checks); prepare(warm); solve_velocity(); solve_position();
+            for(const auto& e:scratch_)
+                if(!angular::valid(e.box)) return {};
+            cache();
+        }
+        bodies_.swap(scratch_); visible_.swap(last_);
+        return {true,warm,checks};
+    }
+};
+} // namespace black::two_d::rigid
