@@ -24,6 +24,7 @@ struct Config {
     bool initial_contact_pass=false; // resolve touching pairs before event-mode drift
     bool sorted_contact_gather=false; // opt-in broad phase; solver order unchanged
     ContactGatherAxis contact_gather_axis=ContactGatherAxis::x;
+    bool index_moving_ccd=false; // opt-in swept broad phase
     bool profile_moving_ccd=false; // work counts, no clocks in the solver
 };
 struct Contact {
@@ -33,7 +34,7 @@ struct Contact {
     double impulse{},tangent_impulse{},separation{};
 };
 struct MovingCcdWork {
-    std::size_t plans{},pair_visits{},sweep_queries{};
+    std::size_t plans{},pair_visits{},sweep_queries{},indexed_plans{},dense_fallbacks{};
 };
 struct Step {
     bool advanced{};
@@ -49,6 +50,7 @@ class World {
     struct Entry { Id id; Box box; Material material; };
     struct Prediction { Box end; SpinMotion motion; double radius; };
     struct Stop { SweepStatus status; double fraction; };
+    struct SweepBounds { Vector lo,hi; std::size_t index; };
     struct ContactSpan { double lo,hi; std::size_t index; };
     struct Pair { std::size_t a,b; Manifold m; };
     struct Constraint {
@@ -63,6 +65,8 @@ class World {
     std::vector<Pair> pairs_;
     std::vector<ContactSpan> contact_spans_;
     std::vector<Prediction> predictions_;
+    std::vector<SweepBounds> sweep_bounds_;
+    std::vector<std::size_t> sweep_pairs_;
     std::vector<Constraint> constraints_;
     std::vector<Contact> visible_,last_,pending_;
     static constexpr double dt=1.0/60.0,skin=.002,slop=.0015;
@@ -140,15 +144,47 @@ class World {
         return true;
     }
 
+    // Each center follows the segment between its old and predicted pose.
+    // Circumscribed radius covers every intermediate orientation. Full skin
+    // per body also leaves slack for rounding at valid coordinate limits.
+    bool index_predictions(std::size_t dense_limit) noexcept {
+        sweep_bounds_.clear(); sweep_pairs_.clear();
+        auto lo=scratch_.front().box.center,hi=lo;
+        for(std::size_t i=0;i<scratch_.size();++i) {
+            const auto pose=scratch_[i].box.center,end=predictions_[i].end.center;
+            const Vector minimum{std::min(pose.x,end.x),std::min(pose.y,end.y)};
+            const Vector maximum{std::max(pose.x,end.x),std::max(pose.y,end.y)};
+            const auto r=predictions_[i].radius+skin;
+            lo={std::min(lo.x,minimum.x),std::min(lo.y,minimum.y)};
+            hi={std::max(hi.x,maximum.x),std::max(hi.y,maximum.y)};
+            sweep_bounds_.push_back({minimum-Vector{r,r},maximum+Vector{r,r},i});
+        }
+        if(hi.y-lo.y>hi.x-lo.x)
+            for(auto& bounds:sweep_bounds_) {
+                std::swap(bounds.lo.x,bounds.lo.y);
+                std::swap(bounds.hi.x,bounds.hi.y);
+            }
+        std::sort(sweep_bounds_.begin(),sweep_bounds_.end(),[](const auto& a,const auto& b) {
+            return std::pair{a.lo.x,a.index}<std::pair{b.lo.x,b.index};
+        });
+        const auto count=scratch_.size();
+        for(auto a=sweep_bounds_.begin();a!=sweep_bounds_.end();++a)
+            for(auto b=a+1;b!=sweep_bounds_.end()&&b->lo.x<=a->hi.x;++b) {
+                if(a->lo.y>b->hi.y||b->lo.y>a->hi.y) continue;
+                if(sweep_pairs_.size()==dense_limit) return false;
+                const auto i=std::min(a->index,b->index),j=std::max(a->index,b->index);
+                sweep_pairs_.push_back(i*count+j);
+            }
+        // Keep the all-pairs order, including its limit/impact tie behavior.
+        std::sort(sweep_pairs_.begin(),sweep_pairs_.end());
+        return true;
+    }
+
     // Predict every pose from one shared snapshot; do not mutate it until the
     // globally earliest safe boundary has been selected.
     template<bool profile>
     Stop plan_moving_impl(double h,Vector gravity,MovingCcdWork& work) noexcept {
-        if constexpr(profile) {
-            ++work.plans;
-            const auto count=scratch_.size();
-            if(count>1) work.pair_visits+=count*(count-1)/2;
-        }
+        if constexpr(profile) ++work.plans;
         predictions_.clear();
         for(const auto& e:scratch_) {
             auto end=e.box;
@@ -158,29 +194,48 @@ class World {
         }
         double fraction=1;
         auto outcome=SweepStatus::miss;
-        for(std::size_t i=0;i<scratch_.size();++i)
-            for(std::size_t j=i+1;j<scratch_.size();++j) {
-                const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
-                if((a.mass==0||b.mass==0)&&(!cfg_.static_ccd||(a.mass==0&&b.mass==0)))
-                    continue;
-                const auto& pa=predictions_[i]; const auto& pb=predictions_[j];
-                const auto relative=pb.motion.translation-pa.motion.translation;
-                if(relative.x==0&&relative.y==0&&pa.motion.radians==0&&pb.motion.radians==0)
-                    continue;
-                const auto separation_start=b.center-a.center, separation_end=separation_start+relative*fraction;
-                const double radius=pa.radius+pb.radius+skin;
-                if(std::min(separation_start.x,separation_end.x)>radius||std::max(separation_start.x,separation_end.x)<-radius||
-                   std::min(separation_start.y,separation_end.y)>radius||std::max(separation_start.y,separation_end.y)<-radius)
-                    continue;
-                if constexpr(profile) ++work.sweep_queries;
-                const auto hit=sweep_rotating_boxes(a,pa.motion,b,pb.motion,cfg_.sweep_budget);
-                if(hit.status==SweepStatus::invalid) return {SweepStatus::invalid,0};
-                if((hit.status==SweepStatus::impact||hit.status==SweepStatus::limited)&&
-                   (hit.fraction<fraction||(hit.fraction==fraction&&
-                     (outcome==SweepStatus::miss||hit.status==SweepStatus::limited)))) {
-                    fraction=hit.fraction; outcome=hit.status;
-                }
+        const auto scan=[&](std::size_t i,std::size_t j) {
+            const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
+            if((a.mass==0||b.mass==0)&&(!cfg_.static_ccd||(a.mass==0&&b.mass==0)))
+                return true;
+            const auto& pa=predictions_[i]; const auto& pb=predictions_[j];
+            const auto relative=pb.motion.translation-pa.motion.translation;
+            if(relative.x==0&&relative.y==0&&pa.motion.radians==0&&pb.motion.radians==0)
+                return true;
+            const auto separation_start=b.center-a.center, separation_end=separation_start+relative*fraction;
+            const double radius=pa.radius+pb.radius+skin;
+            if(std::min(separation_start.x,separation_end.x)>radius||std::max(separation_start.x,separation_end.x)<-radius||
+               std::min(separation_start.y,separation_end.y)>radius||std::max(separation_start.y,separation_end.y)<-radius)
+                return true;
+            if constexpr(profile) ++work.sweep_queries;
+            const auto hit=sweep_rotating_boxes(a,pa.motion,b,pb.motion,cfg_.sweep_budget);
+            if(hit.status==SweepStatus::invalid) return false;
+            if((hit.status==SweepStatus::impact||hit.status==SweepStatus::limited)&&
+               (hit.fraction<fraction||(hit.fraction==fraction&&
+                 (outcome==SweepStatus::miss||hit.status==SweepStatus::limited)))) {
+                fraction=hit.fraction; outcome=hit.status;
             }
+            return true;
+        };
+        const auto count=scratch_.size();
+        const auto full=count>1?count*(count-1)/2:0;
+        const bool attempt=cfg_.index_moving_ccd&&count>8;
+        if(attempt&&index_predictions(full/2)) {
+            if constexpr(profile) {
+                ++work.indexed_plans;
+                work.pair_visits+=sweep_pairs_.size();
+            }
+            for(const auto key:sweep_pairs_)
+                if(!scan(key/count,key%count)) return {SweepStatus::invalid,0};
+        } else {
+            if constexpr(profile) {
+                if(attempt) ++work.dense_fallbacks;
+                work.pair_visits+=full;
+            }
+            for(std::size_t i=0;i<count;++i)
+                for(std::size_t j=i+1;j<count;++j)
+                    if(!scan(i,j)) return {SweepStatus::invalid,0};
+        }
         return {outcome,fraction};
     }
     Stop plan_moving(double h,Vector gravity,Step& info) noexcept {
@@ -406,6 +461,10 @@ public:
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);
         predictions_.reserve(c.capacity);
+        if(c.index_moving_ccd) {
+            sweep_bounds_.reserve(c.capacity);
+            sweep_pairs_.reserve(pair_count/2);
+        }
         if(c.sorted_contact_gather) contact_spans_.reserve(c.capacity);
         constraints_.reserve(pair_count*2); visible_.reserve(pair_count*2);
         last_.reserve(pair_count*2); pending_.reserve(pair_count*2);

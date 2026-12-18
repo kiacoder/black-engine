@@ -256,3 +256,45 @@ which stage consumes what fraction of time. The 96-body case is the current
 capacity ceiling, not a claim about larger scenes. A subsequent candidate
 index must preserve the earliest safe stop, sweep-versus-event cap semantics,
 and state and contacts relative to the original pair order.
+
+
+### Indexed moving CCD planner
+
+Set `Config::index_moving_ccd=true` to opt in on the moving CCD path.
+Each plan computes an AABB over the center's full predicted segment,
+expanded by the body's circumscribed radius and a full skin per body.
+This covers intermediate rotation and leaves rounding slack relative to
+the narrower pair test. A one-axis interval sweep on the widest center
+travel extent, with an overlap test on the other axis, collects
+candidates. Candidates are sorted back into the reference body-pair
+order. The original filter against the progressively shortened earliest
+fraction and the original sweep/tie logic still run. The index is rebuilt
+after each solved event from the next snapshot; it never reuses stale
+post-impact velocities. Worlds of eight bodies or fewer skip indexing.
+If more than half of all potential pairs would survive the conservative
+overlap test, the partial list is abandoned and the all-pairs loop runs.
+This bounds candidate storage but does not guarantee a dense-scene speedup.
+
+Opt-in profiling adds `indexed_plans` and `dense_fallbacks`.
+`pair_visits` means visits in the original ordered planner loop, not
+every interval comparison, bound construction, or sort operation.
+Use `black_2d_ccd_profile_tests --benchmark-index` for paired A/B CSV.
+For each case, 50 warmup ticks and 600 timed fresh-world ticks per variant
+alternate timing order. THINKCOCO, MSVC Release, three runs. Values below
+are medians of run-level p50/p99, in microseconds, on the same scenes as above.
+
+| Bodies | Timed impacts | Planner visits, all-pairs / indexed | Full sweeps, both | p50 all-pairs / indexed (us) | p99 all-pairs / indexed (us) |
+|---:|---:|---:|---:|---:|---:|
+| 16 | 4 | 600 / 17 | 14 | 11.2 / 10.8 | 13.1 / 12.1 |
+| 64 | 4 | 10,080 / 17 | 14 | 51.7 / 34.2 | 77.0 / 54.8 |
+| 96 | 0 | 4,560 / 0 | 0 | 18.5 / 8.7 | 36.1 / 13.9 |
+| 96 | 1 | 9,120 / 2 | 2 | 42.0 / 25.0 | 52.4 / 31.7 |
+| 96 | 4 | 22,800 / 17 | 14 | 98.2 / 55.1 | 145.2 / 84.1 |
+
+These are sparse scenes with local impacts, not a dense-pile claim. Tests
+compare exact body state, ordered contacts, first impact, and all solver
+limits against the reference within each build. They include simultaneous
+candidate ties, pure spin near a thin static wall, both limit types,
+1/2/4 substeps, reversed insertion, small/dense fallbacks, and 160 seeded
+scenes near the coordinate bounds. They do not prove insertion-order
+independence or GPU equivalence. Defaults are unchanged.

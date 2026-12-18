@@ -132,3 +132,16 @@ despite zero sweep calls. These counts motivate a conservative moving
 candidate index and an exact parity check against the all-pairs reference.
 Avoid interpreting whole-tick timing as isolated planner time. No solver
 defaults, collision behavior or GPU support changed in this milestone.
+
+
+### Indexed moving CCD follow-up (2026-12-18)
+
+The opt-in [swept candidate index](../docs/2d/rotating_ccd2d.md#indexed-moving-ccd-planner)
+preserves the reference search order and sweep calls in the tested scenes.
+The 96-body, four-impact benchmark cut planner visits from 22,800 to 17
+and median whole-tick time from 98.2 to 55.1 us in paired runs. Both paths
+still make 14 full sweeps. This closes the sparse active workload
+experiment; measure genuinely dense, sustained collisions and index
+fallback costs before changing defaults. Rotational re-entry from initial
+overlap and insertion-order sensitivity for simultaneous contacts remain
+separate correctness milestones.
