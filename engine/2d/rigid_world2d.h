@@ -2,6 +2,7 @@
 #pragma once
 #include "rotating_ccd2d.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -25,6 +26,7 @@ struct Config {
     bool sorted_contact_gather=false; // opt-in broad phase; solver order unchanged
     ContactGatherAxis contact_gather_axis=ContactGatherAxis::x;
     bool index_moving_ccd=false; // opt-in swept broad phase
+    bool advance_to_deferred_impact=false; // use safe drift when event work is exhausted
     bool profile_moving_ccd=false; // work counts, no clocks in the solver
 };
 struct Contact {
@@ -32,6 +34,13 @@ struct Contact {
     Vector point{},normal{};
     unsigned feature{};
     double impulse{},tangent_impulse{},separation{};
+};
+enum class CcdCap { sweep, event };
+struct CcdCapTrace {
+    CcdCap kind{};
+    Id a{},b{};
+    double from{},boundary{},committed{}; // full-tick fractions
+    unsigned evaluations{}; // work in the selected sweep only
 };
 struct MovingCcdWork {
     std::size_t plans{},pair_visits{},sweep_queries{},indexed_plans{},dense_fallbacks{};
@@ -44,12 +53,13 @@ struct Step {
     double ccd_unspent_fraction{}; // unsimulated fraction of the full tick, event mode
     std::size_t ccd_initial_pairs{}; // pre-drift manifolds, not new time-of-impact events
     MovingCcdWork moving_ccd_work{};
+    std::array<CcdCapTrace,4> ccd_caps{}; // event-mode cap for each substep, when profiling
 };
 
 class World {
     struct Entry { Id id; Box box; Material material; };
     struct Prediction { Box end; SpinMotion motion; double radius; };
-    struct Stop { SweepStatus status; double fraction; };
+    struct Stop { SweepStatus status; double fraction; Id a{},b{}; unsigned evaluations{}; };
     struct SweepBounds { Vector lo,hi; std::size_t index; };
     struct ContactSpan { double lo,hi; std::size_t index; };
     struct Pair { std::size_t a,b; Manifold m; };
@@ -194,6 +204,8 @@ class World {
         }
         double fraction=1;
         auto outcome=SweepStatus::miss;
+        Id selected_a=0,selected_b=0;
+        unsigned evaluations=0;
         const auto scan=[&](std::size_t i,std::size_t j) {
             const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
             if((a.mass==0||b.mass==0)&&(!cfg_.static_ccd||(a.mass==0&&b.mass==0)))
@@ -214,6 +226,10 @@ class World {
                (hit.fraction<fraction||(hit.fraction==fraction&&
                  (outcome==SweepStatus::miss||hit.status==SweepStatus::limited)))) {
                 fraction=hit.fraction; outcome=hit.status;
+                if constexpr(profile) {
+                    selected_a=scratch_[i].id; selected_b=scratch_[j].id;
+                    evaluations=hit.evaluations;
+                }
             }
             return true;
         };
@@ -236,7 +252,7 @@ class World {
                 for(std::size_t j=i+1;j<count;++j)
                     if(!scan(i,j)) return {SweepStatus::invalid,0};
         }
-        return {outcome,fraction};
+        return {outcome,fraction,selected_a,selected_b,evaluations};
     }
     Stop plan_moving(double h,Vector gravity,Step& info) noexcept {
         return cfg_.profile_moving_ccd?plan_moving_impl<true>(h,gravity,info.moving_ccd_work):
@@ -276,6 +292,13 @@ class World {
         cache();
         return true;
     }
+    void trace_cap(Step& info,unsigned substep,CcdCap kind,const Stop& stop,
+                   double elapsed,double boundary,double committed) const noexcept {
+        if(!cfg_.profile_moving_ccd) return;
+        const auto tick_time=[&](double f) {return (double(substep)+f)/cfg_.substeps;};
+        info.ccd_caps[substep]={kind,stop.a,stop.b,tick_time(elapsed),tick_time(boundary),
+                               tick_time(committed),stop.evaluations};
+    }
     bool advance_events(double h,unsigned substep,Step& info) {
         // Semi-implicit kick once per configured substep. Splitting drift
         // after contacts must not multiply gravity by the number of events.
@@ -302,22 +325,29 @@ class World {
             const double remaining=1-elapsed;
             const auto stop=plan_moving(h*remaining,{},info);
             if(stop.status==SweepStatus::invalid) return false;
+            const double next=elapsed+stop.fraction*remaining;
             if(stop.status==SweepStatus::impact&&resolved==cfg_.continuation_budget) {
-                // A free tail is allowed even after the last permitted
-                // impact. If another impact is found, stay at the last
-                // resolved pose rather than moving through it.
                 ++info.ccd_event_limited;
-                info.ccd_unspent_fraction+=remaining/cfg_.substeps;
+                double committed=elapsed;
+                if(cfg_.advance_to_deferred_impact&&next>elapsed) {
+                    // Same boundary used by a regular solve. Do not impulse
+                    // the deferred pair or publish contacts from the old pose.
+                    apply_prediction(stop.fraction);
+                    last_.clear();
+                    committed=next;
+                }
+                trace_cap(info,substep,CcdCap::event,stop,elapsed,next,committed);
+                info.ccd_unspent_fraction+=(1-committed)/cfg_.substeps;
                 return true;
             }
             apply_prediction(stop.fraction);
-            const double next=elapsed+stop.fraction*remaining;
             if(stop.status==SweepStatus::impact) {
                 record_impact(info,substep,next);
                 ++resolved;
             }
             if(stop.status==SweepStatus::limited) {
                 ++info.ccd_limited;
+                trace_cap(info,substep,CcdCap::sweep,stop,elapsed,next,next);
                 info.ccd_unspent_fraction+=(1-next)/cfg_.substeps;
                 // The manifold skin is wider than the sweep margin.
                 // Do not generate an early bounce at an uncertified contact.
@@ -456,7 +486,8 @@ public:
            c.velocity_iterations==0||c.velocity_iterations>24||
            c.position_iterations>12||c.capacity==0||c.capacity>96||c.sweep_budget==0||c.sweep_budget>128||
            c.continuation_budget>8||(c.continuation_budget&&!c.moving_ccd)||
-           (c.initial_contact_pass&&!c.continuation_budget))
+           (c.initial_contact_pass&&!c.continuation_budget)||
+           (c.advance_to_deferred_impact&&!c.initial_contact_pass))
             throw std::invalid_argument("invalid rotating world config");
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);

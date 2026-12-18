@@ -337,3 +337,51 @@ updates already applied are not undone. This adversarial test is a
 reason to keep experimental CCD and indexing opt-in, not evidence that
 ordinary gameplay loses the same amount of drift. No universal crossover
 or default-selection claim is made from these two stress fixtures.
+
+
+### Cap telemetry and deferred impact boundary
+
+In event mode, `profile_moving_ccd=true` fills at most one
+`Step::ccd_caps` record per configured substep. A nonzero pair of body
+IDs identifies a recorded cap. Each record contains the sweep/event cap
+type, selected pair and its sweep evaluation count, and three absolute
+tick fractions: where the current plan began, the selected boundary,
+and the pose actually committed. This distinguishes no useful forward
+boundary from safe movement discarded by the event cap. It does not
+track every rejected pair or profile the legacy clipping path.
+
+Optionally set `advance_to_deferred_impact=true` with
+`initial_contact_pass=true`. If the event budget runs out, the solver
+can advance to the same earliest boundary a normal impact would use,
+leave the impact unresolved, and invalidate contacts published from the
+old pose. It applies no extra impulse, does not claim the event as a
+hit, and does not increase either budget. A later substep's prepass can
+resolve the deferred pair. A limited sweep still stops at its certified
+pose and never becomes an impact. Default behavior is unchanged.
+
+At 600 units/s in the two-wall test with one allowed event, the previous
+path stops at the first bounce about 17% through the tick. The experimental
+path commits to the second wall at about 51%, leaving 49% rather than
+83% of the tick unspent. The crate has not bounced off that wall yet;
+the next tick's prepass resolves it before more drift. The unrelated
+witness advances to the same time. Both wall insertion orders pass.
+
+Run `black_2d_ccd_profile_tests --benchmark-progress` on the H-025
+stress fixtures, with indexing off in both variants. Each variant starts
+with identical initial states and local impulses; poses diverge after
+the first changed cap. On THINKCOCO, MSVC Release, three benchmark
+invocations, the timings are medians of the invocation-level p50/p99
+values (us). Work counts describe one untimed sequence per fixture.
+
+| Fixture | Unspent drift equivalents, old / deferred | Sweep caps, old / deferred | Event caps, old / deferred | p50 old / deferred (us) | p99 old / deferred (us) |
+|---|---:|---:|---:|---:|---:|
+| Jostled pile, 180 ticks | 79.165 / 73.825 | 45 / 56 | 54 / 43 | 704.4 / 556.0 | 1,653.9 / 1,620.0 |
+| Converging burst, 12 ticks | 11.350 / 11.353 | 3 / 5 | 9 / 7 | 1,281.5 / 1,259.2 | 2,464.3 / 2,422.4 |
+
+On the baseline pile path, the event caps leave 4.685 tick equivalents
+of already certified progress unused; one pair alone is selected for
+17 sweep caps. In the baseline burst, only 0.011 tick equivalents are
+available at event caps. The option helps the pile modestly, barely
+changes drift in the burst, and is not a dense-CCD fix. Timing includes
+different numbers of resolved impacts (pile: 432 vs 364), so it is not
+a same-work speedup. Keep defaults unchanged.

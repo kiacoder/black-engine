@@ -63,8 +63,55 @@ static void bounds() {
     catch(const std::invalid_argument&){rejected=true;}
     check(rejected,"unbounded event budget accepted");
 }
+static void deferred() {
+    for(bool reverse:{false,true}) for(bool enabled:{false,true}) {
+        r::Config cfg;cfg.gravity={};cfg.substeps=1;cfg.moving_ccd=true;cfg.static_ccd=true;
+        cfg.continuation_budget=1;cfg.initial_contact_pass=true;cfg.profile_moving_ccd=true;
+        cfg.advance_to_deferred_impact=enabled;
+        r::World world(cfg);
+        const r::Material elastic{0,1};
+        const auto first=world.create({{reverse?2.:-2.,0},{.05,3},{},0},elastic).value();
+        const auto second=world.create({{reverse?-2.:2.,0},{.05,3},{},0},elastic).value();
+        const auto left=reverse?second:first;
+        const auto actor=world.create({{0,0},{.25,.25},{600,0}},elastic).value();
+        const auto witness=world.create({{0,8},{.25,.25},{60,0}}).value();
+        const auto step=world.tick();
+        const auto stop=step.ccd_caps[0];
+        check(step.advanced&&step.ccd_event_limited==1&&step.ccd_hits==1&&
+              stop.kind==r::CcdCap::event&&stop.a==left&&stop.b==actor&&stop.evaluations>0&&
+              near(stop.from,.17,1e-5)&&near(stop.boundary,.51,1e-5),
+              "wrong deferred collision telemetry");
+        const auto pose=world.read(actor).value();
+        check(near(stop.committed,enabled?.51:.17,1e-5)&&
+              near(step.ccd_unspent_fraction,enabled?.49:.83,1e-5)&&near(pose.center.x,enabled?-1.7:1.7)&&
+              pose.velocity.x< -599&&near(world.read(witness).value().center.x,enabled?.51:.17,1e-5),
+              "deferred collision advanced through a wall or applied an extra impulse");
+        if(enabled) {
+            check(world.contacts().empty(),"deferred pose published contacts from an older pose");
+            const auto follow=world.tick();
+            check(follow.advanced&&follow.ccd_initial_pairs>0&&follow.ccd_hits==1&&
+                  follow.first_impact&&near(*follow.first_impact,.34,1e-5),
+                  "next tick did not solve the deferred impact before drifting");
+        }
+    }
+    r::Config cfg;cfg.gravity={};cfg.substeps=1;cfg.moving_ccd=true;cfg.static_ccd=true;
+    cfg.continuation_budget=1;cfg.initial_contact_pass=true;cfg.profile_moving_ccd=true;
+    cfg.advance_to_deferred_impact=true;cfg.sweep_budget=1;
+    r::World world(cfg);
+    const auto wall=world.create({{2,0},{.05,3},{},0}).value();
+    const auto actor=world.create({{0,0},{.25,.25},{600,0}}).value();
+    const auto step=world.tick();const auto cap=step.ccd_caps[0];
+    check(step.advanced&&step.ccd_limited==1&&step.ccd_event_limited==0&&step.ccd_hits==0&&
+          cap.kind==r::CcdCap::sweep&&cap.a==wall&&cap.b==actor&&cap.from==0&&
+          cap.committed==cap.boundary&&cap.boundary>0&&cap.evaluations==1&&
+          world.read(actor).value().velocity.x==600,"sweep limit became an unchecked impact");
+    bool rejected=false;
+    try{r::Config c;c.advance_to_deferred_impact=true;r::World invalid(c);}
+    catch(const std::invalid_argument&){rejected=true;}
+    check(rejected,"deferred advancement accepted without initial contacts");
+}
 int main() try {
-    moving_pair();multiple_hits();bounds();
-    std::cout<<"CCD continuation 3/3 scenario groups passed\n";
+    moving_pair();multiple_hits();bounds();deferred();
+    std::cout<<"CCD continuation 4/4 scenario groups passed\n";
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

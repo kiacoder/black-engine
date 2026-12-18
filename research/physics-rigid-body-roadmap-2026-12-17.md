@@ -160,3 +160,17 @@ by pair and time progress and compare bounded remedies on these same
 fixtures, holding the sparse timing and replay gates fixed. Raising
 budgets across the board is not a substitute for tracking missed drift
 and p99 together.
+
+
+### Cap progress experiment (2026-12-18)
+
+The [cap trace and deferred boundary](../docs/2d/rotating_ccd2d.md#cap-telemetry-and-deferred-impact-boundary)
+identify the stopping pair and separate the chosen boundary from the
+committed pose. The opt-in version uses the already computed safe drift
+when an impact would exceed the event budget. The double-wall fixture
+advances 51% rather than 17% without an extra bounce. The dense pile
+recovers about 5.34 tick equivalents over 180 ticks, but the converging
+burst has almost no such progress available. Keep the experiment off by
+default. Next isolate the repeated sweep-limited pair from the pile and
+compare tighter conservative angular advancement or bounded horizon
+splitting against the same drift, p99, and no-tunneling gates.
