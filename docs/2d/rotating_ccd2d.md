@@ -468,3 +468,35 @@ these solve counters. Existing cap traces are separate.
 The dense results are insertion-order sensitive. Do not treat smaller
 advance fractions as license to merge distinct hits. These are CPU
 diagnostics and tests only; solver order, budgets, and defaults are unchanged.
+
+## H-029: Recover a selected, separated corner
+
+The captured tick-3 pair had a maximum SAT gap of 0.00004048 world units
+but a Euclidean corner gap of 0.00005228. The sweep used SAT to report
+near-touch; edge clipping returned an empty manifold. A separate two-box
+diagonal test reduces this to one selected impact that formerly let the
+moving crate pass through the other without an impulse.
+
+In event mode, optional `Config::recover_timed_corners` attempts a single
+closest-feature contact only when the selected timed pair is missing from
+the regular gather. With separated rectangles, the closest pair includes
+a vertex on at least one rectangle, even for parallel edges; projecting
+each of the eight vertices onto the other box finds that minimum. The
+contact uses the shortest-gap normal and positive separation. The fallback
+requires a strictly positive SAT gap and caps Euclidean distance at
+0.0001 (twice the sweep skin). It never replaces a clipped manifold or
+handles overlap, initial contacts, sweep/budget stops, or the legacy path.
+It uses canonical pair order and a feature ID outside the clipped range.
+
+- Elastic diagonal case, both insertion orders: baseline x=0/-1.6;
+  recovered x=-2.60002/+1.00002, with momentum transferred to the other
+  box. The captured pose, swapped normal, overlap and distant rejection
+  also have regressions.
+- Compare `--diagnose-contacts` and `--diagnose-corner-recovery`. The
+  four-substep forward burst recovers the original selected pair on tick
+  3 (missing 1 to 0). That run now leaves 11.145 rather than 10.917
+  tick-equivalents unspent. The one-substep burst, pile, and reversed
+  four-substep burst never trigger recovery and their measured outcomes
+  stayed unchanged. This corrects a reproduced corner pass-through;
+  it is not a dense-scene performance fix, so the option remains off
+  by default.

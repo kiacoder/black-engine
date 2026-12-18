@@ -284,7 +284,7 @@ static void contact_diagnostic(std::string_view name,std::vector<r::Box> boxes,r
                  <<c.repeated_selections<<','<<c.zero_advance_solves<<','
                  <<c.min_advance_fraction.value_or(-1)<<','<<s.ccd_limited<<','
                  <<s.ccd_event_limited<<','<<s.ccd_unspent_fraction<<','
-                 <<c.first_missing_a<<','<<c.first_missing_b;
+                 <<c.recovered_corners<<','<<c.first_missing_a<<','<<c.first_missing_b;
         if(boxes.size()==3) {
             for(auto id:ids) std::cout<<','<<world.read(id).value().velocity.x;
         }
@@ -292,12 +292,13 @@ static void contact_diagnostic(std::string_view name,std::vector<r::Box> boxes,r
         std::cout<<'\n';
     }
 }
-static int diagnose_contacts() {
+static int diagnose_contacts(bool recover) {
     std::cout<<"scene,substeps,reversed,tick,timed_solves,gathered_pairs,multi_pair_solves,selected_missing,"
              <<"repeated_selections,zero_advance,min_advance_fraction,sweep_caps,event_caps,"
-             <<"unspent,first_missing_a,first_missing_b,crush_left_vx,crush_center_vx,crush_right_vx\n";
+             <<"unspent,recovered_corners,first_missing_a,first_missing_b,crush_left_vx,crush_center_vx,crush_right_vx\n";
     std::cout<<std::setprecision(9);
     auto cfg=config();cfg.static_ccd=true;cfg.continuation_budget=4;cfg.tight_moving_ccd=true;
+    cfg.recover_timed_corners=recover;
     for(auto count:{1u,4u}) {
         cfg.substeps=count;
         for(bool reverse:{false,true}) {
@@ -469,8 +470,9 @@ int main(int argc,char** argv) try {
             for(unsigned lanes:{0u,1u,4u}) run_benchmark(bodies,lanes,compare_index);
         return 0;
     }
-    if(argc==2&&std::string_view(argv[1])=="--diagnose-contacts") return diagnose_contacts();
-    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load|--benchmark-progress|--benchmark-tight|--diagnose-contacts]");
+    if(argc==2&&std::string_view(argv[1])=="--diagnose-contacts") return diagnose_contacts(false);
+    if(argc==2&&std::string_view(argv[1])=="--diagnose-corner-recovery") return diagnose_contacts(true);
+    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load|--benchmark-progress|--benchmark-tight|--diagnose-contacts|--diagnose-corner-recovery]");
     for(bool reverse:{false,true}) {
         for(auto substeps:{1u,2u,4u}) {
             auto plain=config();plain.substeps=substeps;

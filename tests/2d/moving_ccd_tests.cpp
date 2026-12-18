@@ -64,8 +64,42 @@ static void earlier_static() {
           world.read(wall_actor)->center.x<-.25&&near(world.read(left)->center.x,-1.03126,1e-4),
           "earlier wall hit lost to later moving pair");
 }
+static void timed_corner_recovery() {
+    // Captured at the selected TOI of H-028's four-substep burst, tick 3.
+    const r::Box a{{1.0892246500522871,-2.8851889455570245},{.36,.41},{},1.2,-.010995225379593878};
+    const r::Box b{{.37659231043222413,-2.0587127042920326},{.36,.41},{},1.2,-.0069982097542987207};
+    check(!r::box_manifold(a,b).count,"captured corner no longer reproduces the empty clip");
+    const auto contact=r::detail::timed_corner_contact(a,b);
+    const auto swapped=r::detail::timed_corner_contact(b,a);
+    check(contact.count==1&&swapped.count==1&&near(contact.points[0].separation,.00005227758354,1e-10)&&
+          near(r::dot(contact.normal,swapped.normal),-1,1e-10),"incorrect closest corner point");
+    auto far=b;far.center=far.center+r::Vector{-.0001,.0001};
+    check(!r::detail::timed_corner_contact(a,far).count&&
+          !r::detail::timed_corner_contact(a,a).count,"corner accepted a wider gap or overlap");
+    for(bool reverse:{false,true}) for(bool enabled:{false,true}) {
+        r::Config cfg;cfg.gravity={};cfg.substeps=1;cfg.moving_ccd=true;
+        cfg.continuation_budget=4;cfg.initial_contact_pass=true;cfg.profile_moving_ccd=true;
+        cfg.recover_timed_corners=enabled;
+        r::World world(cfg);
+        const r::Box left{{0,0},{.5,.5},{}}, right{{1.4,1.4},{.5,.5},{-180,-180}};
+        const auto first=world.create(reverse?right:left,{0,1}).value();
+        const auto second=world.create(reverse?left:right,{0,1}).value();
+        const auto step=world.tick();
+        const auto l=world.read(reverse?second:first).value();
+        const auto r_=world.read(reverse?first:second).value();
+        const auto& c=step.ccd_contact_work;
+        check(step.advanced&&step.ccd_hits==1&&step.ccd_unspent_fraction==0&&
+              c.recovered_corners==(enabled?1u:0u)&&c.selected_missing==(enabled?0u:1u),
+              "corner recovery accounted for the wrong contacts");
+        if(enabled) check(l.center.x<r_.center.x&&l.velocity.x<-179&&near(r_.velocity.x,0),
+                          "corner recovery did not exchange momentum");
+        else check(l.center.x>r_.center.x&&l.velocity.x==0,"corner control should pass through");
+        std::cout<<"Timed corner "<<(reverse?"reversed ":"forward ")<<(enabled?"recovered":"baseline")
+                 <<": centers "<<l.center.x<<','<<r_.center.x<<"\n";
+    }
+}
 int main() try {
-    crossing(); miss_and_limit(); rotation(); earlier_static();
-    std::cout<<"Moving CCD 4/4 scenario groups passed\n";
+    crossing(); miss_and_limit(); rotation(); earlier_static(); timed_corner_recovery();
+    std::cout<<"Moving CCD 5/5 scenario groups passed\n";
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}

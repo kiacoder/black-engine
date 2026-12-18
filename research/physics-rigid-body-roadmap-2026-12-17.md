@@ -199,3 +199,12 @@ four-substep sweep/manifold disagreement (forward tick 3, pair 6/13), then
 measure whether fewer redundant constraints or safer solver scheduling
 help dense workloads without changing the existing sparse/replay gates.
 See [timed contact diagnostics](../docs/2d/rotating_ccd2d.md#h-028-timed-contact-diagnostics).
+
+### H-029: Recover a timed corner without widening all contacts
+
+The captured mismatch comes from an empty clipped edge at a near-touch
+corner, not a lost broad-phase pair. A strictly distance-bounded closest
+feature restores one response on an opt-in timed path. The four-substep
+burst still exhausts budgets; do not promote the option on throughput
+grounds. Start-contact corners and denser solver scheduling are separate.
+See [corner recovery](../docs/2d/rotating_ccd2d.md#h-029-recover-a-selected-separated-corner).

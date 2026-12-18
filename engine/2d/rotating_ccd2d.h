@@ -15,6 +15,44 @@ struct RotatingSweep {
 };
 inline constexpr double rotating_sweep_skin=.00005;
 
+namespace detail {
+// SAT near-touch is an axis bound, not a Euclidean distance. Edge clipping
+// can legitimately be empty at a separated corner. For an already-selected
+// timed hit only, recover a single closest-feature contact with a short,
+// explicit distance bound. Never fabricate penetration or widen edge skin.
+[[nodiscard]] inline Manifold timed_corner_contact(const Box& a,const Box& b) noexcept {
+    const Frame frames[]{Frame(a),Frame(b)};
+    const auto delta=b.center-a.center;
+    bool separated=false;
+    for(const auto axis:{frames[0].x,frames[0].y,frames[1].x,frames[1].y})
+        if(std::abs(dot(delta,axis))-frames[0].radius(axis)-frames[1].radius(axis)>0)
+            separated=true;
+    if(!separated) return {};
+    constexpr auto reach=2*rotating_sweep_skin;
+    double best=reach*reach;
+    Vector point_a{},point_b{};
+    bool found=false;
+    for(unsigned side=0;side<2;++side) {
+        const auto& from=frames[side];const auto& to=frames[1-side];
+        for(double x:{-from.half.x,from.half.x}) for(double y:{-from.half.y,from.half.y}) {
+            const auto corner=from.center+from.x*x+from.y*y;
+            const auto offset=corner-to.center;
+            const auto closest=to.center+to.x*std::clamp(dot(offset,to.x),-to.half.x,to.half.x)
+                                        +to.y*std::clamp(dot(offset,to.y),-to.half.y,to.half.y);
+            const auto gap=corner-closest;
+            const auto d2=dot(gap,gap);
+            if(!(d2>0&&(d2<best||(!found&&d2==best)))) continue;
+            best=d2;found=true;
+            point_a=side==0?corner:closest;point_b=side==0?closest:corner;
+        }
+    }
+    if(!found) return {};
+    const auto distance=std::sqrt(best);
+    // Feature indices [0,63] belong to clipped face contacts.
+    return {(point_b-point_a)*(1/distance),{{{(point_a+point_b)*.5,distance,64}}},1};
+}
+} // namespace detail
+
 [[nodiscard]] inline Box pose_at(Box original,SpinMotion motion,double fraction) noexcept {
     original.center=original.center+motion.translation*fraction;
     original.angle=std::remainder(original.angle+motion.radians*fraction,

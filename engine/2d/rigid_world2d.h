@@ -28,6 +28,7 @@ struct Config {
     bool index_moving_ccd=false; // opt-in swept broad phase
     bool tight_moving_ccd=false; // opt-in local rotating support certificate
     bool advance_to_deferred_impact=false; // use safe drift when event work is exhausted
+    bool recover_timed_corners=false; // closest feature for an otherwise empty timed hit
     bool profile_moving_ccd=false; // work counts, no clocks in the solver
 };
 struct Contact {
@@ -48,7 +49,7 @@ struct MovingCcdWork {
 };
 struct CcdContactWork {
     std::size_t timed_solves{}, gathered_pairs{}, multi_pair_solves{};
-    std::size_t selected_missing{}, repeated_selections{}, zero_advance_solves{};
+    std::size_t selected_missing{}, repeated_selections{}, zero_advance_solves{}, recovered_corners{};
     Id first_missing_a{},first_missing_b{}; // selected pair not found by the manifold gather
     std::optional<double> min_advance_fraction; // full-tick units, excludes cutoff and prepass
 };
@@ -309,6 +310,22 @@ class World {
         info.ccd_caps[substep]={kind,stop.a,stop.b,tick_time(elapsed),tick_time(boundary),
                                tick_time(committed),stop.evaluations};
     }
+    bool recover_corner(const Stop& stop) {
+        const auto index=[&](Id id) {
+            return std::size_t(std::lower_bound(scratch_.begin(),scratch_.end(),id,
+                [](const Entry& entry,Id key){return entry.id<key;})-scratch_.begin());
+        };
+        auto i=index(stop.a),j=index(stop.b);
+        if(j<i) std::swap(i,j);
+        const auto key=std::pair{i,j};
+        const auto at=std::lower_bound(pairs_.begin(),pairs_.end(),key,
+            [](const Pair& p,const auto& k){return std::pair{p.a,p.b}<k;});
+        if(at!=pairs_.end()&&at->a==i&&at->b==j) return false;
+        const auto manifold=detail::timed_corner_contact(scratch_[i].box,scratch_[j].box);
+        if(!manifold.count) return false;
+        pairs_.insert(at,{i,j,manifold});
+        return true;
+    }
     bool advance_events(double h,unsigned substep,Step& info) {
         // Semi-implicit kick once per configured substep. Splitting drift
         // after contacts must not multiply gravity by the number of events.
@@ -366,6 +383,8 @@ class World {
                 return true;
             }
             gather(info.pair_checks);
+            if(stop.status==SweepStatus::impact&&cfg_.recover_timed_corners&&recover_corner(stop)&&
+               cfg_.profile_moving_ccd) ++info.ccd_contact_work.recovered_corners;
             if(cfg_.profile_moving_ccd&&stop.status==SweepStatus::impact) {
                 auto& work=info.ccd_contact_work;
                 ++work.timed_solves;
@@ -525,7 +544,8 @@ public:
            c.position_iterations>12||c.capacity==0||c.capacity>96||c.sweep_budget==0||c.sweep_budget>128||
            c.continuation_budget>8||(c.continuation_budget&&!c.moving_ccd)||
            (c.initial_contact_pass&&!c.continuation_budget)||
-           (c.advance_to_deferred_impact&&!c.initial_contact_pass))
+           (c.advance_to_deferred_impact&&!c.initial_contact_pass)||
+           (c.recover_timed_corners&&!c.continuation_budget))
             throw std::invalid_argument("invalid rotating world config");
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);
