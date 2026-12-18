@@ -120,3 +120,15 @@ can pick the wrong axis when a far-off body skews the range. Next, measure
 the separate moving time-of-impact candidate scan with active impacts,
 and keep rotational re-entry and simultaneous-contact correctness as
 separate acceptance tests.
+
+
+### Active moving CCD profile (2026-12-18)
+
+A reproducible [moving CCD workload profile](../docs/2d/rotating_ccd2d.md#moving-ccd-workload-profile)
+separates planner visits and actual sweep calls from contact-gather checks.
+With 96 bodies and four completed impacts, five plans visit 22,800 pairs
+but run only 14 sweeps. With zero impacts, there are still 4,560 visits
+despite zero sweep calls. These counts motivate a conservative moving
+candidate index and an exact parity check against the all-pairs reference.
+Avoid interpreting whole-tick timing as isolated planner time. No solver
+defaults, collision behavior or GPU support changed in this milestone.

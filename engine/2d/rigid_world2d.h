@@ -24,12 +24,16 @@ struct Config {
     bool initial_contact_pass=false; // resolve touching pairs before event-mode drift
     bool sorted_contact_gather=false; // opt-in broad phase; solver order unchanged
     ContactGatherAxis contact_gather_axis=ContactGatherAxis::x;
+    bool profile_moving_ccd=false; // work counts, no clocks in the solver
 };
 struct Contact {
     Id a{},b{};
     Vector point{},normal{};
     unsigned feature{};
     double impulse{},tangent_impulse{},separation{};
+};
+struct MovingCcdWork {
+    std::size_t plans{},pair_visits{},sweep_queries{};
 };
 struct Step {
     bool advanced{};
@@ -38,6 +42,7 @@ struct Step {
     std::size_t ccd_event_limited{};
     double ccd_unspent_fraction{}; // unsimulated fraction of the full tick, event mode
     std::size_t ccd_initial_pairs{}; // pre-drift manifolds, not new time-of-impact events
+    MovingCcdWork moving_ccd_work{};
 };
 
 class World {
@@ -137,7 +142,13 @@ class World {
 
     // Predict every pose from one shared snapshot; do not mutate it until the
     // globally earliest safe boundary has been selected.
-    Stop plan_moving(double h,Vector gravity) noexcept {
+    template<bool profile>
+    Stop plan_moving_impl(double h,Vector gravity,MovingCcdWork& work) noexcept {
+        if constexpr(profile) {
+            ++work.plans;
+            const auto count=scratch_.size();
+            if(count>1) work.pair_visits+=count*(count-1)/2;
+        }
         predictions_.clear();
         for(const auto& e:scratch_) {
             auto end=e.box;
@@ -156,11 +167,12 @@ class World {
                 const auto relative=pb.motion.translation-pa.motion.translation;
                 if(relative.x==0&&relative.y==0&&pa.motion.radians==0&&pb.motion.radians==0)
                     continue;
-                const auto start=b.center-a.center, end=start+relative*fraction;
+                const auto separation_start=b.center-a.center, separation_end=separation_start+relative*fraction;
                 const double radius=pa.radius+pb.radius+skin;
-                if(std::min(start.x,end.x)>radius||std::max(start.x,end.x)<-radius||
-                   std::min(start.y,end.y)>radius||std::max(start.y,end.y)<-radius)
+                if(std::min(separation_start.x,separation_end.x)>radius||std::max(separation_start.x,separation_end.x)<-radius||
+                   std::min(separation_start.y,separation_end.y)>radius||std::max(separation_start.y,separation_end.y)<-radius)
                     continue;
+                if constexpr(profile) ++work.sweep_queries;
                 const auto hit=sweep_rotating_boxes(a,pa.motion,b,pb.motion,cfg_.sweep_budget);
                 if(hit.status==SweepStatus::invalid) return {SweepStatus::invalid,0};
                 if((hit.status==SweepStatus::impact||hit.status==SweepStatus::limited)&&
@@ -170,6 +182,10 @@ class World {
                 }
             }
         return {outcome,fraction};
+    }
+    Stop plan_moving(double h,Vector gravity,Step& info) noexcept {
+        return cfg_.profile_moving_ccd?plan_moving_impl<true>(h,gravity,info.moving_ccd_work):
+                                       plan_moving_impl<false>(h,gravity,info.moving_ccd_work);
     }
     void apply_prediction(double fraction) noexcept {
         for(std::size_t i=0;i<scratch_.size();++i) {
@@ -182,7 +198,7 @@ class World {
     }
 
     bool integrate_moving(double h,unsigned substep,Step& info) noexcept {
-        const auto stop=plan_moving(h,cfg_.gravity);
+        const auto stop=plan_moving(h,cfg_.gravity,info);
         if(stop.status==SweepStatus::invalid) return false;
         apply_prediction(stop.fraction);
         if(stop.status==SweepStatus::limited) ++info.ccd_limited;
@@ -229,7 +245,7 @@ class World {
         }
         while(elapsed<1) {
             const double remaining=1-elapsed;
-            const auto stop=plan_moving(h*remaining,{});
+            const auto stop=plan_moving(h*remaining,{},info);
             if(stop.status==SweepStatus::invalid) return false;
             if(stop.status==SweepStatus::impact&&resolved==cfg_.continuation_budget) {
                 // A free tail is allowed even after the last permitted

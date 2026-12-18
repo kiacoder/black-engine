@@ -216,3 +216,43 @@ real rotating and translating CCD impacts, and the original budget and
 coordinate-limit tests guard parity against all-pairs. Identical
 insertion order is used within each comparison, then both variants are
 tested again with reversed insertion. This is not a GPU solver.
+
+
+### Moving CCD workload profile
+
+Set `Config::profile_moving_ccd=true` to populate
+`Step::moving_ccd_work`. It counts each prediction plan, every index pair
+visited in that plan (before eligibility/AABB checks), and every call to the
+rotating sweep that survives those checks. It does not count the legacy
+static-only sweep or the contact-gather loop. Failed ticks still return
+an empty step. Profiling is off by default; no clock reads or per-pair
+instrumentation run in the default path. The counters do not alter pair
+order, impacts, time budgets, or state.
+
+Run `black_2d_ccd_profile_tests --benchmark` for CSV. One measured tick
+per fresh scene, excluding setup, allocation at construction, readback
+and rendering. Profiling is off on timed ticks and on for a separate
+identical tick. One substep, adaptive contact gather, moving CCD with event
+continuation, zero gravity; each active lane has two fast crates with
+staggered impact times. Other crates move slowly in a separated grid.
+THINKCOCO MSVC Release, 50 warmup ticks and 600 timed ticks per case,
+three runs; times are the medians of the run-level p50/p99, in microseconds.
+
+| Bodies | Timed impacts | Plans | Planner pair visits | Sweep calls | Contact pair checks | p50 / p99 (us) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 16 | 0 | 1 | 120 | 0 | 16 | 1.1 / 1.2 |
+| 16 | 1 | 2 | 240 | 2 | 19 | 3.2 / 4.5 |
+| 16 | 4 | 5 | 600 | 14 | 134 | 11.2 / 13.9 |
+| 64 | 0 | 1 | 2,016 | 0 | 448 | 12.9 / 14.9 |
+| 64 | 1 | 2 | 4,032 | 2 | 631 | 23.9 / 28.8 |
+| 64 | 4 | 5 | 10,080 | 14 | 1,142 | 56.8 / 62.2 |
+| 96 | 0 | 1 | 4,560 | 0 | 672 | 20.2 / 22.3 |
+| 96 | 1 | 2 | 9,120 | 2 | 1,519 | 45.9 / 49.8 |
+| 96 | 4 | 5 | 22,800 | 14 | 2,774 | 109.6 / 125.7 |
+
+This measures whole ticks, not planner-only wall time. It shows repeated
+all-pairs scans even when only a few sweeps execute, rather than proving
+which stage consumes what fraction of time. The 96-body case is the current
+capacity ceiling, not a claim about larger scenes. A subsequent candidate
+index must preserve the earliest safe stop, sweep-versus-event cap semantics,
+and state and contacts relative to the original pair order.
