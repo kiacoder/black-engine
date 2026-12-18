@@ -69,10 +69,14 @@ struct Result {
     std::size_t old_checks=0,new_checks=0,hits=0,initial=0,contacts=0,sweep_limits=0,event_limits=0;
     std::vector<double> old_us,new_us;
 };
-static Result compare(Scene scene,r::Config cfg,unsigned ticks,bool reversed,bool timing) {
+static Result compare(Scene scene,r::Config cfg,unsigned ticks,bool reversed,bool timing,
+                      r::ContactGatherAxis baseline,r::ContactGatherAxis candidate,
+                      bool baseline_sorted=false) {
     if(reversed) std::reverse(scene.begin(),scene.end());
     cfg.capacity=scene.size();
-    r::World old(cfg);cfg.sorted_contact_gather=true;r::World optimized(cfg);
+    cfg.sorted_contact_gather=baseline_sorted;cfg.contact_gather_axis=baseline;
+    r::World old(cfg);
+    cfg.sorted_contact_gather=true;cfg.contact_gather_axis=candidate;r::World optimized(cfg);
     std::vector<r::Id> ids;
     for(auto& actor:scene) {
         const auto id=old.create(actor.box,actor.material).value();
@@ -92,7 +96,7 @@ static Result compare(Scene scene,r::Config cfg,unsigned ticks,bool reversed,boo
         r::Step a,b;
         if(tick%2==0) {a=measure(old,result.old_us);b=measure(optimized,result.new_us);}
         else {b=measure(optimized,result.new_us);a=measure(old,result.old_us);}
-        check(a.advanced&&same(a,b)&&b.pair_checks<=a.pair_checks,"step mismatch");
+        check(a.advanced&&same(a,b),"step mismatch");
         for(auto id:ids) check(same(old.read(id).value(),optimized.read(id).value()),"body mismatch");
         const auto ac=old.contacts(),bc=optimized.contacts();
         check(ac.size()==bc.size(),"contact count mismatch");
@@ -104,9 +108,10 @@ static Result compare(Scene scene,r::Config cfg,unsigned ticks,bool reversed,boo
     }
     return result;
 }
-static void run_benchmark(std::string_view name,Scene scene,r::Config cfg) {
+static void run_benchmark(std::string_view name,Scene scene,r::Config cfg,bool fixed_x) {
     const auto bodies=scene.size();
-    auto result=compare(std::move(scene),cfg,600,false,true);
+    auto result=compare(std::move(scene),cfg,600,false,true,r::ContactGatherAxis::x,
+                        r::ContactGatherAxis::adaptive,fixed_x);
     const auto print=[](std::vector<double>& us) {
         std::sort(us.begin(),us.end());
         std::cout<<us[299]<<','<<us[593];
@@ -120,40 +125,61 @@ int main(int argc,char** argv) try {
     auto free=resting;free.gravity={};
     auto continuous=free;continuous.moving_ccd=true;continuous.static_ccd=true;
     continuous.initial_contact_pass=true;continuous.continuation_budget=4;
-    if(argc==2&&std::string_view(argv[1])=="--benchmark") {
+    const auto x=r::ContactGatherAxis::x;
+    if(argc==2&&(std::string_view(argv[1])=="--benchmark"||std::string_view(argv[1])=="--benchmark-vs-x")) {
+        const bool fixed_x=std::string_view(argv[1])=="--benchmark-vs-x";
         std::cout<<"scene,bodies,old_checks,new_checks,old_p50_us,old_p99_us,new_p50_us,new_p99_us,hits,initial,contacts,limits\n";
         std::cout<<std::fixed<<std::setprecision(3);
-        run_benchmark("warehouse_discrete",warehouse(),free);
-        run_benchmark("warehouse_ccd",warehouse(),continuous);
-        run_benchmark("vertical_aisle_discrete",aisle(),free);
-        run_benchmark("stacks_discrete",stacks(),resting);
+        run_benchmark("warehouse_discrete",warehouse(),free,fixed_x);
+        run_benchmark("warehouse_ccd",warehouse(),continuous,fixed_x);
+        run_benchmark("vertical_aisle_discrete",aisle(),free,fixed_x);
+        run_benchmark("stacks_discrete",stacks(),resting,fixed_x);
         return 0;
     }
-    check(argc==1,"usage: contact_gather_tests [--benchmark]");
+    check(argc==1,"usage: contact_gather_tests [--benchmark|--benchmark-vs-x]");
+    const auto run=[&](Scene scene,r::Config cfg,unsigned ticks,bool reverse,r::ContactGatherAxis axis=r::ContactGatherAxis::adaptive) {
+        return compare(std::move(scene),cfg,ticks,reverse,false,x,axis);
+    };
+    Scene horizontal=aisle();
+    for(auto& actor:horizontal) {
+        std::swap(actor.box.center.x,actor.box.center.y);
+        std::swap(actor.box.velocity.x,actor.box.velocity.y);
+    }
+    Scene tiny(horizontal.begin(),horizontal.begin()+8),nine(horizontal.begin(),horizontal.begin()+9);
     for(bool reverse:{false,true}) {
-        const auto wide=compare(warehouse(),free,120,reverse,false);
+        const auto wide=run(warehouse(),free,120,reverse);
         check(wide.new_checks<wide.old_checks/5&&wide.contacts==0,"sparse culling negative control");
-        const auto tall=compare(aisle(),free,60,reverse,false);
-        check(tall.new_checks==tall.old_checks&&tall.contacts==0,"overlapping x interval control");
-        const auto pile=compare(stacks(),resting,240,reverse,false);
+        const auto fixed=run(aisle(),free,60,reverse,x);
+        const auto tall=run(aisle(),free,60,reverse);
+        const auto wide_row=run(horizontal,free,60,reverse);
+        check(fixed.new_checks==fixed.old_checks&&fixed.contacts==0,"fixed-x negative control");
+        check(tall.new_checks==0&&tall.contacts==0,"adaptive failed to choose y");
+        check(wide_row.new_checks==0&&wide_row.contacts==0,"adaptive failed to choose x");
+        const auto small=run(tiny,free,30,reverse);
+        check(small.new_checks==small.old_checks&&small.old_checks==840,"small-world fallback did not run");
+        const auto boundary=run(nine,free,30,reverse);
+        check(boundary.new_checks==0&&boundary.old_checks==1080,"culling did not resume above the fallback threshold");
+        Scene locked(24,Actor{r::Box{{0,0},{.5,.5},{},0}});
+        (void)run(locked,free,10,reverse); // static-only, exactly tied centers
+        const auto pile=run(stacks(),resting,240,reverse);
         check(pile.contacts>1000&&pile.new_checks<pile.old_checks,"settling stack control");
         for(auto substeps:{1u,2u,4u}) {
             continuous.substeps=substeps;
             for(double origin:{0.,999900.}) {
-                const auto hit=compare(impacts(origin),continuous,20,reverse,false);
+                const auto hit=run(impacts(origin),continuous,20,reverse);
                 check(hit.hits>=2&&hit.initial>0,"continuous fixture did not exercise impacts");
             }
         }
         continuous.substeps=1;
         continuous.sweep_budget=1;
-        const auto limited=compare(impacts(),continuous,8,reverse,false);
+        const auto limited=run(impacts(),continuous,8,reverse);
         check(limited.sweep_limits>0,"sweep limit control");
         continuous.sweep_budget=48;
         continuous.continuation_budget=1;
-        const auto capped=compare(impacts(),continuous,8,reverse,false);
+        const auto capped=run(impacts(),continuous,8,reverse);
         check(capped.event_limits>0,"event limit control");
         continuous.continuation_budget=4;
     }
-    std::cout<<"Contact gather parity: sparse, overlapping x intervals, stacks, CCD, both work caps; both insertion orders\n";
+    std::cout<<"Contact gather parity: both axes, small-world fallback, stacks, CCD, both work caps; both insertion orders\n";
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

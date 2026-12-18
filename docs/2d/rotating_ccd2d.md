@@ -159,8 +159,8 @@ planner is unchanged and still scans all pairs. The flag defaults to
 false; this does not add GPU support or make simultaneous contacts
 independent of insertion order.
 
-Run the `black_2d_contact_gather_tests` executable normally for parity,
-or pass `--benchmark` for the CPU timing CSV. Baseline and indexed paths
+Run the `black_2d_contact_gather_tests` executable normally for parity.
+In the original fixed-x profile, baseline and indexed paths
 run identical scenes side by side and alternate which runs first on each
 tick. Timing includes the entire simulation tick, not validation or
 rendering. On THINKCOCO, MSVC Release, one substep, 600 ticks per scene,
@@ -181,3 +181,38 @@ Regression checks exact body state, ordered contacts, warm-start reuse
 and CCD telemetry in each insertion order, including sweep and event
 limits, and scenes near the coordinate bound. This compares algorithms
 *within* a build, not cross-compiler lockstep.
+
+
+### Adaptive contact axis
+
+With `sorted_contact_gather` enabled, set
+`contact_gather_axis = ContactGatherAxis::adaptive` to sort on the axis
+where body centers span the widest range (x on ties). Worlds with at most
+eight bodies use the all-pairs loop instead. The fixed-x and default
+all-pairs paths remain available. Axis selection is recomputed for each
+gather; it is a cheap heuristic, not a guarantee of choosing the axis with
+fewer overlaps. The eight-body cutoff is a small-world policy, not a tuned
+hardware threshold. The time-of-impact planner is still unchanged.
+
+Run `black_2d_contact_gather_tests --benchmark` to compare all-pairs with
+adaptive, or `--benchmark-vs-x` to compare fixed-x with adaptive. The
+three-run THINKCOCO MSVC Release comparison below is fixed-x versus
+adaptive: 600 identical ticks per scene and medians of the three run-level
+p50/p99 values. Times are whole CPU tick times, excluding validation and drawing.
+
+| Scene | Pairs checked per tick, fixed x / adaptive | p50 (us) fixed x / adaptive | p99 (us) fixed x / adaptive |
+|---|---:|---:|---:|
+| Sparse warehouse, discrete | 224 / 224 | 2.7 / 2.7 | 3.9 / 3.6 |
+| Sparse warehouse, CCD enabled, no timed impacts | 448 / 448 | 8.8 / 8.9 | 14.7 / 14.8 |
+| Vertical aisle, discrete | 2,016 / 0 | 7.1 / 1.5 | 9.2 / 1.9 |
+| Settling stacks, discrete | 126 / 126 | 30.2 / 30.3 | 35.1 / 35.5 |
+
+The aisle has no actual contacts; zero means every pair was excluded by
+the conservative y bounds before the original coarse check, not that
+the engine did no work. The adaptive path improves this negative control
+without noticeably changing these warehouse or stack medians. A
+horizontal mirror, the eight/nine-body cutoff, static-only scenes,
+real rotating and translating CCD impacts, and the original budget and
+coordinate-limit tests guard parity against all-pairs. Identical
+insertion order is used within each comparison, then both variants are
+tested again with reversed insertion. This is not a GPU solver.

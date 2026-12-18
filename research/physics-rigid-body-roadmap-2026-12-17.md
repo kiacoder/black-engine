@@ -107,3 +107,16 @@ cost. Keep the experiment off by default. Compare an axis-selection or
 small-scene fallback against these same controls before integrating it;
 profile the moving time-of-impact planner independently. Rotational
 re-entry, simultaneous-contact ordering and hardware parity remain open.
+
+
+### Adaptive axis follow-up (2026-12-18)
+
+The opt-in [adaptive contact axis](../docs/2d/rotating_ccd2d.md#adaptive-contact-axis)
+fixes the one-axis negative control: 2,016 coarse pair checks per tick
+became zero and median tick time fell from 7.1 to 1.5 us versus fixed x.
+Warehouse and settling-stack timings were nearly unchanged. Keep defaults
+unchanged pending larger and clustered scene measurements; the extent rule
+can pick the wrong axis when a far-off body skews the range. Next, measure
+the separate moving time-of-impact candidate scan with active impacts,
+and keep rotational re-entry and simultaneous-contact correctness as
+separate acceptance tests.

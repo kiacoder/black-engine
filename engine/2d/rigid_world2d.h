@@ -12,6 +12,7 @@
 namespace black::two_d::rigid {
 using Id=std::uint64_t;
 struct Material { double friction=.6,restitution=0; };
+enum class ContactGatherAxis { x, adaptive };
 struct Config {
     Vector gravity{0,9.81};
     unsigned substeps=4,velocity_iterations=8,position_iterations=4;
@@ -22,6 +23,7 @@ struct Config {
     unsigned continuation_budget=0; // 0 preserves first-hit clipping; max 8 events/substep
     bool initial_contact_pass=false; // resolve touching pairs before event-mode drift
     bool sorted_contact_gather=false; // opt-in broad phase; solver order unchanged
+    ContactGatherAxis contact_gather_axis=ContactGatherAxis::x;
 };
 struct Contact {
     Id a{},b{};
@@ -272,7 +274,8 @@ class World {
             const auto m=box_manifold(a,b,initial?rotating_sweep_skin:skin);
             if(m.count) pairs_.push_back({i,j,m});
         };
-        if(!cfg_.sorted_contact_gather) {
+        const bool adaptive=cfg_.contact_gather_axis==ContactGatherAxis::adaptive;
+        if(!cfg_.sorted_contact_gather||(adaptive&&scratch_.size()<=8)) {
             for(std::size_t i=0;i<scratch_.size();++i)
                 for(std::size_t j=i+1;j<scratch_.size();++j) visit(i,j);
             return;
@@ -280,11 +283,24 @@ class World {
         // Each interval contains every orientation. Use the same L1 radius
         // as coarse(), with a full skin per body, so rounding at valid world
         // coordinate limits cannot reject a pair that coarse() would accept.
+        bool use_y=false;
+        if(adaptive) {
+            auto lo=scratch_.front().box.center,hi=lo;
+            for(const auto& e:scratch_) {
+                const auto c=e.box.center;
+                lo.x=std::min(lo.x,c.x); hi.x=std::max(hi.x,c.x);
+                lo.y=std::min(lo.y,c.y); hi.y=std::max(hi.y,c.y);
+            }
+            // A cheap heuristic, not a guarantee of the fewest overlaps.
+            // Radius bounds are identical on both axes; prefer x on ties.
+            use_y=(hi.y-lo.y)>(hi.x-lo.x);
+        }
         contact_spans_.clear();
         for(std::size_t i=0;i<scratch_.size();++i) {
             const auto& b=scratch_[i].box;
             const double r=b.half.x+b.half.y+skin;
-            contact_spans_.push_back({b.center.x-r,b.center.x+r,i});
+            const auto center=use_y?b.center.y:b.center.x;
+            contact_spans_.push_back({center-r,center+r,i});
         }
         std::sort(contact_spans_.begin(),contact_spans_.end(),[](const auto& a,const auto& b) {
             return std::pair{a.lo,a.index}<std::pair{b.lo,b.index};
