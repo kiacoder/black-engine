@@ -500,3 +500,27 @@ It uses canonical pair order and a feature ID outside the clipped range.
   stayed unchanged. This corrects a reproduced corner pass-through;
   it is not a dense-scene performance fix, so the option remains off
   by default.
+
+## H-030: Recover an approaching corner at time zero
+
+`Config::recover_initial_corners` separately opts into a pre-drift fallback
+for already near-touching, separated boxes. It requires the initial contact
+pass. It runs only if narrow edge clipping found nothing, uses the same
+axis threshold (0.00005) as the sweep's start-contact classification,
+retains the 0.0001 Euclidean limit, and requires negative normal velocity
+at the contact point, including angular motion. Static masks and pair
+order are unchanged. `Step::ccd_initial_corners` is a subset of initial
+pairs; it does not spend a timed event or set `first_impact`. Do not
+mistake this for recovery of initial penetration or rotational separation
+and re-entry within a substep.
+
+- Diagonal corner gap of 0.00004 on both axes: old centers x=0/-1.99996
+  (pass-through) versus -3/+1.00004 after the pre-drift response.
+- Both insertion orders at 1, 2 and 4 substeps (including sorted gather),
+  approaching and separating pairs, a 0.00006-axis later hit, and static
+  CCD on/off checked. The later hit deliberately retains H-029 timed
+  recovery in both configs.
+- Compare `--diagnose-corner-recovery` with `--diagnose-initial-corners`.
+  All 416 logged scene rows were identical: the burst and jostled pile
+  did not encounter the new start-corner case. This is a targeted
+  correctness change, not a dense-scene performance result.

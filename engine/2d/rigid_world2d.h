@@ -30,6 +30,7 @@ struct Config {
     bool advance_to_deferred_impact=false; // use safe drift when event work is exhausted
     bool recover_timed_corners=false; // closest feature for an otherwise empty timed hit
     bool profile_moving_ccd=false; // work counts, no clocks in the solver
+    bool recover_initial_corners=false; // narrow pre-drift fallback for approaching corners
 };
 struct Contact {
     Id a{},b{};
@@ -63,6 +64,7 @@ struct Step {
     MovingCcdWork moving_ccd_work{};
     CcdContactWork ccd_contact_work{}; // populated only by the event-mode profiler
     std::array<CcdCapTrace,4> ccd_caps{}; // event-mode cap for each substep, when profiling
+    std::size_t ccd_initial_corners{}; // subset of initial pairs; never timed hits
 };
 
 class World {
@@ -342,7 +344,7 @@ class World {
         // their narrow manifolds before we let either body drift through.
         // Do not turn the wider discrete contact skin into an early bounce.
         if(cfg_.initial_contact_pass) {
-            gather(info.pair_checks,true);
+            gather(info.pair_checks,&info);
             if(!pairs_.empty()) {
                 info.ccd_initial_pairs+=pairs_.size();
                 if(!solve_gathered_contacts(info,false)) return false;
@@ -421,7 +423,7 @@ class World {
         }
         return true;
     }
-    void gather(std::size_t& checks,bool initial=false) {
+    void gather(std::size_t& checks,Step* initial=nullptr) {
         pairs_.clear();
         const auto visit=[&](std::size_t i,std::size_t j) {
             const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
@@ -429,7 +431,15 @@ class World {
                 return;
             ++checks;
             if(!coarse(a,b)) return;
-            const auto m=box_manifold(a,b,initial?rotating_sweep_skin:skin);
+            auto m=box_manifold(a,b,initial?rotating_sweep_skin:skin);
+            if(!m.count&&initial&&cfg_.recover_initial_corners) {
+                m=detail::initial_corner_contact(a,b);
+                if(m.count) {
+                    if(relative_speed(a,b,m.points[0].position,m.normal)<0)
+                        ++initial->ccd_initial_corners;
+                    else m.count=0;
+                }
+            }
             if(m.count) pairs_.push_back({i,j,m});
         };
         const bool adaptive=cfg_.contact_gather_axis==ContactGatherAxis::adaptive;
@@ -545,7 +555,8 @@ public:
            c.continuation_budget>8||(c.continuation_budget&&!c.moving_ccd)||
            (c.initial_contact_pass&&!c.continuation_budget)||
            (c.advance_to_deferred_impact&&!c.initial_contact_pass)||
-           (c.recover_timed_corners&&!c.continuation_budget))
+           (c.recover_timed_corners&&!c.continuation_budget)||
+           (c.recover_initial_corners&&!c.initial_contact_pass))
             throw std::invalid_argument("invalid rotating world config");
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);

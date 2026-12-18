@@ -54,6 +54,58 @@ static void dynamic_pair() {
               "dynamic pair failed or depended on insertion order");
     }
 }
+static void initial_corners() {
+    struct Result { r::Step step; r::Box left,right; };
+    const auto run=[](bool recover,unsigned substeps,bool reverse,double gap,
+                      double speed,bool wall=false,bool static_ccd=false) {
+        r::Config cfg;cfg.gravity={};cfg.substeps=substeps;cfg.moving_ccd=true;
+        cfg.continuation_budget=3;cfg.initial_contact_pass=true;cfg.recover_initial_corners=recover;
+        cfg.recover_timed_corners=true;cfg.static_ccd=static_ccd;
+        cfg.sorted_contact_gather=substeps!=1;cfg.contact_gather_axis=r::ContactGatherAxis::adaptive;
+        r::World world(cfg);
+        const r::Box a{{0,0},{.5,.5},{},wall?0.:1.},
+                     b{{1+gap,1+gap},{.5,.5},{speed,speed}};
+        const r::Material elastic{0,1};
+        const auto i=world.create(reverse?b:a,elastic).value();
+        const auto j=world.create(reverse?a:b,elastic).value();
+        // Exercise the indexed prepass as well as brute force.
+        if(cfg.sorted_contact_gather)
+            for(int n=0;n<8;++n) (void)world.create({{0,10.+4*n},{.5,.5},{},0}).value();
+        const auto step=world.tick();
+        check(step.advanced&&step.ccd_unspent_fraction==0,"initial corner fixture did not finish tick");
+        return Result{step,world.read(reverse?j:i).value(),world.read(reverse?i:j).value()};
+    };
+    constexpr double close=.00004;
+    const auto baseline=run(false,1,false,close,-180);
+    check(baseline.step.ccd_initial_corners==0&&baseline.step.ccd_initial_pairs==0&&
+          baseline.step.ccd_hits==0&&baseline.left.center.x>baseline.right.center.x,
+          "baseline did not reproduce the time-zero corner pass-through");
+    for(bool reverse:{false,true}) for(unsigned n:{1u,2u,4u}) {
+        const auto hit=run(true,n,reverse,close,-180);
+        check(hit.step.ccd_initial_corners==1&&hit.step.ccd_initial_pairs==1&&
+              hit.step.ccd_hits==0&&!hit.step.first_impact&&
+              near(hit.left.center.x,-3)&&near(hit.right.center.x,1+close)&&
+              near(hit.left.velocity.x,-180)&&near(hit.right.velocity.x,0),
+              "initial corner did not transfer momentum or used a timed event");
+        const auto apart=run(true,n,reverse,close,180);
+        check(apart.step.ccd_initial_corners==0&&apart.step.ccd_hits==0&&
+              near(apart.right.center.x,4+close)&&near(apart.right.velocity.x,180),
+              "separating corner was impulsed");
+        const auto gap=run(true,n,reverse,.00006,-180);
+        check(gap.step.ccd_initial_corners==0&&gap.step.ccd_hits==1&&
+              gap.step.first_impact&&*gap.step.first_impact>0,
+              "corner beyond the SAT skin was not left for a timed impact");
+        const auto off=run(true,n,reverse,close,-180,true,false);
+        const auto on=run(true,n,reverse,close,-180,true,true);
+        check(off.step.ccd_initial_corners==0&&(n!=1||near(off.right.center.x,-2+close))&&
+              on.step.ccd_initial_corners==1&&on.step.ccd_hits==0&&
+              near(on.right.center.x,4+close)&&near(on.right.velocity.x,180),
+              "initial corner did not respect static CCD eligibility");
+    }
+    const auto fixed=run(true,1,false,close,-180);
+    std::cout<<"Starting-corner centers: old "<<baseline.left.center.x<<','<<baseline.right.center.x
+             <<"; pre-drift "<<fixed.left.center.x<<','<<fixed.right.center.x<<"\n";
+}
 static void resting() {
     r::Config cfg;cfg.substeps=1;cfg.moving_ccd=true;cfg.static_ccd=true;
     cfg.continuation_budget=3;cfg.initial_contact_pass=true;
@@ -74,7 +126,7 @@ static void resting() {
     check(drift<.001&&angle<.005&&spin<.06&&speed<.03,"resting body drifted or jittered");
 }
 int main() try {
-    touching_wall();separating_and_gap();same_pair_reentry();dynamic_pair();resting();
-    std::cout<<"CCD initial contacts 5/5 scenario groups passed\n";
+    touching_wall();separating_and_gap();same_pair_reentry();dynamic_pair();resting();initial_corners();
+    std::cout<<"CCD initial contacts 6/6 scenario groups passed\n";
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

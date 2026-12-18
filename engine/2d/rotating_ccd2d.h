@@ -17,16 +17,18 @@ inline constexpr double rotating_sweep_skin=.00005;
 
 namespace detail {
 // SAT near-touch is an axis bound, not a Euclidean distance. Edge clipping
-// can legitimately be empty at a separated corner. For an already-selected
-// timed hit only, recover a single closest-feature contact with a short,
-// explicit distance bound. Never fabricate penetration or widen edge skin.
-[[nodiscard]] inline Manifold timed_corner_contact(const Box& a,const Box& b) noexcept {
+// can legitimately be empty at a separated corner. Recover one closest
+// feature within an explicit distance bound, without fabricating penetration.
+[[nodiscard]] inline Manifold separated_corner_contact(const Box& a,const Box& b,
+                                                        double max_axis_gap) noexcept {
     const Frame frames[]{Frame(a),Frame(b)};
     const auto delta=b.center-a.center;
     bool separated=false;
-    for(const auto axis:{frames[0].x,frames[0].y,frames[1].x,frames[1].y})
-        if(std::abs(dot(delta,axis))-frames[0].radius(axis)-frames[1].radius(axis)>0)
-            separated=true;
+    for(const auto axis:{frames[0].x,frames[0].y,frames[1].x,frames[1].y}) {
+        const auto axis_gap=std::abs(dot(delta,axis))-frames[0].radius(axis)-frames[1].radius(axis);
+        if(axis_gap>max_axis_gap) return {};
+        if(axis_gap>0) separated=true;
+    }
     if(!separated) return {};
     constexpr auto reach=2*rotating_sweep_skin;
     double best=reach*reach;
@@ -50,6 +52,14 @@ namespace detail {
     const auto distance=std::sqrt(best);
     // Feature indices [0,63] belong to clipped face contacts.
     return {(point_b-point_a)*(1/distance),{{{(point_a+point_b)*.5,distance,64}}},1};
+}
+[[nodiscard]] inline Manifold timed_corner_contact(const Box& a,const Box& b) noexcept {
+    // At a selected timed impact the sweep already checked the SAT axes.
+    return separated_corner_contact(a,b,std::numeric_limits<double>::infinity());
+}
+[[nodiscard]] inline Manifold initial_corner_contact(const Box& a,const Box& b) noexcept {
+    // Only the sweep's time-zero near-touch box is eligible.
+    return separated_corner_contact(a,b,rotating_sweep_skin);
 }
 } // namespace detail
 

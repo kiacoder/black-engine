@@ -208,3 +208,14 @@ feature restores one response on an opt-in timed path. The four-substep
 burst still exhausts budgets; do not promote the option on throughput
 grounds. Start-contact corners and denser solver scheduling are separate.
 See [corner recovery](../docs/2d/rotating_ccd2d.md#h-029-recover-a-selected-separated-corner).
+
+### H-030: Handle the initial near-contact corner without an early hit
+
+Apply the distance-bounded fallback in the opt-in prepass only for
+approaching separated corners the sweep would already classify as initial.
+The larger gap still reaches a positive-time hit; static masks, replay and
+dense diagnostics stay unchanged. Next isolate a rotating pair that starts
+in contact, genuinely separates and re-enters within the same substep. Keep
+that distinct from contact that never breaks and validate against dense
+sampling before proposing a certified sweep change.
+See [initial corner recovery](../docs/2d/rotating_ccd2d.md#h-030-recover-an-approaching-corner-at-time-zero).
