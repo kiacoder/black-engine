@@ -174,3 +174,17 @@ burst has almost no such progress available. Keep the experiment off by
 default. Next isolate the repeated sweep-limited pair from the pile and
 compare tighter conservative angular advancement or bounded horizon
 splitting against the same drift, p99, and no-tunneling gates.
+
+
+### Local rotational bound (2026-12-18)
+
+Captured the recurring floor/crate pair from the pile and replayed the
+exact pre-sweep input. The [local projection certificate](../docs/2d/rotating_ccd2d.md#tighter-conservative-bound-for-small-rotations)
+classifies this near miss in 13 evaluations instead of clipping the
+horizon at 8.88% after 48. In the pile, sweep caps fell from 45 to 11
+and unspent drift from 79.165 to 41.525 tick equivalents. Converging
+burst outcomes were unchanged and timings modestly worse. Keep both
+this bound and deferred advancement experimental. The remaining
+convergence problem is predominantly event throughput in that burst;
+investigate narrowly grouped simultaneous contacts before changing
+global budgets. Preserve analytic timing and default replay outputs.

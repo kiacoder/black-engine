@@ -82,18 +82,87 @@ static void sampled_oracle() {
         const r::SpinMotion ma{{4.1,(unit()-.5)*2},(unit()-.5)*17},mb{{0,(unit()-.5)*.8},(unit()-.5)*4};
         if(r::box_manifold(a,b).count) continue;
         const auto h=r::sweep_rotating_boxes(a,ma,b,mb);
+        const auto tight=r::sweep_rotating_boxes(a,ma,b,mb,48,r::SweepBound::local_projection);
         for(unsigned n=1;n<=400;++n) {
             const double t=double(n)/400;
             if(r::box_manifold(r::pose_at(a,ma,t),r::pose_at(b,mb,t),0).count) {
                 ++crossings;
                 check((h.status==r::SweepStatus::impact||h.status==r::SweepStatus::limited)&&
                       h.fraction<=t+1e-7,"sampled overlap occurred before CCD stop");
+                check((tight.status==r::SweepStatus::impact||tight.status==r::SweepStatus::limited)&&
+                      tight.fraction<=t+1e-7,"sampled overlap occurred before tight CCD stop");
                 break;
             }
         }
     }
     check(crossings>110,"oracle did not cover enough crossing paths");
     std::cout<<crossings<<" seeded overlapping trajectories checked; ";
+}
+static void captured_floor_pair() {
+    // Captured at the start of the selected sweep in the 88-body pile:
+    // dynamic crate 11 and stationary floor 85, before its 48-evaluation stop.
+    const r::Box crate{{5.272477843099785,-.63403972901350214},{.48,.48},{},1.4,-.4197473744860043};
+    const r::Box floor{{0,.15},{7.4,.15},{},0};
+    const r::SpinMotion m{{.0076506904545903254,.011089959280686568},.046305986382747279};
+    const auto old=r::sweep_rotating_boxes(crate,m,floor,{});
+    const auto tight=r::sweep_rotating_boxes(crate,m,floor,{},48,r::SweepBound::local_projection);
+    const auto swapped=r::sweep_rotating_boxes(floor,{},crate,m,48,r::SweepBound::local_projection);
+    check(old.status==r::SweepStatus::limited&&old.evaluations==48&&near(old.fraction,.088812774284339,1e-8),
+          "reference did not reproduce the captured sweep cap");
+    check(tight.status==swapped.status&&near(tight.fraction,swapped.fraction,1e-8),
+          "captured pair depends on sweep argument order");
+    const auto gap=[&](double t) {
+        const double angle=crate.angle+m.radians*t;
+        return -(crate.center.y+m.translation.y*t)-.48*(std::abs(std::sin(angle))+std::abs(std::cos(angle)));
+    };
+    for(unsigned n=0;n<=2000;++n)
+        check(gap(tight.fraction*double(n)/2000)>0,"tight sweep passed through floor");
+    std::cout<<"Captured floor sweep: "<<old.fraction<<" ("<<old.evaluations<<") -> "
+             <<tight.fraction<<" ("<<tight.evaluations<<"), status "<<static_cast<int>(tight.status)
+             <<", end clearance "<<gap(tight.fraction)<<'\n';
+    check(tight.status==r::SweepStatus::miss&&tight.fraction==1&&tight.evaluations<48,
+          "local projection did not certify the captured near miss");
+    auto closing=m;closing.translation.y+=.003;
+    const auto hit=r::sweep_rotating_boxes(crate,closing,floor,{},48,r::SweepBound::local_projection);
+    check(hit.status==r::SweepStatus::impact&&hit.fraction>0&&hit.fraction<1&&
+          gap(hit.fraction)-.003*hit.fraction>0&&
+          gap(hit.fraction)-.003*hit.fraction<=r::rotating_sweep_skin,
+          "local projection missed or tunneled through the perturbed floor impact");
+    std::mt19937 rng(11485);
+    unsigned crossings=0;
+    for(unsigned i=0;i<128;++i) {
+        auto body=crate;
+        const double offset=double(rng()%1000)*.000002;
+        body.center.y-=offset;
+        auto move=m;
+        move.translation.y+=(double(rng()%1000)-500)*.000012;
+        move.radians+=(double(rng()%1000)-500)*.000026;
+        const auto candidate=r::sweep_rotating_boxes(body,move,floor,{},48,r::SweepBound::local_projection);
+        for(unsigned n=1;n<=400;++n) {
+            const double t=double(n)/400;
+            if(r::box_manifold(r::pose_at(body,move,t),floor,0).count) {
+                ++crossings;
+                check((candidate.status==r::SweepStatus::impact||candidate.status==r::SweepStatus::limited)&&
+                      candidate.fraction<=t+1e-7,"near-grazing sampled crossing escaped tightened sweep");
+                break;
+            }
+        }
+    }
+    check(crossings>24,"near-grazing test lacks real crossings");
+    for(bool enabled:{false,true}) {
+        r::Config cfg;cfg.gravity={};cfg.substeps=1;cfg.moving_ccd=true;cfg.static_ccd=true;
+        cfg.continuation_budget=4;cfg.initial_contact_pass=true;cfg.tight_moving_ccd=enabled;
+        r::World world(cfg);
+        (void)world.create(floor).value();
+        auto body=crate;body.velocity=m.translation*60;body.spin=m.radians*60;
+        const auto id=world.create(body).value();
+        const auto step=world.tick();
+        check(step.advanced&&step.ccd_hits==0&&step.ccd_limited==(enabled?0u:1u)&&
+              near(step.ccd_unspent_fraction,enabled?0:1-old.fraction,1e-8)&&
+              near(world.read(id).value().center.x,body.center.x+m.translation.x*(enabled?1:old.fraction)),
+              "world did not use the requested moving sweep bound");
+    }
+
 }
 static void nearer_wall_wins() {
     const auto run=[](bool reverse) {
@@ -112,7 +181,7 @@ static void nearer_wall_wins() {
 }
 int main() {
     using Test=void(*)();
-    const std::array<Test,6> tests{analytic,pure_spin,fixture_worlds,guards_and_budget,sampled_oracle,nearer_wall_wins};
+    const std::array<Test,7> tests{analytic,pure_spin,fixture_worlds,guards_and_budget,sampled_oracle,nearer_wall_wins,captured_floor_pair};
     for(std::size_t i=0;i<tests.size();++i)
         try{tests[i]();} catch(const std::exception& e){std::cerr<<"case "<<i+1<<": "<<e.what()<<'\n'; return 1;}
     std::cout<<"rotating CCD "<<tests.size()<<"/"<<tests.size()<<'\n';

@@ -385,3 +385,49 @@ available at event caps. The option helps the pile modestly, barely
 changes drift in the burst, and is not a dense-CCD fix. Timing includes
 different numbers of resolved impacts (pile: 432 vs 364), so it is not
 a same-work speedup. Keep defaults unchanged.
+
+
+### Tighter conservative bound for small rotations
+
+The repeatedly capped pair was crate 11 against floor 85 in the
+88-body jostled pile. A captured pre-sweep pose and motion are pinned
+in `ccd_tests.cpp`. The default sweep uses 48 SAT evaluations and
+certifies only 8.88% of that horizon. The opt-in local bound proves the
+entire horizon separated in 13 evaluations. An independent floor-gap
+calculation finds roughly 0.000918 units of clearance at the end.
+The same input with a small increase in downward translation hits
+instead, at a positive gap within the standard sweep skin.
+
+Set `Config::tight_moving_ccd=true` to opt in on moving CCD, or pass
+`SweepBound::local_projection` to the rectangle sweep. After eight
+unsuccessful evaluations, every fourth iteration may try a larger
+prefix on a fixed separating axis. This happens only when the old
+bound certifies less than half the remaining horizon and the total
+remaining absolute angular displacement is at most 0.125 radians.
+The support projection of every vertex is bounded by its linearization
+plus half the rotational acceleration bound times elapsed time squared.
+The maximum of those linearized supports is convex, giving a concave
+lower bound on separation, so positive endpoint margins certify the
+whole interval. Eight bounded bisection probes may extend the safe
+prefix; none is a SAT evaluation or extra impact. The original safe
+advance remains valid if the new certificate cannot improve it.
+This option does not change legacy static CCD, initial-overlap handling,
+or the default sweep budget.
+
+Run `black_2d_ccd_profile_tests --benchmark-tight` to compare against
+the original bound on identical starting states and local impulses,
+with indexing and deferred advancement both off. Later trajectories
+can diverge. THINKCOCO MSVC Release, three invocations, medians of
+run-level p50/p99 (us). Work counts describe one untimed sequence.
+
+| Fixture | Sweep caps, reference / local | Event caps, reference / local | Unspent drift equivalents, reference / local | p50 reference / local (us) | p99 reference / local (us) |
+|---|---:|---:|---:|---:|---:|
+| Jostled pile, 180 ticks | 45 / 11 | 54 / 44 | 79.165 / 41.525 | 665.2 / 645.1 | 1,810.3 / 1,859.1 |
+| Converging burst, 12 ticks | 3 / 3 | 9 / 9 | 11.350 / 11.350 | 1,185.4 / 1,255.2 | 2,826.2 / 3,071.9 |
+
+The pile leaves less drift unfinished, but the local bound does not
+help the converging burst and adds work. Keep it opt-in. The captured
+regression checks direct sweep argument reversal, the world setting,
+a perturbation into real contact, and 128 seeded near-grazing motions.
+The separate 160 crossing trajectories check both sweep modes; sampling
+is a regression check, not a proof of arbitrary trajectories.

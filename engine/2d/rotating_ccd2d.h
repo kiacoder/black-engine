@@ -5,6 +5,7 @@
 
 namespace black::two_d::rigid {
 struct SpinMotion { Vector translation{}; double radians{}; };
+enum class SweepBound { global_radius, local_projection };
 enum class SweepStatus { invalid, miss, start_contact, impact, limited };
 struct RotatingSweep {
     SweepStatus status=SweepStatus::invalid;
@@ -27,7 +28,8 @@ inline constexpr double rotating_sweep_skin=.00005;
 // This finds near contact rather than promising a root at exactly zero gap.
 [[nodiscard]] inline RotatingSweep sweep_rotating_boxes(const Box& a,SpinMotion move_a,
                                                         const Box& b,SpinMotion move_b,
-                                                        unsigned budget=48) noexcept {
+                                                        unsigned budget=48,
+                                                        SweepBound bound=SweepBound::global_radius) noexcept {
     const auto motion_ok=[](SpinMotion m) {
         return angular::bounded(m.translation,2e6)&&std::abs(m.radians)<=256;
     };
@@ -35,8 +37,9 @@ inline constexpr double rotating_sweep_skin=.00005;
        budget==0||budget>128||!angular::valid(pose_at(a,move_a,1))||
        !angular::valid(pose_at(b,move_b,1))) return {};
     const auto relative=move_b.translation-move_a.translation;
-    const auto angular_bound=std::abs(move_a.radians)*std::hypot(a.half.x,a.half.y)+
-        std::abs(move_b.radians)*std::hypot(b.half.x,b.half.y);
+    const auto spin_radius_a=std::abs(move_a.radians)*std::hypot(a.half.x,a.half.y);
+    const auto spin_radius_b=std::abs(move_b.radians)*std::hypot(b.half.x,b.half.y);
+    const auto angular_bound=spin_radius_a+spin_radius_b;
     // Keep an explicit gap margin to avoid over-advancing on a nearly tied axis.
     constexpr double margin=rotating_sweep_skin*.45;
     double fraction=0;
@@ -63,6 +66,36 @@ inline constexpr double rotating_sweep_skin=.00005;
             return {fraction==0?SweepStatus::start_contact:SweepStatus::impact,fraction,last_normal,iteration+1};
         if(certifies_remaining||fraction==1)
             return {SweepStatus::miss,1,last_normal,iteration+1};
+        // A Taylor remainder bounds each rotating vertex's projected
+        // acceleration by radius * omega^2. The max of the linearized
+        // vertex supports is convex, so the resulting lower bound on
+        // separation is concave in time. Positive endpoints certify the
+        // whole interval on this fixed axis, not just its end pose.
+        if(bound==SweepBound::local_projection&&iteration>=8&&iteration%4==0&&
+           angular_bound>0&&safe<(1-fraction)*.5&&
+           (std::abs(move_a.radians)+std::abs(move_b.radians))*(1-fraction)<=.125) {
+            const auto axis=last_normal;
+            const auto lx=dot(left.x,axis),ly=dot(left.y,axis);
+            const auto rx=dot(right.x,axis),ry=dot(right.y,axis);
+            const auto position=dot(delta,axis),velocity=dot(relative,axis);
+            const auto acceleration=spin_radius_a*std::abs(move_a.radians)+
+                                    spin_radius_b*std::abs(move_b.radians);
+            const auto reaches=[&](double t) {
+                const auto ls=move_a.radians*t,rs=move_b.radians*t;
+                const auto left_support=left.half.x*std::abs(lx+ly*ls)+left.half.y*std::abs(ly-lx*ls);
+                const auto right_support=right.half.x*std::abs(rx+ry*rs)+right.half.y*std::abs(ry-rx*rs);
+                return position+velocity*t-left_support-right_support-.5*acceleration*t*t>margin;
+            };
+            auto hi=1-fraction;
+            if(reaches(hi)) return {SweepStatus::miss,1,last_normal,iteration+1};
+            // Estimate a longer certified prefix without another SAT
+            // evaluation. Never shorten the original certified advance.
+            for(unsigned k=0;k<8;++k) {
+                const auto mid=(safe+hi)*.5;
+                if(reaches(mid)) safe=mid;
+                else hi=mid;
+            }
+        }
         const auto next=std::min(1.0,fraction+safe);
         if(next<=fraction) return {SweepStatus::limited,fraction,last_normal,iteration+1};
         fraction=next;

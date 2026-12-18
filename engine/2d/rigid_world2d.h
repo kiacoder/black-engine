@@ -26,6 +26,7 @@ struct Config {
     bool sorted_contact_gather=false; // opt-in broad phase; solver order unchanged
     ContactGatherAxis contact_gather_axis=ContactGatherAxis::x;
     bool index_moving_ccd=false; // opt-in swept broad phase
+    bool tight_moving_ccd=false; // opt-in local rotating support certificate
     bool advance_to_deferred_impact=false; // use safe drift when event work is exhausted
     bool profile_moving_ccd=false; // work counts, no clocks in the solver
 };
@@ -220,7 +221,9 @@ class World {
                std::min(separation_start.y,separation_end.y)>radius||std::max(separation_start.y,separation_end.y)<-radius)
                 return true;
             if constexpr(profile) ++work.sweep_queries;
-            const auto hit=sweep_rotating_boxes(a,pa.motion,b,pb.motion,cfg_.sweep_budget);
+            const auto hit=sweep_rotating_boxes(a,pa.motion,b,pb.motion,cfg_.sweep_budget,
+                                                 cfg_.tight_moving_ccd?SweepBound::local_projection:
+                                                                       SweepBound::global_radius);
             if(hit.status==SweepStatus::invalid) return false;
             if((hit.status==SweepStatus::impact||hit.status==SweepStatus::limited)&&
                (hit.fraction<fraction||(hit.fraction==fraction&&

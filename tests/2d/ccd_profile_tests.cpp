@@ -227,10 +227,11 @@ static std::vector<r::Box> converging() {
 }
 static void paired_load(const std::vector<r::Box>& boxes,unsigned ticks,bool use_pokes,bool reverse,
                         r::Config cfg,LoadStats& a,LoadStats& b,bool timed=false,
-                        unsigned run_index=0,bool experiment=false) {
+                        unsigned run_index=0,bool experiment=false,bool tight=false) {
     cfg.capacity=boxes.size();cfg.profile_moving_ccd=!timed;
     r::World old(cfg);
-    cfg.index_moving_ccd=!experiment;cfg.advance_to_deferred_impact=experiment;
+    cfg.index_moving_ccd=!experiment&&!tight;cfg.advance_to_deferred_impact=experiment;
+    cfg.tight_moving_ccd=tight;
     r::World indexed(cfg);
     std::vector<r::Id> ids(boxes.size());
     for(std::size_t i=0;i<boxes.size();++i) {
@@ -258,8 +259,8 @@ static void paired_load(const std::vector<r::Box>& boxes,unsigned ticks,bool use
         if((tick+run_index)%2==0) {left=measure(old,a);right=measure(indexed,b);}
         else {right=measure(indexed,b);left=measure(old,a);}
         check(left.advanced&&right.advanced,"sustained load tick failed");
-        if(!experiment) check(same(left,right),"sustained load step mismatch");
-        if(!timed&&!experiment) {
+        if(!experiment&&!tight) check(same(left,right),"sustained load step mismatch");
+        if(!timed&&!experiment&&!tight) {
             for(std::size_t i=0;i<left.ccd_caps.size();++i) {
                 const auto& x=left.ccd_caps[i];const auto& y=right.ccd_caps[i];
                 check(x.a==y.a&&x.b==y.b&&x.kind==y.kind&&x.evaluations==y.evaluations&&
@@ -271,7 +272,7 @@ static void paired_load(const std::vector<r::Box>& boxes,unsigned ticks,bool use
                   "sustained load sweep workload mismatch");
         }
         const auto x=old.contacts(),y=indexed.contacts();
-        if(!experiment) {
+        if(!experiment&&!tight) {
             for(const auto id:ids)
                 check(same(old.read(id).value(),indexed.read(id).value()),"sustained body mismatch");
             check(x.size()==y.size(),"sustained load contact count mismatch");
@@ -325,12 +326,12 @@ static void verify_progress_load() {
           "burst no longer exercises the unresolved high-load limit");
 }
 static void benchmark_progress(std::string_view name,const std::vector<r::Box>& boxes,unsigned ticks,
-                               unsigned runs,bool pokes,r::Config cfg) {
+                               unsigned runs,bool pokes,r::Config cfg,bool tight=false) {
     LoadStats warm_a,warm_b,measure_a,measure_b,a,b;
-    paired_load(boxes,ticks,pokes,false,cfg,warm_a,warm_b,true,0,true);
+    paired_load(boxes,ticks,pokes,false,cfg,warm_a,warm_b,true,0,!tight,tight);
     for(unsigned sample=0;sample<runs;++sample)
-        paired_load(boxes,ticks,pokes,false,cfg,measure_a,measure_b,true,sample,true);
-    paired_load(boxes,ticks,pokes,false,cfg,a,b,false,0,true);
+        paired_load(boxes,ticks,pokes,false,cfg,measure_a,measure_b,true,sample,!tight,tight);
+    paired_load(boxes,ticks,pokes,false,cfg,a,b,false,0,!tight,tight);
     const auto print=[&](std::string_view mode,const LoadStats& work,std::vector<double>& us) {
         std::sort(us.begin(),us.end());
         const auto peak=[&](int kind) {
@@ -343,16 +344,17 @@ static void benchmark_progress(std::string_view name,const std::vector<r::Box>& 
                  <<','<<work.cap_pairs[0].size()<<','<<work.cap_pairs[1].size()<<','<<peak(0)<<','<<peak(1)
                  <<','<<us[(us.size()+1)/2-1]<<','<<us[(99*us.size()+99)/100-1]<<'\n';
     };
-    print("last_resolved",a,measure_a.us);print("deferred_boundary",b,measure_b.us);
+    print("reference",a,measure_a.us);print(tight?"local_projection":"deferred_boundary",b,measure_b.us);
 }
 int main(int argc,char** argv) try {
-    if(argc==2&&std::string_view(argv[1])=="--benchmark-progress") {
+    if(argc==2&&(std::string_view(argv[1])=="--benchmark-progress"||std::string_view(argv[1])=="--benchmark-tight")) {
+        const bool tight=std::string_view(argv[1])=="--benchmark-tight";
         auto cfg=config();cfg.static_ccd=true;cfg.continuation_budget=4;
         std::cout<<"scene,mode,ticks,hits,sweep_caps,event_caps,unspent,certified_unused,near_sweep,near_event,"
                  <<"unique_sweep_pairs,unique_event_pairs,peak_sweep_pair,peak_event_pair,p50_us,p99_us\n";
         std::cout<<std::fixed<<std::setprecision(3);
-        cfg.gravity={0,9.81};benchmark_progress("jostled_pile",pile(),180,4,true,cfg);
-        cfg.gravity={};benchmark_progress("converging_burst",converging(),12,24,false,cfg);
+        cfg.gravity={0,9.81};benchmark_progress("jostled_pile",pile(),180,4,true,cfg,tight);
+        cfg.gravity={};benchmark_progress("converging_burst",converging(),12,24,false,cfg,tight);
         return 0;
     }
     if(argc==2&&std::string_view(argv[1])=="--benchmark-load") {
@@ -375,7 +377,7 @@ int main(int argc,char** argv) try {
             for(unsigned lanes:{0u,1u,4u}) run_benchmark(bodies,lanes,compare_index);
         return 0;
     }
-    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load|--benchmark-progress]");
+    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load|--benchmark-progress|--benchmark-tight]");
     for(bool reverse:{false,true}) {
         for(auto substeps:{1u,2u,4u}) {
             auto plain=config();plain.substeps=substeps;
