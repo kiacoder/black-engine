@@ -95,3 +95,15 @@ The same pair can later break contact and re-hit. The pass deliberately does
 not reinterpret a separated pair as touching using the wider discrete
 manifold skin. Next: isolate rotational re-entry and simultaneous-contact
 fixtures and measure the cost of the extra pair pass before larger scenes.
+
+
+### Contact gather scale experiment (2026-12-18)
+
+The opt-in [sorted contact gather](../docs/2d/rotating_ccd2d.md#contact-gathering-sparse-scene-cpu-profile)
+and reproducible CPU benchmark separate eligible pair counts from
+whole-tick timings. Sparse layouts benefit, the single-axis negative
+control regresses, and the contact-heavy fixture largely keeps its solver
+cost. Keep the experiment off by default. Compare an axis-selection or
+small-scene fallback against these same controls before integrating it;
+profile the moving time-of-impact planner independently. Rotational
+re-entry, simultaneous-contact ordering and hardware parity remain open.

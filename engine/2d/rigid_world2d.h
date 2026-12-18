@@ -1,10 +1,12 @@
 
 #pragma once
 #include "rotating_ccd2d.h"
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace black::two_d::rigid {
@@ -19,6 +21,7 @@ struct Config {
     bool moving_ccd=false; // experimental shared-clock CCD for dynamic pairs
     unsigned continuation_budget=0; // 0 preserves first-hit clipping; max 8 events/substep
     bool initial_contact_pass=false; // resolve touching pairs before event-mode drift
+    bool sorted_contact_gather=false; // opt-in broad phase; solver order unchanged
 };
 struct Contact {
     Id a{},b{};
@@ -28,7 +31,7 @@ struct Contact {
 };
 struct Step {
     bool advanced{};
-    std::size_t warm_points{},pair_checks{},ccd_hits{},ccd_limited{};
+    std::size_t warm_points{},pair_checks{},ccd_hits{},ccd_limited{}; // pair_checks excludes broad-phase rejects
     std::optional<double> first_impact; // fraction of this 60 Hz tick
     std::size_t ccd_event_limited{};
     double ccd_unspent_fraction{}; // unsimulated fraction of the full tick, event mode
@@ -39,6 +42,7 @@ class World {
     struct Entry { Id id; Box box; Material material; };
     struct Prediction { Box end; SpinMotion motion; double radius; };
     struct Stop { SweepStatus status; double fraction; };
+    struct ContactSpan { double lo,hi; std::size_t index; };
     struct Pair { std::size_t a,b; Manifold m; };
     struct Constraint {
         std::size_t a,b;
@@ -50,6 +54,7 @@ class World {
     Id next_id_=1;
     std::vector<Entry> bodies_,scratch_;
     std::vector<Pair> pairs_;
+    std::vector<ContactSpan> contact_spans_;
     std::vector<Prediction> predictions_;
     std::vector<Constraint> constraints_;
     std::vector<Contact> visible_,last_,pending_;
@@ -258,16 +263,39 @@ class World {
     }
     void gather(std::size_t& checks,bool initial=false) {
         pairs_.clear();
-        for(std::size_t i=0;i<scratch_.size();++i)
-            for(std::size_t j=i+1;j<scratch_.size();++j) {
-                const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
-                if((a.mass==0&&b.mass==0)||(initial&&!cfg_.static_ccd&&(a.mass==0||b.mass==0)))
-                    continue;
-                ++checks;
-                if(!coarse(a,b)) continue;
-                const auto m=box_manifold(a,b,initial?rotating_sweep_skin:skin);
-                if(m.count) pairs_.push_back({i,j,m});
-            }
+        const auto visit=[&](std::size_t i,std::size_t j) {
+            const auto& a=scratch_[i].box; const auto& b=scratch_[j].box;
+            if((a.mass==0&&b.mass==0)||(initial&&!cfg_.static_ccd&&(a.mass==0||b.mass==0)))
+                return;
+            ++checks;
+            if(!coarse(a,b)) return;
+            const auto m=box_manifold(a,b,initial?rotating_sweep_skin:skin);
+            if(m.count) pairs_.push_back({i,j,m});
+        };
+        if(!cfg_.sorted_contact_gather) {
+            for(std::size_t i=0;i<scratch_.size();++i)
+                for(std::size_t j=i+1;j<scratch_.size();++j) visit(i,j);
+            return;
+        }
+        // Each interval contains every orientation. Use the same L1 radius
+        // as coarse(), with a full skin per body, so rounding at valid world
+        // coordinate limits cannot reject a pair that coarse() would accept.
+        contact_spans_.clear();
+        for(std::size_t i=0;i<scratch_.size();++i) {
+            const auto& b=scratch_[i].box;
+            const double r=b.half.x+b.half.y+skin;
+            contact_spans_.push_back({b.center.x-r,b.center.x+r,i});
+        }
+        std::sort(contact_spans_.begin(),contact_spans_.end(),[](const auto& a,const auto& b) {
+            return std::pair{a.lo,a.index}<std::pair{b.lo,b.index};
+        });
+        for(auto a=contact_spans_.begin();a!=contact_spans_.end();++a)
+            for(auto b=a+1;b!=contact_spans_.end()&&b->lo<=a->hi;++b)
+                visit(std::min(a->index,b->index),std::max(a->index,b->index));
+        // Constraint order and warm-start cache order must match the baseline.
+        std::sort(pairs_.begin(),pairs_.end(),[](const auto& a,const auto& b) {
+            return std::pair{a.a,a.b}<std::pair{b.a,b.b};
+        });
     }
     void prepare(std::size_t& reused,bool warm) {
         constraints_.clear();
@@ -346,6 +374,7 @@ public:
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);
         predictions_.reserve(c.capacity);
+        if(c.sorted_contact_gather) contact_spans_.reserve(c.capacity);
         constraints_.reserve(pair_count*2); visible_.reserve(pair_count*2);
         last_.reserve(pair_count*2); pending_.reserve(pair_count*2);
     }

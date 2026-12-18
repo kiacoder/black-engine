@@ -144,4 +144,40 @@ ordering, or general stack stability. The regression fixtures cover thin-wall
 tunneling, a separating crate, a tiny positive gap, a later re-hit after an
 intervening bounce, the reverse-order dynamic pair, and a 6,000-tick rest.
 
-Verified on THINKCOCO: Windows CTest 25/25, Ubuntu GCC ASan+UBSan 33 cases/scenario groups across six suites, and both canonical CLI golden hashes unchanged. The single resting crate stayed within 0.000273 world units vertically over 6,000 ticks on both builds; residual spin and vertical speed are not zero. Native Room 9 uses the same initial-contact fixture.
+Verified on THINKCOCO: Windows CTest 25/25, Ubuntu GCC ASan+UBSan all six targeted suites, and both canonical CLI golden hashes unchanged. The single resting crate stayed within 0.000273 world units vertically over 6,000 ticks on both builds; residual spin and vertical speed are not zero. Native Room 9 uses the same initial-contact fixture.
+
+
+## Contact gathering: sparse-scene CPU profile
+
+Set `rigid::Config::sorted_contact_gather = true` to opt in. This sorts
+conservative x-axis bounds before testing contact pairs, including the
+optional pre-drift gather. It still uses the original coarse check, the
+same manifolds and contact solve, and sorts accepted manifolds back into
+the original body-ID order. `Step::pair_checks` now counts pairs handed to
+the coarse check, not interval comparisons. The moving time-of-impact
+planner is unchanged and still scans all pairs. The flag defaults to
+false; this does not add GPU support or make simultaneous contacts
+independent of insertion order.
+
+Run the `black_2d_contact_gather_tests` executable normally for parity,
+or pass `--benchmark` for the CPU timing CSV. Baseline and indexed paths
+run identical scenes side by side and alternate which runs first on each
+tick. Timing includes the entire simulation tick, not validation or
+rendering. On THINKCOCO, MSVC Release, one substep, 600 ticks per scene,
+three runs (median of each run's p50/p99, in microseconds):
+
+| Scene | Bodies | Pairs checked per tick, baseline / indexed | p50 baseline / indexed | p99 baseline / indexed |
+|---|---:|---:|---:|---:|
+| Sparse warehouse, discrete | 64 | 2,016 / 224 | 7.6 / 2.9 | 20.5 / 7.8 |
+| Sparse warehouse, event CCD enabled, no timed impacts | 64 | 4,032 / 448 | 19.9 / 9.5 | 31.8 / 16.0 |
+| Vertical aisle, all x bounds overlap | 64 | 2,016 / 2,016 | 6.2 / 7.1 | 17.2 / 19.7 |
+| Settling stacks, solver-heavy | 37 | 666 / 126 | 31.3 / 30.4 | 117.6 / 108.2 |
+
+The warehouse gets 9x fewer pair checks and about 2.6x lower median tick time
+in discrete mode. The aisle gets no culling and was slower in all three
+runs. The stack gains are small despite substantially fewer pair checks.
+These are small, standalone CPU measurements, not a frame-time budget.
+Regression checks exact body state, ordered contacts, warm-start reuse
+and CCD telemetry in each insertion order, including sweep and event
+limits, and scenes near the coordinate bound. This compares algorithms
+*within* a build, not cross-compiler lockstep.
