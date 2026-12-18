@@ -188,3 +188,14 @@ this bound and deferred advancement experimental. The remaining
 convergence problem is predominantly event throughput in that burst;
 investigate narrowly grouped simultaneous contacts before changing
 global budgets. Preserve analytic timing and default replay outputs.
+
+### H-028: Separate simultaneous contacts from cap pressure
+
+Exact ties are already solved together; merely close clock times are not
+a safe grouping criterion. The instrumented burst repeated just one selected
+pair per one-substep insertion-order run despite nearly a dozen unfinished
+ticks. Four substeps did not cure this stress case. Next reproduce the
+four-substep sweep/manifold disagreement (forward tick 3, pair 6/13), then
+measure whether fewer redundant constraints or safer solver scheduling
+help dense workloads without changing the existing sparse/replay gates.
+See [timed contact diagnostics](../docs/2d/rotating_ccd2d.md#h-028-timed-contact-diagnostics).

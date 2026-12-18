@@ -46,6 +46,12 @@ struct CcdCapTrace {
 struct MovingCcdWork {
     std::size_t plans{},pair_visits{},sweep_queries{},indexed_plans{},dense_fallbacks{};
 };
+struct CcdContactWork {
+    std::size_t timed_solves{}, gathered_pairs{}, multi_pair_solves{};
+    std::size_t selected_missing{}, repeated_selections{}, zero_advance_solves{};
+    Id first_missing_a{},first_missing_b{}; // selected pair not found by the manifold gather
+    std::optional<double> min_advance_fraction; // full-tick units, excludes cutoff and prepass
+};
 struct Step {
     bool advanced{};
     std::size_t warm_points{},pair_checks{},ccd_hits{},ccd_limited{}; // pair_checks excludes broad-phase rejects
@@ -54,6 +60,7 @@ struct Step {
     double ccd_unspent_fraction{}; // unsimulated fraction of the full tick, event mode
     std::size_t ccd_initial_pairs{}; // pre-drift manifolds, not new time-of-impact events
     MovingCcdWork moving_ccd_work{};
+    CcdContactWork ccd_contact_work{}; // populated only by the event-mode profiler
     std::array<CcdCapTrace,4> ccd_caps{}; // event-mode cap for each substep, when profiling
 };
 
@@ -312,6 +319,7 @@ class World {
         }
         double elapsed=0;
         unsigned resolved=0;
+        std::array<std::pair<Id,Id>,8> prior{}; // timed selections this substep
         bool first_solve=true;
         // Already-touching pairs are deliberately not new sweep hits. Solve
         // their narrow manifolds before we let either body drift through.
@@ -357,7 +365,34 @@ class World {
                 last_.clear();
                 return true;
             }
-            if(!resolve_contacts(info,first_solve)) return false;
+            gather(info.pair_checks);
+            if(cfg_.profile_moving_ccd&&stop.status==SweepStatus::impact) {
+                auto& work=info.ccd_contact_work;
+                ++work.timed_solves;
+                work.gathered_pairs+=pairs_.size();
+                if(pairs_.size()>1) ++work.multi_pair_solves;
+                const auto key=std::minmax(stop.a,stop.b);
+                const std::pair<Id,Id> selected{key.first,key.second};
+                const auto matches=[&](const Pair& p) {
+                    const auto ids=std::minmax(scratch_[p.a].id,scratch_[p.b].id);
+                    return ids.first==selected.first&&ids.second==selected.second;
+                };
+                if(std::none_of(pairs_.begin(),pairs_.end(),matches)) {
+                    if(work.selected_missing==0) {
+                        work.first_missing_a=selected.first;
+                        work.first_missing_b=selected.second;
+                    }
+                    ++work.selected_missing;
+                }
+                auto end=prior.begin()+(resolved-1);
+                if(std::find(prior.begin(),end,selected)!=end) ++work.repeated_selections;
+                *end=selected;
+                const auto delta=(next-elapsed)/cfg_.substeps;
+                if(delta==0) ++work.zero_advance_solves;
+                if(!work.min_advance_fraction||delta<*work.min_advance_fraction)
+                    work.min_advance_fraction=delta;
+            }
+            if(!solve_gathered_contacts(info,first_solve)) return false;
             first_solve=false;
             if(stop.status==SweepStatus::miss||next>=1) return true;
             // Keep the most recent cache for publication if the next

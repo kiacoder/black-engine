@@ -431,3 +431,40 @@ regression checks direct sweep argument reversal, the world setting,
 a perturbation into real contact, and 128 seeded near-grazing motions.
 The separate 160 crossing trajectories check both sweep modes; sampling
 is a regression check, not a proof of arbitrary trajectories.
+
+## H-028: Timed contact diagnostics
+
+Run `black_2d_ccd_profile_tests --diagnose-contacts` for CSV with symmetric
+and offset three-body impacts, the 64-box converging burst, and the 88-body
+jostled pile. The burst and three-body runs include 1 and 4 substeps as a
+sensitivity check, not an independent reference solver. All runs reverse
+insertion order as a second check, use four continuation events per substep,
+and enable the H-027 bound.
+
+With `profile_moving_ccd` on, `Step::ccd_contact_work` reports timed solves,
+gathered manifold pairs, multi-pair solves, missing selected pairs, repeated
+selected pairs within a substep, and minimum or zero clock advance. A repeat
+can be a real re-impact. A gathered companion can be resting or merely within
+the discrete contact skin, so this is not a count of simultaneous TOIs.
+The initial prepass, terminal miss and unresolved caps are excluded from
+these solve counters. Existing cap traces are separate.
+
+- The symmetric three-box hit resolves both gathered pairs in one timed
+  solve, with no discarded movement in either insertion order. The
+  independent-lane regression shows that tied hits fit a one-event budget;
+  a 0.03-unit lane offset keeps the second hit separate and exhausts it.
+- In the 12-tick burst at one substep, forward/reversed order selected
+  41/48 timed stops, with just 1/1 repeated pair selections within a
+  substep and no zero-advance solves. Every timed solve already gathered
+  multiple pairs. Unspent movement was 11.350/11.346 tick equivalents.
+- The one-substep jostled pile had 391/418 timed solves, 14/40 repeats,
+  and 41.525/53.032 unspent tick equivalents. No selected pair was
+  missing in these one-substep pile or burst runs.
+- Four substeps left 10.917/9.744 tick equivalents unspent in the burst.
+  The forward run had one selected pair missing from the discrete gather:
+  tick 3, IDs 6 and 13. Reproduce this specific sweep/manifold disagreement
+  before changing event accounting. It did not dominate the one-substep burst.
+
+The dense results are insertion-order sensitive. Do not treat smaller
+advance fractions as license to merge distinct hits. These are CPU
+diagnostics and tests only; solver order, budgets, and defaults are unchanged.

@@ -225,6 +225,98 @@ static std::vector<r::Box> converging() {
         }
     return boxes;
 }
+static void verify_tied_contacts() {
+    auto cfg=config();cfg.continuation_budget=1;cfg.profile_moving_ccd=true;
+    const auto tied=[](double offset) {
+        auto boxes=scene(4,2);
+        // Equalize arrival times in two independent lanes. The offset
+        // control moves both bodies in lane 2, well outside contact skin.
+        boxes[2].center.x=boxes[0].center.x-offset;
+        boxes[3].center.x=boxes[1].center.x+offset;
+        return boxes;
+    };
+    for(bool reverse:{false,true}) {
+        for(double offset:{0.,.03}) {
+            auto boxes=tied(offset);
+            if(reverse) std::reverse(boxes.begin(),boxes.end());
+            const auto measured=trial(boxes,cfg);
+            auto plain=cfg;plain.profile_moving_ccd=false;
+            const auto raw=trial(boxes,plain);
+            parity(raw,measured);
+            check(raw.step.ccd_contact_work.timed_solves==0&&
+                  !raw.step.ccd_contact_work.min_advance_fraction,"disabled contact trace active");
+            const auto& step=measured.step;const auto& w=step.ccd_contact_work;
+            check(w.timed_solves==1&&step.ccd_hits==1&&w.selected_missing==0&&
+                  w.repeated_selections==0&&w.zero_advance_solves==0&&w.min_advance_fraction&&
+                  *w.min_advance_fraction>0,"incorrect timed contact counts");
+            if(offset==0) {
+                check(w.gathered_pairs==2&&w.multi_pair_solves==1&&
+                      step.ccd_event_limited==0&&step.ccd_unspent_fraction==0,"tied impacts not bundled");
+            } else {
+                check(w.gathered_pairs==1&&w.multi_pair_solves==0&&
+                      step.ccd_event_limited==1&&step.ccd_unspent_fraction>0,"offset impacts wrongly bundled");
+            }
+        }
+    }
+}
+static void contact_diagnostic(std::string_view name,std::vector<r::Box> boxes,r::Config cfg,
+                               unsigned ticks,bool reverse,bool use_pokes=false) {
+    cfg.capacity=boxes.size();cfg.profile_moving_ccd=true;
+    std::vector<r::Id> ids(boxes.size());
+    r::World world(cfg);
+    for(std::size_t n=0;n<boxes.size();++n) {
+        const auto i=reverse?boxes.size()-1-n:n;
+        ids[i]=world.create(boxes[i],{.48,.1}).value();
+    }
+    for(unsigned tick=1;tick<=ticks;++tick) {
+        const auto frame=tick-1;
+        if(use_pokes&&frame%12==4) {
+            const auto id=ids[(frame/12*17+10)%84];
+            const r::Vector push{((frame/12)%2==0?1.:-1.)*13.,-2.};
+            check(world.impulse(id,world.read(id).value().center+r::Vector{0,.31},push),
+                  "diagnostic pile impulse rejected");
+        }
+        const auto s=world.tick();
+        const auto& c=s.ccd_contact_work;
+        check(s.advanced&&s.ccd_hits==c.timed_solves,"incomplete diagnostic step");
+        std::cout<<name<<','<<cfg.substeps<<','<<reverse<<','<<tick<<','<<c.timed_solves<<','
+                 <<c.gathered_pairs<<','<<c.multi_pair_solves<<','<<c.selected_missing<<','
+                 <<c.repeated_selections<<','<<c.zero_advance_solves<<','
+                 <<c.min_advance_fraction.value_or(-1)<<','<<s.ccd_limited<<','
+                 <<s.ccd_event_limited<<','<<s.ccd_unspent_fraction<<','
+                 <<c.first_missing_a<<','<<c.first_missing_b;
+        if(boxes.size()==3) {
+            for(auto id:ids) std::cout<<','<<world.read(id).value().velocity.x;
+        }
+        else std::cout<<",,,";
+        std::cout<<'\n';
+    }
+}
+static int diagnose_contacts() {
+    std::cout<<"scene,substeps,reversed,tick,timed_solves,gathered_pairs,multi_pair_solves,selected_missing,"
+             <<"repeated_selections,zero_advance,min_advance_fraction,sweep_caps,event_caps,"
+             <<"unspent,first_missing_a,first_missing_b,crush_left_vx,crush_center_vx,crush_right_vx\n";
+    std::cout<<std::setprecision(9);
+    auto cfg=config();cfg.static_ccd=true;cfg.continuation_budget=4;cfg.tight_moving_ccd=true;
+    for(auto count:{1u,4u}) {
+        cfg.substeps=count;
+        for(bool reverse:{false,true}) {
+            for(double offset:{0.,.03}) {
+                const std::vector<r::Box> crush{
+                    {{-1.6,0},{.5,.5},{150,0}},
+                    {{0,0},{.5,.5},{}},
+                    {{1.6+offset,0},{.5,.5},{-150,0}}};
+                contact_diagnostic(offset==0?"symmetric_three":"offset_three",crush,cfg,1,reverse);
+            }
+            contact_diagnostic("converging_burst",converging(),cfg,12,reverse);
+            if(count==1) {
+                auto with_gravity=cfg;with_gravity.gravity={0,9.81};
+                contact_diagnostic("jostled_pile",pile(),with_gravity,180,reverse,true);
+            }
+        }
+    }
+    return 0;
+}
 static void paired_load(const std::vector<r::Box>& boxes,unsigned ticks,bool use_pokes,bool reverse,
                         r::Config cfg,LoadStats& a,LoadStats& b,bool timed=false,
                         unsigned run_index=0,bool experiment=false,bool tight=false) {
@@ -377,7 +469,8 @@ int main(int argc,char** argv) try {
             for(unsigned lanes:{0u,1u,4u}) run_benchmark(bodies,lanes,compare_index);
         return 0;
     }
-    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load|--benchmark-progress|--benchmark-tight]");
+    if(argc==2&&std::string_view(argv[1])=="--diagnose-contacts") return diagnose_contacts();
+    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load|--benchmark-progress|--benchmark-tight|--diagnose-contacts]");
     for(bool reverse:{false,true}) {
         for(auto substeps:{1u,2u,4u}) {
             auto plain=config();plain.substeps=substeps;
@@ -411,6 +504,7 @@ int main(int argc,char** argv) try {
               discrete.moving_ccd_work.pair_visits==0&&discrete.moving_ccd_work.sweep_queries==0,
               "profile counted a path without moving CCD");
     }
+    verify_tied_contacts();
     verify_loads();
     verify_progress_load();
     verify_index();
