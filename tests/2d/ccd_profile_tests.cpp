@@ -176,7 +176,129 @@ static void verify_index() {
         (void)compare(bodies,cfg);
     }
 }
+struct LoadStats {
+    std::size_t hits{},sweep_caps{},event_caps{},contact_points{},initial_pairs{};
+    std::size_t plans{},pair_visits{},sweep_queries{},indexed_plans{},dense_fallbacks{};
+    double unspent{};
+    std::vector<double> us;
+};
+static void accumulate(LoadStats& total,const r::Step& step,std::size_t contacts) {
+    total.hits+=step.ccd_hits;total.sweep_caps+=step.ccd_limited;total.event_caps+=step.ccd_event_limited;
+    total.contact_points+=contacts;total.initial_pairs+=step.ccd_initial_pairs;
+    total.unspent+=step.ccd_unspent_fraction;
+    const auto& w=step.moving_ccd_work;
+    total.plans+=w.plans;total.pair_visits+=w.pair_visits;total.sweep_queries+=w.sweep_queries;
+    total.indexed_plans+=w.indexed_plans;total.dense_fallbacks+=w.dense_fallbacks;
+}
+static std::vector<r::Box> pile() {
+    std::vector<r::Box> boxes;
+    for(int y=0;y<7;++y)
+        for(int x=0;x<12;++x)
+            boxes.push_back({{1.04*(x-5.5),-1.6-y*1.03},{.48,.48},{},
+                             1+.2*((x+2*y)%4),.011*(x-y)});
+    boxes.push_back({{0,.15},{7.4,.15},{},0});
+    boxes.push_back({{-7,-6},{.15,6.2},{},0});
+    boxes.push_back({{7,-6},{.15,6.2},{},0});
+    boxes.push_back({{0,-12.1},{7.4,.15},{},0});
+    return boxes;
+}
+static std::vector<r::Box> converging() {
+    std::vector<r::Box> boxes;
+    for(int y=0;y<8;++y)
+        for(int x=0;x<8;++x) {
+            const r::Vector center{2.1*(x-3.5),2.1*(y-3.5)};
+            boxes.push_back({center,{.36,.41},center*(-60),
+                             1+.1*((x+y)%3),.015*(x-y),.1*y});
+        }
+    return boxes;
+}
+static void paired_load(const std::vector<r::Box>& boxes,unsigned ticks,bool use_pokes,bool reverse,
+                        r::Config cfg,LoadStats& a,LoadStats& b,bool timed=false,
+                        unsigned run_index=0) {
+    cfg.capacity=boxes.size();cfg.profile_moving_ccd=!timed;
+    r::World old(cfg);cfg.index_moving_ccd=true;r::World indexed(cfg);
+    std::vector<r::Id> ids(boxes.size());
+    for(std::size_t i=0;i<boxes.size();++i) {
+        const auto j=reverse?boxes.size()-1-i:i;
+        ids[j]=old.create(boxes[j],{.48,.1}).value();
+        check(ids[j]==indexed.create(boxes[j],{.48,.1}).value(),"different scene ID");
+    }
+    const auto measure=[timed](r::World& world,LoadStats& stats) {
+        if(!timed) return world.tick();
+        const auto start=Clock::now();
+        const auto step=world.tick();
+        const auto end=Clock::now();
+        stats.us.push_back(std::chrono::duration<double,std::micro>(end-start).count());
+        return step;
+    };
+    for(unsigned tick=0;tick<ticks;++tick) {
+        if(use_pokes&&tick%12==4) {
+            const auto idx=(tick/12*17+10)%84;
+            const auto body=old.read(ids[idx]).value();
+            const r::Vector at=body.center+r::Vector{0,.31};
+            const r::Vector push{((tick/12)%2==0?1.:-1.)*13.,-2.};
+            check(old.impulse(ids[idx],at,push)&&indexed.impulse(ids[idx],at,push),"pile impulse rejected");
+        }
+        r::Step left,right;
+        if((tick+run_index)%2==0) {left=measure(old,a);right=measure(indexed,b);}
+        else {right=measure(indexed,b);left=measure(old,a);}
+        check(left.advanced&&same(left,right),"sustained load step mismatch");
+        if(!timed) {
+            check(left.moving_ccd_work.plans==right.moving_ccd_work.plans&&
+                  left.moving_ccd_work.sweep_queries==right.moving_ccd_work.sweep_queries&&
+                  left.moving_ccd_work.pair_visits>=right.moving_ccd_work.pair_visits,
+                  "sustained load sweep workload mismatch");
+        }
+        for(const auto id:ids) check(same(old.read(id).value(),indexed.read(id).value()),"sustained body mismatch");
+        const auto x=old.contacts(),y=indexed.contacts();
+        check(x.size()==y.size(),"sustained load contact count mismatch");
+        for(std::size_t i=0;i<x.size();++i)
+            check(same(x[i],y[i]),"sustained load contact data mismatch");
+        accumulate(a,left,x.size());accumulate(b,right,y.size());
+    }
+}
+static void verify_loads() {
+    auto cfg=config();cfg.static_ccd=true;
+    for(bool reverse:{false,true}) {
+        LoadStats a,b;cfg.gravity={0,9.81};cfg.continuation_budget=4;
+        paired_load(pile(),180,true,reverse,cfg,a,b);
+        check(a.hits>=10&&a.contact_points>1500&&a.initial_pairs>150&&(a.sweep_caps+a.event_caps)>0,
+              "jostled pile did not exercise sustained contact and work limits");
+        check(b.indexed_plans>0&&b.pair_visits<a.pair_visits,"pile index was not exercised");
+        a={};b={};cfg.gravity={};
+        paired_load(converging(),12,false,reverse,cfg,a,b);
+        check(a.hits>0&&a.contact_points>0&&b.dense_fallbacks>0&&a.unspent>0,
+              "converging load did not exercise real dense fallback and limits");
+    }
+}
+static void benchmark_load(std::string_view name,const std::vector<r::Box>& boxes,unsigned ticks,
+                           unsigned runs,bool pokes,r::Config cfg) {
+    LoadStats warm_a,warm_b,measure_a,measure_b,a,b;
+    paired_load(boxes,ticks,pokes,false,cfg,warm_a,warm_b,true);
+    for(unsigned sample=0;sample<runs;++sample)
+        paired_load(boxes,ticks,pokes,false,cfg,measure_a,measure_b,true,sample);
+    paired_load(boxes,ticks,pokes,false,cfg,a,b);
+    const auto percentile=[](std::vector<double>& values,unsigned percent) {
+        std::sort(values.begin(),values.end());
+        return values[(values.size()*percent+99)/100-1];
+    };
+    std::cout<<name<<','<<boxes.size()<<','<<ticks*runs<<','<<a.hits<<','<<a.sweep_caps<<','<<a.event_caps<<','
+             <<a.contact_points<<','<<a.initial_pairs<<','<<a.unspent<<','<<a.plans<<','<<b.indexed_plans<<','
+             <<b.dense_fallbacks<<','<<a.pair_visits<<','<<b.pair_visits<<','<<a.sweep_queries<<','
+             <<percentile(measure_a.us,50)<<','<<percentile(measure_a.us,99)<<','
+             <<percentile(measure_b.us,50)<<','<<percentile(measure_b.us,99)<<'\n';
+}
 int main(int argc,char** argv) try {
+    if(argc==2&&std::string_view(argv[1])=="--benchmark-load") {
+        auto cfg=config();cfg.static_ccd=true;cfg.continuation_budget=4;
+        std::cout<<"scene,bodies,timed_ticks,hits,sweep_caps,event_caps,contact_points,initial_pairs,"
+                 <<"unspent_tick_equivalents,plans,indexed_plans,dense_fallbacks,all_pairs,indexed_pairs,"
+                 <<"sweep_queries,old_p50_us,old_p99_us,new_p50_us,new_p99_us\n";
+        std::cout<<std::fixed<<std::setprecision(3);
+        cfg.gravity={0,9.81};benchmark_load("jostled_pile",pile(),180,4,true,cfg);
+        cfg.gravity={};benchmark_load("converging_burst",converging(),12,24,false,cfg);
+        return 0;
+    }
     if(argc==2&&(std::string_view(argv[1])=="--benchmark"||std::string_view(argv[1])=="--benchmark-index")) {
         const bool compare_index=std::string_view(argv[1])=="--benchmark-index";
         if(compare_index) std::cout<<"bodies,lanes,all_pairs,indexed_pairs,sweep_queries,old_p50_us,old_p99_us,new_p50_us,new_p99_us\n";
@@ -187,7 +309,7 @@ int main(int argc,char** argv) try {
             for(unsigned lanes:{0u,1u,4u}) run_benchmark(bodies,lanes,compare_index);
         return 0;
     }
-    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index]");
+    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load]");
     for(bool reverse:{false,true}) {
         for(auto substeps:{1u,2u,4u}) {
             auto plain=config();plain.substeps=substeps;
@@ -221,6 +343,7 @@ int main(int argc,char** argv) try {
               discrete.moving_ccd_work.pair_visits==0&&discrete.moving_ccd_work.sweep_queries==0,
               "profile counted a path without moving CCD");
     }
+    verify_loads();
     verify_index();
     std::cout<<"Indexed CCD parity: active, tied, spinning, limits, fallback and 160 seeded scenes\n";
     std::cout<<"Moving CCD work profiling: active, miss, bounded, and legacy paths; both insertion orders\n";

@@ -145,3 +145,18 @@ experiment; measure genuinely dense, sustained collisions and index
 fallback costs before changing defaults. Rotational re-entry from initial
 overlap and insertion-order sensitivity for simultaneous contacts remain
 separate correctness milestones.
+
+
+### Dense CCD gate (2026-12-18)
+
+The [sustained pile and converging burst](../docs/2d/rotating_ccd2d.md#dense-sustained-load-acceptance-profile)
+now run exact parity over multiple ticks, including live fallback.
+The 88-body pile cut ordered planner visits by 8.1x but got slightly
+slower overall. It left drift unfinished in 99 of 180 ticks under both
+paths. The wide swept bounds of the 64-body burst forced 11 fallbacks
+in 53 plans; almost the entire nominal burst drift remained unspent.
+Keep H-024 off by default. For H-026, classify repeated limit outcomes
+by pair and time progress and compare bounded remedies on these same
+fixtures, holding the sparse timing and replay gates fixed. Raising
+budgets across the board is not a substitute for tracking missed drift
+and p99 together.

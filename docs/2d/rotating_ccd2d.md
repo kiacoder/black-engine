@@ -298,3 +298,42 @@ candidate ties, pure spin near a thin static wall, both limit types,
 1/2/4 substeps, reversed insertion, small/dense fallbacks, and 160 seeded
 scenes near the coordinate bounds. They do not prove insertion-order
 independence or GPU equivalence. Defaults are unchanged.
+
+
+### Dense sustained-load acceptance profile
+
+Run `black_2d_ccd_profile_tests --benchmark-load` to compare all-pairs
+and indexed moving CCD for multiple consecutive ticks. Both use a
+single substep, a four-event cap, the same original sweep budget,
+adaptive contact gathering and the initial-contact pass. The 88-body
+enclosure has 84 mixed-mass crates, a floor, two walls and a ceiling.
+It runs gravity and an off-center impulse every twelve ticks to keep
+the pile active. The 64-body converging burst starts with fast crates
+moving toward one another; it exercises genuine dense fallback, not
+just overlapping static bounds. The two paths are tested in the same
+body insertion order, then tested again with both orders reversed.
+
+THINKCOCO MSVC Release, three benchmark invocations. Each invocation
+times four 180-tick pile runs and 24 twelve-tick burst runs per variant,
+after one untimed warmup sequence. A/B timing order alternates; profiling
+and state comparison are outside timed ticks. Work counts below are
+from one untimed sequence per fixture; timings are medians of the three
+invocation-level p50/p99 values, in microseconds.
+
+| Fixture | Planner visits, all-pairs / indexed | Full sweeps, both | Dense fallbacks / plans | p50 all-pairs / indexed (us) | p99 all-pairs / indexed (us) |
+|---|---:|---:|---:|---:|---:|
+| Jostled pile, 180 ticks | 2,342,736 / 287,951 | 259,929 | 0 / 612 | 697.5 / 726.8 | 1,622.2 / 1,633.5 |
+| Converging burst, 12 ticks | 106,848 / 53,037 | 11,130 | 11 / 53 | 1,170.8 / 1,292.2 | 2,301.8 / 2,881.9 |
+
+The index preserves each tested tick's positions, velocities, ordered
+contacts, exact time-of-impact telemetry and work limits but does not
+improve these whole-tick timings. The pile resolves 432 impacts and
+reports 45 sweep-cap stops plus 54 event-cap stops: 99 of 180 ticks
+leave some drift unfinished, totaling 79.165 tick equivalents. The
+burst reports 3 sweep and 9 event stops across 12 ticks, totaling
+11.350 tick equivalents of unspent drift. This is measured in the
+current solver's reported nominal time, not an FPS measure; velocity
+updates already applied are not undone. This adversarial test is a
+reason to keep experimental CCD and indexing opt-in, not evidence that
+ordinary gameplay loses the same amount of drift. No universal crossover
+or default-selection claim is made from these two stress fixtures.
