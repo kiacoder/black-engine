@@ -31,6 +31,27 @@ static void separating_and_gap() {
           gap.step.first_impact&&*gap.step.first_impact>0&&gap.crate.velocity.x< -119,
           "small positive gap was solved before its actual sweep");
 }
+static void persistent_overlap_is_not_reentry() {
+    // At rest and inside the position-correction slop, this pair stays in
+    // contact throughout the tick. It never has clearance to certify.
+    constexpr double overlap=.00001;
+    const r::Box wall{{.0625,0},{.0625,2},{},0};
+    const r::Box crate{{-.5+overlap,0},{.5,.5},{},1};
+    for(bool reverse:{false,true}) for(bool retry:{false,true}) {
+        r::Config cfg;cfg.gravity={};cfg.substeps=1;cfg.moving_ccd=true;cfg.static_ccd=true;
+        cfg.continuation_budget=4;cfg.initial_contact_pass=true;cfg.retry_released_sweeps=retry;
+        r::World world(cfg);
+        const auto first=world.create(reverse?wall:crate,{0,0}).value();
+        const auto last=world.create(reverse?crate:wall,{0,0}).value();
+        const auto step=world.tick();
+        const auto box=world.read(reverse?last:first).value();
+        const double residual=box.center.x+box.half.x;
+        check(step.advanced&&step.ccd_initial_pairs==1&&step.ccd_unspent_fraction==0&&
+              step.ccd_hits==0&&!step.first_impact&&residual>0&&residual<=overlap+1e-10&&
+              box.velocity.x==0&&box.spin==0,
+              "persistent penetration was misclassified as a release or timed hit");
+    }
+}
 static void same_pair_reentry() {
     const auto rentry=s::run_initial_contact(true,0,120,true);
     check(rentry.step.advanced&&rentry.step.ccd_initial_pairs==1&&rentry.step.ccd_hits==2&&
@@ -126,7 +147,7 @@ static void resting() {
     check(drift<.001&&angle<.005&&spin<.06&&speed<.03,"resting body drifted or jittered");
 }
 int main() try {
-    touching_wall();separating_and_gap();same_pair_reentry();dynamic_pair();resting();initial_corners();
-    std::cout<<"CCD initial contacts 6/6 scenario groups passed\n";
+    touching_wall();separating_and_gap();persistent_overlap_is_not_reentry();same_pair_reentry();dynamic_pair();resting();initial_corners();
+    std::cout<<"CCD initial contacts 7/7 scenario groups passed\n";
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
