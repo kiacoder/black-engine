@@ -229,3 +229,13 @@ New regressions cover the analytic rotating return at 71.8% of a tick,
 a counter-rotating pair, both orientations and bounded failure. The
 timed corner fallback no longer depends on profiling. Defaults stay
 unchanged. See [certified release](../docs/2d/rotating_ccd2d.md#h-031-resume-a-sweep-after-a-certified-release).
+
+### H-032: Certify the open interval after an exact touch
+
+A nonnegative start and strictly positive end of the concave bound certify
+the open interval without absorbing a negative initial gap. The exact-touch
+rotation catch is covered by 24 analytic orientations and full-world checks.
+Dense diagnostics match H-031. Next isolate overlap that persists after initial
+position correction, without treating that overlap as free drift; keep the
+certificate and default CCD behavior unchanged unless those tests justify a
+separate policy. See [exact-touch release](../docs/2d/rotating_ccd2d.md#h-032-extend-certified-release-to-exact-touch).

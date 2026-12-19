@@ -247,9 +247,64 @@ static void released_reentry() {
     std::cout<<"Near contact re-entry: old start-contact only; new fraction "<<h.fraction
              <<", analytic physical overlap "<<root<<", evaluations "<<h.evaluations<<'\n';
 }
+static void exact_touch_release() {
+    constexpr double pi=std::numbers::pi_v<double>;
+    const r::Box wall{{.0625,0},{.0625,3},{},0};
+    const auto support=[](double t) {return .92*std::abs(std::cos(t))+.14*std::abs(std::sin(t));};
+    const r::SpinMotion swing{{},pi+.12};
+    for(unsigned i=0;i<24;++i) {
+        const double angle=.39+double(i)*.005;
+        const double face=support(angle);
+        const r::Box crate{{-face,0},{.92,.14},{},1,angle,swing.radians*60};
+        const auto gap=[&](double t) {return face-support(angle+swing.radians*t);};
+        // Independent formula for the first return to the same horizontal support.
+        const double root=(pi-2*angle)/swing.radians;
+        const auto old=r::sweep_rotating_boxes(crate,swing,wall,{},48,r::SweepBound::global_radius,true);
+        const auto rev=r::sweep_rotating_boxes(wall,{},crate,swing,48,r::SweepBound::global_radius,true);
+        const auto legacy=r::sweep_rotating_boxes(crate,swing,wall,{});
+        const r::detail::Frame a(crate),b(wall);
+        const r::Vector axis{1,0};
+        check(gap(0)==0&&gap(.4)>.1&&gap(1)>0&&near(gap(root),0,1e-10)&&
+              r::dot(b.center-a.center,axis)-a.radius(axis)-b.radius(axis)==0,
+              "fixture did not start at exact SAT contact");
+        check(legacy.status==r::SweepStatus::start_contact&&old.status==r::SweepStatus::impact&&
+              rev.status==old.status&&near(old.fraction,rev.fraction,1e-9)&&
+              old.fraction<root&&near(old.fraction,root,.00015)&&gap(old.fraction)>0&&
+              gap(old.fraction)<=r::rotating_sweep_skin,"exact-touch retry missed or overran return");
+        for(unsigned n=1;n<=2000;++n)
+            check(gap(old.fraction*double(n)/2000)>0,"exact-touch retry advanced through overlap");
+        auto overlap=crate;overlap.center.x+=.000001;
+        check(r::sweep_rotating_boxes(overlap,swing,wall,{},48,r::SweepBound::global_radius,true).status==
+                  r::SweepStatus::start_contact&&
+              r::sweep_rotating_boxes(crate,{{},-.3},wall,{},48,r::SweepBound::global_radius,true).status==
+                  r::SweepStatus::start_contact&&
+              r::sweep_rotating_boxes(crate,{{0,1},0},wall,{},48,r::SweepBound::global_radius,true).status==
+                  r::SweepStatus::start_contact,
+              "initial overlap, closing rotation or sliding touch was skipped");
+        if(i!=0) continue;
+        for(bool enabled:{false,true}) for(bool reverse:{false,true}) {
+            r::Config cfg;cfg.gravity={};cfg.substeps=1;cfg.moving_ccd=true;cfg.static_ccd=true;
+            cfg.continuation_budget=4;cfg.initial_contact_pass=true;cfg.retry_released_sweeps=enabled;
+            r::World world(cfg);
+            const auto first=world.create(reverse?wall:crate,{0,0}).value();
+            const auto last=world.create(reverse?crate:wall,{0,0}).value();
+            const auto step=world.tick();
+            const auto after=world.read(reverse?last:first).value();
+            check(step.advanced&&step.ccd_unspent_fraction==0&&step.ccd_initial_pairs==1,
+                  "time-zero manifold was not processed normally");
+            if(enabled) check(step.first_impact&&near(*step.first_impact,old.fraction,1e-7)&&
+                               step.ccd_hits>=1&&after.velocity.x<0&&std::abs(after.spin)<crate.spin,
+                               "world did not respond at exact-touch re-entry");
+            else check(!step.first_impact&&after.velocity.x==0&&after.spin==crate.spin,
+                       "legacy path did not reproduce missed return");
+        }
+        std::cout<<"Exact-touch re-entry: old start-contact only; new fraction "<<old.fraction
+                 <<", analytic overlap "<<root<<", evaluations "<<old.evaluations<<'\n';
+    }
+}
 int main() {
     using Test=void(*)();
-    const std::array<Test,8> tests{analytic,pure_spin,fixture_worlds,guards_and_budget,sampled_oracle,nearer_wall_wins,captured_floor_pair,released_reentry};
+    const std::array<Test,9> tests{analytic,pure_spin,fixture_worlds,guards_and_budget,sampled_oracle,nearer_wall_wins,captured_floor_pair,released_reentry,exact_touch_release};
     for(std::size_t i=0;i<tests.size();++i)
         try{tests[i]();} catch(const std::exception& e){std::cerr<<"case "<<i+1<<": "<<e.what()<<'\n'; return 1;}
     std::cout<<"rotating CCD "<<tests.size()<<"/"<<tests.size()<<'\n';

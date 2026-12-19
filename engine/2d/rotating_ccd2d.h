@@ -130,13 +130,15 @@ inline auto projection_lower_bound(const Frame& left,const Frame& right,Vector a
             }
         }
         if(max_gap<=rotating_sweep_skin) {
-            // An initially near pair can leave the skin and return. Retry
-            // only after certifying a strictly separated prefix from t=0.
-            // Zero gap and overlap cannot use this certificate.
-            if(fraction==0&&retry_after_release&&angular_bound>0&&max_gap>margin) {
+            // A nonnegative start and strictly positive end of the
+            // concave lower bound prove positive clearance at every t>0
+            // in the prefix, including a separating exact touch at t=0.
+            // Do not tolerate a negative start or skip a closing touch.
+            if(fraction==0&&retry_after_release&&angular_bound>0&&max_gap>=0) {
                 const auto lower=lower_gap(left,right,last_normal);
+                const auto start=lower(0);
                 double probe=.25;
-                for(unsigned n=0;n<12;++n,probe*=.5) {
+                for(unsigned n=0;start>=0&&n<12;++n,probe*=.5) {
                     if(lower(probe)>2*rotating_sweep_skin) {
                         fraction=probe;
                         break;

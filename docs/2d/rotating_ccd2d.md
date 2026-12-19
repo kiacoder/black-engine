@@ -557,3 +557,25 @@ angular motion; it cannot search through an uncertified release.
 - Fixed a separate H-029 dependency: the selected pair ID was assigned
   only under profiling, even when timed-corner recovery needed it.
   The same pass-through/rebound comparison now covers profiling on and off.
+
+## H-032: Extend certified release to exact touch
+
+H-031 required a strictly positive initial margin. Its existing opt-in
+`retry_released_sweeps` now accepts a computed zero start as well. If the
+fixed-axis concave lower bound is nonnegative at time zero and strictly
+positive at the certified end, every interior point has positive
+clearance. The end still has to clear twice the sweep skin. A negative
+start is rejected without tolerating penetration; closing or sliding
+touches still use the existing time-zero classification when release
+cannot be certified. No budget or default changes.
+
+- 24 analytic exact-touch orientations, 48,000 separation samples,
+  both sweep argument orders. The representative case stopped only
+  at time zero before; it now finds the return at fraction 0.723994
+  (12.0666 ms), ahead of analytic overlap at 0.724061, in 33 SAT
+  evaluations. The world still processes the initial manifold and
+  now responds to the later impact in both insertion orders.
+- Tested negative starting gaps, closing rotation, and sliding
+  continuously at the wall. All 416 dense diagnostic rows match H-031.
+  This is narrow correctness coverage, not a penetration solver or
+  a performance change.
