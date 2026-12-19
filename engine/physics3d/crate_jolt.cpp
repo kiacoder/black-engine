@@ -1,10 +1,17 @@
 #include "physics3d/crate_solver.h"
+#include "physics3d/walk_lab.h"
+#include <algorithm>
+#include <cmath>
 #include <Jolt/Jolt.h>
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <stdexcept>
@@ -106,8 +113,106 @@ struct Jolt final : Solver {
     }
 };
 }
+void init_jolt() { static Registry registry; }
 std::unique_ptr<Solver> make_jolt() {
-    static Registry registry;
+    init_jolt();
     return std::make_unique<Jolt>();
+}
+}
+
+namespace black::crate_lab {
+namespace {
+constexpr float walk_dt=Lab::step_seconds;
+constexpr float start_pitch=-.33f;
+JPH::Vec3 forward(float yaw,float pitch) {
+    return {std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+}
+float bounded(float v,float limit) {return std::isfinite(v)?std::clamp(v,-limit,limit):0.f;}
+}
+
+struct WalkLab::Impl {
+    detail::Jolt sim;
+    std::unique_ptr<JPH::CharacterVirtual> character;
+    float yaw=0,pitch=start_pitch;
+    bool shoved=false;
+    Impl() {
+        sim.add({{0,-.3f,0},{8,.3f,7},{},true});
+        sim.add({{-8,1.3f,0},{.18f,1.3f,7},{},true});
+        sim.add({{8,1.3f,0},{.18f,1.3f,7},{},true});
+        sim.add({{0,1.3f,-7},{8,1.3f,.18f},{},true});
+        sim.add({{0,1.3f,7},{8,1.3f,.18f},{},true});
+        sim.add({{4,.74f,1.25f},{1.15f,.12f,2.50f},
+            {std::sin(-.145f),0,0,std::cos(-.145f)},true});
+        sim.add({{4,1.47f,4.55f},{1.15f,.10f,.92f},{},true});
+        sim.add({{0,.50f,-2.62f},{.5f,.5f,.5f}});
+        sim.add({{-2.6f,.50f,2.1f},{.5f,.5f,.5f}});
+        sim.add({{-2.6f,1.515f,2.1f},{.5f,.5f,.5f}});
+        sim.add({{-2.6f,2.53f,2.1f},{.5f,.5f,.5f}});
+        sim.add({{1.7f,.45f,3.8f},{.45f,.45f,.45f}});
+        sim.ready();
+        JPH::CharacterVirtualSettings settings;
+        settings.mShape=new JPH::CapsuleShape(.51f,.31f);
+        settings.mShapeOffset=JPH::Vec3(0,.82f,0);
+        settings.mSupportingVolume=JPH::Plane(JPH::Vec3::sAxisY(),-.36f);
+        settings.mMaxSlopeAngle=.785398f;
+        settings.mMaxStrength=450.f;
+        character=std::make_unique<JPH::CharacterVirtual>(&settings,JPH::RVec3(0,.02f,-5.f),
+            JPH::Quat::sIdentity(),&sim.world);
+    }
+    bool grounded() const {return character->GetGroundState()==JPH::CharacterBase::EGroundState::OnGround;}
+    JPH::RRayCast ray() const {
+        return {character->GetPosition()+JPH::Vec3(0,WalkLab::eye_height,0),
+            forward(yaw,pitch)*WalkLab::shove_range};
+    }
+    bool aim(const JPH::RRayCast& r,JPH::RayCastResult& hit) const {
+        if(!sim.world.GetNarrowPhaseQuery().CastRay(r,hit)) return false;
+        for(const auto& e:sim.bodies) if(e.id==hit.mBodyID) return !e.fixed;
+        return false;
+    }
+    bool tick(WalkInput input) {
+        yaw=std::remainder(yaw+bounded(input.yaw_delta,.35f),6.2831853f);
+        pitch=std::clamp(pitch+bounded(input.pitch_delta,.25f),-1.28f,1.28f);
+        shoved=false;
+        if(input.shove) {
+            const auto r=ray();
+            JPH::RayCastResult hit;
+            if(aim(r,hit)) {
+                sim.world.GetBodyInterface().AddImpulse(hit.mBodyID,
+                    forward(yaw,0.f)*3000.f,r.GetPointOnRay(hit.mFraction));
+                shoved=true;
+            }
+        }
+        auto horizontal=forward(yaw,0)*bounded(input.forward,1.f)
+                        +JPH::Vec3(std::cos(yaw),0,-std::sin(yaw))*bounded(input.strafe,1.f);
+        if(horizontal.LengthSq()>1) horizontal=horizontal.Normalized();
+        character->UpdateGroundVelocity();
+        const auto gravity=sim.world.GetGravity();
+        const auto old=character->GetLinearVelocity();
+        const bool on_ground=grounded() && old.GetY()<=character->GetGroundVelocity().GetY()+.1f;
+        auto velocity=horizontal*3.1f + (on_ground?character->GetGroundVelocity():JPH::Vec3(0,old.GetY(),0));
+        if(on_ground && input.jump) velocity+=JPH::Vec3(0,4.5f,0);
+        velocity+=gravity*walk_dt;
+        character->SetLinearVelocity(velocity);
+        JPH::CharacterVirtual::ExtendedUpdateSettings update;
+        update.mWalkStairsStepUp=JPH::Vec3(0,.23f,0);
+        character->ExtendedUpdate(walk_dt,gravity,update,sim.world.GetDefaultBroadPhaseLayerFilter(detail::moving),
+            sim.world.GetDefaultLayerFilter(detail::moving),{},{},sim.temp);
+        return sim.tick();
+    }
+};
+
+WalkLab::WalkLab() {
+    detail::init_jolt();
+    reset();
+}
+WalkLab::~WalkLab()=default;
+void WalkLab::reset() {impl_=std::make_unique<Impl>();}
+bool WalkLab::tick(WalkInput input) {return impl_->tick(input);}
+WalkSnapshot WalkLab::snapshot() const {
+    const auto& m=*impl_;
+    const auto p=m.character->GetPosition();
+    JPH::RayCastResult hit;
+    return {{{static_cast<float>(p.GetX()),static_cast<float>(p.GetY()),static_cast<float>(p.GetZ())},
+        m.yaw,m.pitch,m.grounded()},m.sim.poses(),m.aim(m.ray(),hit),m.shoved};
 }
 }

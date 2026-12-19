@@ -67,3 +67,6 @@ p99 was 41.3 µs vs 30.7 µs, while observed maxima were 106.1 µs vs
 x differed by about 0.42 m. Keep Jolt for the next walkable prototype
 and retain Bullet as the reference comparison; tiny-room timing is not
 a production backend selection gate.
+
+The separate [walkable first-person room](crate_walkthrough.md) uses Jolt
+without changing the original side-by-side comparison.
