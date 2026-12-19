@@ -31,6 +31,7 @@ struct Config {
     bool recover_timed_corners=false; // closest feature for an otherwise empty timed hit
     bool profile_moving_ccd=false; // work counts, no clocks in the solver
     bool recover_initial_corners=false; // narrow pre-drift fallback for approaching corners
+    bool retry_released_sweeps=false; // certify release from the time-zero skin
 };
 struct Contact {
     Id a{},b{};
@@ -233,15 +234,18 @@ class World {
             if constexpr(profile) ++work.sweep_queries;
             const auto hit=sweep_rotating_boxes(a,pa.motion,b,pb.motion,cfg_.sweep_budget,
                                                  cfg_.tight_moving_ccd?SweepBound::local_projection:
-                                                                       SweepBound::global_radius);
+                                                                       SweepBound::global_radius,
+                                                 cfg_.retry_released_sweeps);
             if(hit.status==SweepStatus::invalid) return false;
             if((hit.status==SweepStatus::impact||hit.status==SweepStatus::limited)&&
                (hit.fraction<fraction||(hit.fraction==fraction&&
                  (outcome==SweepStatus::miss||hit.status==SweepStatus::limited)))) {
                 fraction=hit.fraction; outcome=hit.status;
-                if constexpr(profile) {
+                // The selected pair also drives timed-corner recovery;
+                // it is not solely diagnostic metadata.
+                if constexpr(profile) evaluations=hit.evaluations;
+                if(profile||cfg_.recover_timed_corners) {
                     selected_a=scratch_[i].id; selected_b=scratch_[j].id;
-                    evaluations=hit.evaluations;
                 }
             }
             return true;
@@ -556,7 +560,8 @@ public:
            (c.initial_contact_pass&&!c.continuation_budget)||
            (c.advance_to_deferred_impact&&!c.initial_contact_pass)||
            (c.recover_timed_corners&&!c.continuation_budget)||
-           (c.recover_initial_corners&&!c.initial_contact_pass))
+           (c.recover_initial_corners&&!c.initial_contact_pass)||
+           (c.retry_released_sweeps&&!c.initial_contact_pass))
             throw std::invalid_argument("invalid rotating world config");
         const auto pair_count=c.capacity*(c.capacity-1)/2;
         bodies_.reserve(c.capacity); scratch_.reserve(c.capacity); pairs_.reserve(pair_count);

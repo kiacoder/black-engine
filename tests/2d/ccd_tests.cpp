@@ -179,9 +179,77 @@ static void nearer_wall_wins() {
     };
     check(run(false)==run(true),"earliest hit depended on wall insertion order");
 }
+static void released_reentry() {
+    constexpr double pi=std::numbers::pi_v<double>;
+    constexpr double initial_angle=.4,initial_gap=.000035;
+    const auto support=[](double t) {return .92*std::abs(std::cos(t))+.14*std::abs(std::sin(t));};
+    const double center=-support(initial_angle)-initial_gap;
+    const r::Box wall{{.05,0},{.05,3},{},0};
+    r::Box crate{{center,0},{.92,.14},{},1,initial_angle};
+    const r::SpinMotion swing{{},pi+.12};
+    const auto gap=[&](double t){return -center-support(initial_angle+swing.radians*t);};
+    const double root=(pi-std::atan2(.14,.92)-std::acos(-center/std::hypot(.92,.14))-initial_angle)/
+                      swing.radians;
+    check(gap(0)>0&&gap(.4)>.1&&gap(.83)<0&&gap(1)>0&&near(gap(root),0,1e-10),
+          "fixture did not separate, overlap, and clear before its endpoint");
+    const auto old=r::sweep_rotating_boxes(crate,swing,wall,{});
+    check(old.status==r::SweepStatus::start_contact&&old.fraction==0,"baseline lost initial classification");
+    const auto compare=[&](r::SweepBound bound) {
+        const auto h=r::sweep_rotating_boxes(crate,swing,wall,{},48,bound,true);
+        const auto reversed=r::sweep_rotating_boxes(wall,{},crate,swing,48,bound,true);
+        check(h.status==r::SweepStatus::impact&&reversed.status==h.status&&
+              near(h.fraction,reversed.fraction,1e-9)&&h.fraction<root&&near(h.fraction,root,.00015)&&
+              gap(h.fraction)>0&&gap(h.fraction)<=r::rotating_sweep_skin,
+              "certified retry missed the first return");
+        const auto capped=r::sweep_rotating_boxes(crate,swing,wall,{},1,bound,true);
+        check(capped.status==r::SweepStatus::limited&&capped.fraction>0&&capped.fraction<h.fraction,
+              "retry exceeded the evaluation budget");
+        for(unsigned n=0;n<=10000;++n)
+            check(gap(h.fraction*double(n)/10000)>0,"retry drifted through the wall before its stop");
+        return h;
+    };
+    const auto h=compare(r::SweepBound::global_radius);
+    (void)compare(r::SweepBound::local_projection);
+    const auto clear=r::sweep_rotating_boxes(crate,{{},.8},wall,{},48,r::SweepBound::global_radius,true);
+    const auto closing=r::sweep_rotating_boxes(crate,{{},-.3},wall,{},48,r::SweepBound::global_radius,true);
+    crate.center.x+=2*initial_gap;
+    const auto overlap=r::sweep_rotating_boxes(crate,swing,wall,{},48,r::SweepBound::global_radius,true);
+    check(clear.status==r::SweepStatus::miss&&closing.status==r::SweepStatus::start_contact&&
+          overlap.status==r::SweepStatus::start_contact,"retry changed clear, approaching or overlap control");
+    // Mirror both orientations across x=0: the extreme vertices
+    // have the same y, so the horizontal support gap is exact.
+    auto left=crate;left.center.x=center+initial_gap*.5;
+    auto right=left;right.center.x=-center;right.angle=-initial_angle;
+    const r::SpinMotion opposite{{},-swing.radians};
+    const auto both=r::sweep_rotating_boxes(left,swing,right,opposite,96,r::SweepBound::global_radius,true);
+    const auto both_old=r::sweep_rotating_boxes(left,swing,right,opposite);
+    check(both_old.status==r::SweepStatus::start_contact&&both.status==r::SweepStatus::impact&&
+          both.fraction<root&&near(both.fraction,root,.00015),
+          "two spinning rectangles did not detect separation and return");
+    crate.center.x=center;crate.spin=swing.radians*60;
+    for(bool reverse:{false,true}) for(bool enabled:{false,true}) {
+        r::Config cfg;cfg.gravity={};cfg.substeps=1;cfg.moving_ccd=true;cfg.static_ccd=true;
+        cfg.continuation_budget=4;cfg.initial_contact_pass=true;cfg.retry_released_sweeps=enabled;
+        r::World world(cfg);
+        const auto first=world.create(reverse?wall:crate,{0,0}).value();
+        const auto last=world.create(reverse?crate:wall,{0,0}).value();
+        const auto step=world.tick();
+        const auto after=world.read(reverse?last:first).value();
+        check(step.advanced&&step.ccd_unspent_fraction==0,"retry world did not finish tick");
+        if(enabled)
+            check(step.first_impact&&near(*step.first_impact,h.fraction)&&step.ccd_hits>=1&&
+                  after.velocity.x<0&&std::abs(after.spin)<crate.spin,
+                  "world did not respond to the returned sweep impact");
+        else
+            check(!step.first_impact&&after.spin==crate.spin&&after.velocity.x==0,
+                  "legacy world did not reproduce missed impact");
+    }
+    std::cout<<"Near contact re-entry: old start-contact only; new fraction "<<h.fraction
+             <<", analytic physical overlap "<<root<<", evaluations "<<h.evaluations<<'\n';
+}
 int main() {
     using Test=void(*)();
-    const std::array<Test,7> tests{analytic,pure_spin,fixture_worlds,guards_and_budget,sampled_oracle,nearer_wall_wins,captured_floor_pair};
+    const std::array<Test,8> tests{analytic,pure_spin,fixture_worlds,guards_and_budget,sampled_oracle,nearer_wall_wins,captured_floor_pair,released_reentry};
     for(std::size_t i=0;i<tests.size();++i)
         try{tests[i]();} catch(const std::exception& e){std::cerr<<"case "<<i+1<<": "<<e.what()<<'\n'; return 1;}
     std::cout<<"rotating CCD "<<tests.size()<<"/"<<tests.size()<<'\n';

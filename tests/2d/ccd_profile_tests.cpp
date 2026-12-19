@@ -292,13 +292,13 @@ static void contact_diagnostic(std::string_view name,std::vector<r::Box> boxes,r
         std::cout<<'\n';
     }
 }
-static int diagnose_contacts(bool recover,bool start_corners=false) {
+static int diagnose_contacts(bool recover,bool start_corners=false,bool reentry=false) {
     std::cout<<"scene,substeps,reversed,tick,timed_solves,gathered_pairs,multi_pair_solves,selected_missing,"
              <<"repeated_selections,zero_advance,min_advance_fraction,sweep_caps,event_caps,"
              <<"unspent,recovered_corners,initial_corners,first_missing_a,first_missing_b,crush_left_vx,crush_center_vx,crush_right_vx\n";
     std::cout<<std::setprecision(9);
     auto cfg=config();cfg.static_ccd=true;cfg.continuation_budget=4;cfg.tight_moving_ccd=true;
-    cfg.recover_timed_corners=recover;cfg.recover_initial_corners=start_corners;
+    cfg.recover_timed_corners=recover;cfg.recover_initial_corners=start_corners;cfg.retry_released_sweeps=reentry;
     for(auto count:{1u,4u}) {
         cfg.substeps=count;
         for(bool reverse:{false,true}) {
@@ -473,7 +473,8 @@ int main(int argc,char** argv) try {
     if(argc==2&&std::string_view(argv[1])=="--diagnose-contacts") return diagnose_contacts(false);
     if(argc==2&&std::string_view(argv[1])=="--diagnose-corner-recovery") return diagnose_contacts(true);
     if(argc==2&&std::string_view(argv[1])=="--diagnose-initial-corners") return diagnose_contacts(true,true);
-    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load|--benchmark-progress|--benchmark-tight|--diagnose-contacts|--diagnose-corner-recovery|--diagnose-initial-corners]");
+    if(argc==2&&std::string_view(argv[1])=="--diagnose-release") return diagnose_contacts(true,true,true);
+    check(argc==1,"usage: ccd_profile_tests [--benchmark|--benchmark-index|--benchmark-load|--benchmark-progress|--benchmark-tight|--diagnose-contacts|--diagnose-corner-recovery|--diagnose-initial-corners|--diagnose-release]");
     for(bool reverse:{false,true}) {
         for(auto substeps:{1u,2u,4u}) {
             auto plain=config();plain.substeps=substeps;

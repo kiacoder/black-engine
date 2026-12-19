@@ -524,3 +524,36 @@ and re-entry within a substep.
   All 416 logged scene rows were identical: the burst and jostled pile
   did not encounter the new start-corner case. This is a targeted
   correctness change, not a dense-scene performance result.
+
+## H-031: Resume a sweep after a certified release
+
+The old sweep returned start-contact and stopped looking even when a
+near-touching spinning body first moved away, hit the same body later,
+and cleared before the final pose. `Config::retry_released_sweeps` now
+opts event mode into retrying under a narrow condition. It requires the
+initial contact pass and is off by default.
+
+For a rotating pair with a positive time-zero SAT gap above the existing
+margin and inside the sweep skin, try at most twelve decreasing prefix
+lengths. A fixed-axis Taylor lower bound on separation is concave, so
+positive endpoints certify separation throughout the prefix. Require the
+end bound to exceed twice the sweep skin, then resume normal advancement
+using the same SAT evaluation budget. A one-evaluation configuration
+returns a limited result at the certified prefix. If no prefix is
+certified, or the pair starts overlapped, return the original start-contact
+classification. This rule does not solve overlap or continuously touching
+angular motion; it cannot search through an uncertified release.
+
+- Spinning rectangle vs. wall: old sweep reported only start-contact.
+  New sweep returns at fraction 0.717912 (about 11.965 ms), just before
+  the analytic overlap at 0.717976, in 32 SAT evaluations. Checked against
+  10,001 analytic samples over the certified/retried interval, both argument
+  orders and both bound modes. The full world applies an impulse only
+  with the option enabled. Mirrored counter-rotating rectangles also
+  detect the return. The clear, closing, overlap and work-cap cases are
+  separately covered.
+- `--diagnose-release` compared with `--diagnose-initial-corners`:
+  all 416 logged scene rows match. There is no measured dense-scene gain.
+- Fixed a separate H-029 dependency: the selected pair ID was assigned
+  only under profiling, even when timed-corner recovery needed it.
+  The same pass-through/rebound comparison now covers profiling on and off.

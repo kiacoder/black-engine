@@ -219,3 +219,13 @@ in contact, genuinely separates and re-enters within the same substep. Keep
 that distinct from contact that never breaks and validate against dense
 sampling before proposing a certified sweep change.
 See [initial corner recovery](../docs/2d/rotating_ccd2d.md#h-030-recover-an-approaching-corner-at-time-zero).
+
+### H-031: Retry the rotating sweep after proven release
+
+A positive fixed-axis separation certificate can safely leave the
+initial skin and let ordinary CCD look for the later hit. Initial
+overlap and continuously touching motion still need independent handling.
+New regressions cover the analytic rotating return at 71.8% of a tick,
+a counter-rotating pair, both orientations and bounded failure. The
+timed corner fallback no longer depends on profiling. Defaults stay
+unchanged. See [certified release](../docs/2d/rotating_ccd2d.md#h-031-resume-a-sweep-after-a-certified-release).

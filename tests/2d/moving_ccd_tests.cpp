@@ -76,9 +76,9 @@ static void timed_corner_recovery() {
     auto far=b;far.center=far.center+r::Vector{-.0001,.0001};
     check(!r::detail::timed_corner_contact(a,far).count&&
           !r::detail::timed_corner_contact(a,a).count,"corner accepted a wider gap or overlap");
-    for(bool reverse:{false,true}) for(bool enabled:{false,true}) {
+    for(bool reverse:{false,true}) for(bool enabled:{false,true}) for(bool profiled:{false,true}) {
         r::Config cfg;cfg.gravity={};cfg.substeps=1;cfg.moving_ccd=true;
-        cfg.continuation_budget=4;cfg.initial_contact_pass=true;cfg.profile_moving_ccd=true;
+        cfg.continuation_budget=4;cfg.initial_contact_pass=true;cfg.profile_moving_ccd=profiled;
         cfg.recover_timed_corners=enabled;
         r::World world(cfg);
         const r::Box left{{0,0},{.5,.5},{}}, right{{1.4,1.4},{.5,.5},{-180,-180}};
@@ -89,7 +89,7 @@ static void timed_corner_recovery() {
         const auto r_=world.read(reverse?first:second).value();
         const auto& c=step.ccd_contact_work;
         check(step.advanced&&step.ccd_hits==1&&step.ccd_unspent_fraction==0&&
-              c.recovered_corners==(enabled?1u:0u)&&c.selected_missing==(enabled?0u:1u),
+              c.recovered_corners==(enabled&&profiled?1u:0u)&&c.selected_missing==(!enabled&&profiled?1u:0u),
               "corner recovery accounted for the wrong contacts");
         if(enabled) check(l.center.x<r_.center.x&&l.velocity.x<-179&&near(r_.velocity.x,0),
                           "corner recovery did not exchange momentum");

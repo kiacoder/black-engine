@@ -61,6 +61,20 @@ namespace detail {
     // Only the sweep's time-zero near-touch box is eligible.
     return separated_corner_contact(a,b,rotating_sweep_skin);
 }
+// The max of linearized vertex projections is convex. Subtracting both
+// supports and a quadratic Taylor error gives a concave lower gap bound.
+inline auto projection_lower_bound(const Frame& left,const Frame& right,Vector axis,
+                                   Vector relative,double wa,double wb,double acceleration) noexcept {
+    const auto lx=dot(left.x,axis),ly=dot(left.y,axis);
+    const auto rx=dot(right.x,axis),ry=dot(right.y,axis);
+    const auto position=dot(right.center-left.center,axis),velocity=dot(relative,axis);
+    return [=](double t) {
+        const auto ls=wa*t,rs=wb*t;
+        const auto l=left.half.x*std::abs(lx+ly*ls)+left.half.y*std::abs(ly-lx*ls);
+        const auto r=right.half.x*std::abs(rx+ry*rs)+right.half.y*std::abs(ry-rx*rs);
+        return position+velocity*t-l-r-.5*acceleration*t*t;
+    };
+}
 } // namespace detail
 
 [[nodiscard]] inline Box pose_at(Box original,SpinMotion motion,double fraction) noexcept {
@@ -77,7 +91,8 @@ namespace detail {
 [[nodiscard]] inline RotatingSweep sweep_rotating_boxes(const Box& a,SpinMotion move_a,
                                                         const Box& b,SpinMotion move_b,
                                                         unsigned budget=48,
-                                                        SweepBound bound=SweepBound::global_radius) noexcept {
+                                                        SweepBound bound=SweepBound::global_radius,
+                                                        bool retry_after_release=false) noexcept {
     const auto motion_ok=[](SpinMotion m) {
         return angular::bounded(m.translation,2e6)&&std::abs(m.radians)<=256;
     };
@@ -88,6 +103,10 @@ namespace detail {
     const auto spin_radius_a=std::abs(move_a.radians)*std::hypot(a.half.x,a.half.y);
     const auto spin_radius_b=std::abs(move_b.radians)*std::hypot(b.half.x,b.half.y);
     const auto angular_bound=spin_radius_a+spin_radius_b;
+    const auto lower_gap=[&](const detail::Frame& left,const detail::Frame& right,Vector n) {
+        return detail::projection_lower_bound(left,right,n,relative,move_a.radians,move_b.radians,
+            spin_radius_a*std::abs(move_a.radians)+spin_radius_b*std::abs(move_b.radians));
+    };
     // Keep an explicit gap margin to avoid over-advancing on a nearly tied axis.
     constexpr double margin=rotating_sweep_skin*.45;
     double fraction=0;
@@ -110,8 +129,23 @@ namespace detail {
                 else safe=std::max(safe,advance);
             }
         }
-        if(max_gap<=rotating_sweep_skin)
+        if(max_gap<=rotating_sweep_skin) {
+            // An initially near pair can leave the skin and return. Retry
+            // only after certifying a strictly separated prefix from t=0.
+            // Zero gap and overlap cannot use this certificate.
+            if(fraction==0&&retry_after_release&&angular_bound>0&&max_gap>margin) {
+                const auto lower=lower_gap(left,right,last_normal);
+                double probe=.25;
+                for(unsigned n=0;n<12;++n,probe*=.5) {
+                    if(lower(probe)>2*rotating_sweep_skin) {
+                        fraction=probe;
+                        break;
+                    }
+                }
+                if(fraction>0) continue;
+            }
             return {fraction==0?SweepStatus::start_contact:SweepStatus::impact,fraction,last_normal,iteration+1};
+        }
         if(certifies_remaining||fraction==1)
             return {SweepStatus::miss,1,last_normal,iteration+1};
         // A Taylor remainder bounds each rotating vertex's projected
@@ -122,18 +156,8 @@ namespace detail {
         if(bound==SweepBound::local_projection&&iteration>=8&&iteration%4==0&&
            angular_bound>0&&safe<(1-fraction)*.5&&
            (std::abs(move_a.radians)+std::abs(move_b.radians))*(1-fraction)<=.125) {
-            const auto axis=last_normal;
-            const auto lx=dot(left.x,axis),ly=dot(left.y,axis);
-            const auto rx=dot(right.x,axis),ry=dot(right.y,axis);
-            const auto position=dot(delta,axis),velocity=dot(relative,axis);
-            const auto acceleration=spin_radius_a*std::abs(move_a.radians)+
-                                    spin_radius_b*std::abs(move_b.radians);
-            const auto reaches=[&](double t) {
-                const auto ls=move_a.radians*t,rs=move_b.radians*t;
-                const auto left_support=left.half.x*std::abs(lx+ly*ls)+left.half.y*std::abs(ly-lx*ls);
-                const auto right_support=right.half.x*std::abs(rx+ry*rs)+right.half.y*std::abs(ry-rx*rs);
-                return position+velocity*t-left_support-right_support-.5*acceleration*t*t>margin;
-            };
+            const auto lower=lower_gap(left,right,last_normal);
+            const auto reaches=[&](double t) {return lower(t)>margin;};
             auto hi=1-fraction;
             if(reaches(hi)) return {SweepStatus::miss,1,last_normal,iteration+1};
             // Estimate a longer certified prefix without another SAT
