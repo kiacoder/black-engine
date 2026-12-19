@@ -16,6 +16,7 @@
 // chain, two frames in flight, one command encoder.
 
 #include "rhi_vulkan.h"
+#include "rhi_flat_shader_source.h"
 #include "../shaders/black_mesh_topdown_sources.h"
 #include "../shaders/black_horizon_clustered_lighting_sources.h"
 #include "../shaders/black_horizon_gi_trace_sources.h"
@@ -127,30 +128,6 @@ namespace {
 // Canonical v1 shader sources. MUST stay byte-identical to the "glsl" entries
 // in Renderer::Impl::kShaderSources (engine/renderer.cpp) — CreateShader
 // matches by exact content against these and serves the build-time SPIR-V.
-constexpr char kCanonicalVertex[] = R"(#version 450
-layout(push_constant) uniform Push { mat4 worldViewProjection; } pushConstants;
-layout(location = 0) in vec3 position;
-layout(location = 1) in vec3 color;
-layout(location = 2) in vec4 instanceRow0;
-layout(location = 3) in vec4 instanceRow1;
-layout(location = 4) in vec4 instanceRow2;
-layout(location = 5) in vec4 instanceRow3;
-layout(location = 0) out vec3 fragColor;
-void main() {
-    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
-    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
-        ? instanceWvp : pushConstants.worldViewProjection;
-    gl_Position = wvp * vec4(position, 1.0);
-    fragColor = color;
-}
-)";
-constexpr char kCanonicalPixel[] = R"(#version 450
-layout(location = 0) in vec3 fragColor;
-layout(location = 0) out vec4 outColor;
-void main() {
-    outColor = vec4(fragColor, 1.0);
-}
-)";
 constexpr char kCanonicalCompute[] = R"(#version 450
 // Black-Mesh: conservative GPU hierarchy + leaf frustum culling.
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
