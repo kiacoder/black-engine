@@ -6,6 +6,12 @@ description: "Public development preview of an independent C++23 game engine and
 
 # Black Engine
 
+## Current local graphics demo (2026-12-20)
+
+The playable Project Horizon mountain demo shares its cumulus sky with Stayborough v0.17. Neither local review build is a public release. This landing page is not a new download or deployment announcement.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md) · [Stayborough integration](STAYBOROUGH_INTEGRATION.md)
+
 The repository is public. Read the [public preview guide](PUBLIC_PREVIEW.md) or view the [project and screenshots](https://github.com/kiacoder/black-engine). This file is a landing-page draft; it is not evidence that GitHub Pages is live.
 ## Current BVG checkpoint (2026-12-08)
 

@@ -1,5 +1,11 @@
 # Black-Horizon: from atmosphere math to scene evidence
 
+## Follow the current playable backdrop separately (2026-12-20)
+
+The Stayborough-derived Project Horizon cumulus pass is a baked-sky scene component, not a result of the live planetary density benchmarks. Older transport and optimization claims keep their original fixtures.
+
+[Current playable evidence](../docs/PROJECT_HORIZON_CUMULUS_SKY.md)
+
 This is a guide to Kiacoder's public, dated findings. Atmosphere, surface materials, shadow visibility and indirect lighting describe different signals. A convincing sky is not evidence that it illuminates a room correctly. [Horizon One research map](../research/21-black-horizon-v1-lighting-foundations.md) · [Project Horizon findings](../docs/PROJECT_HORIZON_FINDINGS.md).
 
 ## Start with independent checks

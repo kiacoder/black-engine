@@ -1,5 +1,11 @@
 # Black-Horizon — Modular Fog & Cloud Architecture (ADR, 2026-11-23)
 
+## Authored backdrop is not a weather provider (2026-12-20)
+
+The optional BakedSkyLayerV1 is rendered in the sky background slot. It does not enter the density/lighting provider registry or ray-march depth-aware volumes. Continue using this ADR for participating media; do not replace its provider contracts with display RGB.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 > **2026-11-29 implementation reconciliation:** Original ADR remains the design authority. The previously design-only provider contracts now have implementations: H3.6B Scene-owned weather registry, analytic height fog, native HDR depth composition and local/planetary cloud paths. Extensibility does not imply all provider types are implemented. See [current status](CURRENT_STATUS.md) and [Horizon findings](PROJECT_HORIZON_FINDINGS.md).
 
 **Decision status:** Accepted architectural requirement; **design only**. Not implemented by this document.

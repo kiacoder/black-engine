@@ -1,5 +1,11 @@
 # Black Engine case studies
 
+## One cumulus sky in two renderers (2026-12-20)
+
+Stayborough v0.17 and Project Horizon share a pixel-identical baked atlas, not a shared presentation pipeline. Project Horizon injects the backdrop into native HDR; the game has a smaller Vulkan and CPU raster path. Actual matched exterior frames at clear/0 s/60 s prove the Windows Vulkan demo and its animation.
+
+[Case report and limits](../docs/PROJECT_HORIZON_CUMULUS_SKY.md)
+
 These entries describe what specific Black Engine runs measured. They do not extrapolate to production builds or other engines.
 
 ## Shared-static Black-Mesh milestone

@@ -1,5 +1,11 @@
 # Black Engine public development preview
 
+## Local builds are not public downloads (2026-12-20)
+
+Project Horizon cumulus and Stayborough v0.17 are tracked in the local review branch. They are not represented by older public binaries and this is not an announcement of a new release.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md) · [Stayborough integration](STAYBOROUGH_INTEGRATION.md)
+
 Black Engine is an independently developed C++23 game engine and real-time renderer. The source repository became public on 2026-12-08. It is an experimental preview, not a production release. The original software is available under [0BSD](../LICENSE). See [licensing scope](LICENSING.md).
 
 ## Start here

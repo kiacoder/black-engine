@@ -1,5 +1,13 @@
 # Black Engine
 
+## Project Horizon and Stayborough: current local previews (2026-12-20)
+
+The playable Project Horizon mountain base now uses the approved [Stayborough cumulus sky](docs/PROJECT_HORIZON_CUMULUS_SKY.md): one cloud family, six shapes, with the larger sun. Use **Play Project Horizon - Cumulus** on THINKCOCO, or [the launcher](run-project-horizon-cumulus.cmd) from a built checkout with the world assets. The editable scene profile controls the atlas, azimuth, wind, contrast and shape motion; the editor UI is planned.
+
+[Stayborough v0.17](docs/STAYBOROUGH_INTEGRATION.md) is a separate internal game build. Native Project Horizon passed on Windows Vulkan. The Direct3D 12 startup attempt timed out, so that backend is not qualified for this preset. These are local review builds, not a public release.
+
+[Documentation map](docs/README.md) · [Current status](docs/CURRENT_STATUS.md)
+
 ## Future systems and discoveries — 2026-12-16
 
 The [future systems roadmap](docs/BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.

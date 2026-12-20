@@ -1,5 +1,11 @@
 # Black Engine — Future Systems and Discoveries Roadmap
 
+## Editor-ready data already available (2026-12-20)
+
+Use the baked-sky scene getter/setter as the first reusable editor property group. Design validation, reset, undo, scene serialization and asset selection. The engine has typed scene state and a startup profile; there are no implemented editor controls yet.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 2026-12-16. Durable record of the design discussion. All systems below are proposals, not implemented features. See [universal roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) and [Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md).
 
 ## Findings and decisions

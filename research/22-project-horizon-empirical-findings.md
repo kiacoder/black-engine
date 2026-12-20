@@ -1,5 +1,11 @@
 # Project Horizon — empirical rendering research and hypotheses
 
+## Newer playable evidence (2026-12-20)
+
+This historical experimental record predates the shared Stayborough bake. The v63 mountain base has a separate local Vulkan clear/0 s/60 s capture pair and a configurable scene asset. Do not mix the visual captures with the old timings.
+
+[Current evidence](../docs/PROJECT_HORIZON_FINDINGS.md)
+
 2026-11-29. Repository-derived research update, not a fresh external literature review. Primary evidence: [Project Horizon findings](../docs/PROJECT_HORIZON_FINDINGS.md), [S38 native adapter](../docs/BLACK_ENGINE_PR005S38_NATIVE_CLUSTER_RASTER.md), actual local capture logs. Earlier external papers and source dates are preserved.
 
 | Question | Observation | Interpretation / next experiment |

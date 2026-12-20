@@ -1,5 +1,13 @@
 # Building Black Engine on different operating systems
 
+## Project Horizon mountain-base preview on Windows (2026-12-20)
+
+Configure the Win64 Release build with the Vulkan headers option described below and build target **black_engine**. Run [run-project-horizon-cumulus.cmd](../run-project-horizon-cumulus.cmd) from the checkout. The launcher checks build/Release and supports a user-supplied **BLACK_ENGINE_HORIZON_EXE**. The mountain-base artifact bundle is separately required; the PNG does not include level geometry. Native Windows Vulkan was verified. The D3D12 startup attempt timed out; Linux CPU tests do not imply a native interactive build there.
+
+The standalone game has its own build and CPU fallback; don't build or benchmark it as the mountain demo.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md) · [Stayborough integration](STAYBOROUGH_INTEGRATION.md)
+
 **Full Linux target is now formally planned, not shipped.** The [64-task native Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) covers Wayland and X11, Vulkan WSI, asset portability, input, CI, hardware verification and packaging. Current Linux commands below still build **only the CPU research subset**. Do not describe the Windows executable or this CPU subset as Linux renderer support.
 
 The native graphics application is currently Windows x64 only. Vulkan is an API,

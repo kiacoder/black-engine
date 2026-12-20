@@ -1,5 +1,11 @@
 # Public document inventory
 
+## Current review-only additions (2026-12-20)
+
+The historical public inventory and its category counts below were not relabeled as a new release.
+
+[Project Horizon cumulus guide](../docs/PROJECT_HORIZON_CUMULUS_SKY.md) · [Stayborough engine integration](../docs/STAYBOROUGH_INTEGRATION.md)
+
 A navigation index of public Markdown as of this wiki revision. Start with the [repository research atlas](Repository-Research-Atlas.md) if you want a guided route. These are historical and current documents together: indexing a record does not verify its conclusions.
 
 ## Research notes (39)

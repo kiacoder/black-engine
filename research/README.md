@@ -1,5 +1,11 @@
 # Black Engine research library
 
+## Playable application of the sky research (2026-12-20)
+
+This preview uses a display-referred bake, bounded runtime warp and one shared art asset. It is distinct from aerosol scattering, depth-aware weather and planetary ray-march experiments. Existing source papers and dated results remain historical evidence.
+
+[Project Horizon guide](../docs/PROJECT_HORIZON_CUMULUS_SKY.md)
+
 The project's research notes, references and selected attachments are viewable in the public preview. Third-party sources retain their own terms. See the [public preview guide](../docs/PUBLIC_PREVIEW.md) for release scope.
 
 ## Second research wave - 2026-12-01

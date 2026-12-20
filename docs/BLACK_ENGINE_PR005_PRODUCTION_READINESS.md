@@ -1,5 +1,11 @@
 # PR005 ? Five-system production readiness campaign (2026-11-27)
 
+## Local baked sky is not production signoff (2026-12-20)
+
+The approved sky, basic settings validation and matched Vulkan frames are local evidence. Direct3D 12 startup, editor save/reload and reflectance/shadow support remain open. No release or performance promotion changed.
+
+[Project Horizon evidence](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 Scope: planetary volumetric clouds, clustered local lighting, virtualized directional shadow caching, physical atmosphere, exponential height fog. Goal: supported, stable, editor-callable v1 features; not a claim of arbitrary-scene coverage or Unreal parity. Preserve reference quality and legacy paths. All milestones require implementation, cross-API correctness, visual acceptance, lifecycle/failure tests, native-resolution timings, documentation and a documented fallback. Performance goals remain 120 FPS / 8.33ms total on RTX 4060 Laptop at native1080p, weather target2ms; do not change quality to meet budgets.
 
 | Work package | Exit gate |

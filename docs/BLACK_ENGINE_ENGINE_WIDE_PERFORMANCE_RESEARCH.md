@@ -1,5 +1,11 @@
 # Black Engine — engine-wide performance research and execution backlog
 
+## Scope of the playable cumulus evidence (2026-12-20)
+
+The backdrop uses a cached atlas and two samples rather than a live volume march. The native matched captures establish visible behavior, not GPU timestamps, sustained FPS, CPU fallback throughput or a new general performance baseline. Benchmark camera motion, resize and texture replacement separately.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 ## Current reconciliation — 2026-11-29
 
 New measured local evidence: [Project Horizon v0.23](PROJECT_HORIZON_FINDINGS.md). Shadow workload counts are not calibrated GPU timing; 120 FPS remains unqualified. Preserve earlier measured cloud data and limitations. Native PBR S38 is lossless full-source. Continue driver-stable matched A/B tests.

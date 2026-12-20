@@ -1,5 +1,11 @@
 # Benchmark data — provenance and correctness
 
+## Project Horizon cumulus evidence (2026-12-20)
+
+The matched clear/0 s/60 s frames qualify visual behavior on NVIDIA Vulkan, not performance or Direct3D 12. The local demo capture directory contains PPMs and boot logs. Historical timing rows were not updated with these captures.
+
+[Findings and fixture scope](../PROJECT_HORIZON_FINDINGS.md)
+
 ## Current reconciliation — 2026-11-29
 
 Project Horizon v0.23 submission counts and image comparisons: [findings](../PROJECT_HORIZON_FINDINGS.md). Raw local engine.log and frame.png files live under artifacts/project-horizon/captures; these are not calibrated performance logs. Existing dated raw benchmark data is untouched.

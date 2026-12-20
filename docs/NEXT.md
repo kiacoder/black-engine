@@ -1,5 +1,14 @@
 # Black Engine — active next work (2026-12-08)
 
+## Next gates for the local sky preview (2026-12-20)
+
+1. Run a matched D3D12 clear-sky startup control, then test the baked profile. Record initialization, first render and visual parity separately.
+2. Keep the approved cumulus art stable. Link the future editor inspector to validated scene data; test save/reopen, undo and invalid edits.
+3. Continue the game on the next playable gates: an opening interaction loop, first-person/dollhouse state, then save/reload.
+4. Qualify runtime cloud shadows, reflections and live weather separately. Do not treat this bake as evidence for those features.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md) · [Stayborough integration](STAYBOROUGH_INTEGRATION.md)
+
 RHI audit started on THINKCOCO: [initial code inventory](BLACK_ENGINE_RHI_AUDIT.md). UNI-ARC-001 is partial, not complete. Ubuntu 26.04.1 on WSL2 has g++, but CMake and Vulkan headers were not found. Server work deferred by user request.
 
 ## Future systems and discoveries — 2026-12-16

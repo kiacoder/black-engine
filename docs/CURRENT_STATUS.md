@@ -1,5 +1,13 @@
 # Black Engine — current implementation status
 
+## Playable Project Horizon and Stayborough checkpoint (2026-12-20)
+
+Local review commit **a3011d9** adds the optional baked-sky scene component and approved v0.17 atlas, selected by default in Project Horizon's playable profile. The backdrop does not replace scene light, ground shadows, fog providers or gameplay. Windows Vulkan exterior captures at 0 and 60 seconds and CPU settings CTest passed. D3D12 startup timed out before renderer initialization completed.
+
+The separate internal game is **Stayborough v0.17**. It passed 1,728 camera views per CPU/Vulkan path and retains the v0.16 clipping fix. Neither result qualifies a public release, general platform parity or full editor.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md) · [Stayborough integration](STAYBOROUGH_INTEGRATION.md)
+
 ## Public source status
 
 The source now includes the accumulated experimental renderer development through BVG V58. This is not a qualified production release. The earlier Alpine Pass download remains a separate Windows preview. See [platform build guide](PLATFORM_BUILD.md).

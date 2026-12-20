@@ -1,13 +1,48 @@
-# Project Horizon: Stayborough cumulus preset
+# Project Horizon sky: Stayborough cumulus
 
-The playable Project Horizon mountain-base demo uses the approved Stayborough v0.17 atlas, including its large sun and six varied cumulus forms. The PNG decodes to the original RGBA bytes. No wisps/second cloud type. It keeps existing mountain, building, scene light and shadow settings; the visible backdrop is a bake, not new sun lighting, simulated weather or projected cloud shadows. The native HDR path reverses the standard Reinhard curve before presentation to avoid tone-mapping the baked sky twice.
+The playable Project Horizon mountain-base demo uses the approved Stayborough v0.17 sky: one cumulus family with wide banks, tall billows and detached puffs. The packaged atlas PNG decodes to the same 3,072 × 4,096 RGBA atlas as the game's bake. It retains the enlarged Stayborough sun. The mountain, buildings, scene sun, indoor lighting and terrain shadows are unchanged. The earlier wisps are not part of this preset.
 
-## Tune before or after an editor exists
+## Run the preview
 
-Edit assets/horizon/project-horizon-cumulus.sky and restart. The versioned profile selects an atlas and enables the pass; it exposes cloud yaw (degrees), wind speed (radians/sec; negative reverses it), cloud contrast and shape motion strength. Zero wind stops movement; zero shape strength preserves rigid drift. Set enabled to 0 for the original native atmosphere. Missing or invalid profiles log a warning and use the clear atmosphere rather than blocking startup. The PNG format is two stacked RGB 3×2 directional atlases, and the renderer expects 3072×4096. Use the existing compiler recipe in tools/horizon/compile_baked_sky.py when editing a shader.
+- On THINKCOCO, use **Play Project Horizon - Cumulus**. It launches the tested Windows Vulkan build.
+- In the engine checkout, build the Release **black_engine** target, then run [run-project-horizon-cumulus.cmd](../run-project-horizon-cumulus.cmd). See [platform build](PLATFORM_BUILD.md) for SDK requirements.
+- The scene geometry uses the existing Project Horizon artifact bundle. A source-only checkout has the sky preset and shader but cannot launch the complete demo without the mountain-base assets.
+- The scene defaults to this preset. Set **enabled** to 0 in the profile, or set the **BLACK_HORIZON_CLOUDS_OFF** environment variable to 1 with the normal launcher, to compare the original physical atmosphere. The dedicated cumulus launcher clears that override by design.
 
-Future editors can read Scene::BakedSkyLayerV1, change a field and apply Scene::SetBakedSkyLayerV1. Invalid inputs preserve the existing scene. Reuse an immutable atlas handle for sliders; the renderer only uploads when its asset handle changes. Atlas swaps wait for prior use and property changes reuse its frame-safe uniform ring. No editor UI or on-the-fly volumetric bake exists yet. The source baker at tools/horizon/bake_unified_cumulus.py requires Python, NumPy, SciPy and Pillow only for offline asset generation. Use --output with a new filename; the shipped PNG is preserved by default.
+## Scene settings and future editor
 
-## Verify the playable demo
+Edit [project-horizon-cumulus.sky](../assets/horizon/project-horizon-cumulus.sky) and restart. Version 1 accepts the six fields below in their shown order. Invalid or missing settings log the reason and start with clear atmosphere instead.
 
-Build black_engine, then run run-project-horizon-cumulus.cmd. Use BLACK_HORIZON_CLOUDS_OFF=1 with the normal launcher for the original atmosphere. For repeatable captures launch black_engine.exe with BLACK_ENGINE_DEMO=project_horizon and BLACK_HORIZON_CLOUDS_CAPTURE set to an output PPM; BLACK_HORIZON_CAPTURE_SECONDS chooses the wind time. Default window-sized captures are 1280×720. The validation run used the actual v63 mountain base on NVIDIA Vulkan, the same exterior camera at clear / cumulus 0 s / cumulus 60 s, and passed the CPU setting contract. This is not a live FPS benchmark.
+| Field | Default | Accepted values and effect |
+| --- | --- | --- |
+| enabled | 1 | 0 = original sky; 1 = baked backdrop. |
+| atlas | stayborough-cumulus-v17.png | A PNG filename in the profile's directory, no path or spaces. Exact 3,072 × 4,096 RGBA8 layout. |
+| cloud_yaw_degrees | 0 | -360 to 360. Rotates the clouds without moving the sun. |
+| wind_radians_per_second | 0.0016 | -0.05 to 0.05. Negative reverses the drift; zero freezes drift and shape animation. |
+| cloud_contrast | 1 | 0 to 2. Scales the cloud contribution; zero leaves the baked clear sky. |
+| shape_strength | 1 | 0 to 2. Zero keeps rigid drift without silhouette changes. |
+
+The editor is **not built**. An editor panel can read **Scene::BakedSkyLayerV1()** and apply a validated **BakedSkyLayerV1** with **Scene::SetBakedSkyLayerV1()**. Reject invalid edits without changing the last accepted scene. Reuse the same immutable atlas handle for sliders; send a new handle only when the user replaces the bake. Use the existing weather time clock for preview playback. Expose field units and bounds from the [scene contract](../engine/black_horizon_baked_sky.h), and separate **Original sky** from **Baked clear sky, no clouds** in the UI.
+
+## What the engine actually renders
+
+Two stacked 3 × 2 directional atlases hold clear display RGB and signed, 128-biased cloud RGB. Direction is sampled continuously across the cube faces. The cloud lookup applies authored azimuth, wind time and a bounded shape warp; the clear lookup remains fixed. The native HDR renderer inverts the standard Reinhard mapping before the existing composite so the display-referred bake is not tone-mapped twice. The original lighting and LUT paths still feed geometry. This is a background, not a fog or cloud-density provider, reflection probe, cloud shadow map, live volumetric simulation, or editor feature. Native HDR with the standard composite is the verified configuration; alternate composites have not been qualified.
+
+The texture is retained by asset identity. A replacement waits for the last GPU use; validated numeric edits only update the frame-safe buffer ring. The Vulkan shader is deterministically generated; the D3D12 source is maintained alongside it but has not passed the native demo smoke. See [RHI](RHI_CONTRACT.md) and [FrameGraph](FRAME_GRAPH_CONTRACT.md).
+
+### Rebuild the bake and shaders
+
+- [Offline cumulus baker](../tools/horizon/bake_unified_cumulus.py): Python with NumPy, SciPy and Pillow. Use --output with a new PNG filename; --base defaults to the shipped PNG and reads its clear half. Six authored forms use the same density, erosion and directional extinction model. The game and demo do not require Python.
+- [Shader builder](../tools/horizon/compile_baked_sky.py): pass the SDK glslc path; add --check to detect stale generated output. HLSL and GLSL sources are in engine/shaders.
+- To author a genuinely different cloud shape or density profile, change the lobe data and rebake. The scene controls do not regenerate cloud volumes.
+
+## Verification and release status
+
+| Check | Result |
+| --- | --- |
+| CPU settings contract | CTest horizon_baked_sky_contract passed. Covers bounds, atlas shape and time packing. |
+| Native Vulkan | Actual v63 scene on RTX 4060 Laptop GPU: 1,280 × 720 clear/cumulus matched-camera captures; another capture at 60 seconds verified animation. |
+| Native Direct3D 12 | Attempt timed out after 55 seconds before renderer initialization completed. This result is unverified, not evidence that the new shader failed. |
+| Other renderers | Not qualified by this task. Stayborough's separate Windows CPU fallback is not the native Project Horizon renderer. |
+
+For a repeatable PPM, launch black_engine.exe with BLACK_ENGINE_DEMO=project_horizon and BLACK_HORIZON_CLOUDS_CAPTURE set to an output file. BLACK_HORIZON_CAPTURE_SECONDS chooses the wind time. Capture mode is for verification and is not a frame-time benchmark. Native evidence, clear baseline and actual asset scope are in [findings](PROJECT_HORIZON_FINDINGS.md). Implementation: local review commit **a3011d9**, not pushed or public.
