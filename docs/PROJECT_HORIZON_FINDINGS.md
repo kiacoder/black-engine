@@ -1,5 +1,11 @@
 # Project Horizon — v0.13–v0.23 findings and evidence
 
+## Playable v63: shared cumulus evidence (2026-12-20)
+
+The Project Horizon atlas PNG decodes to the approved RGBA bake. Actual RTX 4060 Laptop GPU Vulkan frames at **1,280 × 720**: original clear atmosphere, cumulus at 0 s, and cumulus at 60 s. Identical exterior camera and level lighting; the 60 s frame verifies motion. The CPU settings contract passed. D3D12 did not finish starting in its 55 s window, so cross-API image parity remains open. These are visual regression captures, not a timing qualification or public release.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 Reconciled 2026-11-29. Local Black Engine renderer output, not Blender-rendered or AI-generated imagery. Versions are demo checkpoints, not engine releases. Capture paths below are relative to repository root; artifacts are local and not promised to be published.
 
 | Version | Result | Remaining qualification |

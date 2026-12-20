@@ -1,5 +1,11 @@
 # Black Engine — product constitution and master plan
 
+## Current playable sky decision (2026-12-20)
+
+Use the approved single cumulus family in the game and mountain-base demo. Keep future editor support data-driven and separate from shipping the UI. Preserve native atmosphere and weather research paths; this is a bounded backdrop, not a lighting or volume replacement.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 ## Current reconciliation — 2026-11-29
 
 Current user direction: build Project Horizon and rendering technology together, editor later; preserve visual quality while optimizing. 120 FPS at native 1080p is a qualification target. [Current status](CURRENT_STATUS.md) · [Next work](NEXT.md) · [Demo evidence](PROJECT_HORIZON_FINDINGS.md). Historical scope decisions remain intact.

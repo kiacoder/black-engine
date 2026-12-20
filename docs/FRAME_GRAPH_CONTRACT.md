@@ -1,5 +1,11 @@
 # Black Engine Frame-Graph Contract — v0.3
 
+## Native sky background trace (2026-12-20)
+
+The optional bake replaces the original atmosphere background draw inside the existing HDR scene pass before opaque geometry. It keeps RGB-only sky coverage when native weather composition uses alpha, and does not add a FrameGraph pass or vendor-specific ownership contract. Atmosphere inputs still feed geometry.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 > **2026-11-29 implementation reconciliation:** Normative contract remains unchanged. Earlier live-state notes below are historical. Native HDR Scene/depth weather composition has since been integrated; preserve resource ownership, transitions and fence lifetime contracts. No claim of full multi-queue production support. [Current status](CURRENT_STATUS.md).
 
 > **2026-11-23 live-state note:** This is the normative FrameGraph contract, NOT the current test ledger. See [CURRENT_STATUS](CURRENT_STATUS.md) for uncommitted H3.6A.1 weather. Scene-depth HDR composition for modular layered fog/clouds is an **approved design, not implemented provider architecture** ([ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md)); preserve FrameGraph ownership and resource-lifetime semantics.

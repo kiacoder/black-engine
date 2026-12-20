@@ -1,5 +1,11 @@
 # Black-Horizon H3.6A — Exponential Height Fog & procedural volumetric clouds
 
+## Current playable sky versus H3.6 weather (2026-12-20)
+
+The approved cumulus backdrop is a separate baked render path. Its animated atlas lookup is not evidence that H3.6 live provider lighting, clouds or fog shipped. The technical notes below concern their original experiments.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 **Latest status 2026-11-23:** **Technically tested H3.6A.1 prototype, NOT visually accepted.** The user rejected the cloud silhouettes and fog rendering, then explicitly selected research/architecture mode. Further arbitrary shader-noise tuning is not the next approved design task. [Modular fog/cloud ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) is **design only**, not an implemented runtime provider registry. See [CURRENT_STATUS](CURRENT_STATUS.md) for qualified latest QA and the intermittent iGPU teardown issue.
 
 ## Why this replaces the terrain experiment

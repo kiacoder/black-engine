@@ -1,5 +1,11 @@
 # BLACK ENGINE — RHI CONTRACT
 
+## Implementation mapping for baked sky (2026-12-20)
+
+No RHI ABI change. The optional HDR sky uses the existing fragment uniform at binding 10 and sampled RGBA8 texture at 11 in the texture-plus-uniform layout, an existing fullscreen vertex/index ring and depth-disabled drawing. Texture replacement waits for previous use; changing settings does not require reupload. Vulkan verified; D3D12 startup unverified.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 > **2026-11-29 implementation reconciliation:** Normative version is unchanged. Older implementation notes/test counts below are historical. Current registry is 334 entries, not a pass count; native Vulkan/D3D12 are primary acceptance targets. Existing reduced-backend capability boundaries and intermittent teardown remain. [Current status](CURRENT_STATUS.md).
 
 > **2026-11-23 live-state note:** H3.4 [last committed checkpoint](REPOSITORY_CHECKPOINT_2026-11-23.md) is historical. The live, uncommitted H3.6A.1 worktree and qualified CTest status are in [CURRENT_STATUS](CURRENT_STATUS.md). This RHI v2.3 contract version does NOT determine Black-Horizon milestone, and its old test count is not current.

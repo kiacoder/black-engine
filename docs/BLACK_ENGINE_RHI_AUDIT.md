@@ -1,5 +1,11 @@
 # Black Engine — Universal RHI Audit (initial code inventory)
 
+## New evidence from the separate review worktree (2026-12-20)
+
+Project Horizon baked sky succeeded on native Windows Vulkan in the local review worktree. Direct3D 12 did not finish starting in its verification window; no cross-API parity mark. The standalone game CPU renderer is separate. This does not close UNI-ARC-001.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 2026-12-16. UNI-ARC-001 **in progress**, not completed. Inspected THINKCOCO local worktree `D:\BlackProjects\black-engine-linux`, branch `feature/linux-platform-roadmap-20261216`, commit `df21cdb`. All work limited to THINKCOCO; no VPS/server deployment.
 
 ## Verified source inventory

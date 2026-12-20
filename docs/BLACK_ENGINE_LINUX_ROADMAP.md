@@ -8,9 +8,12 @@ The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the
 
 The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Pre-FUT inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
 
-**Initiated:** 2026-12-16  
-**Status:** Proposed / unimplemented Linux graphics runtime. Completion requires recorded evidence; native graphics remains unimplemented.  
-**Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md).  
+**Initiated:** 2026-12-16
+
+**Status:** Proposed / unimplemented Linux graphics runtime. Completion requires recorded evidence; native graphics remains unimplemented.
+
+**Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md).
+
 **Scope:** Native Linux desktop with Vulkan, Wayland and X11/XWayland, preserving Windows support and existing renderer validation. No Electron, Wine or Windows API emulation as the shipped Linux engine.
 
 ## Why this is a separate engineering program

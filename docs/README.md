@@ -1,5 +1,15 @@
 # Black Engine — documentation map
 
+- **Apply the research:** [Research-to-practice guide](RESEARCH_TO_PRACTICE.md) links the shared-sky and physics playbooks, decisions, and verification limits.
+
+## Start with the current working previews (2026-12-20)
+
+- **Play and tune the mountain base:** [Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md), including profile ranges and capture commands.
+- **Review what passed or is open:** [current status](CURRENT_STATUS.md), [known failures](KNOWN_FAILURES.md), [evidence](PROJECT_HORIZON_FINDINGS.md), and [next work](NEXT.md).
+- **Implement the future editor:** use the validated scene setter, not duplicate shader-only parameters. [Editor roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md).
+
+[240k-line milestone and counting scope](BLACK_ENGINE_240K_MILESTONE.md)
+
 ## Future systems and discoveries — 2026-12-16
 
 The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.

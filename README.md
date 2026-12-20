@@ -1,5 +1,14 @@
 # Black Engine
 
+**Research in practice:** [Engine decisions and validation](docs/RESEARCH_TO_PRACTICE.md) · [Repository wiki](wiki/README.md)
+
+## Project Horizon: current engine preview (2026-12-20)
+
+The playable Project Horizon mountain base now uses the approved [tunable cumulus sky](docs/PROJECT_HORIZON_CUMULUS_SKY.md): one cloud family, six shapes, with the larger sun. Use [the launcher](run-project-horizon-cumulus.cmd) from a built checkout with the world assets. The editable scene profile controls the atlas, azimuth, wind, contrast and shape motion; the editor UI is planned.
+
+
+[Documentation map](docs/README.md) · [Current status](docs/CURRENT_STATUS.md)
+
 ## Future systems and discoveries — 2026-12-16
 
 The [future systems roadmap](docs/BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.
@@ -11,6 +20,10 @@ The [universal platform roadmap](docs/BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 22
 <p align="center"><img src="design/logos/logo-1-black-cube.png" alt="Black Engine cube logo" width="116"></p>
 
 **An independent C++23 game engine and real-time renderer.** Black Engine explores GPU-driven virtualized geometry with Black-Mesh and physically motivated lighting and weather with Black-Horizon. Vulkan and Direct3D 12 are the primary native targets.
+
+![Black Engine coding time](https://hackatime.hackclub.com/api/v1/badge/U0CSVH31RRS/repo/kiacoder/black-engine)
+
+**Black Engine crossed 240k lines.** At commit `7f8f424`, the repository had **241,572 nonblank source lines**. [Counting scope and breakdown](docs/BLACK_ENGINE_240K_MILESTONE.md).
 
 ## Try the demo: Alpine Pass
 

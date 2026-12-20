@@ -241,6 +241,11 @@ if(BUILD_TESTING)
     )
     target_link_libraries(geometry_validation_tests PRIVATE black_geometry_validation)
     add_test(NAME geometry_validation COMMAND geometry_validation_tests)
+    add_executable(horizon_baked_sky_contract_tests tests/horizon_baked_sky_contract_tests.cpp)
+    target_include_directories(horizon_baked_sky_contract_tests PRIVATE engine)
+    target_compile_features(horizon_baked_sky_contract_tests PRIVATE cxx_std_20)
+    add_test(NAME horizon_baked_sky_contract COMMAND horizon_baked_sky_contract_tests)
+
 
     add_executable(black_math_tests tests/black_math_tests.cpp)
     target_link_libraries(black_math_tests PRIVATE black_math)

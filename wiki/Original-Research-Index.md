@@ -1,5 +1,11 @@
 # Original Black Engine research catalogue
 
+## Recent implementation note (2026-12-20)
+
+The current playable mountain-base cumulus sky is indexed as implementation evidence, not a new paper, publication, or full weather simulation.
+
+[Project Horizon implementation](../docs/PROJECT_HORIZON_CUMULUS_SKY.md)
+
 This catalogue links already-public project notes. Each entry keeps the original title and evidence context. Survey, spikes, authored hypotheses, and implementation evidence are distinct. See the [research and inventions register](Research-and-Inventions.md) for a curated status view.
 
 For paper-by-paper summaries, start at the [research library](Research-Library.md). For the full set of tracked public Markdown, see the [public document inventory](Public-Document-Inventory.md).

@@ -1,5 +1,11 @@
 # Black Engine — Master Development Roadmap
 
+## Playable sky integration checkpoint (2026-12-20)
+
+Shared cumulus art is integrated in the local Windows Vulkan preview. The editor must consume the scene API and preserve valid settings on an invalid edit. No new roadmap task counts, platform-completion claims or public-release status follow from this milestone.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 ## Future systems and discoveries — 2026-12-16
 
 The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.

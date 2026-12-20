@@ -1,5 +1,17 @@
 # Kiacoder Graphics & Rendering Wiki
 
+## Research you can apply
+
+- [Shared sky playbook](Shared-Sky-Playbook.md): tune the approved look, compare matched frames, and plan editor integration.
+- [Physics experiments](Physics-Experiments.md): choose the right solver lane and test correctness, tick budgets, and regressions.
+- [From research to engine decisions](../docs/RESEARCH_TO_PRACTICE.md): which findings changed the plan, and which claims are still unverified.
+
+## Project notes: shared cumulus (2026-12-20)
+
+The native demo is a local Vulkan preview, not a production weather renderer.
+
+[Authorable cumulus sky](../docs/PROJECT_HORIZON_CUMULUS_SKY.md) · [Atmosphere and volumes](Atmosphere-and-Volumes.md) · [Case studies](Black-Engine-Case-Studies.md)
+
 An independent technical reference for building and studying graphics systems: from the equations behind a pixel through real-time renderer architecture, asset production, and reproducible experiments. Black Engine is a worked example, not the boundary of the subject.
 
 ## Learn by building

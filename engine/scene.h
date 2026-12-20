@@ -3,6 +3,7 @@
 #include "black_horizon.h"
 #include "black_horizon_clustered_lighting.h"
 #include "black_horizon_atmosphere.h"
+#include "black_horizon_baked_sky.h"
 #include "black_horizon_weather_environment.h"
 #include "mesh.h"
 #include <atomic>
@@ -53,6 +54,12 @@ public:
     const horizon::SceneAtmosphereV1& AtmosphereV1() const noexcept {
         return atmosphere_;
     }
+    // Setter is transactional: bad editor values leave the prior look intact.
+    bool SetBakedSkyLayerV1(horizon::BakedSkyLayerV1 sky) noexcept {
+        if(!horizon::ValidateBakedSkyLayerV1(sky))return false;
+        bakedSky_=std::move(sky);++revision_;return true;
+    }
+    const horizon::BakedSkyLayerV1& BakedSkyLayerV1() const noexcept {return bakedSky_;}
     bool SetWeatherV1(const horizon::WeatherEnvironmentV1& weather,
                       const horizon::WeatherProviderRegistryV1& providers);
     const horizon::WeatherEnvironmentV1& WeatherV1() const noexcept { return weather_; }
@@ -122,6 +129,7 @@ private:
     std::uint64_t atmosphereRevision_ = 0;
     std::uint64_t weatherRevision_ = 0;
     horizon::WeatherEnvironmentV1 weather_{};
+    horizon::BakedSkyLayerV1 bakedSky_{};
     horizon::SceneLightingV1 lighting_{};
     std::vector<horizon::LocalLightV1> localLights_;
     std::uint64_t localLightsRevision_=0;
