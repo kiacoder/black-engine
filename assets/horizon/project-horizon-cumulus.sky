@@ -1,0 +1,7 @@
+BLACK_BAKED_SKY_V1
+enabled 1
+atlas stayborough-cumulus-v17.png
+cloud_yaw_degrees 0
+wind_radians_per_second 0.0016
+cloud_contrast 1
+shape_strength 1

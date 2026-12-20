@@ -7,6 +7,7 @@
 #include "scene.h"
 #include "black_horizon_showcase.h"
 #include "project_horizon_game.h"
+#include "project_horizon_baked_sky.h"
 #include <windowsx.h>
 #include <filesystem>
 #include <fstream>
@@ -397,6 +398,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     QueryPerformanceCounter(&qpcStart);
     SetProcessDPIAware();
     gProjectHorizonDemo = black::EnvAnsi("BLACK_ENGINE_DEMO") == "project_horizon";
+    const auto proofPath=gProjectHorizonDemo?black::EnvAnsi("BLACK_HORIZON_CLOUDS_CAPTURE"):std::string{};
     const wchar_t* cls = L"BlackEngineFoundationWindow";
     WNDCLASSEXW wc{sizeof(wc)};
     wc.lpfnWndProc = WindowProc; wc.hInstance = instance;
@@ -413,7 +415,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         nullptr, nullptr, instance, nullptr);
     if (!hwnd) { MessageBoxW(nullptr, L"CreateWindowExW failed.", L"Black Engine", MB_OK | MB_ICONERROR); return 1; }
     // Show the native window immediately before delay-loaded RHI DLLs initialize (Task 4.10).
-    ShowWindow(hwnd, gProjectHorizonDemo ? SW_MAXIMIZE : SW_SHOW);
+    if(proofPath.empty())ShowWindow(hwnd, gProjectHorizonDemo ? SW_MAXIMIZE : SW_SHOW);
     UpdateWindow(hwnd);
     QueryPerformanceCounter(&qpcWindowShown);
     // Detach the input method editor from the game window: Ctrl+Space is the
@@ -461,6 +463,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             MessageBoxA(hwnd, loadError.c_str(), "Project Horizon load failed", MB_OK | MB_ICONERROR);
             return 2;
         }
+        if(black::EnvAnsi("BLACK_HORIZON_CLOUDS_OFF")!="1" &&
+           !black::LoadProjectHorizonBakedSky(gScene,std::filesystem::path(BLACK_ENGINE_SOURCE_DIR)/"assets/horizon",loadError)){
+            bootLog<<"BAKED SKY: "<<loadError<<"; continuing with the clear atmosphere\n"<<std::flush;
+        }
         bootLog<<"LOAD ok entities="<<gScene.Enumerate().size()<<" cluster_triangles="<<gProjectHorizon.ClusterTriangles()<<"\n"<<std::flush;
         SetWindowTextW(hwnd,L"Project Horizon | Initializing native renderer...");
     }
@@ -478,6 +484,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 2;
     }
     bootLog<<"RENDERER init ok\n"<<std::flush;
+    if(!proofPath.empty())renderer.SetVerificationReadbackEnabled(true);
     // Native Horizon owns its clustered local-light path. Do not switch to the
     // legacy LocalLightPolicy preview, which intentionally rejects Black-Mesh scenes.
     UpdateProjection();
@@ -642,6 +649,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     auto lastDiagnostics = clock::now();
     auto lastUpdate = clock::time_point{};
     const auto weatherStart=clock::now();
+    auto lastCloudPaint=weatherStart;
+    unsigned proofFrames=0;
+    if(!proofPath.empty()){
+        float proofTime=0.f;
+        const auto text=black::EnvAnsi("BLACK_HORIZON_CAPTURE_SECONDS");
+        if(!text.empty())try{proofTime=std::stof(text);}catch(...){return 3;}
+        if(!renderer.SetWeatherTimeSecondsV1(proofTime))return 3;
+    }
     MSG msg{};
     bool running = true;
     while (running) {
@@ -681,8 +696,30 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 gResizeFailed=true;
             else gRenderDirty=true;
         }
-        if (!gMinimized && !gResizeFailed && gRenderDirty) {
+        if(proofPath.empty() && gProjectHorizonDemo && gScene.BakedSkyLayerV1().enabled &&
+           !gMinimized && !gResizeFailed && now-lastCloudPaint>=std::chrono::milliseconds(65)) {
+            if(!renderer.SetWeatherTimeSecondsV1(std::chrono::duration<float>(now-weatherStart).count()))
+                gResizeFailed=true;
+            else {gRenderDirty=true;lastCloudPaint=now;}
+        }
+        if (!gMinimized && !gResizeFailed && (gRenderDirty||!proofPath.empty())) {
+            if(!proofPath.empty()){
+                const float aspect=float(client.right)/float(client.bottom);
+                renderer.SetProjection(black::math::PerspectiveFovRH(1.05f,aspect,.12f,5000.f));
+                renderer.SetView(black::math::LookAtRH({-10,39,-24},{-.2f,40,4},{0,1,0}));
+            }
             const bool rendered=gRenderer->Render(gScene);
+            if(!proofPath.empty() && (!rendered || ++proofFrames>=3)){
+                if(!rendered){bootLog<<"CLOUD PROOF "<<renderer.LastError()<<"\n";return 4;}
+                std::vector<std::uint8_t> pixels;
+                if(!renderer.LastVerificationFramePixels(pixels) ||
+                    pixels.size()!=std::size_t(client.right)*client.bottom*4)return 5;
+                std::ofstream out(proofPath,std::ios::binary);
+                out<<"P6\n"<<client.right<<" "<<client.bottom<<"\n255\n";
+                for(std::size_t i=0;i<pixels.size();i+=4)
+                    out.write(reinterpret_cast<const char*>(pixels.data()+i),3);
+                out.close();return out?0:6;
+            }
             static bool horizonFirstRenderLogged=false;
             if(gProjectHorizonDemo && !horizonFirstRenderLogged) {
                 bootLog<<"FIRST_RENDER "<<(rendered?"ok":"failed")<<"\n";
