@@ -1,5 +1,13 @@
 # Black Engine research library
 
+For the current decisions behind the prototypes, see [From research to engine decisions](../docs/RESEARCH_TO_PRACTICE.md) and the [research atlas](../wiki/Repository-Research-Atlas.md). The archive below preserves what was known at each checkpoint.
+
+## Playable application of the sky research (2026-12-20)
+
+This preview uses a display-referred bake, bounded runtime warp and one shared art asset. It is distinct from aerosol scattering, depth-aware weather and planetary ray-march experiments. Existing source papers and dated results remain historical evidence.
+
+[Project Horizon guide](../docs/PROJECT_HORIZON_CUMULUS_SKY.md)
+
 The project's research notes, references and selected attachments are viewable in the public preview. Third-party sources retain their own terms. See the [public preview guide](../docs/PUBLIC_PREVIEW.md) for release scope.
 
 ## Second research wave - 2026-12-01
@@ -90,3 +98,7 @@ Do not upgrade a hypothesis into a design decision because it appears in a ranke
 4. Update BLACK_MESH_FINDINGS.md when a Black-Mesh experiment changes an architectural conclusion or closes a notable question.
 5. Update docs/CURRENT_STATUS.md for implementation/test changes and docs/BACKEND_OPEN_TASKS.md when priorities or acceptance gates change.
 6. Do not create another handoff report to repeat the status. Replace docs/NEXT.md.
+
+## 2D physics follow-up (2026-12-17)
+
+[Rigid-body physics evidence and roadmap](physics-rigid-body-roadmap-2026-12-17.md) links primary sources, local engineering decisions, and test/benchmark gates.

@@ -1,0 +1,52 @@
+# Black Engine — Universal RHI Audit (initial code inventory)
+
+## New evidence from the separate review worktree (2026-12-20)
+
+Project Horizon baked sky succeeded on native Windows Vulkan in the local review worktree. Direct3D 12 did not finish starting in its verification window; no cross-API parity mark. The standalone game CPU renderer is separate. This does not close UNI-ARC-001.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
+2026-12-16. UNI-ARC-001 **in progress**, not completed. Inspected THINKCOCO local worktree `D:\BlackProjects\black-engine-linux`, branch `feature/linux-platform-roadmap-20261216`, commit `df21cdb`. All work limited to THINKCOCO; no VPS/server deployment.
+
+## Verified source inventory
+
+| Target | Evidence in source | Current validation status |
+|---|---|---|
+| Direct3D 9 | `engine/rhi/rhi_d3d9.cpp` (30,134 bytes), factory dispatch for Direct3D generation 9; CMake tests `rhi_d3d9` | Native Windows implementation exists; no fresh hardware runtime test in this audit |
+| Direct3D 11 | `rhi_d3d11.cpp` (37,579 bytes), generation 11 factory; `rhi_d3d11` / `rhi_d3d11_igpu` tests declared | Native Windows implementation exists; runtime validation outstanding |
+| Direct3D 12 | `rhi_d3d12.cpp` (203,964 bytes), default Direct3D factory; D3D12 startup/runtime test targets declared | Native Windows implementation exists; runtime validation outstanding |
+| Vulkan | `rhi_vulkan.cpp` (411,856 bytes), factory dispatch; Vulkan test targets declared | Windows RHI exists; Linux X11/Wayland Vulkan **standalone surface probes** verified in prior CI, not a Linux engine renderer |
+| OpenGL | `rhi_opengl.cpp` (42,625 bytes), factory dispatch; OpenGL test targets declared | Native Windows implementation exists; Linux engine backend unverified |
+| WebGL 2 | `rhi_webgl.cpp` (22,087 bytes), WASM-only factory define | Browser-specific target; browser/runtime conformance not checked here |
+| WebGL 1 | `rhi_webgl1.cpp` (21,526 bytes), WASM-only factory define | Browser-specific target; browser/runtime conformance not checked here |
+| WebGPU | `rhi_webgpu.cpp` (24,375 bytes), WASM-only factory define | Browser-specific target; browser/runtime conformance not checked here |
+
+The factory `engine/rhi/rhi_device.cpp` selects `Api::Direct3D` by `direct3DGeneration.major` (9, 11, otherwise D3D12); Vulkan and OpenGL are explicit. Web backends are mutually compiled into WASM-only configurations. Direct3D versions are separate implementations of one API family; CMake native `black_rhi` currently compiles five native backends. Code presence or CTest declarations **do not** mean feature parity, passing GPU tests or public release support.
+
+## Cross-platform blocker
+
+Root CMake returns into `cmake/PortableResearch.cmake` whenever `NOT WIN32` or `BLACK_ENGINE_CPU_ONLY`. Thus Linux currently builds CPU research and standalone probes, not the native `black_rhi` target or full application. Existing Linux work already has a portable platform contract, loader and X11/Wayland surface probes, but not integrated presentation/swapchain/graphics runtime.
+
+## THINKCOCO environment
+
+- Windows worktree on branch `feature/linux-platform-roadmap-20261216`, clean at `df21cdb` on inspection.
+- WSL2 Ubuntu is installed and running, reporting **Ubuntu 26.04.1 LTS**, x86_64, `/usr/bin/g++` present. In bounded probe, `cmake`, `clang++` and `/usr/include/vulkan/vulkan.h` were not found on PATH/default path. WSL warning notes localhost proxy configuration not mirrored; no network install attempted.
+- Other WSL distributions include Kali and docker-desktop. User explicitly chose THINKCOCO only, so no remote server worker.
+
+## Next bounded actions
+
+1. Inspect `rhi_types.h` / `rhi_device.h` and `rhi_capabilities.*` for resource format, 2D and 3D feature-tier coverage, API/version conflation and Win32 handle leakage.
+2. Build a capability-and-test matrix based on runtime evidence rather than filenames.
+3. Re-check native Windows build incrementally with CPU/memory constraints and without graphics stress tests.
+4. Align Linux dependencies **locally on THINKCOCO**, preferably without modifying its existing Ubuntu environment until explicitly scoped; finish Linux native Vulkan window-system-neutral surface and presentation architecture.
+5. Define unified 2D and 3D RHI conformance scenes. Mark UNI-ARC-001 complete only after platform/backend audit and evidence links.
+
+No project code, deployment, backend support status or release was changed by this audit.
+
+## Factory dispatch correction
+
+Found that Direct3D generation 10 and other unimplemented generations silently selected D3D12. Corrected factory to accept major 9, 11, 12 only and return explicit error otherwise. Native build/test verification pending. Registry tier entries are theoretical API targets, not runtime guarantees; actual IDevice capability methods must govern renderer paths. DeviceDesc still has untyped nativeWindow and a Windows-oriented debug name; typed surface migration remains open.
+
+## Portable RHI foundation batch — verified on THINKCOCO
+
+Commit 15ffa42 and preceding changes: shared D3D generation selector, appended typed NativeWindow to DeviceDesc preserving legacy aggregate field order, factory validation of conflicting/malformed descriptors, explicit rejection of unsupported typed protocols, feature-mask requirement helper, and portable capability library/test. Added missing FeaturesForTier definition forwarding to existing tier mapping. Local Ubuntu WSL GCC C++23 with -Wall -Wextra -Wpedantic -Werror passed 20 CHECK cases; local MSVC Release CTest rhi_selection passed 1/1. No GPU work. These tests exercise pure selection/registry logic, not the full factory or renderer. Full Windows backend compilation and Linux WSI integration remain pending. UNI-ARC-001/003/004 and LNX-014 remain partial. Server deployment deferred; THINKCOCO only.

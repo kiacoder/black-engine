@@ -1,5 +1,13 @@
 # Public document inventory
 
+**Companion guides (2026-12-20):** [Research to practice](../docs/RESEARCH_TO_PRACTICE.md), [shared sky](Shared-Sky-Playbook.md), and [physics experiments](Physics-Experiments.md). These are editorial additions to the dated inventory below.
+
+## Current review-only additions (2026-12-20)
+
+The historical public inventory and its category counts below were not relabeled as a new release.
+
+[Project Horizon cumulus guide](../docs/PROJECT_HORIZON_CUMULUS_SKY.md)
+
 A navigation index of public Markdown as of this wiki revision. Start with the [repository research atlas](Repository-Research-Atlas.md) if you want a guided route. These are historical and current documents together: indexing a record does not verify its conclusions.
 
 ## Research notes (39)
@@ -365,3 +373,7 @@ A navigation index of public Markdown as of this wiki revision. Start with the [
 - [⬛ BLACK ENGINE — FULL PROJECT BRIEFING](../docs/archive/snapshots/PROJECT_BRIEFING-2026-11-13.md)
 - [Benchmark data — provenance and correctness](../docs/benchmarks/README.md)
 - [Black Engine](../docs/index.md)
+
+## 2D physics follow-up (2026-12-17)
+
+Review-only work, excluded from the dated public counts above: [rigid-body follow-up](../research/physics-rigid-body-roadmap-2026-12-17.md) and [rotating contacts implementation](../docs/2d/rigid_contacts2d.md).

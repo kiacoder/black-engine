@@ -2,10 +2,10 @@ name: Linux CPU research and Vulkan discovery
 
 on:
   push:
-    branches: [main]
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', '.github/workflows/linux-research.yml']
+    branches: [main, 'feature/linux-platform-roadmap-20261216']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/linux-research.yml']
   pull_request:
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', '.github/workflows/linux-research.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/linux-research.yml']
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,18 @@ permissions:
 jobs:
   research:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc
+            cxx: g++
+          - compiler: clang
+            cxx: clang++-18
+    name: research (${{ matrix.compiler }})
+    env:
+      CXX: ${{ matrix.cxx }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -22,10 +33,26 @@ jobs:
       - name: Install system Vulkan development headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y libvulkan-dev
+          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers clang-18 libx11-dev xvfb xauth libwayland-dev weston
       - name: Configure with system SDK discovery
-        run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON
+        run: cmake -S . -B build-cpu -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON -DBLACK_ENGINE_X11_PROBE=ON -DBLACK_ENGINE_WAYLAND_PROBE=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
       - name: Build research libraries and tests
         run: cmake --build build-cpu --parallel 2
       - name: Run CPU tests
         run: ctest --test-dir build-cpu --output-on-failure --timeout 90 --no-tests=error
+      - name: Require Vulkan instance and physical device (software driver allowed)
+        run: ./build-cpu/black_linux_probe --require-vulkan
+      - name: Require native X11 window and Vulkan surface
+        run: xvfb-run -a ./build-cpu/black_linux_x11_probe
+      - name: Require native Wayland Vulkan surface
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          export WAYLAND_DISPLAY=black-ci
+          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 > "$XDG_RUNTIME_DIR/weston.log" 2>&1 &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true; cat "$XDG_RUNTIME_DIR/weston.log"; rm -rf "$XDG_RUNTIME_DIR"' EXIT
+          for i in $(seq 1 50); do
+            if test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"; then break; fi
+            sleep 0.1
+          done
+          timeout 20s ./build-cpu/black_linux_wayland_probe

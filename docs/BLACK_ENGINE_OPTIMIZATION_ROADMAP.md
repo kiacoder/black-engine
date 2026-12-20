@@ -1,5 +1,11 @@
 # Black Engine — quality-first master optimization and work roadmap
 
+## Keep visual and performance gates separate (2026-12-20)
+
+The local Project Horizon cumulus preview shares the approved cumulus art. Its two atlas samples are not a benchmark. Before performance promotion, measure frame pacing and CPU/GPU timings on controlled clear/sky-on runs, including camera motion and a D3D12 startup control.
+
+[Preview evidence](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 ## Current reconciliation — 2026-11-29
 
 v0.23 bounded envelope culling reduces tested close submissions 26.3% and draws 5.5%, exact LDR; fine range mode increases draws. Next controlled timing, dynamic scene/page transitions and native HDR verification. No promotion or FPS claim. [Evidence](PROJECT_HORIZON_FINDINGS.md) · [Next](NEXT.md). Original budgets and scope below remain planning targets.

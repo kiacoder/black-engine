@@ -1,5 +1,27 @@
 # Black Engine — active next work (2026-12-08)
 
+## Next gates for the local sky preview (2026-12-20)
+
+1. Run a matched D3D12 clear-sky startup control, then test the baked profile. Record initialization, first render and visual parity separately.
+2. Keep the approved cumulus art stable. Link the future editor inspector to validated scene data; test save/reopen, undo and invalid edits.
+3. Qualify runtime cloud shadows, reflections and live weather separately. Do not treat this bake as evidence for those features.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
+RHI audit started on THINKCOCO: [initial code inventory](BLACK_ENGINE_RHI_AUDIT.md). UNI-ARC-001 is partial, not complete. Ubuntu 26.04.1 on WSL2 has g++, but CMake and Vulkan headers were not found. Server work deferred by user request.
+
+## Future systems and discoveries — 2026-12-16
+
+The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.
+
+## Universal platform expansion — 2026-12-16
+
+The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Pre-FUT inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
+
+## New parallel priority: native Linux support (2026-12-16)
+
+**CPU CI verified; native graphics unimplemented.** Track LNX-001–LNX-064 in the [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md). Ubuntu CPU/Vulkan-discovery CI recovered 5/5 research tests (LNX-001/002 complete); strict GCC/Clang CI is verified (LNX-003); audit Win32 and build dependencies (LNX-008); design platform-neutral OS/window/input/lifecycle contracts (LNX-009); then Linux headless executable and native Vulkan Wayland + X11 WSI before broader feature parity. Keep Windows CI passing and preserve BVG/renderer acceptance gates. Existing BVG work below remains open; this Linux track does not imply BVG promotion or graphics support.
+
 ## Current BVG checkpoint (2026-12-08)
 
 **Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. First verify the p99 miss with matched conditions and triage the remaining lighting masks using the existing capture pair; conserve disk space. Rerun holdout views and resolutions before any promotion. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).

@@ -1,5 +1,11 @@
 # Black-Horizon v1 — production lighting roadmap
 
+## Preview delivery does not close weather gates (2026-12-20)
+
+The playable mountain scene has the approved baked preset and typed scene controls. Live cloud lighting, general weather, alternate tone maps, D3D12 parity, reflections and cloud shadows remain open.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 ## Current reconciliation — 2026-11-29
 
 Modular provider contracts, depth-aware HDR fog and planetary cloud paths have advanced beyond the design-only historical stage below. Current Project Horizon includes optional analytic hemisphere lighting/specular and virtualized clipmap shadows; physical sky irradiance, filtered specular IBL, real scene reflections, bounded GI and production weather quality remain open. [Current status](CURRENT_STATUS.md) · [Demo evidence](PROJECT_HORIZON_FINDINGS.md). Scope charter remains authoritative.

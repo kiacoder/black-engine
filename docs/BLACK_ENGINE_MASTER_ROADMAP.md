@@ -1,5 +1,23 @@
 # Black Engine — Master Development Roadmap
 
+## Playable sky integration checkpoint (2026-12-20)
+
+Shared cumulus art is integrated in the local Windows Vulkan preview. The editor must consume the scene API and preserve valid settings on an invalid edit. No new roadmap task counts, platform-completion claims or public-release status follow from this milestone.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
+## Future systems and discoveries — 2026-12-16
+
+The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.
+
+## Universal platform expansion — 2026-12-16
+
+The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Pre-FUT inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
+
+## Linux native platform expansion — 2026-12-16
+
+A separate **64-task Linux support track (LNX-001–LNX-064)** has been proposed, spanning portable OS abstractions, first-party Wayland and X11 windowing, Vulkan loader/surface/presentation, real engine parity, CI, distro testing and release qualification. **LNX-001/002/003 are verified complete; 61 tasks remain open**; they extend the 2026-12-08 inventory of 746 tasks across 38 areas rather than silently altering that historical snapshot. Full Linux graphics is **not implemented**. Start with [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md), [platform build limitations](PLATFORM_BUILD.md), then [active next work](NEXT.md).
+
 ## Public preview status (2026-12-08)
 
 The public preview is available; roadmap entries below still describe development goals and acceptance gates. [Public preview guide](PUBLIC_PREVIEW.md).

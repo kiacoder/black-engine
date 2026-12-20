@@ -1,0 +1,182 @@
+# Black Engine — Future Systems and Discoveries Roadmap
+
+## Editor-ready data already available (2026-12-20)
+
+Use the baked-sky scene getter/setter as the first reusable editor property group. Design validation, reset, undo, scene serialization and asset selection. The engine has typed scene state and a startup profile; there are no implemented editor controls yet.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
+2026-12-16. Durable record of the design discussion. All systems below are proposals, not implemented features. See [universal roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) and [Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md).
+
+## Findings and decisions
+
+- RHI graphics APIs and window-system integration are separate layers. Native Wayland/X11 Vulkan probes do not establish full renderer parity. Preserve Windows and finish Linux presentation first.
+- The user wants development on consoles, mobile and VR, not just game export. Console-hosted creation can use data-driven projects and sandboxed scripts; native standalone publishing remains subject to platform rules. Unreal's desktop editor and console export are distinct from a native console editor; immersive editing has existing industry precedents. No novelty or universal support claim.
+- Black Studio VR should offer miniature world editing, human-scale editing and precision object editing, sharing the same scene model and undo history as desktop.
+- Black Compute should schedule independent build, test, asset, baking and rendering jobs. A console is not a plug-in GPU for a PC; remote workers require authorized applications and network scheduling. Real-time distributed rendering is a separate feasibility question, not promised.
+- User reports a powerful CPU-only Ubuntu server; CPU/RAM/storage and available capacity have not been verified. Use it first for bounded Linux builds and tests, then CPU asset jobs and software rendering. Lavapipe/LLVMpipe/SwiftShader are correctness tools, not evidence of physical GPU performance. Embree is a CPU ray tracing library; OSMesa is an offscreen interface. Do not disturb existing server services or deploy without explicit authorization.
+- Black Live shares projects, edits and previews across devices. Black Device Simulator tests synthetic input and capability limits without pretending to emulate proprietary hardware.
+- No PlayStation, Xbox Series X or controller is available to the user; no headset assumed available. No mandatory hardware purchases. Apple development remains deferred indefinitely, with no paid Apple requirements. Use free tools, CI and opt-in community testers; real-device evidence and legitimate SDK access gate official claims.
+
+## Execution order
+
+Keep Linux and Windows regression work active. First establish a bounded CPU build worker and shared editor/project contracts; then simulator and desktop editor, remote jobs and sync, VR authoring simulation, mobile/handheld editor, and authorized console/VR hardware qualification. No production service changes, hardware purchase or release implied by this roadmap.
+
+## Black Studio shared editor and console/mobile authoring (30 tasks)
+
+- [ ] **FUT-STU-001** Separate editor document model from UI and renderer.
+- [ ] **FUT-STU-002** Version scene schema and stable entity identifiers.
+- [ ] **FUT-STU-003** Transactional command bus and undo/redo.
+- [ ] **FUT-STU-004** Asset database and dependency graph.
+- [ ] **FUT-STU-005** Crash recovery and autosave.
+- [ ] **FUT-STU-006** Portable project format and migrations.
+- [ ] **FUT-STU-007** Scene hierarchy and inspector.
+- [ ] **FUT-STU-008** Transform gizmos and snapping.
+- [ ] **FUT-STU-009** Material and lighting editor.
+- [ ] **FUT-STU-010** Terrain and procedural editing.
+- [ ] **FUT-STU-011** Animation timeline and cinematic camera.
+- [ ] **FUT-STU-012** Visual scripting graph.
+- [ ] **FUT-STU-013** Sandboxed interpreted scripting with quotas.
+- [ ] **FUT-STU-014** Play-in-editor and resettable simulation.
+- [ ] **FUT-STU-015** Portable editor UI layout and accessibility.
+- [ ] **FUT-STU-016** Controller-first focus navigation.
+- [ ] **FUT-STU-017** Keyboard/mouse and virtual keyboard input.
+- [ ] **FUT-STU-018** TV safe-area and readable typography.
+- [ ] **FUT-STU-019** Touch-first mobile editor layout.
+- [ ] **FUT-STU-020** Offline project editing and import/export.
+- [ ] **FUT-STU-021** Console-hosted project creation without PC.
+- [ ] **FUT-STU-022** Xbox Developer Mode feasibility and resource limits.
+- [ ] **FUT-STU-023** PlayStation editor feasibility gated by authorized SDK.
+- [ ] **FUT-STU-024** Nintendo editor feasibility gated by authorized SDK.
+- [ ] **FUT-STU-025** Steam Deck native editor qualification.
+- [ ] **FUT-STU-026** Separate in-editor playable projects from standalone publishing.
+- [ ] **FUT-STU-027** Console storage and suspend/resume.
+- [ ] **FUT-STU-028** Platform policy review for user-created scripts and content.
+- [ ] **FUT-STU-029** Shared desktop/mobile/console editor conformance.
+- [ ] **FUT-STU-030** Volunteer real-device editor acceptance.
+
+## Black Studio VR immersive authoring (30 tasks)
+
+- [ ] **FUT-VR-001** Shared editor command bus XR adapter.
+- [ ] **FUT-VR-002** OpenXR session and action lifecycle.
+- [ ] **FUT-VR-003** Simulated head and hand poses.
+- [ ] **FUT-VR-004** Stereo desktop preview.
+- [ ] **FUT-VR-005** Ray and direct-grab selection.
+- [ ] **FUT-VR-006** Two-hand translation rotation and scaling.
+- [ ] **FUT-VR-007** World-scale miniature God Mode.
+- [ ] **FUT-VR-008** Human-scale walkthrough editing.
+- [ ] **FUT-VR-009** Precision object enlargement mode.
+- [ ] **FUT-VR-010** Terrain sculpting brushes.
+- [ ] **FUT-VR-011** Mesh sculpting and geometry editing.
+- [ ] **FUT-VR-012** Spatial material painting.
+- [ ] **FUT-VR-013** Lighting placement and live preview.
+- [ ] **FUT-VR-014** Architecture construction and snapping.
+- [ ] **FUT-VR-015** Spatial audio source placement.
+- [ ] **FUT-VR-016** Character skeleton manipulation.
+- [ ] **FUT-VR-017** Animation keyframe editing.
+- [ ] **FUT-VR-018** Virtual camera and cinematic recording.
+- [ ] **FUT-VR-019** Floating inspector and asset browser.
+- [ ] **FUT-VR-020** Spatial visual scripting nodes.
+- [ ] **FUT-VR-021** VR play/edit transition.
+- [ ] **FUT-VR-022** Teleport and snap-turn comfort.
+- [ ] **FUT-VR-023** Seated and standing accessibility.
+- [ ] **FUT-VR-024** Hand tracking optional capability.
+- [ ] **FUT-VR-025** Controller haptics and input remapping.
+- [ ] **FUT-VR-026** Tracking loss and recenter recovery.
+- [ ] **FUT-VR-027** Stereo performance and frame pacing.
+- [ ] **FUT-VR-028** Multiplayer immersive editing integration.
+- [ ] **FUT-VR-029** PC VR hardware acceptance.
+- [ ] **FUT-VR-030** Standalone Android headset acceptance.
+
+## Black Compute distributed processing (42 tasks)
+
+- [ ] **FUT-CMP-001** Inventory Ubuntu CPU RAM disk network and existing service load before deployment.
+- [ ] **FUT-CMP-002** Define isolated unprivileged worker account and workspace.
+- [ ] **FUT-CMP-003** Pin compiler CMake and dependency versions.
+- [ ] **FUT-CMP-004** Create reproducible Linux CPU build worker.
+- [ ] **FUT-CMP-005** Configure bounded parallelism and memory budgets.
+- [ ] **FUT-CMP-006** Implement authenticated job submission.
+- [ ] **FUT-CMP-007** Use encrypted transport and scoped credentials.
+- [ ] **FUT-CMP-008** Define versioned job manifest and capability advertisement.
+- [ ] **FUT-CMP-009** Implement queue scheduler and worker heartbeat.
+- [ ] **FUT-CMP-010** Implement cancellation timeout and retry policy.
+- [ ] **FUT-CMP-011** Enforce CPU RAM disk and concurrency limits.
+- [ ] **FUT-CMP-012** Restrict jobs to approved task types and isolated execution.
+- [ ] **FUT-CMP-013** Content-addressed artifact and input storage.
+- [ ] **FUT-CMP-014** Validate artifact hashes and provenance.
+- [ ] **FUT-CMP-015** Collect logs and test reports.
+- [ ] **FUT-CMP-016** Implement compilation and incremental cache jobs.
+- [ ] **FUT-CMP-017** Implement shader compilation jobs.
+- [ ] **FUT-CMP-018** Implement unit and conformance test jobs.
+- [ ] **FUT-CMP-019** Implement Android and WASM cross-build jobs.
+- [ ] **FUT-CMP-020** Implement asset conversion jobs.
+- [ ] **FUT-CMP-021** Implement texture compression jobs.
+- [ ] **FUT-CMP-022** Implement Black Mesh cluster generation jobs.
+- [ ] **FUT-CMP-023** Implement procedural terrain jobs.
+- [ ] **FUT-CMP-024** Implement deterministic physics batch jobs.
+- [ ] **FUT-CMP-025** Evaluate CPU ray tracing and Embree licensing.
+- [ ] **FUT-CMP-026** Implement CPU light baking tiles.
+- [ ] **FUT-CMP-027** Implement offline cinematic frame jobs.
+- [ ] **FUT-CMP-028** Implement Mesa Lavapipe Vulkan correctness worker.
+- [ ] **FUT-CMP-029** Implement LLVMpipe and OSMesa OpenGL correctness worker.
+- [ ] **FUT-CMP-030** Evaluate SwiftShader optional worker.
+- [ ] **FUT-CMP-031** Implement screenshot comparison and visual validation.
+- [ ] **FUT-CMP-032** Separate software-rendering results from hardware performance.
+- [ ] **FUT-CMP-033** Implement GPU worker capability and backend selection.
+- [ ] **FUT-CMP-034** Implement local Windows GPU worker with thermal limits.
+- [ ] **FUT-CMP-035** Investigate authorized Xbox compute worker restrictions.
+- [ ] **FUT-CMP-036** Investigate authorized PlayStation compute worker restrictions.
+- [ ] **FUT-CMP-037** Design network latency and transfer cost accounting.
+- [ ] **FUT-CMP-038** Implement distributed job aggregation and deterministic seeds.
+- [ ] **FUT-CMP-039** Test interrupted workers and corrupt artifacts.
+- [ ] **FUT-CMP-040** Document local-only deployment and rollback.
+- [ ] **FUT-CMP-041** Measure CPU server baseline before throughput claims.
+- [ ] **FUT-CMP-042** Qualify end-to-end remote build and artifact retrieval.
+
+## Black Live cross-device development (18 tasks)
+
+- [ ] **FUT-LIVE-001** Define project sync protocol and version negotiation.
+- [ ] **FUT-LIVE-002** Authenticate and pair devices with explicit approval.
+- [ ] **FUT-LIVE-003** Encrypt transport and scope project access.
+- [ ] **FUT-LIVE-004** Content-addressed asset transfer and delta sync.
+- [ ] **FUT-LIVE-005** Versioned scene command replication.
+- [ ] **FUT-LIVE-006** Conflict detection and merge policy.
+- [ ] **FUT-LIVE-007** Offline edits and reconnection.
+- [ ] **FUT-LIVE-008** Remote play preview and input routing.
+- [ ] **FUT-LIVE-009** Remote logs and crash diagnostics.
+- [ ] **FUT-LIVE-010** Live material and scene updates.
+- [ ] **FUT-LIVE-011** Safe hot reload and rollback.
+- [ ] **FUT-LIVE-012** Collaborative presence and ownership.
+- [ ] **FUT-LIVE-013** Multiplayer editing permissions and audit log.
+- [ ] **FUT-LIVE-014** Bandwidth limits and resumable transfer.
+- [ ] **FUT-LIVE-015** Desktop-to-mobile preview qualification.
+- [ ] **FUT-LIVE-016** Desktop-to-console preview qualification when authorized.
+- [ ] **FUT-LIVE-017** Desktop-to-VR editing continuity.
+- [ ] **FUT-LIVE-018** Cross-device project compatibility and recovery tests.
+
+## Black Device Simulator and zero-purchase qualification (20 tasks)
+
+- [ ] **FUT-SIM-001** Define declarative device capability profiles.
+- [ ] **FUT-SIM-002** Simulate controller buttons axes deadzones and disconnects via keyboard.
+- [ ] **FUT-SIM-003** Simulate touch multitouch gestures and rotation.
+- [ ] **FUT-SIM-004** Simulate VR head and controller poses.
+- [ ] **FUT-SIM-005** Simulate stereo views and tracking loss.
+- [ ] **FUT-SIM-006** Simulate TV safe area and focus navigation.
+- [ ] **FUT-SIM-007** Simulate screen sizes DPI and aspect ratios.
+- [ ] **FUT-SIM-008** Enforce configurable memory and storage budgets.
+- [ ] **FUT-SIM-009** Model feature availability and fallback selection.
+- [ ] **FUT-SIM-010** Simulate suspend resume and lifecycle events.
+- [ ] **FUT-SIM-011** Inject network latency loss and disconnection.
+- [ ] **FUT-SIM-012** Test low-resource and headless modes.
+- [ ] **FUT-SIM-013** Automate input replay and golden scene tests.
+- [ ] **FUT-SIM-014** Label synthetic performance separately from hardware.
+- [ ] **FUT-SIM-015** Maintain free SDK and CI availability matrix.
+- [ ] **FUT-SIM-016** Document no mandatory hardware purchases and no Apple costs.
+- [ ] **FUT-SIM-017** Recruit opt-in community testers with reproducible builds.
+- [ ] **FUT-SIM-018** Record device model driver runtime and test evidence.
+- [ ] **FUT-SIM-019** Require real hardware for official compatibility claims.
+- [ ] **FUT-SIM-020** Require restricted SDK approval and prohibit unauthorized workarounds.
+
+## Inventory
+
+140 new tasks across 5 areas. Combined inventory: 1171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT). Cross-track dependencies overlap; these are not completed features or unique implementation efforts.

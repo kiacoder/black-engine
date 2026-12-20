@@ -1,3 +1,4 @@
+#include "shaders/generated/horizon_baked_sky.h"
 #include "renderer.h"
 #include "frame_graph.h"
 #include "transient_texture_allocator.h"
@@ -735,6 +736,12 @@ struct Renderer::Impl {
         rhi::ShaderHandle multipleScatteringPixel{};
         rhi::ShaderHandle skyViewPixel{};
         rhi::ShaderHandle backgroundPixel{};
+        rhi::ShaderHandle bakedPixel{};
+        rhi::PipelineHandle bakedPipeline{};
+        rhi::TextureHandle bakedTexture{};
+        std::shared_ptr<const horizon::MaterialImageRgba8V1> bakedOwner;
+        std::array<rhi::BufferHandle,3> bakedUniforms{};
+        bool bakedActive=false;
         rhi::PipelineHandle transmittancePipeline{};
         rhi::PipelineHandle multipleScatteringPipeline{};
         rhi::PipelineHandle skyViewPipeline{};
@@ -5223,6 +5230,61 @@ void main() {
         return true;
     }
 
+    bool PrepareBakedSky(const Scene& scene) {
+        auto& state=atmosphereGpu_;
+        state.bakedActive=false;
+        const auto& sky=scene.BakedSkyLayerV1();
+        if(!sky.enabled)return true;
+        if(!state.frameEnabled||!hdrSceneGraphEnabled)
+            return Fail("Baked sky requires the native HDR atmosphere path");
+        if(!state.bakedPipeline){
+            const auto shader=device->ShaderLanguage()=="hlsl"
+                ?horizon::shaders::kBakedSkyHlsl:horizon::shaders::kBakedSkyGlsl;
+            state.bakedPixel=device->CreateShader(rhi::ShaderStage::Pixel,shader,
+                std::strlen(shader),"PSMain","ps_5_0");
+            if(!state.bakedPixel)return Fail("Baked sky shader: "+device->LastError());
+            const rhi::GraphicsResourceBindingV1 bindings[]{
+                {10,rhi::GraphicsResourceKindV1::UniformBuffer,rhi::GraphicsResourceStageV1::Fragment},
+                {11,rhi::GraphicsResourceKindV1::SampledTexture2D,rhi::GraphicsResourceStageV1::Fragment,
+                 rhi::GraphicsTextureAddressV1::Clamp,rhi::GraphicsTextureAddressV1::Clamp}};
+            const rhi::GraphicsResourceLayoutV1 layout{1,bindings,2};
+            auto desc=baseGraphicsPipelineDesc_;
+            desc.renderTargetFormats[0]=rhi::TextureFormat::RGBA16_Float;
+            desc.pixelShader=state.bakedPixel;desc.graphicsResourceLayoutV1=&layout;
+            desc.sampledColorTextureV1=false;
+            desc.depthTest=false;desc.depthWrite=false;
+            if(weatherHdrEnabled_)desc.colorWriteMaskV1=0x7u;
+            state.bakedPipeline=device->CreatePipeline(desc);
+            if(!state.bakedPipeline)return Fail("Baked sky pipeline: "+device->LastError());
+        }
+        if(state.bakedOwner!=sky.atlas) {
+            // Texture replacement is rare (editor apply), not per frame.
+            for(auto fence:state.fences)
+                if(fence && device->CompletedValue()<fence && !device->WaitForValue(fence))
+                    return Fail("Baked sky texture retirement: "+device->LastError());
+            rhi::TextureHandle uploaded{};
+            if(!UploadMaterialImageGpu(*sky.atlas,uploaded,false))return false;
+            if(state.bakedTexture)device->Destroy(state.bakedTexture);
+            state.bakedOwner=sky.atlas;
+            state.bakedTexture=uploaded;
+        }
+        const auto packed=horizon::PackBakedSkyViewV1(sky,weatherTimeSeconds_,hdrSceneExposure);
+        auto& uniform=state.bakedUniforms[state.ringCursor];
+        if(!uniform){
+            std::array<float,64> initial{};
+            std::copy(packed.begin(),packed.end(),initial.begin());
+            rhi::BufferDesc desc{};
+            desc.sizeBytes=sizeof(initial);desc.initialData=initial.data();
+            desc.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Uniform);
+            desc.residency=rhi::MemoryResidency::HostVisible;desc.persistentMap=true;
+            uniform=device->CreateBuffer(desc);
+            if(!uniform)return Fail("Baked sky uniform allocation: "+device->LastError());
+        } else if(!device->UpdateBuffer(uniform,0,packed.data(),sizeof(packed)))
+            return Fail("Baked sky uniform update: "+device->LastError());
+        state.bakedActive=true;
+        return true;
+    }
+
     bool PrepareAtmosphereFrame() {
         atmosphereGpu_.frameEnabled=false;
         atmosphereGpu_.activeAtmosphereUniform={};
@@ -9001,7 +9063,7 @@ void main() {
                 return Fail("Blended surfaces with participating media require per-fragment transport");
         }
         if (!PrepareAtmosphereDiffuse(scene)) return false;
-        if (!PrepareAtmosphereFrame()) return false;
+        if (!PrepareAtmosphereFrame() || !PrepareBakedSky(scene)) return false;
         if (!PrepareSceneLightingBuffer()) return false;
         const auto localLightStart=cpuProfileNow();
         if(!PrepareLocalLightFrame(scene))return false;
@@ -10484,11 +10546,16 @@ void main() {
         device->SetViewport(commandList, width, height);
         if (atmosphereGpu_.frameEnabled) {
             const math::Mat4 identity=math::Identity();
-            device->SetPipeline(
-                commandList,atmosphereGpu_.backgroundPipeline);
+            device->SetPipeline(commandList,atmosphereGpu_.bakedActive
+                ?atmosphereGpu_.bakedPipeline:atmosphereGpu_.backgroundPipeline);
             device->SetPushConstants(
                 commandList,identity.values.data(),64);
-            if (!device->BindGraphicsUniformBufferV1(
+            if(atmosphereGpu_.bakedActive){
+                if(!device->BindGraphicsUniformBufferV1(commandList,10u,
+                        atmosphereGpu_.bakedUniforms[atmosphereGpu_.ringCursor])||
+                   !device->BindGraphicsTexture2DV1(commandList,11u,atmosphereGpu_.bakedTexture))
+                    return Fail(device->LastError());
+            } else if (!device->BindGraphicsUniformBufferV1(
                     commandList,9u,activeSceneLightingBuffer_) ||
                 !device->BindGraphicsUniformBufferV1(
                     commandList,10u,

@@ -1,5 +1,38 @@
 # Black Engine — documentation map
 
+## Find the right guide
+
+| Your goal | What to read |
+| --- | --- |
+| Learn step by step | [Graphics workshop and exercises](../wiki/Learn.md) |
+| Complete a task | [Build instructions](PLATFORM_BUILD.md), [Alpine Pass quickstart](ALPINE_PASS.md), [tune the Project Horizon sky](PROJECT_HORIZON_CUMULUS_SKY.md) |
+| Look up a contract | [RHI](RHI_CONTRACT.md), [FrameGraph](FRAME_GRAPH_CONTRACT.md), [2D physics](2d/physics2d.md) |
+| Understand a decision | [Research in practice](RESEARCH_TO_PRACTICE.md), [research library](../research/README.md), [case studies](../wiki/Black-Engine-Case-Studies.md) |
+
+See [repository size](REPOSITORY_SIZE.md) for the full source, test, documentation and generated-file count. For doc changes, follow [the editorial guide](DOCUMENTATION_STYLE.md).
+
+- **Apply the research:** [Research-to-practice guide](RESEARCH_TO_PRACTICE.md) links the shared-sky and physics playbooks, decisions, and verification limits.
+
+## Start with the current working previews (2026-12-20)
+
+- **Play and tune the mountain base:** [Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md), including profile ranges and capture commands.
+- **Review what passed or is open:** [current status](CURRENT_STATUS.md), [known failures](KNOWN_FAILURES.md), [evidence](PROJECT_HORIZON_FINDINGS.md), and [next work](NEXT.md).
+- **Implement the future editor:** use the validated scene setter, not duplicate shader-only parameters. [Editor roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md).
+
+[240k-line milestone and counting scope](BLACK_ENGINE_240K_MILESTONE.md)
+
+## Future systems and discoveries — 2026-12-16
+
+The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.
+
+## Universal platform expansion — 2026-12-16
+
+The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Pre-FUT inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
+
+## Full Linux expansion — 2026-12-16
+
+The proposed [native Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) adds **64 tracked LNX tasks** alongside the historical 746-task master snapshot. Wayland/X11 Vulkan graphics and Linux binaries are not yet implemented; [current platform build instructions](PLATFORM_BUILD.md) cover the portable CPU-only subset. The [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md) and [active next work](NEXT.md) link the new track. Windows support remains required.
+
 ## Research integration update - 2026-12-01
 
 Read [implementation readiness](BLACK_ENGINE_RESEARCH_INTEGRATION_2026-12-01.md) for the distinction between local v31 renderer evidence and published research-only checkpoints, new 2D and creative-system contracts, dependency ordering and experimental acceptance. The [research library](../research/README.md) contains the second-wave source review and six additional reference checks. No change to release or production qualification.
@@ -50,3 +83,11 @@ Black-Mesh **v1/1.x static-geometry acceptance completed**, separate CPU–GPU r
 5. No documentation change authorizes commit, push, publication, license change, major-version bump or destructive Git operation. Keep Desktop/work.md current.
 
 See the [documentation audit record](DOCUMENTATION_AUDIT_2026-11-23.md) for reconciliation scope.
+
+## 2D physics follow-up (2026-12-17)
+
+[2D rotating contacts and Workbench](2d/rigid_contacts2d.md) · [Physics research and roadmap](../research/physics-rigid-body-roadmap-2026-12-17.md). These supplement the existing 2D and platform documentation.
+
+## Rotating CCD follow-up (2026-12-17)
+
+See the [continuous rotation spike and two one-tick comparison scenes](2d/rotating_ccd2d.md).

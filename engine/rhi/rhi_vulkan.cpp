@@ -16,6 +16,8 @@
 // chain, two frames in flight, one command encoder.
 
 #include "rhi_vulkan.h"
+#include "rhi_flat_shader_source.h"
+#include "../shaders/generated/horizon_baked_sky.h"
 #include "../shaders/black_mesh_topdown_sources.h"
 #include "../shaders/black_horizon_clustered_lighting_sources.h"
 #include "../shaders/black_horizon_gi_trace_sources.h"
@@ -85,6 +87,7 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
 #include <windows.h>
+#include "platform/vulkan_loader.h"
 // The loader ABI header (platform component, like windows.h). vulkan_core.h
 // only — vulkan.h chains Android/Bionic headers that are not MSVC-compatible.
 #include <vulkan/vulkan_core.h>
@@ -126,30 +129,6 @@ namespace {
 // Canonical v1 shader sources. MUST stay byte-identical to the "glsl" entries
 // in Renderer::Impl::kShaderSources (engine/renderer.cpp) — CreateShader
 // matches by exact content against these and serves the build-time SPIR-V.
-constexpr char kCanonicalVertex[] = R"(#version 450
-layout(push_constant) uniform Push { mat4 worldViewProjection; } pushConstants;
-layout(location = 0) in vec3 position;
-layout(location = 1) in vec3 color;
-layout(location = 2) in vec4 instanceRow0;
-layout(location = 3) in vec4 instanceRow1;
-layout(location = 4) in vec4 instanceRow2;
-layout(location = 5) in vec4 instanceRow3;
-layout(location = 0) out vec3 fragColor;
-void main() {
-    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
-    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
-        ? instanceWvp : pushConstants.worldViewProjection;
-    gl_Position = wvp * vec4(position, 1.0);
-    fragColor = color;
-}
-)";
-constexpr char kCanonicalPixel[] = R"(#version 450
-layout(location = 0) in vec3 fragColor;
-layout(location = 0) out vec4 outColor;
-void main() {
-    outColor = vec4(fragColor, 1.0);
-}
-)";
 constexpr char kCanonicalCompute[] = R"(#version 450
 // Black-Mesh: conservative GPU hierarchy + leaf frustum culling.
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
@@ -1296,7 +1275,7 @@ public:
         if (commandPool_) vkDestroyCommandPool_(device_, commandPool_, nullptr);
         if (surface_) vkDestroySurfaceKHR_(instance_, surface_, nullptr);
         if (instance_) vkDestroyInstance_(instance_, nullptr);
-        if (vulkanLibrary_) FreeLibrary(vulkanLibrary_);
+        vulkanLibrary_.Close();
     }
 
     bool Initialize(const DeviceDesc& desc) {
@@ -3665,6 +3644,12 @@ public:
                    std::memcmp(text, black::horizon::shaders::kNormalPixelGlsl, length) == 0) {
             spirv = kBlackHorizonNormalFragSpirv;
             spirvWords = sizeof(kBlackHorizonNormalFragSpirv) / sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+            length == sizeof(horizon::shaders::kBakedSkyGlsl)-1 &&
+            std::memcmp(text,horizon::shaders::kBakedSkyGlsl,length)==0) {
+            spirv=horizon::shaders::kBakedSkySpirv;
+            spirvWords=sizeof(horizon::shaders::kBakedSkySpirv)/sizeof(std::uint32_t);
         }
         if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kCanonicalPixel) &&
                    std::memcmp(text, kCanonicalPixel, length) == 0) {
@@ -6053,10 +6038,9 @@ private:
     static constexpr std::uint32_t kMaxLiveObjects = 4096;
 
     bool LoadLibraryProcs() {
-        vulkanLibrary_ = LoadLibraryW(L"vulkan-1.dll");
-        if (!vulkanLibrary_) return FailText("vulkan-1.dll (Vulkan loader) not found");
+        if (!vulkanLibrary_.Open()) return FailText("vulkan-1.dll (Vulkan loader) not found");
         const auto getInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
-            reinterpret_cast<void*>(GetProcAddress(vulkanLibrary_, "vkGetInstanceProcAddr")));
+            vulkanLibrary_.Symbol<void*>("vkGetInstanceProcAddr"));
         if (!getInstanceProcAddr) return FailText("vkGetInstanceProcAddr missing from loader");
         gipa_ = getInstanceProcAddr;
         vkCreateInstance_ = reinterpret_cast<PFN_vkCreateInstance>(gipa_(nullptr, "vkCreateInstance"));
@@ -6677,7 +6661,7 @@ private:
 
     void AdvanceFrame() { currentFrame_ = (currentFrame_ + 1) % kFramesInFlight; }
 
-    HMODULE vulkanLibrary_ = nullptr;
+    black::platform::VulkanLoader vulkanLibrary_;
     PFN_vkGetInstanceProcAddr gipa_ = nullptr;
     PFN_vkGetDeviceProcAddr gdpa_ = nullptr;
     VkInstance instance_ = VK_NULL_HANDLE;

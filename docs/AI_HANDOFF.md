@@ -1,5 +1,11 @@
 # Black Engine — active AI handoff (2026-12-08)
 
+## Handoff: shared cumulus, camera fix and editor contract (2026-12-20)
+
+Keep the approved Project Horizon cumulus preset. Verify changes with matched clear/0 s/60 s captures and the scene contract CTest. D3D12 still needs a controlled startup test. Dated notes below retain their original scope.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 ## Current BVG checkpoint (2026-12-08)
 
 **Current-scene V58: 60/68 original, 61/71 expanded.** Best archived result: 61/68 and 62/71. V46 remains the accepted experimental baseline. Resume from the existing current-scene capture pair. Preserve the dirty worktree, the original scene, and all validation thresholds. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).

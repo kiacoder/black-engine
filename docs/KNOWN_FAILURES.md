@@ -1,5 +1,13 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Current sky and game caveats (2026-12-20)
+
+- **Project Horizon Direct3D 12:** one demo startup attempt timed out at 55 s, before renderer initialization completed. Use Vulkan for this preview. A cloud-off D3D12 control is still needed; the timeout does not identify a cloud-shader defect.
+- **Rendering scope:** native HDR with the standard composite is verified. Alternate compositing, other backends, clouds in reflections and cloud-projected shadows are not verified.
+- **Bad profile:** startup falls back to original atmosphere and logs the error; a bad editor-side setter value leaves the accepted settings intact.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 ## Public preview status (2026-12-08)
 
 Public visibility does not qualify the engine as production-ready. Treat dated observations below as specific to their test builds. [Public preview guide](PUBLIC_PREVIEW.md).

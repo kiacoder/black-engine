@@ -1,5 +1,11 @@
 # Black Engine public development preview
 
+## Local builds are not public downloads (2026-12-20)
+
+The Project Horizon cumulus preview is not represented by older public binaries and this is not an announcement of a new release.
+
+[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+
 Black Engine is an independently developed C++23 game engine and real-time renderer. The source repository became public on 2026-12-08. It is an experimental preview, not a production release. The original software is available under [0BSD](../LICENSE). See [licensing scope](LICENSING.md).
 
 ## Start here
@@ -7,6 +13,7 @@ Black Engine is an independently developed C++23 game engine and real-time rende
 - [Download the Windows Renderer Foundations v4 preview and checksum](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201).
 - Learn with the [Kiacoder Graphics & Rendering Wiki](../wiki/README.md), from computer basics to graphics research.
 - Read the [release scope](BLACK_ENGINE_RENDERER_FOUNDATIONS_V4.md) and [repository README](../README.md).
+- See the [240k-line milestone](BLACK_ENGINE_240K_MILESTONE.md) for a dated repository size snapshot.
 - Browse the [implementation status](CURRENT_STATUS.md), [known limitations](KNOWN_FAILURES.md), [roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [research library](../research/README.md), and [publishing checklist](PUBLISHING.md).
 - For a reproducible engine bug, use [GitHub Issues](https://github.com/kiacoder/black-engine/issues). For setup questions or project feedback, use [GitHub Discussions](https://github.com/kiacoder/black-engine/discussions). Do not use either for sensitive security reports; see the [security policy](../.github/SECURITY.md).
 

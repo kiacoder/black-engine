@@ -12,6 +12,7 @@
 
 #include "rhi_capabilities.h"
 #include "rhi_types.h"
+#include "platform/platform.h"
 
 #include <memory>
 #include <string>
@@ -43,6 +44,8 @@ struct DeviceDesc {
     // the hint fails with LastError — it never silently uses another GPU
     // (errors-are-data; the potato-tier verification depends on this honesty).
     const char* gpuHint = nullptr;
+    // Optional typed surface; legacy nativeWindow remains for existing callers.
+    platform::NativeWindow window{};
 };
 
 class IDevice {
@@ -50,7 +53,7 @@ public:
     virtual ~IDevice() = default;
 
     // --- identity -----------------------------------------------------------
-    virtual Api Api() const noexcept = 0;
+    virtual black::rhi::Api Api() const noexcept = 0;
     virtual std::string_view BackendName() const noexcept = 0;
     virtual Tier CapabilityTier() const noexcept = 0; // tier the device actually delivers
     virtual std::string AdapterName() const = 0;      // for diagnostics surfaces
