@@ -1,5 +1,7 @@
 # Black Engine — documentation map
 
+- **Apply the research:** [Research-to-practice guide](RESEARCH_TO_PRACTICE.md) links the shared-sky and physics playbooks, decisions, and verification limits.
+
 ## Start with the current working previews (2026-12-20)
 
 - **Play and tune the mountain base:** [Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md), including profile ranges and capture commands.

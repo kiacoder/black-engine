@@ -21,6 +21,10 @@
 - The bigger sun, original level lighting and game layout are unchanged. The visible sky has baked lighting and no runtime cloud shadows.
 - Project Horizon was verified on Vulkan with the v63 world; the attempted D3D12 demo startup timed out. Do not mix that result with the game's CPU + Vulkan verification.
 
+## What the walkthrough taught us about the first playable slice
+
+Keep the hotel layout, room identity, and placed items in shared state. First-person and dollhouse should be two views of that state, not two copies of a room. Proposed acceptance: interact with an object in one room, switch to dollhouse, change one item, walk back into the same room, save and reopen, then verify the item and clue state did not duplicate or disappear. Treat this as a future game test, not a feature in v0.17. See the [research-to-practice guide](RESEARCH_TO_PRACTICE.md).
+
 ## Next engine/editor handoff
 
 Use the shared **BakedSkyLayerV1** scene fields rather than creating duplicate UI-specific shader parameters. First expose enabled, atlas, yaw, wind, contrast and shape motion with validation; then verify edits survive save/reopen and both verified host modes preserve their prior configuration when a value fails validation. Keep presets optional and never tie them to game rules or the physics tick.

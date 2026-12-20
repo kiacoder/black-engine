@@ -1,5 +1,7 @@
 # Public document inventory
 
+**Companion guides (2026-12-20):** [Research to practice](../docs/RESEARCH_TO_PRACTICE.md), [shared sky](Shared-Sky-Playbook.md), and [physics experiments](Physics-Experiments.md). These are editorial additions to the dated inventory below.
+
 ## Current review-only additions (2026-12-20)
 
 The historical public inventory and its category counts below were not relabeled as a new release.

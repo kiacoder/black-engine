@@ -1,5 +1,7 @@
 # Black Engine
 
+**Research in practice:** [Engine decisions and validation](docs/RESEARCH_TO_PRACTICE.md) · [Repository wiki](wiki/README.md)
+
 ## Project Horizon and Stayborough: current local previews (2026-12-20)
 
 The playable Project Horizon mountain base now uses the approved [Stayborough cumulus sky](docs/PROJECT_HORIZON_CUMULUS_SKY.md): one cloud family, six shapes, with the larger sun. Use **Play Project Horizon - Cumulus** on THINKCOCO, or [the launcher](run-project-horizon-cumulus.cmd) from a built checkout with the world assets. The editable scene profile controls the atlas, azimuth, wind, contrast and shape motion; the editor UI is planned.

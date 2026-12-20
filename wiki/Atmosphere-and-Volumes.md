@@ -10,6 +10,8 @@ Horizon stores clear RGB and signed cloud contrast. It moves only the cloud look
 
 For ordered near/far segments, store radiance contributions E and remaining transmittance T. Compose near segment a and far segment b as E = E_a + T_a E_b, T = T_a T_b. Composition is associative when segments are adjacent and ordered, not commutative. If a third term represents the distant surface or sky, multiply that term by the full T. This is one reason a screen overlay alone cannot faithfully represent arbitrary scene-depth weather.
 
+To change the local scene without accidentally changing the approved sky, see the [shared sky playbook](Shared-Sky-Playbook.md).
+
 ## Separate models and caches
 - Atmosphere: use altitude-dependent scattering and absorption, angular phase terms and an explicit sun direction. A precomputed LUT trades runtime cost for limited dimensions, interpolations, and invalidation rules.
 - Fog: local or world volumes should account for ray termination by opaque surfaces. Depth reconstruction and temporal reprojection need the same projection convention as geometry.

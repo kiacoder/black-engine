@@ -13,6 +13,11 @@ This register credits and tracks Kiacoder's project work separately from the pub
 | KI-007 Creative tooling and animation | Research / design | Capture, editing and animation workflow proposals | Document real runs before promoting any design to implementation |
 | KI-008 Visual Guardian | Development validation approach | Evidence-oriented checks for render buffers and repeatable fixtures; not a claim that the public v4 ZIP meets newer internal gates | Publish matched evidence and keep archived baseline separate from current results |
 
+## Recent applied case studies
+
+- [Shared sky in two renderers](Shared-Sky-Playbook.md): applied asset and configuration design with a verified native Windows Vulkan case. Not a real-time volumetric renderer or an editor release.
+- [Measured physics tradeoffs](Physics-Experiments.md): optional CPU experiments, a dense-scene negative result, and a narrow 3D reference comparison.
+
 ## Add a finding
 Use the [record template](Research-Record-Template.md), include an exact reproducible scope, and link related literature. A negative result is an entry if it changes the project's choices. Keep unreviewed materials out of public entries. A contribution can be a new implementation, a measurement, a failed experiment or a clearer test; it need not be labeled an invention.
 

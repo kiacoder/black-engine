@@ -2,6 +2,8 @@
 
 An isolated Windows prototype and headless 3D baseline. Jolt 5.3.0 is a **reference backend**, not a decision to replace the 2D solver or a production integration. The front end consumes renderer-neutral box poses, never a Jolt type. Jolt steps on one CPU thread at 60 Hz (two collision steps per tick); the Win32 viewer uses CPU geometry and GDI. A GPU viewer is not included. H-034 adds an optional Bullet 3.25 lane, without changing the engine-wide default.
 
+For the rationale behind keeping this comparison separate from the arcade and walkable paths, see [Physics experiments](../../wiki/Physics-Experiments.md).
+
 ## Play
 
 - **1:** impact room. Compare **C** (center shove) against **V** (off-center shove) with **R** between trials.

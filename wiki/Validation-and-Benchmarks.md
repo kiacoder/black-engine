@@ -16,6 +16,8 @@ Log commit, local diff identifier if any, binary and inputs hashes, backend/adap
 
 CPU wall-clock, GPU timestamp intervals and displayed frame cadence answer different questions. Sums of selected GPU pass times can overcount overlapping work or omit important waits. At 120 FPS the displayed frame budget is about 8.33 ms. A sum of render passes below that value is not proof of sustained 120 FPS.
 
+For a worked graphics A/B and a physics holdout, see [Shared sky playbook](Shared-Sky-Playbook.md) and [Physics experiments](Physics-Experiments.md).
+
 ## Investigation playbook
 Reproduce on an immutable reference. For image differences, retain a mask and at least one matched control. Compare scene-linear buffers before display transforms, then inspect temporal sequences. Isolate causes in the cheapest reliable order: geometry, visibility, direct light, indirect light, display. A numerical mask is a symptom, not automatically a root cause. Freeze acceptance thresholds before fixes; any changed test definition needs an explicit rationale and old/new results.
 

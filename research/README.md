@@ -1,5 +1,7 @@
 # Black Engine research library
 
+For the current decisions behind the prototypes, see [From research to engine decisions](../docs/RESEARCH_TO_PRACTICE.md) and the [research atlas](../wiki/Repository-Research-Atlas.md). The archive below preserves what was known at each checkpoint.
+
 ## Playable application of the sky research (2026-12-20)
 
 This preview uses a display-referred bake, bounded runtime warp and one shared art asset. It is distinct from aerosol scattering, depth-aware weather and planetary ray-march experiments. Existing source papers and dated results remain historical evidence.

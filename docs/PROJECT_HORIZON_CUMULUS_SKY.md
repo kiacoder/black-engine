@@ -2,6 +2,8 @@
 
 The playable Project Horizon mountain-base demo uses the approved Stayborough v0.17 sky: one cumulus family with wide banks, tall billows and detached puffs. The packaged atlas PNG decodes to the same 3,072 × 4,096 RGBA atlas as the game's bake. It retains the enlarged Stayborough sun. The mountain, buildings, scene sun, indoor lighting and terrain shadows are unchanged. The earlier wisps are not part of this preset.
 
+For common tuning choices and a fixed-camera A/B checklist, see the [shared sky playbook](../wiki/Shared-Sky-Playbook.md).
+
 ## Run the preview
 
 - On THINKCOCO, use **Play Project Horizon - Cumulus**. It launches the tested Windows Vulkan build.

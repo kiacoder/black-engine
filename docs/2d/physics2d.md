@@ -7,6 +7,8 @@ renderer, input, or assets. Link Black::Physics2D and include "physics2d.h".
 An external CMake project can include cmake/BlackPhysics2D.cmake from the
 checkout without configuring Black Engine's graphics build.
 
+For lane selection and the tests used to assess rotating CCD and 3D separately, see [Physics experiments](../../wiki/Physics-Experiments.md).
+
 ## Minimal integration
 
     namespace sim = black::two_d::physics;

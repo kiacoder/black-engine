@@ -1,5 +1,11 @@
 # Kiacoder Graphics & Rendering Wiki
 
+## Research you can apply
+
+- [Shared sky playbook](Shared-Sky-Playbook.md): tune the approved look, compare matched frames, and plan editor integration.
+- [Physics experiments](Physics-Experiments.md): choose the right solver lane and test correctness, tick budgets, and regressions.
+- [From research to engine decisions](../docs/RESEARCH_TO_PRACTICE.md): which findings changed the plan, and which claims are still unverified.
+
 ## Project notes: shared cumulus (2026-12-20)
 
 The native demo is a local Vulkan preview, not a production weather renderer.
