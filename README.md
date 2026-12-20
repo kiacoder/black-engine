@@ -8,13 +8,17 @@ An independent **C++23 game engine and real-time renderer** for experimenting wi
 
 ![Black Engine coding time on Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0CSVH31RRS/repo/kiacoder/black-engine)
 
+![Project Horizon mountain outpost surrounded by trees and mountain terrain](docs/media/project-horizon-exterior.jpg)
+
+*Project Horizon, a Black Engine development scene separate from the Alpine Pass download.*
+
 ## Try the demo
 
 **[Download Alpine Pass for Windows x64](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/black-engine-alpine-pass-windows-x64.zip)** · [Video capture](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/alpine-pass-demo.mp4) · [Release notes and checksum](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208)
 
 Extract the ZIP and open **Black-Engine-Alpine-Pass.exe**. Press **Space** to pause or resume the camera tour and **Esc** to exit. You need Windows 10 or 11 x64 and a Direct3D 12-capable GPU. The preview is unsigned. No editor or separate asset pack is required. See the [Alpine Pass guide](docs/ALPINE_PASS.md) for troubleshooting.
 
-![Alpine Pass mountain terrain captured from the packaged Black Engine demo](docs/media/alpine-pass-preview.jpg)
+[See a screenshot from the Alpine Pass download](docs/media/alpine-pass-preview.jpg).
 
 ## What it can do
 
