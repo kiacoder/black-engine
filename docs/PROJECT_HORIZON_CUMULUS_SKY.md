@@ -4,6 +4,8 @@ The playable Project Horizon mountain-base demo uses one cumulus family with wid
 
 For common tuning choices and a fixed-camera A/B checklist, see the [shared sky playbook](../wiki/Shared-Sky-Playbook.md).
 
+[View the 1080p Project Horizon gallery](PROJECT_HORIZON_GALLERY.md).
+
 ## Run the preview
 
 - On THINKCOCO, use **Play Project Horizon - Cumulus**. It launches the tested Windows Vulkan build.

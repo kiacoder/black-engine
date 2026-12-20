@@ -8,9 +8,9 @@ An independent **C++23 game engine and real-time renderer** for experimenting wi
 
 ![Black Engine coding time on Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0CSVH31RRS/repo/kiacoder/black-engine)
 
-![Project Horizon mountain outpost surrounded by trees and mountain terrain](docs/media/project-horizon-exterior.jpg)
+[![The station under the latest cumulus sky, backed by a steep mountain ridge.](docs/media/project-horizon/ridgeline.jpg)](docs/media/project-horizon/ridgeline.jpg)
 
-*Project Horizon, a Black Engine development scene separate from the Alpine Pass download.*
+*Project Horizon mountain base, freshly captured in Black Engine on Vulkan. [See the 12-image gallery](docs/PROJECT_HORIZON_GALLERY.md).*
 
 ## Try the demo
 
@@ -28,6 +28,22 @@ Extract the ZIP and open **Black-Engine-Alpine-Pass.exe**. Press **Space** to pa
 | **Black-Horizon** | Sun and sky atmosphere, HDR rendering, clustered lighting and shadows. The [Project Horizon sky preset](docs/PROJECT_HORIZON_CUMULUS_SKY.md) is a configurable baked backdrop, not a live volumetric weather system. |
 | **2D and physics** | CPU sprite and tile rendering, fixed-step simulation, replays and experimental box collision. The independent [3D Crate Lab](docs/3d/crate_lab.md) compares Jolt and Bullet on small fixtures. |
 | **Platforms** | Windows is the native graphics target. Linux has CPU tests and separate Vulkan platform probes, not a qualified full renderer. Browser and legacy backends have narrower scope. [Platform guide](docs/PLATFORM_BUILD.md) · [Known limitations](docs/KNOWN_FAILURES.md) |
+
+## Project Horizon gallery
+
+A look around the mountain base. Select an image for full size, or open the [complete gallery](docs/PROJECT_HORIZON_GALLERY.md) for all 12 captures.
+
+| Wide valley | Pines and cumulus |
+| --- | --- |
+| [![The outpost at the bottom of a pine-studded valley.](docs/media/project-horizon/valley.jpg)](docs/media/project-horizon/valley.jpg) | [![A low view through pine branches toward the mast and cloud bank.](docs/media/project-horizon/cumulus.jpg)](docs/media/project-horizon/cumulus.jpg) |
+
+| Rooftop solar | Operations room |
+| --- | --- |
+| [![A high angle on the roof-mounted solar panels and the surrounding slope.](docs/media/project-horizon/roof.jpg)](docs/media/project-horizon/roof.jpg) | [![The wide operations floor with windows, wall display, and workstations.](docs/media/project-horizon/operations.jpg)](docs/media/project-horizon/operations.jpg) |
+
+| Crew quarters | Equipment storage |
+| --- | --- |
+| [![Bunks and a window looking onto the pines.](docs/media/project-horizon/crew.jpg)](docs/media/project-horizon/crew.jpg) | [![Lockers, shelves, and supply cases in the utility room.](docs/media/project-horizon/storage.jpg)](docs/media/project-horizon/storage.jpg) |
 
 ## Build from source
 
