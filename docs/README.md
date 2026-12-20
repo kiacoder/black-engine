@@ -1,5 +1,16 @@
 # Black Engine — documentation map
 
+## Find the right guide
+
+| Your goal | What to read |
+| --- | --- |
+| Learn step by step | [Graphics workshop and exercises](../wiki/Learn.md) |
+| Complete a task | [Build instructions](PLATFORM_BUILD.md), [Alpine Pass quickstart](ALPINE_PASS.md), [tune the Project Horizon sky](PROJECT_HORIZON_CUMULUS_SKY.md) |
+| Look up a contract | [RHI](RHI_CONTRACT.md), [FrameGraph](FRAME_GRAPH_CONTRACT.md), [2D physics](2d/physics2d.md) |
+| Understand a decision | [Research in practice](RESEARCH_TO_PRACTICE.md), [research library](../research/README.md), [case studies](../wiki/Black-Engine-Case-Studies.md) |
+
+See [repository size](REPOSITORY_SIZE.md) for the full source, test, documentation and generated-file count. For doc changes, follow [the editorial guide](DOCUMENTATION_STYLE.md).
+
 - **Apply the research:** [Research-to-practice guide](RESEARCH_TO_PRACTICE.md) links the shared-sky and physics playbooks, decisions, and verification limits.
 
 ## Start with the current working previews (2026-12-20)
