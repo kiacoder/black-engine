@@ -50,3 +50,38 @@ Found that Direct3D generation 10 and other unimplemented generations silently s
 ## Portable RHI foundation batch — verified on THINKCOCO
 
 Commit 15ffa42 and preceding changes: shared D3D generation selector, appended typed NativeWindow to DeviceDesc preserving legacy aggregate field order, factory validation of conflicting/malformed descriptors, explicit rejection of unsupported typed protocols, feature-mask requirement helper, and portable capability library/test. Added missing FeaturesForTier definition forwarding to existing tier mapping. Local Ubuntu WSL GCC C++23 with -Wall -Wextra -Wpedantic -Werror passed 20 CHECK cases; local MSVC Release CTest rhi_selection passed 1/1. No GPU work. These tests exercise pure selection/registry logic, not the full factory or renderer. Full Windows backend compilation and Linux WSI integration remain pending. UNI-ARC-001/003/004 and LNX-014 remain partial. Server deployment deferred; THINKCOCO only.
+
+## Wayland desktop lifecycle source batch
+
+Implemented xdg_wm_base discovery and ping/pong, xdg_surface and xdg_toplevel roles, initial configure acknowledgement, size/close callbacks, ordered destruction, and generated protocol bindings in optional CMake target (commits 2e59f09 and 0461f83). Requires wayland-protocols and wayland-scanner. No buffer attached, no mapped desktop window or swapchain presentation claimed. Local builds deferred while Agent B holds CPU slot; source changes unverified. LNX-024/025 partial.
+
+## Linux presentation prerequisites batch
+
+Shared Vulkan probe now enumerates physical devices, checks graphics/present queue support on the actual surface, checks nonempty surface format and present mode lists, checks color attachment usage and VK_KHR_swapchain extension availability. Both X11 and Wayland probes use the helper. Combined graphics/present queue required for this probe; separate queues, actual format selection, logical device, swapchain creation and presentation remain open. Source-only, not yet compiled. Local Ubuntu dependency inspection command was rejected by device command policy; no workaround attempted. Agent B released build slot, but no GPU tests started.
+
+## Swapchain creation source batch
+
+Selected actual physical device and combined graphics/present queue, enumerated formats and FIFO modes, negotiated extent and image count, selected supported composite alpha, created logical device with swapchain extension, retrieved queue, created swapchain and checked image count, destroyed resources. Integrated both Linux probes. Commits f12a583 through 551d56c. No image acquisition, command recording, submission or present yet. No local build while Agent B holds CPU slot; unverified source. LNX-027/028/029/030 partial.
+
+## Single-frame presentation source checkpoint
+
+Added swapchain image enumeration, binary semaphore synchronization, command pool/buffer allocation, bounded image acquisition, transfer layout transition, blue clear, present layout transition, queue submission/presentation and idle/cleanup. Requires transfer-destination swapchain usage. Commits 93eaa8a through 533eb13. Source only; no local GPU test or compile, no claim of displayed pixels. Device idle can block on driver failure; run probe with external timeout. Full renderer, resize/recreation and separate present queues remain open.
+
+## Separate graphics/present queues
+
+Source now prefers a combined family but falls back to distinct graphics and present families; creates one or two device queues, retrieves both, uses concurrent swapchain sharing for distinct families, submits on graphics and presents on presentation queue with semaphore dependency. Commits 8fab036 through 3de8f3d. Native compile/runtime unverified; local graphics headers absent. No local builds during B/C coordination.
+
+## Discovery resource safety
+
+First-frame probe bounds swapchain image count at 64; presentation probe bounds physical devices at 64, queue families at 64, formats and modes at 256 each and extensions at 1024, verifying second enumeration counts before using result buffers. Commits 916e575, 0f6d4cb and follow-up. Source-only; not native compiled or validated against a compositor. CI run discovery returned no run for prior 1242380 push (not evidence of success). Hardware, distro and compositor support remain unverified.
+
+## Source-only Vulkan probe follow-up — 2026-12-16
+
+At `51e2de6` the first-frame helper acquires with both semaphore and fence, waits on the fence within two seconds, submits a transfer clear on the graphics queue, and presents through the selected presentation queue. Zero-sized fixed surface extents are rejected. Strict portable CPU surface selection tests passed on Ubuntu GCC 15.2 and Windows MSVC (CTest 1/1). This is **not** native Vulkan compilation or a successful X11/Wayland first-present test: Linux WSI headers are unavailable locally, and a real compositor/validation-layer pass remains required. Vulkan `vkDeviceWaitIdle` does not independently prove presentation semaphore retirement on every implementation; WSI teardown/lifetime remains a validation item. No hardware GPU stress test ran.
+
+## Native Linux WSI evidence boundary — 2026-12-16
+
+- **Verified two-compiler CI first-present:** Ubuntu 24.04 GitHub run [49773348849](https://github.com/kiacoder/black-engine/actions/runs/49773348849), commit `51e2de6`. GCC job `153337464549`, Clang job `153337465131`: CTest 9/9, native Xlib and Wayland probe executables built, Xvfb X11 clear/present success, Weston headless Wayland xdg-shell configure and clear/present success, Mesa software Vulkan permitted.
+- **Validation-layer smoke:** run [49774151250](https://github.com/kiacoder/black-engine/actions/runs/49774151250), commit `7d7710b`; both GCC and Clang jobs passed with `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` requested for X11 and Wayland probes and no captured `VUID-` or `Validation Error` lines. Layer-activation loader tracing was not captured in this run.
+- **Pixel correctness work:** optional 1x1 swapchain image `TRANSFER_SRC` readback via coherent staging buffer, submit fence, copy-to-buffer and explicit HOST visibility; accepts only BGRA/RGBA UNORM and compares against CPU-quantized blue clear. Clang CI run `49774762343` verified RGBA=(20,61,115,255) on X11 and Wayland; GCC rejected an enum/unsigned ternary under `-Werror`. Fixed in `994a3b2`. **Verified CI**: [run 49775099338](https://github.com/kiacoder/black-engine/actions/runs/49775099338), commit `51560cd`, passed strict GCC/Clang, 9/9 CPU tests each, Khronos-validation-requested X11 and Wayland single-frame presentation and mandatory **1x1 swapchain pixel readback RGBA=(20,61,115,255)** in all four combinations. The acceptance checks reject absent/unverified pixel output and captured VUID/Validation Error lines. Never promote a single-compiler run into two-compiler proof.
+- No production Linux renderer integration, visual/screenshot parity, real GPU/vendor/compositor matrix, resize loop, layer-activation assertion, device-loss recovery, or release claim.
