@@ -1,5 +1,10 @@
 # Black Engine Frame-Graph Contract — v0.3
 
+## External research pointer (2026-12-21, non-normative)
+
+The [RDG/Frostbite comparison](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) proposes graph evidence and an aliasing-off reference case, not a change to this contract or an async-compute support claim.
+
+
 ## Native sky background trace (2026-12-20)
 
 The optional bake replaces the original atmosphere background draw inside the existing HDR scene pass before opaque geometry. It keeps RGB-only sky coverage when native weather composition uses alpha, and does not add a FrameGraph pass or vendor-specific ownership contract. Atmosphere inputs still feed geometry.

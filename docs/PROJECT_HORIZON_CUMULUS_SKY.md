@@ -1,5 +1,8 @@
 # Project Horizon sky: tunable cumulus
 
+**V1 planning:** the [release-gate fixture](BLACK_ENGINE_V1_RELEASE_GATES.md) is the intended first UI consumer of the headless sky controls. The authored sky remains unchanged.
+
+
 The playable Project Horizon mountain-base demo uses one cumulus family with wide banks, tall billows and detached puffs. The 3,072 × 4,096 RGBA atlas retains the deliberately enlarged visible sun. The mountain, buildings, scene sun, indoor lighting and terrain shadows are unchanged.
 
 For common tuning choices and a fixed-camera A/B checklist, see the [shared sky playbook](../wiki/Shared-Sky-Playbook.md).
@@ -26,7 +29,7 @@ Edit [project-horizon-cumulus.sky](../assets/horizon/project-horizon-cumulus.sky
 | cloud_contrast | 1 | 0 to 2. Scales the cloud contribution; zero leaves the baked clear sky. |
 | shape_strength | 1 | 0 to 2. Zero keeps rigid drift without silhouette changes. |
 
-The editor is **not built**. An editor panel can read **Scene::BakedSkyLayerV1()** and apply a validated **BakedSkyLayerV1** with **Scene::SetBakedSkyLayerV1()**. Reject invalid edits without changing the last accepted scene. Reuse the same immutable atlas handle for sliders; send a new handle only when the user replaces the bake. Use the existing weather time clock for preview playback. Expose field units and bounds from the [scene contract](../engine/black_horizon_baked_sky.h), and separate **Original sky** from **Baked clear sky, no clouds** in the UI.
+There is no editor UI yet. The [headless inspector core](../engine/baked_sky_editor.h) reads the current scene and commits numeric edits through **Scene::SetBakedSkyLayerV1()**. Call **Apply** once per confirmed edit; the core supports up to 16 undo/redo steps. Invalid and unchanged edits do not change the scene revision or consume history. If the scene's sky values or atlas are changed outside the inspector, the next operation returns **external_change** and drops stale history; refresh the displayed values before submitting another edit. Numeric edits reuse the existing immutable atlas. This is an in-memory, single editing-thread contract, not a save/load workflow. The editor should expose degrees for the yaw field while passing radians to the core, use the existing weather clock, and distinguish **Original sky** from **Baked clear sky, no clouds**.
 
 ## What the engine actually renders
 

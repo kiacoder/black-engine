@@ -1,9 +1,18 @@
-# Black Engine — active next work (2026-12-08)
+# Black Engine — active next work
+
+## AI Creator: research before architecture (2026-12-21)
+
+Freeze the evidence, ground truth and rejection checks for five cases before choosing models or committing to an editor design. The cabinet result is a Blender control, not a feature. [Benchmark protocol](research/AI_CREATOR_BENCHMARK_PROTOCOL.md).
+
+## Proposed first v1 workflow (2026-12-21)
+
+Connect the existing sky-editor core to a small visible inspector and validate a neutral three-prop scene from import through save/reopen, cooking and clean packaged play. Then add lifecycle/PSO diagnostics and qualify each backend independently. [Acceptance gates](BLACK_ENGINE_V1_RELEASE_GATES.md) · [Research](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md). The existing Vulkan/D3D12 checks below are not superseded.
+
 
 ## Next gates for the local sky preview (2026-12-20)
 
 1. Run a matched D3D12 clear-sky startup control, then test the baked profile. Record initialization, first render and visual parity separately.
-2. Keep the approved cumulus art stable. Link the future editor inspector to validated scene data; test save/reopen, undo and invalid edits.
+2. The headless sky inspector now has validated edits and bounded undo/redo. Next: connect a UI, then test profile save/reopen and rendered previews without changing the approved cloud atlas.
 3. Qualify runtime cloud shadows, reflections and live weather separately. Do not treat this bake as evidence for those features.
 
 [Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)

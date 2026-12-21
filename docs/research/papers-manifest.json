@@ -1,0 +1,193 @@
+[
+  {
+    "file": "papers\\Frostbite-GDC-2017-FrameGraph.pdf",
+    "url": "https://media.gdcvault.com/gdc2017/Presentations/ODonnell_Yuriy_FrameGraph.pdf",
+    "pages": 65,
+    "bytes": 43194029,
+    "sha256": "e6d0975eddc554643505e17404fd68d71e309148bea6f48141551997cbbc4d10",
+    "page_index": {
+      "alias": [
+        12,
+        24,
+        43,
+        44,
+        45,
+        50
+      ],
+      "resource lifetime": [
+        31,
+        33
+      ]
+    }
+  },
+  {
+    "file": "papers\\Epic-SIGGRAPH-2013-Real-Shading.pdf",
+    "url": "https://cdn2.unrealengine.com/Resources/files/2013SiggraphPresentationsNotes-26915738.pdf",
+    "pages": 59,
+    "bytes": 2947929,
+    "sha256": "5af943f7f978a03a15c234cef623c05d9c0b62d44292511619b762b0436751e6",
+    "page_index": {
+      "material": [
+        1,
+        2,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        18,
+        23
+      ],
+      "roughness": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        9,
+        13,
+        29,
+        33,
+        34,
+        40,
+        41
+      ]
+    }
+  },
+  {
+    "file": "papers\\Epic-SIGGRAPH-2021-Nanite.pdf",
+    "url": "https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf",
+    "pages": 155,
+    "bytes": 16789987,
+    "sha256": "9fbef10fd0adc3a02f8697b7d9d64fcedafa0ef75f390605b697701560846b60",
+    "page_index": {
+      "streaming": [
+        30,
+        40,
+        75,
+        94,
+        121,
+        122,
+        123,
+        126,
+        127,
+        129,
+        138,
+        140
+      ],
+      "cluster": [
+        16,
+        17,
+        27,
+        28,
+        29,
+        31,
+        33,
+        35,
+        40,
+        42,
+        43,
+        44
+      ],
+      "cracks": [
+        31,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        46,
+        63
+      ]
+    }
+  },
+  {
+    "file": "papers\\Epic-SIGGRAPH-2022-Lumen.pdf",
+    "url": "https://advances.realtimerendering.com/s2022/SIGGRAPH2022-Advances-Lumen-Wright%20et%20al.pdf",
+    "pages": 199,
+    "bytes": 27055680,
+    "sha256": "6c028991069171bf50667205d1a26445fe0a207a01ff5783692608d10c7c9f17",
+    "page_index": {
+      "surface cache": [
+        7,
+        8,
+        11,
+        14,
+        21,
+        31,
+        36,
+        37,
+        43,
+        56,
+        57,
+        65
+      ],
+      "temporal": [
+        13,
+        15,
+        77,
+        78,
+        146,
+        148,
+        155,
+        160,
+        164,
+        165,
+        166,
+        167
+      ],
+      "budget": [
+        68,
+        74,
+        76,
+        107,
+        112,
+        118,
+        170,
+        193,
+        197
+      ]
+    }
+  },
+  {
+    "file": "papers\\Epic-EGSR-2020-Sky-Atmosphere.pdf",
+    "url": "https://diglib.eg.org/server/api/core/bitstreams/f17c98cb-60c8-4a58-b459-181dd009ef4e/content",
+    "pages": 10,
+    "bytes": 36031228,
+    "sha256": "0bd709e197e2dd8c01733635bde93c2f40b915183e1a2c1224958c4814d532e9",
+    "page_index": {
+      "multiple scattering": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "sky-view": [
+        4,
+        5,
+        8,
+        9
+      ],
+      "aerial perspective": [
+        1,
+        3,
+        4,
+        5,
+        9
+      ]
+    }
+  }
+]

@@ -1,5 +1,10 @@
 # BLACK ENGINE — RHI CONTRACT
 
+## External research pointer (2026-12-21, non-normative)
+
+See the [Unreal PSO case studies](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) for cold-start, descriptor equality and packaged re-register test proposals. No RHI contract changed.
+
+
 ## Implementation mapping for baked sky (2026-12-20)
 
 No RHI ABI change. The optional HDR sky uses the existing fragment uniform at binding 10 and sampled RGBA8 texture at 11 in the texture-plus-uniform layout, an existing fullscreen vertex/index ring and depth-disabled drawing. Texture replacement waits for previous use; changing settings does not require reupload. Vulkan verified; D3D12 startup unverified.

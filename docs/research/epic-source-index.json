@@ -1,0 +1,329 @@
+{
+  "release": "5.9.0-release",
+  "commit": "3eff67728f3af055923319b71972e86b39cc77bd",
+  "files": [
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Public/RenderGraphBuilder.h",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Runtime/RenderCore/Public/RenderGraphBuilder.h",
+      "lines": 1238,
+      "anchors": {
+        "RegisterExternalTexture": [
+          80,
+          85
+        ],
+        "AddPass": [
+          47,
+          222,
+          226,
+          234,
+          252,
+          504,
+          991
+        ],
+        "QueueTextureExtraction": [
+          348,
+          349
+        ],
+        "void Execute": [
+          415,
+          523,
+          525,
+          526,
+          527
+        ]
+      }
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderGraphBuilder.cpp",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Runtime/RenderCore/Private/RenderGraphBuilder.cpp",
+      "lines": 5337,
+      "anchors": {
+        "CollectPassBarriers": [
+          1850,
+          1956,
+          1959,
+          2055,
+          2688,
+          3950,
+          3959
+        ],
+        "CullPass": [
+          1203,
+          1353,
+          1360,
+          1362,
+          1368,
+          1387,
+          1389
+        ],
+        "Compile": [
+          634,
+          1200,
+          1375,
+          1377,
+          1378,
+          1383,
+          1385
+        ],
+        "BeginResourceRHI": []
+      }
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderGraphValidation.cpp",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Runtime/RenderCore/Private/RenderGraphValidation.cpp",
+      "lines": 1226,
+      "anchors": {
+        "ValidateAddPass": [
+          589,
+          602,
+          628,
+          922
+        ],
+        "ValidateExecute": [
+          939,
+          946,
+          954,
+          964
+        ],
+        "ValidateExtractResource": [
+          409,
+          420,
+          424
+        ],
+        "ValidateRegisterExternal": [
+          172,
+          187,
+          199,
+          209
+        ]
+      }
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "lines": 2389,
+      "anchors": {
+        "Precompile": [
+          79,
+          80,
+          103,
+          104,
+          171,
+          172,
+          263
+        ],
+        "NumPrecompilesRemaining": [
+          865
+        ],
+        "BatchSize": [
+          67,
+          68,
+          73,
+          74,
+          79,
+          80,
+          86
+        ]
+      }
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "lines": 5395,
+      "anchors": {
+        "PrecacheGraphicsPipelineState": [
+          3403,
+          5012,
+          5045,
+          5047
+        ],
+        "WaitCompletion": [
+          1168,
+          1204,
+          1206,
+          1220,
+          1243,
+          1258,
+          1271
+        ],
+        "GPrecachePSO": []
+      }
+    },
+    {
+      "path": "Engine/Source/Runtime/Engine/Private/AssetManager.cpp",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Runtime/Engine/Private/AssetManager.cpp",
+      "lines": 5943,
+      "anchors": {
+        "ScanPathsForPrimaryAssets": [
+          1299,
+          1303,
+          1316,
+          1330,
+          1336,
+          1404,
+          1498
+        ],
+        "GetAssetRegistry": [
+          780,
+          919,
+          1072,
+          1089,
+          1159,
+          1291,
+          1295
+        ],
+        "GetPrimaryAssetLoadList": [
+          695,
+          2435,
+          2440,
+          2494
+        ]
+      }
+    },
+    {
+      "path": "Engine/Source/Runtime/AssetRegistry/Public/AssetRegistry/IAssetRegistry.h",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Runtime/AssetRegistry/Public/AssetRegistry/IAssetRegistry.h",
+      "lines": 1493,
+      "anchors": {
+        "GetDependencies": [
+          518,
+          521,
+          537,
+          565,
+          566,
+          1223,
+          1228
+        ],
+        "GetReferencers": [
+          581,
+          584,
+          599,
+          611,
+          612
+        ],
+        "GetAssetByObjectPath": [
+          402,
+          414,
+          426,
+          436
+        ]
+      }
+    },
+    {
+      "path": "Engine/Source/Editor/UnrealEd/Private/ScopedTransaction.cpp",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Editor/UnrealEd/Private/ScopedTransaction.cpp",
+      "lines": 58,
+      "anchors": {
+        "Begin": [
+          23
+        ],
+        "End": [
+          2,
+          36
+        ],
+        "Cancel": [
+          41,
+          43,
+          47
+        ]
+      }
+    },
+    {
+      "path": "Engine/Source/Editor/UnrealEd/Private/EditorTransaction.cpp",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Editor/UnrealEd/Private/EditorTransaction.cpp",
+      "lines": 1889,
+      "anchors": {
+        "UTransBuffer::Undo": [
+          1678,
+          1689
+        ],
+        "UTransBuffer::Redo": [
+          1745,
+          1756
+        ],
+        "FTransaction::Apply": [
+          877
+        ],
+        "UndoBufferSize": []
+      }
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "lines": 727,
+      "anchors": {
+        "FRenderCommandFence::BeginFence": [],
+        "FRenderCommandFence::Wait": [],
+        "FlushRenderingCommands": [
+          51,
+          52,
+          234,
+          441,
+          543,
+          680,
+          687
+        ]
+      }
+    },
+    {
+      "path": "Engine/Source/Developer/DerivedDataCache/Public/DerivedDataCacheKey.h",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Developer/DerivedDataCache/Public/DerivedDataCacheKey.h",
+      "lines": 188,
+      "anchors": {
+        "FCacheKey": [
+          92,
+          98,
+          100,
+          105,
+          110,
+          117,
+          123
+        ],
+        "Bucket": [
+          27,
+          42,
+          45,
+          46,
+          49,
+          50,
+          61
+        ],
+        "Hash": [
+          8,
+          11,
+          71,
+          73,
+          95,
+          102,
+          107
+        ]
+      }
+    },
+    {
+      "path": "Engine/Source/Developer/DerivedDataCache/Public/DerivedDataBuildKey.h",
+      "url": "https://github.com/UnrealEngine/UnrealEngine/blob/3eff67728f3af055923319b71972e86b39cc77bd/Engine/Source/Developer/DerivedDataCache/Public/DerivedDataBuildKey.h",
+      "lines": 134,
+      "anchors": {
+        "FBuildKey": [
+          15,
+          20,
+          23,
+          39,
+          50,
+          55,
+          60
+        ],
+        "Hash": [
+          8,
+          9,
+          17,
+          28,
+          52,
+          57,
+          62
+        ]
+      }
+    }
+  ],
+  "note": "Paths and anchors, not source contents. A subset was inspected in detail."
+}

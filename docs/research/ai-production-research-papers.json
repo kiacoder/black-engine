@@ -1,0 +1,23 @@
+[
+  {
+    "file": "Infinigen-Indoors.pdf",
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Raistrick_Infinigen_Indoors_Photorealistic_Indoor_Scenes_using_Procedural_Generation_CVPR_2024_paper.pdf",
+    "bytes": 9971337,
+    "sha256": "93b2734aa7746f63f78b09a6a687c6f85006f33d4b7cfcd6932195a7914625bf",
+    "pages": 12
+  },
+  {
+    "file": "PartCrafter.pdf",
+    "url": "https://proceedings.neurips.cc/paper_files/paper/2025/file/32cc61322f1e2f56f989d29ccc7cfbb7-Paper-Conference.pdf",
+    "bytes": 29147981,
+    "sha256": "6d2856b9877deccd8147aa345d182bfcf135fa4b573b9650364de971de7f50e1",
+    "pages": 29
+  },
+  {
+    "file": "OpenUSD-Quickstart.pdf",
+    "url": "https://openusd.org/files/USD_Quickstart_Guide.pdf",
+    "bytes": 795777,
+    "sha256": "ddf711744b7608a96597ccbca2baba4d7eebba00bd8f216f0bd226189d2c6aa9",
+    "pages": 19
+  }
+]

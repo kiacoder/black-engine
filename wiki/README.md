@@ -1,5 +1,12 @@
 # Kiacoder Graphics & Rendering Wiki
 
+**AI Creator:** [research navigator, verified control, and five benchmark cases](AI-Creator-Research.md).
+
+## Unreal 5.9 lessons
+
+[Research playbook](Unreal-59-Research-Playbook.md): what to test in Black Engine after studying Epic source, production failures and two environment/editor demonstrations.
+
+
 ## Research you can apply
 
 - [Shared sky playbook](Shared-Sky-Playbook.md): tune the approved look, compare matched frames, and plan editor integration.

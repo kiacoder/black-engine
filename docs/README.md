@@ -1,5 +1,23 @@
 # Black Engine — documentation map
 
+**AI Creator benchmark:** [Five cases with measurable acceptance criteria](research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [research navigator](../wiki/AI-Creator-Research.md).
+
+**AI Creator research map:** [Production workflows and decision gates](research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md).
+
+**Editable mesh experiment:** [Cabinet handle isolation test](research/AI_CREATOR_CABINET_EDITABILITY_2026-12-21.md).
+
+**AI as a creator:** [Multimodal authoring design and prompt experiments](research/BLACK_ENGINE_AI_CREATOR_2026-12-21.md).
+
+**MCP benchmark:** [Lessons from MCP for Blender and an engine-ready evaluation plan](research/BLENDER_MCP_BLACK_ENGINE_BENCHMARK_2026-12-21.md).
+
+
+## Unreal 5.9 research and Black Engine v1
+
+- [Pinned source review and five papers](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md)
+- [Two Unreal Sensei videos, timestamped lessons](research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md)
+- [Proposed import-to-play v1 gates](BLACK_ENGINE_V1_RELEASE_GATES.md) and [wiki playbook](../wiki/Unreal-59-Research-Playbook.md)
+
+
 ## Find the right guide
 
 | Your goal | What to read |

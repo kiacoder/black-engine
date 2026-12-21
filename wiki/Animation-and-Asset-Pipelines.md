@@ -1,5 +1,12 @@
 # Animation, modeling, scene assets and cinematic timelines
 
+**AI authoring research:** [Character/audio and editable-asset acceptance cases](../docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md). These do not imply skeletal runtime qualification.
+
+## Separate clips, models and playable behavior
+
+The [Unreal Sensei workflow review](../docs/research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md) describes separate model files, a shared asset contract, early engine imports and reused locomotion. Use those as process lessons, not proof of generated character controllers or a tested Black Engine integration.
+
+
 **Reference article.** An animation pipeline links source art, asset import, rig evaluation, edits, capture and delivery. A rig skeleton specifies joint relationships; a skinned mesh includes which vertices are influenced by which joints, the weights, and the bind transforms. A blend shape changes mesh attributes locally; an animation channel may instead change node transforms or morph weights over time.
 
 ## Import and runtime

@@ -1,5 +1,7 @@
 # Black Engine
 
+**Research spotlight:** [AI Creator research](wiki/AI-Creator-Research.md) · [Five benchmark cases](docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [Implementation status](docs/CURRENT_STATUS.md).
+
 <img src="design/logos/logo-1-black-cube.png" alt="Black Engine cube logo" width="100">
 
 An independent **C++23 game engine and real-time renderer** for experimenting with GPU-driven geometry, physically based lighting, and game physics. The native renderer targets **Vulkan and Direct3D 12 on Windows x64**. Black Engine is a development preview, not a production-ready engine.
@@ -19,6 +21,9 @@ An independent **C++23 game engine and real-time renderer** for experimenting wi
 Extract the ZIP and open **Black-Engine-Alpine-Pass.exe**. Press **Space** to pause or resume the camera tour and **Esc** to exit. You need Windows 10 or 11 x64 and a Direct3D 12-capable GPU. The preview is unsigned. No editor or separate asset pack is required. See the [Alpine Pass guide](docs/ALPINE_PASS.md) for troubleshooting.
 
 [See a screenshot from the Alpine Pass download](docs/media/alpine-pass-preview.jpg).
+
+
+**V1 research:** [engine lessons from Unreal 5.9](docs/research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) · [video workflow review](docs/research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md) · [proposed release gates](docs/BLACK_ENGINE_V1_RELEASE_GATES.md).
 
 ## What it can do
 

@@ -1,5 +1,15 @@
 # Black Engine research library
 
+**AI authoring:** [Research map](../docs/research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md) · [benchmark protocol](../docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [source PDF manifest](../docs/research/ai-production-research-papers.json).
+
+**Multimodal 3D authoring:** [AI Creator research](../docs/research/BLACK_ENGINE_AI_CREATOR_2026-12-21.md) covers text/image/audio input, editable 3D outputs, provider capabilities and repeatable prompt evaluations.
+
+
+## Unreal Engine and production workflows (2026-12-21)
+
+[Unreal 5.9 source review, five papers and issue studies](../docs/research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) · [two Unreal Sensei video transcripts reviewed](../docs/research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md) · [v1 acceptance gates](../docs/BLACK_ENGINE_V1_RELEASE_GATES.md). The manifests in [docs/research](../docs/research/) record pinned source paths and original downloads; they do not redistribute Epic code or papers.
+
+
 For the current decisions behind the prototypes, see [From research to engine decisions](../docs/RESEARCH_TO_PRACTICE.md) and the [research atlas](../wiki/Repository-Research-Atlas.md). The archive below preserves what was known at each checkpoint.
 
 ## Playable application of the sky research (2026-12-20)

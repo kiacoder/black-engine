@@ -1,0 +1,56 @@
+{
+  "blender": "5.2.2 LTS",
+  "changed_records": [
+    "cabinet.handle"
+  ],
+  "records_compared": 22,
+  "faults_detected": {
+    "unrelated_transform": [
+      "cabinet.top"
+    ],
+    "changed_camera": [
+      "camera.front"
+    ],
+    "changed_material": [
+      "cabinet.door"
+    ],
+    "changed_hinge_animation": [
+      "cabinet.hinge.samples"
+    ]
+  },
+  "save_reload": "PASS",
+  "hinge_frames_sampled": 72,
+  "min_gap_mm": [
+    8.0,
+    8.0
+  ],
+  "render_difference": {
+    "front": {
+      "pixels_over_4_of_255": 3864,
+      "size": [
+        640,
+        500
+      ],
+      "changed_bbox_top_left_xyxy": [
+        410,
+        166,
+        489,
+        253
+      ]
+    },
+    "angle": {
+      "pixels_over_4_of_255": 3148,
+      "size": [
+        640,
+        500
+      ],
+      "changed_bbox_top_left_xyxy": [
+        338,
+        229,
+        402,
+        310
+      ]
+    }
+  },
+  "wall_seconds_including_four_renders": 15.72
+}

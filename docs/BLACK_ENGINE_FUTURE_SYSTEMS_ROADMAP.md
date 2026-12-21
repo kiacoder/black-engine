@@ -1,5 +1,17 @@
 # Black Engine — Future Systems and Discoveries Roadmap
 
+**AI Creator research stage:** [Production research map](research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md). The Blender fixture is a control; it does not qualify engine integration or model selection.
+
+**Multimodal creator track (2026-12-21):** [design and prompt playbook](research/BLACK_ENGINE_AI_CREATOR_2026-12-21.md). The goal is real editable mesh, PBR, animation and scene output from text/image/audio through project-scoped tools. Start with one actor-ready prop and one audio cue fixture; editor and provider support remain proposed.
+
+**MCP benchmark:** [Editable asset → playable game-object workflow](research/BLENDER_MCP_BLACK_ENGINE_BENCHMARK_2026-12-21.md).
+
+
+## Research input: deterministic authoring first (2026-12-21)
+
+Start with a scene patch that can be inspected, validated, committed and undone through the same operations as the editor. Defer a hosted editor, generative canvas and remote GPU work until the local [v1 release gates](BLACK_ENGINE_V1_RELEASE_GATES.md) pass. See the [video review](research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md) for the distinction between demos and qualification.
+
+
 ## Editor-ready data already available (2026-12-20)
 
 Use the baked-sky scene getter/setter as the first reusable editor property group. Design validation, reset, undo, scene serialization and asset selection. The engine has typed scene state and a startup profile; there are no implemented editor controls yet.

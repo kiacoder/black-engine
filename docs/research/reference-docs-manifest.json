@@ -1,0 +1,46 @@
+[
+  {
+    "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine/render-dependency-graph-in-unreal-engine",
+    "file": "reference-docs\\Epic-Render-Dependency-Graph.html",
+    "title": "Render Dependency Graph in Unreal Engine | Unreal Engine 5.9 Documentation | Epic Developer Community",
+    "bytes": 235060,
+    "sha256": "4ddf9686277a72797e410b3aabf3c419a20cce913ba2a4005081b36097a39950"
+  },
+  {
+    "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine/pso-precaching-for-unreal-engine",
+    "file": "reference-docs\\Epic-PSO-Precaching.html",
+    "title": "PSO Precaching for Unreal Engine | Unreal Engine 5.9 Documentation | Epic Developer Community",
+    "bytes": 227297,
+    "sha256": "0b1f1b1b59aef113148d492e58768befd0e653349e747f6b247476a7b7ca6d5f"
+  },
+  {
+    "url": "https://www.unrealengine.com/tech-blog/game-engines-and-shader-stuttering-unreal-engines-solution-to-the-problem",
+    "error": "HTTP Error 403: Forbidden"
+  },
+  {
+    "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine/using-derived-data-cache-in-unreal-engine",
+    "file": "reference-docs\\Epic-Using-Derived-Data-Cache.html",
+    "title": "Using Derived Data Cache in Unreal Engine | Unreal Engine 5.9 Documentation | Epic Developer Community",
+    "bytes": 244151,
+    "sha256": "7c8587c94345df9bd3a108ebe625001e4f5d7e73432762e48343acb76aeae39e"
+  },
+  {
+    "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine/cooking-content-in-unreal-engine",
+    "file": "reference-docs\\Epic-Cooking-Content.html",
+    "title": "Cooking Content in Unreal Engine | Unreal Engine 5.9 Documentation | Epic Developer Community",
+    "bytes": 90749,
+    "sha256": "2af67a7b0e35572c3dd050e0457b727ef10e14a8af2bc30b6fead20b0d9cffc8"
+  },
+  {
+    "url": "https://issues.unrealengine.com/issue/UE-413325",
+    "error": "HTTP Error 403: Forbidden"
+  },
+  {
+    "url": "https://issues.unrealengine.com/issue/UE-404796",
+    "error": "HTTP Error 403: Forbidden"
+  },
+  {
+    "url": "https://issues.unrealengine.com/issue/UE-270089",
+    "error": "HTTP Error 403: Forbidden"
+  }
+]

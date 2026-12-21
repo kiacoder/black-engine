@@ -1,5 +1,12 @@
 # Black Engine — Master Development Roadmap
 
+**Research track:** [AI Creator benchmark protocol](research/AI_CREATOR_BENCHMARK_PROTOCOL.md). The five cases are proposals and do not add completed implementation milestones.
+
+## Proposed v1 release gate (2026-12-21)
+
+The [v1 acceptance plan](BLACK_ENGINE_V1_RELEASE_GATES.md) prioritizes a clean import-to-play workflow over a line-count target. This changes neither historical task totals nor current support claims.
+
+
 ## Playable sky integration checkpoint (2026-12-20)
 
 Shared cumulus art is integrated in the local Windows Vulkan preview. The editor must consume the scene API and preserve valid settings on an invalid edit. No new roadmap task counts, platform-completion claims or public-release status follow from this milestone.

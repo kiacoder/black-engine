@@ -1,5 +1,12 @@
 # From research to engine decisions
 
+**AI Creator:** compare scoped revisions and offline play separately from visual preference. [Verified Blender control](research/AI_CREATOR_CABINET_EDITABILITY_2026-12-21.md) · [five proposed cases](research/AI_CREATOR_BENCHMARK_PROTOCOL.md).
+
+## 2026-12-21 research checkpoint
+
+The [Unreal source study](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) turns missing PSO warmup keys and lost unsaved deletions into independent regression checks. The [video review](research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md) adds an asset handoff contract and matched-camera checks. Prioritize the [v1 authoring-to-package fixture](BLACK_ENGINE_V1_RELEASE_GATES.md).
+
+
 This guide connects the research archive to the decisions a Black Engine contributor has to make today. It describes the local review checkout, not a public release or a claim that the current state works on every platform. Keep dated findings unchanged; update the decision and link its evidence when a new run changes the answer.
 
 | Problem | What we learned | What to do next |

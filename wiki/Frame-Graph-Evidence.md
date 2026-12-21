@@ -1,5 +1,8 @@
 # Frame graph evidence: resource lifetimes and cache identity
 
+**External comparison:** the [Unreal 5.9 playbook](Unreal-59-Research-Playbook.md) proposes no-alias capture comparisons and resource-lifetime diagnostics. This is separate from Black Engine's existing measured evidence.
+
+
 [Compiler](../engine/frame_graph.cpp) · [CPU tests](../tests/frame_graph_tests.cpp) · [Frame-graph contract](../docs/FRAME_GRAPH_CONTRACT.md).
 
 ## Follow one resource through a frame

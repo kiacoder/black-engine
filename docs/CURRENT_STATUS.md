@@ -1,5 +1,12 @@
 # Black Engine — current implementation status
 
+**AI Creator is research only.** A Blender-only handle-edit fixture was reproduced; no model, engine editor integration, skeletal lane or packaged play was verified. See the [fixture evidence](research/AI_CREATOR_CABINET_EDITABILITY_2026-12-21.md) and [proposed benchmarks](research/AI_CREATOR_BENCHMARK_PROTOCOL.md).
+
+## Research checkpoint (2026-12-21)
+
+[Unreal source and workflow review](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) and [proposed v1 gates](BLACK_ENGINE_V1_RELEASE_GATES.md) are documentation only. The research did not change platform, editor UI, renderer or release qualification. Separately, the headless baked-sky inspector adds validated parameter edits and undo/redo; it does not add a visible editor or profile persistence.
+
+
 ## Playable Project Horizon checkpoint (2026-12-20)
 
 This engine integration adds the optional baked-sky scene component and approved cumulus atlas, selected by default in Project Horizon's playable profile. The backdrop does not replace scene light, ground shadows, fog providers or gameplay. Windows Vulkan exterior captures at 0 and 60 seconds and CPU settings CTest passed. D3D12 startup timed out before renderer initialization completed.

@@ -1,5 +1,18 @@
 # Graphics research library
 
+**AI authoring:** [Creator research guide](AI-Creator-Research.md) and [source archive manifest](../docs/research/ai-production-research-papers.json).
+
+For the wider AI Creator investigation, start with the [production research map](../docs/research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md).
+
+See also the [cabinet editability experiment](../docs/research/AI_CREATOR_CABINET_EDITABILITY_2026-12-21.md) for before-and-after evidence.
+
+## Unreal 5.9 and authoring workflow study (2026-12-21)
+
+Start with the [Unreal 5.9 playbook](Unreal-59-Research-Playbook.md) for source, paper and video guides plus the Black Engine v1 fixture.
+
+For AI authoring, read the [MCP for Blender audit and Black Engine benchmark](../docs/research/BLENDER_MCP_BLACK_ENGINE_BENCHMARK_2026-12-21.md).
+
+
 Use this library to follow an idea from a primary source to a Black Engine experiment. A citation establishes what a source reported; a checked-in implementation establishes that the code exists; a dated test establishes what passed on a specific fixture. None substitutes for the others.
 
 | Read | Primary evidence | What to look for |

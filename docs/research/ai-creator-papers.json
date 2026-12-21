@@ -1,0 +1,23 @@
+[
+  {
+    "file": "papers/LL3M-3D-Modelers.pdf",
+    "url": "https://arxiv.org/pdf/2508.08228",
+    "pages": 20,
+    "bytes": 11602831,
+    "sha256": "c665587a1f788b68205e7423840877dba06c4c52aa53541da535f9dd649b1e07"
+  },
+  {
+    "file": "papers/SceneCraft-ICML-2024.pdf",
+    "url": "https://raw.githubusercontent.com/mlresearch/v235/main/assets/hu24g/hu24g.pdf",
+    "pages": 31,
+    "bytes": 2589234,
+    "sha256": "c14c9e68aec9041e0276fc0765078370afcad00b65386ab2d4fffe73809816ed"
+  },
+  {
+    "file": "papers/NVIDIA-Kimodo-2026.pdf",
+    "url": "https://research.nvidia.com/labs/sil/projects/kimodo/assets/kimodo_tech_report.pdf",
+    "pages": 21,
+    "bytes": 2385606,
+    "sha256": "83a00d9d1648aa2a0058afcee3927985be0568ccd92bfe4d5abd13d1d3ba3380"
+  }
+]
