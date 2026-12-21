@@ -245,6 +245,10 @@ if(BUILD_TESTING)
     target_include_directories(horizon_baked_sky_contract_tests PRIVATE engine)
     target_compile_features(horizon_baked_sky_contract_tests PRIVATE cxx_std_20)
     add_test(NAME horizon_baked_sky_contract COMMAND horizon_baked_sky_contract_tests)
+    add_executable(baked_sky_editor_tests tests/baked_sky_editor_tests.cpp)
+    target_include_directories(baked_sky_editor_tests PRIVATE engine)
+    target_compile_features(baked_sky_editor_tests PRIVATE cxx_std_20)
+    add_test(NAME baked_sky_editor COMMAND baked_sky_editor_tests)
 
 
     add_executable(black_math_tests tests/black_math_tests.cpp)
