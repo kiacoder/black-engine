@@ -9,6 +9,8 @@ Configure the Win64 Release build with the Vulkan headers option described below
 
 **Full Linux target is now formally planned, not shipped.** The [64-task native Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) covers Wayland and X11, Vulkan WSI, asset portability, input, CI, hardware verification and packaging. Current Linux commands below still build **only the CPU research subset**. Do not describe the Windows executable or this CPU subset as Linux renderer support.
 
+For precise target-by-target compile/start/pixel/qualification/shipping status, see the [Linux capability evidence matrix](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md).
+
 The native graphics application is currently Windows x64 only. Vulkan is an API,
 not an operating system abstraction: the current backend creates a Win32 surface,
 and the executable, diagnostics and several RHI backends use Windows APIs.
@@ -45,6 +47,27 @@ on Arch). To validate header discovery without the Windows renderer:
 
 This is a discovery check, not a Linux graphics executable.
 
+## Linux X11 and Wayland Vulkan one-frame probes (standalone)
+
+The Linux research CMake project can optionally build two **real native WSI smoke executables**, separate from the production engine. Both successfully compiled and presented a single clear frame using Mesa software Vulkan on Ubuntu 24.04 in [Actions run 49773348849](https://github.com/kiacoder/black-engine/actions/runs/49773348849), commit `51e2de6` (GCC + Clang, 9/9 CPU tests per compiler). The X11 probe creates an Xlib window and Vulkan Xlib surface; the Wayland probe connects to a compositor, obtains an xdg-shell toplevel configure, and creates a Wayland Vulkan surface. Each creates a swapchain, clears one image and presents it. A subsequent [CI run 49775099338](https://github.com/kiacoder/black-engine/actions/runs/49775099338) also passed **GCC and Clang X11/Wayland coherent 1x1 swapchain pixel readback**, verifying RGBA=(20,61,115,255) for all four combinations with requested Khronos validation layers. Full renderer, resize loop, production shaders, real hardware, screenshot-wide visual parity and release readiness are **not** established.
+
+Ubuntu 24.04 development dependencies:
+
+```sh
+sudo apt-get install libvulkan-dev mesa-vulkan-drivers libx11-dev libwayland-dev \
+  libwayland-bin wayland-protocols xvfb xauth weston
+cmake -S . -B build-wsi -DCMAKE_BUILD_TYPE=Release \
+  -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=ON \
+  -DBLACK_ENGINE_X11_PROBE=ON -DBLACK_ENGINE_WAYLAND_PROBE=ON
+cmake --build build-wsi --parallel 2
+ctest --test-dir build-wsi --output-on-failure --timeout 90
+timeout 30s xvfb-run -a ./build-wsi/black_linux_x11_probe
+```
+
+For Wayland, start an existing native session or a **temporary headless Weston session**; the exact bounded test setup and cleanup are documented in `.github/workflows/linux-research.yml`. On headless CI software drivers are permitted. These tests are not a benchmark and should not be used to stress GPU hardware.
+
+
+
 ## Windows native application
 
 Use Visual Studio with Desktop development with C++, a Windows SDK, CMake 3.25+
@@ -57,3 +80,8 @@ Separate window/input/timing and OS-specific diagnostics/file mapping, implement
 Vulkan surface and loader support for the target OS, gate Direct3D and Win32
 OpenGL backends, remove MSVC-only flags from non-MSVC targets, then validate
 shader loading, swapchain, presentation and rendering on actual hardware.
+
+## Windows and Linux change policy
+Shared engine features should target Windows and Linux together on main. Keep OS-specific APIs behind platform/backend adapters with a shared contract test; preserve Windows-specific functionality and expose unsupported capabilities explicitly rather than silently dropping features. A Windows-only path is not a Linux pass.
+
+Use native Windows build/smoke and Linux GCC/Clang checks for shared code. For windowing and presentation changes, require both X11 and Wayland software Vulkan probes as a minimum, then qualify the actual feature with a representative Linux runtime workload and physical hardware before claiming parity. Record unsupported paths and assign the missing verification. See the [Linux capability status](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md) and [full roadmap](BLACK_ENGINE_LINUX_ROADMAP.md).

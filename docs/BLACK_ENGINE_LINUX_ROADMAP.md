@@ -9,14 +9,11 @@ The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the
 The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI tasks across 10 areas, covering all 54 selected technologies, PC/mobile/web/XR/handheld/console/embedded targets and capability-tiered rendering. Apple targets are deferred indefinitely (no Mac/iPhone development or paid Apple requirements); proprietary console work requires legitimate SDK and hardware access. Pre-FUT inventory: 1,031 task entries (746 historical + 64 LNX + 221 UNI; overlapping dependencies are not independent implementation claims). Continue Linux presentation and Windows regression first, then Android/web and modern backend parity. No new release or support claim.
 
 **Initiated:** 2026-12-16
-
-**Status:** Proposed / unimplemented Linux graphics runtime. Completion requires recorded evidence; native graphics remains unimplemented.
-
-**Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md).
-
+**Status:** Standalone native X11 and Wayland Vulkan probes cleared, read back and presented three bounded frames per probe on the [software-only Lavapipe branch CI](https://github.com/kiacoder/black-engine/actions/runs/49782440783). Full Linux renderer integration, physical hardware testing and shipping remain open.
+**Authority:** [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [active queue](NEXT.md), [current platform guide](PLATFORM_BUILD.md), [verified Linux capability/status matrix](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md).
 **Scope:** Native Linux desktop with Vulkan, Wayland and X11/XWayland, preserving Windows support and existing renderer validation. No Electron, Wine or Windows API emulation as the shipped Linux engine.
 
-## Why this is a separate engineering program
+## Why this is a distinct platform track
 
 Black Engine's native executable and Vulkan backend are presently Win32-specific (Win32 window/surface, Windows Vulkan loader, Windows API environment, file access and diagnostics). The CMake Linux path is currently CPU-only; portable header discovery is not proof of Linux renderer support. This program is a new roadmap track, **LNX-001 through LNX-064 (64 tracked tasks)**, additional to the 746 tasks already counted in the 2026-12-08 master snapshot. A working Linux build, Vulkan window, validated frame and distributable game are progressively stronger claims: document them separately.
 
@@ -27,6 +24,12 @@ Black Engine's native executable and Vulkan backend are presently Win32-specific
 - **Independence:** reusable first-party OS/platform interfaces; third-party dependencies and licensing must be explicitly reviewed and documented, not introduced silently. Keep the existing Windows app operational.
 - **Compatibility:** explicit runtime feature detection, accurate error reporting and graceful fallback; no invented performance or parity claims.
 - **Safety:** short bounded GPU tests, temperature/driver checks and recoverable timeouts; do not stress-test overheated laptops without user consent.
+
+## Native Linux WSI smoke milestone — 2026-12-16
+
+[GitHub Actions run 49773348849](https://github.com/kiacoder/black-engine/actions/runs/49773348849), pinned to commit `51e2de649dab40d7fca110ad6a3ad2102fdbba31`, completed successfully on **Ubuntu 24.04 GCC and Clang**. Each job compiled the Xlib and Wayland/xdg-shell probe executables, passed **9/9 CTest tests**, discovered one Vulkan physical device, ran the **X11 Xvfb single-frame clear-and-present probe successfully**, and ran the **Wayland Weston headless xdg-shell configure and single-frame clear-and-present probe successfully**. GCC job `153337464549`, Clang job `153337465131`. Vulkan was supplied by available Mesa software drivers; this is not evidence of real GPU hardware or screenshot/readback color correctness. No Vulkan validation-layer result was recorded in this run. Later [CI run 49774151250](https://github.com/kiacoder/black-engine/actions/runs/49774151250) activated requested Khronos validation for both probes and reported no captured VUID/Validation Error, with 9/9 CPU tests per compiler. [CI run 49775099338](https://github.com/kiacoder/black-engine/actions/runs/49775099338), pinned to `51560cde85f0ad7ba2e627fba64a866045908555`, strengthened this: **GCC and Clang both built and passed X11 + Wayland single-frame presentation, with a coherent 1x1 swapchain transfer-source readback of RGBA=(20,61,115,255) in all four WSI/compiler combinations**. Pixel checks are now mandatory CI gates; real hardware and full engine validation remain open. The later [software-pinned Lavapipe CI run 49776194933](https://github.com/kiacoder/black-engine/actions/runs/49776194933) passed GCC/Clang, 9/9 CPU tests per compiler, four exact X11/Wayland pixel readbacks, and explicit Khronos validation-layer insertion assertions while forcing the installed software ICD `/usr/share/vulkan/icd.d/lvp_icd.json`. This still is not production renderer or physical-hardware qualification.
+
+Both probes are **standalone platform smoke programs**, not Black Engine's production renderer; the root non-Windows build still only exposes CPU research libraries plus optional probes. Full renderer integration, live input/window loop, resize/recreate handling, compositor matrix, real hardware, cache/shader/asset paths, visual verification, and release packaging remain open. Linux task checkboxes retain full original acceptance criteria, so partial WSI probe implementation does not mark them complete.
 
 ## Verified checkpoint — 2026-12-16
 
