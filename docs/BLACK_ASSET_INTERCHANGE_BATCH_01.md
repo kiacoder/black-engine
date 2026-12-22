@@ -40,6 +40,12 @@ The checked-in `tests/assets/interchange_quad` fixture was exported from an orig
 - Ubuntu WSL2: GCC 15.2, C++23 with -Wall -Wextra -Wpedantic -Werror for first-party import code, same adapters with pinned C99 parser; GLB/glTF, OBJ/MTL, FBX and cross-format tests passed with all four CLI imports.
 - Full editor view, UV-orientation visual comparison, material-appearance parity, native GPU render/presentation, scene save/reopen, offline cooked launch and GCC/Clang hosted CI for this exact revision remain separate gates. Neither engine-wide GPU nor full release readiness follows from these checks.
 
+## Cross-compiler correction (2026-12-22)
+
+The first hosted CI run passed Windows and Linux GCC, but Clang 18/libstdc++ 14 rejected a recursive `std::pair` in the internal JSON parser. The parser now stores complete named members in its recursive vector and defines special members only after the member type is complete. Public import APIs, accepted JSON semantics, depth bounds and duplicate-key rejection are unchanged. Added nested object/array and nested duplicate-key regressions for both GLB and textual glTF. The corrected code passed all seven local Windows CTest cases and the Ubuntu GCC importer/CLI suite; the new hosted CI run is the final cross-compiler check.
+
+Initial evidence: [Windows pass](https://github.com/kiacoder/black-engine/actions/runs/51029603647) and [Linux GCC pass / Clang compile failure](https://github.com/kiacoder/black-engine/actions/runs/51029603255).
+
 ## References and provenance
 
 - [Khronos glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)

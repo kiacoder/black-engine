@@ -26,6 +26,8 @@ constexpr std::size_t kMaxGlbBytes = 128u * 1024u * 1024u;
 constexpr std::size_t kMaxJsonBytes = 8u * 1024u * 1024u;
 constexpr std::size_t kMaxJsonDepth = 64u;
 
+struct JsonMember;
+
 struct JsonValue {
     enum class Type : std::uint8_t { Null, Bool, Number, String, Array, Object };
     Type type = Type::Null;
@@ -33,15 +35,37 @@ struct JsonValue {
     double number = 0.0;
     std::string string;
     std::vector<JsonValue> array;
-    std::vector<std::pair<std::string,JsonValue>> object;
+    // vector supports incomplete element types; pair<string, JsonValue>
+    // cannot be instantiated before JsonValue is complete on all compilers.
+    std::vector<JsonMember> object;
 
-    const JsonValue* Find(std::string_view key) const noexcept {
-        if (type != Type::Object) return nullptr;
-        for (const auto& [name,value] : object)
-            if (name == key) return &value;
-        return nullptr;
-    }
+    JsonValue();
+    ~JsonValue();
+    JsonValue(JsonValue&&) noexcept;
+    JsonValue& operator=(JsonValue&&) noexcept;
+    JsonValue(const JsonValue&) = delete;
+    JsonValue& operator=(const JsonValue&) = delete;
+
+    const JsonValue* Find(std::string_view key) const noexcept;
 };
+
+struct JsonMember {
+    std::string name;
+    JsonValue value;
+};
+
+// Instantiate vector special members only after JsonMember is complete.
+JsonValue::JsonValue() = default;
+JsonValue::~JsonValue() = default;
+JsonValue::JsonValue(JsonValue&&) noexcept = default;
+JsonValue& JsonValue::operator=(JsonValue&&) noexcept = default;
+
+const JsonValue* JsonValue::Find(std::string_view key) const noexcept {
+    if (type != Type::Object) return nullptr;
+    for (const auto& [name,value] : object)
+        if (name == key) return &value;
+    return nullptr;
+}
 
 class JsonParser {
 public:
@@ -261,7 +285,7 @@ private:
                 if(!ParseValue(value,depth+1u)) return false;
                 for(const auto& [existing,_] : output.object)
                     if(existing==key) return false; // duplicate keys fail closed
-                output.object.emplace_back(std::move(key),std::move(value));
+                output.object.push_back(JsonMember{std::move(key),std::move(value)});
                 SkipWhitespace();
                 if(Consume('}')) return true;
                 if(!Consume(',')) return false;

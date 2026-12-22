@@ -719,6 +719,36 @@ int main() {
               "invalid glTF dependency fails transactionally");
     }
 
+    // Exercise recursive member storage via both container entry points.
+    // Unknown extras are syntactically parsed, but do not alter mesh data.
+    const std::string nestedExtras=R"JSON("extras":{"nested":[{"same":1},{"same":2},{"object":{"leaf":[true,null,"value"]}}]},)JSON";
+    auto addRootMember=[](std::string json,const std::string& member) {
+        json.insert(json.find('{')+1u,member);
+        return json;
+    };
+    const auto nestedGlbPath=temp/"nested-object.glb";
+    const auto nestedGltf=addRootMember(textualJson,nestedExtras);
+    check(WriteFixture(nestedGlbPath,MakeGlb(addRootMember(MakeJson(),nestedExtras))),
+          "nested object GLB fixture");
+    check(bool(black::ImportGlbMeshV1(nestedGlbPath.wstring(),textualMesh,error))&&
+          textualMesh.indices.size()==3,"nested object/array GLB parses");
+    check(writeJson(nestedGltf)&&
+          bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
+          textualMesh.indices.size()==3,"nested object/array glTF parses");
+    const std::string duplicate=R"JSON("extras":{"deep":[{"same":1,"same":2}]},)JSON";
+    const auto duplicateGlb=temp/"duplicate-key.glb";
+    check(WriteFixture(duplicateGlb,MakeGlb(addRootMember(MakeJson(),duplicate))),
+          "duplicate object GLB fixture");
+    const auto duplicateResult=black::ImportGlbMeshV1(duplicateGlb.wstring(),sentinel,error);
+    check(!duplicateResult&&duplicateResult.error==black::GlbImportError::malformedJson&&
+          sentinel.vertices[0].position[0]==42.0f,
+          "nested duplicate GLB keys rejected transactionally");
+    check(writeJson(addRootMember(textualJson,duplicate)),"duplicate object glTF fixture");
+    const auto duplicateText=black::ImportGltfMeshV1(textualPath.wstring(),sentinel,error);
+    check(!duplicateText&&duplicateText.error==black::GlbImportError::malformedJson&&
+          sentinel.vertices[0].position[0]==42.0f,
+          "nested duplicate glTF keys rejected transactionally");
+
     std::filesystem::remove_all(temp,ec);
 
     if(failures) {
