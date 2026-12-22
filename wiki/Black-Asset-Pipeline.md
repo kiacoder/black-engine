@@ -11,3 +11,5 @@ The owner selected all 98 format/capability entries for future Black Engine deve
 M0 foundations; M1 core static assets and textures; M2 Blender/OpenUSD/Alembic and animation; M3 legacy and wide image/interchange formats; M4 professional source/CAD bridges; M5 scanning, terrain, special geometry and advanced materials. Batch 1 has a tested CPU static subset across the first three families; full feature and release gates are still open.
 
 See [material import](Material-Import-Checklist.md), [textures](Textures-and-Sampling.md), [animation and pipelines](Animation-and-Asset-Pipelines.md), [AI Creator](AI-Creator-Research.md), and [v1 gates](../docs/BLACK_ENGINE_V1_RELEASE_GATES.md).
+
+**Batch 4:** [Native GLB/glTF transform motion](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) samples LINEAR, STEP and CUBICSPLINE CPU poses from original files; editable rigs, skinning, morphs and visual/cook acceptance remain open.

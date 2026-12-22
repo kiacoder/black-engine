@@ -1,4 +1,5 @@
 #include "gltf_import.h"
+#include "gltf_motion_import.h"
 #include "asset_import_parts.h"
 #include "png_image.h"
 #include "jpeg_image.h"
@@ -883,6 +884,19 @@ Affine Compose(const Affine& parent,const Affine& local) {
     return world;
 }
 
+bool MakeTrs(const std::array<float,3>& t,const std::array<float,4>& q,
+             const std::array<float,3>& scale,Affine& out) {
+    const double len=std::hypot(std::hypot(double(q[0]),double(q[1])),std::hypot(double(q[2]),double(q[3])));
+    if(std::abs(len-1.0)>1.0e-3 || !std::isfinite(len)) return false;
+    const double x=q[0]/len,y=q[1]/len,z=q[2]/len,w=q[3]/len;
+    out={
+        (1-2*(y*y+z*z))*scale[0], 2*(x*y+z*w)*scale[0], 2*(x*z-y*w)*scale[0], 0,
+        2*(x*y-z*w)*scale[1], (1-2*(x*x+z*z))*scale[1], 2*(y*z+x*w)*scale[1], 0,
+        2*(x*z+y*w)*scale[2], 2*(y*z-x*w)*scale[2], (1-2*(x*x+y*y))*scale[2], 0,
+        t[0],t[1],t[2],1};
+    return true;
+}
+
 bool ReadTransform(const JsonValue& node,Affine& out) {
     const auto* tr=node.Find("translation");
     const auto* rot=node.Find("rotation");
@@ -899,15 +913,7 @@ bool ReadTransform(const JsonValue& node,Affine& out) {
     std::array<float,4> q={0,0,0,1};
     if((tr&&!ReadFloatArray(tr,3,t.data())) || (rot&&!ReadFloatArray(rot,4,q.data())) ||
        (sc&&!ReadFloatArray(sc,3,scale.data()))) return false;
-    const double len=std::hypot(std::hypot(q[0],q[1]),std::hypot(q[2],q[3]));
-    if(std::abs(len-1.0)>1.0e-3) return false;
-    const double x=q[0]/len,y=q[1]/len,z=q[2]/len,w=q[3]/len;
-    out={
-        (1-2*(y*y+z*z))*scale[0], 2*(x*y+z*w)*scale[0], 2*(x*z-y*w)*scale[0], 0,
-        2*(x*y-z*w)*scale[1], (1-2*(x*x+z*z))*scale[1], 2*(y*z+x*w)*scale[1], 0,
-        2*(x*z+y*w)*scale[2], 2*(y*z-x*w)*scale[2], (1-2*(x*x+y*y))*scale[2], 0,
-        t[0],t[1],t[2],1};
-    return true;
+    return MakeTrs(t,q,scale,out);
 }
 
 bool BakeTransform(const Affine& world,MeshData& mesh) {
@@ -1406,14 +1412,277 @@ GlbImportResult DecodeStaticScene(const JsonValue& root,const JsonValue& meshes,
     return {};
 }
 
+// Pose-only lane deliberately shares the static importer's parser and resource
+// confinement. It never uses the static-bake path to discard animation.
+enum class MotionPath { Translation, Rotation, Scale };
+enum class MotionInterpolation { Linear, Step, Cubic };
+using MotionValue=std::array<float,4>;
+struct MotionTrs {
+    std::array<float,3> translation{},scale{1,1,1};
+    MotionValue rotation{0,0,0,1};
+    bool matrix=false;
+    Affine fixed=kIdentity;
+};
+struct MotionTrack {
+    std::size_t node=0;
+    MotionPath path=MotionPath::Translation;
+    MotionInterpolation interpolation=MotionInterpolation::Linear;
+    std::vector<MotionValue> times,values;
+};
+struct MotionData {
+    std::vector<ImportedMotionNodeV1> rest;
+    std::vector<ImportedMotionClipV1> clips;
+    std::vector<std::vector<MotionTrack>> tracks;
+    std::vector<MotionTrs> transforms;
+    std::vector<std::size_t> order;
+};
+constexpr std::size_t kMaxMotionNodes=8192,kMaxMotionClips=256,
+    kMaxMotionChannels=24576,kMaxMotionKeys=2'000'000;
+
+bool ConvertPoseMatrix(const Affine& matrix,math::Mat4& dest) {
+    for(std::size_t i=0;i<matrix.size();++i) {
+        if(!std::isfinite(matrix[i]) || std::abs(matrix[i])>std::numeric_limits<float>::max()) return false;
+        dest.values[i]=static_cast<float>(matrix[i]);
+    }
+    return true;
+}
+bool BuildMotionPose(const MotionData& data,const std::vector<MotionTrs>& trs,
+                     std::vector<ImportedMotionNodeV1>& result) {
+    auto draft=data.rest;
+    std::vector<Affine> world(trs.size());
+    for(const auto i:data.order) {
+        const auto& t=trs[i];
+        Affine local=t.fixed;
+        if(!t.matrix&&!MakeTrs(t.translation,t.rotation,t.scale,local)) return false;
+        const auto parent=draft[i].parentIndex;
+        world[i]=parent==UINT32_MAX?local:Compose(world[parent],local);
+        if(!ConvertPoseMatrix(local,draft[i].local)||!ConvertPoseMatrix(world[i],draft[i].world)) return false;
+        draft[i].geometryWorld=draft[i].world;
+    }
+    result=std::move(draft);
+    return true;
+}
+bool ValidUnitQuaternion(const MotionValue& q) {
+    const double n=std::hypot(std::hypot(double(q[0]),double(q[1])),std::hypot(double(q[2]),double(q[3])));
+    return std::isfinite(n)&&std::abs(n-1.0)<=1e-3;
+}
+bool NormalizeMotionQuaternion(MotionValue& q) {
+    const double n=std::hypot(std::hypot(double(q[0]),double(q[1])),std::hypot(double(q[2]),double(q[3])));
+    if(!std::isfinite(n)||n<1e-12) return false;
+    for(auto& x:q) x=static_cast<float>(x/n);
+    return true;
+}
+bool MotionSampleValue(const MotionTrack& track,double seconds,MotionValue& result) {
+    const auto& times=track.times;
+    const auto& values=track.values;
+    const bool cubic=track.interpolation==MotionInterpolation::Cubic;
+    const auto upper=std::upper_bound(times.begin(),times.end(),seconds,
+        [](double time,const MotionValue& key){return time<key[0];});
+    const auto right=static_cast<std::size_t>(upper-times.begin());
+    const auto val=[&](std::size_t k)->const MotionValue& {return values[cubic?3*k+1:k];};
+    if(right==0) result=val(0);
+    else if(right==times.size()||track.interpolation==MotionInterpolation::Step) result=val(right-1);
+    else {
+        const auto left=right-1;
+        const double dt=double(times[right][0])-times[left][0];
+        const double u=(seconds-times[left][0])/dt;
+        const auto& a=val(left);
+        auto b=val(right);
+        const bool rotation=track.path==MotionPath::Rotation;
+        double wa=1-u,wb=u;
+        if(!cubic&&rotation) {
+            double dot=0;
+            for(std::size_t k=0;k<4;++k) dot+=double(a[k])*b[k];
+            if(dot<0) {dot=-dot; for(auto& x:b) x=-x;}
+            dot=std::clamp(dot,0.0,1.0);
+            if(dot<0.9995) {
+                const double angle=std::acos(dot),denom=std::sin(angle);
+                wa=std::sin((1-u)*angle)/denom; wb=std::sin(u*angle)/denom;
+            }
+        }
+        for(std::size_t k=0;k<(rotation?4u:3u);++k) {
+            double x=wa*a[k]+wb*b[k];
+            if(cubic) {
+                const double u2=u*u,u3=u2*u;
+                x=(2*u3-3*u2+1)*a[k]+(u3-2*u2+u)*dt*values[3*left+2][k]
+                  +(-2*u3+3*u2)*b[k]+(u3-u2)*dt*values[3*right][k];
+            }
+            if(!std::isfinite(x)||std::abs(x)>std::numeric_limits<float>::max()) return false;
+            result[k]=static_cast<float>(x);
+        }
+    }
+    return track.path!=MotionPath::Rotation||NormalizeMotionQuaternion(result);
+}
+GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>& views,
+    const std::vector<Accessor>& accessors,const BufferBytes& bin,MotionData& data,std::string& error) {
+    const auto fail=[&](const char* m){return Fail(GlbImportError::invalidReference,0,m,error);};
+    const auto unsupported=[&](const char* m){return Fail(GlbImportError::unsupportedFeature,0,m,error);};
+    const auto* nodes=root.Find("nodes");
+    const auto* animations=root.Find("animations");
+    if(!nodes||nodes->type!=JsonValue::Type::Array||nodes->array.empty()||nodes->array.size()>kMaxMotionNodes||
+       !animations||animations->type!=JsonValue::Type::Array||animations->array.empty()||animations->array.size()>kMaxMotionClips)
+        return fail("glTF motion requires bounded nonempty nodes and animations");
+    if(root.Find("skins")) return unsupported("glTF motion lane does not yet support skins");
+    MotionData draft;
+    const auto count=nodes->array.size();
+    draft.rest.resize(count);
+    draft.transforms.resize(count);
+    std::vector<std::vector<std::size_t>> children(count);
+    for(std::size_t i=0;i<count;++i) {
+        const auto& node=nodes->array[i];
+        auto& dst=draft.rest[i];
+        auto& tr=draft.transforms[i];
+        dst.sourceId=static_cast<std::uint32_t>(i);
+        if(node.type!=JsonValue::Type::Object) return fail("Invalid glTF motion node");
+        if(node.Find("skin")||node.Find("weights")||node.Find("extensions"))
+            return unsupported("glTF motion node skin, weights, or extensions unsupported");
+        if(const auto* name=node.Find("name")) {
+            std::string_view n;
+            if(!AsString(name,n)||n.size()>4096) return fail("Invalid glTF motion node name");
+            dst.name=n;
+        }
+        if(!ReadTransform(node,tr.fixed)) return fail("Invalid glTF motion rest transform");
+        tr.matrix=node.Find("matrix")!=nullptr;
+        if(!tr.matrix) {
+            if(const auto* v=node.Find("translation");v&&!ReadFloatArray(v,3,tr.translation.data())) return fail("Invalid translation");
+            if(const auto* v=node.Find("rotation");v&&!ReadFloatArray(v,4,tr.rotation.data())) return fail("Invalid rotation");
+            if(const auto* v=node.Find("scale");v&&!ReadFloatArray(v,3,tr.scale.data())) return fail("Invalid scale");
+        }
+        for(const auto key:{"mesh","camera"}) {
+            if(const auto* field=node.Find(key)) {
+                std::size_t index=0;
+                const auto* table=root.Find(std::string_view(key)=="mesh"?"meshes":"cameras");
+                if(!table||table->type!=JsonValue::Type::Array||!AsIndex(field,index)||index>=table->array.size())
+                    return fail("Invalid glTF motion node mesh/camera reference");
+                if(std::string_view(key)=="mesh") dst.mesh=true; else dst.camera=true;
+            }
+        }
+        if(const auto* c=node.Find("children")) {
+            if(c->type!=JsonValue::Type::Array||c->array.empty()||c->array.size()>count) return fail("Invalid children array");
+            for(const auto& child:c->array) {
+                std::size_t j=0;
+                if(!AsIndex(&child,j)||j>=count||j==i||draft.rest[j].parentIndex!=UINT32_MAX)
+                    return fail("glTF motion node has invalid or multiple parents");
+                draft.rest[j].parentIndex=static_cast<std::uint32_t>(i);
+                children[i].push_back(j);
+            }
+        }
+    }
+    for(std::size_t i=0;i<count;++i)
+        if(draft.rest[i].parentIndex==UINT32_MAX) draft.order.push_back(i);
+    std::vector<std::size_t> depth(count,0);
+    for(std::size_t cursor=0;cursor<draft.order.size();++cursor) {
+        const auto i=draft.order[cursor];
+        for(auto j:children[i]) {
+            if((depth[j]=depth[i]+1)>128) return fail("glTF motion hierarchy depth exceeds 128");
+            draft.order.push_back(j);
+        }
+    }
+    if(draft.order.size()!=count) return fail("Cyclic glTF motion hierarchy");
+    // All nodes are retained, irrespective of active scene; validate scene roots.
+    if(const auto* scenes=root.Find("scenes")) {
+        if(scenes->type!=JsonValue::Type::Array||scenes->array.empty()) return fail("Invalid glTF motion scenes");
+        std::size_t active=0;
+        if(const auto* v=root.Find("scene");v&&(!AsIndex(v,active)||active>=scenes->array.size())) return fail("Invalid active scene");
+        for(const auto& scene:scenes->array) {
+            if(scene.type!=JsonValue::Type::Object) return fail("Invalid scene");
+            if(const auto* roots=scene.Find("nodes")) {
+                if(roots->type!=JsonValue::Type::Array||roots->array.size()>count) return fail("Invalid scene roots");
+                std::vector<bool> seen(count);
+                for(const auto& v:roots->array) {
+                    std::size_t i=0;
+                    if(!AsIndex(&v,i)||i>=count||seen[i]||draft.rest[i].parentIndex!=UINT32_MAX) return fail("Invalid scene root");
+                    seen[i]=true;
+                }
+            }
+        }
+    } else if(root.Find("scene")) return fail("Missing scenes for active scene");
+    std::size_t budget=kMaxMotionKeys;
+    for(const auto& clip:animations->array) {
+        const auto* channels=clip.Find("channels");
+        const auto* samplers=clip.Find("samplers");
+        if(clip.type!=JsonValue::Type::Object||!channels||channels->type!=JsonValue::Type::Array||
+           channels->array.empty()||channels->array.size()>kMaxMotionChannels||
+           !samplers||samplers->type!=JsonValue::Type::Array||samplers->array.empty()||samplers->array.size()>kMaxMotionChannels)
+            return fail("Invalid glTF motion channel/sampler table");
+        ImportedMotionClipV1 info;
+        if(const auto* name=clip.Find("name")) {
+            std::string_view n;
+            if(!AsString(name,n)||n.size()>4096) return fail("Invalid motion clip name");
+            info.name=n;
+        }
+        std::vector<MotionTrack> tracks;
+        std::vector<std::array<bool,3>> targets(count);
+        for(const auto& channel:channels->array) {
+            std::size_t samplerIndex=0;
+            const auto* target=channel.Find("target");
+            MotionTrack track;
+            std::string_view path;
+            if(channel.type!=JsonValue::Type::Object||!AsIndex(channel.Find("sampler"),samplerIndex)||
+               samplerIndex>=samplers->array.size()||!target||target->type!=JsonValue::Type::Object||
+               !AsIndex(target->Find("node"),track.node)||track.node>=count||!AsString(target->Find("path"),path))
+                return fail("Invalid glTF motion channel target");
+            if(channel.Find("extensions")||target->Find("extensions"))
+                return unsupported("Extended glTF animation channel unsupported");
+            if(path=="translation") track.path=MotionPath::Translation;
+            else if(path=="rotation") track.path=MotionPath::Rotation;
+            else if(path=="scale") track.path=MotionPath::Scale;
+            else return unsupported("glTF morph weights or extended animation paths unsupported");
+            const auto field=static_cast<std::size_t>(track.path);
+            if(targets[track.node][field]||draft.transforms[track.node].matrix)
+                return fail("Duplicate animation channel or animated matrix node");
+            targets[track.node][field]=true;
+            const auto& sampler=samplers->array[samplerIndex];
+            std::size_t input=0,output=0;
+            if(sampler.type!=JsonValue::Type::Object||!AsIndex(sampler.Find("input"),input)||input>=accessors.size()||
+               !AsIndex(sampler.Find("output"),output)||output>=accessors.size()) return fail("Invalid animation sampler accessor");
+            if(const auto* interp=sampler.Find("interpolation")) {
+                std::string_view mode;
+                if(!AsString(interp,mode)) return fail("Invalid animation interpolation");
+                if(mode=="STEP") track.interpolation=MotionInterpolation::Step;
+                else if(mode=="CUBICSPLINE") track.interpolation=MotionInterpolation::Cubic;
+                else if(mode!="LINEAR") return unsupported("Unsupported animation interpolation");
+            }
+            if(sampler.Find("extensions")) return unsupported("Extended glTF animation sampler unsupported");
+            const auto& in=accessors[input];
+            const auto& out=accessors[output];
+            const bool cubic=track.interpolation==MotionInterpolation::Cubic;
+            if(in.count>budget||(cubic&&in.count<2)||out.count!=in.count*(cubic?3u:1u)||
+               out.count>budget-in.count) return fail("Animation keyframe count or aggregate budget invalid");
+            budget-=in.count+out.count;
+            for(const auto* a:{&in,&out})
+                if(a->hasView&&(views[a->view].stride||views[a->view].hasTarget)) return fail("Invalid animation accessor layout");
+            if(!ReadFloatAccessor(in,views,bin,"SCALAR",track.times)||
+               !ReadFloatAccessor(out,views,bin,track.path==MotionPath::Rotation?"VEC4":"VEC3",track.values))
+                return fail("Invalid glTF animation accessor values");
+            for(std::size_t k=0;k<track.times.size();++k) {
+                const auto t=track.times[k][0];
+                if(t<0||t>3600||(k&&t<=track.times[k-1][0])) return fail("Invalid animation timestamps");
+                if(track.path==MotionPath::Rotation&&!ValidUnitQuaternion(track.values[cubic?3*k+1:k]))
+                    return fail("Animation rotation key is not a unit quaternion");
+            }
+            info.durationSeconds=std::max(info.durationSeconds,double(track.times.back()[0]));
+            tracks.push_back(std::move(track));
+        }
+        draft.clips.push_back(std::move(info));
+        draft.tracks.push_back(std::move(tracks));
+    }
+    if(!BuildMotionPose(draft,draft.transforms,draft.rest)) return fail("glTF rest pose exceeds engine numeric range");
+    data=std::move(draft);
+    error.clear();
+    return {};
+}
+
 } // namespace
+
+struct GltfMotionSourceV1::Impl : MotionData {};
 
 static GlbImportResult ImportGltfInternal(
     const std::wstring& path,
     bool textual,
     MeshData* single,
     std::vector<ImportedStaticPart>* parts,
-    std::string& error) {
+    std::string& error, MotionData* motion=nullptr) {
     try {
         const auto source=std::filesystem::path(path);
         std::ifstream input(source,std::ios::binary|std::ios::ate);
@@ -1551,6 +1820,7 @@ static GlbImportResult ImportGltfInternal(
            !ParseAccessors(root,views,accessors))
             return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: invalid bufferView/accessor table",error);
 
+        if(motion) return DecodeMotion(root,views,accessors,bin,*motion,error);
         const auto* meshes=root.Find("meshes");
         if(!meshes || meshes->type!=JsonValue::Type::Array || meshes->array.empty())
             return Fail(GlbImportError::invalidReference,0,"glTF mesh table is missing",error);
@@ -1597,6 +1867,45 @@ bool ImportGltfStaticParts(const std::wstring& path,std::vector<ImportedStaticPa
         error="Static glTF allocation failed";
         return false;
     }
+}
+
+bool GltfMotionSourceV1::Load(const std::wstring& path,std::string& error) {
+    try {
+        auto ext=std::filesystem::path(path).extension().wstring();
+        for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
+        if(ext!=L".gltf"&&ext!=L".glb") {error="Motion requires .gltf or .glb";return false;}
+        auto next=std::make_shared<Impl>();
+        if(!ImportGltfInternal(path,ext==L".gltf",nullptr,nullptr,error,next.get())) return false;
+        impl_=std::move(next); error.clear(); return true;
+    } catch(const std::exception&) {error="glTF motion load failed";return false;}
+}
+const std::vector<ImportedMotionNodeV1>& GltfMotionSourceV1::RestPose() const noexcept {
+    static const std::vector<ImportedMotionNodeV1> empty;
+    return impl_?impl_->rest:empty;
+}
+const std::vector<ImportedMotionClipV1>& GltfMotionSourceV1::Clips() const noexcept {
+    static const std::vector<ImportedMotionClipV1> empty;
+    return impl_?impl_->clips:empty;
+}
+bool GltfMotionSourceV1::Sample(std::size_t clip,double seconds,
+    std::vector<ImportedMotionNodeV1>& output,std::string& error) const {
+    try {
+        if(!impl_||clip>=impl_->clips.size()||!std::isfinite(seconds)||seconds<0||
+           seconds>impl_->clips[clip].durationSeconds) {
+            error="glTF sample outside clip range";return false;
+        }
+        auto trs=impl_->transforms;
+        for(const auto& track:impl_->tracks[clip]) {
+            MotionValue value{};
+            if(!MotionSampleValue(track,seconds,value)) {error="Invalid interpolated motion value";return false;}
+            auto& t=trs[track.node];
+            if(track.path==MotionPath::Rotation) t.rotation=value;
+            else if(track.path==MotionPath::Translation) std::copy_n(value.begin(),3,t.translation.begin());
+            else std::copy_n(value.begin(),3,t.scale.begin());
+        }
+        if(!BuildMotionPose(*impl_,trs,output)) {error="Interpolated pose exceeds numeric range";return false;}
+        error.clear();return true;
+    } catch(const std::exception&) {error="glTF motion sample failed";return false;}
 }
 
 const char* GlbImportErrorMessage(GlbImportError error) noexcept {

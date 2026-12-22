@@ -76,3 +76,5 @@ Compare decoded count with the frame manifest; check timestamps against the inte
 | Interactive release is ready | Out of scope | Separate packaged launch, input and runtime measurements on the named hardware |
 
 Suggested initial milestone: a camera-only render of one coherent street, then an independently imported set of detailed assets, then a fresh packaged traversal if gameplay is actually in scope. Do not add a wider district or premium generation to compensate for a failed first shot.
+
+**Batch 4 evidence:** [GLB/glTF transform animation](../BLACK_ASSET_INTERCHANGE_BATCH_04.md). Pose-only CPU sampling; rigging and runtime playback remain open.

@@ -81,6 +81,7 @@ GlbImportResult ImportGlbMeshV1(
 GlbImportResult ImportGltfMeshV1(
     const std::wstring& path, MeshData& output, std::string& error);
 
+// For transform animation use GltfMotionSourceV1 in gltf_motion_import.h.
 // Static scene ingress: selected scene (or first scene), with world transforms
 // baked into one MeshData per node/primitive. Sequential indices are generated
 // for non-indexed triangle primitives. The PBR subset still applies. A failed

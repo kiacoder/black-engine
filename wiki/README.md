@@ -71,3 +71,5 @@ Read the [source-by-source research guides](Research-Library.md) or use the [rep
 Reference articles explain general concepts and point to specifications, original papers and author presentations. Project findings report what was actually tested. A prototype, an accepted bounded milestone and a proposal are labeled separately. Measurements should include hardware, workload and a matching baseline; never substitute a screenshot for evidence it cannot provide.
 
 This edition adds source-guided research, original experiment traces, and a public document inventory. Coverage of other topics varies by article. See [Contributing](../.github/CONTRIBUTING.md) to report an error or propose an article. Third-party sources retain their terms; the wiki links to them rather than rehosting papers or slides.
+
+**Batch 4:** [Native GLB/glTF transform motion](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) samples LINEAR, STEP and CUBICSPLINE CPU poses from original files; editable rigs, skinning, morphs and visual/cook acceptance remain open.

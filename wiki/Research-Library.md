@@ -50,3 +50,5 @@ Text was extracted across 308 PDF pages from four documents. For Lumen, the extr
 The original papers remain the source of record; these guides explain and compare them without republishing their figures. The [original research index](Original-Research-Index.md) remains available alongside the [research and inventions register](Research-and-Inventions.md).
 
 See the [implementation evidence guide](Implementation-Evidence-Guide.md) for source-and-fixture walkthroughs and a fresh scoped build.
+
+**Batch 4:** [Native GLB/glTF transform motion](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) samples LINEAR, STEP and CUBICSPLINE CPU poses from original files; editable rigs, skinning, morphs and visual/cook acceptance remain open.

@@ -118,8 +118,13 @@ bool loadTexture(const ufbx_texture& texture, const std::filesystem::path& fbxPa
 ufbx_real dot(ufbx_vec3 a, ufbx_vec3 b) {
     return a.x*b.x+a.y*b.y+a.z*b.z;
 }
+ufbx_vec3 makeVec3(ufbx_real x,ufbx_real y,ufbx_real z) {
+    ufbx_vec3 v{};
+    v.x=x; v.y=y; v.z=z;
+    return v;
+}
 ufbx_vec3 cross(ufbx_vec3 a, ufbx_vec3 b) {
-    return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+    return makeVec3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);
 }
 bool tangentBasis(ufbx_vec3 n, ufbx_vec3 localT, ufbx_vec3 localB,
                   const ufbx_matrix& world, MeshTangent& out) {
@@ -129,7 +134,7 @@ bool tangentBasis(ufbx_vec3 n, ufbx_vec3 localT, ufbx_vec3 localB,
     t=ufbx_vec3_normalize(t);
     b=ufbx_vec3_normalize(b);
     const auto projection=dot(n,t);
-    t={t.x-projection*n.x,t.y-projection*n.y,t.z-projection*n.z};
+    t=makeVec3(t.x-projection*n.x,t.y-projection*n.y,t.z-projection*n.z);
     if (dot(t,t)<1e-12) return false;
     t=ufbx_vec3_normalize(t);
     const auto handedness=dot(cross(n,t),b);
@@ -311,7 +316,7 @@ bool ImportFbxStaticParts(const std::wstring& path,
                                 }
                                 if (pbr.emission_color.has_value || textures[1]) {
                                     const auto emission=pbr.emission_color.has_value
-                                        ?pbr.emission_color.value_vec3:ufbx_vec3{1,1,1};
+                                        ?pbr.emission_color.value_vec3:makeVec3(1,1,1);
                                     const auto strength=pbr.emission_factor.has_value
                                         ?pbr.emission_factor.value_real:ufbx_real{1};
                                     if (!finite(emission)||!finite(strength))

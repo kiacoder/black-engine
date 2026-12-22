@@ -29,3 +29,5 @@ Trace pixel addresses with [the row-stride lab](Lab-Texture-Row-Stride.md) or in
 Compare explicit atlas borders and hardware sparse mappings in [Virtual textures](Virtual-Texturing-Research-Guide.md).
 
 Use the [alpha-aware mip lab](Lab-Alpha-Aware-Mipmaps.md) to reproduce an edge color leak.
+
+**Batch 4:** [Native GLB/glTF transform motion](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) samples LINEAR, STEP and CUBICSPLINE CPU poses from original files; editable rigs, skinning, morphs and visual/cook acceptance remain open.

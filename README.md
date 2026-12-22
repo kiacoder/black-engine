@@ -1,6 +1,6 @@
 # Black Engine
 
-**Asset interchange:** [Batch 3](docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) adds sparse GLB/glTF attributes, OBJ smoothing and object/group partitions, FBX tangent/material fidelity and native node motion, plus shared JPEG decode. [Black Asset Pipeline](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) tracks all 98 selections. Full scene, skeletal/morph, material and visual coverage remains open.
+**Asset interchange:** [Batch 4](docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) adds native GLB/glTF transform animation (LINEAR, STEP, CUBICSPLINE), alongside [Batch 3](docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) sparse attributes, OBJ groups/normals, FBX node motion/material fidelity and shared JPEG decode. [Black Asset Pipeline](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) tracks all 98 selections. Full scene, skeletal/morph, material and visual coverage remains open.
 
 **Research spotlight:** [AI Creator research](wiki/AI-Creator-Research.md) · [Five benchmark cases](docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [Implementation status](docs/CURRENT_STATUS.md).
 

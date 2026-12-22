@@ -1,5 +1,6 @@
 #include "asset_import.h"
 #include "fbx_motion_import.h"
+#include "gltf_motion_import.h"
 #include <filesystem>
 #include <iostream>
 #include <string_view>
@@ -75,11 +76,12 @@ int inspectMaterials(const std::wstring& path) {
     return 0;
 }
 
-int inspectMotion(const std::wstring& path) {
-    black::FbxMotionSourceV1 motion;
+template<typename MotionSource>
+int inspectMotionSource(const std::wstring& path) {
+    MotionSource motion;
     std::string diagnostic;
     if(!motion.Load(path,diagnostic)) {
-        std::cerr << "FBX motion load failed: " << diagnostic << '\n'; return 1;
+        std::cerr << "Motion load failed: " << diagnostic << '\n'; return 1;
     }
     std::cout << "Nodes: " << motion.RestPose().size() << "\nClips: "
               << motion.Clips().size() << '\n';
@@ -103,6 +105,13 @@ int inspectMotion(const std::wstring& path) {
         }
     }
     return 0;
+}
+int inspectMotion(const std::wstring& path) {
+    auto ext=std::filesystem::path(path).extension().wstring();
+    for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
+    if(ext==L".gltf"||ext==L".glb") return inspectMotionSource<black::GltfMotionSourceV1>(path);
+    if(ext==L".fbx") return inspectMotionSource<black::FbxMotionSourceV1>(path);
+    std::cerr << "Motion requires .fbx, .glb or .gltf\n"; return 1;
 }
 }
 #ifdef _WIN32

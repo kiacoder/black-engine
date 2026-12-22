@@ -9,3 +9,5 @@
 Existing static PBR limits remain. FBX uses pinned, vendored ufbx 0.23.1, with no external file loads, one mesh/instance and one untextured material. OBJ can retain multiple material slots on the CPU but classic rendering is single-material. This does not imply full animation/scene import, GPU visual matching, editor or offline cooked launch.
 
 [Black Asset Pipeline](Black-Asset-Pipeline.md) | [Material Import Checklist](Material-Import-Checklist.md)
+
+**Batch 4:** [Native GLB/glTF transform motion](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) samples LINEAR, STEP and CUBICSPLINE CPU poses from original files; editable rigs, skinning, morphs and visual/cook acceptance remain open.
