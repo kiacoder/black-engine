@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -132,15 +133,70 @@ def environment(stage):
         env["PATH"] = "/usr/bin:/bin"
     return env
 
+def make_windows_job(proc):
+    """Bound Windows process-tree committed memory and terminate on close."""
+    import ctypes
+    from ctypes import wintypes
+    class Basic(ctypes.Structure):
+        _fields_=[("process_time",ctypes.c_int64),("job_time",ctypes.c_int64),
+            ("flags",wintypes.DWORD),("min_ws",ctypes.c_size_t),("max_ws",ctypes.c_size_t),
+            ("active_limit",wintypes.DWORD),("affinity",ctypes.c_size_t),
+            ("priority",wintypes.DWORD),("scheduling",wintypes.DWORD)]
+    class IO(ctypes.Structure):
+        _fields_=[(x,ctypes.c_uint64) for x in ("reads","writes","other","read_bytes","write_bytes","other_bytes")]
+    class Extended(ctypes.Structure):
+        _fields_=[("basic",Basic),("io",IO),
+            ("process_memory",ctypes.c_size_t),("job_memory",ctypes.c_size_t),
+            ("peak_process_memory",ctypes.c_size_t),("peak_job_memory",ctypes.c_size_t)]
+    k=ctypes.WinDLL("kernel32",use_last_error=True)
+    k.CreateJobObjectW.argtypes=[ctypes.c_void_p,wintypes.LPCWSTR]
+    k.CreateJobObjectW.restype=wintypes.HANDLE
+    k.SetInformationJobObject.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD]
+    k.SetInformationJobObject.restype=wintypes.BOOL
+    k.AssignProcessToJobObject.argtypes=[wintypes.HANDLE,wintypes.HANDLE]
+    k.AssignProcessToJobObject.restype=wintypes.BOOL
+    k.CloseHandle.argtypes=[wintypes.HANDLE]
+    k.CloseHandle.restype=wintypes.BOOL
+    handle=k.CreateJobObjectW(None,None)
+    if not handle: raise ctypes.WinError(ctypes.get_last_error())
+    limits=Extended()
+    # KILL_ON_JOB_CLOSE, PROCESS_MEMORY, JOB_MEMORY.
+    limits.basic.flags=0x2000|0x100|0x200
+    limits.process_memory=4*1024**3; limits.job_memory=6*1024**3
+    if not k.SetInformationJobObject(handle,9,ctypes.byref(limits),ctypes.sizeof(limits)):
+        code=ctypes.get_last_error();k.CloseHandle(handle);raise ctypes.WinError(code)
+    if not k.AssignProcessToJobObject(handle,wintypes.HANDLE(int(proc._handle))):
+        code=ctypes.get_last_error();k.CloseHandle(handle);raise ctypes.WinError(code)
+    return lambda: k.CloseHandle(handle)
+
+
+def apply_posix_limits():
+    import resource
+    # Address-space limit is intentionally higher than the Windows committed
+    # memory cap; Blender's virtual maps need not be physically resident.
+    for what,limit in ((resource.RLIMIT_AS,8*1024**3),
+        (resource.RLIMIT_FSIZE,MAX_COOK),(resource.RLIMIT_CORE,0)):
+        _soft,hard=resource.getrlimit(what)
+        if hard!=resource.RLIM_INFINITY:limit=min(limit,hard)
+        resource.setrlimit(what,(limit,limit))
+
 def run_bounded(args, stage, env, seconds, label, capped=()):
     log = stage / (label + ".log")
     with log.open("wb") as stream:
         try:
+            options={} if os.name=="nt" else {"start_new_session":True,"preexec_fn":apply_posix_limits}
             proc = subprocess.Popen([str(x) for x in args], cwd=stage, env=env,
                 stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
-                shell=False)
-        except OSError as e:
+                shell=False,**options)
+        except (OSError,subprocess.SubprocessError) as e:
             fail("PROCESS_START_FAILED", f"{label} startup failed: {e}")
+        close_job=None
+        try:
+            if os.name=="nt":
+                close_job=make_windows_job(proc)
+        except OSError as e:
+            proc.kill();proc.wait()
+            fail("CONTAINMENT_FAILED",f"{label} Windows job assignment failed: {e}")
         deadline = time.monotonic() + seconds
         try:
             while proc.poll() is None:
@@ -151,9 +207,14 @@ def run_bounded(args, stage, env, seconds, label, capped=()):
                     fail("OUTPUT_LIMIT", f"{label} exceeded output budget")
                 time.sleep(.05)
         finally:
+            if close_job is not None:
+                close_job()  # close always kills surviving descendants
+            elif os.name!="nt":
+                import signal
+                try: os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError: pass
             if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+                proc.kill();proc.wait()
     if log.stat().st_size > MAX_LOG or any(f.exists() and f.stat().st_size > cap for f, cap in capped):
         fail("OUTPUT_LIMIT", f"{label} exceeded output budget")
     output = log.read_text(encoding="utf-8", errors="replace")
@@ -196,6 +257,71 @@ def validate_glb(path):
         fail("UNSUPPORTED_GLTF_EXTENSION", str(sorted(unknown)))
     return doc
 
+def check_export_accounting(doc,audit,mode):
+    """No silent dropping of authored mesh instances/material map roles."""
+    try:
+        scenes=doc["scenes"];nodes=doc["nodes"];meshes=doc["meshes"]
+        if len(scenes)!=1 or doc.get("scene",0)!=0:
+            fail("GLB_SCENE_ACCOUNTING","Expected one active glTF scene")
+        todo=list(scenes[0]["nodes"]);seen=set();parts=0;mesh_nodes=0
+        assignments={};materials=doc.get("materials",[])
+        while todo:
+            i=todo.pop()
+            if isinstance(i,bool) or not isinstance(i,int) or not 0<=i<len(nodes) or i in seen:
+                fail("GLB_SCENE_ACCOUNTING","Invalid/repeated scene node")
+            seen.add(i);node=nodes[i];todo.extend(node.get("children",[]))
+            if "mesh" in node:
+                j=node["mesh"]
+                if not isinstance(j,int) or not 0<=j<len(meshes):
+                    fail("GLB_SCENE_ACCOUNTING","Invalid mesh index")
+                mesh_nodes+=1;parts+=len(meshes[j]["primitives"])
+                name=node.get("name")
+                if name in assignments:fail("GLB_MATERIAL_ACCOUNTING","Duplicate mesh node name")
+                counts={}
+                for primitive in meshes[j]["primitives"]:
+                    if primitive.get("mode",4)!=4:
+                        fail("GLB_MATERIAL_ACCOUNTING","Non-triangle glTF primitive")
+                    k=primitive.get("material")
+                    if k is not None and (isinstance(k,bool) or not isinstance(k,int) or not 0<=k<len(materials)):
+                        fail("GLB_MATERIAL_ACCOUNTING","Invalid material index")
+                    mat=materials[k].get("name","") if k is not None else ""
+                    index=primitive.get("indices",primitive.get("attributes",{}).get("POSITION"))
+                    if isinstance(index,bool) or not isinstance(index,int) or not 0<=index<len(doc["accessors"]):
+                        fail("GLB_MATERIAL_ACCOUNTING","Invalid primitive accessor index")
+                    count=doc["accessors"][index]["count"]
+                    if not isinstance(count,int) or count<=0 or count%3:
+                        fail("GLB_MATERIAL_ACCOUNTING","Invalid triangle count")
+                    counts[mat]=counts.get(mat,0)+count//3
+                assignments[name]=counts
+        if mesh_nodes!=audit["mesh_objects"] or not parts:
+            fail("GLB_SCENE_ACCOUNTING",f"Mesh instance count differs: source={audit['mesh_objects']} GLB={mesh_nodes}")
+        if assignments!=audit["assignments"]:
+            fail("GLB_MATERIAL_ACCOUNTING","Per-object material triangle assignment differs from Blender audit")
+        roles={}
+        for mat in doc.get("materials",[]):
+            name=mat.get("name")
+            if name in roles:fail("GLB_MATERIAL_ACCOUNTING","Ambiguous exported material name")
+            pbr=mat.get("pbrMetallicRoughness",{})
+            roles[name]=sorted(r for r,present in (
+                ("baseColor","baseColorTexture" in pbr),
+                ("metallicRoughness","metallicRoughnessTexture" in pbr),
+                ("normal","normalTexture" in mat),
+                ("emissive","emissiveTexture" in mat)) if present)
+        for name,expected in audit["material_map_roles"].items():
+            if roles.get(name)!=expected:
+                fail("GLB_MATERIAL_ACCOUNTING","Texture role mismatch for "+name)
+        if mode=="animated" and len(doc.get("animations",[]))!=1:
+            fail("GLB_ANIMATION_ACCOUNTING","Expected one scene-timeline clip")
+        return parts
+    except (KeyError,TypeError,IndexError) as e:
+        fail("GLB_SCENE_ACCOUNTING","Invalid exported scene structure: "+str(e))
+
+
+def check_native_accounting(report,parts):
+    m=re.search(r"^Parts: ([0-9]+)$",report,re.MULTILINE)
+    if not m or int(m.group(1))!=parts:
+        fail("NATIVE_PART_ACCOUNTING",f"Native cooker lost or duplicated mesh parts; expected {parts}")
+
 def bridge(source, root, output, blender, cook, player, mode, timeout):
     source, rel = within_root(source, root)
     blender, cook = checked_regular(blender), checked_regular(cook)
@@ -231,12 +357,14 @@ def bridge(source, root, output, blender, cook, player, mode, timeout):
         if audit.get("status") != "ok" or audit.get("version") != [5,2,2]:
             fail("BLENDER_VERSION", "Unexpected worker receipt/version")
         doc = validate_glb(glb)
+        expected_parts = check_export_accounting(doc,audit,mode)
         if mode == "animated" and not doc.get("animations"):
             fail("MISSING_ANIMATION", "Requested animation, but GLB contains no animation")
         if mode == "static" and any(doc.get(x) for x in ("animations","skins")):
             fail("UNEXPECTED_ANIMATION", "Static export unexpectedly carries rig or animation")
         args = [cook, "cook-static", glb, cooked] if mode == "static" else [cook,"cook",glb,cooked,"--hz","120"]
         cooked_report = run_bounded(args, stage, env, timeout, "cook", [(cooked, MAX_COOK)])
+        check_native_accounting(cooked_report,expected_parts)
         if not cooked.is_file() or not 1 <= cooked.stat().st_size <= MAX_COOK:
             fail("MISSING_OUTPUT", "Native cook did not produce a valid-sized asset")
         glb_hash = digest(glb)
@@ -252,7 +380,7 @@ def bridge(source, root, output, blender, cook, player, mode, timeout):
         receipt = {"status":"ok", "route":"external-blender-glb-native-cook",
             "source":rel.as_posix(), "source_sha256":sha, "source_block_count":blocks,
             "blender":audit, "glb_sha256":glb_hash, "cooked_sha256":digest(cooked),
-            "cooked_bytes":cooked.stat().st_size, "mode":mode,
+            "cooked_bytes":cooked.stat().st_size, "mode":mode, "expected_native_parts":expected_parts,
             "animation_semantics":"Blender scene frame sampling, then native glTF curves" if mode=="animated" else "static",
             "runtime_verified":bool(player), "output":str(output),
             "native_summary":cooked_report[-3000:]}

@@ -34,7 +34,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install exact hash-pinned OpenUSD bridge dependency
-        run: python -m pip install --require-hashes --only-binary=:all: -r tools/usd_bridge_requirements.txt
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r tools/usd_bridge_requirements.txt
       - name: Configure and build optional native Ogawa SDK on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -77,13 +78,20 @@ jobs:
           suffix=''
           if [[ "${{ runner.os }}" == Windows ]]; then suffix='.exe'; fi
           python tests/usd_import_bridge_tests.py --inspector "scene-build/black_asset_inspect$suffix"
+          python tests/usd_composition_tests.py --inspector "scene-build/black_asset_inspect$suffix"
           python tests/blender_asset_bridge_tests.py
           python tests/geometry_cache_bridge_tests.py --cache-exe "scene-build/black_geometry_cache$suffix"
+          python tests/geometry_cache_process_boundary_tests.py --cache-exe "scene-build/black_geometry_cache$suffix"
           mkdir scene-proof
           python tools/usd_import_bridge.py tests/assets/interchange_usd/stage_animated.usdz --output scene-proof/usd --all-samples
           python tools/cook_geometry_cache.py scene-proof/usd/manifest.json --cache-exe "scene-build/black_geometry_cache$suffix" --output scene-proof/usd.bgcache
           "scene-build/black_geometry_cache$suffix" alembic-cook tests/assets/interchange_alembic/blender_animated_quad.abc scene-proof/alembic.bgcache
           "scene-build/black_geometry_cache$suffix" play scene-proof/alembic.bgcache
+          "scene-build/black_geometry_cache$suffix" alembic-cook tests/assets/interchange_alembic/blender_concave_facesets.abc scene-proof/alembic-concave.bgcache
+          "scene-build/black_geometry_cache$suffix" play scene-proof/alembic-concave.bgcache
           "scene-build/black_geometry_cache$suffix" play scene-proof/usd.bgcache
+          python tools/usd_import_bridge.py tests/assets/interchange_usd/composition/composed.usdz --output scene-proof/usd-composed
+          python tools/cook_geometry_cache.py scene-proof/usd-composed/manifest.json --cache-exe "scene-build/black_geometry_cache$suffix" --output scene-proof/usd-composed.bgcache
+          "scene-build/black_geometry_cache$suffix" play scene-proof/usd-composed.bgcache
           # Actual Blender host conversion is locally tested separately. The
           # external Blender executable is not downloaded by this CI workflow.

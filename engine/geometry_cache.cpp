@@ -25,11 +25,104 @@ template<class T> T Get(std::span<const std::uint8_t> b,std::size_t p) {
     T x=0;for(std::size_t i=0;i<sizeof(T);++i)x|=T(b[p+i])<<(i*8u);
     return x;
 }
+// Compare the entire immutable material input rather than pointer identity:
+// cache decode creates new shared_ptr owners even for byte-identical images.
+bool SameImage(const horizon::MaterialImageRgba8V1& a,const horizon::MaterialImageRgba8V1& b) {
+    return a.width==b.width&&a.height==b.height&&a.encoding==b.encoding&&a.rgba==b.rgba;
+}
+bool SameMaterial(const std::shared_ptr<const horizon::MaterialAssetV1>& x,
+                  const std::shared_ptr<const horizon::MaterialAssetV1>& y) {
+    if(!x||!y)return bool(x)==bool(y);
+    const auto& a=*x;const auto& b=*y;
+    return a.baseColorFactor==b.baseColorFactor&&a.metallicFactor==b.metallicFactor&&
+        a.roughnessFactor==b.roughnessFactor&&a.wrapU==b.wrapU&&a.wrapV==b.wrapV&&
+        SameImage(a.baseColor,b.baseColor)&&a.metallicRoughnessWrapU==b.metallicRoughnessWrapU&&
+        a.metallicRoughnessWrapV==b.metallicRoughnessWrapV&&SameImage(a.metallicRoughness,b.metallicRoughness)&&
+        a.normalWrapU==b.normalWrapU&&a.normalWrapV==b.normalWrapV&&a.normalScale==b.normalScale&&
+        SameImage(a.normalMap,b.normalMap)&&a.emissiveFactor==b.emissiveFactor&&
+        a.emissiveWrapU==b.emissiveWrapU&&a.emissiveWrapV==b.emissiveWrapV&&SameImage(a.emissive,b.emissive)&&
+        a.alphaMode==b.alphaMode&&a.alphaCutoff==b.alphaCutoff&&a.doubleSided==b.doubleSided&&
+        a.bakedVertexOcclusionV1==b.bakedVertexOcclusionV1&&a.nativeThinGlassV1==b.nativeThinGlassV1&&
+        a.nativePackedTerrainDetailV1==b.nativePackedTerrainDetailV1&&
+        a.nativePackedTerrainNormalV1==b.nativePackedTerrainNormalV1&&
+        a.nativePackedTerrainPortableFilterV1==b.nativePackedTerrainPortableFilterV1&&
+        a.nativePackedTerrainAdaptiveFilterV1==b.nativePackedTerrainAdaptiveFilterV1;
+}
+bool SameIdentity(const ImportedStaticPart& left,const ImportedStaticPart& right) {
+    const auto& a=left.mesh;const auto& b=right.mesh;
+    if(left.name!=right.name||a.vertices.size()!=b.vertices.size()||a.indices!=b.indices||
+       a.normals.size()!=b.normals.size()||a.tangents.size()!=b.tangents.size()||
+       a.texcoords0!=b.texcoords0||a.triangleMaterialIds!=b.triangleMaterialIds||
+       a.pbrMetallic!=b.pbrMetallic||a.pbrRoughness!=b.pbrRoughness||
+       !SameMaterial(a.material,b.material)||
+       (!a.tangents.empty()&&a.normals.empty()))return false;
+    for(std::size_t i=0;i<a.vertices.size();++i)
+        for(unsigned j=0;j<3;++j)if(a.vertices[i].color[j]!=b.vertices[i].color[j])return false;
+    for(std::size_t i=0;i<a.tangents.size();++i)
+        if(a.tangents[i][3]!=b.tangents[i][3]||
+           (a.tangents[i][3]!=1.f&&a.tangents[i][3]!=-1.f))return false;
+    return true;
+}
+using Direction=std::array<double,3>;
+bool Normalize(Direction& v) {
+    const auto norm=std::hypot(v[0],v[1],v[2]);
+    if(!std::isfinite(norm)||norm<=1e-10)return false;
+    for(auto& q:v)q/=norm;
+    return true;
+}
+template<class T> bool BlendDirection(const T& a,const T& b,double t,Direction& out) {
+    Direction x{a[0],a[1],a[2]},y{b[0],b[1],b[2]};
+    if(!Normalize(x)||!Normalize(y))return false;
+    // Do not guess rotation axes for opposite directions.
+    const auto dot=x[0]*y[0]+x[1]*y[1]+x[2]*y[2];
+    if(dot<=-0.999999)return false;
+    for(unsigned j=0;j<3;++j)out[j]=(1.-t)*x[j]+t*y[j];
+    return Normalize(out);
+}
+bool BlendParts(std::span<ImportedStaticPart> left,std::span<const ImportedStaticPart> right,double t) {
+    if(left.size()!=right.size())return false;
+    // Require identical part ordering, not a heuristic nearest-name match.
+    for(std::size_t p=0;p<left.size();++p)if(!SameIdentity(left[p],right[p]))return false;
+    for(std::size_t p=0;p<left.size();++p){
+        auto& a=left[p].mesh;const auto& b=right[p].mesh;
+        for(std::size_t i=0;i<a.vertices.size();++i){
+            for(unsigned j=0;j<3;++j){
+                const auto n=(1.-t)*double(a.vertices[i].position[j])+t*double(b.vertices[i].position[j]);
+                if(!std::isfinite(n)||std::abs(n)>std::numeric_limits<float>::max())return false;
+                a.vertices[i].position[j]=static_cast<float>(n);
+            }
+            if(!a.normals.empty()){
+                Direction n{};
+                if(!BlendDirection(a.normals[i],b.normals[i],t,n))return false;
+                for(unsigned j=0;j<3;++j)a.normals[i][j]=static_cast<float>(n[j]);
+                if(!a.tangents.empty()){
+                    Direction tangent{};
+                    if(!BlendDirection(a.tangents[i],b.tangents[i],t,tangent))return false;
+                    // Reproject to orthogonal tangent basis after direction blend.
+                    const auto dot=tangent[0]*n[0]+tangent[1]*n[1]+tangent[2]*n[2];
+                    for(unsigned j=0;j<3;++j)tangent[j]-=dot*n[j];
+                    if(!Normalize(tangent))return false;
+                    for(unsigned j=0;j<3;++j)a.tangents[i][j]=static_cast<float>(tangent[j]);
+                }
+            }
+        }
+        if(!ValidateMeshAttributeStreams(a))return false;
+    }
+    return true;
+}
 bool ExtensionOk(const std::filesystem::path& path) {
     auto ext=path.extension().wstring();
     for(auto& c:ext)if(c>=L'A'&&c<=L'Z')c=static_cast<wchar_t>(c+L'a'-L'A');
     return ext==L".bgcache";
 }
+}
+const char* GeometryCacheInterpolationNameV1(GeometryCacheInterpolationV1 value) noexcept {
+    switch(value) {
+        case GeometryCacheInterpolationV1::ExactAuthored:return "exact-authored";
+        case GeometryCacheInterpolationV1::Linear:return "linear-index-correspondence";
+        case GeometryCacheInterpolationV1::IncompatibleHold:return "incompatible-previous-hold";
+    }
+    return "invalid";
 }
 const char* GeometryCacheOriginNameV1(GeometryCacheOriginV1 value) noexcept {
     switch(value) {
@@ -158,5 +251,37 @@ bool GeometryCacheSourceV1::Sample(double seconds,std::vector<ImportedStaticPart
     const auto it=std::upper_bound(impl_->samples.begin(),impl_->samples.end(),seconds,
         [](double value,const GeometryCacheSampleV1& s){return value<s.seconds;});
     return SampleFrame(static_cast<std::size_t>((it-impl_->samples.begin())-1),output,error);
+}
+bool GeometryCacheSourceV1::SampleInterpolated(double seconds,std::vector<ImportedStaticPart>& output,
+    GeometryCacheInterpolationV1& result,std::string& error) const {
+    try {
+        if(!impl_||!TimeOk(seconds)||seconds<impl_->samples.front().seconds||seconds>impl_->samples.back().seconds)
+            return Fail(error,"Time outside cache samples");
+        const auto it=std::lower_bound(impl_->samples.begin(),impl_->samples.end(),seconds,
+            [](const GeometryCacheSampleV1& s,double value){return s.seconds<value;});
+        const auto hi=static_cast<std::size_t>(it-impl_->samples.begin());
+        std::vector<ImportedStaticPart> left;
+        if(it!=impl_->samples.end()&&it->seconds==seconds) {
+            if(!SampleFrame(hi,left,error))return false;
+            output=std::move(left);result=GeometryCacheInterpolationV1::ExactAuthored;
+            return true;
+        }
+        if(hi==0||hi>=impl_->samples.size())return Fail(error,"No cache interpolation bracket");
+        if(!SampleFrame(hi-1,left,error))return false;
+        std::vector<ImportedStaticPart> right;
+        if(!SampleFrame(hi,right,error))return false;
+        const double alpha=(seconds-impl_->samples[hi-1].seconds)/
+                           (impl_->samples[hi].seconds-impl_->samples[hi-1].seconds);
+        if(!std::isfinite(alpha)||alpha<0.||alpha>1.)return Fail(error,"Invalid cache interpolation fraction");
+        // Mutate only a local draft; any incompatible attribute or direction
+        // restores the entire authored previous frame, never a partial blend.
+        if(BlendParts(left,right,alpha)) {
+            output=std::move(left);result=GeometryCacheInterpolationV1::Linear;
+        } else {
+            if(!SampleFrame(hi-1,left,error))return false;
+            output=std::move(left);result=GeometryCacheInterpolationV1::IncompatibleHold;
+        }
+        error.clear();return true;
+    } catch(const std::exception&) {return Fail(error,"Geometry cache interpolation allocation failure");}
 }
 }

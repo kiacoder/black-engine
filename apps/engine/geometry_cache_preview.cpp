@@ -10,6 +10,8 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <numeric>
+#include <iomanip>
 #include <set>
 #include <string_view>
 namespace {
@@ -53,10 +55,8 @@ bool PrepareMesh(MeshData& mesh,std::string& err){
     if(!Scene::ValidateMeshData(mesh)){err="Native cache render mesh validation failed";return false;}
     return true;
 }
-bool StageFrame(Scene& scene,const GeometryCacheSourceV1& source,std::size_t index,
+bool StageParts(Scene& scene,std::vector<ImportedStaticPart> parts,
     std::vector<EntityHandle>& live,std::string& error) {
-    std::vector<ImportedStaticPart> parts;
-    if(!source.SampleFrame(index,parts,error))return false;
     std::vector<std::shared_ptr<const MeshData>> meshes;
     meshes.reserve(parts.size());
     for(auto& part:parts){
@@ -74,6 +74,12 @@ bool StageFrame(Scene& scene,const GeometryCacheSourceV1& source,std::size_t ind
     for(auto h:live)if(!scene.Remove(h)){error="Cannot retire previous cache frame";return false;}
     live=std::move(fresh);return true;
 }
+bool StageFrame(Scene& scene,const GeometryCacheSourceV1& source,std::size_t index,
+    std::vector<EntityHandle>& live,std::string& error) {
+    std::vector<ImportedStaticPart> parts;
+    if(!source.SampleFrame(index,parts,error))return false;
+    return StageParts(scene,std::move(parts),live,error);
+}
 bool WritePpm(const fs::path& path,unsigned w,unsigned h,const std::vector<std::uint8_t>& pixels) {
     if(pixels.size()!=std::size_t(w)*h*4u)return false;
     std::ofstream out(path,std::ios::binary);out<<"P6\n"<<w<<" "<<h<<"\n255\n";
@@ -84,11 +90,24 @@ std::uint64_t Hash(std::span<const std::uint8_t> pixels){
     std::uint64_t value=14695981039346656037ull;
     for(auto b:pixels){value^=b;value*=1099511628211ull;}return value;
 }
-int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectMotion){
+int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectMotion,bool verifyInterpolation){
     GeometryCacheSourceV1 src;std::string err;
     if(!src.Load(file,err)){std::cerr<<err<<'\n';return 1;}
     const auto& samples=src.Samples();
-    if(samples.empty()|| (expectMotion&&samples.size()<2)){std::cerr<<"No animated samples\n";return 1;}
+    if(samples.empty()|| ((expectMotion||verifyInterpolation)&&samples.size()<2)){std::cerr<<"No animated samples\n";return 1;}
+    double midpoint=0.;
+    std::vector<ImportedStaticPart> interpolated;
+    if(verifyInterpolation){
+        // The flag is the caller's explicit declaration of stable authored
+        // vertex slots. Equality of visible topology alone cannot prove this.
+        midpoint=std::midpoint(samples[0].seconds,samples[1].seconds);
+        GeometryCacheInterpolationV1 mode=GeometryCacheInterpolationV1::ExactAuthored;
+        if(midpoint<=samples[0].seconds||midpoint>=samples[1].seconds||
+           !src.SampleInterpolated(midpoint,interpolated,mode,err)||
+           mode!=GeometryCacheInterpolationV1::Linear){
+            std::cerr<<"First interval does not permit linear midpoint proof: "<<err<<'\n';return 1;
+        }
+    }
     std::array<float,3> lo=samples.front().low,hi=samples.front().high;
     for(const auto& s:samples)for(std::size_t k=0;k<3;++k){lo[k]=(std::min)(lo[k],s.low[k]);hi[k]=(std::max)(hi[k],s.high[k]);}
     const auto extent=(std::max)({hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2],.01f});
@@ -122,15 +141,14 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
     auto camera=[&](){renderer.SetView(math::LookAtRH(eye,center,{0,1,0}));renderer.SetProjection(math::PerspectiveFovRH(.75f,float(width)/float(height),extent*.01f,extent*20.f));};
     camera();
     std::vector<EntityHandle> entities;
-    const auto draw=[&](std::size_t i,bool capture,std::uint64_t* hash)->bool{
-        if(!StageFrame(scene,src,i,entities,err))return false;
+    const auto renderStaged=[&](bool capture,const fs::path& name,std::uint64_t* hash)->bool{
         renderer.SetVerificationReadbackEnabled(capture);
         if(!renderer.Render(scene)){err=renderer.LastError();return false;}
         const auto first=renderer.Diagnostics();
         if(capture){
             std::vector<std::uint8_t> pixels;
             if(!renderer.Render(scene)||!renderer.LastVerificationFramePixels(pixels)||
-               !WritePpm(proof/("sample-"+std::to_string(i)+".ppm"),width,height,pixels)){
+               !WritePpm(proof/name,width,height,pixels)){
                 err="Cache renderer readback failed";return false;
             }
             if(hash)*hash=Hash(pixels);
@@ -139,16 +157,42 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
                (!first.sunShadowDraws&&!diag.sunShadowDraws&&!diag.sunClipmapPagesReused&&!diag.sunClipmapPlanHit)){
                 err="Cache draw or shadow proof failed";return false;
             }
-            std::cout<<"CAPTURE sample="<<i<<" vertices="<<samples[i].vertexCount<<" tris="<<samples[i].triangleCount
-                <<" parts="<<entities.size()<<" lit_draws="<<diag.blackHorizonLitDrawCalls<<" image_hash="<<*hash<<'\n';
         }
         return true;
     };
+    const auto draw=[&](std::size_t i,bool capture,std::uint64_t* hash)->bool{
+        if(!StageFrame(scene,src,i,entities,err))return false;
+        if(!renderStaged(capture,"sample-"+std::to_string(i)+".ppm",hash))return false;
+        if(capture&&hash)std::cout<<"CAPTURE sample="<<i<<" vertices="<<samples[i].vertexCount<<" tris="<<samples[i].triangleCount
+                <<" parts="<<entities.size()<<" lit_draws="<<renderer.Diagnostics().blackHorizonLitDrawCalls<<" image_hash="<<*hash<<'\n';
+        return true;
+    };
     if(!proof.empty()){
-        const std::set<std::size_t> checkpoints{0,samples.size()/2u,samples.size()-1u};
+        std::set<std::size_t> checkpoints{0,samples.size()/2u,samples.size()-1u};
+        if(verifyInterpolation)checkpoints.insert(1u);
         std::set<std::uint64_t> hashes;const auto start=std::chrono::steady_clock::now();
-        for(auto i:checkpoints){std::uint64_t hash=0;if(!draw(i,true,&hash)){std::cerr<<err<<'\n';return 1;}hashes.insert(hash);}
-        if(expectMotion&&hashes.size()<2u){std::cerr<<"No visible cache motion"<<'\n';return 1;}
+        std::uint64_t firstHash=0,secondHash=0;
+        for(auto i:checkpoints){
+            std::uint64_t hash=0;if(!draw(i,true,&hash)){std::cerr<<err<<'\n';return 1;}
+            hashes.insert(hash);if(i==0)firstHash=hash;else if(i==1)secondHash=hash;
+        }
+        if(expectMotion&&hashes.size()<2u){std::cerr<<"No visible cache motion\n";return 1;}
+        if(verifyInterpolation){
+            std::uint64_t midpointHash=0;
+            if(!StageParts(scene,std::move(interpolated),entities,err)||
+               !renderStaged(true,"interpolated-midpoint.ppm",&midpointHash)){
+                std::cerr<<err<<'\n';return 1;
+            }
+            if(midpointHash==firstHash||midpointHash==secondHash||firstHash==secondHash){
+                std::cerr<<"Expected three distinct first-interval render hashes\n";return 1;
+            }
+            std::cout<<std::setprecision(17)<<"NATIVE_CACHE_INTERPOLATION_RENDER PASS stable_slots_asserted=1"
+                <<" interval_start="<<samples[0].seconds<<" interval_end="<<samples[1].seconds
+                <<" midpoint="<<midpoint<<" interpolation=linear-index-correspondence"
+                <<" parts="<<entities.size()<<" lit_draws="<<renderer.Diagnostics().blackHorizonLitDrawCalls
+                <<" endpoint0_hash="<<firstHash<<" endpoint1_hash="<<secondHash<<" midpoint_hash="<<midpointHash
+                <<" CPU_sample_GPU_raster=1\n";
+        }
         std::cout<<"NATIVE_CACHE_RENDER PASS checkpoints="<<checkpoints.size()<<" distinct_images="<<hashes.size()
             <<" wall_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
         return 0;
@@ -173,13 +217,17 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
 }
 int wmain(int argc,wchar_t** argv){
     try{
-        if(argc<2){std::cerr<<"Usage: black_geometry_cache_preview asset.bgcache [--vulkan|--d3d12] [--verify new-folder] [--expect-motion]\n";return 2;}
-        fs::path proof;auto backend=rhi::Api::Vulkan;bool motion=false;
+        if(argc<2){std::cerr<<"Usage: black_geometry_cache_preview asset.bgcache [--vulkan|--d3d12] [--verify new-folder] [--expect-motion] [--verify-interpolation (asserts stable vertex slots; requires --verify)]\n";return 2;}
+        fs::path proof;auto backend=rhi::Api::Vulkan;bool motion=false,interpolation=false;
         for(int i=2;i<argc;++i){const std::wstring_view arg=argv[i];
             if(arg==L"--vulkan")backend=rhi::Api::Vulkan;
             else if(arg==L"--d3d12")backend=rhi::Api::Direct3D;
             else if(arg==L"--verify"&&i+1<argc)proof=argv[++i];
-            else if(arg==L"--expect-motion")motion=true;else return 2;}
-        return run(argv[1],backend,proof,motion);
+            else if(arg==L"--expect-motion")motion=true;
+            else if(arg==L"--verify-interpolation")interpolation=true;else return 2;}
+        if(interpolation&&proof.empty()){
+            std::cerr<<"--verify-interpolation requires --verify with a new folder; caller asserts stable authored vertex slots\n";return 2;
+        }
+        return run(argv[1],backend,proof,motion,interpolation);
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

@@ -1,0 +1,62 @@
+[
+  {
+    "case": "USDZ composed variant and layer stack",
+    "width": 960,
+    "height": 640,
+    "rgb_mean_abs": 0.0,
+    "rgb_peak_abs": 0,
+    "identical_rgb": true,
+    "vulkan_sha256": "83529c9851bfbd57b709b8aa039e961b5c54098049de18128bf12b9323280468",
+    "d3d12_sha256": "83529c9851bfbd57b709b8aa039e961b5c54098049de18128bf12b9323280468"
+  },
+  {
+    "case": "Alembic concave animated face sets",
+    "width": 960,
+    "height": 640,
+    "rgb_mean_abs": 0.0,
+    "rgb_peak_abs": 0,
+    "identical_rgb": true,
+    "vulkan_sha256": "88c2ad3213f9e154a152801d4818752a8694cd1991696adb0e0dbe0937595e14",
+    "d3d12_sha256": "88c2ad3213f9e154a152801d4818752a8694cd1991696adb0e0dbe0937595e14"
+  },
+  {
+    "case": "Blender packed PBR materials",
+    "width": 960,
+    "height": 640,
+    "rgb_mean_abs": 0.0,
+    "rgb_peak_abs": 0,
+    "identical_rgb": true,
+    "vulkan_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+    "d3d12_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+  },
+  {
+    "case": "Blender multiple skinned meshes",
+    "width": 960,
+    "height": 640,
+    "rgb_mean_abs": 0.00023763020833333332,
+    "rgb_peak_abs": 31,
+    "identical_rgb": false,
+    "vulkan_sha256": "7987c524b459da0e1a6e10084d012aff9f54d9ee1a2f1e15f5cf628134034443",
+    "d3d12_sha256": "587f726048c5935d245e6eed6a041c0195c1d0db969da679df4bb6d52f5cf3d6"
+  },
+  {
+    "case": "Blender mixed rigid + skinned scene",
+    "width": 960,
+    "height": 640,
+    "rgb_mean_abs": 0.00024739583333333335,
+    "rgb_peak_abs": 16,
+    "identical_rgb": false,
+    "vulkan_sha256": "964a249753ab8736a49688ddfcbd9a9fe3eec75d31954cc8106ec7415157cf73",
+    "d3d12_sha256": "1a9651f9bf628856b482bbc1f9ae6976f5d72d5f76e8258ba54992afc4ff5034"
+  },
+  {
+    "case": "Alembic interpolated midpoint (CPU sample, GPU raster)",
+    "width": 960,
+    "height": 640,
+    "rgb_mean_abs": 0.0,
+    "rgb_peak_abs": 0,
+    "identical_rgb": true,
+    "vulkan_sha256": "5faa6695c03088b3d9ac5696c1493eec1908b54c83b39e0c9848979020652296",
+    "d3d12_sha256": "5faa6695c03088b3d9ac5696c1493eec1908b54c83b39e0c9848979020652296"
+  }
+]

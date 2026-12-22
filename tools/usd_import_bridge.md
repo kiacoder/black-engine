@@ -4,14 +4,14 @@
 
 The engine does **not** link or contain OpenUSD. The explicit Python tool invokes
 the official OpenUSD SDK 26.11 to read four genuine container encodings:
-USDA ASCII, USDC crate, USD (detected by the real header), and single-layer USDZ
+USDA ASCII, USDC crate, USD (detected by the real header), and multi-layer USDZ (confined polygon-layer profile)
 package. It emits validated glTF 2.0 binary geometry snapshots with integrity
 metadata for the native GLB importer and geometry-cache cooking workflow. It
 does not impersonate a native USD importer, editable USD stage, or renderer.
 
-The declared content profile is a single local layer of polygon meshes,
+The declared content profile is a confined local layer graph of polygon meshes,
 Xforms/Scopes, constant UsdPreviewSurface factors, inherited material binding
-and material face subsets. Transforms are evaluated using the SDK; coordinates
+and material face subsets. USD Preview Surface coverage maps opaque, mask and presence-mode alpha blend to the respective glTF metadata; partial physical-transparent opacity remains rejected. Explicit schema default values are compared with float32 tolerance. Transforms are evaluated using the SDK; coordinates
 and units are converted to right-handed Y-up meters, inverse-transpose normals
 and reflected winding are corrected. Concave planar polygons are triangulated
 using bounded ear clipping. UV0/ST interpolation and indexing, display RGB,
@@ -87,28 +87,78 @@ The analytic geometry test checks concave area 0.75 m2, positive Y winding,
 transforms, normals, indexed UVs, display RGB and distinct material subset.
 The sampled-stage test checks -2/1/13 time codes at 24 tcps and changing
 geometry/translation; an explicit intermediate sample verifies the official
-SDK evaluation. The tests reject composition arcs (reference/payload/sublayer),
-asset-valued external data, variants, unsupported prims and deformation
+SDK evaluation. The first-batch malformed fixtures reject missing composition dependencies,
+payloads, invalid variant syntax, asset-valued external data, unsupported prims and deformation
 properties, subdivision, invalid indices, unsafe/compressed USDZ archive members
 and a text file disguised as USDC. CLI overwrite attempt preserves existing
 manifest. Tests verify a failed source publishes no output. See the regression
 fixture README for generation details.
+
+## Batch 2 qualification: confined layer composition
+
+A genuine SDK-authored root overrides a weak sublayer's translation and variant
+selection, while that weak sublayer references a nested child mesh. Local
+USDA, USD/USDC crate and an SDK-created multi-layer USDZ produce identical
+geometry (one part, three vertices, one triangle), analytic bounds
+(10,0,0) to (12,0,2). All four container outputs are accepted by the native
+Black Engine GLB inspector. The committed composition fixture contains root,
+base, child and package; USD and USDC roots are generated in the test.
+
+The importer copies only statically discovered USD layers into a private
+temporary directory before opening a composed stage. Dependencies referenced
+by inactive variants are inspected too. Only relative portable layer paths
+under the selected source directory (or listed USDZ members) are legal. All
+layer bytes are hashed and local originals rechecked before publish, and the
+manifest retains the SHA-256, byte count and relative name of each dependency.
+The explicit source SHA remains the root file's SHA or exact archive SHA.
+
+Sublayers and external layer references with explicit absolute prim targets
+are supported; internal references, implicit default-prim references,
+payloads, inherits/specializes, variants without a valid authored selection,
+variant target references and relocates remain outside scope. Selected
+variants evaluate using SDK composition; variant editing/alternate asset
+generation is not implemented. Layer offsets must be finite and positive
+scale. Layer graph budgets: 32 layers, 64 MiB total, 128 authored dependency
+edges, depth 8, 32,768 cumulative authored and estimated expanded specs.
+
+USDZ members must be regular stored, unencrypted, correctly named aligned
+layers. All members must be reachable from root; 64-byte data alignment,
+archive member count, expanded size, CRC, duplicate and case-conflicting
+names, traversal and nonlayer content are checked. Extraction uses trusted
+private paths only, never unrestricted extractall. This is not a full USDZ
+asset bundle; texture/image members and nested packages remain unsupported.
+
+The native-inspector executable tests additionally verify malformed local
+dependency paths, missing layers and prim targets, recursive/deep graphs,
+malicious inactive-variant dependencies, invalid variant choice, misaligned
+packages, explicit float32 defaults and opaque/masked/presence blend metadata.
+Native inspector acceptance is not renderer alpha/compositing qualification.
+
+~~~sh
+python tests/usd_composition_tests.py --inspector /absolute/path/to/black_asset_inspect
+~~~
+
+Both test suites execute the same SDK worker and native GLB importer
+used by the public bridge. See the parent release qualification ledger for
+current Windows/Linux results. Full external production DCC corpus,
+composition coverage, renderer/material fidelity and isolated adversarial
+parser testing remain gates.
 
 ## Fail-closed boundaries and future qualification gates
 
 Inputs are limited to 32 MiB, 32,768 authored specs, 4,096 prims, 500,000 corners,
 128 corners per face, bounded triangulation work, 1 million expanded vertices
 per frame, 2 million aggregate vertices, 64 samples and 128 MiB aggregate GLB
-output. Explicitly rejected: custom plugin/resolver environment, composition
-arcs/sublayers/variants, references/payloads, dependencies/asset-path attributes,
-extra USDZ members, encrypted/compressed archives, unsupported schemas,
+output. Explicitly rejected: custom plugin/resolver environment, unsupported composition
+arcs, asset-path attributes other than validated layer arcs, unreferenced/nonlayer
+USDZ members, encrypted/compressed archives, unsupported schemas,
 instancing, subdivision, nonplanar/self-intersecting or degenerate polygon faces,
 unsupported attribute and material networks, nonconstant visibility/purpose,
 skinning, topology animation, cameras/lights, curves, NURBS and arbitrary
 texture links. The SDK decodes crate data before bridge-level complexity checks;
 these checks are not a security sandbox. Untrusted files still require a
 resource-limited isolated process and external validation/fuzzing before broad
-production deployment. No full OpenUSD, full USDZ, native runtime or general
+production deployment. No full OpenUSD, full USDZ, general native runtime or general
 production-ready support claim is made by this lane.
 
 ## Official technical references
@@ -121,3 +171,5 @@ production-ready support claim is made by this lane.
 - [UsdStage loading and composition](https://openusd.org/dev/api/class_usd_stage.html)
 - [UsdGeomPointBased geometry](https://openusd.org/release/api/class_usd_geom_point_based.html)
 - [USDZ format specification](https://openusd.org/files/USDZFileFormatSpecification.pdf)
+
+- [Official USD Preview Surface specification](https://openusd.org/release/spec_usdpreviewsurface.html)

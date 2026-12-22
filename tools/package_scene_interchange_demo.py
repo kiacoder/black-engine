@@ -38,15 +38,20 @@ def build(runtime,output,platform,inputs):
                     raise RuntimeError(f'Unexpected runtime dependency in {name}')
                 reports.append(result)
             (stage/'windows-dependencies.json').write_text(json.dumps(reports,indent=2)+'\n',encoding='utf-8')
-            for name,args in {'USD sample animation.cmd':'black_geometry_cache_preview.exe assets\\usd.bgcache --vulkan',
+            launchers={'USD sample animation.cmd':'black_geometry_cache_preview.exe assets\\usd.bgcache --vulkan',
                               'Alembic geometry cache.cmd':'black_geometry_cache_preview.exe assets\\alembic.bgcache --vulkan',
                               'Blender rig playback.cmd':'black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\blender-animated.bchar',
-                              'Blender static preview.cmd':'black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\blender-static.bchar'}.items():
+                              'Blender static preview.cmd':'black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\blender-static.bchar'}
+            if 'usd-composed.bgcache' in inputs:
+                launchers['USD composed scene.cmd']='black_geometry_cache_preview.exe assets\\usd-composed.bgcache --vulkan'
+            if 'blender-mixed.bchar' in inputs:
+                launchers['Blender mixed scene.cmd']='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\blender-mixed.bchar'
+            for name,args in launchers.items():
                 (stage/name).write_text('@echo off\ncd /d "%~dp0"\n'+args+'\nif errorlevel 1 pause\n',encoding='ascii')
         (stage/'README.txt').write_text(
             'BLACK ENGINE | scene/cache interchange release candidate\n'
-            'All four assets are self-contained native cooked data. Authoring routes: pinned OpenUSD SDK bridge, native optional Alembic SDK, trusted-local installed Blender bridge.\n'
-            'Geometry cache uses exact authored sample/previous sample hold; no continuous interpolation or GPU cache decoding claim.\n'+
+            f'All {len(inputs)} assets are self-contained native cooked data. Authoring routes: pinned OpenUSD SDK bridge, native optional Alembic SDK, trusted-local installed Blender bridge.\n'
+            'Default geometry cache uses exact authored sample/previous sample hold. Newer runtime builds may expose explicit index-correspondence interpolation; no GPU cache decoding claim.\n'+
             ('Windows ordinary native Vulkan/D3D12 raster playback with CPU cache decode; graphics driver and OS components required.\n' if platform=='windows' else 'Linux portable CPU runtime only; no native graphical application claim.\n')+
             'Full composition, arbitrary Blender scenes, arbitrary Alembic schemas and clean-machine physical Linux GPU remain unqualified.\n',
             encoding='utf-8')
@@ -72,7 +77,12 @@ def main():
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--platform',required=True,choices=['windows','linux'])
     for name in ('usd-cache','alembic-cache','blender-static','blender-animated'):parser.add_argument('--'+name,required=True,type=Path)
+    parser.add_argument('--usd-composed',type=Path)
+    parser.add_argument('--blender-mixed',type=Path)
     args=parser.parse_args()
-    build(args.runtime_dir,args.output,args.platform,{'usd.bgcache':args.usd_cache,'alembic.bgcache':args.alembic_cache,
-        'blender-static.bchar':args.blender_static,'blender-animated.bchar':args.blender_animated})
+    inputs={'usd.bgcache':args.usd_cache,'alembic.bgcache':args.alembic_cache,
+            'blender-static.bchar':args.blender_static,'blender-animated.bchar':args.blender_animated}
+    if args.usd_composed:inputs['usd-composed.bgcache']=args.usd_composed
+    if args.blender_mixed:inputs['blender-mixed.bchar']=args.blender_mixed
+    build(args.runtime_dir,args.output,args.platform,inputs)
 if __name__=='__main__':main()

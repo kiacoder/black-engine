@@ -340,6 +340,12 @@ bool Deform(const Data& d,std::span<const ImportedMotionNodeV1> pose,const Morph
             // Standalone morph geometry follows format-specific geometryWorld
             // (glTF stores it equal to world; FBX may have geometric offsets).
             const auto& world=pose[part.nodeIndex].geometryWorld;
+            // Mixed glTF characters keep rigid nodes in local bind space. Use
+            // exactly the same world-affine bake as uncooked glTF playback.
+            if(d.format==1&&part.morphTargets.empty()) {
+                if(!detail::BakeGltfRigidMeshWorldV1(*mesh,world,dst.worldMesh,error))return false;
+                result.push_back(std::move(dst));continue;
+            }
             if(mesh!=&morphed) {
                 constexpr std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
                 // Static import adapters have already baked authored transforms.

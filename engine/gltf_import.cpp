@@ -2096,6 +2096,11 @@ bool DeformSkinParts(const SkinData& data,const std::vector<ImportedMotionNodeV1
             bind=&morphed;
         }
         if(part.skinIndex==UINT32_MAX) {
+            if(part.morphTargets.empty()) {
+                if(!detail::BakeGltfRigidMeshWorldV1(*bind,pose[part.nodeIndex].world,dst.worldMesh,error))
+                    return false;
+                result.push_back(std::move(dst));continue;
+            }
             dst.worldMesh=std::move(morphed);
             Affine world{};
             const auto& m=pose[part.nodeIndex].world;
@@ -2254,10 +2259,15 @@ GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& 
     }
     std::size_t morphLeft=kMaxMorphDeltaVectors;
     std::size_t verticesLeft=2'000'000,indicesLeft=6'000'000,textureBytesLeft=128u*1024u*1024u;
+    bool hasDeformer=false;
     for(std::size_t i=0;i<nodes->array.size();++i) {
         const auto& node=nodes->array[i];
         const auto* s=node.Find("skin");
-        if(!s&&draft.restMorph[i].empty()) continue;
+        // A character scene can contain both skin/morph meshes and ordinary
+        // rigid props. Retain every mesh instance, including animated rigid
+        // nodes, or fail the whole import if one part is unsupported.
+        if(!s&&!node.Find("mesh")) continue;
+        hasDeformer=hasDeformer||s||!draft.restMorph[i].empty();
         std::size_t skinIndex=UINT32_MAX,meshIndex=0;
         if((s&&(!AsIndex(s,skinIndex)||skinIndex>=draft.skins.size()))||
            !AsIndex(node.Find("mesh"),meshIndex)||meshIndex>=meshes->array.size())
@@ -2290,7 +2300,7 @@ GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& 
             draft.parts.push_back(std::move(part));
         }
     }
-    if(draft.parts.empty()) return fail("No skinned or morph mesh nodes");
+    if(draft.parts.empty()||!hasDeformer) return fail("No skinned or morph mesh nodes");
     std::vector<DeformedSkinPartV1> rest;
     if(!DeformSkinParts(draft,draft.rest,draft.restMorph,rest,error))
         return Fail(GlbImportError::inconsistentAttributes,0,"Invalid skin rest deformation",error);
@@ -2298,6 +2308,20 @@ GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& 
 }
 
 } // namespace
+
+bool detail::BakeGltfRigidMeshWorldV1(const MeshData& bind,const math::Mat4& matrix,
+    MeshData& output,std::string& error) {
+    try {
+        if(matrix.at(0,3)!=0||matrix.at(1,3)!=0||matrix.at(2,3)!=0||matrix.at(3,3)!=1||
+           !std::all_of(matrix.values.begin(),matrix.values.end(),[](float v){return std::isfinite(v);})) {
+            error="Invalid rigid glTF node world matrix";return false;
+        }
+        Affine world{};std::copy(matrix.values.begin(),matrix.values.end(),world.begin());
+        MeshData draft=bind;
+        if(!BakeTransform(world,draft)) {error="Invalid rigid glTF world transform";return false;}
+        output=std::move(draft);error.clear();return true;
+    } catch(const std::exception&) {error="Rigid glTF world bake failed";return false;}
+}
 
 bool MorphBindMeshV1(const ImportedSkinnedPartV1& part,std::span<const float> weights,
                     MeshData& output,std::string& error) {

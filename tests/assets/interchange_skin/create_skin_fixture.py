@@ -75,3 +75,21 @@ q=copy.deepcopy(model)
 q["nodes"].append(dict(name="Another instance",mesh=0,skin=0,translation=[20,0,0]))
 q["scenes"][0]["nodes"].append(3)
 save("instances.gltf",q)
+
+# Mixed character mesh/rigid-node regression: both static and actively animated
+# rigid meshes reuse the ribbon coordinates but have no joint/weight semantics.
+q=copy.deepcopy(model)
+rigid=copy.deepcopy(q["meshes"][0])
+for semantic in ("JOINTS_0","WEIGHTS_0"):
+    rigid["primitives"][0]["attributes"].pop(semantic)
+q["meshes"].append(rigid)
+q["nodes"].extend([
+    dict(name="MovingRigid",mesh=1,scale=[-1,2,1]),
+    dict(name="StaticRigid",mesh=1,translation=[7,3,0]),
+])
+q["nodes"][0]["children"].append(3)
+q["scenes"][0]["nodes"].append(4)
+q["animations"][0]["channels"].append(dict(sampler=1,target=dict(node=3,path="translation")))
+save("mixed_rigid.gltf",q)
+q["meshes"][1]["primitives"][0]["mode"]=1
+save("bad_mixed_rigid.gltf",q)

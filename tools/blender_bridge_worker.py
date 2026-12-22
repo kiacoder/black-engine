@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import sys
+import struct
 
 PIN = (5, 2, 2)
 PIN_HASH = b"d13f752e3b9c"
@@ -28,6 +29,34 @@ def no_drivers(id_):
         require(not data.nla_tracks, "NLA tracks are unsupported in scene-sampled profile: " + id_.name)
     return bool(data and data.action)
 
+def verify_object_animation(o,scene):
+    data=o.animation_data
+    if not data or not data.action:return False
+    action=data.action
+    require(data.action_slot and len(action.layers)==1 and len(action.layers[0].strips)==1,
+        "Only one action layer/strip and explicit slot are qualified: "+o.name)
+    strip=action.layers[0].strips[0]
+    require(strip.type=="KEYFRAME","Unsupported action strip")
+    bag=strip.channelbag(data.action_slot)
+    require(bag and bag.fcurves,"Action lacks active channel bag")
+    tr={"location":3,"rotation_euler":3,"rotation_quaternion":4,"scale":3}
+    paths=dict(tr)
+    if o.type=="ARMATURE":
+        for bone in o.pose.bones:
+            for prop,length in tr.items():paths[bone.path_from_id(prop)]=length
+    seen=set()
+    for curve in bag.fcurves:
+        pair=(curve.data_path,curve.array_index)
+        require(curve.data_path in paths and 0<=curve.array_index<paths[curve.data_path] and pair not in seen,
+            "Unsupported/duplicate animation channel: "+curve.data_path)
+        seen.add(pair)
+        require(not curve.modifiers and not curve.mute and curve.is_valid and len(curve.keyframe_points)<=301,
+            "Unsupported F-curve modifiers/mute or key budget")
+        for key in curve.keyframe_points:
+            require(finite(key.co) and finite(key.handle_left) and finite(key.handle_right) and
+                scene.frame_start<=key.co.x<=scene.frame_end,"Key outside finite scene sampling range")
+    return True
+
 def tuple_value(socket):
     value = socket.default_value
     try:
@@ -35,52 +64,110 @@ def tuple_value(socket):
     except TypeError:
         return value
 
+def packed_dimensions(data):
+    # Inspect only encoded metadata; never trigger Blender image decoding to
+    # discover dimensions. The native decoder is still the validity authority.
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        require(len(data)>=33 and data[8:16]==b"\0\0\0\rIHDR","Invalid PNG IHDR")
+        w,h=struct.unpack_from(">II",data,16)
+    elif data.startswith(b"\xff\xd8"):
+        pos=2;w=h=0
+        while pos<len(data):
+            require(data[pos]==0xff,"Invalid JPEG marker")
+            while pos<len(data) and data[pos]==0xff: pos+=1
+            require(pos<len(data),"Truncated JPEG marker")
+            marker=data[pos];pos+=1
+            require(marker not in {0xd9,0xda},"JPEG missing size before scan")
+            require(pos+2<=len(data),"Truncated JPEG segment")
+            size=int.from_bytes(data[pos:pos+2],"big")
+            require(size>=2 and pos+size<=len(data),"Invalid JPEG segment length")
+            if marker in {0xc0,0xc1,0xc2}:
+                require(size>=8,"Truncated JPEG frame")
+                h,w=struct.unpack_from(">HH",data,pos+3)
+                break
+            pos+=size
+    else:
+        require(False,"Packed image is not PNG/JPEG")
+    require(0<w<=8192 and 0<h<=8192 and w*h<=16*1024*1024,"Packed image dimensions exceed decoding budget")
+    return w,h
+def verified_texture(tex, colorspace):
+    require(tex.type=="TEX_IMAGE" and not tex.inputs["Vector"].is_linked and tex.image and
+        tex.projection=="FLAT" and tex.extension=="REPEAT" and tex.interpolation=="Linear",
+        "Unsupported texture connection/sampling")
+    image=tex.image
+    require(image.source=="FILE" and image.packed_file and len(image.packed_files)==1 and
+        image.colorspace_settings.name==colorspace, "Texture must be packed with "+colorspace+" color space")
+    packed=image.packed_file
+    require(0 < packed.size <= 16*1024*1024, "Packed image exceeds per-file budget")
+    data=bytes(packed.data)
+    packed_dimensions(data)
+    return image
+
+
 def verify_material(mat, default):
-    require(mat.use_nodes and mat.node_tree, "Material must use a supported explicit Principled graph: " + mat.name)
+    require(mat.use_nodes and mat.node_tree, "Material must use a supported explicit Principled graph: "+mat.name)
     require(not no_drivers(mat) and not no_drivers(mat.node_tree), "Animated materials unsupported")
-    tree = mat.node_tree
-    nodes = list(tree.nodes)
-    kinds = [n.type for n in nodes]
+    tree=mat.node_tree
+    nodes=list(tree.nodes)
+    kinds=[n.type for n in nodes]
     require(kinds.count("BSDF_PRINCIPLED")==1 and kinds.count("OUTPUT_MATERIAL")==1
-        and kinds.count("TEX_IMAGE")<=1 and all(t in {"BSDF_PRINCIPLED","OUTPUT_MATERIAL","TEX_IMAGE"} for t in kinds),
-        "Unsupported material graph (only Principled/output/direct packed base image): " + mat.name)
-    shader = next(n for n in nodes if n.type=="BSDF_PRINCIPLED")
-    out = next(n for n in nodes if n.type=="OUTPUT_MATERIAL")
-    surface = out.inputs["Surface"]
-    require(len(surface.links)==1 and surface.links[0].from_node==shader and
+        and kinds.count("TEX_IMAGE")<=4 and kinds.count("SEPARATE_COLOR")<=1 and kinds.count("NORMAL_MAP")<=1
+        and all(t in {"BSDF_PRINCIPLED","OUTPUT_MATERIAL","TEX_IMAGE","SEPARATE_COLOR","NORMAL_MAP"} for t in kinds),
+        "Unsupported material graph (Principled/PBR canonical packed maps only): "+mat.name)
+    shader=next(n for n in nodes if n.type=="BSDF_PRINCIPLED")
+    out=next(n for n in nodes if n.type=="OUTPUT_MATERIAL")
+    consumed={shader,out}
+    used_links=set()
+    images=set()
+    roles=set()
+    def link(socket,node_kind,output_name):
+        require(len(socket.links)==1, "Expected one link for "+socket.name)
+        edge=socket.links[0]
+        require(edge.from_node.type==node_kind and edge.from_socket.name==output_name, "Unsupported input wiring: "+socket.name)
+        used_links.add(edge);consumed.add(edge.from_node)
+        return edge.from_node
+    def map_texture(socket,colorspace,role):
+        tex=link(socket,"TEX_IMAGE","Color")
+        images.add(verified_texture(tex,colorspace));roles.add(role)
+    require(link(out.inputs["Surface"],"BSDF_PRINCIPLED","BSDF")==shader and
         not out.inputs["Volume"].is_linked and not out.inputs["Displacement"].is_linked,
-        "Unsupported material output: " + mat.name)
-    allowed = {"Base Color","Roughness","Metallic"}
+        "Unsupported material output: "+mat.name)
+    allowed={"Base Color","Roughness","Metallic","Normal","Emission Color","Emission Strength"}
     for sock in shader.inputs:
         if sock.name in allowed:
-            require(finite(tuple_value(sock)), "Nonfinite material data")
-            if sock.name != "Base Color":
-                require(not sock.is_linked and 0 <= sock.default_value <= 1, "Only scalar roughness/metallic supported")
-            else:
-                require(all(0 <= c <= 1 for c in sock.default_value), "Base color outside range")
-        elif hasattr(sock,"default_value") and sock.name in default.inputs:
+            if hasattr(sock,"default_value"):
+                require(finite(tuple_value(sock)), "Nonfinite material data")
+            continue
+        if hasattr(sock,"default_value") and sock.name in default.inputs:
             require(not sock.is_linked and tuple_value(sock)==tuple_value(default.inputs[sock.name]),
-                "Unsupported nondefault material input " + sock.name + ": "+mat.name)
+                "Unsupported nondefault material input "+sock.name+": "+mat.name)
         else:
             require(not sock.is_linked, "Unsupported linked material input "+sock.name)
-    image = None
-    if "TEX_IMAGE" in kinds:
-        tex = next(n for n in nodes if n.type=="TEX_IMAGE")
-        base = shader.inputs["Base Color"]
-        require(len(base.links)==1 and base.links[0].from_node==tex and base.links[0].from_socket.name=="Color"
-            and not tex.inputs["Vector"].is_linked and tex.image and tex.projection=="FLAT"
-            and tex.extension=="REPEAT" and tex.interpolation=="Linear",
-            "Unsupported texture connection/sampling: " + mat.name)
-        image = tex.image
-        require(image.source=="FILE" and image.packed_file and len(image.packed_files)==1 and
-            image.colorspace_settings.name=="sRGB", "Only one packed sRGB PNG/JPEG image per material")
-        packed = image.packed_file
-        require(0 < packed.size <= 16*1024*1024, "Packed image exceeds per-file budget")
-        data = bytes(packed.data)
-        require(data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8"), "Packed image is not PNG/JPEG")
-    else:
-        require(not shader.inputs["Base Color"].is_linked, "Base color must be a scalar color or direct packed image")
-    return image
+    base=shader.inputs["Base Color"]
+    require(all(0 <= c <= 1 for c in base.default_value), "Base color outside range")
+    if base.is_linked: map_texture(base,"sRGB","baseColor")
+    rough=shader.inputs["Roughness"];metal=shader.inputs["Metallic"]
+    require(all(0 <= s.default_value <= 1 for s in (rough,metal)), "Invalid roughness/metallic")
+    if rough.is_linked or metal.is_linked:
+        require(rough.is_linked and metal.is_linked, "Packed metallic/roughness requires both canonical channels")
+        split=link(rough,"SEPARATE_COLOR","Green")
+        require(link(metal,"SEPARATE_COLOR","Blue")==split and split.mode=="RGB", "Only one RGB split with G roughness and B metallic")
+        map_texture(split.inputs["Color"],"Non-Color","metallicRoughness")
+    normal=shader.inputs["Normal"]
+    if normal.is_linked:
+        node=link(normal,"NORMAL_MAP","Normal")
+        strength=node.inputs["Strength"]
+        require(node.space=="TANGENT" and not node.uv_map and not strength.is_linked and
+            0 <= strength.default_value <= 1, "Only tangent-space normal map with strength 0..1")
+        map_texture(node.inputs["Color"],"Non-Color","normal")
+    emission=shader.inputs["Emission Color"];strength=shader.inputs["Emission Strength"]
+    require(not strength.is_linked and 0 <= strength.default_value <= 1 and
+        all(0 <= c <= 1 for c in emission.default_value), "Emissive HDR/animated strength unsupported")
+    if emission.is_linked:
+        require(strength.default_value==1, "Textured emissions require strength 1")
+        map_texture(emission,"sRGB","emissive")
+    require(consumed==set(nodes) and used_links==set(tree.links), "Unused/unsupported material graph or extra links: "+mat.name)
+    return images,roles
 
 def main():
     infile, outfile, receipt, mode = sys.argv[sys.argv.index("--")+1:]
@@ -102,8 +189,9 @@ def main():
         "Animation frame range outside budget")
     require(not no_drivers(scene), "Scene-level animation unsupported")
     used_materials = set()
+    assignments={}
     total_vertices = total_loops = bones = animation_sources = 0
-    meshes = 0
+    meshes = rigid_meshes = skinned_meshes = rigs = 0
     for o in scene.objects:
         require(o.type in {"MESH","ARMATURE","EMPTY"}, "Unsupported object type: "+o.type)
         require(o.instance_type=="NONE" and not o.constraints and not o.particle_systems
@@ -112,7 +200,9 @@ def main():
         require(not list(o.keys()), "Custom object properties not included in this bridge: " + o.name)
         require(all(finite(row) for row in o.matrix_world), "Nonfinite object transform")
         animation_sources += int(no_drivers(o))
+        if o.animation_data and o.animation_data.action: verify_object_animation(o,scene)
         if o.type=="ARMATURE":
+            rigs += 1
             require(mode=="animated" and not no_drivers(o.data), "Armatures require animated mode")
             bones += len(o.data.bones)
             require(bones <= 256 and all(not b.constraints for b in o.pose.bones), "Unsupported rig constraints or bone count")
@@ -130,6 +220,7 @@ def main():
         mods = list(o.modifiers)
         require(len(mods)<=1 and all(m.type=="ARMATURE" for m in mods), "Unsupported mesh modifiers: "+o.name)
         if mods:
+            skinned_meshes += 1
             m = mods[0]
             require(mode=="animated" and m.object and m.object.type=="ARMATURE" and m.object in scene.objects[:]
                 and m.use_vertex_groups and not m.use_bone_envelopes and not m.use_deform_preserve_volume
@@ -140,16 +231,27 @@ def main():
                 weights=[(o.vertex_groups[g.group].name,g.weight) for g in vert.groups if g.weight>0]
                 require(1 <= len(weights) <= 8 and all(n in bone_names and math.isfinite(w) and w>0 for n,w in weights)
                     and abs(sum(w for n,w in weights)-1.0)<=1e-4, "Invalid 1..8 normalized deform weights")
-        elif mode=="animated":
-            require(False,"Animated bridge requires only skinned mesh parts; rigid/static mix is not qualified")
+        else:
+            rigid_meshes += 1
+        require(all(finite(v.co) for v in me.vertices), "Nonfinite mesh position")
+        require(all(0 <= p.material_index < max(1,len(o.material_slots)) for p in me.polygons), "Invalid material assignment")
+        used_slots={p.material_index for p in me.polygons}
+        require(not o.material_slots or len(used_slots)==len(o.material_slots), "Unused material slots not supported by closed material assignment profile")
         for slot in o.material_slots:
             require(slot.material is not None, "Empty material slot unsupported")
             used_materials.add(slot.material)
+        counts={}
+        me.calc_loop_triangles()
+        for triangle in me.loop_triangles:
+            name=o.material_slots[triangle.material_index].material.name if o.material_slots else ""
+            counts[name]=counts.get(name,0)+1
+        assignments[o.name]=counts
+
     require(meshes>0 and len(used_materials)<=256, "No mesh or material count budget exceeded")
     if mode=="static":
         require(not animation_sources, "Static mode refuses animated objects")
     else:
-        require(animation_sources and bones, "Animated mode requires an animated armature")
+        require(animation_sources>=1 and rigs==1 and bones and skinned_meshes, "Animated mode requires one armature, at least one source action and a skinned part")
     # Check images without resolving filenames or accessing external pixels.
     for image in bpy.data.images:
         if image.source=="FILE":
@@ -162,18 +264,20 @@ def main():
     temp = bpy.data.materials.new("__black_bridge_default")
     temp.use_nodes=True
     default = next(n for n in temp.node_tree.nodes if n.type=="BSDF_PRINCIPLED")
-    images=set()
+    images=set();material_roles={}
     for mat in used_materials:
-        im=verify_material(mat,default)
-        if im: images.add(im)
+        ims,roles=verify_material(mat,default)
+        images.update(ims);material_roles[mat.name]=sorted(roles)
     require(sum(im.packed_file.size for im in images)<=MAX_PACKED, "Packed texture aggregate exceeds budget")
+    dims=[packed_dimensions(bytes(im.packed_file.data)) for im in images]
+    require(sum(w*h*4 for w,h in dims)<=64*1024*1024, "Decoded packed texture aggregate exceeds budget")
     bpy.data.materials.remove(temp)
     scene.frame_set(scene.frame_start)
     result = bpy.ops.export_scene.gltf(filepath=outfile, export_format="GLB",
         use_active_scene=True, export_animations=(mode=="animated"), export_skins=(mode=="animated"),
         export_morph=False, export_frame_range=True, export_force_sampling=True,
-        export_animation_mode="SCENE", export_anim_slide_to_zero=True, export_influence_nb=8, export_all_influences=False,
-        export_apply=False, export_yup=True, export_cameras=False, export_lights=False,
+        export_animation_mode="SCENE", export_anim_scene_split_object=False, export_anim_slide_to_zero=True, export_influence_nb=8, export_all_influences=False,
+        export_apply=False, export_tangents=True, export_yup=True, export_cameras=False, export_lights=False,
         export_extras=False, export_attributes=False, export_meshopt_compression_enable=False,
         export_draco_mesh_compression_enable=False, export_image_add_webp=False,
         export_optimize_animation_size=False)
@@ -181,7 +285,9 @@ def main():
     Path(receipt).write_text(json.dumps({"status":"ok","version":list(bpy.app.version),
         "build_hash":bpy.app.build_hash.decode("ascii"),"mesh_objects":meshes,
         "vertices":total_vertices,"loops":total_loops,"bones":bones,
-        "materials":len(used_materials),"packed_images":len(images),
+        "materials":len(used_materials),"packed_images":len(images),"material_map_roles":material_roles,
+        "rigid_meshes":rigid_meshes,"skinned_meshes":skinned_meshes,
+        "assignments":assignments,
         "frames":[scene.frame_start,scene.frame_end],"fps":scene.render.fps,
         "animation_sources":animation_sources,"mode":mode},sort_keys=True),encoding="utf-8")
 

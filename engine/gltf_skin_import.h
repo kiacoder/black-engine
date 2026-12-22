@@ -55,7 +55,7 @@ private:
 struct ImportedSkinnedPartV1 {
     std::uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0,skinIndex=0;
     MeshData bindMesh;
-    // No skin (UINT32_MAX) for standalone morph geometry.
+    // No skin (UINT32_MAX) for standalone rigid or morph geometry.
     std::vector<ImportedMorphTargetV1> morphTargets;
 };
 // Transactional CPU bind-space additive morphing; preserves skin attributes.
@@ -68,10 +68,17 @@ struct DeformedSkinPartV1 {
     std::uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0,skinIndex=0;
     MeshData worldMesh;
 };
-// GLB/glTF core LBS source with up to four influences per vertex. Parses
+namespace detail {
+// Internal common rigid transform for source and cooked glTF character paths.
+// Copies mesh streams and bakes world affine including mirrored winding.
+bool BakeGltfRigidMeshWorldV1(const MeshData& bind,const math::Mat4& matrix,
+    MeshData& output,std::string& error);
+}
+// GLB/glTF core LBS source with up to eight influences per vertex. Parses
 // joint hierarchy, bind matrices, mesh/material lanes and authored transform
 // clips and bounded additive core morph targets. Samples CPU world-space snapshots.
-// All skinned and morph-only source nodes are retained (not active-scene only).
+// All source mesh nodes (skinned, morph-only and rigid within a character
+// scene) are retained, not merely those in the active scene.
 class GltfSkinSourceV1 {
 public:
     bool Load(const std::wstring& path,std::string& error);

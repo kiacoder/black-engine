@@ -31,15 +31,25 @@ private:
 };
 bool SaveGeometryCacheV1(const std::filesystem::path& path,std::span<const GeometryCacheFrameV1> frames,
     std::string& error,GeometryCacheOriginV1 origin=GeometryCacheOriginV1::ExplicitSamples);
+// Opt-in index-correspondence interpolation, never inferred source identity.
+// For any incompatible adjacent frames the entire previous frame is held.
+// Exact authored boundaries are always returned unchanged.
+enum class GeometryCacheInterpolationV1 { ExactAuthored, Linear, IncompatibleHold };
+const char* GeometryCacheInterpolationNameV1(GeometryCacheInterpolationV1) noexcept;
 // Self-contained sampled geometry archive; no original GLB/ABC/USD or external
 // file dependency after Load. Every frame validated before publishing the new
-// source. Sampling chooses the previous authored frame, not interpolation.
+// source. Default Sample chooses the previous authored frame, not interpolation.
 class GeometryCacheSourceV1 {
 public:
     bool Load(const std::filesystem::path&,std::string& error);
     const std::vector<GeometryCacheSampleV1>& Samples()const noexcept;
     GeometryCacheOriginV1 Origin()const noexcept;
     bool Sample(double seconds,std::vector<ImportedStaticPart>& output,std::string& error) const;
+    // Caller explicitly asserts that corresponding authored vertex slots denote
+    // the same points. Equal indices/attributes alone cannot prove this.
+    // Error leaves both output and result unchanged. No wire format changes.
+    bool SampleInterpolated(double seconds,std::vector<ImportedStaticPart>& output,
+        GeometryCacheInterpolationV1& result,std::string& error) const;
     bool SampleFrame(std::size_t frame,std::vector<ImportedStaticPart>& output,std::string& error) const;
     bool Valid()const noexcept {return bool(impl_);}
 private:

@@ -24,3 +24,7 @@ tests/assets/interchange_alembic/*.abc -text
 # Preserve upstream license and generated USDA fixture formatting exactly.
 engine/alembic_vendor/ALEMBIC-LICENSE.txt -text -whitespace
 tests/assets/interchange_usd/*.usda -whitespace
+
+# Preserve SDK-authored layered USD fixtures and USDZ member bytes.
+tests/assets/interchange_usd/composition/**/*.usda -text -whitespace
+tests/assets/interchange_usd/composition/*.usdz -text

@@ -89,3 +89,9 @@ Local Windows static CRT release package contains native runtime executables, fo
 4. Production isolation/resource cancel, clean runtime install outside dev machine, physical Linux graphical renderer and GPU testing, additional independent corpus and failure recovery under load. Keep BAP-F004/F005/F006 unchecked until the owner-approved declared production profile has passed required gates; no universal conformance claim.
 
 Batch 1 proves concrete real assets from all six requested extensions (four USD variants plus .blend and .abc) and their cooked runtime route, not all features of those formats.
+
+## Scene interchange Batch 2 (2026-12-22)
+
+Batch 2 verified confined USD layer composition and multi-member layer-only USDZ; packed PBR and multi-object/mixed rigid+skin Blender conversion; native Alembic concave planar polygon/animated face-set partitions and one-open sequential cooking; explicit topology-compatible cache interpolation. Windows and WSL 36/36 selected engine regressions each, Windows 26/26 and Linux CPU 7/7 fresh-package checks; native Windows Vulkan/D3D12 proofs. All three format production rows remain open: rich source semantics, Linux authoring/graphics, isolation, large streaming and final CI gates. [Batch 2 detailed evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_02.md). [Production acceptance matrix](../docs/BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md).
+
+[Scene Interchange Batch 2](Scene-Interchange-Batch-2.md) | [Production acceptance matrix](Scene-Interchange-Production-Gates.md)

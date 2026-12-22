@@ -109,6 +109,39 @@ int main() {
           instanced[0].nodeIndex!=instanced[1].nodeIndex&&
           point(instanced[0].worldMesh.vertices[1],1,1,0)&&
           point(instanced[1].worldMesh.vertices[1],1,1,0),"multiple mesh nodes retain source identities");
+    // A skinned character scene also owns its rigid props. A rigid node
+    // animated under an animated joint hierarchy accumulates both transforms.
+    black::GltfSkinSourceV1 mixed;
+    check(mixed.Load((root/"mixed_rigid.gltf").wstring(),error),"mixed skin/rigid load");
+    check(mixed.Parts().size()==3&&mixed.Skins().size()==1,"all three mixed mesh instances retained");
+    if(mixed.Parts().size()==3) {
+        const auto& moving=mixed.Parts()[1];const auto& stationary=mixed.Parts()[2];
+        check(moving.nodeIndex==3&&stationary.nodeIndex==4&&moving.skinIndex==UINT32_MAX&&
+              stationary.skinIndex==UINT32_MAX&&moving.bindMesh.jointIndices.empty()&&
+              stationary.bindMesh.jointWeights.empty(),"rigid nodes retain identities without synthetic weights");
+        std::vector<black::DeformedSkinPartV1> out;
+        check(mixed.DeformRest(out,error)&&out.size()==3,"all mixed rest meshes");
+        if(out.size()==3) {
+            check(point(out[1].worldMesh.vertices[2],-1,4,0)&&
+                  point(out[2].worldMesh.vertices[0],7,3,0),"rigid rest world transforms");
+            check(out[1].worldMesh.indices==std::vector<std::uint32_t>{0,2,1,0,3,2}&&
+                  out[1].worldMesh.tangents[0][3]==-1&&near(out[1].worldMesh.normals[0][2],1),
+                  "rigid mirrored winding and tangent sign");
+            check(out[1].worldMesh.texcoords0==moving.bindMesh.texcoords0&&
+                  out[1].worldMesh.material==moving.bindMesh.material&&
+                  out[1].worldMesh.jointIndices.empty(),"rigid UV/material retained without a skin");
+        }
+        check(mixed.SampleDeformed(0,1,out,error)&&out.size()==3&&
+              point(out[1].worldMesh.vertices[0],2,0,0)&&
+              point(out[2].worldMesh.vertices[0],7,3,0),"rigid midpoint inherits parent and own animation");
+        check(mixed.SampleDeformed(0,2,out,error)&&out.size()==3&&
+              point(out[1].worldMesh.vertices[2],3,4,0)&&
+              point(out[2].worldMesh.vertices[0],7,3,0),"rigid animated and static mesh end");
+        check(!mixed.Load((root/"bad_mixed_rigid.gltf").wstring(),error)&&!error.empty(),
+              "invalid rigid geometry rejects entire character");
+        check(mixed.SampleDeformed(0,2,out,error)&&out.size()==3&&
+              point(out[1].worldMesh.vertices[2],3,4,0),"failed mixed load preserves previous source");
+    }
     // Authored Blender sleeve: compare native CPU deformation against every
     // evaluated Blender mesh vertex, independent of exporter vertex ordering.
     black::GltfSkinSourceV1 blender;

@@ -1,6 +1,6 @@
 """Explicit optional OpenUSD SDK bridge, never an implicit/native file parser.
 
-The declared lane imports a single-layer polygon stage, with bounded local
+The declared lane imports a confined local-layer polygon stage, with bounded
 transforms/mesh samples and constant UsdPreviewSurface materials. It writes
 source-independent GLB snapshots and an integrity manifest for Black Engine's
 native static importer/cache cooker. SDK 26.11 is pinned separately.
@@ -18,6 +18,7 @@ import stat
 import struct
 import tempfile
 import zipfile
+from usd_composition import stage_snapshot, validate_offset
 
 USD_VERSION = (0, 26, 11)
 MAX_INPUT = 32 * 1024 * 1024
@@ -66,25 +67,7 @@ def preflight_source(path):
         with path.open("rb") as f:
             require(recognized_header(f.read(16), suffix), "invalid USD container signature")
         return
-    # Deliberately root-layer-only packages in v1. Reject archive traversal,
-    # links, compression, subordinate layers and sidecars before SDK parsing.
-    with zipfile.ZipFile(path, "r") as z:
-        info = z.infolist()
-        require(len(info) == 1, "USDZ profile accepts one self-contained root layer only")
-        item = info[0]
-        name = PurePosixPath(item.filename)
-        require(not item.is_dir() and len(name.parts) == 1 and
-                not name.is_absolute() and "\\" not in item.filename and ":" not in item.filename and
-                name.name not in {"", ".", ".."}, "unsafe USDZ root filename")
-        require(name.suffix.lower() in {".usd", ".usda", ".usdc"}, "USDZ must start with USD layer")
-        require(not item.flag_bits & 1 and item.compress_type == zipfile.ZIP_STORED and
-                0 < item.file_size <= MAX_INPUT, "unsupported compressed/encrypted/oversized USDZ root")
-        mode = item.external_attr >> 16
-        require(not stat.S_ISLNK(mode) and stat.S_IFMT(mode) in {0, stat.S_IFREG},
-                "USDZ root must be a regular file")
-        with z.open(item) as f:
-            require(recognized_header(f.read(16), name.suffix.lower()), "invalid USDZ root signature")
-        require(z.testzip() is None, "USDZ CRC failed")
+    require(zipfile.is_zipfile(path), "invalid USDZ archive signature")
 
 def sdk():
     # Project-local interpreter/SDK chosen explicitly by the caller.
@@ -99,9 +82,8 @@ def sdk():
     return Sdf, Usd, UsdGeom, UsdShade, Gf
 
 FORBIDDEN_SPEC_FIELDS = {
-    "references", "payload", "payloads", "inheritPaths", "specializes",
-    "variantSetNames", "variantSelections", "variantSelection", "variants",
-    "relocates", "clips", "clipSets", "subLayers", "subLayerOffsets",
+    "payload", "payloads", "inheritPaths", "specializes",
+    "relocates", "clips", "clipSets",
     "customLayerData", "customData", "assetInfo",
 }
 ALLOWED_TYPES = {"Xform", "Scope", "Mesh", "Material", "Shader", "GeomSubset", ""}
@@ -114,7 +96,10 @@ XFORM_ATTRIBUTES = {"visibility", "purpose", "xformOpOrder"}
 SUBSET_ATTRIBUTES = {"elementType", "indices", "familyName"}
 
 def preflight_layer(layer, Sdf):
-    require(layer and not layer.subLayerPaths, "sub-layer composition unsupported")
+    require(layer, "invalid USD layer")
+    dependencies = list(layer.subLayerPaths)
+    for offset in layer.subLayerOffsets:
+        validate_offset(offset, require)
     count = 0
     def visit(path):
         nonlocal count
@@ -131,6 +116,16 @@ def preflight_layer(layer, Sdf):
             require(not spec.GetInfo("instanceable"), f"instancing unsupported: {path}")
         if isinstance(spec, Sdf.PrimSpec):
             require(str(spec.typeName) in ALLOWED_TYPES, f"unsupported prim type: {path} ({spec.typeName})")
+        if "references" in keys:
+            op=spec.GetInfo("references")
+            for name in ("explicitItems","prependedItems","appendedItems","addedItems","deletedItems","orderedItems"):
+                for ref in getattr(op,name):
+                    require(ref.assetPath and ref.primPath.IsAbsolutePath() and ref.primPath.IsPrimPath()
+                            and not ref.primPath.ContainsPrimVariantSelection(),f"unsupported reference target: {path}")
+                    require(not ref.customData, f"reference custom metadata refused: {path}")
+                    validate_offset(ref.layerOffset, require)
+                    dependencies.append(ref.assetPath)
+
         if isinstance(spec, Sdf.AttributeSpec):
             require(str(spec.typeName) not in {"asset", "asset[]", "opaque", "group"},
                     f"external asset/opaque attribute refused: {path}")
@@ -138,20 +133,27 @@ def preflight_layer(layer, Sdf):
             # One local material binding per mesh or subset, inherited via Xform.
             require(spec.name == "material:binding", f"unsupported relationship: {path}")
     layer.Traverse(Sdf.Path.absoluteRootPath, visit)
+    return dependencies,count
 
 def authored_prim_attributes(prim):
     return [a for a in prim.GetAttributes() if a.IsAuthored()]
 
 def validate_stage(stage, UsdGeom, UsdShade):
     samples = set()
-    prims = list(stage.TraverseAll())
-    require(len(prims) <= MAX_PRIMS, "stage prim count exceeds bridge budget")
+    prims = []
+    for prim in stage.TraverseAll():
+        require(len(prims)<MAX_PRIMS,"stage prim count exceeds bridge budget")
+        prims.append(prim)
     mesh_count = 0
     for prim in prims:
         path = str(prim.GetPath())
         kind = str(prim.GetTypeName())
         require(kind in ALLOWED_TYPES and prim.IsActive() and prim.IsDefined() and
                 not prim.IsAbstract() and not prim.IsInstance(), f"unsupported/inactive/instance prim: {path}")
+        variants=prim.GetVariantSets()
+        for name in variants.GetNames():
+            variant=variants.GetVariantSet(name)
+            require(variant.GetVariantSelection() in variant.GetVariantNames(), f"unselected or invalid variant: {path}:{name}")
         applied = set(prim.GetAppliedSchemas())
         require(applied <= ({"MaterialBindingAPI","NodeDefAPI"} if kind == "Shader" else {"MaterialBindingAPI"}), f"unsupported applied APIs: {path}: {sorted(applied)}")
         if kind == "Mesh":
@@ -306,6 +308,7 @@ def material_for(prim, double_sided, UsdShade, time):
     values = {"diffuseColor":(.18,.18,.18),"emissiveColor":(0,0,0),
               "metallic":0.0,"roughness":.5,"opacity":1.0,"opacityThreshold":0.0}
     label = "Unbound"
+    opacity_mode="transparent"
     if mat:
         label = str(mat.GetPath())
         shader, source_name, source_type = mat.ComputeSurfaceSource()
@@ -318,7 +321,10 @@ def material_for(prim, double_sided, UsdShade, time):
             name=item.GetBaseName()
             require(not item.HasConnectedSource(), f"textured/procedural input unsupported: {label}.{name}")
             v=item.Get(time)
-            if name in values:
+            if name=="opacityMode":
+                opacity_mode=str(v)
+                require(opacity_mode in {"transparent","presence"}, f"unsupported opacity mode: {label}")
+            elif name in values:
                 require(v is not None, f"invalid material input {name}")
                 if name in {"diffuseColor","emissiveColor"}:
                     values[name]=vec(v,3,name,1)
@@ -327,21 +333,31 @@ def material_for(prim, double_sided, UsdShade, time):
             elif name in allowed_defaults:
                 expected=allowed_defaults[name]
                 actual=vec(v,len(expected),name) if isinstance(expected,tuple) else float(v)
-                require(actual==expected, f"unsupported material input: {label}.{name}")
+                # Float32-authored schema defaults (for example 0.01) cannot
+                # always equal Python's float64 literals bit for bit.
+                if isinstance(expected,tuple):
+                    equal=all(math.isclose(a,b,rel_tol=0,abs_tol=1e-7) for a,b in zip(actual,expected))
+                elif name=="useSpecularWorkflow":
+                    equal=actual==expected
+                else:
+                    equal=math.isclose(actual,expected,rel_tol=0,abs_tol=1e-7)
+                require(equal, f"unsupported material input: {label}.{name}")
             else:
                 raise BridgeError(f"unsupported material input: {label}.{name}")
     else:
         values["diffuseColor"]=(1.,1.,1.)
     require(all(math.isfinite(v) and 0<=v<=1 for name,value in values.items()
                 for v in (value if isinstance(value,tuple) else (value,))), f"material value outside supported range: {label}")
-    require(values["opacity"]==1 or values["opacityThreshold"]>0,
-            f"blended transparency not in bridge profile: {label}")
+    require(values["opacity"]==1 or values["opacityThreshold"]>0 or opacity_mode=="presence",
+            f"physical transparent opacity not in bridge profile: {label}")
     out={"name":label,"doubleSided":double_sided,
          "pbrMetallicRoughness":{"baseColorFactor":[*values["diffuseColor"],values["opacity"]],
                                 "metallicFactor":values["metallic"],"roughnessFactor":values["roughness"]},
          "emissiveFactor":list(values["emissiveColor"])}
     if values["opacityThreshold"]>0:
         out["alphaMode"]="MASK"; out["alphaCutoff"]=values["opacityThreshold"]
+    elif values["opacity"]<1 and opacity_mode=="presence":
+        out["alphaMode"]="BLEND"
     return out
 
 def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf):
@@ -493,10 +509,18 @@ def import_asset(source:Path,output:Path,time=None,all_samples=False):
     preflight_source(source)
     source_hash=sha(source)
     Sdf,Usd,UsdGeom,UsdShade,Gf=sdk()
-    layer=Sdf.Layer.FindOrOpen(str(source.resolve()))
-    preflight_layer(layer,Sdf)
+    with stage_snapshot(source, Sdf, require, is_link, recognized_header, preflight_layer) as (root, receipts, verify):
+        from pxr import Ar
+        with Ar.ResolverContextBinder(Ar.DefaultResolverContext([str(root.parent)])):
+            return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf)
+
+def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf):
+    layer=Sdf.Layer.FindOrOpen(str(root))
     stage=Usd.Stage.Open(layer,load=Usd.Stage.LoadNone)
-    require(stage and len(stage.GetUsedLayers())<=2,"unexpected composed layer dependencies")
+    require(stage and not stage.GetCompositionErrors(),"USD composition errors")
+    expected={str((root.parent/Path(r["file"])).resolve()) for r in receipts}
+    actual={str(Path(l.realPath).resolve()) for l in stage.GetUsedLayers() if not l.anonymous}
+    require(actual<=expected,"unexpected composed layer dependencies")
     samples=validate_stage(stage,UsdGeom,UsdShade)
     meters=float(UsdGeom.GetStageMetersPerUnit(stage))
     up=str(UsdGeom.GetStageUpAxis(stage))
@@ -532,9 +556,11 @@ def import_asset(source:Path,output:Path,time=None,all_samples=False):
             require(total_vertices<=MAX_TOTAL_VERTICES and total_bytes<=MAX_GLBS,"aggregate export budget exceeded")
             frames.append({"time_code":t,"seconds":t/tcps,"file":filename,"sha256":sha(dst),
                            "bytes":dst.stat().st_size,"parts":[p[0] for p in parts]})
+        verify()
         require(sha(source)==source_hash,"source changed during conversion")
         meta={"schema":"black.usd-bridge.v1","route":"optional-openusd-python-sdk",
               "sdk_version":"26.11","source_sha256":source_hash,"source_bytes":source.stat().st_size,
+              "layer_dependencies":receipts,
               "up_axis":up,"meters_per_unit":meters,"time_codes_per_second":tcps,
               "interpolation":"discrete-evaluated-samples","default_time":default_time,"frames":frames}
         (stage_dir/"manifest.json").write_text(json.dumps(meta,sort_keys=True,indent=2)+"\n",encoding="utf-8")

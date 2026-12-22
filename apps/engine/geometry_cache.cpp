@@ -3,6 +3,8 @@
 #ifdef BLACK_ENGINE_HAS_ALEMBIC
 #include "alembic_import.h"
 #endif
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -85,22 +87,42 @@ int Inspect(const fs::path& path,bool play) {
     if(play)std::cout<<"SELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\n";
     return 0;
 }
+int SampleAt(const fs::path& path,double seconds,bool interpolate) {
+    GeometryCacheSourceV1 src;std::string error;
+    if(!src.Load(path,error)){std::cerr<<error<<'\n';return 1;}
+    std::vector<ImportedStaticPart> parts;
+    auto mode=GeometryCacheInterpolationV1::ExactAuthored;
+    const bool ok=interpolate?src.SampleInterpolated(seconds,parts,mode,error):src.Sample(seconds,parts,error);
+    if(!ok){std::cerr<<error<<'\n';return 1;}
+    std::cout<<std::setprecision(17)<<"Sample seconds: "<<seconds<<'\n'<<
+        "Result: "<<(interpolate?GeometryCacheInterpolationNameV1(mode):"authored-previous-hold")<<'\n';
+    for(const auto& part:parts){
+        std::array<float,3> lo= {part.mesh.vertices[0].position[0],part.mesh.vertices[0].position[1],
+                                  part.mesh.vertices[0].position[2]},hi=lo;
+        for(const auto& v:part.mesh.vertices)for(unsigned j=0;j<3;++j) {
+            lo[j]=(std::min)(lo[j],v.position[j]);hi[j]=(std::max)(hi[j],v.position[j]);
+        }
+        std::cout<<"Part "<<part.name<<" vertices="<<part.mesh.vertices.size()<<" triangles="<<part.mesh.indices.size()/3u
+            <<" low="<<lo[0]<<','<<lo[1]<<','<<lo[2]<<" high="<<hi[0]<<','<<hi[1]<<','<<hi[2]<<'\n';
+    }
+    return 0;
+}
 #ifdef BLACK_ENGINE_HAS_ALEMBIC
 int CookAlembic(const fs::path& input,const fs::path& output,const AlembicImportOptions& options) {
     if(fs::exists(output)){std::cerr<<"Refusing to overwrite cache output\n";return 1;}
-    AlembicClipInfo info;std::string error;
-    if(!InspectAlembicArchive(input.wstring(),info,error)||info.sampleTimesSeconds.empty()){
+    std::string error;AlembicClipReadStats stats;
+    GeometryCacheBuilderV1 builder(GeometryCacheOriginV1::AlembicNative);
+    if(!ForEachAlembicSample(input.wstring(),[&](double t,std::span<const ImportedStaticPart> parts,std::string& why){
+        return builder.Append(t,parts,why);
+    },stats,error,options)){
         std::cerr<<error<<'\n';return 1;
     }
-    GeometryCacheBuilderV1 builder(GeometryCacheOriginV1::AlembicNative);
-    for(const auto t:info.sampleTimesSeconds){
-        std::vector<ImportedStaticPart> parts;
-        if(!SampleAlembicArchive(input.wstring(),t,parts,error,options)||!builder.Append(t,parts,error)){
-            std::cerr<<error<<'\n';return 1;
-        }
-    }
     if(fs::exists(output)||!builder.Save(output,error)){std::cerr<<error<<'\n';return 1;}
-    std::cout<<"Cooked native Alembic "<<builder.Count()<<" authored samples\n";return 0;
+    std::cout<<"Cooked native Alembic "<<builder.Count()<<" authored samples\n"
+        <<"Native archive opens: "<<stats.archiveOpens<<"; schedule scans: "<<stats.scheduleScans
+        <<"; delivered samples: "<<stats.deliveredSamples<<"; peak decoded vertices: "<<stats.peakSampleVertices
+        <<"; peak decoded indices: "<<stats.peakSampleIndices<<'\n';return 0;
+
 }
 int InspectAlembic(const fs::path& input) {
     AlembicClipInfo info;std::string error;
@@ -144,9 +166,20 @@ template<class C> int Run(int argc,C** argv){
 #else
         if((argc>=4&&Eq(argv[1],"alembic-cook"))||(argc==3&&Eq(argv[1],"alembic-inspect"))){std::cerr<<"Native Alembic SDK not enabled in this build\n";return 2;}
 #endif
+        if((argc==4||argc==5)&&Eq(argv[1],"sample")){
+            if(argc==5&&!Eq(argv[4],"--interpolate"))return 2;
+            std::string number;
+            for(const auto ch:std::basic_string_view<C>(argv[3])){
+                if(ch<static_cast<C>(0)||ch>static_cast<C>(127))return 2;
+                number.push_back(static_cast<char>(ch));
+            }
+            double seconds=0;
+            if(!ParseTime(number,seconds))return 2;
+            return SampleAt(fs::path(argv[2]),seconds,argc==5);
+        }
         if(argc==3&&Eq(argv[1],"inspect"))return Inspect(fs::path(argv[2]),false);
         if(argc==3&&Eq(argv[1],"play"))return Inspect(fs::path(argv[2]),true);
-        std::cerr<<"Usage: black_geometry_cache pack sequence.tsv output.bgcache | alembic-cook input.abc output.bgcache [--meters-per-unit N --up y|z --face-order cw|ccw] | alembic-inspect input.abc | inspect input.bgcache | play input.bgcache\n";
+        std::cerr<<"Usage: black_geometry_cache pack sequence.tsv output.bgcache | alembic-cook input.abc output.bgcache [--meters-per-unit N --up y|z --face-order cw|ccw] | alembic-inspect input.abc | inspect input.bgcache | play input.bgcache | sample input.bgcache seconds [--interpolate]\n";
         return 2;
     } catch(const std::exception& e){std::cerr<<"Cache command failed: "<<e.what()<<'\n';return 1;}
 }

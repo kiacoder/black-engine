@@ -52,4 +52,28 @@ class Tests(unittest.TestCase):
         self.reject("TIMEOUT",b.run_bounded,[sys.executable,"-c","import time;time.sleep(10)"],self.path,b.environment(self.path),.1,"timeout")
     def test_output_budget(self):
         self.reject("OUTPUT_LIMIT",b.run_bounded,[sys.executable,"-c","print('x'*2000000)"],self.path,b.environment(self.path),5,"large")
+    def test_scene_accounting(self):
+        doc={"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"Obj"}],"meshes":[{"primitives":[{"indices":0,"material":0},{"indices":0,"material":0}]}],
+             "accessors":[{"count":3}],"materials":[{"name":"PBR","normalTexture":{}}]}
+        audit={"mesh_objects":1,"material_map_roles":{"PBR":["normal"]},"assignments":{"Obj":{"PBR":2}}}
+        self.assertEqual(b.check_export_accounting(doc,audit,"static"),2)
+        doc["nodes"][0]["children"]=[0]
+        self.reject("GLB_SCENE_ACCOUNTING",b.check_export_accounting,doc,audit,"static")
+        del doc["nodes"][0]["children"]
+        audit["material_map_roles"]["PBR"]=["baseColor"]
+        self.reject("GLB_MATERIAL_ACCOUNTING",b.check_export_accounting,doc,audit,"static")
+    def test_native_part_accounting(self):
+        b.check_native_accounting("Native summary\nParts: 3\n",3)
+        self.reject("NATIVE_PART_ACCOUNTING",b.check_native_accounting,"Parts: 2\n",3)
+        self.reject("NATIVE_PART_ACCOUNTING",b.check_native_accounting,"No report",3)
+    def test_timed_out_descendant_stops(self):
+        import time
+        heartbeat=self.path/"heartbeat.txt"
+        child="import time;from pathlib import Path;p=Path("+repr(str(heartbeat))+");\nwhile True: p.write_text(str(time.monotonic())); time.sleep(.025)"
+        parent="import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',"+repr(child)+"]);time.sleep(10)"
+        self.reject("TIMEOUT",b.run_bounded,[sys.executable,"-c",parent],self.path,b.environment(self.path),.8,"tree")
+        self.assertTrue(heartbeat.exists(),"Descendant never started")
+        value=heartbeat.read_text()
+        time.sleep(.15)
+        self.assertEqual(heartbeat.read_text(),value,"Descendant survived cancellation")
 if __name__=="__main__":unittest.main()

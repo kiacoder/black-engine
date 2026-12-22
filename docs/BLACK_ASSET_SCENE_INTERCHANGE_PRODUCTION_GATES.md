@@ -1,0 +1,61 @@
+﻿# Scene interchange production acceptance matrix
+
+Date: 2026-12-22 | Scope: BAP-F004 (OpenUSD .usd/.usda/.usdc/.usdz), BAP-F005 (.blend), BAP-F006 (.abc). All three remain open. No completed gate can be inferred from extension detection, a single rendered asset, a successful third-party process, or an unchecked roadmap row changing by itself.
+
+## Release semantics
+
+The intended destination is not a DCC replacement or universal decoder. We distinguish (1) raw source support/versions and route, (2) faithfully represented game-engine semantics and explicitly refused/out-of-scope semantics, (3) source-independent cooked runtime, and (4) separately qualified editor, runtime and platform deployments. A native C++ adapter using a pinned SDK is not the same as an external authoring bridge. An SDK can decode a source schema that the runtime cannot faithfully represent. A correct importer must report such a gap, not silently lose required content.
+
+A feature gate is PASS only with committed code, pinned corpus and measured test evidence at the qualifying revision. A platform gate is PASS only on that platform; WSL is Linux CPU evidence, not physical Linux Vulkan evidence. Planned work, a prior commit's results, and CI configuration without completed runs are not sign-off. The overall readiness alert requires all three format rows to be qualified, with representative real workflows rather than just the first bounded profiles.
+
+## Source-specific feature gates
+
+| ID | OpenUSD | Evidence required |
+| --- | --- | --- |
+| U-01 | All four containers | Equivalent ASCII/crate/auto extension/valid multi-member USDZ, matching normalized scene payload at same declared time, invalid signature/ZIP layout refused. |
+| U-02 | Composition/resolution | Root activation/overrides, sublayer precedence/offset, internal/external references, variants/payloads, bounded graphs/cycles, repeated dependency identity, closed root-contained snapshots and no network/escaping paths. Unsupported authored arcs clearly denied. |
+| U-03 | Geometry and hierarchy | Transforms, reflected/nonuniform normals/tangents, UV interpolation, material subset partitioning, triangulation, instances/visibility, original stable identity; changing topology distinct from skinned deformers. |
+| U-04 | Materials and assets | PreviewSurface factors/textures and color-space/channel semantics, UV transforms and texture dependency safety; independent material reference comparison. Explicit policy for shader networks that cannot be translated. |
+| U-05 | Animated scene | Independently measured sample clocks, composition offsets, transforms, deforming geometry, topology changes, USD skel or explicit documented alternative route; runtime seek/replay. |
+| U-06 | Authoring and operations | Native source adapter versus installed SDK route clearly named; source unchanged, repeat/reimport, editable scene metadata where claimed, cancellable worker and isolated dependency handling. |
+
+| ID | Blender | Evidence required |
+| --- | --- | --- |
+| B-01 | File/version compatibility | Declared supported versions/header/compression/platform combinations; actual Windows and Linux source files imported with pinned host; version mismatch diagnostics; no automatic installation or script execution. |
+| B-02 | Mesh/scene identity | Multiple objects and mesh primitives, mirrored transforms, parent hierarchy, material split, evaluated geometry and supported modifier policy, units; all required scene geometry accounted for end-to-end. |
+| B-03 | Material fidelity | Packed and permitted project-scoped image resources, PBR base/metal/rough/normal/emission/alpha as supported, data vs color sampling, UV seams; reject node graphs that cannot translate. |
+| B-04 | Real animation | Multiple rigs, clips, rigid animation mixed with skinned deformation, poses at known reference times, morph/shape key policy and exact authored semantics vs bake; no silent lost objects or clips. |
+| B-05 | Dependencies and trust | Linked resources and external path policy, parser/version/automatic execution protections, explicit trusted source workflow; malicious and untrusted access requires genuine isolation rather than reliance on script disabling. |
+| B-06 | Runtime/authoring | Native source route versus external Blender conversion explicitly named, original blend remains editable; validated cooked .bchar and CPU/GPU scene playback without Blender. Reimport/new output and failure recovery. |
+
+| ID | Alembic | Evidence required |
+| --- | --- | --- |
+| A-01 | SDK/storage variants | Exact pinned SDK and license, offline C++ build Windows/Linux; Ogawa, HDF5 only if independently supported; reject incorrect headers and unsupported variants. |
+| A-02 | Polygon topology | Triangles/quads/concave planar polygons, normals/UV scopes, mirrored units/up/winding, changing topology/part counts, stable named face partitions, invalid boundaries rejected. |
+| A-03 | Time and geometry schemas | Property-clock floor/exact sampling, negative/nonzero seconds, transforms, visibility, subdivision/curves/points/camera/material/velocity explicit support or route/diagnostic; independent authoring application numerical oracle. |
+| A-04 | Runtime cache semantics | Default exact/hold, separately enabled continuous stable-topology interpolation with formally justified correspondence, safe fallback/discontinuity, repeated seeks and large out-of-core/streaming test. |
+| A-05 | Reliability | Bounded aggregate archive/work/CPU allocation, malformed cases with no state publication/crash, cache reuse, source-free headless and native render on claimed platforms. |
+
+## Shared acceptance gates
+
+- **G-01 Real input and source provenance:** analytic input independent of importer implementation, actual DCC/SDK-generated fixture, plus independently authored licensed public corpus; exact source hash, expected numeric geometry, material and time oracle.
+- **G-02 Transactional failure:** successful import, deliberately malformed source and malformed cooked container, subsequent good import/replay; source/output hashes unchanged; runner distinguishes expected refusal exit from crash, timeout and silent acceptance.
+- **G-03 Security:** allowlisted file names/roots, resource budgets (decoded as well as encoded), malformed inputs, cancellation, dependency traversal/symlinks and race handling; process isolation against untrusted native library parsing. Neither CRC nor disabled auto-run certifies security.
+- **G-04 Source-free runtime:** fresh extracted package contains only intended cooked assets and specified runtime dependencies. Runtime plays after deleting temporary source copies; no network or installed authoring SDK needed. Deterministic output/version compatibility.
+- **G-05 Graphics and performance:** meaningful color/shadow/motion and numerical comparison for native Vulkan and D3D12 as claimed; CPU path remains usable; target hardware/OS matrix, large-scene budget, p50/p99 CPU/GPU frame time, peak memory, cancellation/recovery and repeated lifecycle. Software rendering is a separate row.
+- **G-06 Operations:** explicit route/diagnostic at public CLI/editor entry points; source provenance, safe reimport/undo/reload where present; supported platform/SDK installation, clean package and reproducible usage.
+- **G-07 Final qualification:** green relevant hosted compiler/CPU tests and recorded local real host/graphics evidence at exact revision; reviewed license and documented known limitations. No whole-format green check before each necessary gate is actually demonstrated.
+
+## First evidence and release blockers
+
+[Batch 1](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_01.md) establishes actual raw input across all six extensions, clear bounded adapter profiles, native .bgcache exact authored sample semantics, source-free packages and Windows graphics. It does not satisfy all gates above. [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) defines general engine practices.
+
+The Batch 2 qualification suite adds a deterministic process-level regression for cooked cache validation: 90 specific malformed cases from a tiny independently stored GLB-based valid cooked file, including header/version/length/CRC checks, truncations, forged semantic fields with recomputed CRC, NaN and invalid chronology, and fixed-seed bit flips. Windows and WSL Linux Batch 1 executables both rejected every case with documented refusal exit (not timeout or crash), then produced the original playback output after staging files were removed. The test is a regression, not arbitrary malformed vendor-parser fuzzing. Batch 2 binaries must rerun the same gate.
+
+## Official semantic references
+
+- [OpenUSD 26.11 USDZ specification](https://openusd.org/release/wp_usdz.html): container layout, alignment, package-relative resolution and package dependencies. [OpenUSD overview](https://openusd.org/release/api/_usd__overview_and_purpose.html): separate stage composition and asset-resolution responsibilities. [Official USD tools](https://openusd.org/release/toolset.html): use actual tooling for independent package construction rather than just rename files.
+- [Blender scripting/security manual](https://docs.blender.org/manual/en/dev/advanced/scripting/security.html): automatic execution has a trust decision; disabling it does not sandbox every native parser operation. Use explicit supported version evidence, not a generic assertion about all blend files.
+- [Alembic upstream source](https://github.com/alembic/alembic/tree/1.8.9/lib/Alembic): distinct schemas and property-specific sample data; storage support and geometry interpretation are separate. [Upstream reader factory](https://github.com/alembic/alembic/blob/1.8.9/lib/Alembic/AbcCoreFactory/IFactory.cpp) distinguishes archive backends.
+
+Keep this matrix updated with exact batch report links and status evidence, not blanket statements. If a necessary profile changes, record the changed requirement and owner-approved scope explicitly.

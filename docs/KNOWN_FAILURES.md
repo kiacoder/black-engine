@@ -183,3 +183,7 @@ validation before claiming a fix.
 ## Scene interchange geometry cache Batch 1 (2026-12-22)
 
 New scene routes are explicitly bounded and not hostile-file sandboxes. Real independent Blender animation oracle caught ~0.0995m midpoint drift from frame-one export offset, fixed by slide-to-zero; GCC strict cache writer/test warnings fixed using pre-sized checked serialization and bounds-checked corruption. Alembic topology exact hold supported; USD topology animation not supported. No assumption of continuous interpolation, source scene editability or physical Linux graphics. [Technical evidence](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_01.md).
+
+## Scene interchange Batch 2 (2026-12-22)
+
+Batch 2 verified confined USD layer composition and multi-member layer-only USDZ; packed PBR and multi-object/mixed rigid+skin Blender conversion; native Alembic concave planar polygon/animated face-set partitions and one-open sequential cooking; explicit topology-compatible cache interpolation. Windows and WSL 36/36 selected engine regressions each, Windows 26/26 and Linux CPU 7/7 fresh-package checks; native Windows Vulkan/D3D12 proofs. All three format production rows remain open: rich source semantics, Linux authoring/graphics, isolation, large streaming and final CI gates. [Batch 2 detailed evidence](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_02.md). [Production acceptance matrix](BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md).

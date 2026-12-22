@@ -200,6 +200,39 @@ int main() {
     testOther(face,root/"interchange_morph/blender_face.glb","face.bchar",.002);
     testOther(walker,root/"interchange_skin/blender_walker.glb","walker.bchar",.002);
     testOther(staticFace,root/"interchange_morph/face_static.gltf","static_face.bchar",.002);
+    // Source-free mixed character round-trip, including rigid animation under
+    // the joint ancestor and a separate rigid node with an authored transform.
+    {
+        const auto sourceCopy=work.Create("mixed_rigid.gltf");
+        const auto bufferCopy=work.Create("ribbon.bin");
+        const auto target=work.Create("mixed_rigid.bchar");
+        const auto dir=root/"interchange_skin";
+        fs::copy_file(dir/"mixed_rigid.gltf",sourceCopy);
+        fs::copy_file(dir/"ribbon.bin",bufferCopy);
+        black::GltfSkinSourceV1 mixed;
+        black::CookedCharacterSourceV1 reader;
+        if(!mixed.Load(sourceCopy.wstring(),error)||
+           !black::CookCharacterAssetV1(sourceCopy.wstring(),target.wstring(),60,error)) {
+            std::cerr<<error<<'\n';return 1;
+        }
+        const auto original=Read(target);
+        Check(!black::CookCharacterAssetV1((dir/"bad_mixed_rigid.gltf").wstring(),target.wstring(),60,error)&&
+              Read(target)==original,"malformed mixed rigid cook preserves output");
+        fs::remove(sourceCopy);fs::remove(bufferCopy);
+        if(!reader.Load(target.wstring(),error)){std::cerr<<error<<'\n';return 1;}
+        Check(reader.Parts().size()==3&&reader.Skins().size()==1&&
+              reader.Parts()[1].skinIndex==UINT32_MAX&&reader.Parts()[2].skinIndex==UINT32_MAX,
+              "mixed character retains both rigid meshes in cooked file");
+        Check(CompareData(mixed,reader)&&Parity(mixed,reader,error)<1e-6,
+              "mixed rigid native source and source-free cooked playback parity");
+        std::vector<black::DeformedSkinPartV1> out;
+        Check(reader.SampleDeformed(0,2,out,error)&&out.size()==3&&
+              out[1].worldMesh.vertices[2].position[0]==3.f&&
+              out[1].worldMesh.vertices[2].position[1]==4.f&&
+              out[2].worldMesh.vertices[0].position[0]==7.f,
+              "mixed cooked animation preserves rigid world transforms");
+    }
+
     testOther(ribbon,root/"interchange_fbx_skin/ribbon.fbx","ribbon.bchar",.002);
     const auto fbxRoot=root/"interchange_fbx_skin_fidelity";
     testOther(embedded,fbxRoot/"rig_embedded.fbx","embedded_morph.bchar",.002);

@@ -13,6 +13,16 @@ def main():
     args=p.parse_args()
     package=args.package.resolve(strict=True);proof=args.proof.resolve()
     count=verify(package)
+    metadata=json.loads((package/'manifest.json').read_text(encoding='utf-8'))
+    mandatory={'usd.bgcache','alembic.bgcache','blender-static.bchar','blender-animated.bchar'}
+    optional={'usd-composed.bgcache','blender-mixed.bchar'}
+    names={p.name for p in (package/'assets').iterdir() if p.is_file()}
+    if not mandatory<=names<=mandatory|optional:
+        raise RuntimeError('Unexpected packaged scene asset inventory')
+    if {a['path'] for a in metadata['assets']}!={f'assets/{n}' for n in names}:
+        raise RuntimeError('Scene asset manifest mismatch')
+    cache_names=['usd','alembic']+(['usd-composed'] if 'usd-composed.bgcache' in names else [])
+    character_names=['blender-static','blender-animated']+(['blender-mixed'] if 'blender-mixed.bchar' in names else [])
     proof.mkdir(parents=True,exist_ok=False)
     cwd=proof/'unrelated cwd';cwd.mkdir()
     temp=proof/'fresh temp';temp.mkdir()
@@ -32,19 +42,21 @@ def main():
         results.append({'case':label,'exit':proc.returncode,'expected':expected,'passed':ok})
         print(label,'PASS' if ok else 'FAIL',f'code={proc.returncode}',flush=True)
         if not ok:print(proc.stdout,flush=True)
-    for n in ('usd','alembic'):
+    for n in cache_names:
         invoke('cpu-'+n,'black_geometry_cache',['play',package/'assets'/(n+'.bgcache')],0,'SELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS')
-    for n in ('blender-static','blender-animated'):
+    for n in character_names:
         invoke('cpu-'+n,'black_character_player',[package/'assets'/(n+'.bchar')],0,'SELF_CONTAINED_CPU_PLAYBACK PASS')
     invoke('raw-cache-refused','black_geometry_cache',['play',package/'assets'/'not-cooked.abc'],1)
     if win:
         invoke('raw-blender-refused','black_skin_preview',['--packaged','--asset',package/'assets'/'not-cooked.blend'],2)
         for backend in ('vulkan','d3d12'):
-            for n in ('usd','alembic'):
+            for n in cache_names:
                 label=f'{backend}-{n}'
-                invoke(label,'black_geometry_cache_preview',[package/'assets'/(n+'.bgcache'),'--'+backend,'--verify',proof/label,'--expect-motion'],0,'NATIVE_CACHE_RENDER PASS')
+                flags=[package/'assets'/(n+'.bgcache'),'--'+backend,'--verify',proof/label]
+                if n!='usd-composed':flags.append('--expect-motion')
+                invoke(label,'black_geometry_cache_preview',flags,0,'NATIVE_CACHE_RENDER PASS')
             for mode in ('cpu-skin','gpu-skin'):
-                for n in ('blender-static','blender-animated'):
+                for n in character_names:
                     label=f'{backend}-{mode}-{n}'
                     flags=['--packaged','--'+backend,'--'+mode,'--pbr','--asset',package/'assets'/(n+'.bchar'),'--verify',proof/label]
                     if n=='blender-static':flags.append('--verify-static')

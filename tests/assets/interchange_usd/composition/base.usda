@@ -1,0 +1,37 @@
+#usda 1.0
+
+def Xform "Root" (
+    variants = {
+        string size = "small"
+    }
+    prepend variantSets = "size"
+)
+{
+    double3 xformOp:translate = (1, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+
+    def "Copy" (
+        prepend references = @./models/triangle.usda@</Model>
+    )
+    {
+    }
+    variantSet "size" = {
+        "large" {
+            over "Copy"
+            {
+                float3 xformOp:scale = (2, 2, 2)
+                uniform token[] xformOpOrder = ["xformOp:scale"]
+            }
+
+        }
+        "small" {
+            over "Copy"
+            {
+                float3 xformOp:scale = (1, 1, 1)
+                uniform token[] xformOpOrder = ["xformOp:scale"]
+            }
+
+        }
+    }
+}
+

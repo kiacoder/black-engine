@@ -110,3 +110,90 @@ with (out/"sleeve_reference.txt").open("w",encoding="utf-8",newline="\n") as f:
         evaluated.to_mesh_clear()
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=str(out/"sleeve.blend"),compress=False)
+
+# Independent mixed rigid + skinned, two skin parts under one animated rig.
+extra=obj.copy();extra.data=obj.data.copy();extra.name="SleevePanel"
+scene.collection.objects.link(extra);extra.location=(.55,0,0)
+with (out/"multiskin_reference.txt").open("w",encoding="utf-8",newline="\n") as f:
+    for frame in [1,13,25]:
+        scene.frame_set(frame)
+        points=[]
+        for item in (obj,extra):
+            ev=item.evaluated_get(bpy.context.evaluated_depsgraph_get());em=ev.to_mesh()
+            for v in em.vertices:
+                q=ev.matrix_world @ v.co;points.append((q.x,q.z,-q.y))
+            ev.to_mesh_clear()
+        f.write(f"{frame} {len(points)}\n")
+        for q in points: f.write("%.9g %.9g %.9g\n" %q)
+scene.frame_set(1)
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"multiskin.blend"),compress=False)
+
+rigid=mesh("MovingTag",[(-.2,-.2,0),(.2,-.2,0),(.2,.2,0),(-.2,.2,0)],[(0,1,2),(0,2,3)])
+for frame,loc in [(1,(1.8,0,0)),(25,(2.3,.5,0))]:
+    rigid.location=loc;rigid.keyframe_insert(data_path="location",frame=frame)
+with (out/"mixed_reference.txt").open("w",encoding="utf-8",newline="\n") as f:
+    for frame in [1,13,25]:
+        scene.frame_set(frame)
+        points=[]
+        for item in (obj,extra,rigid):
+            ev=item.evaluated_get(bpy.context.evaluated_depsgraph_get());em=ev.to_mesh()
+            for v in em.vertices:
+                q=ev.matrix_world @ v.co;points.append((q.x,q.z,-q.y))
+            ev.to_mesh_clear()
+        f.write(f"{frame} {len(points)}\n")
+        for q in points: f.write("%.9g %.9g %.9g\n" %q)
+scene.frame_set(1)
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"mixed.blend"),compress=False)
+# Unsupported non-transform animation must never disappear silently.
+for frame,value in [(1,False),(25,True)]:
+    rigid.hide_render=value;rigid.keyframe_insert(data_path="hide_render",frame=frame)
+scene.frame_set(1)
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"mixed_visibility.blend"),compress=False)
+
+
+# Canonical four-map packed PBR fixture; all maps separately authored.
+scene=clear()
+panel=mesh("PbrPanel",[(0,0,0),(2,0,0),(2,1,0),(0,1,0)],[(0,1,2),(0,2,3)])
+panel.data.uv_layers.new(name="UVMap")
+for loop in panel.data.loops:
+    co=panel.data.vertices[loop.vertex_index].co;panel.data.uv_layers.active.data[loop.index].uv=(co.x/2,co.y)
+mat=material("FullPackedPBR",(1,1,1));panel.data.materials.append(mat)
+mat2=material("PaintedBack",(.2,.3,.4));panel.data.materials.append(mat2);panel.data.polygons[1].material_index=1
+other=mesh("PbrInstance",[(0,0,0),(1,0,0),(1,1,0),(0,1,0)],[(0,1,2),(0,2,3)])
+other.location=(3,0,0);other.data.materials.append(mat2)
+tree=mat.node_tree;shader=next(n for n in tree.nodes if n.type=="BSDF_PRINCIPLED")
+def map_node(name,rgb,space):
+    path=out/(name+".png")
+    def chunk(t,p): return struct.pack(">I",len(p))+t+p+struct.pack(">I",zlib.crc32(t+p))
+    data=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",2,2,8,2,0,0,0))
+    data+=chunk(b"IDAT",zlib.compress(bytes([0,*rgb,*rgb,0,*rgb,*rgb])))
+    path.write_bytes(data+chunk(b"IEND",b""))
+    image=bpy.data.images.load(str(path));image.colorspace_settings.name=space;image.pack();image.filepath="//"+path.name
+    n=tree.nodes.new("ShaderNodeTexImage");n.image=image;return n
+base=map_node("pbr_base",(40,100,180),"sRGB")
+mr=map_node("pbr_mr",(255,64,192),"Non-Color")
+norm=map_node("pbr_normal",(128,128,255),"Non-Color")
+emission=map_node("pbr_emissive",(10,200,30),"sRGB")
+split=tree.nodes.new("ShaderNodeSeparateColor");split.mode="RGB"
+normal=tree.nodes.new("ShaderNodeNormalMap");normal.space="TANGENT";normal.inputs["Strength"].default_value=.65
+tree.links.new(base.outputs["Color"],shader.inputs["Base Color"])
+tree.links.new(mr.outputs["Color"],split.inputs["Color"])
+tree.links.new(split.outputs["Green"],shader.inputs["Roughness"])
+tree.links.new(split.outputs["Blue"],shader.inputs["Metallic"])
+tree.links.new(norm.outputs["Color"],normal.inputs["Color"])
+tree.links.new(normal.outputs["Normal"],shader.inputs["Normal"])
+shader.inputs["Emission Strength"].default_value=1
+tree.links.new(emission.outputs["Color"],shader.inputs["Emission Color"])
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"pbr.blend"),compress=False)
+# Same valid packed map but channels inverted: refuse semantic loss.
+tree.links.new(split.outputs["Blue"],shader.inputs["Roughness"])
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"pbr_wrong_channel.blend"),compress=False)
+
+# Actual compressed and linked-library fixtures. Paths are generated on demand.
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"compressed.blend"),compress=True)
+scene=clear()
+with bpy.data.libraries.load(str(out/"panels.blend"),link=True) as (src,dst):
+    dst.objects=["PanelA"]
+for linked in dst.objects:
+    if linked: scene.collection.objects.link(linked)
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"linked.blend"),compress=False)

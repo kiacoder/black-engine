@@ -148,12 +148,18 @@ struct Scan {
             geom::IPolyMesh mesh(object,abc::kWrapExisting);
             auto& schema=mesh.getSchema();
             std::vector<std::string> faceSets; schema.getFaceSetNames(faceSets);
-            Require(faceSets.empty(),"Alembic face sets/material slots unsupported");
+            Require(faceSets.size()<=MaxParts-meshes,"Alembic face-set partition count exceeded");
+            meshes+=faceSets.size();
             if(schema.getArbGeomParams().valid() && schema.getArbGeomParams().getNumProperties()!=0) throw std::runtime_error("arbitrary geometry attribute unsupported: "+schema.getArbGeomParams().getPropertyHeader(0).getName());
             Property(schema.getPositionsProperty());
             Property(schema.getFaceCountsProperty());
             Property(schema.getFaceIndicesProperty());
             GeomParam(schema.getUVsParam());GeomParam(schema.getNormalsParam());
+        }else if(geom::IFaceSet::matches(header)){
+            Require(object.getParent().valid()&&geom::IPolyMesh::matches(object.getParent().getHeader())&&object.getNumChildren()==0,"Alembic face set must be a leaf child of polygon mesh");
+            geom::IFaceSet fs(object,abc::kWrapExisting);auto& schema=fs.getSchema();
+            Require(!schema.getArbGeomParams().valid()||schema.getArbGeomParams().getNumProperties()==0,"arbitrary Alembic face-set attributes unsupported");
+            Property(schema.getFacesProperty());
         }else{
             // A plain grouping object is acceptable only if no authored schema
             // or property payload (other than optional visibility) would be lost.
@@ -226,32 +232,109 @@ template<class Param,class Vec> struct Attribute {
         return values.at(ScopeIndex(scope,p,face,corner));
     }
 };
-// Strict convex planar input: all other vertices lie strictly inside the
-// directed edge half-plane. This also rejects self-intersecting stars and
-// collinear/duplicate corners without fragile fan triangulation assumptions.
-V ConvexNormal(const std::vector<V>& points,std::size_t& work) {
-    const auto n=points.size();Require(n>=3&&n<=MaxFaceCorners&&n*n<=MaxPolygonWork-work,
-            "invalid or excessive Alembic polygon work");
-    work+=n*n;
+// Deterministic ear clipping for a single simple planar polygon.
+// Retains original corner IDs (including face-varying UV/normal samples).
+// Rejects crossing, coincident or collinear edges rather than inventing topology.
+struct PolygonTriangles {
+    V normal;
+    std::vector<std::array<std::size_t,3>> triangles;
+};
+struct Point2 { double x=0,y=0; };
+double Orient(Point2 a,Point2 b,Point2 c) {
+    return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+}
+PolygonTriangles TriangulatePolygon(const std::vector<V>& points,std::size_t& work) {
+    const auto n=points.size();
+    Require(n>=3&&n<=MaxFaceCorners,"invalid Alembic polygon corner count");
+    auto charge=[&](){Require(work<MaxPolygonWork,"Alembic polygon work limit exceeded");++work;};
     V area(0.0);const auto origin=points[0];
     double extent=0;
     for(std::size_t i=1;i<n;++i)extent=std::max(extent,(points[i]-origin).length());
     Require(extent>1e-12&&std::isfinite(extent),"degenerate Alembic polygon");
-    for(std::size_t i=0;i<n;++i)
-        area+=Cross(points[i]-origin,points[(i+1)%n]-origin);
+    for(std::size_t i=0;i<n;++i)area+=Cross(points[i]-origin,points[(i+1)%n]-origin);
     Require(area.length()>extent*extent*1e-12,"degenerate Alembic polygon area");
     const auto normal=Unit(area);
     const double tolerance=extent*extent*1e-12;
-    for(const auto& p:points)
-        Require(std::abs(Dot(p-origin,normal))<=extent*1e-5,"nonplanar Alembic polygon unsupported");
-    for(std::size_t i=0;i<n;++i){
-        const auto j=(i+1)%n; const V edge=points[j]-points[i];
-        for(std::size_t k=0;k<n;++k) if(k!=i&&k!=j)
-            Require(Dot(Cross(edge,points[k]-points[i]),normal)>tolerance,
-                    "concave/self-intersecting/collinear Alembic polygon unsupported");
+    const auto absX=std::abs(normal.x),absY=std::abs(normal.y),absZ=std::abs(normal.z);
+    const int axis=absX>=absY&&absX>=absZ?0:(absY>=absZ?1:2);
+    std::vector<Point2> p; p.reserve(n);
+    for(const auto& v:points){
+        const auto q=v-origin;
+        Require(std::abs(Dot(q,normal))<=extent*1e-5,"nonplanar Alembic polygon unsupported");
+        p.push_back(axis==0?Point2{q.y,q.z}:axis==1?Point2{q.z,q.x}:Point2{q.x,q.y});
     }
-    return normal;
+    const double sign=(axis==0?normal.x:axis==1?normal.y:normal.z)>0?1.0:-1.0;
+    auto turn=[&](std::size_t a,std::size_t b,std::size_t c){charge();return sign*Orient(p[a],p[b],p[c]);};
+    auto inBox=[&](Point2 a,Point2 b,Point2 v){
+        const double e=extent*1e-12;
+        return v.x>=std::min(a.x,b.x)-e&&v.x<=std::max(a.x,b.x)+e&&v.y>=std::min(a.y,b.y)-e&&v.y<=std::max(a.y,b.y)+e;
+    };
+    auto edgesCross=[&](std::size_t a,std::size_t b,std::size_t c,std::size_t d){
+        const auto abC=turn(a,b,c),abD=turn(a,b,d),cdA=turn(c,d,a),cdB=turn(c,d,b);
+        auto opposite=[&](double u,double v){return (u>tolerance&&v< -tolerance)||(u< -tolerance&&v>tolerance);};
+        return (opposite(abC,abD)&&opposite(cdA,cdB))||
+           (std::abs(abC)<=tolerance&&inBox(p[a],p[b],p[c]))||
+           (std::abs(abD)<=tolerance&&inBox(p[a],p[b],p[d]))||
+           (std::abs(cdA)<=tolerance&&inBox(p[c],p[d],p[a]))||
+           (std::abs(cdB)<=tolerance&&inBox(p[c],p[d],p[b]));
+    };
+    bool convex=true;
+    for(std::size_t i=0;i<n;++i){
+        const auto j=(i+1)%n,k=(i+2)%n;
+        const auto bend=turn(i,j,k);
+        Require(std::abs(bend)>tolerance,"collinear/duplicate Alembic polygon corners unsupported");
+        convex=convex&&bend>0;
+        for(std::size_t q=i+1;q<n;++q){
+            const auto r=(q+1)%n;
+            if(q==j||r==i)continue;
+            Require(!edgesCross(i,j,q,r),"self-intersecting Alembic polygon unsupported");
+        }
+    }
+    PolygonTriangles result{normal,{}};
+    result.triangles.reserve(n-2);
+    if(convex){
+        // Keep the existing fan for strictly convex faces and stable cache IDs.
+        for(std::size_t i=1;i+1<n;++i)result.triangles.push_back({0,i,i+1});
+    }else{
+        std::vector<std::size_t> active;active.reserve(n);
+        for(std::size_t i=0;i<n;++i)active.push_back(i);
+        while(active.size()>3){
+            bool found=false;
+            for(std::size_t i=0;i<active.size();++i){
+                const auto a=active[(i+active.size()-1)%active.size()],b=active[i],c=active[(i+1)%active.size()];
+                if(turn(a,b,c)<=tolerance)continue;
+                bool blocked=false;
+                for(auto v:active){
+                    if(v==a||v==b||v==c)continue;
+                    if(turn(a,b,v)>=-tolerance&&turn(b,c,v)>=-tolerance&&turn(c,a,v)>=-tolerance){blocked=true;break;}
+                }
+                if(blocked)continue;
+                result.triangles.push_back({a,b,c});
+                active.erase(active.begin()+static_cast<std::ptrdiff_t>(i));found=true;break;
+            }
+            Require(found,"Alembic polygon cannot be triangulated without degenerate ears");
+        }
+        Require(turn(active[0],active[1],active[2])>tolerance,"degenerate final Alembic polygon ear");
+        result.triangles.push_back({active[0],active[1],active[2]});
+    }
+    // Area conservation and sign per output triangle detect unexpected numerical
+    // or algorithm failure without renumbering authored corners.
+    double triArea=0;
+    for(const auto& t:result.triangles){
+        const auto a=turn(t[0],t[1],t[2]);
+        Require(a>tolerance,"degenerate Alembic triangulation");
+        triArea+=a;
+    }
+    double signedArea=0;
+    for(std::size_t i=0;i<n;++i){
+        const auto j=(i+1)%n;
+        signedArea+=sign*(p[i].x*p[j].y-p[i].y*p[j].x);
+    }
+    Require(std::abs(triArea-signedArea)<=std::max(tolerance*double(n)*8.0,std::abs(signedArea)*1e-10),
+            "Alembic triangulation area mismatch");
+    return result;
 }
+
 struct Sample {
     const AlembicImportOptions& options;
     abc::ISampleSelector selector;
@@ -294,13 +377,47 @@ struct Sample {
         Attribute<geom::IN3fGeomParam,Imath::V3f> norm(schema.getNormalsParam(),selector,np,nf,nc);
         for(const auto& v:uv.values)Require(Bounded(v.x)&&Bounded(v.y),"invalid Alembic UV");
         for(const auto& v:norm.values)Require(Bounded(V(v))&&V(v).length()>1e-15,"invalid Alembic normal");
-        ImportedStaticPart part;
-        part.name=shape.getFullName();Require(!part.name.empty()&&part.name.size()<=4096,"invalid Alembic path identity");
-        auto& out=part.mesh;
-        out.vertices.reserve(nc); out.normals.reserve(nc);out.indices.reserve(triangleIndices);
-        if(!uv.values.empty())out.texcoords0.reserve(nc);
+        // Face sets retain their authored full path as stable geometry part name.
+        // Set membership sampled independently; overlapping groups cannot be
+        // flattened to unique draw ownership without silently duplicating faces.
+        std::vector<std::string> faceSets;schema.getFaceSetNames(faceSets);
+        std::sort(faceSets.begin(),faceSets.end());
+        Require(faceSets.size()<MaxParts&&faceSets.size()+1<=MaxParts-parts.size(),"Alembic face-set partition limit exceeded");
+        std::vector<ImportedStaticPart> partitions(faceSets.size()+1);
+        partitions[0].name=shape.getFullName();
+        std::vector<std::size_t> owners(nf,0);
+        std::size_t membership=0;
+        for(std::size_t slot=0;slot<faceSets.size();++slot){
+            auto fs=schema.getFaceSet(faceSets[slot]);
+            partitions[slot+1].name=fs.getFullName();
+            const auto faces=fs.getSchema().getFacesProperty().getValue(selector);
+            Require(faces&&faces->size()<=nf-membership,"invalid Alembic face-set membership count");
+            membership+=faces->size();
+            for(std::size_t f=0;f<faces->size();++f){
+                const auto index=(*faces)[f];
+                Require(index>=0&&static_cast<std::size_t>(index)<nf,"Alembic face-set index out of bounds");
+                auto& owner=owners[static_cast<std::size_t>(index)];
+                Require(owner==0,"overlapping/duplicate Alembic face-set membership unsupported");
+                owner=slot+1;
+            }
+        }
+        for(const auto& part:partitions)Require(!part.name.empty()&&part.name.size()<=4096,"invalid Alembic part path identity");
+        struct PartCount {std::size_t vertices=0,indices=0;};
+        std::vector<PartCount> sizes(partitions.size());
+        for(std::size_t f=0;f<nf;++f){
+            auto& count=sizes[owners[f]];
+            const auto corners=static_cast<std::size_t>((*counts)[f]);
+            count.vertices+=corners;count.indices+=3u*(corners-2u);
+        }
+        for(std::size_t k=0;k<partitions.size();++k){
+            auto& m=partitions[k].mesh;
+            m.vertices.reserve(sizes[k].vertices);m.normals.reserve(sizes[k].vertices);m.indices.reserve(sizes[k].indices);
+            if(!uv.values.empty())m.texcoords0.reserve(sizes[k].vertices);
+        }
         std::size_t base=0;
         for(std::size_t f=0;f<nf;++f){
+            auto& out=partitions[owners[f]].mesh;
+            const auto emittedBase=out.vertices.size();
             const auto corners=static_cast<std::size_t>((*counts)[f]);
             std::vector<V> polygon;polygon.reserve(corners);
             std::vector<std::size_t> pointIndices;pointIndices.reserve(corners);
@@ -312,7 +429,8 @@ struct Sample {
                 const auto pi=static_cast<std::size_t>(idx);
                 pointIndices.push_back(pi);polygon.push_back(positions[pi]);
             }
-            auto generated=ConvexNormal(polygon,work);if(flip)generated=-generated;
+            const auto triangulated=TriangulatePolygon(polygon,work);
+            auto generated=triangulated.normal;if(flip)generated=-generated;
             for(std::size_t i=0;i<corners;++i){
                 const auto q=polygon[i];
                 out.vertices.push_back({{static_cast<float>(q.x),static_cast<float>(q.y),static_cast<float>(q.z)},
@@ -327,15 +445,18 @@ struct Sample {
                     out.texcoords0.push_back({v.x,1.0f-v.y});
                 }
             }
-            for(std::size_t i=1;i+1<corners;++i){
-                const auto a=static_cast<std::uint32_t>(base), b=static_cast<std::uint32_t>(base+i),
-                    c=static_cast<std::uint32_t>(base+i+1);
+            for(const auto& tri:triangulated.triangles){
+                const auto a=static_cast<std::uint32_t>(emittedBase+tri[0]),b=static_cast<std::uint32_t>(emittedBase+tri[1]),
+                    c=static_cast<std::uint32_t>(emittedBase+tri[2]);
                 out.indices.push_back(a);out.indices.push_back(flip?c:b);out.indices.push_back(flip?b:c);
             }
             base+=corners;
         }
-        Require(ValidateMeshAttributeStreams(out),"Alembic runtime vertex stream validation failed");
-        totalVertices+=out.vertices.size();totalIndices+=out.indices.size();parts.push_back(std::move(part));
+        for(auto& part:partitions){
+            if(part.mesh.indices.empty())continue; // Empty sets/remaining group have no draw part.
+            Require(ValidateMeshAttributeStreams(part.mesh),"Alembic runtime vertex stream validation failed");
+            totalVertices+=part.mesh.vertices.size();totalIndices+=part.mesh.indices.size();parts.push_back(std::move(part));
+        }
     }
     void Visit(abc::IObject object,const M& parent,std::size_t level){
         Require(level<=MaxDepth&&++objects<=MaxObjects,"Alembic sample traversal exceeded");
@@ -371,4 +492,37 @@ bool SampleAlembicArchive(const std::wstring& path,double seconds,std::vector<Im
         output=std::move(sampler.parts);error.clear();return true;
     }catch(const std::exception& e){error=std::string("Alembic sample: ")+e.what();return false;}
 }
+bool ForEachAlembicSample(const std::wstring& path,const AlembicSampleVisitor& visitor,
+                          AlembicClipReadStats& stats,std::string& error,const AlembicImportOptions& options) {
+    AlembicClipReadStats run;
+    try{
+        CheckOptions(options);Require(bool(visitor),"missing Alembic sample visitor");
+        Archive source(path);++run.archiveOpens;
+        const auto top=source.archive.getTop();
+        Scan scan;++run.scheduleScans;const auto info=scan.Inspect(top);
+        // Sequence limits cap aggregate decode effort independently of output
+        // storage. The cache builder can impose a smaller byte budget.
+        constexpr std::size_t MaxClipVertices=16'000'000,MaxClipIndices=48'000'000,
+            MaxClipPredicates=128'000'000,MaxClipObjectVisits=16'000'000;
+        for(const auto seconds:info.sampleTimesSeconds){
+            Sample sampler(options,seconds);M identity;identity.makeIdentity();sampler.Visit(top,identity,0);
+            Require(!sampler.parts.empty(),"empty Alembic sample");
+            Require(sampler.totalVertices<=MaxClipVertices-run.decodedVertices&&
+                sampler.totalIndices<=MaxClipIndices-run.decodedIndices&&sampler.work<=MaxClipPredicates-run.polygonPredicates&&
+                sampler.objects<=MaxClipObjectVisits-run.objectVisits,"Alembic aggregate clip work limit exceeded");
+            run.decodedVertices+=sampler.totalVertices;run.decodedIndices+=sampler.totalIndices;
+            run.polygonPredicates+=sampler.work;run.objectVisits+=sampler.objects;
+            run.peakSampleVertices=std::max(run.peakSampleVertices,sampler.totalVertices);
+            run.peakSampleIndices=std::max(run.peakSampleIndices,sampler.totalIndices);
+            ++run.validatedSamples;
+            std::string consumerError;
+            if(!visitor(seconds,sampler.parts,consumerError)){
+                stats=run;error=consumerError.empty()?"Alembic sample visitor stopped":std::move(consumerError);return false;
+            }
+            ++run.deliveredSamples;
+        }
+        stats=run;error.clear();return true;
+    }catch(const std::exception& e){stats=run;error=std::string("Alembic sequential read: ")+e.what();return false;}
+}
+
 }
