@@ -116,3 +116,4 @@ Skeletal animation/skin deformation and morph targets; robust editable scene ide
 ## Subsequent milestone (after historical commit-ledger snapshot)
 
 - Dec 22, Batch 5: [native GLB/glTF skeletal CPU skinning](BLACK_ASSET_INTERCHANGE_BATCH_05.md), independent Blender sleeve geometry comparison and native Scene updates. This does not change the pinned 288-commit historical ledger; FBX skeletal, GPU and editor playback remain open.
+- Dec 22, Batch 6: [FBX rigs, D3D12/Vulkan GPU compute skinning and native live preview](BLACK_ASSET_INTERCHANGE_BATCH_06.md). CPU/GPU parity, original eleven-joint walker and native readbacks verified. Diagnostic synchronous GPU skinning, not production GPU-only animation.

@@ -2,7 +2,7 @@
 
 **Founded November 7, 2026** ? First functioning prototype documented November 10 ? GitHub repository created November 17. [Development history and milestones](docs/BLACK_ENGINE_HISTORY.md) ? [Complete 288-commit ledger (Dec 22 snapshot)](docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
-**Asset interchange:** [Batch 5](docs/BLACK_ASSET_INTERCHANGE_BATCH_05.md) imports GLB/glTF joint hierarchies, inverse binds and vertex weights with native CPU skin deformation verified against Blender. [Batch 4](docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) covers native transform motion, and [Batch 3](docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) covers FBX motion/materials, sparse attributes, OBJ groups/normals and JPEG. [Black Asset Pipeline](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) tracks all 98 selections. FBX skinning, GPU playback, morphs, editable rigs and full visual/cook qualification remain open.
+**Asset interchange:** [Batch 6](docs/BLACK_ASSET_INTERCHANGE_BATCH_06.md) adds FBX skeletal CPU deformation, reusable D3D12/Vulkan GPU compute skinning and a native interactive GLB/FBX playback preview. [Batch 5](docs/BLACK_ASSET_INTERCHANGE_BATCH_05.md) and [Batch 4](docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) cover GLB/glTF skin and node motion. [Black Asset Pipeline](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) tracks all 98 selections. Zero-copy renderer skinning, morphs, editable rigs and full material/cook qualification remain open.
 
 **Research spotlight:** [AI Creator research](wiki/AI-Creator-Research.md) · [Five benchmark cases](docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [Implementation status](docs/CURRENT_STATUS.md).
 

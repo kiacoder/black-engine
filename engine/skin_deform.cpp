@@ -27,6 +27,28 @@ bool validPalette(const math::Mat4& m) {
         m.at(0,3)==0&&m.at(1,3)==0&&m.at(2,3)==0&&m.at(3,3)==1;
 }
 }
+bool BuildSkinPaletteWorldV1(std::span<const ImportedMotionNodeV1> pose,
+    std::span<const std::uint32_t> joints,std::span<const math::Mat4> inverseBind,
+    std::vector<math::Mat4>& palette,std::string& error) {
+    const auto fail=[&](const char* m){error=m;return false;};
+    try {
+        if(joints.empty()||joints.size()>8192||joints.size()!=inverseBind.size())
+            return fail("Invalid palette joint/bind count");
+        std::vector<math::Mat4> result(joints.size());
+        for(std::size_t i=0;i<joints.size();++i) {
+            if(joints[i]>=pose.size()||!validPalette(pose[joints[i]].world)||!validPalette(inverseBind[i]))
+                return fail("Invalid palette pose or bind matrix");
+            for(int r=0;r<4;++r)for(int c=0;c<4;++c) {
+                double v=0;
+                for(int k=0;k<4;++k) v+=double(inverseBind[i].at(r,k))*pose[joints[i]].world.at(k,c);
+                if(!std::isfinite(v)||std::abs(v)>std::numeric_limits<float>::max())
+                    return fail("Joint palette outside numeric range");
+                result[i].at(r,c)=static_cast<float>(v);
+            }
+        }
+        palette=std::move(result);error.clear();return true;
+    } catch(const std::exception&) {return fail("Joint palette allocation failed");}
+}
 bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
     std::span<const math::Mat4> palette, MeshData& output,std::string& error) {
     const auto fail=[&](const char* m){error=m;return false;};

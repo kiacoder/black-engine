@@ -1,5 +1,7 @@
 # Black Engine research library
 
+**GPU skinning and playback evidence:** [Batch 6](../docs/BLACK_ASSET_INTERCHANGE_BATCH_06.md) verifies real RTX 4060 D3D12/Vulkan compute against CPU, imported FBX and GLB geometry and bounded native render readbacks.
+
 **Skinning evidence:** [Batch 5 GLB/glTF CPU deformation](../docs/BLACK_ASSET_INTERCHANGE_BATCH_05.md) compares a genuine Blender rig with native posed mesh vertices. GPU and editor remain open.
 
 **Research history:** [Black Engine development timeline](../docs/BLACK_ENGINE_HISTORY.md) ? [Complete commit ledger](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).

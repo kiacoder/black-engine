@@ -1,5 +1,7 @@
 # Black Engine AI Creator research
 
+**Batch 6:** [FBX rig, GPU skinning and live character preview](Skeletal-Animation-and-Skinning.md). Native RTX 4060 Vulkan/D3D12 compute and renderer readback tested; zero-copy and full qualification remain open.
+
 **Batch 5:** [Skeletal Animation and Skinning](Skeletal-Animation-and-Skinning.md) adds native CPU GLB/glTF joint-driven deformation validated against Blender. GPU/FBX skeletal playback and morphs remain open.
 
 **Batch 3:** [Native expanded importer evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) adds sparse GLB/glTF, OBJ shading/object groups, FBX tangent/material/motion and JPEG; full animation and rendering still unqualified.

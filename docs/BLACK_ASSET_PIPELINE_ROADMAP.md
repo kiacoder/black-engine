@@ -1,5 +1,7 @@
 # Black Asset Pipeline: Universal Asset Import Roadmap
 
+**Essential interchange Batch 6:** [FBX rig, GPU compute skinning and native playback](BLACK_ASSET_INTERCHANGE_BATCH_06.md). D3D12/Vulkan native readbacks and CPU oracle parity verified; synchronous diagnostic GPU path, not zero-copy rendering or full production qualification.
+
 **Essential interchange Batch 5:** [GLB/glTF native skeletal CPU skinning](BLACK_ASSET_INTERCHANGE_BATCH_05.md) verifies four-influence vertex deformation, joint matrices and native Scene pose replacement against original Blender data. FBX skinning, morphs, runtime/GPU playback and full acceptance remain open.
 
 **Essential interchange Batch 3:** [Sparse accessors, normals/colors, material maps, FBX motion and JPEG](BLACK_ASSET_INTERCHANGE_BATCH_03.md). Full rigged animation, editable scene hierarchy, visual/cook qualification and remaining semantic features are still required.
@@ -38,8 +40,8 @@
 All entries are selected. Unchecked boxes indicate engineering work remains open; selection is not a completion claim.
 
 ## 1. Essential 3D interchange (highest priority)
-- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **Batch 5 static, node motion and CPU four-weight skinning subset; full acceptance open.**
-- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **Expanded Batch 3 static/attribute/material subset; full acceptance open.**
+- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **Batch 6 static, node motion, CPU/GPU diagnostic skinning and playback subset; full acceptance open.**
+- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **Batch 6 static, motion and CPU/GPU diagnostic skinning and playback subset; full acceptance open.**
 - [ ] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **Expanded Batch 3 static/attribute/material subset; full acceptance open.**
 - [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz
 - [ ] **BAP-F005 / M2** — Blender — .blend

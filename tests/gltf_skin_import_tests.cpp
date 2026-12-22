@@ -2,6 +2,7 @@
 #include "gltf_import.h"
 #include "skin_deform.h"
 #include <cmath>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -138,6 +139,39 @@ int main() {
             check(found,"Blender evaluated vertex agrees");
         }
         for(bool seen:matched) check(seen,"Blender reference vertex represented");
+    }
+    black::GltfSkinSourceV1 walker;
+    if(!walker.Load((root/"blender_walker.glb").wstring(),error)) {
+        std::cerr<<"Walker: "<<error<<'\n';return 1;
+    }
+    check(walker.Skins().size()==1&&walker.Skins()[0].joints.size()==11&&walker.Clips().size()==1,
+          "Blender eleven-joint walker");
+    if(walker.Clips().size()!=1)return 1;
+    std::ifstream walkerRef(root/"blender_walker_reference.txt");
+    double maxError=0;
+    for(int sample=0;sample<5;++sample) {
+        int frame=0;std::size_t count=0;
+        if(!(walkerRef>>frame>>count)||count==0||count>2000)return 1;
+        std::vector<std::array<float,3>> positions(count);
+        for(auto& pos:positions)if(!(walkerRef>>pos[0]>>pos[1]>>pos[2]))return 1;
+        std::vector<black::DeformedSkinPartV1> output;
+        const double seconds=sample==4?walker.Clips()[0].durationSeconds:double(frame)/24.0;
+        if(!walker.SampleDeformed(0,seconds,output,error)) {std::cerr<<error<<'\n';return 1;}
+        std::vector<std::array<float,3>> native;
+        for(const auto& part:output)for(const auto& v:part.worldMesh.vertices)
+            native.push_back({v.position[0],v.position[1],v.position[2]});
+        const auto directed=[](const auto& a,const auto& b) {
+            double worst=0;
+            for(const auto& v:a) {
+                double best=1e30;
+                for(const auto& w:b)best=std::min(best,std::hypot(double(v[0])-w[0],double(v[1])-w[1],double(v[2])-w[2]));
+                worst=std::max(worst,best);
+            }
+            return worst;
+        };
+        maxError=std::max(maxError,std::max(directed(native,positions),directed(positions,native)));
+        check(!native.empty()&&maxError<2e-3,"Walker native CPU vertex parity");
+        std::cout<<"Walker reference frame "<<frame<<": "<<native.size()<<" native vertices, cumulative max error "<<maxError<<" m\n";
     }
     return failures?1:0;
 }

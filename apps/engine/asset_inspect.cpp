@@ -2,6 +2,7 @@
 #include "fbx_motion_import.h"
 #include "gltf_motion_import.h"
 #include "gltf_skin_import.h"
+#include "fbx_skin_import.h"
 #include <cmath>
 #include <charconv>
 #include <iomanip>
@@ -123,14 +124,14 @@ bool parseAsciiNumber(std::basic_string_view<Char> value,auto& out) {
     const auto parsed=std::from_chars(ascii.data(),ascii.data()+ascii.size(),out);
     return parsed.ec==std::errc{}&&parsed.ptr==ascii.data()+ascii.size();
 }
-template<typename Char>
-int inspectSkinFrame(const std::wstring& path,std::basic_string_view<Char> clipArgument,
+template<typename Source,typename Char>
+int inspectSkinFrameSource(const std::wstring& path,std::basic_string_view<Char> clipArgument,
                      std::basic_string_view<Char> timeArgument) {
     std::size_t clip=0;double seconds=0;
     if(!parseAsciiNumber(clipArgument,clip)||!parseAsciiNumber(timeArgument,seconds)) {
         std::cerr<<"Invalid clip index or time\n";return 2;
     }
-    black::GltfSkinSourceV1 skin;
+    Source skin;
     std::string diagnostic;
     std::vector<black::DeformedSkinPartV1> frame;
     if(!skin.Load(path,diagnostic)||!skin.SampleDeformed(clip,seconds,frame,diagnostic)) {
@@ -165,8 +166,9 @@ int inspectSkinFrame(const std::wstring& path,std::basic_string_view<Char> clipA
     }
     return std::cout?0:1;
 }
-int inspectSkin(const std::wstring& path) {
-    black::GltfSkinSourceV1 skin;
+template<typename Source>
+int inspectSkinSource(const std::wstring& path) {
+    Source skin;
     std::string diagnostic;
     if(!skin.Load(path,diagnostic)) {std::cerr<<"Skin import failed: "<<diagnostic<<'\n';return 1;}
     std::cout<<"Skins: "<<skin.Skins().size()<<"\nSkinned parts: "<<skin.Parts().size()<<"\nClips: "<<skin.Clips().size()<<'\n';
@@ -192,6 +194,20 @@ int inspectSkin(const std::wstring& path) {
         }
     }
     return 0;
+}
+std::wstring extension(const std::wstring& path) {
+    auto ext=std::filesystem::path(path).extension().wstring();
+    for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
+    return ext;
+}
+template<typename Char>
+int inspectSkinFrame(const std::wstring& path,std::basic_string_view<Char> clip,std::basic_string_view<Char> time) {
+    if(extension(path)==L".fbx") return inspectSkinFrameSource<black::FbxSkinSourceV1>(path,clip,time);
+    return inspectSkinFrameSource<black::GltfSkinSourceV1>(path,clip,time);
+}
+int inspectSkin(const std::wstring& path) {
+    if(extension(path)==L".fbx") return inspectSkinSource<black::FbxSkinSourceV1>(path);
+    return inspectSkinSource<black::GltfSkinSourceV1>(path);
 }
 int inspectMotion(const std::wstring& path) {
     auto ext=std::filesystem::path(path).extension().wstring();

@@ -1749,18 +1749,7 @@ bool DeformSkinParts(const SkinData& data,const std::vector<ImportedMotionNodeV1
     std::vector<std::vector<math::Mat4>> palettes(data.skins.size());
     for(std::size_t i=0;i<data.skins.size();++i) {
         const auto& skin=data.skins[i];
-        auto& palette=palettes[i];
-        palette.resize(skin.joints.size());
-        for(std::size_t j=0;j<skin.joints.size();++j) {
-            const auto node=skin.joints[j];
-            Affine joint{},inverse{};
-            std::copy(pose[node].world.values.begin(),pose[node].world.values.end(),joint.begin());
-            std::copy(skin.inverseBind[j].values.begin(),skin.inverseBind[j].values.end(),inverse.begin());
-            // glTF column world * inverseBind, equivalent to row inverseBind * world.
-            if(!ConvertPoseMatrix(Compose(joint,inverse),palette[j])) {
-                error="Skin palette outside matrix numeric range";return false;
-            }
-        }
+        if(!BuildSkinPaletteWorldV1(pose,skin.joints,skin.inverseBind,palettes[i],error)) return false;
     }
     std::vector<DeformedSkinPartV1> result;
     result.reserve(data.parts.size());
