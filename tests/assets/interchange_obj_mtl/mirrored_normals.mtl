@@ -1,0 +1,7 @@
+# Explicit modern RGB normal map, not a scalar bump map.
+newmtl Painted
+Kd 0.55 0.65 0.75
+Pr 0.34
+Pm 0.15
+map_Kd albedo.png
+norm -clamp on -bm 0.65 normal.png

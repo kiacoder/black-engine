@@ -196,6 +196,17 @@ int main() {
     for (std::uint32_t tri=0; tri<grid.triangleMaterialIds.size(); ++tri)
         grid.triangleMaterialIds[tri] = tri % 7u;
 
+    // A valid 8-influence MeshData cannot be silently reduced by the
+    // legacy ClusteredMesh layout.
+    auto extended=grid;
+    for(auto& weights:extended.jointWeights) for(auto& w:weights) w*=.5f;
+    extended.jointIndices1.assign(grid.vertices.size(),{5,6,7,8});
+    extended.jointWeights1.assign(grid.vertices.size(),{.25f,.25f,0,0});
+    black::mesh::ClusteredMesh rejected;
+    check(black::ValidateMeshAttributeStreams(extended)&&
+          black::mesh::BuildClusters(extended,rejected).error==black::mesh::ClusterBuildError::invalidAttributeData&&
+          black::mesh::BuildConnectedClusters(extended,rejected).error==black::mesh::ClusterBuildError::invalidAttributeData,
+          "legacy clustering explicitly rejects secondary influences");
     black::mesh::ClusteredMesh clustered, second;
     auto result = black::mesh::BuildClusters(grid, clustered);
     check(static_cast<bool>(result), "build spatial clusters from grid");

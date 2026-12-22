@@ -132,3 +132,5 @@ Do not upgrade a hypothesis into a design decision because it appears in a ranke
 **Batch 4 implementation evidence:** [glTF/GLB transform animation](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md).
 
 - [Batch 7 native animation evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md): matched actual CPU/GPU silhouettes, explicit transition and root checks, Blender face oracle and bounded crowd workloads.
+
+- [Batch 8 PBR import and animation evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md): same-device position/normal/tangent GPU streams, actual native lighting/shadows, independent import references, exact-source offline D3D12 startup and matched captures.

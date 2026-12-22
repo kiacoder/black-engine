@@ -226,6 +226,15 @@ int main() {
     MeshData simplified,repeat;
     SimplificationOptions options;
     options.targetTriangleCount=180;
+    auto extended=grid;
+    extended.jointIndices.assign(grid.vertices.size(),{0,1,2,3});
+    extended.jointWeights.assign(grid.vertices.size(),{.25f,.25f,0,0});
+    extended.jointIndices1.assign(grid.vertices.size(),{4,5,6,7});
+    extended.jointWeights1.assign(grid.vertices.size(),{.25f,.25f,0,0});
+    auto rejectedOutput=grid;
+    Check(black::ValidateMeshAttributeStreams(extended)&&
+          SimplifyMeshQem(extended,rejectedOutput,options).error==SimplificationError::invalidAttributeData&&
+          rejectedOutput.indices==grid.indices,"legacy simplifier protects eight-influence asset");
     auto r=SimplifyMeshQem(grid,simplified,options);
     Check(static_cast<bool>(r),"QEM simplifier accepts a regular manifold grid");
     Check(r.stats.inputTriangles==288,"input triangle count reported");

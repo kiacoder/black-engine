@@ -107,6 +107,8 @@ bool ImportObjParts(const std::wstring& path,
                     if(!source.texcoords0.empty()) target.texcoords0.push_back(source.texcoords0[v]);
                     if(!source.jointIndices.empty()) target.jointIndices.push_back(source.jointIndices[v]);
                     if(!source.jointWeights.empty()) target.jointWeights.push_back(source.jointWeights[v]);
+                    if(!source.jointIndices1.empty()) target.jointIndices1.push_back(source.jointIndices1[v]);
+                    if(!source.jointWeights1.empty()) target.jointWeights1.push_back(source.jointWeights1[v]);
                     it=remap.emplace(v,next).first;
                 }
                 target.indices.push_back(it->second);

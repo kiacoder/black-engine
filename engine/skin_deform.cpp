@@ -66,16 +66,21 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
         for(std::size_t i=0;i<count;++i) {
             for(float color:bindMesh.vertices[i].color)
                 if(!std::isfinite(color)) return fail("Invalid bind vertex color");
-            const auto& joints=bindMesh.jointIndices[i];
-            const auto& weights=bindMesh.jointWeights[i];
             std::array<double,16> blend{};
             double sum=0;
-            for(std::size_t k=0;k<4;++k) {
-                if(joints[k]>=palette.size()) return fail("Joint index exceeds palette");
-                sum+=weights[k];
-                if(weights[k]==0) continue;
-                for(std::size_t j=0;j<16;++j) blend[j]+=double(weights[k])*palette[joints[k]].values[j];
-            }
+            const auto accumulate=[&](const MeshJointIndices& joints,const MeshJointWeights& weights) {
+                for(std::size_t k=0;k<4;++k) {
+                    if(joints[k]>=palette.size()) return false;
+                    sum+=weights[k];
+                    if(weights[k]==0) continue;
+                    for(std::size_t j=0;j<16;++j) blend[j]+=double(weights[k])*palette[joints[k]].values[j];
+                }
+                return true;
+            };
+            if(!accumulate(bindMesh.jointIndices[i],bindMesh.jointWeights[i])||
+               (!bindMesh.jointIndices1.empty()&&
+                !accumulate(bindMesh.jointIndices1[i],bindMesh.jointWeights1[i])))
+                return fail("Joint index exceeds palette");
             if(!std::isfinite(sum)||sum<=0) return fail("Invalid skin weight sum");
             for(auto& v:blend) v/=sum;
             const D3 a{blend[0],blend[1],blend[2]},b{blend[4],blend[5],blend[6]},c{blend[8],blend[9],blend[10]};
@@ -112,6 +117,8 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
         // flip. Preserve authored topology; the caller evaluates culling.
         result.jointIndices.clear();
         result.jointWeights.clear();
+        result.jointIndices1.clear();
+        result.jointWeights1.clear();
         output=std::move(result); error.clear(); return true;
     } catch(const std::exception&) {return fail("Skin deformation allocation failed");}
 }

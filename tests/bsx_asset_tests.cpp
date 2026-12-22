@@ -115,6 +115,15 @@ int main() {
     const auto rich = MakeRichMesh();
     check(black::MappedBsxAsset::WriteFile(richPath, rich, error),
           "rich mesh writes a v2 BSX asset");
+    auto extended=rich;
+    for(auto& weights:extended.jointWeights) for(auto& w:weights) w*=.5f;
+    extended.jointIndices1.assign(rich.vertices.size(),{3,4,5,6});
+    extended.jointWeights1.assign(rich.vertices.size(),{.25f,.25f,0,0});
+    const black::BsxWriteSection extra{};
+    check(black::ValidateMeshAttributeStreams(extended)&&
+          !black::MappedBsxAsset::WriteFile(richPath,extended,error)&&
+          !black::MappedBsxAsset::WriteFileWithSections(richPath,extended,std::span(&extra,1),error),
+          "legacy BSX writer rejects eight influences without replacing existing asset");
     check(mapped.Open(richPath, error),
           "v2 BSX memory-maps with zero-copy extension sections");
     check(mapped.Header() &&

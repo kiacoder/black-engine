@@ -2,7 +2,7 @@
 
 **Founded November 7, 2026** ? First functioning prototype documented November 10 ? GitHub repository created November 17. [Development history and milestones](docs/BLACK_ENGINE_HISTORY.md) ? [Complete 288-commit ledger (Dec 22 snapshot)](docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
-**Asset interchange:** [Batch 7](docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md) adds GPU-resident skin/morph rendering, Idle/Walk/Run crossfades, state graph and root translation plus native crowd/scale qualification. [Batch 6](docs/BLACK_ASSET_INTERCHANGE_BATCH_06.md) adds FBX rigs and the retained diagnostic compute path; [Black Asset Pipeline](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) tracks all 98 selections. Full Scene/PBR rendering, editable rigs, Linux physical GPU and complete material/cook acceptance remain open.
+**Asset interchange:** [Batch 8](docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md) integrates GPU-resident eight-influence skeletal/morph geometry into native Scene PBR lighting and shadows, adds FBX textured rigs and blendshapes, scoped glTF mesh quantization, and OBJ/MTL normal maps/mirrored tangents. [Batch 7](docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md) supplies animation states and root motion. [Batch 9 acceptance plan](docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) | [98-entry asset roadmap](docs/BLACK_ASSET_PIPELINE_ROADMAP.md). Complete cooked/editor/runtime, unsupported render modes, format coverage and physical Linux GPU remain open.
 
 **Research spotlight:** [AI Creator research](wiki/AI-Creator-Research.md) · [Five benchmark cases](docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [Implementation status](docs/CURRENT_STATUS.md).
 

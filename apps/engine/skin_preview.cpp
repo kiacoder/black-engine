@@ -148,7 +148,7 @@ bool ComparePose(const std::vector<black::DeformedSkinPartV1>& a,const std::vect
 struct MeshBinding {
     std::vector<black::EntityHandle> handles;
     std::vector<std::array<std::uint32_t,4>> ids;
-    bool Apply(black::Scene& scene,std::vector<black::DeformedSkinPartV1>& frame,std::string& error) {
+    bool Apply(black::Scene& scene,std::vector<black::DeformedSkinPartV1>& frame,std::string& error,bool preserveMaterials=false) {
         std::vector<std::shared_ptr<const black::MeshData>> staged;
         staged.reserve(frame.size());
         for(std::size_t i=0;i<frame.size();++i) {
@@ -162,6 +162,7 @@ struct MeshBinding {
             // material in source/CPU-GPU comparison, not in this preview
             // snapshot: PBR/GI animation equivalence is a separate gate.
             auto& mesh=part.worldMesh;
+            if(!preserveMaterials) {
             for(std::size_t v=0;v<mesh.vertices.size();++v) {
                 float shade=.82f;
                 if(!mesh.normals.empty()) {
@@ -173,6 +174,7 @@ struct MeshBinding {
                 mesh.vertices[v].color[2]=.91f*shade;
             }
             mesh.material.reset();
+            }
             staged.push_back(std::make_shared<const black::MeshData>(std::move(mesh)));
         }
         if(handles.empty()) {
@@ -214,7 +216,7 @@ struct ResidentPart {
     bool standalone=false;
 };
 struct NewPreviewOptions {
-    bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false;
+    bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false,pbr=false;
     unsigned crowd=1;
     std::size_t initialClip=0;
 };
@@ -235,8 +237,22 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             dst.input.bindMesh.jointIndices.assign(dst.input.bindMesh.vertices.size(),MeshJointIndices{0,0,0,0});
             dst.input.bindMesh.jointWeights.assign(dst.input.bindMesh.vertices.size(),MeshJointWeights{1,0,0,0});
         }
-        for(auto& v:dst.input.bindMesh.vertices){v.color[0]=.48f;v.color[1]=.78f;v.color[2]=.91f;}
-        dst.input.bindMesh.material.reset();
+        if(!options.pbr){
+            for(auto& v:dst.input.bindMesh.vertices){v.color[0]=.48f;v.color[1]=.78f;v.color[2]=.91f;}
+            dst.input.bindMesh.material.reset();
+        } else {
+            // Neutral diagnostic material for untextured assets only. Preserve
+            // all actual imported material and UV/normal/tangent metadata.
+            auto& mesh=dst.input.bindMesh;
+            if(mesh.normals.size()!=mesh.vertices.size()){error="PBR animation requires vertex normals";return false;}
+            if(mesh.texcoords0.empty())mesh.texcoords0.assign(mesh.vertices.size(),MeshTexcoord{0,0});
+            if(!mesh.material){
+                auto m=std::make_shared<horizon::MaterialAssetV1>();
+                m->baseColorFactor={.56f,.66f,.78f,1.f};
+                m->metallicFactor=mesh.pbrMetallic;m->roughnessFactor=mesh.pbrRoughness;
+                mesh.material=std::move(m);
+            }
+        }
         parts.push_back(std::move(dst));return true;
     },error)||parts.empty())return 20;
     // Keep diagnostic layout bounded; each character has its own persistent
@@ -275,8 +291,16 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     if(!source.SampleDeformed(options.initialClip,0,first,error))return 21;
     std::array<float,3> low{},high{};
     low.fill(std::numeric_limits<float>::max());high.fill(-std::numeric_limits<float>::max());
-    for(const auto& p:first)for(const auto& v:p.worldMesh.vertices)for(std::size_t k=0;k<3;++k){
-        low[k]=(std::min)(low[k],v.position[k]);high[k]=(std::max)(high[k],v.position[k]);
+    const auto expand=[&](const auto& frame){
+        for(const auto& part:frame)for(const auto& v:part.worldMesh.vertices)for(std::size_t k=0;k<3;++k){
+            low[k]=(std::min)(low[k],v.position[k]);high[k]=(std::max)(high[k],v.position[k]);
+        }
+    };
+    expand(first);
+    // Evaluate endpoint and midpoint for non-locomotion camera framing.
+    if(options.pbr&&!options.locomotion)for(double sec:{clock.Duration()*.5,clock.Duration()}){
+        if(!source.SampleDeformed(options.initialClip,sec,first,error))return 21;
+        expand(first);
     }
     const auto extent=(std::max)({high[0]-low[0],high[1]-low[1],high[2]-low[2],.01f});
     unsigned columns=1;while(columns*columns<options.crowd)++columns;
@@ -354,7 +378,8 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     unsigned width=static_cast<unsigned>(client.right),height=static_cast<unsigned>(client.bottom);
     Renderer renderer;Scene scene;MeshBinding binding;
     SkinGpuResidentRendererV1 resident;
-    if(options.gpu) {
+    std::vector<EntityHandle> gpuSceneHandles;
+    if(options.gpu&&!options.pbr) {
         if(!resident.Open(hwnd,width,height,backend,capture.empty(),error))return 23;
         for(std::size_t k=0;k<palettes.size();++k){
             const auto& p=parts[k%parts.size()].input;
@@ -364,12 +389,62 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         }
     } else {
         renderer.SetDirect3DGeneration({12,0});renderer.SetVsync(capture.empty());
-        if(!renderer.Initialize(hwnd,width,height,backend)){error=renderer.LastError();return 23;}
+        if(options.pbr){
+            RendererOptionsV1 config{};
+            config.profile=RendererProfileV1::NativeHorizonV1;
+            // Neutral studio-like diagnostic lighting, not a game environment.
+            config.nativeDiffuseEnvironmentV1={.40f,.45f,.50f};
+            horizon::SceneLightingV1 lighting{};
+            lighting.sun.directional.illuminanceLux=14.f;
+            lighting.environment.ambientRadiance={.35f,.40f,.45f};
+            if(!scene.SetLightingV1(lighting)){error="Preview lighting rejected";return 23;}
+            if(!renderer.Initialize(hwnd,width,height,backend,config)){error=renderer.LastError();return 23;}
+            // Real static receiver underneath the animated object(s).
+            auto floor=std::make_shared<MeshData>();
+            const float floorY=low[1]-.06f*extent,halfX=widthWorld*.9f,halfZ=depthWorld*.9f;
+            floor->vertices={{{center.x-halfX,floorY,center.z-halfZ},{.42f,.44f,.48f}},
+                {{center.x-halfX,floorY,center.z+halfZ},{.42f,.44f,.48f}},
+                {{center.x+halfX,floorY,center.z+halfZ},{.42f,.44f,.48f}},
+                {{center.x+halfX,floorY,center.z-halfZ},{.42f,.44f,.48f}}};
+            floor->indices={0,1,2,0,2,3};
+            floor->normals.assign(4,MeshNormal{0,1,0});
+            floor->texcoords0={{0,0},{0,1},{1,1},{1,0}};
+            auto mat=std::make_shared<horizon::MaterialAssetV1>();
+            mat->baseColorFactor={.36f,.42f,.48f,1.f};mat->roughnessFactor=.86f;
+            floor->material=std::move(mat);
+            if(!scene.Add({floor,math::Identity()})){error="PBR receiver add failed";return 23;}
+            if(options.gpu)for(std::size_t k=0;k<palettes.size();++k){
+                const auto& p=parts[k%parts.size()].input;
+                auto handle=scene.Add({std::make_shared<const MeshData>(p.bindMesh),math::Identity()});
+                std::vector<SkinGpuMorphTargetViewV1> targets;
+                for(const auto& t:p.morphTargets)targets.push_back({t.position,t.normal,t.tangent});
+                if(!handle||!renderer.BindGpuSkinMeshV1(scene,handle,palettes[k].size(),targets)){
+                    error=renderer.LastError();return 23;
+                }
+                gpuSceneHandles.push_back(handle);
+            }
+        }else if(!renderer.Initialize(hwnd,width,height,backend)){error=renderer.LastError();return 23;}
     }
     auto view=math::LookAtRH(eye,center,up);
     auto projection=[&](){return math::PerspectiveFovRH(.75f,float(width)/float(height),extent*.01f,viewExtent*20.f);};
     auto draw=[&](std::vector<std::uint8_t>* pixels)->bool {
-        if(options.gpu)return resident.Render(palettes,morphWeights,math::Multiply(view,projection()),error,pixels);
+        if(options.gpu&&!options.pbr)return resident.Render(palettes,morphWeights,math::Multiply(view,projection()),error,pixels);
+        if(options.gpu&&options.pbr){
+            std::vector<SceneGpuSkinPoseV1> poses;
+            poses.reserve(palettes.size());
+            for(std::size_t k=0;k<palettes.size();++k)poses.push_back({gpuSceneHandles[k],palettes[k],morphWeights[k]});
+            renderer.SetView(view);renderer.SetProjection(projection());
+            renderer.SetVerificationReadbackEnabled(pixels!=nullptr);
+            if(!renderer.RenderGpuSkinV1(scene,poses,pixels!=nullptr)){error=renderer.LastError();return false;}
+            if(pixels&&!renderer.LastVerificationFramePixels(*pixels)){error=renderer.LastError();return false;}
+            const auto diag=renderer.Diagnostics();
+            if(diag.blackHorizonLitDrawCalls==0u||diag.sunShadowDraws==0u||
+               diag.gpuSkinSceneMeshesV1!=palettes.size()||
+               (pixels&&!diag.gpuSkinSceneStatusVerifiedV1)){
+                error="PBR GPU path failed skin/lit/shadow/status proof";return false;
+            }
+            return true;
+        }
         std::vector<DeformedSkinPartV1> snapshots;
         snapshots.reserve(palettes.size());
         for(std::size_t k=0;k<palettes.size();++k){
@@ -384,12 +459,20 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             if(!DeformSkinMeshWorldV1(*bind,palettes[k],d.worldMesh,error))return false;
             snapshots.push_back(std::move(d));
         }
-        if(!binding.Apply(scene,snapshots,error))return false;
+        if(!binding.Apply(scene,snapshots,error,options.pbr))return false;
         renderer.SetView(view);renderer.SetProjection(projection());
         renderer.SetVerificationReadbackEnabled(pixels!=nullptr);
         if(!renderer.Render(scene)){error=renderer.LastError();return false;}
+        const auto firstDiag=renderer.Diagnostics();
         if(pixels&&(!renderer.Render(scene)||!renderer.LastVerificationFramePixels(*pixels))){
             error=renderer.LastError();return false;
+        }
+        if(options.pbr){
+            const auto diag=renderer.Diagnostics();
+            if(!diag.blackHorizonLitDrawCalls||
+               (!firstDiag.sunShadowDraws&&!diag.sunShadowDraws&&!diag.sunClipmapPagesReused&&!diag.sunClipmapPlanHit)){
+                error="CPU PBR path produced no lit/shadow draw or shadow cache reuse";return false;
+            }
         }
         return true;
     };
@@ -442,6 +525,12 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         const auto q95=(timings.size()*95u+99u)/100u-1u;
         std::size_t vertices=0;for(auto& p:parts)vertices+=p.input.bindMesh.vertices.size();
         const auto wholeMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-wholeBegin).count();
+        if(options.pbr){
+            const auto diag=renderer.Diagnostics();
+            std::cout<<"PBR lit_draws="<<diag.blackHorizonLitDrawCalls<<" shadow_draws="<<diag.sunShadowDraws
+                <<" gpu_scene_meshes="<<diag.gpuSkinSceneMeshesV1<<" gpu_scene_vertices="<<diag.gpuSkinSceneVerticesV1
+                <<" gpu_palette_bytes="<<diag.gpuSkinScenePaletteBytesV1<<" gpu_status_verified="<<diag.gpuSkinSceneStatusVerifiedV1<<'\n';
+        }
         std::cout<<(options.gpu?"resident-gpu":"cpu")<<" characters="<<options.crowd
             <<" total_vertices="<<vertices*options.crowd<<" measured_frames="<<timings.size()
             <<" submit_ms_p50="<<timings[timings.size()/2u]<<" submit_ms_p95="<<timings[q95]
@@ -464,7 +553,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             state.resized=false;GetClientRect(hwnd,&client);
             if(client.right<=0||client.bottom<=0)continue;
             width=static_cast<unsigned>(client.right);height=static_cast<unsigned>(client.bottom);
-            if(options.gpu?!resident.Resize(width,height,error):!renderer.Resize(width,height))return 28;
+            if(options.gpu&&!options.pbr?!resident.Resize(width,height,error):!renderer.Resize(width,height))return 28;
         }
         if(state.toggle){paused=!paused;state.toggle=false;}
         clock.SetPlaying(!paused);clock.SetLoop(state.loop);
@@ -508,14 +597,20 @@ int wmain(int argc,wchar_t** argv) {
             else if(arg==L"--gpu-readback"){gpuSkin=true;options.gpu=false;}
             else if(arg==L"--cpu-skin"){options.gpu=false;gpuSkin=false;}
             else if(arg==L"--locomotion")options.locomotion=true;
+            else if(arg==L"--pbr")options.pbr=true;
             else if(arg==L"--verify-transitions"){options.locomotion=true;options.verifyTransitions=true;}
             else if(arg==L"--benchmark")options.benchmark=true;
             else if(arg==L"--clip"&&i+1<argc)options.initialClip=std::stoull(argv[++i]);
             else if(arg==L"--crowd"&&i+1<argc){
                 const auto n=std::stoul(argv[++i]);if(n<1u||n>32u)return 2;options.crowd=static_cast<unsigned>(n);
             }
-            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
+            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
         }
+        // Native Horizon's exact-source offline DXBC table avoids large cold
+        // shader compilations on D3D12. Preserve any explicit user setting.
+        if(options.pbr&&backend==black::rhi::Api::Direct3D&&
+           GetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_OFFLINE_SHADERS",nullptr,0)==0)
+            SetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_OFFLINE_SHADERS",L"1");
         if(options.verifyTransitions&&capture.empty())return 2;
         if(options.benchmark&&capture.empty())return 2;
         if(options.verifyTransitions&&options.benchmark)return 2;
@@ -525,7 +620,7 @@ int wmain(int argc,wchar_t** argv) {
         Rig source;
         std::string error;
         if(!source.Load(file.wstring(),error)||source.Clips().empty()) {std::cerr<<error<<"\n";return 1;}
-        if(options.gpu||options.locomotion||options.crowd>1u||options.benchmark){
+        if(options.gpu||options.locomotion||options.crowd>1u||options.benchmark||options.pbr){
             if(gpuSkin|| (options.verifyTransitions&&source.Clips().size()<3u))return 2;
             const int result=RunAnimationPreview(source,capture,backend,options,error);
             if(result)std::cerr<<error<<'\n';

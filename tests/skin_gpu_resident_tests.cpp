@@ -78,9 +78,16 @@ int main(int argc,char** argv) {
     const std::vector<MeshNormal> nor(3,MeshNormal{0,.5f,-.5f});
     const std::vector<MeshNormal> tan(3,MeshNormal{-1.f,0,0});
     const std::array<SkinGpuMorphTargetViewV1,1> morph={SkinGpuMorphTargetViewV1{pos,nor,tan}};
+    // Left also consumes a second influence stream; the right remains a
+    // normal four-influence mesh to exercise mixed packed strides.
+    auto extended=mesh;
+    extended.jointIndices1.assign(mesh.vertices.size(),MeshJointIndices{1,1,1,1});
+    extended.jointWeights1.assign(mesh.vertices.size(),MeshJointWeights{.5f,0,0,0});
+    for(auto& weights:extended.jointWeights)weights={.5f,0,0,0};
+    palettes[0].push_back(palettes[0][0]);
     auto invalid=morph;invalid[0].position=std::span<const MeshNormal>(pos.data(),2);
-    if(resident.AddMesh(mesh,palettes[0],invalid,error)||error.empty())return 1;
-    if(!resident.AddMesh(mesh,palettes[0],morph,error)||!resident.AddMesh(mesh,palettes[1],error)) {
+    if(resident.AddMesh(extended,palettes[0],invalid,error)||error.empty())return 1;
+    if(!resident.AddMesh(extended,palettes[0],morph,error)||!resident.AddMesh(mesh,palettes[1],error)) {
         std::cerr<<"Resident mesh: "<<error<<'\n';return 1;
     }
     std::vector<std::vector<float>> weights={{0.f},{}};
@@ -94,6 +101,8 @@ int main(int argc,char** argv) {
     // reuse, queue ordering, command-list dispatch descriptor snapshots.
     for(unsigned i=1;i<=12;++i) {
         palettes[0][0].at(3,0)=-.55f+.22f*float(i)/12.f;
+        palettes[0][1].at(3,0)=-.55f+.32f*float(i)/12.f;
+        palettes[0][1].at(3,1)=.10f*float(i)/12.f;
         palettes[1][0].at(3,0)= .55f-.12f*float(i)/12.f;
         palettes[0][0].at(3,1)= .10f*float(i)/12.f;
         palettes[1][0].at(3,1)=-.07f*float(i)/12.f;
@@ -106,7 +115,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Resident final: "<<error<<'\n';return 1;
     }
     const auto left=final.x[0]-initial.x[0],right=final.x[1]-initial.x[1];
-    if(std::abs(left-.27*width*.5)>1.5||std::abs(right+.12*width*.5)>1.5||
+    if(std::abs(left-.32*width*.5)>1.5||std::abs(right+.12*width*.5)>1.5||
        std::abs((final.y[0]-initial.y[0])+.10*height*.5)>1.5||
        std::abs((final.y[1]-initial.y[1])-.07*height*.5)>1.5||
        final.green[0]<initial.green[0]+10.0||std::abs(final.green[1]-initial.green[1])>1.0) {

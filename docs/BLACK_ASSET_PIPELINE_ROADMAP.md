@@ -1,6 +1,8 @@
 # Black Asset Pipeline: Universal Asset Import Roadmap
 
-**Essential interchange Batch 7:** [GPU-resident animation, state transitions, root motion and morphs](BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native D3D12/Vulkan flat preview consumes GPU-deformed vertices directly; CPU fallback, 32-character checks and larger rigs are verified. Full Scene/PBR, editable animation, cooked runtime and physical Linux GPU qualification remain open.
+**Essential interchange Batch 8:** [Native Scene PBR animation and format fidelity](BLACK_ASSET_INTERCHANGE_BATCH_08.md) closes ordinary GPU-resident PBR/shadow rendering, 8-influence GLB/glTF/FBX skinning, FBX texture and blendshape support, quantization subset and OBJ/MTL normal maps. [Batch 9 production acceptance plan](BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) covers versioned cook/editor/runtime, broad asset coverage and platform qualification; remaining unsupported render modes are explicit.
+
+**Essential interchange Batch 7:** [GPU-resident animation, state transitions, root motion and morphs](BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native D3D12/Vulkan flat preview consumes GPU-deformed vertices directly; CPU fallback, 32-character checks and larger rigs are verified. Dedicated flat preview history; ordinary native PBR superseded by Batch 8 above.
 
 **Essential interchange Batch 6:** [FBX rig, GPU compute skinning and native playback](BLACK_ASSET_INTERCHANGE_BATCH_06.md). D3D12/Vulkan native readbacks and CPU oracle parity verified; historical synchronous diagnostic path retained; superseded by resident preview above.
 
@@ -42,9 +44,9 @@
 All entries are selected. Unchecked boxes indicate engineering work remains open; selection is not a completion claim.
 
 ## 1. Essential 3D interchange (highest priority)
-- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **Batch 7 static, node motion, CPU/GPU skin/morph and native playback subset; full acceptance open.**
-- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **Batch 7 static, motion and CPU/GPU resident skeletal playback subset; full acceptance open (FBX morphs remain).**
-- [ ] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **Expanded Batch 3 static/attribute/material subset; full acceptance open.**
+- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **Batch 8 static, node motion, 8-influence CPU/GPU skin/morph, KHR_mesh_quantization subset and ordinary native PBR; full acceptance open.**
+- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **Batch 8 textured rigs, combined/standalone blendshapes, up to 8 influences and ordinary native PBR; remaining texture/deformer/exporter/cook acceptance open.**
+- [ ] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **Batch 8 polygon geometry, explicit RGB normal maps, mirrored tangent frames and alpha maps; full acceptance open.**
 - [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz
 - [ ] **BAP-F005 / M2** — Blender — .blend
 - [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc
@@ -152,7 +154,7 @@ All entries are selected. Unchecked boxes indicate engineering work remains open
 - [ ] **BAP-F092 / M5** — MaterialX — .mtlx
 - [ ] **BAP-F093 / M5** — Compiled Substance materials — .sbsar
 - [ ] **BAP-F094 / M5** — Substance source graphs — .sbs
-- [ ] **BAP-F095 / M2** — Wavefront materials — .mtl - **Expanded Batch 3 static/attribute/material subset; full acceptance open.**
+- [ ] **BAP-F095 / M2** — Wavefront materials — .mtl - **Batch 8 polygon geometry, explicit RGB normal maps, mirrored tangent frames and alpha maps; full acceptance open.**
 - [ ] **BAP-F096 / M5** — NVIDIA Material Definition Language — .mdl (compatible tooling)
 - [ ] **BAP-F097 / M2** — USD material networks
 - [ ] **BAP-F098 / M2** — glTF PBR materials and supported extensions

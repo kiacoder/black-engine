@@ -68,7 +68,8 @@ bool match(const MeshData& a,const MeshData& b,float& maxAbs) {
     if(a.indices!=b.indices||a.texcoords0!=b.texcoords0||
        a.vertices.size()!=b.vertices.size()||a.normals.size()!=b.normals.size()||
        a.tangents.size()!=b.tangents.size()||
-       !b.jointIndices.empty()||!b.jointWeights.empty())return false;
+       !b.jointIndices.empty()||!b.jointWeights.empty()||
+       !b.jointIndices1.empty()||!b.jointWeights1.empty())return false;
     const auto closeEnough=[&](float x,float y) {
         if(!std::isfinite(y))return false;
         const auto delta=std::abs(x-y);
@@ -138,8 +139,36 @@ int main(int argc,char** argv) {
         }
         if(!match(cpu,out,maxAbs)){std::cerr<<"parity mismatch "<<maxAbs<<'\n';return 1;}
     }
+    // Genuine eight positive weights, including four distinct added joints.
+    // The second set changes every output; merely accepting the stream fails.
+    auto eightMesh=fixture();
+    for(std::size_t i=0;i<eightMesh.vertices.size();++i) {
+        eightMesh.jointIndices[i]={0,1,2,3};
+        eightMesh.jointWeights[i]={.125f,.125f,.125f,.125f};
+        eightMesh.jointIndices1.push_back({4,5,6,7});
+        eightMesh.jointWeights1.push_back({.125f,.125f,.125f,.125f});
+    }
+    std::array<math::Mat4,8> eightPalette{};
+    for(std::size_t j=0;j<eightPalette.size();++j) {
+        eightPalette[j]=math::Identity();
+        eightPalette[j].at(3,0)=float(j)*.25f;
+        eightPalette[j].at(3,1)=float(j)*-.04f;
+    }
+    MeshData eightCpu,eightGpu;
+    if(!DeformSkinMeshWorldV1(eightMesh,eightPalette,eightCpu,error)||
+       !deformer.Deform(eightMesh,eightPalette,eightGpu,error)||
+       !match(eightCpu,eightGpu,maxAbs)||
+       std::abs(eightGpu.vertices[0].position[0]-eightMesh.vertices[0].position[0]-.875f)>kTolerance) {
+        std::cerr<<"Eight-influence GPU parity failed: "<<error<<'\n';return 1;
+    }
     MeshData unchanged;
     unchanged.vertices.push_back({{42,0,0},{1,1,1}});
+    auto badEight=eightMesh;badEight.jointIndices1[0][3]=99u;
+    if(deformer.Deform(badEight,eightPalette,unchanged,error)||unchanged.vertices[0].position[0]!=42.f) {
+        std::cerr<<"Invalid second-set joint not transactional\n";return 1;
+    }
+    badEight=eightMesh;badEight.jointWeights1[0][0]=.5f;
+    if(deformer.Deform(badEight,eightPalette,unchanged,error)||unchanged.vertices[0].position[0]!=42.f)return 1;
     auto invalid=fixture();
     auto joints=transforms(0.f);
     invalid.jointIndices[1][3]=99u; // invalid even on zero influence
@@ -153,6 +182,6 @@ int main(int argc,char** argv) {
        unchanged.vertices[0].position[0]!=42.f) {
         std::cerr<<"singular GPU transform was not transactional\n";return 1;
     }
-    std::cout<<"GPU skin parity PASS: 3 poses x 67 vertices, max_abs="<<maxAbs
+    std::cout<<"GPU skin parity PASS: 3 four-influence poses and one eight-influence pose x 67 vertices, max_abs="<<maxAbs
              <<", mirrored tangent signs, invalid joint and singular transform rejected\n";
 }

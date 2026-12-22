@@ -2,6 +2,7 @@
 
 #include "black_math.h"
 #include "scene.h"
+#include "skin_gpu.h"
 #include "black_horizon_gi_region_layout.h"
 
 #include <array>
@@ -36,6 +37,9 @@ struct RendererLodView {
 
 // Immutable diagnostics snapshot for the window title and future MCP surfaces.
 struct RendererDiagnostics {
+    std::uint32_t gpuSkinSceneMeshesV1=0,gpuSkinSceneVerticesV1=0;
+    std::uint64_t gpuSkinScenePaletteBytesV1=0;
+    bool gpuSkinSceneStatusVerifiedV1=false;
     std::wstring adapterName;
     std::string backendName;
     std::uint32_t width = 0;
@@ -413,6 +417,14 @@ struct RendererOptionsV1 {
     bool nativeOrdinaryShadowEndpointV1=false;
     bool nativeOrdinaryShadowPreparedV1=false;
 };
+// World-space skin palettes; each bound Scene entity retains immutable
+// topology, UV/material ownership and its own GPU deformation buffers.
+// Morph weights use the target order registered by BindGpuSkinMeshV1.
+struct SceneGpuSkinPoseV1 {
+    EntityHandle entity;
+    std::span<const math::Mat4> palette;
+    std::span<const float> morphWeights;
+};
 class Renderer {
 public:
     static constexpr std::size_t kMaxAdditionalLodViews = 3;
@@ -438,6 +450,18 @@ public:
     // scene revision changed; retired GPU meshes are released fence-safely
     // without blocking.
     bool Render(const Scene& scene);
+    // Native Horizon ordinary PBR geometry only, identity Scene transform,
+    // four/eight joint influences plus optional additive morphs.
+    // Bind once; the owner and entity generation must remain unchanged.
+    bool BindGpuSkinMeshV1(const Scene& scene,EntityHandle entity,std::size_t jointCount,
+                          std::span<const SkinGpuMorphTargetViewV1> morphTargets={});
+    // Exactly one pose per bound entity. Compute writes position/color,
+    // normal/tangent GPU vertex streams before shadows and rasterization.
+    // Optional status verification waits and reads status only, not mesh data.
+    bool RenderGpuSkinV1(const Scene& scene,std::span<const SceneGpuSkinPoseV1> poses,
+                         bool verifyStatus=false);
+    // Retire animation buffers fence-safely and restore static Scene path.
+    void ClearGpuSkinBindingsV1();
 
     // View and projection are application state; the renderer reads them per
     // frame. Call again after Resize when the aspect ratio changed.

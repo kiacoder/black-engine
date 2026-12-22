@@ -229,9 +229,113 @@ int main() {
     rejectsLibrary("newmtl A\nKd .1 .2 .3\nnewmtl B\nmap_Kd missing.png\n",
                    "map dependency");
     rejectsLibrary("newmtl A\nmap_Kd ../outside.png\n","map dependency");
-    rejectsLibrary("newmtl A\nnorm texture.png\n","unsupported texture directive norm");
+    rejectsLibrary("newmtl A\nnorm texture.png\n","map dependency");
+    rejectsLibrary("newmtl A\nbump texture.png\n","unsupported texture directive bump");
     rejectsLibrary("newmtl A\nmap_Kd -s 2 2 2 texture.png\n","only -clamp");
     rejectsLibrary("# no definitions\n","no newmtl definitions");
+    // Explicit authored RGB normal maps, not scalar height textures.
+    constexpr unsigned char normalPng[]={137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,120,156,99,104,104,248,255,31,0,6,130,2,255,179,190,81,51,0,0,0,0,73,69,78,68,174,66,96,130};
+    constexpr unsigned char alphaPng[]={137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,120,156,99,16,84,50,110,0,0,1,149,0,231,107,152,70,56,0,0,0,0,73,69,78,68,174,66,96,130};
+    if (!Write(mtl/"normal.png",{reinterpret_cast<const char*>(normalPng),sizeof(normalPng)}) ||
+        !Write(mtl/"alpha.png",{reinterpret_cast<const char*>(alphaPng),sizeof(alphaPng)}) ||
+        !Write(mtlPath,"newmtl Painted\nnorm -bm .6 -clamp on normal.png\n") ||
+        !Write(obj,prefix+"usemtl Painted\n"+face))
+        return EXIT_FAILURE;
+    black::MeshData normalMesh;
+    const auto normalResult=black::ImportObjMesh(obj.wstring(),normalMesh,error);
+    check(normalResult && normalMesh.material && normalMesh.material->normalMap.width==1u &&
+          normalMesh.material->normalMap.encoding==black::horizon::ColorEncodingV1::Linear &&
+          normalMesh.material->normalMap.rgba==std::vector<std::uint8_t>{128,128,255,255} &&
+          normalMesh.material->normalScale==.6f &&
+          normalMesh.material->normalWrapU==black::horizon::TextureAddressV1::Clamp &&
+          normalMesh.material->normalWrapV==black::horizon::TextureAddressV1::Clamp &&
+          normalMesh.tangents.size()==3u &&
+          std::all_of(normalMesh.tangents.begin(),normalMesh.tangents.end(),[](const auto& tangent) {
+              return tangent==black::MeshTangent{1.f,0.f,0.f,-1.f};
+          }) && black::ValidateMeshAttributeStreams(normalMesh),
+          "normal maps retain linear RGB strength/wrap and generate a handed frame after V flip");
+
+    const std::string mirrored=std::string(library)+
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nv -1 0 0\n"
+        "vt 0 0\nvt 1 0\nvt 0 1\ns 1\nusemtl Painted\n"
+        "f 1/1 2/2 3/3\nf 1/1 3/3 4/2\n";
+    if (!Write(obj,mirrored)) return EXIT_FAILURE;
+    const auto mirrorResult=black::ImportObjMesh(obj.wstring(),normalMesh,error);
+    bool correctMirror=mirrorResult && normalMesh.vertices.size()==6u &&
+                       normalMesh.indices.size()==6u && normalMesh.tangents.size()==6u;
+    if (correctMirror) {
+        for (std::size_t i=0;i<6u;++i) {
+            const auto idx=normalMesh.indices[i];
+            const auto& t=normalMesh.tangents[idx];
+            const auto& n=normalMesh.normals[idx];
+            const float dot=n[0]*t[0]+n[1]*t[1]+n[2]*t[2];
+            correctMirror &= std::abs(dot)<1e-6f &&
+                std::abs(std::hypot(t[0],t[1],t[2])-1.f)<1e-6f &&
+                t[0]==(i<3u?1.f:-1.f) && t[3]==(i<3u?-1.f:1.f);
+        }
+        correctMirror &= normalMesh.indices[0]!=normalMesh.indices[3] &&
+                         normalMesh.indices[2]!=normalMesh.indices[4];
+    }
+    check(correctMirror && mirrorResult.faceSpans.size()==1u &&
+          normalMesh.triangleMaterialIds==std::vector<std::uint32_t>{0,0},
+          "mirrored UV islands split only their shared handedness domains without changing material spans");
+    black::MeshData repeatMirror;
+    const auto repeat=black::ImportObjMesh(obj.wstring(),repeatMirror,error);
+    check(repeat && repeatMirror.indices==normalMesh.indices &&
+          repeatMirror.tangents==normalMesh.tangents,
+          "mirrored tangent splitting is deterministic");
+
+    // Unmapped material slots may have degenerate UVs. They do not sample the
+    // normal map but still get a complete finite sidecar.
+    if (!Write(mtlPath,"newmtl Painted\nmap_norm normal.png\nnewmtl Plain\nKd .4 .4 .4\n") ||
+        !Write(obj, std::string(library)+shape+"s 1\nusemtl Painted\n"+face+
+                   "usemtl Plain\nf 1/1 2/1 3/1\n"))
+        return EXIT_FAILURE;
+    const auto differentMaterials=black::ImportObjMesh(obj.wstring(),normalMesh,error);
+    check(differentMaterials && differentMaterials.materialSlots.size()==2u &&
+          !normalMesh.material && normalMesh.tangents.size()==normalMesh.vertices.size() &&
+          black::ValidateMeshAttributeStreams(normalMesh),
+          "a non-normal-mapped material does not require a valid UV differential");
+
+    rejects(std::string(library)+shape+"usemtl Painted\nf 1/1 2/1 3/1\n",
+            black::ObjImportError::inconsistentAttributes,
+            "degenerate normal-map UVs fail transactionally");
+    rejects(std::string(library)+"v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Painted\nf 1 2 3\n",
+            black::ObjImportError::unsupportedMaterial,
+            "normal map requires complete UVs");
+    if (!Write(mtlPath,"newmtl Bad\nbump normal.png\n")) return EXIT_FAILURE;
+    rejects(prefix+"usemtl Bad\n"+face,black::ObjImportError::unsupportedMaterial,
+            "used height map does not silently disappear or masquerade as an RGB normal map");
+    if (!Write(mtlPath,"newmtl Bad\nmap_norm -bm -1 normal.png\n")) return EXIT_FAILURE;
+    rejects(prefix+"usemtl Bad\n"+face,black::ObjImportError::unsupportedMaterial,
+            "invalid normal strength rejected transactionally");
+    rejects(std::string(shape)+face+"l 1 2\n",black::ObjImportError::malformed,
+            "valid polygon plus unsupported line geometry fails rather than losing part of the model");
+    rejects(std::string(shape)+face+"p 1\n",black::ObjImportError::malformed,
+            "valid polygon plus unsupported point geometry fails rather than losing part of the model");
+
+    if (!Write(mtlPath,"newmtl Transparent\nmap_Kd alpha.png\n") ||
+        !Write(obj,prefix+"usemtl Transparent\n"+face)) return EXIT_FAILURE;
+    auto transparent=black::ImportObjMesh(obj.wstring(),normalMesh,error);
+    check(transparent && normalMesh.material &&
+          normalMesh.material->baseColor.rgba==std::vector<std::uint8_t>{17,34,51,128} &&
+          normalMesh.material->alphaMode==black::horizon::AlphaModeV1::Blend,
+          "diffuse PNG transparency remains native alpha even without map_d");
+    if (!Write(mtlPath,"newmtl Transparent\nmap_Kd alpha.png\nmap_d diffuse\\ color.png\n")) return EXIT_FAILURE;
+    transparent=black::ImportObjMesh(obj.wstring(),normalMesh,error);
+    check(transparent && normalMesh.material &&
+          normalMesh.material->baseColor.rgba==std::vector<std::uint8_t>{17,34,51,9} &&
+          normalMesh.material->alphaMode==black::horizon::AlphaModeV1::Blend,
+          "map_d multiplies authored diffuse alpha instead of destroying either channel");
+
+    if (!Write(standalone,"newmtl NormalLibrary\nmap_normal -clamp off -bm 1.5 \"materials/normal.png\"\n"))
+        return EXIT_FAILURE;
+    const auto normalLibrary=black::ImportMtlLibrary(standalone.wstring(),librarySlots,error);
+    check(normalLibrary && librarySlots.size()==1u && librarySlots[0].asset &&
+          librarySlots[0].asset->normalScale==1.5f &&
+          librarySlots[0].asset->normalMap.encoding==black::horizon::ColorEncodingV1::Linear &&
+          librarySlots[0].asset->normalMap.rgba==std::vector<std::uint8_t>{128,128,255,255},
+          "standalone MTL exposes explicit RGB normal map without requiring geometry");
     constexpr std::string_view crease =
         "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 2\n";
     for (const std::string_view groups : {"", "s off\n", "s 0\n", "s hardA\n"}) {

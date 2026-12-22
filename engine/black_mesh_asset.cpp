@@ -865,6 +865,11 @@ BlackMeshAssetResult WriteBlackMeshAsset(
     std::string& outError,
     const BlackMeshPageLayout* pageLayout) {
     BlackMeshAssetResult result;
+    if (!sourceMesh.jointIndices1.empty() || !sourceMesh.jointWeights1.empty()) {
+        result.error = BlackMeshAssetError::invalidSourceMesh;
+        outError = "WriteBlackMeshAsset: legacy hierarchy format does not encode secondary joint influences";
+        return result;
+    }
     if (!Scene::ValidateMeshData(sourceMesh)) {
         result.error = BlackMeshAssetError::invalidSourceMesh;
         outError = "WriteBlackMeshAsset: source mesh failed validation";

@@ -119,3 +119,5 @@ Skeletal animation/skin deformation and morph targets; robust editable scene ide
 - Dec 22, Batch 6: [FBX rigs, D3D12/Vulkan GPU compute skinning and native live preview](BLACK_ASSET_INTERCHANGE_BATCH_06.md). CPU/GPU parity, original eleven-joint walker and native readbacks verified. Diagnostic synchronous GPU skinning, not production GPU-only animation.
 
 - Dec 22, Batch 7: [resident GPU animation, locomotion graph, root translation, morph and crowd tests](BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native D3D12/Vulkan preview; portable CPU qualification. Historical ledger remains pinned.
+
+- Dec 22, Batch 8: [Native Scene PBR animation and interchange fidelity](BLACK_ASSET_INTERCHANGE_BATCH_08.md): 8 influences, textured FBX rig/morph, KHR_mesh_quantization subset, OBJ normal-map rendering. Historical ledger remains pinned.

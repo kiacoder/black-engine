@@ -17,3 +17,9 @@ The first native GLB/glTF CPU skin lane can deform a genuine authored rig from n
 ![Native CPU/GPU animation evidence](../docs/media/animation-batch7-native-proof.png)
 
 [Technical evidence, limits and launch instructions](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md). Direct compute-to-vertex rendering on native Vulkan/D3D12, CPU fallback, local TRS crossfades, root translation extraction, core glTF morphs, and real 32-character plus large rig benchmarks. Not yet full Scene/PBR/editor/cooked game or Linux physical GPU qualification.
+
+## Batch 8: native Scene PBR animation
+
+![Native Scene PBR CPU/GPU comparison](../docs/media/animation-batch8-pbr-proof.png)
+
+[Technical evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md) | [Batch 9 acceptance plan](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md). GPU-resident 8-slot skin and morph feed actual Scene PBR lighting/shadows. Textured FBX rigs/standalone shapes and KHR_mesh_quantization subset, OBJ RGB normals/mirrored tangents. Ordinary native renderer lane; not full GI/temporal/LOD/transparency or physical Linux GPU qualification.

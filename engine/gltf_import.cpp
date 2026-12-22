@@ -477,7 +477,9 @@ bool ParseAccessors(const JsonValue& root,const std::vector<BufferView>& views,
 
 std::size_t ComponentSize(std::uint32_t component) noexcept {
     switch(component) {
+    case 5120: return 1u; // BYTE
     case 5121: return 1u; // UNSIGNED_BYTE
+    case 5122: return 2u; // SHORT
     case 5123: return 2u; // UNSIGNED_SHORT
     case 5125: return 4u; // UNSIGNED_INT
     case 5126: return 4u; // FLOAT
@@ -602,6 +604,68 @@ bool ReadFloatAccessor(const Accessor& accessor,
     }
     output=std::move(candidate);
     return true;
+}
+
+// KHR_mesh_quantization adds integer component types for specific
+// geometry semantics, not for animations, inverse binds or color/skin streams.
+// Read normalized signed values by explicit two's-complement conversion, and
+// leave unnormalized integer data in authored coordinates. Node/inverse-bind
+// transforms are applied downstream; never infer a min/max scale.
+bool HasMeshQuantization(const JsonValue& root) {
+    const auto* required=root.Find("extensionsRequired");
+    if(!required||required->type!=JsonValue::Type::Array) return false;
+    return std::any_of(required->array.begin(),required->array.end(),[](const JsonValue& v) {
+        std::string_view name;return AsString(&v,name)&&name=="KHR_mesh_quantization";
+    });
+}
+enum class QuantizedAttribute { Position, Normal, Tangent, Texcoord, MorphPosition, MorphNormal, MorphTangent };
+bool ReadMeshAttribute(const Accessor& accessor,const std::vector<BufferView>& views,
+    const BufferBytes& bin,std::string_view expectedType,std::vector<std::array<float,4>>& output,
+    QuantizedAttribute attribute,bool quantization) {
+    const bool uv=attribute==QuantizedAttribute::Texcoord;
+    // Preserve all legacy accepted float and core normalized unsigned UV lanes.
+    if(!quantization||accessor.componentType==5126)
+        return ReadFloatAccessor(accessor,views,bin,expectedType,output,uv);
+    const auto type=accessor.componentType;
+    const bool signedType=type==5120||type==5122;
+    const bool integer=signedType||type==5121||type==5123;
+    const bool direction=attribute==QuantizedAttribute::Normal||attribute==QuantizedAttribute::Tangent||
+                         attribute==QuantizedAttribute::MorphNormal||attribute==QuantizedAttribute::MorphTangent;
+    if(!integer||accessor.type!=expectedType||
+       (direction&&(!signedType||!accessor.normalized))||
+       (attribute==QuantizedAttribute::MorphPosition&&!signedType)) return false;
+    const auto components=TypeComponents(expectedType),component=ComponentSize(type);
+    if(!components||components>4||!component) return false;
+    if(accessor.hasView) {
+        const auto& view=views[accessor.view];
+        const auto effectiveStride=view.stride?view.stride:components*component;
+        // Vertex attribute offsets/stride have the additional 4-byte alignment
+        // rule. Sparse overlay values stay tightly packed and component-aligned.
+        if(accessor.offset%4u||effectiveStride%4u) return false;
+    }
+    AccessorSource source;
+    if(!MakeAccessorSource(accessor,views,bin,source)) return false;
+    std::vector<std::array<float,4>> candidate(accessor.count);
+    for(std::size_t i=0;i<accessor.count;++i) {
+        const auto* p=source.Next(i);
+        if(!p) continue;
+        for(std::size_t c=0;c<components;++c) {
+            const auto code=ReadUnsigned(p+c*component,component);
+            int raw=static_cast<int>(code);
+            if(signedType) {
+                const int limit=component==1?128:32768;
+                if(raw>=limit) raw-=limit*2;
+            }
+            float value=static_cast<float>(raw);
+            if(accessor.normalized) {
+                const float divisor=signedType?(component==1?127.f:32767.f):(component==1?255.f:65535.f);
+                value/=divisor;
+                if(signedType) value=(std::max)(value,-1.f);
+            }
+            candidate[i][c]=value;
+        }
+    }
+    output=std::move(candidate);return true;
 }
 
 bool ReadIndexAccessor(const Accessor& accessor,
@@ -982,7 +1046,8 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
         if(semantic!="POSITION" && semantic!="NORMAL" &&
            semantic!="TANGENT" && semantic!="TEXCOORD_0" &&
            semantic!="COLOR_0" && semantic!="_BLACK_AO" &&
-           !(skinJointCount&&(semantic=="JOINTS_0"||semantic=="WEIGHTS_0")))
+           !(skinJointCount&&(semantic=="JOINTS_0"||semantic=="WEIGHTS_0"||
+                              semantic=="JOINTS_1"||semantic=="WEIGHTS_1")))
             return Fail(GlbImportError::unsupportedFeature,0,
                 "ImportGlbMeshV1: unsupported vertex attribute semantic",error);
     }
@@ -998,44 +1063,59 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
        (indexValue ? accessors[indexAccessor].count : accessors[positionAccessor].count)>indexLimit)
         return Fail(GlbImportError::unsupportedFeature,0,"glTF static scene geometry budget exceeded",error);
 
+    const bool quantization=HasMeshQuantization(root);
     std::vector<std::array<float,4>> positions,normals,tangents,uvs;
-    if(!ReadFloatAccessor(accessors[positionAccessor],views,bin,"VEC3",positions) ||
+    if(!ReadMeshAttribute(accessors[positionAccessor],views,bin,"VEC3",positions,
+                          QuantizedAttribute::Position,quantization) ||
        positions.size()>(std::numeric_limits<std::uint32_t>::max)())
-        return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: POSITION must be finite FLOAT VEC3",error);
+        return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: POSITION must use a supported finite VEC3 accessor",error);
     if(const auto* normalValue=attributes->Find("NORMAL")) {
         std::size_t normalAccessor=0;
         if(!AsIndex(normalValue,normalAccessor) || normalAccessor>=accessors.size() ||
-           !ReadFloatAccessor(accessors[normalAccessor],views,bin,"VEC3",normals) ||
+           !ReadMeshAttribute(accessors[normalAccessor],views,bin,"VEC3",normals,
+                              QuantizedAttribute::Normal,quantization) ||
            normals.size()!=positions.size())
-            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: NORMAL must be vertex-aligned FLOAT VEC3",error);
+            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: NORMAL must be vertex-aligned supported VEC3",error);
+        if(accessors[normalAccessor].componentType!=5126) for(auto& normal:normals) {
+            const float length=std::hypot(normal[0],normal[1],normal[2]);
+            if(!std::isfinite(length)||length<=0.f)
+                return Fail(GlbImportError::inconsistentAttributes,0,"Quantized normal has no direction",error);
+            // Deformation combines raw decoded base plus morph deltas before
+            // normalizing. Static meshes have no later morph/skin step.
+            if(!skinJointCount&&!primitive.Find("targets"))
+                for(std::size_t c=0;c<3;++c) normal[c]/=length;
+        }
     }
     if(const auto* tangentValue=attributes->Find("TANGENT")) {
         std::size_t tangentAccessor=0;
         if(!AsIndex(tangentValue,tangentAccessor) ||
            tangentAccessor>=accessors.size() ||
-           !ReadFloatAccessor(accessors[tangentAccessor],views,bin,
-                              "VEC4",tangents) ||
+           !ReadMeshAttribute(accessors[tangentAccessor],views,bin,
+                              "VEC4",tangents,QuantizedAttribute::Tangent,quantization) ||
            tangents.size()!=positions.size())
             return Fail(GlbImportError::inconsistentAttributes,0,
-                "ImportGlbMeshV1: TANGENT must be vertex-aligned FLOAT VEC4",
+                "ImportGlbMeshV1: TANGENT must be vertex-aligned supported VEC4",
                 error);
-        for(const auto& tangent:tangents) {
-            const float length=std::sqrt(
-                tangent[0]*tangent[0]+tangent[1]*tangent[1]+
-                tangent[2]*tangent[2]);
-            if(std::abs(length-1.0f)>1.0e-4f ||
+        const bool quantized=accessors[tangentAccessor].componentType!=5126;
+        for(auto& tangent:tangents) {
+            const float length=std::hypot(tangent[0],tangent[1],tangent[2]);
+            if(!std::isfinite(length)||length<=0.f||
+               (!quantized&&std::abs(length-1.0f)>1.0e-4f) ||
                (tangent[3]!=1.0f && tangent[3]!=-1.0f))
                 return Fail(GlbImportError::inconsistentAttributes,0,
-                    "ImportGlbMeshV1: TANGENT xyz must be normalized and w must be +/-1",
+                    "ImportGlbMeshV1: invalid TANGENT direction or handedness",
                     error);
+            if(quantized&&!skinJointCount&&!primitive.Find("targets"))
+                for(std::size_t c=0;c<3;++c) tangent[c]/=length;
         }
     }
     if(const auto* uvValue=attributes->Find("TEXCOORD_0")) {
         std::size_t uvAccessor=0;
         if(!AsIndex(uvValue,uvAccessor) || uvAccessor>=accessors.size() ||
-           !ReadFloatAccessor(accessors[uvAccessor],views,bin,"VEC2",uvs,true) ||
+           !ReadMeshAttribute(accessors[uvAccessor],views,bin,"VEC2",uvs,
+                              QuantizedAttribute::Texcoord,quantization) ||
            uvs.size()!=positions.size())
-            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: TEXCOORD_0 must be vertex-aligned FLOAT or normalized unsigned VEC2",error);
+            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: TEXCOORD_0 must be vertex-aligned supported VEC2",error);
     }
     if(attributes->Find("TEXCOORD_1"))
         return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: TEXCOORD_1 is not supported yet",error);
@@ -1076,39 +1156,64 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
     }
     MeshData candidate;
     if(skinJointCount) {
-        std::size_t j=0,w=0;
-        if(!AsIndex(attributes->Find("JOINTS_0"),j)||j>=accessors.size()||
-           !AsIndex(attributes->Find("WEIGHTS_0"),w)||w>=accessors.size())
-            return Fail(GlbImportError::invalidReference,0,"Missing or invalid skin JOINTS_0/WEIGHTS_0",error);
-        const auto& ja=accessors[j];
-        const auto& wa=accessors[w];
-        AccessorSource source;
-        std::vector<std::array<float,4>> weights;
-        if(ja.type!="VEC4"||ja.normalized||(ja.componentType!=5121&&ja.componentType!=5123)||
-           ja.count!=positions.size()||wa.count!=positions.size()||
-           !MakeAccessorSource(ja,views,bin,source)||!ReadFloatAccessor(wa,views,bin,"VEC4",weights,true))
-            return Fail(GlbImportError::inconsistentAttributes,0,"Invalid skin vertex-aligned JOINTS/WEIGHTS",error);
-        candidate.jointIndices.resize(positions.size());
-        candidate.jointWeights.resize(positions.size());
-        const auto size=ComponentSize(ja.componentType);
-        for(std::size_t i=0;i<positions.size();++i) {
-            const auto* ptr=source.Next(i);
-            double sum=0;
-            for(std::size_t k=0;k<4;++k) {
-                const auto joint=ReadUnsigned(ptr?ptr+k*size:nullptr,size);
-                if(joint>=skinJointCount||weights[i][k]<0||weights[i][k]>1)
-                    return Fail(GlbImportError::inconsistentAttributes,0,"Skin joint/weight outside range",error);
-                candidate.jointIndices[i][k]=static_cast<std::uint16_t>(joint);
-                if(weights[i][k]>0)
-                    for(std::size_t previous=0;previous<k;++previous)
-                        if(weights[i][previous]>0&&candidate.jointIndices[i][previous]==joint)
-                            return Fail(GlbImportError::inconsistentAttributes,0,"Duplicate nonzero skin influence",error);
-                sum+=weights[i][k];
+        const auto* joints1=attributes->Find("JOINTS_1");
+        const auto* weights1=attributes->Find("WEIGHTS_1");
+        const bool extra=joints1||weights1;
+        if(bool(joints1)!=bool(weights1))
+            return Fail(GlbImportError::invalidReference,0,"Missing secondary skin pair",error);
+        bool normalized=true;
+        const auto readPair=[&](const JsonValue* joints,const JsonValue* weights,
+                                std::vector<MeshJointIndices>& outJoints,
+                                std::vector<MeshJointWeights>& outWeights) {
+            std::size_t j=0,w=0;
+            if(!AsIndex(joints,j)||j>=accessors.size()||
+               !AsIndex(weights,w)||w>=accessors.size()) return false;
+            const auto& ja=accessors[j];
+            const auto& wa=accessors[w];
+            AccessorSource source;
+            if(ja.type!="VEC4"||ja.normalized||(ja.componentType!=5121&&ja.componentType!=5123)||
+               ja.count!=positions.size()||wa.count!=positions.size()||
+               !MakeAccessorSource(ja,views,bin,source)||!ReadFloatAccessor(wa,views,bin,"VEC4",outWeights,true))
+                return false;
+            normalized=normalized&&wa.normalized;
+            outJoints.resize(positions.size());
+            const auto size=ComponentSize(ja.componentType);
+            for(std::size_t i=0;i<positions.size();++i) {
+                const auto* ptr=source.Next(i);
+                for(std::size_t k=0;k<4;++k) {
+                    const auto joint=ReadUnsigned(ptr?ptr+k*size:nullptr,size);
+                    if(joint>=skinJointCount||outWeights[i][k]<0||outWeights[i][k]>1) return false;
+                    outJoints[i][k]=static_cast<std::uint16_t>(joint);
+                }
             }
-            const double tolerance=wa.normalized?1e-6:1e-3;
+            return true;
+        };
+        if(!readPair(attributes->Find("JOINTS_0"),attributes->Find("WEIGHTS_0"),
+                     candidate.jointIndices,candidate.jointWeights)||
+           (extra&&!readPair(joints1,weights1,candidate.jointIndices1,candidate.jointWeights1)))
+            return Fail(GlbImportError::inconsistentAttributes,0,"Invalid skin vertex-aligned JOINTS/WEIGHTS",error);
+        for(std::size_t i=0;i<positions.size();++i) {
+            std::array<std::uint16_t,8> used{};
+            std::size_t count=0;
+            double sum=0;
+            const auto validate=[&](const MeshJointIndices& joints,const MeshJointWeights& weights) {
+                for(std::size_t k=0;k<4;++k) {
+                    if(weights[k]>0) {
+                        if(std::find(used.begin(),used.begin()+count,joints[k])!=used.begin()+count) return false;
+                        used[count++]=joints[k];
+                    }
+                    sum+=weights[k];
+                }
+                return true;
+            };
+            if(!validate(candidate.jointIndices[i],candidate.jointWeights[i])||
+               (extra&&!validate(candidate.jointIndices1[i],candidate.jointWeights1[i])))
+                return Fail(GlbImportError::inconsistentAttributes,0,"Duplicate nonzero skin influence",error);
+            const double tolerance=normalized?1e-6:1e-3;
             if(std::abs(sum-1)>tolerance)
-                return Fail(GlbImportError::inconsistentAttributes,0,"Skin weights do not sum to one",error);
-            for(std::size_t k=0;k<4;++k) candidate.jointWeights[i][k]=static_cast<float>(weights[i][k]/sum);
+                return Fail(GlbImportError::inconsistentAttributes,0,"Skin weights do not sum to one across all sets",error);
+            for(auto& weight:candidate.jointWeights[i]) weight=static_cast<float>(weight/sum);
+            if(extra) for(auto& weight:candidate.jointWeights1[i]) weight=static_cast<float>(weight/sum);
         }
     }
     candidate.vertices.resize(positions.size());
@@ -1868,7 +1973,7 @@ bool DeformSkinParts(const SkinData& data,const std::vector<ImportedMotionNodeV1
     }
     output=std::move(result);error.clear();return true;
 }
-bool DecodeMorphTargets(const JsonValue& mesh,const JsonValue& primitive,
+bool DecodeMorphTargets(const JsonValue& root,const JsonValue& mesh,const JsonValue& primitive,
     const std::vector<BufferView>& views,const std::vector<Accessor>& accessors,const BufferBytes& bin,
     ImportedSkinnedPartV1& part,std::size_t& budget) {
     const auto* targets=primitive.Find("targets");
@@ -1896,7 +2001,9 @@ bool DecodeMorphTargets(const JsonValue& mesh,const JsonValue& primitive,
             std::size_t a=0;
             if(!AsIndex(&value,a)||a>=accessors.size()||accessors[a].count!=n||n>budget) return false;
             std::vector<MotionValue> decoded;
-            if(!ReadFloatAccessor(accessors[a],views,bin,"VEC3",decoded)) return false;
+            const auto attr=semantic=="POSITION"?QuantizedAttribute::MorphPosition:
+                            semantic=="NORMAL"?QuantizedAttribute::MorphNormal:QuantizedAttribute::MorphTangent;
+            if(!ReadMeshAttribute(accessors[a],views,bin,"VEC3",decoded,attr,HasMeshQuantization(root))) return false;
             budget-=n;dest->resize(n);
             for(std::size_t v=0;v<n;++v)
                 (*dest)[v]={decoded[v][0],decoded[v][1],decoded[v][2]};
@@ -2034,7 +2141,7 @@ GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& 
             auto decoded=DecodePrimitive(root,primitive,views,accessors,bin,directory,true,verticesLeft,indicesLeft,
                 part.bindMesh,error,s?draft.skins[skinIndex].joints.size():0,true);
             if(!decoded) return decoded;
-            if(!DecodeMorphTargets(mesh,primitive,views,accessors,bin,part,morphLeft))
+            if(!DecodeMorphTargets(root,mesh,primitive,views,accessors,bin,part,morphLeft))
                 return fail("Invalid morph target streams or budget exceeded");
             verticesLeft-=part.bindMesh.vertices.size();indicesLeft-=part.bindMesh.indices.size();
             if(const auto& material=part.bindMesh.material) {
@@ -2228,10 +2335,31 @@ static GlbImportResult ImportGltfInternal(
         if(!parser.Parse(root,jsonError) || root.type!=JsonValue::Type::Object)
             return Fail(GlbImportError::malformedJson,(textual?0u:20u)+jsonError,"ImportGlbMeshV1: malformed JSON",error);
 
-        if(const auto* required=root.Find("extensionsRequired")) {
-            if(required->type!=JsonValue::Type::Array || !required->array.empty())
-                return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: required extensions are not supported in H1.0C.1",error);
+        // Required extension declarations must be listed in extensionsUsed,
+        // which also may list optional extensions with valid core fallbacks.
+        std::vector<std::string_view> used,required;
+        const auto extensions=[&](const JsonValue* field,std::vector<std::string_view>& names) {
+            if(!field) return true;
+            if(field->type!=JsonValue::Type::Array||field->array.size()>256) return false;
+            for(const auto& value:field->array) {
+                std::string_view name;
+                if(!AsString(&value,name)||name.empty()||name.size()>256||
+                   std::find(names.begin(),names.end(),name)!=names.end()) return false;
+                names.push_back(name);
+            }
+            return true;
+        };
+        if(!extensions(root.Find("extensionsUsed"),used)||!extensions(root.Find("extensionsRequired"),required))
+            return Fail(GlbImportError::malformedJson,0,"Invalid glTF extension declarations",error);
+        for(const auto name:required) {
+            if(std::find(used.begin(),used.end(),name)==used.end())
+                return Fail(GlbImportError::invalidReference,0,"Required extension missing from extensionsUsed",error);
+            if(name!="KHR_mesh_quantization")
+                return Fail(GlbImportError::unsupportedFeature,0,"Required glTF extension unsupported",error);
         }
+        if(std::find(used.begin(),used.end(),"KHR_mesh_quantization")!=used.end()&&
+           std::find(required.begin(),required.end(),"KHR_mesh_quantization")==required.end())
+            return Fail(GlbImportError::invalidReference,0,"KHR_mesh_quantization must be required",error);
 
         const auto* asset=root.Find("asset");
         std::string_view version;
@@ -2314,6 +2442,25 @@ static GlbImportResult ImportGltfInternal(
            primitives->array.size()!=1u || primitives->array[0].type!=JsonValue::Type::Object)
             return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: H1.0C.1 requires exactly one mesh primitive",error);
         const auto& primitive=primitives->array[0];
+        if(HasMeshQuantization(root)) {
+            if(root.Find("skins")||root.Find("animations"))
+                return Fail(GlbImportError::unsupportedFeature,0,
+                    "Use animated import for quantized skin or animation",error);
+            // The raw single-mesh interface does not bake node transforms.
+            // Quantized assets with a dequantization transform must use the
+            // scene-parts API (or the animated skin API), never lose scale.
+            if(const auto* nodes=root.Find("nodes")) {
+                if(nodes->type!=JsonValue::Type::Array)
+                    return Fail(GlbImportError::invalidReference,0,"Invalid quantized mesh nodes",error);
+                for(const auto& node:nodes->array) {
+                    Affine local;
+                    if(node.type!=JsonValue::Type::Object||!ReadTransform(node,local)||
+                       local!=kIdentity||node.Find("skin")||node.Find("weights")||node.Find("extensions"))
+                        return Fail(GlbImportError::unsupportedFeature,0,
+                            "Use scene-parts or skin import for transformed quantized geometry",error);
+                }
+            }
+        }
         return DecodePrimitive(root,primitive,views,accessors,bin,directory,false,
                                (std::numeric_limits<std::size_t>::max)(),
                                (std::numeric_limits<std::size_t>::max)(),*single,error);

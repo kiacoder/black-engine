@@ -34,7 +34,9 @@ void main() {
     // Diagnostic output is status + P/N/T. Resident output is the
     // native MeshVertex ABI (P/color), followed by one status word per vertex.
     bool resident=(inputWord(2u)&1u)!=0u;
-    uint v=4u+i*18u, o=i*(resident?6u:11u);
+    bool extended=(flags&4u)!=0u;
+    uint stride=extended?26u:18u;
+    uint v=4u+i*stride, o=i*(resident?6u:11u);
     uint status=resident?inputWord(0u)*6u+i:o;
     float shade=0.82;
     writeWord(status,0u);
@@ -44,9 +46,12 @@ void main() {
     }
     vec3 a=vec3(0,0,0), b=vec3(0,0,0), c=vec3(0,0,0), t=vec3(0,0,0);
     float sum=0.0;
-    for (uint k=0u;k<4u;++k) {
-        float w=asFloat(inputWord(v+14u+k));
-        uint j=inputWord(v+10u+k)*12u;
+    for (uint k=0u;k<(extended?8u:4u);++k) {
+        uint lane=k<4u?k:k-4u;
+        uint jointBase=k<4u?10u:18u;
+        uint weightBase=k<4u?14u:22u;
+        float w=asFloat(inputWord(v+weightBase+lane));
+        uint j=inputWord(v+jointBase+lane)*12u;
         sum+=w;
         a+=w*joint3(j);
         b+=w*joint3(j+3u);
@@ -61,7 +66,7 @@ void main() {
     uint targets=inputWord(3u);
     uint weightStart=(inputWord(2u)>>1u)*12u;
     for(uint target=0u;target<targets;++target) {
-        uint d=4u+inputWord(0u)*18u+(target*inputWord(0u)+i)*9u;
+        uint d=4u+inputWord(0u)*stride+(target*inputWord(0u)+i)*9u;
         float w=asFloat(jointWord(weightStart+target));
         p+=w*input3(d);
         localN+=w*input3(d+3u);
@@ -144,7 +149,9 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
     // Diagnostic output is status + P/N/T. Resident output is the
     // native MeshVertex ABI (P/color), followed by one status word per vertex.
     bool resident=(inputWord(2u)&1u)!=0u;
-    uint v=4u+i*18u, o=i*(resident?6u:11u);
+    bool extended=(flags&4u)!=0u;
+    uint stride=extended?26u:18u;
+    uint v=4u+i*stride, o=i*(resident?6u:11u);
     uint status=resident?inputWord(0u)*6u+i:o;
     float shade=0.82;
     writeWord(status,0u);
@@ -154,9 +161,12 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
     }
     float3 a=float3(0,0,0), b=float3(0,0,0), c=float3(0,0,0), t=float3(0,0,0);
     float sum=0.0;
-    for (uint k=0u;k<4u;++k) {
-        float w=asFloat(inputWord(v+14u+k));
-        uint j=inputWord(v+10u+k)*12u;
+    for (uint k=0u;k<(extended?8u:4u);++k) {
+        uint lane=k<4u?k:k-4u;
+        uint jointBase=k<4u?10u:18u;
+        uint weightBase=k<4u?14u:22u;
+        float w=asFloat(inputWord(v+weightBase+lane));
+        uint j=inputWord(v+jointBase+lane)*12u;
         sum+=w;
         a+=w*joint3(j);
         b+=w*joint3(j+3u);
@@ -169,7 +179,7 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
     uint targets=inputWord(3u);
     uint weightStart=(inputWord(2u)>>1u)*12u;
     for(uint target=0u;target<targets;++target) {
-        uint d=4u+inputWord(0u)*18u+(target*inputWord(0u)+i)*9u;
+        uint d=4u+inputWord(0u)*stride+(target*inputWord(0u)+i)*9u;
         float w=asFloat(jointWord(weightStart+target));
         p+=w*input3(d);
         localN+=w*input3(d+3u);

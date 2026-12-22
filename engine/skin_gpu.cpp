@@ -12,7 +12,7 @@
 namespace black {
 namespace {
 using namespace rhi;
-constexpr std::size_t kHeaderWords=4,kInputStride=18,kPaletteStride=12,kOutputStride=11;
+constexpr std::size_t kHeaderWords=4,kInputStride4=18,kInputStride8=26,kPaletteStride=12,kOutputStride=11;
 constexpr std::uint32_t kSuccess=0x534b494eu,kThreads=64;
 constexpr float kMaxMagnitude=1.0e8f;
 using Words=std::vector<std::uint32_t>;
@@ -32,13 +32,15 @@ bool Pack(const MeshData& mesh,std::span<const math::Mat4> palette,Words& vertic
        (!mesh.tangents.empty()&&mesh.normals.empty())||!ValidateMeshAttributeStreams(mesh))
         return false;
     for(const auto index:mesh.indices) if(index>=count) return false;
-    vertices.resize(kHeaderWords+count*kInputStride);
+    const bool extended=!mesh.jointIndices1.empty();
+    const auto stride=extended?kInputStride8:kInputStride4;
+    vertices.resize(kHeaderWords+count*stride);
     vertices[0]=static_cast<std::uint32_t>(count);
     vertices[2]=0u; // diagnostic output mode
     vertices[3]=0u;
-    vertices[1]=(mesh.normals.empty()?0u:1u)|(mesh.tangents.empty()?0u:2u);
+    vertices[1]=(mesh.normals.empty()?0u:1u)|(mesh.tangents.empty()?0u:2u)|(extended?4u:0u);
     for(std::size_t i=0;i<count;++i) {
-        auto* out=vertices.data()+kHeaderWords+i*kInputStride;
+        auto* out=vertices.data()+kHeaderWords+i*stride;
         for(std::size_t axis=0;axis<3;++axis) {
             if(!bounded(mesh.vertices[i].position[axis])||!std::isfinite(mesh.vertices[i].color[axis]))
                 return false;
@@ -64,6 +66,12 @@ bool Pack(const MeshData& mesh,std::span<const math::Mat4> palette,Words& vertic
             if(joint>=palette.size())return false;
             out[10+k]=joint;
             out[14+k]=encode(mesh.jointWeights[i][k]);
+            if(extended) {
+                const auto secondJoint=mesh.jointIndices1[i][k];
+                if(secondJoint>=palette.size())return false;
+                out[18+k]=secondJoint;
+                out[22+k]=encode(mesh.jointWeights1[i][k]);
+            }
         }
     }
     return PackPalette(palette,matrices);
@@ -231,6 +239,8 @@ bool SkinGpuDeformerV1::Deform(const MeshData& bindMesh,
         }
         result.jointIndices.clear();
         result.jointWeights.clear();
+        result.jointIndices1.clear();
+        result.jointWeights1.clear();
         if(!ValidateMeshAttributeStreams(result))return fail("Invalid GPU skin readback streams");
         output=std::move(result);
         error.clear();

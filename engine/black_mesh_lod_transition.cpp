@@ -43,6 +43,7 @@ bool TriangleHasArea(const MeshVertex& a,const MeshVertex& b,const MeshVertex& c
 }
 bool ValidMesh(const MeshData& mesh) {
     if(mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size()%3 ||
+       !mesh.jointIndices1.empty()||!mesh.jointWeights1.empty()||
        !ValidateMeshAttributeStreams(mesh)) return false;
     for(const auto& v:mesh.vertices) for(int c=0;c<3;++c)
         if(!std::isfinite(v.position[c]) || !std::isfinite(v.color[c])) return false;

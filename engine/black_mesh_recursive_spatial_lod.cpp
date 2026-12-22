@@ -47,6 +47,7 @@ bool ValidClusterCoverage(const ClusteredMesh& geometry, std::uint32_t triangleC
 
 bool ValidMesh(const MeshData& mesh) {
     if (mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0 ||
+        !mesh.jointIndices1.empty() || !mesh.jointWeights1.empty() ||
         !ValidateMeshAttributeStreams(mesh))
         return false;
     for (const auto& vertex : mesh.vertices)

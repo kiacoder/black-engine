@@ -251,7 +251,7 @@ struct MtlTexture {
     std::size_t line = 0;
 };
 
-enum class MtlMap : std::size_t { diffuse, emissive, roughness, metallic, opacity, count };
+enum class MtlMap : std::size_t { diffuse, emissive, roughness, metallic, opacity, normal, count };
 
 
 struct MtlDefinition {
@@ -267,7 +267,7 @@ struct MtlDefinition {
 using MaterialDefinitions = std::map<std::string, MtlDefinition>;
 
 bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definitions,
-              std::string& error, bool strictTextures = false) {
+              std::string& error) {
     std::string bytes;
     if (!ReadBounded(path, kMaxMtlBytes, bytes)) {
         error = "MTL is unreadable or larger than 2 MiB";
@@ -312,10 +312,12 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
         if (key=="map_Pr") map=MtlMap::roughness;
         if (key=="map_Pm") map=MtlMap::metallic;
         if (key=="map_d") map=MtlMap::opacity;
+        // Explicit tangent-space RGB normal maps, not scalar height/bump maps.
+        if (key=="norm" || key=="map_norm" || key=="normal" || key=="map_normal")
+            map=MtlMap::normal;
         if (!scalar && key != "Kd" && key != "Ke" && map==MtlMap::count) {
-            if (strictTextures && (key.starts_with("map_") || key=="bump" ||
-                                   key=="disp" || key=="decal" || key=="refl" ||
-                                   key=="norm" || key=="normal")) {
+            if (key.starts_with("map_") || key=="bump" || key=="disp" ||
+                key=="decal" || key=="refl") {
                 error = "MTL line " + std::to_string(lineNumber) +
                         ": unsupported texture directive " + key;
                 return false;
@@ -329,18 +331,41 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
             std::string tail;
             std::getline(fields, tail);
             std::string_view filename = Trim(tail);
-            if (filename.starts_with("-clamp ") || filename.starts_with("-clamp\t")) {
-                filename = Trim(filename.substr(6u));
-                const auto split = filename.find_first_of(" \t");
-                const auto clamp = filename.substr(0u, split);
-                if (split == std::string_view::npos || (clamp != "on" && clamp != "off"))
-                    return fail("expected -clamp on/off followed by a filename");
-                target.wrap = clamp == "on" ? horizon::TextureAddressV1::Clamp :
+            bool clampSeen = false, strengthSeen = false;
+            while (!filename.empty() && filename.front()=='-') {
+                const auto optionEnd = filename.find_first_of(" \t");
+                if (optionEnd==std::string_view::npos)
+                    return fail("expected map option argument and filename");
+                const auto option=filename.substr(0u,optionEnd);
+                filename=Trim(filename.substr(optionEnd));
+                const auto valueEnd=filename.find_first_of(" \t");
+                if (valueEnd==std::string_view::npos)
+                    return fail("expected map option argument and filename");
+                auto value=filename.substr(0u,valueEnd);
+                filename=Trim(filename.substr(valueEnd));
+                if (option=="-clamp") {
+                    if (clampSeen || (value!="on" && value!="off"))
+                        return fail("expected unique -clamp on/off");
+                    clampSeen=true;
+                    target.wrap=value=="on" ? horizon::TextureAddressV1::Clamp :
                                               horizon::TextureAddressV1::Repeat;
-                filename = Trim(filename.substr(split));
+                } else if (option=="-bm" && map==MtlMap::normal) {
+                    if (strengthSeen) return fail("duplicate normal scale");
+                    strengthSeen=true;
+                    if (value.starts_with('+')) value.remove_prefix(1);
+                    float strength=0.f;
+                    const auto end=value.data()+value.size();
+                    const auto parsed=std::from_chars(value.data(),end,strength);
+                    if (value.empty() || parsed.ec!=std::errc{} || parsed.ptr!=end ||
+                        !std::isfinite(strength) || strength<0.f || strength>1000.f)
+                        return fail("normal -bm scale must be finite in [0,1000]");
+                    current->asset.normalScale=strength;
+                } else {
+                    return fail("expected map filename; only -clamp (and -bm on an RGB normal map) is supported");
+                }
             }
-            if (filename.empty() || filename.front()=='-' || !DecodeName(filename,target.filename))
-                return fail("expected map filename; only -clamp is supported");
+            if (filename.empty() || !DecodeName(filename,target.filename))
+                return fail("expected map filename");
             target.line = lineNumber;
             continue;
         }
@@ -417,6 +442,7 @@ bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
     auto& emissive=decoded[idx(MtlMap::emissive)];
     auto& roughness=decoded[idx(MtlMap::roughness)];
     auto& metallic=decoded[idx(MtlMap::metallic)];
+    auto& normal=decoded[idx(MtlMap::normal)];
     const auto wrap = [&](MtlMap m) { return mtl.maps[idx(m)].wrap; };
     const auto canPack = [&](const DecodedImageRgba8V1& a, const DecodedImageRgba8V1& b,
                              MtlMap am, MtlMap bm) {
@@ -431,6 +457,7 @@ bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
 
     auto& asset=mtl.asset;
     const bool opacityMapped = opacity.width!=0;
+    bool textureHasAlpha = false;
     if (diffuse.width || opacity.width) {
         const bool hasDiffuse = diffuse.width!=0;
         auto& dst = asset.baseColor;
@@ -440,13 +467,16 @@ bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
         for (std::size_t i=0; i<dst.rgba.size(); i+=4) {
             // map_d is an explicit single-channel opacity map. Diffuse RGB is
             // sRGB, while the independent opacity byte remains linear.
-            const auto alpha = !opacityMapped ? std::uint8_t{255} :
-                               hasDiffuse ? opacity.rgba[i] : dst.rgba[i];
+            const unsigned diffuseAlpha=hasDiffuse ? dst.rgba[i+3] : 255u;
+            const unsigned explicitOpacity=!opacityMapped ? 255u :
+                hasDiffuse ? opacity.rgba[i] : dst.rgba[i];
+            const auto alpha=static_cast<std::uint8_t>((diffuseAlpha*explicitOpacity+127u)/255u);
             if (!hasDiffuse) dst.rgba[i]=dst.rgba[i+1]=dst.rgba[i+2]=255;
             dst.rgba[i+3]=alpha;
+            textureHasAlpha |= alpha!=255u;
         }
     }
-    if (opacityMapped || asset.baseColorFactor[3]<1.f)
+    if (opacityMapped || textureHasAlpha || asset.baseColorFactor[3]<1.f)
         asset.alphaMode=horizon::AlphaModeV1::Blend;
     if (roughness.width || metallic.width) {
         const bool hasRoughness = roughness.width!=0;
@@ -470,6 +500,166 @@ bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
                         std::move(emissive.rgba)};
         asset.emissiveWrapU=asset.emissiveWrapV=wrap(MtlMap::emissive);
         if (!mtl.hasEmission) asset.emissiveFactor={1.f,1.f,1.f};
+    }
+    if (normal.width) {
+        asset.normalMap={normal.width,normal.height,horizon::ColorEncodingV1::Linear,
+                         std::move(normal.rgba)};
+        asset.normalWrapU=asset.normalWrapV=wrap(MtlMap::normal);
+    }
+    return true;
+}
+
+// The mesh renderer consumes a single tangent attribute stream. Generate it
+// only when an authored RGB normal map needs it: ordinary OBJ files must retain
+// their previous topology and absence of tangents. Use corner-angle weighted
+// UV derivatives with explicit splitting of opposite tangent handedness. This
+// is a deterministic engine basis, not a byte-identical MikkTSpace bake.
+using Vec3d = std::array<double,3>;
+Vec3d Sub3(Vec3d a,Vec3d b) noexcept {
+    return {a[0]-b[0],a[1]-b[1],a[2]-b[2]};
+}
+Vec3d Scale3(Vec3d a,double s) noexcept {
+    return {a[0]*s,a[1]*s,a[2]*s};
+}
+double Dot3(Vec3d a,Vec3d b) noexcept {
+    return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+}
+Vec3d Cross3(Vec3d a,Vec3d b) noexcept {
+    return {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
+}
+double Length3(Vec3d a) noexcept {
+    return std::hypot(a[0],a[1],a[2]);
+}
+bool Unit3(Vec3d& a) noexcept {
+    const auto len=Length3(a);
+    if (!std::isfinite(len) || len<=0.) return false;
+    for (auto& x:a) x/=len;
+    return true;
+}
+
+bool GenerateNormalMapTangents(MeshData& mesh,
+                              const std::vector<ObjMaterialSlotV1>& slots,
+                              std::string& error) {
+    const auto mapped=[&](std::uint32_t slot) {
+        return slot<slots.size() && slots[slot].asset &&
+               slots[slot].asset->normalMap.width!=0;
+    };
+    if (!std::any_of(mesh.triangleMaterialIds.begin(),mesh.triangleMaterialIds.end(),mapped))
+        return true;
+    const auto originalCount=mesh.vertices.size();
+    if (mesh.texcoords0.size()!=originalCount || mesh.normals.size()!=originalCount) {
+        error="RGB normal maps require complete UV and normal streams";
+        return false;
+    }
+
+    constexpr auto unset=std::numeric_limits<std::uint32_t>::max();
+    std::vector<std::array<std::uint32_t,2>> domains(originalCount,{unset,unset});
+    struct TangentSum { Vec3d value{}; double weight=0.; int sign=0; };
+    std::vector<TangentSum> sums(originalCount);
+    const auto position=[&](std::uint32_t i) {
+        const auto& p=mesh.vertices[i].position;
+        return Vec3d{p[0],p[1],p[2]};
+    };
+    const auto normal=[&](std::uint32_t i) {
+        const auto& n=mesh.normals[i];
+        return Vec3d{n[0],n[1],n[2]};
+    };
+    const auto fail=[&](std::size_t tri,const char* why) {
+        error="OBJ RGB normal-map tangent generation, triangle "+std::to_string(tri)+": "+why;
+        return false;
+    };
+
+    for (std::size_t tri=0;tri<mesh.triangleMaterialIds.size();++tri) {
+        if (!mapped(mesh.triangleMaterialIds[tri])) continue;
+        const auto base=tri*3u;
+        const std::array<std::uint32_t,3> ids{
+            mesh.indices[base],mesh.indices[base+1u],mesh.indices[base+2u]};
+        const auto a=position(ids[0]),b=position(ids[1]),c=position(ids[2]);
+        const auto& uv0=mesh.texcoords0[ids[0]];
+        const auto& uv1=mesh.texcoords0[ids[1]];
+        const auto& uv2=mesh.texcoords0[ids[2]];
+        const auto du1=double(uv1[0])-uv0[0],dv1=double(uv1[1])-uv0[1];
+        const auto du2=double(uv2[0])-uv0[0],dv2=double(uv2[1])-uv0[1];
+        const auto det=du1*dv2-dv1*du2;
+        const auto uvScale=std::max({std::abs(du1),std::abs(dv1),std::abs(du2),std::abs(dv2)});
+        if (uvScale==0. || !std::isfinite(det) || std::abs(det)<=uvScale*uvScale*1e-12)
+            return fail(tri,"degenerate UV chart");
+        const auto edge1=Sub3(b,a),edge2=Sub3(c,a);
+        auto tangent=Scale3(Sub3(Scale3(edge1,dv2),Scale3(edge2,dv1)),1./det);
+        auto bitangent=Scale3(Sub3(Scale3(edge2,du1),Scale3(edge1,du2)),1./det);
+        if (!Unit3(tangent) || !Unit3(bitangent))
+            return fail(tri,"invalid tangent derivative");
+        const std::array<Vec3d,3> points{a,b,c};
+
+        for (std::size_t corner=0;corner<3u;++corner) {
+            const auto original=ids[corner];
+            auto n=normal(original);
+            if (!Unit3(n)) return fail(tri,"zero or invalid vertex normal");
+            auto t=Sub3(tangent,Scale3(n,Dot3(n,tangent)));
+            if (Length3(t)<1e-10 || !Unit3(t))
+                return fail(tri,"tangent parallel to authored normal");
+            const double orientation=Dot3(Cross3(n,t),bitangent);
+            if (!std::isfinite(orientation) || std::abs(orientation)<1e-10)
+                return fail(tri,"invalid bitangent handedness");
+            const int sign=orientation<0. ? -1 : 1;
+            const auto domain=sign<0 ? 0u : 1u;
+            auto& target=domains[original][domain];
+            if (target==unset) {
+                if (domains[original][1u-domain]==unset) {
+                    target=original;
+                } else {
+                    if (mesh.vertices.size()>=kMaxGeometryEntries)
+                        return fail(tri,"mirrored tangent split exceeds vertex budget");
+                    target=static_cast<std::uint32_t>(mesh.vertices.size());
+                    const auto v=mesh.vertices[original];
+                    const auto sourceNormal=mesh.normals[original];
+                    const auto uv=mesh.texcoords0[original];
+                    mesh.vertices.push_back(v);
+                    mesh.normals.push_back(sourceNormal);
+                    mesh.texcoords0.push_back(uv);
+                    sums.emplace_back();
+                }
+                sums[target].sign=sign;
+            }
+
+            // Angle weighting makes the basis insensitive to a face being
+            // split into multiple triangles with the same UV differential.
+            auto e0=Sub3(points[(corner+1u)%3u],points[corner]);
+            auto e1=Sub3(points[(corner+2u)%3u],points[corner]);
+            if (!Unit3(e0) || !Unit3(e1)) return fail(tri,"degenerate position chart");
+            const auto angle=std::atan2(Length3(Cross3(e0,e1)),Dot3(e0,e1));
+            if (!std::isfinite(angle) || angle<=0.) return fail(tri,"degenerate corner");
+            auto& sum=sums[target];
+            for (std::size_t k=0;k<3u;++k) sum.value[k]+=angle*t[k];
+            sum.weight+=angle;
+            mesh.indices[base+corner]=target;
+        }
+    }
+
+    mesh.tangents.reserve(mesh.vertices.size());
+    for (std::size_t i=0;i<mesh.vertices.size();++i) {
+        auto n=normal(static_cast<std::uint32_t>(i));
+        auto t=sums[i].value;
+        const auto sign=sums[i].sign;
+        if (sign) {
+            if (!Unit3(n)) { error="OBJ normal-map tangent lost a valid normal"; return false; }
+            t=Sub3(t,Scale3(n,Dot3(n,t)));
+            if (Length3(t)<=sums[i].weight*1e-10 || !Unit3(t)) {
+                error="OBJ normal-map tangent charts cancel; split the UV seam";
+                return false;
+            }
+        } else {
+            // Complete the sidecar for unmapped material slots without
+            // imposing a valid UV chart on geometry which does not sample it.
+            t={1.,0.,0.};
+            if (Unit3(n)) {
+                const Vec3d axis=std::abs(n[0])<0.9 ? Vec3d{1.,0.,0.}:Vec3d{0.,1.,0.};
+                t=Sub3(axis,Scale3(n,Dot3(n,axis)));
+                if (!Unit3(t)) { error="OBJ tangent fallback failed"; return false; }
+            }
+        }
+        mesh.tangents.push_back({static_cast<float>(t[0]),static_cast<float>(t[1]),
+                                 static_cast<float>(t[2]),sign<0?-1.f:1.f});
     }
     return true;
 }
@@ -912,8 +1102,18 @@ ObjImportResult ImportObjMesh(
                 continue;
             }
 
-            if (directive != "f")
+            if (directive != "f") {
+                // The indexed polygon lane has no point/line or free-form
+                // primitive representation. Never succeed by dropping them.
+                if (directive=="p" || directive=="l" || directive=="curv" ||
+                    directive=="curv2" || directive=="surf") {
+                    result.error=ObjImportError::malformed;
+                    result.line=lineNumber;
+                    error="ImportObjMesh: unsupported geometry directive "+directive;
+                    return result;
+                }
                 continue;
+            }
 
             std::vector<ObjFaceRef> face;
             std::string token;
@@ -1131,6 +1331,11 @@ ObjImportResult ImportObjMesh(
         }
         if (textured)
             for (auto& uv : candidate.texcoords0) uv[1] = 1.f - uv[1];
+        if (!GenerateNormalMapTangents(candidate,slots,error)) {
+            result.error=ObjImportError::inconsistentAttributes;
+            result.line=lineNumber;
+            return result;
+        }
         if (slots.size() == 1u && slots[0].asset) {
             candidate.material = slots[0].asset;
             candidate.pbrMetallic = candidate.material->metallicFactor;
@@ -1181,7 +1386,7 @@ bool ImportMtlLibrary(const std::wstring& path,
             return false;
         }
         MaterialDefinitions definitions;
-        if (!ParseMtl(source,definitions,error,true)) return false;
+        if (!ParseMtl(source,definitions,error)) return false;
         if (definitions.empty()) {
             error = "ImportMtlLibrary: no newmtl definitions";
             return false;

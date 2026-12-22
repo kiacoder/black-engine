@@ -445,6 +445,10 @@ bool MappedBsxAsset::WriteFile(const std::wstring& path, const MeshData& mesh,
     outError = "MappedBsxAsset::WriteFile unavailable on WASM";
     return false;
 #else
+    if (!mesh.jointIndices1.empty() || !mesh.jointWeights1.empty()) {
+        outError = "BSX legacy file format does not encode secondary joint influences";
+        return false;
+    }
     if (!Scene::ValidateMeshData(mesh)) {
         outError = "MappedBsxAsset::WriteFile: mesh failed validation";
         return false;
@@ -614,6 +618,10 @@ bool MappedBsxAsset::WriteFileWithSections(
     return false;
 #else
     if (extraSections.empty()) return WriteFile(path, mesh, outError);
+    if (!mesh.jointIndices1.empty() || !mesh.jointWeights1.empty()) {
+        outError = "BSX legacy file format does not encode secondary joint influences";
+        return false;
+    }
     if (!Scene::ValidateMeshData(mesh)) {
         outError = "MappedBsxAsset::WriteFileWithSections: mesh failed validation";
         return false;

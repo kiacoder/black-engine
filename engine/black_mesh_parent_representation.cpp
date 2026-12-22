@@ -14,6 +14,7 @@ namespace {
 
 bool ValidSource(const MeshData& source) {
     if(source.indices.empty() || source.indices.size()%3!=0 ||
+       !source.jointIndices1.empty()||!source.jointWeights1.empty()||
        !ValidateMeshAttributeStreams(source)) return false;
     for(const auto& vertex:source.vertices) {
         for(float value:vertex.position) if(!std::isfinite(value)) return false;

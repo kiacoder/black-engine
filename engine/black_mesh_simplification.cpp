@@ -364,7 +364,9 @@ SimplificationResult SimplifyMeshQem(
         result.error=SimplificationError::incompleteTriangleList;
         return result;
     }
-    if(!ValidateMeshAttributeStreams(source)) {
+    // Legacy four-influence simplification must not truncate an extended rig.
+    if(!source.jointIndices1.empty() || !source.jointWeights1.empty() ||
+       !ValidateMeshAttributeStreams(source)) {
         result.error=SimplificationError::invalidAttributeData;
         return result;
     }

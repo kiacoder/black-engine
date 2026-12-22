@@ -1,0 +1,14 @@
+# Original engine test fixture: two XY panels share an edge but mirror UV U.
+mtllib mirrored_normals.mtl
+o TwoPanels
+v 0 0 0
+v 1 0 0
+v 0 1 0
+v -1 0 0
+vt 0 0
+vt 1 0
+vt 0 1
+s 1
+usemtl Painted
+f 1/1 2/2 3/3
+f 1/1 3/3 4/2

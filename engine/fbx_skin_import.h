@@ -12,17 +12,16 @@ struct ImportedFbxSkinV1 {
     std::vector<std::uint32_t> clusters; // FBX cluster source IDs, same order
     std::vector<math::Mat4> inverseBind; // mesh geometry-local to bone-local
 };
-struct ImportedFbxSkinPartV1 {
-    std::uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0,skinIndex=0; // array/slot indices
-    MeshData bindMesh;
-};
+// Common bind mesh and morph-target stream contract shared with glTF.
+using ImportedFbxSkinPartV1=ImportedSkinnedPartV1;
 
-
-// Native FBX linear-blend skinning with 1–4 positive authored influences.
+// Native FBX linear-blend skinning with 1–8 positive authored influences.
 // Weights are normalized; all source rigs and their mesh instances are retained.
 // Bounded CPU snapshots, not GPU skinning. Geometry is Y-up/right-handed meters
-// with determinant effects retained through palettes. Textured rig materials,
-// alternate deformers, contours other than triangles/polygons, and extra UV
+// with determinant effects retained through palettes. Rig materials share the bounded static FBX texture decoder.
+// Blend targets retain sparse offsets and sampled effective key weights. Morph-only
+// parts have UINT32_MAX skinIndex and are transformed by their geometryWorld.
+// Unsupported alternate deformers, contours other than triangles/polygons, and extra UV
 // or color sets are rejected rather than silently discarded.
 class FbxSkinSourceV1 {
 public:
@@ -31,10 +30,15 @@ public:
     const std::vector<ImportedMotionClipV1>& Clips() const noexcept;
     const std::vector<ImportedFbxSkinV1>& Skins() const noexcept;
     const std::vector<ImportedFbxSkinPartV1>& Parts() const noexcept;
+    const MorphWeightsV1& RestMorphWeights() const noexcept;
+    // Effective blend-key weights per source node, same order as part.morphTargets.
+    bool SampleMorphWeights(std::size_t clip,double seconds,MorphWeightsV1& output,std::string& error) const;
     bool SamplePose(std::size_t clip,double seconds,
                     std::vector<ImportedMotionNodeV1>& output,std::string& error) const;
     bool DeformRest(std::vector<DeformedSkinPartV1>& output,std::string& error) const;
     bool DeformPose(std::span<const ImportedMotionNodeV1> pose,
+                    std::vector<DeformedSkinPartV1>& output,std::string& error) const;
+    bool DeformPose(std::span<const ImportedMotionNodeV1> pose,const MorphWeightsV1& weights,
                     std::vector<DeformedSkinPartV1>& output,std::string& error) const;
     bool SampleDeformed(std::size_t clip,double seconds,
                         std::vector<DeformedSkinPartV1>& output,std::string& error) const;

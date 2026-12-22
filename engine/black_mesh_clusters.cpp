@@ -116,7 +116,9 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
         return {ClusterBuildError::emptyMesh, 0};
     if (source.indices.size() % 3 != 0)
         return {ClusterBuildError::incompleteTriangleList, 0};
-    if (!ValidateMeshAttributeStreams(source))
+    // ClusteredMesh's legacy layout cannot retain the secondary pair.
+    if (!source.jointIndices1.empty() || !source.jointWeights1.empty() ||
+        !ValidateMeshAttributeStreams(source))
         return {ClusterBuildError::invalidAttributeData, 0};
     if (source.vertices.size() > UINT32_MAX)
         return {ClusterBuildError::tooManyVertices, 0};
@@ -254,7 +256,9 @@ ClusterBuildResult BuildConnectedClusters(
         return {ClusterBuildError::emptyMesh, 0};
     if (source.indices.size() % 3 != 0)
         return {ClusterBuildError::incompleteTriangleList, 0};
-    if (!ValidateMeshAttributeStreams(source))
+    // ClusteredMesh's legacy layout cannot retain the secondary pair.
+    if (!source.jointIndices1.empty() || !source.jointWeights1.empty() ||
+        !ValidateMeshAttributeStreams(source))
         return {ClusterBuildError::invalidAttributeData, 0};
     if (source.vertices.size() > UINT32_MAX)
         return {ClusterBuildError::tooManyVertices, 0};

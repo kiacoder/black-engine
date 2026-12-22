@@ -9,3 +9,5 @@ The [complete development history](../docs/BLACK_ENGINE_HISTORY.md) traces the r
 [Archived handoffs](../docs/archive/INDEX.md) | [Current status](../docs/CURRENT_STATUS.md) | [Release gates](../docs/BLACK_ENGINE_V1_RELEASE_GATES.md)
 
 **Batch 7:** [Resident GPU animation, state graph, root translation and core glTF morphs](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native flat preview and portable CPU checks; full qualification remains open.
+
+**Batch 8:** [Scene GPU PBR animation and format fidelity](../docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md). [Batch 9 production acceptance](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) remains planned.

@@ -37,8 +37,10 @@ struct MeshData {
     std::vector<MeshNormal> normals;
     std::vector<MeshTangent> tangents;
     std::vector<MeshTexcoord> texcoords0;
-    // Optional four-influence linear-blend-skinning input. Indices and
-    // weights are an inseparable pair and, when present, are vertex-aligned.
+    // Optional linear-blend-skinning input, four to eight influences.
+    // The primary pair is vertex-aligned and required for the optional second
+    // pair. All present weights sum jointly to one per vertex. A second pair
+    // with zero weight is valid; indices remain palette-checked at deformation.
     std::vector<MeshJointIndices> jointIndices;
     std::vector<MeshJointWeights> jointWeights;
     std::vector<std::uint32_t> triangleMaterialIds;
@@ -50,6 +52,10 @@ struct MeshData {
     // H1.0B.3: stable optional authored material input associated with
     // this immutable mesh owner. No GPU upload or shader use is implied yet.
     std::shared_ptr<const horizon::MaterialAssetV1> material;
+
+    // Secondary four-slot stream appended to retain existing field order.
+    std::vector<MeshJointIndices> jointIndices1;
+    std::vector<MeshJointWeights> jointWeights1;
 };
 
 inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
@@ -66,7 +72,9 @@ inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
         !validVertexStream(mesh.tangents.size()) ||
         !validVertexStream(mesh.texcoords0.size()) ||
         !validVertexStream(mesh.jointIndices.size()) ||
-        !validVertexStream(mesh.jointWeights.size()))
+        !validVertexStream(mesh.jointWeights.size()) ||
+        !validVertexStream(mesh.jointIndices1.size()) ||
+        !validVertexStream(mesh.jointWeights1.size()))
         return false;
     // H1.0D.1 bounded normal-map path currently requires authored tangent
     // basis input. glTF recommends MikkTSpace generation when TANGENT is
@@ -76,7 +84,9 @@ inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
          mesh.tangents.size()!=vertexCount ||
          mesh.texcoords0.size()!=vertexCount))
         return false;
-    if (mesh.jointIndices.empty() != mesh.jointWeights.empty()) return false;
+    if (mesh.jointIndices.empty() != mesh.jointWeights.empty() ||
+        mesh.jointIndices1.empty() != mesh.jointWeights1.empty() ||
+        (!mesh.jointIndices1.empty() && mesh.jointIndices.empty())) return false;
     if (!mesh.triangleMaterialIds.empty()) {
         if (mesh.indices.size() % 3 != 0 ||
             mesh.triangleMaterialIds.size() != mesh.indices.size() / 3)
@@ -91,13 +101,18 @@ inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
     for (const auto& uv : mesh.texcoords0)
         for (float value : uv)
             if (!std::isfinite(value)) return false;
-    for (const auto& weights : mesh.jointWeights) {
+    for (std::size_t i = 0; i < mesh.jointWeights.size(); ++i) {
         double sum = 0.0;
-        for (float value : weights) {
-            if (!std::isfinite(value) || value < 0.0f) return false;
-            sum += value;
-        }
-        if (!std::isfinite(sum) || std::abs(sum - 1.0) > 1.0e-4) return false;
+        const auto add = [&](const MeshJointWeights& weights) {
+            for (float value : weights) {
+                if (!std::isfinite(value) || value < 0.0f || value > 1.0f) return false;
+                sum += value;
+            }
+            return true;
+        };
+        if (!add(mesh.jointWeights[i]) ||
+            (!mesh.jointWeights1.empty() && !add(mesh.jointWeights1[i])) ||
+            !std::isfinite(sum) || std::abs(sum - 1.0) > 1.0e-4) return false;
     }
     return true;
 }

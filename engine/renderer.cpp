@@ -1,3 +1,4 @@
+#include "skin_scene_gpu.h"
 #include "shaders/skin_preview_graphics_sources.h"
 #include "shaders/generated/horizon_baked_sky.h"
 #include "renderer.h"
@@ -378,6 +379,11 @@ struct Renderer::Impl {
     };
 
     std::unique_ptr<rhi::IDevice> device;
+    std::unique_ptr<skin_scene_gpu::Pipeline> gpuSkinPipeline_;
+    std::vector<std::unique_ptr<skin_scene_gpu::Binding>> gpuSkinBindings_;
+    bool gpuSkinFrame_=false,gpuSkinVerify_=false,gpuSkinPoisoned_=false;
+    std::uint64_t gpuSkinLastFence_=0;
+
     TransientTextureAllocator transientTextures;
     FrameGraphCacheV1 frameGraphCache_;
     bool frameGraphCacheEnabled_=false;
@@ -4086,6 +4092,17 @@ void main() {
                     }
                 }
             }
+            if(const auto* skin=FindGpuSkin(batch.entity)){
+                const auto& box=skin->pending.bounds;
+                for(unsigned j=0;j<3;++j){
+                    casterBounds.min[j]=static_cast<float>(box.lo[j]);casterBounds.max[j]=static_cast<float>(box.hi[j]);
+                    bounds.min[j]=any?(std::min)(bounds.min[j],casterBounds.min[j]):casterBounds.min[j];
+                    bounds.max[j]=any?(std::max)(bounds.max[j],casterBounds.max[j]):casterBounds.max[j];
+                }
+                any=casterAny=true;
+                revision=renderGeometryRevision_;
+                sunShadowBoundsVertices_+=8;
+            }
             if(!casterAny)for(const auto& v:batch.sourceMesh->vertices){
                 ++sunShadowBoundsVertices_;
                 const auto p=math::TransformPoint({v.position[0],v.position[1],v.position[2]},batch.world);
@@ -4306,7 +4323,14 @@ void main() {
                 }
             }
             horizon::ShadowBoundsV1 bounds{};bool any=false;
-            for(const auto& v:b.sourceMesh->vertices){
+            if(const auto* skin=FindGpuSkin(b.entity)){
+                const auto& box=skin->pending.bounds;
+                for(unsigned j=0;j<3;++j){
+                    bounds.min[j]=static_cast<float>(box.lo[j]);bounds.max[j]=static_cast<float>(box.hi[j]);
+                }
+                any=true;
+            }
+            if(!any)for(const auto& v:b.sourceMesh->vertices){
                 const auto p=math::TransformPoint({v.position[0],v.position[1],v.position[2]},b.world);
                 const float a[]={p.x,p.y,p.z};
                 for(unsigned j=0;j<3;++j){if(!std::isfinite(a[j]))return Fail("Point shadow nonfinite caster");bounds.min[j]=any?(std::min)(bounds.min[j],a[j]):a[j];bounds.max[j]=any?(std::max)(bounds.max[j],a[j]):a[j];}
@@ -5405,7 +5429,11 @@ void main() {
             return true;
         if (!horizon::ValidateMaterialAssetV1(*owner))
             return Fail("Black-Horizon material cache received invalid material asset");
-        if (!owner->baseColor.width)
+        // A missing base-color image means the authored factor alone.
+        // Native PBR requires a sampled binding; identity white preserves
+        // factors and any independent normal/MR/emissive maps. Legacy mode
+        // retains its historic untextured lane.
+        if (!owner->baseColor.width&&!nativeHorizonProfile_)
             return true;
 
         PruneMaterialGpuCache();
@@ -5424,7 +5452,9 @@ void main() {
         }
 
         rhi::TextureHandle texture{};
-        if (!UploadMaterialImageGpu(owner->baseColor,texture))
+        const horizon::MaterialImageRgba8V1 whiteBase{1,1,horizon::ColorEncodingV1::SRGB,{255,255,255,255}};
+        const auto& baseImage=owner->baseColor.width?owner->baseColor:whiteBase;
+        if (!UploadMaterialImageGpu(baseImage,texture))
             return false;
 
         horizon::MaterialImageRgba8V1 fallbackMetallicRoughness{};
@@ -8883,8 +8913,121 @@ void main() {
         return true;
     }
 
+    skin_scene_gpu::Binding* FindGpuSkin(EntityHandle entity) const noexcept {
+        if(!gpuSkinFrame_)return nullptr;
+        for(const auto& b:gpuSkinBindings_)
+            if(b->entityIndex==entity.index&&b->entityGeneration==entity.generation)return b.get();
+        return nullptr;
+    }
+    bool GpuSkinProfileSupported() const noexcept {
+        return nativeHorizonProfile_&&blackHorizonClassicEnabled&&!gpuDrivenSupported&&
+            !temporalResolveEnabled_&&!giFloorMaterial_&&giSurfaceGroups_.empty()&&
+            giWorldField_.empty()&&giLiveSnapshot_.empty()&&!giRegionEnabled_&&
+            !nativeBlackMeshClusterRaster_&&!nativeBlackMeshShadowSourceRanges_&&
+            !nativeOrdinaryShadowRangesV1_&&!pointShadowRanges_&&!pointShadowSelectiveFaces_&&
+            !nativeBakedVertexOcclusionV1_&&streamingBindings_.empty()&&!offscreenReplay_;
+    }
+    bool GpuSkinSceneOwnerValid(const Scene& scene,EntityHandle entity) const {
+        math::Mat4 world;
+        return scene.IsAlive(entity)&&!scene.IsBlackMeshLodEnabled(entity)&&
+            scene.GetTransform(entity,world)&&world.values==math::Identity().values;
+    }
+    bool BindGpuSkinMeshV1(const Scene& scene,EntityHandle entity,std::size_t jointCount,
+                           std::span<const SkinGpuMorphTargetViewV1> views) {
+        if(!initialized||gpuSkinPoisoned_||!GpuSkinProfileSupported()||!GpuSkinSceneOwnerValid(scene,entity))
+            return Fail("GPU Scene skin requires ordinary native PBR and identity non-LOD entity");
+        try {
+            auto owner=scene.GetMesh(entity);
+            if(!owner)return Fail("GPU Scene skin owner missing");
+            std::size_t n=0,j=0,m=0;
+            for(const auto& b:gpuSkinBindings_) {
+                if(b->sceneId!=scene.IdentityV1()||(b->entityIndex==entity.index&&b->entityGeneration==entity.generation))
+                    return Fail("GPU Scene skin duplicate or different scene binding");
+                n+=b->count;j+=b->joints;m+=b->morphWords;
+            }
+            if(gpuSkinBindings_.size()>=skin_scene_gpu::kMaxSceneBindings||
+               owner->vertices.size()>kSkinGpuMaxVerticesV1||views.size()>64||
+               owner->vertices.size()>skin_scene_gpu::kMaxSceneVertices-n||
+               jointCount>skin_scene_gpu::kMaxSceneJoints-j||
+               owner->vertices.size()*views.size()*9u>skin_scene_gpu::kMaxMorphWords-m)
+                return Fail("GPU Scene skin resource budget exceeded");
+            if(!gpuSkinPipeline_) {
+                auto p=std::make_unique<skin_scene_gpu::Pipeline>(*device);
+                if(!p->Create(lastError))return false;
+                gpuSkinPipeline_=std::move(p);
+            }
+            auto b=std::make_unique<skin_scene_gpu::Binding>(*device);
+            if(!b->Create(owner,jointCount,views,lastError))return false;
+            b->sceneId=scene.IdentityV1();b->entityIndex=entity.index;b->entityGeneration=entity.generation;
+            gpuSkinBindings_.push_back(std::move(b));
+            lastError.clear();return true;
+        }catch(const std::exception&){return Fail("GPU Scene skin binding exception");}
+    }
+    void ClearGpuSkinBindingsV1() {
+        // Wait only on an explicit unbind, not on normal rendering.
+        if(gpuSkinLastFence_&&device&&!device->WaitForValue(gpuSkinLastFence_)){
+            gpuSkinPoisoned_=true;lastError="GPU Scene skin retire fence failed";return;
+        }
+        for(auto& batch:geometryBatches)batch.activeMesh=batch.mesh;
+        gpuSkinBindings_.clear();gpuSkinLastFence_=0;
+        ++renderGeometryRevision_;
+        sunClipmapValid_=sunShadowCacheValid_=pointShadowValid_=false;
+        sunClipmapTileHistory_={};sunClipmapCommittedClearTile_=false;
+    }
+    bool ApplyGpuSkinBuffers() {
+        if(!gpuSkinFrame_)return true;
+        std::size_t matched=0;
+        for(auto& batch:geometryBatches)if(auto* b=FindGpuSkin(batch.entity)) {
+            if(batch.sourceMesh!=b->owner||!batch.texturedMaterialReady||batch.blackMeshLodEnabled||
+               batch.atlasDriven||batch.shadowSourceRanges)
+                return Fail("GPU Scene skin batch incompatible with native PBR");
+            batch.activeMesh=batch.mesh;
+            batch.activeMesh.vertices=b->vertices;batch.activeMesh.normals=b->normals;
+            if(batch.mesh.tangents)batch.activeMesh.tangents=b->tangents;
+            ++matched;
+        }
+        return matched==gpuSkinBindings_.size()||Fail("GPU Scene skin draw binding missing");
+    }
+    bool RenderGpuSkinV1(const Scene& scene,std::span<const SceneGpuSkinPoseV1> poses,bool verify) {
+        if(gpuSkinPoisoned_||gpuSkinFrame_||gpuSkinBindings_.empty()||
+           poses.size()!=gpuSkinBindings_.size()||!GpuSkinProfileSupported())
+            return Fail("GPU Scene skin frame incompatible or missing poses");
+        try {
+            std::vector<skin_scene_gpu::Prepared> staged(gpuSkinBindings_.size());
+            std::vector<bool> matched(gpuSkinBindings_.size(),false);
+            for(const auto& pose:poses) {
+                std::size_t i=0;
+                for(;i<gpuSkinBindings_.size();++i)
+                    if(gpuSkinBindings_[i]->entityIndex==pose.entity.index&&
+                       gpuSkinBindings_[i]->entityGeneration==pose.entity.generation)break;
+                if(i==gpuSkinBindings_.size()||matched[i])return Fail("GPU Scene skin duplicate/stale pose entity");
+                auto& b=*gpuSkinBindings_[i];
+                if(b.sceneId!=scene.IdentityV1()||scene.GetMesh(pose.entity)!=b.owner||
+                   !GpuSkinSceneOwnerValid(scene,pose.entity))
+                    return Fail("GPU Scene skin owner, scene, or transform changed; clear/rebind");
+                if(!b.Prepare(pose.palette,pose.morphWeights,staged[i],lastError))return false;
+                matched[i]=true;
+            }
+            if(verify)for(auto& b:gpuSkinBindings_)if(!b->EnsureVerification(lastError))return false;
+            for(std::size_t i=0;i<staged.size();++i)gpuSkinBindings_[i]->pending=std::move(staged[i]);
+            gpuSkinFrame_=true;gpuSkinVerify_=verify;
+            // Pose changes invalidate all depth-dependent shadow caches. This
+            // conservative first path redraws rather than risking stale pages.
+            ++renderGeometryRevision_;
+            sunClipmapValid_=sunShadowCacheValid_=pointShadowValid_=false;
+            sunClipmapTileHistory_={};sunClipmapCommittedClearTile_=false;
+            const bool ok=Render(scene);
+            gpuSkinFrame_=gpuSkinVerify_=false;
+            if(!ok)gpuSkinPoisoned_=true;
+            return ok;
+        }catch(const std::exception&){
+            gpuSkinFrame_=gpuSkinVerify_=false;gpuSkinPoisoned_=true;
+            return Fail("GPU Scene skin rendering exception");
+        }
+    }
     bool Render(const Scene& scene) {
         if (!initialized) return Fail("Renderer not initialized");
+        if(!gpuSkinBindings_.empty()&&!gpuSkinFrame_)return Fail("RenderGpuSkinV1 required while GPU skin bindings exist");
         using CpuProfileClock = std::chrono::steady_clock;
 #if !defined(BLACK_PLATFORM_WASM)
         const bool traceFailRec = EnvAnsi("BLACK_ENGINE_TRACE_FAILREC") == "1";
@@ -8992,6 +9135,7 @@ void main() {
                 return Fail("Scene revision changed without a classified change");
             }
         }
+        if(!ApplyGpuSkinBuffers())return false;
         cpuSceneSyncNs = cpuProfileNsSince(cpuSceneSyncStart);
         // The full-screen weather pass consumes opaque depth, not the depth
         // of blended fragments. Refuse unsupported native composition rather
@@ -9146,6 +9290,7 @@ void main() {
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod begin" << std::endl;
         const auto cpuLodUpdateStart = cpuProfileNow();
         if (!UpdateBlackMeshLod()) return false;
+        if(!ApplyGpuSkinBuffers())return false;
         cpuLodUpdateNs = cpuProfileNsSince(cpuLodUpdateStart);
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod end" << std::endl;
         const auto cpuGpuSceneBuildStart = cpuProfileNow();
@@ -9908,6 +10053,13 @@ void main() {
         }
         cpuHzbQuerySubmitNs = cpuProfileNsSince(cpuHzbQuerySubmitStart);
 
+        if(gpuSkinFrame_){
+            std::vector<rhi::IDevice::OrderedBufferUpdateV1> updates;
+            updates.reserve(gpuSkinBindings_.size());
+            for(const auto& b:gpuSkinBindings_)updates.push_back({b->palette,0,b->pending.palette.data(),b->paletteBytes});
+            if(!device->QueueOrderedBufferUpdatesV1(updates.data(),updates.size()))
+                return Fail("GPU Scene skin palette updates: "+device->LastError());
+        }
         const auto cpuMainCommandStart = cpuProfileNow();
         const rhi::CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) return Fail(device->LastError());
@@ -9918,6 +10070,10 @@ void main() {
         if (gpuTimingActive &&
             !device->BeginGpuTimestamp(commandList, rhi::GpuTimestampScope::Frame))
             return Fail(device->LastError());
+        if(gpuSkinFrame_)for(auto& b:gpuSkinBindings_)
+            if(!b->Record(commandList,gpuSkinPipeline_->pipe,gpuSkinVerify_,lastError)){
+                device->EndCommandList(commandList);return false;
+            }
         if(!RecordLocalLightFrame(commandList))return false;
         const bool shadowTiming=gpuTimingActive&&sunShadowMode_&&EnvAnsi("BLACK_ENGINE_GPU_SHADOW_TIMING")=="1";
         if(shadowTiming&&!device->BeginGpuTimestamp(commandList,rhi::GpuTimestampScope::SunShadow))
@@ -11569,6 +11725,7 @@ void main() {
             }
         }
         if (!fence) return Fail(device->LastError());
+        if(gpuSkinFrame_)gpuSkinLastFence_=fence;
         if(giPager_.Ready()&&!giPager_.Submitted(fence))return Fail("GI pager submission fence");
         if(giAtlas_.Ready()&&!giAtlas_.Submitted(fence))return Fail("GI atlas submission fence");
         if(giLive_.Ready()&&!giLive_.Submitted(fence))return Fail("GI live submission fence");
@@ -11672,6 +11829,11 @@ void main() {
                 }
             }
         } submittedFramePresentGuard{device.get(), swapChain, true, offscreenReplay_, fence};
+        if(gpuSkinFrame_&&gpuSkinVerify_){
+            if(!device->WaitForValue(fence))return Fail("GPU Scene skin verification fence: "+device->LastError());
+            for(auto& b:gpuSkinBindings_)if(!b->Verify(lastError))return false;
+        }
+
 
         if (offscreenFrameGraphEnabled) {
             transientTextures.MarkSubmitted(frameColor, fence);
@@ -11993,6 +12155,14 @@ void main() {
         const auto cpuDiagnosticsStart = cpuProfileNow();
 
         frameDiagnostics_.frameSerial = ++frameSerial_;
+        frameDiagnostics_.gpuSkinSceneMeshesV1=gpuSkinFrame_?static_cast<std::uint32_t>(gpuSkinBindings_.size()):0;
+        frameDiagnostics_.gpuSkinSceneVerticesV1=0;frameDiagnostics_.gpuSkinScenePaletteBytesV1=0;
+        if(gpuSkinFrame_)for(const auto& b:gpuSkinBindings_){
+            frameDiagnostics_.gpuSkinSceneVerticesV1+=static_cast<std::uint32_t>(b->count);
+            frameDiagnostics_.gpuSkinScenePaletteBytesV1+=b->paletteBytes;
+        }
+        frameDiagnostics_.gpuSkinSceneStatusVerifiedV1=gpuSkinFrame_&&gpuSkinVerify_;
+
         frameDiagnostics_.directDrawCalls = directDrawCalls_;
         frameDiagnostics_.blackHorizonClassicEnabled = blackHorizonClassicEnabled;
         frameDiagnostics_.blackHorizonLitDrawCalls = blackHorizonLitDrawCalls_;
@@ -12483,6 +12653,15 @@ bool Renderer::Resize(std::uint32_t width, std::uint32_t height) {
 }
 
 bool Renderer::Render(const Scene& scene) { return impl_->Render(scene); }
+bool Renderer::BindGpuSkinMeshV1(const Scene& scene,EntityHandle entity,std::size_t jointCount,
+                                std::span<const SkinGpuMorphTargetViewV1> targets) {
+    return impl_->BindGpuSkinMeshV1(scene,entity,jointCount,targets);
+}
+bool Renderer::RenderGpuSkinV1(const Scene& scene,std::span<const SceneGpuSkinPoseV1> poses,bool verifyStatus) {
+    return impl_->RenderGpuSkinV1(scene,poses,verifyStatus);
+}
+void Renderer::ClearGpuSkinBindingsV1(){impl_->ClearGpuSkinBindingsV1();}
+
 
 const std::string& Renderer::LastError() const { return impl_->lastError; }
 

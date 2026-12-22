@@ -84,3 +84,5 @@ Suggested initial milestone: a camera-only render of one coherent street, then a
 **Batch 4 evidence:** [GLB/glTF transform animation](../BLACK_ASSET_INTERCHANGE_BATCH_04.md). Pose-only CPU sampling; rigging and runtime playback remain open.
 
 - [Batch 7 native animation evidence](../BLACK_ASSET_INTERCHANGE_BATCH_07.md): matched actual CPU/GPU silhouettes, explicit transition and root checks, Blender face oracle and bounded crowd workloads.
+
+- [Batch 8 PBR import and animation evidence](../BLACK_ASSET_INTERCHANGE_BATCH_08.md): same-device position/normal/tangent GPU streams, actual native lighting/shadows, independent import references, exact-source offline D3D12 startup and matched captures.

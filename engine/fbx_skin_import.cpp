@@ -1,4 +1,5 @@
 #include "fbx_skin_import.h"
+#include "fbx_material_import_internal.h"
 #include "skin_deform.h"
 #include "ufbx.h"
 #include <algorithm>
@@ -17,15 +18,19 @@ namespace {
 constexpr std::size_t MaxFile=128u*1024u*1024u, MaxMemory=256u*1024u*1024u;
 constexpr std::size_t MaxCorners=3'000'000, MaxFaceCorners=4096, MaxParts=4096,
     MaxVertices=2'000'000, MaxJoints=8192, MaxSkinWeights=8'000'000;
+constexpr std::size_t MaxMorphTargets=64,MaxMorphDeltaVectors=8'000'000;
 using Key=std::array<std::uint32_t,6>;
 using Scene=std::unique_ptr<ufbx_scene,decltype(&ufbx_free_scene)>;
 struct Weight {
     MeshJointIndices joints{};
     MeshJointWeights weights{};
+    MeshJointIndices joints1{};
+    MeshJointWeights weights1{};
 };
 struct DraftPart {
     ImportedFbxSkinPartV1 part;
     std::map<Key,std::uint32_t> corners;
+    std::vector<std::uint32_t> controls;
 };
 bool FitFloat(double f) {
     return std::isfinite(f)&&std::abs(f)<=std::numeric_limits<float>::max();
@@ -77,39 +82,94 @@ bool Tangent(ufbx_vec3 n,ufbx_vec3 t,ufbx_vec3 b,MeshTangent& out) {
     out={float(t.x),float(t.y),float(t.z),sign>0?-1.f:1.f}; // negate W for top-left V
     return true;
 }
-float Clamp01(double x) {return static_cast<float>(std::clamp(x,0.0,1.0));}
-bool Material(const ufbx_material& source,MeshData& mesh,std::string& error) {
-    if(source.textures.count)
-        return Fail(error,"FBX skin v1 does not import textured materials");
-    const auto& pbr=source.pbr;
-    auto dst=std::make_shared<horizon::MaterialAssetV1>();
-    if(pbr.base_color.has_value) {
-        const auto c=pbr.base_color.value_vec3;
-        const auto f=pbr.base_factor.value_real;
-        if(!FitFloat(c)||!FitFloat(f)) return Fail(error,"Invalid FBX skin base color");
-        dst->baseColorFactor={Clamp01(c.x*f),Clamp01(c.y*f),Clamp01(c.z*f),1};
-    }
-    if(!FitFloat(pbr.metalness.value_real)||!FitFloat(pbr.roughness.value_real)||
-       !FitFloat(pbr.opacity.value_real)) return Fail(error,"Invalid FBX skin material factors");
-    if(pbr.metalness.has_value) dst->metallicFactor=Clamp01(pbr.metalness.value_real);
-    if(pbr.roughness.has_value) dst->roughnessFactor=std::max(0.045f,Clamp01(pbr.roughness.value_real));
-    if(pbr.opacity.has_value) {
-        dst->baseColorFactor[3]=Clamp01(pbr.opacity.value_real);
-        if(dst->baseColorFactor[3]<1) dst->alphaMode=horizon::AlphaModeV1::Blend;
-    }
-    if(pbr.emission_color.has_value) {
-        const auto c=pbr.emission_color.value_vec3;
-        const double f=pbr.emission_factor.has_value?pbr.emission_factor.value_real:1;
-        if(!FitFloat(c)||!FitFloat(f)) return Fail(error,"Invalid FBX skin emissive factors");
-        const std::array rgb{c.x*f,c.y*f,c.z*f};
-        for(std::size_t k=0;k<rgb.size();++k) {
-            if(rgb[k]<0||rgb[k]>1) return Fail(error,"FBX skin emissive value outside [0,1]");
-            dst->emissiveFactor[k]=static_cast<float>(rgb[k]);
+struct MorphKey {
+    std::uint32_t channel=0, key=0, shape=0;
+};
+bool ReadMorphKeys(const ufbx_mesh& mesh,std::vector<MorphKey>& keys,std::string& error) {
+    std::set<std::uint32_t> channels;
+    for(const auto* blend:mesh.blend_deformers) {
+        if(!blend||blend->channels.count==0)return Fail(error,"FBX empty blend deformer");
+        for(const auto* channel:blend->channels) {
+            if(!channel||!channels.insert(channel->typed_id).second||!channel->keyframes.count)
+                return Fail(error,"FBX malformed blend channel");
+            double prev=-std::numeric_limits<double>::infinity();
+            for(std::size_t k=0;k<channel->keyframes.count;++k) {
+                if(keys.size()>=MaxMorphTargets)return Fail(error,"FBX morph target count exceeded");
+                const auto& key=channel->keyframes.data[k];
+                const auto* shape=key.shape;
+                if(!shape||!std::isfinite(key.target_weight)||key.target_weight==0||
+                   key.target_weight<=prev||!FitFloat(key.effective_weight)||shape->name.length>4096||
+                   shape->num_offsets!=shape->offset_vertices.count||
+                   shape->num_offsets!=shape->position_offsets.count||
+                   (shape->normal_offsets.count&&shape->normal_offsets.count!=shape->num_offsets)||
+                   (shape->offset_weights.count&&shape->offset_weights.count!=shape->num_offsets))
+                    return Fail(error,"FBX malformed blend key or sparse shape");
+                prev=key.target_weight;
+                std::set<std::uint32_t> seen;
+                for(std::size_t j=0;j<shape->num_offsets;++j) {
+                    const auto control=shape->offset_vertices.data[j];
+                    const double scale=shape->offset_weights.count?shape->offset_weights.data[j]:1.0;
+                    if(control>=mesh.num_vertices||!seen.insert(control).second||!FitFloat(scale)||
+                       !FitFloat(shape->position_offsets.data[j])||
+                       (shape->normal_offsets.count&&!FitFloat(shape->normal_offsets.data[j])))
+                        return Fail(error,"FBX invalid sparse morph offset");
+                }
+                keys.push_back({channel->typed_id,static_cast<std::uint32_t>(k),shape->typed_id});
+            }
         }
     }
-    mesh.pbrMetallic=dst->metallicFactor;
-    mesh.pbrRoughness=dst->roughnessFactor;
-    mesh.material=std::move(dst);
+    return true;
+}
+bool ReadMorphWeights(const ufbx_scene& scene,const std::vector<std::vector<MorphKey>>& keys,
+                      MorphWeightsV1& output,std::string& error) {
+    MorphWeightsV1 draft(keys.size());
+    for(std::size_t n=0;n<keys.size();++n) {
+        auto& dst=draft[n];
+        for(const auto& id:keys[n]) {
+            if(id.channel>=scene.blend_channels.count)return Fail(error,"FBX morph channel identity changed");
+            const auto* c=scene.blend_channels.data[id.channel];
+            if(!c||c->typed_id!=id.channel||id.key>=c->keyframes.count)
+                return Fail(error,"FBX morph channel key identity changed");
+            const auto& key=c->keyframes.data[id.key];
+            if(!key.shape||key.shape->typed_id!=id.shape||!FitFloat(key.effective_weight))
+                return Fail(error,"FBX morph weight invalid");
+            dst.push_back(static_cast<float>(key.effective_weight));
+        }
+    }
+    output=std::move(draft);error.clear();return true;
+}
+bool BuildMorph(const ufbx_scene& scene,const std::vector<MorphKey>& keys,
+                DraftPart& draft,std::size_t& total,std::string& error) {
+    auto& out=draft.part.morphTargets;
+    const auto count=draft.controls.size();
+    if(count!=draft.part.bindMesh.vertices.size())return Fail(error,"FBX morph control mapping invalid");
+    for(const auto& id:keys) {
+        if(id.shape>=scene.blend_shapes.count)return Fail(error,"FBX shape identity invalid");
+        const auto* shape=scene.blend_shapes.data[id.shape];
+        if(!shape||shape->typed_id!=id.shape)return Fail(error,"FBX shape identity invalid");
+        const std::size_t streams=1u+(shape->normal_offsets.count?1u:0u);
+        if(count>(MaxMorphDeltaVectors-total)/streams)return Fail(error,"FBX dense morph budget exceeded");
+        total+=count*streams;
+        ImportedMorphTargetV1 target;
+        if(shape->name.length)target.name.assign(shape->name.data,shape->name.length);
+        target.position.resize(count);
+        if(shape->normal_offsets.count)target.normal.resize(count);
+        for(std::size_t v=0;v<count;++v) {
+            const auto offset=ufbx_get_blend_shape_offset_index(shape,draft.controls[v]);
+            if(offset==UFBX_NO_INDEX)continue;
+            if(offset>=shape->num_offsets)return Fail(error,"FBX morph offset lookup invalid");
+            const double scale=shape->offset_weights.count?shape->offset_weights.data[offset]:1.;
+            auto store=[&](ufbx_vec3 value,MeshNormal& d) {
+                const double x=value.x*scale,y=value.y*scale,z=value.z*scale;
+                if(!FitFloat(x)||!FitFloat(y)||!FitFloat(z))return false;
+                d={static_cast<float>(x),static_cast<float>(y),static_cast<float>(z)};return true;
+            };
+            if(!store(shape->position_offsets.data[offset],target.position[v])||
+               (!target.normal.empty()&&!store(shape->normal_offsets.data[offset],target.normal[v])))
+                return Fail(error,"FBX scaled morph displacement invalid");
+        }
+        out.push_back(std::move(target));
+    }
     return true;
 }
 bool ReadWeights(const ufbx_mesh& mesh,const ufbx_skin_deformer& skin,
@@ -153,7 +213,7 @@ bool ReadWeights(const ufbx_mesh& mesh,const ufbx_skin_deformer& skin,
         if(source.weight_begin>skin.weights.count||source.num_weights>skin.weights.count-source.weight_begin)
             return Fail(error,"FBX vertex skin weight range is invalid");
         auto& dst=weights[i];
-        std::array<double,4> raw{};
+        std::array<double,8> raw{};
         std::size_t k=0;
         double sum=0;
         for(std::size_t j=0;j<source.num_weights;++j) {
@@ -162,19 +222,20 @@ bool ReadWeights(const ufbx_mesh& mesh,const ufbx_skin_deformer& skin,
                !std::isfinite(influence.weight)||influence.weight<0)
                 return Fail(error,"FBX invalid skeletal influence");
             if(influence.weight==0) continue;
-            if(k==4) return Fail(error,"FBX vertex has more than four positive skin influences");
+            if(k==8) return Fail(error,"FBX vertex has more than eight positive skin influences");
             for(std::size_t p=0;p<k;++p)
-                if(dst.joints[p]==influence.cluster_index)
+                if((p<4?dst.joints[p]:dst.joints1[p-4])==influence.cluster_index)
                     return Fail(error,"FBX vertex repeats a skin joint");
-            dst.joints[k]=static_cast<std::uint16_t>(influence.cluster_index);
+            (k<4?dst.joints[k]:dst.joints1[k-4])=static_cast<std::uint16_t>(influence.cluster_index);
             raw[k++]=influence.weight;
             sum+=influence.weight;
         }
         if(!std::isfinite(sum)||sum<=0)
             return Fail(error,"FBX skeletal mesh contains an unweighted vertex");
         for(std::size_t j=0;j<k;++j) {
-            dst.weights[j]=static_cast<float>(raw[j]/sum);
-            if(dst.weights[j]<=0) return Fail(error,"FBX skin influence underflows engine precision");
+            auto& target=(j<4?dst.weights[j]:dst.weights1[j-4]);
+            target=static_cast<float>(raw[j]/sum);
+            if(target<=0) return Fail(error,"FBX skin influence underflows engine precision");
         }
     }
     return true;
@@ -182,8 +243,13 @@ bool ReadWeights(const ufbx_mesh& mesh,const ufbx_skin_deformer& skin,
 bool BuildMesh(const ufbx_mesh& mesh,const ufbx_node& node,std::uint32_t nodeIndex,
                std::uint32_t skinIndex,const std::vector<Weight>& weights,
                std::vector<ImportedFbxSkinPartV1>& output,std::size_t& vertices,
-               std::string& error) {
+               const ufbx_scene& scene,const std::vector<MorphKey>& morphs,std::size_t& totalMorph,
+               const std::filesystem::path& path,fbx_detail::MaterialCache& materials,
+               std::size_t& decodedBytes,std::string& error) {
     const bool basis=mesh.vertex_tangent.exists;
+    const bool extended=std::any_of(weights.begin(),weights.end(),[](const auto& w){
+        return std::any_of(w.weights1.begin(),w.weights1.end(),[](float x){return x>0;});
+    });
     std::map<std::uint32_t,DraftPart> drafts;
     std::vector<std::uint32_t> triangles(mesh.max_face_triangles*3);
     std::size_t count=0;
@@ -205,7 +271,7 @@ bool BuildMesh(const ufbx_mesh& mesh,const ufbx_node& node,std::uint32_t nodeInd
             dst.nodeIndex=nodeIndex;dst.meshIndex=mesh.typed_id;
             dst.primitiveIndex=slot;dst.skinIndex=skinIndex;
             if(node.materials.count&&node.materials.data[slot]&&
-               !Material(*node.materials.data[slot],dst.bindMesh,error)) return false;
+               !fbx_detail::ReadMaterial(*node.materials.data[slot],mesh,basis,path,dst.bindMesh,materials,decodedBytes,error)) return false;
         }
         auto& draft=match->second;
         auto& bind=draft.part.bindMesh;
@@ -224,7 +290,7 @@ bool BuildMesh(const ufbx_mesh& mesh,const ufbx_node& node,std::uint32_t nodeInd
             // vertex_position follows the same logical source control-point
             // mapping as vertex_indices; detect any inconsistent import data.
             const auto control=mesh.vertex_indices.data[corner];
-            if(control!=key[0]||control>=weights.size()) return Fail(error,"FBX invalid control point index");
+            if(control!=key[0]||control>=mesh.num_vertices||(!weights.empty()&&control>=weights.size())) return Fail(error,"FBX invalid control point index");
             auto it=draft.corners.find(key);
             if(it==draft.corners.end()) {
                 if(vertices>=MaxVertices) return Fail(error,"FBX skinned vertex budget exceeded");
@@ -256,8 +322,15 @@ bool BuildMesh(const ufbx_mesh& mesh,const ufbx_node& node,std::uint32_t nodeInd
                 it=draft.corners.emplace(key,static_cast<std::uint32_t>(bind.vertices.size())).first;
                 bind.vertices.push_back(v);
                 bind.normals.push_back({float(normal.x),float(normal.y),float(normal.z)});
-                bind.jointIndices.push_back(weights[control].joints);
-                bind.jointWeights.push_back(weights[control].weights);
+                if(!weights.empty()) {
+                    bind.jointIndices.push_back(weights[control].joints);
+                    bind.jointWeights.push_back(weights[control].weights);
+                    if(extended) {
+                        bind.jointIndices1.push_back(weights[control].joints1);
+                        bind.jointWeights1.push_back(weights[control].weights1);
+                    }
+                }
+                draft.controls.push_back(control);
             }
             bind.indices.push_back(it->second);
         }
@@ -267,6 +340,7 @@ bool BuildMesh(const ufbx_mesh& mesh,const ufbx_node& node,std::uint32_t nodeInd
     for(auto& [slot,draft]:drafts) {
         if(!ValidateMeshAttributeStreams(draft.part.bindMesh))
             return Fail(error,"FBX inconsistent skinned mesh vertex streams");
+        if(!BuildMorph(scene,morphs,draft,totalMorph,error))return false;
         output.push_back(std::move(draft.part));
     }
     return true;
@@ -277,6 +351,9 @@ struct FbxSkinSourceV1::Impl {
     std::vector<ImportedFbxSkinV1> skins;
     std::vector<ImportedFbxSkinPartV1> parts;
     std::map<std::uint32_t,std::size_t> nodeIds;
+    Scene scene{nullptr,&ufbx_free_scene};
+    std::vector<std::vector<MorphKey>> morphKeys;
+    MorphWeightsV1 restMorph;
 };
 bool FbxSkinSourceV1::Load(const std::wstring& path,std::string& error) {
     try {
@@ -290,8 +367,8 @@ bool FbxSkinSourceV1::Load(const std::wstring& path,std::string& error) {
             return Fail(error,"FBX skin source read failed");
         ufbx_load_opts opts{};
         opts.file_format=UFBX_FILE_FORMAT_FBX;
-        opts.ignore_embedded=true;
-        opts.ignore_animation=true; // retained separately in FbxMotionSourceV1
+        opts.ignore_embedded=false;
+        opts.ignore_animation=false; // retain authored blend animation alongside the motion lane
         opts.load_external_files=false;
         opts.node_depth_limit=128;
         opts.temp_allocator.memory_limit=MaxMemory;
@@ -309,8 +386,8 @@ bool FbxSkinSourceV1::Load(const std::wstring& path,std::string& error) {
             error=std::string("FBX skin parser: ")+diagnostic;
             return false;
         }
-        if(!scene->skin_deformers.count||scene->metadata.file_format!=UFBX_FILE_FORMAT_FBX)
-            return Fail(error,"FBX contains no skeletal rigs");
+        if((!scene->skin_deformers.count&&!scene->blend_deformers.count)||scene->metadata.file_format!=UFBX_FILE_FORMAT_FBX)
+            return Fail(error,"FBX contains no skeletal or blend deformers");
         auto next=std::make_shared<Impl>();
         if(!next->motion.Load(path,error)) return false;
         const auto& rest=next->motion.RestPose();
@@ -332,11 +409,14 @@ bool FbxSkinSourceV1::Load(const std::wstring& path,std::string& error) {
                (node->name.length && motionNode.name!=std::string_view(node->name.data,node->name.length)))
                 return Fail(error,"FBX skin and motion base poses differ");
         }
-        std::size_t totalCorners=0,totalVertices=0,totalWeights=0;
+        std::size_t totalCorners=0,totalVertices=0,totalWeights=0,totalMorph=0,decodedBytes=0;
+        fbx_detail::MaterialCache materials;
+        next->morphKeys.resize(rest.size());
         for(const auto* mesh:scene->meshes) {
-            if(!mesh->skin_deformers.count) continue;
-            if(mesh->skin_deformers.count!=1||mesh->all_deformers.count!=1||!mesh->instances.count)
-                return Fail(error,"FBX skin requires one LBS deformer per mesh without morph or cache");
+            if(!mesh->skin_deformers.count&&!mesh->blend_deformers.count) continue;
+            if(mesh->skin_deformers.count>1||
+               mesh->all_deformers.count!=mesh->skin_deformers.count+mesh->blend_deformers.count||!mesh->instances.count)
+                return Fail(error,"FBX skin requires one LBS deformer and only blend targets; caches/alternate deformers unsupported");
             if(!mesh->num_triangles||mesh->num_triangles>MaxCorners/3||
                mesh->num_vertices>MaxVertices||mesh->num_indices>MaxCorners||
                mesh->max_face_triangles>MaxFaceCorners-2||
@@ -348,23 +428,40 @@ bool FbxSkinSourceV1::Load(const std::wstring& path,std::string& error) {
                mesh->vertex_tangent.exists!=mesh->vertex_bitangent.exists||
                (mesh->vertex_tangent.exists&&!mesh->vertex_uv.exists))
                 return Fail(error,"FBX unsupported or excessive skinned geometry");
-            const auto skinIndex=static_cast<std::uint32_t>(next->skins.size());
-            ImportedFbxSkinV1 skin;
+            auto skinIndex=UINT32_MAX;
             std::vector<Weight> weights;
-            if(!ReadWeights(*mesh,*mesh->skin_deformers.data[0],next->nodeIds,
-                            skin,weights,totalWeights,error)) return false;
-            next->skins.push_back(std::move(skin));
+            if(mesh->skin_deformers.count) {
+                skinIndex=static_cast<std::uint32_t>(next->skins.size());
+                ImportedFbxSkinV1 skin;
+                if(!ReadWeights(*mesh,*mesh->skin_deformers.data[0],next->nodeIds,
+                                skin,weights,totalWeights,error))return false;
+                next->skins.push_back(std::move(skin));
+            }
+            std::vector<MorphKey> morphs;
+            if(!ReadMorphKeys(*mesh,morphs,error))return false;
             for(const auto* node:mesh->instances) {
                 if(mesh->num_triangles*3>MaxCorners-totalCorners)
                     return Fail(error,"FBX skinned scene triangle budget exceeded");
                 totalCorners+=mesh->num_triangles*3;
                 const auto found=next->nodeIds.find(node->typed_id);
                 if(found==next->nodeIds.end()) return Fail(error,"FBX skin instance node is missing");
+                next->morphKeys[found->second]=morphs;
                 if(!BuildMesh(*mesh,*node,static_cast<std::uint32_t>(found->second),skinIndex,
-                              weights,next->parts,totalVertices,error)) return false;
+                              weights,next->parts,totalVertices,*scene,morphs,totalMorph,
+                              std::filesystem::path(path),materials,decodedBytes,error))return false;
             }
         }
-        if(next->parts.empty()) return Fail(error,"FBX contains no drawable skinned geometry");
+        if(next->parts.empty()) return Fail(error,"FBX contains no drawable skinned or morphed geometry");
+        if(!ReadMorphWeights(*scene,next->morphKeys,next->restMorph,error))return false;
+        if(scene->anim_stacks.count!=next->motion.Clips().size())return Fail(error,"FBX motion and morph clip counts differ");
+        for(std::size_t i=0;i<scene->anim_stacks.count;++i) {
+            const auto* stack=scene->anim_stacks.data[i];
+            const auto& clip=next->motion.Clips()[i];
+            if(!stack||!stack->anim||stack->time_begin!=clip.startSeconds||
+               stack->time_end-stack->time_begin!=clip.durationSeconds)
+                return Fail(error,"FBX motion and morph clip timeline differs");
+        }
+        next->scene=std::move(scene);
         impl_=std::move(next); error.clear(); return true;
     } catch(const std::exception&) {
         return Fail(error,"FBX skin import allocation or file access failed");
@@ -386,21 +483,49 @@ const std::vector<ImportedFbxSkinPartV1>& FbxSkinSourceV1::Parts() const noexcep
     static const std::vector<ImportedFbxSkinPartV1> empty;
     return impl_?impl_->parts:empty;
 }
+const MorphWeightsV1& FbxSkinSourceV1::RestMorphWeights() const noexcept {
+    static const MorphWeightsV1 empty;
+    return impl_?impl_->restMorph:empty;
+}
+bool FbxSkinSourceV1::SampleMorphWeights(std::size_t clip,double seconds,
+    MorphWeightsV1& output,std::string& error) const {
+    try {
+        if(!impl_||clip>=Clips().size()||!std::isfinite(seconds)||seconds<0||
+           seconds>Clips()[clip].durationSeconds)return Fail(error,"FBX morph time outside clip");
+        if(std::none_of(impl_->morphKeys.begin(),impl_->morphKeys.end(),[](const auto& k){return !k.empty();})) {
+            auto draft=impl_->restMorph;output=std::move(draft);error.clear();return true;
+        }
+        ufbx_evaluate_opts opts{};
+        opts.load_external_files=false;opts.evaluate_skinning=false;opts.evaluate_caches=false;
+        opts.temp_allocator.memory_limit=MaxMemory;opts.result_allocator.memory_limit=MaxMemory;
+        ufbx_error e{};
+        const auto* stack=impl_->scene->anim_stacks.data[clip];
+        Scene evaluated(ufbx_evaluate_scene(impl_->scene.get(),stack->anim,Clips()[clip].startSeconds+seconds,
+            &opts,&e),&ufbx_free_scene);
+        if(!evaluated)return Fail(error,"FBX morph evaluation failed");
+        return ReadMorphWeights(*evaluated,impl_->morphKeys,output,error);
+    } catch(const std::exception&) {return Fail(error,"FBX morph evaluation allocation failed");}
+}
 bool FbxSkinSourceV1::SamplePose(std::size_t clip,double seconds,
     std::vector<ImportedMotionNodeV1>& output,std::string& error) const {
     if(!impl_) return Fail(error,"FBX skeletal source is not loaded");
     return impl_->motion.Sample(clip,seconds,output,error);
 }
 bool FbxSkinSourceV1::DeformRest(std::vector<DeformedSkinPartV1>& output,std::string& error) const {
-    return DeformPose(RestPose(),output,error);
+    return DeformPose(RestPose(),RestMorphWeights(),output,error);
 }
 bool FbxSkinSourceV1::DeformPose(std::span<const ImportedMotionNodeV1> pose,
     std::vector<DeformedSkinPartV1>& output,std::string& error) const {
+    return DeformPose(pose,RestMorphWeights(),output,error);
+}
+bool FbxSkinSourceV1::DeformPose(std::span<const ImportedMotionNodeV1> pose,const MorphWeightsV1& weights,
+    std::vector<DeformedSkinPartV1>& output,std::string& error) const {
     try {
         const auto& rest=RestPose();
-        if(!impl_||pose.size()!=rest.size()) return Fail(error,"FBX invalid skinned source pose size");
+        if(!impl_||pose.size()!=rest.size()||weights.size()!=rest.size()) return Fail(error,"FBX invalid skinned source pose size");
         for(std::size_t i=0;i<pose.size();++i)
             if(pose[i].sourceId!=rest[i].sourceId||pose[i].parentIndex!=rest[i].parentIndex||
+               weights[i].size()!=impl_->morphKeys[i].size()||
                !Affine(pose[i].world))
                 return Fail(error,"FBX invalid skinned source pose identity or transform");
         std::vector<std::vector<math::Mat4>> palettes;
@@ -415,7 +540,31 @@ bool FbxSkinSourceV1::DeformPose(std::span<const ImportedMotionNodeV1> pose,
         draft.reserve(impl_->parts.size());
         for(const auto& p:impl_->parts) {
             DeformedSkinPartV1 d{p.nodeIndex,p.meshIndex,p.primitiveIndex,p.skinIndex,{}};
-            if(!DeformSkinMeshWorldV1(p.bindMesh,palettes[p.skinIndex],d.worldMesh,error)) return false;
+            MeshData morphed;
+            const auto* bind=&p.bindMesh;
+            if(!p.morphTargets.empty()) {
+                if(!MorphBindMeshV1(p,weights[p.nodeIndex],morphed,error))return false;
+                bind=&morphed;
+            }
+            if(p.skinIndex==UINT32_MAX) {
+                // An authored morph-only node has no joint streams. Use a single
+                // temporary affine transform to share the validated CPU direction
+                // math, then discard the temporary weights; no authored bone.
+                if(bind!=&morphed)return Fail(error,"FBX morph-only part lacks targets");
+                const auto& world=pose[p.nodeIndex].geometryWorld;
+                if(!Affine(world))return Fail(error,"FBX morph-only geometry transform invalid");
+                morphed.jointIndices.resize(morphed.vertices.size(),MeshJointIndices{0,0,0,0});
+                morphed.jointWeights.resize(morphed.vertices.size(),MeshJointWeights{1,0,0,0});
+                const std::array<math::Mat4,1> palette{world};
+                if(!DeformSkinMeshWorldV1(morphed,palette,d.worldMesh,error))return false;
+                const double a=world.at(0,0),b=world.at(0,1),c=world.at(0,2),
+                    x=world.at(1,0),y=world.at(1,1),z=world.at(1,2),
+                    u=world.at(2,0),v=world.at(2,1),w=world.at(2,2);
+                const double det=a*(y*w-z*v)-b*(x*w-z*u)+c*(x*v-y*u);
+                if(!std::isfinite(det)||det==0)return Fail(error,"FBX morph-only transform determinant invalid");
+                if(det<0)for(std::size_t i=0;i<d.worldMesh.indices.size();i+=3)
+                    std::swap(d.worldMesh.indices[i+1],d.worldMesh.indices[i+2]);
+            } else if(!DeformSkinMeshWorldV1(*bind,palettes[p.skinIndex],d.worldMesh,error))return false;
             draft.push_back(std::move(d));
         }
         output=std::move(draft); error.clear(); return true;
@@ -426,6 +575,8 @@ bool FbxSkinSourceV1::DeformPose(std::span<const ImportedMotionNodeV1> pose,
 bool FbxSkinSourceV1::SampleDeformed(std::size_t clip,double seconds,
     std::vector<DeformedSkinPartV1>& output,std::string& error) const {
     std::vector<ImportedMotionNodeV1> pose;
-    return SamplePose(clip,seconds,pose,error)&&DeformPose(pose,output,error);
+    MorphWeightsV1 weights;
+    return SamplePose(clip,seconds,pose,error)&&SampleMorphWeights(clip,seconds,weights,error)&&
+        DeformPose(pose,weights,output,error);
 }
 }

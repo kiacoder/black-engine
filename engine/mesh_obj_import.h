@@ -62,12 +62,19 @@ struct ObjImportResult {
 // Material names map deterministically to per-triangle IDs in first-use order.
 // mtllib supports local lists and quoted/escaped filenames.
 // MTL subset: newmtl, Kd, Ke, Ns, Pr, Pm, d/Tr, and PNG/JPEG maps map_Kd, map_Ke,
-// map_Pr, map_Pm and map_d, with optional -clamp on/off. Paths remain within
+// map_Pr, map_Pm, map_d and explicit RGB tangent-space norm/normal/map_norm/
+// map_normal, with optional -clamp on/off and -bm scale on normal maps. The
+// normal-mapped triangles get angle-weighted UV derivative tangent frames
+// (not a MikkTSpace bake), with mirrored-handedness vertex splits. Invalid
+// tangent charts are rejected. Diffuse alpha is multiplied by map_d when
+// both are present. Paths remain within
 // the OBJ directory, including symlinks. Packed pairs require equal image
 // dimensions and wrap. Scalar images use their red channel. OBJ UV V converts
 // from bottom-left when maps are used.
 // Multi-material data is returned in materialSlots; the classic mesh renderer
-// can bind only one material. Other legacy material directives are ignored.
+// can bind only one material. Unsupported texture operations and point,
+// line or free-form primitive geometry are rejected; other legacy scalar
+// shading directives without a native equivalent are ignored.
 // The output is updated transactionally only after the complete file validates.
 ObjImportResult ImportObjMesh(
     const std::wstring& path,

@@ -129,3 +129,5 @@ Windows MSVC portable and Ubuntu WSL GCC strict builds each passed **24/24** tar
 | Ubuntu WSL GCC | crowd-32 | 4096 | 128 | 32 | 8.931 | 9.426 | 9.537e-07 |
 
 GPU host implementation also passed GCC strict syntax compilation on Linux; not a Linux GPU dispatch claim.
+
+**Successor:** [Batch 8 actual native Scene PBR animation](BLACK_ASSET_INTERCHANGE_BATCH_08.md) extends the ordinary renderer path beyond this historical flat preview. Advanced render modes, versioned cooking and Linux physical GPU remain separate gates.

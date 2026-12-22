@@ -3,6 +3,7 @@
 #include "gltf_motion_import.h"
 #include "gltf_skin_import.h"
 #include "fbx_skin_import.h"
+#include <algorithm>
 #include <cmath>
 #include <charconv>
 #include <iomanip>
@@ -174,6 +175,23 @@ int inspectSkinSource(const std::wstring& path) {
     std::cout<<"Skins: "<<skin.Skins().size()<<"\nSkinned parts: "<<skin.Parts().size()<<"\nClips: "<<skin.Clips().size()<<'\n';
     for(std::size_t i=0;i<skin.Skins().size();++i)
         std::cout<<"Skin "<<i<<": "<<skin.Skins()[i].name<<", joints="<<skin.Skins()[i].joints.size()<<'\n';
+    for(std::size_t i=0;i<skin.Parts().size();++i) {
+        const auto& part=skin.Parts()[i];const auto& mesh=part.bindMesh;
+        std::size_t maxInfluences=0;
+        for(std::size_t j=0;j<mesh.jointWeights.size();++j) {
+            std::size_t active=0;
+            for(float w:mesh.jointWeights[j])if(w>0)++active;
+            if(!mesh.jointWeights1.empty())for(float w:mesh.jointWeights1[j])if(w>0)++active;
+            maxInfluences=(std::max)(maxInfluences,active);
+        }
+        std::size_t morphs=0;
+        if constexpr(requires {part.morphTargets;})morphs=part.morphTargets.size();
+        std::cout<<"Part "<<i<<": vertices="<<mesh.vertices.size()
+            <<" max_influences="<<maxInfluences<<" morph_targets="<<morphs
+            <<" textured="<<(mesh.material&&mesh.material->baseColor.width?1:0)<<'\n';
+        if constexpr(requires {part.morphTargets;})for(const auto& target:part.morphTargets)
+            std::cout<<"  Morph "<<target.name<<'\n';
+    }
     std::vector<black::DeformedSkinPartV1> rest,frame;
     if(!skin.DeformRest(rest,diagnostic)) {std::cerr<<diagnostic<<'\n';return 1;}
     for(std::size_t i=0;i<skin.Clips().size();++i) {
@@ -181,8 +199,12 @@ int inspectSkinSource(const std::wstring& path) {
         std::cout<<"Clip "<<i<<": "<<clip.name<<", "<<clip.durationSeconds<<" seconds\n";
         for(double time:{0.0,clip.durationSeconds*.5,clip.durationSeconds}) {
             if(!skin.SampleDeformed(i,time,frame,diagnostic)) {std::cerr<<diagnostic<<'\n';return 1;}
+            if(frame.size()!=rest.size()){std::cerr<<"Skin part count changed\n";return 1;}
             std::size_t moved=0;double maxDistance=0;
-            for(std::size_t j=0;j<frame.size();++j)
+            for(std::size_t j=0;j<frame.size();++j) {
+                if(frame[j].worldMesh.vertices.size()!=rest[j].worldMesh.vertices.size()){
+                    std::cerr<<"Skin vertex count changed\n";return 1;
+                }
                 for(std::size_t k=0;k<frame[j].worldMesh.vertices.size();++k) {
                     const auto& a=rest[j].worldMesh.vertices[k].position;
                     const auto& b=frame[j].worldMesh.vertices[k].position;
@@ -190,6 +212,7 @@ int inspectSkinSource(const std::wstring& path) {
                     if(d>1e-5) ++moved;
                     if(d>maxDistance) maxDistance=d;
                 }
+            }
             std::cout<<"  t="<<time<<" moved vertices="<<moved<<", max displacement="<<maxDistance<<" m\n";
         }
     }
