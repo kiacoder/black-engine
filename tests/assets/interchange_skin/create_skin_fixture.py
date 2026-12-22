@@ -1,0 +1,77 @@
+# Original deterministic two-joint skin fixture. Generates GLB and glTF.
+from pathlib import Path
+import copy
+import json
+import struct
+out=Path(__file__).parent
+blob=bytearray()
+views=[]
+accessors=[]
+def stream(rows,typ,component=5126,normalized=False,vertex=False):
+    while len(blob)%4:blob.append(0)
+    offset=len(blob)
+    flat=[v for row in rows for v in row]
+    fmt={5126:"f",5121:"B",5123:"H"}[component]
+    blob.extend(struct.pack("<"+fmt*len(flat),*flat))
+    view=dict(buffer=0,byteOffset=offset,byteLength=len(blob)-offset)
+    if vertex:view["target"]=34962
+    views.append(view)
+    a=dict(bufferView=len(views)-1,componentType=component,count=len(rows),type=typ)
+    if normalized:a["normalized"]=True
+    accessors.append(a)
+    return len(accessors)-1
+position=stream([(0,0,0),(0,2,0),(1,2,0),(1,0,0)],"VEC3",vertex=True)
+accessors[position].update(min=[0,0,0],max=[1,2,0])
+normal=stream([(0,0,1)]*4,"VEC3",vertex=True)
+tangent=stream([(1,0,0,1)]*4,"VEC4",vertex=True)
+uv=stream([(0,0),(0,1),(1,1),(1,0)],"VEC2",vertex=True)
+joints=stream([(0,0,0,0),(1,0,0,0),(0,1,0,0),(0,0,0,0)],"VEC4",5121,vertex=True)
+weights=stream([(1,0,0,0),(1,0,0,0),(.5,.5,0,0),(1,0,0,0)],"VEC4",vertex=True)
+indices=stream([(0,),(1,),(2,),(0,),(2,),(3,)],"SCALAR",5123)
+bind=stream([(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1),(1,0,0,0,0,1,0,0,0,0,1,0,0,-1,0,1)],"MAT4")
+time=stream([(0,),(2,)],"SCALAR")
+accessors[time].update(min=[0],max=[2])
+rot=stream([(0,0,0,1),(0,0,.707106781,.707106781)],"VEC4")
+trans=stream([(0,0,0),(2,0,0)],"VEC3")
+# Secondary quantized variant tests exact normalized integer sums.
+quant=stream([(255,0,0,0),(255,0,0,0),(128,127,0,0),(255,0,0,0)],"VEC4",5121,True,True)
+joint16=stream([(0,0,0,0),(1,0,0,0),(0,1,0,0),(0,0,0,0)],"VEC4",5123,vertex=True)
+bad=stream([(0,0,0,0)]*4,"VEC4",vertex=True)
+badj=stream([(0,0,0,0),(2,0,0,0),(0,1,0,0),(0,0,0,0)],"VEC4",5121,vertex=True)
+model=dict(asset=dict(version="2.0"),scene=0,scenes=[dict(nodes=[0,2])],
+  nodes=[dict(name="RootJoint",children=[1]),dict(name="Elbow",translation=[0,1,0]),
+         dict(name="Ribbon",mesh=0,skin=0,translation=[10,0,0])],
+  meshes=[dict(primitives=[dict(attributes=dict(POSITION=position,NORMAL=normal,TANGENT=tangent,TEXCOORD_0=uv,JOINTS_0=joints,WEIGHTS_0=weights),indices=indices)])],
+  skins=[dict(name="Elbow rig",joints=[0,1],skeleton=0,inverseBindMatrices=bind)],
+  buffers=[dict(uri="ribbon.bin",byteLength=len(blob))],bufferViews=views,accessors=accessors,
+  animations=[dict(name="Bend and translate",samplers=[dict(input=time,output=rot),dict(input=time,output=trans)],
+      channels=[dict(sampler=0,target=dict(node=1,path="rotation")),dict(sampler=1,target=dict(node=0,path="translation"))])])
+def save(filename,doc):
+    (out/filename).write_text(json.dumps(doc,indent=2)+"\n",encoding="utf-8")
+(out/"ribbon.bin").write_bytes(blob)
+save("ribbon.gltf",model)
+g=copy.deepcopy(model)
+g["buffers"][0].pop("uri")
+j=json.dumps(g,separators=(",",":")).encode()
+j+=b" "*(-len(j)%4)
+b=bytes(blob)+b"\x00"*(-len(blob)%4)
+(out/"ribbon.glb").write_bytes(struct.pack("<III",0x46546c67,2,28+len(j)+len(b))+
+    struct.pack("<II",len(j),0x4e4f534a)+j+struct.pack("<II",len(b),0x004e4942)+b)
+def attrs(doc):return doc["meshes"][0]["primitives"][0]["attributes"]
+q=copy.deepcopy(model)
+attrs(q)["WEIGHTS_0"]=quant
+attrs(q)["JOINTS_0"]=joint16
+save("quantized.gltf",q)
+q=copy.deepcopy(model);attrs(q)["WEIGHTS_0"]=bad;save("bad_weights.gltf",q)
+q=copy.deepcopy(model);attrs(q)["JOINTS_0"]=badj;save("bad_joints.gltf",q)
+q=copy.deepcopy(model);attrs(q)["WEIGHTS_1"]=weights;save("extra_influences.gltf",q)
+q=copy.deepcopy(model);q["skins"][0]["joints"]=[0,0];save("duplicate_joints.gltf",q)
+q=copy.deepcopy(model);q["skins"][0]["inverseBindMatrices"]=rot;save("bad_bind.gltf",q)
+q=copy.deepcopy(model);q["skins"][0]["skeleton"]=2;save("bad_skeleton.gltf",q)
+q=copy.deepcopy(model);q.pop("animations");save("rest_only.gltf",q)
+q=copy.deepcopy(model);q["skins"][0].pop("inverseBindMatrices");save("identity_bind.gltf",q)
+q=copy.deepcopy(model);q["scenes"][0]["nodes"]=[2];save("missing_joint_scene.gltf",q)
+q=copy.deepcopy(model)
+q["nodes"].append(dict(name="Another instance",mesh=0,skin=0,translation=[20,0,0]))
+q["scenes"][0]["nodes"].append(3)
+save("instances.gltf",q)

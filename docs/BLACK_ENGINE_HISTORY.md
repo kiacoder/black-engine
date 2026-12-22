@@ -112,3 +112,7 @@ Source: [GitHub release metadata](https://api.github.com/repos/kiacoder/black-en
 ## What comes next (not completed at this snapshot)
 
 Skeletal animation/skin deformation and morph targets; robust editable scene identity and asset cook/reimport; visual/material parity and GPU paths; full tested Linux/native graphics parity; editor and AI creation integration; general physics qualification; production packaging. The project is still an ambitious development preview, regardless of repository size.
+
+## Subsequent milestone (after historical commit-ledger snapshot)
+
+- Dec 22, Batch 5: [native GLB/glTF skeletal CPU skinning](BLACK_ASSET_INTERCHANGE_BATCH_05.md), independent Blender sleeve geometry comparison and native Scene updates. This does not change the pinned 288-commit historical ledger; FBX skeletal, GPU and editor playback remain open.

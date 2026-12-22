@@ -1,5 +1,7 @@
 # Building Black Engine on different operating systems
 
+**Essential interchange Batch 5:** [GLB/glTF native skeletal CPU skinning](BLACK_ASSET_INTERCHANGE_BATCH_05.md) verifies four-influence vertex deformation, joint matrices and native Scene pose replacement against original Blender data. FBX skinning, morphs, runtime/GPU playback and full acceptance remain open.
+
 **Essential interchange Batch 3:** [Sparse accessors, normals/colors, material maps, FBX motion and JPEG](BLACK_ASSET_INTERCHANGE_BATCH_03.md). Full rigged animation, editable scene hierarchy, visual/cook qualification and remaining semantic features are still required.
 
 **Essential interchange Batch 4:** [GLB/glTF native transform animation](BLACK_ASSET_INTERCHANGE_BATCH_04.md) supports LINEAR, STEP and CUBICSPLINE on immutable CPU node poses. Skinning, morphs, editable scene linkage and visual/cook qualification remain open.

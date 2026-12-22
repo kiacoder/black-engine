@@ -1,6 +1,12 @@
 #include "asset_import.h"
 #include "fbx_motion_import.h"
 #include "gltf_motion_import.h"
+#include "gltf_skin_import.h"
+#include <cmath>
+#include <charconv>
+#include <iomanip>
+#include <limits>
+#include <locale>
 #include <filesystem>
 #include <iostream>
 #include <string_view>
@@ -106,6 +112,87 @@ int inspectMotionSource(const std::wstring& path) {
     }
     return 0;
 }
+template<typename Char>
+bool parseAsciiNumber(std::basic_string_view<Char> value,auto& out) {
+    std::string ascii;
+    if(value.empty()||value.size()>64) return false;
+    for(auto c:value) {
+        if(static_cast<unsigned long>(c)>127) return false;
+        ascii.push_back(static_cast<char>(c));
+    }
+    const auto parsed=std::from_chars(ascii.data(),ascii.data()+ascii.size(),out);
+    return parsed.ec==std::errc{}&&parsed.ptr==ascii.data()+ascii.size();
+}
+template<typename Char>
+int inspectSkinFrame(const std::wstring& path,std::basic_string_view<Char> clipArgument,
+                     std::basic_string_view<Char> timeArgument) {
+    std::size_t clip=0;double seconds=0;
+    if(!parseAsciiNumber(clipArgument,clip)||!parseAsciiNumber(timeArgument,seconds)) {
+        std::cerr<<"Invalid clip index or time\n";return 2;
+    }
+    black::GltfSkinSourceV1 skin;
+    std::string diagnostic;
+    std::vector<black::DeformedSkinPartV1> frame;
+    if(!skin.Load(path,diagnostic)||!skin.SampleDeformed(clip,seconds,frame,diagnostic)) {
+        std::cerr<<diagnostic<<'\n';return 1;
+    }
+    // Diagnostic OBJ snapshot only, no material library or animation export.
+    std::cout.imbue(std::locale::classic());
+    std::cout<<std::setprecision(std::numeric_limits<float>::max_digits10);
+    std::cout<<"# Black Engine native CPU skin pose, world space\n";
+    std::size_t posOffset=1,uvOffset=1,normOffset=1;
+    for(const auto& part:frame) {
+        const auto& mesh=part.worldMesh;
+        std::cout<<"o node_"<<part.nodeIndex<<"_primitive_"<<part.primitiveIndex<<'\n';
+        for(const auto& v:mesh.vertices)
+            std::cout<<"v "<<v.position[0]<<' '<<v.position[1]<<' '<<v.position[2]<<'\n';
+        for(const auto& v:mesh.texcoords0) std::cout<<"vt "<<v[0]<<' '<<v[1]<<'\n';
+        for(const auto& v:mesh.normals) std::cout<<"vn "<<v[0]<<' '<<v[1]<<' '<<v[2]<<'\n';
+        for(std::size_t i=0;i<mesh.indices.size();i+=3) {
+            std::cout<<"f";
+            for(std::size_t k=0;k<3;++k) {
+                const auto index=mesh.indices[i+k];
+                std::cout<<' '<<posOffset+index;
+                if(!mesh.texcoords0.empty()||!mesh.normals.empty()) {
+                    std::cout<<'/';
+                    if(!mesh.texcoords0.empty()) std::cout<<uvOffset+index;
+                    if(!mesh.normals.empty()) std::cout<<'/'<<normOffset+index;
+                }
+            }
+            std::cout<<'\n';
+        }
+        posOffset+=mesh.vertices.size();uvOffset+=mesh.texcoords0.size();normOffset+=mesh.normals.size();
+    }
+    return std::cout?0:1;
+}
+int inspectSkin(const std::wstring& path) {
+    black::GltfSkinSourceV1 skin;
+    std::string diagnostic;
+    if(!skin.Load(path,diagnostic)) {std::cerr<<"Skin import failed: "<<diagnostic<<'\n';return 1;}
+    std::cout<<"Skins: "<<skin.Skins().size()<<"\nSkinned parts: "<<skin.Parts().size()<<"\nClips: "<<skin.Clips().size()<<'\n';
+    for(std::size_t i=0;i<skin.Skins().size();++i)
+        std::cout<<"Skin "<<i<<": "<<skin.Skins()[i].name<<", joints="<<skin.Skins()[i].joints.size()<<'\n';
+    std::vector<black::DeformedSkinPartV1> rest,frame;
+    if(!skin.DeformRest(rest,diagnostic)) {std::cerr<<diagnostic<<'\n';return 1;}
+    for(std::size_t i=0;i<skin.Clips().size();++i) {
+        const auto& clip=skin.Clips()[i];
+        std::cout<<"Clip "<<i<<": "<<clip.name<<", "<<clip.durationSeconds<<" seconds\n";
+        for(double time:{0.0,clip.durationSeconds*.5,clip.durationSeconds}) {
+            if(!skin.SampleDeformed(i,time,frame,diagnostic)) {std::cerr<<diagnostic<<'\n';return 1;}
+            std::size_t moved=0;double maxDistance=0;
+            for(std::size_t j=0;j<frame.size();++j)
+                for(std::size_t k=0;k<frame[j].worldMesh.vertices.size();++k) {
+                    const auto& a=rest[j].worldMesh.vertices[k].position;
+                    const auto& b=frame[j].worldMesh.vertices[k].position;
+                    const double d=std::hypot(double(a[0])-b[0],double(a[1])-b[1],double(a[2])-b[2]);
+                    if(d>1e-5) ++moved;
+                    if(d>maxDistance) maxDistance=d;
+                }
+            std::cout<<"  t="<<time<<" moved vertices="<<moved<<", max displacement="<<maxDistance<<" m\n";
+        }
+    }
+    return 0;
+}
 int inspectMotion(const std::wstring& path) {
     auto ext=std::filesystem::path(path).extension().wstring();
     for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
@@ -116,20 +203,29 @@ int inspectMotion(const std::wstring& path) {
 }
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
+    if(argc==5&&std::wstring_view(argv[1])==L"--skin-frame")
+        return inspectSkinFrame(std::wstring(argv[2]),std::wstring_view(argv[3]),std::wstring_view(argv[4]));
     if (argc==3 && std::wstring_view(argv[1])==L"--parts") return inspectParts(argv[2]);
     if (argc==3 && std::wstring_view(argv[1])==L"--materials") return inspectMaterials(argv[2]);
+    if (argc==3 && std::wstring_view(argv[1])==L"--skin") return inspectSkin(argv[2]);
     if (argc==3 && std::wstring_view(argv[1])==L"--motion") return inspectMotion(argv[2]);
-    if (argc != 2) { std::cerr << "Usage: black_asset_inspect [--parts|--materials|--motion] <asset-file>\n"; return 2; }
+    if (argc != 2) { std::cerr << "Usage: black_asset_inspect [--parts|--materials|--motion|--skin] <asset-file>\n       black_asset_inspect --skin-frame <asset-file> <clip-index> <seconds>\n"; return 2; }
     return inspect(argv[1]);
 }
 #else
 int main(int argc, char** argv) {
-    if (argc != 2 && !(argc==3 && (std::string_view(argv[1])=="--parts"||std::string_view(argv[1])=="--materials"||std::string_view(argv[1])=="--motion"))) {
-        std::cerr << "Usage: black_asset_inspect [--parts|--materials|--motion] <asset-file>\n"; return 2;
+    if(argc==5&&std::string_view(argv[1])=="--skin-frame") {
+        try {return inspectSkinFrame(std::filesystem::path(argv[2]).wstring(),std::string_view(argv[3]),std::string_view(argv[4]));}
+        catch(const std::exception&) {std::cerr<<"Unsupported path encoding\n";return 1;}
+    }
+    if (argc != 2 && !(argc==3 && (std::string_view(argv[1])=="--parts"||std::string_view(argv[1])=="--materials"||std::string_view(argv[1])=="--motion"||std::string_view(argv[1])=="--skin"))) {
+        std::cerr << "Usage: black_asset_inspect [--parts|--materials|--motion|--skin] <asset-file>\n       black_asset_inspect --skin-frame <asset-file> <clip-index> <seconds>\n"; return 2;
     }
     try {
         if(argc==3 && std::string_view(argv[1])=="--materials")
             return inspectMaterials(std::filesystem::path(argv[2]).wstring());
+        if(argc==3 && std::string_view(argv[1])=="--skin")
+            return inspectSkin(std::filesystem::path(argv[2]).wstring());
         if(argc==3 && std::string_view(argv[1])=="--motion")
             return inspectMotion(std::filesystem::path(argv[2]).wstring());
         return argc==3?inspectParts(std::filesystem::path(argv[2]).wstring()):

@@ -1,0 +1,96 @@
+#include "skin_deform.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
+namespace black {
+namespace {
+using D3=std::array<double,3>;
+D3 cross(const D3& a,const D3& b) {
+    return {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
+}
+double dot(const D3& a,const D3& b) {return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+bool normalize(D3& a) {
+    const double n=std::hypot(a[0],a[1],a[2]);
+    if(!std::isfinite(n)||n<=0) return false;
+    for(auto& c:a) c/=n;
+    return true;
+}
+template<typename T>
+D3 transform(const T& value,const D3& a,const D3& b,const D3& c) {
+    D3 out{};
+    for(std::size_t k=0;k<3;++k) out[k]=value[0]*a[k]+value[1]*b[k]+value[2]*c[k];
+    return out;
+}
+bool validPalette(const math::Mat4& m) {
+    return std::all_of(m.values.begin(),m.values.end(),[](float v){return std::isfinite(v);})&&
+        m.at(0,3)==0&&m.at(1,3)==0&&m.at(2,3)==0&&m.at(3,3)==1;
+}
+}
+bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
+    std::span<const math::Mat4> palette, MeshData& output,std::string& error) {
+    const auto fail=[&](const char* m){error=m;return false;};
+    try {
+        const auto count=bindMesh.vertices.size();
+        if(count==0||count>2'000'000||bindMesh.indices.empty()||bindMesh.indices.size()>6'000'000||
+           bindMesh.indices.size()%3||palette.empty()||palette.size()>8192||
+           bindMesh.jointIndices.size()!=count||bindMesh.jointWeights.size()!=count||
+           !ValidateMeshAttributeStreams(bindMesh)||
+           (!bindMesh.tangents.empty()&&bindMesh.normals.empty()))
+            return fail("Invalid or oversized skin input");
+        for(auto index:bindMesh.indices) if(index>=count) return fail("Invalid skin index");
+        for(const auto& m:palette) if(!validPalette(m)) return fail("Invalid affine joint palette");
+        MeshData result=bindMesh;
+        for(std::size_t i=0;i<count;++i) {
+            for(float color:bindMesh.vertices[i].color)
+                if(!std::isfinite(color)) return fail("Invalid bind vertex color");
+            const auto& joints=bindMesh.jointIndices[i];
+            const auto& weights=bindMesh.jointWeights[i];
+            std::array<double,16> blend{};
+            double sum=0;
+            for(std::size_t k=0;k<4;++k) {
+                if(joints[k]>=palette.size()) return fail("Joint index exceeds palette");
+                sum+=weights[k];
+                if(weights[k]==0) continue;
+                for(std::size_t j=0;j<16;++j) blend[j]+=double(weights[k])*palette[joints[k]].values[j];
+            }
+            if(!std::isfinite(sum)||sum<=0) return fail("Invalid skin weight sum");
+            for(auto& v:blend) v/=sum;
+            const D3 a{blend[0],blend[1],blend[2]},b{blend[4],blend[5],blend[6]},c{blend[8],blend[9],blend[10]};
+            auto point=transform(bindMesh.vertices[i].position,a,b,c);
+            for(std::size_t k=0;k<3;++k) {
+                point[k]+=blend[12+k];
+                if(!std::isfinite(point[k])||std::abs(point[k])>std::numeric_limits<float>::max())
+                    return fail("Skinned vertex outside numeric range");
+                result.vertices[i].position[k]=static_cast<float>(point[k]);
+            }
+            if(!bindMesh.normals.empty()) {
+                const auto u=cross(b,c),v=cross(c,a),w=cross(a,b);
+                const double det=dot(a,u);
+                const double magnitude=std::hypot(a[0],a[1],a[2])*std::hypot(b[0],b[1],b[2])*std::hypot(c[0],c[1],c[2]);
+                if(!std::isfinite(det)||!std::isfinite(magnitude)||magnitude==0||
+                   std::abs(det)<=1e-12*magnitude) return fail("Singular blended skin normal matrix");
+                auto normal=transform(bindMesh.normals[i],u,v,w);
+                if(det<0) for(auto& n:normal) n=-n;
+                if(!normalize(normal)) return fail("Invalid skinned normal");
+                for(std::size_t k=0;k<3;++k) result.normals[i][k]=static_cast<float>(normal[k]);
+                if(!bindMesh.tangents.empty()) {
+                    auto tangent=transform(bindMesh.tangents[i],a,b,c);
+                    const auto projection=dot(tangent,normal);
+                    for(std::size_t k=0;k<3;++k) tangent[k]-=projection*normal[k];
+                    if(!normalize(tangent)) return fail("Invalid skinned tangent");
+                    for(std::size_t k=0;k<3;++k) result.tangents[i][k]=static_cast<float>(tangent[k]);
+                    const auto sign=bindMesh.tangents[i][3];
+                    if(sign!=1.f&&sign!=-1.f) return fail("Invalid bind tangent handedness");
+                    result.tangents[i][3]=det<0?-sign:sign;
+                }
+            }
+        }
+        // Per-vertex varying determinants cannot be corrected by one winding
+        // flip. Preserve authored topology; the caller evaluates culling.
+        result.jointIndices.clear();
+        result.jointWeights.clear();
+        output=std::move(result); error.clear(); return true;
+    } catch(const std::exception&) {return fail("Skin deformation allocation failed");}
+}
+}

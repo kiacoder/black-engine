@@ -1,5 +1,7 @@
 #include "gltf_import.h"
 #include "gltf_motion_import.h"
+#include "gltf_skin_import.h"
+#include "skin_deform.h"
 #include "asset_import_parts.h"
 #include "png_image.h"
 #include "jpeg_image.h"
@@ -487,6 +489,7 @@ std::size_t TypeComponents(std::string_view type) noexcept {
     if(type=="VEC2") return 2u;
     if(type=="VEC3") return 3u;
     if(type=="VEC4") return 4u;
+    if(type=="MAT4") return 16u; // FLOAT matrices only in inverse-bind lane
     return 0u;
 }
 
@@ -582,6 +585,7 @@ bool ReadFloatAccessor(const Accessor& accessor,
     AccessorSource source;
     if(!MakeAccessorSource(accessor,views,bin,source)) return false;
     const std::size_t components=TypeComponents(expectedType);
+    if(components>4) return false;
     const auto component=ComponentSize(accessor.componentType);
     std::vector<std::array<float,4>> candidate(accessor.count);
     for(std::size_t i=0;i<accessor.count;++i) {
@@ -963,7 +967,7 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
     const std::vector<BufferView>& views,const std::vector<Accessor>& accessors,
     const BufferBytes& bin,const std::filesystem::path& directory,
     bool allowNonIndexed,std::size_t vertexLimit,std::size_t indexLimit,
-    MeshData& output,std::string& error) {
+    MeshData& output,std::string& error,std::size_t skinJointCount=0) {
     if(const auto* modeValue=primitive.Find("mode")) {
         std::uint32_t mode=0;
         if(!AsUnsigned(modeValue,mode) || mode!=4u)
@@ -977,7 +981,8 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
     for(const auto& [semantic,_] : attributes->object) {
         if(semantic!="POSITION" && semantic!="NORMAL" &&
            semantic!="TANGENT" && semantic!="TEXCOORD_0" &&
-           semantic!="COLOR_0" && semantic!="_BLACK_AO")
+           semantic!="COLOR_0" && semantic!="_BLACK_AO" &&
+           !(skinJointCount&&(semantic=="JOINTS_0"||semantic=="WEIGHTS_0")))
             return Fail(GlbImportError::unsupportedFeature,0,
                 "ImportGlbMeshV1: unsupported vertex attribute semantic",error);
     }
@@ -1070,6 +1075,42 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
                 return Fail(GlbImportError::inconsistentAttributes,0,"_BLACK_AO must be grayscale in [0,1]",error);
     }
     MeshData candidate;
+    if(skinJointCount) {
+        std::size_t j=0,w=0;
+        if(!AsIndex(attributes->Find("JOINTS_0"),j)||j>=accessors.size()||
+           !AsIndex(attributes->Find("WEIGHTS_0"),w)||w>=accessors.size())
+            return Fail(GlbImportError::invalidReference,0,"Missing or invalid skin JOINTS_0/WEIGHTS_0",error);
+        const auto& ja=accessors[j];
+        const auto& wa=accessors[w];
+        AccessorSource source;
+        std::vector<std::array<float,4>> weights;
+        if(ja.type!="VEC4"||ja.normalized||(ja.componentType!=5121&&ja.componentType!=5123)||
+           ja.count!=positions.size()||wa.count!=positions.size()||
+           !MakeAccessorSource(ja,views,bin,source)||!ReadFloatAccessor(wa,views,bin,"VEC4",weights,true))
+            return Fail(GlbImportError::inconsistentAttributes,0,"Invalid skin vertex-aligned JOINTS/WEIGHTS",error);
+        candidate.jointIndices.resize(positions.size());
+        candidate.jointWeights.resize(positions.size());
+        const auto size=ComponentSize(ja.componentType);
+        for(std::size_t i=0;i<positions.size();++i) {
+            const auto* ptr=source.Next(i);
+            double sum=0;
+            for(std::size_t k=0;k<4;++k) {
+                const auto joint=ReadUnsigned(ptr?ptr+k*size:nullptr,size);
+                if(joint>=skinJointCount||weights[i][k]<0||weights[i][k]>1)
+                    return Fail(GlbImportError::inconsistentAttributes,0,"Skin joint/weight outside range",error);
+                candidate.jointIndices[i][k]=static_cast<std::uint16_t>(joint);
+                if(weights[i][k]>0)
+                    for(std::size_t previous=0;previous<k;++previous)
+                        if(weights[i][previous]>0&&candidate.jointIndices[i][previous]==joint)
+                            return Fail(GlbImportError::inconsistentAttributes,0,"Duplicate nonzero skin influence",error);
+                sum+=weights[i][k];
+            }
+            const double tolerance=wa.normalized?1e-6:1e-3;
+            if(std::abs(sum-1)>tolerance)
+                return Fail(GlbImportError::inconsistentAttributes,0,"Skin weights do not sum to one",error);
+            for(std::size_t k=0;k<4;++k) candidate.jointWeights[i][k]=static_cast<float>(weights[i][k]/sum);
+        }
+    }
     candidate.vertices.resize(positions.size());
     for(std::size_t i=0;i<positions.size();++i) {
         for(int c=0;c<3;++c) candidate.vertices[i].position[c]=positions[i][c];
@@ -1514,15 +1555,15 @@ bool MotionSampleValue(const MotionTrack& track,double seconds,MotionValue& resu
     return track.path!=MotionPath::Rotation||NormalizeMotionQuaternion(result);
 }
 GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>& views,
-    const std::vector<Accessor>& accessors,const BufferBytes& bin,MotionData& data,std::string& error) {
+    const std::vector<Accessor>& accessors,const BufferBytes& bin,MotionData& data,std::string& error,bool skinLane=false) {
     const auto fail=[&](const char* m){return Fail(GlbImportError::invalidReference,0,m,error);};
     const auto unsupported=[&](const char* m){return Fail(GlbImportError::unsupportedFeature,0,m,error);};
     const auto* nodes=root.Find("nodes");
     const auto* animations=root.Find("animations");
     if(!nodes||nodes->type!=JsonValue::Type::Array||nodes->array.empty()||nodes->array.size()>kMaxMotionNodes||
-       !animations||animations->type!=JsonValue::Type::Array||animations->array.empty()||animations->array.size()>kMaxMotionClips)
-        return fail("glTF motion requires bounded nonempty nodes and animations");
-    if(root.Find("skins")) return unsupported("glTF motion lane does not yet support skins");
+       (!animations&&!skinLane)||(animations&&(animations->type!=JsonValue::Type::Array||animations->array.empty()||animations->array.size()>kMaxMotionClips)))
+        return fail("glTF motion requires bounded nodes and animation tables");
+    if(!skinLane&&root.Find("skins")) return unsupported("Use glTF skin lane for skinned assets");
     MotionData draft;
     const auto count=nodes->array.size();
     draft.rest.resize(count);
@@ -1534,7 +1575,7 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
         auto& tr=draft.transforms[i];
         dst.sourceId=static_cast<std::uint32_t>(i);
         if(node.type!=JsonValue::Type::Object) return fail("Invalid glTF motion node");
-        if(node.Find("skin")||node.Find("weights")||node.Find("extensions"))
+        if((!skinLane&&node.Find("skin"))||node.Find("weights")||node.Find("extensions"))
             return unsupported("glTF motion node skin, weights, or extensions unsupported");
         if(const auto* name=node.Find("name")) {
             std::string_view n;
@@ -1581,7 +1622,7 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
     if(draft.order.size()!=count) return fail("Cyclic glTF motion hierarchy");
     // All nodes are retained, irrespective of active scene; validate scene roots.
     if(const auto* scenes=root.Find("scenes")) {
-        if(scenes->type!=JsonValue::Type::Array||scenes->array.empty()) return fail("Invalid glTF motion scenes");
+        if(scenes->type!=JsonValue::Type::Array||scenes->array.empty()||scenes->array.size()>256) return fail("Invalid glTF motion scenes");
         std::size_t active=0;
         if(const auto* v=root.Find("scene");v&&(!AsIndex(v,active)||active>=scenes->array.size())) return fail("Invalid active scene");
         for(const auto& scene:scenes->array) {
@@ -1598,7 +1639,7 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
         }
     } else if(root.Find("scene")) return fail("Missing scenes for active scene");
     std::size_t budget=kMaxMotionKeys;
-    for(const auto& clip:animations->array) {
+    if(animations) for(const auto& clip:animations->array) {
         const auto* channels=clip.Find("channels");
         const auto* samplers=clip.Find("samplers");
         if(clip.type!=JsonValue::Type::Object||!channels||channels->type!=JsonValue::Type::Array||
@@ -1673,8 +1714,213 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
     return {};
 }
 
+
+bool SampleMotion(const MotionData& data,std::size_t clip,double seconds,
+                  std::vector<ImportedMotionNodeV1>& output,std::string& error) {
+        if(clip>=data.clips.size()||!std::isfinite(seconds)||seconds<0||
+           seconds>data.clips[clip].durationSeconds) {
+            error="glTF sample outside clip range";return false;
+        }
+        auto trs=data.transforms;
+        for(const auto& track:data.tracks[clip]) {
+            MotionValue value{};
+            if(!MotionSampleValue(track,seconds,value)) {error="Invalid interpolated motion value";return false;}
+            auto& t=trs[track.node];
+            if(track.path==MotionPath::Rotation) t.rotation=value;
+            else if(track.path==MotionPath::Translation) std::copy_n(value.begin(),3,t.translation.begin());
+            else std::copy_n(value.begin(),3,t.scale.begin());
+        }
+        if(!BuildMotionPose(data,trs,output)) {error="Interpolated pose exceeds numeric range";return false;}
+        error.clear();return true;
+}
+struct SkinData : MotionData {
+    std::vector<ImportedSkinV1> skins;
+    std::vector<ImportedSkinnedPartV1> parts;
+};
+bool Ancestor(const MotionData& data,std::uint32_t ancestor,std::uint32_t node) {
+    while(node!=UINT32_MAX) {
+        if(node==ancestor) return true;
+        node=data.rest[node].parentIndex;
+    }
+    return false;
+}
+bool DeformSkinParts(const SkinData& data,const std::vector<ImportedMotionNodeV1>& pose,
+                     std::vector<DeformedSkinPartV1>& output,std::string& error) {
+    std::vector<std::vector<math::Mat4>> palettes(data.skins.size());
+    for(std::size_t i=0;i<data.skins.size();++i) {
+        const auto& skin=data.skins[i];
+        auto& palette=palettes[i];
+        palette.resize(skin.joints.size());
+        for(std::size_t j=0;j<skin.joints.size();++j) {
+            const auto node=skin.joints[j];
+            Affine joint{},inverse{};
+            std::copy(pose[node].world.values.begin(),pose[node].world.values.end(),joint.begin());
+            std::copy(skin.inverseBind[j].values.begin(),skin.inverseBind[j].values.end(),inverse.begin());
+            // glTF column world * inverseBind, equivalent to row inverseBind * world.
+            if(!ConvertPoseMatrix(Compose(joint,inverse),palette[j])) {
+                error="Skin palette outside matrix numeric range";return false;
+            }
+        }
+    }
+    std::vector<DeformedSkinPartV1> result;
+    result.reserve(data.parts.size());
+    for(const auto& part:data.parts) {
+        DeformedSkinPartV1 dst;
+        dst.nodeIndex=part.nodeIndex;dst.meshIndex=part.meshIndex;
+        dst.primitiveIndex=part.primitiveIndex;dst.skinIndex=part.skinIndex;
+        if(!DeformSkinMeshWorldV1(part.bindMesh,palettes[part.skinIndex],dst.worldMesh,error)) return false;
+        result.push_back(std::move(dst));
+    }
+    output=std::move(result);error.clear();return true;
+}
+GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& views,
+    const std::vector<Accessor>& accessors,const BufferBytes& bin,const std::filesystem::path& directory,
+    SkinData& data,std::string& error) {
+    const auto fail=[&](const char* m){return Fail(GlbImportError::invalidReference,0,m,error);};
+    SkinData draft;
+    auto motion=DecodeMotion(root,views,accessors,bin,draft,error,true);
+    if(!motion) return motion;
+    const auto* skins=root.Find("skins");
+    const auto* nodes=root.Find("nodes");
+    const auto* meshes=root.Find("meshes");
+    if(!skins||skins->type!=JsonValue::Type::Array||skins->array.empty()||skins->array.size()>256||
+       !meshes||meshes->type!=JsonValue::Type::Array||meshes->array.empty())
+        return fail("Missing or oversized skin/mesh tables");
+    std::size_t jointBudget=32768;
+    for(const auto& value:skins->array) {
+        const auto* joints=value.Find("joints");
+        if(value.type!=JsonValue::Type::Object||value.Find("extensions")||
+           !joints||joints->type!=JsonValue::Type::Array||joints->array.empty()||
+           joints->array.size()>draft.rest.size()||joints->array.size()>jointBudget)
+            return fail("Invalid skin joint table");
+        jointBudget-=joints->array.size();
+        ImportedSkinV1 skin;
+        if(const auto* name=value.Find("name")) {
+            std::string_view n;
+            if(!AsString(name,n)||n.size()>4096) return fail("Invalid skin name");
+            skin.name=n;
+        }
+        std::vector<bool> used(draft.rest.size());
+        for(const auto& entry:joints->array) {
+            std::size_t index=0;
+            if(!AsIndex(&entry,index)||index>=draft.rest.size()||used[index]) return fail("Invalid or duplicate skin joint");
+            used[index]=true;
+            skin.joints.push_back(static_cast<std::uint32_t>(index));
+            draft.rest[index].bone=true;
+        }
+        // The glTF skin joints must share a common hierarchy root. An explicit
+        // skeleton is permitted to identify that root or an ancestor of it.
+        auto common=skin.joints.front();
+        while(common!=UINT32_MAX&&!std::all_of(skin.joints.begin(),skin.joints.end(),
+            [&](std::uint32_t node){return Ancestor(draft,common,node);}))
+            common=draft.rest[common].parentIndex;
+        if(common==UINT32_MAX) return fail("Skin joints do not share a root");
+        skin.skeletonNode=common;
+        if(const auto* field=value.Find("skeleton")) {
+            std::size_t index=0;
+            if(!AsIndex(field,index)||index>=draft.rest.size()||!Ancestor(draft,static_cast<std::uint32_t>(index),common))
+                return fail("Skin skeleton is not a common ancestor");
+            skin.skeletonNode=static_cast<std::uint32_t>(index);
+        }
+        math::Mat4 identity;identity.values={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        skin.inverseBind.assign(skin.joints.size(),identity);
+        if(const auto* field=value.Find("inverseBindMatrices")) {
+            std::size_t index=0;
+            if(!AsIndex(field,index)||index>=accessors.size()) return fail("Invalid inverse bind accessor");
+            const auto& a=accessors[index];
+            AccessorSource source;
+            if(a.type!="MAT4"||a.componentType!=5126||a.normalized||a.count<skin.joints.size()||
+               a.count>8192||(a.hasView&&(views[a.view].stride||views[a.view].hasTarget))||
+               !MakeAccessorSource(a,views,bin,source)) return fail("Invalid inverse bind matrix stream");
+            for(std::size_t j=0;j<a.count;++j) {
+                const auto* bytes=source.Next(j);
+                math::Mat4 m;
+                for(std::size_t k=0;k<16;++k) {
+                    const float x=bytes?ReadF32(bytes+4*k):0.f;
+                    if(!std::isfinite(x)) return fail("Nonfinite inverse bind matrix");
+                    m.values[k]=x;
+                }
+                if(m.at(0,3)!=0||m.at(1,3)!=0||m.at(2,3)!=0||m.at(3,3)!=1)
+                    return fail("Inverse bind must be affine");
+                if(j<skin.inverseBind.size()) skin.inverseBind[j]=m;
+            }
+        }
+        draft.skins.push_back(std::move(skin));
+    }
+    if(const auto* scenes=root.Find("scenes")) {
+        std::vector<std::uint32_t> roots(draft.rest.size());
+        for(auto index:draft.order) {
+            const auto parent=draft.rest[index].parentIndex;
+            roots[index]=parent==UINT32_MAX?static_cast<std::uint32_t>(index):roots[parent];
+        }
+        // Every scene which instantiates a skinned mesh must also include
+        // its joint hierarchy. Scene roots were validated by DecodeMotion.
+        std::vector<std::vector<std::uint32_t>> sceneRoots;
+        for(const auto& scene:scenes->array) {
+            std::vector<std::uint32_t> items;
+            if(const auto* n=scene.Find("nodes")) for(const auto& v:n->array) {
+                std::size_t index=0;
+                if(!AsIndex(&v,index)) return fail("Invalid skin scene root");
+                items.push_back(static_cast<std::uint32_t>(index));
+            }
+            std::sort(items.begin(),items.end());
+            sceneRoots.push_back(std::move(items));
+        }
+        for(std::size_t i=0;i<nodes->array.size();++i) if(const auto* field=nodes->array[i].Find("skin")) {
+            std::size_t index=0;
+            if(!AsIndex(field,index)||index>=draft.skins.size()) return fail("Invalid skin scene reference");
+            const auto jointRoot=roots[draft.skins[index].joints.front()];
+            for(const auto& items:sceneRoots)
+                if(std::binary_search(items.begin(),items.end(),roots[i])&&
+                   !std::binary_search(items.begin(),items.end(),jointRoot))
+                    return fail("Skinned mesh and joints must belong to the same scene");
+        }
+    }
+    std::size_t verticesLeft=2'000'000,indicesLeft=6'000'000,textureBytesLeft=128u*1024u*1024u;
+    for(std::size_t i=0;i<nodes->array.size();++i) {
+        const auto& node=nodes->array[i];
+        const auto* s=node.Find("skin");
+        if(!s) continue;
+        std::size_t skinIndex=0,meshIndex=0;
+        if(!AsIndex(s,skinIndex)||skinIndex>=draft.skins.size()||
+           !AsIndex(node.Find("mesh"),meshIndex)||meshIndex>=meshes->array.size())
+            return fail("Invalid skin/mesh node binding");
+        const auto& mesh=meshes->array[meshIndex];
+        const auto* primitives=mesh.Find("primitives");
+        if(mesh.type!=JsonValue::Type::Object||mesh.Find("weights")||
+           !primitives||primitives->type!=JsonValue::Type::Array||primitives->array.empty()||
+           primitives->array.size()>4096-draft.parts.size()) return fail("Invalid skinned primitives");
+        for(std::size_t j=0;j<primitives->array.size();++j) {
+            const auto& primitive=primitives->array[j];
+            if(primitive.type!=JsonValue::Type::Object) return fail("Invalid skin primitive");
+            ImportedSkinnedPartV1 part;
+            part.nodeIndex=static_cast<std::uint32_t>(i);
+            part.meshIndex=static_cast<std::uint32_t>(meshIndex);
+            part.primitiveIndex=static_cast<std::uint32_t>(j);
+            part.skinIndex=static_cast<std::uint32_t>(skinIndex);
+            auto decoded=DecodePrimitive(root,primitive,views,accessors,bin,directory,true,verticesLeft,indicesLeft,
+                part.bindMesh,error,draft.skins[skinIndex].joints.size());
+            if(!decoded) return decoded;
+            verticesLeft-=part.bindMesh.vertices.size();indicesLeft-=part.bindMesh.indices.size();
+            if(const auto& material=part.bindMesh.material) {
+                for(const auto* image:{&material->baseColor,&material->metallicRoughness,&material->normalMap,&material->emissive}) {
+                    if(image->rgba.size()>textureBytesLeft) return fail("Skin material texture budget exceeded");
+                    textureBytesLeft-=image->rgba.size();
+                }
+            }
+            draft.parts.push_back(std::move(part));
+        }
+    }
+    if(draft.parts.empty()) return fail("No skinned mesh nodes");
+    std::vector<DeformedSkinPartV1> rest;
+    if(!DeformSkinParts(draft,draft.rest,rest,error))
+        return Fail(GlbImportError::inconsistentAttributes,0,"Invalid skin rest deformation",error);
+    data=std::move(draft);error.clear();return {};
+}
+
 } // namespace
 
+struct GltfSkinSourceV1::Impl : SkinData {};
 struct GltfMotionSourceV1::Impl : MotionData {};
 
 static GlbImportResult ImportGltfInternal(
@@ -1682,7 +1928,7 @@ static GlbImportResult ImportGltfInternal(
     bool textual,
     MeshData* single,
     std::vector<ImportedStaticPart>* parts,
-    std::string& error, MotionData* motion=nullptr) {
+    std::string& error, MotionData* motion=nullptr,SkinData* skin=nullptr) {
     try {
         const auto source=std::filesystem::path(path);
         std::ifstream input(source,std::ios::binary|std::ios::ate);
@@ -1820,6 +2066,7 @@ static GlbImportResult ImportGltfInternal(
            !ParseAccessors(root,views,accessors))
             return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: invalid bufferView/accessor table",error);
 
+        if(skin) return DecodeSkin(root,views,accessors,bin,directory,*skin,error);
         if(motion) return DecodeMotion(root,views,accessors,bin,*motion,error);
         const auto* meshes=root.Find("meshes");
         if(!meshes || meshes->type!=JsonValue::Type::Array || meshes->array.empty())
@@ -1890,22 +2137,58 @@ const std::vector<ImportedMotionClipV1>& GltfMotionSourceV1::Clips() const noexc
 bool GltfMotionSourceV1::Sample(std::size_t clip,double seconds,
     std::vector<ImportedMotionNodeV1>& output,std::string& error) const {
     try {
-        if(!impl_||clip>=impl_->clips.size()||!std::isfinite(seconds)||seconds<0||
-           seconds>impl_->clips[clip].durationSeconds) {
-            error="glTF sample outside clip range";return false;
-        }
-        auto trs=impl_->transforms;
-        for(const auto& track:impl_->tracks[clip]) {
-            MotionValue value{};
-            if(!MotionSampleValue(track,seconds,value)) {error="Invalid interpolated motion value";return false;}
-            auto& t=trs[track.node];
-            if(track.path==MotionPath::Rotation) t.rotation=value;
-            else if(track.path==MotionPath::Translation) std::copy_n(value.begin(),3,t.translation.begin());
-            else std::copy_n(value.begin(),3,t.scale.begin());
-        }
-        if(!BuildMotionPose(*impl_,trs,output)) {error="Interpolated pose exceeds numeric range";return false;}
-        error.clear();return true;
+        if(!impl_) {error="No glTF motion source loaded";return false;}
+        return SampleMotion(*impl_,clip,seconds,output,error);
     } catch(const std::exception&) {error="glTF motion sample failed";return false;}
+}
+
+bool GltfSkinSourceV1::Load(const std::wstring& path,std::string& error) {
+    try {
+        auto ext=std::filesystem::path(path).extension().wstring();
+        for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
+        if(ext!=L".gltf"&&ext!=L".glb") {error="Skin requires .gltf or .glb";return false;}
+        auto next=std::make_shared<Impl>();
+        if(!ImportGltfInternal(path,ext==L".gltf",nullptr,nullptr,error,nullptr,next.get())) return false;
+        impl_=std::move(next);error.clear();return true;
+    } catch(const std::exception&) {error="glTF skin load failed";return false;}
+}
+const std::vector<ImportedMotionNodeV1>& GltfSkinSourceV1::RestPose() const noexcept {
+    static const std::vector<ImportedMotionNodeV1> empty;
+    return impl_?impl_->rest:empty;
+}
+const std::vector<ImportedMotionClipV1>& GltfSkinSourceV1::Clips() const noexcept {
+    static const std::vector<ImportedMotionClipV1> empty;
+    return impl_?impl_->clips:empty;
+}
+const std::vector<ImportedSkinV1>& GltfSkinSourceV1::Skins() const noexcept {
+    static const std::vector<ImportedSkinV1> empty;
+    return impl_?impl_->skins:empty;
+}
+const std::vector<ImportedSkinnedPartV1>& GltfSkinSourceV1::Parts() const noexcept {
+    static const std::vector<ImportedSkinnedPartV1> empty;
+    return impl_?impl_->parts:empty;
+}
+bool GltfSkinSourceV1::SamplePose(std::size_t clip,double seconds,
+    std::vector<ImportedMotionNodeV1>& output,std::string& error) const {
+    try {
+        if(!impl_) {error="No skin source loaded";return false;}
+        return SampleMotion(*impl_,clip,seconds,output,error);
+    } catch(const std::exception&) {error="glTF skin pose sample failed";return false;}
+}
+bool GltfSkinSourceV1::DeformRest(std::vector<DeformedSkinPartV1>& output,std::string& error) const {
+    try {
+        if(!impl_) {error="No skin source loaded";return false;}
+        return DeformSkinParts(*impl_,impl_->rest,output,error);
+    } catch(const std::exception&) {error="glTF skin rest sample failed";return false;}
+}
+bool GltfSkinSourceV1::SampleDeformed(std::size_t clip,double seconds,
+    std::vector<DeformedSkinPartV1>& output,std::string& error) const {
+    try {
+        if(!impl_) {error="No skin source loaded";return false;}
+        std::vector<ImportedMotionNodeV1> pose;
+        if(!SampleMotion(*impl_,clip,seconds,pose,error)) return false;
+        return DeformSkinParts(*impl_,pose,output,error);
+    } catch(const std::exception&) {error="glTF skin sample failed";return false;}
 }
 
 const char* GlbImportErrorMessage(GlbImportError error) noexcept {

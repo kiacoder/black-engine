@@ -1,5 +1,7 @@
 # Scene handoff and native capture: evidence and acceptance
 
+**Essential interchange Batch 5:** [GLB/glTF native skeletal CPU skinning](../BLACK_ASSET_INTERCHANGE_BATCH_05.md) verifies four-influence vertex deformation, joint matrices and native Scene pose replacement against original Blender data. FBX skinning, morphs, runtime/GPU playback and full acceptance remain open.
+
 **Batch 3:** [Expanded CPU attributes, textures and FBX node motion](../BLACK_ASSET_INTERCHANGE_BATCH_03.md), distinct from native rendering, editable scene handoff and skeletal/cooked gameplay.
 
 **Expanded CPU asset handoff:** [Batch 2](../BLACK_ASSET_INTERCHANGE_BATCH_02.md) imports multiple material parts from actual Blender panels; the capture harness remains separately qualified for its narrower scene contract.

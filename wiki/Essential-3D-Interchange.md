@@ -1,5 +1,7 @@
 # Essential 3D interchange
 
+**Batch 5:** [Skeletal Animation and Skinning](Skeletal-Animation-and-Skinning.md) adds native CPU GLB/glTF joint-driven deformation validated against Blender. GPU/FBX skeletal playback and morphs remain open.
+
 **Batch 3:** [Native expanded importer evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) adds sparse GLB/glTF, OBJ shading/object groups, FBX tangent/material/motion and JPEG; full animation and rendering still unqualified.
 
 **Batch 2:** [Expansion report and full coverage checklist](../docs/BLACK_ASSET_INTERCHANGE_BATCH_02.md). Multi-part GLB/glTF/FBX/OBJ, standalone MTL, expanded maps, multiple glTF buffers, FBX local/embedded PNG and native Windows Scene acceptance. Not full animation, hierarchy, texture or rendering support.

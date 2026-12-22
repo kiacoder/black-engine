@@ -1,5 +1,7 @@
 # Kiacoder Graphics & Rendering Wiki
 
+**Batch 5:** [Skeletal Animation and Skinning](Skeletal-Animation-and-Skinning.md) adds native CPU GLB/glTF joint-driven deformation validated against Blender. GPU/FBX skeletal playback and morphs remain open.
+
 **Project history:** [Development History](Development-History.md) ? [Full 288-commit ledger](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 **Batch 3:** [Native expanded importer evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) adds sparse GLB/glTF, OBJ shading/object groups, FBX tangent/material/motion and JPEG; full animation and rendering still unqualified.
