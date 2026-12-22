@@ -16,6 +16,9 @@ struct StaticAssetImportResult {
     // OBJ material IDs index these slots. The renderer currently consumes one
     // mesh material, so callers must retain the table for later material splits.
     std::vector<ObjMaterialSlotV1> objMaterialSlots;
+    std::vector<std::string> objObjectNames;
+    std::vector<std::vector<std::string>> objGroupSets;
+    std::vector<ObjFaceSpanV1> objFaceSpans;
     explicit operator bool() const noexcept { return success; }
 };
 StaticAssetImportResult ImportStaticAsset(const std::wstring& path, MeshData& output, std::string& error);

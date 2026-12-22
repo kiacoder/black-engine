@@ -3,3 +3,6 @@
 engine/third_party/ufbx/ufbx.c -text
 engine/third_party/ufbx/ufbx.h -text
 engine/third_party/ufbx/LICENSE -text
+
+# Preserve official JPEG source archive checksum.
+engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.1.tar.gz -text

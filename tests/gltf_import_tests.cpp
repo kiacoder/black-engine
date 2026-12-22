@@ -585,18 +585,18 @@ int main() {
     const auto jpegResult=
         black::ImportGlbMeshV1(jpegPath.wstring(),sentinel,error);
     check(!jpegResult &&
-          jpegResult.error==black::GlbImportError::unsupportedFeature &&
+          jpegResult.error==black::GlbImportError::invalidReference &&
           sentinel.vertices[0].position[0]==42.0f,
-          "JPEG fails closed until first-party decoder exists");
+          "MIME mismatch must not decode PNG bytes as JPEG");
 
     std::string colorJson=MakeJson();
     const std::string positionMarker="\"POSITION\":0,";
     const auto colorAt=colorJson.find(positionMarker);
     check(colorAt!=std::string::npos,"attribute fixture marker found");
     if(colorAt!=std::string::npos)
-        colorJson.insert(colorAt+positionMarker.size(),"\"COLOR_0\":0,");
-    const auto colorPath=temp/"unsupported-color.glb";
-    check(WriteFixture(colorPath,MakeGlb(colorJson)),"COLOR_0 fixture written");
+        colorJson.insert(colorAt+positionMarker.size(),"\"TEXCOORD_1\":0,");
+    const auto colorPath=temp/"unsupported-semantic.glb";
+    check(WriteFixture(colorPath,MakeGlb(colorJson)),"unsupported TEXCOORD_1 fixture written");
     const auto colorResult=
         black::ImportGlbMeshV1(colorPath.wstring(),sentinel,error);
     check(!colorResult &&
@@ -924,6 +924,154 @@ int main() {
               bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
               textualMesh.texcoords0.back()[0]==expect&&textualMesh.texcoords0.back()[1]==1.f,
               "core normalized U8/U16 UV conversion");
+    }
+
+    // Two overlays in separate index/value views, with missing POSITION
+    // base and dense primitive indices respectively. A multiple-buffer input
+    // ensures each sparse pointer uses the view's own buffer bytes.
+    check(WriteFixture(temp/"attrs.bin",secondBuffer),"restore float attribute sidecar");
+    auto sparseJson=multiText;
+    const auto bufEnd=sparseJson.find("],",sparseJson.find("\"buffers\""));
+    sparseJson.insert(bufEnd,R"JSON(,{"uri":"sparse-indices.bin","byteLength":12},
+{"uri":"sparse-values.bin","byteLength":32})JSON");
+    const auto viewEnd=sparseJson.find("],",sparseJson.find("\"bufferViews\""));
+    sparseJson.insert(viewEnd,R"JSON(,{"buffer":3,"byteOffset":0,"byteLength":8},
+{"buffer":4,"byteOffset":0,"byteLength":24},
+{"buffer":3,"byteOffset":8,"byteLength":4},
+{"buffer":4,"byteOffset":24,"byteLength":8})JSON");
+    const std::string positionDense="\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"";
+    const std::string positionSparse=R"JSON("componentType":5126,"count":3,"type":"VEC3",
+"sparse":{"count":2,"indices":{"bufferView":5,"componentType":5125},
+"values":{"bufferView":6}})JSON";
+    sparseJson.replace(sparseJson.find(positionDense),positionDense.size(),positionSparse);
+    const std::string indexDense="\"bufferView\":3,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"";
+    const std::string indexSparse=indexDense+R"JSON(,"sparse":{"count":1,
+"indices":{"bufferView":7,"byteOffset":2,"componentType":5123},
+"values":{"bufferView":8,"byteOffset":2}})JSON";
+    sparseJson.replace(sparseJson.find(indexDense),indexDense.size(),indexSparse);
+    std::vector<std::uint8_t> sparseIndices(12u),sparseValues(32u);
+    writeU32(sparseIndices,4u,2u);
+    WriteU16(sparseIndices,10u,2u);
+    WriteF32(sparseValues,0u,-.75f);
+    WriteF32(sparseValues,4u,-.5f);
+    WriteF32(sparseValues,16u,.75f);
+    WriteU16(sparseValues,26u,0u);
+    auto writeSparse=[&]() {
+        return WriteFixture(temp/"sparse-indices.bin",sparseIndices) &&
+               WriteFixture(temp/"sparse-values.bin",sparseValues) && writeJson(sparseJson);
+    };
+    check(writeSparse()&&bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
+          textualMesh.vertices[0].position[0]==-.75f&&textualMesh.vertices[1].position[0]==0.f&&
+          textualMesh.vertices[2].position[1]==.75f&&
+          textualMesh.indices==std::vector<std::uint32_t>{0,1,0},
+          "sparse FLOAT positions on implicit zero base and sparse U16 dense index overlay");
+    auto sparseGlbJson=sparseJson;
+    const std::string firstBufferUri="\"uri\":\"positions.bin\",";
+    sparseGlbJson.erase(sparseGlbJson.find(firstBufferUri),firstBufferUri.size());
+    const std::string oddLength="\"byteLength\":37";
+    sparseGlbJson.replace(sparseGlbJson.find(oddLength),oddLength.size(),"\"byteLength\":36");
+    auto sparseGlb=MakeGlb(sparseGlbJson);
+    const std::size_t glbJsonSize=std::size_t(sparseGlb[12])|
+        (std::size_t(sparseGlb[13])<<8)|(std::size_t(sparseGlb[14])<<16)|
+        (std::size_t(sparseGlb[15])<<24);
+    sparseGlb.resize(28u+glbJsonSize+36u);
+    writeU32(sparseGlb,8u,static_cast<std::uint32_t>(sparseGlb.size()));
+    writeU32(sparseGlb,20u+glbJsonSize,36u);
+    const auto sparseGlbPath=temp/"sparse.glb";
+    check(WriteFixture(sparseGlbPath,sparseGlb)&&
+          black::ImportGltfStaticParts(sparseGlbPath.wstring(),parts,error)&&parts.size()==1&&
+          parts[0].mesh.vertices[1].position[0]==0.f&&parts[0].mesh.indices[2]==0,
+          "sparse GLB goes through public static parts path");
+    for(const auto invalidIndex:{0u,3u}) {
+        writeU32(sparseIndices,4u,invalidIndex);
+        check(writeSparse()&&!black::ImportGltfMeshV1(textualPath.wstring(),sentinel,error)&&
+              sentinel.vertices[0].position[0]==42.f,
+              "duplicate or out-of-range sparse index rejected transactionally");
+    }
+    writeU32(sparseIndices,0u,2u);
+    writeU32(sparseIndices,4u,0u);
+    check(writeSparse()&&!black::ImportGltfMeshV1(textualPath.wstring(),sentinel,error),
+          "descending unique sparse index list rejected");
+    writeU32(sparseIndices,0u,0u);
+    writeU32(sparseIndices,4u,2u);
+    check(writeSparse(),"restore sparse fixtures");
+    for(const auto& [before,after] :
+        std::array<std::pair<std::string,std::string>,4>{{
+            {"\"bufferView\":6}", "\"bufferView\":6,\"byteOffset\":1}"},
+            {"\"buffer\":4,\"byteOffset\":0,\"byteLength\":24", "\"buffer\":4,\"byteOffset\":0,\"byteLength\":23"},
+            {"\"buffer\":4,\"byteOffset\":0,\"byteLength\":24", "\"buffer\":4,\"byteOffset\":0,\"byteLength\":24,\"byteStride\":12"},
+            {"\"buffer\":3,\"byteOffset\":0,\"byteLength\":8", "\"buffer\":3,\"byteOffset\":0,\"byteLength\":8,\"target\":34963"}
+        }}) {
+        auto invalid=sparseJson;
+        const auto at=invalid.find(before);
+        check(at!=std::string::npos,"invalid sparse mutation located");
+        if(at!=std::string::npos) invalid.replace(at,before.size(),after);
+        check(writeJson(invalid)&&!black::ImportGltfMeshV1(textualPath.wstring(),sentinel,error)&&
+              sentinel.vertices[0].position[0]==42.f,
+              "invalid sparse view length, offset, stride or target rejected");
+    }
+
+    const std::string colorAttrs="\"TEXCOORD_0\":2";
+    auto createColorJson=[&](std::uint32_t component,const std::string& type,
+                             std::size_t size,bool hasAo=false) {
+        auto json=multiText;
+        auto at=json.find("],",json.find("\"buffers\""));
+        json.insert(at,",{\"uri\":\"colors.bin\",\"byteLength\":"+std::to_string(size)+"}");
+        at=json.find("],",json.find("\"bufferViews\""));
+        json.insert(at,",{\"buffer\":3,\"byteLength\":"+std::to_string(size)+"}");
+        at=json.find("],",json.find("\"accessors\""));
+        json.insert(at,",{\"bufferView\":5,\"componentType\":"+std::to_string(component)+
+            (component==5126u?"":",\"normalized\":true")+",\"count\":3,\"type\":\""+type+"\"}");
+        at=json.find(colorAttrs)+colorAttrs.size();
+        json.insert(at,hasAo?",\"COLOR_0\":4,\"_BLACK_AO\":1":",\"COLOR_0\":4");
+        return json;
+    };
+    for(const auto component:{5126u,5121u,5123u}) {
+        for(const auto* type:{"VEC3","VEC4"}) {
+            const bool rgba=std::string(type)=="VEC4";
+            const std::size_t lane=component==5126u?4u:component==5123u?2u:1u;
+            const std::size_t channels=rgba?4u:3u;
+            std::vector<std::uint8_t> vertexColors(lane*channels*3u);
+            for(std::size_t i=0;i<3u;++i) {
+                const auto offset=i*lane*channels;
+                if(component==5126u) {
+                    WriteF32(vertexColors,offset,.125f);
+                    WriteF32(vertexColors,offset+4u,.5f);
+                    WriteF32(vertexColors,offset+8u,.75f);
+                    if(rgba) WriteF32(vertexColors,offset+12u,1.f);
+                } else if(component==5123u) {
+                    WriteU16(vertexColors,offset,8192u);
+                    WriteU16(vertexColors,offset+2u,32768u);
+                    WriteU16(vertexColors,offset+4u,49152u);
+                    if(rgba) WriteU16(vertexColors,offset+6u,65535u);
+                } else {
+                    vertexColors[offset]=32u;
+                    vertexColors[offset+1u]=128u;
+                    vertexColors[offset+2u]=192u;
+                    if(rgba) vertexColors[offset+3u]=255u;
+                }
+            }
+            const auto json=createColorJson(component,type,vertexColors.size());
+            const float expected=component==5126u?.5f:component==5123u?32768.f/65535.f:128.f/255.f;
+            check(WriteFixture(temp/"colors.bin",vertexColors)&&writeJson(json)&&
+                  bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
+                  textualMesh.vertices[2].color[1]==expected&&
+                  textualMesh.vertices[0].color[0]<expected&&textualMesh.vertices[0].color[2]>expected,
+                  "FLOAT or normalized COLOR_0 RGB retained for VEC3 and opaque VEC4");
+            if(rgba) {
+                if(component==5126u) WriteF32(vertexColors,12u,.5f);
+                else vertexColors[channels*lane-1u]=127u;
+                check(WriteFixture(temp/"colors.bin",vertexColors)&&writeJson(json)&&
+                      !black::ImportGltfMeshV1(textualPath.wstring(),sentinel,error)&&
+                      sentinel.vertices[0].position[0]==42.f,
+                      "nonopaque per-vertex alpha rejected rather than discarded");
+            } else if(component==5126u) {
+                check(writeJson(createColorJson(component,type,vertexColors.size(),true))&&
+                      !black::ImportGltfMeshV1(textualPath.wstring(),sentinel,error)&&
+                      sentinel.vertices[0].position[0]==42.f,
+                      "COLOR_0 and custom vertex AO cannot compete for MeshVertex.color");
+            }
+        }
     }
 
     std::filesystem::remove_all(temp,ec);

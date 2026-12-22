@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <string_view>
 
 int main() {
     namespace fs = std::filesystem;
@@ -104,5 +105,53 @@ int main() {
     }
     if (!sawMirror) return EXIT_FAILURE;
     std::cout << "FBX embedded and relative PNG, and mirrored-instance normals: PASS\n";
+    if (!black::ImportFbxStaticParts((partsFixture.parent_path()/"fidelity.fbx").wstring(),parts,error)) {
+        std::cerr << error << '\n'; return EXIT_FAILURE;
+    }
+    if (parts.size()!=2) return EXIT_FAILURE;
+    const auto sameImage=[](const black::horizon::MaterialImageRgba8V1& image,
+                           black::horizon::ColorEncodingV1 encoding,
+                           std::array<std::uint8_t,4> expected) {
+        return image.width==1 && image.height==1 && image.encoding==encoding &&
+               std::equal(image.rgba.begin(),image.rgba.end(),expected.begin(),expected.end());
+    };
+    const auto srgb=black::horizon::ColorEncodingV1::SRGB;
+    const auto linear=black::horizon::ColorEncodingV1::Linear;
+    bool sawPositiveBasis=false;
+    bool sawNegativeBasis=false;
+    for (const auto& part : parts) {
+        const auto& m=part.mesh;
+        const bool mirrored=part.name.starts_with("MirroredPanel/");
+        if (!mirrored && !part.name.starts_with("BasePanel/")) return EXIT_FAILURE;
+        sawPositiveBasis|=mirrored;
+        sawNegativeBasis|=!mirrored;
+        if (!m.material ||
+            !sameImage(m.material->baseColor,srgb,{63,127,231,255}) ||
+            !sameImage(m.material->emissive,srgb,{252,42,19,255}) ||
+            !sameImage(m.material->normalMap,linear,{128,64,255,255}) ||
+            m.material->emissiveFactor!=std::array<float,3>{1,1,1} ||
+            m.vertices.size()!=4 || m.tangents.size()!=m.vertices.size()) return EXIT_FAILURE;
+        for (std::size_t j=0;j<m.vertices.size();++j) {
+            const auto& v=m.vertices[j];
+            const auto& t=m.tangents[j];
+            const float originalX=mirrored?(5-v.position[0])*0.5f:v.position[0];
+            const float originalY=v.position[2]*(mirrored?-2.0f:-1.0f);
+            if (!near(v.color[0],originalX<0?0.2f:0.6f) ||
+                !near(v.color[1],originalY<0?0.3f:0.7f) || !near(v.color[2],0.4f) ||
+                !near(t[0],mirrored?-1.0f:1.0f) || !near(t[1],0) || !near(t[2],0) ||
+                !near(t[3],mirrored?1.0f:-1.0f))
+                return EXIT_FAILURE;
+        }
+    }
+    if (!sawPositiveBasis || !sawNegativeBasis) return EXIT_FAILURE;
+    const auto savedFidelity=parts.front().mesh.material;
+    for (const auto* name : {"normal_missing_tangents.fbx","extra_uv.fbx"}) {
+        const std::string_view expected=std::string_view(name).starts_with("normal")
+            ?"normal texture requires authored":"multiple UV sets cannot be represented";
+        if (black::ImportFbxStaticParts((partsFixture.parent_path()/name).wstring(),parts,error) ||
+            error.find(expected)==std::string::npos || parts.size()!=2 ||
+            parts.front().mesh.material!=savedFidelity) return EXIT_FAILURE;
+    }
+    std::cout << "FBX vertex RGB, transformed tangent handedness, three PNG channels and transactional rejection: PASS\n";
     return EXIT_SUCCESS;
 }

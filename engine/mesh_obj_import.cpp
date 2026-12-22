@@ -1,5 +1,6 @@
 #include "mesh_obj_import.h"
 #include "png_image.h"
+#include "jpeg_image.h"
 
 #include <algorithm>
 #include <array>
@@ -397,8 +398,8 @@ bool LoadMtlImage(const std::filesystem::path& root, const std::filesystem::path
     if (!ResolveDependency(root,dir,map.filename,path) ||
         !ReadBounded(path,kMaxTextureBytes,bytes))
         return fail("map dependency is missing, outside the asset root, or exceeds 32 MiB");
-    if (!DecodePngRgba8V1(bytes,decoded,error))
-        return fail("map requires a supported PNG: " + error);
+    if (!DecodeAssetImageRgba8V1(bytes,decoded,error))
+        return fail("map requires a supported PNG or JPEG: " + error);
     if (decoded.rgba.size()>decodedBudget)
         return fail("combined decoded MTL textures exceed 128 MiB");
     decodedBudget -= decoded.rgba.size();
@@ -509,10 +510,34 @@ bool SegmentsMeet(Point2 a, Point2 b, Point2 c, Point2 d) noexcept {
 // gently nonplanar quads. Fan for strictly convex faces preserves prior mesh
 // ordering. For other simple polygons an ear is clipped only when its open
 // triangle and all three sides contain no other live polygon corner.
+using PolygonAreaNormal = std::array<double,3>;
+struct NormalContribution {
+    PolygonAreaNormal sum{};
+    PolygonAreaNormal first{};
+    void Add(const PolygonAreaNormal& area) noexcept {
+        if (first == PolygonAreaNormal{}) first=area;
+        for (std::size_t k=0;k<3;++k) sum[k]+=area[k];
+    }
+    MeshNormal Unit() const noexcept {
+        auto vec = sum;
+        auto length = std::hypot(vec[0],vec[1],vec[2]);
+        // Coincident oppositely wound faces can cancel exactly. Keep the
+        // first incident direction rather than introducing NaN or a zero vector.
+        if (length==0) {
+            vec=first;
+            length=std::hypot(vec[0],vec[1],vec[2]);
+        }
+        return {static_cast<float>(vec[0]/length),
+                static_cast<float>(vec[1]/length),
+                static_cast<float>(vec[2]/length)};
+    }
+};
+
 bool TriangulateFace(const std::vector<std::uint32_t>& face,
                      const std::vector<MeshVertex>& vertices,
                      std::vector<std::uint32_t>& output,
-                     std::size_t& checks, const char*& why) {
+                     std::size_t& checks, const char*& why,
+                     PolygonAreaNormal& normal) {
     const auto count = face.size();
     constexpr auto bad = "face is degenerate or self-intersecting in its dominant plane";
     constexpr auto cap = "OBJ polygon work budget exceeded";
@@ -523,7 +548,7 @@ bool TriangulateFace(const std::vector<std::uint32_t>& face,
         return std::array<double,3>{double(p[0])-origin[0], double(p[1])-origin[1],
                                     double(p[2])-origin[2]};
     };
-    std::array<double,3> normal{};
+    normal = {};
     double scale = 0;
     for (std::size_t i=0; i<count; ++i) {
         const auto a = point(i);
@@ -626,14 +651,24 @@ ObjImportResult ImportObjMesh(
 
     MeshData candidate;
     std::vector<std::array<float, 3>> positions;
+    std::vector<std::array<float, 3>> positionColors;
+    std::vector<std::string> objectNames(1);
+    std::vector<std::vector<std::string>> groupSets(1);
+    std::vector<ObjFaceSpanV1> faceSpans;
+    std::map<std::string,std::uint32_t> objectIds;
+    std::map<std::vector<std::string>,std::uint32_t> groupSetIds;
+    std::uint32_t objectId = 0, groupSetId = 0;
     std::vector<MeshNormal> sourceNormals;
     std::vector<MeshTexcoord> sourceTexcoords;
     std::vector<MeshNormal> vertexNormals;
     std::vector<MeshTexcoord> vertexTexcoords;
-    std::vector<std::uint8_t> vertexHasNormal;
-    std::vector<std::uint8_t> vertexHasTexcoord;
+    std::vector<std::size_t> vertexGeneratedNormalIds;
+    std::vector<NormalContribution> normalSums;
+    std::map<std::pair<std::uint32_t,std::uint32_t>,std::size_t> smoothSums;
+    std::map<std::string,std::uint32_t> smoothingGroups;
+    std::uint32_t smoothingGroup = 0;
     std::map<
-        std::tuple<std::uint32_t, std::int64_t, std::int64_t>,
+        std::tuple<std::uint32_t, std::int64_t, std::int64_t, std::int64_t>,
         std::uint32_t> vertexMap;
     std::map<std::string, std::uint32_t> materials;
     MaterialDefinitions definitions;
@@ -686,6 +721,45 @@ ObjImportResult ImportObjMesh(
                     error = "ImportObjMesh: invalid vertex position";
                     return result;
                 }
+                std::array<float,3> extensions{};
+                std::size_t extraCount=0;
+                for (std::string value; stream>>value;) {
+                    std::string_view token=value;
+                    if (token.starts_with('+')) token.remove_prefix(1);
+                    const auto end=token.data()+token.size();
+                    if (extraCount>=extensions.size() || token.empty()) {
+                        result.error=ObjImportError::malformed;
+                        result.line=lineNumber;
+                        error="ImportObjMesh: v expects xyz, xyz w, or xyz RGB";
+                        return result;
+                    }
+                    const auto parsed=std::from_chars(token.data(),end,extensions[extraCount]);
+                    if (parsed.ec!=std::errc{} || parsed.ptr!=end ||
+                        !std::isfinite(extensions[extraCount++])) {
+                        result.error=ObjImportError::malformed;
+                        result.line=lineNumber;
+                        error="ImportObjMesh: invalid vertex extension";
+                        return result;
+                    }
+                }
+                std::array<float,3> color{1,1,1};
+                if (extraCount==3u) {
+                    if (!std::all_of(extensions.begin(),extensions.end(),[](float v) {
+                            return v>=0.f && v<=1.f;
+                        })) {
+                        result.error=ObjImportError::malformed;
+                        result.line=lineNumber;
+                        error="ImportObjMesh: vertex RGB must be in [0,1]";
+                        return result;
+                    }
+                    color=extensions;
+                } else if (extraCount==2u || (extraCount==1u && extensions[0]==0.f)) {
+                    result.error=ObjImportError::malformed;
+                    result.line=lineNumber;
+                    error="ImportObjMesh: v expects xyz, xyz nonzero w, or xyz RGB";
+                    return result;
+                }
+                positionColors.push_back(color);
                 positions.push_back(position);
                 continue;
             }
@@ -773,6 +847,71 @@ ObjImportResult ImportObjMesh(
                 continue;
             }
 
+            if (directive == "o" || directive == "g") {
+                std::string tail;
+                std::getline(stream,tail);
+                const auto names=Trim(tail);
+                if (directive=="o") {
+                    if (names.empty()) {
+                        objectId=0;
+                    } else {
+                        std::string object;
+                        if (!DecodeName(names,object) ||
+                            (objectNames.size()>=kMaxGeometryEntries && !objectIds.contains(object))) {
+                            result.error=ObjImportError::malformed;
+                            result.line=lineNumber;
+                            error="ImportObjMesh: invalid object name or object limit exceeded";
+                            return result;
+                        }
+                        auto [entry,inserted]=objectIds.try_emplace(
+                            object,static_cast<std::uint32_t>(objectNames.size()));
+                        objectId=entry->second;
+                        if (inserted) objectNames.push_back(std::move(object));
+                    }
+                } else if (names.empty()) {
+                    groupSetId=0;
+                } else {
+                    std::vector<std::string> groups;
+                    if (!SplitNames(names,groups) ||
+                        (groupSets.size()>=kMaxGeometryEntries && !groupSetIds.contains(groups))) {
+                        result.error=ObjImportError::malformed;
+                        result.line=lineNumber;
+                        error="ImportObjMesh: invalid group list or group-set limit exceeded";
+                        return result;
+                    }
+                    auto [entry,inserted]=groupSetIds.try_emplace(
+                        groups,static_cast<std::uint32_t>(groupSets.size()));
+                    groupSetId=entry->second;
+                    if (inserted) groupSets.push_back(std::move(groups));
+                }
+                continue;
+            }
+
+            if (directive == "s") {
+                std::string name, extra;
+                if (!(stream>>name) || (stream>>extra) || name.size()>4096u) {
+                    result.error = ObjImportError::malformed;
+                    result.line = lineNumber;
+                    error = "ImportObjMesh: s requires exactly one smoothing group";
+                    return result;
+                }
+                if (name=="off" || name=="0") {
+                    smoothingGroup = 0;
+                } else {
+                    if (name=="on") name="1";
+                    if (smoothingGroups.size()>=kMaxGeometryEntries &&
+                        !smoothingGroups.contains(name)) {
+                        result.error = ObjImportError::malformed;
+                        result.line = lineNumber;
+                        error = "ImportObjMesh: too many smoothing groups";
+                        return result;
+                    }
+                    const auto next = static_cast<std::uint32_t>(smoothingGroups.size()+1u);
+                    smoothingGroup = smoothingGroups.try_emplace(std::move(name),next).first->second;
+                }
+                continue;
+            }
+
             if (directive != "f")
                 continue;
 
@@ -796,6 +935,19 @@ ObjImportResult ImportObjMesh(
                 return result;
             }
 
+            for (const auto& ref : face) {
+                sawNormal |= ref.hasNormal;
+                missingNormal |= !ref.hasNormal;
+                sawTexcoord |= ref.hasTexcoord;
+                missingTexcoord |= !ref.hasTexcoord;
+            }
+            if ((sawNormal && missingNormal) || (sawTexcoord && missingTexcoord)) {
+                result.error = ObjImportError::inconsistentAttributes;
+                result.line = lineNumber;
+                error = "ImportObjMesh: face corners mix present/missing normal or UV streams";
+                return result;
+            }
+
             auto materialIt = materials.find(currentMaterial);
             if (materialIt == materials.end()) {
                 if (materials.size() >= kMaxMaterialSlots) {
@@ -809,6 +961,16 @@ ObjImportResult ImportObjMesh(
                     static_cast<std::uint32_t>(materials.size())).first;
             }
 
+            auto addNormalSum = [&]() {
+                normalSums.emplace_back();
+                return normalSums.size()-1u;
+            };
+            const auto hardSum = !sawNormal && !smoothingGroup ? addNormalSum() : 0u;
+            // Distinguish authored vn, each hard polygon, and smoothing groups
+            // while letting UV indices continue to split vertices independently.
+            const auto normalDomain = sawNormal ? std::int64_t{0} :
+                smoothingGroup ? static_cast<std::int64_t>(smoothingGroup) :
+                                 -static_cast<std::int64_t>(lineNumber);
             std::vector<std::uint32_t> faceVertices;
             faceVertices.reserve(face.size());
             for (const auto& ref : face) {
@@ -831,11 +993,6 @@ ObjImportResult ImportObjMesh(
                     return result;
                 }
 
-                sawTexcoord |= ref.hasTexcoord;
-                missingTexcoord |= !ref.hasTexcoord;
-                sawNormal |= ref.hasNormal;
-                missingNormal |= !ref.hasNormal;
-
                 const std::int64_t keyTexcoord =
                     ref.hasTexcoord
                         ? static_cast<std::int64_t>(texcoordIndex)
@@ -845,7 +1002,7 @@ ObjImportResult ImportObjMesh(
                         ? static_cast<std::int64_t>(normalIndex)
                         : -1;
                 const auto key = std::make_tuple(
-                    positionIndex, keyTexcoord, keyNormal);
+                    positionIndex, keyTexcoord, keyNormal, normalDomain);
                 auto vertexIt = vertexMap.find(key);
                 if (vertexIt == vertexMap.end()) {
                     if (candidate.vertices.size() >= kMaxGeometryEntries) {
@@ -859,25 +1016,30 @@ ObjImportResult ImportObjMesh(
                     vertex.position[0] = position[0];
                     vertex.position[1] = position[1];
                     vertex.position[2] = position[2];
-                    vertex.color[0] = 1.0f;
-                    vertex.color[1] = 1.0f;
-                    vertex.color[2] = 1.0f;
+                    const auto& color = positionColors[positionIndex];
+                    vertex.color[0] = color[0];
+                    vertex.color[1] = color[1];
+                    vertex.color[2] = color[2];
                     const auto newIndex =
                         static_cast<std::uint32_t>(
                             candidate.vertices.size());
                     candidate.vertices.push_back(vertex);
-                    vertexNormals.push_back(
-                        ref.hasNormal
-                            ? sourceNormals[normalIndex]
-                            : MeshNormal{});
+                    if (sawNormal) {
+                        vertexNormals.push_back(sourceNormals[normalIndex]);
+                    } else {
+                        auto sum = hardSum;
+                        if (smoothingGroup) {
+                            auto [found, inserted] = smoothSums.try_emplace(
+                                std::make_pair(positionIndex,smoothingGroup),normalSums.size());
+                            if (inserted) addNormalSum();
+                            sum=found->second;
+                        }
+                        vertexGeneratedNormalIds.push_back(sum);
+                    }
                     vertexTexcoords.push_back(
                         ref.hasTexcoord
                             ? sourceTexcoords[texcoordIndex]
                             : MeshTexcoord{});
-                    vertexHasNormal.push_back(
-                        ref.hasNormal ? 1u : 0u);
-                    vertexHasTexcoord.push_back(
-                        ref.hasTexcoord ? 1u : 0u);
                     vertexIt =
                         vertexMap.emplace(key, newIndex).first;
                 }
@@ -885,12 +1047,31 @@ ObjImportResult ImportObjMesh(
             }
 
             const char* polygonError = nullptr;
+            PolygonAreaNormal areaNormal{};
             if (!TriangulateFace(faceVertices, candidate.vertices, candidate.indices,
-                                 polygonChecks, polygonError)) {
+                                 polygonChecks, polygonError, areaNormal)) {
                 result.error = ObjImportError::malformed;
                 result.line = lineNumber;
                 error = std::string("ImportObjMesh: ") + polygonError;
                 return result;
+            }
+            if (!sawNormal) {
+                if (smoothingGroup) {
+                    // One polygon contribution per source corner, independent
+                    // of triangulation diagonals or texture-coordinate seams.
+                    for (const auto v : faceVertices)
+                        normalSums[vertexGeneratedNormalIds[v]].Add(areaNormal);
+                } else {
+                    normalSums[hardSum].Add(areaNormal);
+                }
+            }
+            const auto faceTriangles = static_cast<std::uint32_t>(faceVertices.size()-2u);
+            if (!faceSpans.empty() && faceSpans.back().objectIndex==objectId &&
+                faceSpans.back().groupSetIndex==groupSetId) {
+                faceSpans.back().triangleCount+=faceTriangles;
+            } else {
+                faceSpans.push_back({static_cast<std::uint32_t>(candidate.triangleMaterialIds.size()),
+                                    faceTriangles,objectId,groupSetId});
             }
             candidate.triangleMaterialIds.insert(candidate.triangleMaterialIds.end(),
                                                  faceVertices.size()-2u, materialIt->second);
@@ -903,37 +1084,14 @@ ObjImportResult ImportObjMesh(
             error = "ImportObjMesh: OBJ contains no indexed triangle geometry";
             return result;
         }
-        if ((sawNormal && missingNormal) ||
-            (sawTexcoord && missingTexcoord)) {
-            result.error = ObjImportError::inconsistentAttributes;
-            result.line = lineNumber;
-            error =
-                "ImportObjMesh: face corners mix present/missing normal or UV streams";
-            return result;
-        }
-
         if (sawNormal) {
             candidate.normals = std::move(vertexNormals);
-            if (std::find(
-                    vertexHasNormal.begin(), vertexHasNormal.end(), 0u) !=
-                vertexHasNormal.end()) {
-                result.error = ObjImportError::inconsistentAttributes;
-                result.line = lineNumber;
-                error = "ImportObjMesh: normal stream is incomplete";
-                return result;
-            }
+        } else {
+            candidate.normals.reserve(vertexGeneratedNormalIds.size());
+            for (const auto i : vertexGeneratedNormalIds)
+                candidate.normals.push_back(normalSums[i].Unit());
         }
-        if (sawTexcoord) {
-            candidate.texcoords0 = std::move(vertexTexcoords);
-            if (std::find(
-                    vertexHasTexcoord.begin(), vertexHasTexcoord.end(), 0u) !=
-                vertexHasTexcoord.end()) {
-                result.error = ObjImportError::inconsistentAttributes;
-                result.line = lineNumber;
-                error = "ImportObjMesh: UV stream is incomplete";
-                return result;
-            }
-        }
+        if (sawTexcoord) candidate.texcoords0 = std::move(vertexTexcoords);
 
         std::vector<ObjMaterialSlotV1> slots(materials.size());
         std::size_t decodedBudget = kMaxDecodedTextureBytes;
@@ -986,6 +1144,9 @@ ObjImportResult ImportObjMesh(
             return result;
         }
         result.materialSlots = std::move(slots);
+        result.objectNames = std::move(objectNames);
+        result.groupSets = std::move(groupSets);
+        result.faceSpans = std::move(faceSpans);
     } catch (const std::filesystem::filesystem_error&) {
         result.error = ObjImportError::invalidDependency;
         result.line = lineNumber;

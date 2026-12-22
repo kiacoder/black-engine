@@ -1,6 +1,7 @@
 #include "gltf_import.h"
 #include "asset_import_parts.h"
 #include "png_image.h"
+#include "jpeg_image.h"
 
 #include <algorithm>
 #include <array>
@@ -376,6 +377,13 @@ struct BufferView {
     std::size_t offset=0;
     std::size_t length=0;
     std::size_t stride=0;
+    bool hasTarget=false;
+};
+struct SparseAccessor {
+    std::size_t count=0;
+    std::size_t indexView=0,indexOffset=0;
+    std::size_t valueView=0,valueOffset=0;
+    std::uint32_t indexType=0;
 };
 struct Accessor {
     std::size_t view=0;
@@ -383,7 +391,9 @@ struct Accessor {
     std::size_t count=0;
     std::uint32_t componentType=0;
     bool normalized=false;
+    bool hasView=false;
     std::string type;
+    SparseAccessor sparse;
 };
 
 bool ParseBufferViews(const JsonValue& root,const BufferBytes& bin,
@@ -406,7 +416,7 @@ bool ParseBufferViews(const JsonValue& root,const BufferBytes& bin,
         }
         std::size_t end=0;
         if(!CheckedAdd(offset,length,end) || end>bin[buffer].size()) return false;
-        candidate.push_back({buffer,offset,length,stride});
+        candidate.push_back({buffer,offset,length,stride,value.Find("target")!=nullptr});
     }
     output=std::move(candidate);
     return true;
@@ -419,22 +429,44 @@ bool ParseAccessors(const JsonValue& root,const std::vector<BufferView>& views,
     std::vector<Accessor> candidate;
     candidate.reserve(accessors->array.size());
     for(const auto& value:accessors->array) {
-        if(value.type!=JsonValue::Type::Object || value.Find("sparse"))
-            return false;
-        bool normalized=false;
+        if(value.type!=JsonValue::Type::Object) return false;
+        Accessor a;
         if(const auto* field=value.Find("normalized"))
-            if(!AsBool(field,normalized)) return false;
-        std::size_t view=0,offset=0,count=0;
-        std::uint32_t component=0;
+            if(!AsBool(field,a.normalized)) return false;
         std::string_view type;
-        if(!AsIndex(value.Find("bufferView"),view) || view>=views.size() ||
-           !AsUnsigned(value.Find("componentType"),component) ||
-           !AsIndex(value.Find("count"),count) || !count ||
+        if(!AsUnsigned(value.Find("componentType"),a.componentType) ||
+           !AsIndex(value.Find("count"),a.count) || !a.count ||
            !AsString(value.Find("type"),type))
             return false;
+        a.type=type;
+        if(const auto* field=value.Find("bufferView")) {
+            if(!AsIndex(field,a.view) || a.view>=views.size()) return false;
+            a.hasView=true;
+        }
         if(const auto* field=value.Find("byteOffset"))
-            if(!AsIndex(field,offset)) return false;
-        candidate.push_back({view,offset,count,component,normalized,std::string(type)});
+            if(!a.hasView || !AsIndex(field,a.offset)) return false;
+        if(const auto* sparse=value.Find("sparse")) {
+            auto& sp=a.sparse;
+            if(sparse->type!=JsonValue::Type::Object ||
+               !AsIndex(sparse->Find("count"),sp.count) || !sp.count || sp.count>a.count)
+                return false;
+            const auto* indices=sparse->Find("indices");
+            const auto* values=sparse->Find("values");
+            if(!indices || indices->type!=JsonValue::Type::Object ||
+               !values || values->type!=JsonValue::Type::Object ||
+               !AsIndex(indices->Find("bufferView"),sp.indexView) || sp.indexView>=views.size() ||
+               !AsUnsigned(indices->Find("componentType"),sp.indexType) ||
+               (sp.indexType!=5121u && sp.indexType!=5123u && sp.indexType!=5125u) ||
+               !AsIndex(values->Find("bufferView"),sp.valueView) || sp.valueView>=views.size())
+                return false;
+            if(const auto* field=indices->Find("byteOffset"))
+                if(!AsIndex(field,sp.indexOffset)) return false;
+            if(const auto* field=values->Find("byteOffset"))
+                if(!AsIndex(field,sp.valueOffset)) return false;
+            for(const auto view:{sp.indexView,sp.valueView})
+                if(views[view].stride || views[view].hasTarget) return false;
+        }
+        candidate.push_back(std::move(a));
     }
     output=std::move(candidate);
     return true;
@@ -457,24 +489,82 @@ std::size_t TypeComponents(std::string_view type) noexcept {
     return 0u;
 }
 
-bool AccessorLayout(const Accessor& accessor,
-                    const std::vector<BufferView>& views,
-                    std::size_t& absolute,std::size_t& stride,
-                    std::size_t& elementBytes) noexcept {
-    const std::size_t component=ComponentSize(accessor.componentType);
-    const std::size_t components=TypeComponents(accessor.type);
-    if(!component || !components || !CheckedMul(component,components,elementBytes))
-        return false;
-    const auto& view=views[accessor.view];
-    stride=view.stride?view.stride:elementBytes;
-    if(stride<elementBytes || accessor.offset>view.length) return false;
+bool CheckedLayout(const BufferView& view,std::size_t offset,std::size_t count,
+                   std::size_t element,std::size_t component,
+                   std::size_t& absolute,std::size_t& stride) noexcept {
+    stride=view.stride?view.stride:element;
+    if(stride<element || offset>view.length || offset%component || !count) return false;
     std::size_t tail=0;
-    if(!CheckedMul(accessor.count-1u,stride,tail) ||
-       !CheckedAdd(tail,elementBytes,tail) ||
-       tail>view.length-accessor.offset ||
-       !CheckedAdd(view.offset,accessor.offset,absolute))
+    return CheckedMul(count-1u,stride,tail) && CheckedAdd(tail,element,tail) &&
+           tail<=view.length-offset && CheckedAdd(view.offset,offset,absolute) &&
+           absolute%component==0;
+}
+
+std::uint32_t ReadUnsigned(const std::uint8_t* p,std::size_t size) noexcept {
+    if(!p) return 0u;
+    if(size==1u) return p[0];
+    if(size==2u) return ReadU16(p);
+    return ReadU32(p);
+}
+
+// Holds read-only pointers into the already validated buffer tables. A missing
+// base bufferView represents zero elements until a sparse record overrides it.
+struct AccessorSource {
+    const std::uint8_t* base=nullptr;
+    const std::uint8_t* indices=nullptr;
+    const std::uint8_t* values=nullptr;
+    std::size_t baseStride=0,element=0,indexSize=0,sparseCount=0,cursor=0;
+
+    const std::uint8_t* Next(std::size_t i) noexcept {
+        if(cursor<sparseCount && ReadUnsigned(indices+cursor*indexSize,indexSize)==i)
+            return values+(cursor++)*element;
+        return base?base+i*baseStride:nullptr;
+    }
+};
+
+bool MakeAccessorSource(const Accessor& accessor,const std::vector<BufferView>& views,
+                        const BufferBytes& bin,AccessorSource& output) noexcept {
+    const auto component=ComponentSize(accessor.componentType);
+    const auto components=TypeComponents(accessor.type);
+    AccessorSource source;
+    if(!component || !components || !CheckedMul(component,components,source.element))
         return false;
-    if(absolute%component) return false;
+    if(accessor.hasView) {
+        const auto& view=views[accessor.view];
+        std::size_t absolute=0;
+        if(!CheckedLayout(view,accessor.offset,accessor.count,source.element,component,
+                          absolute,source.baseStride))
+            return false;
+        source.base=bin[view.buffer].data()+absolute;
+    } else {
+        // A sparse/implicit base can describe many more elements than the input
+        // bytes. Bound the reader even when invoked by a legacy mesh caller.
+        constexpr std::size_t kMaxImplicitElements=6'000'000u;
+        if(accessor.count>kMaxImplicitElements) return false;
+    }
+    const auto& sparse=accessor.sparse;
+    if(sparse.count) {
+        source.sparseCount=sparse.count;
+        source.indexSize=ComponentSize(sparse.indexType);
+        const auto& indexView=views[sparse.indexView];
+        const auto& valueView=views[sparse.valueView];
+        std::size_t indexOffset=0,valueOffset=0,unusedStride=0;
+        if(!source.indexSize ||
+           !CheckedLayout(indexView,sparse.indexOffset,sparse.count,
+                          source.indexSize,source.indexSize,indexOffset,unusedStride) ||
+           !CheckedLayout(valueView,sparse.valueOffset,sparse.count,
+                          source.element,component,valueOffset,unusedStride))
+            return false;
+        source.indices=bin[indexView.buffer].data()+indexOffset;
+        source.values=bin[valueView.buffer].data()+valueOffset;
+        std::uint32_t previous=0u;
+        for(std::size_t i=0;i<sparse.count;++i) {
+            const auto index=ReadUnsigned(source.indices+i*source.indexSize,source.indexSize);
+            if(index>=accessor.count || (i && index<=previous)) return false;
+            previous=index;
+        }
+    }
+    output=source;
     return true;
 }
 
@@ -482,23 +572,23 @@ bool ReadFloatAccessor(const Accessor& accessor,
                        const std::vector<BufferView>& views,
                        const BufferBytes& bin,
                        std::string_view expectedType,
-                       std::vector<std::array<float,4>>& output) {
-    const bool normalizedUv=expectedType=="VEC2" && accessor.normalized &&
+                       std::vector<std::array<float,4>>& output,bool allowNormalizedUnsigned=false) {
+    const bool normalizedUnsigned=allowNormalizedUnsigned && accessor.normalized &&
         (accessor.componentType==5121 || accessor.componentType==5123);
     if(accessor.type!=expectedType ||
-       (!normalizedUv && (accessor.normalized || accessor.componentType!=5126)))
+       (!normalizedUnsigned && (accessor.normalized || accessor.componentType!=5126)))
         return false;
-    std::size_t absolute=0,stride=0,element=0;
-    if(!AccessorLayout(accessor,views,absolute,stride,element)) return false;
+    AccessorSource source;
+    if(!MakeAccessorSource(accessor,views,bin,source)) return false;
     const std::size_t components=TypeComponents(expectedType);
-    const auto& bytes=bin[views[accessor.view].buffer];
     const auto component=ComponentSize(accessor.componentType);
     std::vector<std::array<float,4>> candidate(accessor.count);
     for(std::size_t i=0;i<accessor.count;++i) {
-        const std::uint8_t* p=bytes.data()+absolute+i*stride;
+        const auto* p=source.Next(i);
+        if(!p) continue;
         for(std::size_t c=0;c<components;++c) {
             const auto* src=p+c*component;
-            const float value=!normalizedUv ? ReadF32(src) :
+            const float value=!normalizedUnsigned ? ReadF32(src) :
                 component==1u ? static_cast<float>(*src)/255.f :
                                 static_cast<float>(ReadU16(src))/65535.f;
             if(!std::isfinite(value)) return false;
@@ -518,16 +608,12 @@ bool ReadIndexAccessor(const Accessor& accessor,
        (accessor.componentType!=5121 && accessor.componentType!=5123 &&
         accessor.componentType!=5125))
         return false;
-    std::size_t absolute=0,stride=0,element=0;
-    if(!AccessorLayout(accessor,views,absolute,stride,element)) return false;
-    const auto& bytes=bin[views[accessor.view].buffer];
+    AccessorSource source;
+    if(!MakeAccessorSource(accessor,views,bin,source)) return false;
+    const auto size=ComponentSize(accessor.componentType);
     std::vector<std::uint32_t> candidate(accessor.count);
     for(std::size_t i=0;i<accessor.count;++i) {
-        const std::uint8_t* p=bytes.data()+absolute+i*stride;
-        std::uint32_t index=0;
-        if(accessor.componentType==5121) index=p[0];
-        else if(accessor.componentType==5123) index=ReadU16(p);
-        else index=ReadU32(p);
+        const auto index=ReadUnsigned(source.Next(i),size);
         if(index>=vertexCount) return false;
         candidate[i]=index;
     }
@@ -594,7 +680,7 @@ bool ReadGltfUri(const std::filesystem::path& directory,
         const auto comma=uri.find(',');
         if(comma==std::string_view::npos) return false;
         const auto type=uri.substr(0,comma);
-        if(image ? type!="data:image/png;base64" :
+        if(image ? (type!="data:image/png;base64" && type!="data:image/jpeg;base64") :
            (type!="data:application/octet-stream;base64" &&
             type!="data:application/gltf-buffer;base64")) return false;
         uri.remove_prefix(comma+1u);
@@ -727,11 +813,16 @@ GlbImportResult DecodeEmbeddedTextureV1(
         std::string_view uri;
         std::string_view mime;
         if(directory.empty() || image->Find("bufferView") || !AsString(uriValue,uri) ||
-           (image->Find("mimeType") && (!AsString(image->Find("mimeType"),mime) || mime!="image/png")) ||
+           (image->Find("mimeType") && (!AsString(image->Find("mimeType"),mime) || (mime!="image/png" && mime!="image/jpeg"))) ||
            !ReadGltfUri(directory,uri,16u*1024u*1024u,candidate.encoded.bytes,true))
             return Fail(GlbImportError::invalidReference,0,
-                "Invalid or unsupported glTF image URI (local PNG or PNG data URI required)",error);
-        candidate.encoded.mimeType="image/png";
+                "Invalid or unsupported glTF image URI (local or data PNG/JPEG required)",error);
+        const auto detected=AssetImageMime(candidate.encoded.bytes);
+        if(detected.empty()||(!mime.empty()&&detected!=mime)||
+           (uri.starts_with("data:image/png;")&&detected!="image/png")||
+           (uri.starts_with("data:image/jpeg;")&&detected!="image/jpeg"))
+            return Fail(GlbImportError::invalidReference,0,"glTF image MIME does not match payload",error);
+        candidate.encoded.mimeType.assign(detected);
     } else {
         std::size_t imageView=0;
         std::string_view mime;
@@ -740,9 +831,6 @@ GlbImportResult DecodeEmbeddedTextureV1(
            (mime!="image/png" && mime!="image/jpeg"))
             return Fail(GlbImportError::invalidReference,0,
                 "Invalid glTF embedded image view or MIME type",error);
-        if(mime=="image/jpeg")
-            return Fail(GlbImportError::unsupportedFeature,0,
-                "glTF JPEG decode is not implemented yet",error);
         const auto& view=views[imageView];
         candidate.encoded.mimeType.assign(mime);
         const auto& bytes=bin[view.buffer];
@@ -751,8 +839,14 @@ GlbImportResult DecodeEmbeddedTextureV1(
             bytes.begin()+static_cast<std::ptrdiff_t>(view.offset+view.length));
     }
 
+    if(AssetImageMime(candidate.encoded.bytes)!=candidate.encoded.mimeType)
+        return Fail(GlbImportError::invalidReference,0,"glTF image MIME does not match payload",error);
     DecodedImageRgba8V1 decoded{};
     std::string imageError;
+    if(candidate.encoded.mimeType=="image/jpeg") {
+        if(!DecodeJpegRgba8V1(candidate.encoded.bytes,decoded,imageError))
+            return Fail(GlbImportError::malformedContainer,0,"glTF JPEG decode failed: "+imageError,error);
+    } else {
     const auto decodedResult=DecodePngRgba8V1(
         candidate.encoded.bytes,decoded,imageError);
     if(!decodedResult) {
@@ -764,6 +858,7 @@ GlbImportResult DecodeEmbeddedTextureV1(
             : GlbImportError::malformedContainer;
         failed.byteOffset=decodedResult.byteOffset;
         return failed;
+    }
     }
     candidate.image.width=decoded.width;
     candidate.image.height=decoded.height;
@@ -875,7 +970,8 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
         return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: morph targets/primitive extensions are not supported",error);
     for(const auto& [semantic,_] : attributes->object) {
         if(semantic!="POSITION" && semantic!="NORMAL" &&
-           semantic!="TANGENT" && semantic!="TEXCOORD_0" && semantic!="_BLACK_AO")
+           semantic!="TANGENT" && semantic!="TEXCOORD_0" &&
+           semantic!="COLOR_0" && semantic!="_BLACK_AO")
             return Fail(GlbImportError::unsupportedFeature,0,
                 "ImportGlbMeshV1: unsupported vertex attribute semantic",error);
     }
@@ -926,12 +1022,36 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
     if(const auto* uvValue=attributes->Find("TEXCOORD_0")) {
         std::size_t uvAccessor=0;
         if(!AsIndex(uvValue,uvAccessor) || uvAccessor>=accessors.size() ||
-           !ReadFloatAccessor(accessors[uvAccessor],views,bin,"VEC2",uvs) ||
+           !ReadFloatAccessor(accessors[uvAccessor],views,bin,"VEC2",uvs,true) ||
            uvs.size()!=positions.size())
             return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: TEXCOORD_0 must be vertex-aligned FLOAT or normalized unsigned VEC2",error);
     }
     if(attributes->Find("TEXCOORD_1"))
         return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: TEXCOORD_1 is not supported yet",error);
+
+    std::vector<std::array<float,4>> colors;
+    if(const auto* value=attributes->Find("COLOR_0")) {
+        if(attributes->Find("_BLACK_AO"))
+            return Fail(GlbImportError::unsupportedFeature,0,
+                        "COLOR_0 and _BLACK_AO share the same engine vertex stream",error);
+        std::size_t index=0;
+        if(!AsIndex(value,index)||index>=accessors.size())
+            return Fail(GlbImportError::invalidReference,0,"COLOR_0 accessor invalid",error);
+        const auto& color=accessors[index];
+        if((color.type!="VEC3"&&color.type!="VEC4")||color.count!=positions.size()||
+           !ReadFloatAccessor(color,views,bin,color.type,colors,true))
+            return Fail(GlbImportError::inconsistentAttributes,0,
+                        "COLOR_0 requires a vertex-aligned FLOAT or normalized unsigned VEC3/VEC4",error);
+        for(const auto& rgba:colors) {
+            for(std::size_t c=0;c<3u;++c)
+                if(rgba[c]<0.f || rgba[c]>1.f)
+                    return Fail(GlbImportError::inconsistentAttributes,0,
+                                "COLOR_0 RGB values must be in [0,1]",error);
+            if(color.type=="VEC4" && rgba[3]!=1.f)
+                return Fail(GlbImportError::unsupportedFeature,0,
+                            "Nonopaque COLOR_0 alpha is not representable in MeshVertex",error);
+        }
+    }
 
     std::vector<std::array<float,4>> bakedAo;
     if(const auto* value=attributes->Find("_BLACK_AO")){
@@ -950,7 +1070,10 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
         candidate.vertices[i].color[0]=1.0f;
         candidate.vertices[i].color[1]=1.0f;
         candidate.vertices[i].color[2]=1.0f;
-        if(!bakedAo.empty())for(unsigned c=0;c<3;++c)candidate.vertices[i].color[c]=bakedAo[i][c];
+        if(!bakedAo.empty())
+            for(unsigned c=0;c<3;++c) candidate.vertices[i].color[c]=bakedAo[i][c];
+        if(!colors.empty())
+            for(unsigned c=0;c<3;++c) candidate.vertices[i].color[c]=colors[i][c];
     }
     if(!normals.empty()) {
         candidate.normals.resize(normals.size());

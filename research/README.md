@@ -1,5 +1,7 @@
 # Black Engine research library
 
+**Batch 3 implementation evidence and limits:** [Essential 3D interchange](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md).
+
 **Batch 2 implementation and full coverage plan:** [Essential 3D interchange](../docs/BLACK_ASSET_INTERCHANGE_BATCH_02.md).
 
 **Batch 1 implementation evidence:** [Essential static 3D interchange](../docs/BLACK_ASSET_INTERCHANGE_BATCH_01.md), with real Blender cross-format fixture and per-format boundaries.

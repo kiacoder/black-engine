@@ -1,5 +1,7 @@
 # Essential 3D interchange
 
+**Batch 3:** [Native expanded importer evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) adds sparse GLB/glTF, OBJ shading/object groups, FBX tangent/material/motion and JPEG; full animation and rendering still unqualified.
+
 **Batch 2:** [Expansion report and full coverage checklist](../docs/BLACK_ASSET_INTERCHANGE_BATCH_02.md). Multi-part GLB/glTF/FBX/OBJ, standalone MTL, expanded maps, multiple glTF buffers, FBX local/embedded PNG and native Windows Scene acceptance. Not full animation, hierarchy, texture or rendering support.
 
 [Batch 1 technical report](../docs/BLACK_ASSET_INTERCHANGE_BATCH_01.md) records the first Windows and Linux CPU-proven static import slice: GLB 2.0, textual glTF 2.0, binary/ASCII FBX and OBJ with MTL. `black_asset_inspect` is the command-line validation entry point. The four Blender exports of one quad each produce 4 vertices, 2 triangles, 4 normals and 4 UVs with matched 2 x 1 m bounds. MTL remains a dependent material file rather than geometry.

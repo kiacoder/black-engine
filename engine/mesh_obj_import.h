@@ -25,25 +25,43 @@ struct ObjMaterialSlotV1 {
     std::shared_ptr<const horizon::MaterialAssetV1> asset;
 };
 
+struct ObjFaceSpanV1 {
+    std::uint32_t firstTriangle = 0;
+    std::uint32_t triangleCount = 0;
+    std::uint32_t objectIndex = 0;
+    std::uint32_t groupSetIndex = 0;
+};
+
 struct ObjImportResult {
     ObjImportError error = ObjImportError::none;
     std::uint32_t line = 0;
     // Stable first-use order, indexed by MeshData::triangleMaterialIds.
     // A single resolved material is also set on MeshData::material.
     std::vector<ObjMaterialSlotV1> materialSlots;
+    // Index zero in either name table is the unnamed default. Consecutive
+    // triangles sharing an object and group set form one span.
+    std::vector<std::string> objectNames;
+    std::vector<std::vector<std::string>> groupSets;
+    std::vector<ObjFaceSpanV1> faceSpans;
     explicit operator bool() const noexcept {
         return error == ObjImportError::none;
     }
 };
 
 // Strict first-party Wavefront OBJ ingestion for Black Engine static meshes.
-// Supported geometry directives: v, vt, vn, f and usemtl. Polygon faces are
+// Supported geometry directives: v, vt, vn, f, s, o, g and usemtl. Polygon faces are
 // triangulated deterministically (convex fan or simple concave ear clipping);
 // malformed/self-intersecting projections are rejected. Positive and
-// relative negative indices are accepted.
+// relative negative indices are accepted. Authored normals are preserved;
+// when all are absent, normals are generated from area-weighted polygons.
+// Default/off/0 smoothing is flat; on aliases group 1. Named groups share
+// normals by source position across UV seams. Mixed authored/missing streams
+// are rejected. The common v x y z r g b extension is preserved as vertex
+// RGB in [0,1] (uncolored vertices are white); optional polygon v w is not
+// applied as a transform. Named objects/groups are returned as face spans.
 // Material names map deterministically to per-triangle IDs in first-use order.
 // mtllib supports local lists and quoted/escaped filenames.
-// MTL subset: newmtl, Kd, Ke, Ns, Pr, Pm, d/Tr, and PNG maps map_Kd, map_Ke,
+// MTL subset: newmtl, Kd, Ke, Ns, Pr, Pm, d/Tr, and PNG/JPEG maps map_Kd, map_Ke,
 // map_Pr, map_Pm and map_d, with optional -clamp on/off. Paths remain within
 // the OBJ directory, including symlinks. Packed pairs require equal image
 // dimensions and wrap. Scalar images use their red channel. OBJ UV V converts

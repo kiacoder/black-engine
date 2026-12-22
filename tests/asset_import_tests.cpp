@@ -93,5 +93,24 @@ int main() {
            parts.size()!=count||(!parts.empty()&&parts.front().mesh.material!=preserved))
             ++failures;
     }
+    // A single material label must not collapse distinct OBJ objects/groups.
+    const auto grouped=partsRoot/"object_groups.obj";
+    std::vector<black::ImportedStaticPart> objectParts;
+    black::MeshData groupedMesh;
+    std::string groupError;
+    const auto groupResult=black::ImportStaticAsset(grouped.wstring(),groupedMesh,groupError);
+    if(!groupResult||groupResult.objObjectNames.size()!=3||
+       groupResult.objGroupSets.size()!=3||groupResult.objFaceSpans.size()!=3||
+       !black::ImportStaticAssetParts(grouped.wstring(),objectParts,groupError)||
+       objectParts.size()!=3) {
+        std::cerr<<"OBJ object/group partition failed: "<<groupError<<'\n'; ++failures;
+    } else {
+        for(const auto& part:objectParts)
+            if(part.mesh.indices.size()!=3||part.mesh.normals.size()!=3) ++failures;
+        if(!objectParts[0].name.starts_with("PanelA/Front/Common")||
+           !objectParts[1].name.starts_with("PanelA/Back/Common")||
+           !objectParts[2].name.starts_with("PanelB/Front/Common")) ++failures;
+        else std::cout<<"OBJ distinct object/group partitions with one shared material: PASS\n";
+    }
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

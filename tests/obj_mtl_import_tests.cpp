@@ -232,5 +232,76 @@ int main() {
     rejectsLibrary("newmtl A\nnorm texture.png\n","unsupported texture directive norm");
     rejectsLibrary("newmtl A\nmap_Kd -s 2 2 2 texture.png\n","only -clamp");
     rejectsLibrary("# no definitions\n","no newmtl definitions");
+    constexpr std::string_view crease =
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 2\n";
+    for (const std::string_view groups : {"", "s off\n", "s 0\n", "s hardA\n"}) {
+        const auto second = groups=="s hardA\n" ? "s hardB\n" : "";
+        if (!Write(obj,std::string(crease)+std::string(groups)+"f 1 2 3\n"+second+"f 1 4 2\n"))
+            return EXIT_FAILURE;
+        black::MeshData hard;
+        const auto r = black::ImportObjMesh(obj.wstring(),hard,error);
+        check(r && hard.vertices.size()==6 && hard.normals.size()==6 &&
+              hard.normals[0]==black::MeshNormal{0,0,1} &&
+              hard.normals[3]==black::MeshNormal{0,1,0},
+              "default/off/zero and different smoothing groups preserve hard creases");
+    }
+    const auto near = [](float a,float b) { return std::abs(a-b)<.00001f; };
+    const auto blended = [&](const black::MeshNormal& n) {
+        return near(n[0],0) && near(n[1],2.f/std::sqrt(5.f)) &&
+               near(n[2],1.f/std::sqrt(5.f));
+    };
+    if (!Write(obj,std::string(crease)+"s on\nf 1 2 3\ns 1\nf 1 4 2\n"))
+        return EXIT_FAILURE;
+    black::MeshData smooth;
+    auto sm = black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==4 && smooth.normals.size()==4 &&
+          blended(smooth.normals[0]) && blended(smooth.normals[1]),
+          "s on aliases group 1 and blends normals according to original face area");
+
+    if (!Write(obj,std::string(crease)+"vt 0 0\nvt 1 0\nvt 0 1\nvt .5 .5\n"
+            "s named\nusemtl A\nf 1/1 2/2 3/3\nusemtl B\nf 1/4 4/3 2/1\n"))
+        return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==6 && smooth.texcoords0.size()==6 &&
+          smooth.normals.size()==6 && smooth.normals[0]==smooth.normals[3] &&
+          smooth.normals[1]==smooth.normals[5] && blended(smooth.normals[0]) &&
+          smooth.texcoords0[0]!=smooth.texcoords0[3],
+          "UV and material seams do not split the smoothing accumulation");
+
+    if (!Write(obj,std::string(crease)+"s regular\nf 3 2 1\n"))
+        return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.normals.size()==3 && smooth.normals[0]==black::MeshNormal{0,0,-1},
+          "reverse face winding reverses generated normals");
+
+    if (!Write(obj,std::string(crease)+"vn 0 0 2\ns off\nf 1//1 2//1 3//1\nf 1//1 4//1 2//1\n"))
+        return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==4 && smooth.normals.size()==4 &&
+          smooth.normals[0]==black::MeshNormal{0,0,2},
+          "authored normal values and shared indices are preserved without renormalizing");
+    rejects(std::string(crease)+"vn 0 0 1\nf 1//1 2//1 3//1\nf 1 4 2\n",
+            black::ObjImportError::inconsistentAttributes,
+            "mixed authored and missing normals remain a transactional error");
+    if (!Write(obj,"v 0 0 0 .25 .5 .75\nv 1 0 0\nv 0 1 0 1\nv 0 0 1\n"
+            "o \"Painted face\"\ng Front \"Layer A\"\nf 1 2 3\nf 1 3 4\n"
+            "o Back\ng\nf 1 4 2\n")) return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==9 &&
+          smooth.vertices[0].color[0]==.25f && smooth.vertices[0].color[1]==.5f &&
+          smooth.vertices[0].color[2]==.75f && smooth.vertices[1].color[0]==1.f &&
+          smooth.vertices[3].color[0]==.25f,
+          "OBJ RGB survives hard-normal vertex splits and uncolored vertices remain white");
+    check(sm && sm.objectNames==std::vector<std::string>{"","Painted face","Back"} &&
+          sm.groupSets==std::vector<std::vector<std::string>>{{},{"Front","Layer A"}} &&
+          sm.faceSpans.size()==2 && sm.faceSpans[0].firstTriangle==0 &&
+          sm.faceSpans[0].triangleCount==2 && sm.faceSpans[0].objectIndex==1 &&
+          sm.faceSpans[0].groupSetIndex==1 && sm.faceSpans[1].firstTriangle==2 &&
+          sm.faceSpans[1].triangleCount==1 && sm.faceSpans[1].objectIndex==2 &&
+          sm.faceSpans[1].groupSetIndex==0,
+          "named objects and multiple named groups retain compact triangle spans");
+    rejects("v 0 0 0 2 0 1\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+            black::ObjImportError::malformed,
+            "out-of-range vertex RGB is rejected rather than silently clamped");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

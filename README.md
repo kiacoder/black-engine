@@ -1,6 +1,6 @@
 # Black Engine
 
-**Asset interchange:** [Batch 2](docs/BLACK_ASSET_INTERCHANGE_BATCH_02.md) expands GLB/glTF, FBX and OBJ/MTL to multi-part static import, expanded texture/material handling and standalone MTL. [Black Asset Pipeline](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) tracks all 98 selections. Full scene/animation/material/codec/render coverage remains open.
+**Asset interchange:** [Batch 3](docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) adds sparse GLB/glTF attributes, OBJ smoothing and object/group partitions, FBX tangent/material fidelity and native node motion, plus shared JPEG decode. [Black Asset Pipeline](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) tracks all 98 selections. Full scene, skeletal/morph, material and visual coverage remains open.
 
 **Research spotlight:** [AI Creator research](wiki/AI-Creator-Research.md) · [Five benchmark cases](docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [Implementation status](docs/CURRENT_STATUS.md).
 

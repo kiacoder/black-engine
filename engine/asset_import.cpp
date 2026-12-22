@@ -8,6 +8,7 @@
 #include <exception>
 #include <utility>
 #include <map>
+#include <tuple>
 #include <algorithm>
 #include <limits>
 namespace black {
@@ -43,50 +44,82 @@ bool ImportObjParts(const std::wstring& path,
     if (source.triangleMaterialIds.size()!=source.indices.size()/3u) {
         error="OBJ material table and triangle IDs do not align"; return false;
     }
-    // One remap per slot, keyed only by source vertices actually referenced by
-    // that slot, rather than a potentially enormous vertexCount*slotCount array.
-    std::vector<std::map<std::uint32_t,std::uint32_t>> remaps(imported.materialSlots.size());
-    parts.resize(imported.materialSlots.size());
-    for (std::size_t i=0;i<parts.size();++i) {
-        const auto& slot=imported.materialSlots[i];
-        auto& part=parts[i];
-        part.name=slot.name.empty()?"OBJ default":slot.name;
-        part.mesh.material=slot.asset;
-        if (slot.asset) {
-            part.mesh.pbrMetallic=slot.asset->metallicFactor;
-            part.mesh.pbrRoughness=std::max(0.045f,slot.asset->roughnessFactor);
+    // Split by source object, group set and material. Sparse vertex remaps
+    // avoid a potentially enormous vertexCount*partitionCount buffer.
+    using PartKey=std::tuple<std::uint32_t,std::uint32_t,std::uint32_t>;
+    struct PartBuilder {
+        ImportedStaticPart part;
+        std::map<std::uint32_t,std::uint32_t> remap;
+    };
+    std::map<PartKey,std::size_t> keys;
+    std::vector<PartBuilder> builds;
+    std::size_t nextTriangle=0;
+    for(const auto& span:imported.faceSpans) {
+        if(span.firstTriangle!=nextTriangle || span.triangleCount==0u ||
+           span.triangleCount>source.triangleMaterialIds.size()-nextTriangle ||
+           span.objectIndex>=imported.objectNames.size() ||
+           span.groupSetIndex>=imported.groupSets.size()) {
+            error="OBJ object/group spans are invalid"; return false;
         }
-    }
-    for (std::size_t t=0;t<source.triangleMaterialIds.size();++t) {
-        const auto slot=source.triangleMaterialIds[t];
-        if (slot>=parts.size()) {
-            error="OBJ triangle material reference is out of range"; return false;
-        }
-        auto& target=parts[slot].mesh;
-        auto& remap=remaps[slot];
-        for (std::size_t j=0;j<3;++j) {
-            const auto v=source.indices[t*3+j];
-            auto it=remap.find(v);
-            if (it==remap.end()) {
-                if (target.vertices.size()>=std::numeric_limits<std::uint32_t>::max()) {
-                    error="OBJ partition vertex limit exceeded"; return false;
-                }
-                const auto next=static_cast<std::uint32_t>(target.vertices.size());
-                target.vertices.push_back(source.vertices[v]);
-                if (!source.normals.empty()) target.normals.push_back(source.normals[v]);
-                if (!source.tangents.empty()) target.tangents.push_back(source.tangents[v]);
-                if (!source.texcoords0.empty()) target.texcoords0.push_back(source.texcoords0[v]);
-                if (!source.jointIndices.empty()) target.jointIndices.push_back(source.jointIndices[v]);
-                if (!source.jointWeights.empty()) target.jointWeights.push_back(source.jointWeights[v]);
-                it=remap.emplace(v,next).first;
+        const auto end=nextTriangle+span.triangleCount;
+        for(std::size_t t=nextTriangle;t<end;++t) {
+            const auto slot=source.triangleMaterialIds[t];
+            if(slot>=imported.materialSlots.size()) {
+                error="OBJ triangle material reference is out of range"; return false;
             }
-            target.indices.push_back(it->second);
+            const PartKey key{span.objectIndex,span.groupSetIndex,slot};
+            auto keyIt=keys.find(key);
+            if(keyIt==keys.end()) {
+                if(builds.size()>=4096u) {
+                    error="OBJ object/group/material partition count exceeds 4096"; return false;
+                }
+                PartBuilder build;
+                const auto& sourceSlot=imported.materialSlots[slot];
+                const auto& object=imported.objectNames[span.objectIndex];
+                const auto& groups=imported.groupSets[span.groupSetIndex];
+                build.part.name=object.empty()?"OBJ":object;
+                for(const auto& group:groups) build.part.name+="/"+group;
+                build.part.name+="/"+(sourceSlot.name.empty()?"default":sourceSlot.name);
+                build.part.name+="/"+std::to_string(span.objectIndex)+
+                    ":"+std::to_string(span.groupSetIndex)+":"+std::to_string(slot);
+                build.part.mesh.material=sourceSlot.asset;
+                if(sourceSlot.asset) {
+                    build.part.mesh.pbrMetallic=sourceSlot.asset->metallicFactor;
+                    build.part.mesh.pbrRoughness=std::max(0.045f,sourceSlot.asset->roughnessFactor);
+                }
+                const auto index=builds.size();
+                builds.push_back(std::move(build));
+                keyIt=keys.emplace(key,index).first;
+            }
+            auto& target=builds[keyIt->second].part.mesh;
+            auto& remap=builds[keyIt->second].remap;
+            for(std::size_t j=0;j<3;++j) {
+                const auto v=source.indices[t*3+j];
+                auto it=remap.find(v);
+                if(it==remap.end()) {
+                    if(target.vertices.size()>=std::numeric_limits<std::uint32_t>::max()) {
+                        error="OBJ partition vertex limit exceeded"; return false;
+                    }
+                    const auto next=static_cast<std::uint32_t>(target.vertices.size());
+                    target.vertices.push_back(source.vertices[v]);
+                    if(!source.normals.empty()) target.normals.push_back(source.normals[v]);
+                    if(!source.tangents.empty()) target.tangents.push_back(source.tangents[v]);
+                    if(!source.texcoords0.empty()) target.texcoords0.push_back(source.texcoords0[v]);
+                    if(!source.jointIndices.empty()) target.jointIndices.push_back(source.jointIndices[v]);
+                    if(!source.jointWeights.empty()) target.jointWeights.push_back(source.jointWeights[v]);
+                    it=remap.emplace(v,next).first;
+                }
+                target.indices.push_back(it->second);
+            }
+            target.triangleMaterialIds.push_back(0u);
         }
-        target.triangleMaterialIds.push_back(0u);
+        nextTriangle=end;
     }
-    parts.erase(std::remove_if(parts.begin(),parts.end(),[](const auto& p) {
-        return p.mesh.indices.empty();
-    }),parts.end());
+    if(nextTriangle!=source.triangleMaterialIds.size()) {
+        error="OBJ object/group spans do not cover the mesh"; return false;
+    }
+    parts.reserve(builds.size());
+    for(auto& build:builds) parts.push_back(std::move(build.part));
     return !parts.empty();
 }
 }
@@ -121,7 +154,12 @@ StaticAssetImportResult ImportStaticAsset(const std::wstring& path, MeshData& ou
         case StaticAssetFormat::obj: {
             auto imported = ImportObjMesh(path, candidate, error);
             ok = static_cast<bool>(imported);
-            if (ok) result.objMaterialSlots = std::move(imported.materialSlots);
+            if(ok) {
+                result.objMaterialSlots=std::move(imported.materialSlots);
+                result.objObjectNames=std::move(imported.objectNames);
+                result.objGroupSets=std::move(imported.groupSets);
+                result.objFaceSpans=std::move(imported.faceSpans);
+            }
             break;
         }
         case StaticAssetFormat::fbx: ok = static_cast<bool>(ImportFbxMesh(path, candidate, error)); break;

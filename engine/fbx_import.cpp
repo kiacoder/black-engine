@@ -1,7 +1,9 @@
 #include "fbx_import.h"
 #include "png_image.h"
+#include "jpeg_image.h"
 #include "ufbx.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -9,7 +11,6 @@
 #include <map>
 #include <memory>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
 namespace black {
@@ -22,7 +23,7 @@ constexpr std::size_t MaxParserMemory=256u*1024u*1024u;
 bool finite(ufbx_real f) {return std::isfinite(f) && std::abs(f)<=std::numeric_limits<float>::max();}
 bool finite(ufbx_vec3 v) {return finite(v.x)&&finite(v.y)&&finite(v.z);}
 float clamp01(ufbx_real f) {return static_cast<float>(std::clamp(f,ufbx_real(0),ufbx_real(1)));}
-constexpr std::size_t MaxPngBytes=16u*1024u*1024u;
+constexpr std::size_t MaxTextureBytes=16u*1024u*1024u;
 constexpr std::size_t MaxDecodedTextureBytes=128u*1024u*1024u;
 
 std::string_view view(ufbx_string value) {
@@ -66,7 +67,7 @@ bool readRelativeTexture(ufbx_string filename, const std::filesystem::path& fbxP
     }
     std::ifstream input(file,std::ios::binary|std::ios::ate);
     const auto size=input.tellg();
-    if (!input || size<=0 || static_cast<std::uint64_t>(size)>MaxPngBytes) {
+    if (!input || size<=0 || static_cast<std::uint64_t>(size)>MaxTextureBytes) {
         error="FBX texture missing, empty, or larger than 16 MiB"; return false;
     }
     bytes.resize(static_cast<std::size_t>(size));
@@ -77,20 +78,21 @@ bool readRelativeTexture(ufbx_string filename, const std::filesystem::path& fbxP
     return true;
 }
 
-bool loadBaseColor(const ufbx_texture& texture, const std::filesystem::path& fbxPath,
-                   horizon::MaterialAssetV1& material, std::size_t& decodedBytes,
-                   std::string& error) {
+bool loadTexture(const ufbx_texture& texture, const std::filesystem::path& fbxPath,
+                 horizon::MaterialImageRgba8V1& image, horizon::ColorEncodingV1 encoding,
+                 horizon::TextureAddressV1& u, horizon::TextureAddressV1& v,
+                 std::size_t& decodedBytes, std::string& error) {
     if (texture.type!=UFBX_TEXTURE_FILE || texture.shader || texture.has_uv_transform ||
         (texture.wrap_u!=UFBX_WRAP_REPEAT && texture.wrap_u!=UFBX_WRAP_CLAMP) ||
         (texture.wrap_v!=UFBX_WRAP_REPEAT && texture.wrap_v!=UFBX_WRAP_CLAMP)) {
-        error="FBX layered, procedural, or transformed base-color texture is unsupported";
+        error="FBX layered, procedural, or transformed texture is unsupported";
         return false;
     }
     std::vector<std::uint8_t> local;
     std::span<const std::uint8_t> encoded;
     if (texture.content.size) {
-        if (!texture.content.data || texture.content.size>MaxPngBytes) {
-            error="FBX embedded PNG exceeds 16 MiB"; return false;
+        if (!texture.content.data || texture.content.size>MaxTextureBytes) {
+            error="FBX embedded image exceeds 16 MiB"; return false;
         }
         encoded={static_cast<const std::uint8_t*>(texture.content.data),texture.content.size};
     } else {
@@ -98,20 +100,52 @@ bool loadBaseColor(const ufbx_texture& texture, const std::filesystem::path& fbx
         encoded=local;
     }
     DecodedImageRgba8V1 decoded;
-    if (!DecodePngRgba8V1(encoded,decoded,error)) {
-        error="FBX base color must be a supported PNG: "+error; return false;
+    if (!DecodeAssetImageRgba8V1(encoded,decoded,error)) {
+        error="FBX texture must be a supported PNG or JPEG: "+error; return false;
     }
     if (decoded.rgba.size()>MaxDecodedTextureBytes-decodedBytes) {
         error="FBX scene exceeds decoded texture budget"; return false;
     }
     decodedBytes+=decoded.rgba.size();
-    material.baseColor={decoded.width,decoded.height,horizon::ColorEncodingV1::SRGB,
-                        std::move(decoded.rgba)};
-    material.wrapU=texture.wrap_u==UFBX_WRAP_REPEAT?horizon::TextureAddressV1::Repeat:
-                                                        horizon::TextureAddressV1::Clamp;
-    material.wrapV=texture.wrap_v==UFBX_WRAP_REPEAT?horizon::TextureAddressV1::Repeat:
-                                                        horizon::TextureAddressV1::Clamp;
+    image={decoded.width,decoded.height,encoding,std::move(decoded.rgba)};
+    u=texture.wrap_u==UFBX_WRAP_REPEAT?horizon::TextureAddressV1::Repeat:
+                                       horizon::TextureAddressV1::Clamp;
+    v=texture.wrap_v==UFBX_WRAP_REPEAT?horizon::TextureAddressV1::Repeat:
+                                       horizon::TextureAddressV1::Clamp;
     return true;
+}
+
+ufbx_real dot(ufbx_vec3 a, ufbx_vec3 b) {
+    return a.x*b.x+a.y*b.y+a.z*b.z;
+}
+ufbx_vec3 cross(ufbx_vec3 a, ufbx_vec3 b) {
+    return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+}
+bool tangentBasis(ufbx_vec3 n, ufbx_vec3 localT, ufbx_vec3 localB,
+                  const ufbx_matrix& world, MeshTangent& out) {
+    auto t=ufbx_transform_direction(&world,localT);
+    auto b=ufbx_transform_direction(&world,localB);
+    if (!finite(t)||!finite(b)||dot(n,n)<0.99) return false;
+    t=ufbx_vec3_normalize(t);
+    b=ufbx_vec3_normalize(b);
+    const auto projection=dot(n,t);
+    t={t.x-projection*n.x,t.y-projection*n.y,t.z-projection*n.z};
+    if (dot(t,t)<1e-12) return false;
+    t=ufbx_vec3_normalize(t);
+    const auto handedness=dot(cross(n,t),b);
+    if (!finite(handedness)||std::abs(handedness)<1e-6) return false;
+    // UVs are stored with v=1-v. Handedness is derived from the transformed
+    // vectors (it already includes negative-scale instances); flip for V once.
+    out={float(t.x),float(t.y),float(t.z),handedness>0.0?-1.0f:1.0f};
+    return true;
+}
+
+template<class Attribute>
+bool cornerIndex(const Attribute& attribute, std::uint32_t corner, std::uint32_t& index) {
+    if (!attribute.exists) { index=0; return true; }
+    if (corner>=attribute.indices.count) return false;
+    index=attribute.indices.data[corner];
+    return index<attribute.values.count;
 }
 
 }
@@ -151,7 +185,7 @@ bool ImportFbxStaticParts(const std::wstring& path,
         }
         if (scene->metadata.file_format!=UFBX_FILE_FORMAT_FBX || !scene->meshes.count)
             return fail("FBX contains no mesh geometry");
-        using Key=std::tuple<uint32_t,uint32_t,uint32_t>;
+        using Key=std::array<std::uint32_t,6>;
         struct PartBuild {
             ImportedStaticPart part;
             std::map<Key,uint32_t> vertices;
@@ -171,6 +205,14 @@ bool ImportFbxStaticParts(const std::wstring& path,
                 (mesh.face_material.count && mesh.face_material.count!=mesh.faces.count) ||
                 (mesh.face_hole.count && mesh.face_hole.count!=mesh.faces.count))
                 return fail("FBX unsupported or excessive geometry");
+            if (mesh.uv_sets.count>1)
+                return fail("FBX multiple UV sets cannot be represented; export a single UV set");
+            if (mesh.color_sets.count>1)
+                return fail("FBX multiple vertex color layers cannot be represented");
+            if (mesh.vertex_tangent.exists!=mesh.vertex_bitangent.exists ||
+                (mesh.vertex_tangent.exists&&!mesh.vertex_uv.exists))
+                return fail("FBX authored tangent basis requires UV0 and both vectors");
+            const bool hasBasis=mesh.vertex_tangent.exists;
             std::vector<uint32_t> triangulated(mesh.max_face_triangles*3);
             for (const auto* nodePtr : mesh.instances) {
                 if (mesh.num_triangles*3>MaxCorners-totalCorners)
@@ -203,28 +245,55 @@ bool ImportFbxStaticParts(const std::wstring& path,
                         if (node.materials.count && node.materials.data[slot]) {
                             const auto& source=*node.materials.data[slot];
                             const auto& pbr=source.pbr;
-                            const auto* texture=pbr.base_color.texture;
-                            if (source.textures.count) {
-                                if (source.textures.count!=1 || !texture ||
-                                    source.textures.data[0].texture!=texture ||
-                                    !pbr.base_color.texture_enabled || pbr.base_color.feature_disabled)
-                                    return fail("FBX supports only a file PNG on the base-color channel");
+                            const std::array maps{&pbr.base_color,&pbr.emission_color,&pbr.normal_map};
+                            // Require explicit FBX channel mappings. A shared file can serve
+                            // multiple channels, but the raw property still must be supported.
+                            std::array<const ufbx_texture*,3> textures{};
+                            for (const auto& entry : source.textures) {
+                                const auto prop=view(entry.material_prop);
+                                std::size_t channel=maps.size();
+                                if (prop=="DiffuseColor"||prop=="BaseColor") channel=0;
+                                if (prop=="EmissiveColor"||prop=="Emissive") channel=1;
+                                if (prop=="NormalMap") channel=2;
+                                if (channel==maps.size() || textures[channel] || !entry.texture ||
+                                    maps[channel]->texture!=entry.texture || !maps[channel]->texture_enabled ||
+                                    maps[channel]->feature_disabled)
+                                    return fail("FBX unsupported or ambiguous material texture channel");
+                                textures[channel]=entry.texture;
                                 if (!mesh.vertex_uv.exists ||
-                                    (!view(texture->uv_set).empty() && (!mesh.uv_sets.count ||
-                                        view(mesh.uv_sets.data[0].name)!=view(texture->uv_set))))
-                                    return fail("FBX base-color PNG requires the first UV set");
-                            } else if (texture) {
-                                return fail("FBX ambiguous base-color texture");
+                                    (!view(entry.texture->uv_set).empty() && (!mesh.uv_sets.count ||
+                                        view(mesh.uv_sets.data[0].name)!=view(entry.texture->uv_set))))
+                                    return fail("FBX texture requires the first UV set");
                             }
+                            for (std::size_t channel=0;channel<maps.size();++channel)
+                                if (maps[channel]->texture!=textures[channel])
+                                    return fail("FBX unsupported or ambiguous material texture mapping");
+                            if (textures[2]&&!hasBasis)
+                                return fail("FBX normal texture requires authored UV0 tangents and bitangents");
                             if (const auto cached=materials.find(&source);cached!=materials.end()) {
                                 candidate.material=cached->second;
                                 candidate.pbrMetallic=candidate.material->metallicFactor;
                                 candidate.pbrRoughness=std::max(0.045f,candidate.material->roughnessFactor);
                             } else {
                                 auto mat=std::make_shared<horizon::MaterialAssetV1>();
-                                if (texture && !loadBaseColor(*texture,std::filesystem::path(path),
-                                                              *mat,decodedBytes,error))
+                                const auto filePath=std::filesystem::path(path);
+                                using horizon::ColorEncodingV1;
+                                if ((textures[0] && !loadTexture(*textures[0],filePath,mat->baseColor,
+                                        ColorEncodingV1::SRGB,mat->wrapU,mat->wrapV,decodedBytes,error)) ||
+                                    (textures[1] && !loadTexture(*textures[1],filePath,mat->emissive,
+                                        ColorEncodingV1::SRGB,mat->emissiveWrapU,mat->emissiveWrapV,
+                                        decodedBytes,error)) ||
+                                    (textures[2] && !loadTexture(*textures[2],filePath,mat->normalMap,
+                                        ColorEncodingV1::Linear,mat->normalWrapU,mat->normalWrapV,
+                                        decodedBytes,error)))
                                     return false;
+                                if (textures[2]) {
+                                    // Imported UV0 reverses V, so preserve the source +B
+                                    // direction by inverting the tangent-space Y channel.
+                                    auto& rgba=mat->normalMap.rgba;
+                                    for (std::size_t i=1;i<rgba.size();i+=4)
+                                        rgba[i]=static_cast<std::uint8_t>(255u-rgba[i]);
+                                }
                                 const auto color=pbr.base_color.value_vec3;
                                 const auto factor=pbr.base_factor.value_real;
                                 if (!finite(color)||!finite(factor)||!finite(pbr.metalness.value_real)||
@@ -239,6 +308,21 @@ bool ImportFbxStaticParts(const std::wstring& path,
                                 if (pbr.opacity.has_value) {
                                     mat->baseColorFactor[3]=clamp01(pbr.opacity.value_real);
                                     if (mat->baseColorFactor[3]<1.0f) mat->alphaMode=horizon::AlphaModeV1::Blend;
+                                }
+                                if (pbr.emission_color.has_value || textures[1]) {
+                                    const auto emission=pbr.emission_color.has_value
+                                        ?pbr.emission_color.value_vec3:ufbx_vec3{1,1,1};
+                                    const auto strength=pbr.emission_factor.has_value
+                                        ?pbr.emission_factor.value_real:ufbx_real{1};
+                                    if (!finite(emission)||!finite(strength))
+                                        return fail("FBX nonfinite emissive material");
+                                    const std::array channels{emission.x*strength,emission.y*strength,
+                                                              emission.z*strength};
+                                    for (std::size_t c=0;c<channels.size();++c) {
+                                        if (!finite(channels[c])||channels[c]<0||channels[c]>1)
+                                            return fail("FBX emissive factors outside the supported [0,1] range");
+                                        mat->emissiveFactor[c]=float(channels[c]);
+                                    }
                                 }
                                 candidate.pbrMetallic=mat->metallicFactor;
                                 candidate.pbrRoughness=std::max(0.045f,mat->roughnessFactor);
@@ -259,22 +343,38 @@ bool ImportFbxStaticParts(const std::wstring& path,
                         auto k=j;
                         if(determinant<0) {if(j%3==1) ++k; else if(j%3==2) --k;}
                         const auto corner=triangulated[k];
-                        if (corner>=mesh.vertex_position.indices.count||corner>=mesh.vertex_normal.indices.count||
-                            (mesh.vertex_uv.exists&&corner>=mesh.vertex_uv.indices.count))
-                            return fail("FBX invalid corner");
-                        const auto pi=mesh.vertex_position.indices.data[corner],ni=mesh.vertex_normal.indices.data[corner];
-                        const auto ui=mesh.vertex_uv.exists?mesh.vertex_uv.indices.data[corner]:0u;
-                        if (pi>=mesh.vertex_position.values.count||ni>=mesh.vertex_normal.values.count||
-                            (mesh.vertex_uv.exists&&ui>=mesh.vertex_uv.values.count))
-                            return fail("FBX invalid attribute");
-                        const Key key{pi,ni,ui};
+                        std::uint32_t pi,ni,ui,ci,ti,bi;
+                        if (!cornerIndex(mesh.vertex_position,corner,pi) ||
+                            !cornerIndex(mesh.vertex_normal,corner,ni) ||
+                            !cornerIndex(mesh.vertex_uv,corner,ui) ||
+                            !cornerIndex(mesh.vertex_color,corner,ci) ||
+                            !cornerIndex(mesh.vertex_tangent,corner,ti) ||
+                            !cornerIndex(mesh.vertex_bitangent,corner,bi))
+                            return fail("FBX invalid corner attribute");
+                        const Key key{pi,ni,ui,ci,ti,bi};
                         auto itr=vertices.find(key);
                         if(itr==vertices.end()) {
                             auto pos=ufbx_transform_position(&node.geometry_to_world,mesh.vertex_position.values.data[pi]);
                             auto normal=ufbx_vec3_normalize(ufbx_transform_direction(&normals,mesh.vertex_normal.values.data[ni]));
                             if(!finite(pos)||!finite(normal)) return fail("FBX invalid vertex");
                             const auto id=static_cast<uint32_t>(candidate.vertices.size());
-                            candidate.vertices.push_back({{float(pos.x),float(pos.y),float(pos.z)},{1,1,1}});
+                            MeshVertex vertex{{float(pos.x),float(pos.y),float(pos.z)},{1,1,1}};
+                            if (mesh.vertex_color.exists) {
+                                const auto rgba=mesh.vertex_color.values.data[ci];
+                                if (!finite(rgba.x)||!finite(rgba.y)||!finite(rgba.z)||!finite(rgba.w)||std::abs(rgba.w-1.0)>1e-5)
+                                    return fail("FBX invalid vertex RGB or unsupported nonopaque vertex alpha");
+                                vertex.color[0]=float(rgba.x);
+                                vertex.color[1]=float(rgba.y);
+                                vertex.color[2]=float(rgba.z);
+                            }
+                            if (hasBasis) {
+                                MeshTangent tangent{};
+                                if (!tangentBasis(normal,mesh.vertex_tangent.values.data[ti],
+                                      mesh.vertex_bitangent.values.data[bi],node.geometry_to_world,tangent))
+                                    return fail("FBX degenerate authored tangent basis");
+                                candidate.tangents.push_back(tangent);
+                            }
+                            candidate.vertices.push_back(vertex);
                             candidate.normals.push_back({float(normal.x),float(normal.y),float(normal.z)});
                             if(mesh.vertex_uv.exists) {
                                 auto uv=mesh.vertex_uv.values.data[ui];

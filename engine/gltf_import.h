@@ -49,20 +49,23 @@ struct GlbImportResult {
 // - exactly one mesh with exactly one TRIANGLES primitive;
 // - POSITION float VEC3, optional NORMAL float VEC3, optional TANGENT float
 //   VEC4, optional TEXCOORD_0 float or normalized unsigned VEC2, and indexed SCALAR
-//   UNSIGNED_BYTE/SHORT/INT geometry;
+//   UNSIGNED_BYTE/SHORT/INT geometry; optional sparse overlays (including
+//   implicit zero bases) for those supported accessor streams;
+// - COLOR_0: FLOAT or normalized U8/U16 VEC3 or VEC4 with alpha 1;
+//   RGB is retained in MeshVertex, mutually exclusive with custom _BLACK_AO;
 // - one optional metallic-roughness material with baseColorFactor,
 //   metallicFactor, roughnessFactor, baseColorTexture, packed
 //   metallicRoughnessTexture, tangent-space normalTexture, core emissiveFactor
 //   and embedded emissiveTexture on TEXCOORD_0;
 // - independent sampler wrapS/wrapT Repeat or ClampToEdge per texture;
-// - PNG image.bufferView, relative local URI, or PNG data URI decode: base color is authored sRGB while
+// - PNG/JPEG image.bufferView, relative local URI, or data URI decode: base color is authored sRGB while
 //   metallic/roughness and normal maps are linear data while base color and
 //   emissive textures are sRGB. glTF G=roughness, B=metallic, signed finite
 //   normalTexture.scale and core linear emissiveFactor are preserved.
 //   Encoded payloads are retained transactionally in GlbImportResult.
 //
-// Deliberately unsupported for this slice: JPEG decode,
-// sparse accessors, quantized positions/normal/tangent streams, mesh/node
+// Deliberately unsupported for this slice:
+// quantized positions/normal/tangent streams, mesh/node
 // transforms, multiple primitives/material tables, mirrored repeat,
 // Draco/meshopt and texture-transform extensions. Unsupported inputs fail closed.
 //
@@ -73,7 +76,7 @@ GlbImportResult ImportGlbMeshV1(
     std::string& error);
 
 // JSON glTF 2.0 with the same static mesh/PBR subset. Relative local or
-// base64 buffers; local PNG, PNG data URI and PNG bufferView textures. External
+// base64 buffers; local, data URI and bufferView PNG/JPEG textures. External
 // paths may not leave the source directory. No network access.
 GlbImportResult ImportGltfMeshV1(
     const std::wstring& path, MeshData& output, std::string& error);

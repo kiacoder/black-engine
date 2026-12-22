@@ -1,5 +1,7 @@
 # Scene handoff and native capture: evidence and acceptance
 
+**Batch 3:** [Expanded CPU attributes, textures and FBX node motion](../BLACK_ASSET_INTERCHANGE_BATCH_03.md), distinct from native rendering, editable scene handoff and skeletal/cooked gameplay.
+
 **Expanded CPU asset handoff:** [Batch 2](../BLACK_ASSET_INTERCHANGE_BATCH_02.md) imports multiple material parts from actual Blender panels; the capture harness remains separately qualified for its narrower scene contract.
 
 **Import path update:** [Batch 1](../BLACK_ASSET_INTERCHANGE_BATCH_01.md) adds CPU static interchange for GLB/glTF, FBX and OBJ/MTL; the capture harness remains separately qualified for its narrower GLB scene contract.

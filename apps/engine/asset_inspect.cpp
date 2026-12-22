@@ -1,4 +1,5 @@
 #include "asset_import.h"
+#include "fbx_motion_import.h"
 #include <filesystem>
 #include <iostream>
 #include <string_view>
@@ -19,6 +20,9 @@ int inspect(const std::wstring& path) {
               << "\nUVs: " << mesh.texcoords0.size()
               << "\nMaterial IDs: " << mesh.triangleMaterialIds.size()
               << "\nOBJ material slots: " << result.objMaterialSlots.size()
+              << "\nOBJ object names: " << result.objObjectNames.size()
+              << "\nOBJ group sets: " << result.objGroupSets.size()
+              << "\nOBJ object/group spans: " << result.objFaceSpans.size()
               << "\nSingle mesh material: " << (mesh.material ? "yes" : "no") << '\n';
     return 0;
 }
@@ -70,22 +74,55 @@ int inspectMaterials(const std::wstring& path) {
     }
     return 0;
 }
+
+int inspectMotion(const std::wstring& path) {
+    black::FbxMotionSourceV1 motion;
+    std::string diagnostic;
+    if(!motion.Load(path,diagnostic)) {
+        std::cerr << "FBX motion load failed: " << diagnostic << '\n'; return 1;
+    }
+    std::cout << "Nodes: " << motion.RestPose().size() << "\nClips: "
+              << motion.Clips().size() << '\n';
+    for(std::size_t i=0;i<motion.Clips().size();++i) {
+        const auto& clip=motion.Clips()[i];
+        std::cout << "Clip " << i << ": " << clip.name << ", "
+                  << clip.durationSeconds << " seconds\n";
+        // Evaluate both endpoints to prove that authored motion can be sampled.
+        std::vector<black::ImportedMotionNodeV1> first,last;
+        if(!motion.Sample(i,0,first,diagnostic)||
+           !motion.Sample(i,clip.durationSeconds,last,diagnostic)) {
+            std::cerr << diagnostic << '\n'; return 1;
+        }
+        for(std::size_t j=0;j<last.size();++j) {
+            if(first[j].world.values==last[j].world.values) continue;
+            const auto& a=first[j].world;
+            const auto& b=last[j].world;
+            std::cout << "  " << last[j].name << ": (" << a.at(3,0) << ',' << a.at(3,1)
+                      << ',' << a.at(3,2) << ") -> (" << b.at(3,0) << ',' << b.at(3,1)
+                      << ',' << b.at(3,2) << ")\n";
+        }
+    }
+    return 0;
+}
 }
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
     if (argc==3 && std::wstring_view(argv[1])==L"--parts") return inspectParts(argv[2]);
     if (argc==3 && std::wstring_view(argv[1])==L"--materials") return inspectMaterials(argv[2]);
-    if (argc != 2) { std::cerr << "Usage: black_asset_inspect [--parts|--materials] <asset-file>\n"; return 2; }
+    if (argc==3 && std::wstring_view(argv[1])==L"--motion") return inspectMotion(argv[2]);
+    if (argc != 2) { std::cerr << "Usage: black_asset_inspect [--parts|--materials|--motion] <asset-file>\n"; return 2; }
     return inspect(argv[1]);
 }
 #else
 int main(int argc, char** argv) {
-    if (argc != 2 && !(argc==3 && (std::string_view(argv[1])=="--parts"||std::string_view(argv[1])=="--materials"))) {
-        std::cerr << "Usage: black_asset_inspect [--parts|--materials] <asset-file>\n"; return 2;
+    if (argc != 2 && !(argc==3 && (std::string_view(argv[1])=="--parts"||std::string_view(argv[1])=="--materials"||std::string_view(argv[1])=="--motion"))) {
+        std::cerr << "Usage: black_asset_inspect [--parts|--materials|--motion] <asset-file>\n"; return 2;
     }
     try {
         if(argc==3 && std::string_view(argv[1])=="--materials")
             return inspectMaterials(std::filesystem::path(argv[2]).wstring());
+        if(argc==3 && std::string_view(argv[1])=="--motion")
+            return inspectMotion(std::filesystem::path(argv[2]).wstring());
         return argc==3?inspectParts(std::filesystem::path(argv[2]).wstring()):
                        inspect(std::filesystem::path(argv[1]).wstring());
     }
