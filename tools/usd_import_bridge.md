@@ -10,7 +10,7 @@ metadata for the native GLB importer and geometry-cache cooking workflow. It
 does not impersonate a native USD importer, editable USD stage, or renderer.
 
 The declared content profile is a confined local layer graph of polygon meshes,
-Xforms/Scopes, constant UsdPreviewSurface factors, inherited material binding
+Xforms/Scopes, bounded UsdPreviewSurface factors and image maps, inherited material binding
 and material face subsets. USD Preview Surface coverage maps opaque, mask and presence-mode alpha blend to the respective glTF metadata; partial physical-transparent opacity remains rejected. Explicit schema default values are compared with float32 tolerance. Transforms are evaluated using the SDK; coordinates
 and units are converted to right-handed Y-up meters, inverse-transpose normals
 and reflected winding are corrected. Concave planar polygons are triangulated
@@ -112,9 +112,9 @@ layer bytes are hashed and local originals rechecked before publish, and the
 manifest retains the SHA-256, byte count and relative name of each dependency.
 The explicit source SHA remains the root file's SHA or exact archive SHA.
 
-Sublayers and external layer references with explicit absolute prim targets
-are supported; internal references, implicit default-prim references,
-payloads, inherits/specializes, variants without a valid authored selection,
+Sublayers, external layer references and eager external payloads with explicit absolute prim targets
+are supported; internal references/payloads, implicit default-prim references/payloads,
+inherits/specializes, variants without a valid authored selection,
 variant target references and relocates remain outside scope. Selected
 variants evaluate using SDK composition; variant editing/alternate asset
 generation is not implemented. Layer offsets must be finite and positive
@@ -122,11 +122,10 @@ scale. Layer graph budgets: 32 layers, 64 MiB total, 128 authored dependency
 edges, depth 8, 32,768 cumulative authored and estimated expanded specs.
 
 USDZ members must be regular stored, unencrypted, correctly named aligned
-layers. All members must be reachable from root; 64-byte data alignment,
+layers or validated PNG/JPEG texture payloads. All members must be reachable from root; 64-byte data alignment,
 archive member count, expanded size, CRC, duplicate and case-conflicting
 names, traversal and nonlayer content are checked. Extraction uses trusted
-private paths only, never unrestricted extractall. This is not a full USDZ
-asset bundle; texture/image members and nested packages remain unsupported.
+private paths only, never unrestricted extractall. This is not a full USDZ asset bundle; nested packages, arbitrary asset types and external resolver plugins remain unsupported.
 
 The native-inspector executable tests additionally verify malformed local
 dependency paths, missing layers and prim targets, recursive/deep graphs,
@@ -144,13 +143,101 @@ current Windows/Linux results. Full external production DCC corpus,
 composition coverage, renderer/material fidelity and isolated adversarial
 parser testing remain gates.
 
+## Batch 3 qualification: bounded PBR textures and real DCC scenes
+
+The worker now supports direct, constant UsdPreviewSurface inputs connected
+to UsdUVTexture outputs. This is a declared, tested shader graph restriction,
+not arbitrary USD Shade/MaterialX execution.
+
+- Diffuse and emissive use explicit sRGB RGB outputs; glTF factors become
+  linear 1.0 where the map replaces the input. Raw scalar output channels
+  r/g/b/a feed metallic (packed B), roughness (packed G), and opacity (base
+  image A). Missing channels retain a constant factor; unused packed channels
+  are 255. Paired maps require identical dimensions and wrap as there is one
+  native sample for each packed texture. No unrequested resampling.
+- PNG 8-bit RGB/RGBA/L and JPEG 8-bit RGB/L decode via optional Pillow.
+  Inputs require exact image identity in the validated snapshot receipt. No
+  image outside that snapshot, symlink/alias, URL, compressed archive entry,
+  ICC/EXIF profile, unknown metadata payload, high-bit-depth, color-key tRNS
+  or animated image is accepted. Scope is limited to 4M pixels per decoded
+  image, 8M decoded pixels aggregate, 16M generated pixels, 64 MiB generated
+  texture bytes, in addition to the snapshot dependency budgets.
+- Explicit repeat/clamp on S and T, sourceColorSpace=sRGB for diffuse/emissive
+  and raw for scalar/normal; unsupported wrap, implicit/auto color space,
+  arbitrary scale/bias, texture transforms, UDIM and procedures fail closed.
+  All maps must use one directly connected literal UsdPrimvarReader_float2
+  UV set. A unique typed texCoord2f[] set named st or another identifier
+  (e.g. UVW) maps to native TEXCOORD_0; divergent sets fail. UV coordinates
+  invert V exactly once, image rows remain top-left-origin.
+- Normal maps require raw RGB and explicit USD texture scale RGB=(2,2,2) and
+  bias RGB=(-1,-1,-1); finite alpha scale/bias is immaterial to an RGB output. Because source +t and emitted glTF +v point oppositely,
+  invert green (255-G) while preserving red/blue and image row order. The
+  worker emits tangent + handedness from the emitted geometry/UV basis after
+  coordinate conversion and winding. Flat/geometric normals only for this
+  generated tangent path; degenerate UVs and smooth MikkTSpace generation
+  are explicitly unqualified. No normal-map strength approximation.
+- Core opacity threshold maps to alpha MASK; explicit presence mode maps to
+  BLEND. Physical-transparent opacity, arbitrary IOR, nonzero clearcoat,
+  specular-workflow, other connected inputs and unsupported channels fail.
+  Inactive clearcoat roughness is accepted when clearcoat is zero, because
+  it does not contribute to the surface. Explicit default float32 values
+  are compared with bounded tolerance.
+
+The optional dependency lock now includes Pillow 12.3.0, pinned and verified
+on Windows CPython 3.12 and WSL CPython 3.14. Official PyPI package
+https://pypi.org/project/Pillow/12.3.0/; installed package license expression
+MIT-CMU. No image decoder wheel is vendored.
+
+| Platform | Official Pillow wheel | SHA-256 |
+| --- | --- | --- |
+| Windows x64, CPython 3.12 | pillow-12.3.0-cp312-cp312-win_amd64.whl | a2b55dd6b2a4c4b7d87ffa56bdb33fdc5fdb9a462173861a7bc097f17d91cb09 |
+| Linux x86_64, CPython 3.14 | pillow-12.3.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl | 251bf95b67017e27b13d82f5b326234ca62d70f9cf4c2b9032de2358a3b12c7b |
+
+```sh
+python tools/usd_import_bridge.py tests/assets/interchange_usd/textures/stage_textured.usdz --output /tmp/black-usd-textured
+python tests/usd_texture_material_tests.py --inspector /absolute/path/to/black_asset_inspect
+```
+
+Five texture tests passed on Windows and WSL: all four genuine equivalent
+container encodings with private texture dependencies; exact asymmetric
+2x2 RGBA channel packing and per-map wrap; source JPEG decoded pixel oracle;
+unique named UV alias; rejection of mismatched packed map dimensions,
+missing/mismatched UVs, unsafe image paths, missing image, wrong color-space,
+wrong shader channel, unsupported normal scale and opacity semantics.
+Native GLB inspector accepts all five image-bearing container/JPEG outputs
+and the additional UVW output. Exact position, UV, normal and tangent values
+are checked. Native cook and renderer evidence is recorded separately in the
+parent release ledger; pixel oracle alone is not renderer parity.
+
+Independently authored ASWF USDZ AnimatedTriangle (5 snapshots, 3 vertices /
+1 triangle) and BoxAnimated (4 snapshots, 762 vertices / 254 triangles) both
+converted on Windows and their first GLB frame passed native inspection.
+RoughnessTest is honestly refused for non-explicit texture parameters rather
+than guessed. External fixture licenses/provenance remain with the overall
+qualification ledger. An untouched Blender 5.2.2 AsymmetricPanel USDA export
+passes native import/cook/source-free player for all four original containers
+on Windows and DCC tests retain separate analytic source geometry and exact
+asymmetric image oracle. An untouched Blender normal-map USDA export also
+passes native importer; refer to the DCC test ledger for full oracle results.
+
+Narrow DCC metadata compatibility: allow display-only assetInfo name;
+customLayerData creator string and Apple preferredIblVersion integer 1/2
+(environment display hint, not imported into geometry or used for resolution);
+customData only Blender.generated boolean. Retain original source hashes.
+ColorSpaceAPI is admitted only for linear Rec709 scene/material values,
+and explicit UVTexture linear Rec709/data or sRGB Rec709 annotations matching
+the sourceColorSpace input. Blender's neutral nonstandard specular=0.5 input is
+allowed alongside required default IOR=1.5; nonneutral values reject.
+No arbitrary custom metadata or color management is qualified.
+Metadata remains source-only, not an editable output feature.
+
 ## Fail-closed boundaries and future qualification gates
 
 Inputs are limited to 32 MiB, 32,768 authored specs, 4,096 prims, 500,000 corners,
 128 corners per face, bounded triangulation work, 1 million expanded vertices
 per frame, 2 million aggregate vertices, 64 samples and 128 MiB aggregate GLB
 output. Explicitly rejected: custom plugin/resolver environment, unsupported composition
-arcs, asset-path attributes other than validated layer arcs, unreferenced/nonlayer
+arcs, asset-path attributes other than validated layer arcs and static image inputs, unreferenced/unsupported
 USDZ members, encrypted/compressed archives, unsupported schemas,
 instancing, subdivision, nonplanar/self-intersecting or degenerate polygon faces,
 unsupported attribute and material networks, nonconstant visibility/purpose,

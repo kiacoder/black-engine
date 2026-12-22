@@ -1,6 +1,7 @@
 #include "geometry_cache.h"
 #include "asset_import.h"
 #include "geometry_cache_frame_codec.h"
+#include "gltf_render_fixture.h"
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -46,6 +47,102 @@ std::vector<std::uint8_t> Read(const fs::path& path){
 void Write(const fs::path& path,std::span<const std::uint8_t> bytes) {
     std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
     require(bool(out),"write fixture");
+}
+// Fixture-only GLB JSON rewriting: preserve the independent known corpus BIN
+// bytes unchanged. The production importer still parses and validates GLB.
+std::uint32_t ReadU32(std::span<const std::uint8_t> bytes,std::size_t offset){
+    require(offset<=bytes.size()&&bytes.size()-offset>=4u,"fixture GLB word bounds");
+    return std::uint32_t(bytes[offset])|(std::uint32_t(bytes[offset+1])<<8u)|
+        (std::uint32_t(bytes[offset+2])<<16u)|(std::uint32_t(bytes[offset+3])<<24u);
+}
+template<class Edit> std::vector<std::uint8_t> EditFixtureJson(std::vector<std::uint8_t> glb,Edit edit){
+    require(ReadU32(glb,0)==0x46546c67u&&ReadU32(glb,4)==2&&ReadU32(glb,16)==0x4e4f534au,"known GLB header");
+    const auto jsonSize=ReadU32(glb,12);const std::size_t binStart=20u+jsonSize;
+    require(glb.size()>=binStart+8u&&ReadU32(glb,binStart+4)==0x004e4942u,"known GLB BIN");
+    std::string json(glb.begin()+20,glb.begin()+static_cast<std::ptrdiff_t>(binStart));
+    edit(json);while(json.size()%4u)json.push_back(' ');
+    std::vector<std::uint8_t> result;
+    gltf_render_fixture::AppendU32(result,0x46546c67u);
+    gltf_render_fixture::AppendU32(result,2u);
+    gltf_render_fixture::AppendU32(result,static_cast<std::uint32_t>(20u+json.size()+glb.size()-binStart));
+    gltf_render_fixture::AppendU32(result,static_cast<std::uint32_t>(json.size()));
+    gltf_render_fixture::AppendU32(result,0x4e4f534au);
+    result.insert(result.end(),json.begin(),json.end());
+    result.insert(result.end(),glb.begin()+static_cast<std::ptrdiff_t>(binStart),glb.end());
+    return result;
+}
+void WriteTextureFixtures(const fs::path& directory){
+    require(fs::is_directory(directory),"texture fixture destination must exist");
+    auto combined=EditFixtureJson(gltf_render_fixture::BuildNormalMappedGlb(),[](std::string& json){
+        const std::string marker=R"("normalTexture":{"index":2,"texCoord":0,"scale":0.5})";
+        const auto at=json.find(marker);require(at!=std::string::npos,"expected normalTexture fixture marker");
+        json.insert(at+marker.size(),R"(,"emissiveFactor":[0.25,0.5,1.0],"emissiveTexture":{"index":2,"texCoord":0})");
+    });
+    auto transformed=EditFixtureJson(gltf_render_fixture::BuildGlb(),[](std::string& json){
+        const std::string marker=R"("texCoord":0)";
+        const std::string extension=R"(,"extensions":{"KHR_texture_transform":{"offset":[0.125,0.25],"scale":[2,-4],"rotation":1.5707963267948966}})";
+        std::size_t at=0,count=0;
+        while((at=json.find(marker,at))!=std::string::npos){
+            at+=marker.size();json.insert(at,extension);at+=extension.size();++count;
+        }
+        require(count==2,"shared texture transform fixture marker");
+        json.insert(1,R"("extensionsUsed":["KHR_texture_transform"],)");
+    });
+    Write(directory/"maps.glb",combined);
+    Write(directory/"transform.glb",transformed);
+}
+void CheckTexture(const horizon::MaterialImageRgba8V1& image,horizon::ColorEncodingV1 encoding,
+    const std::string& label){
+    require(image.width==2&&image.height==2&&image.encoding==encoding&&
+        image.rgba==std::vector<std::uint8_t>(gltf_render_fixture::kBaseColorPixels.begin(),gltf_render_fixture::kBaseColorPixels.end()),label);
+}
+void TestMaterialRoundTrip(){
+    Scratch temp;std::string err;WriteTextureFixtures(temp.path);
+    for(const bool transformed:{false,true}){
+        const auto path=temp.path/(transformed?"transform.glb":"maps.glb"),cache=temp.path/(transformed?"transform.bgcache":"maps.bgcache");
+        std::vector<ImportedStaticPart> imported,decoded;
+        require(ImportStaticAssetParts(path.wstring(),imported,err)&&imported.size()==1,err);
+        GeometryCacheBuilderV1 builder;require(builder.Append(0.,imported,err)&&builder.Save(cache,err),err);
+        fs::remove(path);imported.clear(); // Only native cooked bytes remain.
+        GeometryCacheSourceV1 src;
+        require(src.Load(cache,err)&&src.SampleFrame(0,decoded,err)&&decoded.size()==1,err);
+        const auto& mesh=decoded[0].mesh;
+        require(mesh.material&&mesh.texcoords0.size()==3&&mesh.normals.size()==3,"decoded material and vertex streams missing");
+        const auto& m=*mesh.material;
+        using E=horizon::ColorEncodingV1;using A=horizon::TextureAddressV1;
+        CheckTexture(m.baseColor,E::SRGB,"sRGB base map bytes");
+        CheckTexture(m.metallicRoughness,E::Linear,"linear G=roughness B=metallic map bytes");
+        require(m.baseColorFactor==std::array<float,4>{.5f,.25f,1.f,1.f}&&
+            m.metallicFactor==.7f&&m.roughnessFactor==.8f&&m.wrapU==A::Clamp&&m.wrapV==A::Repeat&&
+            m.metallicRoughnessWrapU==A::Repeat&&m.metallicRoughnessWrapV==A::Clamp,"factors and separate map wraps retained");
+        if(transformed){
+            for(const auto& uv:mesh.texcoords0)require(std::abs(uv[0]-1.125f)<1e-6&&std::abs(uv[1]-.75f)<1e-6,
+                "shared affine transform must bake to UV0");
+            require(m.normalMap.rgba.empty()&&m.emissive.rgba.empty(),"unreferenced maps not introduced");
+        }else{
+            CheckTexture(m.normalMap,E::Linear,"linear tangent space map bytes");
+            CheckTexture(m.emissive,E::SRGB,"sRGB emissive map bytes");
+            require(m.normalScale==.5f&&m.emissiveFactor==std::array<float,3>{.25f,.5f,1.f}&&
+                m.normalWrapU==A::Repeat&&m.normalWrapV==A::Repeat&&m.emissiveWrapU==A::Repeat&&m.emissiveWrapV==A::Repeat,
+                "normal and emissive factors/samplers retained");
+            require(mesh.tangents.size()==3&&mesh.tangents[0]==MeshTangent{1,0,0,1},"authored tangent retained");
+            for(const auto& uv:mesh.texcoords0)require(uv==MeshTexcoord{.75f,.75f},"authored UV retained");
+        }
+        // Independent expected base-color sample at the bottom-right texel,
+        // with the sRGB transfer applied before factor multiplication.
+        std::array<float,4> sample{};
+        const auto uv=mesh.texcoords0[0];
+        require(horizon::SampleMaterialImageLinearV1(m,uv[0],uv[1],sample),"CPU texture sampling");
+        const auto srgb=[](double byte){const double q=byte/255.;return q<=.04045?q/12.92:std::pow((q+.055)/1.055,2.4);};
+        require(std::abs(sample[0]-.5)<1e-6&&std::abs(sample[1])<1e-6&&
+            std::abs(double(sample[2])-srgb(192.))<1e-6&&std::abs(sample[3]-1.f)<1e-6,
+            "CPU base-color transform/sRGB sample disagrees with analytic texel");
+        // Distinct linear channel semantics at the untransformed bottom-right
+        // texel; retained bytes must not have been gamma corrected.
+        if(!transformed)require(m.metallicRoughness.rgba[13]==0&&m.metallicRoughness.rgba[14]==192,
+            "MR channel ordering disagrees with analytic texel");
+    }
+    std::cout<<"CACHE MATERIAL PASS four-map shared PNG, byte-exact RGBA, semantic sRGB/linear, independent map wraps, factors, tangent/UV, baked KHR_texture_transform, source-free reload and analytic CPU sample\n";
 }
 void TestInterpolation(){
     Scratch temp;std::string err;
@@ -167,4 +264,13 @@ void Test(){
     std::cout<<"CACHE PASS deterministic baked samples, exact changing topology, stable identity, attributes, source removal, corruption and transactional failures\n";
 }
 }
-int main(){try{Test();TestInterpolation();return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(int argc,char** argv){
+    try{
+        if(argc==3&&std::string_view(argv[1])=="--write-texture-fixtures"){
+            const fs::path dir(argv[2]);require(fs::create_directories(dir),"texture fixture folder must be new");
+            WriteTextureFixtures(dir);return 0;
+        }
+        if(argc!=1)return 2;
+        Test();TestInterpolation();TestMaterialRoundTrip();return 0;
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

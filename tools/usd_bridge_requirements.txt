@@ -3,3 +3,8 @@
 usd-core==26.11 \
     --hash=sha256:2e7df4865f9e997b460b29d397e3a3e802a6c08837c0b8ac8deb91bd88e7da4b \
     --hash=sha256:c3684b90075c56f986e96860142ee586092ba202a12a2b70512c5a05b0ea1af1
+
+# Image decoder for the bounded Preview Surface lane.
+Pillow==12.3.0 \
+    --hash=sha256:a2b55dd6b2a4c4b7d87ffa56bdb33fdc5fdb9a462173861a7bc097f17d91cb09 \
+    --hash=sha256:251bf95b67017e27b13d82f5b326234ca62d70f9cf4c2b9032de2358a3b12c7b

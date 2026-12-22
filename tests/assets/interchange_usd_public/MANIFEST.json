@@ -1,0 +1,35 @@
+﻿{
+  "upstream_commit": "091bb5c6f8eb665ad4cf9d6c10025cecc07eda88",
+  "assets": [
+    {
+      "file": "AnimatedTriangle.usdz",
+      "bytes": 2330,
+      "sha256": "bee2de46973d7b8cbeea7eafaed371096969a8d95516f336961a7d44a9452954",
+      "license": "CC0-1.0",
+      "expected": "accept",
+      "codes": [0, 6, 12, 18, 24],
+      "parts": 1,
+      "vertices": 3,
+      "triangles": 1
+    },
+    {
+      "file": "BoxAnimated.usdz",
+      "bytes": 11002,
+      "sha256": "49104424591a280e2752b43abcc2ae7270d48baea90f57820ca02bf4e723da6f",
+      "license": "CC-BY-4.0",
+      "expected": "accept",
+      "codes": [0, 30, 60, 89],
+      "parts": 2,
+      "vertices": 762,
+      "triangles": 254
+    },
+    {
+      "file": "RoughnessTest.usdz",
+      "bytes": 61906,
+      "sha256": "f6ac0114409e6acf8be94d481c5399a8f674fb05baa0faf241770d4fb00ffacf",
+      "license": "CC0-1.0",
+      "expected": "refuse",
+      "diagnostic": "texture requires explicit file/st/colorspace/wrap"
+    }
+  ]
+}

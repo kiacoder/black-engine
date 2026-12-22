@@ -46,6 +46,12 @@ def build(runtime,output,platform,inputs):
                 launchers['USD composed scene.cmd']='black_geometry_cache_preview.exe assets\\usd-composed.bgcache --vulkan'
             if 'blender-mixed.bchar' in inputs:
                 launchers['Blender mixed scene.cmd']='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\blender-mixed.bchar'
+            if 'usd-textured.bgcache' in inputs:
+                launchers['USD PBR textures.cmd']='black_geometry_cache_preview.exe assets\\usd-textured.bgcache --vulkan'
+            if 'usd-dcc-base.bchar' in inputs:
+                launchers['USD Blender DCC color.cmd']='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\usd-dcc-base.bchar'
+            if 'usd-dcc-normal.bchar' in inputs:
+                launchers['USD Blender DCC normals.cmd']='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\usd-dcc-normal.bchar'
             for name,args in launchers.items():
                 (stage/name).write_text('@echo off\ncd /d "%~dp0"\n'+args+'\nif errorlevel 1 pause\n',encoding='ascii')
         (stage/'README.txt').write_text(
@@ -79,10 +85,16 @@ def main():
     for name in ('usd-cache','alembic-cache','blender-static','blender-animated'):parser.add_argument('--'+name,required=True,type=Path)
     parser.add_argument('--usd-composed',type=Path)
     parser.add_argument('--blender-mixed',type=Path)
+    parser.add_argument('--usd-textured',type=Path)
+    parser.add_argument('--usd-dcc-base',type=Path)
+    parser.add_argument('--usd-dcc-normal',type=Path)
     args=parser.parse_args()
     inputs={'usd.bgcache':args.usd_cache,'alembic.bgcache':args.alembic_cache,
             'blender-static.bchar':args.blender_static,'blender-animated.bchar':args.blender_animated}
     if args.usd_composed:inputs['usd-composed.bgcache']=args.usd_composed
     if args.blender_mixed:inputs['blender-mixed.bchar']=args.blender_mixed
+    if args.usd_textured:inputs['usd-textured.bgcache']=args.usd_textured
+    if args.usd_dcc_base:inputs['usd-dcc-base.bchar']=args.usd_dcc_base
+    if args.usd_dcc_normal:inputs['usd-dcc-normal.bchar']=args.usd_dcc_normal
     build(args.runtime_dir,args.output,args.platform,inputs)
 if __name__=='__main__':main()

@@ -1,7 +1,7 @@
 """Explicit optional OpenUSD SDK bridge, never an implicit/native file parser.
 
 The declared lane imports a confined local-layer polygon stage, with bounded
-transforms/mesh samples and constant UsdPreviewSurface materials. It writes
+transforms/mesh samples and bounded UsdPreviewSurface materials. It writes
 source-independent GLB snapshots and an integrity manifest for Black Engine's
 native static importer/cache cooker. SDK 26.11 is pinned separately.
 """
@@ -19,6 +19,7 @@ import struct
 import tempfile
 import zipfile
 from usd_composition import stage_snapshot, validate_offset
+from usd_texture_material import TextureBank
 
 USD_VERSION = (0, 26, 11)
 MAX_INPUT = 32 * 1024 * 1024
@@ -82,9 +83,8 @@ def sdk():
     return Sdf, Usd, UsdGeom, UsdShade, Gf
 
 FORBIDDEN_SPEC_FIELDS = {
-    "payload", "payloads", "inheritPaths", "specializes",
+    "inheritPaths", "specializes",
     "relocates", "clips", "clipSets",
-    "customLayerData", "customData", "assetInfo",
 }
 ALLOWED_TYPES = {"Xform", "Scope", "Mesh", "Material", "Shader", "GeomSubset", ""}
 MESH_ATTRIBUTES = {
@@ -98,6 +98,7 @@ SUBSET_ATTRIBUTES = {"elementType", "indices", "familyName"}
 def preflight_layer(layer, Sdf):
     require(layer, "invalid USD layer")
     dependencies = list(layer.subLayerPaths)
+    require(all(Path(x).suffix.lower() in {".usd",".usda",".usdc"} for x in dependencies),"sublayer must be a USD layer")
     for offset in layer.subLayerOffsets:
         validate_offset(offset, require)
     count = 0
@@ -112,6 +113,31 @@ def preflight_layer(layer, Sdf):
         keys = set(spec.ListInfoKeys())
         if keys & FORBIDDEN_SPEC_FIELDS:
             raise BridgeError(f"composition/external metadata refused at {path}: {sorted(keys & FORBIDDEN_SPEC_FIELDS)}")
+        if "customData" in keys:
+            meta=spec.GetInfo("customData")
+            require(set(meta)=={"Blender"} and isinstance(meta["Blender"],dict) and
+                    set(meta["Blender"])=={"generated"} and type(meta["Blender"]["generated"]) is bool,
+                    f"unsupported customData metadata: {path}")
+        if "customLayerData" in keys:
+            meta=spec.GetInfo("customLayerData")
+            require(set(meta)<={"creator","Apple"},"unsupported customLayerData keys")
+            if "creator" in meta:
+                value=meta["creator"]
+                require(isinstance(value,str) and 0<len(value)<=256 and all(ord(c)>=32 for c in value),
+                        "invalid creator metadata")
+            if "Apple" in meta:
+                apple=meta["Apple"]
+                require(isinstance(apple,dict) and set(apple)=={"preferredIblVersion"} and
+                        type(apple["preferredIblVersion"]) is int and apple["preferredIblVersion"] in {1,2},
+                        "unsupported Apple environment metadata")
+        if "assetInfo" in keys:
+            # Display-only asset name does not resolve or read any asset; the
+            # original layer hash preserves provenance. All other metadata,
+            # including asset identifiers/paths, remains outside this lane.
+            info=spec.GetInfo("assetInfo")
+            require(set(info)=={"name"} and isinstance(info["name"],str) and
+                    0<len(info["name"])<=256 and all(ord(c)>=32 for c in info["name"]),
+                    f"unsupported assetInfo metadata: {path}")
         if "instanceable" in keys:
             require(not spec.GetInfo("instanceable"), f"instancing unsupported: {path}")
         if isinstance(spec, Sdf.PrimSpec):
@@ -124,11 +150,31 @@ def preflight_layer(layer, Sdf):
                             and not ref.primPath.ContainsPrimVariantSelection(),f"unsupported reference target: {path}")
                     require(not ref.customData, f"reference custom metadata refused: {path}")
                     validate_offset(ref.layerOffset, require)
+                    require(Path(ref.assetPath).suffix.lower() in {".usd",".usda",".usdc"},"reference must be a USD layer")
                     dependencies.append(ref.assetPath)
 
+        if "payload" in keys:
+            op=spec.GetInfo("payload")
+            for name in ("explicitItems","prependedItems","appendedItems","addedItems","deletedItems","orderedItems"):
+                for payload in getattr(op,name):
+                    require(payload.assetPath and payload.primPath.IsAbsolutePath() and payload.primPath.IsPrimPath()
+                            and not payload.primPath.ContainsPrimVariantSelection(),f"unsupported payload target: {path}")
+                    validate_offset(payload.layerOffset,require)
+                    require(Path(payload.assetPath).suffix.lower() in {".usd",".usda",".usdc"},"payload must be a USD layer")
+                    dependencies.append(payload.assetPath)
         if isinstance(spec, Sdf.AttributeSpec):
-            require(str(spec.typeName) not in {"asset", "asset[]", "opaque", "group"},
-                    f"external asset/opaque attribute refused: {path}")
+            kind=str(spec.typeName)
+            if kind=="asset":
+                require(spec.name=="inputs:file" and not layer.ListTimeSamplesForPath(path),
+                        f"external or animated asset attribute refused: {path}")
+                if spec.HasInfo("default"):
+                    asset=spec.default
+                    require(isinstance(asset,Sdf.AssetPath) and asset.path and
+                            Path(asset.path).suffix.lower() in {".png",".jpg",".jpeg"},
+                            f"nonimage texture asset refused: {path}")
+                    dependencies.append(asset.path)
+            else:
+                require(kind not in {"asset[]","opaque","group"},f"external asset/opaque attribute refused: {path}")
         if isinstance(spec, Sdf.RelationshipSpec):
             # One local material binding per mesh or subset, inherited via Xform.
             require(spec.name == "material:binding", f"unsupported relationship: {path}")
@@ -137,6 +183,14 @@ def preflight_layer(layer, Sdf):
 
 def authored_prim_attributes(prim):
     return [a for a in prim.GetAttributes() if a.IsAuthored()]
+
+def mesh_uv_names(prim,UsdGeom):
+    names=[]
+    for pv in UsdGeom.PrimvarsAPI(prim).GetAuthoredPrimvars():
+        if str(pv.GetTypeName())=="texCoord2f[]":
+            names.append(str(pv.GetPrimvarName()))
+    require(len(names)<=1,f"multiple UV sets unsupported: {prim.GetPath()}")
+    return names
 
 def validate_stage(stage, UsdGeom, UsdShade):
     samples = set()
@@ -155,13 +209,26 @@ def validate_stage(stage, UsdGeom, UsdShade):
             variant=variants.GetVariantSet(name)
             require(variant.GetVariantSelection() in variant.GetVariantNames(), f"unselected or invalid variant: {path}:{name}")
         applied = set(prim.GetAppliedSchemas())
-        require(applied <= ({"MaterialBindingAPI","NodeDefAPI"} if kind == "Shader" else {"MaterialBindingAPI"}), f"unsupported applied APIs: {path}: {sorted(applied)}")
+        require(applied <= ({"MaterialBindingAPI","NodeDefAPI","ColorSpaceAPI"} if kind == "Shader" else {"MaterialBindingAPI","ColorSpaceAPI"}), f"unsupported applied APIs: {path}: {sorted(applied)}")
+        uv_names=[]
         if kind == "Mesh":
             mesh_count += 1
+            uv_names=mesh_uv_names(prim,UsdGeom)
         for attr in authored_prim_attributes(prim):
             name = attr.GetName()
+            if name=="colorSpace:name":
+                value=str(attr.Get())
+                require("ColorSpaceAPI" in applied and not attr.GetTimeSamples(),"unsupported color-space property")
+                if kind=="Shader" and UsdShade.Shader(prim).GetIdAttr().Get()=="UsdUVTexture":
+                    semantic=str(UsdShade.Shader(prim).GetInput("sourceColorSpace").Get())
+                    expected={"sRGB":{"srgb_rec709_display"},"raw":{"lin_rec709_scene","data"}}.get(semantic,set())
+                    require(value in expected,"unsupported explicit texture ColorSpaceAPI transform")
+                else:
+                    require(value=="lin_rec709_scene","unsupported scene/material color space")
+                continue
             allowed = (name.startswith("xformOp:") or name in XFORM_ATTRIBUTES)
             if kind == "Mesh":
+                allowed |= name in {"primvars:"+n for n in uv_names} or name in {"primvars:"+n+":indices" for n in uv_names}
                 allowed |= name in MESH_ATTRIBUTES or name in {
                     "primvars:st:indices", "primvars:displayColor:indices",
                     "primvars:displayOpacity:indices", "primvars:normals:indices",
@@ -178,7 +245,7 @@ def validate_stage(stage, UsdGeom, UsdShade):
             if times:
                 # The declared animated lane samples xform, points, normals,
                 # UV and RGB primvars. Topology changes are a separate contract.
-                animation_ok = (name.startswith("xformOp:") or name in {
+                animation_ok = (name.startswith("xformOp:") or name in {"primvars:"+n for n in uv_names} or name in {
                     "points", "normals", "primvars:st", "primvars:displayColor",
                     "primvars:displayOpacity", "primvars:normals", "extent",
                 }) and kind in {"Xform", "Mesh"}
@@ -198,7 +265,7 @@ def validate_stage(stage, UsdGeom, UsdShade):
             require(sub.GetElementTypeAttr().Get() == "face" and sub.GetFamilyNameAttr().Get() == "materialBind",
                     f"unsupported geometry subset: {path}")
         elif kind == "Shader":
-            require(UsdShade.Shader(prim).GetIdAttr().Get() == "UsdPreviewSurface",
+            require(UsdShade.Shader(prim).GetIdAttr().Get() in {"UsdPreviewSurface","UsdUVTexture","UsdPrimvarReader_float2"},
                     f"unsupported shader type: {path}")
     require(mesh_count > 0, "no polygon mesh in stage")
     return samples
@@ -303,12 +370,16 @@ def read_stream(prim, name, counts, indices, points, time, UsdGeom, mesh=None):
         return vals[ix]
     return at
 
-def material_for(prim, double_sided, UsdShade, time):
+def material_for(prim, double_sided, UsdShade, time, textures):
     mat, relation = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+    material_key=(str(mat.GetPath()) if mat else "",double_sided)
+    if material_key in textures.materials:
+        return textures.materials[material_key]
     values = {"diffuseColor":(.18,.18,.18),"emissiveColor":(0,0,0),
               "metallic":0.0,"roughness":.5,"opacity":1.0,"opacityThreshold":0.0}
     label = "Unbound"
     opacity_mode="transparent"
+    maps={}
     if mat:
         label = str(mat.GetPath())
         shader, source_name, source_type = mat.ComputeSurfaceSource()
@@ -316,10 +387,14 @@ def material_for(prim, double_sided, UsdShade, time):
                 f"unsupported material source: {label}")
         allowed_defaults={"useSpecularWorkflow":0,"clearcoat":0.0,"clearcoatRoughness":.01,
                           "ior":1.5,"occlusion":1.0,"normal":(0,0,1),
-                          "specularColor":(0,0,0),"displacement":0.0}
+                          "specularColor":(0,0,0),"displacement":0.0,"specular":0.5}
         for item in shader.GetInputs():
             name=item.GetBaseName()
-            require(not item.HasConnectedSource(), f"textured/procedural input unsupported: {label}.{name}")
+            if item.GetRawConnectedSourcePaths():
+                require(name in {"diffuseColor","emissiveColor","metallic","roughness","opacity","normal"},
+                        f"unsupported connected material semantic: {label}.{name}")
+                maps[str(name)]=textures.texture(item,str(name),UsdShade,time)
+                continue
             v=item.Get(time)
             if name=="opacityMode":
                 opacity_mode=str(v)
@@ -339,6 +414,10 @@ def material_for(prim, double_sided, UsdShade, time):
                     equal=all(math.isclose(a,b,rel_tol=0,abs_tol=1e-7) for a,b in zip(actual,expected))
                 elif name=="useSpecularWorkflow":
                     equal=actual==expected
+                elif name=="clearcoatRoughness":
+                    # Clearcoat itself must be zero; a finite roughness for
+                    # that disabled lobe does not alter rendered material.
+                    equal=math.isfinite(actual) and 0<=actual<=1
                 else:
                     equal=math.isclose(actual,expected,rel_tol=0,abs_tol=1e-7)
                 require(equal, f"unsupported material input: {label}.{name}")
@@ -348,19 +427,24 @@ def material_for(prim, double_sided, UsdShade, time):
         values["diffuseColor"]=(1.,1.,1.)
     require(all(math.isfinite(v) and 0<=v<=1 for name,value in values.items()
                 for v in (value if isinstance(value,tuple) else (value,))), f"material value outside supported range: {label}")
-    require(values["opacity"]==1 or values["opacityThreshold"]>0 or opacity_mode=="presence",
+    require((values["opacity"]==1 and "opacity" not in maps) or values["opacityThreshold"]>0 or opacity_mode=="presence",
             f"physical transparent opacity not in bridge profile: {label}")
+    texture_maps=textures.make_maps(maps,values)
     out={"name":label,"doubleSided":double_sided,
          "pbrMetallicRoughness":{"baseColorFactor":[*values["diffuseColor"],values["opacity"]],
                                 "metallicFactor":values["metallic"],"roughnessFactor":values["roughness"]},
          "emissiveFactor":list(values["emissiveColor"])}
     if values["opacityThreshold"]>0:
         out["alphaMode"]="MASK"; out["alphaCutoff"]=values["opacityThreshold"]
-    elif values["opacity"]<1 and opacity_mode=="presence":
+    elif (values["opacity"]<1 or "opacity" in maps) and opacity_mode=="presence":
         out["alphaMode"]="BLEND"
+    if texture_maps:
+        out["_textures"]=texture_maps
+        out["_uv_name"]=next(iter(maps.values())).uv
+    textures.materials[material_key]=out
     return out
 
-def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf):
+def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures):
     parts = []
     total_corners=0
     total_vertices=0
@@ -398,7 +482,10 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf):
         orientation=str(mesh.GetOrientationAttr().Get(time))
         require(orientation in {"rightHanded","leftHanded"},"invalid geometry orientation")
         flip=(orientation=="leftHanded") != (determinant<0)
-        uv=read_stream(prim,"st",counts,indices,points,time,UsdGeom)
+        uv_names=mesh_uv_names(prim,UsdGeom)
+        # Native importer has one UV0 stream; preserve a unique typed named UV set.
+        uv_name=uv_names[0] if uv_names else "st"
+        uv=read_stream(prim,uv_name,counts,indices,points,time,UsdGeom)
         color=read_stream(prim,"displayColor",counts,indices,points,time,UsdGeom)
         opacity=read_stream(prim,"displayOpacity",counts,indices,points,time,UsdGeom)
         normals_pv=UsdGeom.PrimvarsAPI(prim).GetPrimvar("normals")
@@ -419,15 +506,17 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf):
                     f"invalid/overlapping material subset: {key}")
             for i in subset_indices:
                 assigned[i]=key
-            groups[key]={"material":material_for(subset.GetPrim(),bool(mesh.GetDoubleSidedAttr().Get(time)),UsdShade,time),
+            groups[key]={"material":material_for(subset.GetPrim(),bool(mesh.GetDoubleSidedAttr().Get(time)),UsdShade,time,textures),
                          "positions":[],"normals":[],"uv":[],"color":[]}
         begin=0
         for face,n in enumerate(counts):
             key=assigned.get(face,path)
             if key not in groups:
-                groups[key]={"material":material_for(prim,bool(mesh.GetDoubleSidedAttr().Get(time)),UsdShade,time),
+                groups[key]={"material":material_for(prim,bool(mesh.GetDoubleSidedAttr().Get(time)),UsdShade,time,textures),
                              "positions":[],"normals":[],"uv":[],"color":[]}
             g=groups[key]
+            require(not g["material"].get("_textures") or (uv is not None and g["material"]["_uv_name"]==uv_name),
+                    f"textured mesh requires matching authored UV set: {path}")
             coords=[transformed[indices[begin+i]] for i in range(n)]
             triangles,flat=face_triangles(coords)
             if flip:flat=tuple(-x for x in flat)
@@ -454,6 +543,25 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf):
                     if opacity:
                         alpha=float(opacity(face,corner))
                         require(alpha==1,"nonopaque vertex alpha unsupported")
+                if "normalTexture" in g["material"].get("_textures",{}):
+                    # Flat frame: exact tangent/bitangent of emitted position/UV.
+                    # Smooth MikkTSpace generation is not claimed by this lane.
+                    pos=[g["positions"][i:i+3] for i in range(len(g["positions"])-9,len(g["positions"]),3)]
+                    uv3=[g["uv"][i:i+2] for i in range(len(g["uv"])-6,len(g["uv"]),2)]
+                    nrm=[g["normals"][i:i+3] for i in range(len(g["normals"])-9,len(g["normals"]),3)]
+                    a=sub(pos[1],pos[0]); b=sub(pos[2],pos[0])
+                    du1=uv3[1][0]-uv3[0][0]; dv1=uv3[1][1]-uv3[0][1]
+                    du2=uv3[2][0]-uv3[0][0]; dv2=uv3[2][1]-uv3[0][1]
+                    det=du1*dv2-du2*dv1
+                    require(math.isfinite(det) and abs(det)>1e-12,"degenerate normal-map UV triangle")
+                    t=tuple((a[i]*dv2-b[i]*dv1)/det for i in range(3))
+                    bit=tuple((b[i]*du1-a[i]*du2)/det for i in range(3))
+                    for normal in nrm:
+                        require(dot(normal,flat)>1-1e-5,"smooth/non-geometric normal-map tangent generation unsupported")
+                        tangent=normalized(tuple(t[i]-normal[i]*dot(normal,t) for i in range(3)))
+                        handedness=dot(cross(normal,tangent),bit)
+                        require(abs(handedness)>1e-12,"degenerate normal-map tangent frame")
+                        g.setdefault("tangents",[]).extend((*tangent,1. if handedness>0 else -1.))
             begin+=n
         for key in sorted(groups):
             group=groups[key]
@@ -465,6 +573,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf):
 def glb_write(path,parts):
     binary=bytearray()
     views=[];accessors=[];materials=[];meshes=[];nodes=[]
+    images=[];texture_defs=[];samplers=[];texture_index={};image_index={};sampler_index={}
     def pack(values,typ,width,target,component):
         pad=(-len(binary))%4
         binary.extend(b"\0"*pad)
@@ -483,16 +592,46 @@ def glb_write(path,parts):
                "NORMAL":pack(p["normals"],"VEC3",3,34962,5126)}
         accessors[attrs["POSITION"]]["min"]=[min(pos[i::3]) for i in range(3)]
         accessors[attrs["POSITION"]]["max"]=[max(pos[i::3]) for i in range(3)]
+        if p.get("tangents"):attrs["TANGENT"]=pack(p["tangents"],"VEC4",4,34962,5126)
         if p["uv"]: attrs["TEXCOORD_0"]=pack(p["uv"],"VEC2",2,34962,5126)
         if p["color"]:attrs["COLOR_0"]=pack(p["color"],"VEC3",3,34962,5126)
         ix=pack(list(range(count)),"SCALAR",1,34963,5125)
         meshes.append({"name":name,"primitives":[{"attributes":attrs,"indices":ix,"material":len(materials),"mode":4}]})
-        materials.append(p["material"])
+        material=dict(p["material"])
+        material["pbrMetallicRoughness"]=dict(material["pbrMetallicRoughness"])
+        material.pop("_uv_name",None)
+        for semantic,(blob,wrap) in material.pop("_textures",{}).items():
+            digest=hashlib.sha256(blob).digest()
+            key=(digest,wrap)
+            if key not in texture_index:
+                if digest not in image_index:
+                    binary.extend(b"\0"*((-len(binary))%4))
+                    start=len(binary)
+                    binary.extend(blob)
+                    require(len(binary)<=MAX_GLBS,"GLB binary texture budget exceeded")
+                    view=len(views)
+                    views.append({"buffer":0,"byteOffset":start,"byteLength":len(blob)})
+                    image_index[digest]=len(images)
+                    images.append({"bufferView":view,"mimeType":"image/png"})
+                if wrap not in sampler_index:
+                    sampler_index[wrap]=len(samplers)
+                    samplers.append({"wrapS":10497 if wrap[0]=="repeat" else 33071,
+                                     "wrapT":10497 if wrap[1]=="repeat" else 33071})
+                texture_index[key]=len(texture_defs)
+                texture_defs.append({"source":image_index[digest],"sampler":sampler_index[wrap]})
+            value={"index":texture_index[key],"texCoord":0}
+            if semantic in {"baseColorTexture","metallicRoughnessTexture"}:
+                material["pbrMetallicRoughness"][semantic]=value
+            else:
+                material[semantic]=value
+        materials.append(material)
         nodes.append({"name":name,"mesh":len(meshes)-1})
     doc={"asset":{"version":"2.0","generator":"Black Engine explicit OpenUSD SDK bridge 26.11"},
          "scene":0,"scenes":[{"nodes":list(range(len(nodes)))}],"nodes":nodes,
          "meshes":meshes,"materials":materials,"accessors":accessors,"bufferViews":views,
          "buffers":[{"byteLength":len(binary)}]}
+    if images:
+        doc.update({"images":images,"textures":texture_defs,"samplers":samplers})
     js=json.dumps(doc,ensure_ascii=True,allow_nan=False,sort_keys=True,separators=(",",":")).encode()
     js+=b" "*((-len(js))%4)
     binary.extend(b"\0"*((-len(binary))%4))
@@ -516,12 +655,13 @@ def import_asset(source:Path,output:Path,time=None,all_samples=False):
 
 def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf):
     layer=Sdf.Layer.FindOrOpen(str(root))
-    stage=Usd.Stage.Open(layer,load=Usd.Stage.LoadNone)
+    stage=Usd.Stage.Open(layer,load=Usd.Stage.LoadAll)
     require(stage and not stage.GetCompositionErrors(),"USD composition errors")
     expected={str((root.parent/Path(r["file"])).resolve()) for r in receipts}
     actual={str(Path(l.realPath).resolve()) for l in stage.GetUsedLayers() if not l.anonymous}
     require(actual<=expected,"unexpected composed layer dependencies")
     samples=validate_stage(stage,UsdGeom,UsdShade)
+    textures=TextureBank(root.parent,receipts,require)
     meters=float(UsdGeom.GetStageMetersPerUnit(stage))
     up=str(UsdGeom.GetStageUpAxis(stage))
     tcps=float(stage.GetTimeCodesPerSecond())
@@ -548,7 +688,7 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
         frames=[];total_vertices=0;total_bytes=0
         for i,t in enumerate(times):
             value=Usd.TimeCode.Default() if default_time else Usd.TimeCode(t)
-            parts,n=export_parts(stage,value,up,meters,UsdGeom,UsdShade,Gf)
+            parts,n=export_parts(stage,value,up,meters,UsdGeom,UsdShade,Gf,textures)
             filename=f"frame-{i:06d}.glb"
             dst=stage_dir/filename
             glb_write(dst,parts)

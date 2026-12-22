@@ -1,0 +1,38 @@
+[
+  {
+    "case": "USD material vs independent GLB oracle (Vulkan)",
+    "pixels": 614400,
+    "different_pixels": 11,
+    "rgb_mean_abs": 8.138020833333333e-06,
+    "rgb_peak_abs": 1,
+    "left_sha256": "5516ee6cbd8196d1368116dae587f1b64258da095416fe0ebd5aafb301678d8b",
+    "right_sha256": "e552640be54a8414e1ed2457614e1cfc16ef730239babb832b896eb4b74e3f16"
+  },
+  {
+    "case": "USD material API comparison",
+    "pixels": 614400,
+    "different_pixels": 0,
+    "rgb_mean_abs": 0.0,
+    "rgb_peak_abs": 0,
+    "left_sha256": "5516ee6cbd8196d1368116dae587f1b64258da095416fe0ebd5aafb301678d8b",
+    "right_sha256": "5516ee6cbd8196d1368116dae587f1b64258da095416fe0ebd5aafb301678d8b"
+  },
+  {
+    "case": "Actual Blender-exported USD: packed color",
+    "pixels": 614400,
+    "different_pixels": 2,
+    "rgb_mean_abs": 0.00010091145833333333,
+    "rgb_peak_abs": 36,
+    "left_sha256": "cbb2b692b081e54b116c7f6dcf623c76e7b7d4cf734e9a1ac540b70e30bbd08d",
+    "right_sha256": "0114f6f64354c1868232fccffafa6fcf6b48c6fae92724e7d99b10ef305f8de3"
+  },
+  {
+    "case": "Actual Blender-exported USD: color + normal",
+    "pixels": 614400,
+    "different_pixels": 2,
+    "rgb_mean_abs": 0.00010091145833333333,
+    "rgb_peak_abs": 36,
+    "left_sha256": "6929b2ac1b2fb84228a502254a06b5865f22a81ecf69d9bcdfda94d6d03b7c00",
+    "right_sha256": "630a9030cd9f71ce621ec9ec7d50e73782b684868866593fb1f66d14d2435a24"
+  }
+]

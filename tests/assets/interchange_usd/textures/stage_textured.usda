@@ -1,0 +1,23 @@
+#usda 1.0
+(
+    metersPerUnit = 1
+    subLayers = [
+        @./lib/look.usda@
+    ]
+    upAxis = "Y"
+)
+
+def Mesh "Panel" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    rel material:binding = </Look>
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 0, -1), (0, 0, -1)]
+    texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+        interpolation = "faceVarying"
+    )
+    uniform token subdivisionScheme = "none"
+}
+

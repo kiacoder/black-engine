@@ -1,4 +1,4 @@
-﻿# Black Asset Pipeline: Scene interchange and geometry cache, Batch 2
+# Black Asset Pipeline: Scene interchange and geometry cache, Batch 2
 
 2026-12-22 | Engine-only continuation of [Batch 1](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_01.md). **Real feature and qualification progress; not whole-format production sign-off.** BAP-F004, F005 and F006 remain unchecked. The explicit [production acceptance matrix](BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md) describes the evidence required before the all-format readiness notification.
 
@@ -76,3 +76,7 @@ New deterministic process-level cache boundary runner exercised **90 malformed c
 4. Production-sized source corpus, platform matrices, cancellation, strict isolated hostile parsing; editor operations and runtime performance. See [production acceptance matrix](BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md).
 
 Do not close BAP-F004/F005/F006 merely because the expanded bounded profiles pass. Native and external bridge routes remain distinct, and production readiness notification should follow the actual gate evidence.
+
+## Scene interchange Batch 3 (2026-12-22)
+
+Batch 3 verifies bounded USD PreviewSurface PBR textures and layer+image USDZ bundles, eager local payloads with authored offset clocks, independent public and actual Blender-exported sources, and native material oracle. Windows/WSL 36/36 engine regressions each; Windows 39/39 and Linux CPU 10/10 fresh-package checks; USD versus independent glTF native rendered images differ only one RGB intensity in 11/614400 pixels. BAP-F004 remains open for broader semantics, editor, SDK/native route and security; .blend/Alembic rows remain open. [Batch 3 report](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_03.md). [Production acceptance matrix](BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md).

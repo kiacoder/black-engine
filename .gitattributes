@@ -28,3 +28,11 @@ tests/assets/interchange_usd/*.usda -whitespace
 # Preserve SDK-authored layered USD fixtures and USDZ member bytes.
 tests/assets/interchange_usd/composition/**/*.usda -text -whitespace
 tests/assets/interchange_usd/composition/*.usdz -text
+
+# Preserve SDK-authored textured fixtures and independent licensed USDZ corpus bytes.
+tests/assets/interchange_usd/textures/**/*.usda -text -whitespace
+tests/assets/interchange_usd/textures/**/*.usdz -text
+tests/assets/interchange_usd_public/*.usdz -text
+tests/assets/interchange_usd_public/*-README.md -text -whitespace
+tests/assets/interchange_usd_dcc/original/**/*.usda -text -whitespace
+tests/assets/interchange_usd_dcc/original/**/oracle.json -text -whitespace

@@ -1,0 +1,2 @@
+# Preserve exact DCC-exported bytes, including USDA line endings and oracle.
+original/** -text

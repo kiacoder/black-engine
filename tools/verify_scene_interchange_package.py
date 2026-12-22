@@ -15,14 +15,15 @@ def main():
     count=verify(package)
     metadata=json.loads((package/'manifest.json').read_text(encoding='utf-8'))
     mandatory={'usd.bgcache','alembic.bgcache','blender-static.bchar','blender-animated.bchar'}
-    optional={'usd-composed.bgcache','blender-mixed.bchar'}
+    optional={'usd-composed.bgcache','blender-mixed.bchar','usd-textured.bgcache','usd-dcc-base.bchar','usd-dcc-normal.bchar'}
     names={p.name for p in (package/'assets').iterdir() if p.is_file()}
     if not mandatory<=names<=mandatory|optional:
         raise RuntimeError('Unexpected packaged scene asset inventory')
     if {a['path'] for a in metadata['assets']}!={f'assets/{n}' for n in names}:
         raise RuntimeError('Scene asset manifest mismatch')
-    cache_names=['usd','alembic']+(['usd-composed'] if 'usd-composed.bgcache' in names else [])
-    character_names=['blender-static','blender-animated']+(['blender-mixed'] if 'blender-mixed.bchar' in names else [])
+    cache_names=['usd','alembic']+[n for n in ('usd-composed','usd-textured') if n+'.bgcache' in names]
+    character_names=['blender-static','blender-animated']+[n for n in ('blender-mixed','usd-dcc-base','usd-dcc-normal') if n+'.bchar' in names]
+    static_characters={'blender-static','usd-dcc-base','usd-dcc-normal'}
     proof.mkdir(parents=True,exist_ok=False)
     cwd=proof/'unrelated cwd';cwd.mkdir()
     temp=proof/'fresh temp';temp.mkdir()
@@ -53,14 +54,14 @@ def main():
             for n in cache_names:
                 label=f'{backend}-{n}'
                 flags=[package/'assets'/(n+'.bgcache'),'--'+backend,'--verify',proof/label]
-                if n!='usd-composed':flags.append('--expect-motion')
+                if n in ('usd','alembic'):flags.append('--expect-motion')
                 invoke(label,'black_geometry_cache_preview',flags,0,'NATIVE_CACHE_RENDER PASS')
             for mode in ('cpu-skin','gpu-skin'):
                 for n in character_names:
                     label=f'{backend}-{mode}-{n}'
                     flags=['--packaged','--'+backend,'--'+mode,'--pbr','--asset',package/'assets'/(n+'.bchar'),'--verify',proof/label]
-                    if n=='blender-static':flags.append('--verify-static')
-                    invoke(label,'black_skin_preview',flags,0,'STATIC_COOKED_RENDER_PROOF' if n=='blender-static' else 'capture=2')
+                    if n in static_characters:flags.append('--verify-static')
+                    invoke(label,'black_skin_preview',flags,0,'STATIC_COOKED_RENDER_PROOF' if n in static_characters else 'capture=2')
     if verify(package)!=count:raise RuntimeError('Package mutated during verification')
     (proof/'results.json').write_text(json.dumps(results,indent=2)+'\n',encoding='utf-8')
     n=sum(r['passed'] for r in results)

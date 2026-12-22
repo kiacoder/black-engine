@@ -12,6 +12,8 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
+#include <optional>
 #include <set>
 #include <string_view>
 namespace {
@@ -107,6 +109,133 @@ int SampleAt(const fs::path& path,double seconds,bool interpolate) {
     }
     return 0;
 }
+// Stable diagnostic receipt from decoded native cooked bytes, not bridge
+// metadata. FNV-1a is a reproducibility checksum, not a security primitive.
+constexpr std::uint64_t ReceiptHashStart=14695981039346656037ull;
+void ReceiptHashByte(std::uint64_t& hash,std::uint8_t b){hash^=b;hash*=1099511628211ull;}
+void ReceiptHashFloat(std::uint64_t& hash,float x){
+    const auto bits=std::bit_cast<std::uint32_t>(x);
+    for(unsigned j=0;j<4;++j)ReceiptHashByte(hash,static_cast<std::uint8_t>(bits>>(j*8u)));
+}
+void JsonHash(std::ostream& out,std::uint64_t hash){
+    out<<'"'<<std::hex<<std::setw(16)<<std::setfill('0')<<hash<<std::dec<<std::setfill(' ')<<'"';
+}
+void JsonBytesName(std::ostream& out,std::string_view value){
+    // Part identity is arbitrary bounded bytes. Escape non-ASCII bytes as
+    // U+00XX, so a malformed/non-UTF-8 part name cannot break JSON framing.
+    constexpr char hex[]="0123456789abcdef";
+    out<<'"';
+    for(const char c:value){
+        const auto b=static_cast<unsigned char>(c);
+        if(b=='"'||b=='\\')out<<'\\'<<c;
+        else if(b<32u||b>=127u)out<<"\\u00"<<hex[b>>4u]<<hex[b&15u];
+        else out<<c;
+    }
+    out<<'"';
+}
+template<class T> void JsonArray(std::ostream& out,const T& a){
+    out<<'[';
+    bool first=true;
+    for(const auto& v:a){if(!first)out<<',';first=false;out<<v;}
+    out<<']';
+}
+template<class T> void JsonVertexStream(std::ostream& out,const std::vector<T>& stream){
+    std::uint64_t hash=ReceiptHashStart;
+    for(const auto& row:stream)for(float x:row)ReceiptHashFloat(hash,x);
+    out<<"{\"count\":"<<stream.size()<<",\"fnv1a64_le_f32\":";
+    JsonHash(out,hash);out<<",\"values\":";
+    if(stream.size()>16u)out<<"null";
+    else {
+        out<<'[';
+        for(std::size_t i=0;i<stream.size();++i){if(i)out<<',';JsonArray(out,stream[i]);}
+        out<<']';
+    }
+    out<<'}';
+}
+const char* AddressName(horizon::TextureAddressV1 mode) {
+    return mode==horizon::TextureAddressV1::Repeat?"repeat":"clamp";
+}
+void JsonImage(std::ostream& out,const horizon::MaterialImageRgba8V1& image,
+    horizon::TextureAddressV1 u,horizon::TextureAddressV1 v,const char* channelSemantics) {
+    std::uint64_t hash=ReceiptHashStart;
+    for(auto byte:image.rgba)ReceiptHashByte(hash,byte);
+    out<<"{\"width\":"<<image.width<<",\"height\":"<<image.height
+        <<",\"encoding\":\""<<(image.encoding==horizon::ColorEncodingV1::SRGB?"srgb":"linear")
+        <<"\",\"wrap_u\":\""<<AddressName(u)<<"\",\"wrap_v\":\""<<AddressName(v)
+        <<"\",\"channels\":\""<<channelSemantics<<"\",\"rgba_byte_count\":"<<image.rgba.size()
+        <<",\"rgba_fnv1a64\":";
+    JsonHash(out,hash);
+    out<<",\"rgba8\":";
+    if(image.rgba.size()>64u)out<<"null";
+    else {
+        out<<'[';
+        for(std::size_t i=0;i<image.rgba.size();++i){if(i)out<<',';out<<unsigned(image.rgba[i]);}
+        out<<']';
+    }
+    out<<'}';
+}
+const char* AlphaName(horizon::AlphaModeV1 a) {
+    switch(a){case horizon::AlphaModeV1::Opaque:return "opaque";case horizon::AlphaModeV1::Mask:return "mask";
+        case horizon::AlphaModeV1::Blend:return "blend";}
+    return "invalid";
+}
+void JsonMaterial(std::ostream& out,const horizon::MaterialAssetV1& m){
+    out<<"{\"base_color_factor\":";JsonArray(out,m.baseColorFactor);
+    out<<",\"metallic_factor\":"<<m.metallicFactor<<",\"roughness_factor\":"<<m.roughnessFactor
+       <<",\"normal_scale\":"<<m.normalScale<<",\"emissive_factor\":";
+    JsonArray(out,m.emissiveFactor);
+    out<<",\"alpha_mode\":\""<<AlphaName(m.alphaMode)<<"\",\"alpha_cutoff\":"<<m.alphaCutoff
+       <<",\"double_sided\":"<<(m.doubleSided?"true":"false")
+       <<",\"baked_vertex_occlusion\":"<<(m.bakedVertexOcclusionV1?"true":"false")
+       <<",\"native_thin_glass\":"<<(m.nativeThinGlassV1?"true":"false")
+       <<",\"native_packed_terrain_detail\":"<<(m.nativePackedTerrainDetailV1?"true":"false")
+       <<",\"native_packed_terrain_normal\":"<<(m.nativePackedTerrainNormalV1?"true":"false")
+       <<",\"native_packed_terrain_portable_filter\":"<<(m.nativePackedTerrainPortableFilterV1?"true":"false")
+       <<",\"native_packed_terrain_adaptive_filter\":"<<(m.nativePackedTerrainAdaptiveFilterV1?"true":"false");
+    out<<",\"base_color\":";JsonImage(out,m.baseColor,m.wrapU,m.wrapV,"rgb=base_color,a=coverage");
+    out<<",\"metallic_roughness\":";JsonImage(out,m.metallicRoughness,m.metallicRoughnessWrapU,m.metallicRoughnessWrapV,"g=roughness,b=metallic");
+    out<<",\"normal\":";JsonImage(out,m.normalMap,m.normalWrapU,m.normalWrapV,"rgb=tangent_normal");
+    out<<",\"emissive\":";JsonImage(out,m.emissive,m.emissiveWrapU,m.emissiveWrapV,"rgb=emissive");
+    out<<'}';
+}
+int Materials(const fs::path& path,std::size_t frame,std::optional<std::size_t> onlyPart) {
+    GeometryCacheSourceV1 src;std::string error;std::vector<ImportedStaticPart> parts;
+    if(!src.Load(path,error)||!src.SampleFrame(frame,parts,error)){std::cerr<<error<<'\n';return 1;}
+    // Bound the text report separately from the checked binary cache budget.
+    // Large scenes require selecting a part to avoid unbounded diagnostic output.
+    constexpr std::size_t maxReportParts=64;
+    if((onlyPart&&*onlyPart>=parts.size())||(!onlyPart&&parts.size()>maxReportParts)){
+        std::cerr<<"Material receipt part out of bounds; select one part index for large scenes\n";return 1;
+    }
+    auto& out=std::cout;
+    out<<std::setprecision(std::numeric_limits<float>::max_digits10)
+       <<"{\"schema\":\"black.geometry-cache.material-receipt.v1\",\"frame_index\":"<<frame
+       <<",\"part_count\":"<<parts.size()<<",\"name_encoding\":\"byte-escaped\",\"parts\":[";
+    const std::size_t first=onlyPart?*onlyPart:0,end=onlyPart?first+1:parts.size();
+    for(std::size_t i=first;i<end;++i){
+        if(i!=first)out<<',';
+        const auto& p=parts[i];const auto& m=p.mesh;
+        out<<"{\"part_index\":"<<i<<",\"name\":";JsonBytesName(out,p.name);
+        out<<",\"vertices\":"<<m.vertices.size()<<",\"triangles\":"<<m.indices.size()/3u
+           <<",\"pbr_metallic\":"<<m.pbrMetallic<<",\"pbr_roughness\":"<<m.pbrRoughness
+           <<",\"uv0\":";JsonVertexStream(out,m.texcoords0);
+        out<<",\"normals\":";JsonVertexStream(out,m.normals);
+        out<<",\"tangents\":";JsonVertexStream(out,m.tangents);
+        out<<",\"material\":";
+        if(m.material)JsonMaterial(out,*m.material);else out<<"null";
+        out<<'}';
+    }
+    out<<"]}\n";return 0;
+}
+template<class C> bool ParseIndex(const C* value,std::size_t& out){
+    std::string number;
+    for(const auto ch:std::basic_string_view<C>(value)){
+        if(ch<static_cast<C>('0')||ch>static_cast<C>('9')||number.size()>=20u)return false;
+        number.push_back(static_cast<char>(ch));
+    }
+    const auto parsed=std::from_chars(number.data(),number.data()+number.size(),out);
+    return parsed.ec==std::errc{}&&parsed.ptr==number.data()+number.size();
+}
 #ifdef BLACK_ENGINE_HAS_ALEMBIC
 int CookAlembic(const fs::path& input,const fs::path& output,const AlembicImportOptions& options) {
     if(fs::exists(output)){std::cerr<<"Refusing to overwrite cache output\n";return 1;}
@@ -177,9 +306,14 @@ template<class C> int Run(int argc,C** argv){
             if(!ParseTime(number,seconds))return 2;
             return SampleAt(fs::path(argv[2]),seconds,argc==5);
         }
+        if((argc==4||argc==5)&&Eq(argv[1],"materials")){
+            std::size_t frame=0,part=0;
+            if(!ParseIndex(argv[3],frame)||(argc==5&&!ParseIndex(argv[4],part)))return 2;
+            return Materials(fs::path(argv[2]),frame,argc==5?std::optional<std::size_t>{part}:std::nullopt);
+        }
         if(argc==3&&Eq(argv[1],"inspect"))return Inspect(fs::path(argv[2]),false);
         if(argc==3&&Eq(argv[1],"play"))return Inspect(fs::path(argv[2]),true);
-        std::cerr<<"Usage: black_geometry_cache pack sequence.tsv output.bgcache | alembic-cook input.abc output.bgcache [--meters-per-unit N --up y|z --face-order cw|ccw] | alembic-inspect input.abc | inspect input.bgcache | play input.bgcache | sample input.bgcache seconds [--interpolate]\n";
+        std::cerr<<"Usage: black_geometry_cache pack sequence.tsv output.bgcache | alembic-cook input.abc output.bgcache [--meters-per-unit N --up y|z --face-order cw|ccw] | alembic-inspect input.abc | inspect input.bgcache | play input.bgcache | sample input.bgcache seconds [--interpolate] | materials input.bgcache frame-index [part-index]\n";
         return 2;
     } catch(const std::exception& e){std::cerr<<"Cache command failed: "<<e.what()<<'\n';return 1;}
 }

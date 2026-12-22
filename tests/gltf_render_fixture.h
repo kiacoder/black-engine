@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <bit>
 #include <cstdint>
 #include <filesystem>
@@ -15,6 +17,24 @@ inline void AppendU32(std::vector<std::uint8_t>& bytes,std::uint32_t value) {
     bytes.push_back(static_cast<std::uint8_t>(value>>8u));
     bytes.push_back(static_cast<std::uint8_t>(value>>16u));
     bytes.push_back(static_cast<std::uint8_t>(value>>24u));
+}
+// Exact-size GLB envelope avoids vector reallocation while serializing the
+// already padded, tiny fixture chunks. The previous reserve + push sequence
+// triggered GCC 15 optimizer free-nonheap-object diagnostics with -Werror.
+inline std::vector<std::uint8_t> AssembleGlb(
+    const std::vector<std::uint8_t>& jsonBytes,const std::vector<std::uint8_t>& bin) {
+    const auto total=28u+jsonBytes.size()+bin.size();
+    std::vector<std::uint8_t> bytes(total);
+    const auto write=[&](std::size_t offset,std::uint32_t value){
+        for(unsigned j=0;j<4;++j)bytes[offset+j]=static_cast<std::uint8_t>(value>>(j*8u));
+    };
+    write(0,0x46546c67u);write(4,2u);write(8,static_cast<std::uint32_t>(total));
+    write(12,static_cast<std::uint32_t>(jsonBytes.size()));write(16,0x4e4f534au);
+    std::copy(jsonBytes.begin(),jsonBytes.end(),bytes.begin()+20);
+    const auto at=20u+jsonBytes.size();
+    write(at,static_cast<std::uint32_t>(bin.size()));write(at+4,0x004e4942u);
+    std::copy(bin.begin(),bin.end(),bytes.begin()+static_cast<std::ptrdiff_t>(at+8u));
+    return bytes;
 }
 inline void WriteU16(std::vector<std::uint8_t>& bytes,std::size_t at,
                      std::uint16_t value) {
@@ -88,18 +108,7 @@ inline std::vector<std::uint8_t> BuildGlb() {
     std::vector<std::uint8_t> jsonBytes(json.begin(),json.end());
     while(jsonBytes.size()%4u) jsonBytes.push_back(' ');
     while(bin.size()%4u) bin.push_back(0u);
-    const auto total=static_cast<std::uint32_t>(
-        12u+8u+jsonBytes.size()+8u+bin.size());
-    std::vector<std::uint8_t> glb;
-    glb.reserve(total);
-    AppendU32(glb,0x46546c67u); AppendU32(glb,2u); AppendU32(glb,total);
-    AppendU32(glb,static_cast<std::uint32_t>(jsonBytes.size()));
-    AppendU32(glb,0x4e4f534au);
-    glb.insert(glb.end(),jsonBytes.begin(),jsonBytes.end());
-    AppendU32(glb,static_cast<std::uint32_t>(bin.size()));
-    AppendU32(glb,0x004e4942u);
-    glb.insert(glb.end(),bin.begin(),bin.end());
-    return glb;
+    return AssembleGlb(jsonBytes,bin);
 }
 
 
@@ -166,18 +175,7 @@ inline std::vector<std::uint8_t> BuildEmissiveGlb() {
     std::vector<std::uint8_t> jsonBytes(json.begin(),json.end());
     while(jsonBytes.size()%4u) jsonBytes.push_back(' ');
     while(bin.size()%4u) bin.push_back(0u);
-    const auto total=static_cast<std::uint32_t>(
-        12u+8u+jsonBytes.size()+8u+bin.size());
-    std::vector<std::uint8_t> glb;
-    glb.reserve(total);
-    AppendU32(glb,0x46546c67u); AppendU32(glb,2u); AppendU32(glb,total);
-    AppendU32(glb,static_cast<std::uint32_t>(jsonBytes.size()));
-    AppendU32(glb,0x4e4f534au);
-    glb.insert(glb.end(),jsonBytes.begin(),jsonBytes.end());
-    AppendU32(glb,static_cast<std::uint32_t>(bin.size()));
-    AppendU32(glb,0x004e4942u);
-    glb.insert(glb.end(),bin.begin(),bin.end());
-    return glb;
+    return AssembleGlb(jsonBytes,bin);
 }
 
 inline bool WriteEmissiveGlb(const std::filesystem::path& path) {
@@ -246,18 +244,7 @@ inline std::vector<std::uint8_t> BuildNormalMappedGlb() {
     std::vector<std::uint8_t> jsonBytes(json.begin(),json.end());
     while(jsonBytes.size()%4u) jsonBytes.push_back(' ');
     while(bin.size()%4u) bin.push_back(0u);
-    const auto total=static_cast<std::uint32_t>(
-        12u+8u+jsonBytes.size()+8u+bin.size());
-    std::vector<std::uint8_t> glb;
-    glb.reserve(total);
-    AppendU32(glb,0x46546c67u); AppendU32(glb,2u); AppendU32(glb,total);
-    AppendU32(glb,static_cast<std::uint32_t>(jsonBytes.size()));
-    AppendU32(glb,0x4e4f534au);
-    glb.insert(glb.end(),jsonBytes.begin(),jsonBytes.end());
-    AppendU32(glb,static_cast<std::uint32_t>(bin.size()));
-    AppendU32(glb,0x004e4942u);
-    glb.insert(glb.end(),bin.begin(),bin.end());
-    return glb;
+    return AssembleGlb(jsonBytes,bin);
 }
 
 inline bool WriteNormalMappedGlb(const std::filesystem::path& path) {

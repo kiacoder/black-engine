@@ -1,0 +1,390 @@
+{
+  "windows": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "raw-blender-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    }
+  ],
+  "linux": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    }
+  ],
+  "archive_sha256": {
+    "BlackEngine-Scene-Interchange-B3-Linux-CPU.zip": "5fcdc8ec7e5de8ee347f1e497b999d1b69c14f36f98a26737b1ecc4f00fe7ef1",
+    "BlackEngine-Scene-Interchange-B3-Windows.zip": "65e1efebd7c83d77e72eae78e15d7838c7314e7da3c5c80ad83194b6aa0038b4"
+  },
+  "archive_bytes": {
+    "BlackEngine-Scene-Interchange-B3-Linux-CPU.zip": 2269449,
+    "BlackEngine-Scene-Interchange-B3-Windows.zip": 12597563
+  },
+  "material_oracle": {
+    "format": "black.geometry-cache.material-oracle.v1",
+    "large_report_pixels_omitted": true,
+    "material_pixel_digests": {
+      "base_color": "a68ff8e14bd91563",
+      "emissive": "1ee5d20bb6315457",
+      "metallic_roughness": "efb3aa62aa7859f1",
+      "normal": "46575c0fa3e8d73d"
+    },
+    "reference_sha256": "b29c9c98dfb06dfe519a10443c5bcffe6c6bcfdd71b0bb303ec878273eb5eb4f",
+    "source_free": true,
+    "usd_cache_sha256": "d7916a5646d488ef9fd4ee9190f0c39b72cc21f9c4bffa611175c758d3d8906b",
+    "usd_material_receipt_identical": true
+  },
+  "independent_upstream_windows": [
+    {
+      "asset": "AnimatedTriangle.usdz",
+      "result": "source-free native accepted",
+      "sample_count": 5,
+      "max_bounds_error_m": 1.4017303429092465e-08,
+      "cache_sha256": "dbf8c9859ea271c68ce93fb0e8a18d7f163a0f2e3d639bc0f62a76b3c3b5f26a",
+      "position_hashes": [
+        "2104647639135353397",
+        "17876907887562492401",
+        "600999625875521749",
+        "4952450071933197809",
+        "2104647639135353397"
+      ]
+    },
+    {
+      "asset": "BoxAnimated.usdz",
+      "result": "source-free native accepted",
+      "sample_count": 4,
+      "max_bounds_error_m": 4.462719083164757e-11,
+      "cache_sha256": "cf8c347d3f2b4ad65588ee92d235f8747d8c9c3b2fa5bca221a88bfab76e78ac",
+      "position_hashes": [
+        "4779184746155169107",
+        "6465397994239764863",
+        "14715941317537249863",
+        "10528909488919234643"
+      ]
+    },
+    {
+      "asset": "RoughnessTest.usdz",
+      "result": "specific bounded refusal",
+      "diagnostic": "texture requires explicit file/st/colorspace/wrap"
+    }
+  ],
+  "independent_upstream_linux": [
+    {
+      "asset": "AnimatedTriangle.usdz",
+      "result": "source-free native accepted",
+      "sample_count": 5,
+      "max_bounds_error_m": 1.4017303429092465e-08,
+      "cache_sha256": "dbf8c9859ea271c68ce93fb0e8a18d7f163a0f2e3d639bc0f62a76b3c3b5f26a",
+      "position_hashes": [
+        "2104647639135353397",
+        "17876907887562492401",
+        "600999625875521749",
+        "4952450071933197809",
+        "2104647639135353397"
+      ]
+    },
+    {
+      "asset": "BoxAnimated.usdz",
+      "result": "source-free native accepted",
+      "sample_count": 4,
+      "max_bounds_error_m": 4.462719083164757e-11,
+      "cache_sha256": "cf8c347d3f2b4ad65588ee92d235f8747d8c9c3b2fa5bca221a88bfab76e78ac",
+      "position_hashes": [
+        "4779184746155169107",
+        "6465397994239764863",
+        "14715941317537249863",
+        "10528909488919234643"
+      ]
+    },
+    {
+      "asset": "RoughnessTest.usdz",
+      "result": "specific bounded refusal",
+      "diagnostic": "texture requires explicit file/st/colorspace/wrap"
+    }
+  ]
+}

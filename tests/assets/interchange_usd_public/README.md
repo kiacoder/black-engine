@@ -1,0 +1,11 @@
+﻿# Independent ASWF USD Working Group test assets
+
+Immutable original files from [USD Working Group assets](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88), commit 091bb5c6f8eb665ad4cf9d6c10025cecc07eda88. Downloaded 2026-12-22, no model/art/texture modifications. Preserve source-specific attribution and license; repository-wide license is not assumed to override asset-specific terms. Each original README is included as provenance; screenshot links refer to upstream files not redistributed here.
+
+| Asset | License/attribution | Original asset |
+| --- | --- | --- |
+| AnimatedTriangle.usdz | Public domain / [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); source notice gives public domain status. | [Upstream](https://github.com/usd-wg/assets/blob/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/AnimatedTriangle/AnimatedTriangle.usdz) |
+| BoxAnimated.usdz | Cesium donation for glTF testing; [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Unmodified source asset, no endorsement implied. | [Upstream](https://github.com/usd-wg/assets/blob/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/BoxAnimated/BoxAnimated.usdz) |
+| RoughnessTest.usdz | Created on contract by Nika Somkhishvili; Unity waived rights, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). | [Upstream](https://github.com/usd-wg/assets/blob/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/RoughnessTest/RoughnessTest.usdz) |
+
+RoughnessTest is a real-world boundary asset, not a demonstration that this entire material network works. It uses six meshes, named UVW, texture/constant roughness, non-default IOR, and independently connected opacity; the current bounded bridge must refuse unsupported authored semantics rather than silently alter appearance. AnimatedTriangle and BoxAnimated are independent sample-clock and native cooked playback evidence. The test verifies raw SHA-256, native part bounds against direct SDK world coordinates, authored time events, and source-free runtime playback, and requires specific ordinary refusal for remaining unsupported material semantics. See tests/usd_public_corpus_tests.py.

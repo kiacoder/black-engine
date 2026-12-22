@@ -1,0 +1,74 @@
+#usda 1.0
+
+def Material "Look"
+{
+    token outputs:surface.connect = </Look/Surface.outputs:surface>
+
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Look/base.outputs:rgb>
+        color3f inputs:emissiveColor.connect = </Look/base.outputs:rgb>
+        float inputs:metallic.connect = </Look/mr.outputs:b>
+        normal3f inputs:normal.connect = </Look/normal.outputs:rgb>
+        float inputs:opacity.connect = </Look/mr.outputs:a>
+        float inputs:opacityThreshold = 0.5
+        float inputs:roughness.connect = </Look/mr.outputs:g>
+        token outputs:surface
+    }
+
+    def Shader "Reader"
+    {
+        uniform token info:id = "UsdPrimvarReader_float2"
+        token inputs:varname = "st"
+        float2 outputs:result
+    }
+
+    def Shader "base"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @./images/base.png@
+        token inputs:sourceColorSpace = "sRGB"
+        float2 inputs:st.connect = </Look/Reader.outputs:result>
+        token inputs:wrapS = "repeat"
+        token inputs:wrapT = "clamp"
+        float outputs:a
+        float outputs:b
+        float outputs:g
+        float outputs:r
+        float3 outputs:rgb
+    }
+
+    def Shader "mr"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @./images/mr.png@
+        token inputs:sourceColorSpace = "raw"
+        float2 inputs:st.connect = </Look/Reader.outputs:result>
+        token inputs:wrapS = "repeat"
+        token inputs:wrapT = "clamp"
+        float outputs:a
+        float outputs:b
+        float outputs:g
+        float outputs:r
+        float3 outputs:rgb
+    }
+
+    def Shader "normal"
+    {
+        uniform token info:id = "UsdUVTexture"
+        float4 inputs:bias = (-1, -1, -1, 0)
+        asset inputs:file = @./images/normal.png@
+        float4 inputs:scale = (2, 2, 2, 1)
+        token inputs:sourceColorSpace = "raw"
+        float2 inputs:st.connect = </Look/Reader.outputs:result>
+        token inputs:wrapS = "clamp"
+        token inputs:wrapT = "repeat"
+        float outputs:a
+        float outputs:b
+        float outputs:g
+        float outputs:r
+        float3 outputs:rgb
+    }
+}
+
