@@ -1,4 +1,4 @@
-﻿# Scene interchange production acceptance matrix
+# Scene interchange production acceptance matrix
 
 Date: 2026-12-22 | Scope: BAP-F004 (OpenUSD .usd/.usda/.usdc/.usdz), BAP-F005 (.blend), BAP-F006 (.abc). All three remain open. No completed gate can be inferred from extension detection, a single rendered asset, a successful third-party process, or an unchecked roadmap row changing by itself.
 
@@ -52,6 +52,10 @@ A feature gate is PASS only with committed code, pinned corpus and measured test
 
 The Batch 2 qualification suite adds a deterministic process-level regression for cooked cache validation: 90 specific malformed cases from a tiny independently stored GLB-based valid cooked file, including header/version/length/CRC checks, truncations, forged semantic fields with recomputed CRC, NaN and invalid chronology, and fixed-seed bit flips. Windows and WSL Linux Batch 1 executables both rejected every case with documented refusal exit (not timeout or crash), then produced the original playback output after staging files were removed. The test is a regression, not arbitrary malformed vendor-parser fuzzing. Batch 2 binaries must rerun the same gate.
 
+Batch 3 adds bounded image/material and local payload/offset semantics, genuine Blender USD exports, original public assets and exact native material/cache receipts. All three archived Batch 3 CI workflows passed. It strengthens U-01/02/03/04/05 and G-01/04/05 evidence for its bounded routes, not full USD semantics. [Batch 3 results](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_03.md).
+
+Batch 4 closes the prior missing exact Linux Blender-host proof for the bounded source profile (B-01, not the general version matrix), adds evaluated static topology (B-02), genuine opt-in compressed file support with common preflight (B-01/B-05), and separate skin palettes with independent numerical/cooked checks (B-04/B-06). Blender source handling remains external, explicit and trusted-local; dependencies/hostile input isolation and editor/reimport remain unsatisfied. Physical Linux GPU is still a separate open gate. [Batch 4 results](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md).
+
 ## Official semantic references
 
 - [OpenUSD 26.11 USDZ specification](https://openusd.org/release/wp_usdz.html): container layout, alignment, package-relative resolution and package dependencies. [OpenUSD overview](https://openusd.org/release/api/_usd__overview_and_purpose.html): separate stage composition and asset-resolution responsibilities. [Official USD tools](https://openusd.org/release/toolset.html): use actual tooling for independent package construction rather than just rename files.
@@ -59,3 +63,7 @@ The Batch 2 qualification suite adds a deterministic process-level regression fo
 - [Alembic upstream source](https://github.com/alembic/alembic/tree/1.8.9/lib/Alembic): distinct schemas and property-specific sample data; storage support and geometry interpretation are separate. [Upstream reader factory](https://github.com/alembic/alembic/blob/1.8.9/lib/Alembic/AbcCoreFactory/IFactory.cpp) distinguishes archive backends.
 
 Keep this matrix updated with exact batch report links and status evidence, not blanket statements. If a necessary profile changes, record the changed requirement and owner-approved scope explicitly.
+
+## Scene interchange Batch 4 (2026-12-22)
+
+Batch 4 qualifies the exact Blender 5.2.2 host on both Windows and WSL Linux, explicitly opted-in seekable Zstd source containers, bounded evaluated Mirror/Array/Triangulate geometry and independently animated rig palettes. It retains source-free native playback and exact Blender/engine validation. BAP-F005 remains open for broader semantics, version matrix, dependency isolation and editor/reimport qualification. [Detailed Batch 4 evidence](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md).

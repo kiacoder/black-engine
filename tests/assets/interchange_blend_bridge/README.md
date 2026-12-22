@@ -8,8 +8,7 @@ certification for malicious documents or every Blender release.
 
 ## Qualified runtime and command
 
-Pinned Blender 5.2.2 LTS build hash d13f752e3b9c; uncompressed version-1
-5.2 blocks with the exact header BLENDER17-01v0502. A different build fails.
+Pinned Blender 5.2.2 LTS build hash d13f752e3b9c; exact uncompressed version-1 5.2 envelope BLENDER17-01v0502. Optional explicit --allow-compressed validates Blender seekable Zstd frames, decompresses to a private raw file, then applies the same envelope scan. Different build/version, gzip, externally wrapped compression and unknown formats fail.
 Supply the trusted local Blender executable, native cooker, and optional player
 explicitly. Paths must be regular files; project root bounds source reads. The
 new output's existing parent must support same-volume exclusive hard links.
@@ -30,13 +29,13 @@ It is an optional tool, not magically enabled by file extension dispatch.
 One scene, metric scale 1, mesh/empty or linear armature skin, finite transforms,
 one or no UV sets, up to 256 scene objects, 100000 vertices, 300000 loops, 256 bones,
 300 frame range, 1..120 fps integer base. Static profile refuses animation and
-rigs. Animated profile requires skinned meshes with one armature, one or more active source actions and sampled scene animation; multiple skinned mesh instances with rigid animated mesh parts are qualified with the corrected native cooker. The profile validates exactly one action layer/strip and explicit slot for each active action, only finite supported object/bone TRS channels, no keyframe modifiers/mute or duplicate channels, and keys inside the sampled scene range. Eight maximum normalized weights, no dual quaternion deformation. Scene clips begin at game time zero and explicitly merge scene animation instead of silently splitting it by object. Native curves are exact relative
+rigs. Animated profile requires skinned meshes with one to eight used independent armatures (same aggregate bone limit), one or more active source actions and sampled scene animation; multiple skinned mesh instances with rigid animated mesh parts are qualified with the corrected native cooker. The profile validates exactly one action layer/strip and explicit slot for each active action, only finite supported object/bone TRS channels, no keyframe modifiers/mute or duplicate channels, and keys inside the sampled scene range. Eight maximum normalized weights, no dual quaternion deformation. Scene clips begin at game time zero and explicitly merge scene animation instead of silently splitting it by object. Native curves are exact relative
 to the exported GLB, not original Blender authoring F-curves. Materials use a canonical Principled graph: scalar RGB/roughness/metallic; optional packed sRGB PNG/JPEG base color and emissive maps; packed Non-Color PNG/JPEG metallic/roughness map with one RGB Separate Color node (green to roughness, blue to metallic); packed Non-Color tangent normal with strength 0..1, shared implicit UV and repeat/linear sampling. No extra node graph or non-default unrelated shader inputs. Textured emission strength exactly 1. Maximum 16 MiB per packed image and 32 MiB encoded aggregate, 8192 per dimension and 64 MiB total decoded RGBA budget. PBR role names, mesh instance counts and each object?s exact triangulated material assignment are checked against emitted GLB; native part count must match GLB before publication.
 
 Rejected rather than approximated: linked libraries, text scripts, stored
 preferences/caches/media datablocks, unpacked external images, procedural nodes,
-unsupported shader/material features, multiple scenes, modifiers other than
-one qualified armature, constraints, NLA/drivers, physics, shape keys, lights,
+unsupported shader/material features, multiple scenes, modifiers other than bounded evaluated static Mirror/fixed Array/Triangulate chains or
+one qualified linear armature per animated mesh, constraints, NLA/drivers, physics, shape keys, lights,
 cameras, vertex colors, and unsupported GLB extensions. Version checks are
 mandatory.
 
@@ -78,9 +77,7 @@ objects/3 native parts/4 triangles/16 embedded texture bytes; rig 2 bones/84
 vertices/144 triangles/max 2 weights; source hashes unchanged, no-overwrite,
 wrong mode, procedural/unpacked/text rejection and native runtime after ALL
 fixture .blend/.glb files removed. WSL portable unit tests also passed. WSL native CPU headless runtime read both Windows-cooked assets without authoring files: static 10 vertices, 31 frames / 1 distinct pose; rig 84 vertices, 31 frames / 31 distinct poses. Both SELF_CONTAINED_CPU_PLAYBACK PASS; no graphics claim.
-The native engine cook/player binaries must be built separately. This route
-does not qualify Linux Blender host conversion until the exact Linux build is
-available and independently passes integration acceptance.
+The native engine cook/player binaries must be built separately. At Batch 1 the Linux Blender host conversion was still unqualified; the exact Linux build and actual host acceptance were established in Batch 4 (below).
 
 References (official sources, checked 2026-12-22):
 
@@ -114,7 +111,56 @@ not embed Blender source code or claim SDNA or native Blender import.
 - Full regenerated fixture integration exercised original static/single rig,
   four-map PBR, multi-skin, mixed rig/rigid, wrong canonical map channels, unsupported non-transform visibility action, actual compressed, linked-library, text/unsafe dependency
   and procedural source refusal, existing-output preservation, nine independent
-  skin-frame comparisons and native playback after source removal. Linux
-  exact Blender executable is not installed; no Linux authoring claim.
+  skin-frame comparisons and native playback after source removal. At Batch 2 the Linux exact Blender executable was not installed; actual Linux authoring was qualified in Batch 4.
 - Twelve portable tests pass Windows and WSL, additionally exercising mismatched source/export/native
   part counts, material map role mismatches, and descendant cancellation.
+
+## Batch 4: compressed sources, evaluated geometry and independent rigs
+
+- Optional --allow-compressed handles actual Blender seekable Zstandard saves only.
+  Terminal no-checksum table magic/descriptor/count/extents validated, each
+  frame exact-size independently decoded (no dictionary, window <=16 MiB,
+  per-frame compressed/decompressed <=16 MiB, total <=128 MiB, <=8192 frames).
+  Windows CPython 3.12 optional pinned zstandard 0.25.0 package; Python 3.14
+  stdlib compression.zstd is used directly. Install optional 3.12 wheel with
+  pip install --require-hashes --only-binary=:all: -r tools/blender_zstd_requirements.txt.
+  Receipt hashes compressed source and decoded raw envelope separately. Raw
+  temporary source alone reaches Blender. Actual compressed four-map PBR has
+  three frames and byte-identical native asset to uncompressed input. Malformed
+  compressed tails/truncation/table extents, incorrect declared sizes and
+  missing opt-in refuse; no generic compressed format support.
+- Static modifier snapshot: up to four enabled Mirror (no external object or
+  bisect), fixed Array (count 1..16, no offset object/curve/caps), Triangulate.
+  Worst-case geometry and aggregate authored/evaluated loops/vertices are
+  bounded. Blender dependency graph evaluated geometry is captured privately
+  and replaces only private scene data before export; source .blend unchanged.
+  Oracle with 5 authored to 30 evaluated vertices, 18 triangles, 2 material
+  buckets (6/12 triangles) reproduced across Windows/WSL native output.
+  Linux independently compared actual cooked triangle geometry against
+  original Windows Blender oracle, max 2.665e-7 m. Native split vertex count 54.
+  Non-fixed Array and excess counts are rejected. No time-varying/procedural
+  geometry nodes, animated modifier stack or arbitrary modifiers claimed.
+- Multiple independent armatures: actual two-rig Blender fixture, 2 separate
+  actions, 2 skin owners and disjoint joint IDs, 4 bones, 168 vertices and
+  288 triangles under one merged exact-runtime Scene clip. Per-object/skin
+  owner names, joint names and descendants, disjoint joint IDs, exported
+  skin/mesh counts and downstream native skin/part counts checked. Direct
+  native independent reference compares at 0/.5/1 seconds (max 3.60e-7 m),
+  and both runtime paths pass source-free playback. Bridge cooks at 120 Hz.
+- Final actual Windows and Linux pinned Blender 5.2.2 d13f752e3b9c host
+  conversion both proven, not merely Linux replay of Windows output. Same
+  original source for each test yields byte-identical cooked assets:
+  evaluated 66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d;
+  compressed 401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7;
+  independent rigs 669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2.
+  Linux required private verified runtime libraries, no system installation.
+- Sixteen portable unit tests passed each OS; Windows and WSL Linux full fresh fixture integration passed 28 reported checks on each platform, including independent cooked archive triangle positions matched by material factor (6 high and 12 low triangles, maximum 2.666e-7 m), 12 animated oracle frames, compressed parity, and 8 source-free runtime plays. Shape keys, NLA and arbitrary
+  modifiers/older .blend versions remain explicit limitations; no hostile-file
+  sandbox or arbitrary Blender equivalence claim.
+
+Compression format references: official Blender developer announcement
+https://archive.blender.org/lists/bf-committers/2021-August/051124.html ;
+official Zstandard seekable format
+https://github.com/facebook/zstd/blob/dev/contrib/seekable_format/zstd_seekable_compression_format.md ;
+Python stdlib documentation https://docs.python.org/3/library/compression.zstd.html ;
+pinned package https://pypi.org/project/zstandard/0.25.0/ .

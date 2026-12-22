@@ -1,6 +1,7 @@
 """Original authored .blend fixtures and independent Blender world-space oracle."""
 import bpy
 import math
+import json
 from pathlib import Path
 import sys
 import struct
@@ -185,6 +186,7 @@ tree.links.new(normal.outputs["Normal"],shader.inputs["Normal"])
 shader.inputs["Emission Strength"].default_value=1
 tree.links.new(emission.outputs["Color"],shader.inputs["Emission Color"])
 bpy.ops.wm.save_as_mainfile(filepath=str(out/"pbr.blend"),compress=False)
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"pbr-compressed.blend"),compress=True)
 # Same valid packed map but channels inverted: refuse semantic loss.
 tree.links.new(split.outputs["Blue"],shader.inputs["Roughness"])
 bpy.ops.wm.save_as_mainfile(filepath=str(out/"pbr_wrong_channel.blend"),compress=False)
@@ -197,3 +199,36 @@ with bpy.data.libraries.load(str(out/"panels.blend"),link=True) as (src,dst):
 for linked in dst.objects:
     if linked: scene.collection.objects.link(linked)
 bpy.ops.wm.save_as_mainfile(filepath=str(out/"linked.blend"),compress=False)
+
+# Evaluated static mirror + fixed array + triangulate, independently measured
+# before source is handed to the adapter. Asymmetric, two material subsets,
+# nontrivial transform; mesh data is deliberately not applied in source.
+bpy.ops.wm.open_mainfile(filepath=str(out/"panels.blend"),load_ui=False,use_scripts=False)
+scene=bpy.context.scene
+for item in list(scene.objects):bpy.data.objects.remove(item,do_unlink=True)
+bpy.data.orphans_purge(do_recursive=True)
+obj=mesh("EvaluatedPanel",[(.25,0,0),(1.2,0,.1),(1.4,.8,.2),(.35,1.1,.1),(.2,1.7,0)],
+    [(0,1,2,3),(0,3,4)])
+obj.location=(.2,.3,.4);obj.rotation_euler.z=.17;obj.scale=(1.1,.8,1)
+a=material("PanelLow",(.2,.3,.4));a.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value=.31
+b=material("PanelHigh",(.6,.4,.2));b.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value=.73
+obj.data.materials.append(a);obj.data.materials.append(b);obj.data.polygons[1].material_index=1
+mir=obj.modifiers.new("Mirror seam","MIRROR");mir.use_axis=(True,False,False);mir.use_mirror_merge=False
+arr=obj.modifiers.new("Fixed row","ARRAY");arr.count=3;arr.use_relative_offset=False;arr.use_constant_offset=True;arr.constant_offset_displace=(0,2.1,0)
+tri=obj.modifiers.new("Triangulate","TRIANGULATE")
+bpy.context.view_layer.update()
+ev=obj.evaluated_get(bpy.context.evaluated_depsgraph_get());em=ev.to_mesh();em.calc_loop_triangles()
+expected={}
+for face in em.loop_triangles:
+    slot=ev.material_slots[face.material_index].material.name
+    points=[]
+    for i in face.vertices:
+        q=ev.matrix_world@em.vertices[i].co;points.append((q.x,q.z,-q.y))
+    expected.setdefault(slot,[]).append(points)
+(out/"evaluated_reference.json").write_text(json.dumps(expected,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+ev.to_mesh_clear()
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"evaluated.blend"),compress=False)
+arr.count=17
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"modifier-budget.blend"),compress=False)
+arr.count=3;arr.fit_type="FIT_LENGTH"
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"modifier-dynamic-fit.blend"),compress=False)

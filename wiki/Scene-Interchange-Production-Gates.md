@@ -59,3 +59,7 @@ The Batch 2 qualification suite adds a deterministic process-level regression fo
 - [Alembic upstream source](https://github.com/alembic/alembic/tree/1.8.9/lib/Alembic): distinct schemas and property-specific sample data; storage support and geometry interpretation are separate. [Upstream reader factory](https://github.com/alembic/alembic/blob/1.8.9/lib/Alembic/AbcCoreFactory/IFactory.cpp) distinguishes archive backends.
 
 Keep this matrix updated with exact batch report links and status evidence, not blanket statements. If a necessary profile changes, record the changed requirement and owner-approved scope explicitly.
+
+## Scene interchange Batch 4 (2026-12-22)
+
+Batch 4 qualifies the exact Blender 5.2.2 host on both Windows and WSL Linux, explicitly opted-in seekable Zstd source containers, bounded evaluated Mirror/Array/Triangulate geometry and independently animated rig palettes. It retains source-free native playback and exact Blender/engine validation. BAP-F005 remains open for broader semantics, version matrix, dependency isolation and editor/reimport qualification. [Detailed Batch 4 evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md).

@@ -200,6 +200,41 @@ int main() {
     testOther(face,root/"interchange_morph/blender_face.glb","face.bchar",.002);
     testOther(walker,root/"interchange_skin/blender_walker.glb","walker.bchar",.002);
     testOther(staticFace,root/"interchange_morph/face_static.gltf","static_face.bchar",.002);
+    // Two independent armatures must remain distinct after exact-track cook
+    // and source removal; the second palette has a joint index invalid in A.
+    {
+        const auto input=work.Create("multi_armature.gltf");
+        const auto sidecar=work.Create("multi_armature.bin");
+        const auto target=work.Create("multi_armature.bchar");
+        const auto sourceDir=root/"interchange_skin";
+        fs::copy_file(sourceDir/"multi_armature.gltf",input);
+        fs::copy_file(sourceDir/"multi_armature.bin",sidecar);
+        black::GltfSkinSourceV1 multi;
+        black::CookedCharacterSourceV1 reader;
+        if(!multi.Load(input.wstring(),error)||
+           !black::CookCharacterAssetV1(input.wstring(),target.wstring(),60,error)) {
+            std::cerr<<error<<'\n';return 1;
+        }
+        const auto original=Read(target);
+        Check(!black::CookCharacterAssetV1((sourceDir/"bad_multi_armature_palette.gltf").wstring(),
+              target.wstring(),60,error)&&Read(target)==original,"bad second palette cannot replace cooked asset");
+        fs::remove(input);fs::remove(sidecar);
+        if(!reader.Load(target.wstring(),error)){std::cerr<<error<<'\n';return 1;}
+        Check(reader.HasExactGltfCurves()&&reader.Skins().size()==2&&reader.Parts().size()==2&&
+              reader.Skins()[0].jointSourceIds==std::vector<std::uint32_t>{0,1}&&
+              reader.Skins()[1].jointSourceIds==std::vector<std::uint32_t>{3,4,5}&&
+              reader.Parts()[0].skinIndex==0&&reader.Parts()[1].skinIndex==1,
+              "independent skin identities and roots survive source-free cook");
+        Check(CompareData(multi,reader)&&Parity(multi,reader,error)<1e-6,
+              "multi-armature exact source/cooked pose and material parity");
+        std::vector<black::DeformedSkinPartV1> out;
+        Check(reader.SampleDeformed(0,1,out,error)&&out.size()==2&&
+              out[1].worldMesh.vertices[2].position[0]==11.f&&
+              out[1].worldMesh.vertices[2].position[1]==3.f&&
+              out[1].worldMesh.vertices[2].position[2]==1.5f,
+              "source-free cooked three-joint palette owns second trajectory");
+    }
+
     // Source-free mixed character round-trip, including rigid animation under
     // the joint ancestor and a separate rigid node with an authored transform.
     {

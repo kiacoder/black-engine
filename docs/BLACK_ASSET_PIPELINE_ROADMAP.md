@@ -48,7 +48,7 @@ All 98 entries remain selected. Checked BAP-F001--F003 denote completion of the 
 - [x] **BAP-F002 / M1** — Autodesk FBX — .fbx - **COMPLETE - verified native support (supported rigid/skin/morph/texture, event-aware cooking and PBR). Unsupported deformers and general FBX curve fidelity remain separate gates.**
 - [x] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **COMPLETE - verified native support (polygon geometry, material partitions, supported maps/shared UV transforms, offline runtime). Advanced/free-form semantics remain separate gates.**
 - [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz - **In progress (Batch 3): optional SDK bridge; four containers, confined textured USDZ, direct PBR maps, local payloads/offsets and independent Blender/public sources verified. Broader material/schema coverage, native C++ and security gates open.**
-- [ ] **BAP-F005 / M2** — Blender — .blend - **In progress (Batch 2): trusted-local Blender 5.2.2 -> native GLB/.bchar; four packed PBR maps, multiple skinned meshes/mixed rigid and skin tested. General source semantics, Linux host and isolation open.**
+- [ ] **BAP-F005 / M2** — Blender — .blend - **In progress (Batch 4): trusted-local Blender 5.2.2 host on Windows and WSL; opt-in compressed .blend, evaluated static modifiers, packed PBR, multi-mesh and independent rig palettes. Broader semantics, dependency isolation and editor/reimport open.**
 - [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc - **In progress (Batch 2): optional native C++ Ogawa SDK; concave polygon/animated face sets, sequential cooking and opt-in cache interpolation tested. Advanced schemas, streaming and isolation open.**
 - [ ] **BAP-F007 / M3** — COLLADA — .dae
 - [ ] **BAP-F008 / M3** — Polygon meshes and scans — .ply
@@ -210,3 +210,7 @@ Batch 2 verified confined USD layer composition and multi-member layer-only USDZ
 ## Scene interchange Batch 3 (2026-12-22)
 
 Batch 3 verifies bounded USD PreviewSurface PBR textures and layer+image USDZ bundles, eager local payloads with authored offset clocks, independent public and actual Blender-exported sources, and native material oracle. Windows/WSL 36/36 engine regressions each; Windows 39/39 and Linux CPU 10/10 fresh-package checks; USD versus independent glTF native rendered images differ only one RGB intensity in 11/614400 pixels. BAP-F004 remains open for broader semantics, editor, SDK/native route and security; .blend/Alembic rows remain open. [Batch 3 report](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_03.md). [Production acceptance matrix](BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md).
+
+## Scene interchange Batch 4 (2026-12-22)
+
+Batch 4 qualifies the exact Blender 5.2.2 host on both Windows and WSL Linux, explicitly opted-in seekable Zstd source containers, bounded evaluated Mirror/Array/Triangulate geometry and independently animated rig palettes. It retains source-free native playback and exact Blender/engine validation. BAP-F005 remains open for broader semantics, version matrix, dependency isolation and editor/reimport qualification. [Detailed Batch 4 evidence](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md).

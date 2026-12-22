@@ -76,4 +76,53 @@ class Tests(unittest.TestCase):
         value=heartbeat.read_text()
         time.sleep(.15)
         self.assertEqual(heartbeat.read_text(),value,"Descendant survived cancellation")
+    def compressed_frames(self,raws):
+        try:
+            from compression import zstd
+            frames=[zstd.compress(raw) for raw in raws]
+        except ImportError:
+            try:import zstandard as zstd
+            except ImportError:self.skipTest("Optional compressed-source dependency unavailable")
+            frames=[zstd.ZstdCompressor().compress(raw) for raw in raws]
+        table=b"".join(struct.pack("<II",len(c),len(d)) for c,d in zip(frames,raws))
+        payload=table+struct.pack("<IBI",len(frames),0,0x8F92EAB1)
+        return b"".join(frames)+struct.pack("<II",0x184D2A5E,len(payload))+payload
+
+    def test_compressed_seekable_exact_and_refuse_without_opt_in(self):
+        raw=b.PIN_HEADER+block(b"DNA1",b"X")+block(b"ENDB")
+        self.source.write_bytes(self.compressed_frames([raw[:20],raw[20:]]))
+        output=self.path/"decoded.blend"
+        self.reject("UNSUPPORTED_HEADER",b.unpack_blend,self.source,output,False)
+        self.assertFalse(output.exists())
+        meta=b.unpack_blend(self.source,output,True)
+        self.assertEqual(meta["frames"],2)
+        self.assertEqual(output.read_bytes(),raw)
+        self.assertEqual(b.preflight(output),2)
+
+    def test_malformed_compressed_table_bounds_and_trailing(self):
+        raw=b.PIN_HEADER+block(b"DNA1",b"X")+block(b"ENDB")
+        data=self.compressed_frames([raw])
+        output=self.path/"decoded.blend"
+        for damaged in (data[:-1],data+b"x"):
+            self.source.write_bytes(damaged)
+            self.reject("MALFORMED_COMPRESSED_BLEND",b.unpack_blend,self.source,output,True)
+            self.assertFalse(output.exists())
+        bad=bytearray(data)
+        struct.pack_into("<I",bad,len(bad)-13,b.MAX_ZSTD_FRAME+1)
+        self.source.write_bytes(bad)
+        self.reject("SOURCE_LIMIT",b.unpack_blend,self.source,output,True)
+        self.assertFalse(output.exists())
+
+    def test_compressed_declared_size_mismatch(self):
+        raw=b.PIN_HEADER+block(b"DNA1",b"X")+block(b"ENDB")
+        data=bytearray(self.compressed_frames([raw]))
+        struct.pack_into("<I",data,len(data)-13,len(raw)-1)
+        self.source.write_bytes(data)
+        output=self.path/"decoded.blend"
+        self.reject("MALFORMED_COMPRESSED_BLEND",b.unpack_blend,self.source,output,True)
+
+    def test_native_skin_count_accounting(self):
+        b.check_native_accounting("Parts: 2\nSkins: 2\n",2,2)
+        self.reject("NATIVE_SKIN_ACCOUNTING",b.check_native_accounting,"Parts: 2\nSkins: 1\n",2,2)
+
 if __name__=="__main__":unittest.main()

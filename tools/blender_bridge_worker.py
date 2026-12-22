@@ -169,6 +169,43 @@ def verify_material(mat, default):
     require(consumed==set(nodes) and used_links==set(tree.links), "Unused/unsupported material graph or extra links: "+mat.name)
     return images,roles
 
+def evaluate_static_modifiers(o,scene):
+    """Private, non-time-varying Mirror/Array/Triangulate snapshot."""
+    mods=list(o.modifiers)
+    require(1<=len(mods)<=4, "Static modifier chain exceeds count budget")
+    growth=1
+    for m in mods:
+        require(m.show_viewport and m.show_render,"Disabled or render-differing modifier unsupported")
+        require(not no_drivers(o),"Animated modifier owner unsupported")
+        if m.type=="MIRROR":
+            require(m.mirror_object is None and not any(m.use_bisect_axis), "Mirror external object or bisect unsupported")
+            require(any(m.use_axis),"Mirror has no selected axis")
+            growth*=2**sum(m.use_axis)
+        elif m.type=="ARRAY":
+            require(m.fit_type=="FIXED_COUNT" and 1<=m.count<=16 and not m.use_object_offset
+                and m.offset_object is None and m.curve is None and m.start_cap is None and m.end_cap is None,
+                "Array external object, curve/cap or nonfixed count unsupported")
+            require(finite(m.constant_offset_displace) and finite(m.relative_offset_displace),"Nonfinite Array offset")
+            growth*=m.count
+        elif m.type=="TRIANGULATE":
+            growth*=3
+        else:
+            require(False,"Unsupported static modifier: "+m.type)
+        require(len(o.data.vertices)*growth<=MAX_VERTICES and len(o.data.loops)*growth<=MAX_LOOPS,
+            "Static modifier worst-case growth exceeds budget")
+    require(all(slot.link=="DATA" for slot in o.material_slots),"Object-linked evaluated material slots unsupported")
+    # Regardless of modifier settings, audit the resulting mesh's actual
+    # geometry and materials. Object data is replaced only in private Blender.
+    deps=bpy.context.evaluated_depsgraph_get()
+    evaluated=o.evaluated_get(deps)
+    me=bpy.data.meshes.new_from_object(evaluated,preserve_all_data_layers=True,depsgraph=deps)
+    require(me and 0<len(me.vertices)<=MAX_VERTICES and 0<len(me.loops)<=MAX_LOOPS,
+        "Evaluated modifier mesh exceeds geometry budget")
+    names=[m.type for m in mods]
+    o.modifiers.clear()
+    o.data=me
+    return me,names
+
 def main():
     infile, outfile, receipt, mode = sys.argv[sys.argv.index("--")+1:]
     require(tuple(bpy.app.version)==PIN and bpy.app.build_hash==PIN_HASH,
@@ -190,6 +227,11 @@ def main():
     require(not no_drivers(scene), "Scene-level animation unsupported")
     used_materials = set()
     assignments={}
+    evaluated_modifiers={}
+    skin_owners={}
+    armature_joints={}
+    authored_vertices=0; authored_loops=0
+    scene.frame_set(scene.frame_start)
     total_vertices = total_loops = bones = animation_sources = 0
     meshes = rigid_meshes = skinned_meshes = rigs = 0
     for o in scene.objects:
@@ -203,6 +245,7 @@ def main():
         if o.animation_data and o.animation_data.action: verify_object_animation(o,scene)
         if o.type=="ARMATURE":
             rigs += 1
+            armature_joints[o.name]=sorted(b.name for b in o.data.bones)
             require(mode=="animated" and not no_drivers(o.data), "Armatures require animated mode")
             bones += len(o.data.bones)
             require(bones <= 256 and all(not b.constraints for b in o.pose.bones), "Unsupported rig constraints or bone count")
@@ -212,13 +255,21 @@ def main():
         me = o.data
         require(not no_drivers(me), "Mesh datablock animation unsupported")
         require(not list(me.keys()), "Custom mesh properties unsupported")
-        total_vertices += len(me.vertices)
-        total_loops += len(me.loops)
-        require(total_vertices <= MAX_VERTICES and total_loops <= MAX_LOOPS and me.polygons, "Mesh topology exceeds budget or no polygons")
+        authored_vertices += len(me.vertices)
+        authored_loops += len(me.loops)
+        require(authored_vertices<=MAX_VERTICES and authored_loops<=MAX_LOOPS and me.polygons, "Source topology exceeds budget")
         require(len(me.uv_layers)<=1 and len(me.color_attributes)==0, "Only one UV set, no vertex color supported initially")
         require(not me.shape_keys, "Shape key source semantics not yet qualified in this bridge")
-        mods = list(o.modifiers)
-        require(len(mods)<=1 and all(m.type=="ARMATURE" for m in mods), "Unsupported mesh modifiers: "+o.name)
+        mods=list(o.modifiers)
+        if mode=="static" and mods:
+            me,names=evaluate_static_modifiers(o,scene)
+            evaluated_modifiers[o.name]=names
+            mods=[]
+        total_vertices += len(me.vertices)
+        total_loops += len(me.loops)
+        require(total_vertices <= MAX_VERTICES and total_loops <= MAX_LOOPS and me.polygons, "Evaluated topology exceeds budget or no polygons")
+        require(len(me.uv_layers)<=1 and len(me.color_attributes)==0, "Unsupported evaluated UV/color layers")
+        require(len(mods)<=1 and all(m.type=="ARMATURE" for m in mods), "Unsupported animated mesh modifiers: "+o.name)
         if mods:
             skinned_meshes += 1
             m = mods[0]
@@ -226,6 +277,7 @@ def main():
                 and m.use_vertex_groups and not m.use_bone_envelopes and not m.use_deform_preserve_volume
                 and not m.vertex_group and m.show_viewport and m.show_render,
                 "Only vertex-group linear armature skinning supported")
+            skin_owners[o.name]=m.object.name
             bone_names = {b.name for b in m.object.data.bones if b.use_deform}
             for vert in me.vertices:
                 weights=[(o.vertex_groups[g.group].name,g.weight) for g in vert.groups if g.weight>0]
@@ -251,7 +303,7 @@ def main():
     if mode=="static":
         require(not animation_sources, "Static mode refuses animated objects")
     else:
-        require(animation_sources>=1 and rigs==1 and bones and skinned_meshes, "Animated mode requires one armature, at least one source action and a skinned part")
+        require(animation_sources>=1 and 1<=rigs<=8 and bones and skinned_meshes and set(skin_owners.values())==set(armature_joints), "Animated mode requires 1..8 used armatures, at least one source action and skinned parts")
     # Check images without resolving filenames or accessing external pixels.
     for image in bpy.data.images:
         if image.source=="FILE":
@@ -287,7 +339,8 @@ def main():
         "vertices":total_vertices,"loops":total_loops,"bones":bones,
         "materials":len(used_materials),"packed_images":len(images),"material_map_roles":material_roles,
         "rigid_meshes":rigid_meshes,"skinned_meshes":skinned_meshes,
-        "assignments":assignments,
+        "assignments":assignments,"authored_vertices":authored_vertices,"evaluated_modifiers":evaluated_modifiers,
+        "skin_owners":skin_owners,"armature_joints":armature_joints,
         "frames":[scene.frame_start,scene.frame_end],"fps":scene.render.fps,
         "animation_sources":animation_sources,"mode":mode},sort_keys=True),encoding="utf-8")
 

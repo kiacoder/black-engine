@@ -93,3 +93,42 @@ q["animations"][0]["channels"].append(dict(sampler=1,target=dict(node=3,path="tr
 save("mixed_rigid.gltf",q)
 q["meshes"][1]["primitives"][0]["mode"]=1
 save("bad_mixed_rigid.gltf",q)
+
+# Independent-armature profile: distinct two- and three-joint palettes with
+# disjoint root trees, independently keyed translation/rotation, and meshes
+# whose bind-world positions and material assignments are independently known.
+joints_b=stream([(0,0,0,0),(1,0,0,0),(2,0,0,0),(0,2,0,0)],"VEC4",5121,vertex=True)
+weights_b=stream([(1,0,0,0),(1,0,0,0),(1,0,0,0),(.5,.5,0,0)],"VEC4",vertex=True)
+bind_b=stream([(1,0,0,0,0,1,0,0,0,0,1,0,0,-y,0,1) for y in (0,2,3)],"MAT4")
+trans_b=stream([(10,0,0),(10,0,3)],"VEC3")
+tip_b=stream([(0,1,0),(0,3,0)],"VEC3")
+q=copy.deepcopy(model)
+q["buffers"][0].update(uri="multi_armature.bin",byteLength=len(blob))
+q["nodes"].extend([
+    dict(name="OtherRoot",translation=[10,0,0],children=[4]),
+    dict(name="OtherMiddle",translation=[0,2,0],children=[5]),
+    dict(name="OtherTip",translation=[0,1,0]),
+    dict(name="OtherRibbon",mesh=1,skin=1,translation=[200,0,0]),
+])
+q["scenes"][0]["nodes"].extend([3,6])
+q["skins"].append(dict(name="Independent rig",skeleton=3,joints=[3,4,5],inverseBindMatrices=bind_b))
+mesh_b=copy.deepcopy(q["meshes"][0])
+mesh_b["primitives"][0]["attributes"].update(JOINTS_0=joints_b,WEIGHTS_0=weights_b)
+q["meshes"].append(mesh_b)
+q["materials"]=[
+    dict(name="A",pbrMetallicRoughness=dict(baseColorFactor=[0.1,0.2,0.8,1])),
+    dict(name="B",pbrMetallicRoughness=dict(baseColorFactor=[0.8,0.2,0.1,1])),
+]
+q["meshes"][0]["primitives"][0]["material"]=0
+q["meshes"][1]["primitives"][0]["material"]=1
+clip=q["animations"][0]
+clip["samplers"].extend([dict(input=time,output=trans_b),dict(input=time,output=tip_b)])
+clip["channels"].extend([
+    dict(sampler=2,target=dict(node=3,path="translation")),
+    dict(sampler=3,target=dict(node=5,path="translation")),
+])
+(out/"multi_armature.bin").write_bytes(blob)
+save("multi_armature.gltf",q)
+bad=copy.deepcopy(q);bad["nodes"][6]["skin"]=0;save("bad_multi_armature_palette.gltf",bad)
+bad=copy.deepcopy(q);bad["scenes"][0]["nodes"].remove(3);save("bad_multi_armature_scene.gltf",bad)
+bad=copy.deepcopy(q);bad["skins"][1]["skeleton"]=0;save("bad_multi_armature_skeleton.gltf",bad)

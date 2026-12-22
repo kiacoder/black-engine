@@ -52,6 +52,13 @@ def build(runtime,output,platform,inputs):
                 launchers['USD Blender DCC color.cmd']='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\usd-dcc-base.bchar'
             if 'usd-dcc-normal.bchar' in inputs:
                 launchers['USD Blender DCC normals.cmd']='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\usd-dcc-normal.bchar'
+            for key, title in (
+                ('blender-evaluated.bchar', 'Blender evaluated modifiers.cmd'),
+                ('blender-compressed.bchar', 'Blender compressed PBR.cmd'),
+                ('blender-multirig.bchar', 'Blender independent rigs.cmd'),
+            ):
+                if key in inputs:
+                    launchers[title]='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\'+key
             for name,args in launchers.items():
                 (stage/name).write_text('@echo off\ncd /d "%~dp0"\n'+args+'\nif errorlevel 1 pause\n',encoding='ascii')
         (stage/'README.txt').write_text(
@@ -88,6 +95,8 @@ def main():
     parser.add_argument('--usd-textured',type=Path)
     parser.add_argument('--usd-dcc-base',type=Path)
     parser.add_argument('--usd-dcc-normal',type=Path)
+    for name in ('blender-evaluated','blender-compressed','blender-multirig'):
+        parser.add_argument('--'+name,type=Path)
     args=parser.parse_args()
     inputs={'usd.bgcache':args.usd_cache,'alembic.bgcache':args.alembic_cache,
             'blender-static.bchar':args.blender_static,'blender-animated.bchar':args.blender_animated}
@@ -96,5 +105,8 @@ def main():
     if args.usd_textured:inputs['usd-textured.bgcache']=args.usd_textured
     if args.usd_dcc_base:inputs['usd-dcc-base.bchar']=args.usd_dcc_base
     if args.usd_dcc_normal:inputs['usd-dcc-normal.bchar']=args.usd_dcc_normal
+    for name in ('blender-evaluated','blender-compressed','blender-multirig'):
+        value=getattr(args,name.replace('-','_'))
+        if value: inputs[name+'.bchar']=value
     build(args.runtime_dir,args.output,args.platform,inputs)
 if __name__=='__main__':main()

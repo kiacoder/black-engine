@@ -10,20 +10,22 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('package',type=Path);p.add_argument('proof',type=Path)
     p.add_argument('--platform',required=True,choices=['windows','linux'])
+    p.add_argument('--raw-blend',type=Path,help='Optional genuine external .blend for format refusal test')
+    p.add_argument('--raw-alembic',type=Path,help='Optional genuine external .abc for format refusal test')
     args=p.parse_args()
     package=args.package.resolve(strict=True);proof=args.proof.resolve()
     count=verify(package)
     metadata=json.loads((package/'manifest.json').read_text(encoding='utf-8'))
     mandatory={'usd.bgcache','alembic.bgcache','blender-static.bchar','blender-animated.bchar'}
-    optional={'usd-composed.bgcache','blender-mixed.bchar','usd-textured.bgcache','usd-dcc-base.bchar','usd-dcc-normal.bchar'}
+    optional={'usd-composed.bgcache','blender-mixed.bchar','usd-textured.bgcache','usd-dcc-base.bchar','usd-dcc-normal.bchar','blender-evaluated.bchar','blender-compressed.bchar','blender-multirig.bchar'}
     names={p.name for p in (package/'assets').iterdir() if p.is_file()}
     if not mandatory<=names<=mandatory|optional:
         raise RuntimeError('Unexpected packaged scene asset inventory')
     if {a['path'] for a in metadata['assets']}!={f'assets/{n}' for n in names}:
         raise RuntimeError('Scene asset manifest mismatch')
     cache_names=['usd','alembic']+[n for n in ('usd-composed','usd-textured') if n+'.bgcache' in names]
-    character_names=['blender-static','blender-animated']+[n for n in ('blender-mixed','usd-dcc-base','usd-dcc-normal') if n+'.bchar' in names]
-    static_characters={'blender-static','usd-dcc-base','usd-dcc-normal'}
+    character_names=['blender-static','blender-animated']+[n for n in ('blender-mixed','usd-dcc-base','usd-dcc-normal','blender-evaluated','blender-compressed','blender-multirig') if n+'.bchar' in names]
+    static_characters={'blender-static','usd-dcc-base','usd-dcc-normal','blender-evaluated','blender-compressed'}
     proof.mkdir(parents=True,exist_ok=False)
     cwd=proof/'unrelated cwd';cwd.mkdir()
     temp=proof/'fresh temp';temp.mkdir()
@@ -48,6 +50,18 @@ def main():
     for n in character_names:
         invoke('cpu-'+n,'black_character_player',[package/'assets'/(n+'.bchar')],0,'SELF_CONTAINED_CPU_PLAYBACK PASS')
     invoke('raw-cache-refused','black_geometry_cache',['play',package/'assets'/'not-cooked.abc'],1)
+    if args.raw_alembic:
+        real=args.raw_alembic.resolve(strict=True)
+        if real.suffix.lower()!='.abc' or not real.is_file() or real.stat().st_size==0 or package in real.parents:
+            raise RuntimeError('Expected genuine external Alembic source')
+        invoke('existing-raw-alembic-refused','black_geometry_cache',['play',real],1,'Geometry cache load requires .bgcache')
+    if args.raw_blend:
+        real=args.raw_blend.resolve(strict=True)
+        if real.suffix.lower()!='.blend' or not real.is_file() or real.stat().st_size==0 or package in real.parents:
+            raise RuntimeError('Expected genuine external Blender source')
+        invoke('existing-raw-blend-player-refused','black_character_player',[real],2,'Only cooked .bchar allowed')
+        if win:
+            invoke('existing-raw-blend-preview-refused','black_skin_preview',['--packaged','--asset',real],2,'Package accepts only cooked .bchar assets')
     if win:
         invoke('raw-blender-refused','black_skin_preview',['--packaged','--asset',package/'assets'/'not-cooked.blend'],2)
         for backend in ('vulkan','d3d12'):
@@ -62,6 +76,11 @@ def main():
                     flags=['--packaged','--'+backend,'--'+mode,'--pbr','--asset',package/'assets'/(n+'.bchar'),'--verify',proof/label]
                     if n in static_characters:flags.append('--verify-static')
                     invoke(label,'black_skin_preview',flags,0,'STATIC_COOKED_RENDER_PROOF' if n in static_characters else 'capture=2')
+                    if n=='blender-multirig' and mode=='gpu-skin':
+                        log=(proof/(label+'.log')).read_text(encoding='utf-8')
+                        if 'gpu_scene_meshes=2 gpu_scene_vertices=168 gpu_palette_bytes=240 gpu_status_verified=1' not in log:
+                            results[-1]['passed']=False
+                            print(label,'FAIL: independent two-palette GPU accounting',flush=True)
     if verify(package)!=count:raise RuntimeError('Package mutated during verification')
     (proof/'results.json').write_text(json.dumps(results,indent=2)+'\n',encoding='utf-8')
     n=sum(r['passed'] for r in results)

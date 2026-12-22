@@ -78,3 +78,13 @@ Batch 2 verified confined USD layer composition and multi-member layer-only USDZ
 ## Scene interchange Batch 3 (2026-12-22)
 
 Batch 3 verifies bounded USD PreviewSurface PBR textures and layer+image USDZ bundles, eager local payloads with authored offset clocks, independent public and actual Blender-exported sources, and native material oracle. Windows/WSL 36/36 engine regressions each; Windows 39/39 and Linux CPU 10/10 fresh-package checks; USD versus independent glTF native rendered images differ only one RGB intensity in 11/614400 pixels. BAP-F004 remains open for broader semantics, editor, SDK/native route and security; .blend/Alembic rows remain open. [Batch 3 report](../BLACK_ASSET_SCENE_INTERCHANGE_BATCH_03.md). [Production acceptance matrix](../BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md).
+
+## December 21-22 GPT-Ada/Voyager research implications
+
+[OpenAI's game-development report](https://openai.com/index/next-generation-game-development/) describes two playable Unreal prototypes produced with a small team over two weeks. It reports editable assets, rigging and animation, world-building, procedural fracture geometry, controlled expression and quest-authoring interfaces, and iterative inspection. These are reported research demonstrations, not measured Black Engine capabilities. The [Voyager announcement](https://openai.com/index/voyager/) and [system card](https://deploymentsafety.openai.com/gpt-ada) describe restricted enterprise-preview access; no Black Engine Ada provider integration or entitlement is claimed.
+
+Our independent leverage is a model-agnostic authoring contract: original editable source, explicit adapter/version, asset receipt, bounds/animation/material oracle, native cook, source-free CPU/GPU playback, repeatable scene capture and user-approved editing. The same contract can evaluate multiple model providers without a proprietary model assumption. Use these research demonstrations as benchmark ideas, not a reason to treat generated projects as trusted or skip the importer gates.
+
+## Scene interchange Batch 4 (2026-12-22)
+
+Batch 4 qualifies the exact Blender 5.2.2 host on both Windows and WSL Linux, explicitly opted-in seekable Zstd source containers, bounded evaluated Mirror/Array/Triangulate geometry and independently animated rig palettes. It retains source-free native playback and exact Blender/engine validation. BAP-F005 remains open for broader semantics, version matrix, dependency isolation and editor/reimport qualification. [Detailed Batch 4 evidence](../BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md).

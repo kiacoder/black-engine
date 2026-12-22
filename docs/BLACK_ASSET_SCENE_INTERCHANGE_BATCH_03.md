@@ -81,7 +81,7 @@ python tools/usd_import_bridge.py tests/assets/interchange_usd/textures/stage_te
 python tools/cook_geometry_cache.py new-usd/manifest.json --cache-exe path/to/black_geometry_cache --output usd.bgcache
 python tests/geometry_cache_material_oracle.py --cache-exe path/to/black_geometry_cache --output new-proof --usd-cache usd.bgcache
 ~~~
-- CI includes all new tests and actual native cook/play using pinned Python versions on Windows MSVC and Linux GCC/Clang. Batch 2 prior hosted results [scene SDK workflow](https://github.com/kiacoder/black-engine/actions/runs/51111585871), [Windows](https://github.com/kiacoder/black-engine/actions/runs/51111585900) and [Linux](https://github.com/kiacoder/black-engine/actions/runs/51111585935) all passed. Batch 3 hosted outcomes pending at publication.
+- CI includes all new tests and actual native cook/play using pinned Python versions on Windows MSVC and Linux GCC/Clang. Batch 2 prior hosted results [scene SDK workflow](https://github.com/kiacoder/black-engine/actions/runs/51111585871), [Windows](https://github.com/kiacoder/black-engine/actions/runs/51111585900) and [Linux](https://github.com/kiacoder/black-engine/actions/runs/51111585935) all passed. Batch 3 hosted outcomes subsequently passed: [scene SDK workflow](https://github.com/kiacoder/black-engine/actions/runs/51115524859), [Windows](https://github.com/kiacoder/black-engine/actions/runs/51115524928) and [Linux](https://github.com/kiacoder/black-engine/actions/runs/51115525096).
 
 ## 6.1 Fresh runtime package and capture evidence
 

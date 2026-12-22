@@ -142,6 +142,56 @@ int main() {
         check(mixed.SampleDeformed(0,2,out,error)&&out.size()==3&&
               point(out[1].worldMesh.vertices[2],3,4,0),"failed mixed load preserves previous source");
     }
+    // Independent two- and three-joint palettes with disjoint skeleton roots:
+    // a second root translates on Z while its tip lifts locally on Y.
+    black::GltfSkinSourceV1 multi;
+    check(multi.Load((root/"multi_armature.gltf").wstring(),error),"independent multi-armature skin load");
+    check(multi.Skins().size()==2&&multi.Parts().size()==2&&multi.Clips().size()==1,
+          "both independent skin palettes and mesh parts retained");
+    if(multi.Skins().size()==2&&multi.Parts().size()==2) {
+        const auto& a=multi.Skins()[0];const auto& b=multi.Skins()[1];
+        const auto& p=multi.Parts()[0];const auto& q=multi.Parts()[1];
+        check(a.skeletonNode==0&&b.skeletonNode==3&&
+              a.joints==std::vector<std::uint32_t>{0,1}&&
+              b.joints==std::vector<std::uint32_t>{3,4,5}&&
+              a.inverseBind.size()==2&&b.inverseBind.size()==3&&
+              b.inverseBind[2].at(3,1)==-3.f,
+              "separate roots, joint order and inverse bind metadata");
+        check(p.nodeIndex==2&&q.nodeIndex==6&&p.skinIndex==0&&q.skinIndex==1&&
+              q.bindMesh.jointIndices[2][0]==2&&q.bindMesh.jointWeights[3][1]==.5f&&
+              p.bindMesh.material&&q.bindMesh.material&&
+              near(p.bindMesh.material->baseColorFactor[2],.8f)&&
+              near(q.bindMesh.material->baseColorFactor[0],.8f),
+              "per-part skin index, third influence, distinct material");
+        std::vector<black::DeformedSkinPartV1> out;
+        check(multi.DeformRest(out,error)&&out.size()==2&&
+              point(out[0].worldMesh.vertices[0],0,0,0)&&
+              point(out[1].worldMesh.vertices[2],11,2,0),
+              "independent skin rest positions ignore mesh-node transform");
+        check(multi.SampleDeformed(0,1,out,error)&&out.size()==2&&
+              point(out[0].worldMesh.vertices[1],1-.70710678f,1+.70710678f,0)&&
+              point(out[1].worldMesh.vertices[0],10,0,1.5f)&&
+              point(out[1].worldMesh.vertices[1],10,2,1.5f)&&
+              point(out[1].worldMesh.vertices[2],11,3,1.5f)&&
+              point(out[1].worldMesh.vertices[3],11,.5f,1.5f),
+              "separate pose palettes at midpoint");
+        check(multi.SampleDeformed(0,2,out,error)&&out.size()==2&&
+              point(out[0].worldMesh.vertices[1],1,1,0)&&
+              point(out[1].worldMesh.vertices[2],11,4,3)&&
+              point(out[1].worldMesh.vertices[3],11,1,3)&&
+              out[1].worldMesh.indices==q.bindMesh.indices&&
+              out[1].worldMesh.texcoords0==q.bindMesh.texcoords0&&
+              out[1].worldMesh.material==q.bindMesh.material&&
+              out[1].worldMesh.jointIndices.empty(),
+              "separate animated palette end, topology/UV/material preserved");
+        for(const auto invalid:{"bad_multi_armature_palette.gltf","bad_multi_armature_scene.gltf",
+                                "bad_multi_armature_skeleton.gltf"}) {
+            check(!multi.Load((root/invalid).wstring(),error)&&!error.empty(),invalid);
+            check(multi.SampleDeformed(0,2,out,error)&&out.size()==2&&
+                  point(out[1].worldMesh.vertices[2],11,4,3),
+                  "invalid second skin never corrupts previous accepted scene");
+        }
+    }
     // Authored Blender sleeve: compare native CPU deformation against every
     // evaluated Blender mesh vertex, independent of exporter vertex ordering.
     black::GltfSkinSourceV1 blender;

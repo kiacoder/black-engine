@@ -94,3 +94,5 @@ Windows 39/39 fresh ZIP checks: nine native CPU headless assets, two raw-source 
 ## 7. Remaining production gates
 
 The next planned batch is Blender source-scene fidelity and Linux host authoring. Beyond that, additional Alembic schemas and streaming, isolation, performance, editor workflows and final cross-platform corpus qualification remain. OpenUSD still needs broad shader and transform semantics, general color-space conversion, multi-UV, smooth tangent generation/reference, more composition/schema coverage including skel/instances/curves, edit/reimport, full external real assets, native SDK strategy and untrusted-worker isolation. Production-format rows remain unchecked.
+
+**Next batch:** [Blender source-scene fidelity and exact Linux host qualification](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md).

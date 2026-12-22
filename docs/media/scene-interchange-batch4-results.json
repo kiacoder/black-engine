@@ -1,0 +1,988 @@
+{
+  "host": {
+    "build_hash": "d13f752e3b9c",
+    "linux_archive_sha256": "84098912789dc450e95697c4184fb8a90acbe5111c2ba4aede3fecb57806a168",
+    "linux_executable_sha256": "bafec183e960819c76fe213c000cdb2284c53a87ef6791812f8728b51f07145b",
+    "version": "5.2.2 LTS"
+  },
+  "hostile_source_isolation_qualified": false,
+  "linux_package": {
+    "archive_bytes": 2273710,
+    "archive_sha256": "6567e51f3c5a1a520a74304e2ec5ff42d12f3ae58770547240a887b58f45776d",
+    "assets": [
+      {
+        "path": "assets/alembic.bgcache",
+        "sha256": "8a90966d2567d1c47fd7ba851a8b0425e9a822c415135ec73d1738638df51c37"
+      },
+      {
+        "path": "assets/blender-animated.bchar",
+        "sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7"
+      },
+      {
+        "path": "assets/blender-compressed.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/blender-evaluated.bchar",
+        "sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d"
+      },
+      {
+        "path": "assets/blender-mixed.bchar",
+        "sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b"
+      },
+      {
+        "path": "assets/blender-multirig.bchar",
+        "sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2"
+      },
+      {
+        "path": "assets/blender-static.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/usd-composed.bgcache",
+        "sha256": "7544313464ffbc32536c8ddd8de450c92aadbced53cde8c1971a156594805d10"
+      },
+      {
+        "path": "assets/usd-dcc-base.bchar",
+        "sha256": "7ea4829f70b046f67dd12e69236b8e0164c2caa8c7c783a614a4932c982adc9f"
+      },
+      {
+        "path": "assets/usd-dcc-normal.bchar",
+        "sha256": "f8cf2d70cd8bc9d6710d848d2ef6440bffc0ed616906115aaf276ba576f05562"
+      },
+      {
+        "path": "assets/usd-textured.bgcache",
+        "sha256": "d7916a5646d488ef9fd4ee9190f0c39b72cc21f9c4bffa611175c758d3d8906b"
+      },
+      {
+        "path": "assets/usd.bgcache",
+        "sha256": "5d740051c48fd87dd08dcb8de9ecc719bbe0e81f1df39614258c1078ab6ba381"
+      }
+    ],
+    "files": 19
+  },
+  "local_windows": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-alembic-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-player-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-preview-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "raw-blender-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    }
+  ],
+  "local_wsl_linux": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-alembic-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-player-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    }
+  ],
+  "native_position_error_max_m": {
+    "evaluated": 2.6656e-07,
+    "two_independent_rigs": 3.6e-07
+  },
+  "native_regressions_each_platform": {
+    "passed": 36,
+    "total": 36
+  },
+  "physical_linux_gpu_tested": false,
+  "portable_blend_each_platform": {
+    "passed": 16,
+    "total": 16
+  },
+  "real_blender_integration_each_platform": {
+    "accepted_assets": 8,
+    "deliberate_refusals": 11,
+    "independent_animation_comparisons": 12,
+    "passed_reported_checks": 28
+  },
+  "same_source_bridge_receipts": {
+    "blender-evaluated": {
+      "windows": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 30
+        },
+        "cooked_bytes": 3921,
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "4376e8d12071d01887df7f9ab5b69f01a140abf0f202860faf7cdd82c738376f",
+        "expected_native_parts": 2,
+        "expected_native_skins": 0,
+        "glb_sha256": "146090020afeb973940c410e6916e9544e9741abd0035197416f80d65015b2fe",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 2\nSkins: 0\nParts: 2\nVertices: 54\nTriangles: 18\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "evaluated.blend",
+        "source_block_count": 1389,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_sha256": "4376e8d12071d01887df7f9ab5b69f01a140abf0f202860faf7cdd82c738376f",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 30
+        },
+        "cooked_bytes": 3921,
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "4376e8d12071d01887df7f9ab5b69f01a140abf0f202860faf7cdd82c738376f",
+        "expected_native_parts": 2,
+        "expected_native_skins": 0,
+        "glb_sha256": "146090020afeb973940c410e6916e9544e9741abd0035197416f80d65015b2fe",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 2\nSkins: 0\nParts: 2\nVertices: 54\nTriangles: 18\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "evaluated.blend",
+        "source_block_count": 1389,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_sha256": "4376e8d12071d01887df7f9ab5b69f01a140abf0f202860faf7cdd82c738376f",
+        "status": "ok"
+      }
+    },
+    "blender-multirig": {
+      "windows": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 168
+        },
+        "cooked_bytes": 22646,
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "c1f7abda91e374f2c64917b30388f1aec2b476c17e92bd2243fc1acf956a8023",
+        "expected_native_parts": 2,
+        "expected_native_skins": 2,
+        "glb_sha256": "3cd2b1a7c72cc8bb7ac64478eeb730a5a54d80c6b254ff755852959a6b973055",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 8\nSkins: 2\nParts: 2\nVertices: 168\nTriangles: 288\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "multirig.blend",
+        "source_block_count": 1501,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_sha256": "c1f7abda91e374f2c64917b30388f1aec2b476c17e92bd2243fc1acf956a8023",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 168
+        },
+        "cooked_bytes": 22646,
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "c1f7abda91e374f2c64917b30388f1aec2b476c17e92bd2243fc1acf956a8023",
+        "expected_native_parts": 2,
+        "expected_native_skins": 2,
+        "glb_sha256": "3cd2b1a7c72cc8bb7ac64478eeb730a5a54d80c6b254ff755852959a6b973055",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 8\nSkins: 2\nParts: 2\nVertices: 168\nTriangles: 288\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "multirig.blend",
+        "source_block_count": 1501,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_sha256": "c1f7abda91e374f2c64917b30388f1aec2b476c17e92bd2243fc1acf956a8023",
+        "status": "ok"
+      }
+    },
+    "blender-pbr-compressed": {
+      "windows": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 8
+        },
+        "cooked_bytes": 3111,
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "4bd9911aa5c0e7623d6e1756d3041a48289366f275f30aa88c67fe68cdc0b11d",
+        "expected_native_parts": 3,
+        "expected_native_skins": 0,
+        "glb_sha256": "241f7a489e402f7b23b613f3c8631545724183b69196422a79217df559c653eb",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 3\nSkins: 0\nParts: 3\nVertices: 10\nTriangles: 4\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 64\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "pbr-compressed.blend",
+        "source_block_count": 1505,
+        "source_compression": {
+          "container": "blender-seekable-zstd",
+          "decoder": "zstandard-0.25.0",
+          "frames": 3
+        },
+        "source_sha256": "974f9a3dbd20f0aa166aa048a9c07ffb5f7ed5d7d6b159b72e04f0f3ce2be206",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 8
+        },
+        "cooked_bytes": 3111,
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "4bd9911aa5c0e7623d6e1756d3041a48289366f275f30aa88c67fe68cdc0b11d",
+        "expected_native_parts": 3,
+        "expected_native_skins": 0,
+        "glb_sha256": "241f7a489e402f7b23b613f3c8631545724183b69196422a79217df559c653eb",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 3\nSkins: 0\nParts: 3\nVertices: 10\nTriangles: 4\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 64\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "pbr-compressed.blend",
+        "source_block_count": 1505,
+        "source_compression": {
+          "container": "blender-seekable-zstd",
+          "decoder": "stdlib-zstd",
+          "frames": 3
+        },
+        "source_sha256": "974f9a3dbd20f0aa166aa048a9c07ffb5f7ed5d7d6b159b72e04f0f3ce2be206",
+        "status": "ok"
+      }
+    }
+  },
+  "windows_package": {
+    "archive_bytes": 12602756,
+    "archive_sha256": "1cba6613b2c3ce87cf508b6203373702f39189dceea5dd464f39ded9da739de3",
+    "assets": [
+      {
+        "path": "assets/alembic.bgcache",
+        "sha256": "8a90966d2567d1c47fd7ba851a8b0425e9a822c415135ec73d1738638df51c37"
+      },
+      {
+        "path": "assets/blender-animated.bchar",
+        "sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7"
+      },
+      {
+        "path": "assets/blender-compressed.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/blender-evaluated.bchar",
+        "sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d"
+      },
+      {
+        "path": "assets/blender-mixed.bchar",
+        "sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b"
+      },
+      {
+        "path": "assets/blender-multirig.bchar",
+        "sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2"
+      },
+      {
+        "path": "assets/blender-static.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/usd-composed.bgcache",
+        "sha256": "7544313464ffbc32536c8ddd8de450c92aadbced53cde8c1971a156594805d10"
+      },
+      {
+        "path": "assets/usd-dcc-base.bchar",
+        "sha256": "7ea4829f70b046f67dd12e69236b8e0164c2caa8c7c783a614a4932c982adc9f"
+      },
+      {
+        "path": "assets/usd-dcc-normal.bchar",
+        "sha256": "f8cf2d70cd8bc9d6710d848d2ef6440bffc0ed616906115aaf276ba576f05562"
+      },
+      {
+        "path": "assets/usd-textured.bgcache",
+        "sha256": "d7916a5646d488ef9fd4ee9190f0c39b72cc21f9c4bffa611175c758d3d8906b"
+      },
+      {
+        "path": "assets/usd.bgcache",
+        "sha256": "5d740051c48fd87dd08dcb8de9ecc719bbe0e81f1df39614258c1078ab6ba381"
+      }
+    ],
+    "files": 34
+  }
+}
