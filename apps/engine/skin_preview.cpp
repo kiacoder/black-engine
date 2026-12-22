@@ -220,38 +220,45 @@ std::uint64_t HashPixels(const std::vector<std::uint8_t>& pixels) {
     return hash;
 }
 
-// Core glTF permits missing normals on static triangles. Keep the cooked
-// source unchanged, and construct a flat-shaded per-corner runtime copy for
-// the ordinary PBR preview. Never invent or remap a skinned/morph topology.
-bool GenerateStaticPreviewNormals(black::MeshData& mesh,std::string& error) {
+// Core glTF permits missing normals, including skinned triangles. Keep the
+// cooked source immutable; expand corners and preserve every authored weight
+// and UV in a flat-shaded runtime bind copy. LBS transforms generated bind
+// normals; this is not post-deformation geometric normal recomputation.
+// Morph topology is deliberately not remapped by this adapter.
+bool GeneratePreviewNormals(black::MeshData& mesh,std::string& error) {
     using namespace black;
     if(!mesh.normals.empty())return true;
-    if(!mesh.tangents.empty()||!mesh.jointIndices.empty()||!mesh.jointIndices1.empty()||
+    if(!mesh.tangents.empty()||!ValidateMeshAttributeStreams(mesh)||
        mesh.indices.empty()||mesh.indices.size()%3u||mesh.indices.size()>kSkinGpuMaxVerticesV1){
-        error="Cannot generate bounded static flat normals";return false;
+        error="Cannot generate bounded flat bind normals";return false;
     }
     MeshData out=mesh;out.vertices.clear();out.normals.clear();out.texcoords0.clear();out.indices.clear();
+    out.jointIndices.clear();out.jointWeights.clear();out.jointIndices1.clear();out.jointWeights1.clear();
     out.vertices.reserve(mesh.indices.size());out.normals.reserve(mesh.indices.size());
+    if(!mesh.jointIndices.empty()){out.jointIndices.reserve(mesh.indices.size());out.jointWeights.reserve(mesh.indices.size());}
+    if(!mesh.jointIndices1.empty()){out.jointIndices1.reserve(mesh.indices.size());out.jointWeights1.reserve(mesh.indices.size());}
     if(!mesh.texcoords0.empty())out.texcoords0.reserve(mesh.indices.size());
     for(std::size_t tri=0;tri<mesh.indices.size();tri+=3){
         const auto ia=mesh.indices[tri],ib=mesh.indices[tri+1],ic=mesh.indices[tri+2];
         if(ia>=mesh.vertices.size()||ib>=mesh.vertices.size()||ic>=mesh.vertices.size()){
-            error="Static index out of bounds";return false;
+            error="Bind index out of bounds";return false;
         }
         const auto& a=mesh.vertices[ia].position;const auto& b=mesh.vertices[ib].position;const auto& c=mesh.vertices[ic].position;
         const double ux=double(b[0])-a[0],uy=double(b[1])-a[1],uz=double(b[2])-a[2];
         const double vx=double(c[0])-a[0],vy=double(c[1])-a[1],vz=double(c[2])-a[2];
         const double x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;
         const auto length=std::hypot(x,y,z);
-        if(!std::isfinite(length)||length<=0){error="Degenerate static triangle normal";return false;}
+        if(!std::isfinite(length)||length<=0){error="Degenerate bind triangle normal";return false;}
         const MeshNormal n{float(x/length),float(y/length),float(z/length)};
         for(auto index:{ia,ib,ic}){
             out.indices.push_back(static_cast<std::uint32_t>(out.vertices.size()));
             out.vertices.push_back(mesh.vertices[index]);out.normals.push_back(n);
             if(!mesh.texcoords0.empty())out.texcoords0.push_back(mesh.texcoords0[index]);
+            if(!mesh.jointIndices.empty()){out.jointIndices.push_back(mesh.jointIndices[index]);out.jointWeights.push_back(mesh.jointWeights[index]);}
+            if(!mesh.jointIndices1.empty()){out.jointIndices1.push_back(mesh.jointIndices1[index]);out.jointWeights1.push_back(mesh.jointWeights1[index]);}
         }
     }
-    if(!ValidateMeshAttributeStreams(out)){error="Generated static normal stream invalid";return false;}
+    if(!ValidateMeshAttributeStreams(out)){error="Generated flat bind normal stream invalid";return false;}
     mesh=std::move(out);return true;
 }
 
@@ -277,13 +284,20 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         dst.input.primitiveIndex=part.primitiveIndex;dst.input.skinIndex=part.skinIndex;
         dst.input.bindMesh=part.bindMesh;
         if constexpr(requires {part.morphTargets;})dst.input.morphTargets=part.morphTargets;
+        if(options.pbr&&dst.input.bindMesh.normals.empty()&&dst.input.morphTargets.empty()){
+            const auto& mesh=dst.input.bindMesh;
+            if(skin&&!options.editorProject.empty()){
+                bool identity=mesh.indices.size()==mesh.vertices.size();
+                for(std::size_t k=0;identity&&k<mesh.indices.size();++k)identity=mesh.indices[k]==k;
+                if(!identity){error="Editor requires authored normals or identity vertex mapping";return false;}
+            }
+            if(!GeneratePreviewNormals(dst.input.bindMesh,error))return false;
+        }
         if(skin){dst.joints=skin->joints;dst.inverseBind=skin->inverseBind;}
         else {
             // The one-weight stream is solely a GPU preview adapter for
             // any unskinned geometry; no authored skeleton is invented.
             dst.standalone=true;
-            if(options.pbr&&dst.input.bindMesh.normals.empty()&&dst.input.morphTargets.empty()&&
-               !GenerateStaticPreviewNormals(dst.input.bindMesh,error))return false;
             dst.input.bindMesh.jointIndices.assign(dst.input.bindMesh.vertices.size(),MeshJointIndices{0,0,0,0});
             dst.input.bindMesh.jointWeights.assign(dst.input.bindMesh.vertices.size(),MeshJointWeights{1,0,0,0});
         }
@@ -331,12 +345,33 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         if(!r.Configure(source.RestPose(),source.Clips(),states,transitions,root,0,error))return 21;
     CharacterEditorSessionV1 editor;
     const bool editing=!options.editorProject.empty();
+    std::vector<MeshData> originalEditorMeshes;
+    std::vector<CharacterEditorPartKeyV1> editorPartKeys;
+    std::vector<CharacterEditorVertexWeightsV1> appliedEditorWeights;
     if(editing){
+        originalEditorMeshes.reserve(parts.size());
+        editorPartKeys.reserve(parts.size());
+        for(const auto& part:parts){
+            originalEditorMeshes.push_back(part.input.bindMesh);
+            editorPartKeys.push_back({source.RestPose()[part.input.nodeIndex].sourceId,part.input.meshIndex,part.input.primitiveIndex});
+        }
         std::string fingerprint;
         std::vector<CharacterEditorPartV1> partMetadata;
         std::vector<CharacterEditorMorphV1> morphMetadata;
+        std::vector<std::vector<std::uint32_t>> paletteIds;
+        for(const auto& part:parts)if(!part.standalone){
+            if(part.input.skinIndex>=paletteIds.size())paletteIds.resize(std::size_t(part.input.skinIndex)+1u);
+            auto& palette=paletteIds[part.input.skinIndex];
+            std::vector<std::uint32_t> ids;
+            for(const auto joint:part.joints){
+                if(joint>=source.RestPose().size()){error="Editor skin joint out of bounds";return 21;}
+                ids.push_back(source.RestPose()[joint].sourceId);
+            }
+            if(!palette.empty()&&palette!=ids){error="Editor skin palette identity mismatch";return 21;}
+            palette=std::move(ids);
+        }
         if(!app::FileSha256(options.assetPath,fingerprint,error)||
-           !BuildCharacterEditorMetadataV1(source.RestPose(),source.Parts(),source.RestMorphWeights(),partMetadata,morphMetadata,error)||
+           !BuildCharacterEditorMetadataV1(source.RestPose(),source.Parts(),source.RestMorphWeights(),partMetadata,morphMetadata,error,paletteIds)||
            !editor.Configure(fingerprint,source.RestPose(),source.Clips(),partMetadata,morphMetadata,error))return 21;
         if(fs::exists(options.editorProject)){
             if(options.verifyEditor){error="Editor verification needs new project file";return 21;}
@@ -402,6 +437,16 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         math::Vec3{center.x+.12f*viewExtent,center.y+2.6f*viewExtent,center.z+.18f*viewExtent}:
         math::Vec3{center.x+1.15f*viewExtent,center.y+(options.crowd>1?1.2f:.55f)*viewExtent,center.z+2.3f*viewExtent};
     const math::Vec3 up=options.crowd==1&&horizontal?math::Vec3{0,0,-1}:math::Vec3{0,1,0};
+    std::vector<ImportedMotionNodeV1> editorShownPose,editorBlendFrom;
+    MorphWeightsV1 editorShownMorphs,editorBlendMorphs;
+    double editorFadeElapsed=0.,editorFadeDuration=0.;
+    std::uint32_t shownEditorClip=editing?editor.State().clipIndex:UINT32_MAX;
+    auto startEditorFade=[&](){
+        if(!editing||shownEditorClip==editor.State().clipIndex)return;
+        shownEditorClip=editor.State().clipIndex;
+        editorFadeDuration=editor.State().crossfadeSeconds;editorFadeElapsed=0.;
+        editorBlendFrom=editorShownPose;editorBlendMorphs=editorShownMorphs;
+    };
     auto evaluate=[&](double time,double dt)->bool {
         for(unsigned c=0;c<options.crowd;++c){
             std::vector<ImportedMotionNodeV1> pose;
@@ -427,7 +472,22 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
                         pose=std::move(frame.pose);motion[c]=frame.rootDelta;
                     }
                 }
+                if(!editor.ApplyAuthoredPose(edit.clipIndex,edit.clipIndex==UINT32_MAX?0.:time,pose,error))return false;
                 if(hasMorph&&!editor.ApplyMorphOverrides(nodeWeights,error))return false;
+                if(editorFadeDuration>0.&&!editorBlendFrom.empty()){
+                    editorFadeElapsed=(std::min)(editorFadeDuration,editorFadeElapsed+(std::max)(0.,dt));
+                    const double alpha=editorFadeElapsed/editorFadeDuration;
+                    std::vector<ImportedMotionNodeV1> mixed;
+                    if(!BlendImportedPosesV1(editorBlendFrom,pose,alpha,mixed,error))return false;
+                    pose=std::move(mixed);
+                    if(hasMorph){
+                        MorphWeightsV1 weights;
+                        if(!BlendMorphWeightsV1(editorBlendMorphs,nodeWeights,static_cast<float>(alpha),weights,error))return false;
+                        nodeWeights=std::move(weights);
+                    }
+                    if(alpha>=1.){editorBlendFrom.clear();editorBlendMorphs.clear();editorFadeDuration=0.;}
+                }
+                editorShownPose=pose;editorShownMorphs=nodeWeights;
             }else if(options.locomotion){
                 AnimationFrameV1 f;
                 if(!runtime[c].Tick(dt,sample,f,error))return false;
@@ -488,8 +548,18 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         if(!inspector->Open(hwnd,capture.empty())){error="Cannot open native inspector window";return 22;}
         if(options.verifyEditor){
             if(!inspector->VerifyControls(error))return 22;
-            std::cout<<"NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, morph edit, Undo/Redo, Save/Open PASS\n";
+            std::cout<<"NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS\n";
         }
+    }
+    // Retain original immutable bind data; an authored weight entry is a complete
+    // vertex replacement, and undo must restore the source rather than compound edits.
+    if(editing){
+        for(std::size_t k=0;k<parts.size();++k){
+            auto next=originalEditorMeshes[k];
+            if(!editor.ApplyVertexWeights(editorPartKeys[k],next,error))return 23;
+            parts[k].input.bindMesh=std::move(next);
+        }
+        appliedEditorWeights=editor.State().vertexWeights;
     }
     RECT client{};GetClientRect(hwnd,&client);
     unsigned width=static_cast<unsigned>(client.right),height=static_cast<unsigned>(client.bottom);
@@ -542,6 +612,57 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             }
         }else if(!renderer.Initialize(hwnd,width,height,backend)){error=renderer.LastError();return 23;}
     }
+    // Stage fully validated replacement meshes before mutating live state.
+    // GPU PBR replaces immutable Scene handles, keeping old ones alive until
+    // every new binding is ready. Retirement waits for outstanding GPU fences.
+    auto refreshEditorWeights=[&]()->bool{
+        if(!editing||appliedEditorWeights==editor.State().vertexWeights)return true;
+        std::vector<MeshData> draft;
+        std::vector<std::size_t> changed;
+        draft.reserve(parts.size());
+        for(std::size_t k=0;k<parts.size();++k){
+            auto next=originalEditorMeshes[k];
+            if(!editor.ApplyVertexWeights(editorPartKeys[k],next,error))return false;
+            const auto& old=parts[k].input.bindMesh;
+            if(old.jointIndices!=next.jointIndices||old.jointWeights!=next.jointWeights||
+               old.jointIndices1!=next.jointIndices1||old.jointWeights1!=next.jointWeights1)changed.push_back(k);
+            draft.push_back(std::move(next));
+        }
+        if(options.gpu&&!options.pbr&&!changed.empty()){
+            error="Weight editing requires PBR GPU or explicit CPU mode";return false;
+        }
+        if(options.gpu&&options.pbr&&!changed.empty()){
+            std::vector<std::pair<std::size_t,EntityHandle>> replacements;
+            auto discard=[&](){
+                for(const auto& [k,h]:replacements){renderer.UnbindGpuSkinMeshV1(scene,h);scene.Remove(h);}
+            };
+            for(const auto k:changed){
+                const auto& p=parts[k].input;
+                std::vector<SkinGpuMorphTargetViewV1> targets;
+                for(const auto& t:p.morphTargets)targets.push_back({t.position,t.normal,t.tangent});
+                auto h=scene.Add({std::make_shared<const MeshData>(draft[k]),math::Identity()});
+                if(!h){error="Authored weight mesh rejected";discard();return false;}
+                if(!renderer.BindGpuSkinMeshV1(scene,h,palettes[k].size(),targets)){
+                    error=renderer.LastError();scene.Remove(h);discard();return false;
+                }
+                replacements.emplace_back(k,h);
+            }
+            for(const auto& [k,h]:replacements){
+                if(!renderer.UnbindGpuSkinMeshV1(scene,gpuSceneHandles[k])||!scene.Remove(gpuSceneHandles[k])){
+                    error="GPU weight edit retirement failure: "+renderer.LastError();return false;
+                }
+                gpuSceneHandles[k]=h;
+            }
+            if(renderer.GpuSkinBindingCountV1()!=palettes.size()){
+                error="GPU weight edit changed resident binding count";return false;
+            }
+        }
+        for(const auto k:changed)parts[k].input.bindMesh=std::move(draft[k]);
+        appliedEditorWeights=editor.State().vertexWeights;
+        if(!changed.empty())std::cout<<"EDITOR_WEIGHT_REFRESH parts="<<changed.size()
+            <<" gpu="<<options.gpu<<" bindings="<<renderer.GpuSkinBindingCountV1()<<'\n';
+        return true;
+    };
     auto view=math::LookAtRH(eye,center,up);
     auto projection=[&](){return math::PerspectiveFovRH(.75f,float(width)/float(height),extent*.01f,viewExtent*20.f);};
     auto draw=[&](std::vector<std::uint8_t>* pixels)->bool {
@@ -593,6 +714,64 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         }
         return true;
     };
+    if(options.verifyEditor&&!editor.State().boneKeys.empty()){
+        const auto saved=editor.State();
+        const auto entry=saved.boneKeys.front();
+        const auto sampleTime=clock.Duration()*.5;
+        std::vector<std::uint8_t> authored,reset,restored;
+        if(!evaluate(sampleTime,0)||!draw(&authored)||
+           !editor.RemoveBoneKey(entry.nodeSourceId,entry.clipIndex,entry.seconds,error)||
+           !evaluate(sampleTime,0)||!draw(&reset)||
+           !editor.Undo(error)||editor.State()!=saved||
+           !evaluate(sampleTime,0)||!draw(&restored))return 23;
+        if(authored!=restored||authored==reset){error="Native bone edit did not change and restore actual rendered pixels";return 23;}
+        std::cout<<"NATIVE_BONE_RENDER_PROOF edit/reset/undo exact pixel restoration PASS\n";
+    }
+    if(options.verifyEditor&&!editor.State().vertexWeights.empty()&&std::any_of(parts.begin(),parts.end(),[](const auto& p){return !p.standalone&&p.joints.size()>1u;})){
+        const auto saved=editor.State();
+        const auto entry=saved.vertexWeights.front();
+        const auto sampleTime=clock.Duration()*.5;
+        std::vector<std::uint8_t> authored,reset,restored;
+        if(!evaluate(sampleTime,0)||!draw(&authored)||
+           !editor.ClearVertexWeights(entry.partKey,entry.vertexIndex,error)||!refreshEditorWeights()||
+           !evaluate(sampleTime,0)||!draw(&reset)||
+           !editor.Undo(error)||editor.State()!=saved||!refreshEditorWeights()||
+           !evaluate(sampleTime,0)||!draw(&restored))return 23;
+        if(authored!=restored||authored==reset){error="Native weight edit did not change and restore actual rendered pixels";return 23;}
+        std::cout<<"NATIVE_WEIGHT_RENDER_PROOF edit/reset/undo exact pixel restoration PASS\n";
+    }
+    if(options.verifyEditor&&source.Clips().size()>1u){
+        const auto saved=editor.State();
+        const auto clip=static_cast<std::uint32_t>((saved.clipIndex+1u)%source.Clips().size());
+        auto alternate=saved;alternate.clipIndex=clip;alternate.seconds=source.Clips()[clip].durationSeconds*.5;
+        alternate.crossfadeSeconds=.4;
+        // A clip change snapshots the currently displayed edited pose and morphs.
+        // Compare start and terminal blend endpoints with independently evaluated poses.
+        if(!evaluate(clock.Seconds(),0))return 23;
+        const auto from=editorShownPose;
+        const auto fromWeights=editorShownMorphs;
+        if(!editor.Edit(alternate,error)||!clock.Select(source.Clips(),clip)||!clock.Seek(alternate.seconds))return 23;
+        startEditorFade();
+        if(!evaluate(alternate.seconds,0))return 23;
+        // Matrix comparison tolerates local TRS decomposition rounding.
+        auto nearPose=[](const auto& a,const auto& b){
+            if(a.size()!=b.size())return false;
+            for(std::size_t n=0;n<a.size();++n)for(unsigned row=0;row<4;++row)for(unsigned col=0;col<4;++col)
+                if(std::abs(a[n].world.at(row,col)-b[n].world.at(row,col))>2e-4f)return false;
+            return true;
+        };
+        if(!nearPose(editorShownPose,from)||editorShownMorphs!=fromWeights){error="Editor crossfade start mismatch";return 23;}
+        std::vector<std::uint8_t> pixels;
+        if(!evaluate(alternate.seconds,.2)||!draw(&pixels)||editorFadeElapsed<.19||editorFadeDuration<=0.)return 23;
+        if(!evaluate(alternate.seconds,.2)||!draw(&pixels)||editorFadeDuration!=0.)return 23;
+        const auto terminal=editorShownPose;const auto terminalWeights=editorShownMorphs;
+        if(!evaluate(alternate.seconds,0)||!nearPose(editorShownPose,terminal)||editorShownMorphs!=terminalWeights){
+            error="Editor crossfade end mismatch";return 23;
+        }
+        if(!editor.Undo(error)||editor.State()!=saved||!clock.Select(source.Clips(),saved.clipIndex)||!clock.Seek(saved.seconds))return 23;
+        shownEditorClip=saved.clipIndex;editorFadeDuration=0.;editorBlendFrom.clear();editorBlendMorphs.clear();
+        std::cout<<"NATIVE_EDITOR_BLEND_PROOF authored clip transition start, midpoint render, end PASS\n";
+    }
     auto request=[&](std::size_t next)->bool {
         for(auto& r:runtime)if(!r.RequestState(next,error))return false;
         return true;
@@ -679,15 +858,17 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             if(state.showInspector){inspector->Show();state.showInspector=false;}
             if(inspector->Changed()){
                 const auto& edit=editor.State();
+                startEditorFade();
                 if(edit.clipIndex!=UINT32_MAX&&(!clock.Select(source.Clips(),edit.clipIndex)||!clock.Seek(edit.seconds)))return 29;
                 clock.SetRate(edit.rate);clock.SetLoop(edit.loop);paused=true;
+                if(!refreshEditorWeights())return 29;
             }
             if(inspector->TogglePlay()&&editor.State().clipIndex!=UINT32_MAX)paused=!paused;
             if(state.toggle&&editor.State().clipIndex!=UINT32_MAX)paused=!paused;
             state.toggle=false;state.seek=0;state.clip=0;state.rate=0;state.restart=false;
             clock.SetPlaying(!paused);clock.SetLoop(editor.State().loop);
             if(!clock.Advance(elapsed))return 29;
-            if(!evaluate(clock.Seconds(),0)||!draw(nullptr))return 29;
+            if(!evaluate(clock.Seconds(),elapsed)||!draw(nullptr))return 29;
             const auto title=L"Black Engine | Character editor | "+std::to_wstring(clock.Seconds())+
                 L" s | I show inspector | Space play/pause | Esc close";
             SetWindowTextW(hwnd,title.c_str());Sleep(1);continue;
@@ -777,7 +958,7 @@ int wmain(int argc,wchar_t** argv) {
         if(options.verifyEditor&&(options.editorProject.empty()||capture.empty()))return 2;
         if(options.verifyStatic&&(capture.empty()||options.locomotion||options.verifyEditor))return 2;
         if(!options.editorProject.empty()&&(options.locomotion||options.benchmark||options.crowd!=1u||options.editorProject.extension()!=L".bedit"||
-           file.extension()!=L".bchar")){std::cerr<<"Editor requires a .bchar and .bedit, ordinary single-character playback\n";return 2;}
+           (options.gpu&&!options.pbr)||file.extension()!=L".bchar")){std::cerr<<"Editor requires a .bchar and .bedit, ordinary single-character playback\n";return 2;}
         options.assetPath=file;
         if(options.locomotion&&file.filename()==L"blender_walker.glb")
             file=file.parent_path()/L"blender_locomotion.glb";

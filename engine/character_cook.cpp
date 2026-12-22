@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -46,6 +47,13 @@ struct Data {
     std::vector<ImportedSkinnedPartV1> parts;
     MorphWeightsV1 restMorph;
     std::vector<std::vector<Frame>> frames;
+    std::uint8_t mode=0; // 0 legacy/static uniform, 1 exact glTF, 2 scheduled FBX
+    GltfCurveDataV1 curves;
+    GltfCurveSamplerV1 exact;
+    // Explicit FBX frame timestamps and interval semantics. 0 interpolates,
+    // 1 holds the left sample, 2 holds the right sample (constant-next).
+    std::vector<std::vector<double>> times;
+    std::vector<std::vector<std::uint8_t>> holds;
 };
 
 std::uint32_t Crc(std::span<const std::uint8_t> bytes) noexcept {
@@ -187,7 +195,7 @@ std::size_t WeightCount(const MorphWeightsV1& weights) {
     for(const auto& row:weights)count+=row.size();
     return count;
 }
-void Transfer(Archive& ar,Data& d) {
+void Transfer(Archive& ar,Data& d,std::uint32_t version) {
     ar.UInt(d.rate);ar.UInt(d.format);
     if(!d.rate||d.rate>120||d.format<1||d.format>5){ar.Bad();return;}
     ar.Vec(d.rest,MaxNodes,208,[&](auto& n){
@@ -220,14 +228,45 @@ void Transfer(Archive& ar,Data& d) {
         ar.Vec(row,MaxMorphs,4,[&](auto& w){ar.Float(w);});
     });
     if(!ar.Ok()||d.restMorph.size()!=d.rest.size()){ar.Bad();return;}
+    if(version>=2)ar.UInt(d.mode);
+    if(!ar.Ok()||d.mode>2||(d.mode==1&&d.format!=1)||(d.mode==2&&d.format!=2)) {ar.Bad();return;}
+    if(d.mode==1) {
+        ar.Vec(d.curves.nodes,d.rest.size(),41,[&](auto& n){
+            ar.Floats(n.translation);ar.Floats(n.scale);ar.Floats(n.rotation);ar.Bool(n.matrix);
+        });
+        // Track keys/values share a global bound matching native import.
+        std::size_t budget=2'000'000;
+        ar.Vec(d.curves.clips,d.clips.size(),4,[&](auto& tracks){
+            ar.Vec(tracks,24576,18,[&](auto& t){
+                ar.UInt(t.node);ar.UInt(t.weightCount);ar.Enum(t.path);ar.Enum(t.interpolation);
+                ar.Vec(t.times,budget,4,[&](auto& time){ar.Float(time);});
+                if(!ar.Ok())return;
+                budget-=t.times.size();
+                ar.Vec(t.values,budget,16,[&](auto& value){ar.Floats(value);});
+                if(!ar.Ok())return;
+                budget-=t.values.size();
+            });
+        });
+        return;
+    }
     const auto wc=WeightCount(d.restMorph);
     const auto stride=d.rest.size()*192u+wc*4u;
+    if(d.mode==2) {
+        const auto limit=(std::min)(MaxFrames,MaxNodeSamples/d.rest.size());
+        ar.Vec(d.times,d.clips.size(),4,[&](auto& times){
+            ar.Vec(times,limit,8,[&](auto& time){ar.Double(time);});
+        });
+        ar.Vec(d.holds,d.clips.size(),4,[&](auto& holds){
+            ar.Vec(holds,limit,1,[&](auto& hold){ar.UInt(hold);});
+        });
+        if(!ar.Ok()||d.times.size()!=d.clips.size()||d.holds.size()!=d.clips.size()) {ar.Bad();return;}
+    }
     if(ar.Reading())d.frames.resize(d.clips.size());
     if(d.frames.size()!=d.clips.size()){ar.Bad();return;}
     std::size_t nodeSamples=0;
     for(std::size_t c=0;c<d.clips.size();++c) {
         auto& frames=d.frames[c];
-        const auto count=FrameCount(d.clips[c],d.rate);
+        const auto count=d.mode==2?d.times[c].size():FrameCount(d.clips[c],d.rate);
         if(!count||count>MaxFrames||count>(MaxNodeSamples-nodeSamples)/d.rest.size()||
            count>ar.Remaining()/stride){ar.Bad();return;}
         nodeSamples+=count*d.rest.size();
@@ -301,7 +340,6 @@ bool Deform(const Data& d,std::span<const ImportedMotionNodeV1> pose,const Morph
             // (glTF stores it equal to world; FBX may have geometric offsets).
             const auto& world=pose[part.nodeIndex].geometryWorld;
             if(mesh!=&morphed) {
-                if(d.format<3)return Fail(error,"Missing cooked morph-only geometry");
                 constexpr std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
                 // Static import adapters have already baked authored transforms.
                 // Preserve data byte-exact at rest; an explicitly supplied pose
@@ -327,10 +365,13 @@ bool Deform(const Data& d,std::span<const ImportedMotionNodeV1> pose,const Morph
     }
     output=std::move(result);error.clear();return true;
 }
-bool ValidateData(const Data& d,std::string& error) {
+bool ValidateData(Data& d,std::string& error) {
     if(!d.rate||d.rate>120||d.format<1||d.format>5||d.rest.empty()||d.rest.size()>MaxNodes||
        d.parts.empty()||d.parts.size()>MaxParts||d.skins.size()>MaxSkins||
-       d.restMorph.size()!=d.rest.size()||d.clips.size()>MaxClips||d.clips.size()!=d.frames.size())
+       d.restMorph.size()!=d.rest.size()||d.clips.size()>MaxClips||
+       d.mode>2||(d.mode!=1&&d.clips.size()!=d.frames.size())||
+       (d.mode==1&&(d.format!=1||!d.frames.empty()))||
+       (d.mode==2&&(d.format!=2||d.times.size()!=d.clips.size()||d.holds.size()!=d.clips.size())))
         return Fail(error,"Invalid cooked character table sizes");
     const bool staticAsset=d.format>=3;
     if(staticAsset&&(d.rate!=1||!d.skins.empty()||d.rest.size()!=d.parts.size()||
@@ -380,8 +421,8 @@ bool ValidateData(const Data& d,std::string& error) {
         const auto& m=part.bindMesh;const auto n=m.vertices.size();
         if(!n||n>leftV||m.indices.empty()||m.indices.size()>leftI||m.indices.size()%3||
            !ValidateMeshAttributeStreams(m)||
-           (!staticAsset&&!m.tangents.empty()&&m.normals.empty())||
-           (part.skinIndex==UINT32_MAX?(!m.jointIndices.empty()||(!staticAsset&&part.morphTargets.empty())):m.jointIndices.size()!=n))
+           (part.skinIndex!=UINT32_MAX&&!m.tangents.empty()&&m.normals.empty())||
+           (part.skinIndex==UINT32_MAX?!m.jointIndices.empty():m.jointIndices.size()!=n))
             return Fail(error,"Invalid cooked bind mesh");
         if(staticAsset&&(part.skinIndex!=UINT32_MAX||part.meshIndex!=part.nodeIndex||
            part.primitiveIndex!=0||!part.morphTargets.empty()))
@@ -418,14 +459,28 @@ bool ValidateData(const Data& d,std::string& error) {
     }
     std::vector<DeformedSkinPartV1> restGeometry;
     if(!Deform(d,d.rest,d.restMorph,restGeometry,error))return false;
+    if(d.mode==1) {
+        return d.exact.Load(d.curves,d.rest,d.clips,d.restMorph,error);
+    }
     const auto wc=WeightCount(d.restMorph);
     std::size_t samples=0;
     for(std::size_t i=0;i<d.clips.size();++i) {
-        const auto count=FrameCount(d.clips[i],d.rate);
-        if(!count||count!=d.frames[i].size()||count>(MaxNodeSamples-samples)/d.rest.size())
+        const auto expected=FrameCount(d.clips[i],d.rate);
+        const auto count=d.mode==2?d.times[i].size():expected;
+        if(!expected||!count||count!=d.frames[i].size()||count>(MaxNodeSamples-samples)/d.rest.size())
             return Fail(error,"Cooked clip frame count exceeds budget");
+        if(d.mode==2) {
+            const auto& times=d.times[i];const auto& holds=d.holds[i];
+            if(holds.size()+1!=count||times.front()!=0||times.back()!=d.clips[i].durationSeconds)
+                return Fail(error,"Cooked FBX schedule endpoints invalid");
+            for(std::size_t j=0;j<count;++j)
+                if(!std::isfinite(times[j])||(j&&times[j]<=times[j-1])||
+                   (j<holds.size()&&holds[j]>2))
+                    return Fail(error,"Cooked FBX schedule order or interval invalid");
+        }
         samples+=count*d.rest.size();
         std::vector<ImportedMotionNodeV1> previous;
+        std::size_t frameIndex=0;
         for(const auto& frame:d.frames[i]) {
             if(frame.nodes.size()!=d.rest.size()||frame.weights.size()!=wc||
                !std::all_of(frame.weights.begin(),frame.weights.end(),[](float w){return std::isfinite(w);}))
@@ -439,11 +494,68 @@ bool ValidateData(const Data& d,std::string& error) {
             // local TRS (e.g. sheared bases or changing geometry offsets).
             if(previous.empty()) {
                 if(!BlendImportedPosesV1(next,next,0,blended,error))return false;
+            } else if(d.mode==2&&d.holds[i][frameIndex-1]!=0) {
+                if(!BlendImportedPosesV1(next,next,0,blended,error))return false;
             } else if(!BlendImportedPosesV1(previous,next,.5,blended,error))return false;
-            previous=std::move(next);
+            previous=std::move(next);++frameIndex;
         }
     }
     error.clear();return true;
+}
+bool BuildFbxTimes(const FbxCurveScheduleV1& schedule,const ImportedMotionClipV1& clip,
+                   std::uint32_t rate,std::vector<double>& times,
+                   std::vector<std::uint8_t>& holds,std::string& error) {
+    const auto count=FrameCount(clip,rate);
+    if(!count)return Fail(error,"Invalid FBX clip duration");
+    std::vector<double> draft;draft.reserve(count+schedule.events.size());
+    for(std::size_t f=0;f<count;++f)
+        draft.push_back(count==1?0:f==count-1?clip.durationSeconds:
+                        clip.durationSeconds*double(f)/double(count-1));
+    struct Side {double from,to;std::uint8_t hold;};
+    std::vector<Side> sides;
+    for(std::size_t i=0;i<schedule.events.size();++i) {
+        const auto& event=schedule.events[i];const double t=event.seconds;
+        if(!std::isfinite(t)||t<0||t>clip.durationSeconds||(i&&t<=schedule.events[i-1].seconds))
+            return Fail(error,"Invalid FBX authored event schedule");
+        draft.push_back(t);
+        const double absolute=clip.startSeconds+t;
+        // A tiny interval longer than FBX's time tick guards against a
+        // nextafter value mapping back to the authored absolute key in ufbx.
+        // Tight neighboring keys that cannot resolve a side are refused.
+        const double epsilon=std::max(4.0/46186158000.0,
+                                      std::abs(absolute)*std::numeric_limits<double>::epsilon()*8);
+        if(event.holdBefore&&t>0) {
+            const double previous=i?schedule.events[i-1].seconds:0;
+            const double side=t-std::min(epsilon,(t-previous)*.5);
+            if(side<=previous||side>=t||clip.startSeconds+side>=absolute)
+                return Fail(error,"FBX left discontinuity cannot be sampled distinctly");
+            draft.push_back(side);sides.push_back({side,t,1});
+        }
+        if(event.holdAfter&&t<clip.durationSeconds) {
+            const double next=i+1<schedule.events.size()?schedule.events[i+1].seconds:clip.durationSeconds;
+            const double side=t+std::min(epsilon,(next-t)*.5);
+            if(side<=t||side>=next||clip.startSeconds+side<=absolute)
+                return Fail(error,"FBX right discontinuity cannot be sampled distinctly");
+            draft.push_back(side);sides.push_back({t,side,2});
+        }
+    }
+    std::sort(draft.begin(),draft.end());draft.erase(std::unique(draft.begin(),draft.end()),draft.end());
+    if(draft.empty()||draft.size()>MaxFrames)return Fail(error,"FBX authored sample count exceeded");
+    std::vector<std::uint8_t> modes(draft.size()-1,0);
+    // Each side interval is tiny and non-overlapping except at its exact
+    // authored key. Use indexed lookup rather than O(frames*events) scan.
+    for(const auto& side:sides) {
+        auto first=std::lower_bound(draft.begin(),draft.end(),side.from);
+        auto end=std::lower_bound(draft.begin(),draft.end(),side.to);
+        if(first==draft.end()||end==draft.end()||*first!=side.from||*end!=side.to)
+            return Fail(error,"FBX side interval lost during scheduling");
+        for(auto it=first;it!=end;++it) {
+            auto& mode=modes[static_cast<std::size_t>(it-draft.begin())];
+            if(mode&&mode!=side.hold)return Fail(error,"Conflicting FBX discontinuity intervals");
+            mode=side.hold;
+        }
+    }
+    times=std::move(draft);holds=std::move(modes);return true;
 }
 template<class Source> bool BakeSource(const Source& source,std::uint32_t rate,
                                        std::uint32_t format,Data& d,std::string& error) {
@@ -466,18 +578,27 @@ template<class Source> bool BakeSource(const Source& source,std::uint32_t rate,
     }
     if(d.rest.empty()||d.rest.size()>MaxNodes||d.restMorph.size()!=d.rest.size()||
        d.clips.size()>MaxClips)return Fail(error,"Source tables exceed cook bounds");
+    if constexpr(requires{source.ExportCurves(d.curves,error);}) {
+        d.mode=1;
+        if(!source.ExportCurves(d.curves,error))return false;
+        return ValidateData(d,error);
+    }
     const auto wc=WeightCount(d.restMorph),stride=d.rest.size()*192u+wc*4u;
     std::size_t samples=0,bytesLeft=MaxBytes-Header;
-    d.frames.resize(d.clips.size());
+    d.mode=2;d.frames.resize(d.clips.size());d.times.resize(d.clips.size());d.holds.resize(d.clips.size());
     for(std::size_t c=0;c<d.clips.size();++c) {
-        const auto count=FrameCount(d.clips[c],rate);
+        if constexpr(requires{source.CurveSchedule(c,std::declval<FbxCurveScheduleV1&>(),error);}) {
+            FbxCurveScheduleV1 schedule;
+            if(!source.CurveSchedule(c,schedule,error)||
+               !BuildFbxTimes(schedule,d.clips[c],rate,d.times[c],d.holds[c],error))return false;
+        }
+        const auto count=d.times[c].size();
         if(!count||count>MaxFrames||count>(MaxNodeSamples-samples)/d.rest.size()||
            count>bytesLeft/stride)return Fail(error,"Character animation exceeds baked sample budget");
         samples+=count*d.rest.size();bytesLeft-=count*stride;
         auto& frames=d.frames[c];frames.reserve(count);
         for(std::size_t f=0;f<count;++f) {
-            const double seconds=count==1?0:f==count-1?d.clips[c].durationSeconds:
-                d.clips[c].durationSeconds*double(f)/double(count-1);
+            const double seconds=d.times[c][f];
             std::vector<ImportedMotionNodeV1> pose;
             MorphWeightsV1 weights;
             if(!source.SamplePose(c,seconds,pose,error)||!source.SampleMorphWeights(c,seconds,weights,error))
@@ -567,12 +688,12 @@ bool SaveAtomic(const std::filesystem::path& output,std::span<const std::uint8_t
     error.clear();return true;
 }
 bool WriteCooked(const std::filesystem::path& output,Data& data,std::string& error) {
-    std::vector<std::uint8_t> bytes;Archive ar(bytes,false);Transfer(ar,data);
+    std::vector<std::uint8_t> bytes;Archive ar(bytes,false);Transfer(ar,data,2);
     if(!ar.Ok()||bytes.size()>MaxBytes-Header)return Fail(error,"Cooked character byte budget exceeded");
     const auto length=bytes.size();const auto crc=Crc(bytes);
     bytes.insert(bytes.begin(),Header,0);
     std::copy(Magic.begin(),Magic.end(),bytes.begin());
-    Put<std::uint32_t>(bytes,8,1u);Put<std::uint64_t>(bytes,12,length);Put<std::uint32_t>(bytes,20,crc);
+    Put<std::uint32_t>(bytes,8,2u);Put<std::uint64_t>(bytes,12,length);Put<std::uint32_t>(bytes,20,crc);
     return SaveAtomic(output,bytes,error);
 }
 bool ReadCooked(const std::filesystem::path& path,Data& data,std::string& error) {
@@ -582,13 +703,14 @@ bool ReadCooked(const std::filesystem::path& path,Data& data,std::string& error)
     std::ifstream stream(path,std::ios::binary);
     if(!stream.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))||
        stream.peek()!=std::char_traits<char>::eof())return Fail(error,"Cooked character read failed");
-    if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||Get<std::uint32_t>(bytes,8)!=1u)
+    const auto version=Get<std::uint32_t>(bytes,8);
+    if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||(version!=1u&&version!=2u))
         return Fail(error,"Cooked character magic/version mismatch");
     if(Get<std::uint64_t>(bytes,12)!=bytes.size()-Header||
        Get<std::uint32_t>(bytes,20)!=Crc(std::span<const std::uint8_t>(bytes).subspan(Header)))
         return Fail(error,"Cooked character payload size or checksum mismatch");
     bytes.erase(bytes.begin(),bytes.begin()+Header);
-    Archive ar(bytes,true);Transfer(ar,data);
+    Archive ar(bytes,true);Transfer(ar,data,version);
     if(!ar.Complete())return Fail(error,"Invalid or trailing cooked character payload");
     return ValidateData(data,error);
 }
@@ -597,6 +719,18 @@ bool GetBracket(const Data& d,std::size_t clip,double seconds,Bracket& b,std::st
     if(clip>=d.clips.size()||!std::isfinite(seconds)||seconds<0||
        seconds>d.clips[clip].durationSeconds)return Fail(error,"Cooked sample outside clip");
     const auto count=d.frames[clip].size();
+    if(d.mode==2) {
+        const auto& times=d.times[clip];
+        const auto it=std::lower_bound(times.begin(),times.end(),seconds);
+        const auto index=static_cast<std::size_t>(it-times.begin());
+        if(it!=times.end()&&*it==seconds){b={index,index,0};return true;}
+        if(!index||index>=times.size())return Fail(error,"Cooked FBX sample outside schedule");
+        const auto hold=d.holds[clip][index-1];
+        if(hold==1){b={index-1,index-1,0};return true;}
+        if(hold==2){b={index,index,0};return true;}
+        b={index-1,index,(seconds-times[index-1])/(times[index]-times[index-1])};
+        return true;
+    }
     if(count==1||seconds==0){b={0,0,0};return true;}
     if(seconds==d.clips[clip].durationSeconds){b={count-1,count-1,0};return true;}
     const double sample=seconds/d.clips[clip].durationSeconds*double(count-1);
@@ -703,10 +837,13 @@ const MorphWeightsV1& CookedCharacterSourceV1::RestMorphWeights() const noexcept
 }
 std::uint32_t CookedCharacterSourceV1::SamplesPerSecond() const noexcept {return impl_?impl_->rate:0;}
 bool CookedCharacterSourceV1::IsStaticAsset() const noexcept {return impl_&&impl_->format>=3;}
+bool CookedCharacterSourceV1::HasExactGltfCurves() const noexcept {return impl_&&impl_->mode==1;}
+bool CookedCharacterSourceV1::HasAuthoredFbxSchedule() const noexcept {return impl_&&impl_->mode==2;}
 bool CookedCharacterSourceV1::SamplePose(std::size_t clip,double seconds,
     std::vector<ImportedMotionNodeV1>& output,std::string& error) const {
     try {
         if(!impl_)return Fail(error,"No cooked character loaded");
+        if(impl_->mode==1)return impl_->exact.SamplePose(clip,seconds,output,error);
         Bracket b;if(!GetBracket(*impl_,clip,seconds,b,error))return false;
         auto a=Pose(*impl_,impl_->frames[clip][b.lo]);
         if(b.lo==b.hi){output=std::move(a);error.clear();return true;}
@@ -718,6 +855,7 @@ bool CookedCharacterSourceV1::SampleMorphWeights(std::size_t clip,double seconds
     MorphWeightsV1& output,std::string& error) const {
     try {
         if(!impl_)return Fail(error,"No cooked character loaded");
+        if(impl_->mode==1)return impl_->exact.SampleMorphWeights(clip,seconds,output,error);
         Bracket b;if(!GetBracket(*impl_,clip,seconds,b,error))return false;
         auto a=Weights(*impl_,impl_->frames[clip][b.lo]);
         if(b.lo==b.hi){output=std::move(a);error.clear();return true;}

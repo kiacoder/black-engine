@@ -1,5 +1,6 @@
 #pragma once
 #include "gltf_skin_import.h"
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -19,6 +20,8 @@ struct CharacterEditorMorphKeyV1 {
 struct CharacterEditorPartV1 {
     CharacterEditorPartKeyV1 key;
     std::string name;
+    std::uint32_t vertexCount=0;
+    std::vector<std::uint32_t> jointSourceIds; // palette order, empty for morph-only or metadata-only parts
 };
 struct CharacterEditorMorphV1 {
     CharacterEditorMorphKeyV1 key;
@@ -30,6 +33,26 @@ struct CharacterEditorMorphOverrideV1 {
     float weight=0;
     friend bool operator==(const CharacterEditorMorphOverrideV1&,const CharacterEditorMorphOverrideV1&)=default;
 };
+// Additive parent-space translations/meters and rotations/degrees, positive
+// componentwise local-axis scales. Each track holds endpoint keys outside its
+// range; in-between rotations use shortest-path quaternion interpolation.
+struct CharacterEditorBoneKeyV1 {
+    std::uint32_t nodeSourceId=UINT32_MAX,clipIndex=UINT32_MAX;
+    double seconds=0;
+    std::array<float,3> translation{},rotationDegrees{},scale={1,1,1};
+    friend bool operator==(const CharacterEditorBoneKeyV1&,const CharacterEditorBoneKeyV1&)=default;
+};
+struct CharacterEditorInfluenceV1 {
+    std::uint32_t jointSourceId=UINT32_MAX;
+    float weight=0;
+    friend bool operator==(const CharacterEditorInfluenceV1&,const CharacterEditorInfluenceV1&)=default;
+};
+struct CharacterEditorVertexWeightsV1 {
+    CharacterEditorPartKeyV1 partKey;
+    std::uint32_t vertexIndex=0;
+    std::vector<CharacterEditorInfluenceV1> influences;
+    friend bool operator==(const CharacterEditorVertexWeightsV1&,const CharacterEditorVertexWeightsV1&)=default;
+};
 struct CharacterEditorStateV1 {
     std::uint32_t clipIndex=UINT32_MAX; // rest pose when no clip is available/selected
     double seconds=0,rate=1,crossfadeSeconds=.25;
@@ -40,6 +63,8 @@ struct CharacterEditorStateV1 {
     std::uint32_t rootMotionNodeId=UINT32_MAX;
     std::uint32_t rootMotionAxes=0; // 1 X, 2 Y, 4 Z, selected node's parent coordinates
     std::vector<CharacterEditorMorphOverrideV1> overrides;
+    std::vector<CharacterEditorBoneKeyV1> boneKeys;
+    std::vector<CharacterEditorVertexWeightsV1> vertexWeights;
     friend bool operator==(const CharacterEditorStateV1&,const CharacterEditorStateV1&)=default;
 };
 
@@ -48,10 +73,12 @@ struct CharacterEditorStateV1 {
 bool BuildCharacterEditorMetadataV1(std::span<const ImportedMotionNodeV1> nodes,
     std::span<const ImportedSkinnedPartV1> parts,const MorphWeightsV1& restWeights,
     std::vector<CharacterEditorPartV1>& partMetadata,
-    std::vector<CharacterEditorMorphV1>& morphMetadata,std::string& error);
+    std::vector<CharacterEditorMorphV1>& morphMetadata,std::string& error,
+    std::span<const std::vector<std::uint32_t>> paletteJointSourceIds={});
 
-// Portable non-destructive inspector/session. Settings only, not topology,
-// skin-weight painting, arbitrary clip key authoring or source-file editing.
+// Portable non-destructive inspector/session. Bone keys are additive overlays
+// on existing clips or rest pose, vertex weights are complete palette-bound
+// per-vertex replacements. No topology, new bones or source-file editing.
 // SourceFingerprint is the lowercase 64-character SHA-256 of the asset identity
 // supplied by the caller. The session never saves mutable playback position on
 // every frame; scrub is an explicit undoable authoring edit.
@@ -71,6 +98,12 @@ public:
     bool SelectClip(std::uint32_t clipIndex,std::string& error);
     bool Scrub(double seconds,std::string& error);
     bool SetMorphOverride(CharacterEditorMorphKeyV1 key,std::optional<float> weight,std::string& error);
+    bool SetBoneKey(CharacterEditorBoneKeyV1 key,std::string& error);
+    bool RemoveBoneKey(std::uint32_t nodeSourceId,std::uint32_t clipIndex,double seconds,std::string& error);
+    bool SetVertexWeights(CharacterEditorVertexWeightsV1 replacement,std::string& error);
+    bool ClearVertexWeights(CharacterEditorPartKeyV1 key,std::uint32_t vertexIndex,std::string& error);
+    bool ApplyAuthoredPose(std::uint32_t clipIndex,double seconds,std::vector<ImportedMotionNodeV1>& pose,std::string& error) const;
+    bool ApplyVertexWeights(CharacterEditorPartKeyV1 key,MeshData& mesh,std::string& error) const;
     bool CanUndo() const noexcept {return !undo_.empty();}
     bool CanRedo() const noexcept {return !redo_.empty();}
     bool Undo(std::string& error);

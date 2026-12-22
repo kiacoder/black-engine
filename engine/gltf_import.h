@@ -57,7 +57,8 @@ struct GlbImportResult {
 //   metallicFactor, roughnessFactor, baseColorTexture, packed
 //   metallicRoughnessTexture, tangent-space normalTexture, core emissiveFactor
 //   and emissiveTexture on one effective UV chart. KHR_texture_transform
-//   supports shared scale/rotation/offset with TEXCOORD_0/1 override and
+//   and core textureInfo can select TEXCOORD_0/1. The extension supports
+//   shared scale/rotation/offset with TEXCOORD_0/1 override and
 //   validated core fallback. Baked UVs retain the chosen chart; divergent
 //   per-map transforms and unrelated additional UV sets are rejected;
 // - independent sampler wrapS/wrapT Repeat or ClampToEdge per texture;

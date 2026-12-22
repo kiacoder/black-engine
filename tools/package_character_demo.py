@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import stat
 
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS={
@@ -19,6 +20,8 @@ ASSETS={
     'fbx_rig': 'tests/assets/interchange_fbx_skin_fidelity/rig_embedded.fbx',
     'fbx_morph': 'tests/assets/interchange_fbx_skin_fidelity/morph_only.fbx',
     'quantized': 'tests/assets/interchange_quantization/quantized_skin_morph.gltf',
+    'fox': 'tests/assets/interchange_corpus/khronos/Fox/Fox.glb',
+    'fbx_mixed': 'tests/assets/interchange_fbx_skin_fidelity/rig_mixed.fbx',
 }
 STATIC_ASSETS={
     'obj_mtl': 'tests/assets/interchange_obj_mtl/mirrored_opaque.obj',
@@ -41,9 +44,22 @@ def sha(path):
         for chunk in iter(lambda:f.read(1024*1024),b''):
             h.update(chunk)
     return h.hexdigest()
+def package_paths(directory):
+    # Do not follow symlinks, Windows reparse points or junctions, including in
+    # mutable projects. Validate nodes before descent and reject special files.
+    pending=[directory]
+    while pending:
+        parent=pending.pop()
+        for p in parent.iterdir():
+            st=p.lstat()
+            if stat.S_ISLNK(st.st_mode) or getattr(st,'st_file_attributes',0)&0x400:
+                raise RuntimeError('Package link/reparse point rejected: '+str(p.relative_to(directory)))
+            if stat.S_ISDIR(st.st_mode):pending.append(p)
+            elif stat.S_ISREG(st.st_mode):yield p
+            else:raise RuntimeError('Package special file rejected')
 def manifest(directory):
-    paths=(p for p in directory.rglob('*') if p.is_file()
-           and p.relative_to(directory).as_posix()!='manifest.json'
+    paths=(p for p in package_paths(directory)
+           if p.relative_to(directory).as_posix()!='manifest.json'
            and p.relative_to(directory).parts[0]!='projects')
     # Path ordering itself is platform dependent (WindowsPath is case-folded).
     # Canonicalize on the case-preserving portable path strings.
@@ -54,14 +70,14 @@ def verify(directory):
     expected=meta.get('files')
     if meta.get('format')!='black-character-runtime-package-v1' or not isinstance(expected,list):
         raise RuntimeError('Package manifest invalid')
-    if len({r['path'] for r in expected})!=len(expected) or manifest(directory)!=sorted(expected,key=lambda r:r['path']):
+    if len({r['path'].casefold() for r in expected})!=len(expected) or manifest(directory)!=sorted(expected,key=lambda r:r['path']):
         raise RuntimeError('Package manifest mismatch')
     if not any((directory/'assets').glob('*.bchar')):
         raise RuntimeError('No cooked character assets')
-    if any(p.suffix.lower() in {'.gltf','.glb','.fbx','.obj','.mtl','.blend'} for p in directory.rglob('*')):
+    if any(p.suffix.lower() in {'.gltf','.glb','.fbx','.obj','.mtl','.blend'} for p in package_paths(directory)):
         raise RuntimeError('Raw source detected in package')
     return len(meta['files'])
-def build(runtime,cook,output,hz):
+def build(runtime,cook,output,hz,require_static_crt=False):
     runtime=runtime.resolve(strict=True);cook=cook.resolve(strict=True)
     output=output.resolve()
     if output.exists():raise FileExistsError('Refusing to overwrite an existing package')
@@ -73,6 +89,14 @@ def build(runtime,cook,output,hz):
         (temp/'licenses').mkdir()
         (temp/'projects').mkdir()
         shutil.copy2(runtime,temp/'black_skin_preview.exe')
+        from audit_windows_pe_dependencies import audit,is_crt_import
+        system32=Path(os.environ['SystemRoot'])/'System32' if os.name=='nt' else None
+        dependency_report=audit(temp/'black_skin_preview.exe',system32,True)
+        if any(row['status']=='unclassified-external' for row in dependency_report['dependencies']):
+            raise RuntimeError('Unclassified executable dependency')
+        if require_static_crt and any(is_crt_import(row['dll']) for row in dependency_report['dependencies']):
+            raise RuntimeError('Release executable unexpectedly imports a dynamic VC runtime')
+        (temp/'windows-dependencies.json').write_text(json.dumps(dependency_report,indent=2)+'\n',encoding='utf-8')
         for name,src in ASSETS.items():
             dest=temp/'assets'/f'{name}.bchar'
             subprocess.run([str(cook),'cook',str(ROOT/src),str(dest),'--hz',str(hz)],check=True)
@@ -84,6 +108,7 @@ def build(runtime,cook,output,hz):
         licenses={'BlackEngine-LICENSE.txt':ROOT/'LICENSE',
                   'Interchange-corpus-ATTRIBUTION.md':ROOT/'tests/assets/interchange_corpus/README.md',
                   'Khronos-source-MANIFEST.json':ROOT/'tests/assets/interchange_corpus/khronos/MANIFEST.json',
+                  'Fox-UPSTREAM-README.md':ROOT/'tests/assets/interchange_corpus/khronos/Fox/UPSTREAM-README.md',
                   'ufbx-LICENSE.txt':ROOT/'engine/third_party/ufbx/LICENSE',
                   'libjpeg-turbo-LICENSE.md':ROOT/'engine/third_party/libjpeg-turbo/LICENSE.md'}
         for name,src in licenses.items():shutil.copy2(src,temp/'licenses'/name)
@@ -92,26 +117,28 @@ def build(runtime,cook,output,hz):
             'Play CPU Character.cmd':'--packaged --vulkan --cpu-skin --pbr --locomotion',
             'Edit Facial Animation.cmd':'--packaged --vulkan --gpu-skin --pbr --asset assets\\face.bchar --clip 2 --editor projects\\character-editor.bedit',
             'Play Textured FBX.cmd':'--packaged --vulkan --gpu-skin --pbr --asset assets\\fbx_rig.bchar --clip 0',
+            'Edit Eight Weight Rig.cmd':'--packaged --vulkan --gpu-skin --pbr --asset assets\\eight.bchar --clip 0 --editor projects\\rig-editor.bedit',
+            'Play Fox.cmd':'--packaged --vulkan --gpu-skin --pbr --asset assets\\fox.bchar --clip 1',
             'View OBJ Material.cmd':'--packaged --vulkan --gpu-skin --pbr --asset assets\\obj_mtl.bchar',
             'View GLTF Texture Transform.cmd':'--packaged --vulkan --gpu-skin --pbr --asset assets\\texture_transform.bchar',
         }
         for name,args in launchers.items():
             (temp/name).write_text('@echo off\ncd /d "%~dp0"\n"%~dp0black_skin_preview.exe" '+args+'\n',encoding='ascii')
         (temp/'README.txt').write_text(
-            'BLACK ENGINE | COOKED CHARACTER RUNTIME V1\n\n'
+            'BLACK ENGINE | COOKED CHARACTER RUNTIME\n\n'
             'Launch Play PBR Character.cmd for native Vulkan PBR animation, N selects next state.\n'
             'Play CPU Character.cmd is the explicit CPU deformation fallback.\n'
-            'Edit Facial Animation.cmd opens the native settings inspector and self-contained baked face asset.\n'
-            'Play Textured FBX.cmd loads cooked rig + morph + textures; no FBX source is required.\n\n'
-            'Windows 64-bit, compatible native GPU/driver and installed Microsoft Visual C++ runtime required.\n'
+            'Edit Facial Animation.cmd opens the native editor with self-contained face animation. Edit Eight Weight Rig.cmd opens bone/key and numeric skin-weight authoring.\n'
+            'Play Textured FBX.cmd loads cooked rig + morph + textures; no FBX source is required.\n\n'+
+            ('Windows 64-bit and compatible native GPU/driver required. Static VC runtime linkage verified; graphics and Windows system components remain host prerequisites.\n' if require_static_crt else 'Windows 64-bit, compatible native GPU/driver and installed Microsoft Visual C++ runtime required.\n')+
             'Package tested on THINKCOCO; no clean OS install or automatic redistribution of system DLLs claimed.\n'
-            'The .bchar material, geometry, skeleton and baked samples are self-contained; original authored curves are approximated between uniform samples.\n'
+            'The .bchar v2 material, geometry, skeleton and animation are self-contained. Supported glTF native curves retain exact interpolation/keys; FBX retains authored event boundaries with bounded sampled transforms.\n'
             'This is a declared character runtime profile, not full production engine/editor or all-format conformance.\n'
             'The editor writes a .bedit settings file inside the separate projects folder; project files are intentionally outside the immutable manifest.\n'
             'Original package manifest covers immutable shipped contents, source/dependency hashes for this fixed corpus, and may be checked after creating user project files.\n',
             encoding='utf-8')
         provenance=[{'cooked':f'assets/{name}.bchar','source':src,'source_sha256':sha(ROOT/src),
-                      'mode':'static' if name in STATIC_ASSETS else 'sampled-animation',
+                      'mode':'static' if name in STATIC_ASSETS else ('fbx-authored-event-sampled' if src.endswith('.fbx') else 'gltf-native-exact-curves'),
                       'dependencies':[{'path':dep,'sha256':sha(ROOT/dep)} for dep in CORPUS_DEPENDENCIES.get(name,[])],
                       'cooked_sha256':sha(temp/'assets'/f'{name}.bchar')}
                      for name,src in sorted((ASSETS|STATIC_ASSETS).items())]
@@ -132,9 +159,10 @@ def main():
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--hz',type=int,default=120)
     parser.add_argument('--verify-only',action='store_true')
+    parser.add_argument('--require-static-crt',action='store_true',help='Require no external Visual C++ CRT import in shipped executable')
     args=parser.parse_args()
     if args.verify_only:
         print(f'Package verified ({verify(args.output)} files)');return
     if not args.runtime or not args.cook or not 1<=args.hz<=120:parser.error('runtime, cook and valid sample frequency required')
-    build(args.runtime,args.cook,args.output,args.hz)
+    build(args.runtime,args.cook,args.output,args.hz,args.require_static_crt)
 if __name__=='__main__':main()

@@ -30,10 +30,11 @@ int inspect(const std::filesystem::path& path) {
             maxInfluences=(std::max)(maxInfluences,positive);
         }
     }
-    std::cout<<"Cooked character v1 ("<<(asset.IsStaticAsset()?"static":"animated")<<")\nNodes: "<<asset.RestPose().size()<<"\nSkins: "<<asset.Skins().size()
+    std::cout<<"Cooked character ("<<(asset.IsStaticAsset()?"static":"animated")<<")\nNodes: "<<asset.RestPose().size()<<"\nSkins: "<<asset.Skins().size()
         <<"\nParts: "<<asset.Parts().size()<<"\nVertices: "<<vertices<<"\nTriangles: "<<triangles
         <<"\nMax influences: "<<maxInfluences<<"\nMorph targets: "<<morphTargets
         <<"\nEmbedded material bytes: "<<materialBytes<<"\nBake Hz: "<<asset.SamplesPerSecond()
+        <<"\nCurve profile: "<<(asset.HasExactGltfCurves()?"exact glTF source tracks":asset.HasAuthoredFbxSchedule()?"FBX authored event / sampled":"static or legacy sampled")
         <<"\nClips: "<<asset.Clips().size()<<'\n';
     for(std::size_t i=0;i<asset.Clips().size();++i){
         const auto& clip=asset.Clips()[i];

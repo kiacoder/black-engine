@@ -10,3 +10,4 @@ engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.1.tar.gz -text
 # Preserve independent upstream glTF corpus exact source bytes.
 tests/assets/interchange_corpus/khronos/Box/** -text
 tests/assets/interchange_corpus/khronos/TextureTransformTest/** -text
+tests/assets/interchange_corpus/khronos/Fox/** -text

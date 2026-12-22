@@ -1,10 +1,12 @@
 #include "renderer.h"
 #include "gltf_skin_import.h"
 #include "skin_scene_gpu.h"
+#include "skin_scale_fixture.h"
 #include <windows.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <iostream>
 #include <limits>
 #include <string_view>
@@ -112,6 +114,120 @@ bool Compare(const std::vector<std::uint8_t>& a,const std::vector<std::uint8_t>&
     // number of raster edges; strict image-level tolerance is retained.
     return mean<1.0&&frac<.02;
 }
+// Dense synthetic crowd through the real Scene/PBR renderer. This is not
+// a game benchmark or a GPU timestamp: measured host time includes submission.
+bool CrowdProbe(Renderer& renderer) {
+    constexpr unsigned count=32, side=64, joints=128, frames=30;
+    auto fixture=Actor();
+    auto& m=fixture.bindMesh;
+    const auto material=m.material;
+    m=black::test::skin_scale::makeMesh({"pbr-crowd-32",side,side,joints,count,frames});
+    m.material=material;
+    auto& morph=fixture.morphTargets[0];
+    morph.position.clear();morph.normal.clear();morph.tangent.clear();
+    for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x) {
+        const auto i=y*side+x;
+        const float u=float(x)/float(side-1),v=float(y)/float(side-1);
+        m.vertices[i].position[0]*=.32f;m.vertices[i].position[1]*=.65f;
+        m.vertices[i].position[1]+=.06f;
+        m.texcoords0.push_back({u,v});
+        auto& a=m.jointWeights[i];for(auto& w:a)w*=.5f;
+        const auto j=m.jointIndices[i][0];
+        m.jointIndices1.push_back({static_cast<std::uint16_t>((j+4u)%joints),
+          static_cast<std::uint16_t>((j+5u)%joints),static_cast<std::uint16_t>((j+6u)%joints),
+          static_cast<std::uint16_t>((j+7u)%joints)});
+        m.jointWeights1.push_back({.2f,.15f,.1f,.05f});
+        morph.position.push_back({.04f*v,0,.03f*std::sin(u*6.f)});
+        morph.normal.push_back({0,.03f*v,0});morph.tangent.push_back({0,.01f*v,0});
+    }
+    const auto owner=std::make_shared<const MeshData>(m);
+    const std::array<SkinGpuMorphTargetViewV1,1> views={SkinGpuMorphTargetViewV1{morph.position,morph.normal,morph.tangent}};
+    Scene scene;
+    auto floor=Floor();for(auto& v:floor->vertices) {v.position[0]*=3;v.position[2]*=3;}
+    if(!scene.Add({floor,math::Identity()}))return false;
+    renderer.SetView(math::LookAtRH({4.f,10.f,15.f},{0,.8f,0},{0,1,0}));
+    renderer.SetProjection(math::PerspectiveFovRH(.80f,320.f/240.f,.1f,40.f));
+    std::array<EntityHandle,count> handles;
+    std::array<std::vector<math::Mat4>,count> palettes;
+    std::array<std::array<float,1>,count> weights;
+    std::array<SceneGpuSkinPoseV1,count> poses;
+    for(unsigned i=0;i<count;++i) {
+        handles[i]=scene.Add({owner,math::Identity()});
+        if(!handles[i])return false;
+        palettes[i].resize(joints);
+    }
+    const auto fill=[&](unsigned frame) {
+        for(unsigned i=0;i<count;++i) {
+            black::test::skin_scale::fillPalette(palettes[i],i,frame);
+            for(auto& joint:palettes[i]) {
+                joint.at(3,0)-=float(i%8u)*3.f;
+                joint.at(3,0)+=(float(i%8u)-3.5f)*1.65f;
+                joint.at(3,1)-=float(i/8u)*3.f;
+                joint.at(3,2)+=(float(i/8u)-1.5f)*2.5f;
+            }
+            weights[i][0]=.6f*std::sin(float(frame)*.13f+float(i)*.45f);
+            poses[count-1u-i]={handles[i],palettes[i],weights[i]};
+        }
+    };
+    const std::array<unsigned,2> samples={0,frames-1};
+    std::array<std::vector<std::uint8_t>,2> cpu,gpu;
+    std::string error;
+    renderer.SetVerificationReadbackEnabled(true);
+    for(unsigned k=0;k<samples.size();++k) {
+        fill(samples[k]);
+        for(unsigned i=0;i<count;++i) {
+            MeshData morphed,deformed;
+            if(!MorphBindMeshV1(fixture,weights[i],morphed,error)||
+               !DeformSkinMeshWorldV1(morphed,palettes[i],deformed,error)) {
+                std::cerr<<error<<'\n';return false;
+            }
+            if(!scene.Update(handles[i],{std::make_shared<const MeshData>(std::move(deformed)),math::Identity()}))
+                return false;
+        }
+        if(!renderer.Render(scene)||!renderer.LastVerificationFramePixels(cpu[k]))return false;
+    }
+    if(cpu[0]==cpu[1])return false;
+    for(auto h:handles)if(!scene.Update(h,{owner,math::Identity()})||!renderer.BindGpuSkinMeshV1(scene,h,joints,views))return false;
+    const auto revision=scene.MeshRevision();
+    fill(0);
+    if(!renderer.RenderGpuSkinV1(scene,poses,true)||!renderer.LastVerificationFramePixels(gpu[0])||!Compare(cpu[0],gpu[0]))
+        return false;
+    const auto bytes=renderer.GpuSkinResidentBytesV1();
+    if(bytes==0)return false;
+    const auto validSerial=renderer.Diagnostics().frameSerial;
+    // Missing pose is a true crowd-scale failure; no partial frame accepted.
+    if(renderer.RenderGpuSkinV1(scene,std::span<const SceneGpuSkinPoseV1>(poses).first(count-1),true)||
+       renderer.Diagnostics().frameSerial!=validSerial||renderer.GpuSkinResidentBytesV1()!=bytes)return false;
+    std::vector<std::uint8_t> preserved;
+    if(!renderer.LastVerificationFramePixels(preserved)||preserved!=gpu[0])return false;
+    renderer.SetVerificationReadbackEnabled(false);
+    std::vector<double> elapsed;
+    for(unsigned f=0;f<frames;++f) {
+        fill(f);
+        const auto begin=std::chrono::steady_clock::now();
+        if(!renderer.RenderGpuSkinV1(scene,poses,false))return false;
+        elapsed.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count());
+        const auto d=renderer.Diagnostics();
+        if(d.gpuSkinSceneMeshesV1!=count||d.gpuSkinSceneVerticesV1!=count*side*side||
+           d.gpuSkinScenePaletteBytesV1!=count*(joints*12u+1u+6u)*4u||
+           d.gpuSkinSceneStatusVerifiedV1||d.gpuSkinSceneStatusRejectedV1||
+           d.blackHorizonLitDrawCalls<count+1||!d.sunShadowDraws||
+           renderer.GpuSkinResidentBytesV1()!=bytes||scene.MeshRevision()!=revision)return false;
+    }
+    renderer.SetVerificationReadbackEnabled(true);
+    if(!renderer.RenderGpuSkinV1(scene,poses,true)||!renderer.LastVerificationFramePixels(gpu[1])||
+       !Compare(cpu[1],gpu[1])||gpu[0]==gpu[1])return false;
+    for(auto h:handles)if(scene.GetMesh(h)!=owner)return false;
+    std::sort(elapsed.begin(),elapsed.end());
+    std::cout<<"PBR CROWD PASS actors="<<count<<" vertices="<<count*side*side
+             <<" triangles="<<count*2u*(side-1u)*(side-1u)<<" joints="<<count*joints
+             <<" frames="<<frames<<" logical_resident_bytes="<<bytes
+             <<" host_submit_ms_p50="<<elapsed[elapsed.size()/2]
+             <<" host_submit_ms_max="<<elapsed.back()<<'\n';
+    renderer.ClearGpuSkinBindingsV1();
+    return renderer.GpuSkinBindingCountV1()==0&&renderer.GpuSkinResidentBytesV1()==0;
+}
+
 }
 int main(int argc,char** argv){
     using namespace black;
@@ -119,7 +235,8 @@ int main(int argc,char** argv){
     std::cout<<std::unitbuf;
     if(argc!=2&&argc!=3)return 2;
     const bool point=argc==3&&std::string_view(argv[2])=="point";
-    if(argc==3&&!point)return 2;
+    const bool crowd=argc==3&&std::string_view(argv[2])=="crowd";
+    if(argc==3&&!point&&!crowd)return 2;
     const auto mode=std::string_view(argv[1]);
     if(mode!="vulkan"&&mode!="d3d12")return 2;
     WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpfnWndProc=DefWindowProcW;
@@ -136,6 +253,7 @@ int main(int argc,char** argv){
     const auto fail=[&](const char* why){std::cerr<<why<<": "<<renderer.LastError()<<'\n';return 1;};
     if(!renderer.Initialize(window.h,width,height,mode=="vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D,config))
         return fail("PBR open");
+    if(crowd)return CrowdProbe(renderer)?0:fail("Native dense crowd acceptance");
     renderer.SetView(math::LookAtRH({2.1f,2.1f,4.0f},{0,.6f,0},{0,1,0}));
     renderer.SetProjection(math::PerspectiveFovRH(.75f,float(width)/height,.1f,20.f));
     Scene scene;

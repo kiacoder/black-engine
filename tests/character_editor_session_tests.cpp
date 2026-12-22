@@ -1,5 +1,7 @@
 #include "character_editor_session.h"
 #include "fbx_skin_import.h"
+#include "animation_runtime.h"
+#include "skin_deform.h"
 #ifdef BLACK_CHARACTER_EDITOR_TEST_COOKED
 #include "character_cook.h"
 #endif
@@ -172,6 +174,99 @@ CharacterEditorPartKeyV1 fbxEditor(const Source& source,const std::string& finge
     std::cout<<"FBX edited skin maximum vertex component movement "<<movement<<" m\n";
     return parts.front().key;
 }
+
+void syntheticAuthoring(const Temp& temp){
+    Sentinels f;f.nodes[1].bone=true;
+    f.nodes[0].local.at(3,1)=2;f.nodes[0].world=f.nodes[0].local;f.nodes[0].geometryWorld=f.nodes[0].world;
+    f.nodes[0].geometryWorld.at(3,2)=.125f;
+    std::string e;std::vector<CharacterEditorPartV1> parts;std::vector<CharacterEditorMorphV1> morphs;
+    checked(BuildCharacterEditorMetadataV1(f.nodes,f.parts,f.defaults,parts,morphs,e),e,"author synthetic metadata");
+    CharacterEditorSessionV1 editor;checked(editor.Configure(std::string(64,'e'),f.nodes,f.clips,parts,morphs,e),e,"author configure");
+    CharacterEditorBoneKeyV1 a;a.nodeSourceId=7;a.clipIndex=0;a.rotationDegrees[2]=170;
+    auto b=a;b.seconds=2;b.rotationDegrees[2]=-170;b.translation[0]=2;b.scale={2,2,2};
+    require(editor.SetBoneKey(a,e)&&editor.SetBoneKey(b,e),"author two transform keys");
+    const auto authored=editor.State();auto pose=f.nodes;
+    require(editor.ApplyAuthoredPose(0,1,pose,e),"evaluate shortest rotation key");
+    require(std::abs(pose[1].local.at(0,0)+1.5f)<1e-5f&&std::abs(pose[1].local.at(0,1))<1e-5f,
+        "TRS midpoint shortest quaternion arc");
+    require(std::abs(pose[0].world.at(3,0)-1)<1e-5f&&std::abs(pose[0].world.at(3,1)+3)<1e-5f&&
+        std::abs(pose[0].geometryWorld.at(3,2)-.1875f)<1e-5f,"authored parent rebuild child and geometry offset");
+    auto invalid=b;invalid.scale[0]=0;
+    require(!editor.SetBoneKey(invalid,e)&&editor.State()==authored,"singular authored scale rejected");
+    invalid=b;invalid.nodeSourceId=19;
+    require(!editor.SetBoneKey(invalid,e),"non-bone editing rejected");
+    require(editor.Undo(e)&&editor.State().boneKeys.size()==1&&editor.Redo(e)&&editor.State()==authored,"key undo/redo");
+    const auto p=temp.dir/"author.bceditor";require(editor.Save(p,e)&&editor.RemoveBoneKey(7,0,2,e)&&editor.Open(p,e)&&editor.State()==authored,"key save reopen");
+    const auto old=pose;pose[0].sourceId=123;
+    require(!editor.ApplyAuthoredPose(0,1,pose,e)&&pose[0].sourceId==123,"wrong pose identity transaction");
+    pose=f.nodes;require(editor.ApplyAuthoredPose(1,.5,pose,e)&&pose[0].world.values==f.nodes[0].world.values,"unrelated clip unchanged");
+    // Old v1 format remains readable. Save a clean v2 project and convert only
+    // the empty appended vector counts, exactly matching former wire format.
+    CharacterEditorSessionV1 v1;require(v1.Configure(std::string(64,'e'),f.nodes,f.clips,parts,morphs,e)&&v1.Save(p,e),"clean project");
+    auto bytes=Read(p);bytes[8]=1;bytes.erase(bytes.end()-12,bytes.end()-4);Rechecksum(bytes);Write(p,bytes);
+    require(editor.Open(p,e)&&editor.State()==v1.State(),"legacy v1 settings project migration");
+    static_cast<void>(old);
+}
+template<class Source>
+void rigAuthoring(const Source& source,const std::string& fingerprint,const std::filesystem::path& project){
+    std::string e;std::vector<std::vector<std::uint32_t>> paletteIds;
+    for(const auto& skin:source.Skins()){
+        std::vector<std::uint32_t> ids;
+        for(auto node:skin.joints)ids.push_back(source.RestPose()[node].sourceId);
+        paletteIds.push_back(std::move(ids));
+    }
+    std::vector<CharacterEditorPartV1> parts;std::vector<CharacterEditorMorphV1> morphs;
+    checked(BuildCharacterEditorMetadataV1(source.RestPose(),source.Parts(),source.RestMorphWeights(),parts,morphs,e,paletteIds),e,"rig metadata with stable palettes");
+    require(!parts.empty()&&parts.front().jointSourceIds.size()>=6,"six or eight influence rig palette");
+    const auto& originalPart=source.Parts().front();const auto& skin=source.Skins()[originalPart.skinIndex];
+    CharacterEditorSessionV1 editor;
+    checked(editor.Configure(fingerprint,source.RestPose(),source.Clips(),parts,morphs,e),e,"rig author configure");
+    require(!source.Clips().empty(),"rig has animation");
+    const double duration=source.Clips().front().durationSeconds,seconds=duration*.5;
+    require(duration>0,"positive clip duration");
+    const auto boneId=parts.front().jointSourceIds.front();
+    CharacterEditorBoneKeyV1 key;key.nodeSourceId=boneId;key.clipIndex=0;key.seconds=0;
+    checked(editor.SetBoneKey(key,e),e,"rig first key");
+    key.seconds=duration;key.translation[0]=.6f;
+    checked(editor.SetBoneKey(key,e),e,"rig second key");
+    CharacterEditorVertexWeightsV1 w;w.partKey=parts.front().key;w.vertexIndex=0;
+    for(std::size_t i=0;i<parts.front().jointSourceIds.size()&&i<8;++i)
+        w.influences.push_back({parts.front().jointSourceIds[i],i==0?3.f:1.f});
+    require(editor.SetVertexWeights(w,e),"rig normalized complete influence replacement");
+    const auto saved=editor.State();require(editor.Undo(e)&&editor.State().vertexWeights.empty()&&editor.Redo(e)&&editor.State()==saved,"weight undo redo");
+    auto bad=w;bad.influences[0].jointSourceId=UINT32_MAX;
+    require(!editor.SetVertexWeights(bad,e)&&editor.State()==saved,"foreign palette joint rejected");
+    require(editor.Save(project,e),"rig author project save");
+    CharacterEditorSessionV1 reopened;
+    require(reopened.Configure(fingerprint,source.RestPose(),source.Clips(),parts,morphs,e)&&reopened.Open(project,e)&&reopened.State()==saved,"rig key and weights persisted");
+    std::vector<ImportedMotionNodeV1> base;
+    checked(source.SamplePose(0,seconds,base,e),e,"rig sampled authored clip");
+    auto edited=base;checked(reopened.ApplyAuthoredPose(0,seconds,edited,e),e,"rig authored pose");
+    const auto joint=skin.joints.front();
+    require(std::abs(double(edited[joint].local.at(3,0))-base[joint].local.at(3,0)-.3)<1e-5,"actual bone local key interpolation");
+    std::vector<ImportedMotionNodeV1> blended;
+    checked(BlendImportedPosesV1(base,edited,.5,blended,e),e,"authored pose integrates animation blending");
+    require(std::abs(double(blended[joint].local.at(3,0))-base[joint].local.at(3,0)-.15)<1e-5,"half authored blend");
+    auto bind=originalPart.bindMesh;
+    const auto initialIndices=bind.indices;
+    require(reopened.ApplyVertexWeights(parts.front().key,bind,e)&&ValidateMeshAttributeStreams(bind)&&bind.indices==initialIndices,"normalized author bind snapshot");
+    require(!bind.jointWeights1.empty()&&bind.jointWeights1[0][0]>0,"authored secondary influence retained");
+    require(bind.vertices.size()==originalPart.bindMesh.vertices.size(),"weight editing preserves vertex topology");
+    if(bind.vertices.size()>1)require(bind.jointWeights[1]==originalPart.bindMesh.jointWeights[1],"unrelated vertex skin weights preserved");
+    std::vector<math::Mat4> palette;
+    checked(BuildSkinPaletteWorldV1(edited,skin.joints,skin.inverseBind,palette,e),e,"authored skin palette");
+    MeshData editedMesh,originalMesh;
+    checked(DeformSkinMeshWorldV1(bind,palette,editedMesh,e),e,"authored normalized skin deformation");
+    checked(DeformSkinMeshWorldV1(originalPart.bindMesh,palette,originalMesh,e),e,"source skin deformation");
+    double moved=0;for(int axis=0;axis<3;++axis)moved=std::max(moved,std::abs(double(editedMesh.vertices[0].position[axis])-originalMesh.vertices[0].position[axis]));
+    require(moved>1e-4,"normalized vertex weights change actual skin geometry");
+    auto wrong=bind;wrong.vertices.pop_back();
+    const auto originalWeights=wrong.jointWeights;
+    require(!reopened.ApplyVertexWeights(parts.front().key,wrong,e)&&wrong.jointWeights==originalWeights,"wrong bind cardinality leaves weights unchanged");
+    require(reopened.ClearVertexWeights(parts.front().key,0,e),"clear authored weights");
+    auto pristine=originalPart.bindMesh;require(reopened.ApplyVertexWeights(parts.front().key,pristine,e)&&pristine.jointWeights==originalPart.bindMesh.jointWeights,"clear reuses immutable bind");
+    std::cout<<"rig author key blend and "<<w.influences.size()<<" normalized influence geometry delta "<<moved<<" m\n";
+}
 void fixtures(const Temp& temp){
     const auto root=std::filesystem::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_morph/face.gltf";
     GltfSkinSourceV1 source;std::string e;
@@ -179,6 +274,10 @@ void fixtures(const Temp& temp){
     importedSession(source,"da163da053d6fe8ff161b7cf9e9705607d024bc440421f1283e0b59a58ed1c26",temp.dir/"face.bceditor");
     const auto rigPath=std::filesystem::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_fbx_skin_fidelity/rig_embedded.fbx";
     FbxSkinSourceV1 rig;checked(rig.Load(rigPath.wstring(),e),e,"FBX embedded rig load");
+    rigAuthoring(rig,"295264e80dead44b94b1ef59c5c357749eccf9e61ec8882aab7674c1c2296c15",temp.dir/"fbx-author.bceditor");
+    const auto eightPath=std::filesystem::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_skin8/eight_float.gltf";
+    GltfSkinSourceV1 eight;checked(eight.Load(eightPath.wstring(),e),e,"eight-weight rig load");
+    rigAuthoring(eight,"66d28444d4d244343a5eb42b84dadee313cde8b0b8ab5ad5c0d096d8211d59a6",temp.dir/"eight-author.bceditor");
     const auto rawPartKey=fbxEditor(rig,"295264e80dead44b94b1ef59c5c357749eccf9e61ec8882aab7674c1c2296c15",temp.dir/"fbx.bceditor");
 #ifdef BLACK_CHARACTER_EDITOR_TEST_COOKED
     const auto cooked=temp.dir/"face.bchar";
@@ -189,9 +288,10 @@ void fixtures(const Temp& temp){
     checked(CookCharacterAssetV1(rigPath.wstring(),cookedRig.wstring(),30,e),e,"cook FBX rig");
     CookedCharacterSourceV1 cookedFbx;checked(cookedFbx.Load(cookedRig.wstring(),e),e,"offline FBX rig load");
     require(fbxEditor(cookedFbx,std::string(64,'d'),temp.dir/"cooked-fbx.bceditor")==rawPartKey,"FBX part source ID retained after cooking");
+    rigAuthoring(cookedFbx,std::string(64,'f'),temp.dir/"cooked-fbx-author.bceditor");
 #else
     static_cast<void>(rawPartKey);
 #endif
 }
 }
-int main(){try{const Temp temp;synthetic(temp);fixtures(temp);std::cout<<"character editor session tests passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
+int main(){try{const Temp temp;synthetic(temp);syntheticAuthoring(temp);fixtures(temp);std::cout<<"character editor session tests passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

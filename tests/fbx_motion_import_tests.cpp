@@ -43,6 +43,46 @@ int main() {
     if(motion.Sample(0,clip.durationSeconds+1,last,error)||last.size()!=savedCount) return EXIT_FAILURE;
     if(motion.Load((path.parent_path()/"missing.fbx").wstring(),error)||
        motion.Clips().empty()||!motion.Sample(0,0,last,error)) return EXIT_FAILURE;
+    black::FbxMotionSourceV1 step;
+    if(!step.Load((path.parent_path()/"curve_schedule_ascii.fbx").wstring(),error)) {
+        std::cerr<<error<<'\n';return EXIT_FAILURE;
+    }
+    black::FbxCurveScheduleV1 schedule;
+    if(!step.CurveSchedule(0,schedule,error)||schedule.events.size()!=3||
+       schedule.events[0].seconds!=0.||schedule.events[1].seconds!=1.||
+       schedule.events[2].seconds!=2.||!schedule.events[1].holdBefore||
+       !schedule.events[1].holdAfter||schedule.layered||schedule.cubic||
+       schedule.nonConstantExtrapolation) {
+        for(const auto& event:schedule.events)
+            std::cerr<<event.seconds<<": "<<event.holdBefore<<","<<event.holdAfter<<'\n';
+        std::cerr<<error<<'\n';return EXIT_FAILURE;
+    }
+    for(const auto& sample : {std::pair{.5,0.f},std::pair{1.,2.f},std::pair{1.5,4.f}}) {
+        std::vector<black::ImportedMotionNodeV1> pose;
+        if(!step.Sample(0,sample.first,pose,error))return EXIT_FAILURE;
+        const auto node=get(pose,"AuthoredCurve");
+        if(node==pose.end()||!near(node->world.at(3,0),sample.second)){
+            std::cerr<<"STEP sample mismatch "<<sample.first<<'\n';return EXIT_FAILURE;
+        }
+    }
+    black::FbxMotionSourceV1 cubic;
+    if(!cubic.Load((path.parent_path()/"curve_cubic_ascii.fbx").wstring(),error)||
+       !cubic.CurveSchedule(0,schedule,error)||!schedule.cubic||
+       schedule.events.size()!=2||schedule.events[0].holdAfter||schedule.events[1].holdBefore) {
+        std::cerr<<"cubic schedule: "<<error<<'\n';return EXIT_FAILURE;
+    }
+    for(const double time : {.25,.5,.75}) {
+        std::vector<black::ImportedMotionNodeV1> pose;
+        if(!cubic.Sample(0,time,pose,error))return EXIT_FAILURE;
+        const auto node=get(pose,"AuthoredCurve");
+        // Zero slopes and uniform Bezier time handles give smoothstep.
+        const auto expected=2*time*time*(3-2*time);
+        if(node==pose.end()||std::abs(node->world.at(3,0)-expected)>1e-5){
+            std::cerr<<"CUBIC sample mismatch at "<<time<<" expected "<<expected;
+            if(node!=pose.end())std::cerr<<" actual "<<node->world.at(3,0);
+            std::cerr<<'\n';return EXIT_FAILURE;
+        }
+    }
     std::cout<<"FBX authored parent/child motion and transactional failure: PASS\n";
     return EXIT_SUCCESS;
 }

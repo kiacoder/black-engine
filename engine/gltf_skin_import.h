@@ -16,6 +16,42 @@ struct ImportedMorphTargetV1 {
     std::vector<MeshNormal> position,normal,tangent;
 };
 using MorphWeightsV1=std::vector<std::vector<float>>; // node order
+// Authored glTF core curves, exported without resampling. VEC3 values use
+// xyz, VEC4 quaternion values use xyzw, SCALAR morph arrays use x per scalar.
+// Cubic stores [in, value, out] elements per key exactly as source glTF.
+enum class GltfCurvePathV1 : std::uint8_t { Translation,Rotation,Scale,Weights };
+enum class GltfCurveInterpolationV1 : std::uint8_t { Linear,Step,CubicSpline };
+struct GltfCurveNodeV1 {
+    std::array<float,3> translation{},scale{1,1,1};
+    std::array<float,4> rotation{0,0,0,1};
+    bool matrix=false; // fixed local matrix retained in the rest pose
+};
+struct GltfCurveTrackV1 {
+    std::uint32_t node=0,weightCount=0;
+    GltfCurvePathV1 path=GltfCurvePathV1::Translation;
+    GltfCurveInterpolationV1 interpolation=GltfCurveInterpolationV1::Linear;
+    std::vector<float> times;
+    std::vector<std::array<float,4>> values;
+};
+struct GltfCurveDataV1 {
+    std::vector<GltfCurveNodeV1> nodes;
+    std::vector<std::vector<GltfCurveTrackV1>> clips;
+};
+// Rebuilds the same validated native glTF evaluator without a source file.
+// Invalid curve data never replaces a loaded sampler.
+class GltfCurveSamplerV1 {
+public:
+    bool Load(const GltfCurveDataV1& curves,const std::vector<ImportedMotionNodeV1>& rest,
+              const std::vector<ImportedMotionClipV1>& clips,const MorphWeightsV1& weights,
+              std::string& error);
+    bool SamplePose(std::size_t clip,double seconds,
+                    std::vector<ImportedMotionNodeV1>& output,std::string& error) const;
+    bool SampleMorphWeights(std::size_t clip,double seconds,
+                            MorphWeightsV1& output,std::string& error) const;
+private:
+    struct Impl;
+    std::shared_ptr<const Impl> impl_;
+};
 struct ImportedSkinnedPartV1 {
     std::uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0,skinIndex=0;
     MeshData bindMesh;
@@ -44,6 +80,7 @@ public:
     const std::vector<ImportedSkinV1>& Skins() const noexcept;
     const std::vector<ImportedSkinnedPartV1>& Parts() const noexcept;
     const MorphWeightsV1& RestMorphWeights() const noexcept;
+    bool ExportCurves(GltfCurveDataV1& output,std::string& error) const;
     bool SampleMorphWeights(std::size_t clip,double seconds,
                             MorphWeightsV1& output,std::string& error) const;
     bool DeformPose(const std::vector<ImportedMotionNodeV1>& pose,const MorphWeightsV1& weights,

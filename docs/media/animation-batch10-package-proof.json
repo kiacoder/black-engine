@@ -1,0 +1,32 @@
+[
+  {
+    "case": "fox",
+    "mean_abs_rgb_0_255": 0.0053396267361111105,
+    "max_channel": 38
+  },
+  {
+    "case": "rig-editor",
+    "mean_abs_rgb_0_255": 0.0,
+    "max_channel": 0
+  },
+  {
+    "case": "editor",
+    "mean_abs_rgb_0_255": 0.0141552734375,
+    "max_channel": 30
+  },
+  {
+    "case": "fbx_mixed",
+    "mean_abs_rgb_0_255": 0.0,
+    "max_channel": 0
+  },
+  {
+    "case": "obj_mtl",
+    "mean_abs_rgb_0_255": 0.0,
+    "max_channel": 0
+  },
+  {
+    "case": "texture_transform",
+    "mean_abs_rgb_0_255": 0.0,
+    "max_channel": 0
+  }
+]

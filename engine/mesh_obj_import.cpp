@@ -245,12 +245,18 @@ bool ResolveDependency(const std::filesystem::path& root,
     return !ec && isWithin(path) && std::filesystem::is_regular_file(path,ec) && !ec;
 }
 
+struct MtlUvTransform {
+    std::array<float,2> scale{1.f,1.f},offset{0.f,0.f};
+    bool operator==(const MtlUvTransform&) const = default;
+};
+
 struct MtlTexture {
     std::string filename;
     horizon::TextureAddressV1 wrap = horizon::TextureAddressV1::Repeat;
     std::size_t line = 0;
     char channel = 'r';
     float scalarBase = 0.f, scalarGain = 1.f;
+    MtlUvTransform uv;
 };
 
 enum class MtlMap : std::size_t { diffuse, emissive, roughness, metallic, opacity, normal, count };
@@ -334,6 +340,7 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
             std::getline(fields, tail);
             std::string_view filename = Trim(tail);
             bool clampSeen = false, strengthSeen = false, channelSeen = false, rangeSeen = false;
+            bool scaleSeen=false, offsetSeen=false;
             const bool scalarMap = map==MtlMap::opacity || map==MtlMap::roughness || map==MtlMap::metallic;
             if (map==MtlMap::opacity) target.channel='l';
             const auto parseFinite = [](std::string_view token, float& output) {
@@ -360,6 +367,26 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
                     clampSeen=true;
                     target.wrap=value=="on" ? horizon::TextureAddressV1::Clamp :
                                               horizon::TextureAddressV1::Repeat;
+                } else if (option=="-s" || option=="-o") {
+                    auto& seen=option=="-s" ? scaleSeen : offsetSeen;
+                    if (seen) return fail("duplicate texture transform");
+                    seen=true;
+                    const float def=option=="-s" ? 1.f : 0.f;
+                    std::array<float,3> values{def,def,def};
+                    if (!parseFinite(value,values[0])) return fail("texture transform requires finite values");
+                    for (std::size_t component=1;component<values.size();++component) {
+                        const auto end=filename.find_first_of(" \t");
+                        // Stop at the next option or filename, never consume a nonnumeric token.
+                        if (end==std::string_view::npos) break;
+                        float next=0.f;
+                        if (!parseFinite(filename.substr(0u,end),next)) break;
+                        values[component]=next;
+                        filename=Trim(filename.substr(end));
+                    }
+                    if (values[2]!=def)
+                        return fail("only -clamp and planar texture transform values are supported; nondefault W unsupported");
+                    auto& pair=option=="-s" ? target.uv.scale : target.uv.offset;
+                    pair={values[0],values[1]};
                 } else if (option=="-imfchan" && scalarMap) {
                     if (channelSeen || value.size()!=1u ||
                         std::string_view("rgbml").find(value.front())==std::string_view::npos)
@@ -387,7 +414,7 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
                         return fail("normal -bm scale must be finite in [0,1000]");
                     current->asset.normalScale=strength;
                 } else {
-                    return fail("expected map filename; only -clamp, -bm on RGB normal maps and -imfchan/-mm on scalar maps are supported");
+                    return fail("expected map filename; only -clamp, planar -s/-o, -bm on RGB normal maps and -imfchan/-mm on scalar maps are supported");
                 }
             }
             if (filename.empty() || !DecodeName(filename,target.filename))
@@ -472,6 +499,72 @@ std::uint8_t SampleMtlScalar(const MtlTexture& map, const std::uint8_t* rgba) {
     const double result=static_cast<double>(map.scalarBase)+
         static_cast<double>(map.scalarGain)*(sample/255.);
     return static_cast<std::uint8_t>(std::lround(255.*std::clamp(result,0.,1.)));
+}
+
+// This native mesh contract has one UV stream. All sampled textures in a
+// material must share a planar scale/offset; different materials may differ.
+bool ResolveMtlUv(const MtlDefinition& mtl, MtlUvTransform& transform, std::string& error) {
+    bool found=false;
+    for (const auto& map:mtl.maps) {
+        if (map.filename.empty()) continue;
+        if (found && !(map.uv==transform)) {
+            error="MTL material maps require different UV transforms; engine stores one UV stream";
+            return false;
+        }
+        transform=map.uv;found=true;
+    }
+    return true;
+}
+
+bool BakeMtlUv(MeshData& mesh,const std::vector<MtlUvTransform>& transforms,std::string& error) {
+    const auto source=mesh.texcoords0;
+    const auto count=mesh.vertices.size();
+    constexpr auto unset=std::numeric_limits<std::uint32_t>::max();
+    // Equal transforms share domains (including identity/untextured).
+    std::map<std::array<float,4>,std::uint32_t> domains;
+    std::vector<std::uint32_t> domainIds;
+    for (const auto& uv:transforms) {
+        const std::array<float,4> key{uv.scale[0],uv.scale[1],uv.offset[0],uv.offset[1]};
+        const auto [it,inserted]=domains.try_emplace(key,static_cast<std::uint32_t>(domains.size()));
+        (void)inserted;
+        domainIds.push_back(it->second);
+    }
+    std::vector<std::uint32_t> firstDomain(count,unset);
+    std::map<std::pair<std::uint32_t,std::uint32_t>,std::uint32_t> seams;
+    constexpr double limit=std::numeric_limits<float>::max();
+    for (std::size_t corner=0;corner<mesh.indices.size();++corner) {
+        const auto original=mesh.indices[corner];
+        const auto slot=mesh.triangleMaterialIds[corner/3u];
+        const auto domain=domainIds[slot];
+        const auto& transform=transforms[slot];
+        auto target=original;
+        if (firstDomain[original]==unset) firstDomain[original]=domain;
+        else if (firstDomain[original]!=domain) {
+            const auto key=std::pair{original,domain};
+            const auto [it,inserted]=seams.try_emplace(key,static_cast<std::uint32_t>(mesh.vertices.size()));
+            target=it->second;
+            if (inserted) {
+                if (mesh.vertices.size()>=kMaxGeometryEntries) {
+                    error="MTL UV seam exceeds vertex budget";return false;
+                }
+                const auto vertex=mesh.vertices[original];
+                const auto normal=mesh.normals[original];
+                mesh.vertices.push_back(vertex);mesh.normals.push_back(normal);
+                mesh.texcoords0.push_back(source[original]);
+            }
+        }
+        const auto& uv=source[original];
+        const auto u=double(uv[0])*transform.scale[0]+transform.offset[0];
+        // MTL transforms operate in OBJ's authored V-up coordinates, then
+        // convert to the engine's image origin (V-down).
+        const auto v=1.-(double(uv[1])*transform.scale[1]+transform.offset[1]);
+        if (!std::isfinite(u)||!std::isfinite(v)||std::abs(u)>limit||std::abs(v)>limit) {
+            error="MTL UV transform exceeds finite float range";return false;
+        }
+        mesh.texcoords0[target]={static_cast<float>(u),static_cast<float>(v)};
+        mesh.indices[corner]=target;
+    }
+    return true;
 }
 
 bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
@@ -1340,6 +1433,7 @@ ObjImportResult ImportObjMesh(
         if (sawTexcoord) candidate.texcoords0 = std::move(vertexTexcoords);
 
         std::vector<ObjMaterialSlotV1> slots(materials.size());
+        std::vector<MtlUvTransform> transforms(materials.size());
         std::size_t decodedBudget = kMaxDecodedTextureBytes;
         bool textured = false;
         for (const auto& [name, id] : materials) {
@@ -1357,7 +1451,7 @@ ObjImportResult ImportObjMesh(
             auto& mtl = definition->second;
             const bool usesMaps = std::any_of(mtl.maps.begin(),mtl.maps.end(),
                 [](const MtlTexture& map) { return !map.filename.empty(); });
-            if (usesMaps && (!sawTexcoord || !LoadMtlMaps(root,mtl,decodedBudget,error))) {
+            if (usesMaps && (!sawTexcoord || !ResolveMtlUv(mtl,transforms[id],error) || !LoadMtlMaps(root,mtl,decodedBudget,error))) {
                 result.error = ObjImportError::unsupportedMaterial;
                 result.line = lineNumber;
                 if (!sawTexcoord) error = "MTL maps require a complete OBJ UV stream";
@@ -1375,8 +1469,18 @@ ObjImportResult ImportObjMesh(
             slots[id].asset = std::make_shared<const horizon::MaterialAssetV1>(
                 std::move(mtl.asset));
         }
-        if (textured)
-            for (auto& uv : candidate.texcoords0) uv[1] = 1.f - uv[1];
+        if (textured) {
+            const bool transformed=std::any_of(transforms.begin(),transforms.end(),
+                [](const auto& uv){return !(uv==MtlUvTransform{});});
+            if (transformed) {
+                if (!BakeMtlUv(candidate,transforms,error)) {
+                    result.error=ObjImportError::inconsistentAttributes;
+                    result.line=lineNumber;return result;
+                }
+            } else {
+                for (auto& uv : candidate.texcoords0) uv[1] = 1.f - uv[1];
+            }
+        }
         if (!GenerateNormalMapTangents(candidate,slots,error)) {
             result.error=ObjImportError::inconsistentAttributes;
             result.line=lineNumber;
@@ -1441,6 +1545,11 @@ bool ImportMtlLibrary(const std::wstring& path,
         std::vector<ObjMaterialSlotV1> candidate(definitions.size());
         std::size_t decodedBudget = kMaxDecodedTextureBytes;
         for (auto& [material, definition] : definitions) {
+            MtlUvTransform uv;
+            if (!ResolveMtlUv(definition,uv,error)) return false;
+            if (!(uv==MtlUvTransform{})) {
+                error="Standalone MTL cannot bake nonidentity UV transform without geometry";return false;
+            }
             if (!LoadMtlMaps(root,definition,decodedBudget,error)) return false;
             if (!horizon::ValidateMaterialAssetV1(definition.asset)) {
                 error = "ImportMtlLibrary: invalid material " + material;

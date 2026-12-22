@@ -11,10 +11,10 @@ struct CookedCharacterSkinV1 {
     std::vector<std::uint32_t> joints,jointSourceIds,clusters;
     std::vector<math::Mat4> inverseBind;
 };
-// Self-contained .bchar little-endian format v1. Stores exact imported bind
-// data and uniformly sampled local/world/geometry matrices and morph weights,
-// including clip endpoints. Between samples: local TRS blend + linear weights.
-// Arbitrary original curves (notably STEP) are approximated, not retained.
+// Self-contained .bchar little-endian format v2 (reads v1). GLB/glTF core
+// tracks retain original keys, interpolation and cubic tangents exactly.
+// FBX retains authored key times + bounded bake and side samples at constant
+// discontinuities; layered/cubic behavior between samples remains approximate.
 bool CookCharacterAssetV1(const std::wstring& sourcePath,const std::wstring& outputPath,
                          std::uint32_t samplesPerSecond,std::string& error);
 // Explicit static operation: bake draw-ready OBJ/MTL, static GLB/glTF,
@@ -32,6 +32,8 @@ public:
     const MorphWeightsV1& RestMorphWeights() const noexcept;
     std::uint32_t SamplesPerSecond() const noexcept;
     bool IsStaticAsset() const noexcept;
+    bool HasExactGltfCurves() const noexcept;
+    bool HasAuthoredFbxSchedule() const noexcept;
     bool SamplePose(std::size_t clip,double seconds,
                     std::vector<ImportedMotionNodeV1>& output,std::string& error) const;
     bool SampleMorphWeights(std::size_t clip,double seconds,

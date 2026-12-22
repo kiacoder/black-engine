@@ -3,9 +3,9 @@ name: Linux CPU research and Vulkan discovery
 on:
   push:
     branches: [main]
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/linux-research.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', 'tools/**', '.github/workflows/linux-research.yml']
   pull_request:
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/linux-research.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', 'tools/**', '.github/workflows/linux-research.yml']
   workflow_dispatch:
 
 permissions:
@@ -45,6 +45,12 @@ jobs:
         run: cmake --build build-cpu --parallel 2
       - name: Run CPU tests
         run: ctest --test-dir build-cpu --output-on-failure --timeout 90 --no-tests=error
+      - name: Verify archive, dependency parser, corpus and independent headless package
+        run: |
+          python3 tests/audit_windows_pe_dependencies_tests.py
+          python3 tests/interchange_corpus_manifest_tests.py
+          python3 tests/archive_character_package_tests.py
+          python3 tools/verify_headless_release.py --player build-cpu/black_character_player --cook build-cpu/black_character_cook
       - name: Require Vulkan instance and physical device (software driver allowed)
         run: ./build-cpu/black_linux_probe --require-vulkan
       - name: Validate native X11 three-frame Vulkan presentation

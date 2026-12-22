@@ -3,9 +3,9 @@ name: Windows build and CPU smoke
 on:
   push:
     branches: [main]
-    paths: ['CMakeLists.txt', 'cmake/**', 'apps/**', 'engine/**', 'tests/**', '.github/workflows/windows-build.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'apps/**', 'engine/**', 'tests/**', 'tools/**', '.github/workflows/windows-build.yml']
   pull_request:
-    paths: ['CMakeLists.txt', 'cmake/**', 'apps/**', 'engine/**', 'tests/**', '.github/workflows/windows-build.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'apps/**', 'engine/**', 'tests/**', 'tools/**', '.github/workflows/windows-build.yml']
   workflow_dispatch:
 
 permissions:
@@ -53,4 +53,17 @@ jobs:
           $file = Join-Path $env:RUNNER_TEMP 'black-engine-windows-build.cmd'
           Set-Content -LiteralPath $file -Value $batch -Encoding ascii
           & $env:ComSpec /d /c $file
+          exit $LASTEXITCODE
+      - name: Verify static runtime dependency and independent headless package
+        shell: pwsh
+        run: |
+          python tests/audit_windows_pe_dependencies_tests.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/interchange_corpus_manifest_tests.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/archive_character_package_tests.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/audit_windows_pe_dependencies.py build/black_skin_preview.exe --vulkan --require-static-crt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/verify_headless_release.py --player build/black_character_player.exe --cook build/black_character_cook.exe
           exit $LASTEXITCODE

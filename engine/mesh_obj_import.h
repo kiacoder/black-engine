@@ -63,7 +63,10 @@ struct ObjImportResult {
 // mtllib supports local lists and quoted/escaped filenames.
 // MTL subset: newmtl, Kd, Ke, Ns, Pr, Pm, d/Tr, and PNG/JPEG maps map_Kd, map_Ke,
 // map_Pr, map_Pm, map_d and explicit RGB tangent-space norm/normal/map_norm/
-// map_normal, with optional -clamp on/off and -bm scale on normal maps. The
+// map_normal, with optional -clamp on/off and -bm scale on normal maps. Shared
+// planar -s/-o transforms bake into OBJ UVs before origin conversion; material
+// seams split vertices when transforms differ. Divergent maps and standalone
+// MTL nonidentity transforms are rejected (no native per-map UV stream). The
 // normal-mapped triangles get angle-weighted UV derivative tangent frames
 // (not a MikkTSpace bake), with mirrored-handedness vertex splits. Invalid
 // tangent charts are rejected. Diffuse alpha is multiplied by map_d when

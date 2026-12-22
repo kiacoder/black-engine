@@ -162,6 +162,7 @@ int main() {
     black::CookedCharacterSourceV1 cooked;
     if(!cooked.Load(output.wstring(),error)){std::cerr<<error<<'\n';return 1;}
     Check(cooked.SamplesPerSecond()==60&&CompareData(source,cooked),"source-independent exact bind metadata and texture");
+    Check(cooked.HasExactGltfCurves()&&!cooked.HasAuthoredFbxSchedule(),"v2 glTF exact curve lane selected");
     const double analytic=Parity(source,cooked,error);
     Check(analytic<1e-5,"8-influence texture+morph sampled CPU parity");
     std::cout<<"Cooked eight influence interpolation max error "<<analytic<<'\n';
@@ -289,5 +290,98 @@ int main() {
           Read(output)==pristine,"explicit static route only, no rig fallback");
     Check(!black::CookStaticCharacterAssetV1((objRoot/"mirrored_opaque.mtl").wstring(),output.wstring(),error)&&
           Read(output)==pristine,"MTL is a dependency, not independent geometry");
+    // Independent v1 compatibility fixture: old uniform payload has no
+    // mode tag, and remains readable without recooking its source.
+    const auto curvesRoot=root/"interchange_cook_curves";
+    black::CookedCharacterSourceV1 legacy;
+    std::vector<black::DeformedSkinPartV1> legacyFrame;
+    Check(legacy.Load((curvesRoot/"legacy_static_v1.bchar").wstring(),error)&&legacy.IsStaticAsset()&&
+          !legacy.HasExactGltfCurves()&&!legacy.HasAuthoredFbxSchedule()&&
+          legacy.SampleDeformed(0,.37,legacyFrame,error)&&legacyFrame.size()==1&&
+          legacyFrame[0].worldMesh.vertices[1].position[0]==1.f,
+          "v1 compatibility, exact static source-independent playback");
+    // Cook at deliberately inadequate 1 Hz to prove that authored STEP and
+    // cubic glTF semantics now survive independently of bake rate.
+    const auto exactCheck=[&](const fs::path& input,const char* name) {
+        const auto target=work.Create(name);
+        black::GltfSkinSourceV1 original;
+        black::CookedCharacterSourceV1 reader;
+        if(!original.Load(input.wstring(),error)||
+           !black::CookCharacterAssetV1(input.wstring(),target.wstring(),1,error)||
+           !reader.Load(target.wstring(),error)){
+            std::cerr<<name<<": "<<error<<'\n';++failures;return;
+        }
+        Check(reader.HasExactGltfCurves()&&CompareData(original,reader),"authored glTF core curves selected");
+        double maximum=0;
+        for(std::size_t clip=0;clip<original.Clips().size();++clip) {
+            const double duration=original.Clips()[clip].durationSeconds;
+            for(double t:{0.,.013,.219,.732,1.005,1.719,std::nextafter(duration,0.0),duration}) {
+                if(t>duration)continue;
+                std::vector<black::ImportedMotionNodeV1> a,b;
+                black::MorphWeightsV1 aw,bw;
+                std::vector<black::DeformedSkinPartV1> ad,bd;
+                if(!original.SamplePose(clip,t,a,error)||!reader.SamplePose(clip,t,b,error)||
+                   !original.SampleMorphWeights(clip,t,aw,error)||!reader.SampleMorphWeights(clip,t,bw,error)||
+                   !original.SampleDeformed(clip,t,ad,error)||!reader.SampleDeformed(clip,t,bd,error)) {
+                    std::cerr<<error<<'\n';++failures;continue;
+                }
+                Check(aw==bw&&a.size()==b.size(),"exact sampled authored weights");
+                if(a.size()==b.size())for(std::size_t n=0;n<a.size();++n)
+                    Check(a[n].local.values==b[n].local.values&&a[n].world.values==b[n].world.values&&
+                          a[n].geometryWorld.values==b[n].geometryWorld.values,"exact authored sampled TRS");
+                maximum=std::max(maximum,Compare(ad,bd));
+            }
+        }
+        std::cout<<name<<" 1 Hz request, authored curve maximum error "<<maximum<<'\n';
+        Check(maximum<1e-6,"exact authored glTF curve deformation");
+        // Malformed loaded curves must fail closed while retaining previous data.
+        black::GltfCurveDataV1 curves;
+        black::GltfCurveSamplerV1 sampler;
+        Check(original.ExportCurves(curves,error)&&
+              sampler.Load(curves,original.RestPose(),original.Clips(),original.RestMorphWeights(),error),
+              "public exact curve sampler load");
+        if(!curves.clips.empty()&&!curves.clips[0].empty()) {
+            auto invalid=curves;
+            invalid.clips[0][0].interpolation=static_cast<black::GltfCurveInterpolationV1>(99);
+            Check(!sampler.Load(invalid,original.RestPose(),original.Clips(),original.RestMorphWeights(),error),
+                  "invalid cooked interpolation rejected");
+            invalid=curves;invalid.clips[0][0].times[0]=std::numeric_limits<float>::quiet_NaN();
+            Check(!sampler.Load(invalid,original.RestPose(),original.Clips(),original.RestMorphWeights(),error),
+                  "invalid cooked time rejected");
+            std::vector<black::ImportedMotionNodeV1> pose;
+            Check(sampler.SamplePose(0,0,pose,error)&&pose.size()==original.RestPose().size(),
+                  "failed curve loading preserves prior sampler");
+        }
+    };
+    exactCheck(root/"interchange_morph/face.gltf","exact_morph_step_cubic.bchar");
+    exactCheck(curvesRoot/"step_rig.gltf","exact_step_rig.bchar");
+    black::FbxSkinSourceV1 mixed;
+    testOther(mixed,fbxRoot/"rig_mixed.fbx","mixed_rigid_skinned.bchar",.002);
+    black::CookedCharacterSourceV1 scheduled;
+    Check(scheduled.Load((work.path/"mixed_rigid_skinned.bchar").wstring(),error)&&scheduled.HasAuthoredFbxSchedule()&&
+          !scheduled.HasExactGltfCurves(),"v2 mixed FBX authored schedule mode");
+    // FBX constant and constant-next keys create authored one-sided
+    // discontinuities. The event-aware cook must avoid blending across them.
+    const auto stepFbx=root/"interchange_motion/curve_schedule_ascii.fbx";
+    const auto stepOutput=work.Create("fbx_step_schedule.bchar");
+    black::FbxSkinSourceV1 nativeStep;
+    black::CookedCharacterSourceV1 cookedStep;
+    if(!nativeStep.Load(stepFbx.wstring(),error)||
+       !black::CookCharacterAssetV1(stepFbx.wstring(),stepOutput.wstring(),1,error)||
+       !cookedStep.Load(stepOutput.wstring(),error)) {
+        std::cerr<<"FBX STEP cook: "<<error<<'\n';++failures;
+    } else {
+        Check(cookedStep.HasAuthoredFbxSchedule(),"FBX side-aware schedule selected");
+        double stepError=0;
+        for(double t:{0.,.1,.8,.999999,.99999999999,1.,1.00000000001,1.000001,1.2,1.8,2.}) {
+            std::vector<black::DeformedSkinPartV1> a,b;
+            if(!nativeStep.SampleDeformed(0,t,a,error)||!cookedStep.SampleDeformed(0,t,b,error)) {
+                std::cerr<<error<<'\n';++failures;continue;
+            }
+            stepError=std::max(stepError,Compare(a,b));
+        }
+        Check(stepError<1e-5,"FBX authored constant/constant-next side sampling");
+        std::cout<<"FBX STEP/constant-next max error "<<stepError<<'\n';
+    }
     return failures?1:0;
 }

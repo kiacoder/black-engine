@@ -5,6 +5,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <set>
 #include <utility>
 namespace black {
 namespace {
@@ -114,6 +115,17 @@ bool FbxMotionSourceV1::Load(const std::wstring& path,std::string& error) {
                 error="FBX animated curve budget exceeded"; return false;
             }
             keys+=curve->keyframes.count;
+            double prior=-std::numeric_limits<double>::infinity();
+            for(const auto& key:curve->keyframes) {
+                if(!std::isfinite(key.time)||key.time<=prior||!std::isfinite(key.value)||
+                   !std::isfinite(key.left.dx)||!std::isfinite(key.left.dy)||
+                   !std::isfinite(key.right.dx)||!std::isfinite(key.right.dy)||
+                   key.interpolation<UFBX_INTERPOLATION_CONSTANT_PREV||
+                   key.interpolation>UFBX_INTERPOLATION_CUBIC) {
+                    error="FBX invalid animation key or tangent";return false;
+                }
+                prior=key.time;
+            }
         }
         if(!ReadPose(scene,next->rest,error)) return false;
         for(const auto* clip:scene.anim_stacks) {
@@ -143,6 +155,59 @@ const std::vector<ImportedMotionNodeV1>& FbxMotionSourceV1::RestPose() const noe
 const std::vector<ImportedMotionClipV1>& FbxMotionSourceV1::Clips() const noexcept {
     static const std::vector<ImportedMotionClipV1> empty;
     return impl_?impl_->clips:empty;
+}
+bool FbxMotionSourceV1::CurveSchedule(std::size_t clip,FbxCurveScheduleV1& output,std::string& error) const {
+    try {
+        if(!impl_||clip>=impl_->clips.size()) {error="FBX curve schedule clip invalid";return false;}
+        const auto& info=impl_->clips[clip];
+        const auto* stack=impl_->scene->anim_stacks.data[clip];
+        FbxCurveScheduleV1 draft;
+        draft.layered=stack->layers.count>1;
+        std::set<const ufbx_anim_curve*> curves;
+        for(const auto* layer:stack->layers) {
+            if(!layer) {error="FBX missing animation layer";return false;}
+            for(const auto* value:layer->anim_values) {
+                if(!value) {error="FBX missing animation value";return false;}
+                for(const auto* curve:value->curves)if(curve)curves.insert(curve);
+            }
+        }
+        // Keep endpoints even when there are no animated properties.
+        std::map<double,FbxCurveEventV1> events;
+        events.emplace(0.,FbxCurveEventV1{0.,false,false});
+        events.emplace(info.durationSeconds,FbxCurveEventV1{info.durationSeconds,false,false});
+        auto add=[&](double absolute,bool before,bool after) {
+            if(absolute<stack->time_begin||absolute>stack->time_end)return;
+            const double seconds=absolute==stack->time_end?info.durationSeconds:absolute-stack->time_begin;
+            auto& event=events.try_emplace(seconds,FbxCurveEventV1{seconds,false,false}).first->second;
+            event.holdBefore=event.holdBefore||before;
+            event.holdAfter=event.holdAfter||after;
+        };
+        for(const auto* curve:curves) {
+            const auto& keys=curve->keyframes;
+            if(keys.count) {
+                draft.nonConstantExtrapolation|=(stack->time_begin<keys.data[0].time&&
+                    curve->pre_extrapolation.mode!=UFBX_EXTRAPOLATION_CONSTANT)||
+                    (stack->time_end>keys.data[keys.count-1].time&&
+                    curve->post_extrapolation.mode!=UFBX_EXTRAPOLATION_CONSTANT);
+            }
+            for(std::size_t k=0;k<keys.count;++k) {
+                const auto& key=keys.data[k];
+                bool before=false,after=false;
+                if(k>0)before=keys.data[k-1].interpolation==UFBX_INTERPOLATION_CONSTANT_PREV&&
+                    keys.data[k-1].value!=key.value;
+                if(k+1<keys.count) {
+                    const auto& next=keys.data[k+1];
+                    after=key.interpolation==UFBX_INTERPOLATION_CONSTANT_NEXT&&key.value!=next.value;
+                    draft.cubic|=key.interpolation==UFBX_INTERPOLATION_CUBIC&&
+                        key.time<stack->time_end&&next.time>stack->time_begin;
+                }
+                add(key.time,before,after);
+            }
+        }
+        draft.events.reserve(events.size());
+        for(const auto& [time,event]:events)draft.events.push_back(event);
+        output=std::move(draft);error.clear();return true;
+    } catch(const std::exception&) {error="FBX curve schedule allocation failed";return false;}
 }
 bool FbxMotionSourceV1::Sample(std::size_t clip,double seconds,
     std::vector<ImportedMotionNodeV1>& output,std::string& error) const {

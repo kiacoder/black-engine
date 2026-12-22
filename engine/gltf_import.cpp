@@ -800,10 +800,6 @@ GlbImportResult ReadTextureMapping(const JsonValue& root,const JsonValue& textur
                     return Fail(GlbImportError::unsupportedFeature,0,"Texture transform texCoord requires TEXCOORD_0/1",error);
         }
     }
-    // Preserve the legacy rejection for the unsupported core secondary UV
-    // stream. An explicitly declared extension is the supported selection lane.
-    if(!mapping.extended&&mapping.set!=0u)
-        return Fail(GlbImportError::unsupportedFeature,0,"Core material texture requires TEXCOORD_0",error);
     output=mapping;
     return {};
 }
@@ -1238,7 +1234,7 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
     if(textureMapping.textured&&!activeUv)
         return Fail(GlbImportError::inconsistentAttributes,0,"Selected UV chart is missing",error);
     if(fallbackUv) {
-        if(!textureMapping.fallback[1u-activeSet])
+        if(!textureMapping.fallback[1u-activeSet]&&activeSet!=1u)
             return Fail(GlbImportError::unsupportedFeature,0,"Unmapped additional UV chart cannot be retained",error);
         std::vector<std::array<float,4>> checkedFallback;
         if(!readUv(fallbackUv,checkedFallback))
@@ -2404,6 +2400,7 @@ bool BlendMorphWeightsV1(const MorphWeightsV1& a,const MorphWeightsV1& b,float a
 }
 
 struct GltfSkinSourceV1::Impl : SkinData {};
+struct GltfCurveSamplerV1::Impl : MotionData {};
 struct GltfMotionSourceV1::Impl : MotionData {};
 
 static GlbImportResult ImportGltfInternal(
@@ -2732,6 +2729,135 @@ bool GltfSkinSourceV1::SampleDeformed(std::size_t clip,double seconds,
         if(!SampleWeights(*impl_,clip,seconds,weights,error)) return false;
         return DeformSkinParts(*impl_,pose,weights,output,error);
     } catch(const std::exception&) {error="glTF skin sample failed";return false;}
+}
+
+bool GltfSkinSourceV1::ExportCurves(GltfCurveDataV1& output,std::string& error) const {
+    try {
+        if(!impl_) {error="No glTF curve source loaded";return false;}
+        GltfCurveDataV1 draft;
+        draft.nodes.reserve(impl_->transforms.size());
+        for(const auto& n:impl_->transforms)
+            draft.nodes.push_back({n.translation,n.scale,n.rotation,n.matrix});
+        draft.clips.resize(impl_->tracks.size());
+        for(std::size_t c=0;c<impl_->tracks.size();++c)for(const auto& t:impl_->tracks[c]) {
+            GltfCurveTrackV1 track;
+            track.node=static_cast<std::uint32_t>(t.node);
+            track.weightCount=static_cast<std::uint32_t>(t.weightCount);
+            track.path=static_cast<GltfCurvePathV1>(t.path);
+            track.interpolation=static_cast<GltfCurveInterpolationV1>(t.interpolation);
+            track.values=t.values;track.times.reserve(t.times.size());
+            for(const auto& k:t.times)track.times.push_back(k[0]);
+            draft.clips[c].push_back(std::move(track));
+        }
+        output=std::move(draft);error.clear();return true;
+    } catch(const std::exception&) {error="glTF curve export allocation failed";return false;}
+}
+bool GltfCurveSamplerV1::Load(const GltfCurveDataV1& curves,const std::vector<ImportedMotionNodeV1>& rest,
+    const std::vector<ImportedMotionClipV1>& clips,const MorphWeightsV1& weights,std::string& error) {
+    const auto fail=[&](const char* reason){error=reason;return false;};
+    try {
+        const auto count=rest.size();
+        if(!count||count>kMaxMotionNodes||curves.nodes.size()!=count||weights.size()!=count||
+           clips.size()>kMaxMotionClips||curves.clips.size()!=clips.size())
+            return fail("Invalid glTF cooked curve table counts");
+        auto draft=std::make_shared<Impl>();draft->rest=rest;draft->clips=clips;draft->restMorph=weights;
+        draft->transforms.resize(count);
+        std::vector<std::vector<std::size_t>> children(count);
+        std::vector<bool> used(count);
+        for(std::size_t i=0;i<count;++i) {
+            const auto& node=curves.nodes[i];const auto& pose=rest[i];
+            if(pose.sourceId>=count||used[pose.sourceId]||pose.name.size()>4096||
+               weights[i].size()>64||!std::all_of(weights[i].begin(),weights[i].end(),[](float v){return std::isfinite(v);}))
+                return fail("Invalid glTF cooked node identity/weights");
+            used[pose.sourceId]=true;
+            const auto parent=pose.parentIndex;
+            if(parent==UINT32_MAX)draft->order.push_back(i);
+            else {if(parent>=count||parent==i)return fail("Invalid glTF cooked parent");children[parent].push_back(i);}
+            auto& dst=draft->transforms[i];dst.translation=node.translation;dst.scale=node.scale;
+            dst.rotation=node.rotation;dst.matrix=node.matrix;
+            if(!std::all_of(dst.translation.begin(),dst.translation.end(),[](float v){return std::isfinite(v);})||
+               !std::all_of(dst.scale.begin(),dst.scale.end(),[](float v){return std::isfinite(v);})||
+               !ValidUnitQuaternion(dst.rotation))return fail("Invalid glTF cooked node TRS");
+            if(node.matrix) {
+                if(!std::all_of(pose.local.values.begin(),pose.local.values.end(),[](float v){return std::isfinite(v);})||
+                   pose.local.at(0,3)!=0||pose.local.at(1,3)!=0||pose.local.at(2,3)!=0||pose.local.at(3,3)!=1)
+                    return fail("Invalid glTF cooked fixed matrix");
+                std::copy(pose.local.values.begin(),pose.local.values.end(),dst.fixed.begin());
+            }
+        }
+        std::vector<std::size_t> depth(count,0);
+        for(std::size_t cursor=0;cursor<draft->order.size();++cursor)
+            for(auto i:children[draft->order[cursor]]) {
+                if((depth[i]=depth[draft->order[cursor]]+1)>128)return fail("Cooked glTF hierarchy depth exceeded");
+                draft->order.push_back(i);
+            }
+        if(draft->order.size()!=count)return fail("Cyclic cooked glTF hierarchy");
+        std::vector<ImportedMotionNodeV1> reconstructed;
+        if(!BuildMotionPose(*draft,draft->transforms,reconstructed))return fail("Invalid cooked glTF rest pose");
+        for(std::size_t i=0;i<count;++i) {
+            const auto& a=rest[i];const auto& b=reconstructed[i];
+            if(a.local.values!=b.local.values||a.world.values!=b.world.values||a.geometryWorld.values!=b.geometryWorld.values)
+                return fail("Cooked glTF rest matrix disagrees with authored TRS");
+        }
+        std::size_t budget=kMaxMotionKeys;
+        for(std::size_t c=0;c<clips.size();++c) {
+            const auto& metadata=clips[c];const auto& tracks=curves.clips[c];
+            if(metadata.name.size()>4096||metadata.startSeconds!=0||!std::isfinite(metadata.durationSeconds)||
+               metadata.durationSeconds<0||metadata.durationSeconds>3600||tracks.empty()||tracks.size()>kMaxMotionChannels)
+                return fail("Invalid glTF cooked clip metadata");
+            std::vector<std::array<bool,4>> seen(count);
+            std::vector<MotionTrack> decoded;decoded.reserve(tracks.size());
+            double duration=0;
+            for(const auto& t:tracks) {
+                const auto p=static_cast<std::size_t>(t.path),interpolation=static_cast<std::size_t>(t.interpolation);
+                if(p>=4||interpolation>=3||t.node>=count||seen[t.node][p]||
+                   (p!=3&&draft->transforms[t.node].matrix))return fail("Invalid glTF cooked channel");
+                seen[t.node][p]=true;
+                const auto expectedWeights=p==3?weights[t.node].size():0;
+                if(t.weightCount!=expectedWeights||(p==3&&!expectedWeights))
+                    return fail("Invalid glTF cooked morph track width");
+                const bool cubic=interpolation==2;
+                const auto group=(cubic?3u:1u)*(expectedWeights?expectedWeights:1u);
+                if(t.times.empty()||t.times.size()>budget||(cubic&&t.times.size()<2)||
+                   t.times.size()>budget/group||t.values.size()!=t.times.size()*group||
+                   t.values.size()>budget-t.times.size())return fail("Invalid glTF cooked key count");
+                budget-=t.times.size()+t.values.size();
+                MotionTrack out;
+                out.node=t.node;out.weightCount=t.weightCount;
+                out.path=static_cast<MotionPath>(t.path);out.interpolation=static_cast<MotionInterpolation>(t.interpolation);
+                for(std::size_t k=0;k<t.times.size();++k) {
+                    const auto time=t.times[k];
+                    if(!std::isfinite(time)||time<0||time>3600||(k&&time<=t.times[k-1]))
+                        return fail("Invalid glTF cooked key time");
+                    if(p==1&&!ValidUnitQuaternion(t.values[cubic?3*k+1:k]))
+                        return fail("Invalid glTF cooked rotation key");
+                    out.times.push_back({time,0,0,0});
+                }
+                for(const auto& v:t.values)
+                    if(!std::all_of(v.begin(),v.end(),[](float x){return std::isfinite(x);}))
+                        return fail("Nonfinite glTF cooked key value");
+                out.values=t.values;duration=std::max(duration,double(t.times.back()));
+                decoded.push_back(std::move(out));
+            }
+            if(duration!=metadata.durationSeconds)return fail("Cooked glTF clip duration disagrees with tracks");
+            draft->tracks.push_back(std::move(decoded));
+        }
+        impl_=std::move(draft);error.clear();return true;
+    } catch(const std::exception&) {return fail("Cooked glTF curve allocation failed");}
+}
+bool GltfCurveSamplerV1::SamplePose(std::size_t clip,double seconds,
+    std::vector<ImportedMotionNodeV1>& output,std::string& error) const {
+    try {
+        if(!impl_) {error="No cooked glTF curves loaded";return false;}
+        return SampleMotion(*impl_,clip,seconds,output,error);
+    } catch(const std::exception&) {error="Cooked glTF pose sample failed";return false;}
+}
+bool GltfCurveSamplerV1::SampleMorphWeights(std::size_t clip,double seconds,
+    MorphWeightsV1& output,std::string& error) const {
+    try {
+        if(!impl_) {error="No cooked glTF curves loaded";return false;}
+        return SampleWeights(*impl_,clip,seconds,output,error);
+    } catch(const std::exception&) {error="Cooked glTF morph sample failed";return false;}
 }
 
 const char* GlbImportErrorMessage(GlbImportError error) noexcept {

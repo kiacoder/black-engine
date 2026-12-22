@@ -303,8 +303,8 @@ bool BuildMesh(const ufbx_mesh& mesh,const ufbx_node& node,std::uint32_t nodeInd
                 MeshVertex v{{float(p.x),float(p.y),float(p.z)},{1,1,1}};
                 if(mesh.vertex_color.exists) {
                     const auto c=mesh.vertex_color.values.data[key[3]];
-                    if(!FitFloat(c.x)||!FitFloat(c.y)||!FitFloat(c.z))
-                        return Fail(error,"FBX invalid skinned RGB color");
+                    if(!FitFloat(c.x)||!FitFloat(c.y)||!FitFloat(c.z)||!FitFloat(c.w)||c.w!=1.)
+                        return Fail(error,"FBX invalid skinned RGB or nonopaque vertex color");
                     v.color[0]=float(c.x); v.color[1]=float(c.y); v.color[2]=float(c.z);
                 }
                 if(mesh.vertex_uv.exists) {
@@ -386,8 +386,11 @@ bool FbxSkinSourceV1::Load(const std::wstring& path,std::string& error) {
             error=std::string("FBX skin parser: ")+diagnostic;
             return false;
         }
-        if((!scene->skin_deformers.count&&!scene->blend_deformers.count)||scene->metadata.file_format!=UFBX_FILE_FORMAT_FBX)
-            return Fail(error,"FBX contains no skeletal or blend deformers");
+        if((!scene->skin_deformers.count&&!scene->blend_deformers.count&&!scene->anim_stacks.count)||scene->metadata.file_format!=UFBX_FILE_FORMAT_FBX)
+            return Fail(error,"FBX contains no skeletal or blend deformers or animation");
+        if(scene->line_curves.count||scene->nurbs_curves.count||scene->nurbs_surfaces.count||
+           scene->nurbs_trim_surfaces.count)
+            return Fail(error,"FBX curve and NURBS geometry require a polygon mesh export");
         auto next=std::make_shared<Impl>();
         if(!next->motion.Load(path,error)) return false;
         const auto& rest=next->motion.RestPose();
@@ -413,10 +416,9 @@ bool FbxSkinSourceV1::Load(const std::wstring& path,std::string& error) {
         fbx_detail::MaterialCache materials;
         next->morphKeys.resize(rest.size());
         for(const auto* mesh:scene->meshes) {
-            if(!mesh->skin_deformers.count&&!mesh->blend_deformers.count) continue;
             if(mesh->skin_deformers.count>1||
                mesh->all_deformers.count!=mesh->skin_deformers.count+mesh->blend_deformers.count||!mesh->instances.count)
-                return Fail(error,"FBX skin requires one LBS deformer and only blend targets; caches/alternate deformers unsupported");
+                return Fail(error,"FBX mesh requires at most one LBS deformer and only blend targets; caches/alternate deformers unsupported");
             if(!mesh->num_triangles||mesh->num_triangles>MaxCorners/3||
                mesh->num_vertices>MaxVertices||mesh->num_indices>MaxCorners||
                mesh->max_face_triangles>MaxFaceCorners-2||
@@ -451,7 +453,7 @@ bool FbxSkinSourceV1::Load(const std::wstring& path,std::string& error) {
                               std::filesystem::path(path),materials,decodedBytes,error))return false;
             }
         }
-        if(next->parts.empty()) return Fail(error,"FBX contains no drawable skinned or morphed geometry");
+        if(next->parts.empty()) return Fail(error,"FBX contains no drawable animated geometry");
         if(!ReadMorphWeights(*scene,next->morphKeys,next->restMorph,error))return false;
         if(scene->anim_stacks.count!=next->motion.Clips().size())return Fail(error,"FBX motion and morph clip counts differ");
         for(std::size_t i=0;i<scene->anim_stacks.count;++i) {
@@ -474,6 +476,10 @@ const std::vector<ImportedMotionNodeV1>& FbxSkinSourceV1::RestPose() const noexc
 const std::vector<ImportedMotionClipV1>& FbxSkinSourceV1::Clips() const noexcept {
     static const std::vector<ImportedMotionClipV1> empty;
     return impl_?impl_->motion.Clips():empty;
+}
+bool FbxSkinSourceV1::CurveSchedule(std::size_t clip,FbxCurveScheduleV1& output,std::string& error) const {
+    if(!impl_)return Fail(error,"FBX skeletal source is not loaded");
+    return impl_->motion.CurveSchedule(clip,output,error);
 }
 const std::vector<ImportedFbxSkinV1>& FbxSkinSourceV1::Skins() const noexcept {
     static const std::vector<ImportedFbxSkinV1> empty;
@@ -547,12 +553,12 @@ bool FbxSkinSourceV1::DeformPose(std::span<const ImportedMotionNodeV1> pose,cons
                 bind=&morphed;
             }
             if(p.skinIndex==UINT32_MAX) {
-                // An authored morph-only node has no joint streams. Use a single
+                // An authored rigid or morph-only node has no joint streams. Use a single
                 // temporary affine transform to share the validated CPU direction
                 // math, then discard the temporary weights; no authored bone.
-                if(bind!=&morphed)return Fail(error,"FBX morph-only part lacks targets");
+                if(bind!=&morphed)morphed=*bind;
                 const auto& world=pose[p.nodeIndex].geometryWorld;
-                if(!Affine(world))return Fail(error,"FBX morph-only geometry transform invalid");
+                if(!Affine(world))return Fail(error,"FBX rigid/morph geometry transform invalid");
                 morphed.jointIndices.resize(morphed.vertices.size(),MeshJointIndices{0,0,0,0});
                 morphed.jointWeights.resize(morphed.vertices.size(),MeshJointWeights{1,0,0,0});
                 const std::array<math::Mat4,1> palette{world};
@@ -561,7 +567,7 @@ bool FbxSkinSourceV1::DeformPose(std::span<const ImportedMotionNodeV1> pose,cons
                     x=world.at(1,0),y=world.at(1,1),z=world.at(1,2),
                     u=world.at(2,0),v=world.at(2,1),w=world.at(2,2);
                 const double det=a*(y*w-z*v)-b*(x*w-z*u)+c*(x*v-y*u);
-                if(!std::isfinite(det)||det==0)return Fail(error,"FBX morph-only transform determinant invalid");
+                if(!std::isfinite(det)||det==0)return Fail(error,"FBX rigid/morph transform determinant invalid");
                 if(det<0)for(std::size_t i=0;i<d.worldMesh.indices.size();i+=3)
                     std::swap(d.worldMesh.indices[i+1],d.worldMesh.indices[i+2]);
             } else if(!DeformSkinMeshWorldV1(*bind,palettes[p.skinIndex],d.worldMesh,error))return false;

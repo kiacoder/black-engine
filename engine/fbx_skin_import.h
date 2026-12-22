@@ -19,8 +19,10 @@ using ImportedFbxSkinPartV1=ImportedSkinnedPartV1;
 // Weights are normalized; all source rigs and their mesh instances are retained.
 // Bounded CPU snapshots, not GPU skinning. Geometry is Y-up/right-handed meters
 // with determinant effects retained through palettes. Rig materials share the bounded static FBX texture decoder.
-// Blend targets retain sparse offsets and sampled effective key weights. Morph-only
+// Blend targets retain sparse offsets and sampled effective key weights. Rigid and morph-only
 // parts have UINT32_MAX skinIndex and are transformed by their geometryWorld.
+// Rigid-only scenes are accepted when authored animation exists; static-only scenes
+// use the separate static importer. A rigid-only part has no morph targets or weights.
 // Unsupported alternate deformers, contours other than triangles/polygons, and extra UV
 // or color sets are rejected rather than silently discarded.
 class FbxSkinSourceV1 {
@@ -28,6 +30,7 @@ public:
     bool Load(const std::wstring& path,std::string& error);
     const std::vector<ImportedMotionNodeV1>& RestPose() const noexcept;
     const std::vector<ImportedMotionClipV1>& Clips() const noexcept;
+    bool CurveSchedule(std::size_t clip,FbxCurveScheduleV1& output,std::string& error) const;
     const std::vector<ImportedFbxSkinV1>& Skins() const noexcept;
     const std::vector<ImportedFbxSkinPartV1>& Parts() const noexcept;
     const MorphWeightsV1& RestMorphWeights() const noexcept;

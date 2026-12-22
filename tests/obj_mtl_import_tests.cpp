@@ -153,6 +153,26 @@ int main() {
         return EXIT_FAILURE;
     rejects(prefix + "usemtl Mismatch\n" + face,black::ObjImportError::unsupportedMaterial,
             "incompatible texture wrap cannot be silently merged");
+    if (!Write(mtlPath,"newmtl A\nmap_Kd -s 2 -3 1 -o .25 .5 0 diffuse color.png\n"
+                      "map_Pr -o .25 .5 -s 2 -3 diffuse color.png\n"
+                      "newmtl B\nmap_Kd -s 1 1 -o -.25 .125 diffuse color.png\n") ||
+        !Write(obj,prefix+"s 1\nusemtl A\n"+face+"usemtl B\n"+face)) return EXIT_FAILURE;
+    black::MeshData transformed;
+    auto uvResult=black::ImportObjMesh(obj.wstring(),transformed,error);
+    check(uvResult && transformed.vertices.size()==6u && transformed.indices.size()==6u &&
+          transformed.triangleMaterialIds==std::vector<std::uint32_t>{0,1},
+          "different material UV transform domains split shared vertices");
+    if (uvResult && transformed.indices.size()==6u) {
+        const std::array<black::MeshTexcoord,6> expected{{{.25f,.5f},{2.25f,.5f},{.25f,3.5f},
+                                                          {-.25f,.875f},{.75f,.875f},{-.25f,-.125f}}};
+        for (std::size_t i=0;i<expected.size();++i)
+            check(transformed.texcoords0[transformed.indices[i]]==expected[i],
+                  "UV transform applies in authored V-up space before image-origin flip");
+    }
+    if (!Write(mtlPath,"newmtl Divergent\nmap_Kd -s 2 2 diffuse color.png\n"
+                      "map_Pr diffuse color.png\n")) return EXIT_FAILURE;
+    rejects(prefix+"usemtl Divergent\n"+face,black::ObjImportError::unsupportedMaterial,
+            "different maps on one material cannot silently lose transforms");
     constexpr std::string_view concave =
         "v 0 0 0\nv 4 0 0\nv 4 4 0\nv 3 4 0\n"
         "v 3 1 0\nv 1 1 0\nv 1 4 0\nv 0 4 0\n";
@@ -231,7 +251,10 @@ int main() {
     rejectsLibrary("newmtl A\nmap_Kd ../outside.png\n","map dependency");
     rejectsLibrary("newmtl A\nnorm texture.png\n","map dependency");
     rejectsLibrary("newmtl A\nbump texture.png\n","unsupported texture directive bump");
-    rejectsLibrary("newmtl A\nmap_Kd -s 2 2 2 texture.png\n","only -clamp");
+    rejectsLibrary("newmtl A\nmap_Kd -s 2 2 2 texture.png\n","nondefault W");
+    rejectsLibrary("newmtl A\nmap_Kd -s 2 2 mask file.png\n","Standalone MTL cannot bake");
+    rejectsLibrary("newmtl A\nmap_Kd -s 2 2 mask file.png\nmap_Pr mask file.png\n",
+                   "different UV transforms");
     rejectsLibrary("# no definitions\n","no newmtl definitions");
     // Explicit authored RGB normal maps, not scalar height textures.
     constexpr unsigned char normalPng[]={137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,120,156,99,104,104,248,255,31,0,6,130,2,255,179,190,81,51,0,0,0,0,73,69,78,68,174,66,96,130};

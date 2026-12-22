@@ -64,6 +64,23 @@
           "sha256": "8d1032ef535a5c379bf78f9f565d3180ee3fc2d1cfef6892dee6e567728b619c"
         }
       }
+    },
+    "Fox": {
+      "license": "CC0-1.0 (model); CC-BY-4.0 (rigging, animation, conversion)",
+      "copyright": "2014 PixelMannen (model), 2014 tomkranis (rigging and animation), 2017 AsoboStudio and scurest (glTF conversion)",
+      "sourceREADME": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Fox/README.md",
+      "files": {
+        "Fox.glb": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Fox/glTF-Binary/Fox.glb",
+          "bytes": 162852,
+          "sha256": "d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7"
+        },
+        "UPSTREAM-README.md": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Fox/README.md",
+          "bytes": 1782,
+          "sha256": "cf767a7943b12f3af0ea14a1b18947a45ed7a03c3e722678df33854d97df0f88"
+        }
+      }
     }
   }
 }

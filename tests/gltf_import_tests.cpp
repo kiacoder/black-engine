@@ -435,9 +435,9 @@ int main() {
     const auto normalUv1=
         black::ImportGlbMeshV1(normalUv1Path.wstring(),sentinel,error);
     check(!normalUv1 &&
-          normalUv1.error==black::GlbImportError::unsupportedFeature &&
+          normalUv1.error==black::GlbImportError::inconsistentAttributes &&
           sentinel.vertices[0].position[0]==42.0f,
-          "normalTexture TEXCOORD_1 fails transactionally");
+          "normalTexture selecting absent TEXCOORD_1 fails transactionally");
 
     std::string badEmissiveFactorJson=MakeJson();
     const std::string emissiveFactorMarker=
@@ -619,6 +619,15 @@ int main() {
         json.insert(attrAt+uv0.size(),",\"TEXCOORD_1\":4");
         return json;
     };
+    auto coreSecondUv=addSecondUv(MakeJson());
+    std::size_t chartAt=0;
+    while ((chartAt=coreSecondUv.find(transformMarker,chartAt))!=std::string::npos) {
+        coreSecondUv.replace(chartAt,transformMarker.size(),"\"texCoord\":1");
+        chartAt+=transformMarker.size();
+    }
+    check(importTransform(coreSecondUv,transformedMesh,true)&&
+          transformedMesh.texcoords0[0]==black::MeshTexcoord{.75f,.125f},
+          "core textureInfo selects authored TEXCOORD_1 chart without extension, validates unused UV0");
     auto secondUvJson=addSecondUv(withTextureTransform(MakeJson(),
         R"({"texCoord":1,"scale":[2,1],"offset":[0.125,0.25]})",false));
     check(importTransform(secondUvJson,transformedMesh,true)&&

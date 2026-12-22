@@ -150,6 +150,92 @@ int main() {
             fail("FBX standalone morph Blender point comparison",error);return EXIT_FAILURE;
         }
     }
+    black::FbxSkinSourceV1 mixed;
+    if(!mixed.Load((folder/"rig_mixed.fbx").wstring(),error)||mixed.Parts().size()!=2||
+       mixed.Skins().size()!=1||mixed.Clips().size()!=1) {
+        fail("FBX mixed rigid and skinned scene",error);return EXIT_FAILURE;
+    }
+    const auto rigid=std::find_if(mixed.Parts().begin(),mixed.Parts().end(),[](const auto& p) {
+        return p.skinIndex==UINT32_MAX&&p.morphTargets.empty();
+    });
+    if(rigid==mixed.Parts().end()||!rigid->bindMesh.jointIndices.empty()||
+       !mixed.RestMorphWeights()[rigid->nodeIndex].empty())return EXIT_FAILURE;
+    const auto ri=static_cast<std::size_t>(rigid-mixed.Parts().begin());
+    std::array<std::array<Point,3>,3> rigidTruth{};
+    std::ifstream rigidReference(folder/"blender_rigid_reference.tsv");
+    if(!rigidReference)return EXIT_FAILURE;
+    std::string line;
+    std::array<std::array<bool,3>,3> seen{};
+    while(std::getline(rigidReference,line)) {
+        if(line.empty()||line[0]=='#')continue;
+        std::istringstream row(line);unsigned frame=0,id=0;Point point{};
+        if(!(row>>frame>>id>>point[0]>>point[1]>>point[2])||
+           (frame!=1&&frame!=7&&frame!=13)||id>=3||seen[(frame-1)/6][id])return EXIT_FAILURE;
+        seen[(frame-1)/6][id]=true;rigidTruth[(frame-1)/6][id]=point;
+    }
+    double rigidWorst=0;
+    for(std::size_t f=0;f<3;++f) {
+        if(!mixed.SampleDeformed(0,mixed.Clips()[0].durationSeconds*.5*static_cast<double>(f),result,error)||
+           result.size()!=2)return EXIT_FAILURE;
+        const auto& mesh=result[ri].worldMesh;
+        if(mesh.vertices.size()!=3||!mesh.jointIndices.empty()||mesh.indices.size()!=3||
+           mesh.indices[0]!=rigid->bindMesh.indices[0]||
+           mesh.indices[1]!=rigid->bindMesh.indices[2]||
+           mesh.indices[2]!=rigid->bindMesh.indices[1])return EXIT_FAILURE;
+        const auto& a=mesh.vertices[mesh.indices[0]].position;
+        const auto& b=mesh.vertices[mesh.indices[1]].position;
+        const auto& c=mesh.vertices[mesh.indices[2]].position;
+        const auto& n=mesh.normals[mesh.indices[0]];
+        const Point ab{b[0]-a[0],b[1]-a[1],b[2]-a[2]},ac{c[0]-a[0],c[1]-a[1],c[2]-a[2]};
+        if((ab[1]*ac[2]-ab[2]*ac[1])*n[0]+(ab[2]*ac[0]-ab[0]*ac[2])*n[1]+
+           (ab[0]*ac[1]-ab[1]*ac[0])*n[2]<=0.)return EXIT_FAILURE;
+        for(std::size_t j=0;j<3;++j) {
+            if(!seen[f][j])return EXIT_FAILURE;
+            const auto& p=rigidTruth[f][j];
+            double d=std::numeric_limits<double>::infinity();
+            for(const auto& v:mesh.vertices)
+                d=std::min(d,std::hypot(v.position[0]-p[0],v.position[1]-p[1],v.position[2]-p[2]));
+            rigidWorst=std::max(rigidWorst,d);
+            if(d>5e-5){fail("FBX rigid bone-parented Blender point comparison",error);return EXIT_FAILURE;}
+        }
+    }
+    black::FbxCurveScheduleV1 schedule;
+    if(!mixed.CurveSchedule(0,schedule,error)||schedule.events.size()<13||
+       schedule.events.front().seconds!=0.||
+       schedule.events.back().seconds!=mixed.Clips()[0].durationSeconds)return EXIT_FAILURE;
+    for(std::size_t i=1;i<schedule.events.size();++i)
+        if(schedule.events[i-1].seconds>=schedule.events[i].seconds)return EXIT_FAILURE;
+    const auto count=schedule.events.size();
+    if(mixed.CurveSchedule(1,schedule,error)||schedule.events.size()!=count||
+       error.empty())return EXIT_FAILURE;
+    black::FbxSkinSourceV1 step;
+    if(!step.Load((folder.parent_path()/"interchange_motion"/"curve_schedule_ascii.fbx").wstring(),error)||
+       step.Parts().size()!=1||!step.Skins().empty()||
+       step.Parts()[0].skinIndex!=UINT32_MAX||!step.Parts()[0].morphTargets.empty()) {
+        fail("FBX rigid-only animated triangle",error);return EXIT_FAILURE;
+    }
+    std::vector<black::DeformedSkinPartV1> initial;
+    if(!step.SampleDeformed(0,0,initial,error)||initial.size()!=1)return EXIT_FAILURE;
+    for(const auto& sample:{std::pair{.5,0.f},std::pair{1.,2.f},std::pair{1.5,4.f}}) {
+        if(!step.SampleDeformed(0,sample.first,result,error)||result.size()!=1) {
+            fail("FBX STEP rigid-only sample",error);return EXIT_FAILURE;
+        }
+        const auto& base=initial[0].worldMesh;
+        const auto& mesh=result[0].worldMesh;
+        if(mesh.vertices.size()!=base.vertices.size()||mesh.indices!=base.indices)return EXIT_FAILURE;
+        for(std::size_t v=0;v<mesh.vertices.size();++v) {
+            if(!close(mesh.vertices[v].position[0],base.vertices[v].position[0]+sample.second)||
+               !close(mesh.vertices[v].position[1],base.vertices[v].position[1])||
+               !close(mesh.vertices[v].position[2],base.vertices[v].position[2]))return EXIT_FAILURE;
+        }
+    }
+    if(step.Load((folder.parent_path()/"interchange_motion"/"curve_vertex_alpha_ascii.fbx").wstring(),error)||
+       error.find("nonopaque")==std::string::npos||step.Parts().size()!=1||
+       !step.SampleDeformed(0,1,result,error)) {
+        fail("FBX vertex alpha rejection and source transaction",error);return EXIT_FAILURE;
+    }
+    std::cout<<"Mixed mirrored rigid pendant reference max error "<<rigidWorst
+             <<" m; authored curve events "<<count<<".\n";
     std::cout<<"Native FBX textured six-bone rig, six positive influences, two blend targets, "
              <<"embedded/external map parity and Blender position oracle passed. Max "<<worst<<" m; "
              <<"standalone transformed morph-only node max error "<<standaloneWorst<<" m.\n";

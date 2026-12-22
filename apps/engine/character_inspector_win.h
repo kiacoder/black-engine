@@ -68,7 +68,7 @@ public:
         cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.lpszClassName=L"BlackCharacterInspectorV1";
         cls.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
         if(!RegisterClassW(&cls)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
-        RECT rect{0,0,414,540};AdjustWindowRect(&rect,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,FALSE);
+        RECT rect{0,0,840,540};AdjustWindowRect(&rect,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,FALSE);
         RECT host{};GetWindowRect(owner,&host);const int requestedX=host.right+8;
         const int rightEdge=GetSystemMetrics(SM_CXSCREEN)-rect.right+rect.left-12;
         hwnd_=CreateWindowExW(WS_EX_TOOLWINDOW,L"BlackCharacterInspectorV1",L"Black Engine | Character inspector",
@@ -81,26 +81,51 @@ public:
     // Exercise actual Win32 control and button handlers against a new verified
     // project. The viewport and inspector remain hidden during automation.
     bool VerifyControls(std::string& error){
-        if(!hwnd_||session_.Morphs().empty()||
+        if(!hwnd_||
            SendMessageW(clip_,CB_GETCOUNT,0,0)!=static_cast<LRESULT>(session_.Clips().size()+1u)||
            SendMessageW(part_,CB_GETCOUNT,0,0)!=static_cast<LRESULT>(session_.Parts().size()+1u)||
            SendMessageW(morph_,CB_GETCOUNT,0,0)!=static_cast<LRESULT>(session_.Morphs().size()+1u)){
             error="Native inspector control metadata mismatch";return false;
         }
         const auto before=session_.State();
-        Select(morph_,1);Number(value_,.5);
-        SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(Override,BN_CLICKED),0);
-        const auto after=session_.State();
-        const auto key=session_.Morphs().front().key;
-        if(after==before||std::none_of(after.overrides.begin(),after.overrides.end(),[&](const auto& v){return v.key==key&&v.weight==.5f;})){
-            error="Native morph Set Weight control failed";return false;
+        if(!session_.Morphs().empty()){
+            Select(morph_,1);Number(value_,.5);
+            SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(Override,BN_CLICKED),0);
+            const auto key=session_.Morphs().front().key;
+            if(std::none_of(session_.State().overrides.begin(),session_.State().overrides.end(),[&](const auto& v){return v.key==key&&v.weight==.5f;})){
+                error="Native morph Set Weight control failed";return false;
+            }
         }
+        const auto bone=std::find_if(session_.Nodes().begin(),session_.Nodes().end(),[](const auto& n){return n.bone;});
+        if(bone!=session_.Nodes().end()){
+            Select(node_,static_cast<std::size_t>(bone-session_.Nodes().begin())+1u);
+            Number(translation_[0],.125);Number(translation_[1],0);Number(translation_[2],0);
+            for(auto field:rotation_)Number(field,0);
+            for(auto field:scale_)Number(field,1);
+            SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(SetKey,BN_CLICKED),0);
+            if(std::none_of(session_.State().boneKeys.begin(),session_.State().boneKeys.end(),[&](const auto& k){return k.nodeSourceId==bone->sourceId&&k.translation[0]==.125f;})){
+                error="Native bone key control failed";return false;
+            }
+        }
+        const auto part=std::find_if(session_.Parts().begin(),session_.Parts().end(),[](const auto& p){return p.vertexCount&&!p.jointSourceIds.empty();});
+        if(part!=session_.Parts().end()){
+            Select(part_,static_cast<std::size_t>(part-session_.Parts().begin())+1u);Number(vertex_,0);
+            std::wstring values=std::to_wstring(part->jointSourceIds.front())+L":3";
+            if(part->jointSourceIds.size()>1)values+=L", "+std::to_wstring(part->jointSourceIds[1])+L":1";
+            SetWindowTextW(influences_,values.c_str());
+            SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(SetWeights,BN_CLICKED),0);
+            const auto& edits=session_.State().vertexWeights;
+            if(std::none_of(edits.begin(),edits.end(),[&](const auto& w){return w.partKey==part->key&&w.vertexIndex==0&&!w.influences.empty();})){
+                error="Native vertex weight control failed";return false;
+            }
+        }
+        const auto after=session_.State();
+        if(after==before){error="Native inspector had no authorable controls";return false;}
         SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(Undo,BN_CLICKED),0);
-        if(session_.State()!=before){error="Native Undo button failed";return false;}
+        if(session_.State()==after){error="Native Undo button failed";return false;}
         SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(Redo,BN_CLICKED),0);
         if(session_.State()!=after){error="Native Redo button failed";return false;}
         SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(Save,BN_CLICKED),0);
-        // Perturb in memory, then exercise the actual Open Project button.
         SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(Undo,BN_CLICKED),0);
         SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(OpenProject,BN_CLICKED),0);
         if(session_.State()!=after){error="Native Save/Open buttons failed";return false;}
@@ -112,11 +137,15 @@ public:
 private:
     enum Id: int { Clip=101,Time=102,Rate=103,Fade=104,Loop=105,Node=106,Part=107,Morph=108,Value=109,
         Root=110,AxisX=111,AxisY=112,AxisZ=113,Apply=120,Override=121,ResetMorph=122,Undo=123,Redo=124,
-        Save=125,OpenProject=126,Play=127 };
+        Save=125,OpenProject=126,Play=127,SetKey=128,RemoveKey=129,LoadKey=130,
+        SetWeights=131,ClearWeights=132,LoadWeights=133,TranslateX=140,TranslateY=141,TranslateZ=142,
+        RotateX=143,RotateY=144,RotateZ=145,ScaleX=146,ScaleY=147,ScaleZ=148,Vertex=149,Influences=150 };
     CharacterEditorSessionV1& session_;
     std::filesystem::path project_;
     HWND hwnd_=nullptr,status_=nullptr,clip_=nullptr,time_=nullptr,rate_=nullptr,fade_=nullptr,loop_=nullptr,
         node_=nullptr,part_=nullptr,morph_=nullptr,value_=nullptr,root_=nullptr,x_=nullptr,y_=nullptr,z_=nullptr;
+    std::array<HWND,3> translation_{},rotation_{},scale_{};
+    HWND vertex_=nullptr,influences_=nullptr,palette_=nullptr;
     bool changed_=false,togglePlay_=false;
     static LRESULT CALLBACK Proc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         auto* self=reinterpret_cast<CharacterInspectorWindowV1*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
@@ -124,7 +153,7 @@ private:
             SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
         if(self&&message==WM_COMMAND&&HIWORD(wp)==BN_CLICKED){
             switch(LOWORD(wp)){
-                case Apply:case Override:case ResetMorph:case Undo:case Redo:case Save:case OpenProject:case Play:
+                case Apply:case Override:case ResetMorph:case Undo:case Redo:case Save:case OpenProject:case Play:case SetKey:case RemoveKey:case LoadKey:case SetWeights:case ClearWeights:case LoadWeights:
                     self->Command(LOWORD(wp));return 0;
             }
         }
@@ -147,11 +176,26 @@ private:
     static std::size_t Selected(HWND box){const auto n=SendMessageW(box,CB_GETCURSEL,0,0);return n<0?0u:static_cast<std::size_t>(n);}
     static void SetChecked(HWND box,bool on){SendMessageW(box,BM_SETCHECK,on?BST_CHECKED:BST_UNCHECKED,0);}
     static bool Checked(HWND box){return SendMessageW(box,BM_GETCHECK,0,0)==BST_CHECKED;}
-    static void Number(HWND field,double value){std::wostringstream s;s.precision(8);s<<value;SetWindowTextW(field,s.str().c_str());}
+    static void Number(HWND field,double value,int precision=8){std::wostringstream s;s.precision(precision);s<<value;SetWindowTextW(field,s.str().c_str());}
     static bool ReadNumber(HWND field,double& value){
-        wchar_t text[96]{};if(GetWindowTextW(field,text,96)<=0)return false;
+        wchar_t text[96]{};if(GetWindowTextLengthW(field)>=96||GetWindowTextW(field,text,96)<=0)return false;
         wchar_t* end=nullptr;value=std::wcstod(text,&end);
         return end&&end!=text&&*end==L'\0'&&std::isfinite(value);
+    }
+    static bool ReadVertex(HWND field,std::uint32_t& vertex){
+        double n=0;if(!ReadNumber(field,n)||n<0||n>double(UINT32_MAX)||std::floor(n)!=n)return false;
+        vertex=static_cast<std::uint32_t>(n);return true;
+    }
+    static bool ReadInfluences(HWND field,std::vector<CharacterEditorInfluenceV1>& result){
+        wchar_t text[1024]{};if(GetWindowTextLengthW(field)>=1024||GetWindowTextW(field,text,1024)<=0)return false;
+        std::wistringstream input(text);
+        while(true){
+            std::uint64_t id=0;double weight=0;wchar_t colon=0,comma=0;
+            if(!(input>>id>>colon>>weight)||id>=UINT32_MAX||colon!=L':'||!std::isfinite(weight)||weight<=0||weight>1e8||result.size()>=8)return false;
+            result.push_back({static_cast<std::uint32_t>(id),static_cast<float>(weight)});
+            input>>std::ws;if(input.eof())return true;
+            if(!(input>>comma)||comma!=L',')return false;
+        }
     }
     void Status(const std::string& text){SetWindowTextW(status_,Wide(text).c_str());}
     bool Build(){
@@ -170,20 +214,40 @@ private:
         if(!Button(L"Apply / scrub",12,358,125,Apply)||!Button(L"Play / pause",145,358,120,Play)||
            !Button(L"Undo",273,358,58,Undo)||!Button(L"Redo",338,358,60,Redo))return false;
         if(!Button(L"Save project",12,402,182,Save)||!Button(L"Open project",202,402,196,OpenProject))return false;
-        Label(L"Playback edits are non-destructive; mesh/rig topology unchanged.",12,449,390);
+        Label(L"Non-destructive overlays; source rig topology unchanged.",12,449,390);
         status_=Control(L"STATIC",L"",SS_LEFT,12,475,390,48);
+        Label(L"BONE KEY AUTHORING  |  Selected node + clip time",430,12,395);
+        Label(L"X",520,44,82);Label(L"Y",620,44,82);Label(L"Z",720,44,82);
+        Label(L"Translate m",430,75,85);Label(L"Rotate deg",430,109,85);Label(L"Scale",430,143,85);
+        for(int i=0;i<3;++i){
+            translation_[i]=EditBox(520+i*100,72,86,TranslateX+i);
+            rotation_[i]=EditBox(520+i*100,106,86,RotateX+i);
+            scale_[i]=EditBox(520+i*100,140,86,ScaleX+i);
+            if(!translation_[i]||!rotation_[i]||!scale_[i])return false;
+        }
+        if(!Button(L"Set key",430,178,116,SetKey)||!Button(L"Load key",554,178,116,LoadKey)||
+           !Button(L"Remove key",678,178,128,RemoveKey))return false;
+        Label(L"VERTEX WEIGHT AUTHORING  |  Selected part",430,230,395);
+        Label(L"Vertex index",430,263,100);vertex_=EditBox(544,260,120,Vertex);
+        Label(L"Joint ID:weight, comma-separated (1 to 8)",430,293,390);
+        influences_=EditBox(430,318,376,Influences);
+        if(!Button(L"Set weights",430,356,116,SetWeights)||!Button(L"Load weights",554,356,116,LoadWeights)||
+           !Button(L"Clear weights",678,356,128,ClearWeights))return false;
+        palette_=Control(L"STATIC",L"",SS_LEFT,430,400,390,60);
+        Label(L"Weights normalize automatically. Use stable IDs.",430,474,390);
+        if(!vertex_||!influences_||!palette_)return false;
         if(!clip_||!time_||!rate_||!fade_||!loop_||!node_||!part_||!morph_||!value_||!root_||!x_||!y_||!z_||!status_)return false;
         Add(clip_,L"Rest pose");for(const auto& clip:session_.Clips())Add(clip_,Wide(clip.name));
         Add(node_,L"(none)");Add(root_,L"(none)");
-        for(const auto& n:session_.Nodes()){auto label=Wide(n.name)+L" [ID "+std::to_wstring(n.sourceId)+L"]";Add(node_,label);Add(root_,label);}
-        Add(part_,L"(none)");for(const auto& p:session_.Parts())Add(part_,Wide(p.name));
-        Add(morph_,L"(none)");for(const auto& m:session_.Morphs())Add(morph_,Wide(m.name)+L" [node "+std::to_wstring(m.key.nodeSourceId)+L"]");
+        for(const auto& n:session_.Nodes()){auto label=Wide(n.name)+(n.bone?L" [bone ID ":L" [ID ")+std::to_wstring(n.sourceId)+L"]";Add(node_,label);Add(root_,label);}
+        Add(part_,L"(none)");for(const auto& p:session_.Parts())Add(part_,Wide(p.name)+L" [node "+std::to_wstring(p.key.nodeSourceId)+L" / mesh "+std::to_wstring(p.key.meshIndex)+L" / part "+std::to_wstring(p.key.primitiveIndex)+L"]");
+        Add(morph_,L"(none)");for(const auto& m:session_.Morphs())Add(morph_,Wide(m.name)+L" [node "+std::to_wstring(m.key.nodeSourceId)+L" / target "+std::to_wstring(m.key.targetIndex)+L"]");
         return true;
     }
     void Refresh(){
         const auto& s=session_.State();
         Select(clip_,s.clipIndex==UINT32_MAX?0u:std::size_t(s.clipIndex)+1u);
-        Number(time_,s.seconds);Number(rate_,s.rate);Number(fade_,s.crossfadeSeconds);SetChecked(loop_,s.loop);
+        Number(time_,s.seconds,17);Number(rate_,s.rate);Number(fade_,s.crossfadeSeconds);SetChecked(loop_,s.loop);
         std::size_t node=0,root=0,part=0,morph=0;
         for(std::size_t i=0;i<session_.Nodes().size();++i){
             if(session_.Nodes()[i].sourceId==s.selectedNodeId)node=i+1;
@@ -195,11 +259,42 @@ private:
         SetChecked(x_,(s.rootMotionAxes&1u)!=0);SetChecked(y_,(s.rootMotionAxes&2u)!=0);SetChecked(z_,(s.rootMotionAxes&4u)!=0);
         double value=morph?session_.Morphs()[morph-1].defaultWeight:0;
         if(morph)for(const auto& v:s.overrides)if(v.key==session_.Morphs()[morph-1].key)value=v.weight;
-        Number(value_,value);
+        Number(value_,value);std::uint32_t vertex=0;
+        if(!ReadVertex(vertex_,vertex)||!part||vertex>=session_.Parts()[part-1].vertexCount)vertex=0;
+        Number(vertex_,vertex);RefreshKeyFields();RefreshWeightFields();
+    }
+
+    void RefreshKeyFields(){
+        CharacterEditorBoneKeyV1 key;const auto node=Selected(node_),clip=Selected(clip_);
+        double seconds=0;
+        if(node&&node<=session_.Nodes().size()&&ReadNumber(time_,seconds)){
+            const auto sourceId=session_.Nodes()[node-1].sourceId;const auto c=clip?static_cast<std::uint32_t>(clip-1):UINT32_MAX;
+            const auto it=std::find_if(session_.State().boneKeys.begin(),session_.State().boneKeys.end(),[&](const auto& k){return k.nodeSourceId==sourceId&&k.clipIndex==c&&k.seconds==seconds;});
+            if(it!=session_.State().boneKeys.end())key=*it;
+        }
+        for(std::size_t i=0;i<3;++i){Number(translation_[i],key.translation[i]);Number(rotation_[i],key.rotationDegrees[i]);Number(scale_[i],key.scale[i]);}
+    }
+    void RefreshWeightFields(){
+        SetWindowTextW(influences_,L"");const auto p=Selected(part_);std::uint32_t vertex=0;
+        if(!p||p>session_.Parts().size()){SetWindowTextW(palette_,L"Select a skinned part.");return;}
+        const auto& part=session_.Parts()[p-1];
+        std::wstring info=L"Palette IDs:";
+        for(std::size_t i=0;i<(std::min)(part.jointSourceIds.size(),std::size_t(12));++i)info+=L" "+std::to_wstring(part.jointSourceIds[i]);
+        if(part.jointSourceIds.size()>12)info+=L" ...";
+        info+=L" | vertices "+std::to_wstring(part.vertexCount);
+        SetWindowTextW(palette_,info.c_str());
+        if(!ReadVertex(vertex_,vertex))return;
+        const auto it=std::find_if(session_.State().vertexWeights.begin(),session_.State().vertexWeights.end(),[&](const auto& w){return w.partKey==part.key&&w.vertexIndex==vertex;});
+        if(it==session_.State().vertexWeights.end())return;
+        std::wostringstream s;s.precision(8);
+        for(std::size_t i=0;i<it->influences.size();++i){if(i)s<<L", ";s<<it->influences[i].jointSourceId<<L":"<<it->influences[i].weight;}
+        SetWindowTextW(influences_,s.str().c_str());
     }
     void Command(int id){
         std::string error;bool success=false;
         if(id==Play){togglePlay_=true;return;}
+        if(id==LoadKey){RefreshKeyFields();Status("Bone key loaded (identity if absent)");return;}
+        if(id==LoadWeights){RefreshWeightFields();Status("Weight override loaded (empty if absent)");return;}
         if(id==Undo){success=session_.Undo(error);}
         else if(id==Redo){success=session_.Redo(error);}
         else if(id==OpenProject){success=session_.Open(project_,error);}
@@ -209,7 +304,7 @@ private:
             const auto clip=Selected(clip_),node=Selected(node_),part=Selected(part_),morph=Selected(morph_),root=Selected(root_);
             next.clipIndex=clip?static_cast<std::uint32_t>(clip-1):UINT32_MAX;
             if(!ReadNumber(time_,next.seconds)||!ReadNumber(rate_,next.rate)||!ReadNumber(fade_,next.crossfadeSeconds)){Status("Enter finite numeric settings");return;}
-            if(next.clipIndex!=session_.State().clipIndex)next.seconds=0;
+            if(next.clipIndex!=session_.State().clipIndex&&id!=SetKey&&id!=RemoveKey)next.seconds=0;
             next.loop=Checked(loop_);next.selectedNodeId=node?session_.Nodes().at(node-1).sourceId:UINT32_MAX;
             next.selectedPart=part?session_.Parts().at(part-1).key:CharacterEditorPartKeyV1{};
             next.selectedMorph=morph?session_.Morphs().at(morph-1).key:CharacterEditorMorphKeyV1{};
@@ -224,6 +319,35 @@ private:
                     double weight=0;if(!ReadNumber(value_,weight)||std::abs(weight)>1e8){Status("Invalid morph weight");return;}
                     if(hit==overrides.end())overrides.push_back({next.selectedMorph,static_cast<float>(weight)});
                     else hit->weight=static_cast<float>(weight);
+                }
+            }
+
+            if(id==SetKey||id==RemoveKey){
+                if(!node||!session_.Nodes().at(node-1).bone){Status("Select a bone node");return;}
+                auto& keys=next.boneKeys;
+                const auto hit=std::find_if(keys.begin(),keys.end(),[&](const auto& k){return k.nodeSourceId==next.selectedNodeId&&k.clipIndex==next.clipIndex&&k.seconds==next.seconds;});
+                if(id==RemoveKey){if(hit==keys.end()){Status("No key at selected time");return;}keys.erase(hit);}
+                else{
+                    CharacterEditorBoneKeyV1 key;key.nodeSourceId=next.selectedNodeId;key.clipIndex=next.clipIndex;key.seconds=next.seconds;
+                    for(std::size_t i=0;i<3;++i){
+                        double t=0,r=0,s=0;
+                        if(!ReadNumber(translation_[i],t)||!ReadNumber(rotation_[i],r)||!ReadNumber(scale_[i],s)||
+                           std::abs(t)>1e4||std::abs(r)>360000||s<.01||s>100){Status("Invalid bone transform");return;}
+                        key.translation[i]=static_cast<float>(t);key.rotationDegrees[i]=static_cast<float>(r);key.scale[i]=static_cast<float>(s);
+                    }
+                    if(hit==keys.end())keys.push_back(key);else *hit=key;
+                }
+            }
+            if(id==SetWeights||id==ClearWeights){
+                if(!part||session_.Parts().at(part-1).jointSourceIds.empty()){Status("Select a skinned part");return;}
+                std::uint32_t vertex=0;if(!ReadVertex(vertex_,vertex)){Status("Enter a vertex index");return;}
+                auto& weights=next.vertexWeights;
+                const auto hit=std::find_if(weights.begin(),weights.end(),[&](const auto& w){return w.partKey==next.selectedPart&&w.vertexIndex==vertex;});
+                if(id==ClearWeights){if(hit==weights.end()){Status("No authored weight at selected vertex");return;}weights.erase(hit);}
+                else{
+                    CharacterEditorVertexWeightsV1 w;w.partKey=next.selectedPart;w.vertexIndex=vertex;
+                    if(!ReadInfluences(influences_,w.influences)){Status("Enter jointID:weight pairs");return;}
+                    if(hit==weights.end())weights.push_back(std::move(w));else *hit=std::move(w);
                 }
             }
             success=session_.Edit(std::move(next),error);

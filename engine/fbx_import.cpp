@@ -98,6 +98,9 @@ bool ImportFbxStaticParts(const std::wstring& path,
         }
         if (scene->metadata.file_format!=UFBX_FILE_FORMAT_FBX || !scene->meshes.count)
             return fail("FBX contains no mesh geometry");
+        if(scene->line_curves.count||scene->nurbs_curves.count||scene->nurbs_surfaces.count||
+           scene->nurbs_trim_surfaces.count)
+            return fail("FBX curve and NURBS geometry require a polygon mesh export");
         using Key=std::array<std::uint32_t,6>;
         struct PartBuild {
             ImportedStaticPart part;

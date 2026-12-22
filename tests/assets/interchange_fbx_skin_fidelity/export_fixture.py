@@ -101,6 +101,33 @@ def export(name,embed,tangents):
 export('rig_embedded.fbx',True,True)
 export('rig_external.fbx',False,True)
 export('rig_bad_basis.fbx',True,False)
+# Mixed animated scene: a separate rigid pendant attached to a moving bone.
+pendant_mesh=bpy.data.meshes.new('PendantGeometry')
+pendant_mesh.from_pydata([(-.2,0,0),(.2,0,0),(0,.3,0)],[],[(0,1,2)])
+pendant_mesh.update()
+pendant=bpy.data.objects.new('RigidPendant',pendant_mesh)
+bpy.context.collection.objects.link(pendant)
+pendant.parent=rig
+pendant.parent_type='BONE'
+pendant.parent_bone='Upper'
+pendant.location=(.2,.1,.4)
+pendant.rotation_euler.z=.4
+pendant.scale=(-1.1,.9,1.3)
+pendant.select_set(True)
+mixed=[]
+for frame in (1,7,13):
+    scene.frame_set(frame)
+    dr=bpy.context.evaluated_depsgraph_get()
+    obj=pendant.evaluated_get(dr); me=obj.to_mesh()
+    for v in me.vertices:
+        world=obj.matrix_world @ v.co
+        mixed.append((frame,v.index,float(world.x),float(world.z),float(-world.y)))
+    obj.to_mesh_clear()
+with folder.joinpath('blender_rigid_reference.tsv').open('w',newline=chr(10)) as f:
+    f.write('# Blender 5.2.2 mixed rig and mirrored bone-parented rigid pendant world positions'+chr(10))
+    for row in mixed:f.write('%d %d %.9f %.9f %.9f'%row+chr(10))
+export('rig_mixed.fbx',True,True)
+bpy.data.objects.remove(pendant,do_unlink=True)
 # Standalone blendshape node, with its own non-identity object transform.
 ribbon.modifiers.remove(modifier)
 ribbon.parent=None
