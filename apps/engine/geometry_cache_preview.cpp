@@ -90,11 +90,12 @@ std::uint64_t Hash(std::span<const std::uint8_t> pixels){
     std::uint64_t value=14695981039346656037ull;
     for(auto b:pixels){value^=b;value*=1099511628211ull;}return value;
 }
-int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectMotion,bool verifyInterpolation){
+int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectMotion,bool verifyInterpolation,bool stream,bool verifyVisibility,bool verifyAll){
     GeometryCacheSourceV1 src;std::string err;
-    if(!src.Load(file,err)){std::cerr<<err<<'\n';return 1;}
+    if(!(stream?src.LoadStreaming(file,err):src.Load(file,err))){std::cerr<<err<<'\n';return 1;}
     const auto& samples=src.Samples();
     if(samples.empty()|| ((expectMotion||verifyInterpolation)&&samples.size()<2)){std::cerr<<"No animated samples\n";return 1;}
+    if(verifyAll&&samples.size()>32u){std::cerr<<"All-frame capture is limited to 32 authored frames\n";return 1;}
     double midpoint=0.;
     std::vector<ImportedStaticPart> interpolated;
     if(verifyInterpolation){
@@ -108,8 +109,22 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
             std::cerr<<"First interval does not permit linear midpoint proof: "<<err<<'\n';return 1;
         }
     }
-    std::array<float,3> lo=samples.front().low,hi=samples.front().high;
-    for(const auto& s:samples)for(std::size_t k=0;k<3;++k){lo[k]=(std::min)(lo[k],s.low[k]);hi[k]=(std::max)(hi[k],s.high[k]);}
+    const auto visible=std::find_if(samples.begin(),samples.end(),[](const auto& s){return s.partCount>0;});
+    if(visible==samples.end()){std::cerr<<"No visible authored geometry for preview\n";return 1;}
+    std::array<float,3> lo=visible->low,hi=visible->high;
+    for(const auto& s:samples)if(s.partCount)for(std::size_t k=0;k<3;++k){lo[k]=(std::min)(lo[k],s.low[k]);hi[k]=(std::max)(hi[k],s.high[k]);}
+    std::array<std::size_t,3> visibilitySequence{};
+    if(verifyVisibility){
+        const auto empty=std::find_if(visible+1,samples.end(),[](const auto& s){return s.partCount==0;});
+        const auto reappear=empty==samples.end()?samples.end():
+            std::find_if(empty+1,samples.end(),[](const auto& s){return s.partCount>0;});
+        if(empty==samples.end()||reappear==samples.end()){
+            std::cerr<<"Visibility proof requires visible, empty, visible authored samples\n";return 1;
+        }
+        visibilitySequence={static_cast<std::size_t>(visible-samples.begin()),
+                           static_cast<std::size_t>(empty-samples.begin()),
+                           static_cast<std::size_t>(reappear-samples.begin())};
+    }
     const auto extent=(std::max)({hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2],.01f});
     if(!std::isfinite(extent)||extent>1e6f){std::cerr<<"Preview bounds outside profile\n";return 1;}
     const math::Vec3 center{(lo[0]+hi[0])*.5f,(lo[1]+hi[1])*.5f,(lo[2]+hi[2])*.5f};
@@ -154,7 +169,7 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
             if(hash)*hash=Hash(pixels);
             const auto diag=renderer.Diagnostics();
             if(diag.blackHorizonLitDrawCalls<entities.size()+1u||
-               (!first.sunShadowDraws&&!diag.sunShadowDraws&&!diag.sunClipmapPagesReused&&!diag.sunClipmapPlanHit)){
+               (!entities.empty()&&!first.sunShadowDraws&&!diag.sunShadowDraws&&!diag.sunClipmapPagesReused&&!diag.sunClipmapPlanHit)){
                 err="Cache draw or shadow proof failed";return false;
             }
         }
@@ -170,11 +185,22 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
     if(!proof.empty()){
         std::set<std::size_t> checkpoints{0,samples.size()/2u,samples.size()-1u};
         if(verifyInterpolation)checkpoints.insert(1u);
+        if(verifyAll)for(std::size_t i=0;i<samples.size();++i)checkpoints.insert(i);
+        if(verifyVisibility)checkpoints.insert(visibilitySequence.begin(),visibilitySequence.end());
         std::set<std::uint64_t> hashes;const auto start=std::chrono::steady_clock::now();
-        std::uint64_t firstHash=0,secondHash=0;
+        std::uint64_t firstHash=0,secondHash=0,emptyReference=0;std::array<std::uint64_t,3> visibilityHashes{};
+        if(verifyVisibility&&!renderStaged(true,"empty-reference.ppm",&emptyReference)){std::cerr<<err<<'\n';return 1;}
         for(auto i:checkpoints){
             std::uint64_t hash=0;if(!draw(i,true,&hash)){std::cerr<<err<<'\n';return 1;}
             hashes.insert(hash);if(i==0)firstHash=hash;else if(i==1)secondHash=hash;
+            if(verifyVisibility)for(std::size_t k=0;k<visibilitySequence.size();++k)if(i==visibilitySequence[k])visibilityHashes[k]=hash;
+        }
+        if(verifyVisibility){
+            if(visibilityHashes[0]==visibilityHashes[1]||visibilityHashes[1]==visibilityHashes[2]||visibilityHashes[1]!=emptyReference){
+                std::cerr<<"Expected empty cache frame equal to independently staged floor-only reference, and distinct visible frames\n";return 1;
+            }
+            std::cout<<"NATIVE_CACHE_VISIBILITY_RENDER PASS visible0="<<visibilitySequence[0]<<" empty="<<visibilitySequence[1]
+                <<" visible1="<<visibilitySequence[2]<<" floor_only_ref="<<emptyReference<<" hashes="<<visibilityHashes[0]<<','<<visibilityHashes[1]<<','<<visibilityHashes[2]<<'\n';
         }
         if(expectMotion&&hashes.size()<2u){std::cerr<<"No visible cache motion\n";return 1;}
         if(verifyInterpolation){
@@ -193,8 +219,18 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
                 <<" endpoint0_hash="<<firstHash<<" endpoint1_hash="<<secondHash<<" midpoint_hash="<<midpointHash
                 <<" CPU_sample_GPU_raster=1\n";
         }
+        if(stream){
+            const auto stats=src.StreamingStats();
+            if(!src.IsStreaming()||stats.peakFrameBufferBytes>stats.maxFrameBytes||(!stats.rangeReads&&samples.size()>1u)){
+                std::cerr<<"Streaming buffer/range verification failed\n";return 1;
+            }
+            std::cout<<"NATIVE_CACHE_STREAM_RENDER PASS wire="<<src.WireVersion()<<" file_bytes="<<stats.fileBytes
+                <<" max_frame_bytes="<<stats.maxFrameBytes<<" peak_frame_buffer_bytes="<<stats.peakFrameBufferBytes
+                <<" retained_frame_bytes="<<stats.retainedFrameBufferBytes<<" range_reads="<<stats.rangeReads
+                <<" range_bytes="<<stats.rangeBytesRead<<" cache_hits="<<stats.encodedFrameCacheHits<<'\n';
+        }
         std::cout<<"NATIVE_CACHE_RENDER PASS checkpoints="<<checkpoints.size()<<" distinct_images="<<hashes.size()
-            <<" wall_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
+            <<" streaming="<<(stream?1:0)<<" wall_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
         return 0;
     }
     auto now=std::chrono::steady_clock::now();double t=samples.front().seconds;
@@ -217,17 +253,20 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
 }
 int wmain(int argc,wchar_t** argv){
     try{
-        if(argc<2){std::cerr<<"Usage: black_geometry_cache_preview asset.bgcache [--vulkan|--d3d12] [--verify new-folder] [--expect-motion] [--verify-interpolation (asserts stable vertex slots; requires --verify)]\n";return 2;}
-        fs::path proof;auto backend=rhi::Api::Vulkan;bool motion=false,interpolation=false;
+        if(argc<2){std::cerr<<"Usage: black_geometry_cache_preview asset.bgcache [--vulkan|--d3d12] [--stream] [--verify new-folder] [--expect-motion] [--verify-all (max 32; requires --verify)] [--verify-visibility (requires --verify)] [--verify-interpolation (asserts stable vertex slots; requires --verify)]\n";return 2;}
+        fs::path proof;auto backend=rhi::Api::Vulkan;bool motion=false,interpolation=false,stream=false,visibility=false,all=false;
         for(int i=2;i<argc;++i){const std::wstring_view arg=argv[i];
             if(arg==L"--vulkan")backend=rhi::Api::Vulkan;
             else if(arg==L"--d3d12")backend=rhi::Api::Direct3D;
             else if(arg==L"--verify"&&i+1<argc)proof=argv[++i];
             else if(arg==L"--expect-motion")motion=true;
+            else if(arg==L"--stream")stream=true;
+            else if(arg==L"--verify-visibility")visibility=true;
+            else if(arg==L"--verify-all")all=true;
             else if(arg==L"--verify-interpolation")interpolation=true;else return 2;}
-        if(interpolation&&proof.empty()){
-            std::cerr<<"--verify-interpolation requires --verify with a new folder; caller asserts stable authored vertex slots\n";return 2;
+        if((interpolation||visibility||all)&&proof.empty()){
+            std::cerr<<"--verify-all/--verify-interpolation/--verify-visibility requires --verify with a new folder; interpolation caller asserts stable authored vertex slots\n";return 2;
         }
-        return run(argv[1],backend,proof,motion,interpolation);
+        return run(argv[1],backend,proof,motion,interpolation,stream,visibility,all);
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

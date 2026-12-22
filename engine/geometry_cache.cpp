@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <mutex>
 #include <type_traits>
 namespace black {
 namespace {
@@ -80,7 +81,7 @@ template<class T> bool BlendDirection(const T& a,const T& b,double t,Direction& 
     return Normalize(out);
 }
 bool BlendParts(std::span<ImportedStaticPart> left,std::span<const ImportedStaticPart> right,double t) {
-    if(left.size()!=right.size())return false;
+    if(left.empty()||left.size()!=right.size())return false;
     // Require identical part ordering, not a heuristic nearest-name match.
     for(std::size_t p=0;p<left.size();++p)if(!SameIdentity(left[p],right[p]))return false;
     for(std::size_t p=0;p<left.size();++p){
@@ -109,6 +110,50 @@ bool BlendParts(std::span<ImportedStaticPart> left,std::span<const ImportedStati
         if(!ValidateMeshAttributeStreams(a))return false;
     }
     return true;
+}
+// Same ISO-HDLC CRC-32 as the character/cache codec, incrementally updated
+// over disjoint on-disk extents. Corruption check, not an authenticity signature.
+class StreamingCrc32 {
+public:
+    void Update(std::span<const std::uint8_t> bytes) noexcept {
+        static constexpr auto table=[] {
+            std::array<std::uint32_t,256> result{};
+            for(std::uint32_t i=0;i<256;++i){
+                auto c=i;
+                for(int j=0;j<8;++j)c=(c>>1)^((0u-(c&1u))&0xedb88320u);
+                result[i]=c;
+            }
+            return result;
+        }();
+        for(auto byte:bytes)crc_=(crc_>>8)^table[(crc_^byte)&255u];
+    }
+    std::uint32_t Value()const noexcept{return ~crc_;}
+private:
+    std::uint32_t crc_=0xffffffffu;
+};
+bool CanonicalEmpty(std::span<const std::uint8_t> bytes) noexcept {
+    return bytes.size()==4u&&std::all_of(bytes.begin(),bytes.end(),[](auto b){return b==0u;});
+}
+bool DecodeFrame(std::uint32_t version,std::span<const std::uint8_t> bytes,
+    std::vector<ImportedStaticPart>& output,std::string& error) {
+    if(version==2u&&CanonicalEmpty(bytes)){output.clear();error.clear();return true;}
+    return detail::DecodeCacheFramePartsV1(bytes,output,error);
+}
+GeometryCacheSampleV1 Summarize(double time,std::span<const ImportedStaticPart> parts) {
+    GeometryCacheSampleV1 sample;sample.seconds=time;sample.partCount=parts.size();
+    if(parts.empty())return sample; // Explicit visibility frame: finite zero bounds.
+    sample.low.fill(std::numeric_limits<float>::max());sample.high.fill(-std::numeric_limits<float>::max());
+    for(const auto& p:parts){
+        sample.vertexCount+=p.mesh.vertices.size();sample.triangleCount+=p.mesh.indices.size()/3u;
+        for(const auto& v:p.mesh.vertices)for(std::size_t k=0;k<3;++k){
+            sample.low[k]=(std::min)(sample.low[k],v.position[k]);
+            sample.high[k]=(std::max)(sample.high[k],v.position[k]);
+        }
+    }
+    return sample;
+}
+bool ReadExact(std::ifstream& in,std::span<std::uint8_t> bytes) {
+    return bool(in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())));
 }
 bool ExtensionOk(const std::filesystem::path& path) {
     auto ext=path.extension().wstring();
@@ -139,25 +184,30 @@ bool GeometryCacheBuilderV1::Append(double seconds,std::span<const ImportedStati
            (!frames_.empty()&&(seconds<=frames_.back().seconds||seconds-frames_.front().seconds>3600.)))
             return Fail(error,"Invalid cache origin, time or sample count");
         Encoded draft;draft.seconds=seconds;
-        if(!detail::EncodeCacheFramePartsV1(parts,draft.bytes,error))return false;
+        if(parts.empty()){
+            if(emptyPolicy_!=GeometryCacheEmptyPolicyV1::AllowVisibilityV2)
+                return Fail(error,"Empty cache frame requires explicit visibility-v2 policy");
+            draft.bytes.assign(4u,0u);
+        }else if(!detail::EncodeCacheFramePartsV1(parts,draft.bytes,error))return false;
         const auto limit=kGeometryCacheMaxBytesV1-Header-Prefix;
         if(byteCount_>limit||Record>limit-byteCount_||draft.bytes.size()>limit-byteCount_-Record)
             return Fail(error,"Geometry cache byte budget exceeded");
         const auto add=Record+draft.bytes.size();
-        frames_.push_back(std::move(draft));byteCount_+=add;
+        frames_.push_back(std::move(draft));byteCount_+=add;if(parts.empty())++emptyCount_;
         error.clear();return true;
     } catch(const std::exception&) {return Fail(error,"Geometry cache append allocation failure");}
 }
 bool GeometryCacheBuilderV1::Save(const std::filesystem::path& path,std::string& error) const {
     try {
         if(!ExtensionOk(path)||frames_.empty()||!OriginOk(origin_))return Fail(error,"Cache save requires .bgcache and valid frames");
+        if(emptyCount_==frames_.size())return Fail(error,"All-empty visibility cache refused");
         if(byteCount_>kGeometryCacheMaxBytesV1-Header-Prefix)return Fail(error,"Cache save byte budget exceeded");
         // Pre-size once and write verified offsets: no transient reallocations or
         // duplicate payload vector. This is also portable on GCC's strict optimizer.
         const auto length=Prefix+byteCount_;
         std::vector<std::uint8_t> bytes(Header+length);
         std::copy(Magic.begin(),Magic.end(),bytes.begin());
-        Put<std::uint32_t>(bytes,8,1u);Put<std::uint64_t>(bytes,12,length);
+        Put<std::uint32_t>(bytes,8,emptyCount_?2u:1u);Put<std::uint64_t>(bytes,12,length);
         Put<std::uint32_t>(bytes,Header,static_cast<std::uint32_t>(origin_));
         Put<std::uint32_t>(bytes,Header+4,static_cast<std::uint32_t>(frames_.size()));
         std::size_t offset=Header+Prefix;
@@ -181,9 +231,18 @@ bool SaveGeometryCacheV1(const std::filesystem::path& path,std::span<const Geome
     return builder.Save(path,error);
 }
 struct GeometryCacheSourceV1::Impl {
-    struct Extent {std::size_t offset=0,size=0;};
+    struct Extent {std::size_t offset=0,size=0;std::uint32_t crc=0;};
+    struct Stream {
+        std::mutex mutex;
+        std::ifstream in;
+        std::vector<std::uint8_t> encoded;
+        std::size_t cachedFrame=std::numeric_limits<std::size_t>::max();
+        GeometryCacheStreamingStatsV1 stats;
+    };
     GeometryCacheOriginV1 origin=GeometryCacheOriginV1::ExplicitSamples;
+    std::uint32_t version=1;
     std::vector<std::uint8_t> bytes;
+    std::unique_ptr<Stream> stream;
     std::vector<Extent> frameSpans;
     std::vector<GeometryCacheSampleV1> samples;
 };
@@ -197,7 +256,8 @@ bool GeometryCacheSourceV1::Load(const std::filesystem::path& path,std::string& 
         if(!in.read(reinterpret_cast<char*>(draft->bytes.data()),static_cast<std::streamsize>(size))||
            in.peek()!=std::char_traits<char>::eof())return Fail(error,"Geometry cache read failed");
         const std::span<const std::uint8_t> bytes(draft->bytes);
-        if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||Get<std::uint32_t>(bytes,8)!=1u||
+        draft->version=Get<std::uint32_t>(bytes,8);
+        if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||(draft->version!=1u&&draft->version!=2u)||
            Get<std::uint64_t>(bytes,12)!=bytes.size()-Header||
            Get<std::uint32_t>(bytes,20)!=detail::CacheCrc32V1(bytes.subspan(Header)))
             return Fail(error,"Cache magic/version/length/CRC mismatch");
@@ -207,7 +267,7 @@ bool GeometryCacheSourceV1::Load(const std::filesystem::path& path,std::string& 
            count>(bytes.size()-Header-Prefix)/Record)
             return Fail(error,"Cache frame table outside bounds");
         draft->samples.reserve(count);draft->frameSpans.reserve(count);
-        std::size_t offset=Header+Prefix;
+        std::size_t offset=Header+Prefix,emptyCount=0;
         for(std::uint32_t i=0;i<count;++i) {
             if(Record>bytes.size()-offset)return Fail(error,"Truncated cache sample record");
             const auto time=std::bit_cast<double>(Get<std::uint64_t>(bytes,offset));
@@ -217,21 +277,86 @@ bool GeometryCacheSourceV1::Load(const std::filesystem::path& path,std::string& 
                 return Fail(error,"Invalid cache sample time or payload extent");
             const auto n=static_cast<std::size_t>(length);
             std::vector<ImportedStaticPart> parts;
-            if(!detail::DecodeCacheFramePartsV1(bytes.subspan(offset,n),parts,error))return false;
-            GeometryCacheSampleV1 sample;sample.seconds=time;sample.partCount=parts.size();
-            sample.low.fill(std::numeric_limits<float>::max());sample.high.fill(-std::numeric_limits<float>::max());
-            for(const auto& p:parts){
-                sample.vertexCount+=p.mesh.vertices.size();sample.triangleCount+=p.mesh.indices.size()/3u;
-                for(const auto& v:p.mesh.vertices)for(std::size_t k=0;k<3;++k){
-                    sample.low[k]=(std::min)(sample.low[k],v.position[k]);
-                    sample.high[k]=(std::max)(sample.high[k],v.position[k]);
-                }
-            }
-            draft->samples.push_back(sample);draft->frameSpans.push_back({offset,n});offset+=n;
+            if(!DecodeFrame(draft->version,bytes.subspan(offset,n),parts,error))return false;
+            if(parts.empty())++emptyCount;
+            draft->samples.push_back(Summarize(time,parts));draft->frameSpans.push_back({offset,n,0});offset+=n;
         }
         if(offset!=bytes.size())return Fail(error,"Trailing geometry cache data");
+        if(draft->version==2u&&(!emptyCount||emptyCount==count))return Fail(error,"Noncanonical visibility-v2 frame mix");
         impl_=std::move(draft);error.clear();return true;
     } catch(const std::exception&) {return Fail(error,"Geometry cache read filesystem or allocation failure");}
+}
+bool GeometryCacheSourceV1::LoadStreaming(const std::filesystem::path& path,std::string& error,
+    GeometryCacheStreamingOptionsV1 options) {
+    try {
+        if(!ExtensionOk(path)||!std::filesystem::is_regular_file(path))return Fail(error,"Streaming cache requires regular .bgcache file");
+        if(!options.maxFrameBytes||options.maxFrameBytes>kGeometryCacheStreamFrameHardLimitV1)
+            return Fail(error,"Streaming frame budget outside bounds");
+        auto draft=std::make_shared<Impl>();draft->stream=std::make_unique<Impl::Stream>();
+        auto& stream=*draft->stream;auto& in=stream.in;auto& stats=stream.stats;
+        in.open(path,std::ios::binary|std::ios::ate);
+        const auto end=in.tellg();
+        if(!in||end<static_cast<std::streamoff>(Header+Prefix+Record)||end>static_cast<std::streamoff>(kGeometryCacheMaxBytesV1))
+            return Fail(error,"Streaming cache file size outside bounds");
+        const auto size=static_cast<std::size_t>(end);stats.fileBytes=size;stats.maxFrameBytes=options.maxFrameBytes;
+        in.seekg(0,std::ios::beg);
+        std::array<std::uint8_t,Header> header{};
+        std::array<std::uint8_t,Prefix> prefix{};
+        if(!ReadExact(in,header)||!ReadExact(in,prefix))return Fail(error,"Truncated streaming header");
+        stats.validationBytesRead=Header+Prefix;
+        draft->version=Get<std::uint32_t>(header,8);
+        if(!std::equal(Magic.begin(),Magic.end(),header.begin())||(draft->version!=1u&&draft->version!=2u)||
+           Get<std::uint64_t>(header,12)!=size-Header)
+            return Fail(error,"Streaming cache magic/version/length mismatch");
+        const auto expectedCrc=Get<std::uint32_t>(header,20);
+        draft->origin=static_cast<GeometryCacheOriginV1>(Get<std::uint32_t>(prefix,0));
+        const auto count=Get<std::uint32_t>(prefix,4);
+        if(!OriginOk(draft->origin)||count==0||count>kGeometryCacheMaxFramesV1||(count>(size-Header-Prefix)/Record))
+            return Fail(error,"Streaming frame count outside bounds");
+        draft->samples.reserve(count);draft->frameSpans.reserve(count);
+        StreamingCrc32 crc;crc.Update(prefix);
+        std::size_t offset=Header+Prefix,emptyCount=0;
+        for(std::uint32_t i=0;i<count;++i){
+            if(Record>size-offset)return Fail(error,"Truncated streaming cache sample record");
+            std::array<std::uint8_t,Record> record{};
+            if(!ReadExact(in,record))return Fail(error,"Streaming cache sample record read failed");
+            stats.validationBytesRead+=Record;crc.Update(record);
+            const auto time=std::bit_cast<double>(Get<std::uint64_t>(record,0));
+            const auto length=Get<std::uint64_t>(record,8);offset+=Record;
+            if(!TimeOk(time)||length==0||length>size-offset||length>options.maxFrameBytes||
+               (i&&(time<=draft->samples.back().seconds||time-draft->samples.front().seconds>3600.)))
+                return Fail(error,"Invalid streaming cache time, extent or frame budget");
+            const auto n=static_cast<std::size_t>(length);
+            // A single short-lived encoded buffer; no archive-sized materialization.
+            std::vector<std::uint8_t> encoded(n);
+            if(encoded.capacity()>options.maxFrameBytes)return Fail(error,"Streaming frame allocation exceeds budget");
+            if(!ReadExact(in,encoded))return Fail(error,"Streaming cache payload truncated");
+            stats.validationBytesRead+=n;crc.Update(encoded);
+            stats.largestFrameBytes=(std::max)(stats.largestFrameBytes,n);
+            stats.peakFrameBufferBytes=(std::max)(stats.peakFrameBufferBytes,encoded.capacity());
+            if(!CanonicalEmpty(encoded))stats.peakCodecInputCopyBytes=(std::max)(stats.peakCodecInputCopyBytes,n);
+            std::vector<ImportedStaticPart> parts;
+            if(!DecodeFrame(draft->version,encoded,parts,error))return false;
+            if(parts.empty())++emptyCount;
+            draft->samples.push_back(Summarize(time,parts));
+            draft->frameSpans.push_back({offset,n,detail::CacheCrc32V1(encoded)});
+            offset+=n;
+        }
+        if(offset!=size||in.peek()!=std::char_traits<char>::eof()||in.bad())
+            return Fail(error,"Trailing or changed streaming cache data");
+        if(crc.Value()!=expectedCrc)return Fail(error,"Streaming cache global CRC mismatch");
+        if(draft->version==2u&&(!emptyCount||emptyCount==count))return Fail(error,"Noncanonical visibility-v2 frame mix");
+        in.clear(); // keep the verified file handle open for later range reads
+        impl_=std::move(draft);error.clear();return true;
+    } catch(const std::exception&) {return Fail(error,"Streaming cache read filesystem or allocation failure");}
+}
+bool GeometryCacheSourceV1::IsStreaming()const noexcept{return impl_&&bool(impl_->stream);}
+std::uint32_t GeometryCacheSourceV1::WireVersion()const noexcept{return impl_?impl_->version:0u;}
+GeometryCacheStreamingStatsV1 GeometryCacheSourceV1::StreamingStats()const {
+    if(!IsStreaming())return {};
+    const auto& stream=*impl_->stream; // mutex mutable through unique_ptr owner
+    std::scoped_lock lock(impl_->stream->mutex);
+    return stream.stats;
 }
 const std::vector<GeometryCacheSampleV1>& GeometryCacheSourceV1::Samples() const noexcept {
     static const std::vector<GeometryCacheSampleV1> empty;
@@ -243,7 +368,27 @@ GeometryCacheOriginV1 GeometryCacheSourceV1::Origin() const noexcept {
 bool GeometryCacheSourceV1::SampleFrame(std::size_t frame,std::vector<ImportedStaticPart>& output,std::string& error) const {
     if(!impl_||frame>=impl_->frameSpans.size())return Fail(error,"Cache frame out of bounds");
     const auto extent=impl_->frameSpans[frame];
-    return detail::DecodeCacheFramePartsV1(std::span<const std::uint8_t>(impl_->bytes).subspan(extent.offset,extent.size),output,error);
+    if(!impl_->stream)return DecodeFrame(impl_->version,
+        std::span<const std::uint8_t>(impl_->bytes).subspan(extent.offset,extent.size),output,error);
+    try {
+        auto& stream=*impl_->stream;std::scoped_lock lock(stream.mutex);auto& stats=stream.stats;
+        if(stream.cachedFrame!=frame){
+            stream.cachedFrame=std::numeric_limits<std::size_t>::max();
+            // Evict before allocating: two encoded frames are never resident.
+            std::vector<std::uint8_t>().swap(stream.encoded);stats.retainedFrameBufferBytes=0;
+            std::vector<std::uint8_t> encoded(extent.size);
+            if(encoded.capacity()>stats.maxFrameBytes)return Fail(error,"Streaming frame allocation exceeds budget");
+            stats.peakFrameBufferBytes=(std::max)(stats.peakFrameBufferBytes,encoded.capacity());
+            auto& in=stream.in;in.clear();in.seekg(static_cast<std::streamoff>(extent.offset),std::ios::beg);
+            ++stats.rangeReads;
+            if(!in||!ReadExact(in,encoded))return Fail(error,"Streaming frame seek/read failed");
+            stats.rangeBytesRead+=extent.size;
+            if(detail::CacheCrc32V1(encoded)!=extent.crc)return Fail(error,"Streaming frame changed after validation");
+            stream.encoded=std::move(encoded);stream.cachedFrame=frame;
+            stats.retainedFrameBufferBytes=stream.encoded.capacity();
+        }else ++stats.encodedFrameCacheHits;
+        return DecodeFrame(impl_->version,stream.encoded,output,error);
+    }catch(const std::exception&){return Fail(error,"Streaming frame read allocation/filesystem failure");}
 }
 bool GeometryCacheSourceV1::Sample(double seconds,std::vector<ImportedStaticPart>& output,std::string& error) const {
     if(!impl_||!TimeOk(seconds)||seconds<impl_->samples.front().seconds||seconds>impl_->samples.back().seconds)

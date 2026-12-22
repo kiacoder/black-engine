@@ -59,6 +59,14 @@ def build(runtime,output,platform,inputs):
             ):
                 if key in inputs:
                     launchers[title]='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\'+key
+            for key, title in (
+                ('alembic-affine.bgcache', 'Alembic deforming affine scene.cmd'),
+                ('alembic-visibility.bgcache', 'Alembic animated visibility.cmd'),
+                ('alembic-empty-visibility.bgcache', 'Alembic disappearance and reappearance.cmd'),
+                ('alembic-visibility-sdk.bgcache', 'Alembic irregular SDK event visibility.cmd'),
+            ):
+                if key in inputs:
+                    launchers[title]='black_geometry_cache_preview.exe assets\\'+key+' --vulkan --stream'
             for name,args in launchers.items():
                 (stage/name).write_text('@echo off\ncd /d "%~dp0"\n'+args+'\nif errorlevel 1 pause\n',encoding='ascii')
         (stage/'README.txt').write_text(
@@ -97,6 +105,8 @@ def main():
     parser.add_argument('--usd-dcc-normal',type=Path)
     for name in ('blender-evaluated','blender-compressed','blender-multirig'):
         parser.add_argument('--'+name,type=Path)
+    for name in ('alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk'):
+        parser.add_argument('--'+name,type=Path)
     args=parser.parse_args()
     inputs={'usd.bgcache':args.usd_cache,'alembic.bgcache':args.alembic_cache,
             'blender-static.bchar':args.blender_static,'blender-animated.bchar':args.blender_animated}
@@ -108,5 +118,8 @@ def main():
     for name in ('blender-evaluated','blender-compressed','blender-multirig'):
         value=getattr(args,name.replace('-','_'))
         if value: inputs[name+'.bchar']=value
+    for name in ('alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk'):
+        value=getattr(args,name.replace('-','_'))
+        if value: inputs[name+'.bgcache']=value
     build(args.runtime_dir,args.output,args.platform,inputs)
 if __name__=='__main__':main()

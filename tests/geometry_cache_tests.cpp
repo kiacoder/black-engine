@@ -144,6 +144,128 @@ void TestMaterialRoundTrip(){
     }
     std::cout<<"CACHE MATERIAL PASS four-map shared PNG, byte-exact RGBA, semantic sRGB/linear, independent map wraps, factors, tangent/UV, baked KHR_texture_transform, source-free reload and analytic CPU sample\n";
 }
+// Compare serialized native frame bytes, not just bounding boxes.
+std::vector<std::uint8_t> FrameBytes(std::span<const ImportedStaticPart> parts){
+    std::string err;std::vector<std::uint8_t> bytes;
+    require(detail::EncodeCacheFramePartsV1(parts,bytes,err),err);
+    return bytes;
+}
+void TestStreaming(){
+    Scratch temp;std::string err;const auto file=temp.path/"stream.bgcache";
+    auto p0=Make(-.5f),p1=Make(2.f),p2=Make(4.f,true);
+    GeometryCacheBuilderV1 builder;
+    require(builder.Append(-1.,std::span(&p0,1),err)&&builder.Append(.25,std::span(&p1,1),err)&&
+        builder.Append(2.,std::span(&p2,1),err)&&builder.Save(file,err),err);
+    const auto raw=Read(file);
+    GeometryCacheSourceV1 eager,stream;
+    require(eager.Load(file,err)&&stream.LoadStreaming(file,err)&&stream.IsStreaming()&&stream.WireVersion()==1u,err);
+    auto stats=stream.StreamingStats();
+    require(stats.fileBytes==raw.size()&&stats.validationBytesRead==raw.size()&&stats.retainedFrameBufferBytes==0&&
+        stats.rangeReads==0&&stats.peakFrameBufferBytes<stats.fileBytes&&stats.peakFrameBufferBytes<=stats.maxFrameBytes,
+        "stream initial retention or validation accounting");
+    require(!eager.IsStreaming()&&eager.StreamingStats().fileBytes==0,"legacy eager mode changed");
+    std::vector<ImportedStaticPart> a,b;
+    for(const auto i:{2u,0u,2u,1u,1u,0u}){
+        require(eager.SampleFrame(i,a,err)&&stream.SampleFrame(i,b,err)&&FrameBytes(a)==FrameBytes(b),"stream seek frame mismatch");
+    }
+    stats=stream.StreamingStats();
+    require(stats.rangeReads==5&&stats.encodedFrameCacheHits==1&&stats.retainedFrameBufferBytes<=stats.maxFrameBytes,
+        "one-entry frame cache accounting");
+    for(double t:{-1.,-.5,.25,1.9,2.}){
+        require(eager.Sample(t,a,err)&&stream.Sample(t,b,err)&&FrameBytes(a)==FrameBytes(b),"stream hold mismatch");
+        auto ma=GeometryCacheInterpolationV1::ExactAuthored,mb=ma;
+        require(eager.SampleInterpolated(t,a,ma,err)&&stream.SampleInterpolated(t,b,mb,err)&&ma==mb&&
+            FrameBytes(a)==FrameBytes(b),"stream interpolated or fallback mismatch");
+    }
+    require(!stream.LoadStreaming(file,err,{32u})&&stream.Valid()&&stream.IsStreaming()&&stream.Samples().size()==3,
+        "over-budget failed load must preserve prior source");
+    require(!stream.LoadStreaming(file,err,{kGeometryCacheStreamFrameHardLimitV1+1u}),"unbounded frame option accepted");
+    require(!stream.Sample(3.,b,err)&&b[0].mesh.vertices.size()==4,"invalid seek transaction");
+    auto malformed=temp.path/"bad.bgcache";auto corrupt=raw;corrupt.back()^=0x40;Write(malformed,corrupt);
+    require(!stream.LoadStreaming(malformed,err)&&stream.Samples().size()==3,"corrupt payload accepted, or previous source lost");
+    corrupt=raw;corrupt.resize(corrupt.size()-1u);Write(malformed,corrupt);
+    require(!stream.LoadStreaming(malformed,err),"truncated archive accepted");
+    corrupt=raw;corrupt.push_back(0);Write(malformed,corrupt);
+    require(!stream.LoadStreaming(malformed,err),"appended archive bytes accepted");
+    corrupt=raw;for(unsigned i=28;i<32;++i)corrupt[i]=0xff;
+    auto crc=detail::CacheCrc32V1(std::span<const std::uint8_t>(corrupt).subspan(24));
+    for(unsigned i=0;i<4;++i)corrupt[20+i]=static_cast<std::uint8_t>(crc>>(8*i));
+    Write(malformed,corrupt);require(!stream.LoadStreaming(malformed,err),"forged frame count with valid CRC accepted");
+    // Mutate an uncached frame after validation. If OS denies a writer, its
+    // file-sharing policy is an extra defense; Linux exercises the CRC path.
+    require(stream.SampleFrame(0,b,err),err);const auto original=FrameBytes(b);
+    std::fstream mutate(file,std::ios::binary|std::ios::in|std::ios::out);
+    if(mutate){
+        mutate.seekp(-1,std::ios::end);const char byte=static_cast<char>(raw.back()^0x40);
+        mutate.write(&byte,1);mutate.flush();
+        if(mutate){
+            mutate.close();
+            require(!stream.SampleFrame(2,b,err)&&FrameBytes(b)==original,"post-validation mutation accepted or poisoned output");
+            require(stream.SampleFrame(0,b,err)&&FrameBytes(b)==original,"unmodified sample after mutation failed");
+            std::cout<<"CACHE STREAM MUTATION CRC PASS\n";
+        }else std::cout<<"CACHE STREAM MUTATION WRITER REFUSED BY OS\n";
+    }else std::cout<<"CACHE STREAM MUTATION WRITER REFUSED BY OS\n";
+    std::cout<<"CACHE STREAM PASS one-frame bounded validated scan, range seeks, cache hit, eager equivalence, corruption/limits/transaction\n";
+}
+void TestVisibilityV2(){
+    Scratch temp;std::string err;const auto file=temp.path/"visibility.bgcache";
+    const auto p0=Make(-.5f),p1=Make(2.f);
+    GeometryCacheBuilderV1 legacy;
+    require(!legacy.Append(0.,{},err)&&legacy.Count()==0,"legacy v1 empty accepted");
+    GeometryCacheBuilderV1 all(GeometryCacheOriginV1::ExplicitSamples,GeometryCacheEmptyPolicyV1::AllowVisibilityV2);
+    require(all.Append(0.,{},err)&&!all.Save(file,err),"all-empty clip accepted");
+    GeometryCacheBuilderV1 b(GeometryCacheOriginV1::ExplicitSamples,GeometryCacheEmptyPolicyV1::AllowVisibilityV2);
+    require(b.Append(0.,std::span(&p0,1),err)&&b.Append(1.,{},err)&&b.Append(2.,{},err)&&
+        b.Append(3.,std::span(&p1,1),err)&&b.Save(file,err),err);
+    const auto raw=Read(file);require(raw.at(8)==2,"empty frame clip did not select wire v2");
+    for(bool streaming:{false,true}){
+        GeometryCacheSourceV1 src;
+        require((streaming?src.LoadStreaming(file,err):src.Load(file,err))&&src.WireVersion()==2u,err);
+        const auto& empty=src.Samples()[1];
+        require(empty.partCount==0&&empty.vertexCount==0&&empty.triangleCount==0&&
+            empty.low==std::array<float,3>{}&&empty.high==std::array<float,3>{},"empty visibility bounds/metadata");
+        std::vector<ImportedStaticPart> out;
+        require(src.Sample(.9,out,err)&&out.size()==1,"visible before authored hide");
+        require(src.Sample(1.,out,err)&&out.empty(),"hide exact");
+        require(src.Sample(2.9,out,err)&&out.empty(),"hide held");
+        require(src.Sample(3.,out,err)&&out.size()==1&&out[0].mesh.vertices[0].position[0]==2.f,"visible again exact");
+        auto mode=GeometryCacheInterpolationV1::ExactAuthored;
+        require(src.SampleInterpolated(.5,out,mode,err)&&out.size()==1&&mode==GeometryCacheInterpolationV1::IncompatibleHold,
+            "visible to hidden authored hold");
+        require(src.SampleInterpolated(1.,out,mode,err)&&out.empty()&&mode==GeometryCacheInterpolationV1::ExactAuthored,
+            "exact empty interpolation");
+        require(src.SampleInterpolated(1.5,out,mode,err)&&out.empty()&&mode==GeometryCacheInterpolationV1::IncompatibleHold,
+            "empty to empty hold");
+        require(src.SampleInterpolated(2.5,out,mode,err)&&out.empty()&&mode==GeometryCacheInterpolationV1::IncompatibleHold,
+            "hidden to visible authored hold");
+    }
+    auto forged=raw;forged[8]=1u;Write(file,forged);GeometryCacheSourceV1 refused;
+    require(!refused.Load(file,err)&&!refused.LoadStreaming(file,err),"v1 zero-part frame accepted");
+    GeometryCacheBuilderV1 noEmpty(GeometryCacheOriginV1::ExplicitSamples,GeometryCacheEmptyPolicyV1::AllowVisibilityV2);
+    require(noEmpty.Append(0.,std::span(&p0,1),err)&&noEmpty.Save(file,err),"visible-only opt-in save");
+    forged=Read(file);require(forged[8]==1u,"visible-only opt-in must remain v1");
+    forged[8]=2u;Write(file,forged);
+    require(!refused.Load(file,err)&&!refused.LoadStreaming(file,err),"noncanonical all-visible v2 accepted");
+    std::cout<<"CACHE VISIBILITY V2 PASS exact visible/empty/visible, finite empty bounds, v1 rejection, hold and streaming parity\n";
+}
+void WriteStreamingFixtures(const fs::path& directory){
+    require(fs::create_directories(directory),"stream fixture folder must be new");
+    std::string err;GeometryCacheBuilderV1 visibility(GeometryCacheOriginV1::ExplicitSamples,GeometryCacheEmptyPolicyV1::AllowVisibilityV2);
+    auto p0=Make(-.5f,true),p1=Make(2.f,true);
+    require(visibility.Append(0.,std::span(&p0,1),err)&&visibility.Append(1.,{},err)&&
+        visibility.Append(2.,std::span(&p1,1),err)&&visibility.Save(directory/"visibility-v2.bgcache",err),err);
+    GeometryCacheBuilderV1 stress;
+    auto mat=std::make_shared<horizon::MaterialAssetV1>(*p0.mesh.material);
+    mat->baseColor.width=512;mat->baseColor.height=512;mat->baseColor.rgba.resize(512u*512u*4u);
+    for(std::size_t i=0;i<mat->baseColor.rgba.size();++i)mat->baseColor.rgba[i]=static_cast<std::uint8_t>(i%251u);
+    p0.mesh.material=mat;
+    for(unsigned i=0;i<64u;++i){
+        require(stress.Append(double(i)/24.,std::span(&p0,1),err),err);
+        for(auto& v:p0.mesh.vertices)v.position[0]+=.125f;
+    }
+    require(stress.Save(directory/"streaming-stress.bgcache",err),err);
+    std::cout<<"STREAM FIXTURES GENERATED (64 samples x 1 MiB embedded texture)\n";
+}
 void TestInterpolation(){
     Scratch temp;std::string err;
     const auto file=temp.path/"interpolate.bgcache";
@@ -270,7 +392,10 @@ int main(int argc,char** argv){
             const fs::path dir(argv[2]);require(fs::create_directories(dir),"texture fixture folder must be new");
             WriteTextureFixtures(dir);return 0;
         }
+        if(argc==3&&std::string_view(argv[1])=="--write-stream-fixtures"){
+            WriteStreamingFixtures(fs::path(argv[2]));return 0;
+        }
         if(argc!=1)return 2;
-        Test();TestInterpolation();TestMaterialRoundTrip();return 0;
+        Test();TestInterpolation();TestMaterialRoundTrip();TestStreaming();TestVisibilityV2();return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

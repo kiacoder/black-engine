@@ -1,0 +1,3 @@
+# Preserve exact original native Blender Alembic archive bytes and oracle.
+original/** -text
+original/*.json -text whitespace=cr-at-eol

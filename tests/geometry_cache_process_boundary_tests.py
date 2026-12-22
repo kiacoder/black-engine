@@ -1,4 +1,4 @@
-﻿"""Process-level fail-closed regression suite for the BLACKGEO v1 cache reader.
+﻿"""Process-level fail-closed regression suite for the BLACKGEO eager and file-backed cache reader.
 
 Only generated small cooked caches are mutated; this is not a vendor-parser
 fuzzer or security certification. A native crash or timeout is a test failure.
@@ -86,17 +86,46 @@ def main():
             bad = work / (name + ".bgcache")
             bad.write_bytes(candidate)
             run(exe, ["inspect", bad], 1)
+            run(exe, ["stream-inspect", bad], 1)
             assert bad.read_bytes() == candidate, name
             count += 1
+        # Create a minimal legitimate mixed-visibility v2 archive by preserving
+        # a genuine native v1 encoded part payload verbatim. This is separate
+        # from SDK-generated visibility input and specifically tests wire policy.
+        first_len, = struct.unpack_from("<Q", data, RECORD_START+8)
+        second = RECORD_START+16+first_len
+        body = data[HEADER:RECORD_START]+struct.pack("<dQ",-.25,4)+b"\0"*4+data[second:]
+        def archive(version,payload):
+            return b"BLACKGEO"+struct.pack("<IQI",version,len(payload),zlib.crc32(payload))+payload
+        good_v2=work/"mixed-v2.bgcache"
+        good_v2.write_bytes(archive(2,body))
+        eager_v2=run(exe,["play",good_v2],0)
+        stream_v2=run(exe,["stream-play",good_v2],0)
+        assert b"SELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS" in eager_v2
+        normalized=lambda value: b"\n".join(line for line in value.splitlines() if not line.startswith(b"STREAM_STATS"))
+        assert normalized(eager_v2)==normalized(stream_v2)
+        bad_wire=[
+            ("v1-empty",archive(1,body)),
+            ("v2-all-empty",archive(2,data[HEADER:RECORD_START]+struct.pack("<dQ",-.25,4)+b"\0"*4+struct.pack("<dQ",1.25,4)+b"\0"*4)),
+            ("v2-noncanonical-empty",archive(2,data[HEADER:RECORD_START]+struct.pack("<dQ",-.25,5)+b"\0"*5+data[second:])),
+            ("v3",archive(3,body)),
+        ]
+        for name,candidate in bad_wire:
+            path=work/(name+".bgcache"); path.write_bytes(candidate)
+            run(exe,["inspect",path],1)
+            run(exe,["stream-inspect",path],1)
+            assert path.read_bytes()==candidate
         # The source inputs are no longer available. A known-good replay must
         # still succeed and yield exactly the original result, byte for byte.
         for sample in ("a.glb", "b.glb"):
             (work / sample).unlink()
         manifest.unlink()
         assert run(exe, ["play", valid], 0) == original_result
+        assert normalized(run(exe,["stream-play",valid],0))==normalized(original_result)
+        assert normalized(run(exe,["stream-play",good_v2],0))==normalized(eager_v2)
         assert valid.read_bytes() == data
         assert hashlib.sha256(reference.read_bytes()).digest() == reference_hash
-        print(f"PASS {count} malformed native cache process cases; source-free valid replay unchanged")
+        print(f"PASS {count} malformed native cache cases each eager/streaming, {len(bad_wire)} malformed v2 wire cases each; source-free valid v1/v2 replay unchanged")
 
 
 if __name__ == "__main__":

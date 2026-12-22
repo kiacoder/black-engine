@@ -26,7 +26,8 @@ struct AlembicClipInfo {
 // Native Ogawa SDK lane, simple planar polygon meshes (convex and concave) + hierarchy transforms,
 // authored changing topology (hold samples), scoped/indexed UV and normal samples. Time is authored
 // seconds; each property selects SDK floor sample (no interpolation implied).
-// Unknown/specialized geometry/deformer/visibility/material semantics rejected.
+// Native inherited/explicit visibility is sampled on its own timeline. All-hidden
+// frames return an empty part vector; specialized geometry/material semantics rejected.
 // Calls are transactional; invalid input never replaces previous outputs.
 // File and decoded-result limits do not sandbox the third-party parser.
 bool InspectAlembicArchive(const std::wstring& path, AlembicClipInfo& output,

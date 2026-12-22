@@ -64,11 +64,20 @@ int PackManifest(const fs::path& list,const fs::path& output){
     }
     std::cout<<"Cooked "<<builder.Count()<<" samples into self-contained .bgcache\n";return 0;
 }
-int Inspect(const fs::path& path,bool play) {
+void PrintStreamingStats(const GeometryCacheSourceV1& source){
+    if(!source.IsStreaming())return;
+    const auto s=source.StreamingStats();
+    std::cout<<"STREAM_STATS file_bytes="<<s.fileBytes<<" max_frame_bytes="<<s.maxFrameBytes
+        <<" largest_frame_bytes="<<s.largestFrameBytes<<" peak_encoded_frame_buffer_bytes="<<s.peakFrameBufferBytes
+        <<" peak_codec_input_copy_bytes="<<s.peakCodecInputCopyBytes<<" retained_encoded_frame_bytes="<<s.retainedFrameBufferBytes
+        <<" validation_bytes_read="<<s.validationBytesRead<<" range_reads="<<s.rangeReads
+        <<" range_bytes_read="<<s.rangeBytesRead<<" encoded_frame_cache_hits="<<s.encodedFrameCacheHits<<'\n';
+}
+int Inspect(const fs::path& path,bool play,bool streaming=false,GeometryCacheStreamingOptionsV1 options={}) {
     GeometryCacheSourceV1 src;std::string error;
-    if(!src.Load(path,error)){std::cerr<<error<<'\n';return 1;}
+    if(!(streaming?src.LoadStreaming(path,error,options):src.Load(path,error))){std::cerr<<error<<'\n';return 1;}
     const auto& samples=src.Samples();
-    std::cout<<std::setprecision(17)<<"Geometry cache V1 | "<<GeometryCacheOriginNameV1(src.Origin())<<'\n'
+    std::cout<<std::setprecision(17)<<"Geometry cache V"<<src.WireVersion()<<" | "<<GeometryCacheOriginNameV1(src.Origin())<<'\n'
         <<"Sampling: exact authored sample / previous sample hold\nSamples: "<<samples.size()
         <<"\nStart seconds: "<<samples.front().seconds<<"\nEnd seconds: "<<samples.back().seconds<<'\n';
     for(std::size_t i=0;i<samples.size();++i){
@@ -87,11 +96,10 @@ int Inspect(const fs::path& path,bool play) {
         }
     }
     if(play)std::cout<<"SELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\n";
-    return 0;
+    PrintStreamingStats(src);return 0;
 }
-int SampleAt(const fs::path& path,double seconds,bool interpolate) {
-    GeometryCacheSourceV1 src;std::string error;
-    if(!src.Load(path,error)){std::cerr<<error<<'\n';return 1;}
+int PrintSampleAt(const GeometryCacheSourceV1& src,double seconds,bool interpolate) {
+    std::string error;
     std::vector<ImportedStaticPart> parts;
     auto mode=GeometryCacheInterpolationV1::ExactAuthored;
     const bool ok=interpolate?src.SampleInterpolated(seconds,parts,mode,error):src.Sample(seconds,parts,error);
@@ -108,6 +116,19 @@ int SampleAt(const fs::path& path,double seconds,bool interpolate) {
             <<" low="<<lo[0]<<','<<lo[1]<<','<<lo[2]<<" high="<<hi[0]<<','<<hi[1]<<','<<hi[2]<<'\n';
     }
     return 0;
+}
+int SampleAt(const fs::path& path,double seconds,bool interpolate,bool streaming=false){
+    GeometryCacheSourceV1 source;std::string error;
+    if(!(streaming?source.LoadStreaming(path,error):source.Load(path,error))){std::cerr<<error<<'\n';return 1;}
+    const int result=PrintSampleAt(source,seconds,interpolate);
+    if(!result)PrintStreamingStats(source);
+    return result;
+}
+int StreamSeek(const fs::path& path,std::span<const double> times,bool interpolate){
+    GeometryCacheSourceV1 source;std::string error;
+    if(!source.LoadStreaming(path,error)){std::cerr<<error<<'\n';return 1;}
+    for(const double time:times)if(PrintSampleAt(source,time,interpolate))return 1;
+    PrintStreamingStats(source);return 0;
 }
 // Stable diagnostic receipt from decoded native cooked bytes, not bridge
 // metadata. FNV-1a is a reproducibility checksum, not a security primitive.
@@ -240,7 +261,7 @@ template<class C> bool ParseIndex(const C* value,std::size_t& out){
 int CookAlembic(const fs::path& input,const fs::path& output,const AlembicImportOptions& options) {
     if(fs::exists(output)){std::cerr<<"Refusing to overwrite cache output\n";return 1;}
     std::string error;AlembicClipReadStats stats;
-    GeometryCacheBuilderV1 builder(GeometryCacheOriginV1::AlembicNative);
+    GeometryCacheBuilderV1 builder(GeometryCacheOriginV1::AlembicNative,GeometryCacheEmptyPolicyV1::AllowVisibilityV2);
     if(!ForEachAlembicSample(input.wstring(),[&](double t,std::span<const ImportedStaticPart> parts,std::string& why){
         return builder.Append(t,parts,why);
     },stats,error,options)){
@@ -295,8 +316,13 @@ template<class C> int Run(int argc,C** argv){
 #else
         if((argc>=4&&Eq(argv[1],"alembic-cook"))||(argc==3&&Eq(argv[1],"alembic-inspect"))){std::cerr<<"Native Alembic SDK not enabled in this build\n";return 2;}
 #endif
-        if((argc==4||argc==5)&&Eq(argv[1],"sample")){
-            if(argc==5&&!Eq(argv[4],"--interpolate"))return 2;
+        if(argc>=4&&argc<=6&&Eq(argv[1],"sample")){
+            bool interpolate=false,streaming=false;
+            for(int i=4;i<argc;++i){
+                if(Eq(argv[i],"--interpolate")&&!interpolate)interpolate=true;
+                else if(Eq(argv[i],"--stream")&&!streaming)streaming=true;
+                else return 2;
+            }
             std::string number;
             for(const auto ch:std::basic_string_view<C>(argv[3])){
                 if(ch<static_cast<C>(0)||ch>static_cast<C>(127))return 2;
@@ -304,7 +330,31 @@ template<class C> int Run(int argc,C** argv){
             }
             double seconds=0;
             if(!ParseTime(number,seconds))return 2;
-            return SampleAt(fs::path(argv[2]),seconds,argc==5);
+            return SampleAt(fs::path(argv[2]),seconds,interpolate,streaming);
+        }
+        if(argc>=4&&Eq(argv[1],"stream-seek")){
+            if(argc>4099)return 2;
+            bool interpolate=false;std::vector<double> times;
+            for(int i=3;i<argc;++i){
+                if(Eq(argv[i],"--interpolate")&&!interpolate){interpolate=true;continue;}
+                std::string number;
+                for(const auto ch:std::basic_string_view<C>(argv[i])){
+                    if(ch<static_cast<C>(0)||ch>static_cast<C>(127)||number.size()>=64u)return 2;
+                    number.push_back(static_cast<char>(ch));
+                }
+                double t=0;if(!ParseTime(number,t))return 2;
+                times.push_back(t);
+            }
+            if(times.empty()||times.size()>4096u)return 2;
+            return StreamSeek(fs::path(argv[2]),times,interpolate);
+        }
+        if((argc==3||argc==5)&&(Eq(argv[1],"stream-inspect")||Eq(argv[1],"stream-play"))){
+            GeometryCacheStreamingOptionsV1 options;
+            if(argc==5){
+                std::size_t mib=0;if(!Eq(argv[3],"--frame-mib")||!ParseIndex(argv[4],mib)||mib==0u||mib>64u)return 2;
+                options.maxFrameBytes=mib*1024u*1024u;
+            }
+            return Inspect(fs::path(argv[2]),Eq(argv[1],"stream-play"),true,options);
         }
         if((argc==4||argc==5)&&Eq(argv[1],"materials")){
             std::size_t frame=0,part=0;
@@ -313,7 +363,7 @@ template<class C> int Run(int argc,C** argv){
         }
         if(argc==3&&Eq(argv[1],"inspect"))return Inspect(fs::path(argv[2]),false);
         if(argc==3&&Eq(argv[1],"play"))return Inspect(fs::path(argv[2]),true);
-        std::cerr<<"Usage: black_geometry_cache pack sequence.tsv output.bgcache | alembic-cook input.abc output.bgcache [--meters-per-unit N --up y|z --face-order cw|ccw] | alembic-inspect input.abc | inspect input.bgcache | play input.bgcache | sample input.bgcache seconds [--interpolate] | materials input.bgcache frame-index [part-index]\n";
+        std::cerr<<"Usage: black_geometry_cache pack sequence.tsv output.bgcache | alembic-cook input.abc output.bgcache [--meters-per-unit N --up y|z --face-order cw|ccw] | alembic-inspect input.abc | inspect input.bgcache | play input.bgcache | sample input.bgcache seconds [--interpolate] [--stream] | stream-inspect|stream-play input.bgcache [--frame-mib N] | stream-seek input.bgcache seconds... [--interpolate] | materials input.bgcache frame-index [part-index]\n";
         return 2;
     } catch(const std::exception& e){std::cerr<<"Cache command failed: "<<e.what()<<'\n';return 1;}
 }

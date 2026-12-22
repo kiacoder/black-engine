@@ -62,6 +62,14 @@ MeshNormal Normal(const V& v) {
     const auto n=Unit(v);
     return {static_cast<float>(n.x),static_cast<float>(n.y),static_cast<float>(n.z)};
 }
+bool VisibilityValue(geom::ObjectVisibility value,bool inherited) {
+    switch(value){
+    case geom::kVisibilityDeferred:return inherited;
+    case geom::kVisibilityHidden:return false;
+    case geom::kVisibilityVisible:return true;
+    default:throw std::runtime_error("invalid Alembic visibility value");
+    }
+}
 void CheckOptions(const AlembicImportOptions& opt) {
     Require(std::isfinite(opt.metersPerUnit)&&opt.metersPerUnit>=1e-9&&
         opt.metersPerUnit<=1e6,"invalid source units");
@@ -126,11 +134,18 @@ struct Scan {
         const auto& header=object.getHeader();
         auto visibility=geom::GetVisibilityProperty(object);
         if(visibility.valid()){
-            Require(visibility.isConstant()&&visibility.getNumSamples()>0,
-                    "animated visibility unsupported");
-            const auto v=geom::GetVisibility(object);
-            Require(v==geom::kVisibilityDeferred||v==geom::kVisibilityVisible,
-                    "hidden/invalid visibility unsupported");
+            Property(visibility);
+            // Validate every authored opinion before any sampled publication.
+            // A face set is a partition of a polygon mesh, not a separately
+            // renderable schema; hidden face-set opinions have no defined
+            // triangle ownership semantics in this profile.
+            for(std::size_t i=0;i<visibility.getNumSamples();++i){
+                const auto raw=visibility.getValue(abc::ISampleSelector(static_cast<abc::index_t>(i)));
+                const auto v=static_cast<geom::ObjectVisibility>(raw);
+                (void)VisibilityValue(v,true);
+                Require(!geom::IFaceSet::matches(header)||v==geom::kVisibilityDeferred,
+                        "explicit face-set visibility unsupported");
+            }
         }
         std::string assignment;
         material::IMaterialSchema localMaterial;
@@ -141,6 +156,14 @@ struct Scan {
             auto& schema=x.getSchema();
             Require(schema.getNumOps()<=64,"too many Alembic transform operations");
             Times(schema.getTimeSampling(),schema.getNumSamples());
+            // IXform::getTimeSampling() describes the inheritance property.
+            // Its SDK evaluation samples .vals independently; include both
+            // property schedules for low-level/externally authored archives.
+            if(const auto* values=schema.getPropertyHeader(".vals")){
+                if(values->isArray())Property(abc::IArrayProperty(schema,".vals"));
+                else if(values->isScalar())Property(abc::IScalarProperty(schema,".vals"));
+                else Require(false,"invalid Alembic transform value property");
+            }
             Require(!schema.getArbGeomParams().valid()||schema.getArbGeomParams().getNumProperties()==0,
                 "arbitrary Alembic transform attributes unsupported");
         }else if(geom::IPolyMesh::matches(header)){
@@ -163,6 +186,10 @@ struct Scan {
         }else{
             // A plain grouping object is acceptable only if no authored schema
             // or property payload (other than optional visibility) would be lost.
+            if(geom::IPoints::matches(header))throw std::runtime_error("Alembic Points schema needs native point primitives, unsupported by triangle cache");
+            if(geom::ICurves::matches(header))throw std::runtime_error("Alembic Curves schema needs native curve primitives, unsupported by triangle cache");
+            if(geom::ISubD::matches(header))throw std::runtime_error("Alembic SubD schema needs faithful subdivision evaluation, unsupported by triangle cache");
+            if(geom::ICamera::matches(header))throw std::runtime_error("Alembic Camera schema needs native camera tracks, unsupported by triangle cache");
             Require(header.getMetaData().get("schema").empty(),"unsupported Alembic object schema");
             auto props=object.getProperties();
             for(std::size_t i=0;i<props.getNumProperties();++i)
@@ -342,7 +369,7 @@ struct Sample {
     std::size_t totalVertices=0,totalIndices=0,work=0,objects=0;
     explicit Sample(const AlembicImportOptions& opt,double seconds)
         :options(opt),selector(seconds,abc::ISampleSelector::kFloorIndex){}
-    void Mesh(geom::IPolyMesh shape,const M& world) {
+    void Mesh(geom::IPolyMesh shape,const M& world,bool publishVisible) {
         auto& schema=shape.getSchema();
         const auto sample=schema.getValue(selector);
         auto p=sample.getPositions(); auto indices=sample.getFaceIndices(); auto counts=sample.getFaceCounts();
@@ -455,12 +482,13 @@ struct Sample {
         for(auto& part:partitions){
             if(part.mesh.indices.empty())continue; // Empty sets/remaining group have no draw part.
             Require(ValidateMeshAttributeStreams(part.mesh),"Alembic runtime vertex stream validation failed");
-            totalVertices+=part.mesh.vertices.size();totalIndices+=part.mesh.indices.size();parts.push_back(std::move(part));
+            totalVertices+=part.mesh.vertices.size();totalIndices+=part.mesh.indices.size();if(publishVisible)parts.push_back(std::move(part));
         }
     }
-    void Visit(abc::IObject object,const M& parent,std::size_t level){
+    void Visit(abc::IObject object,const M& parent,std::size_t level,bool parentVisible=true){
         Require(level<=MaxDepth&&++objects<=MaxObjects,"Alembic sample traversal exceeded");
         M world=parent;
+        const bool visible=VisibilityValue(geom::GetVisibility(object,selector),parentVisible);
         const auto& header=object.getHeader();
         if(geom::IXform::matches(header)){
             geom::IXform xf(object,abc::kWrapExisting);
@@ -469,9 +497,9 @@ struct Sample {
             world=s.getInheritsXforms()?local*parent:local;
             CheckMatrix(world);Determinant(world);
         }else if(geom::IPolyMesh::matches(header)){
-            Mesh(geom::IPolyMesh(object,abc::kWrapExisting),world);
+            Mesh(geom::IPolyMesh(object,abc::kWrapExisting),world,visible);
         }
-        for(std::size_t i=0;i<object.getNumChildren();++i)Visit(object.getChild(i),world,level+1);
+        for(std::size_t i=0;i<object.getNumChildren();++i)Visit(object.getChild(i),world,level+1,visible);
     }
 };
 } // namespace
@@ -488,7 +516,7 @@ bool SampleAlembicArchive(const std::wstring& path,double seconds,std::vector<Im
         Archive source(path);Scan scan;const auto info=scan.Inspect(source.archive.getTop());
         Require(seconds>=info.startSeconds&&seconds<=info.endSeconds,"Alembic sample time outside authored clip");
         Sample sampler(options,seconds);M identity;identity.makeIdentity();sampler.Visit(source.archive.getTop(),identity,0);
-        Require(!sampler.parts.empty(),"empty Alembic sample");
+        // All meshes may be hidden at an authored event; no dummy geometry.
         output=std::move(sampler.parts);error.clear();return true;
     }catch(const std::exception& e){error=std::string("Alembic sample: ")+e.what();return false;}
 }
@@ -506,7 +534,7 @@ bool ForEachAlembicSample(const std::wstring& path,const AlembicSampleVisitor& v
             MaxClipPredicates=128'000'000,MaxClipObjectVisits=16'000'000;
         for(const auto seconds:info.sampleTimesSeconds){
             Sample sampler(options,seconds);M identity;identity.makeIdentity();sampler.Visit(top,identity,0);
-            Require(!sampler.parts.empty(),"empty Alembic sample");
+            // All meshes may be hidden at an authored event; no dummy geometry.
             Require(sampler.totalVertices<=MaxClipVertices-run.decodedVertices&&
                 sampler.totalIndices<=MaxClipIndices-run.decodedIndices&&sampler.work<=MaxClipPredicates-run.polygonPredicates&&
                 sampler.objects<=MaxClipObjectVisits-run.objectVisits,"Alembic aggregate clip work limit exceeded");

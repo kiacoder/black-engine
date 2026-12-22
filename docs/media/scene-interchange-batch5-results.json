@@ -1,0 +1,1277 @@
+{
+  "eager_stream_raster_parity": [
+    {
+      "api": "vulkan",
+      "capture": "sample-0.ppm",
+      "lane": "legacy-v1",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "b212c88a386aea8ec94f5092742129f82496887c94149997ba5da2f0adfa0b1b",
+      "sha256_b": "b212c88a386aea8ec94f5092742129f82496887c94149997ba5da2f0adfa0b1b"
+    },
+    {
+      "api": "vulkan",
+      "capture": "sample-1.ppm",
+      "lane": "legacy-v1",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "88c2ad3213f9e154a152801d4818752a8694cd1991696adb0e0dbe0937595e14",
+      "sha256_b": "88c2ad3213f9e154a152801d4818752a8694cd1991696adb0e0dbe0937595e14"
+    },
+    {
+      "api": "vulkan",
+      "capture": "sample-2.ppm",
+      "lane": "legacy-v1",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "a4fa81e4295f90c2af7e56bb64def55cfd58fd11087e56d87db86546f25d994b",
+      "sha256_b": "a4fa81e4295f90c2af7e56bb64def55cfd58fd11087e56d87db86546f25d994b"
+    },
+    {
+      "api": "d3d12",
+      "capture": "sample-0.ppm",
+      "lane": "legacy-v1",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "b212c88a386aea8ec94f5092742129f82496887c94149997ba5da2f0adfa0b1b",
+      "sha256_b": "b212c88a386aea8ec94f5092742129f82496887c94149997ba5da2f0adfa0b1b"
+    },
+    {
+      "api": "d3d12",
+      "capture": "sample-1.ppm",
+      "lane": "legacy-v1",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "88c2ad3213f9e154a152801d4818752a8694cd1991696adb0e0dbe0937595e14",
+      "sha256_b": "88c2ad3213f9e154a152801d4818752a8694cd1991696adb0e0dbe0937595e14"
+    },
+    {
+      "api": "d3d12",
+      "capture": "sample-2.ppm",
+      "lane": "legacy-v1",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "a4fa81e4295f90c2af7e56bb64def55cfd58fd11087e56d87db86546f25d994b",
+      "sha256_b": "a4fa81e4295f90c2af7e56bb64def55cfd58fd11087e56d87db86546f25d994b"
+    },
+    {
+      "api": "vulkan",
+      "capture": "empty-reference.ppm",
+      "lane": "visibility-v2",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "47257c2279afebdb6e4d3a9db7e1a67d8241eb7ff3897144a2cfd2d21e885e32",
+      "sha256_b": "47257c2279afebdb6e4d3a9db7e1a67d8241eb7ff3897144a2cfd2d21e885e32"
+    },
+    {
+      "api": "vulkan",
+      "capture": "sample-0.ppm",
+      "lane": "visibility-v2",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "59b5cab5478c265f4fcce3b05a2da00a3a36ec78f6f57513a4448ddfce03fea4",
+      "sha256_b": "59b5cab5478c265f4fcce3b05a2da00a3a36ec78f6f57513a4448ddfce03fea4"
+    },
+    {
+      "api": "vulkan",
+      "capture": "sample-1.ppm",
+      "lane": "visibility-v2",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "47257c2279afebdb6e4d3a9db7e1a67d8241eb7ff3897144a2cfd2d21e885e32",
+      "sha256_b": "47257c2279afebdb6e4d3a9db7e1a67d8241eb7ff3897144a2cfd2d21e885e32"
+    },
+    {
+      "api": "vulkan",
+      "capture": "sample-2.ppm",
+      "lane": "visibility-v2",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "e2fb035394cd770c1ffc32697605c8b47d6c84ccd7a628c7422b1633a2f79276",
+      "sha256_b": "e2fb035394cd770c1ffc32697605c8b47d6c84ccd7a628c7422b1633a2f79276"
+    },
+    {
+      "api": "d3d12",
+      "capture": "empty-reference.ppm",
+      "lane": "visibility-v2",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "47257c2279afebdb6e4d3a9db7e1a67d8241eb7ff3897144a2cfd2d21e885e32",
+      "sha256_b": "47257c2279afebdb6e4d3a9db7e1a67d8241eb7ff3897144a2cfd2d21e885e32"
+    },
+    {
+      "api": "d3d12",
+      "capture": "sample-0.ppm",
+      "lane": "visibility-v2",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "59b5cab5478c265f4fcce3b05a2da00a3a36ec78f6f57513a4448ddfce03fea4",
+      "sha256_b": "59b5cab5478c265f4fcce3b05a2da00a3a36ec78f6f57513a4448ddfce03fea4"
+    },
+    {
+      "api": "d3d12",
+      "capture": "sample-1.ppm",
+      "lane": "visibility-v2",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "47257c2279afebdb6e4d3a9db7e1a67d8241eb7ff3897144a2cfd2d21e885e32",
+      "sha256_b": "47257c2279afebdb6e4d3a9db7e1a67d8241eb7ff3897144a2cfd2d21e885e32"
+    },
+    {
+      "api": "d3d12",
+      "capture": "sample-2.ppm",
+      "lane": "visibility-v2",
+      "pixel_identical": true,
+      "pixels": 614400,
+      "sha256_a": "e2fb035394cd770c1ffc32697605c8b47d6c84ccd7a628c7422b1633a2f79276",
+      "sha256_b": "e2fb035394cd770c1ffc32697605c8b47d6c84ccd7a628c7422b1633a2f79276"
+    }
+  ],
+  "hostile_source_isolation_qualified": false,
+  "legacy_bridge_regressions_each_platform": {
+    "blender_portable": 18,
+    "cache_bridge": 4,
+    "usd": 26
+  },
+  "linux_package": {
+    "archive_bytes": 2284437,
+    "archive_sha256": "3169061db49140bdebf253c779cb6d56e44e7c7cb494afc3efa4b3cb2593fc41",
+    "assets": [
+      {
+        "path": "assets/alembic-affine.bgcache",
+        "sha256": "bca87c4655e2efff8e3b858a43d4db379fcad124595dd8aa2993a1988405148d"
+      },
+      {
+        "path": "assets/alembic-empty-visibility.bgcache",
+        "sha256": "d89d6cf4b04f668b664a4c28fd7ab2540eeadec7bacb63f35ca4ecc767ebf6fd"
+      },
+      {
+        "path": "assets/alembic-visibility-sdk.bgcache",
+        "sha256": "8922bbb6694cbe8b7f9939121976f21e0828c22f1323aa181076367e5dc1d801"
+      },
+      {
+        "path": "assets/alembic-visibility.bgcache",
+        "sha256": "cd61475406ba05d9dcc1e05bd1f5be92b64d2b8019b279a4879c6b6deb722e7b"
+      },
+      {
+        "path": "assets/alembic.bgcache",
+        "sha256": "8a90966d2567d1c47fd7ba851a8b0425e9a822c415135ec73d1738638df51c37"
+      },
+      {
+        "path": "assets/blender-animated.bchar",
+        "sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7"
+      },
+      {
+        "path": "assets/blender-compressed.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/blender-evaluated.bchar",
+        "sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d"
+      },
+      {
+        "path": "assets/blender-mixed.bchar",
+        "sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b"
+      },
+      {
+        "path": "assets/blender-multirig.bchar",
+        "sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2"
+      },
+      {
+        "path": "assets/blender-static.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/usd-composed.bgcache",
+        "sha256": "7544313464ffbc32536c8ddd8de450c92aadbced53cde8c1971a156594805d10"
+      },
+      {
+        "path": "assets/usd-dcc-base.bchar",
+        "sha256": "7ea4829f70b046f67dd12e69236b8e0164c2caa8c7c783a614a4932c982adc9f"
+      },
+      {
+        "path": "assets/usd-dcc-normal.bchar",
+        "sha256": "f8cf2d70cd8bc9d6710d848d2ef6440bffc0ed616906115aaf276ba576f05562"
+      },
+      {
+        "path": "assets/usd-textured.bgcache",
+        "sha256": "d7916a5646d488ef9fd4ee9190f0c39b72cc21f9c4bffa611175c758d3d8906b"
+      },
+      {
+        "path": "assets/usd.bgcache",
+        "sha256": "5d740051c48fd87dd08dcb8de9ecc719bbe0e81f1df39614258c1078ab6ba381"
+      }
+    ],
+    "files": 23
+  },
+  "malformed_process_cases_each_platform": {
+    "eager": 94,
+    "streamed": 94,
+    "valid_v1_and_v2_replay": true
+  },
+  "native_regressions_each_platform": {
+    "passed": 36,
+    "total": 36
+  },
+  "native_sdk_actual_strict_tests": {
+    "windows": "pass MSVC",
+    "wsl_linux": "pass GCC"
+  },
+  "package_checks_windows": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic-affine",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "stream-alembic-affine",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "stream-alembic-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic-empty-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "stream-alembic-empty-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic-visibility-sdk",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "stream-alembic-visibility-sdk",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-alembic-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-player-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-preview-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "raw-blender-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic-affine",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic-empty-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic-visibility-sdk",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic-affine",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic-empty-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic-visibility-sdk",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    }
+  ],
+  "package_checks_wsl_linux": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic-affine",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "stream-alembic-affine",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "stream-alembic-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic-empty-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "stream-alembic-empty-visibility",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic-visibility-sdk",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "stream-alembic-visibility-sdk",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-alembic-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-player-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    }
+  ],
+  "physical_linux_gpu_tested": false,
+  "real_blender53_dcc_receipts": {
+    "alembic-affine": {
+      "windows": {
+        "cooked_sha256": "bca87c4655e2efff8e3b858a43d4db379fcad124595dd8aa2993a1988405148d",
+        "documented_author_vs_archive_discrepancy": null,
+        "frames": [
+          {
+            "frame": 11,
+            "parts": 3,
+            "seconds": 0.36666666666666664
+          },
+          {
+            "frame": 12,
+            "parts": 3,
+            "seconds": 0.4
+          },
+          {
+            "frame": 13,
+            "parts": 3,
+            "seconds": 0.43333333333333335
+          },
+          {
+            "frame": 14,
+            "parts": 3,
+            "seconds": 0.4666666666666667
+          },
+          {
+            "frame": 15,
+            "parts": 3,
+            "seconds": 0.5
+          }
+        ],
+        "geometry_oracle": "independent Blender authoring scene",
+        "max_normal": 1.1250129990683123e-07,
+        "max_position_m": 2.682209014892578e-07,
+        "max_uv": 2.9802322387695312e-08,
+        "native_cook": "Cooked native Alembic 5 authored samples\nNative archive opens: 1; schedule scans: 1; delivered samples: 5; peak decoded vertices: 12; peak decoded indices: 12\n",
+        "native_inspect": "Native Alembic Ogawa sample count: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nsample t=0.36666666666666664\nsample t=0.39999999999999997\nsample t=0.43333333333333329\nsample t=0.46666666666666667\nsample t=0.5\n",
+        "native_source_free_play": "Geometry cache V1 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=3 vertices=12 triangles=4\nGeometry position hash: 11307150074461737737\nSample 2 t=0.43333333333333329 parts=3 vertices=12 triangles=4\nGeometry position hash: 4693255995355541515\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 10233857715405318420\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 16381139136823590884\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\n",
+        "native_source_free_stream_play": "Geometry cache V1 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=3 vertices=12 triangles=4\nGeometry position hash: 11307150074461737737\nSample 2 t=0.43333333333333329 parts=3 vertices=12 triangles=4\nGeometry position hash: 4693255995355541515\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 10233857715405318420\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 16381139136823590884\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\nSTREAM_STATS file_bytes=4387 max_frame_bytes=33554432 largest_frame_bytes=855 peak_encoded_frame_buffer_bytes=855 peak_codec_input_copy_bytes=855 retained_encoded_frame_bytes=855 validation_bytes_read=4387 range_reads=5 range_bytes_read=4275 encoded_frame_cache_hits=0\n",
+        "source": "blender53_deform_affine.abc",
+        "source_sha256": "be812ff639d67a43c4e4ccc3496f22cc081a97d878496d5800223e086b3e55db"
+      },
+      "wsl_linux": {
+        "cooked_sha256": "bca87c4655e2efff8e3b858a43d4db379fcad124595dd8aa2993a1988405148d",
+        "documented_author_vs_archive_discrepancy": null,
+        "frames": [
+          {
+            "frame": 11,
+            "parts": 3,
+            "seconds": 0.36666666666666664
+          },
+          {
+            "frame": 12,
+            "parts": 3,
+            "seconds": 0.4
+          },
+          {
+            "frame": 13,
+            "parts": 3,
+            "seconds": 0.43333333333333335
+          },
+          {
+            "frame": 14,
+            "parts": 3,
+            "seconds": 0.4666666666666667
+          },
+          {
+            "frame": 15,
+            "parts": 3,
+            "seconds": 0.5
+          }
+        ],
+        "geometry_oracle": "independent Blender authoring scene",
+        "max_normal": 1.1250129990683123e-07,
+        "max_position_m": 2.682209014892578e-07,
+        "max_uv": 2.9802322387695312e-08,
+        "native_cook": "Cooked native Alembic 5 authored samples\nNative archive opens: 1; schedule scans: 1; delivered samples: 5; peak decoded vertices: 12; peak decoded indices: 12\n",
+        "native_inspect": "Native Alembic Ogawa sample count: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nsample t=0.36666666666666664\nsample t=0.39999999999999997\nsample t=0.43333333333333329\nsample t=0.46666666666666667\nsample t=0.5\n",
+        "native_source_free_play": "Geometry cache V1 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=3 vertices=12 triangles=4\nGeometry position hash: 11307150074461737737\nSample 2 t=0.43333333333333329 parts=3 vertices=12 triangles=4\nGeometry position hash: 4693255995355541515\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 10233857715405318420\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 16381139136823590884\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\n",
+        "native_source_free_stream_play": "Geometry cache V1 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=3 vertices=12 triangles=4\nGeometry position hash: 11307150074461737737\nSample 2 t=0.43333333333333329 parts=3 vertices=12 triangles=4\nGeometry position hash: 4693255995355541515\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 10233857715405318420\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 16381139136823590884\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\nSTREAM_STATS file_bytes=4387 max_frame_bytes=33554432 largest_frame_bytes=855 peak_encoded_frame_buffer_bytes=855 peak_codec_input_copy_bytes=855 retained_encoded_frame_bytes=855 validation_bytes_read=4387 range_reads=5 range_bytes_read=4275 encoded_frame_cache_hits=0\n",
+        "source": "blender53_deform_affine.abc",
+        "source_sha256": "be812ff639d67a43c4e4ccc3496f22cc081a97d878496d5800223e086b3e55db"
+      }
+    },
+    "alembic-empty-visibility": {
+      "windows": {
+        "cooked_sha256": "d89d6cf4b04f668b664a4c28fd7ab2540eeadec7bacb63f35ca4ecc767ebf6fd",
+        "documented_author_vs_archive_discrepancy": [
+          {
+            "frame": 11,
+            "max_normal": 6.664001874625056e-08,
+            "max_position_m": 1.6858739404357614e-07,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 12,
+            "max_normal": 0.0,
+            "max_position_m": 0.0,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 13,
+            "max_normal": 0.0,
+            "max_position_m": 0.0,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 14,
+            "max_normal": 0.045450031053340084,
+            "max_position_m": 0.16385978114917296,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 15,
+            "max_normal": 1.4770200551747538e-07,
+            "max_position_m": 4.915124923727108e-07,
+            "max_uv": 0.0
+          }
+        ],
+        "frames": [
+          {
+            "frame": 11,
+            "parts": 3,
+            "seconds": 0.36666666666666664
+          },
+          {
+            "frame": 12,
+            "parts": 1,
+            "seconds": 0.4
+          },
+          {
+            "frame": 13,
+            "parts": 0,
+            "seconds": 0.43333333333333335
+          },
+          {
+            "frame": 14,
+            "parts": 3,
+            "seconds": 0.4666666666666667
+          },
+          {
+            "frame": 15,
+            "parts": 3,
+            "seconds": 0.5
+          }
+        ],
+        "geometry_oracle": "independent Blender ABC re-import (actual archive)",
+        "max_normal": 1.2377834115800373e-07,
+        "max_position_m": 2.9200193199910854e-07,
+        "max_uv": 2.9802322387695312e-08,
+        "native_cook": "Cooked native Alembic 5 authored samples\nNative archive opens: 1; schedule scans: 1; delivered samples: 5; peak decoded vertices: 12; peak decoded indices: 12\n",
+        "native_inspect": "Native Alembic Ogawa sample count: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nsample t=0.36666666666666664\nsample t=0.39999999999999997\nsample t=0.43333333333333329\nsample t=0.46666666666666667\nsample t=0.5\n",
+        "native_source_free_play": "Geometry cache V2 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 2 t=0.43333333333333329 parts=0 vertices=0 triangles=0\nGeometry position hash: 14695981039346656037\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 384342080072067571\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 2008019128271688958\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\n",
+        "native_source_free_stream_play": "Geometry cache V2 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 2 t=0.43333333333333329 parts=0 vertices=0 triangles=0\nGeometry position hash: 14695981039346656037\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 384342080072067571\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 2008019128271688958\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\nSTREAM_STATS file_bytes=2910 max_frame_bytes=33554432 largest_frame_bytes=855 peak_encoded_frame_buffer_bytes=855 peak_codec_input_copy_bytes=855 retained_encoded_frame_bytes=855 validation_bytes_read=2910 range_reads=5 range_bytes_read=2798 encoded_frame_cache_hits=0\n",
+        "source": "blender53_deform_empty_visibility.abc",
+        "source_sha256": "0ebf4c72bcd9297954b8f694fa4fabee449d88c7d0606a4a09bb26c14743baf3"
+      },
+      "wsl_linux": {
+        "cooked_sha256": "d89d6cf4b04f668b664a4c28fd7ab2540eeadec7bacb63f35ca4ecc767ebf6fd",
+        "documented_author_vs_archive_discrepancy": [
+          {
+            "frame": 11,
+            "max_normal": 6.664001874625056e-08,
+            "max_position_m": 1.6858739404357614e-07,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 12,
+            "max_normal": 0.0,
+            "max_position_m": 0.0,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 13,
+            "max_normal": 0.0,
+            "max_position_m": 0.0,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 14,
+            "max_normal": 0.045450031053340084,
+            "max_position_m": 0.16385978114917296,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 15,
+            "max_normal": 1.4770200551747538e-07,
+            "max_position_m": 4.915124923727108e-07,
+            "max_uv": 0.0
+          }
+        ],
+        "frames": [
+          {
+            "frame": 11,
+            "parts": 3,
+            "seconds": 0.36666666666666664
+          },
+          {
+            "frame": 12,
+            "parts": 1,
+            "seconds": 0.4
+          },
+          {
+            "frame": 13,
+            "parts": 0,
+            "seconds": 0.43333333333333335
+          },
+          {
+            "frame": 14,
+            "parts": 3,
+            "seconds": 0.4666666666666667
+          },
+          {
+            "frame": 15,
+            "parts": 3,
+            "seconds": 0.5
+          }
+        ],
+        "geometry_oracle": "independent Blender ABC re-import (actual archive)",
+        "max_normal": 1.2377834115800373e-07,
+        "max_position_m": 2.9200193199910854e-07,
+        "max_uv": 2.9802322387695312e-08,
+        "native_cook": "Cooked native Alembic 5 authored samples\nNative archive opens: 1; schedule scans: 1; delivered samples: 5; peak decoded vertices: 12; peak decoded indices: 12\n",
+        "native_inspect": "Native Alembic Ogawa sample count: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nsample t=0.36666666666666664\nsample t=0.39999999999999997\nsample t=0.43333333333333329\nsample t=0.46666666666666667\nsample t=0.5\n",
+        "native_source_free_play": "Geometry cache V2 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 2 t=0.43333333333333329 parts=0 vertices=0 triangles=0\nGeometry position hash: 14695981039346656037\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 384342080072067571\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 2008019128271688958\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\n",
+        "native_source_free_stream_play": "Geometry cache V2 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 2 t=0.43333333333333329 parts=0 vertices=0 triangles=0\nGeometry position hash: 14695981039346656037\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 384342080072067571\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 2008019128271688958\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\nSTREAM_STATS file_bytes=2910 max_frame_bytes=33554432 largest_frame_bytes=855 peak_encoded_frame_buffer_bytes=855 peak_codec_input_copy_bytes=855 retained_encoded_frame_bytes=855 validation_bytes_read=2910 range_reads=5 range_bytes_read=2798 encoded_frame_cache_hits=0\n",
+        "source": "blender53_deform_empty_visibility.abc",
+        "source_sha256": "0ebf4c72bcd9297954b8f694fa4fabee449d88c7d0606a4a09bb26c14743baf3"
+      }
+    },
+    "alembic-visibility": {
+      "windows": {
+        "cooked_sha256": "cd61475406ba05d9dcc1e05bd1f5be92b64d2b8019b279a4879c6b6deb722e7b",
+        "documented_author_vs_archive_discrepancy": [
+          {
+            "frame": 11,
+            "max_normal": 6.664001874625056e-08,
+            "max_position_m": 1.6858739404357614e-07,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 12,
+            "max_normal": 0.0,
+            "max_position_m": 0.0,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 13,
+            "max_normal": 0.0,
+            "max_position_m": 0.0,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 14,
+            "max_normal": 0.045450031053340084,
+            "max_position_m": 0.16385978114917296,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 15,
+            "max_normal": 1.4770200551747538e-07,
+            "max_position_m": 4.915124923727108e-07,
+            "max_uv": 0.0
+          }
+        ],
+        "frames": [
+          {
+            "frame": 11,
+            "parts": 3,
+            "seconds": 0.36666666666666664
+          },
+          {
+            "frame": 12,
+            "parts": 1,
+            "seconds": 0.4
+          },
+          {
+            "frame": 13,
+            "parts": 1,
+            "seconds": 0.43333333333333335
+          },
+          {
+            "frame": 14,
+            "parts": 3,
+            "seconds": 0.4666666666666667
+          },
+          {
+            "frame": 15,
+            "parts": 3,
+            "seconds": 0.5
+          }
+        ],
+        "geometry_oracle": "independent Blender ABC re-import (actual archive)",
+        "max_normal": 1.2377834115800373e-07,
+        "max_position_m": 2.9200193199910854e-07,
+        "max_uv": 2.9802322387695312e-08,
+        "native_cook": "Cooked native Alembic 5 authored samples\nNative archive opens: 1; schedule scans: 1; delivered samples: 5; peak decoded vertices: 12; peak decoded indices: 12\n",
+        "native_inspect": "Native Alembic Ogawa sample count: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nsample t=0.36666666666666664\nsample t=0.39999999999999997\nsample t=0.43333333333333329\nsample t=0.46666666666666667\nsample t=0.5\n",
+        "native_source_free_play": "Geometry cache V1 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 2 t=0.43333333333333329 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 384342080072067571\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 2008019128271688958\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\n",
+        "native_source_free_stream_play": "Geometry cache V1 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 2 t=0.43333333333333329 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 384342080072067571\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 2008019128271688958\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\nSTREAM_STATS file_bytes=3135 max_frame_bytes=33554432 largest_frame_bytes=855 peak_encoded_frame_buffer_bytes=855 peak_codec_input_copy_bytes=855 retained_encoded_frame_bytes=855 validation_bytes_read=3135 range_reads=5 range_bytes_read=3023 encoded_frame_cache_hits=0\n",
+        "source": "blender53_deform_visibility.abc",
+        "source_sha256": "41f4dea3eedb14efe06cf7d49188d5f587e9e21e96b5793a64f099bc03dfbeb2"
+      },
+      "wsl_linux": {
+        "cooked_sha256": "cd61475406ba05d9dcc1e05bd1f5be92b64d2b8019b279a4879c6b6deb722e7b",
+        "documented_author_vs_archive_discrepancy": [
+          {
+            "frame": 11,
+            "max_normal": 6.664001874625056e-08,
+            "max_position_m": 1.6858739404357614e-07,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 12,
+            "max_normal": 0.0,
+            "max_position_m": 0.0,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 13,
+            "max_normal": 0.0,
+            "max_position_m": 0.0,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 14,
+            "max_normal": 0.045450031053340084,
+            "max_position_m": 0.16385978114917296,
+            "max_uv": 0.0
+          },
+          {
+            "frame": 15,
+            "max_normal": 1.4770200551747538e-07,
+            "max_position_m": 4.915124923727108e-07,
+            "max_uv": 0.0
+          }
+        ],
+        "frames": [
+          {
+            "frame": 11,
+            "parts": 3,
+            "seconds": 0.36666666666666664
+          },
+          {
+            "frame": 12,
+            "parts": 1,
+            "seconds": 0.4
+          },
+          {
+            "frame": 13,
+            "parts": 1,
+            "seconds": 0.43333333333333335
+          },
+          {
+            "frame": 14,
+            "parts": 3,
+            "seconds": 0.4666666666666667
+          },
+          {
+            "frame": 15,
+            "parts": 3,
+            "seconds": 0.5
+          }
+        ],
+        "geometry_oracle": "independent Blender ABC re-import (actual archive)",
+        "max_normal": 1.2377834115800373e-07,
+        "max_position_m": 2.9200193199910854e-07,
+        "max_uv": 2.9802322387695312e-08,
+        "native_cook": "Cooked native Alembic 5 authored samples\nNative archive opens: 1; schedule scans: 1; delivered samples: 5; peak decoded vertices: 12; peak decoded indices: 12\n",
+        "native_inspect": "Native Alembic Ogawa sample count: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nsample t=0.36666666666666664\nsample t=0.39999999999999997\nsample t=0.43333333333333329\nsample t=0.46666666666666667\nsample t=0.5\n",
+        "native_source_free_play": "Geometry cache V1 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 2 t=0.43333333333333329 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 384342080072067571\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 2008019128271688958\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\n",
+        "native_source_free_stream_play": "Geometry cache V1 | native Alembic SDK samples\nSampling: exact authored sample / previous sample hold\nSamples: 5\nStart seconds: 0.36666666666666664\nEnd seconds: 0.5\nSample 0 t=0.36666666666666664 parts=3 vertices=12 triangles=4\nGeometry position hash: 11258098189365484471\nSample 1 t=0.39999999999999997 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 2 t=0.43333333333333329 parts=1 vertices=3 triangles=1\nGeometry position hash: 16641615579830049298\nSample 3 t=0.46666666666666667 parts=3 vertices=12 triangles=4\nGeometry position hash: 384342080072067571\nSample 4 t=0.5 parts=3 vertices=12 triangles=4\nGeometry position hash: 2008019128271688958\nSELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS (CPU, no graphics claim)\nSTREAM_STATS file_bytes=3135 max_frame_bytes=33554432 largest_frame_bytes=855 peak_encoded_frame_buffer_bytes=855 peak_codec_input_copy_bytes=855 retained_encoded_frame_bytes=855 validation_bytes_read=3135 range_reads=5 range_bytes_read=3023 encoded_frame_cache_hits=0\n",
+        "source": "blender53_deform_visibility.abc",
+        "source_sha256": "41f4dea3eedb14efe06cf7d49188d5f587e9e21e96b5793a64f099bc03dfbeb2"
+      }
+    }
+  },
+  "stress": {
+    "linux_eager": {
+      "mode": "play",
+      "peak_rss_bytes": 73904128,
+      "wall_ms": 400.35173099931853
+    },
+    "linux_stream": {
+      "mode": "stream-play",
+      "peak_rss_bytes": 13041664,
+      "wall_ms": 1053.7227409986372
+    },
+    "sha256": "c4c502f90b2e7fe7853a55d51d91298f2af4164b38a3392620a480124d78fbc6",
+    "windows": {
+      "archive_bytes": 67139104,
+      "play": {
+        "observations": 109,
+        "peak_working_set_bytes": 73723904,
+        "wall_ms": 261.7640999960713
+      },
+      "stream-play": {
+        "native_stats": "STREAM_STATS file_bytes=67139104 max_frame_bytes=33554432 largest_frame_bytes=1049032 peak_encoded_frame_buffer_bytes=1049032 peak_codec_input_copy_bytes=1049032 retained_encoded_frame_bytes=1049032 validation_bytes_read=67139104 range_reads=64 range_bytes_read=67138048 encoded_frame_cache_hits=0",
+        "observations": 239,
+        "peak_working_set_bytes": 7651328,
+        "wall_ms": 564.219799998682
+      }
+    }
+  },
+  "windows_package": {
+    "archive_bytes": 12620263,
+    "archive_sha256": "601c368a0cdaf7d54a92897a5c6536aa3b4cc799bf2c73960633cf020855c76c",
+    "assets": [
+      {
+        "path": "assets/alembic-affine.bgcache",
+        "sha256": "bca87c4655e2efff8e3b858a43d4db379fcad124595dd8aa2993a1988405148d"
+      },
+      {
+        "path": "assets/alembic-empty-visibility.bgcache",
+        "sha256": "d89d6cf4b04f668b664a4c28fd7ab2540eeadec7bacb63f35ca4ecc767ebf6fd"
+      },
+      {
+        "path": "assets/alembic-visibility-sdk.bgcache",
+        "sha256": "8922bbb6694cbe8b7f9939121976f21e0828c22f1323aa181076367e5dc1d801"
+      },
+      {
+        "path": "assets/alembic-visibility.bgcache",
+        "sha256": "cd61475406ba05d9dcc1e05bd1f5be92b64d2b8019b279a4879c6b6deb722e7b"
+      },
+      {
+        "path": "assets/alembic.bgcache",
+        "sha256": "8a90966d2567d1c47fd7ba851a8b0425e9a822c415135ec73d1738638df51c37"
+      },
+      {
+        "path": "assets/blender-animated.bchar",
+        "sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7"
+      },
+      {
+        "path": "assets/blender-compressed.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/blender-evaluated.bchar",
+        "sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d"
+      },
+      {
+        "path": "assets/blender-mixed.bchar",
+        "sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b"
+      },
+      {
+        "path": "assets/blender-multirig.bchar",
+        "sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2"
+      },
+      {
+        "path": "assets/blender-static.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/usd-composed.bgcache",
+        "sha256": "7544313464ffbc32536c8ddd8de450c92aadbced53cde8c1971a156594805d10"
+      },
+      {
+        "path": "assets/usd-dcc-base.bchar",
+        "sha256": "7ea4829f70b046f67dd12e69236b8e0164c2caa8c7c783a614a4932c982adc9f"
+      },
+      {
+        "path": "assets/usd-dcc-normal.bchar",
+        "sha256": "f8cf2d70cd8bc9d6710d848d2ef6440bffc0ed616906115aaf276ba576f05562"
+      },
+      {
+        "path": "assets/usd-textured.bgcache",
+        "sha256": "d7916a5646d488ef9fd4ee9190f0c39b72cc21f9c4bffa611175c758d3d8906b"
+      },
+      {
+        "path": "assets/usd.bgcache",
+        "sha256": "5d740051c48fd87dd08dcb8de9ecc719bbe0e81f1df39614258c1078ab6ba381"
+      }
+    ],
+    "files": 42
+  }
+}

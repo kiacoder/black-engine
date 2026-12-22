@@ -49,7 +49,7 @@ All 98 entries remain selected. Checked BAP-F001--F003 denote completion of the 
 - [x] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **COMPLETE - verified native support (polygon geometry, material partitions, supported maps/shared UV transforms, offline runtime). Advanced/free-form semantics remain separate gates.**
 - [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz - **In progress (Batch 3): optional SDK bridge; four containers, confined textured USDZ, direct PBR maps, local payloads/offsets and independent Blender/public sources verified. Broader material/schema coverage, native C++ and security gates open.**
 - [ ] **BAP-F005 / M2** — Blender — .blend - **In progress (Batch 4 + stable 5.3): pinned 5.2.2 LTS and 5.3.0 stable on Windows/WSL, raw and compressed source, backward compatibility, evaluated modifiers, PBR and independent rig palettes. Broader semantics/versions, dependency isolation and editor/reimport remain open.**
-- [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc - **In progress (Batch 2): optional native C++ Ogawa SDK; concave polygon/animated face sets, sequential cooking and opt-in cache interpolation tested. Advanced schemas, streaming and isolation open.**
+- [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc - **In progress (Batch 5): native C++ optional Ogawa SDK; concave polygon/face sets, animated inherited visibility and independent clocks, canonical v2 visible/empty frames, bounded streaming reader. Additional schemas, streaming writer, isolation and editor/reimport remain open.**
 - [ ] **BAP-F007 / M3** — COLLADA — .dae
 - [ ] **BAP-F008 / M3** — Polygon meshes and scans — .ply
 - [ ] **BAP-F009 / M3** — Stereolithography — .stl
@@ -222,3 +222,7 @@ Blender 5.3.0 released 2026-11-10 ([official Blender 5.3 release](https://www.bl
 ## Blender 5.3 stable qualification (2026-12-22)
 
 Blender 5.3.0 stable (build 02f0899d78e3) and existing pinned 5.2.2 LTS now have verified Windows and WSL source-to-cooked mesh/rig/PBR/modifier profiles. Explicit backward support: 5.2.45 source on 5.3.0. 5.3.31 source on 5.2.2 refuses; no silent downgrade. All eight real 5.3 sources yield byte-identical native assets across OS. Other versions, pointcloud/Gaussian splats, arbitrary modifiers, NLA, shapes and hostile-file processing remain open. [Release and test evidence](BLACK_ASSET_SCENE_INTERCHANGE_BLENDER_53.md).
+
+## Scene interchange Batch 5 (2026-12-22)
+
+Batch 5 verifies native Alembic animated inherited visibility and independent property clocks, explicit v2 mixed empty/visible frames, bounded disk-range streaming with single encoded-frame cache, actual Blender 5.3 issued-archive numeric oracle, and source-free Windows Vulkan/D3D12 and WSL CPU. In a 64 MiB archive peak process memory fell about 89.6% Windows/82.4% Linux with identical eager playback. Fresh package 73/73 Windows and 23/23 Linux CPU. Blender hidden-frame export timing discrepancy is documented, not silently corrected. All three production rows remain open. [Detailed Batch 5 evidence](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_05.md).

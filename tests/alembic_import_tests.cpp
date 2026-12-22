@@ -90,9 +90,84 @@ void BuildLongClip(const std::filesystem::path& path,std::size_t count){
     }
 }
 
+
+void Retimestamp(a::OCompoundProperty schema,const char* name,std::uint32_t t){
+    auto property=schema.getPtr()->getProperty(name);
+    Check(bool(property),std::string("missing writer property ")+name);
+    if(property->isArray())property->asArrayPtr()->setTimeSamplingIndex(t);
+    else if(property->isScalar())property->asScalarPtr()->setTimeSamplingIndex(t);
+    else Check(false,"unsupported writer compound retimestamp");
+}
+void BuildVisibility(const std::filesystem::path& path,bool invalid=false,bool malformedHidden=false){
+    namespace core=Alembic::AbcCoreAbstract;
+    a::OArchive archive(o::WriteArchive(),path.string());
+    const auto geo=archive.addTimeSampling(a::TimeSampling(core::TimeSamplingType(2,1.0),{2.0,2.4}));
+    const auto vals=archive.addTimeSampling(a::TimeSampling(core::TimeSamplingType(core::TimeSamplingType::kAcyclic),{2.0,2.2,3.2,3.4}));
+    const auto parentVis=archive.addTimeSampling(a::TimeSampling(core::TimeSamplingType(core::TimeSamplingType::kAcyclic),{2.0,2.15,2.55,3.15,3.45}));
+    const auto childVis=archive.addTimeSampling(a::TimeSampling(core::TimeSamplingType(core::TimeSamplingType::kAcyclic),{2.0,2.3,3.25,3.5}));
+    const auto uvClock=archive.addTimeSampling(a::TimeSampling(core::TimeSamplingType(core::TimeSamplingType::kAcyclic),{2.0,2.25,3.1,3.4}));
+    const auto normalClock=archive.addTimeSampling(a::TimeSampling(core::TimeSamplingType(core::TimeSamplingType::kAcyclic),{2.0,2.35,3.05,3.4}));
+    g::OXform root(archive.getTop(),"root");g::XformSample p;p.setTranslation(Imath::V3d(100,0,0));root.getSchema().set(p);
+    auto rv=g::CreateVisibilityProperty(root,parentVis);
+    for(const auto v:{g::kVisibilityVisible,g::kVisibilityHidden,g::kVisibilityVisible,g::kVisibilityHidden,g::kVisibilityVisible})rv.set(static_cast<std::int8_t>(v));
+    g::OXform tr(root,"transform",geo);
+    for(int i=0;i<4;++i){
+        g::XformSample s;s.setTranslation(Imath::V3d(10.0*i,0,0));s.setInheritsXforms(i!=2);tr.getSchema().set(s);
+    }
+    Retimestamp(tr.getSchema(),".vals",vals);
+    for(int meshIndex=0;meshIndex<2;++meshIndex){
+        g::OPolyMesh m(tr,meshIndex==0?"A":"B",geo);
+        if(meshIndex==1){
+            auto v=g::CreateVisibilityProperty(m,childVis);
+            v.set(static_cast<std::int8_t>(g::kVisibilityVisible));
+            v.set(static_cast<std::int8_t>(invalid?7:g::kVisibilityDeferred));
+            v.set(static_cast<std::int8_t>(g::kVisibilityVisible));
+            v.set(static_cast<std::int8_t>(g::kVisibilityHidden));
+        }
+        const std::int32_t ids[]={0,1,2},bad[]={0,1,9},counts[]={3};
+        for(int i=0;i<4;++i){
+            const auto o=static_cast<float>(meshIndex)*5.0f,z=static_cast<float>(i);
+            const Imath::V3f pos[]={{o,0,z},{o,1,z},{o+1,0,z}};
+            const Imath::V2f uv[]={{0,0},{0,1},{static_cast<float>(i+1),0}};
+            const Imath::V3f normals[]={{0,static_cast<float>(i),1}};
+            g::OV2fGeomParam::Sample u(a::V2fArraySample(uv,3),g::kFacevaryingScope);
+            g::ON3fGeomParam::Sample n(a::N3fArraySample(normals,1),g::kConstantScope);
+            g::OPolyMeshSchema::Sample sample(a::P3fArraySample(pos,3),
+              a::Int32ArraySample(malformedHidden&&meshIndex==0&&i==1?bad:ids,3),
+              a::Int32ArraySample(counts,1),u,n);
+            m.getSchema().set(sample);
+        }
+        Retimestamp(m.getSchema(),"uv",uvClock);
+        Retimestamp(m.getSchema(),"N",normalClock);
+    }
+}
+void BuildUnsupported(const std::filesystem::path& path,int mode){
+    a::OArchive archive(o::WriteArchive(),path.string());
+    const Imath::V3f p[]={{0,0,0},{0,1,0},{1,0,0}};
+    const std::uint64_t ids[]={7,8,9};
+    const std::int32_t counts[]={3},indices[]={0,1,2};
+    if(mode==0){
+        g::OPoints obj(archive.getTop(),"points");
+        obj.getSchema().set(g::OPointsSchema::Sample(a::P3fArraySample(p,3),a::UInt64ArraySample(ids,3)));
+    }else if(mode==1){
+        g::OCurves obj(archive.getTop(),"curves");
+        obj.getSchema().set(g::OCurvesSchema::Sample(a::P3fArraySample(p,3),a::Int32ArraySample(counts,1),g::kLinear));
+    }else if(mode==2){
+        g::OSubD obj(archive.getTop(),"subd");
+        obj.getSchema().set(g::OSubDSchema::Sample(a::P3fArraySample(p,3),a::Int32ArraySample(indices,3),a::Int32ArraySample(counts,1)));
+    }else{
+        g::OCamera obj(archive.getTop(),"camera");obj.getSchema().set(g::CameraSample());
+    }
+}
+
 }
 int main(int argc,char** argv){
     try{
+        if(argc==3&&std::string(argv[1])=="--emit-visibility-fixture"){
+            const auto path=std::filesystem::path(argv[2]);
+            Check(!std::filesystem::exists(path),"refusing to overwrite visibility fixture");
+            BuildVisibility(path);return 0;
+        }
         Temp temp; const auto f=temp.dir/"native.abc";Build(f);
         black::AlembicClipInfo info;
         std::string e;
@@ -155,7 +230,8 @@ int main(int argc,char** argv){
         }
 
         const auto invisible=temp.dir/"hidden.abc";Build(invisible,false,false,true);
-        Check(!black::InspectAlembicArchive(invisible.wstring(),info,e),"hidden object must refuse");
+        Check(black::InspectAlembicArchive(invisible.wstring(),info,e),e);
+        Check(black::SampleAlembicArchive(invisible.wstring(),2.0,parts,e)&&parts.empty(),"hidden object emits empty sample");
         // Real authored long clip: benchmark the old inspect + N reopen/scan
         // path against the sequential reader, without flaky speed assertions.
         constexpr std::size_t frameCount=240;
@@ -206,6 +282,46 @@ int main(int argc,char** argv){
             ++delivered;return true;
         },stats,e)&&delivered==0&&stats.archiveOpens==1&&stats.scheduleScans==1,
               "4097 authored sample cap refuses before any callback");
+
+        const auto visibility=temp.dir/"visibility.abc";BuildVisibility(visibility);
+        Check(black::InspectAlembicArchive(visibility.wstring(),info,e),e);
+        const std::vector<double> expectedEvents={2.0,2.15,2.2,2.25,2.3,2.35,2.4,2.55,3.0,3.05,3.1,3.15,3.2,3.25,3.4,3.45,3.5};
+        Check(info.sampleTimesSeconds.size()==expectedEvents.size(),"independent cyclic/acyclic union event count");
+        for(std::size_t n=0;n<expectedEvents.size();++n)
+            Check(Close(info.sampleTimesSeconds[n],expectedEvents[n]),"independent transform/visibility/UV/normal union event");
+        auto verifyVisible=[&](double t,std::vector<std::string> names,double x,double z,double u,double ny){
+            Check(black::SampleAlembicArchive(visibility.wstring(),t,parts,e),e);
+            Check(parts.size()==names.size(),"visible parts at t="+std::to_string(t));
+            for(std::size_t n=0;n<names.size();++n){
+                const auto& part=parts[n];const auto& m=part.mesh;
+                Check(part.name=="/root/transform/"+names[n],"visible identity");
+                Check(Close(m.vertices[0].position[0],x+(names[n]=="B"?5.0:0.0))&&Close(m.vertices[0].position[2],z),"transform inheritance/cyclic geometry at "+std::to_string(t));
+                Check(Close(m.texcoords0[2][0],u)&&Close(m.normals[0][1],ny/std::sqrt(ny*ny+1.0)),"independent UV and normal clocks at "+std::to_string(t));
+            }
+        };
+        verifyVisible(2.0,{"A","B"},100,0,1,0);
+        verifyVisible(2.15,{"B"},100,0,1,0);
+        verifyVisible(2.2,{"B"},110,0,1,0);
+        verifyVisible(2.25,{"B"},110,0,2,0);
+        verifyVisible(2.3,{},0,0,0,0);
+        verifyVisible(2.5,{},0,0,0,0);
+        verifyVisible(2.55,{"A","B"},110,1,2,1);
+        verifyVisible(3.0,{"A","B"},10,2,2,1);
+        verifyVisible(3.1,{"A","B"},10,2,3,2);
+        verifyVisible(3.15,{},0,0,0,0);
+        verifyVisible(3.25,{"B"},20,2,3,2);
+        verifyVisible(3.4,{"B"},130,3,4,3);
+        verifyVisible(3.45,{"A","B"},130,3,4,3);
+        verifyVisible(3.5,{"A"},130,3,4,3);
+        const auto invalidVisibility=temp.dir/"bad-visibility.abc";BuildVisibility(invalidVisibility,true);
+        Check(!black::InspectAlembicArchive(invalidVisibility.wstring(),info,e)&&e.find("visibility")!=std::string::npos,"invalid future visibility refused before publication");
+        const auto malformedVisibility=temp.dir/"bad-hidden-payload.abc";BuildVisibility(malformedVisibility,false,true);
+        Check(!black::SampleAlembicArchive(malformedVisibility.wstring(),2.5,parts,e)&&parts.size()==1,"malformed hidden payload still fails transactionally");
+        for(int i=0;i<4;++i){
+            const auto unsupported=temp.dir/("unsupported-"+std::to_string(i)+".abc");BuildUnsupported(unsupported,i);
+            const std::array<std::string,4> names={"Points","Curves","SubD","Camera"};
+            Check(!black::InspectAlembicArchive(unsupported.wstring(),info,e)&&e.find(names[static_cast<std::size_t>(i)])!=std::string::npos,"unsupported schema explicit diagnostic");
+        }
 
         if(argc>1){
             auto real=std::filesystem::path(argv[1]);
