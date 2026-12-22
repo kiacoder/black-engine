@@ -2,6 +2,7 @@
 #include "fbx_skin_import.h"
 #include <variant>
 #include "skin_playback.h"
+#include "animation_runtime.h"
 #include "skin_gpu.h"
 #include "rhi/rhi_device.h"
 #include "renderer.h"
@@ -61,6 +62,29 @@ struct Rig {
     const std::vector<black::ImportedMotionClipV1>& Clips() const {
         return std::visit([](const auto& source)->const std::vector<black::ImportedMotionClipV1>& {return source.Clips();},value);
     }
+    const std::vector<black::ImportedMotionNodeV1>& RestPose() const {
+        return std::visit([](const auto& source)->const std::vector<black::ImportedMotionNodeV1>& {return source.RestPose();},value);
+    }
+    bool SamplePose(std::size_t clip,double seconds,std::vector<black::ImportedMotionNodeV1>& out,std::string& error) const {
+        return std::visit([&](const auto& source){return source.SamplePose(clip,seconds,out,error);},value);
+    }
+    bool SampleMorphWeights(std::size_t clip,double seconds,black::MorphWeightsV1& out,std::string& error) const {
+        return std::visit([&](const auto& source){
+            if constexpr(requires {source.SampleMorphWeights(clip,seconds,out,error);})
+                return source.SampleMorphWeights(clip,seconds,out,error);
+            else {out.clear();error.clear();return true;}
+        },value);
+    }
+    template<class Fn> bool VisitRigParts(Fn&& fn,std::string& error) const {
+        return std::visit([&](const auto& source) {
+            for(const auto& part:source.Parts()) {
+                const auto* skin=part.skinIndex<source.Skins().size()?&source.Skins()[part.skinIndex]:nullptr;
+                if(!skin&&part.skinIndex!=UINT32_MAX){error="Invalid source skin index";return false;}
+                if(!fn(part,skin))return false;
+            }
+            return true;
+        },value);
+    }
     bool SampleDeformed(std::size_t clip,double seconds,std::vector<black::DeformedSkinPartV1>& out,std::string& error,
                         black::SkinGpuDeformerV1* gpu=nullptr) const {
         return std::visit([&](const auto& source) {
@@ -78,6 +102,9 @@ struct Rig {
                 black::DeformedSkinPartV1 dst;
                 dst.nodeIndex=part.nodeIndex;dst.meshIndex=part.meshIndex;
                 dst.primitiveIndex=part.primitiveIndex;dst.skinIndex=part.skinIndex;
+                if constexpr(requires {part.morphTargets;}) {
+                    if(!part.morphTargets.empty()){error="GPU readback preview does not accept morph streams; select CPU";return false;}
+                }
                 if(part.skinIndex>=palettes.size()||
                    !gpu->Deform(part.bindMesh,palettes[part.skinIndex],dst.worldMesh,error))return false;
                 frame.push_back(std::move(dst));
@@ -179,6 +206,290 @@ std::uint64_t HashPixels(const std::vector<std::uint8_t>& pixels) {
     for(auto byte:pixels){hash^=byte;hash*=1099511628211ull;}
     return hash;
 }
+
+struct ResidentPart {
+    black::ImportedSkinnedPartV1 input;
+    std::vector<std::uint32_t> joints;
+    std::vector<black::math::Mat4> inverseBind;
+    bool standalone=false;
+};
+struct NewPreviewOptions {
+    bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false;
+    unsigned crowd=1;
+    std::size_t initialClip=0;
+};
+int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
+    black::rhi::Api backend,const NewPreviewOptions& options,std::string& error) {
+    using namespace black;
+    namespace fs=std::filesystem;
+    std::vector<ResidentPart> parts;
+    if(!source.VisitRigParts([&](const auto& part,const auto* skin) {
+        ResidentPart dst;dst.input.nodeIndex=part.nodeIndex;dst.input.meshIndex=part.meshIndex;
+        dst.input.primitiveIndex=part.primitiveIndex;dst.input.skinIndex=part.skinIndex;
+        dst.input.bindMesh=part.bindMesh;
+        if constexpr(requires {part.morphTargets;})dst.input.morphTargets=part.morphTargets;
+        if(skin){dst.joints=skin->joints;dst.inverseBind=skin->inverseBind;}
+        else {
+            if(dst.input.morphTargets.empty()){error="Unskinned nonmorph part";return false;}
+            dst.standalone=true;
+            dst.input.bindMesh.jointIndices.assign(dst.input.bindMesh.vertices.size(),MeshJointIndices{0,0,0,0});
+            dst.input.bindMesh.jointWeights.assign(dst.input.bindMesh.vertices.size(),MeshJointWeights{1,0,0,0});
+        }
+        for(auto& v:dst.input.bindMesh.vertices){v.color[0]=.48f;v.color[1]=.78f;v.color[2]=.91f;}
+        dst.input.bindMesh.material.reset();
+        parts.push_back(std::move(dst));return true;
+    },error)||parts.empty())return 20;
+    // Keep diagnostic layout bounded; each character has its own persistent
+    // resident mesh and palette (no instancing / sharing claim).
+    if(options.crowd<1||options.crowd>32||parts.size()>64||parts.size()*options.crowd>96){
+        error="Preview crowd/part count exceeds bounded diagnostic";return 20;
+    }
+    const auto sample=[&](std::size_t clip,double sec,std::vector<ImportedMotionNodeV1>& pose,std::string& why){
+        return source.SamplePose(clip,sec,pose,why);
+    };
+    std::vector<AnimationStateV1> states;
+    std::vector<AnimationTransitionV1> transitions;
+    AnimationRootMotionV1 root{};
+    if(options.locomotion){
+        for(std::size_t k=0;k<source.Clips().size();++k)states.push_back({source.Clips()[k].name,k,1.,true});
+        for(std::size_t i=0;i<states.size();++i)for(std::size_t j=0;j<states.size();++j)
+            if(i!=j)transitions.push_back({i,j,.35});
+        for(std::size_t i=0;i<source.RestPose().size();++i)
+            if(source.RestPose()[i].name=="ReferenceWalkerRig"){root.nodeIndex=static_cast<std::uint32_t>(i);break;}
+    }
+    std::vector<AnimationRuntimeV1> runtime(options.crowd);
+    if(options.locomotion)for(auto& r:runtime)
+        if(!r.Configure(source.RestPose(),source.Clips(),states,transitions,root,0,error))return 21;
+    SkinPlaybackClockV1 clock;
+    if(!clock.Select(source.Clips(),options.initialClip)){error="No initial playable clip";return 21;}
+    clock.SetPlaying(true);
+    std::vector<std::vector<math::Mat4>> palettes(parts.size()*options.crowd);
+    std::vector<std::vector<float>> morphWeights(palettes.size());
+    const bool hasMorph=std::any_of(parts.begin(),parts.end(),[](const auto& p){return !p.input.morphTargets.empty();});
+    std::vector<math::Vec3> motion(options.crowd);
+    std::size_t currentState=0,targetState=0;
+    bool blending=false;
+    double blend=0;
+    // Bound a representative initial pose, plus crowd spacing.
+    std::vector<DeformedSkinPartV1> first;
+    if(!source.SampleDeformed(options.initialClip,0,first,error))return 21;
+    std::array<float,3> low{},high{};
+    low.fill(std::numeric_limits<float>::max());high.fill(-std::numeric_limits<float>::max());
+    for(const auto& p:first)for(const auto& v:p.worldMesh.vertices)for(std::size_t k=0;k<3;++k){
+        low[k]=(std::min)(low[k],v.position[k]);high[k]=(std::max)(high[k],v.position[k]);
+    }
+    const auto extent=(std::max)({high[0]-low[0],high[1]-low[1],high[2]-low[2],.01f});
+    unsigned columns=1;while(columns*columns<options.crowd)++columns;
+    const unsigned rows=(options.crowd+columns-1u)/columns;
+    const float spacing=extent*1.35f;
+    const float widthWorld=extent+float(columns-1u)*spacing;
+    const float depthWorld=extent+float(rows-1u)*spacing;
+    const math::Vec3 center{(low[0]+high[0])*.5f+float(columns-1u)*spacing*.5f,
+        (low[1]+high[1])*.5f,(low[2]+high[2])*.5f+float(rows-1u)*spacing*.5f};
+    const auto viewExtent=(std::max)(widthWorld,depthWorld);
+    const bool horizontal=(high[2]-low[2])>2*(high[1]-low[1]);
+    const math::Vec3 eye=options.crowd==1&&horizontal?
+        math::Vec3{center.x+.12f*viewExtent,center.y+2.6f*viewExtent,center.z+.18f*viewExtent}:
+        math::Vec3{center.x+1.15f*viewExtent,center.y+(options.crowd>1?1.2f:.55f)*viewExtent,center.z+2.3f*viewExtent};
+    const math::Vec3 up=options.crowd==1&&horizontal?math::Vec3{0,0,-1}:math::Vec3{0,1,0};
+    auto evaluate=[&](double time,double dt)->bool {
+        for(unsigned c=0;c<options.crowd;++c){
+            std::vector<ImportedMotionNodeV1> pose;
+            MorphWeightsV1 nodeWeights;
+            if(options.locomotion){
+                AnimationFrameV1 f;
+                if(!runtime[c].Tick(dt,sample,f,error))return false;
+                motion[c].x+=f.rootDelta.x;motion[c].y+=f.rootDelta.y;motion[c].z+=f.rootDelta.z;
+                if(c==0){currentState=f.state;targetState=f.targetState;blend=f.blend;blending=f.transitioning;}
+                if(hasMorph){
+                    if(!source.SampleMorphWeights(states[f.state].clip,f.seconds,nodeWeights,error))return false;
+                    if(f.transitioning){
+                        MorphWeightsV1 to,mixed;
+                        if(!source.SampleMorphWeights(states[f.targetState].clip,f.targetSeconds,to,error)||
+                           !BlendMorphWeightsV1(nodeWeights,to,static_cast<float>(f.blend),mixed,error))return false;
+                        nodeWeights=std::move(mixed);
+                    }
+                }
+                pose=std::move(f.pose);
+            } else {
+                const auto dur=clock.Duration();
+                const auto shifted=(c==0||dur<=0)?time:std::fmod(time+double(c)*.23,dur);
+                if(!sample(clock.Clip(),shifted,pose,error)||
+                   (hasMorph&&!source.SampleMorphWeights(clock.Clip(),shifted,nodeWeights,error)))return false;
+            }
+            for(std::size_t p=0;p<parts.size();++p){
+                const auto idx=std::size_t(c)*parts.size()+p;
+                auto& palette=palettes[idx];
+                const auto& part=parts[p];
+                if(!part.input.morphTargets.empty()){
+                    if(part.input.nodeIndex>=nodeWeights.size()){error="Morph weight node missing";return false;}
+                    morphWeights[idx]=nodeWeights[part.input.nodeIndex];
+                }
+                if(part.standalone){
+                    if(part.input.nodeIndex>=pose.size()){error="Morph node missing";return false;}
+                    palette={pose[part.input.nodeIndex].geometryWorld};
+                }else if(!BuildSkinPaletteWorldV1(pose,part.joints,part.inverseBind,palette,error))return false;
+                for(auto& m:palette){
+                    m.at(3,0)+=float(c%columns)*spacing;
+                    m.at(3,2)+=float(c/columns)*spacing;
+                }
+            }
+        }
+        return true;
+    };
+    if(!evaluate(0,0))return 21;
+
+    State state;
+    const wchar_t* name=L"BlackEngineAnimationPreview";
+    WNDCLASSW wc{};wc.lpfnWndProc=WindowProc;wc.hInstance=GetModuleHandleW(nullptr);
+    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=name;
+    if(!RegisterClassW(&wc)){error="Cannot register animation window";return 22;}
+    RECT rect{0,0,960,640};AdjustWindowRect(&rect,WS_OVERLAPPEDWINDOW,FALSE);
+    HWND hwnd=CreateWindowExW(0,name,L"Black Engine | Character Animation",WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,nullptr,nullptr,wc.hInstance,&state);
+    if(!hwnd){error="Cannot create animation window";return 22;}
+    struct WindowGuard { HWND handle; ~WindowGuard(){if(handle)DestroyWindow(handle);} } guard{hwnd};
+    if(capture.empty()){ShowWindow(hwnd,SW_SHOW);UpdateWindow(hwnd);}
+    RECT client{};GetClientRect(hwnd,&client);
+    unsigned width=static_cast<unsigned>(client.right),height=static_cast<unsigned>(client.bottom);
+    Renderer renderer;Scene scene;MeshBinding binding;
+    SkinGpuResidentRendererV1 resident;
+    if(options.gpu) {
+        if(!resident.Open(hwnd,width,height,backend,capture.empty(),error))return 23;
+        for(std::size_t k=0;k<palettes.size();++k){
+            const auto& p=parts[k%parts.size()].input;
+            std::vector<SkinGpuMorphTargetViewV1> targets;
+            for(const auto& t:p.morphTargets)targets.push_back({t.position,t.normal,t.tangent});
+            if(!resident.AddMesh(p.bindMesh,palettes[k],targets,error))return 23;
+        }
+    } else {
+        renderer.SetDirect3DGeneration({12,0});renderer.SetVsync(capture.empty());
+        if(!renderer.Initialize(hwnd,width,height,backend)){error=renderer.LastError();return 23;}
+    }
+    auto view=math::LookAtRH(eye,center,up);
+    auto projection=[&](){return math::PerspectiveFovRH(.75f,float(width)/float(height),extent*.01f,viewExtent*20.f);};
+    auto draw=[&](std::vector<std::uint8_t>* pixels)->bool {
+        if(options.gpu)return resident.Render(palettes,morphWeights,math::Multiply(view,projection()),error,pixels);
+        std::vector<DeformedSkinPartV1> snapshots;
+        snapshots.reserve(palettes.size());
+        for(std::size_t k=0;k<palettes.size();++k){
+            const auto& p=parts[k%parts.size()].input;
+            DeformedSkinPartV1 d;d.nodeIndex=static_cast<std::uint32_t>(k);
+            d.meshIndex=p.meshIndex;d.primitiveIndex=p.primitiveIndex;d.skinIndex=p.skinIndex;
+            MeshData morphed;
+            const auto* bind=&p.bindMesh;
+            if(!p.morphTargets.empty()){
+                if(!MorphBindMeshV1(p,morphWeights[k],morphed,error))return false;bind=&morphed;
+            }
+            if(!DeformSkinMeshWorldV1(*bind,palettes[k],d.worldMesh,error))return false;
+            snapshots.push_back(std::move(d));
+        }
+        if(!binding.Apply(scene,snapshots,error))return false;
+        renderer.SetView(view);renderer.SetProjection(projection());
+        renderer.SetVerificationReadbackEnabled(pixels!=nullptr);
+        if(!renderer.Render(scene)){error=renderer.LastError();return false;}
+        if(pixels&&(!renderer.Render(scene)||!renderer.LastVerificationFramePixels(*pixels))){
+            error=renderer.LastError();return false;
+        }
+        return true;
+    };
+    auto request=[&](std::size_t next)->bool {
+        for(auto& r:runtime)if(!r.RequestState(next,error))return false;
+        return true;
+    };
+    if(!capture.empty()){
+        if(!fs::create_directories(capture)){error="Verification output directory already exists";return 24;}
+        const unsigned ticks=options.benchmark?120u:(options.verifyTransitions?65u:30u);
+        std::vector<double> timings;
+        std::array<std::uint64_t,3> hashes{};
+        unsigned snap=0,blendFrames=0;
+        const auto wholeBegin=std::chrono::steady_clock::now();
+        bool visitedWalk=false,visitedRun=false;
+        for(unsigned i=0;i<=ticks;++i){
+            if(options.verifyTransitions){
+                if(i==8u&&!request(1))return 25;
+                if(i==28u&&!request(2))return 25;
+                if(i==48u&&!request(0))return 25;
+            }
+            const auto begin=std::chrono::steady_clock::now();
+            const auto t=clock.Duration()*double(i)/ticks;
+            if(!evaluate(t,options.locomotion&&i!=0?.1:0.))return 25;
+            const bool snapshot=i==0u||i==ticks/2u||i==ticks;
+            std::vector<std::uint8_t> pixels;
+            if(!draw(snapshot?&pixels:nullptr))return 26;
+            if(!snapshot&&i>0)timings.push_back(std::chrono::duration<double,std::milli>(
+                std::chrono::steady_clock::now()-begin).count());
+            if(blending&&blend>0&&blend<1)++blendFrames;
+            visitedWalk=visitedWalk||currentState==1;visitedRun=visitedRun||currentState==2;
+            if(snapshot) {
+                if(!WritePpm(capture/(L"pose-"+std::to_wstring(snap)+L".ppm"),width,height,pixels)){
+                    error="Invalid verification pixels";return 26;
+                }
+                if(pixels.size()<8){error="Empty verification pixels";return 26;}
+                bool nonuniform=false;for(std::size_t k=4;k<pixels.size();k+=4)
+                    if(pixels[k]!=pixels[0]||pixels[k+1]!=pixels[1]||pixels[k+2]!=pixels[2]){nonuniform=true;break;}
+                if(!nonuniform){error="Rendered frame contains no visible geometry";return 26;}
+                hashes[snap]=HashPixels(pixels);
+                std::cout<<"capture="<<snap<<" state="<<currentState<<" target="<<targetState
+                    <<" blend="<<blend<<" root_z="<<motion[0].z<<" hash="<<hashes[snap]<<'\n';++snap;
+            }
+        }
+        if(hashes[0]==hashes[1]&&hashes[1]==hashes[2]){error="Rendered geometry never changed";return 27;}
+        if(options.verifyTransitions&&(!visitedWalk||!visitedRun||blendFrames<6u||std::abs(motion[0].z)<.5f)){
+            error="Animation transition/root-motion proof failed";return 27;
+        }
+        std::sort(timings.begin(),timings.end());
+        const auto q95=(timings.size()*95u+99u)/100u-1u;
+        std::size_t vertices=0;for(auto& p:parts)vertices+=p.input.bindMesh.vertices.size();
+        const auto wholeMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-wholeBegin).count();
+        std::cout<<(options.gpu?"resident-gpu":"cpu")<<" characters="<<options.crowd
+            <<" total_vertices="<<vertices*options.crowd<<" measured_frames="<<timings.size()
+            <<" submit_ms_p50="<<timings[timings.size()/2u]<<" submit_ms_p95="<<timings[q95]
+            <<" batch_wall_ms="<<wholeMs<<" including_checkpoints="<<(ticks+1u)
+            <<" blend_frames="<<blendFrames<<" root_delta_z="<<motion[0].z<<'\n';
+        return 0;
+    }
+    using Timer=std::chrono::steady_clock;
+    auto previous=Timer::now();
+    bool paused=false;
+    state.resized=false;
+    while(!state.quit){
+        MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+            if(msg.message==WM_QUIT){state.quit=true;break;}TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+        if(state.quit)break;
+        const auto now=Timer::now();double elapsed=(std::min)(.25,std::chrono::duration<double>(now-previous).count());previous=now;
+        if(state.minimized){Sleep(40);continue;}
+        if(state.resized){
+            state.resized=false;GetClientRect(hwnd,&client);
+            if(client.right<=0||client.bottom<=0)continue;
+            width=static_cast<unsigned>(client.right);height=static_cast<unsigned>(client.bottom);
+            if(options.gpu?!resident.Resize(width,height,error):!renderer.Resize(width,height))return 28;
+        }
+        if(state.toggle){paused=!paused;state.toggle=false;}
+        clock.SetPlaying(!paused);clock.SetLoop(state.loop);
+        if(options.locomotion) {
+            if(state.clip){if(!runtime[0].Transitioning()&&!request((currentState+1u)%states.size()))return 29;state.clip=0;}
+            if(state.restart){
+                for(auto& r:runtime)if(!r.Configure(source.RestPose(),source.Clips(),states,transitions,root,0,error))return 29;
+                std::fill(motion.begin(),motion.end(),math::Vec3{});state.restart=false;
+            }
+            state.seek=0;
+        } else {
+            if(state.restart){clock.Seek(0);state.restart=false;}
+            if(state.seek){clock.Seek(std::clamp(clock.Seconds()+double(state.seek)*.1,0.,clock.Duration()));state.seek=0;}
+            if(state.clip){clock.Select(source.Clips(),(clock.Clip()+static_cast<std::size_t>(state.clip))%source.Clips().size());state.clip=0;}
+        }
+        if(state.rate){clock.SetRate(std::clamp(clock.Rate()*std::pow(2.,double(state.rate)),.125,8.));state.rate=0;}
+        if(!clock.Advance(elapsed))return 29;
+        if(!evaluate(clock.Seconds(),paused?0.:elapsed*clock.Rate())||!draw(nullptr))return 29;
+        const auto title=(options.gpu?L"Black Engine | GPU resident | ":L"Black Engine | CPU | ")+
+            (options.locomotion?L"state "+std::to_wstring(currentState)+L" -> "+std::to_wstring(targetState)+L" | root Z "+std::to_wstring(motion[0].z):
+            std::to_wstring(clock.Seconds())+L" s")+L" | Space pause, N next, R restart";
+        SetWindowTextW(hwnd,title.c_str());Sleep(1);
+    }
+    return 0;
+}
 }
 int wmain(int argc,wchar_t** argv) {
     try {
@@ -186,26 +497,46 @@ int wmain(int argc,wchar_t** argv) {
         fs::path file=fs::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_skin/blender_walker.glb";
         fs::path capture;
         auto backend=black::rhi::Api::Vulkan;
-        bool gpuSkin=false;
+        bool gpuSkin=false;NewPreviewOptions options;
         for(int i=1;i<argc;++i) {
             const std::wstring_view arg=argv[i];
             if(arg==L"--asset"&&i+1<argc) file=argv[++i];
             else if(arg==L"--verify"&&i+1<argc) capture=argv[++i];
             else if(arg==L"--d3d12")backend=black::rhi::Api::Direct3D;
             else if(arg==L"--vulkan")backend=black::rhi::Api::Vulkan;
-            else if(arg==L"--gpu-skin")gpuSkin=true;
-            else if(arg==L"--cpu-skin")gpuSkin=false;
-            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin] [--verify <folder>]\n";return 2;}
+            else if(arg==L"--gpu-skin"){options.gpu=true;gpuSkin=false;}
+            else if(arg==L"--gpu-readback"){gpuSkin=true;options.gpu=false;}
+            else if(arg==L"--cpu-skin"){options.gpu=false;gpuSkin=false;}
+            else if(arg==L"--locomotion")options.locomotion=true;
+            else if(arg==L"--verify-transitions"){options.locomotion=true;options.verifyTransitions=true;}
+            else if(arg==L"--benchmark")options.benchmark=true;
+            else if(arg==L"--clip"&&i+1<argc)options.initialClip=std::stoull(argv[++i]);
+            else if(arg==L"--crowd"&&i+1<argc){
+                const auto n=std::stoul(argv[++i]);if(n<1u||n>32u)return 2;options.crowd=static_cast<unsigned>(n);
+            }
+            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
         }
+        if(options.verifyTransitions&&capture.empty())return 2;
+        if(options.benchmark&&capture.empty())return 2;
+        if(options.verifyTransitions&&options.benchmark)return 2;
+        if(options.locomotion&&options.initialClip!=0)return 2;
+        if(options.locomotion&&file.filename()==L"blender_walker.glb")
+            file=file.parent_path()/L"blender_locomotion.glb";
         Rig source;
         std::string error;
         if(!source.Load(file.wstring(),error)||source.Clips().empty()) {std::cerr<<error<<"\n";return 1;}
+        if(options.gpu||options.locomotion||options.crowd>1u||options.benchmark){
+            if(gpuSkin|| (options.verifyTransitions&&source.Clips().size()<3u))return 2;
+            const int result=RunAnimationPreview(source,capture,backend,options,error);
+            if(result)std::cerr<<error<<'\n';
+            return result;
+        }
         black::SkinPlaybackClockV1 clock;
-        if(!clock.Select(source.Clips(),0))return 1;
+        if(!clock.Select(source.Clips(),options.initialClip))return 1;
         clock.SetPlaying(true);
         black::Scene scene;MeshBinding binding;
         std::vector<black::DeformedSkinPartV1> frame;
-        if(!source.SampleDeformed(0,0,frame,error)) {std::cerr<<error<<'\n';return 1;}
+        if(!source.SampleDeformed(clock.Clip(),0,frame,error)) {std::cerr<<error<<'\n';return 1;}
         // Fixed camera from union of clip start/mid/end so the limb remains
         // inside the viewport through the pose sequence.
         std::array<float,3> low{},high{};
@@ -220,7 +551,7 @@ int wmain(int argc,wchar_t** argv) {
         };
         expand(frame);
         for(double seconds:{clock.Duration()*.5,clock.Duration()}) {
-            if(!source.SampleDeformed(0,seconds,frame,error)){std::cerr<<error<<'\n';return 1;}
+            if(!source.SampleDeformed(clock.Clip(),seconds,frame,error)){std::cerr<<error<<'\n';return 1;}
             expand(frame);
         }
         const black::math::Vec3 center{(low[0]+high[0])*.5f,(low[1]+high[1])*.5f,(low[2]+high[2])*.5f};
@@ -229,7 +560,7 @@ int wmain(int argc,wchar_t** argv) {
         const black::math::Vec3 eye=horizontal?black::math::Vec3{center.x+.12f*extent,center.y+2.4f*extent,center.z+.18f*extent}:
             black::math::Vec3{center.x+1.4f*extent,center.y+.55f*extent,center.z+2.3f*extent};
         const black::math::Vec3 up=horizontal?black::math::Vec3{0,0,-1}:black::math::Vec3{0,1,0};
-        if(!source.SampleDeformed(0,0,frame,error)||!binding.Apply(scene,frame,error)){std::cerr<<error<<'\n';return 1;}
+        if(!source.SampleDeformed(clock.Clip(),0,frame,error)||!binding.Apply(scene,frame,error)){std::cerr<<error<<'\n';return 1;}
         State state;
         const wchar_t* name=L"BlackEngineSkinPreview";
         WNDCLASSW wc{};
@@ -272,11 +603,11 @@ int wmain(int argc,wchar_t** argv) {
                 const auto begin=std::chrono::steady_clock::now();
                 for(unsigned i=0;i<=ticks;++i) {
                     const double time=clock.Duration()*double(i)/ticks;
-                    if(!source.SampleDeformed(0,time,frame,error,gpu)) {std::cerr<<error<<'\n';return 4;}
+                    if(!source.SampleDeformed(clock.Clip(),time,frame,error,gpu)) {std::cerr<<error<<'\n';return 4;}
                     const bool snapshot=(i==0||i==ticks/2||i==ticks);
                     if(gpu&&snapshot) {
                         std::vector<black::DeformedSkinPartV1> cpu;
-                        if(!source.SampleDeformed(0,time,cpu,error)||!ComparePose(cpu,frame,maxError)) {
+                        if(!source.SampleDeformed(clock.Clip(),time,cpu,error)||!ComparePose(cpu,frame,maxError)) {
                             std::cerr<<"Imported rig GPU parity failed: "<<maxError<<'\n';return 12;
                         }
                     }

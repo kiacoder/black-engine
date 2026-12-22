@@ -79,3 +79,5 @@ Reference articles explain general concepts and point to specifications, origina
 This edition adds source-guided research, original experiment traces, and a public document inventory. Coverage of other topics varies by article. See [Contributing](../.github/CONTRIBUTING.md) to report an error or propose an article. Third-party sources retain their terms; the wiki links to them rather than rehosting papers or slides.
 
 **Batch 4:** [Native GLB/glTF transform motion](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) samples LINEAR, STEP and CUBICSPLINE CPU poses from original files; editable rigs, skinning, morphs and visual/cook acceptance remain open.
+
+**Batch 7:** [Resident GPU animation, state graph, root translation and core glTF morphs](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native flat preview and portable CPU checks; full qualification remains open.

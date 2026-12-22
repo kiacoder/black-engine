@@ -7,3 +7,5 @@ The [complete development history](../docs/BLACK_ENGINE_HISTORY.md) traces the r
 [All 288 reachable commits](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md) are listed with exact source links and original author dates as of the Dec 22 checkpoint. Commit counts do not measure hours or production readiness.
 
 [Archived handoffs](../docs/archive/INDEX.md) | [Current status](../docs/CURRENT_STATUS.md) | [Release gates](../docs/BLACK_ENGINE_V1_RELEASE_GATES.md)
+
+**Batch 7:** [Resident GPU animation, state graph, root translation and core glTF morphs](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native flat preview and portable CPU checks; full qualification remains open.

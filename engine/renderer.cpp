@@ -1,3 +1,4 @@
+#include "shaders/skin_preview_graphics_sources.h"
 #include "shaders/generated/horizon_baked_sky.h"
 #include "renderer.h"
 #include "frame_graph.h"
@@ -1119,38 +1120,8 @@ struct Renderer::Impl {
         const char* computeLodSelect;
         const char* computePageRequests;
     };
-    static constexpr char kHlslVertex[] = R"(
-struct VertexInput {
-    float3 position : POSITION;
-    float3 color : COLOR;
-    float4 instRow0 : INSTANCE_WVP0;
-    float4 instRow1 : INSTANCE_WVP1;
-    float4 instRow2 : INSTANCE_WVP2;
-    float4 instRow3 : INSTANCE_WVP3;
-};
-struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
-cbuffer Transform : register(b0) { row_major float4x4 worldViewProjection; }
-PixelInput VSMain(VertexInput input) {
-    PixelInput output;
-    bool hasInstance = (input.instRow3.w != 0.0f) || (input.instRow0.x != 0.0f) ||
-                       (input.instRow1.y != 0.0f) || (input.instRow2.z != 0.0f);
-    float4x4 wvp = hasInstance
-        ? float4x4(input.instRow0, input.instRow1, input.instRow2, input.instRow3)
-        : worldViewProjection;
-    output.position = mul(float4(input.position, 1.0), wvp);
-    output.color = input.color;
-    return output;
-}
-float4 PSMain(PixelInput input) : SV_TARGET {
-    return float4(input.color, 1.0);
-}
-)";
-    static constexpr char kHlslPixel[] = R"(
-struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
-float4 PSMain(PixelInput input) : SV_TARGET {
-    return float4(input.color, 1.0);
-}
-)";
+    static constexpr auto& kHlslVertex=skin_gpu::graphics::kHlslVertex;
+    static constexpr auto& kHlslPixel=skin_gpu::graphics::kHlslPixel;
     static constexpr char kHlslCompute[] = R"(// Black-Mesh: conservative GPU hierarchy + leaf frustum culling.
 struct ClusterCullInput { float4 boundsMin; float4 boundsMax; uint4 draw; };
 struct HierarchyNodeInput { float4 boundsMin; float4 boundsMax; uint4 meta; };
@@ -1202,30 +1173,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
     // GLSL variants compiled to SPIR-V at build time (engine/shaders/*.vert
     // must stay in sync with these strings — the Vulkan backend matches them
     // by content to its build-time-compiled modules).
-    static constexpr char kGlslVertex[] = R"(#version 450
-layout(push_constant) uniform Push { mat4 worldViewProjection; } pushConstants;
-layout(location = 0) in vec3 position;
-layout(location = 1) in vec3 color;
-layout(location = 2) in vec4 instanceRow0;
-layout(location = 3) in vec4 instanceRow1;
-layout(location = 4) in vec4 instanceRow2;
-layout(location = 5) in vec4 instanceRow3;
-layout(location = 0) out vec3 fragColor;
-void main() {
-    mat4 instanceWvp = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);
-    mat4 wvp = (instanceRow3.w != 0.0 || instanceRow0.x != 0.0 || instanceRow1.y != 0.0 || instanceRow2.z != 0.0)
-        ? instanceWvp : pushConstants.worldViewProjection;
-    gl_Position = wvp * vec4(position, 1.0);
-    fragColor = color;
-}
-)";
-    static constexpr char kGlslPixel[] = R"(#version 450
-layout(location = 0) in vec3 fragColor;
-layout(location = 0) out vec4 outColor;
-void main() {
-    outColor = vec4(fragColor, 1.0);
-}
-)";
+    static constexpr auto& kGlslVertex=skin_gpu::graphics::kGlslVertex;
+    static constexpr auto& kGlslPixel=skin_gpu::graphics::kGlslPixel;
     static constexpr char kGlslCompute[] = R"(#version 450
 // Black-Mesh: conservative GPU hierarchy + leaf frustum culling.
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;

@@ -57,3 +57,5 @@ The original Batch 6 Windows and Linux GCC hosted jobs passed. Linux Clang rejec
 No BAP format entry is marked fully complete. FBX extra materials, geometry edge cases and alternate deformers/texture paths; glTF >4 influence sets and morphs; editable rigs/animation/retargeting, animation blending and state graphs; zero-copy GPU render integration and shared scene/GPU resource lifetime, large-character/crowd performance, animated PBR/lighting/shadow parity, cooked game runtime, physical Linux GPU rendering. Gameplay and editor are not claimed production ready. The current preview is deliberately separate from downstream games.
 
 Sources: [Khronos glTF core specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#skins), pinned ufbx source in repository, and actual local engine/Blender outputs documented above.
+
+**Successor:** [Batch 7 native GPU-resident render and animation](BLACK_ASSET_INTERCHANGE_BATCH_07.md) removes normal-frame deformed vertex readback in the dedicated preview and adds morphs and transitions. Batch 6 metrics above remain historical.

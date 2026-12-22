@@ -1,6 +1,8 @@
 # Black Engine v1: proposed release gates
 
-**Essential interchange Batch 6:** [FBX rig, GPU compute skinning and native playback](BLACK_ASSET_INTERCHANGE_BATCH_06.md). D3D12/Vulkan native readbacks and CPU oracle parity verified; synchronous diagnostic GPU path, not zero-copy rendering or full production qualification.
+**Essential interchange Batch 7:** [GPU-resident animation, state transitions, root motion and morphs](BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native D3D12/Vulkan flat preview consumes GPU-deformed vertices directly; CPU fallback, 32-character checks and larger rigs are verified. Full Scene/PBR, editable animation, cooked runtime and physical Linux GPU qualification remain open.
+
+**Essential interchange Batch 6:** [FBX rig, GPU compute skinning and native playback](BLACK_ASSET_INTERCHANGE_BATCH_06.md). D3D12/Vulkan native readbacks and CPU oracle parity verified; historical synchronous diagnostic path retained; superseded by resident preview above.
 
 **Essential interchange Batch 5:** [GLB/glTF native skeletal CPU skinning](BLACK_ASSET_INTERCHANGE_BATCH_05.md) verifies four-influence vertex deformation, joint matrices and native Scene pose replacement against original Blender data. FBX skinning, morphs, runtime/GPU playback and full acceptance remain open.
 

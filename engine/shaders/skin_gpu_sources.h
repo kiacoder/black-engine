@@ -31,7 +31,17 @@ void main() {
 
     if (i>=inputWord(0u)) return;
     uint flags=inputWord(1u);
-    uint v=4u+i*18u, o=i*11u;
+    // Diagnostic output is status + P/N/T. Resident output is the
+    // native MeshVertex ABI (P/color), followed by one status word per vertex.
+    bool resident=(inputWord(2u)&1u)!=0u;
+    uint v=4u+i*18u, o=i*(resident?6u:11u);
+    uint status=resident?inputWord(0u)*6u+i:o;
+    float shade=0.82;
+    writeWord(status,0u);
+    if(resident) {
+        write3(o,input3(v));
+        write3(o+3u,vec3(1.0,0.0,1.0)); // explicit invalid pose marker
+    }
     vec3 a=vec3(0,0,0), b=vec3(0,0,0), c=vec3(0,0,0), t=vec3(0,0,0);
     float sum=0.0;
     for (uint k=0u;k<4u;++k) {
@@ -43,13 +53,30 @@ void main() {
         c+=w*joint3(j+6u);
         t+=w*joint3(j+9u);
     }
-    writeWord(o,0u);
     if (!(sum>0.0)) return;
     a/=sum; b/=sum; c/=sum; t/=sum;
-    vec3 p=input3(v);
+    vec3 p=input3(v), localN=input3(v+3u), localT=input3(v+6u);
+    // Additive bind-space morphs before LBS. Weights live after matrices in
+    // palette storage, while target deltas never leave immutable bind storage.
+    uint targets=inputWord(3u);
+    uint weightStart=(inputWord(2u)>>1u)*12u;
+    for(uint target=0u;target<targets;++target) {
+        uint d=4u+inputWord(0u)*18u+(target*inputWord(0u)+i)*9u;
+        float w=asFloat(jointWord(weightStart+target));
+        p+=w*input3(d);
+        localN+=w*input3(d+3u);
+        localT+=w*input3(d+6u);
+    }
+    if(targets!=0u) {
+        if((flags&1u)!=0u&&(!finite3(localN)||!unitize(localN)))return;
+        if((flags&2u)!=0u) {
+            localT-=dot(localT,localN)*localN;
+            if(!finite3(localT)||!unitize(localT))return;
+        }
+    }
     p=p.x*a+p.y*b+p.z*c+t;
     if (!finite3(p)) return;
-    write3(o+1u,p);
+    if(!resident) write3(o+1u,p);
     if ((flags&1u)!=0u) {
         // Divide each row by a common scale before conditioning and cofactors.
         float scale=max(max(max(abs(a.x),abs(a.y)),abs(a.z)),
@@ -62,20 +89,27 @@ void main() {
         float lengths=length(a)*length(b)*length(c);
         if (!(lengths>0.0) || !(abs(det)>1.0e-6*lengths)) return;
         float winding=det<0.0?-1.0:1.0;
-        vec3 n=input3(v+3u);
+        vec3 n=localN;
         n=winding*(n.x*u+n.y*vC+n.z*wC);
         if (!finite3(n) || !unitize(n)) return;
-        write3(o+4u,n);
+        if(resident) shade=0.45+0.55*abs(dot(n,vec3(0.3,0.85,0.43)));
+        else write3(o+4u,n);
         if ((flags&2u)!=0u) {
-            vec3 tangent=input3(v+6u);
+            vec3 tangent=localT;
             tangent=tangent.x*a+tangent.y*b+tangent.z*c;
             tangent-=dot(tangent,n)*n;
             if (!finite3(tangent) || !unitize(tangent)) return;
-            write3(o+7u,tangent);
-            writeWord(o+10u,asUint(winding*asFloat(inputWord(v+9u))));
+            if(!resident) {
+                write3(o+7u,tangent);
+                writeWord(o+10u,asUint(winding*asFloat(inputWord(v+9u))));
+            }
         }
     }
-    writeWord(o,0x534b494eu);
+    if(resident) {
+        write3(o,p);
+        write3(o+3u,shade*vec3(0.48,0.78,0.91));
+    }
+    writeWord(status,0x534b494eu);
 }
 )SKIN";
 inline constexpr char kSkinGpuHlsl[]=R"SKIN(ByteAddressBuffer meshWords:register(t0);
@@ -107,7 +141,17 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
 
     if (i>=inputWord(0u)) return;
     uint flags=inputWord(1u);
-    uint v=4u+i*18u, o=i*11u;
+    // Diagnostic output is status + P/N/T. Resident output is the
+    // native MeshVertex ABI (P/color), followed by one status word per vertex.
+    bool resident=(inputWord(2u)&1u)!=0u;
+    uint v=4u+i*18u, o=i*(resident?6u:11u);
+    uint status=resident?inputWord(0u)*6u+i:o;
+    float shade=0.82;
+    writeWord(status,0u);
+    if(resident) {
+        write3(o,input3(v));
+        write3(o+3u,float3(1.0,0.0,1.0)); // explicit invalid pose marker
+    }
     float3 a=float3(0,0,0), b=float3(0,0,0), c=float3(0,0,0), t=float3(0,0,0);
     float sum=0.0;
     for (uint k=0u;k<4u;++k) {
@@ -119,13 +163,28 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
         c+=w*joint3(j+6u);
         t+=w*joint3(j+9u);
     }
-    writeWord(o,0u);
     if (!(sum>0.0)) return;
     a/=sum; b/=sum; c/=sum; t/=sum;
-    float3 p=input3(v);
+    float3 p=input3(v), localN=input3(v+3u), localT=input3(v+6u);
+    uint targets=inputWord(3u);
+    uint weightStart=(inputWord(2u)>>1u)*12u;
+    for(uint target=0u;target<targets;++target) {
+        uint d=4u+inputWord(0u)*18u+(target*inputWord(0u)+i)*9u;
+        float w=asFloat(jointWord(weightStart+target));
+        p+=w*input3(d);
+        localN+=w*input3(d+3u);
+        localT+=w*input3(d+6u);
+    }
+    if(targets!=0u) {
+        if((flags&1u)!=0u&&(!finite3(localN)||!unitize(localN)))return;
+        if((flags&2u)!=0u) {
+            localT-=dot(localT,localN)*localN;
+            if(!finite3(localT)||!unitize(localT))return;
+        }
+    }
     p=p.x*a+p.y*b+p.z*c+t;
     if (!finite3(p)) return;
-    write3(o+1u,p);
+    if(!resident) write3(o+1u,p);
     if ((flags&1u)!=0u) {
         // Divide each row by a common scale before conditioning and cofactors.
         float scale=max(max(max(abs(a.x),abs(a.y)),abs(a.z)),
@@ -138,20 +197,27 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
         float lengths=length(a)*length(b)*length(c);
         if (!(lengths>0.0) || !(abs(det)>1.0e-6*lengths)) return;
         float winding=det<0.0?-1.0:1.0;
-        float3 n=input3(v+3u);
+        float3 n=localN;
         n=winding*(n.x*u+n.y*vC+n.z*wC);
         if (!finite3(n) || !unitize(n)) return;
-        write3(o+4u,n);
+        if(resident) shade=0.45+0.55*abs(dot(n,float3(0.3,0.85,0.43)));
+        else write3(o+4u,n);
         if ((flags&2u)!=0u) {
-            float3 tangent=input3(v+6u);
+            float3 tangent=localT;
             tangent=tangent.x*a+tangent.y*b+tangent.z*c;
             tangent-=dot(tangent,n)*n;
             if (!finite3(tangent) || !unitize(tangent)) return;
-            write3(o+7u,tangent);
-            writeWord(o+10u,asUint(winding*asFloat(inputWord(v+9u))));
+            if(!resident) {
+                write3(o+7u,tangent);
+                writeWord(o+10u,asUint(winding*asFloat(inputWord(v+9u))));
+            }
         }
     }
-    writeWord(o,0x534b494eu);
+    if(resident) {
+        write3(o,p);
+        write3(o+3u,shade*float3(0.48,0.78,0.91));
+    }
+    writeWord(status,0x534b494eu);
 }
 )SKIN";
 }

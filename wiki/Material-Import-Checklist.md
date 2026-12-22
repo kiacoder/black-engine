@@ -34,3 +34,5 @@ Opaque, mask, and blend materials require distinct behavior. Alpha cutoff for a 
 Primary source: [Khronos glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html). Related: [Materials and lighting](Materials-and-Lighting.md), [Color and HDR](Color-and-HDR.md).
 
 **Batch 4:** [Native GLB/glTF transform motion](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) samples LINEAR, STEP and CUBICSPLINE CPU poses from original files; editable rigs, skinning, morphs and visual/cook acceptance remain open.
+
+**Batch 7:** [Resident GPU animation, state graph, root translation and core glTF morphs](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native flat preview and portable CPU checks; full qualification remains open.

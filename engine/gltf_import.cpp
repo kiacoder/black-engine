@@ -967,7 +967,7 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
     const std::vector<BufferView>& views,const std::vector<Accessor>& accessors,
     const BufferBytes& bin,const std::filesystem::path& directory,
     bool allowNonIndexed,std::size_t vertexLimit,std::size_t indexLimit,
-    MeshData& output,std::string& error,std::size_t skinJointCount=0) {
+    MeshData& output,std::string& error,std::size_t skinJointCount=0,bool morphLane=false) {
     if(const auto* modeValue=primitive.Find("mode")) {
         std::uint32_t mode=0;
         if(!AsUnsigned(modeValue,mode) || mode!=4u)
@@ -976,7 +976,7 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
     const auto* attributes=primitive.Find("attributes");
     if(!attributes || attributes->type!=JsonValue::Type::Object)
         return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: primitive.attributes missing",error);
-    if(primitive.Find("targets") || primitive.Find("extensions"))
+    if((!morphLane&&primitive.Find("targets")) || primitive.Find("extensions"))
         return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: morph targets/primitive extensions are not supported",error);
     for(const auto& [semantic,_] : attributes->object) {
         if(semantic!="POSITION" && semantic!="NORMAL" &&
@@ -1455,7 +1455,7 @@ GlbImportResult DecodeStaticScene(const JsonValue& root,const JsonValue& meshes,
 
 // Pose-only lane deliberately shares the static importer's parser and resource
 // confinement. It never uses the static-bake path to discard animation.
-enum class MotionPath { Translation, Rotation, Scale };
+enum class MotionPath { Translation, Rotation, Scale, Weights };
 enum class MotionInterpolation { Linear, Step, Cubic };
 using MotionValue=std::array<float,4>;
 struct MotionTrs {
@@ -1469,14 +1469,18 @@ struct MotionTrack {
     MotionPath path=MotionPath::Translation;
     MotionInterpolation interpolation=MotionInterpolation::Linear;
     std::vector<MotionValue> times,values;
+    std::size_t weightCount=0; // output SCALAR count per key (or cubic key element)
+
 };
 struct MotionData {
     std::vector<ImportedMotionNodeV1> rest;
     std::vector<ImportedMotionClipV1> clips;
     std::vector<std::vector<MotionTrack>> tracks;
     std::vector<MotionTrs> transforms;
+    MorphWeightsV1 restMorph;
     std::vector<std::size_t> order;
 };
+constexpr std::size_t kMaxMorphTargets=64,kMaxMorphDeltaVectors=8'000'000;
 constexpr std::size_t kMaxMotionNodes=8192,kMaxMotionClips=256,
     kMaxMotionChannels=24576,kMaxMotionKeys=2'000'000;
 
@@ -1554,6 +1558,29 @@ bool MotionSampleValue(const MotionTrack& track,double seconds,MotionValue& resu
     }
     return track.path!=MotionPath::Rotation||NormalizeMotionQuaternion(result);
 }
+// Count and validate common primitive target count, read mesh/node defaults.
+bool DecodeMorphDefaults(const JsonValue& mesh,const JsonValue& node,
+                         std::vector<float>& weights) {
+    const auto* primitives=mesh.Find("primitives");
+    if(mesh.type!=JsonValue::Type::Object||!primitives||
+       primitives->type!=JsonValue::Type::Array||primitives->array.empty()) return false;
+    std::size_t count=0;
+    for(std::size_t i=0;i<primitives->array.size();++i) {
+        const auto& primitive=primitives->array[i];
+        const auto* targets=primitive.Find("targets");
+        if(primitive.type!=JsonValue::Type::Object||
+           (targets&&(targets->type!=JsonValue::Type::Array||targets->array.empty()||
+                     targets->array.size()>kMaxMorphTargets))) return false;
+        const auto n=targets?targets->array.size():0;
+        if(i==0) count=n;
+        else if(n!=count) return false;
+    }
+    weights.assign(count,0);
+    for(const auto* values:{mesh.Find("weights"),node.Find("weights")})
+        if(values&&(!count||!ReadFloatArray(values,count,weights.data()))) return false;
+    return true;
+}
+
 GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>& views,
     const std::vector<Accessor>& accessors,const BufferBytes& bin,MotionData& data,std::string& error,bool skinLane=false) {
     const auto fail=[&](const char* m){return Fail(GlbImportError::invalidReference,0,m,error);};
@@ -1568,6 +1595,7 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
     const auto count=nodes->array.size();
     draft.rest.resize(count);
     draft.transforms.resize(count);
+    draft.restMorph.resize(count);
     std::vector<std::vector<std::size_t>> children(count);
     for(std::size_t i=0;i<count;++i) {
         const auto& node=nodes->array[i];
@@ -1575,7 +1603,7 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
         auto& tr=draft.transforms[i];
         dst.sourceId=static_cast<std::uint32_t>(i);
         if(node.type!=JsonValue::Type::Object) return fail("Invalid glTF motion node");
-        if((!skinLane&&node.Find("skin"))||node.Find("weights")||node.Find("extensions"))
+        if((!skinLane&&(node.Find("skin")||node.Find("weights")))||node.Find("extensions"))
             return unsupported("glTF motion node skin, weights, or extensions unsupported");
         if(const auto* name=node.Find("name")) {
             std::string_view n;
@@ -1595,9 +1623,15 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
                 const auto* table=root.Find(std::string_view(key)=="mesh"?"meshes":"cameras");
                 if(!table||table->type!=JsonValue::Type::Array||!AsIndex(field,index)||index>=table->array.size())
                     return fail("Invalid glTF motion node mesh/camera reference");
-                if(std::string_view(key)=="mesh") dst.mesh=true; else dst.camera=true;
+                if(std::string_view(key)=="mesh") {
+                    dst.mesh=true;
+                    if(skinLane&&!DecodeMorphDefaults(table->array[index],node,draft.restMorph[i]))
+                        return fail("Invalid or inconsistent glTF morph weights/target counts");
+                } else dst.camera=true;
             }
         }
+        if(skinLane&&node.Find("weights")&&!dst.mesh)
+            return fail("Morph weights require a mesh node");
         if(const auto* c=node.Find("children")) {
             if(c->type!=JsonValue::Type::Array||c->array.empty()||c->array.size()>count) return fail("Invalid children array");
             for(const auto& child:c->array) {
@@ -1653,7 +1687,7 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
             info.name=n;
         }
         std::vector<MotionTrack> tracks;
-        std::vector<std::array<bool,3>> targets(count);
+        std::vector<std::array<bool,4>> targets(count);
         for(const auto& channel:channels->array) {
             std::size_t samplerIndex=0;
             const auto* target=channel.Find("target");
@@ -1668,9 +1702,12 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
             if(path=="translation") track.path=MotionPath::Translation;
             else if(path=="rotation") track.path=MotionPath::Rotation;
             else if(path=="scale") track.path=MotionPath::Scale;
-            else return unsupported("glTF morph weights or extended animation paths unsupported");
+            else if(path=="weights"&&skinLane) {
+                track.path=MotionPath::Weights;track.weightCount=draft.restMorph[track.node].size();
+                if(!track.weightCount) return fail("Weight animation targets node without morphs");
+            } else return unsupported("glTF morph weights or extended animation paths unsupported");
             const auto field=static_cast<std::size_t>(track.path);
-            if(targets[track.node][field]||draft.transforms[track.node].matrix)
+            if(targets[track.node][field]||(track.path!=MotionPath::Weights&&draft.transforms[track.node].matrix))
                 return fail("Duplicate animation channel or animated matrix node");
             targets[track.node][field]=true;
             const auto& sampler=samplers->array[samplerIndex];
@@ -1688,13 +1725,16 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
             const auto& in=accessors[input];
             const auto& out=accessors[output];
             const bool cubic=track.interpolation==MotionInterpolation::Cubic;
-            if(in.count>budget||(cubic&&in.count<2)||out.count!=in.count*(cubic?3u:1u)||
-               out.count>budget-in.count) return fail("Animation keyframe count or aggregate budget invalid");
+            const auto group=(cubic?3u:1u)*(track.weightCount?track.weightCount:1u);
+            if(!in.count||in.count>budget||(cubic&&in.count<2)||in.count>budget/group||
+               out.count!=in.count*group||out.count>budget-in.count)
+                return fail("Animation keyframe count or aggregate budget invalid");
             budget-=in.count+out.count;
             for(const auto* a:{&in,&out})
                 if(a->hasView&&(views[a->view].stride||views[a->view].hasTarget)) return fail("Invalid animation accessor layout");
             if(!ReadFloatAccessor(in,views,bin,"SCALAR",track.times)||
-               !ReadFloatAccessor(out,views,bin,track.path==MotionPath::Rotation?"VEC4":"VEC3",track.values))
+               !ReadFloatAccessor(out,views,bin,track.path==MotionPath::Weights?"SCALAR":
+                                  track.path==MotionPath::Rotation?"VEC4":"VEC3",track.values))
                 return fail("Invalid glTF animation accessor values");
             for(std::size_t k=0;k<track.times.size();++k) {
                 const auto t=track.times[k][0];
@@ -1723,6 +1763,7 @@ bool SampleMotion(const MotionData& data,std::size_t clip,double seconds,
         }
         auto trs=data.transforms;
         for(const auto& track:data.tracks[clip]) {
+            if(track.path==MotionPath::Weights) continue;
             MotionValue value{};
             if(!MotionSampleValue(track,seconds,value)) {error="Invalid interpolated motion value";return false;}
             auto& t=trs[track.node];
@@ -1732,6 +1773,45 @@ bool SampleMotion(const MotionData& data,std::size_t clip,double seconds,
         }
         if(!BuildMotionPose(data,trs,output)) {error="Interpolated pose exceeds numeric range";return false;}
         error.clear();return true;
+}
+bool SampleWeights(const MotionData& data,std::size_t clip,double seconds,
+                   MorphWeightsV1& output,std::string& error) {
+    if(clip>=data.clips.size()||!std::isfinite(seconds)||seconds<0||
+       seconds>data.clips[clip].durationSeconds) {
+        error="glTF sample outside clip range";return false;
+    }
+    auto draft=data.restMorph;
+    for(const auto& track:data.tracks[clip]) {
+        if(track.path!=MotionPath::Weights) continue;
+        const auto& times=track.times;
+        const bool cubic=track.interpolation==MotionInterpolation::Cubic;
+        const auto right=static_cast<std::size_t>(std::upper_bound(times.begin(),times.end(),seconds,
+            [](double t,const MotionValue& value){return t<value[0];})-times.begin());
+        const auto n=track.weightCount;
+        const auto value=[&](std::size_t key,std::size_t index,std::size_t kind=1) {
+            return double(track.values[(cubic?3*key+kind:key)*n+index][0]);
+        };
+        for(std::size_t i=0;i<n;++i) {
+            double x=0;
+            if(right==0) x=value(0,i);
+            else if(right==times.size()||track.interpolation==MotionInterpolation::Step) x=value(right-1,i);
+            else {
+                const auto left=right-1;
+                const double dt=double(times[right][0])-times[left][0],u=(seconds-times[left][0])/dt;
+                const double a=value(left,i),b=value(right,i);
+                if(cubic) {
+                    const double u2=u*u,u3=u2*u;
+                    x=(2*u3-3*u2+1)*a+(u3-2*u2+u)*dt*value(left,i,2)
+                      +(-2*u3+3*u2)*b+(u3-u2)*dt*value(right,i,0);
+                } else x=(1-u)*a+u*b;
+            }
+            if(!std::isfinite(x)||std::abs(x)>std::numeric_limits<float>::max()) {
+                error="Invalid interpolated morph weight";return false;
+            }
+            draft[track.node][i]=static_cast<float>(x);
+        }
+    }
+    output=std::move(draft);error.clear();return true;
 }
 struct SkinData : MotionData {
     std::vector<ImportedSkinV1> skins;
@@ -1745,7 +1825,17 @@ bool Ancestor(const MotionData& data,std::uint32_t ancestor,std::uint32_t node) 
     return false;
 }
 bool DeformSkinParts(const SkinData& data,const std::vector<ImportedMotionNodeV1>& pose,
-                     std::vector<DeformedSkinPartV1>& output,std::string& error) {
+                     const MorphWeightsV1& weights,std::vector<DeformedSkinPartV1>& output,std::string& error) {
+    if(pose.size()!=data.rest.size()||weights.size()!=data.restMorph.size()) {
+        error="Invalid pose/morph node count";return false;
+    }
+    for(std::size_t i=0;i<pose.size();++i) {
+        if(pose[i].sourceId!=data.rest[i].sourceId||pose[i].parentIndex!=data.rest[i].parentIndex||
+           weights[i].size()!=data.restMorph[i].size()||
+           !std::all_of(weights[i].begin(),weights[i].end(),[](float v){return std::isfinite(v);})) {
+            error="Invalid pose identity or morph weights";return false;
+        }
+    }
     std::vector<std::vector<math::Mat4>> palettes(data.skins.size());
     for(std::size_t i=0;i<data.skins.size();++i) {
         const auto& skin=data.skins[i];
@@ -1757,10 +1847,63 @@ bool DeformSkinParts(const SkinData& data,const std::vector<ImportedMotionNodeV1
         DeformedSkinPartV1 dst;
         dst.nodeIndex=part.nodeIndex;dst.meshIndex=part.meshIndex;
         dst.primitiveIndex=part.primitiveIndex;dst.skinIndex=part.skinIndex;
-        if(!DeformSkinMeshWorldV1(part.bindMesh,palettes[part.skinIndex],dst.worldMesh,error)) return false;
+        MeshData morphed;
+        const auto* bind=&part.bindMesh;
+        if(!part.morphTargets.empty()) {
+            if(!MorphBindMeshV1(part,weights[part.nodeIndex],morphed,error)) return false;
+            bind=&morphed;
+        }
+        if(part.skinIndex==UINT32_MAX) {
+            dst.worldMesh=std::move(morphed);
+            Affine world{};
+            const auto& m=pose[part.nodeIndex].world;
+            if(m.at(0,3)!=0||m.at(1,3)!=0||m.at(2,3)!=0||m.at(3,3)!=1||
+               !std::all_of(m.values.begin(),m.values.end(),[](float v){return std::isfinite(v);})) {
+                error="Invalid morph node world matrix";return false;
+            }
+            std::copy(m.values.begin(),m.values.end(),world.begin());
+            if(!BakeTransform(world,dst.worldMesh)) {error="Invalid morph world transform";return false;}
+        } else if(!DeformSkinMeshWorldV1(*bind,palettes[part.skinIndex],dst.worldMesh,error)) return false;
         result.push_back(std::move(dst));
     }
     output=std::move(result);error.clear();return true;
+}
+bool DecodeMorphTargets(const JsonValue& mesh,const JsonValue& primitive,
+    const std::vector<BufferView>& views,const std::vector<Accessor>& accessors,const BufferBytes& bin,
+    ImportedSkinnedPartV1& part,std::size_t& budget) {
+    const auto* targets=primitive.Find("targets");
+    if(!targets) return true;
+    const auto n=part.bindMesh.vertices.size();
+    const auto* names=mesh.Find("extras");
+    names=names?names->Find("targetNames"):nullptr;
+    if(names&&(names->type!=JsonValue::Type::Array||names->array.size()!=targets->array.size())) return false;
+    for(std::size_t i=0;i<targets->array.size();++i) {
+        const auto& entry=targets->array[i];
+        if(entry.type!=JsonValue::Type::Object||entry.object.empty()) return false;
+        ImportedMorphTargetV1 target;
+        if(names) {
+            std::string_view name;
+            if(!AsString(&names->array[i],name)||name.size()>4096) return false;
+            target.name=name;
+        }
+        for(const auto& field:entry.object) {
+            const auto& [semantic,value]=field;
+            std::vector<MeshNormal>* dest=nullptr;
+            if(semantic=="POSITION") dest=&target.position;
+            else if(semantic=="NORMAL"&&!part.bindMesh.normals.empty()) dest=&target.normal;
+            else if(semantic=="TANGENT"&&!part.bindMesh.tangents.empty()) dest=&target.tangent;
+            else return false;
+            std::size_t a=0;
+            if(!AsIndex(&value,a)||a>=accessors.size()||accessors[a].count!=n||n>budget) return false;
+            std::vector<MotionValue> decoded;
+            if(!ReadFloatAccessor(accessors[a],views,bin,"VEC3",decoded)) return false;
+            budget-=n;dest->resize(n);
+            for(std::size_t v=0;v<n;++v)
+                (*dest)[v]={decoded[v][0],decoded[v][1],decoded[v][2]};
+        }
+        part.morphTargets.push_back(std::move(target));
+    }
+    return true;
 }
 GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& views,
     const std::vector<Accessor>& accessors,const BufferBytes& bin,const std::filesystem::path& directory,
@@ -1772,11 +1915,11 @@ GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& 
     const auto* skins=root.Find("skins");
     const auto* nodes=root.Find("nodes");
     const auto* meshes=root.Find("meshes");
-    if(!skins||skins->type!=JsonValue::Type::Array||skins->array.empty()||skins->array.size()>256||
+    if((skins&&(skins->type!=JsonValue::Type::Array||skins->array.empty()||skins->array.size()>256))||
        !meshes||meshes->type!=JsonValue::Type::Array||meshes->array.empty())
         return fail("Missing or oversized skin/mesh tables");
     std::size_t jointBudget=32768;
-    for(const auto& value:skins->array) {
+    if(skins) for(const auto& value:skins->array) {
         const auto* joints=value.Find("joints");
         if(value.type!=JsonValue::Type::Object||value.Find("extensions")||
            !joints||joints->type!=JsonValue::Type::Array||joints->array.empty()||
@@ -1865,18 +2008,19 @@ GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& 
                     return fail("Skinned mesh and joints must belong to the same scene");
         }
     }
+    std::size_t morphLeft=kMaxMorphDeltaVectors;
     std::size_t verticesLeft=2'000'000,indicesLeft=6'000'000,textureBytesLeft=128u*1024u*1024u;
     for(std::size_t i=0;i<nodes->array.size();++i) {
         const auto& node=nodes->array[i];
         const auto* s=node.Find("skin");
-        if(!s) continue;
-        std::size_t skinIndex=0,meshIndex=0;
-        if(!AsIndex(s,skinIndex)||skinIndex>=draft.skins.size()||
+        if(!s&&draft.restMorph[i].empty()) continue;
+        std::size_t skinIndex=UINT32_MAX,meshIndex=0;
+        if((s&&(!AsIndex(s,skinIndex)||skinIndex>=draft.skins.size()))||
            !AsIndex(node.Find("mesh"),meshIndex)||meshIndex>=meshes->array.size())
             return fail("Invalid skin/mesh node binding");
         const auto& mesh=meshes->array[meshIndex];
         const auto* primitives=mesh.Find("primitives");
-        if(mesh.type!=JsonValue::Type::Object||mesh.Find("weights")||
+        if(mesh.type!=JsonValue::Type::Object||
            !primitives||primitives->type!=JsonValue::Type::Array||primitives->array.empty()||
            primitives->array.size()>4096-draft.parts.size()) return fail("Invalid skinned primitives");
         for(std::size_t j=0;j<primitives->array.size();++j) {
@@ -1888,8 +2032,10 @@ GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& 
             part.primitiveIndex=static_cast<std::uint32_t>(j);
             part.skinIndex=static_cast<std::uint32_t>(skinIndex);
             auto decoded=DecodePrimitive(root,primitive,views,accessors,bin,directory,true,verticesLeft,indicesLeft,
-                part.bindMesh,error,draft.skins[skinIndex].joints.size());
+                part.bindMesh,error,s?draft.skins[skinIndex].joints.size():0,true);
             if(!decoded) return decoded;
+            if(!DecodeMorphTargets(mesh,primitive,views,accessors,bin,part,morphLeft))
+                return fail("Invalid morph target streams or budget exceeded");
             verticesLeft-=part.bindMesh.vertices.size();indicesLeft-=part.bindMesh.indices.size();
             if(const auto& material=part.bindMesh.material) {
                 for(const auto* image:{&material->baseColor,&material->metallicRoughness,&material->normalMap,&material->emissive}) {
@@ -1900,14 +2046,114 @@ GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& 
             draft.parts.push_back(std::move(part));
         }
     }
-    if(draft.parts.empty()) return fail("No skinned mesh nodes");
+    if(draft.parts.empty()) return fail("No skinned or morph mesh nodes");
     std::vector<DeformedSkinPartV1> rest;
-    if(!DeformSkinParts(draft,draft.rest,rest,error))
+    if(!DeformSkinParts(draft,draft.rest,draft.restMorph,rest,error))
         return Fail(GlbImportError::inconsistentAttributes,0,"Invalid skin rest deformation",error);
     data=std::move(draft);error.clear();return {};
 }
 
 } // namespace
+
+bool MorphBindMeshV1(const ImportedSkinnedPartV1& part,std::span<const float> weights,
+                    MeshData& output,std::string& error) {
+    const auto fail=[&](const char* m){error=m;return false;};
+    try {
+        const auto& base=part.bindMesh;
+        const auto n=base.vertices.size();
+        if(!n||n>2'000'000||base.indices.empty()||base.indices.size()>6'000'000||
+           base.indices.size()%3||part.morphTargets.size()!=weights.size()||
+           part.morphTargets.size()>kMaxMorphTargets||!ValidateMeshAttributeStreams(base)||
+           (!base.tangents.empty()&&base.normals.empty()))
+            return fail("Invalid or oversized morph bind geometry");
+        for(auto index:base.indices) if(index>=n) return fail("Invalid morph index");
+        std::size_t budget=kMaxMorphDeltaVectors;
+        for(std::size_t t=0;t<weights.size();++t) {
+            if(!std::isfinite(weights[t])) return fail("Nonfinite morph weight");
+            const auto& target=part.morphTargets[t];
+            if(target.position.empty()&&target.normal.empty()&&target.tangent.empty())
+                return fail("Empty morph target");
+            if((!target.normal.empty()&&base.normals.empty())||
+               (!target.tangent.empty()&&base.tangents.empty())) return fail("Morph stream missing base attribute");
+            for(const auto* values:{&target.position,&target.normal,&target.tangent}) {
+                if(values->empty()) continue;
+                if(values->size()!=n||n>budget) return fail("Morph stream alignment/budget invalid");
+                budget-=n;
+                for(const auto& v:*values) for(auto x:v)
+                    if(!std::isfinite(x)) return fail("Nonfinite morph delta");
+            }
+        }
+        MeshData result=base;
+        using D3=std::array<double,3>;
+        const auto normalise=[](D3& v) {
+            const double nrm=std::hypot(v[0],v[1],v[2]);
+            if(!std::isfinite(nrm)||nrm==0) return false;
+            for(auto& x:v) x/=nrm;
+            return true;
+        };
+        const auto dot=[](const D3& a,const D3& b) {
+            return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+        };
+        const auto d3=[](const auto& v) {return D3{v[0],v[1],v[2]};};
+        const auto accumulate=[](D3& v,const std::vector<MeshNormal>& delta,
+                                 std::size_t index,float weight) {
+            if(!delta.empty()&&weight!=0.f)
+                for(std::size_t c=0;c<3;++c) v[c]+=double(weight)*delta[index][c];
+        };
+        for(std::size_t i=0;i<n;++i) {
+            D3 pos=d3(base.vertices[i].position), normal{}, tangent{};
+            if(!base.normals.empty()) normal=d3(base.normals[i]);
+            if(!base.tangents.empty()) tangent=d3(base.tangents[i]);
+            for(std::size_t t=0;t<weights.size();++t) {
+                const auto& target=part.morphTargets[t];
+                accumulate(pos,target.position,i,weights[t]);
+                accumulate(normal,target.normal,i,weights[t]);
+                accumulate(tangent,target.tangent,i,weights[t]);
+            }
+            for(std::size_t c=0;c<3;++c) {
+                if(!std::isfinite(pos[c])||std::abs(pos[c])>std::numeric_limits<float>::max())
+                    return fail("Morph position outside numeric range");
+                result.vertices[i].position[c]=static_cast<float>(pos[c]);
+            }
+            for(float c:base.vertices[i].color)
+                if(!std::isfinite(c)) return fail("Invalid morph vertex color");
+            if(!base.normals.empty()) {
+                if(!normalise(normal)) return fail("Invalid morphed normal");
+                for(std::size_t c=0;c<3;++c) result.normals[i][c]=static_cast<float>(normal[c]);
+            }
+            if(!base.tangents.empty()) {
+                const double projection=dot(tangent,normal);
+                for(std::size_t c=0;c<3;++c) tangent[c]-=projection*normal[c];
+                if(!normalise(tangent)) return fail("Invalid morphed tangent");
+                for(std::size_t c=0;c<3;++c) result.tangents[i][c]=static_cast<float>(tangent[c]);
+                if(base.tangents[i][3]!=1.f&&base.tangents[i][3]!=-1.f)
+                    return fail("Invalid morph tangent handedness");
+            }
+        }
+        output=std::move(result);error.clear();return true;
+    } catch(const std::exception&) {return fail("Morph bind mesh allocation failed");}
+}
+bool BlendMorphWeightsV1(const MorphWeightsV1& a,const MorphWeightsV1& b,float alpha,
+                        MorphWeightsV1& output,std::string& error) {
+    const auto fail=[&](const char* m){error=m;return false;};
+    try {
+        if(a.size()!=b.size()||a.size()>kMaxMotionNodes||
+           !std::isfinite(alpha)||alpha<0||alpha>1) return fail("Invalid morph blend");
+        auto result=a;
+        for(std::size_t n=0;n<a.size();++n) {
+            if(a[n].size()!=b[n].size()||a[n].size()>kMaxMorphTargets)
+                return fail("Morph blend weight shape mismatch");
+            for(std::size_t t=0;t<a[n].size();++t) {
+                if(!std::isfinite(a[n][t])||!std::isfinite(b[n][t])) return fail("Nonfinite blend weight");
+                const double x=(1-double(alpha))*a[n][t]+double(alpha)*b[n][t];
+                if(!std::isfinite(x)||std::abs(x)>std::numeric_limits<float>::max())
+                    return fail("Invalid morph blend result");
+                result[n][t]=static_cast<float>(x);
+            }
+        }
+        output=std::move(result);error.clear();return true;
+    } catch(const std::exception&) {return fail("Morph blend allocation failed");}
+}
 
 struct GltfSkinSourceV1::Impl : SkinData {};
 struct GltfMotionSourceV1::Impl : MotionData {};
@@ -2157,6 +2403,24 @@ const std::vector<ImportedSkinnedPartV1>& GltfSkinSourceV1::Parts() const noexce
     static const std::vector<ImportedSkinnedPartV1> empty;
     return impl_?impl_->parts:empty;
 }
+const MorphWeightsV1& GltfSkinSourceV1::RestMorphWeights() const noexcept {
+    static const MorphWeightsV1 empty;
+    return impl_?impl_->restMorph:empty;
+}
+bool GltfSkinSourceV1::SampleMorphWeights(std::size_t clip,double seconds,
+    MorphWeightsV1& output,std::string& error) const {
+    try {
+        if(!impl_) {error="No morph source loaded";return false;}
+        return SampleWeights(*impl_,clip,seconds,output,error);
+    } catch(const std::exception&) {error="glTF morph sample failed";return false;}
+}
+bool GltfSkinSourceV1::DeformPose(const std::vector<ImportedMotionNodeV1>& pose,const MorphWeightsV1& weights,
+    std::vector<DeformedSkinPartV1>& output,std::string& error) const {
+    try {
+        if(!impl_) {error="No skin source loaded";return false;}
+        return DeformSkinParts(*impl_,pose,weights,output,error);
+    } catch(const std::exception&) {error="glTF pose deformation failed";return false;}
+}
 bool GltfSkinSourceV1::SamplePose(std::size_t clip,double seconds,
     std::vector<ImportedMotionNodeV1>& output,std::string& error) const {
     try {
@@ -2167,7 +2431,7 @@ bool GltfSkinSourceV1::SamplePose(std::size_t clip,double seconds,
 bool GltfSkinSourceV1::DeformRest(std::vector<DeformedSkinPartV1>& output,std::string& error) const {
     try {
         if(!impl_) {error="No skin source loaded";return false;}
-        return DeformSkinParts(*impl_,impl_->rest,output,error);
+        return DeformSkinParts(*impl_,impl_->rest,impl_->restMorph,output,error);
     } catch(const std::exception&) {error="glTF skin rest sample failed";return false;}
 }
 bool GltfSkinSourceV1::SampleDeformed(std::size_t clip,double seconds,
@@ -2176,7 +2440,9 @@ bool GltfSkinSourceV1::SampleDeformed(std::size_t clip,double seconds,
         if(!impl_) {error="No skin source loaded";return false;}
         std::vector<ImportedMotionNodeV1> pose;
         if(!SampleMotion(*impl_,clip,seconds,pose,error)) return false;
-        return DeformSkinParts(*impl_,pose,output,error);
+        MorphWeightsV1 weights;
+        if(!SampleWeights(*impl_,clip,seconds,weights,error)) return false;
+        return DeformSkinParts(*impl_,pose,weights,output,error);
     } catch(const std::exception&) {error="glTF skin sample failed";return false;}
 }
 

@@ -1,5 +1,7 @@
 # Black Engine — Full Linux Platform Roadmap
 
+**Animation milestone:** [Batch 7](BLACK_ASSET_INTERCHANGE_BATCH_07.md) qualifies portable CPU blending, state machine, root motion, morph deformation and scale tests; actual direct GPU animation is verified on Windows D3D12/Vulkan, not physical Linux. Full renderer/editor/game integration remains open.
+
 ## Future systems and discoveries — 2026-12-16
 
 The [future systems roadmap](BLACK_ENGINE_FUTURE_SYSTEMS_ROADMAP.md) records the console-hosted editor, Black Studio VR, Black Compute CPU/server workers, Black Live cross-device collaboration and Black Device Simulator. Adds 140 open FUT tasks across five areas. Total roadmap inventory: 1,171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT), with overlapping dependencies. No mandatory hardware purchases; Apple deferred; console/VR claims require real-device evidence and authorized access. First preserve Windows and finish Linux presentation; prototype bounded CPU build workers and shared editor contracts. Server capacity is unverified; no deployment or release authorized by this document.

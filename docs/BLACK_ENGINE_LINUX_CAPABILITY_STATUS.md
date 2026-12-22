@@ -1,5 +1,7 @@
 # Black Engine — Linux capability and release evidence
 
+**Animation milestone:** [Batch 7](BLACK_ASSET_INTERCHANGE_BATCH_07.md) qualifies portable CPU blending, state machine, root motion, morph deformation and scale tests; actual direct GPU animation is verified on Windows D3D12/Vulkan, not physical Linux. Full renderer/editor/game integration remains open.
+
 **As of:** 2026-12-22. **Scope:** Linux roadmap merged into main at `a8097c4`; standalone Linux research programs must never be conflated with the production renderer. The original feature branch was retired after its history was verified on main. See [the Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) and [platform build guide](PLATFORM_BUILD.md).
 
 | Target / program | Compiles | Starts | GPU presentation / readback | Qualification scope | Shipped |

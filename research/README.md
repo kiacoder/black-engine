@@ -130,3 +130,5 @@ Do not upgrade a hypothesis into a design decision because it appears in a ranke
 [Rigid-body physics evidence and roadmap](physics-rigid-body-roadmap-2026-12-17.md) links primary sources, local engineering decisions, and test/benchmark gates.
 
 **Batch 4 implementation evidence:** [glTF/GLB transform animation](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md).
+
+- [Batch 7 native animation evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md): matched actual CPU/GPU silhouettes, explicit transition and root checks, Blender face oracle and bounded crowd workloads.

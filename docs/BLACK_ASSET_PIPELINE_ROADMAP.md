@@ -1,6 +1,8 @@
 # Black Asset Pipeline: Universal Asset Import Roadmap
 
-**Essential interchange Batch 6:** [FBX rig, GPU compute skinning and native playback](BLACK_ASSET_INTERCHANGE_BATCH_06.md). D3D12/Vulkan native readbacks and CPU oracle parity verified; synchronous diagnostic GPU path, not zero-copy rendering or full production qualification.
+**Essential interchange Batch 7:** [GPU-resident animation, state transitions, root motion and morphs](BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native D3D12/Vulkan flat preview consumes GPU-deformed vertices directly; CPU fallback, 32-character checks and larger rigs are verified. Full Scene/PBR, editable animation, cooked runtime and physical Linux GPU qualification remain open.
+
+**Essential interchange Batch 6:** [FBX rig, GPU compute skinning and native playback](BLACK_ASSET_INTERCHANGE_BATCH_06.md). D3D12/Vulkan native readbacks and CPU oracle parity verified; historical synchronous diagnostic path retained; superseded by resident preview above.
 
 **Essential interchange Batch 5:** [GLB/glTF native skeletal CPU skinning](BLACK_ASSET_INTERCHANGE_BATCH_05.md) verifies four-influence vertex deformation, joint matrices and native Scene pose replacement against original Blender data. FBX skinning, morphs, runtime/GPU playback and full acceptance remain open.
 
@@ -40,8 +42,8 @@
 All entries are selected. Unchecked boxes indicate engineering work remains open; selection is not a completion claim.
 
 ## 1. Essential 3D interchange (highest priority)
-- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **Batch 6 static, node motion, CPU/GPU diagnostic skinning and playback subset; full acceptance open.**
-- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **Batch 6 static, motion and CPU/GPU diagnostic skinning and playback subset; full acceptance open.**
+- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **Batch 7 static, node motion, CPU/GPU skin/morph and native playback subset; full acceptance open.**
+- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **Batch 7 static, motion and CPU/GPU resident skeletal playback subset; full acceptance open (FBX morphs remain).**
 - [ ] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **Expanded Batch 3 static/attribute/material subset; full acceptance open.**
 - [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz
 - [ ] **BAP-F005 / M2** — Blender — .blend

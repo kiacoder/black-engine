@@ -1,6 +1,7 @@
 #pragma once
 #include "gltf_motion_import.h"
 #include "mesh.h"
+#include <span>
 
 namespace black {
 struct ImportedSkinV1 {
@@ -9,18 +10,32 @@ struct ImportedSkinV1 {
     std::vector<std::uint32_t> joints; // source node indices, palette order
     std::vector<math::Mat4> inverseBind; // row-vector convention
 };
+struct ImportedMorphTargetV1 {
+    std::string name;
+    // Object-local vertex-aligned deltas; missing streams are zero.
+    std::vector<MeshNormal> position,normal,tangent;
+};
+using MorphWeightsV1=std::vector<std::vector<float>>; // node order
 struct ImportedSkinnedPartV1 {
     std::uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0,skinIndex=0;
     MeshData bindMesh;
+    // No skin (UINT32_MAX) for standalone morph geometry.
+    std::vector<ImportedMorphTargetV1> morphTargets;
 };
+// Transactional CPU bind-space additive morphing; preserves skin attributes.
+bool MorphBindMeshV1(const ImportedSkinnedPartV1& part,std::span<const float> weights,
+                    MeshData& output,std::string& error);
+// Blend two node-indexed weight arrays, using finite alpha in [0,1].
+bool BlendMorphWeightsV1(const MorphWeightsV1& a,const MorphWeightsV1& b,float alpha,
+                        MorphWeightsV1& output,std::string& error);
 struct DeformedSkinPartV1 {
     std::uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0,skinIndex=0;
     MeshData worldMesh;
 };
 // GLB/glTF core LBS source with up to four influences per vertex. Parses
 // joint hierarchy, bind matrices, mesh/material lanes and authored transform
-// clips. Samples world-space snapshots; no morphs, renderer playback or GPU
-// deformation. All skinned source nodes are retained (not active-scene only).
+// clips and bounded additive core morph targets. Samples CPU world-space snapshots.
+// All skinned and morph-only source nodes are retained (not active-scene only).
 class GltfSkinSourceV1 {
 public:
     bool Load(const std::wstring& path,std::string& error);
@@ -28,6 +43,11 @@ public:
     const std::vector<ImportedMotionClipV1>& Clips() const noexcept;
     const std::vector<ImportedSkinV1>& Skins() const noexcept;
     const std::vector<ImportedSkinnedPartV1>& Parts() const noexcept;
+    const MorphWeightsV1& RestMorphWeights() const noexcept;
+    bool SampleMorphWeights(std::size_t clip,double seconds,
+                            MorphWeightsV1& output,std::string& error) const;
+    bool DeformPose(const std::vector<ImportedMotionNodeV1>& pose,const MorphWeightsV1& weights,
+                    std::vector<DeformedSkinPartV1>& output,std::string& error) const;
     bool SamplePose(std::size_t clip,double seconds,
                     std::vector<ImportedMotionNodeV1>& output,std::string& error) const;
     bool DeformRest(std::vector<DeformedSkinPartV1>& output,std::string& error) const;

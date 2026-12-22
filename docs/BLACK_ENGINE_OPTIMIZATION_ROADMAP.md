@@ -1,5 +1,7 @@
 # Black Engine — quality-first master optimization and work roadmap
 
+**Animation milestone:** [Batch 7](BLACK_ASSET_INTERCHANGE_BATCH_07.md) qualifies portable CPU blending, state machine, root motion, morph deformation and scale tests; actual direct GPU animation is verified on Windows D3D12/Vulkan, not physical Linux. Full renderer/editor/game integration remains open.
+
 ## Keep visual and performance gates separate (2026-12-20)
 
 The local Project Horizon cumulus preview shares the approved cumulus art. Its two atlas samples are not a benchmark. Before performance promotion, measure frame pacing and CPU/GPU timings on controlled clear/sky-on runs, including camera motion and a D3D12 startup control.
