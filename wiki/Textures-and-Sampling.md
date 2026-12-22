@@ -1,5 +1,7 @@
 # Texture sampling, mipmaps, and material inputs
 
+**Batch 2:** [Essential 3D interchange](Essential-3D-Interchange.md) now includes expanded static parts and material ingest, with the full feature checklist remaining open.
+
 **Implemented Batch 1:** [Essential 3D interchange](Essential-3D-Interchange.md) documents the Windows/Linux tested static CPU subset for GLB/glTF, FBX and OBJ/MTL and separates remaining visual/editor/runtime gates.
 
 **Future texture formats:** [Black Asset Pipeline](Black-Asset-Pipeline.md) tracks LDR/HDR, GPU containers/compression, layered/vector sources and CPU decode/transcode fallback.

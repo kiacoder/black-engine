@@ -134,16 +134,69 @@ bool ReadBounded(const std::filesystem::path& path, std::size_t limit, Buffer& d
     return input.peek() == std::char_traits<char>::eof() && input.eof() && !input.bad();
 }
 
+bool Escapable(char ch) noexcept {
+    return ch==' ' || ch=='\t' || ch=='"' || ch=='#';
+}
+
 std::string_view WithoutComment(std::string_view line) noexcept {
-    return Trim(line.substr(0u, line.find('#')));
+    bool quoted = false;
+    for (std::size_t i=0; i<line.size(); ++i) {
+        const auto ch = line[i];
+        if (ch=='\\' && i+1<line.size() && Escapable(line[i+1])) {
+            ++i;
+        } else if (ch=='"') {
+            quoted = !quoted;
+        } else if (ch=='#' && !quoted) {
+            return Trim(line.substr(0u,i));
+        }
+    }
+    return Trim(line);
+}
+
+bool DecodeName(std::string_view input, std::string& decoded) {
+    decoded.clear();
+    bool quoted = false;
+    for (std::size_t i=0; i<input.size(); ++i) {
+        const auto ch = input[i];
+        if (ch=='\\' && i+1<input.size() && Escapable(input[i+1]))
+            decoded.push_back(input[++i]);
+        else if (ch=='"')
+            quoted = !quoted;
+        else
+            decoded.push_back(ch);
+    }
+    return !quoted && !decoded.empty() && decoded.size()<=4096u;
+}
+
+bool SplitNames(std::string_view input, std::vector<std::string>& names) {
+    std::size_t begin = 0;
+    bool quoted = false;
+    const auto push = [&](std::size_t end) {
+        if (end==begin) return true;
+        if (names.size()>=kMaxMaterialLibraries) return false;
+        std::string name;
+        if (!DecodeName(input.substr(begin,end-begin),name)) return false;
+        names.push_back(std::move(name));
+        return true;
+    };
+    for (std::size_t i=0; i<input.size(); ++i) {
+        const auto ch = input[i];
+        if (ch=='\\' && i+1<input.size() && Escapable(input[i+1])) ++i;
+        else if (ch=='"') quoted = !quoted;
+        else if ((ch==' ' || ch=='\t') && !quoted) {
+            if (!push(i)) return false;
+            begin = i+1;
+        }
+    }
+    return !quoted && push(input.size()) && !names.empty();
 }
 
 bool IsPortableComponent(const std::filesystem::path& part) {
     // Refuse Windows device names and aliases as well as native absolute/ADS
     // syntax; these names are not portable file dependencies.
     auto name = part.u8string();
-    if (name.empty() || name == u8".." || name.back() == u8' ' ||
-        (name.back() == u8'.' && name != u8".")) return false;
+    if (name == u8".." || name == u8".") return true;
+    if (name.empty() || name.back() == u8' ' || name.back() == u8'.') return false;
     auto stem = name.substr(0u, name.find(u8'.'));
     for (auto& ch : stem)
         if (ch >= u8'a' && ch <= u8'z')
@@ -174,29 +227,46 @@ bool ResolveDependency(const std::filesystem::path& root,
     if (relative.has_root_path()) return false;
     for (const auto& part : relative) if (!IsPortableComponent(part)) return false;
 
+    const auto isWithin = [&](const std::filesystem::path& candidate) {
+        auto within = candidate.begin();
+        for (const auto& component : root) {
+            if (within == candidate.end() || *within != component) return false;
+            ++within;
+        }
+        return within != candidate.end();
+    };
+    const auto authored = (from/relative).lexically_normal();
+    if (!isWithin(authored)) return false;
     std::error_code ec;
-    path = std::filesystem::canonical(from / relative, ec);
-    if (ec || !std::filesystem::is_regular_file(path, ec) || ec) return false;
-    auto within = path.begin();
-    for (const auto& component : root) {
-        if (within == path.end() || *within != component) return false;
-        ++within;
-    }
-    return within != path.end();
+    // Canonicalize the original spelling, not just its lexical normalization:
+    // a followed directory symlink and its parent can resolve differently.
+    path = std::filesystem::canonical(from/relative, ec);
+    return !ec && isWithin(path) && std::filesystem::is_regular_file(path,ec) && !ec;
 }
+
+struct MtlTexture {
+    std::string filename;
+    horizon::TextureAddressV1 wrap = horizon::TextureAddressV1::Repeat;
+    std::size_t line = 0;
+};
+
+enum class MtlMap : std::size_t { diffuse, emissive, roughness, metallic, opacity, count };
+
 
 struct MtlDefinition {
     horizon::MaterialAssetV1 asset;
     std::filesystem::path baseDir;
-    std::string diffuseTexture;
+    std::size_t declarationIndex = 0;
+    std::array<MtlTexture,static_cast<std::size_t>(MtlMap::count)> maps;
     bool hasDissolve = false;
     bool hasRoughness = false;
-    std::size_t textureLine = 0;
+    bool hasMetallic = false;
+    bool hasEmission = false;
 };
 using MaterialDefinitions = std::map<std::string, MtlDefinition>;
 
 bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definitions,
-              std::string& error) {
+              std::string& error, bool strictTextures = false) {
     std::string bytes;
     if (!ReadBounded(path, kMaxMtlBytes, bytes)) {
         error = "MTL is unreadable or larger than 2 MiB";
@@ -222,22 +292,39 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
         if (key == "newmtl") {
             std::string tail;
             std::getline(fields, tail);
-            const auto name = Trim(tail);
-            if (name.empty() || name.size() > 4096u ||
-                definitions.size() >= kMaxMaterialSlots)
+            std::string name;
+            if (!DecodeName(Trim(tail),name) || definitions.size() >= kMaxMaterialSlots)
                 return fail("invalid material name or too many definitions");
-            auto [entry, inserted] = definitions.try_emplace(std::string(name));
+            auto [entry, inserted] = definitions.try_emplace(std::move(name));
             if (!inserted) return fail("duplicate material name");
             current = &entry->second;
+            current->declarationIndex = definitions.size()-1u;
             current->baseDir = path.parent_path();
             current->asset.roughnessFactor = 0.78f;
             continue;
         }
         const bool scalar = key == "Ns" || key == "Pr" || key == "Pm" ||
                             key == "d" || key == "Tr";
-        if (!scalar && key != "Kd" && key != "Ke" && key != "map_Kd") continue;
+        auto map = MtlMap::count;
+        if (key=="map_Kd") map=MtlMap::diffuse;
+        if (key=="map_Ke") map=MtlMap::emissive;
+        if (key=="map_Pr") map=MtlMap::roughness;
+        if (key=="map_Pm") map=MtlMap::metallic;
+        if (key=="map_d") map=MtlMap::opacity;
+        if (!scalar && key != "Kd" && key != "Ke" && map==MtlMap::count) {
+            if (strictTextures && (key.starts_with("map_") || key=="bump" ||
+                                   key=="disp" || key=="decal" || key=="refl" ||
+                                   key=="norm" || key=="normal")) {
+                error = "MTL line " + std::to_string(lineNumber) +
+                        ": unsupported texture directive " + key;
+                return false;
+            }
+            continue;
+        }
         if (!current) return fail("property before newmtl");
-        if (key == "map_Kd") {
+        if (map!=MtlMap::count) {
+            auto& target = current->maps[static_cast<std::size_t>(map)];
+            if (!target.filename.empty()) return fail("duplicate texture statement");
             std::string tail;
             std::getline(fields, tail);
             std::string_view filename = Trim(tail);
@@ -247,15 +334,13 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
                 const auto clamp = filename.substr(0u, split);
                 if (split == std::string_view::npos || (clamp != "on" && clamp != "off"))
                     return fail("expected -clamp on/off followed by a filename");
-                current->asset.wrapU = current->asset.wrapV =
-                    clamp == "on" ? horizon::TextureAddressV1::Clamp :
-                                    horizon::TextureAddressV1::Repeat;
+                target.wrap = clamp == "on" ? horizon::TextureAddressV1::Clamp :
+                                              horizon::TextureAddressV1::Repeat;
                 filename = Trim(filename.substr(split));
             }
-            if (filename.empty() || filename.front() == '-' || filename.size() > 4096u)
-                return fail("expected map_Kd filename; only -clamp is supported");
-            current->diffuseTexture = filename;
-            current->textureLine = lineNumber;
+            if (filename.empty() || filename.front()=='-' || !DecodeName(filename,target.filename))
+                return fail("expected map filename; only -clamp is supported");
+            target.line = lineNumber;
             continue;
         }
         auto validUnit = [](float val) { return std::isfinite(val) && val >= 0.f && val <= 1.f; };
@@ -274,6 +359,7 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
                     current->hasRoughness = true;
                     current->asset.roughnessFactor = val;
                 } else if (key == "Pm") {
+                    current->hasMetallic = true;
                     current->asset.metallicFactor = val;
                 } else if (key == "d") {
                     current->hasDissolve = true;
@@ -287,34 +373,245 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
             if (!(fields >> color[0] >> color[1] >> color[2]) || (fields >> extra) ||
                 !std::all_of(color.begin(), color.end(), validUnit))
                 return fail("expected an RGB triple in [0,1]");
-            if (key == "Ke") current->asset.emissiveFactor = color;
-            else std::copy(color.begin(), color.end(), current->asset.baseColorFactor.begin());
+            if (key == "Ke") {
+                current->hasEmission = true;
+                current->asset.emissiveFactor = color;
+            } else {
+                std::copy(color.begin(), color.end(), current->asset.baseColorFactor.begin());
+            }
         }
     }
     return true;
 }
 
-bool LoadDiffuse(const std::filesystem::path& root, MtlDefinition& definition,
-                 std::size_t& decodedBudget, std::string& error) {
+bool LoadMtlImage(const std::filesystem::path& root, const std::filesystem::path& dir,
+                  const MtlTexture& map, DecodedImageRgba8V1& decoded,
+                  std::size_t& decodedBudget, std::string& error) {
+    if (map.filename.empty()) return true;
+    const auto fail = [&](const std::string& detail) {
+        error = "MTL line " + std::to_string(map.line) + ": " + detail;
+        return false;
+    };
     std::filesystem::path path;
     std::vector<std::uint8_t> bytes;
-    if (!ResolveDependency(root, definition.baseDir, definition.diffuseTexture, path) ||
-        !ReadBounded(path, kMaxTextureBytes, bytes)) {
-        error = "map_Kd dependency is missing, outside the asset root, or exceeds 32 MiB";
-        return false;
-    }
-    DecodedImageRgba8V1 decoded;
-    if (!DecodePngRgba8V1(bytes, decoded, error)) {
-        error = "map_Kd requires a supported PNG: " + error;
-        return false;
-    }
-    if (decoded.rgba.size() > decodedBudget) {
-        error = "combined decoded map_Kd textures exceed 128 MiB";
-        return false;
-    }
+    if (!ResolveDependency(root,dir,map.filename,path) ||
+        !ReadBounded(path,kMaxTextureBytes,bytes))
+        return fail("map dependency is missing, outside the asset root, or exceeds 32 MiB");
+    if (!DecodePngRgba8V1(bytes,decoded,error))
+        return fail("map requires a supported PNG: " + error);
+    if (decoded.rgba.size()>decodedBudget)
+        return fail("combined decoded MTL textures exceed 128 MiB");
     decodedBudget -= decoded.rgba.size();
-    definition.asset.baseColor = {
-        decoded.width, decoded.height, horizon::ColorEncodingV1::SRGB, std::move(decoded.rgba)};
+    return true;
+}
+
+bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
+                 std::size_t& decodedBudget, std::string& error) {
+    std::array<DecodedImageRgba8V1,static_cast<std::size_t>(MtlMap::count)> decoded;
+    for (std::size_t i=0; i<decoded.size(); ++i)
+        if (!LoadMtlImage(root,mtl.baseDir,mtl.maps[i],decoded[i],decodedBudget,error)) return false;
+    const auto idx = [](MtlMap m) { return static_cast<std::size_t>(m); };
+    auto& diffuse=decoded[idx(MtlMap::diffuse)];
+    auto& opacity=decoded[idx(MtlMap::opacity)];
+    auto& emissive=decoded[idx(MtlMap::emissive)];
+    auto& roughness=decoded[idx(MtlMap::roughness)];
+    auto& metallic=decoded[idx(MtlMap::metallic)];
+    const auto wrap = [&](MtlMap m) { return mtl.maps[idx(m)].wrap; };
+    const auto canPack = [&](const DecodedImageRgba8V1& a, const DecodedImageRgba8V1& b,
+                             MtlMap am, MtlMap bm) {
+        return !a.width || !b.width ||
+            (a.width==b.width && a.height==b.height && wrap(am)==wrap(bm));
+    };
+    if (!canPack(diffuse,opacity,MtlMap::diffuse,MtlMap::opacity) ||
+        !canPack(roughness,metallic,MtlMap::roughness,MtlMap::metallic)) {
+        error = "MTL maps sharing a packed engine texture must have identical dimensions and wrap";
+        return false;
+    }
+
+    auto& asset=mtl.asset;
+    const bool opacityMapped = opacity.width!=0;
+    if (diffuse.width || opacity.width) {
+        const bool hasDiffuse = diffuse.width!=0;
+        auto& dst = asset.baseColor;
+        auto& size = hasDiffuse ? diffuse : opacity;
+        dst = {size.width,size.height,horizon::ColorEncodingV1::SRGB,std::move(size.rgba)};
+        asset.wrapU=asset.wrapV=wrap(hasDiffuse ? MtlMap::diffuse : MtlMap::opacity);
+        for (std::size_t i=0; i<dst.rgba.size(); i+=4) {
+            // map_d is an explicit single-channel opacity map. Diffuse RGB is
+            // sRGB, while the independent opacity byte remains linear.
+            const auto alpha = !opacityMapped ? std::uint8_t{255} :
+                               hasDiffuse ? opacity.rgba[i] : dst.rgba[i];
+            if (!hasDiffuse) dst.rgba[i]=dst.rgba[i+1]=dst.rgba[i+2]=255;
+            dst.rgba[i+3]=alpha;
+        }
+    }
+    if (opacityMapped || asset.baseColorFactor[3]<1.f)
+        asset.alphaMode=horizon::AlphaModeV1::Blend;
+    if (roughness.width || metallic.width) {
+        const bool hasRoughness = roughness.width!=0;
+        const bool hasMetallic = metallic.width!=0;
+        auto& size = hasRoughness ? roughness : metallic;
+        auto& dst = asset.metallicRoughness;
+        dst = {size.width,size.height,horizon::ColorEncodingV1::Linear,std::move(size.rgba)};
+        asset.metallicRoughnessWrapU=asset.metallicRoughnessWrapV=
+            wrap(hasRoughness ? MtlMap::roughness : MtlMap::metallic);
+        if (hasRoughness && !mtl.hasRoughness) asset.roughnessFactor=1.f;
+        if (hasMetallic && !mtl.hasMetallic) asset.metallicFactor=1.f;
+        for (std::size_t i=0; i<dst.rgba.size(); i+=4) {
+            const auto rough = hasRoughness ? dst.rgba[i] : std::uint8_t{255};
+            const auto metal = !hasMetallic ? std::uint8_t{255} :
+                               hasRoughness ? metallic.rgba[i] : dst.rgba[i];
+            dst.rgba[i]=255; dst.rgba[i+1]=rough; dst.rgba[i+2]=metal; dst.rgba[i+3]=255;
+        }
+    }
+    if (emissive.width) {
+        asset.emissive={emissive.width,emissive.height,horizon::ColorEncodingV1::SRGB,
+                        std::move(emissive.rgba)};
+        asset.emissiveWrapU=asset.emissiveWrapV=wrap(MtlMap::emissive);
+        if (!mtl.hasEmission) asset.emissiveFactor={1.f,1.f,1.f};
+    }
+    return true;
+}
+
+struct Point2 {
+    double x, y;
+};
+constexpr double kOrientationTolerance = 1e-12;
+// Work spent on pair/interior checks (triangles need neither), per OBJ file.
+constexpr std::size_t kMaxPolygonChecks = 32u * 1024u * 1024u;
+
+double Orient(Point2 a, Point2 b, Point2 c) noexcept {
+    return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+}
+
+int OrientationSign(double area) noexcept {
+    return area > kOrientationTolerance ? 1 :
+           area < -kOrientationTolerance ? -1 : 0;
+}
+
+bool WithinBounds(Point2 a, Point2 b, Point2 q) noexcept {
+    constexpr double eps = kOrientationTolerance;
+    return q.x >= std::min(a.x,b.x)-eps && q.x <= std::max(a.x,b.x)+eps &&
+           q.y >= std::min(a.y,b.y)-eps && q.y <= std::max(a.y,b.y)+eps;
+}
+
+bool SegmentsMeet(Point2 a, Point2 b, Point2 c, Point2 d) noexcept {
+    const int abc = OrientationSign(Orient(a,b,c));
+    const int abd = OrientationSign(Orient(a,b,d));
+    const int cda = OrientationSign(Orient(c,d,a));
+    const int cdb = OrientationSign(Orient(c,d,b));
+    return (abc*abd < 0 && cda*cdb < 0) ||
+           (!abc && WithinBounds(a,b,c)) || (!abd && WithinBounds(a,b,d)) ||
+           (!cda && WithinBounds(c,d,a)) || (!cdb && WithinBounds(c,d,b));
+}
+
+// Dominant-axis projection gives stable polygon winding even for legacy
+// gently nonplanar quads. Fan for strictly convex faces preserves prior mesh
+// ordering. For other simple polygons an ear is clipped only when its open
+// triangle and all three sides contain no other live polygon corner.
+bool TriangulateFace(const std::vector<std::uint32_t>& face,
+                     const std::vector<MeshVertex>& vertices,
+                     std::vector<std::uint32_t>& output,
+                     std::size_t& checks, const char*& why) {
+    const auto count = face.size();
+    constexpr auto bad = "face is degenerate or self-intersecting in its dominant plane";
+    constexpr auto cap = "OBJ polygon work budget exceeded";
+    why = bad;
+    const auto point = [&](std::size_t i) {
+        const auto& p = vertices[face[i]].position;
+        const auto& origin = vertices[face[0]].position;
+        return std::array<double,3>{double(p[0])-origin[0], double(p[1])-origin[1],
+                                    double(p[2])-origin[2]};
+    };
+    std::array<double,3> normal{};
+    double scale = 0;
+    for (std::size_t i=0; i<count; ++i) {
+        const auto a = point(i);
+        const auto b = point((i+1)%count);
+        for (std::size_t k=0; k<3; ++k)
+            scale = std::max(scale,std::abs(a[k]));
+        normal[0] += a[1]*b[2] - a[2]*b[1];
+        normal[1] += a[2]*b[0] - a[0]*b[2];
+        normal[2] += a[0]*b[1] - a[1]*b[0];
+    }
+    const auto dominant = static_cast<std::size_t>(std::max_element(
+        normal.begin(), normal.end(), [](double a, double b) {
+            return std::abs(a) < std::abs(b);
+        }) - normal.begin());
+    if (!scale || std::abs(normal[dominant]) <= kOrientationTolerance*scale*scale)
+        return false;
+    const int winding = normal[dominant] > 0 ? 1 : -1;
+    if (count == 3u) {
+        output.insert(output.end(), face.begin(), face.end());
+        return true;
+    }
+
+    std::vector<Point2> p;
+    p.reserve(count);
+    for (std::size_t i=0; i<count; ++i) {
+        const auto v = point(i);
+        p.push_back({v[(dominant+1)%3]/scale, v[(dominant+2)%3]/scale});
+    }
+    bool convex = true;
+    for (std::size_t i=0; i<count; ++i) {
+        const auto ni = (i+1)%count, pi = (i+count-1)%count;
+        const auto a = p[pi], b = p[i], c = p[ni];
+        if (std::max(std::abs(c.x-b.x),std::abs(c.y-b.y)) <= kOrientationTolerance)
+            return false;
+        const int orientation = OrientationSign(Orient(a,b,c));
+        if (!orientation && (b.x-a.x)*(c.x-b.x)+(b.y-a.y)*(c.y-b.y) < 0)
+            return false; // adjacent edges backtrack and overlap
+        convex &= orientation == winding;
+        for (std::size_t j=i+2; j<count; ++j) {
+            if (!i && j+1==count) continue; // last and first edges are adjacent
+            if (checks == 0) { why=cap; return false; }
+            --checks;
+            if (SegmentsMeet(b,c,p[j],p[(j+1)%count])) return false;
+        }
+    }
+
+    auto emit = [&](std::size_t a, std::size_t b, std::size_t c) {
+        output.push_back(face[a]);
+        output.push_back(face[b]);
+        output.push_back(face[c]);
+    };
+    if (convex) {
+        for (std::size_t i=1; i+1<count; ++i) emit(0,i,i+1);
+        return true;
+    }
+
+    std::vector<std::size_t> live;
+    live.reserve(count);
+    for (std::size_t i=0; i<count; ++i) live.push_back(i);
+    while (live.size()>3) {
+        bool clipped = false;
+        for (std::size_t i=0; i<live.size(); ++i) {
+            const auto a=live[(i+live.size()-1)%live.size()], b=live[i],
+                       c=live[(i+1)%live.size()];
+            if (OrientationSign(Orient(p[a],p[b],p[c])) != winding) continue;
+            bool filled = false;
+            for (const auto q : live) {
+                if (q==a || q==b || q==c) continue;
+                if (checks == 0) { why=cap; return false; }
+                --checks;
+                if (winding*Orient(p[a],p[b],p[q]) >= -kOrientationTolerance &&
+                    winding*Orient(p[b],p[c],p[q]) >= -kOrientationTolerance &&
+                    winding*Orient(p[c],p[a],p[q]) >= -kOrientationTolerance) {
+                    filled = true;
+                    break;
+                }
+            }
+            if (filled) continue;
+            emit(a,b,c);
+            live.erase(live.begin()+static_cast<std::ptrdiff_t>(i));
+            clipped = true;
+            break;
+        }
+        if (!clipped) return false;
+    }
+    if (OrientationSign(Orient(p[live[0]],p[live[1]],p[live[2]])) != winding)
+        return false;
+    emit(live[0],live[1],live[2]);
     return true;
 }
 
@@ -342,6 +639,7 @@ ObjImportResult ImportObjMesh(
     MaterialDefinitions definitions;
     std::filesystem::path root;
     std::size_t libraryCount = 0;
+    std::size_t polygonChecks = kMaxPolygonChecks;
     std::string currentMaterial; // Empty is reserved for faces before usemtl.
     bool sawNormal = false;
     bool missingNormal = false;
@@ -426,18 +724,39 @@ ObjImportResult ImportObjMesh(
                     if (directory.empty()) directory = ".";
                     root = std::filesystem::canonical(directory, ec);
                 }
-                std::filesystem::path dependency;
-                if (ec || ++libraryCount > kMaxMaterialLibraries ||
-                    !ResolveDependency(root, root, Trim(name), dependency)) {
+                std::vector<std::string> dependencies;
+                std::string single;
+                // Preserve unquoted literal filenames containing spaces when
+                // they exactly match a local file; otherwise use the OBJ list.
+                std::filesystem::path scratch;
+                const auto refs = Trim(name);
+                if (!ec && refs.find('"')==std::string_view::npos &&
+                    DecodeName(refs,single) && ResolveDependency(root,root,single,scratch)) {
+                    dependencies.push_back(std::move(single));
+                } else if (!ec) {
+                    if (!SplitNames(refs,dependencies)) dependencies.clear();
+                }
+                if (ec || dependencies.empty() ||
+                    dependencies.size()>kMaxMaterialLibraries-libraryCount) {
                     result.error = ObjImportError::invalidDependency;
                     result.line = lineNumber;
-                    error = "ImportObjMesh: invalid or missing mtllib dependency, or library limit exceeded";
+                    error = "ImportObjMesh: invalid mtllib list or library limit exceeded";
                     return result;
                 }
-                if (!ParseMtl(dependency, definitions, error)) {
-                    result.error = ObjImportError::unsupportedMaterial;
-                    result.line = lineNumber;
-                    return result;
+                libraryCount += dependencies.size();
+                for (const auto& dependency : dependencies) {
+                    std::filesystem::path resolved;
+                    if (!ResolveDependency(root,root,dependency,resolved)) {
+                        result.error = ObjImportError::invalidDependency;
+                        result.line = lineNumber;
+                        error = "ImportObjMesh: invalid or missing mtllib dependency";
+                        return result;
+                    }
+                    if (!ParseMtl(resolved,definitions,error)) {
+                        result.error = ObjImportError::unsupportedMaterial;
+                        result.line = lineNumber;
+                        return result;
+                    }
                 }
                 continue;
             }
@@ -445,14 +764,12 @@ ObjImportResult ImportObjMesh(
             if (directive == "usemtl") {
                 std::string name;
                 std::getline(stream, name);
-                const auto material = Trim(name);
-                if (material.empty() || material.size() > 4096u) {
+                if (!DecodeName(Trim(name),currentMaterial)) {
                     result.error = ObjImportError::malformed;
                     result.line = lineNumber;
                     error = "ImportObjMesh: usemtl requires a material name";
                     return result;
                 }
-                currentMaterial.assign(material);
                 continue;
             }
 
@@ -567,14 +884,16 @@ ObjImportResult ImportObjMesh(
                 faceVertices.push_back(vertexIt->second);
             }
 
-            for (std::size_t i = 1u;
-                 i + 1u < faceVertices.size(); ++i) {
-                candidate.indices.push_back(faceVertices[0]);
-                candidate.indices.push_back(faceVertices[i]);
-                candidate.indices.push_back(faceVertices[i + 1u]);
-                candidate.triangleMaterialIds.push_back(
-                    materialIt->second);
+            const char* polygonError = nullptr;
+            if (!TriangulateFace(faceVertices, candidate.vertices, candidate.indices,
+                                 polygonChecks, polygonError)) {
+                result.error = ObjImportError::malformed;
+                result.line = lineNumber;
+                error = std::string("ImportObjMesh: ") + polygonError;
+                return result;
             }
+            candidate.triangleMaterialIds.insert(candidate.triangleMaterialIds.end(),
+                                                 faceVertices.size()-2u, materialIt->second);
         }
 
         if (positions.empty() || candidate.vertices.empty() ||
@@ -632,19 +951,17 @@ ObjImportResult ImportObjMesh(
                 continue;
             }
             auto& mtl = definition->second;
-            if (!mtl.diffuseTexture.empty()) {
-                if (!sawTexcoord || !LoadDiffuse(root, mtl, decodedBudget, error)) {
-                    result.error = ObjImportError::unsupportedMaterial;
-                    result.line = lineNumber;
-                    if (!sawTexcoord) error = "map_Kd requires a complete UV stream";
-                    error = "MTL line " + std::to_string(mtl.textureLine) + ": " + error;
-                    return result;
-                }
-                textured = true;
+            const bool usesMaps = std::any_of(mtl.maps.begin(),mtl.maps.end(),
+                [](const MtlTexture& map) { return !map.filename.empty(); });
+            if (usesMaps && (!sawTexcoord || !LoadMtlMaps(root,mtl,decodedBudget,error))) {
+                result.error = ObjImportError::unsupportedMaterial;
+                result.line = lineNumber;
+                if (!sawTexcoord) error = "MTL maps require a complete OBJ UV stream";
+                return result;
             }
-            // MTL opacity comes from d/Tr, not from map_Kd's alpha channel.
-            if (mtl.asset.baseColorFactor[3] < 1.f)
-                mtl.asset.alphaMode = horizon::AlphaModeV1::Blend;
+            textured |= usesMaps;
+            if (mtl.asset.baseColorFactor[3]<1.f)
+                mtl.asset.alphaMode=horizon::AlphaModeV1::Blend;
             if (!horizon::ValidateMaterialAssetV1(mtl.asset)) {
                 result.error = ObjImportError::unsupportedMaterial;
                 result.line = lineNumber;
@@ -684,6 +1001,52 @@ ObjImportResult ImportObjMesh(
     output = std::move(candidate);
     error.clear();
     return result;
+}
+
+bool ImportMtlLibrary(const std::wstring& path,
+                      std::vector<ObjMaterialSlotV1>& output,
+                      std::string& error) {
+    try {
+        const std::filesystem::path sourcePath(path);
+        auto parent = sourcePath.parent_path();
+        if (parent.empty()) parent = ".";
+        std::error_code ec;
+        const auto root = std::filesystem::canonical(parent,ec);
+        const auto name = sourcePath.filename().u8string();
+        std::filesystem::path source;
+        if (ec || !ResolveDependency(root,root,
+                {reinterpret_cast<const char*>(name.data()),name.size()},source)) {
+            error = "ImportMtlLibrary: cannot resolve a local MTL file";
+            return false;
+        }
+        MaterialDefinitions definitions;
+        if (!ParseMtl(source,definitions,error,true)) return false;
+        if (definitions.empty()) {
+            error = "ImportMtlLibrary: no newmtl definitions";
+            return false;
+        }
+
+        std::vector<ObjMaterialSlotV1> candidate(definitions.size());
+        std::size_t decodedBudget = kMaxDecodedTextureBytes;
+        for (auto& [material, definition] : definitions) {
+            if (!LoadMtlMaps(root,definition,decodedBudget,error)) return false;
+            if (!horizon::ValidateMaterialAssetV1(definition.asset)) {
+                error = "ImportMtlLibrary: invalid material " + material;
+                return false;
+            }
+            candidate[definition.declarationIndex] = {
+                material,
+                std::make_shared<const horizon::MaterialAssetV1>(std::move(definition.asset))};
+        }
+        output = std::move(candidate);
+        error.clear();
+        return true;
+    } catch (const std::filesystem::filesystem_error&) {
+        error = "ImportMtlLibrary: invalid source or dependency path";
+    } catch (const std::bad_alloc&) {
+        error = "ImportMtlLibrary: allocation failed";
+    }
+    return false;
 }
 
 const char* ObjImportErrorMessage(ObjImportError error) noexcept {

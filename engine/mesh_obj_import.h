@@ -3,7 +3,9 @@
 #include "mesh.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace black {
 
@@ -36,12 +38,16 @@ struct ObjImportResult {
 
 // Strict first-party Wavefront OBJ ingestion for Black Engine static meshes.
 // Supported geometry directives: v, vt, vn, f and usemtl. Polygon faces are
-// fan-triangulated; positive and relative negative indices are accepted.
+// triangulated deterministically (convex fan or simple concave ear clipping);
+// malformed/self-intersecting projections are rejected. Positive and
+// relative negative indices are accepted.
 // Material names map deterministically to per-triangle IDs in first-use order.
-// mtllib resolves one local path per directive (repeat for multiple libraries).
-// MTL subset: newmtl, Kd, Ke, Ns, Pr, Pm, d/Tr, and PNG map_Kd with optional
-// -clamp on/off. Paths remain within the OBJ directory, including symlinks.
-// OBJ UV V is converted from bottom-left when a diffuse texture is used.
+// mtllib supports local lists and quoted/escaped filenames.
+// MTL subset: newmtl, Kd, Ke, Ns, Pr, Pm, d/Tr, and PNG maps map_Kd, map_Ke,
+// map_Pr, map_Pm and map_d, with optional -clamp on/off. Paths remain within
+// the OBJ directory, including symlinks. Packed pairs require equal image
+// dimensions and wrap. Scalar images use their red channel. OBJ UV V converts
+// from bottom-left when maps are used.
 // Multi-material data is returned in materialSlots; the classic mesh renderer
 // can bind only one material. Other legacy material directives are ignored.
 // The output is updated transactionally only after the complete file validates.
@@ -49,6 +55,15 @@ ObjImportResult ImportObjMesh(
     const std::wstring& path,
     MeshData& output,
     std::string& error);
+
+// Load all materials from a standalone MTL, in newmtl declaration order.
+// No geometry or UV stream is required. External textures must resolve within
+// the library directory. Unsupported texture operations fail explicitly.
+// Legacy scalar shading terms without an engine equivalent are ignored.
+// On failure, neither output slots nor their assets are replaced.
+bool ImportMtlLibrary(const std::wstring& path,
+                      std::vector<ObjMaterialSlotV1>& output,
+                      std::string& error);
 
 const char* ObjImportErrorMessage(ObjImportError error) noexcept;
 

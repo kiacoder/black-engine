@@ -1,6 +1,6 @@
 # Black Asset Pipeline: Universal Asset Import Roadmap
 
-**Owner selected all 98 checklist entries on 2026-12-22 for future development.** This is a roadmap, not a feature claim. [Essential interchange Batch 1](BLACK_ASSET_INTERCHANGE_BATCH_01.md) now implements a tested static CPU subset for GLB/glTF, FBX and OBJ/MTL. Full qualification remains open. Overlapping items (such as PLY for meshes and scans, MTL for geometry and materials, TIFF for images and terrain) intentionally cover different semantics. Four GPU compression/fallback entries are capabilities rather than extensions. Do not silently add these counts to historical roadmap totals.
+**Owner selected all 98 checklist entries on 2026-12-22 for future development.** This is a roadmap, not a feature claim. [Essential interchange Batch 2](BLACK_ASSET_INTERCHANGE_BATCH_02.md) expands the static CPU subset across GLB/glTF, FBX and OBJ/MTL. The owner requires full feature support; see the [detailed completion checklist](BLACK_ASSET_INTERCHANGE_BATCH_02.md#full-coverage-completion-checklist). Full qualification remains open. Overlapping items (such as PLY for meshes and scans, MTL for geometry and materials, TIFF for images and terrain) intentionally cover different semantics. Four GPU compression/fallback entries are capabilities rather than extensions. Do not silently add these counts to historical roadmap totals.
 
 ## Foundations
 
@@ -32,9 +32,9 @@
 All entries are selected. Unchecked boxes indicate engineering work remains open; selection is not a completion claim.
 
 ## 1. Essential 3D interchange (highest priority)
-- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **CPU subset implemented and tested; full acceptance open.**
-- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **CPU subset implemented and tested; full acceptance open.**
-- [ ] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **CPU subset implemented and tested; full acceptance open.**
+- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **Expanded Batch 2 static subset; full acceptance open.**
+- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **Expanded Batch 2 static subset; full acceptance open.**
+- [ ] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **Expanded Batch 2 static subset; full acceptance open.**
 - [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz
 - [ ] **BAP-F005 / M2** — Blender — .blend
 - [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc
@@ -142,7 +142,7 @@ All entries are selected. Unchecked boxes indicate engineering work remains open
 - [ ] **BAP-F092 / M5** — MaterialX — .mtlx
 - [ ] **BAP-F093 / M5** — Compiled Substance materials — .sbsar
 - [ ] **BAP-F094 / M5** — Substance source graphs — .sbs
-- [ ] **BAP-F095 / M2** — Wavefront materials — .mtl - **CPU subset implemented and tested; full acceptance open.**
+- [ ] **BAP-F095 / M2** — Wavefront materials — .mtl - **Expanded Batch 2 static subset; full acceptance open.**
 - [ ] **BAP-F096 / M5** — NVIDIA Material Definition Language — .mdl (compatible tooling)
 - [ ] **BAP-F097 / M2** — USD material networks
 - [ ] **BAP-F098 / M2** — glTF PBR materials and supported extensions

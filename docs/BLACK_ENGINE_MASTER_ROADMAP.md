@@ -1,5 +1,7 @@
 # Black Engine — Master Development Roadmap
 
+**Essential interchange Batch 2:** [Multi-part static import, material libraries, evidence and full-coverage gates](BLACK_ASSET_INTERCHANGE_BATCH_02.md). Do not declare complete format support until all qualified feature gates are met.
+
 **Essential interchange Batch 1:** [Supported CPU subset, CLI, validation and remaining gates](BLACK_ASSET_INTERCHANGE_BATCH_01.md). GLB/glTF, FBX and OBJ/MTL static ingestion verified; scene editing, cooked launch and visual/GPU parity are not claimed.
 
 **Asset pipeline expansion (2026-12-22):** [BAP-F001–F098 and shared foundations](BLACK_ASSET_PIPELINE_ROADMAP.md) are selected future scope, overlapping earlier asset tasks. Do not inflate historical totals or count these as implementations.

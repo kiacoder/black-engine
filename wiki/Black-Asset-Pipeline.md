@@ -1,5 +1,7 @@
 # Black Asset Pipeline
 
+**Batch 2:** [Essential 3D interchange](Essential-3D-Interchange.md) now includes expanded static parts and material ingest, with the full feature checklist remaining open.
+
 **Implemented Batch 1:** [Essential 3D interchange](Essential-3D-Interchange.md) documents the Windows/Linux tested static CPU subset for GLB/glTF, FBX and OBJ/MTL and separates remaining visual/editor/runtime gates.
 
 The owner selected all 98 format/capability entries for future Black Engine development. The [canonical roadmap](../docs/BLACK_ASSET_PIPELINE_ROADMAP.md) assigns each BAP-F ID and acceptance milestone; ten shared foundation tasks cover registry, adapters, portable representations, bounded import, transactions, Windows/Linux tests and AI/editor use.

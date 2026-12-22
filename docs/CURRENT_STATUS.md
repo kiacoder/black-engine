@@ -1,6 +1,6 @@
 # Black Engine — current implementation status
 
-**Asset import checkpoint:** [Batch 1](BLACK_ASSET_INTERCHANGE_BATCH_01.md) adds JSON glTF, FBX and OBJ-linked MTL alongside GLB. CPU tests pass for the supported static subset on Windows and Ubuntu WSL2. [98 selected targets](BLACK_ASSET_PIPELINE_ROADMAP.md) remain the roadmap; full support, native GPU rendering and editor/cook remain open.
+**Asset import checkpoint:** [Batch 2](BLACK_ASSET_INTERCHANGE_BATCH_02.md) adds static parts across GLB/glTF, FBX and OBJ, standalone MTL, concave OBJ, expanded maps, multiple glTF buffers and FBX PNG textures. The [full-coverage checklist](BLACK_ASSET_INTERCHANGE_BATCH_02.md#full-coverage-completion-checklist) remains open, including animation, editable hierarchy, JPEG, advanced materials and native visual/editor/cook gates.
 
 **AI Creator is research only.** A Blender-only handle-edit fixture was reproduced; no model, engine editor integration, skeletal lane or packaged play was verified. See the [fixture evidence](research/AI_CREATOR_CABINET_EDITABILITY_2026-12-21.md) and [proposed benchmarks](research/AI_CREATOR_BENCHMARK_PROTOCOL.md).
 

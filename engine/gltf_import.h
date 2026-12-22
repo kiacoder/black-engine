@@ -1,6 +1,6 @@
 #pragma once
 
-#include "mesh.h"
+#include "asset_import_parts.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -44,24 +44,25 @@ struct GlbImportResult {
 // H1.0E.1 strict first-party GLB 2.0 static-mesh + PBR ingress.
 //
 // Current accepted subset:
-// - binary GLB 2.0 with one JSON chunk and one optional BIN chunk;
+// - binary GLB 2.0 with one JSON chunk and an optional first embedded BIN;
+//   additional buffers may use bounded local files or base64 data URIs;
 // - exactly one mesh with exactly one TRIANGLES primitive;
 // - POSITION float VEC3, optional NORMAL float VEC3, optional TANGENT float
-//   VEC4, optional TEXCOORD_0 float VEC2, and indexed SCALAR
+//   VEC4, optional TEXCOORD_0 float or normalized unsigned VEC2, and indexed SCALAR
 //   UNSIGNED_BYTE/SHORT/INT geometry;
 // - one optional metallic-roughness material with baseColorFactor,
 //   metallicFactor, roughnessFactor, baseColorTexture, packed
 //   metallicRoughnessTexture, tangent-space normalTexture, core emissiveFactor
 //   and embedded emissiveTexture on TEXCOORD_0;
 // - independent sampler wrapS/wrapT Repeat or ClampToEdge per texture;
-// - embedded PNG image.bufferView decode: base color is authored sRGB while
+// - PNG image.bufferView, relative local URI, or PNG data URI decode: base color is authored sRGB while
 //   metallic/roughness and normal maps are linear data while base color and
 //   emissive textures are sRGB. glTF G=roughness, B=metallic, signed finite
 //   normalTexture.scale and core linear emissiveFactor are preserved.
 //   Encoded payloads are retained transactionally in GlbImportResult.
 //
-// Deliberately unsupported for this slice: external/data URIs, JPEG decode,
-// sparse accessors, normalized/integer vertex attributes, mesh/node
+// Deliberately unsupported for this slice: JPEG decode,
+// sparse accessors, quantized positions/normal/tangent streams, mesh/node
 // transforms, multiple primitives/material tables, mirrored repeat,
 // Draco/meshopt and texture-transform extensions. Unsupported inputs fail closed.
 //
@@ -71,11 +72,18 @@ GlbImportResult ImportGlbMeshV1(
     MeshData& output,
     std::string& error);
 
-// JSON glTF 2.0 with the same static mesh/PBR subset. One relative local or
-// base64 buffer; local PNG, PNG data URI and PNG bufferView textures. External
+// JSON glTF 2.0 with the same static mesh/PBR subset. Relative local or
+// base64 buffers; local PNG, PNG data URI and PNG bufferView textures. External
 // paths may not leave the source directory. No network access.
 GlbImportResult ImportGltfMeshV1(
     const std::wstring& path, MeshData& output, std::string& error);
+
+// Static scene ingress: selected scene (or first scene), with world transforms
+// baked into one MeshData per node/primitive. Sequential indices are generated
+// for non-indexed triangle primitives. The PBR subset still applies. A failed
+// scene never changes output.
+bool ImportGltfStaticParts(const std::wstring& path,
+    std::vector<ImportedStaticPart>& output,std::string& error);
 
 const char* GlbImportErrorMessage(GlbImportError error) noexcept;
 

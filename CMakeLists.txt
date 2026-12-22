@@ -264,6 +264,13 @@ if(BUILD_TESTING)
         black_mesh_gpu_lod
         black_mesh_page_residency)
     add_test(NAME mesh_obj_import COMMAND mesh_obj_import_tests)
+    # Native CPU Scene bridge test: separately qualify runtime ownership and
+    # mesh validation; no GPU/image or full Linux Scene parity is implied.
+    add_executable(asset_scene_acceptance_tests tests/asset_scene_acceptance_tests.cpp)
+    target_compile_definitions(asset_scene_acceptance_tests PRIVATE BLACK_ENGINE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(asset_scene_acceptance_tests PRIVATE black_asset_import black_math)
+    add_test(NAME asset_scene_acceptance COMMAND asset_scene_acceptance_tests)
+
 
     add_executable(black_horizon_tests tests/black_horizon_tests.cpp)
 target_link_libraries(black_horizon_tests PRIVATE black_horizon)

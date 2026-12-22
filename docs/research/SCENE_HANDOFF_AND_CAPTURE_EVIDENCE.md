@@ -1,5 +1,7 @@
 # Scene handoff and native capture: evidence and acceptance
 
+**Expanded CPU asset handoff:** [Batch 2](../BLACK_ASSET_INTERCHANGE_BATCH_02.md) imports multiple material parts from actual Blender panels; the capture harness remains separately qualified for its narrower scene contract.
+
 **Import path update:** [Batch 1](../BLACK_ASSET_INTERCHANGE_BATCH_01.md) adds CPU static interchange for GLB/glTF, FBX and OBJ/MTL; the capture harness remains separately qualified for its narrower GLB scene contract.
 
 **Future formats:** [Black Asset Pipeline](../BLACK_ASSET_PIPELINE_ROADMAP.md) includes all selected formats; this capture contract remains a narrow GLB path.

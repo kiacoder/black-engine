@@ -1,6 +1,6 @@
 # Black Engine — active next work
 
-**Asset pipeline next:** [Batch 1 CPU ingress](BLACK_ASSET_INTERCHANGE_BATCH_01.md) is verified for GLB/glTF, FBX and OBJ/MTL. Next qualify visual/material parity, multi-material splitting and the three-prop scene edit/save/reopen/cook workflow; [98 selected records](BLACK_ASSET_PIPELINE_ROADMAP.md) remain in scope.
+**Asset pipeline next:** [Batch 2](BLACK_ASSET_INTERCHANGE_BATCH_02.md) expands multi-part and material import. Next implement sparse/extra streams, maintained JPEG codec, canonical editable hierarchy and animation, then real visual/editor/cook qualification; [98 selected records](BLACK_ASSET_PIPELINE_ROADMAP.md) remain in scope.
 
 **Proposed camera test:** stage one bounded, replayable path with matched cameras and explicit event times before adding higher-cost FX or 4K output. [Camera research](research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md).
 

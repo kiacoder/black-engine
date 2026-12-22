@@ -1,6 +1,7 @@
 
 #include "mesh_obj_import.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -127,5 +128,109 @@ int main() {
         return EXIT_FAILURE;
     rejects(prefix + "usemtl Duplicate\n" + face, black::ObjImportError::unsupportedMaterial,
             "ambiguous duplicate material definitions rejected transactionally");
+    if (!Write(mtl / "material two.mtl",
+               "newmtl Packed\nmap_Kd \"diffuse color.png\"\n"
+               "map_d ../mask\\ file.png\nmap_Ke \"../mask file.png\"\n"
+               "map_Pr \"diffuse color.png\"\nmap_Pm ../mask\\ file.png\n") ||
+        !Write(asset / "mask file.png",{reinterpret_cast<const char*>(png),sizeof(png)}) ||
+        !Write(obj, std::string("mtllib materials/test.mtl \"materials/material two.mtl\"\n") +
+            shape + "usemtl Packed\n" + face))
+        return EXIT_FAILURE;
+    // Previous invalid MTL fixture is no longer needed for these two libraries.
+    if (!Write(mtlPath,"newmtl AnUnusedMaterial\nKd .5 .5 .5\n")) return EXIT_FAILURE;
+    black::MeshData packed;
+    auto packedResult = black::ImportObjMesh(obj.wstring(),packed,error);
+    check(packedResult && packed.material &&
+          packed.material->baseColor.rgba==std::vector<std::uint8_t>{17,34,51,17} &&
+          packed.material->metallicRoughness.rgba==std::vector<std::uint8_t>{255,17,17,255} &&
+          packed.material->metallicRoughness.encoding==black::horizon::ColorEncodingV1::Linear &&
+          packed.material->emissive.rgba==std::vector<std::uint8_t>{17,34,51,255} &&
+          packed.material->emissiveFactor==std::array<float,3>{1.f,1.f,1.f} &&
+          packed.material->alphaMode==black::horizon::AlphaModeV1::Blend,
+          "combined maps resolve multi-library paths and pack typed channels");
+    if (!Write(mtlPath,"newmtl Mismatch\nmap_Pr -clamp on diffuse\\ color.png\n"
+                      "map_Pm diffuse\\ color.png\n"))
+        return EXIT_FAILURE;
+    rejects(prefix + "usemtl Mismatch\n" + face,black::ObjImportError::unsupportedMaterial,
+            "incompatible texture wrap cannot be silently merged");
+    constexpr std::string_view concave =
+        "v 0 0 0\nv 4 0 0\nv 4 4 0\nv 3 4 0\n"
+        "v 3 1 0\nv 1 1 0\nv 1 4 0\nv 0 4 0\n";
+    for (const bool reverse : {false,true}) {
+        if (!Write(obj, std::string(concave) +
+                  (reverse ? "f -1 -2 -3 -4 -5 -6 -7 -8\n" : "f 1 2 3 4 5 6 7 8\n")))
+            return EXIT_FAILURE;
+        black::MeshData polygon;
+        auto poly = black::ImportObjMesh(obj.wstring(), polygon, error);
+        double doubledArea = 0;
+        bool preservesWinding = true;
+        for (std::size_t i=0; i+2<polygon.indices.size(); i+=3) {
+            const auto& a = polygon.vertices[polygon.indices[i]].position;
+            const auto& b = polygon.vertices[polygon.indices[i+1]].position;
+            const auto& c = polygon.vertices[polygon.indices[i+2]].position;
+            const double area = (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+            doubledArea += area;
+            preservesWinding &= reverse ? area < 0 : area > 0;
+        }
+        check(poly && polygon.indices.size()==18 && preservesWinding &&
+                  doubledArea==(reverse ? -20. : 20.),
+              "concave face triangulates without filling its notch in either winding");
+        black::MeshData again;
+        poly = black::ImportObjMesh(obj.wstring(), again, error);
+        check(poly && polygon.indices==again.indices,
+              "concave triangulation is deterministic");
+    }
+    if (!Write(obj, "v 0 0 0\nv 1 0 0\nv 2 0 0\nv 2 1 0\nv 0 1 0\nf 1 2 3 4 5\n"))
+        return EXIT_FAILURE;
+    black::MeshData collinear;
+    auto col = black::ImportObjMesh(obj.wstring(), collinear, error);
+    check(col && collinear.indices.size()==9,
+          "straight boundary corner remains without emitting zero-area triangles");
+    rejects("v 0 0 0\nv 3 3 0\nv 0 2 0\nv 2 0 0\nf 1 2 3 4\n",
+            black::ObjImportError::malformed,
+            "crossing face with nonzero signed area is rejected");
+    rejects("v 0 0 0\nv 1 0 0\nv 2 0 0\nf 1 2 3\n",
+            black::ObjImportError::malformed,
+            "collinear triangle is rejected");
+    rejects("v 0 0 0\nv 3 0 0\nv 2 0 0\nv 3 3 0\nv 0 3 0\nf 1 2 3 4 5\n",
+            black::ObjImportError::malformed,
+            "adjacent overlapping edges are rejected");
+    rejects("v 0 0 0\nv 3 0 0\nv 3 3 0\nv 0 3 0\nf 1 2 3 4 1\n",
+            black::ObjImportError::malformed,
+            "repeated closing vertex is rejected");
+    const auto standalone = asset/"standalone.mtl";
+    if (!Write(standalone, "newmtl Zinc\nKd .1 .2 .3\nmap_Kd \"mask file.png\"\n"
+                          "newmtl Amber\nPr .47\nd .5\n"))
+        return EXIT_FAILURE;
+    std::vector<black::ObjMaterialSlotV1> librarySlots;
+    auto loaded = black::ImportMtlLibrary(standalone.wstring(),librarySlots,error);
+    check(loaded && librarySlots.size()==2u && librarySlots[0].name=="Zinc" &&
+          librarySlots[0].asset &&
+          librarySlots[0].asset->baseColor.rgba==std::vector<std::uint8_t>{17,34,51,255} &&
+          librarySlots[1].name=="Amber" && librarySlots[1].asset &&
+          librarySlots[1].asset->roughnessFactor==.47f &&
+          librarySlots[1].asset->alphaMode==black::horizon::AlphaModeV1::Blend,
+          "standalone MTL loads all declaration-ordered materials and textures without OBJ");
+    const auto saved = librarySlots;
+    const auto rejectsLibrary = [&](std::string_view contents,std::string_view expected) {
+        if (!Write(standalone,contents)) {
+            check(false,"write standalone rejection fixture");
+            return;
+        }
+        const auto rejected = !black::ImportMtlLibrary(standalone.wstring(),librarySlots,error);
+        check(rejected && error.find(expected)!=std::string::npos &&
+              librarySlots.size()==saved.size() &&
+              std::equal(librarySlots.begin(),librarySlots.end(),saved.begin(),
+                         [](const auto& a,const auto& b) {
+                             return a.name==b.name && a.asset==b.asset;
+                         }),
+              "standalone failure gives a specific error and preserves old library");
+    };
+    rejectsLibrary("newmtl A\nKd .1 .2 .3\nnewmtl B\nmap_Kd missing.png\n",
+                   "map dependency");
+    rejectsLibrary("newmtl A\nmap_Kd ../outside.png\n","map dependency");
+    rejectsLibrary("newmtl A\nnorm texture.png\n","unsupported texture directive norm");
+    rejectsLibrary("newmtl A\nmap_Kd -s 2 2 2 texture.png\n","only -clamp");
+    rejectsLibrary("# no definitions\n","no newmtl definitions");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

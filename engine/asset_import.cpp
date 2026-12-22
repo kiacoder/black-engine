@@ -7,7 +7,90 @@
 #include <cmath>
 #include <exception>
 #include <utility>
+#include <map>
+#include <algorithm>
+#include <limits>
 namespace black {
+namespace {
+bool ValidateImportedMesh(const MeshData& candidate, std::string& error) {
+    if (candidate.vertices.empty() || candidate.indices.empty() ||
+        candidate.indices.size() % 3 || !ValidateMeshAttributeStreams(candidate)) {
+        error = "Invalid imported mesh streams"; return false;
+    }
+    for (const auto& vertex : candidate.vertices) {
+        for (float v : vertex.position) if (!std::isfinite(v)) {
+            error = "Nonfinite position"; return false;
+        }
+        for (float v : vertex.color) if (!std::isfinite(v)) {
+            error = "Nonfinite vertex color"; return false;
+        }
+    }
+    for (auto index : candidate.indices) {
+        if (index >= candidate.vertices.size()) { error = "Invalid imported index"; return false; }
+    }
+    return true;
+}
+
+bool ImportObjParts(const std::wstring& path,
+                    std::vector<ImportedStaticPart>& parts, std::string& error) {
+    MeshData source;
+    const auto imported = ImportObjMesh(path, source, error);
+    if (!imported || !ValidateImportedMesh(source, error)) return false;
+    if (imported.materialSlots.empty()) {
+        parts.push_back({"OBJ", std::move(source)});
+        return true;
+    }
+    if (source.triangleMaterialIds.size()!=source.indices.size()/3u) {
+        error="OBJ material table and triangle IDs do not align"; return false;
+    }
+    // One remap per slot, keyed only by source vertices actually referenced by
+    // that slot, rather than a potentially enormous vertexCount*slotCount array.
+    std::vector<std::map<std::uint32_t,std::uint32_t>> remaps(imported.materialSlots.size());
+    parts.resize(imported.materialSlots.size());
+    for (std::size_t i=0;i<parts.size();++i) {
+        const auto& slot=imported.materialSlots[i];
+        auto& part=parts[i];
+        part.name=slot.name.empty()?"OBJ default":slot.name;
+        part.mesh.material=slot.asset;
+        if (slot.asset) {
+            part.mesh.pbrMetallic=slot.asset->metallicFactor;
+            part.mesh.pbrRoughness=std::max(0.045f,slot.asset->roughnessFactor);
+        }
+    }
+    for (std::size_t t=0;t<source.triangleMaterialIds.size();++t) {
+        const auto slot=source.triangleMaterialIds[t];
+        if (slot>=parts.size()) {
+            error="OBJ triangle material reference is out of range"; return false;
+        }
+        auto& target=parts[slot].mesh;
+        auto& remap=remaps[slot];
+        for (std::size_t j=0;j<3;++j) {
+            const auto v=source.indices[t*3+j];
+            auto it=remap.find(v);
+            if (it==remap.end()) {
+                if (target.vertices.size()>=std::numeric_limits<std::uint32_t>::max()) {
+                    error="OBJ partition vertex limit exceeded"; return false;
+                }
+                const auto next=static_cast<std::uint32_t>(target.vertices.size());
+                target.vertices.push_back(source.vertices[v]);
+                if (!source.normals.empty()) target.normals.push_back(source.normals[v]);
+                if (!source.tangents.empty()) target.tangents.push_back(source.tangents[v]);
+                if (!source.texcoords0.empty()) target.texcoords0.push_back(source.texcoords0[v]);
+                if (!source.jointIndices.empty()) target.jointIndices.push_back(source.jointIndices[v]);
+                if (!source.jointWeights.empty()) target.jointWeights.push_back(source.jointWeights[v]);
+                it=remap.emplace(v,next).first;
+            }
+            target.indices.push_back(it->second);
+        }
+        target.triangleMaterialIds.push_back(0u);
+    }
+    parts.erase(std::remove_if(parts.begin(),parts.end(),[](const auto& p) {
+        return p.mesh.indices.empty();
+    }),parts.end());
+    return !parts.empty();
+}
+}
+
 StaticAssetFormat StaticAssetFormatFromPath(const std::wstring& path) {
     auto ext = std::filesystem::path(path).extension().wstring();
     for (auto& ch : ext) if (ch >= L'A' && ch <= L'Z') ch += L'a' - L'A';
@@ -45,21 +128,7 @@ StaticAssetImportResult ImportStaticAsset(const std::wstring& path, MeshData& ou
         default: error = "Unsupported static asset extension; MTL is loaded through OBJ"; return {};
         }
         if (!ok) return {};
-        if (candidate.vertices.empty() || candidate.indices.empty() ||
-            candidate.indices.size() % 3 || !ValidateMeshAttributeStreams(candidate)) {
-            error = "Invalid imported mesh streams"; return {};
-        }
-        for (const auto& vertex : candidate.vertices) {
-            for (float v : vertex.position) if (!std::isfinite(v)) {
-                error = "Nonfinite position"; return {};
-            }
-            for (float v : vertex.color) if (!std::isfinite(v)) {
-                error = "Nonfinite vertex color"; return {};
-            }
-        }
-        for (auto index : candidate.indices) {
-            if (index >= candidate.vertices.size()) { error = "Invalid imported index"; return {}; }
-        }
+        if (!ValidateImportedMesh(candidate,error)) return {};
         output = std::move(candidate);
         error.clear();
         result.success = true;
@@ -67,6 +136,41 @@ StaticAssetImportResult ImportStaticAsset(const std::wstring& path, MeshData& ou
     } catch (const std::exception&) {
         error = "Asset import failed while reading or allocating the asset";
         return {};
+    }
+}
+
+bool ImportStaticAssetParts(const std::wstring& path, std::vector<ImportedStaticPart>& output,
+                            std::string& error) {
+    try {
+        std::vector<ImportedStaticPart> candidate;
+        bool ok=false;
+        switch (StaticAssetFormatFromPath(path)) {
+        case StaticAssetFormat::glb:
+        case StaticAssetFormat::gltf: ok=ImportGltfStaticParts(path,candidate,error); break;
+        case StaticAssetFormat::obj: ok=ImportObjParts(path,candidate,error); break;
+        case StaticAssetFormat::fbx: ok=ImportFbxStaticParts(path,candidate,error); break;
+        default: error="Unsupported static asset extension; MTL is loaded through OBJ"; return false;
+        }
+        if (!ok) return false;
+        constexpr std::size_t maxParts=4096, maxIndices=12'000'000, maxVertices=12'000'000;
+        if (candidate.empty() || candidate.size()>maxParts) {
+            error="Static part count invalid or exceeds limit"; return false;
+        }
+        std::size_t vertices=0, indices=0;
+        for (const auto& part:candidate) {
+            if (!ValidateImportedMesh(part.mesh,error)) return false;
+            if (part.mesh.vertices.size()>maxVertices-vertices ||
+                part.mesh.indices.size()>maxIndices-indices) {
+                error="Aggregate static scene geometry exceeds limit"; return false;
+            }
+            vertices+=part.mesh.vertices.size();
+            indices+=part.mesh.indices.size();
+        }
+        output=std::move(candidate);
+        error.clear();
+        return true;
+    } catch (const std::exception&) {
+        error="Asset parts import failed while reading or allocating the asset"; return false;
     }
 }
 }

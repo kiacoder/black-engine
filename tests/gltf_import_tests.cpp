@@ -702,6 +702,32 @@ int main() {
     auto dataJson=textualJson;
     dataJson.replace(dataJson.find("test.png"),8,
         "data:image/png;base64,"+base64({kBaseColorPng.begin(),kBaseColorPng.end()}));
+    // GLB image dependencies obey the same root-contained resolver as JSON glTF.
+    auto glbImageJson=MakeJson();
+    const auto glbImageAt=glbImageJson.find(embeddedImage);
+    check(glbImageAt!=std::string::npos,"GLB external image marker");
+    if(glbImageAt!=std::string::npos) {
+        const auto imageGlbPath=temp/"external-image.glb";
+        auto local=glbImageJson;
+        local.replace(glbImageAt,embeddedImage.size(),"\"uri\":\"test.png\"");
+        check(WriteFixture(imageGlbPath,MakeGlb(local))&&
+              bool(black::ImportGlbMeshV1(imageGlbPath.wstring(),textualMesh,error))&&
+              textualMesh.material&&textualMesh.material->baseColor.rgba[0]==10,
+              "GLB accepts local PNG URI");
+        auto embeddedData=glbImageJson;
+        embeddedData.replace(glbImageAt,embeddedImage.size(),
+            "\"uri\":\"data:image/png;base64,"+base64({kBaseColorPng.begin(),kBaseColorPng.end()})+"\"");
+        check(WriteFixture(imageGlbPath,MakeGlb(embeddedData))&&
+              bool(black::ImportGlbMeshV1(imageGlbPath.wstring(),textualMesh,error))&&
+              textualMesh.material&&textualMesh.material->baseColor.rgba[0]==10,
+              "GLB accepts PNG data URI");
+        auto escaping=glbImageJson;
+        escaping.replace(glbImageAt,embeddedImage.size(),"\"uri\":\"../test.png\"");
+        check(WriteFixture(imageGlbPath,MakeGlb(escaping))&&
+              !black::ImportGlbMeshV1(imageGlbPath.wstring(),sentinel,error)&&
+              sentinel.vertices[0].position[0]==42.0f,
+              "GLB escaping image rejected without publishing mesh");
+    }
     const std::string relativeBin="mesh%20payload.bin";
     dataJson.replace(dataJson.find(relativeBin),relativeBin.size(),
         "data:application/octet-stream;base64,"+base64(sidecar));
@@ -748,6 +774,157 @@ int main() {
     check(!duplicateText&&duplicateText.error==black::GlbImportError::malformedJson&&
           sentinel.vertices[0].position[0]==42.0f,
           "nested duplicate glTF keys rejected transactionally");
+
+    auto sceneJson=MakeJson();
+    const auto meshBegin=sceneJson.find("\"meshes\":");
+    const auto materialBegin=sceneJson.find("\"materials\":",meshBegin);
+    sceneJson.replace(meshBegin,materialBegin-meshBegin,R"JSON(
+"meshes":[{"primitives":[
+    {"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0},
+    {"attributes":{"POSITION":0,"NORMAL":1}}
+]}, {"primitives":[{"attributes":{"POSITION":0},"indices":3}]}],
+"nodes":[
+    {"translation":[10,0,0],"children":[1]},
+    {"name":"Mirrored","mesh":0,"scale":[-2,3,1]},
+    {"name":"Translated","mesh":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,4,0,0,1]},
+    {"name":"Another instance","mesh":1,"translation":[0,0,7]},
+    {"mesh":1,"translation":[0,0,99]}
+],
+"scenes":[{"nodes":[4]},{"nodes":[0,2,3]}],
+"scene":1,
+)JSON");
+    const auto staticGlb=temp/"static-parts.glb";
+    check(WriteFixture(staticGlb,MakeGlb(sceneJson)),"multi-part GLB fixture");
+    std::vector<black::ImportedStaticPart> parts;
+    check(black::ImportGltfStaticParts(staticGlb.wstring(),parts,error)&&parts.size()==4,
+          "default scene selection, multi-mesh and multi-primitive GLB");
+    if(parts.size()==4) {
+        check(parts[0].name=="node_1:Mirrored/prim_0" &&
+              parts[0].mesh.vertices[0].position[0]==11.5f &&
+              parts[0].mesh.vertices[0].position[1]==-1.5f &&
+              parts[0].mesh.normals[0][2]==1.f &&
+              parts[0].mesh.indices==std::vector<std::uint32_t>{0,2,1},
+              "nested TRS, inverse transpose normal and mirrored triangle winding");
+        check(parts[1].mesh.indices==std::vector<std::uint32_t>{0,2,1} &&
+              parts[0].mesh.material->baseColorFactor[0]==.5f &&
+              parts[1].mesh.material->baseColorFactor[0]==1.f,
+              "non-indexed part converted to indices and material partitions retained");
+        check(parts[2].mesh.vertices[0].position[0]==3.25f &&
+              parts[3].mesh.vertices[0].position[2]==7.f,
+              "column-major matrix and separate mesh instances retained");
+    }
+    check(!black::ImportGlbMeshV1(staticGlb.wstring(),sentinel,error) &&
+          sentinel.vertices[0].position[0]==42.f,"legacy GLB scope unchanged");
+    auto staticText=sceneJson;
+    staticText.insert(staticText.find("\"byteLength\""),"\"uri\":\"mesh%20payload.bin\",");
+    check(writeJson(staticText)&&
+          black::ImportGltfStaticParts(textualPath.wstring(),parts,error)&&parts.size()==4,
+          "same multi-part fixture imports through textual glTF");
+    const std::string rootChildren="\"children\":[1]";
+    auto cycle=staticText;
+    cycle.replace(cycle.find(rootChildren),rootChildren.size(),"\"children\":[0,1]");
+    check(writeJson(cycle)&&!black::ImportGltfStaticParts(textualPath.wstring(),parts,error)&&
+          parts.size()==4,"cycle rejected without replacing output");
+    auto singular=staticText;
+    singular.replace(singular.find("[-2,3,1]"),8,"[0,3,1]");
+    check(writeJson(singular)&&!black::ImportGltfStaticParts(textualPath.wstring(),parts,error)&&
+          parts.size()==4,"singular transform rejected without replacing output");
+    auto badSecond=staticText;
+    badSecond.replace(badSecond.find("\"mesh\":1"),8,"\"mesh\":8");
+    check(writeJson(badSecond)&&!black::ImportGltfStaticParts(textualPath.wstring(),parts,error)&&
+          parts.size()==4,"late invalid reference does not publish earlier parts");
+
+    auto withBuffers=[](std::string json,const std::string& table) {
+        const auto first=json.find("\"buffers\"");
+        const auto last=json.find("\"accessors\"",first);
+        json.replace(first,last-first,table+R"JSON(
+"bufferViews":[
+{"buffer":0,"byteOffset":0,"byteLength":36},
+{"buffer":1,"byteOffset":0,"byteLength":36},
+{"buffer":1,"byteOffset":36,"byteLength":24},
+{"buffer":1,"byteOffset":60,"byteLength":6},
+{"buffer":2,"byteOffset":0,"byteLength":84}
+],
+)JSON");
+        return json;
+    };
+    const std::string externalBuffers=R"JSON("buffers":[
+{"uri":"positions.bin","byteLength":37},
+{"uri":"attrs.bin","byteLength":68},
+{"uri":"data:application/gltf-buffer;base64,)JSON"+
+        base64({kBaseColorPng.begin(),kBaseColorPng.end()})+
+        R"JSON(","byteLength":84}],)JSON";
+    std::vector<std::uint8_t> secondBuffer(sidecar.begin()+36,sidecar.begin()+104);
+    check(WriteFixture(temp/"attrs.bin",secondBuffer),"multiple-buffer normal/UV/index sidecar");
+    check(WriteFixture(temp/"positions.bin",{sidecar.begin(),sidecar.begin()+37}),
+          "odd-sized first buffer sidecar");
+    const auto multiText=withBuffers(MakeJson(),externalBuffers);
+    check(writeJson(multiText),"text glTF multiple-buffer fixture");
+    check(bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
+          textualMesh.normals[0][2]==1.f&&textualMesh.texcoords0[0][0]==.25f&&
+          textualMesh.material->baseColor.rgba[0]==10,
+          "text glTF uses original buffer alignment and decodes texture buffer");
+    auto multiScene=withBuffers(sceneJson,externalBuffers);
+    check(writeJson(multiScene)&&
+          black::ImportGltfStaticParts(textualPath.wstring(),parts,error)&&parts.size()==4,
+          "static scene supports multiple buffers");
+    const std::string glbBuffers=R"JSON("buffers":[
+{"byteLength":36},{"uri":"attrs.bin","byteLength":68},
+{"uri":"data:application/octet-stream;base64,)JSON"+
+        base64({kBaseColorPng.begin(),kBaseColorPng.end()})+
+        R"JSON(","byteLength":84}],)JSON";
+    auto mixedGlb=MakeGlb(withBuffers(sceneJson,glbBuffers));
+    const std::size_t mixedJson=std::size_t(mixedGlb[12])|
+        (std::size_t(mixedGlb[13])<<8)|(std::size_t(mixedGlb[14])<<16)|
+        (std::size_t(mixedGlb[15])<<24);
+    mixedGlb.resize(28u+mixedJson+36u);
+    auto writeU32=[](auto& bytes,std::size_t start,std::uint32_t value) {
+        for(unsigned i=0;i<4;++i)
+            bytes[start+i]=static_cast<std::uint8_t>(value>>(i*8u));
+    };
+    writeU32(mixedGlb,8u,static_cast<std::uint32_t>(mixedGlb.size()));
+    writeU32(mixedGlb,20u+mixedJson,36u);
+    const auto mixedPath=temp/"mixed-buffers.glb";
+    check(WriteFixture(mixedPath,mixedGlb)&&
+          black::ImportGltfStaticParts(mixedPath.wstring(),parts,error)&&parts.size()==4,
+          "GLB BIN plus local and base64 buffers");
+    for(const auto& [before,after] :
+        std::array<std::pair<std::string,std::string>,4>{{
+            {"\"buffer\":2","\"buffer\":3"},
+            {"\"byteOffset\":60","\"byteOffset\":66"},
+            {"attrs.bin","../attrs.bin"},
+            {"\"byteLength\":68},","\"byteLength\":134217728},"}
+        }}) {
+        auto invalid=multiText;
+        const auto at=invalid.find(before);
+        check(at!=std::string::npos,"invalid multibuffer mutation located");
+        if(at!=std::string::npos) invalid.replace(at,before.size(),after);
+        check(writeJson(invalid)&&!black::ImportGltfMeshV1(textualPath.wstring(),sentinel,error)&&
+              sentinel.vertices[0].position[0]==42.f,
+              "invalid multi-buffer reference/length/escape rejected transactionally");
+    }
+    const std::string floatUv="\"bufferView\":2,\"componentType\":5126";
+    for(const auto component:{5121u,5123u}) {
+        auto packed=secondBuffer;
+        for(std::size_t vertex=0;vertex<3;++vertex) {
+            if(component==5121u) {
+                packed[36u+vertex*2u]=64u;
+                packed[37u+vertex*2u]=255u;
+            } else {
+                WriteU16(packed,36u+vertex*4u,16384u);
+                WriteU16(packed,38u+vertex*4u,65535u);
+            }
+        }
+        check(WriteFixture(temp/"attrs.bin",packed),"packed integer UV buffer fixture");
+        auto normalized=multiText;
+        normalized.replace(normalized.find(floatUv),floatUv.size(),
+            "\"bufferView\":2,\"normalized\":true,\"componentType\":"+std::to_string(component));
+        const float expect=component==5121u?64.f/255.f:16384.f/65535.f;
+        check(writeJson(normalized)&&
+              bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
+              textualMesh.texcoords0.back()[0]==expect&&textualMesh.texcoords0.back()[1]==1.f,
+              "core normalized U8/U16 UV conversion");
+    }
 
     std::filesystem::remove_all(temp,ec);
 

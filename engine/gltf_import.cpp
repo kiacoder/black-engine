@@ -1,4 +1,5 @@
 #include "gltf_import.h"
+#include "asset_import_parts.h"
 #include "png_image.h"
 
 #include <algorithm>
@@ -368,7 +369,10 @@ bool CheckedMul(std::size_t a,std::size_t b,std::size_t& out) noexcept {
     out=a*b; return true;
 }
 
+using BufferBytes=std::vector<std::vector<std::uint8_t>>;
+
 struct BufferView {
+    std::size_t buffer=0;
     std::size_t offset=0;
     std::size_t length=0;
     std::size_t stride=0;
@@ -378,10 +382,11 @@ struct Accessor {
     std::size_t offset=0;
     std::size_t count=0;
     std::uint32_t componentType=0;
+    bool normalized=false;
     std::string type;
 };
 
-bool ParseBufferViews(const JsonValue& root,std::size_t binSize,
+bool ParseBufferViews(const JsonValue& root,const BufferBytes& bin,
                       std::vector<BufferView>& output) {
     const auto* views=root.Find("bufferViews");
     if(!views || views->type!=JsonValue::Type::Array) return false;
@@ -390,7 +395,7 @@ bool ParseBufferViews(const JsonValue& root,std::size_t binSize,
     for(const auto& value:views->array) {
         if(value.type!=JsonValue::Type::Object) return false;
         std::size_t buffer=0,length=0,offset=0,stride=0;
-        if(!AsIndex(value.Find("buffer"),buffer) || buffer!=0 ||
+        if(!AsIndex(value.Find("buffer"),buffer) || buffer>=bin.size() ||
            !AsIndex(value.Find("byteLength"),length) || !length)
             return false;
         if(const auto* field=value.Find("byteOffset"))
@@ -400,8 +405,8 @@ bool ParseBufferViews(const JsonValue& root,std::size_t binSize,
                 return false;
         }
         std::size_t end=0;
-        if(!CheckedAdd(offset,length,end) || end>binSize) return false;
-        candidate.push_back({offset,length,stride});
+        if(!CheckedAdd(offset,length,end) || end>bin[buffer].size()) return false;
+        candidate.push_back({buffer,offset,length,stride});
     }
     output=std::move(candidate);
     return true;
@@ -416,10 +421,9 @@ bool ParseAccessors(const JsonValue& root,const std::vector<BufferView>& views,
     for(const auto& value:accessors->array) {
         if(value.type!=JsonValue::Type::Object || value.Find("sparse"))
             return false;
-        if(const auto* normalized=value.Find("normalized")) {
-            bool flag=false;
-            if(!AsBool(normalized,flag) || flag) return false;
-        }
+        bool normalized=false;
+        if(const auto* field=value.Find("normalized"))
+            if(!AsBool(field,normalized)) return false;
         std::size_t view=0,offset=0,count=0;
         std::uint32_t component=0;
         std::string_view type;
@@ -430,7 +434,7 @@ bool ParseAccessors(const JsonValue& root,const std::vector<BufferView>& views,
             return false;
         if(const auto* field=value.Find("byteOffset"))
             if(!AsIndex(field,offset)) return false;
-        candidate.push_back({view,offset,count,component,std::string(type)});
+        candidate.push_back({view,offset,count,component,normalized,std::string(type)});
     }
     output=std::move(candidate);
     return true;
@@ -476,18 +480,27 @@ bool AccessorLayout(const Accessor& accessor,
 
 bool ReadFloatAccessor(const Accessor& accessor,
                        const std::vector<BufferView>& views,
-                       const std::vector<std::uint8_t>& bin,
+                       const BufferBytes& bin,
                        std::string_view expectedType,
                        std::vector<std::array<float,4>>& output) {
-    if(accessor.componentType!=5126 || accessor.type!=expectedType) return false;
+    const bool normalizedUv=expectedType=="VEC2" && accessor.normalized &&
+        (accessor.componentType==5121 || accessor.componentType==5123);
+    if(accessor.type!=expectedType ||
+       (!normalizedUv && (accessor.normalized || accessor.componentType!=5126)))
+        return false;
     std::size_t absolute=0,stride=0,element=0;
     if(!AccessorLayout(accessor,views,absolute,stride,element)) return false;
     const std::size_t components=TypeComponents(expectedType);
+    const auto& bytes=bin[views[accessor.view].buffer];
+    const auto component=ComponentSize(accessor.componentType);
     std::vector<std::array<float,4>> candidate(accessor.count);
     for(std::size_t i=0;i<accessor.count;++i) {
-        const std::uint8_t* p=bin.data()+absolute+i*stride;
+        const std::uint8_t* p=bytes.data()+absolute+i*stride;
         for(std::size_t c=0;c<components;++c) {
-            const float value=ReadF32(p+c*4u);
+            const auto* src=p+c*component;
+            const float value=!normalizedUv ? ReadF32(src) :
+                component==1u ? static_cast<float>(*src)/255.f :
+                                static_cast<float>(ReadU16(src))/65535.f;
             if(!std::isfinite(value)) return false;
             candidate[i][c]=value;
         }
@@ -498,18 +511,19 @@ bool ReadFloatAccessor(const Accessor& accessor,
 
 bool ReadIndexAccessor(const Accessor& accessor,
                        const std::vector<BufferView>& views,
-                       const std::vector<std::uint8_t>& bin,
+                       const BufferBytes& bin,
                        std::size_t vertexCount,
                        std::vector<std::uint32_t>& output) {
-    if(accessor.type!="SCALAR" ||
+    if(accessor.type!="SCALAR" || accessor.normalized ||
        (accessor.componentType!=5121 && accessor.componentType!=5123 &&
         accessor.componentType!=5125))
         return false;
     std::size_t absolute=0,stride=0,element=0;
     if(!AccessorLayout(accessor,views,absolute,stride,element)) return false;
+    const auto& bytes=bin[views[accessor.view].buffer];
     std::vector<std::uint32_t> candidate(accessor.count);
     for(std::size_t i=0;i<accessor.count;++i) {
-        const std::uint8_t* p=bin.data()+absolute+i*stride;
+        const std::uint8_t* p=bytes.data()+absolute+i*stride;
         std::uint32_t index=0;
         if(accessor.componentType==5121) index=p[0];
         else if(accessor.componentType==5123) index=ReadU16(p);
@@ -652,7 +666,7 @@ bool ReadGltfUri(const std::filesystem::path& directory,
 GlbImportResult DecodeEmbeddedTextureV1(
     const JsonValue& root,
     const std::vector<BufferView>& views,
-    const std::vector<std::uint8_t>& bin,
+    const BufferBytes& bin,
     const std::filesystem::path& directory,
     const JsonValue& textureInfo,
     horizon::ColorEncodingV1 encoding,
@@ -731,9 +745,10 @@ GlbImportResult DecodeEmbeddedTextureV1(
                 "glTF JPEG decode is not implemented yet",error);
         const auto& view=views[imageView];
         candidate.encoded.mimeType.assign(mime);
+        const auto& bytes=bin[view.buffer];
         candidate.encoded.bytes.assign(
-            bin.begin()+static_cast<std::ptrdiff_t>(view.offset),
-            bin.begin()+static_cast<std::ptrdiff_t>(view.offset+view.length));
+            bytes.begin()+static_cast<std::ptrdiff_t>(view.offset),
+            bytes.begin()+static_cast<std::ptrdiff_t>(view.offset+view.length));
     }
 
     DecodedImageRgba8V1 decoded{};
@@ -758,12 +773,523 @@ GlbImportResult DecodeEmbeddedTextureV1(
     return {};
 }
 
+
+// Column-major affine transform, glTF coordinates. Double precision avoids
+// unnecessary rounding through deep hierarchies; final mesh storage is float.
+using Affine=std::array<double,16>;
+constexpr Affine kIdentity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+
+Affine Compose(const Affine& parent,const Affine& local) {
+    Affine world{};
+    for(std::size_t c=0;c<4;++c)
+        for(std::size_t r=0;r<4;++r)
+            for(std::size_t k=0;k<4;++k)
+                world[c*4+r]+=parent[k*4+r]*local[c*4+k];
+    return world;
+}
+
+bool ReadTransform(const JsonValue& node,Affine& out) {
+    const auto* tr=node.Find("translation");
+    const auto* rot=node.Find("rotation");
+    const auto* sc=node.Find("scale");
+    if(const auto* matrix=node.Find("matrix")) {
+        std::array<float,16> values{};
+        if(tr||rot||sc||!ReadFloatArray(matrix,16,values.data()) ||
+           values[3]!=0 || values[7]!=0 || values[11]!=0 || values[15]!=1)
+            return false;
+        std::copy(values.begin(),values.end(),out.begin());
+        return true;
+    }
+    std::array<float,3> t{},scale={1,1,1};
+    std::array<float,4> q={0,0,0,1};
+    if((tr&&!ReadFloatArray(tr,3,t.data())) || (rot&&!ReadFloatArray(rot,4,q.data())) ||
+       (sc&&!ReadFloatArray(sc,3,scale.data()))) return false;
+    const double len=std::hypot(std::hypot(q[0],q[1]),std::hypot(q[2],q[3]));
+    if(std::abs(len-1.0)>1.0e-3) return false;
+    const double x=q[0]/len,y=q[1]/len,z=q[2]/len,w=q[3]/len;
+    out={
+        (1-2*(y*y+z*z))*scale[0], 2*(x*y+z*w)*scale[0], 2*(x*z-y*w)*scale[0], 0,
+        2*(x*y-z*w)*scale[1], (1-2*(x*x+z*z))*scale[1], 2*(y*z+x*w)*scale[1], 0,
+        2*(x*z+y*w)*scale[2], 2*(y*z-x*w)*scale[2], (1-2*(x*x+y*y))*scale[2], 0,
+        t[0],t[1],t[2],1};
+    return true;
+}
+
+bool BakeTransform(const Affine& world,MeshData& mesh) {
+    if(world==kIdentity) return true;
+    const std::array<double,3> a={world[0],world[1],world[2]},
+        b={world[4],world[5],world[6]},c={world[8],world[9],world[10]};
+    auto cross=[](const auto& x,const auto& y) {
+        return std::array<double,3>{
+            x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0]};
+    };
+    const auto u=cross(b,c),v=cross(c,a),w=cross(a,b);
+    const double det=a[0]*u[0]+a[1]*u[1]+a[2]*u[2];
+    if(!std::isfinite(det)||det==0) return false;
+    auto direction=[](auto& target,const auto& x,const auto& y,const auto& z,double sign) {
+        std::array<double,3> result{};
+        for(std::size_t i=0;i<3;++i)
+            result[i]=x[i]*target[0]+y[i]*target[1]+z[i]*target[2];
+        const double len=std::hypot(result[0],result[1],result[2]);
+        if(!std::isfinite(len)||len==0) return false;
+        for(std::size_t i=0;i<3;++i) target[i]=static_cast<float>(sign*(result[i]/len));
+        return true;
+    };
+    for(auto& vertex:mesh.vertices) {
+        std::array<float,3> result{};
+        for(std::size_t i=0;i<3;++i) {
+            const double p=a[i]*vertex.position[0]+b[i]*vertex.position[1]+
+                c[i]*vertex.position[2]+world[12+i];
+            if(!std::isfinite(p)||std::abs(p)>(std::numeric_limits<float>::max)())
+                return false;
+            result[i]=static_cast<float>(p);
+        }
+        std::copy(result.begin(),result.end(),vertex.position);
+    }
+    for(auto& normal:mesh.normals)
+        if(!direction(normal,u,v,w,det<0?-1.0:1.0)) return false;
+    for(auto& tangent:mesh.tangents) {
+        if(!direction(tangent,a,b,c,1.0)) return false;
+        if(det<0) tangent[3]=-tangent[3];
+    }
+    if(det<0)
+        for(std::size_t i=0;i<mesh.indices.size();i+=3)
+            std::swap(mesh.indices[i+1],mesh.indices[i+2]);
+    return true;
+}
+
+GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive,
+    const std::vector<BufferView>& views,const std::vector<Accessor>& accessors,
+    const BufferBytes& bin,const std::filesystem::path& directory,
+    bool allowNonIndexed,std::size_t vertexLimit,std::size_t indexLimit,
+    MeshData& output,std::string& error) {
+    if(const auto* modeValue=primitive.Find("mode")) {
+        std::uint32_t mode=0;
+        if(!AsUnsigned(modeValue,mode) || mode!=4u)
+            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: only TRIANGLES primitives are supported",error);
+    }
+    const auto* attributes=primitive.Find("attributes");
+    if(!attributes || attributes->type!=JsonValue::Type::Object)
+        return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: primitive.attributes missing",error);
+    if(primitive.Find("targets") || primitive.Find("extensions"))
+        return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: morph targets/primitive extensions are not supported",error);
+    for(const auto& [semantic,_] : attributes->object) {
+        if(semantic!="POSITION" && semantic!="NORMAL" &&
+           semantic!="TANGENT" && semantic!="TEXCOORD_0" && semantic!="_BLACK_AO")
+            return Fail(GlbImportError::unsupportedFeature,0,
+                "ImportGlbMeshV1: unsupported vertex attribute semantic",error);
+    }
+
+    std::size_t positionAccessor=0,indexAccessor=0;
+    const auto* indexValue=primitive.Find("indices");
+    if(!AsIndex(attributes->Find("POSITION"),positionAccessor) ||
+       positionAccessor>=accessors.size() ||
+       (indexValue && (!AsIndex(indexValue,indexAccessor) || indexAccessor>=accessors.size())) ||
+       (!indexValue && !allowNonIndexed))
+        return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: POSITION/indices accessor invalid",error);
+    if(accessors[positionAccessor].count>vertexLimit ||
+       (indexValue ? accessors[indexAccessor].count : accessors[positionAccessor].count)>indexLimit)
+        return Fail(GlbImportError::unsupportedFeature,0,"glTF static scene geometry budget exceeded",error);
+
+    std::vector<std::array<float,4>> positions,normals,tangents,uvs;
+    if(!ReadFloatAccessor(accessors[positionAccessor],views,bin,"VEC3",positions) ||
+       positions.size()>(std::numeric_limits<std::uint32_t>::max)())
+        return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: POSITION must be finite FLOAT VEC3",error);
+    if(const auto* normalValue=attributes->Find("NORMAL")) {
+        std::size_t normalAccessor=0;
+        if(!AsIndex(normalValue,normalAccessor) || normalAccessor>=accessors.size() ||
+           !ReadFloatAccessor(accessors[normalAccessor],views,bin,"VEC3",normals) ||
+           normals.size()!=positions.size())
+            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: NORMAL must be vertex-aligned FLOAT VEC3",error);
+    }
+    if(const auto* tangentValue=attributes->Find("TANGENT")) {
+        std::size_t tangentAccessor=0;
+        if(!AsIndex(tangentValue,tangentAccessor) ||
+           tangentAccessor>=accessors.size() ||
+           !ReadFloatAccessor(accessors[tangentAccessor],views,bin,
+                              "VEC4",tangents) ||
+           tangents.size()!=positions.size())
+            return Fail(GlbImportError::inconsistentAttributes,0,
+                "ImportGlbMeshV1: TANGENT must be vertex-aligned FLOAT VEC4",
+                error);
+        for(const auto& tangent:tangents) {
+            const float length=std::sqrt(
+                tangent[0]*tangent[0]+tangent[1]*tangent[1]+
+                tangent[2]*tangent[2]);
+            if(std::abs(length-1.0f)>1.0e-4f ||
+               (tangent[3]!=1.0f && tangent[3]!=-1.0f))
+                return Fail(GlbImportError::inconsistentAttributes,0,
+                    "ImportGlbMeshV1: TANGENT xyz must be normalized and w must be +/-1",
+                    error);
+        }
+    }
+    if(const auto* uvValue=attributes->Find("TEXCOORD_0")) {
+        std::size_t uvAccessor=0;
+        if(!AsIndex(uvValue,uvAccessor) || uvAccessor>=accessors.size() ||
+           !ReadFloatAccessor(accessors[uvAccessor],views,bin,"VEC2",uvs) ||
+           uvs.size()!=positions.size())
+            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: TEXCOORD_0 must be vertex-aligned FLOAT or normalized unsigned VEC2",error);
+    }
+    if(attributes->Find("TEXCOORD_1"))
+        return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: TEXCOORD_1 is not supported yet",error);
+
+    std::vector<std::array<float,4>> bakedAo;
+    if(const auto* value=attributes->Find("_BLACK_AO")){
+        std::size_t index=0;
+        if(!AsIndex(value,index)||index>=accessors.size()||
+           !ReadFloatAccessor(accessors[index],views,bin,"VEC3",bakedAo)||bakedAo.size()!=positions.size())
+            return Fail(GlbImportError::inconsistentAttributes,0,"_BLACK_AO must be vertex-aligned FLOAT VEC3",error);
+        for(const auto& a:bakedAo)
+            if(a[0]<0||a[0]>1||a[1]!=a[0]||a[2]!=a[0])
+                return Fail(GlbImportError::inconsistentAttributes,0,"_BLACK_AO must be grayscale in [0,1]",error);
+    }
+    MeshData candidate;
+    candidate.vertices.resize(positions.size());
+    for(std::size_t i=0;i<positions.size();++i) {
+        for(int c=0;c<3;++c) candidate.vertices[i].position[c]=positions[i][c];
+        candidate.vertices[i].color[0]=1.0f;
+        candidate.vertices[i].color[1]=1.0f;
+        candidate.vertices[i].color[2]=1.0f;
+        if(!bakedAo.empty())for(unsigned c=0;c<3;++c)candidate.vertices[i].color[c]=bakedAo[i][c];
+    }
+    if(!normals.empty()) {
+        candidate.normals.resize(normals.size());
+        for(std::size_t i=0;i<normals.size();++i)
+            candidate.normals[i]={normals[i][0],normals[i][1],normals[i][2]};
+    }
+    if(!tangents.empty()) {
+        candidate.tangents.resize(tangents.size());
+        for(std::size_t i=0;i<tangents.size();++i)
+            candidate.tangents[i]={
+                tangents[i][0],tangents[i][1],tangents[i][2],tangents[i][3]};
+    }
+    if(!uvs.empty()) {
+        candidate.texcoords0.resize(uvs.size());
+        for(std::size_t i=0;i<uvs.size();++i)
+            candidate.texcoords0[i]={uvs[i][0],uvs[i][1]};
+    }
+    if(indexValue) {
+        if(!ReadIndexAccessor(accessors[indexAccessor],views,bin,positions.size(),candidate.indices) ||
+           candidate.indices.size()%3u)
+            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: indexed triangle list is invalid",error);
+    } else {
+        if(positions.empty() || positions.size()%3u)
+            return Fail(GlbImportError::inconsistentAttributes,0,"glTF non-indexed triangle list is invalid",error);
+        candidate.indices.resize(positions.size());
+        for(std::size_t i=0;i<positions.size();++i)
+            candidate.indices[i]=static_cast<std::uint32_t>(i);
+    }
+
+    GlbImportResult success;
+    auto material=std::make_shared<horizon::MaterialAssetV1>();
+    material->bakedVertexOcclusionV1=!bakedAo.empty();
+    material->baseColorFactor={1,1,1,1};
+    material->metallicFactor=1.0f;
+    material->roughnessFactor=1.0f;
+    material->wrapU=horizon::TextureAddressV1::Repeat;
+    material->wrapV=horizon::TextureAddressV1::Repeat;
+
+    if(const auto* materialValue=primitive.Find("material")) {
+        std::size_t materialIndex=0;
+        const auto* materials=root.Find("materials");
+        if(!AsIndex(materialValue,materialIndex) ||
+           !materials || materials->type!=JsonValue::Type::Array ||
+           materialIndex>=materials->array.size() ||
+           materials->array[materialIndex].type!=JsonValue::Type::Object)
+            return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: material reference invalid",error);
+        const auto& sourceMaterial=materials->array[materialIndex];
+        if(sourceMaterial.Find("extensions"))
+            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: material extensions are not supported",error);
+        if(HasUnsupportedMaterialFeatures(sourceMaterial))
+            return Fail(GlbImportError::unsupportedFeature,0,
+                "ImportGlbMeshV1: material uses unsupported AO/occlusion feature",
+                error);
+
+        if(const auto* alphaMode=sourceMaterial.Find("alphaMode")) {
+            std::string_view mode;
+            if(!AsString(alphaMode,mode))
+                return Fail(GlbImportError::malformedJson,0,
+                    "ImportGlbMeshV1: alphaMode must be a string",error);
+            if(mode=="OPAQUE")
+                material->alphaMode=horizon::AlphaModeV1::Opaque;
+            else if(mode=="MASK")
+                material->alphaMode=horizon::AlphaModeV1::Mask;
+            else if(mode=="BLEND")
+                material->alphaMode=horizon::AlphaModeV1::Blend;
+            else
+                return Fail(GlbImportError::malformedJson,0,
+                    "ImportGlbMeshV1: invalid core glTF alphaMode",error);
+        }
+        if(const auto* alphaCutoff=sourceMaterial.Find("alphaCutoff"))
+            if(!AsFloat(alphaCutoff,material->alphaCutoff))
+                return Fail(GlbImportError::malformedJson,0,
+                    "ImportGlbMeshV1: alphaCutoff must be finite",error);
+        if(const auto* doubleSided=sourceMaterial.Find("doubleSided"))
+            if(!AsBool(doubleSided,material->doubleSided))
+                return Fail(GlbImportError::malformedJson,0,
+                    "ImportGlbMeshV1: doubleSided must be boolean",error);
+
+        if(const auto* pbr=sourceMaterial.Find("pbrMetallicRoughness")) {
+            if(pbr->type!=JsonValue::Type::Object)
+                return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: pbrMetallicRoughness must be an object",error);
+            if(const auto* factor=pbr->Find("baseColorFactor")) {
+                if(!ReadFloatArray(factor,4,material->baseColorFactor.data()))
+                    return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid baseColorFactor",error);
+            }
+            if(const auto* factor=pbr->Find("metallicFactor"))
+                if(!AsFloat(factor,material->metallicFactor))
+                    return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid metallicFactor",error);
+            if(const auto* factor=pbr->Find("roughnessFactor"))
+                if(!AsFloat(factor,material->roughnessFactor))
+                    return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid roughnessFactor",error);
+            if(const auto* baseTexture=pbr->Find("baseColorTexture")) {
+                if(candidate.texcoords0.empty())
+                    return Fail(GlbImportError::inconsistentAttributes,0,
+                        "ImportGlbMeshV1: textured material requires TEXCOORD_0",error);
+                DecodedEmbeddedTextureV1 decodedTexture;
+                const auto decodedResult=DecodeEmbeddedTextureV1(
+                    root,views,bin,directory,*baseTexture,horizon::ColorEncodingV1::SRGB,
+                    "base-color",decodedTexture,error);
+                if(!decodedResult) return decodedResult;
+                material->wrapU=decodedTexture.wrapU;
+                material->wrapV=decodedTexture.wrapV;
+                material->baseColor=std::move(decodedTexture.image);
+                success.baseColorImage=std::move(decodedTexture.encoded);
+            }
+            if(const auto* mrTexture=pbr->Find("metallicRoughnessTexture")) {
+                if(candidate.texcoords0.empty())
+                    return Fail(GlbImportError::inconsistentAttributes,0,
+                        "ImportGlbMeshV1: textured material requires TEXCOORD_0",error);
+                DecodedEmbeddedTextureV1 decodedTexture;
+                const auto decodedResult=DecodeEmbeddedTextureV1(
+                    root,views,bin,directory,*mrTexture,horizon::ColorEncodingV1::Linear,
+                    "metallic-roughness",decodedTexture,error);
+                if(!decodedResult) return decodedResult;
+                material->metallicRoughnessWrapU=decodedTexture.wrapU;
+                material->metallicRoughnessWrapV=decodedTexture.wrapV;
+                material->metallicRoughness=std::move(decodedTexture.image);
+                success.metallicRoughnessImage=std::move(decodedTexture.encoded);
+            }
+        }
+        if(const auto* normalTexture=sourceMaterial.Find("normalTexture")) {
+            if(candidate.normals.empty() || candidate.tangents.empty() ||
+               candidate.texcoords0.empty())
+                return Fail(GlbImportError::unsupportedFeature,0,
+                    "ImportGlbMeshV1: normalTexture currently requires authored NORMAL, TANGENT and TEXCOORD_0",
+                    error);
+            if(const auto* scale=normalTexture->Find("scale"))
+                if(!AsFloat(scale,material->normalScale))
+                    return Fail(GlbImportError::malformedJson,0,
+                        "ImportGlbMeshV1: normalTexture.scale must be finite",
+                        error);
+            DecodedEmbeddedTextureV1 decodedTexture;
+            const auto decodedResult=DecodeEmbeddedTextureV1(
+                root,views,bin,directory,*normalTexture,horizon::ColorEncodingV1::Linear,
+                "normal",decodedTexture,error);
+            if(!decodedResult) return decodedResult;
+            material->normalWrapU=decodedTexture.wrapU;
+            material->normalWrapV=decodedTexture.wrapV;
+            material->normalMap=std::move(decodedTexture.image);
+            success.normalImage=std::move(decodedTexture.encoded);
+        }
+        if(const auto* emissiveFactor=sourceMaterial.Find("emissiveFactor")) {
+            if(!ReadFloatArray(
+                   emissiveFactor,3,material->emissiveFactor.data()))
+                return Fail(GlbImportError::malformedJson,0,
+                    "ImportGlbMeshV1: invalid emissiveFactor",error);
+        }
+        if(const auto* emissiveTexture=sourceMaterial.Find("emissiveTexture")) {
+            if(candidate.texcoords0.empty())
+                return Fail(GlbImportError::inconsistentAttributes,0,
+                    "ImportGlbMeshV1: emissiveTexture requires TEXCOORD_0",
+                    error);
+            DecodedEmbeddedTextureV1 decodedTexture;
+            const auto decodedResult=DecodeEmbeddedTextureV1(
+                root,views,bin,directory,*emissiveTexture,
+                horizon::ColorEncodingV1::SRGB,
+                "emissive",decodedTexture,error);
+            if(!decodedResult) return decodedResult;
+            material->emissiveWrapU=decodedTexture.wrapU;
+            material->emissiveWrapV=decodedTexture.wrapV;
+            material->emissive=std::move(decodedTexture.image);
+            success.emissiveImage=std::move(decodedTexture.encoded);
+        }
+        candidate.triangleMaterialIds.assign(candidate.indices.size()/3u,0u);
+    }
+
+    if(!horizon::ValidateMaterialAssetV1(*material))
+        return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: authored PBR factors are outside glTF ranges",error);
+    candidate.material=std::const_pointer_cast<const horizon::MaterialAssetV1>(material);
+    candidate.pbrMetallic=material->metallicFactor;
+    candidate.pbrRoughness=(std::max)(material->roughnessFactor,0.045f);
+    if(!ValidateMeshAttributeStreams(candidate))
+        return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: imported MeshData failed validation",error);
+
+    output=std::move(candidate);
+    error.clear();
+    return success;
+}
+
+GlbImportResult DecodeStaticScene(const JsonValue& root,const JsonValue& meshes,
+    const std::vector<BufferView>& views,const std::vector<Accessor>& accessors,
+    const BufferBytes& bin,const std::filesystem::path& directory,
+    std::vector<ImportedStaticPart>& output,std::string& error) {
+    constexpr std::size_t kMaxNodes=8192u,kMaxParts=4096u;
+    std::size_t verticesLeft=2'000'000u,indicesLeft=6'000'000u,
+        textureBytesLeft=128u*1024u*1024u;
+    if(const auto* animations=root.Find("animations");
+       animations && (animations->type!=JsonValue::Type::Array||!animations->array.empty()))
+        return Fail(GlbImportError::unsupportedFeature,0,
+                    "Static glTF import does not support animations",error);
+    std::vector<ImportedStaticPart> candidate;
+    auto addMesh=[&](std::size_t meshIndex,const Affine& world,std::string prefix) {
+        const auto fail=[&](GlbImportError code,const char* message) {
+            return Fail(code,0,message,error);
+        };
+        const auto& mesh=meshes.array[meshIndex];
+        const auto* primitives=mesh.Find("primitives");
+        if(mesh.type!=JsonValue::Type::Object || !primitives ||
+           primitives->type!=JsonValue::Type::Array || primitives->array.empty())
+            return fail(GlbImportError::invalidReference,"glTF mesh has no valid primitives");
+        if(primitives->array.size()>kMaxParts-candidate.size())
+            return fail(GlbImportError::unsupportedFeature,"glTF static scene part budget exceeded");
+        if(prefix.empty()) {
+            std::string_view name;
+            prefix="mesh_"+std::to_string(meshIndex);
+            if(AsString(mesh.Find("name"),name)&&!name.empty())
+                prefix+=":"+std::string(name.substr(0,128u));
+        }
+        for(std::size_t i=0;i<primitives->array.size();++i) {
+            const auto& primitive=primitives->array[i];
+            if(primitive.type!=JsonValue::Type::Object)
+                return fail(GlbImportError::invalidReference,"Invalid glTF primitive");
+            ImportedStaticPart part;
+            part.name=prefix+"/prim_"+std::to_string(i);
+            const auto decoded=DecodePrimitive(root,primitive,views,accessors,bin,directory,
+                true,verticesLeft,indicesLeft,part.mesh,error);
+            if(!decoded) return decoded;
+            if(part.mesh.material) {
+                const auto& m=*part.mesh.material;
+                const auto bytes=m.baseColor.rgba.size()+m.metallicRoughness.rgba.size()+
+                    m.normalMap.rgba.size()+m.emissive.rgba.size();
+                if(bytes>textureBytesLeft)
+                    return fail(GlbImportError::unsupportedFeature,"glTF static scene texture budget exceeded");
+                textureBytesLeft-=bytes;
+            }
+            if(!BakeTransform(world,part.mesh))
+                return fail(GlbImportError::inconsistentAttributes,"Singular or unrepresentable glTF world transform");
+            verticesLeft-=part.mesh.vertices.size();
+            indicesLeft-=part.mesh.indices.size();
+            candidate.push_back(std::move(part));
+        }
+        return GlbImportResult{};
+    };
+    const auto failGraph=[&]() {
+        return Fail(GlbImportError::invalidReference,0,"Invalid glTF scene/node graph",error);
+    };
+    const auto* nodeValues=root.Find("nodes");
+    const auto* scenes=root.Find("scenes");
+    if(!nodeValues && !scenes && !root.Find("scene")) {
+        for(std::size_t i=0;i<meshes.array.size();++i) {
+            const auto added=addMesh(i,kIdentity,{});
+            if(!added) return added;
+        }
+    } else {
+        struct Node {
+            Affine local=kIdentity;
+            std::vector<std::size_t> children;
+            const JsonValue* source=nullptr;
+        };
+        if(!nodeValues||nodeValues->type!=JsonValue::Type::Array||
+           nodeValues->array.empty()||nodeValues->array.size()>kMaxNodes)
+            return failGraph();
+        std::vector<Node> nodes(nodeValues->array.size());
+        std::vector<bool> hasParent(nodes.size(),false);
+        for(std::size_t i=0;i<nodes.size();++i) {
+            auto& node=nodes[i];
+            node.source=&nodeValues->array[i];
+            if(node.source->type!=JsonValue::Type::Object) return failGraph();
+            if(const auto* children=node.source->Find("children")) {
+                if(children->type!=JsonValue::Type::Array||children->array.size()>nodes.size())
+                    return failGraph();
+                for(const auto& childValue:children->array) {
+                    std::size_t child=0;
+                    if(!AsIndex(&childValue,child)||child>=nodes.size()||hasParent[child])
+                        return failGraph();
+                    hasParent[child]=true;
+                    node.children.push_back(child);
+                }
+            }
+        }
+        std::vector<std::size_t> roots;
+        for(std::size_t i=0;i<nodes.size();++i)
+            if(!hasParent[i]) roots.push_back(i);
+        // Verify the whole hierarchy is acyclic before composing transforms.
+        auto ordered=roots;
+        for(std::size_t i=0;i<ordered.size();++i)
+            for(const auto child:nodes[ordered[i]].children) ordered.push_back(child);
+        if(ordered.size()!=nodes.size()) return failGraph();
+        if(scenes) {
+            if(scenes->type!=JsonValue::Type::Array||scenes->array.empty()) return failGraph();
+            std::size_t selected=0;
+            if(const auto* scene=root.Find("scene");scene&&!AsIndex(scene,selected))
+                return failGraph();
+            if(selected>=scenes->array.size()||scenes->array[selected].type!=JsonValue::Type::Object)
+                return failGraph();
+            const auto* sceneRoots=scenes->array[selected].Find("nodes");
+            if(!sceneRoots||sceneRoots->type!=JsonValue::Type::Array||
+               sceneRoots->array.size()>nodes.size()) return failGraph();
+            roots.clear();
+            std::vector<bool> selectedRoots(nodes.size(),false);
+            for(const auto& value:sceneRoots->array) {
+                std::size_t index=0;
+                if(!AsIndex(&value,index)||index>=nodes.size()||hasParent[index]||selectedRoots[index])
+                    return failGraph();
+                roots.push_back(index);
+                selectedRoots[index]=true;
+            }
+        } else if(root.Find("scene")) return failGraph();
+
+        std::vector<std::pair<std::size_t,Affine>> pending;
+        for(auto it=roots.rbegin();it!=roots.rend();++it) pending.emplace_back(*it,kIdentity);
+        while(!pending.empty()) {
+            auto [index,parent]=pending.back();
+            pending.pop_back();
+            auto& node=nodes[index];
+            if(node.source->Find("skin")||node.source->Find("weights")||node.source->Find("extensions"))
+                return Fail(GlbImportError::unsupportedFeature,0,"Static glTF import cannot use skin, weights, or node extensions",error);
+            if(!ReadTransform(*node.source,node.local)) return failGraph();
+            const auto world=Compose(parent,node.local);
+            if(!std::all_of(world.begin(),world.end(),[](double x){return std::isfinite(x);}))
+                return failGraph();
+            if(const auto* meshValue=node.source->Find("mesh")) {
+                std::size_t meshIndex=0;
+                if(!AsIndex(meshValue,meshIndex)||meshIndex>=meshes.array.size()) return failGraph();
+                std::string prefix="node_"+std::to_string(index);
+                std::string_view name;
+                if(AsString(node.source->Find("name"),name)&&!name.empty())
+                    prefix+=":"+std::string(name.substr(0,128u));
+                const auto added=addMesh(meshIndex,world,std::move(prefix));
+                if(!added) return added;
+            }
+            for(auto it=node.children.rbegin();it!=node.children.rend();++it)
+                pending.emplace_back(*it,world);
+        }
+    }
+    if(candidate.empty())
+        return Fail(GlbImportError::invalidReference,0,"glTF scene contains no static mesh parts",error);
+    output=std::move(candidate);
+    error.clear();
+    return {};
+}
+
 } // namespace
 
 static GlbImportResult ImportGltfInternal(
     const std::wstring& path,
     bool textual,
-    MeshData& output,
+    MeshData* single,
+    std::vector<ImportedStaticPart>* parts,
     std::string& error) {
     try {
         const auto source=std::filesystem::path(path);
@@ -778,7 +1304,7 @@ static GlbImportResult ImportGltfInternal(
                                        static_cast<std::streamsize>(file.size())))
             return Fail(GlbImportError::ioFailed,0,"ImportGlbMeshV1: GLB read failed",error);
         std::string_view jsonText;
-        std::vector<std::uint8_t> bin;
+        std::vector<std::uint8_t> embeddedBin;
         std::filesystem::path directory;
         bool sawBin=false;
         if(textual) {
@@ -813,8 +1339,8 @@ static GlbImportResult ImportGltfInternal(
                 if(!sawJson || sawBin)
                     return Fail(GlbImportError::malformedContainer,cursor,"ImportGlbMeshV1: invalid duplicate/early BIN chunk",error);
                 sawBin=true;
-                bin.assign(file.begin()+static_cast<std::ptrdiff_t>(payload),
-                           file.begin()+static_cast<std::ptrdiff_t>(next));
+                embeddedBin.assign(file.begin()+static_cast<std::ptrdiff_t>(payload),
+                                   file.begin()+static_cast<std::ptrdiff_t>(next));
             }
             cursor=next;
         }
@@ -840,297 +1366,82 @@ static GlbImportResult ImportGltfInternal(
            !AsString(asset->Find("version"),version) || version!="2.0")
             return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: asset.version must be 2.0",error);
 
+        constexpr std::size_t kMaxBuffers=256u;
         const auto* buffers=root.Find("buffers");
-        if(!buffers || buffers->type!=JsonValue::Type::Array || buffers->array.size()!=1u ||
-           buffers->array[0].type!=JsonValue::Type::Object)
-            return Fail(GlbImportError::unsupportedFeature,0,"glTF mesh import requires one buffer",error);
-        const auto& buffer=buffers->array[0];
-        std::size_t declaredBin=0;
-        if(!AsIndex(buffer.Find("byteLength"),declaredBin) || declaredBin>kMaxGlbBytes)
-            return Fail(GlbImportError::invalidReference,0,"Invalid glTF buffer byteLength",error);
-        if(textual) {
-            std::string_view uri;
-            if(!AsString(buffer.Find("uri"),uri) ||
-               !ReadGltfUri(directory,uri,declaredBin,bin,false) || bin.size()!=declaredBin)
-                return Fail(GlbImportError::invalidReference,0,"Missing or invalid local glTF buffer",error);
-        } else {
-            if(buffer.Find("uri"))
-                return Fail(GlbImportError::unsupportedFeature,0,"GLB import requires an embedded BIN buffer",error);
-            if(declaredBin>bin.size() || (declaredBin && !sawBin) || bin.size()-declaredBin>3u)
-                return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: BIN byteLength/padding is invalid",error);
-            for(std::size_t i=declaredBin;i<bin.size();++i)
-                if(bin[i]!=0u)
-                    return Fail(GlbImportError::malformedContainer,i,"ImportGlbMeshV1: nonzero GLB BIN padding",error);
+        if(!buffers || buffers->type!=JsonValue::Type::Array || buffers->array.empty() ||
+           buffers->array.size()>kMaxBuffers)
+            return Fail(GlbImportError::invalidReference,0,"Missing glTF buffers or buffer count exceeds 256",error);
+        BufferBytes bin;
+        bin.reserve(buffers->array.size());
+        std::size_t bytesLeft=kMaxGlbBytes;
+        bool usedEmbeddedBin=false;
+        std::filesystem::path dependencyDirectory=directory;
+        for(std::size_t i=0;i<buffers->array.size();++i) {
+            const auto& buffer=buffers->array[i];
+            std::size_t declaredBytes=0;
+            if(buffer.type!=JsonValue::Type::Object ||
+               !AsIndex(buffer.Find("byteLength"),declaredBytes) ||
+               !declaredBytes || declaredBytes>bytesLeft)
+                return Fail(GlbImportError::invalidReference,0,"Invalid glTF buffer byteLength or aggregate limit exceeded",error);
+            bytesLeft-=declaredBytes;
+            const auto* uriValue=buffer.Find("uri");
+            if(!uriValue) {
+                if(textual || i!=0u || !sawBin || declaredBytes>embeddedBin.size() ||
+                   embeddedBin.size()-declaredBytes>3u)
+                    return Fail(GlbImportError::invalidReference,0,"Missing URI or invalid embedded GLB BIN length",error);
+                for(std::size_t j=declaredBytes;j<embeddedBin.size();++j)
+                    if(embeddedBin[j]!=0u)
+                        return Fail(GlbImportError::malformedContainer,j,"Nonzero GLB BIN padding",error);
+                embeddedBin.resize(declaredBytes);
+                bin.push_back(std::move(embeddedBin));
+                usedEmbeddedBin=true;
+            } else {
+                if(i==0u && sawBin)
+                    return Fail(GlbImportError::invalidReference,0,"GLB BIN requires the first buffer to omit URI",error);
+                if(dependencyDirectory.empty())
+                    dependencyDirectory=std::filesystem::canonical(std::filesystem::absolute(source).parent_path());
+                std::string_view uri;
+                std::vector<std::uint8_t> bytes;
+                if(!AsString(uriValue,uri) ||
+                   !ReadGltfUri(dependencyDirectory,uri,declaredBytes,bytes,false) ||
+                   bytes.size()!=declaredBytes)
+                    return Fail(GlbImportError::invalidReference,0,"Missing or invalid local glTF buffer",error);
+                bin.push_back(std::move(bytes));
+            }
         }
+        if(sawBin && !usedEmbeddedBin)
+            return Fail(GlbImportError::invalidReference,0,"GLB BIN is not referenced",error);
+        // GLB may reference external or data-URI images as well as local
+        // buffers. Resolve the common dependency root only if necessary.
+        if(dependencyDirectory.empty()) {
+            const auto* images=root.Find("images");
+            if(images&&images->type==JsonValue::Type::Array &&
+               std::any_of(images->array.begin(),images->array.end(),
+                   [](const JsonValue& image){return image.Find("uri")!=nullptr;}))
+                dependencyDirectory=std::filesystem::canonical(std::filesystem::absolute(source).parent_path());
+        }
+        directory=std::move(dependencyDirectory);
 
         std::vector<BufferView> views;
         std::vector<Accessor> accessors;
-        if(!ParseBufferViews(root,declaredBin,views) ||
+        if(!ParseBufferViews(root,bin,views) ||
            !ParseAccessors(root,views,accessors))
             return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: invalid bufferView/accessor table",error);
 
         const auto* meshes=root.Find("meshes");
-        if(!meshes || meshes->type!=JsonValue::Type::Array || meshes->array.size()!=1u ||
-           meshes->array[0].type!=JsonValue::Type::Object)
+        if(!meshes || meshes->type!=JsonValue::Type::Array || meshes->array.empty())
+            return Fail(GlbImportError::invalidReference,0,"glTF mesh table is missing",error);
+        if(parts) return DecodeStaticScene(root,*meshes,views,accessors,bin,directory,*parts,error);
+        if(meshes->array.size()!=1u || meshes->array[0].type!=JsonValue::Type::Object)
             return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: H1.0C.1 requires exactly one mesh",error);
         const auto* primitives=meshes->array[0].Find("primitives");
         if(!primitives || primitives->type!=JsonValue::Type::Array ||
            primitives->array.size()!=1u || primitives->array[0].type!=JsonValue::Type::Object)
             return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: H1.0C.1 requires exactly one mesh primitive",error);
         const auto& primitive=primitives->array[0];
-        if(const auto* modeValue=primitive.Find("mode")) {
-            std::uint32_t mode=0;
-            if(!AsUnsigned(modeValue,mode) || mode!=4u)
-                return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: only TRIANGLES primitives are supported",error);
-        }
-        const auto* attributes=primitive.Find("attributes");
-        if(!attributes || attributes->type!=JsonValue::Type::Object)
-            return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: primitive.attributes missing",error);
-        if(primitive.Find("targets") || primitive.Find("extensions"))
-            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: morph targets/primitive extensions are not supported",error);
-        for(const auto& [semantic,_] : attributes->object) {
-            if(semantic!="POSITION" && semantic!="NORMAL" &&
-               semantic!="TANGENT" && semantic!="TEXCOORD_0" && semantic!="_BLACK_AO")
-                return Fail(GlbImportError::unsupportedFeature,0,
-                    "ImportGlbMeshV1: unsupported vertex attribute semantic",error);
-        }
-
-        std::size_t positionAccessor=0,indexAccessor=0;
-        if(!AsIndex(attributes->Find("POSITION"),positionAccessor) ||
-           positionAccessor>=accessors.size() ||
-           !AsIndex(primitive.Find("indices"),indexAccessor) ||
-           indexAccessor>=accessors.size())
-            return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: POSITION/indices accessor invalid",error);
-
-        std::vector<std::array<float,4>> positions,normals,tangents,uvs;
-        if(!ReadFloatAccessor(accessors[positionAccessor],views,bin,"VEC3",positions) ||
-           positions.size()>(std::numeric_limits<std::uint32_t>::max)())
-            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: POSITION must be finite FLOAT VEC3",error);
-        if(const auto* normalValue=attributes->Find("NORMAL")) {
-            std::size_t normalAccessor=0;
-            if(!AsIndex(normalValue,normalAccessor) || normalAccessor>=accessors.size() ||
-               !ReadFloatAccessor(accessors[normalAccessor],views,bin,"VEC3",normals) ||
-               normals.size()!=positions.size())
-                return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: NORMAL must be vertex-aligned FLOAT VEC3",error);
-        }
-        if(const auto* tangentValue=attributes->Find("TANGENT")) {
-            std::size_t tangentAccessor=0;
-            if(!AsIndex(tangentValue,tangentAccessor) ||
-               tangentAccessor>=accessors.size() ||
-               !ReadFloatAccessor(accessors[tangentAccessor],views,bin,
-                                  "VEC4",tangents) ||
-               tangents.size()!=positions.size())
-                return Fail(GlbImportError::inconsistentAttributes,0,
-                    "ImportGlbMeshV1: TANGENT must be vertex-aligned FLOAT VEC4",
-                    error);
-            for(const auto& tangent:tangents) {
-                const float length=std::sqrt(
-                    tangent[0]*tangent[0]+tangent[1]*tangent[1]+
-                    tangent[2]*tangent[2]);
-                if(std::abs(length-1.0f)>1.0e-4f ||
-                   (tangent[3]!=1.0f && tangent[3]!=-1.0f))
-                    return Fail(GlbImportError::inconsistentAttributes,0,
-                        "ImportGlbMeshV1: TANGENT xyz must be normalized and w must be +/-1",
-                        error);
-            }
-        }
-        if(const auto* uvValue=attributes->Find("TEXCOORD_0")) {
-            std::size_t uvAccessor=0;
-            if(!AsIndex(uvValue,uvAccessor) || uvAccessor>=accessors.size() ||
-               !ReadFloatAccessor(accessors[uvAccessor],views,bin,"VEC2",uvs) ||
-               uvs.size()!=positions.size())
-                return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: TEXCOORD_0 must be vertex-aligned FLOAT VEC2",error);
-        }
-        if(attributes->Find("TEXCOORD_1"))
-            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: TEXCOORD_1 is not supported yet",error);
-
-        std::vector<std::array<float,4>> bakedAo;
-        if(const auto* value=attributes->Find("_BLACK_AO")){
-            std::size_t index=0;
-            if(!AsIndex(value,index)||index>=accessors.size()||
-               !ReadFloatAccessor(accessors[index],views,bin,"VEC3",bakedAo)||bakedAo.size()!=positions.size())
-                return Fail(GlbImportError::inconsistentAttributes,0,"_BLACK_AO must be vertex-aligned FLOAT VEC3",error);
-            for(const auto& a:bakedAo)
-                if(a[0]<0||a[0]>1||a[1]!=a[0]||a[2]!=a[0])
-                    return Fail(GlbImportError::inconsistentAttributes,0,"_BLACK_AO must be grayscale in [0,1]",error);
-        }
-        MeshData candidate;
-        candidate.vertices.resize(positions.size());
-        for(std::size_t i=0;i<positions.size();++i) {
-            for(int c=0;c<3;++c) candidate.vertices[i].position[c]=positions[i][c];
-            candidate.vertices[i].color[0]=1.0f;
-            candidate.vertices[i].color[1]=1.0f;
-            candidate.vertices[i].color[2]=1.0f;
-            if(!bakedAo.empty())for(unsigned c=0;c<3;++c)candidate.vertices[i].color[c]=bakedAo[i][c];
-        }
-        if(!normals.empty()) {
-            candidate.normals.resize(normals.size());
-            for(std::size_t i=0;i<normals.size();++i)
-                candidate.normals[i]={normals[i][0],normals[i][1],normals[i][2]};
-        }
-        if(!tangents.empty()) {
-            candidate.tangents.resize(tangents.size());
-            for(std::size_t i=0;i<tangents.size();++i)
-                candidate.tangents[i]={
-                    tangents[i][0],tangents[i][1],tangents[i][2],tangents[i][3]};
-        }
-        if(!uvs.empty()) {
-            candidate.texcoords0.resize(uvs.size());
-            for(std::size_t i=0;i<uvs.size();++i)
-                candidate.texcoords0[i]={uvs[i][0],uvs[i][1]};
-        }
-        if(!ReadIndexAccessor(accessors[indexAccessor],views,bin,positions.size(),candidate.indices) ||
-           candidate.indices.size()%3u)
-            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: indexed triangle list is invalid",error);
-
-        GlbImportResult success;
-        auto material=std::make_shared<horizon::MaterialAssetV1>();
-        material->bakedVertexOcclusionV1=!bakedAo.empty();
-        material->baseColorFactor={1,1,1,1};
-        material->metallicFactor=1.0f;
-        material->roughnessFactor=1.0f;
-        material->wrapU=horizon::TextureAddressV1::Repeat;
-        material->wrapV=horizon::TextureAddressV1::Repeat;
-
-        if(const auto* materialValue=primitive.Find("material")) {
-            std::size_t materialIndex=0;
-            const auto* materials=root.Find("materials");
-            if(!AsIndex(materialValue,materialIndex) ||
-               !materials || materials->type!=JsonValue::Type::Array ||
-               materialIndex>=materials->array.size() ||
-               materials->array[materialIndex].type!=JsonValue::Type::Object)
-                return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: material reference invalid",error);
-            const auto& sourceMaterial=materials->array[materialIndex];
-            if(sourceMaterial.Find("extensions"))
-                return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: material extensions are not supported",error);
-            if(HasUnsupportedMaterialFeatures(sourceMaterial))
-                return Fail(GlbImportError::unsupportedFeature,0,
-                    "ImportGlbMeshV1: material uses unsupported AO/occlusion feature",
-                    error);
-
-            if(const auto* alphaMode=sourceMaterial.Find("alphaMode")) {
-                std::string_view mode;
-                if(!AsString(alphaMode,mode))
-                    return Fail(GlbImportError::malformedJson,0,
-                        "ImportGlbMeshV1: alphaMode must be a string",error);
-                if(mode=="OPAQUE")
-                    material->alphaMode=horizon::AlphaModeV1::Opaque;
-                else if(mode=="MASK")
-                    material->alphaMode=horizon::AlphaModeV1::Mask;
-                else if(mode=="BLEND")
-                    material->alphaMode=horizon::AlphaModeV1::Blend;
-                else
-                    return Fail(GlbImportError::malformedJson,0,
-                        "ImportGlbMeshV1: invalid core glTF alphaMode",error);
-            }
-            if(const auto* alphaCutoff=sourceMaterial.Find("alphaCutoff"))
-                if(!AsFloat(alphaCutoff,material->alphaCutoff))
-                    return Fail(GlbImportError::malformedJson,0,
-                        "ImportGlbMeshV1: alphaCutoff must be finite",error);
-            if(const auto* doubleSided=sourceMaterial.Find("doubleSided"))
-                if(!AsBool(doubleSided,material->doubleSided))
-                    return Fail(GlbImportError::malformedJson,0,
-                        "ImportGlbMeshV1: doubleSided must be boolean",error);
-
-            if(const auto* pbr=sourceMaterial.Find("pbrMetallicRoughness")) {
-                if(pbr->type!=JsonValue::Type::Object)
-                    return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: pbrMetallicRoughness must be an object",error);
-                if(const auto* factor=pbr->Find("baseColorFactor")) {
-                    if(!ReadFloatArray(factor,4,material->baseColorFactor.data()))
-                        return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid baseColorFactor",error);
-                }
-                if(const auto* factor=pbr->Find("metallicFactor"))
-                    if(!AsFloat(factor,material->metallicFactor))
-                        return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid metallicFactor",error);
-                if(const auto* factor=pbr->Find("roughnessFactor"))
-                    if(!AsFloat(factor,material->roughnessFactor))
-                        return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: invalid roughnessFactor",error);
-                if(const auto* baseTexture=pbr->Find("baseColorTexture")) {
-                    if(candidate.texcoords0.empty())
-                        return Fail(GlbImportError::inconsistentAttributes,0,
-                            "ImportGlbMeshV1: textured material requires TEXCOORD_0",error);
-                    DecodedEmbeddedTextureV1 decodedTexture;
-                    const auto decodedResult=DecodeEmbeddedTextureV1(
-                        root,views,bin,directory,*baseTexture,horizon::ColorEncodingV1::SRGB,
-                        "base-color",decodedTexture,error);
-                    if(!decodedResult) return decodedResult;
-                    material->wrapU=decodedTexture.wrapU;
-                    material->wrapV=decodedTexture.wrapV;
-                    material->baseColor=std::move(decodedTexture.image);
-                    success.baseColorImage=std::move(decodedTexture.encoded);
-                }
-                if(const auto* mrTexture=pbr->Find("metallicRoughnessTexture")) {
-                    if(candidate.texcoords0.empty())
-                        return Fail(GlbImportError::inconsistentAttributes,0,
-                            "ImportGlbMeshV1: textured material requires TEXCOORD_0",error);
-                    DecodedEmbeddedTextureV1 decodedTexture;
-                    const auto decodedResult=DecodeEmbeddedTextureV1(
-                        root,views,bin,directory,*mrTexture,horizon::ColorEncodingV1::Linear,
-                        "metallic-roughness",decodedTexture,error);
-                    if(!decodedResult) return decodedResult;
-                    material->metallicRoughnessWrapU=decodedTexture.wrapU;
-                    material->metallicRoughnessWrapV=decodedTexture.wrapV;
-                    material->metallicRoughness=std::move(decodedTexture.image);
-                    success.metallicRoughnessImage=std::move(decodedTexture.encoded);
-                }
-            }
-            if(const auto* normalTexture=sourceMaterial.Find("normalTexture")) {
-                if(candidate.normals.empty() || candidate.tangents.empty() ||
-                   candidate.texcoords0.empty())
-                    return Fail(GlbImportError::unsupportedFeature,0,
-                        "ImportGlbMeshV1: normalTexture currently requires authored NORMAL, TANGENT and TEXCOORD_0",
-                        error);
-                if(const auto* scale=normalTexture->Find("scale"))
-                    if(!AsFloat(scale,material->normalScale))
-                        return Fail(GlbImportError::malformedJson,0,
-                            "ImportGlbMeshV1: normalTexture.scale must be finite",
-                            error);
-                DecodedEmbeddedTextureV1 decodedTexture;
-                const auto decodedResult=DecodeEmbeddedTextureV1(
-                    root,views,bin,directory,*normalTexture,horizon::ColorEncodingV1::Linear,
-                    "normal",decodedTexture,error);
-                if(!decodedResult) return decodedResult;
-                material->normalWrapU=decodedTexture.wrapU;
-                material->normalWrapV=decodedTexture.wrapV;
-                material->normalMap=std::move(decodedTexture.image);
-                success.normalImage=std::move(decodedTexture.encoded);
-            }
-            if(const auto* emissiveFactor=sourceMaterial.Find("emissiveFactor")) {
-                if(!ReadFloatArray(
-                       emissiveFactor,3,material->emissiveFactor.data()))
-                    return Fail(GlbImportError::malformedJson,0,
-                        "ImportGlbMeshV1: invalid emissiveFactor",error);
-            }
-            if(const auto* emissiveTexture=sourceMaterial.Find("emissiveTexture")) {
-                if(candidate.texcoords0.empty())
-                    return Fail(GlbImportError::inconsistentAttributes,0,
-                        "ImportGlbMeshV1: emissiveTexture requires TEXCOORD_0",
-                        error);
-                DecodedEmbeddedTextureV1 decodedTexture;
-                const auto decodedResult=DecodeEmbeddedTextureV1(
-                    root,views,bin,directory,*emissiveTexture,
-                    horizon::ColorEncodingV1::SRGB,
-                    "emissive",decodedTexture,error);
-                if(!decodedResult) return decodedResult;
-                material->emissiveWrapU=decodedTexture.wrapU;
-                material->emissiveWrapV=decodedTexture.wrapV;
-                material->emissive=std::move(decodedTexture.image);
-                success.emissiveImage=std::move(decodedTexture.encoded);
-            }
-            candidate.triangleMaterialIds.assign(candidate.indices.size()/3u,0u);
-        }
-
-        if(!horizon::ValidateMaterialAssetV1(*material))
-            return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: authored PBR factors are outside glTF ranges",error);
-        candidate.material=std::const_pointer_cast<const horizon::MaterialAssetV1>(material);
-        candidate.pbrMetallic=material->metallicFactor;
-        candidate.pbrRoughness=(std::max)(material->roughnessFactor,0.045f);
-        if(!ValidateMeshAttributeStreams(candidate))
-            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: imported MeshData failed validation",error);
-
-        output=std::move(candidate);
-        error.clear();
-        return success;
+        return DecodePrimitive(root,primitive,views,accessors,bin,directory,false,
+                               (std::numeric_limits<std::size_t>::max)(),
+                               (std::numeric_limits<std::size_t>::max)(),*single,error);
     } catch(const std::filesystem::filesystem_error&) {
         return Fail(GlbImportError::ioFailed,0,"Invalid glTF/GLB filesystem path",error);
     } catch(const std::bad_alloc&) {
@@ -1139,11 +1450,30 @@ static GlbImportResult ImportGltfInternal(
 }
 
 GlbImportResult ImportGlbMeshV1(const std::wstring& path,MeshData& output,std::string& error) {
-    return ImportGltfInternal(path,false,output,error);
+    return ImportGltfInternal(path,false,&output,nullptr,error);
 }
 
 GlbImportResult ImportGltfMeshV1(const std::wstring& path,MeshData& output,std::string& error) {
-    return ImportGltfInternal(path,true,output,error);
+    return ImportGltfInternal(path,true,&output,nullptr,error);
+}
+
+bool ImportGltfStaticParts(const std::wstring& path,std::vector<ImportedStaticPart>& output,
+                           std::string& error) {
+    try {
+        auto ext=std::filesystem::path(path).extension().wstring();
+        for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
+        if(ext!=L".gltf" && ext!=L".glb") {
+            error="Static glTF import requires .glb or .gltf";
+            return false;
+        }
+        return bool(ImportGltfInternal(path,ext==L".gltf",nullptr,&output,error));
+    } catch(const std::filesystem::filesystem_error&) {
+        error="Invalid glTF/GLB filesystem path";
+        return false;
+    } catch(const std::bad_alloc&) {
+        error="Static glTF allocation failed";
+        return false;
+    }
 }
 
 const char* GlbImportErrorMessage(GlbImportError error) noexcept {

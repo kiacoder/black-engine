@@ -1,5 +1,7 @@
 # Black Engine v1: proposed release gates
 
+**Essential interchange Batch 2:** [Multi-part static import, material libraries, evidence and full-coverage gates](BLACK_ASSET_INTERCHANGE_BATCH_02.md). Do not declare complete format support until all qualified feature gates are met.
+
 **Essential interchange Batch 1:** [Supported CPU subset, CLI, validation and remaining gates](BLACK_ASSET_INTERCHANGE_BATCH_01.md). GLB/glTF, FBX and OBJ/MTL static ingestion verified; scene editing, cooked launch and visual/GPU parity are not claimed.
 
 **Planning checkpoint, 21 December 2026.** This is a proposed scope for an independent engine, not a feature announcement. Current implementation evidence belongs in [Current status](CURRENT_STATUS.md). See the [Epic source and papers review](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) and [two video reviews](research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md).

@@ -52,5 +52,46 @@ int main() {
             mesh.vertices.size()!=count || mesh.indices.size()!=indices || mesh.material!=material)
             ++failures;
     }
+    // Actual Blender two-node scene, with two material primitives on the
+    // first mesh and a rotated/nonuniformly scaled second mesh.
+    const auto partsRoot=fs::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_parts";
+    for (const auto* name:{"panels.glb","panels.gltf","panels.obj","panels.fbx"}) {
+        std::vector<black::ImportedStaticPart> parts;
+        std::string error;
+        if(!black::ImportStaticAssetParts((partsRoot/name).wstring(),parts,error)) {
+            std::cerr << name << ": " << error << '\n'; ++failures; continue;
+        }
+        float low[3]{INFINITY,INFINITY,INFINITY};
+        float high[3]{-INFINITY,-INFINITY,-INFINITY};
+        std::size_t triangles=0,materials=0;
+        bool streams=true, normals=true;
+        for(const auto& part:parts) {
+            const auto& m=part.mesh;
+            triangles+=m.indices.size()/3u;
+            materials+=m.material?1u:0u;
+            streams=streams&&m.normals.size()==m.vertices.size()&&m.texcoords0.size()==m.vertices.size();
+            for(const auto& n:m.normals) normals=normals&&std::abs(n[0])<0.001f&&
+                std::abs(n[1]-1)<0.001f&&std::abs(n[2])<0.001f;
+            for(const auto& v:m.vertices) for(int i=0;i<3;++i) {
+                low[i]=std::min(low[i],v.position[i]); high[i]=std::max(high[i],v.position[i]);
+            }
+        }
+        const bool bounds=std::abs(low[0])<0.001f&&std::abs(high[0]-4)<0.001f&&
+            std::abs(low[1])<0.001f&&std::abs(high[1])<0.001f&&
+            std::abs(low[2]+4)<0.001f&&std::abs(high[2])<0.001f;
+        if(parts.size()!=3u||triangles!=4u||materials!=3u||!bounds||!streams||!normals) {
+            std::cerr << name << ": " << parts.size() << " parts, " << triangles << " triangles, "
+                      << materials << " materials; bounds " << low[0] << ',' << low[1] << ',' << low[2]
+                      << " to " << high[0] << ',' << high[1] << ',' << high[2]
+                      << " streams=" << streams << " normals=" << normals << '\n';
+            ++failures;
+        } else std::cout << name << ": 3 material parts, 4 triangles, matched world bounds and normals\n";
+        // Wrong extension must not replace the valid scene.
+        const auto count=parts.size();
+        const auto preserved=parts.empty()?std::shared_ptr<const black::horizon::MaterialAssetV1>{}:parts.front().mesh.material;
+        if(black::ImportStaticAssetParts((partsRoot/"panels.mtl").wstring(),parts,error)||
+           parts.size()!=count||(!parts.empty()&&parts.front().mesh.material!=preserved))
+            ++failures;
+    }
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

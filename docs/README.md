@@ -1,5 +1,7 @@
 # Black Engine — documentation map
 
+**Essential interchange Batch 2:** [Multi-part static import, material libraries, evidence and full-coverage gates](BLACK_ASSET_INTERCHANGE_BATCH_02.md). Do not declare complete format support until all qualified feature gates are met.
+
 **Essential interchange Batch 1:** [Supported CPU subset, CLI, validation and remaining gates](BLACK_ASSET_INTERCHANGE_BATCH_01.md). GLB/glTF, FBX and OBJ/MTL static ingestion verified; scene editing, cooked launch and visual/GPU parity are not claimed.
 
 **Asset import:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) is the authoritative 98-item selection and acceptance plan.
