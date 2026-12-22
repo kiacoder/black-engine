@@ -1,0 +1,278 @@
+[
+  {
+    "case": "external-cooked-rejected",
+    "exit": 2,
+    "expected": 2,
+    "passed": true
+  },
+  {
+    "case": "raw-source-rejected",
+    "exit": 2,
+    "expected": 2,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-locomotion",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-eight",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-fbx_rig",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-fbx_morph",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-quantized",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-obj_mtl",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-box_glb",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-box_gltf",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-fbx_static",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-texture_transform",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-cpu-skin-editor",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-locomotion",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-eight",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-fbx_rig",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-fbx_morph",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-quantized",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-obj_mtl",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-box_glb",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-box_gltf",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-fbx_static",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-texture_transform",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "vulkan-gpu-skin-editor",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-locomotion",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-eight",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-fbx_rig",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-fbx_morph",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-quantized",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-obj_mtl",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-box_glb",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-box_gltf",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-fbx_static",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-texture_transform",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-cpu-skin-editor",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-locomotion",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-eight",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-fbx_rig",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-fbx_morph",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-quantized",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-obj_mtl",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-box_glb",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-box_gltf",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-fbx_static",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-texture_transform",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  },
+  {
+    "case": "d3d12-gpu-skin-editor",
+    "exit": 0,
+    "expected": 0,
+    "passed": true
+  }
+]

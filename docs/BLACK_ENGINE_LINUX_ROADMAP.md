@@ -153,3 +153,7 @@ Input usability (035–043) should begin after 023/024 and be completed before p
 3. Refactor CMake/runtime and get a Linux headless launch (LNX-010 through 020).
 4. Build X11 + native Wayland windowing and Vulkan WSI sequentially, then parallel hardening (LNX-021 through 034).
 5. Bring the smallest fully rendered scene first before claiming complete engine parity.
+
+## Batch 9 asset runtime qualification (2026-12-22)
+
+Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, native Win32 character inspector, per-actor GPU residency lifecycle and licensed interchange corpus now have scoped acceptance evidence. The 11-asset offline Windows package passed 46/46 entry checks on RTX 4060 Vulkan/Direct3D 12 CPU/GPU paths; the identical cooked assets passed Linux CPU playback. Full format conformance, arbitrary source curves, full rig/mesh authoring, advanced animated render modes, clean-machine packaging and physical Linux graphics remain open. BAP-F001/F002/F003 are not marked fully complete. See [Batch 9 evidence](BLACK_ASSET_INTERCHANGE_BATCH_09.md).

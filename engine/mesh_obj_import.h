@@ -69,7 +69,9 @@ struct ObjImportResult {
 // tangent charts are rejected. Diffuse alpha is multiplied by map_d when
 // both are present. Paths remain within
 // the OBJ directory, including symlinks. Packed pairs require equal image
-// dimensions and wrap. Scalar images use their red channel. OBJ UV V converts
+// dimensions and wrap. Scalar maps accept -imfchan r/g/b/m/l and -mm base gain; map_d defaults
+// to Rec.709 luminance of decoded channels and PBR maps default to red.
+// OBJ UV V converts
 // from bottom-left when maps are used.
 // Multi-material data is returned in materialSlots; the classic mesh renderer
 // can bind only one material. Unsupported texture operations and point,

@@ -31,3 +31,7 @@
 A 1x1 successful transfer verifies a **particular** output pixel in the acquired swapchain image, not screenshot-wide rendering, presentation visibility to the user, a sustained frame loop, or hardware GPU correctness. Headless Weston and Xvfb are CI environments, not a qualification matrix for desktop compositors. The user-facing production Linux renderer is not ready, and no Linux package or public release is authorized. Do not mark the entire LNX-021–034 roadmap range complete based only on standalone probes.
 
 The laptop's local Ubuntu distribution lacks the Vulkan and Wayland/X11 development dependencies used for these native CI jobs; local CPU checks cannot substitute for Linux WSI hardware acceptance.
+
+## Batch 9 asset runtime qualification (2026-12-22)
+
+Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, native Win32 character inspector, per-actor GPU residency lifecycle and licensed interchange corpus now have scoped acceptance evidence. The 11-asset offline Windows package passed 46/46 entry checks on RTX 4060 Vulkan/Direct3D 12 CPU/GPU paths; the identical cooked assets passed Linux CPU playback. Full format conformance, arbitrary source curves, full rig/mesh authoring, advanced animated render modes, clean-machine packaging and physical Linux graphics remain open. BAP-F001/F002/F003 are not marked fully complete. See [Batch 9 evidence](BLACK_ASSET_INTERCHANGE_BATCH_09.md).

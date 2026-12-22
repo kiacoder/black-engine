@@ -29,6 +29,8 @@ Extract the ZIP and open **Black-Engine-Alpine-Pass.exe**. Press **Space** to pa
 
 **V1 research:** [engine lessons from Unreal 5.9](docs/research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) · [video workflow review](docs/research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md) · [proposed release gates](docs/BLACK_ENGINE_V1_RELEASE_GATES.md).
 
+**Asset runtime Batch 9:** 11 self-contained cooked assets, static GLB/glTF/FBX/OBJ/MTL and animated skeletal/morph playback on native Windows Vulkan and D3D12 (CPU/GPU), plus Linux CPU runtime. [Scope and 46/46 package checks](docs/BLACK_ASSET_INTERCHANGE_BATCH_09.md) | [Native capture comparison](docs/media/animation-batch9-package-proof.jpg). Full-format/engine-wide production readiness remains open.
+
 ## What it can do
 
 | Area | What's in the source |

@@ -1,0 +1,69 @@
+{
+  "sourceCommit": "6927e3f720516e33929f0361d564a2c075f4b3d2",
+  "models": {
+    "Box": {
+      "license": "CC-BY-4.0",
+      "copyright": "2017 Cesium",
+      "sourceREADME": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Box/README.md",
+      "files": {
+        "Box.glb": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Box/glTF-Binary/Box.glb",
+          "bytes": 1664,
+          "sha256": "ed52f7192b8311d700ac0ce80644e3852cd01537e4d62241b9acba023da3d54e"
+        },
+        "Box.gltf": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Box/glTF/Box.gltf",
+          "bytes": 2898,
+          "sha256": "4a0d69eecfce0672a50b71dc218cbacec6c53fe2445040c235c6314b1b2c41b9"
+        },
+        "Box0.bin": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Box/glTF/Box0.bin",
+          "bytes": 648,
+          "sha256": "3266a8e39b9f425b3341cbe5eec7849f44310256bfa651e6b8b40c85ce0ccafb"
+        }
+      }
+    },
+    "TextureTransformTest": {
+      "license": "CC0-1.0",
+      "copyright": "2018 Microsoft",
+      "sourceREADME": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/README.md",
+      "files": {
+        "TextureTransformTest.gltf": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/TextureTransformTest.gltf",
+          "bytes": 9179,
+          "sha256": "c22c8c6c96c0ea4bcbb9b47ea245a093c5ef59acc5fd425effa4c00da4cdf164"
+        },
+        "TextureTransformTest.bin": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/TextureTransformTest.bin",
+          "bytes": 136,
+          "sha256": "d0cdd23f2fa0996a0db99d4932fb9912a51a34e27c8bf832d072dc856ee9a7af"
+        },
+        "UV.png": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/UV.png",
+          "bytes": 12345,
+          "sha256": "ac37ff52fe06a4c8c35ad4e1e7e8da039dfa8afc9b629d40a44ca8b8cfe9d03d"
+        },
+        "Arrow.png": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/Arrow.png",
+          "bytes": 867,
+          "sha256": "5df5b251fed0ac306cf859a30b59a4953d152483a4bed2b84e5bba1c667a1e64"
+        },
+        "Correct.png": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/Correct.png",
+          "bytes": 2457,
+          "sha256": "3a14b12635ebbcee3ea427fbdb4d20da73e4740ec7a51683d700a2d6b4b7861a"
+        },
+        "NotSupported.png": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/NotSupported.png",
+          "bytes": 3291,
+          "sha256": "1fbdeca7e5c105d677a39578e4bab82b89c8aa9f406ee681ede05635ea0f8c74"
+        },
+        "Error.png": {
+          "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/TextureTransformTest/glTF/Error.png",
+          "bytes": 2273,
+          "sha256": "8d1032ef535a5c379bf78f9f565d3180ee3fc2d1cfef6892dee6e567728b619c"
+        }
+      }
+    }
+  }
+}

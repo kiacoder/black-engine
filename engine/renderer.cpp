@@ -382,6 +382,7 @@ struct Renderer::Impl {
     std::unique_ptr<skin_scene_gpu::Pipeline> gpuSkinPipeline_;
     std::vector<std::unique_ptr<skin_scene_gpu::Binding>> gpuSkinBindings_;
     bool gpuSkinFrame_=false,gpuSkinVerify_=false,gpuSkinPoisoned_=false;
+    bool gpuSkinStatusRejected_=false;
     std::uint64_t gpuSkinLastFence_=0;
 
     TransientTextureAllocator transientTextures;
@@ -8921,7 +8922,7 @@ void main() {
     }
     bool GpuSkinProfileSupported() const noexcept {
         return nativeHorizonProfile_&&blackHorizonClassicEnabled&&!gpuDrivenSupported&&
-            !temporalResolveEnabled_&&!giFloorMaterial_&&giSurfaceGroups_.empty()&&
+            !temporalResolveEnabled_&&!aerialCacheEnabled_&&!giFloorMaterial_&&giSurfaceGroups_.empty()&&
             giWorldField_.empty()&&giLiveSnapshot_.empty()&&!giRegionEnabled_&&
             !nativeBlackMeshClusterRaster_&&!nativeBlackMeshShadowSourceRanges_&&
             !nativeOrdinaryShadowRangesV1_&&!pointShadowRanges_&&!pointShadowSelectiveFaces_&&
@@ -8939,16 +8940,18 @@ void main() {
         try {
             auto owner=scene.GetMesh(entity);
             if(!owner)return Fail("GPU Scene skin owner missing");
-            std::size_t n=0,j=0,m=0;
+            std::size_t n=0,j=0,m=0,indices=0;
             for(const auto& b:gpuSkinBindings_) {
-                if(b->sceneId!=scene.IdentityV1()||(b->entityIndex==entity.index&&b->entityGeneration==entity.generation))
-                    return Fail("GPU Scene skin duplicate or different scene binding");
-                n+=b->count;j+=b->joints;m+=b->morphWords;
+                // A reused slot must retire its previous generation first.
+                if(b->sceneId!=scene.IdentityV1()||b->entityIndex==entity.index)
+                    return Fail("GPU Scene skin duplicate/stale slot or different scene binding; unbind first");
+                n+=b->count;j+=b->joints;m+=b->morphWords;indices+=b->owner->indices.size();
             }
             if(gpuSkinBindings_.size()>=skin_scene_gpu::kMaxSceneBindings||
                owner->vertices.size()>kSkinGpuMaxVerticesV1||views.size()>64||
                owner->vertices.size()>skin_scene_gpu::kMaxSceneVertices-n||
                jointCount>skin_scene_gpu::kMaxSceneJoints-j||
+               owner->indices.size()>skin_scene_gpu::kMaxSceneIndices-indices||
                owner->vertices.size()*views.size()*9u>skin_scene_gpu::kMaxMorphWords-m)
                 return Fail("GPU Scene skin resource budget exceeded");
             if(!gpuSkinPipeline_) {
@@ -8963,16 +8966,43 @@ void main() {
             lastError.clear();return true;
         }catch(const std::exception&){return Fail("GPU Scene skin binding exception");}
     }
-    void ClearGpuSkinBindingsV1() {
-        // Wait only on an explicit unbind, not on normal rendering.
+    bool WaitGpuSkinRetirement() {
+        // Wait only on explicit retirement, not normal animation rendering.
+        if(gpuSkinFrame_)return Fail("Cannot retire GPU skin bindings during a frame");
         if(gpuSkinLastFence_&&device&&!device->WaitForValue(gpuSkinLastFence_)){
-            gpuSkinPoisoned_=true;lastError="GPU Scene skin retire fence failed";return;
+            gpuSkinPoisoned_=true;return Fail("GPU Scene skin retire fence failed");
         }
-        for(auto& batch:geometryBatches)batch.activeMesh=batch.mesh;
-        gpuSkinBindings_.clear();gpuSkinLastFence_=0;
+        return true;
+    }
+    void InvalidateGpuSkinGeometry() noexcept {
         ++renderGeometryRevision_;
         sunClipmapValid_=sunShadowCacheValid_=pointShadowValid_=false;
         sunClipmapTileHistory_={};sunClipmapCommittedClearTile_=false;
+    }
+    std::uint64_t GpuSkinResidentBytesV1() const noexcept {
+        std::uint64_t total=0;
+        for(const auto& b:gpuSkinBindings_)total+=b->ResidentBytes();
+        return total;
+    }
+    bool UnbindGpuSkinMeshV1(const Scene& scene,EntityHandle entity) {
+        const auto it=std::find_if(gpuSkinBindings_.begin(),gpuSkinBindings_.end(),
+            [&](const auto& b){return b->sceneId==scene.IdentityV1()&&
+                b->entityIndex==entity.index&&b->entityGeneration==entity.generation;});
+        if(it==gpuSkinBindings_.end())return Fail("GPU Scene skin unbind handle/scene not registered");
+        if(!WaitGpuSkinRetirement())return false;
+        for(auto& batch:geometryBatches)if(batch.entity==entity)batch.activeMesh=batch.mesh;
+        gpuSkinBindings_.erase(it);
+        if(gpuSkinBindings_.empty())gpuSkinLastFence_=0;
+        InvalidateGpuSkinGeometry();lastError.clear();return true;
+    }
+    void ClearGpuSkinBindingsV1() {
+        if(gpuSkinBindings_.empty()||!WaitGpuSkinRetirement())return;
+        for(auto& batch:geometryBatches)
+            for(const auto& b:gpuSkinBindings_)
+                if(batch.entity.index==b->entityIndex&&batch.entity.generation==b->entityGeneration)
+                    batch.activeMesh=batch.mesh;
+        gpuSkinBindings_.clear();gpuSkinLastFence_=0;
+        InvalidateGpuSkinGeometry();lastError.clear();
     }
     bool ApplyGpuSkinBuffers() {
         if(!gpuSkinFrame_)return true;
@@ -9010,15 +9040,13 @@ void main() {
             }
             if(verify)for(auto& b:gpuSkinBindings_)if(!b->EnsureVerification(lastError))return false;
             for(std::size_t i=0;i<staged.size();++i)gpuSkinBindings_[i]->pending=std::move(staged[i]);
-            gpuSkinFrame_=true;gpuSkinVerify_=verify;
+            gpuSkinFrame_=true;gpuSkinVerify_=verify;gpuSkinStatusRejected_=false;
             // Pose changes invalidate all depth-dependent shadow caches. This
             // conservative first path redraws rather than risking stale pages.
-            ++renderGeometryRevision_;
-            sunClipmapValid_=sunShadowCacheValid_=pointShadowValid_=false;
-            sunClipmapTileHistory_={};sunClipmapCommittedClearTile_=false;
+            InvalidateGpuSkinGeometry();
             const bool ok=Render(scene);
             gpuSkinFrame_=gpuSkinVerify_=false;
-            if(!ok)gpuSkinPoisoned_=true;
+            if(!ok&&!gpuSkinStatusRejected_)gpuSkinPoisoned_=true;
             return ok;
         }catch(const std::exception&){
             gpuSkinFrame_=gpuSkinVerify_=false;gpuSkinPoisoned_=true;
@@ -9028,6 +9056,8 @@ void main() {
     bool Render(const Scene& scene) {
         if (!initialized) return Fail("Renderer not initialized");
         if(!gpuSkinBindings_.empty()&&!gpuSkinFrame_)return Fail("RenderGpuSkinV1 required while GPU skin bindings exist");
+        bool gpuSkinStatusInvalid=false;
+        std::string gpuSkinStatusError;
         using CpuProfileClock = std::chrono::steady_clock;
 #if !defined(BLACK_PLATFORM_WASM)
         const bool traceFailRec = EnvAnsi("BLACK_ENGINE_TRACE_FAILREC") == "1";
@@ -11829,12 +11859,6 @@ void main() {
                 }
             }
         } submittedFramePresentGuard{device.get(), swapChain, true, offscreenReplay_, fence};
-        if(gpuSkinFrame_&&gpuSkinVerify_){
-            if(!device->WaitForValue(fence))return Fail("GPU Scene skin verification fence: "+device->LastError());
-            for(auto& b:gpuSkinBindings_)if(!b->Verify(lastError))return false;
-        }
-
-
         if (offscreenFrameGraphEnabled) {
             transientTextures.MarkSubmitted(frameColor, fence);
             transientLeaseActive = false;
@@ -12044,7 +12068,21 @@ void main() {
             }
             std::cout<<"BC019F LIVE certificates="<<solarMotionCertificates_<<" R="<<solarMotionPacked_[420]<<" alt="<<solarMotionPacked_[428]<<" center="<<std::bit_cast<float>(words[448+(36*128+64)*7+6])<<"\n";
         }
-        if (verificationReadbackEnabled) {
+        // Verify status only after submission lifetime bookkeeping. An
+        // invalid GPU deformation is a rejected diagnostic frame, not device
+        // loss. Complete the frame/present but retain the last valid capture.
+        if(gpuSkinFrame_&&gpuSkinVerify_){
+            if(!device->WaitForValue(fence))return Fail("GPU Scene skin verification fence: "+device->LastError());
+            for(auto& b:gpuSkinBindings_){
+                std::string statusError;
+                const auto result=b->Verify(statusError);
+                if(result==skin_scene_gpu::Binding::VerifyResult::BackendError)return Fail(statusError);
+                if(result==skin_scene_gpu::Binding::VerifyResult::InvalidPose){
+                    gpuSkinStatusInvalid=true;gpuSkinStatusError=std::move(statusError);
+                }
+            }
+        }
+        if (verificationReadbackEnabled&&!gpuSkinStatusInvalid) {
             verificationPixels.clear();
             if (device->SupportsCompletionWait() &&
                 !device->WaitForValue(fence))
@@ -12161,7 +12199,9 @@ void main() {
             frameDiagnostics_.gpuSkinSceneVerticesV1+=static_cast<std::uint32_t>(b->count);
             frameDiagnostics_.gpuSkinScenePaletteBytesV1+=b->paletteBytes;
         }
-        frameDiagnostics_.gpuSkinSceneStatusVerifiedV1=gpuSkinFrame_&&gpuSkinVerify_;
+        frameDiagnostics_.gpuSkinSceneResidentBytesV1=GpuSkinResidentBytesV1();
+        frameDiagnostics_.gpuSkinSceneStatusVerifiedV1=gpuSkinFrame_&&gpuSkinVerify_&&!gpuSkinStatusInvalid;
+        frameDiagnostics_.gpuSkinSceneStatusRejectedV1=gpuSkinStatusInvalid;
 
         frameDiagnostics_.directDrawCalls = directDrawCalls_;
         frameDiagnostics_.blackHorizonClassicEnabled = blackHorizonClassicEnabled;
@@ -12539,6 +12579,9 @@ void main() {
         frameDiagnostics_.cpuFrameFinishNanoseconds = cpuFrameFinishNs;
         frameDiagnostics_.cpuHzbBuildNanoseconds = cpuHzbBuildNs;
         frameDiagnostics_.cpuDiagnosticsNanoseconds = cpuDiagnosticsNs;
+        if(gpuSkinStatusInvalid){
+            gpuSkinStatusRejected_=true;lastError=std::move(gpuSkinStatusError);return false;
+        }
         return true;
     }
 
@@ -12660,6 +12703,9 @@ bool Renderer::BindGpuSkinMeshV1(const Scene& scene,EntityHandle entity,std::siz
 bool Renderer::RenderGpuSkinV1(const Scene& scene,std::span<const SceneGpuSkinPoseV1> poses,bool verifyStatus) {
     return impl_->RenderGpuSkinV1(scene,poses,verifyStatus);
 }
+bool Renderer::UnbindGpuSkinMeshV1(const Scene& scene,EntityHandle entity){return impl_->UnbindGpuSkinMeshV1(scene,entity);}
+std::size_t Renderer::GpuSkinBindingCountV1() const noexcept{return impl_->gpuSkinBindings_.size();}
+std::uint64_t Renderer::GpuSkinResidentBytesV1() const noexcept{return impl_->GpuSkinResidentBytesV1();}
 void Renderer::ClearGpuSkinBindingsV1(){impl_->ClearGpuSkinBindingsV1();}
 
 

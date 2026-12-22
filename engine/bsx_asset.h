@@ -15,25 +15,29 @@ namespace black {
 //   [MeshVertex array (vertexCount * 24 bytes)]
 //   [uint32_t index array (indexCount * 4 bytes)]
 // Version 2 may append a generic extension directory plus typed zero-copy
-// sections. The base header remains exactly 64 bytes so v1 stays readable.
+// sections. Version 3 adds the secondary joint index/weight pair. The base
+// header remains exactly 64 bytes and all v1/v2 layouts stay readable. v3 is
+// used only for the paired eight-influence payload, so old loaders reject it
+// instead of silently consuming an incomplete primary-only weight stream.
 //
-// Loaded via CreateFileW + CreateFileMappingW + MapViewOfFile +
-// PrefetchVirtualMemory: zero malloc, zero JSON/text parsing CPU cost, and
-// the OS demand-pages only touched 4 KiB pages.
+// Win32 mapping with optional prefetch, or POSIX read-only mmap. The file
+// has no text parsing or copied mesh payload; section pointers retain the
+// mapping lifetime.
 inline constexpr std::uint32_t kBsxVersion1 = 1u;
 inline constexpr std::uint32_t kBsxVersion2 = 2u;
+inline constexpr std::uint32_t kBsxVersion3 = 3u;
 inline constexpr std::uint32_t kBsxFlagExtensionDirectory = 1u << 0;
 
 struct alignas(64) BsxHeader {
     char magic[8];              // "BLACKBSX" (8)
-    std::uint32_t version;      // kBsxVersion1 or kBsxVersion2 (12)
+    std::uint32_t version;      // kBsxVersion1, 2 or 3 (12)
     std::uint32_t flags;        // kBsxFlag* bitset (16)
     std::uint32_t vertexOffset; // byte offset from file start, 64-byte aligned (20)
     std::uint32_t vertexCount;  // (24)
     std::uint32_t vertexStride; // sizeof(MeshVertex) == 24 (28)
     std::uint32_t indexOffset;  // byte offset from file start, 16-byte aligned (32)
     std::uint32_t indexCount;   // (36)
-    // v1: must be zero. v2 + extension flag: directory byte offset.
+    // v1: must be zero. v2/v3 + extension flag: directory byte offset.
     std::uint32_t extensionDirectoryOffset; // (40)
     float boundsMin[3];         // (52)
     float boundsMax[3];         // (64)
@@ -47,6 +51,8 @@ enum class BsxSectionType : std::uint32_t {
     jointIndices = 4,
     jointWeights = 5,
     triangleMaterialIds = 6,
+    jointIndices1 = 7,            // v3 only: secondary four-slot stream
+    jointWeights1 = 8,            // v3 only: joint weights normalized across both pairs
 
     // Preprocessed Black-Mesh GPU-LOD payload namespace.
     blackMeshHeader = 0x1000,
@@ -119,7 +125,7 @@ public:
     MappedBsxAsset& operator=(MappedBsxAsset&& other) noexcept;
 
     // Memory-maps a .bsx file read-only, validates header & bounds without
-    // allocating heap buffers, and issues PrefetchVirtualMemory.
+    // allocating mesh buffers, with optional OS prefetch/advice.
     bool Open(const std::wstring& path, std::string& outError);
     void Close() noexcept;
 
@@ -136,17 +142,22 @@ public:
     const MeshTexcoord* Texcoords0() const noexcept;
     const MeshJointIndices* JointIndices() const noexcept;
     const MeshJointWeights* JointWeights() const noexcept;
+    const MeshJointIndices* JointIndices1() const noexcept;
+    const MeshJointWeights* JointWeights1() const noexcept;
     const std::uint32_t* TriangleMaterialIds() const noexcept;
     std::uint32_t VertexCount() const noexcept { return Header() ? Header()->vertexCount : 0; }
     std::uint32_t IndexCount() const noexcept { return Header() ? Header()->indexCount : 0; }
 
     // Writes v1 when no optional sidecars/extra sections are present. Rich
-    // meshes use v2 and store sidecars as typed extension sections.
+    // meshes use v2; a secondary joint pair selects v3. A fully assembled,
+    // flushed sibling is published atomically, retaining any previous asset
+    // if validation, writing, or replacement fails.
     static bool WriteFile(const std::wstring& path, const MeshData& mesh,
                           std::string& outError);
     // Adds caller-owned typed extension sections (for example preprocessed
     // Black-Mesh payloads) while preserving all built-in MeshData sidecars.
-    // Section types must be unique and may not collide with built-in sidecars.
+    // Section types must be unique and may not use built-in IDs. Legacy
+    // Black-Mesh hierarchy sections cannot represent v3 secondary streams.
     static bool WriteFileWithSections(
         const std::wstring& path, const MeshData& mesh,
         std::span<const BsxWriteSection> sections, std::string& outError);

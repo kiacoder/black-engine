@@ -32,3 +32,7 @@
 **Testing rule:** introduce thresholds from a measured baseline before comparing an optimization. Show what failed, what was untested, and where the quality threshold came from. Report generated lines apart from maintained code.
 
 **Future inventory:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) lists all 98 selections. They are not all v1 release blockers; the narrow first three-prop import/cook/reopen workflow remains the gate.
+
+## Batch 9 asset runtime qualification (2026-12-22)
+
+Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, native Win32 character inspector, per-actor GPU residency lifecycle and licensed interchange corpus now have scoped acceptance evidence. The 11-asset offline Windows package passed 46/46 entry checks on RTX 4060 Vulkan/Direct3D 12 CPU/GPU paths; the identical cooked assets passed Linux CPU playback. Full format conformance, arbitrary source curves, full rig/mesh authoring, advanced animated render modes, clean-machine packaging and physical Linux graphics remain open. BAP-F001/F002/F003 are not marked fully complete. See [Batch 9 evidence](BLACK_ASSET_INTERCHANGE_BATCH_09.md).

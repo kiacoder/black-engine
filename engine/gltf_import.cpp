@@ -733,6 +733,117 @@ GlbImportResult Fail(GlbImportError code,std::size_t offset,
     return result;
 }
 
+// glTF KHR_texture_transform: apply Scale, then Rotation, then Offset
+// to the sampled coordinates (glTF's top-left image origin is unchanged).
+// The engine stores one UV stream, so all maps on a primitive must agree.
+struct TextureUvMappingV1 {
+    std::uint32_t set=0, fallbackSet=0;
+    std::array<double,2> offset{0.0,0.0},scale{1.0,1.0};
+    double rotation=0.0;
+    bool extended=false;
+    bool SameSampling(const TextureUvMappingV1& other) const noexcept {
+        return set==other.set && offset==other.offset &&
+               scale==other.scale && rotation==other.rotation;
+    }
+};
+bool DeclaresTextureTransform(const JsonValue& root,const char* declaration) {
+    const auto* list=root.Find(declaration);
+    if(!list||list->type!=JsonValue::Type::Array)return false;
+    return std::any_of(list->array.begin(),list->array.end(),[](const auto& member){
+        std::string_view name;return AsString(&member,name)&&name=="KHR_texture_transform";
+    });
+}
+bool FiniteJsonNumber(const JsonValue* v,double& out) noexcept {
+    if(!v||v->type!=JsonValue::Type::Number||!std::isfinite(v->number))return false;
+    out=v->number;return true;
+}
+bool ReadUvPair(const JsonValue* v,std::array<double,2>& out) noexcept {
+    return v&&v->type==JsonValue::Type::Array&&v->array.size()==2u&&
+        FiniteJsonNumber(&v->array[0],out[0])&&FiniteJsonNumber(&v->array[1],out[1]);
+}
+GlbImportResult ReadTextureMapping(const JsonValue& root,const JsonValue& textureInfo,
+                                   TextureUvMappingV1& output,std::string& error) {
+    if(textureInfo.type!=JsonValue::Type::Object)
+        return Fail(GlbImportError::unsupportedFeature,0,"Texture info must be an object",error);
+    TextureUvMappingV1 mapping{};
+    if(const auto* fallback=textureInfo.Find("texCoord")) {
+        if(!AsUnsigned(fallback,mapping.fallbackSet)||mapping.fallbackSet>1u)
+            return Fail(GlbImportError::unsupportedFeature,0,"Only TEXCOORD_0/1 are representable",error);
+        mapping.set=mapping.fallbackSet;
+    }
+    if(const auto* extensions=textureInfo.Find("extensions")) {
+        if(extensions->type!=JsonValue::Type::Object)
+            return Fail(GlbImportError::malformedJson,0,"Texture extensions must be an object",error);
+        for(const auto& [name,_]:extensions->object)
+            if(name!="KHR_texture_transform")
+                return Fail(GlbImportError::unsupportedFeature,0,"Unsupported textureInfo extension",error);
+        if(const auto* transform=extensions->Find("KHR_texture_transform")) {
+            if(!DeclaresTextureTransform(root,"extensionsUsed"))
+                return Fail(GlbImportError::invalidReference,0,"KHR_texture_transform must be in extensionsUsed",error);
+            mapping.extended=true;
+            if(transform->type!=JsonValue::Type::Object)
+                return Fail(GlbImportError::malformedJson,0,"KHR_texture_transform must be an object",error);
+            for(const auto& [key,_]:transform->object)
+                if(key!="offset"&&key!="scale"&&key!="rotation"&&key!="texCoord"&&key!="extras")
+                    return Fail(GlbImportError::unsupportedFeature,0,"Unsupported texture transform field",error);
+            if(const auto* offset=transform->Find("offset"))
+                if(!ReadUvPair(offset,mapping.offset))
+                    return Fail(GlbImportError::malformedJson,0,"Texture transform offset must be a finite pair",error);
+            if(const auto* scale=transform->Find("scale"))
+                if(!ReadUvPair(scale,mapping.scale))
+                    return Fail(GlbImportError::malformedJson,0,"Texture transform scale must be a finite pair",error);
+            if(const auto* rotation=transform->Find("rotation"))
+                if(!FiniteJsonNumber(rotation,mapping.rotation))
+                    return Fail(GlbImportError::malformedJson,0,"Texture transform rotation must be finite",error);
+            if(const auto* texCoord=transform->Find("texCoord"))
+                if(!AsUnsigned(texCoord,mapping.set)||mapping.set>1u)
+                    return Fail(GlbImportError::unsupportedFeature,0,"Texture transform texCoord requires TEXCOORD_0/1",error);
+        }
+    }
+    // Preserve the legacy rejection for the unsupported core secondary UV
+    // stream. An explicitly declared extension is the supported selection lane.
+    if(!mapping.extended&&mapping.set!=0u)
+        return Fail(GlbImportError::unsupportedFeature,0,"Core material texture requires TEXCOORD_0",error);
+    output=mapping;
+    return {};
+}
+struct PrimitiveTextureMappingV1 {
+    TextureUvMappingV1 sampling{};
+    bool textured=false;
+    std::array<bool,2> fallback{};
+};
+GlbImportResult ResolvePrimitiveTextureMapping(const JsonValue& root,const JsonValue& primitive,
+    PrimitiveTextureMappingV1& output,std::string& error) {
+    PrimitiveTextureMappingV1 resolved;
+    if(const auto* value=primitive.Find("material")) {
+        std::size_t materialIndex=0;
+        const auto* materials=root.Find("materials");
+        if(!AsIndex(value,materialIndex)||!materials||
+           materials->type!=JsonValue::Type::Array||materialIndex>=materials->array.size()||
+           materials->array[materialIndex].type!=JsonValue::Type::Object)
+            return Fail(GlbImportError::invalidReference,0,"Primitive material reference invalid",error);
+        const auto& material=materials->array[materialIndex];
+        const auto* pbr=material.Find("pbrMetallicRoughness");
+        const std::array<const JsonValue*,4> maps{
+            pbr?pbr->Find("baseColorTexture"):nullptr,
+            pbr?pbr->Find("metallicRoughnessTexture"):nullptr,
+            material.Find("normalTexture"),material.Find("emissiveTexture")};
+        for(const auto* map:maps) {
+            if(!map)continue;
+            TextureUvMappingV1 mapping;
+            const auto parsed=ReadTextureMapping(root,*map,mapping,error);
+            if(!parsed)return parsed;
+            if(resolved.textured&&!resolved.sampling.SameSampling(mapping))
+                return Fail(GlbImportError::unsupportedFeature,0,
+                    "Material maps require different UV sets/transforms; engine stores one UV stream",error);
+            resolved.sampling=mapping;
+            resolved.textured=true;
+            if(mapping.extended)resolved.fallback[mapping.fallbackSet]=true;
+        }
+    }
+    output=resolved;return {};
+}
+
 struct DecodedEmbeddedTextureV1 {
     horizon::TextureAddressV1 wrapU=horizon::TextureAddressV1::Repeat;
     horizon::TextureAddressV1 wrapV=horizon::TextureAddressV1::Repeat;
@@ -828,21 +939,14 @@ GlbImportResult DecodeEmbeddedTextureV1(
     std::string_view label,
     DecodedEmbeddedTextureV1& output,
     std::string& error) {
-    if(textureInfo.type!=JsonValue::Type::Object || textureInfo.Find("extensions"))
-        return Fail(GlbImportError::unsupportedFeature,0,
-            "ImportGlbMeshV1: texture transforms/extensions are not supported",error);
+    TextureUvMappingV1 mapping;
+    const auto mappingResult=ReadTextureMapping(root,textureInfo,mapping,error);
+    if(!mappingResult)return mappingResult;
 
     std::size_t textureIndex=0;
     if(!AsIndex(textureInfo.Find("index"),textureIndex))
         return Fail(GlbImportError::invalidReference,0,
             "ImportGlbMeshV1: material texture index invalid",error);
-    if(const auto* texCoord=textureInfo.Find("texCoord")) {
-        std::uint32_t set=0;
-        if(!AsUnsigned(texCoord,set) || set!=0u)
-            return Fail(GlbImportError::unsupportedFeature,0,
-                "ImportGlbMeshV1: material texture requires TEXCOORD_0",error);
-    }
-
     const auto* textures=root.Find("textures");
     const auto* texture=ArrayIndex(textures,textureIndex);
     if(!texture || texture->type!=JsonValue::Type::Object)
@@ -1042,9 +1146,15 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
         return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: primitive.attributes missing",error);
     if((!morphLane&&primitive.Find("targets")) || primitive.Find("extensions"))
         return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: morph targets/primitive extensions are not supported",error);
+    PrimitiveTextureMappingV1 textureMapping;
+    const auto mappingResult=ResolvePrimitiveTextureMapping(root,primitive,textureMapping,error);
+    if(!mappingResult)return mappingResult;
+    const bool usesSecondary=textureMapping.textured&&
+        (textureMapping.sampling.set==1u||textureMapping.fallback[1]);
     for(const auto& [semantic,_] : attributes->object) {
         if(semantic!="POSITION" && semantic!="NORMAL" &&
            semantic!="TANGENT" && semantic!="TEXCOORD_0" &&
+           !(usesSecondary&&semantic=="TEXCOORD_1") &&
            semantic!="COLOR_0" && semantic!="_BLACK_AO" &&
            !(skinJointCount&&(semantic=="JOINTS_0"||semantic=="WEIGHTS_0"||
                               semantic=="JOINTS_1"||semantic=="WEIGHTS_1")))
@@ -1109,16 +1219,47 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
                 for(std::size_t c=0;c<3;++c) tangent[c]/=length;
         }
     }
-    if(const auto* uvValue=attributes->Find("TEXCOORD_0")) {
-        std::size_t uvAccessor=0;
-        if(!AsIndex(uvValue,uvAccessor) || uvAccessor>=accessors.size() ||
-           !ReadMeshAttribute(accessors[uvAccessor],views,bin,"VEC2",uvs,
-                              QuantizedAttribute::Texcoord,quantization) ||
-           uvs.size()!=positions.size())
-            return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: TEXCOORD_0 must be vertex-aligned supported VEC2",error);
+    // Bake the one effective UV chart. If an exporter includes a distinct
+    // core fallback chart, validate it as well; only the selected chart is
+    // retained in the runtime UV stream, by design.
+    const std::uint32_t activeSet=textureMapping.textured?textureMapping.sampling.set:0u;
+    const auto* activeUv=attributes->Find(activeSet==0u?"TEXCOORD_0":"TEXCOORD_1");
+    const auto* fallbackUv=attributes->Find(activeSet==0u?"TEXCOORD_1":"TEXCOORD_0");
+    const auto readUv=[&](const JsonValue* value,std::vector<std::array<float,4>>& result) {
+        std::size_t accessor=0;
+        return AsIndex(value,accessor)&&accessor<accessors.size()&&
+               accessors[accessor].count==positions.size()&&
+               ReadMeshAttribute(accessors[accessor],views,bin,"VEC2",result,
+                                 QuantizedAttribute::Texcoord,quantization);
+    };
+    if(activeUv&&!readUv(activeUv,uvs))
+        return Fail(GlbImportError::inconsistentAttributes,0,
+            "Effective texture coordinates must be vertex-aligned supported VEC2",error);
+    if(textureMapping.textured&&!activeUv)
+        return Fail(GlbImportError::inconsistentAttributes,0,"Selected UV chart is missing",error);
+    if(fallbackUv) {
+        if(!textureMapping.fallback[1u-activeSet])
+            return Fail(GlbImportError::unsupportedFeature,0,"Unmapped additional UV chart cannot be retained",error);
+        std::vector<std::array<float,4>> checkedFallback;
+        if(!readUv(fallbackUv,checkedFallback))
+            return Fail(GlbImportError::inconsistentAttributes,0,"Invalid core fallback UV chart",error);
+    } else if(textureMapping.fallback[1u-activeSet]&&
+              !DeclaresTextureTransform(root,"extensionsRequired")) {
+        return Fail(GlbImportError::invalidReference,0,"Optional texture transform lacks its core fallback UV chart",error);
     }
-    if(attributes->Find("TEXCOORD_1"))
-        return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: TEXCOORD_1 is not supported yet",error);
+    if(textureMapping.textured) {
+        const auto& map=textureMapping.sampling;
+        const double cosine=std::cos(map.rotation),sine=std::sin(map.rotation);
+        for(auto& uv:uvs) {
+            const double x=double(uv[0])*map.scale[0],y=double(uv[1])*map.scale[1];
+            const double u=map.offset[0]+cosine*x-sine*y;
+            const double v=map.offset[1]+sine*x+cosine*y;
+            constexpr double limit=(std::numeric_limits<float>::max)();
+            if(!std::isfinite(u)||!std::isfinite(v)||std::abs(u)>limit||std::abs(v)>limit)
+                return Fail(GlbImportError::inconsistentAttributes,0,"Texture transform exceeds finite UV range",error);
+            uv[0]=static_cast<float>(u);uv[1]=static_cast<float>(v);
+        }
+    }
 
     std::vector<std::array<float,4>> colors;
     if(const auto* value=attributes->Find("COLOR_0")) {
@@ -2354,7 +2495,7 @@ static GlbImportResult ImportGltfInternal(
         for(const auto name:required) {
             if(std::find(used.begin(),used.end(),name)==used.end())
                 return Fail(GlbImportError::invalidReference,0,"Required extension missing from extensionsUsed",error);
-            if(name!="KHR_mesh_quantization")
+            if(name!="KHR_mesh_quantization"&&name!="KHR_texture_transform")
                 return Fail(GlbImportError::unsupportedFeature,0,"Required glTF extension unsupported",error);
         }
         if(std::find(used.begin(),used.end(),"KHR_mesh_quantization")!=used.end()&&

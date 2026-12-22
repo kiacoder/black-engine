@@ -2343,6 +2343,14 @@ BlackMeshAssetResult LoadBlackMeshRuntimeAsset(
         return result;
     }
 
+    // Current hierarchy/page schema only represents primary four weights.
+    // Reject BSX v3 before reconstructing source vertices or truncating streams.
+    if(asset.Header()->version!=kBsxVersion2||asset.JointIndices1()||asset.JointWeights1()) {
+        result.error=BlackMeshAssetError::invalidPayload;
+        outError="LoadBlackMeshRuntimeAsset: legacy BlackMesh hierarchy requires BSX v2";
+        return result;
+    }
+
     try {
         auto sourceMesh = std::make_shared<MeshData>();
         const auto vertexCount = asset.VertexCount();

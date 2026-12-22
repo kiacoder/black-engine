@@ -130,7 +130,7 @@ int main() {
             "ambiguous duplicate material definitions rejected transactionally");
     if (!Write(mtl / "material two.mtl",
                "newmtl Packed\nmap_Kd \"diffuse color.png\"\n"
-               "map_d ../mask\\ file.png\nmap_Ke \"../mask file.png\"\n"
+               "map_d -imfchan r ../mask\\ file.png\nmap_Ke \"../mask file.png\"\n"
                "map_Pr \"diffuse color.png\"\nmap_Pm ../mask\\ file.png\n") ||
         !Write(asset / "mask file.png",{reinterpret_cast<const char*>(png),sizeof(png)}) ||
         !Write(obj, std::string("mtllib materials/test.mtl \"materials/material two.mtl\"\n") +
@@ -321,12 +321,36 @@ int main() {
           normalMesh.material->baseColor.rgba==std::vector<std::uint8_t>{17,34,51,128} &&
           normalMesh.material->alphaMode==black::horizon::AlphaModeV1::Blend,
           "diffuse PNG transparency remains native alpha even without map_d");
-    if (!Write(mtlPath,"newmtl Transparent\nmap_Kd alpha.png\nmap_d diffuse\\ color.png\n")) return EXIT_FAILURE;
+    if (!Write(mtlPath,"newmtl Transparent\nmap_Kd alpha.png\nmap_d -imfchan r diffuse\\ color.png\n")) return EXIT_FAILURE;
     transparent=black::ImportObjMesh(obj.wstring(),normalMesh,error);
     check(transparent && normalMesh.material &&
           normalMesh.material->baseColor.rgba==std::vector<std::uint8_t>{17,34,51,9} &&
           normalMesh.material->alphaMode==black::horizon::AlphaModeV1::Blend,
           "map_d multiplies authored diffuse alpha instead of destroying either channel");
+
+    if (!Write(mtlPath,"newmtl Transparent\nmap_d diffuse color.png\n"
+                      "map_Pr -imfchan g -mm .25 .5 diffuse color.png\n"
+                      "map_Pm -imfchan b diffuse color.png\n")) return EXIT_FAILURE;
+    transparent=black::ImportObjMesh(obj.wstring(),normalMesh,error);
+    check(transparent && normalMesh.material &&
+          normalMesh.material->baseColor.rgba==std::vector<std::uint8_t>{255,255,255,32} &&
+          normalMesh.material->metallicRoughness.rgba==std::vector<std::uint8_t>{255,81,51,255},
+          "native scalar channel and range selections pack expected data; dissolve defaults to luminance");
+    if (!Write(mtlPath,"newmtl Transparent\nmap_Kd alpha.png\n"
+                      "map_d -imfchan m alpha.png\n")) return EXIT_FAILURE;
+    transparent=black::ImportObjMesh(obj.wstring(),normalMesh,error);
+    check(transparent && normalMesh.material &&
+          normalMesh.material->baseColor.rgba==std::vector<std::uint8_t>{17,34,51,64},
+          "matte channel multiplies diffuse alpha");
+    for (const auto invalid : {"map_d -imfchan z alpha.png\n",
+                               "map_Kd -imfchan g alpha.png\n",
+                               "map_Pr -imfchan g -imfchan b alpha.png\n",
+                               "map_Pm -mm 0 nan alpha.png\n",
+                               "map_Pm -mm 0 1 -mm 0 1 alpha.png\n"}) {
+        if (!Write(mtlPath,std::string("newmtl Transparent\n")+invalid)) return EXIT_FAILURE;
+        rejects(prefix+"usemtl Transparent\n"+face,black::ObjImportError::unsupportedMaterial,
+                "invalid scalar map option is rejected transactionally");
+    }
 
     if (!Write(standalone,"newmtl NormalLibrary\nmap_normal -clamp off -bm 1.5 \"materials/normal.png\"\n"))
         return EXIT_FAILURE;

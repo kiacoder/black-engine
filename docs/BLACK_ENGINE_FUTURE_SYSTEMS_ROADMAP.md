@@ -194,3 +194,7 @@ Keep Linux and Windows regression work active. First establish a bounded CPU bui
 ## Inventory
 
 140 new tasks across 5 areas. Combined inventory: 1171 entries (746 historical + 64 LNX + 221 UNI + 140 FUT). Cross-track dependencies overlap; these are not completed features or unique implementation efforts.
+
+## Batch 9 asset runtime qualification (2026-12-22)
+
+Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, native Win32 character inspector, per-actor GPU residency lifecycle and licensed interchange corpus now have scoped acceptance evidence. The 11-asset offline Windows package passed 46/46 entry checks on RTX 4060 Vulkan/Direct3D 12 CPU/GPU paths; the identical cooked assets passed Linux CPU playback. Full format conformance, arbitrary source curves, full rig/mesh authoring, advanced animated render modes, clean-machine packaging and physical Linux graphics remain open. BAP-F001/F002/F003 are not marked fully complete. See [Batch 9 evidence](BLACK_ASSET_INTERCHANGE_BATCH_09.md).

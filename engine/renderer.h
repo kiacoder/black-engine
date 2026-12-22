@@ -38,8 +38,8 @@ struct RendererLodView {
 // Immutable diagnostics snapshot for the window title and future MCP surfaces.
 struct RendererDiagnostics {
     std::uint32_t gpuSkinSceneMeshesV1=0,gpuSkinSceneVerticesV1=0;
-    std::uint64_t gpuSkinScenePaletteBytesV1=0;
-    bool gpuSkinSceneStatusVerifiedV1=false;
+    std::uint64_t gpuSkinScenePaletteBytesV1=0,gpuSkinSceneResidentBytesV1=0;
+    bool gpuSkinSceneStatusVerifiedV1=false,gpuSkinSceneStatusRejectedV1=false;
     std::wstring adapterName;
     std::string backendName;
     std::uint32_t width = 0;
@@ -460,7 +460,14 @@ public:
     // Optional status verification waits and reads status only, not mesh data.
     bool RenderGpuSkinV1(const Scene& scene,std::span<const SceneGpuSkinPoseV1> poses,
                          bool verifyStatus=false);
-    // Retire animation buffers fence-safely and restore static Scene path.
+    // Retire one registration fence-safely. A removed/stale entity is
+    // unbound using its original exact handle; new generations stay distinct.
+    // Other animated instances (even sharing the same mesh owner) are untouched.
+    bool UnbindGpuSkinMeshV1(const Scene& scene,EntityHandle entity);
+    std::size_t GpuSkinBindingCountV1() const noexcept;
+    // Logical buffer capacity including optional status readback (not VRAM telemetry).
+    std::uint64_t GpuSkinResidentBytesV1() const noexcept;
+    // Retire all animation buffers fence-safely and restore static Scene path.
     void ClearGpuSkinBindingsV1();
 
     // View and projection are application state; the renderer reads them per

@@ -121,3 +121,7 @@ Skeletal animation/skin deformation and morph targets; robust editable scene ide
 - Dec 22, Batch 7: [resident GPU animation, locomotion graph, root translation, morph and crowd tests](BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native D3D12/Vulkan preview; portable CPU qualification. Historical ledger remains pinned.
 
 - Dec 22, Batch 8: [Native Scene PBR animation and interchange fidelity](BLACK_ASSET_INTERCHANGE_BATCH_08.md): 8 influences, textured FBX rig/morph, KHR_mesh_quantization subset, OBJ normal-map rendering. Historical ledger remains pinned.
+
+## Batch 9 asset runtime qualification (2026-12-22)
+
+Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, native Win32 character inspector, per-actor GPU residency lifecycle and licensed interchange corpus now have scoped acceptance evidence. The 11-asset offline Windows package passed 46/46 entry checks on RTX 4060 Vulkan/Direct3D 12 CPU/GPU paths; the identical cooked assets passed Linux CPU playback. Full format conformance, arbitrary source curves, full rig/mesh authoring, advanced animated render modes, clean-machine packaging and physical Linux graphics remain open. BAP-F001/F002/F003 are not marked fully complete. See [Batch 9 evidence](BLACK_ASSET_INTERCHANGE_BATCH_09.md).

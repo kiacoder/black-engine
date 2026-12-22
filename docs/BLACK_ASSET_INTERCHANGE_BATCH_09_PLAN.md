@@ -1,6 +1,6 @@
 # Batch 9 plan: V1 asset import and animation production acceptance
 
-**Status: planned, not complete.** Batch 8 implements major native import and actual Scene PBR animation improvements; see [evidence](BLACK_ASSET_INTERCHANGE_BATCH_08.md). Batch 9 is the final planned consolidation and qualification batch for this feature family. It must not be declared complete until the following testable gates pass for the declared production profile.
+**Status: implementation and scoped qualification recorded. Full-format and engine-wide acceptance remain open.** See [Batch 9 evidence](BLACK_ASSET_INTERCHANGE_BATCH_09.md). Batch 8 implements major native import and actual Scene PBR animation improvements; see [evidence](BLACK_ASSET_INTERCHANGE_BATCH_08.md). Batch 9 is the final planned consolidation and qualification batch for this feature family. It must not be declared complete until the following testable gates pass for the declared production profile.
 
 ## Work package A ? asset representation, cook and packaging
 

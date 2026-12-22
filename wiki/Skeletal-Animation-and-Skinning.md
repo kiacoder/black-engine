@@ -23,3 +23,7 @@ The first native GLB/glTF CPU skin lane can deform a genuine authored rig from n
 ![Native Scene PBR CPU/GPU comparison](../docs/media/animation-batch8-pbr-proof.png)
 
 [Technical evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md) | [Batch 9 acceptance plan](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md). GPU-resident 8-slot skin and morph feed actual Scene PBR lighting/shadows. Textured FBX rigs/standalone shapes and KHR_mesh_quantization subset, OBJ RGB normals/mirrored tangents. Ordinary native renderer lane; not full GI/temporal/LOD/transparency or physical Linux GPU qualification.
+
+## Batch 9 asset runtime qualification (2026-12-22)
+
+Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, native Win32 character inspector, per-actor GPU residency lifecycle and licensed interchange corpus now have scoped acceptance evidence. The 11-asset offline Windows package passed 46/46 entry checks on RTX 4060 Vulkan/Direct3D 12 CPU/GPU paths; the identical cooked assets passed Linux CPU playback. Full format conformance, arbitrary source curves, full rig/mesh authoring, advanced animated render modes, clean-machine packaging and physical Linux graphics remain open. BAP-F001/F002/F003 are not marked fully complete. See [Batch 9 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09.md).

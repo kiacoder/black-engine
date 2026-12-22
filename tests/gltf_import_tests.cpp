@@ -91,8 +91,9 @@ std::string MakeJson(std::uint32_t wrapS=33071u,std::uint32_t wrapT=10497u,
     return json;
 }
 
-std::vector<std::uint8_t> MakeGlb(const std::string& json,bool outOfRangeIndex=false) {
-    std::vector<std::uint8_t> bin(104u+kBaseColorPng.size(),0u);
+std::vector<std::uint8_t> MakeGlb(const std::string& json,bool outOfRangeIndex=false,
+                                  bool extraUv1=false) {
+    std::vector<std::uint8_t> bin(104u+kBaseColorPng.size()+(extraUv1?24u:0u),0u);
     constexpr std::array<float,9> positions{
         -0.75f,-0.5f,0.0f, 0.75f,-0.5f,0.0f, 0.0f,0.75f,0.0f};
     constexpr std::array<float,9> normals{
@@ -108,6 +109,10 @@ std::vector<std::uint8_t> MakeGlb(const std::string& json,bool outOfRangeIndex=f
     WriteU16(bin,98u,1u);
     WriteU16(bin,100u,outOfRangeIndex?9u:2u);
     std::copy(kBaseColorPng.begin(),kBaseColorPng.end(),bin.begin()+104u);
+    if(extraUv1) for(std::size_t i=0;i<3u;++i) {
+        WriteF32(bin,188u+i*8u,.75f);
+        WriteF32(bin,192u+i*8u,.125f);
+    }
 
     std::vector<std::uint8_t> jsonBytes(json.begin(),json.end());
     while(jsonBytes.size()%4u) jsonBytes.push_back(' ');
@@ -565,6 +570,98 @@ int main() {
     check(!uv1 && uv1.error==black::GlbImportError::unsupportedFeature &&
           sentinel.vertices[0].position[0]==42.0f,
           "unsupported baseColor TEXCOORD_1 fails transactionally");
+
+    // KHR_texture_transform: scale, then rotate, then offset. All sampled
+    // maps deliberately use one chart and one mapping in this native lane.
+    const std::string transformMarker="\"texCoord\":0";
+    const auto withTextureTransform=[&](std::string json,const std::string& transform,
+                                        bool required=true,bool declared=true) {
+        if(declared)json.insert(json.find('{')+1u,
+            required ? R"("extensionsUsed":["KHR_texture_transform"],"extensionsRequired":["KHR_texture_transform"],)"
+                     : R"("extensionsUsed":["KHR_texture_transform"],)");
+        const std::string extension=",\"extensions\":{\"KHR_texture_transform\":"+transform+"}";
+        std::size_t at=0;
+        while((at=json.find(transformMarker,at))!=std::string::npos) {
+            at+=transformMarker.size();json.insert(at,extension);at+=extension.size();
+        }
+        return json;
+    };
+    const auto transformPath=temp/"texture-transform.glb";
+    const auto importTransform=[&](const std::string& json,black::MeshData& target,
+                                    bool extraUv1=false) {
+        return WriteFixture(transformPath,MakeGlb(json,false,extraUv1))&&
+               bool(black::ImportGlbMeshV1(transformPath.wstring(),target,error));
+    };
+    black::MeshData transformedMesh;
+    const auto commonTransform=R"({"offset":[0.125,0.25],"scale":[2,-4],"rotation":1.5707963267948966})";
+    auto commonJson=withTextureTransform(MakeJson(),commonTransform);
+    check(importTransform(commonJson,transformedMesh)&&transformedMesh.texcoords0.size()==3u&&
+          std::all_of(transformedMesh.texcoords0.begin(),transformedMesh.texcoords0.end(),
+                      [](const auto& uv){return Close(uv[0],1.125f)&&Close(uv[1],.75f);})&&
+          transformedMesh.material&&transformedMesh.material->baseColor.width==2&&
+          transformedMesh.material->metallicRoughness.width==2&&
+          transformedMesh.material->emissive.width==2,
+          "shared texture transform composes signed scale, CCW rotation and offset for all maps");
+    check(importTransform(withTextureTransform(MakeJson(),"{}",false),transformedMesh)&&
+          transformedMesh.texcoords0[0]==black::MeshTexcoord{.25f,.25f},
+          "optional extension uses identity defaults when fields are absent");
+
+    const auto addSecondUv=[&](std::string json) {
+        const auto sizeAt=json.find("\"byteLength\":188");
+        check(sizeAt!=std::string::npos,"secondary UV binary size marker");
+        if(sizeAt!=std::string::npos)json.replace(sizeAt,16u,"\"byteLength\":212");
+        const auto viewAt=json.find("],",json.find("\"bufferViews\""));
+        json.insert(viewAt,R"(,{"buffer":0,"byteOffset":188,"byteLength":24})");
+        const auto accessorAt=json.find("],",json.find("\"accessors\""));
+        json.insert(accessorAt,R"(,{"bufferView":5,"componentType":5126,"count":3,"type":"VEC2"})");
+        const std::string uv0="\"TEXCOORD_0\":2";
+        const auto attrAt=json.find(uv0);
+        json.insert(attrAt+uv0.size(),",\"TEXCOORD_1\":4");
+        return json;
+    };
+    auto secondUvJson=addSecondUv(withTextureTransform(MakeJson(),
+        R"({"texCoord":1,"scale":[2,1],"offset":[0.125,0.25]})",false));
+    check(importTransform(secondUvJson,transformedMesh,true)&&
+          Close(transformedMesh.texcoords0[0][0],1.625f)&&
+          Close(transformedMesh.texcoords0[0][1],.375f),
+          "extension overrides core TEXCOORD_0 and bakes independent TEXCOORD_1 data");
+    auto missingFallback=secondUvJson;
+    const std::string fallbackAttr="\"TEXCOORD_0\":2,";
+    missingFallback.erase(missingFallback.find(fallbackAttr),fallbackAttr.size());
+    check(!importTransform(missingFallback,sentinel,true)&&sentinel.vertices[0].position[0]==42.f,
+          "optional extension without its declared fallback chart is rejected transactionally");
+    auto requiredNoFallback=addSecondUv(withTextureTransform(MakeJson(),
+        R"({"texCoord":1,"scale":[2,1],"offset":[0.125,0.25]})",true));
+    requiredNoFallback.erase(requiredNoFallback.find(fallbackAttr),fallbackAttr.size());
+    check(importTransform(requiredNoFallback,transformedMesh,true)&&
+          Close(transformedMesh.texcoords0[0][0],1.625f),
+          "required extension can omit unavailable legacy fallback chart");
+
+    auto divergent=commonJson;
+    const auto lastTransform=divergent.rfind(commonTransform);
+    divergent.replace(lastTransform,std::string(commonTransform).size(),R"({"offset":[0,0]})");
+    check(!importTransform(divergent,sentinel)&&sentinel.vertices[0].position[0]==42.f,
+          "different per-map transforms are rejected without dropping material fidelity");
+    for(const std::string bad:{R"({"scale":[1]})",R"({"rotation":"not-a-number"})",
+                               R"({"texCoord":2})",R"({"scale":[1e300,1]})"}) {
+        check(!importTransform(withTextureTransform(MakeJson(),bad),sentinel)&&
+              sentinel.vertices[0].position[0]==42.f,
+              "malformed, unsupported or overflowing texture transforms fail transactionally");
+    }
+    check(!importTransform(withTextureTransform(MakeJson(),"{}",false,false),sentinel)&&
+          sentinel.vertices[0].position[0]==42.f,
+          "used texture transform must be declared");
+
+    // For a normal map this is only a UV sampling transform. Preserve the
+    // source-authored tangent basis, exactly as runtime shader sampling would.
+    const auto normalTransformPath=temp/"normal-transform.glb";
+    check(WriteFixture(normalTransformPath,MakeNormalGlb(withTextureTransform(
+        MakeNormalJson(),commonTransform)))&&
+        black::ImportGlbMeshV1(normalTransformPath.wstring(),transformedMesh,error)&&
+        !transformedMesh.tangents.empty()&&
+        transformedMesh.tangents.front()==black::MeshTangent{1.f,0.f,0.f,-1.f}&&
+        transformedMesh.material&&transformedMesh.material->normalMap.width==2u,
+        "normal texture transform affects sampling without rewriting the authored TBN frame");
 
     const auto badIndexPath=temp/"bad-index.glb";
     check(WriteFixture(badIndexPath,MakeGlb(MakeJson(),true)),

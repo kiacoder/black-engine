@@ -1,5 +1,8 @@
 #include "gltf_skin_import.h"
 #include "fbx_skin_import.h"
+#include "character_cook.h"
+#include "character_editor_session.h"
+#include "character_inspector_win.h"
 #include <variant>
 #include "skin_playback.h"
 #include "animation_runtime.h"
@@ -20,7 +23,7 @@
 namespace {
 struct State {
     bool quit=false,minimized=false,resized=false,paused=false,loop=true;
-    bool toggle=false,restart=false;
+    bool toggle=false,restart=false,showInspector=false;
     int seek=0,rate=0,clip=0;
 };
 LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
@@ -40,6 +43,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         if(wp==VK_ESCAPE)state->quit=true;
         else if(wp==VK_SPACE)state->toggle=true;
         else if(wp=='R')state->restart=true;
+        else if(wp=='I')state->showInspector=true;
         else if(wp=='L')state->loop=!state->loop;
         else if(wp=='N')++state->clip;
         else if(wp==VK_RIGHT)++state->seek;
@@ -51,11 +55,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     }
 }
 struct Rig {
-    std::variant<black::GltfSkinSourceV1,black::FbxSkinSourceV1> value;
+    std::variant<black::GltfSkinSourceV1,black::FbxSkinSourceV1,black::CookedCharacterSourceV1> value;
     bool Load(const std::wstring& path,std::string& error) {
         auto ext=std::filesystem::path(path).extension().wstring();
         for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
         if(ext==L".fbx") value.emplace<black::FbxSkinSourceV1>();
+        else if(ext==L".bchar")value.emplace<black::CookedCharacterSourceV1>();
         else value.emplace<black::GltfSkinSourceV1>();
         return std::visit([&](auto& source){return source.Load(path,error);},value);
     }
@@ -64,6 +69,12 @@ struct Rig {
     }
     const std::vector<black::ImportedMotionNodeV1>& RestPose() const {
         return std::visit([](const auto& source)->const std::vector<black::ImportedMotionNodeV1>& {return source.RestPose();},value);
+    }
+    const std::vector<black::ImportedSkinnedPartV1>& Parts() const {
+        return std::visit([](const auto& source)->const std::vector<black::ImportedSkinnedPartV1>&{return source.Parts();},value);
+    }
+    const black::MorphWeightsV1& RestMorphWeights() const {
+        return std::visit([](const auto& source)->const black::MorphWeightsV1&{return source.RestMorphWeights();},value);
     }
     bool SamplePose(std::size_t clip,double seconds,std::vector<black::ImportedMotionNodeV1>& out,std::string& error) const {
         return std::visit([&](const auto& source){return source.SamplePose(clip,seconds,out,error);},value);
@@ -209,6 +220,41 @@ std::uint64_t HashPixels(const std::vector<std::uint8_t>& pixels) {
     return hash;
 }
 
+// Core glTF permits missing normals on static triangles. Keep the cooked
+// source unchanged, and construct a flat-shaded per-corner runtime copy for
+// the ordinary PBR preview. Never invent or remap a skinned/morph topology.
+bool GenerateStaticPreviewNormals(black::MeshData& mesh,std::string& error) {
+    using namespace black;
+    if(!mesh.normals.empty())return true;
+    if(!mesh.tangents.empty()||!mesh.jointIndices.empty()||!mesh.jointIndices1.empty()||
+       mesh.indices.empty()||mesh.indices.size()%3u||mesh.indices.size()>kSkinGpuMaxVerticesV1){
+        error="Cannot generate bounded static flat normals";return false;
+    }
+    MeshData out=mesh;out.vertices.clear();out.normals.clear();out.texcoords0.clear();out.indices.clear();
+    out.vertices.reserve(mesh.indices.size());out.normals.reserve(mesh.indices.size());
+    if(!mesh.texcoords0.empty())out.texcoords0.reserve(mesh.indices.size());
+    for(std::size_t tri=0;tri<mesh.indices.size();tri+=3){
+        const auto ia=mesh.indices[tri],ib=mesh.indices[tri+1],ic=mesh.indices[tri+2];
+        if(ia>=mesh.vertices.size()||ib>=mesh.vertices.size()||ic>=mesh.vertices.size()){
+            error="Static index out of bounds";return false;
+        }
+        const auto& a=mesh.vertices[ia].position;const auto& b=mesh.vertices[ib].position;const auto& c=mesh.vertices[ic].position;
+        const double ux=double(b[0])-a[0],uy=double(b[1])-a[1],uz=double(b[2])-a[2];
+        const double vx=double(c[0])-a[0],vy=double(c[1])-a[1],vz=double(c[2])-a[2];
+        const double x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;
+        const auto length=std::hypot(x,y,z);
+        if(!std::isfinite(length)||length<=0){error="Degenerate static triangle normal";return false;}
+        const MeshNormal n{float(x/length),float(y/length),float(z/length)};
+        for(auto index:{ia,ib,ic}){
+            out.indices.push_back(static_cast<std::uint32_t>(out.vertices.size()));
+            out.vertices.push_back(mesh.vertices[index]);out.normals.push_back(n);
+            if(!mesh.texcoords0.empty())out.texcoords0.push_back(mesh.texcoords0[index]);
+        }
+    }
+    if(!ValidateMeshAttributeStreams(out)){error="Generated static normal stream invalid";return false;}
+    mesh=std::move(out);return true;
+}
+
 struct ResidentPart {
     black::ImportedSkinnedPartV1 input;
     std::vector<std::uint32_t> joints;
@@ -216,9 +262,10 @@ struct ResidentPart {
     bool standalone=false;
 };
 struct NewPreviewOptions {
-    bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false,pbr=false;
+    bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false,pbr=false,verifyEditor=false,verifyStatic=false;
     unsigned crowd=1;
     std::size_t initialClip=0;
+    std::filesystem::path editorProject,assetPath;
 };
 int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     black::rhi::Api backend,const NewPreviewOptions& options,std::string& error) {
@@ -232,8 +279,11 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         if constexpr(requires {part.morphTargets;})dst.input.morphTargets=part.morphTargets;
         if(skin){dst.joints=skin->joints;dst.inverseBind=skin->inverseBind;}
         else {
-            if(dst.input.morphTargets.empty()){error="Unskinned nonmorph part";return false;}
+            // The one-weight stream is solely a GPU preview adapter for
+            // any unskinned geometry; no authored skeleton is invented.
             dst.standalone=true;
+            if(options.pbr&&dst.input.bindMesh.normals.empty()&&dst.input.morphTargets.empty()&&
+               !GenerateStaticPreviewNormals(dst.input.bindMesh,error))return false;
             dst.input.bindMesh.jointIndices.assign(dst.input.bindMesh.vertices.size(),MeshJointIndices{0,0,0,0});
             dst.input.bindMesh.jointWeights.assign(dst.input.bindMesh.vertices.size(),MeshJointWeights{1,0,0,0});
         }
@@ -257,6 +307,9 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     },error)||parts.empty())return 20;
     // Keep diagnostic layout bounded; each character has its own persistent
     // resident mesh and palette (no instancing / sharing claim).
+    if(options.verifyStatic&&std::any_of(parts.begin(),parts.end(),[](const auto& p){
+        return !p.standalone||!p.input.morphTargets.empty();
+    })){error="Static proof accepts only static unskinned geometry";return 20;}
     if(options.crowd<1||options.crowd>32||parts.size()>64||parts.size()*options.crowd>96){
         error="Preview crowd/part count exceeds bounded diagnostic";return 20;
     }
@@ -276,9 +329,42 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     std::vector<AnimationRuntimeV1> runtime(options.crowd);
     if(options.locomotion)for(auto& r:runtime)
         if(!r.Configure(source.RestPose(),source.Clips(),states,transitions,root,0,error))return 21;
+    CharacterEditorSessionV1 editor;
+    const bool editing=!options.editorProject.empty();
+    if(editing){
+        std::string fingerprint;
+        std::vector<CharacterEditorPartV1> partMetadata;
+        std::vector<CharacterEditorMorphV1> morphMetadata;
+        if(!app::FileSha256(options.assetPath,fingerprint,error)||
+           !BuildCharacterEditorMetadataV1(source.RestPose(),source.Parts(),source.RestMorphWeights(),partMetadata,morphMetadata,error)||
+           !editor.Configure(fingerprint,source.RestPose(),source.Clips(),partMetadata,morphMetadata,error))return 21;
+        if(fs::exists(options.editorProject)){
+            if(options.verifyEditor){error="Editor verification needs new project file";return 21;}
+            if(!editor.Open(options.editorProject,error))return 21;
+        }else if(!editor.SelectClip(static_cast<std::uint32_t>(options.initialClip),error))return 21;
+        if(options.verifyEditor){
+            if(editor.Morphs().empty()){error="Editor proof requires morph target";return 21;}
+            auto next=editor.State();
+            next.seconds=source.Clips()[options.initialClip].durationSeconds*.25;
+            next.rate=.75;next.loop=false;next.crossfadeSeconds=.4;
+            next.selectedMorph=editor.Morphs().front().key;
+            next.selectedNodeId=next.selectedMorph.nodeSourceId;
+            next.overrides.push_back({next.selectedMorph,.75f});
+            if(!editor.Edit(next,error)||!editor.CanUndo()||!editor.Undo(error)||!editor.CanRedo()||
+               !editor.Redo(error)){error="Editor edit/undo/redo proof failed: "+error;return 21;}
+            const auto saved=editor.State();
+            if(saved.overrides.size()!=1u||!editor.Save(options.editorProject,error)||
+               !editor.Open(options.editorProject,error)||editor.State()!=saved){
+                error="Editor project save/reopen proof failed: "+error;return 21;
+            }
+            std::cout<<"EDITOR_PROOF saved and reopened matching fingerprint, undo/redo, override=.75 rate=.75 crossfade=.4\n";
+        }
+    }
     SkinPlaybackClockV1 clock;
-    if(!clock.Select(source.Clips(),options.initialClip)){error="No initial playable clip";return 21;}
-    clock.SetPlaying(true);
+    const auto selectedClip=editing&&editor.State().clipIndex!=UINT32_MAX?editor.State().clipIndex:options.initialClip;
+    if(!clock.Select(source.Clips(),selectedClip)){error="No initial playable clip";return 21;}
+    if(editing){clock.Seek(editor.State().seconds);clock.SetRate(editor.State().rate);clock.SetLoop(editor.State().loop);}
+    clock.SetPlaying(!editing);
     std::vector<std::vector<math::Mat4>> palettes(parts.size()*options.crowd);
     std::vector<std::vector<float>> morphWeights(palettes.size());
     const bool hasMorph=std::any_of(parts.begin(),parts.end(),[](const auto& p){return !p.input.morphTargets.empty();});
@@ -288,7 +374,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     double blend=0;
     // Bound a representative initial pose, plus crowd spacing.
     std::vector<DeformedSkinPartV1> first;
-    if(!source.SampleDeformed(options.initialClip,0,first,error))return 21;
+    if(!source.SampleDeformed(clock.Clip(),0,first,error))return 21;
     std::array<float,3> low{},high{};
     low.fill(std::numeric_limits<float>::max());high.fill(-std::numeric_limits<float>::max());
     const auto expand=[&](const auto& frame){
@@ -299,7 +385,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     expand(first);
     // Evaluate endpoint and midpoint for non-locomotion camera framing.
     if(options.pbr&&!options.locomotion)for(double sec:{clock.Duration()*.5,clock.Duration()}){
-        if(!source.SampleDeformed(options.initialClip,sec,first,error))return 21;
+        if(!source.SampleDeformed(clock.Clip(),sec,first,error))return 21;
         expand(first);
     }
     const auto extent=(std::max)({high[0]-low[0],high[1]-low[1],high[2]-low[2],.01f});
@@ -320,7 +406,29 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         for(unsigned c=0;c<options.crowd;++c){
             std::vector<ImportedMotionNodeV1> pose;
             MorphWeightsV1 nodeWeights;
-            if(options.locomotion){
+            if(editing){
+                const auto& edit=editor.State();
+                if(edit.clipIndex==UINT32_MAX){pose=source.RestPose();nodeWeights=source.RestMorphWeights();}
+                else{
+                    if(!sample(clock.Clip(),time,pose,error)||
+                       (hasMorph&&!source.SampleMorphWeights(clock.Clip(),time,nodeWeights,error)))return false;
+                    // Audition explicit root extraction from authored scrub time.
+                    if(edit.rootMotionNodeId!=UINT32_MAX&&edit.rootMotionAxes){
+                        const auto it=std::find_if(source.RestPose().begin(),source.RestPose().end(),[&](const auto& n){return n.sourceId==edit.rootMotionNodeId;});
+                        if(it==source.RestPose().end()){error="Editor root no longer exists";return false;}
+                        AnimationRootMotionV1 extraction{};
+                        extraction.nodeIndex=static_cast<std::uint32_t>(it-source.RestPose().begin());
+                        extraction.x=(edit.rootMotionAxes&1u)!=0;extraction.y=(edit.rootMotionAxes&2u)!=0;extraction.z=(edit.rootMotionAxes&4u)!=0;
+                        AnimationRuntimeV1 audition;
+                        const std::array<AnimationStateV1,1> auditionState={AnimationStateV1{"Inspector",clock.Clip(),1.,false}};
+                        AnimationFrameV1 frame;
+                        if(!audition.Configure(source.RestPose(),source.Clips(),auditionState,{},extraction,0,error)||
+                           !audition.Tick(time,sample,frame,error))return false;
+                        pose=std::move(frame.pose);motion[c]=frame.rootDelta;
+                    }
+                }
+                if(hasMorph&&!editor.ApplyMorphOverrides(nodeWeights,error))return false;
+            }else if(options.locomotion){
                 AnimationFrameV1 f;
                 if(!runtime[c].Tick(dt,sample,f,error))return false;
                 motion[c].x+=f.rootDelta.x;motion[c].y+=f.rootDelta.y;motion[c].z+=f.rootDelta.z;
@@ -361,7 +469,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         }
         return true;
     };
-    if(!evaluate(0,0))return 21;
+    if(!evaluate(editing?clock.Seconds():0.,0))return 21;
 
     State state;
     const wchar_t* name=L"BlackEngineAnimationPreview";
@@ -373,7 +481,16 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,nullptr,nullptr,wc.hInstance,&state);
     if(!hwnd){error="Cannot create animation window";return 22;}
     struct WindowGuard { HWND handle; ~WindowGuard(){if(handle)DestroyWindow(handle);} } guard{hwnd};
+    std::unique_ptr<app::CharacterInspectorWindowV1> inspector;
     if(capture.empty()){ShowWindow(hwnd,SW_SHOW);UpdateWindow(hwnd);}
+    if(editing&&(capture.empty()||options.verifyEditor)){
+        inspector=std::make_unique<app::CharacterInspectorWindowV1>(editor,options.editorProject);
+        if(!inspector->Open(hwnd,capture.empty())){error="Cannot open native inspector window";return 22;}
+        if(options.verifyEditor){
+            if(!inspector->VerifyControls(error))return 22;
+            std::cout<<"NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, morph edit, Undo/Redo, Save/Open PASS\n";
+        }
+    }
     RECT client{};GetClientRect(hwnd,&client);
     unsigned width=static_cast<unsigned>(client.right),height=static_cast<unsigned>(client.bottom);
     Renderer renderer;Scene scene;MeshBinding binding;
@@ -517,7 +634,10 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
                     <<" blend="<<blend<<" root_z="<<motion[0].z<<" hash="<<hashes[snap]<<'\n';++snap;
             }
         }
-        if(hashes[0]==hashes[1]&&hashes[1]==hashes[2]){error="Rendered geometry never changed";return 27;}
+        const bool same=hashes[0]==hashes[1]&&hashes[1]==hashes[2];
+        if(options.verifyStatic&&!same){error="Static cooked geometry changed over playback";return 27;}
+        if(!options.verifyStatic&&same){error="Rendered geometry never changed";return 27;}
+        if(options.verifyStatic)std::cout<<"STATIC_COOKED_RENDER_PROOF all three image hashes identical\n";
         if(options.verifyTransitions&&(!visitedWalk||!visitedRun||blendFrames<6u||std::abs(motion[0].z)<.5f)){
             error="Animation transition/root-motion proof failed";return 27;
         }
@@ -540,7 +660,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     }
     using Timer=std::chrono::steady_clock;
     auto previous=Timer::now();
-    bool paused=false;
+    bool paused=editing;
     state.resized=false;
     while(!state.quit){
         MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
@@ -554,6 +674,23 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             if(client.right<=0||client.bottom<=0)continue;
             width=static_cast<unsigned>(client.right);height=static_cast<unsigned>(client.bottom);
             if(options.gpu&&!options.pbr?!resident.Resize(width,height,error):!renderer.Resize(width,height))return 28;
+        }
+        if(inspector){
+            if(state.showInspector){inspector->Show();state.showInspector=false;}
+            if(inspector->Changed()){
+                const auto& edit=editor.State();
+                if(edit.clipIndex!=UINT32_MAX&&(!clock.Select(source.Clips(),edit.clipIndex)||!clock.Seek(edit.seconds)))return 29;
+                clock.SetRate(edit.rate);clock.SetLoop(edit.loop);paused=true;
+            }
+            if(inspector->TogglePlay()&&editor.State().clipIndex!=UINT32_MAX)paused=!paused;
+            if(state.toggle&&editor.State().clipIndex!=UINT32_MAX)paused=!paused;
+            state.toggle=false;state.seek=0;state.clip=0;state.rate=0;state.restart=false;
+            clock.SetPlaying(!paused);clock.SetLoop(editor.State().loop);
+            if(!clock.Advance(elapsed))return 29;
+            if(!evaluate(clock.Seconds(),0)||!draw(nullptr))return 29;
+            const auto title=L"Black Engine | Character editor | "+std::to_wstring(clock.Seconds())+
+                L" s | I show inspector | Space play/pause | Esc close";
+            SetWindowTextW(hwnd,title.c_str());Sleep(1);continue;
         }
         if(state.toggle){paused=!paused;state.toggle=false;}
         clock.SetPlaying(!paused);clock.SetLoop(state.loop);
@@ -583,10 +720,16 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
 int wmain(int argc,wchar_t** argv) {
     try {
         namespace fs=std::filesystem;
-        fs::path file=fs::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_skin/blender_walker.glb";
+        // A self-contained package ships cooked assets adjacent to its executable.
+        // Never consult source-tree assets when that packaged default exists.
+        wchar_t module[32768]{};
+        const auto moduleCount=GetModuleFileNameW(nullptr,module,32768u);
+        if(!moduleCount||moduleCount>=32768u){std::cerr<<"Cannot resolve runtime executable path\n";return 1;}
+        const auto packageDefault=fs::path(module).parent_path()/"assets"/"locomotion.bchar";
+        fs::path file=fs::exists(packageDefault)?packageDefault:fs::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_skin/blender_walker.glb";
         fs::path capture;
         auto backend=black::rhi::Api::Vulkan;
-        bool gpuSkin=false;NewPreviewOptions options;
+        bool gpuSkin=false,packaged=false;NewPreviewOptions options;
         for(int i=1;i<argc;++i) {
             const std::wstring_view arg=argv[i];
             if(arg==L"--asset"&&i+1<argc) file=argv[++i];
@@ -598,29 +741,50 @@ int wmain(int argc,wchar_t** argv) {
             else if(arg==L"--cpu-skin"){options.gpu=false;gpuSkin=false;}
             else if(arg==L"--locomotion")options.locomotion=true;
             else if(arg==L"--pbr")options.pbr=true;
+            else if(arg==L"--packaged")packaged=true;
+            else if(arg==L"--editor"&&i+1<argc)options.editorProject=argv[++i];
+            else if(arg==L"--verify-editor")options.verifyEditor=true;
+            else if(arg==L"--verify-static")options.verifyStatic=true;
             else if(arg==L"--verify-transitions"){options.locomotion=true;options.verifyTransitions=true;}
             else if(arg==L"--benchmark")options.benchmark=true;
             else if(arg==L"--clip"&&i+1<argc)options.initialClip=std::stoull(argv[++i]);
             else if(arg==L"--crowd"&&i+1<argc){
                 const auto n=std::stoul(argv[++i]);if(n<1u||n>32u)return 2;options.crowd=static_cast<unsigned>(n);
             }
-            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
+            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx/bchar>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--packaged] [--editor <project.bedit>] [--verify-editor] [--verify-static] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
         }
         // Native Horizon's exact-source offline DXBC table avoids large cold
         // shader compilations on D3D12. Preserve any explicit user setting.
         if(options.pbr&&backend==black::rhi::Api::Direct3D&&
            GetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_OFFLINE_SHADERS",nullptr,0)==0)
             SetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_OFFLINE_SHADERS",L"1");
+        if(packaged){
+            std::error_code ec;
+            const auto assetsRoot=fs::weakly_canonical(packageDefault.parent_path(),ec);
+            if(ec){std::cerr<<"Package assets directory unavailable\n";return 2;}
+            const auto resolved=fs::weakly_canonical(file,ec);
+            if(ec||resolved.extension()!=L".bchar"){std::cerr<<"Package accepts only cooked .bchar assets\n";return 2;}
+            const auto rel=fs::relative(resolved,assetsRoot,ec);
+            if(ec||rel.empty()||rel.is_absolute()||*rel.begin()==L".."){
+                std::cerr<<"Package asset must be inside package assets folder\n";return 2;
+            }
+            file=resolved;
+        }
         if(options.verifyTransitions&&capture.empty())return 2;
         if(options.benchmark&&capture.empty())return 2;
         if(options.verifyTransitions&&options.benchmark)return 2;
         if(options.locomotion&&options.initialClip!=0)return 2;
+        if(options.verifyEditor&&(options.editorProject.empty()||capture.empty()))return 2;
+        if(options.verifyStatic&&(capture.empty()||options.locomotion||options.verifyEditor))return 2;
+        if(!options.editorProject.empty()&&(options.locomotion||options.benchmark||options.crowd!=1u||options.editorProject.extension()!=L".bedit"||
+           file.extension()!=L".bchar")){std::cerr<<"Editor requires a .bchar and .bedit, ordinary single-character playback\n";return 2;}
+        options.assetPath=file;
         if(options.locomotion&&file.filename()==L"blender_walker.glb")
             file=file.parent_path()/L"blender_locomotion.glb";
         Rig source;
         std::string error;
         if(!source.Load(file.wstring(),error)||source.Clips().empty()) {std::cerr<<error<<"\n";return 1;}
-        if(options.gpu||options.locomotion||options.crowd>1u||options.benchmark||options.pbr){
+        if(options.gpu||options.locomotion||options.crowd>1u||options.benchmark||options.pbr||options.verifyStatic||!options.editorProject.empty()){
             if(gpuSkin|| (options.verifyTransitions&&source.Clips().size()<3u))return 2;
             const int result=RunAnimationPreview(source,capture,backend,options,error);
             if(result)std::cerr<<error<<'\n';

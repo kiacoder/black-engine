@@ -56,7 +56,10 @@ struct GlbImportResult {
 // - one optional metallic-roughness material with baseColorFactor,
 //   metallicFactor, roughnessFactor, baseColorTexture, packed
 //   metallicRoughnessTexture, tangent-space normalTexture, core emissiveFactor
-//   and embedded emissiveTexture on TEXCOORD_0;
+//   and emissiveTexture on one effective UV chart. KHR_texture_transform
+//   supports shared scale/rotation/offset with TEXCOORD_0/1 override and
+//   validated core fallback. Baked UVs retain the chosen chart; divergent
+//   per-map transforms and unrelated additional UV sets are rejected;
 // - independent sampler wrapS/wrapT Repeat or ClampToEdge per texture;
 // - PNG/JPEG image.bufferView, relative local URI, or data URI decode: base color is authored sRGB while
 //   metallic/roughness and normal maps are linear data while base color and
@@ -65,9 +68,11 @@ struct GlbImportResult {
 //   Encoded payloads are retained transactionally in GlbImportResult.
 //
 // Deliberately unsupported for this slice:
-// quantized positions/normal/tangent streams, mesh/node
-// transforms, multiple primitives/material tables, mirrored repeat,
-// Draco/meshopt and texture-transform extensions. Unsupported inputs fail closed.
+// Single-mesh API does not expose editable mesh/node hierarchies or multiple
+// primitive/material tables; the static-parts API below covers scene parts.
+// Mirrored repeat, Draco/meshopt, per-map UV charts and unimplemented
+// extensions fail closed. KHR_mesh_quantization supported integer
+// attribute forms are decoded by the common primitive path.
 //
 // MeshData and output are updated only after the entire asset validates.
 GlbImportResult ImportGlbMeshV1(

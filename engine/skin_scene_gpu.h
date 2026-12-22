@@ -11,7 +11,7 @@
 namespace black::skin_scene_gpu {
 using namespace rhi;
 inline constexpr std::size_t kMaxMorphWords=24'000'000,kMaxSceneVertices=1'048'576,
-    kMaxSceneJoints=262'144,kMaxSceneBindings=256;
+    kMaxSceneJoints=262'144,kMaxSceneBindings=256,kMaxSceneIndices=6'000'000;
 inline constexpr std::uint32_t kSuccess=0x534b494eu;
 using Words=std::vector<std::uint32_t>;
 inline bool bounded(float x) noexcept {return std::isfinite(x)&&std::abs(x)<=1.e8f;}
@@ -129,7 +129,7 @@ struct Binding {
                 }
             }
         }
-        bindBytes=words.size()*4u;paletteBytes=(joints*12u+targets)*4u;
+        bindBytes=words.size()*4u;paletteBytes=(joints*12u+targets+6u)*4u; // matrix/weight/dynamic AABB
         vertexBytes=count*sizeof(MeshVertex);statusBytes=count*4u;
         normalBytes=count*sizeof(MeshNormal);tangentBytes=count*sizeof(MeshTangent);
         const auto read=std::uint16_t(usage(BufferUsage::StorageReadOnly)|usage(BufferUsage::CopyDestination));
@@ -139,10 +139,14 @@ struct Binding {
         if(!input||!palette||!vertices||!normals||!tangents){error="GPU PBR buffer allocation: "+dev.LastError();return false;}
         return true;
     }
+    std::size_t ResidentBytes() const noexcept {
+        return bindBytes+paletteBytes+vertexBytes+statusBytes+normalBytes+tangentBytes+
+               (statusReadback?statusBytes:0u);
+    }
     bool Prepare(std::span<const math::Mat4> matrices,std::span<const float> weights,
                  Prepared& out,std::string& error) const {
         if(matrices.size()!=joints||weights.size()!=targets){error="GPU PBR palette/weight shape mismatch";return false;}
-        Prepared next;next.palette.reserve(joints*12u+targets);
+        Prepared next;next.palette.reserve(joints*12u+targets+6u);
         Bounds morphed=base;
         std::array<double,3> sourceAbs{},errorScale{};
         for(unsigned k=0;k<3;++k)sourceAbs[k]=std::max(std::abs(base.lo[k]),std::abs(base.hi[k]));
@@ -177,16 +181,26 @@ struct Binding {
             }
         }
         for(float weight:weights)next.palette.push_back(bits(weight));
+        // The shader's invalid-pose fallback uses original bind positions.
+        // Include that box as well so even a diagnostic fallback does not
+        // escape shadow caster bounds.
+        next.bounds.Add(base.lo);next.bounds.Add(base.hi);
         // Margin covers ordinary FP32 accumulation/roundoff; range is native
         // shadow-preview bound. Conservative motion bounds, not exact geometry.
         for(unsigned k=0;k<3;++k) {
             const auto margin=.001+errorScale[k]*1.e-4;
             next.bounds.lo[k]-=margin;next.bounds.hi[k]+=margin;
+            // Publish the exact outward-rounded float interval used both by
+            // shadow planning and by the GPU per-vertex containment check.
+            next.bounds.lo[k]=std::nextafter(static_cast<float>(next.bounds.lo[k]),-std::numeric_limits<float>::infinity());
+            next.bounds.hi[k]=std::nextafter(static_cast<float>(next.bounds.hi[k]),std::numeric_limits<float>::infinity());
             if(!std::isfinite(next.bounds.lo[k])||!std::isfinite(next.bounds.hi[k])||
                next.bounds.lo[k]<-1.e5||next.bounds.hi[k]>1.e5){
                 error="GPU PBR conservative bound outside native shadow range";return false;
             }
         }
+        for(double x:next.bounds.lo)next.palette.push_back(bits(static_cast<float>(x)));
+        for(double x:next.bounds.hi)next.palette.push_back(bits(static_cast<float>(x)));
         out=std::move(next);return true;
     }
     bool EnsureVerification(std::string& error) {
@@ -212,13 +226,18 @@ struct Binding {
         if(!ok)error="GPU PBR dispatch recording: "+dev.LastError();
         return ok;
     }
-    bool Verify(std::string& error) {
+    enum class VerifyResult { Valid, InvalidPose, BackendError };
+    VerifyResult Verify(std::string& error) {
         Words status(count);
-        if(!dev.ReadBuffer(statusReadback,0,status.data(),statusBytes)||
-            !std::all_of(status.begin(),status.end(),[](auto u){return u==kSuccess;})){
-            error="GPU PBR status check failed";return false;
+        if(!dev.ReadBuffer(statusReadback,0,status.data(),statusBytes)){
+            error="GPU PBR status readback failed: "+dev.LastError();
+            return VerifyResult::BackendError;
         }
-        return true;
+        if(!std::all_of(status.begin(),status.end(),[](auto u){return u==kSuccess;})){
+            error="GPU PBR invalid pose or exceeded conservative bound";
+            return VerifyResult::InvalidPose;
+        }
+        return VerifyResult::Valid;
     }
 };
 }

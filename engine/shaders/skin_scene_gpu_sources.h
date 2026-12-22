@@ -68,6 +68,9 @@ void main() {
     a/=sum;b/=sum;c/=sum;t/=sum;
     p=p.x*a+p.y*b+p.z*c+t;
     if(!finite3(p))return;
+    uint boundsStart=joints*12u+targets;
+    vec3 lo=joint3(boundsStart),hi=joint3(boundsStart+3u);
+    if(p.x<lo.x||p.y<lo.y||p.z<lo.z||p.x>hi.x||p.y>hi.y||p.z>hi.z)return;
     float scale=max(max(max(abs(a.x),abs(a.y)),abs(a.z)),
                 max(max(max(abs(b.x),abs(b.y)),abs(b.z)),
                     max(max(abs(c.x),abs(c.y)),abs(c.z))));
@@ -158,6 +161,9 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
     a/=sum;b/=sum;c/=sum;t/=sum;
     p=p.x*a+p.y*b+p.z*c+t;
     if(!finite3(p))return;
+    uint boundsStart=joints*12u+targets;
+    float3 lo=joint3(boundsStart),hi=joint3(boundsStart+3u);
+    if(p.x<lo.x||p.y<lo.y||p.z<lo.z||p.x>hi.x||p.y>hi.y||p.z>hi.z)return;
     float scale=max(max(max(abs(a.x),abs(a.y)),abs(a.z)),
                 max(max(max(abs(b.x),abs(b.y)),abs(b.z)),
                     max(max(abs(c.x),abs(c.y)),abs(c.z))));

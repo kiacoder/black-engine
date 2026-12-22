@@ -1,15 +1,28 @@
 #include "bsx_asset.h"
-#include "scene.h"
+#include "geometry_validation.h"
 
-#if !defined(BLACK_PLATFORM_WASM)
+#if !defined(BLACK_PLATFORM_WASM) && defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif !defined(BLACK_PLATFORM_WASM)
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
+#include <filesystem>
+#include <string_view>
+#include <type_traits>
+#include <stdexcept>
+#include <cstdio>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -34,35 +47,156 @@ bool ExactSectionBytes(std::uint32_t count, std::uint32_t stride,
         static_cast<std::uint64_t>(count) * stride == sizeBytes;
 }
 
+static_assert(std::endian::native==std::endian::little,
+              "BSX on-disk scalar layout requires little-endian host");
+
 #if !defined(BLACK_PLATFORM_WASM)
-bool WriteExact(HANDLE file, const void* data, std::uint64_t bytes,
-                std::uint64_t& cursor) {
-    const auto* source = static_cast<const std::uint8_t*>(data);
-    while (bytes != 0u) {
-        const DWORD chunk = static_cast<DWORD>((std::min<std::uint64_t>)(
-            bytes, static_cast<std::uint64_t>(std::numeric_limits<DWORD>::max())));
-        DWORD written = 0;
-        if (!::WriteFile(file, source, chunk, &written, nullptr) ||
-            written != chunk)
-            return false;
-        source += chunk;
-        bytes -= chunk;
-        cursor += chunk;
+// std::filesystem::path(wstring) on POSIX may depend on the ambient locale.
+// Convert validated Unicode to UTF-8 explicitly for paths supplied by callers.
+std::filesystem::path AssetPath(const std::wstring& path) {
+    if(path.empty()||path.find(wchar_t{})!=std::wstring::npos)
+        throw std::invalid_argument("invalid BSX path");
+#if defined(_WIN32)
+    return std::filesystem::path(path);
+#else
+    std::u8string utf8;
+    for(wchar_t v:path) {
+        const auto cp=static_cast<std::uint32_t>(v);
+        if(cp>0x10ffffu||(cp>=0xd800u&&cp<=0xdfffu))
+            throw std::invalid_argument("invalid BSX path Unicode");
+        auto byte=[&](std::uint32_t x){utf8.push_back(static_cast<char8_t>(x));};
+        if(cp<=0x7fu)byte(cp);
+        else if(cp<=0x7ffu){byte(0xc0u|(cp>>6));byte(0x80u|(cp&63u));}
+        else if(cp<=0xffffu){byte(0xe0u|(cp>>12));byte(0x80u|((cp>>6)&63u));byte(0x80u|(cp&63u));}
+        else{byte(0xf0u|(cp>>18));byte(0x80u|((cp>>12)&63u));byte(0x80u|((cp>>6)&63u));byte(0x80u|(cp&63u));}
     }
-    return true;
+    return std::filesystem::path(utf8);
+#endif
 }
 
-bool PadTo(HANDLE file, std::uint64_t target, std::uint64_t& cursor) {
-    if (cursor > target) return false;
-    const std::array<std::uint8_t, 64> zeros{};
-    while (cursor < target) {
-        const auto remaining = target - cursor;
-        const auto chunk = static_cast<std::uint64_t>(
-            (std::min<std::uint64_t>)(remaining, zeros.size()));
-        if (!WriteExact(file, zeros.data(), chunk, cursor)) return false;
+bool ValidMeshForSerialization(const MeshData& mesh) noexcept {
+    if(mesh.vertices.size()>UINT32_MAX||mesh.indices.size()>UINT32_MAX||
+       !ValidateMeshAttributeStreams(mesh))return false;
+    for(const auto& v:mesh.vertices) {
+        for(float x:v.position)if(!std::isfinite(x))return false;
+        for(float x:v.color)if(!std::isfinite(x))return false;
     }
-    return true;
+    const geometry::MeshInput input{mesh.vertices.size(),sizeof(MeshVertex),
+        mesh.indices.empty()?nullptr:mesh.indices.data(),mesh.indices.size(),
+        UINT32_MAX,UINT32_MAX,!mesh.vertices.empty()};
+    return static_cast<bool>(geometry::ValidateMesh(input));
 }
+
+// Never CREATE_ALWAYS an existing asset. A private sibling is exclusively
+// created, written, flushed and closed before the atomic namespace commit.
+class AtomicFile {
+public:
+    explicit AtomicFile(const std::filesystem::path& target):target_(target){}
+    ~AtomicFile() {
+        CloseHandleOnly();
+        if(!temporary_.empty()) {
+#if defined(_WIN32)
+            ::DeleteFileW(temporary_.c_str());
+#else
+            ::unlink(temporary_.c_str());
+#endif
+        }
+    }
+    AtomicFile(const AtomicFile&)=delete;
+    AtomicFile& operator=(const AtomicFile&)=delete;
+    bool Create() {
+#if defined(_WIN32)
+        static std::atomic<std::uint64_t> sequence{0};
+        for(unsigned tries=0;tries<32u;++tries) {
+            auto path=target_;
+            path+=L".bsx-tmp-"+std::to_wstring(GetCurrentProcessId())+L"-"+
+                std::to_wstring(sequence.fetch_add(1,std::memory_order_relaxed));
+            const HANDLE candidate=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,
+                CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if(candidate!=INVALID_HANDLE_VALUE){temporary_=std::move(path);handle_=candidate;return true;}
+            const auto code=GetLastError();
+            if(code!=ERROR_FILE_EXISTS&&code!=ERROR_ALREADY_EXISTS)return false;
+        }
+        return false;
+#else
+        auto pattern=target_.native()+".bsx-tmp-XXXXXX";
+        const int file=mkstemp(pattern.data());
+        if(file<0)return false;
+        // The mkstemp-created path must be removed even if storing its
+        // filename fails before ownership has been established.
+        try {temporary_=std::filesystem::path(pattern);}
+        catch(...) {(void)::close(file);(void)::unlink(pattern.c_str());throw;}
+        handle_=file;
+        (void)fcntl(handle_,F_SETFD,FD_CLOEXEC);
+        return true;
+#endif
+    }
+    bool Write(const void* data,std::uint64_t bytes,std::uint64_t& cursor) {
+        auto source=static_cast<const std::uint8_t*>(data);
+        while(bytes) {
+            const auto chunk=static_cast<std::uint32_t>((std::min<std::uint64_t>)(bytes,1ull<<30));
+#if defined(_WIN32)
+            DWORD written=0;
+            if(!::WriteFile(handle_,source,chunk,&written,nullptr)||written!=chunk)return false;
+            const auto consumed=static_cast<std::uint64_t>(written);
+#else
+            const ssize_t written=::write(handle_,source,chunk);
+            if(written<0&&errno==EINTR)continue;
+            if(written<=0)return false;
+            const auto consumed=static_cast<std::uint64_t>(written);
+#endif
+            source+=consumed;bytes-=consumed;cursor+=consumed;
+        }
+        return true;
+    }
+    bool PadTo(std::uint64_t target,std::uint64_t& cursor) {
+        if(cursor>target)return false;
+        constexpr std::array<std::uint8_t,64> zeros{};
+        while(cursor<target) {
+            const auto chunk=(std::min<std::uint64_t>)(target-cursor,zeros.size());
+            if(!Write(zeros.data(),chunk,cursor))return false;
+        }
+        return true;
+    }
+    bool Publish() {
+#if defined(_WIN32)
+        if(!FlushFileBuffers(handle_))return false;
+        const HANDLE file=std::exchange(handle_,INVALID_HANDLE_VALUE);
+        if(!CloseHandle(file))return false;
+        if(!MoveFileExW(temporary_.c_str(),target_.c_str(),
+                        MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return false;
+#else
+        int rc=0;do {rc=::fsync(handle_);} while(rc<0&&errno==EINTR);
+        if(rc<0)return false;
+        const int file=std::exchange(handle_,-1);
+        if(::close(file)<0)return false;
+        // Resolve the parent before the commit so no allocation or path
+        // conversion can fail after existing data is replaced.
+        const auto parent=target_.parent_path();
+        if(::rename(temporary_.c_str(),target_.c_str())<0)return false;
+        // File contents are flushed before replacement; request directory
+        // persistence best-effort after the namespace commit.
+        const int directory=::open(parent.empty()?".":parent.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+        if(directory>=0){(void)::fsync(directory);(void)::close(directory);}
+#endif
+        temporary_.clear();
+        return true;
+    }
+private:
+    void CloseHandleOnly() noexcept {
+#if defined(_WIN32)
+        if(handle_!=INVALID_HANDLE_VALUE)CloseHandle(std::exchange(handle_,INVALID_HANDLE_VALUE));
+#else
+        if(handle_>=0)::close(std::exchange(handle_,-1));
+#endif
+    }
+    std::filesystem::path target_,temporary_;
+#if defined(_WIN32)
+    HANDLE handle_=INVALID_HANDLE_VALUE;
+#else
+    int handle_=-1;
+#endif
+};
 #endif
 
 } // namespace
@@ -87,21 +221,14 @@ MappedBsxAsset& MappedBsxAsset::operator=(MappedBsxAsset&& other) noexcept {
 }
 
 void MappedBsxAsset::Close() noexcept {
-#if !defined(BLACK_PLATFORM_WASM)
-    if (view_) {
-        UnmapViewOfFile(view_);
-        view_ = nullptr;
-    }
-    if (mappingHandle_) {
-        CloseHandle(static_cast<HANDLE>(mappingHandle_));
-        mappingHandle_ = nullptr;
-    }
-    if (fileHandle_) {
-        CloseHandle(static_cast<HANDLE>(fileHandle_));
-        fileHandle_ = nullptr;
-    }
+#if !defined(BLACK_PLATFORM_WASM) && defined(_WIN32)
+    if(view_)UnmapViewOfFile(view_);
+    if(mappingHandle_)CloseHandle(static_cast<HANDLE>(mappingHandle_));
+    if(fileHandle_)CloseHandle(static_cast<HANDLE>(fileHandle_));
+#elif !defined(BLACK_PLATFORM_WASM)
+    if(view_)::munmap(const_cast<void*>(view_),static_cast<std::size_t>(mappedBytes_));
 #endif
-    mappedBytes_ = 0;
+    view_=nullptr;mappingHandle_=nullptr;fileHandle_=nullptr;mappedBytes_=0;
 }
 
 const MeshVertex* MappedBsxAsset::Vertices() const noexcept {
@@ -176,6 +303,14 @@ const MeshJointWeights* MappedBsxAsset::JointWeights() const noexcept {
     const auto* section = FindSection(BsxSectionType::jointWeights);
     return static_cast<const MeshJointWeights*>(SectionData(section));
 }
+const MeshJointIndices* MappedBsxAsset::JointIndices1() const noexcept {
+    const auto* section=FindSection(BsxSectionType::jointIndices1);
+    return static_cast<const MeshJointIndices*>(SectionData(section));
+}
+const MeshJointWeights* MappedBsxAsset::JointWeights1() const noexcept {
+    const auto* section=FindSection(BsxSectionType::jointWeights1);
+    return static_cast<const MeshJointWeights*>(SectionData(section));
+}
 const std::uint32_t* MappedBsxAsset::TriangleMaterialIds() const noexcept {
     const auto* section = FindSection(BsxSectionType::triangleMaterialIds);
     return static_cast<const std::uint32_t*>(SectionData(section));
@@ -185,10 +320,15 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
     Close();
 #if defined(BLACK_PLATFORM_WASM)
     (void)path;
-    outError = "MappedBsxAsset: Win32 file mapping unavailable on WASM";
+    outError="MappedBsxAsset: file mapping unavailable on WASM";
     return false;
 #else
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+    std::filesystem::path nativePath;
+    try {nativePath=AssetPath(path);} catch(const std::exception&) {
+        outError="MappedBsxAsset: invalid path";return false;
+    }
+#if defined(_WIN32)
+    HANDLE file = CreateFileW(nativePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                               OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
                               nullptr);
@@ -198,9 +338,10 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
     }
     LARGE_INTEGER fileSize{};
     if (!GetFileSizeEx(file, &fileSize) ||
-        fileSize.QuadPart < static_cast<LONGLONG>(sizeof(BsxHeader))) {
+        fileSize.QuadPart < static_cast<LONGLONG>(sizeof(BsxHeader)) ||
+        static_cast<std::uint64_t>(fileSize.QuadPart)>UINT32_MAX) {
         CloseHandle(file);
-        outError = "MappedBsxAsset: file smaller than BsxHeader";
+        outError = "MappedBsxAsset: file size invalid (outside header/4 GiB bounds)";
         return false;
     }
     HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
@@ -224,9 +365,26 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
     WIN32_MEMORY_RANGE_ENTRY range{view, static_cast<SIZE_T>(mappedBytes_)};
     PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0);
 
+#else
+    const int file=::open(nativePath.c_str(),O_RDONLY|O_CLOEXEC);
+    if(file<0){outError="MappedBsxAsset: open failed";return false;}
+    struct stat status{};
+    if(::fstat(file,&status)!=0||!S_ISREG(status.st_mode)||
+       status.st_size<static_cast<off_t>(sizeof(BsxHeader))||
+       static_cast<std::uint64_t>(status.st_size)>UINT32_MAX) {
+        ::close(file);outError="MappedBsxAsset: invalid file size/type";return false;
+    }
+    const auto size=static_cast<std::size_t>(status.st_size);
+    void* view=::mmap(nullptr,size,PROT_READ,MAP_PRIVATE,file,0);
+    ::close(file);
+    if(view==MAP_FAILED){outError="MappedBsxAsset: mmap failed";return false;}
+    view_=view;mappedBytes_=size;
+    (void)::madvise(view,size,MADV_SEQUENTIAL);
+#endif
+
     const BsxHeader* h = Header();
     if (std::memcmp(h->magic, "BLACKBSX", 8) != 0 ||
-        (h->version != kBsxVersion1 && h->version != kBsxVersion2)) {
+        (h->version != kBsxVersion1 && h->version != kBsxVersion2 && h->version != kBsxVersion3)) {
         Close();
         outError = "MappedBsxAsset: invalid magic or unsupported version";
         return false;
@@ -237,12 +395,12 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
         outError = "MappedBsxAsset: v1 header contains unsupported extension data";
         return false;
     }
-    if (h->version == kBsxVersion2) {
+    if (h->version >= kBsxVersion2) {
         if ((h->flags & ~kBsxFlagExtensionDirectory) != 0u ||
             (((h->flags & kBsxFlagExtensionDirectory) != 0u) !=
              (h->extensionDirectoryOffset != 0u))) {
             Close();
-            outError = "MappedBsxAsset: invalid v2 extension flags";
+            outError = "MappedBsxAsset: invalid extension flags";
             return false;
         }
     }
@@ -268,14 +426,22 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
         return false;
     }
 
+    for(std::size_t axis=0;axis<3;++axis) {
+        if(!std::isfinite(h->boundsMin[axis])||!std::isfinite(h->boundsMax[axis])||
+           h->boundsMin[axis]>h->boundsMax[axis]) {
+            Close();outError="MappedBsxAsset: invalid geometry bounds";return false;
+        }
+    }
     const MeshVertex* vertices = Vertices();
     for (std::uint32_t i = 0; i < h->vertexCount; ++i) {
-        for (float value : vertices[i].position)
-            if (!std::isfinite(value)) {
+        for (std::size_t axis=0;axis<3;++axis) {
+            const float value=vertices[i].position[axis];
+            if (!std::isfinite(value)||value<h->boundsMin[axis]||value>h->boundsMax[axis]) {
                 Close();
-                outError = "MappedBsxAsset: non-finite vertex position";
+                outError = "MappedBsxAsset: non-finite or out-of-bounds vertex position";
                 return false;
             }
+        }
         for (float value : vertices[i].color)
             if (!std::isfinite(value)) {
                 Close();
@@ -292,7 +458,10 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
         }
     }
 
-    if ((h->flags & kBsxFlagExtensionDirectory) == 0u) return true;
+    if ((h->flags & kBsxFlagExtensionDirectory) == 0u) {
+        if(h->version==kBsxVersion3){Close();outError="MappedBsxAsset: v3 requires a secondary-stream directory";return false;}
+        outError.clear();return true;
+    }
 
     const std::uint64_t indexEnd =
         static_cast<std::uint64_t>(h->indexOffset) + indexBytes;
@@ -372,6 +541,8 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
                        sizeof(MeshJointIndices)) ||
         !validateKnown(BsxSectionType::jointWeights, h->vertexCount,
                        sizeof(MeshJointWeights)) ||
+        !validateKnown(BsxSectionType::jointIndices1,h->vertexCount,sizeof(MeshJointIndices)) ||
+        !validateKnown(BsxSectionType::jointWeights1,h->vertexCount,sizeof(MeshJointWeights)) ||
         !validateKnown(BsxSectionType::triangleMaterialIds,
                        h->indexCount / 3u, sizeof(std::uint32_t))) {
         Close();
@@ -381,6 +552,18 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
 
     const bool hasJointIndices = FindSection(BsxSectionType::jointIndices) != nullptr;
     const bool hasJointWeights = FindSection(BsxSectionType::jointWeights) != nullptr;
+    const bool secondaryIndices=FindSection(BsxSectionType::jointIndices1)!=nullptr;
+    const bool secondaryWeights=FindSection(BsxSectionType::jointWeights1)!=nullptr;
+    if(secondaryIndices!=secondaryWeights||
+       (secondaryIndices&&!hasJointIndices)||
+       ((h->version==kBsxVersion3)!=secondaryIndices)) {
+        Close();outError="MappedBsxAsset: invalid secondary joint sections or BSX version";return false;
+    }
+    if(h->version==kBsxVersion3)for(std::uint32_t i=0;i<directory->entryCount;++i) {
+        if(entries[i].type>=0x1000u&&entries[i].type<0x1100u) {
+            Close();outError="MappedBsxAsset: legacy BlackMesh hierarchy cannot carry BSX v3 weights";return false;
+        }
+    }
     if (hasJointIndices != hasJointWeights) {
         Close();
         outError = "MappedBsxAsset: joint index/weight sections must be paired";
@@ -415,400 +598,137 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
                 }
     }
     if (const auto* values = JointWeights()) {
-        for (std::uint32_t i = 0; i < h->vertexCount; ++i) {
-            double sum = 0.0;
-            for (float value : values[i]) {
-                if (!std::isfinite(value) || value < 0.0f) {
-                    Close();
-                    outError = "MappedBsxAsset: invalid joint weight data";
-                    return false;
+        const auto* secondary=JointWeights1();
+        for(std::uint32_t i=0;i<h->vertexCount;++i) {
+            double sum=0;
+            auto add=[&](const MeshJointWeights& weights) {
+                for(float value:weights) {
+                    if(!std::isfinite(value)||value<0.f||value>1.f)return false;
+                    sum+=value;
                 }
-                sum += value;
-            }
-            if (!std::isfinite(sum) || std::abs(sum - 1.0) > 1.0e-4) {
-                Close();
-                outError = "MappedBsxAsset: non-normalized joint weights";
-                return false;
+                return true;
+            };
+            if(!add(values[i])||(secondary&&!add(secondary[i]))||
+               !std::isfinite(sum)||std::abs(sum-1.)>1e-4) {
+                Close();outError="MappedBsxAsset: invalid or non-normalized joint weights";return false;
             }
         }
     }
-
-    return true;
+    outError.clear();return true;
 #endif
 }
 
-bool MappedBsxAsset::WriteFile(const std::wstring& path, const MeshData& mesh,
+bool MappedBsxAsset::WriteFile(const std::wstring& path,const MeshData& mesh,
                                std::string& outError) {
-#if defined(BLACK_PLATFORM_WASM)
-    (void)path;
-    (void)mesh;
-    outError = "MappedBsxAsset::WriteFile unavailable on WASM";
-    return false;
-#else
-    if (!mesh.jointIndices1.empty() || !mesh.jointWeights1.empty()) {
-        outError = "BSX legacy file format does not encode secondary joint influences";
-        return false;
-    }
-    if (!Scene::ValidateMeshData(mesh)) {
-        outError = "MappedBsxAsset::WriteFile: mesh failed validation";
-        return false;
-    }
-
-    const bool hasExtensions =
-        !mesh.normals.empty() || !mesh.tangents.empty() ||
-        !mesh.texcoords0.empty() || !mesh.jointIndices.empty() ||
-        !mesh.jointWeights.empty() || !mesh.triangleMaterialIds.empty();
-
-    BsxHeader header{};
-    std::memcpy(header.magic, "BLACKBSX", 8);
-    header.version = hasExtensions ? kBsxVersion2 : kBsxVersion1;
-    header.flags = hasExtensions ? kBsxFlagExtensionDirectory : 0u;
-    header.vertexOffset = sizeof(BsxHeader);
-    header.vertexCount = static_cast<std::uint32_t>(mesh.vertices.size());
-    header.vertexStride = sizeof(MeshVertex);
-    const std::uint64_t vertexBytes =
-        static_cast<std::uint64_t>(header.vertexCount) * sizeof(MeshVertex);
-    const std::uint64_t alignedIndexOffset =
-        AlignUp(static_cast<std::uint64_t>(header.vertexOffset) + vertexBytes, 16u);
-    if (alignedIndexOffset > UINT32_MAX) {
-        outError = "MappedBsxAsset::WriteFile: mesh exceeds 4 GiB offset limit";
-        return false;
-    }
-    header.indexOffset = static_cast<std::uint32_t>(alignedIndexOffset);
-    header.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
-    const std::uint64_t indexBytes =
-        static_cast<std::uint64_t>(header.indexCount) * sizeof(std::uint32_t);
-
-    for (int axis = 0; axis < 3; ++axis) {
-        header.boundsMin[axis] = std::numeric_limits<float>::max();
-        header.boundsMax[axis] = std::numeric_limits<float>::lowest();
-    }
-    for (const auto& vertex : mesh.vertices) {
-        for (int axis = 0; axis < 3; ++axis) {
-            header.boundsMin[axis] =
-                (std::min)(header.boundsMin[axis], vertex.position[axis]);
-            header.boundsMax[axis] =
-                (std::max)(header.boundsMax[axis], vertex.position[axis]);
-        }
-    }
-
-    BsxExtensionDirectoryHeader directory{};
-    std::array<BsxSectionEntry, 6> entries{};
-    std::array<const void*, 6> sectionData{};
-    std::uint32_t entryCount = 0;
-    std::uint64_t finalBytes =
-        static_cast<std::uint64_t>(header.indexOffset) + indexBytes;
-
-    if (hasExtensions) {
-        const auto addSection = [&](BsxSectionType type, const void* data,
-                                    std::uint32_t count, std::uint32_t stride) {
-            auto& entry = entries[entryCount];
-            entry.type = static_cast<std::uint32_t>(type);
-            entry.version = 1u;
-            entry.elementCount = count;
-            entry.elementStride = stride;
-            entry.sizeBytes = static_cast<std::uint64_t>(count) * stride;
-            sectionData[entryCount] = data;
-            ++entryCount;
-        };
-        if (!mesh.normals.empty())
-            addSection(BsxSectionType::normals, mesh.normals.data(),
-                       header.vertexCount, sizeof(MeshNormal));
-        if (!mesh.tangents.empty())
-            addSection(BsxSectionType::tangents, mesh.tangents.data(),
-                       header.vertexCount, sizeof(MeshTangent));
-        if (!mesh.texcoords0.empty())
-            addSection(BsxSectionType::texcoords0, mesh.texcoords0.data(),
-                       header.vertexCount, sizeof(MeshTexcoord));
-        if (!mesh.jointIndices.empty())
-            addSection(BsxSectionType::jointIndices, mesh.jointIndices.data(),
-                       header.vertexCount, sizeof(MeshJointIndices));
-        if (!mesh.jointWeights.empty())
-            addSection(BsxSectionType::jointWeights, mesh.jointWeights.data(),
-                       header.vertexCount, sizeof(MeshJointWeights));
-        if (!mesh.triangleMaterialIds.empty())
-            addSection(BsxSectionType::triangleMaterialIds,
-                       mesh.triangleMaterialIds.data(),
-                       header.indexCount / 3u, sizeof(std::uint32_t));
-
-        const std::uint64_t directoryOffset = AlignUp(finalBytes, 16u);
-        if (directoryOffset > UINT32_MAX) {
-            outError = "MappedBsxAsset::WriteFile: extension directory exceeds 4 GiB";
-            return false;
-        }
-        header.extensionDirectoryOffset =
-            static_cast<std::uint32_t>(directoryOffset);
-        std::memcpy(directory.magic, "BSXEXT01", 8);
-        directory.version = 1u;
-        directory.entryCount = entryCount;
-        directory.entryStride = sizeof(BsxSectionEntry);
-        directory.entriesOffset =
-            directoryOffset + sizeof(BsxExtensionDirectoryHeader);
-
-        std::uint64_t cursor = AlignUp(
-            directory.entriesOffset +
-                static_cast<std::uint64_t>(entryCount) * sizeof(BsxSectionEntry),
-            16u);
-        for (std::uint32_t i = 0; i < entryCount; ++i) {
-            entries[i].offset = cursor;
-            cursor = AlignUp(cursor + entries[i].sizeBytes, 16u);
-        }
-        finalBytes = cursor;
-    }
-
-    if (finalBytes > UINT32_MAX) {
-        outError = "MappedBsxAsset::WriteFile: asset exceeds current 4 GiB file limit";
-        return false;
-    }
-
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        outError = "MappedBsxAsset::WriteFile: CreateFileW failed";
-        return false;
-    }
-
-    std::uint64_t cursor = 0;
-    const auto failWrite = [&](const char* message) {
-        CloseHandle(file);
-        outError = message;
-        return false;
-    };
-    if (!WriteExact(file, &header, sizeof(header), cursor))
-        return failWrite("MappedBsxAsset::WriteFile: header write failed");
-    if (!PadTo(file, header.vertexOffset, cursor) ||
-        !WriteExact(file, mesh.vertices.data(), vertexBytes, cursor))
-        return failWrite("MappedBsxAsset::WriteFile: vertex write failed");
-    if (!PadTo(file, header.indexOffset, cursor) ||
-        !WriteExact(file, mesh.indices.data(), indexBytes, cursor))
-        return failWrite("MappedBsxAsset::WriteFile: index write failed");
-
-    if (hasExtensions) {
-        if (!PadTo(file, header.extensionDirectoryOffset, cursor) ||
-            !WriteExact(file, &directory, sizeof(directory), cursor) ||
-            !PadTo(file, directory.entriesOffset, cursor) ||
-            !WriteExact(file, entries.data(),
-                        static_cast<std::uint64_t>(entryCount) *
-                            sizeof(BsxSectionEntry),
-                        cursor))
-            return failWrite("MappedBsxAsset::WriteFile: extension directory write failed");
-
-        for (std::uint32_t i = 0; i < entryCount; ++i) {
-            if (!PadTo(file, entries[i].offset, cursor) ||
-                !WriteExact(file, sectionData[i], entries[i].sizeBytes, cursor))
-                return failWrite("MappedBsxAsset::WriteFile: extension section write failed");
-        }
-        if (!PadTo(file, finalBytes, cursor))
-            return failWrite("MappedBsxAsset::WriteFile: final padding write failed");
-    }
-
-    CloseHandle(file);
-    return true;
-#endif
+    return WriteFileWithSections(path,mesh,{},outError);
 }
-
 bool MappedBsxAsset::WriteFileWithSections(
-    const std::wstring& path, const MeshData& mesh,
-    std::span<const BsxWriteSection> extraSections, std::string& outError) {
+    const std::wstring& path,const MeshData& mesh,
+    std::span<const BsxWriteSection> extraSections,std::string& outError) {
 #if defined(BLACK_PLATFORM_WASM)
-    (void)path;
-    (void)mesh;
-    (void)extraSections;
-    outError = "MappedBsxAsset::WriteFileWithSections unavailable on WASM";
-    return false;
+    (void)path;(void)mesh;(void)extraSections;
+    outError="MappedBsxAsset::WriteFileWithSections unavailable on WASM";return false;
 #else
-    if (extraSections.empty()) return WriteFile(path, mesh, outError);
-    if (!mesh.jointIndices1.empty() || !mesh.jointWeights1.empty()) {
-        outError = "BSX legacy file format does not encode secondary joint influences";
-        return false;
-    }
-    if (!Scene::ValidateMeshData(mesh)) {
-        outError = "MappedBsxAsset::WriteFileWithSections: mesh failed validation";
-        return false;
-    }
-
-    std::vector<BsxWriteSection> sections;
+    const auto fail=[&](const char* reason){outError=reason;return false;};
     try {
-        sections.reserve(6u + extraSections.size());
-    } catch (const std::bad_alloc&) {
-        outError = "MappedBsxAsset::WriteFileWithSections: section allocation failed";
-        return false;
-    }
-    const auto append = [&](BsxSectionType type, const void* data,
-                            std::uint32_t count, std::uint32_t stride) {
-        sections.push_back({type, 1u, data, count, stride});
-    };
-    if (!mesh.normals.empty())
-        append(BsxSectionType::normals, mesh.normals.data(),
-               static_cast<std::uint32_t>(mesh.normals.size()), sizeof(MeshNormal));
-    if (!mesh.tangents.empty())
-        append(BsxSectionType::tangents, mesh.tangents.data(),
-               static_cast<std::uint32_t>(mesh.tangents.size()), sizeof(MeshTangent));
-    if (!mesh.texcoords0.empty())
-        append(BsxSectionType::texcoords0, mesh.texcoords0.data(),
-               static_cast<std::uint32_t>(mesh.texcoords0.size()), sizeof(MeshTexcoord));
-    if (!mesh.jointIndices.empty())
-        append(BsxSectionType::jointIndices, mesh.jointIndices.data(),
-               static_cast<std::uint32_t>(mesh.jointIndices.size()),
-               sizeof(MeshJointIndices));
-    if (!mesh.jointWeights.empty())
-        append(BsxSectionType::jointWeights, mesh.jointWeights.data(),
-               static_cast<std::uint32_t>(mesh.jointWeights.size()),
-               sizeof(MeshJointWeights));
-    if (!mesh.triangleMaterialIds.empty())
-        append(BsxSectionType::triangleMaterialIds,
-               mesh.triangleMaterialIds.data(),
-               static_cast<std::uint32_t>(mesh.triangleMaterialIds.size()),
-               sizeof(std::uint32_t));
-
-    for (const auto& section : extraSections) {
-        if (section.type == BsxSectionType{} || section.version == 0u ||
-            !section.data || section.elementCount == 0u ||
-            section.elementStride == 0u) {
-            outError = "MappedBsxAsset::WriteFileWithSections: invalid extra section";
-            return false;
+        if(!ValidMeshForSerialization(mesh))return fail("BSX source mesh failed validation");
+        if(extraSections.size()>1024u)return fail("BSX too many caller sections");
+        const bool secondary=!mesh.jointIndices1.empty();
+        std::vector<BsxWriteSection> sections;
+        sections.reserve(8u+extraSections.size());
+        const auto append=[&](BsxSectionType type,const auto& stream) {
+            using Stream=std::remove_cvref_t<decltype(stream)>;
+            if(!stream.empty())sections.push_back({type,1u,stream.data(),
+                static_cast<std::uint32_t>(stream.size()),sizeof(typename Stream::value_type)});
+        };
+        // Preserve the v2 order, then append v3's new sections.
+        append(BsxSectionType::normals,mesh.normals);
+        append(BsxSectionType::tangents,mesh.tangents);
+        append(BsxSectionType::texcoords0,mesh.texcoords0);
+        append(BsxSectionType::jointIndices,mesh.jointIndices);
+        append(BsxSectionType::jointWeights,mesh.jointWeights);
+        append(BsxSectionType::triangleMaterialIds,mesh.triangleMaterialIds);
+        append(BsxSectionType::jointIndices1,mesh.jointIndices1);
+        append(BsxSectionType::jointWeights1,mesh.jointWeights1);
+        for(const auto& section:extraSections) {
+            const auto type=static_cast<std::uint32_t>(section.type);
+            if(type<=8u||!section.version||!section.data||!section.elementCount||!section.elementStride)
+                return fail("BSX invalid or reserved caller section");
+            if(secondary&&type>=0x1000u&&type<0x1100u)
+                return fail("BSX v3 secondary influences unsupported by legacy BlackMesh hierarchy");
+            sections.push_back(section);
         }
-        sections.push_back(section);
-    }
-    if (sections.empty() || sections.size() > 1024u) {
-        outError = "MappedBsxAsset::WriteFileWithSections: invalid section count";
-        return false;
-    }
-    for (std::size_t i = 0; i < sections.size(); ++i) {
-        for (std::size_t j = 0; j < i; ++j) {
-            if (sections[i].type == sections[j].type) {
-                outError =
-                    "MappedBsxAsset::WriteFileWithSections: duplicate section type";
-                return false;
+        if(sections.size()>1024u)return fail("BSX too many sections");
+        for(std::size_t i=0;i<sections.size();++i)
+            for(std::size_t j=0;j<i;++j)
+                if(sections[i].type==sections[j].type)return fail("BSX duplicate section type");
+
+        BsxHeader header{};
+        std::memcpy(header.magic,"BLACKBSX",8);
+        header.version=secondary?kBsxVersion3:sections.empty()?kBsxVersion1:kBsxVersion2;
+        header.flags=sections.empty()?0u:kBsxFlagExtensionDirectory;
+        header.vertexOffset=sizeof(BsxHeader);
+        header.vertexCount=static_cast<std::uint32_t>(mesh.vertices.size());
+        header.vertexStride=sizeof(MeshVertex);
+        header.indexCount=static_cast<std::uint32_t>(mesh.indices.size());
+        const auto vertexBytes=static_cast<std::uint64_t>(header.vertexCount)*sizeof(MeshVertex);
+        const auto indexBytes=static_cast<std::uint64_t>(header.indexCount)*sizeof(std::uint32_t);
+        const auto indexOffset=AlignUp(header.vertexOffset+vertexBytes,16u);
+        if(indexOffset>UINT32_MAX||indexBytes>UINT32_MAX-indexOffset)
+            return fail("BSX base mesh exceeds 4 GiB file limit");
+        header.indexOffset=static_cast<std::uint32_t>(indexOffset);
+        for(int axis=0;axis<3;++axis) {
+            header.boundsMin[axis]=(std::numeric_limits<float>::max)();
+            header.boundsMax[axis]=std::numeric_limits<float>::lowest();
+        }
+        for(const auto& vertex:mesh.vertices)for(int axis=0;axis<3;++axis) {
+            header.boundsMin[axis]=(std::min)(header.boundsMin[axis],vertex.position[axis]);
+            header.boundsMax[axis]=(std::max)(header.boundsMax[axis],vertex.position[axis]);
+        }
+        BsxExtensionDirectoryHeader directory{};
+        std::vector<BsxSectionEntry> entries(sections.size());
+        std::uint64_t finalBytes=indexOffset+indexBytes;
+        if(!sections.empty()) {
+            const auto directoryOffset=AlignUp(finalBytes,16u);
+            if(directoryOffset>UINT32_MAX)return fail("BSX extension directory exceeds 4 GiB");
+            header.extensionDirectoryOffset=static_cast<std::uint32_t>(directoryOffset);
+            std::memcpy(directory.magic,"BSXEXT01",8);
+            directory.version=1u;
+            directory.entryCount=static_cast<std::uint32_t>(entries.size());
+            directory.entryStride=sizeof(BsxSectionEntry);
+            directory.entriesOffset=directoryOffset+sizeof(directory);
+            finalBytes=AlignUp(directory.entriesOffset+
+                static_cast<std::uint64_t>(entries.size())*sizeof(BsxSectionEntry),16u);
+            if(finalBytes>UINT32_MAX)return fail("BSX entry table exceeds 4 GiB");
+            for(std::size_t i=0;i<entries.size();++i) {
+                auto& e=entries[i];const auto& source=sections[i];
+                e.type=static_cast<std::uint32_t>(source.type);e.version=source.version;
+                e.offset=finalBytes;e.elementCount=source.elementCount;e.elementStride=source.elementStride;
+                e.sizeBytes=static_cast<std::uint64_t>(source.elementCount)*source.elementStride;
+                if(!e.sizeBytes||e.sizeBytes>UINT32_MAX-finalBytes)return fail("BSX section exceeds file budget");
+                finalBytes=AlignUp(finalBytes+e.sizeBytes,16u);
+                if(finalBytes>UINT32_MAX)return fail("BSX aligned section exceeds file budget");
             }
         }
-    }
-
-    BsxHeader header{};
-    std::memcpy(header.magic, "BLACKBSX", 8);
-    header.version = kBsxVersion2;
-    header.flags = kBsxFlagExtensionDirectory;
-    header.vertexOffset = sizeof(BsxHeader);
-    header.vertexCount = static_cast<std::uint32_t>(mesh.vertices.size());
-    header.vertexStride = sizeof(MeshVertex);
-    const std::uint64_t vertexBytes =
-        static_cast<std::uint64_t>(header.vertexCount) * sizeof(MeshVertex);
-    const std::uint64_t alignedIndexOffset =
-        AlignUp(static_cast<std::uint64_t>(header.vertexOffset) + vertexBytes, 16u);
-    if (alignedIndexOffset > UINT32_MAX) {
-        outError =
-            "MappedBsxAsset::WriteFileWithSections: mesh exceeds 4 GiB offset limit";
-        return false;
-    }
-    header.indexOffset = static_cast<std::uint32_t>(alignedIndexOffset);
-    header.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
-    const std::uint64_t indexBytes =
-        static_cast<std::uint64_t>(header.indexCount) * sizeof(std::uint32_t);
-
-    for (int axis = 0; axis < 3; ++axis) {
-        header.boundsMin[axis] = std::numeric_limits<float>::max();
-        header.boundsMax[axis] = std::numeric_limits<float>::lowest();
-    }
-    for (const auto& vertex : mesh.vertices) {
-        for (int axis = 0; axis < 3; ++axis) {
-            header.boundsMin[axis] =
-                (std::min)(header.boundsMin[axis], vertex.position[axis]);
-            header.boundsMax[axis] =
-                (std::max)(header.boundsMax[axis], vertex.position[axis]);
+        AtomicFile file(std::filesystem::absolute(AssetPath(path)));
+        if(!file.Create())return fail("BSX temporary sibling create failed");
+        std::uint64_t cursor=0;
+        if(!file.Write(&header,sizeof(header),cursor)||!file.PadTo(header.vertexOffset,cursor)||
+           !file.Write(mesh.vertices.data(),vertexBytes,cursor)||!file.PadTo(header.indexOffset,cursor)||
+           !file.Write(mesh.indices.data(),indexBytes,cursor))return fail("BSX base mesh write failed");
+        if(!entries.empty()) {
+            if(!file.PadTo(header.extensionDirectoryOffset,cursor)||!file.Write(&directory,sizeof(directory),cursor)||
+               !file.PadTo(directory.entriesOffset,cursor)||!file.Write(entries.data(),
+                   static_cast<std::uint64_t>(entries.size())*sizeof(BsxSectionEntry),cursor))
+                return fail("BSX directory write failed");
+            for(std::size_t i=0;i<entries.size();++i)
+                if(!file.PadTo(entries[i].offset,cursor)||!file.Write(sections[i].data,entries[i].sizeBytes,cursor))
+                    return fail("BSX section write failed");
+            if(!file.PadTo(finalBytes,cursor))return fail("BSX padding write failed");
         }
-    }
-
-    BsxExtensionDirectoryHeader directory{};
-    const std::uint64_t indexEnd =
-        static_cast<std::uint64_t>(header.indexOffset) + indexBytes;
-    const std::uint64_t directoryOffset = AlignUp(indexEnd, 16u);
-    if (directoryOffset > UINT32_MAX) {
-        outError =
-            "MappedBsxAsset::WriteFileWithSections: extension directory exceeds 4 GiB";
-        return false;
-    }
-    header.extensionDirectoryOffset =
-        static_cast<std::uint32_t>(directoryOffset);
-    std::memcpy(directory.magic, "BSXEXT01", 8);
-    directory.version = 1u;
-    directory.entryCount = static_cast<std::uint32_t>(sections.size());
-    directory.entryStride = sizeof(BsxSectionEntry);
-    directory.entriesOffset =
-        directoryOffset + sizeof(BsxExtensionDirectoryHeader);
-
-    std::vector<BsxSectionEntry> entries(sections.size());
-    std::uint64_t fileCursor = AlignUp(
-        directory.entriesOffset +
-            static_cast<std::uint64_t>(entries.size()) * sizeof(BsxSectionEntry),
-        16u);
-    for (std::size_t i = 0; i < sections.size(); ++i) {
-        const auto& source = sections[i];
-        auto& entry = entries[i];
-        entry.type = static_cast<std::uint32_t>(source.type);
-        entry.version = source.version;
-        entry.offset = fileCursor;
-        entry.elementCount = source.elementCount;
-        entry.elementStride = source.elementStride;
-        entry.sizeBytes =
-            static_cast<std::uint64_t>(source.elementCount) * source.elementStride;
-        if (entry.sizeBytes == 0u ||
-            entry.sizeBytes / source.elementStride != source.elementCount) {
-            outError =
-                "MappedBsxAsset::WriteFileWithSections: section size overflow";
-            return false;
-        }
-        fileCursor = AlignUp(fileCursor + entry.sizeBytes, 16u);
-        if (fileCursor > UINT32_MAX) {
-            outError =
-                "MappedBsxAsset::WriteFileWithSections: asset exceeds current 4 GiB limit";
-            return false;
-        }
-    }
-
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        outError = "MappedBsxAsset::WriteFileWithSections: CreateFileW failed";
-        return false;
-    }
-    std::uint64_t cursor = 0;
-    const auto failWrite = [&](const char* message) {
-        CloseHandle(file);
-        outError = message;
-        return false;
-    };
-    if (!WriteExact(file, &header, sizeof(header), cursor) ||
-        !PadTo(file, header.vertexOffset, cursor) ||
-        !WriteExact(file, mesh.vertices.data(), vertexBytes, cursor))
-        return failWrite(
-            "MappedBsxAsset::WriteFileWithSections: base vertex write failed");
-    if (!PadTo(file, header.indexOffset, cursor) ||
-        !WriteExact(file, mesh.indices.data(), indexBytes, cursor))
-        return failWrite(
-            "MappedBsxAsset::WriteFileWithSections: base index write failed");
-    if (!PadTo(file, header.extensionDirectoryOffset, cursor) ||
-        !WriteExact(file, &directory, sizeof(directory), cursor) ||
-        !PadTo(file, directory.entriesOffset, cursor) ||
-        !WriteExact(file, entries.data(),
-                    static_cast<std::uint64_t>(entries.size()) *
-                        sizeof(BsxSectionEntry),
-                    cursor))
-        return failWrite(
-            "MappedBsxAsset::WriteFileWithSections: directory write failed");
-
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        if (!PadTo(file, entries[i].offset, cursor) ||
-            !WriteExact(file, sections[i].data, entries[i].sizeBytes, cursor))
-            return failWrite(
-                "MappedBsxAsset::WriteFileWithSections: section write failed");
-    }
-    if (!PadTo(file, fileCursor, cursor))
-        return failWrite(
-            "MappedBsxAsset::WriteFileWithSections: final padding write failed");
-
-    CloseHandle(file);
-    return true;
+        if(cursor!=finalBytes||!file.Publish())return fail("BSX atomic publish failed");
+        outError.clear();return true;
+    } catch(const std::exception&) {return fail("BSX path or allocation failure");}
 #endif
 }
-
 } // namespace black

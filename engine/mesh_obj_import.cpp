@@ -249,6 +249,8 @@ struct MtlTexture {
     std::string filename;
     horizon::TextureAddressV1 wrap = horizon::TextureAddressV1::Repeat;
     std::size_t line = 0;
+    char channel = 'r';
+    float scalarBase = 0.f, scalarGain = 1.f;
 };
 
 enum class MtlMap : std::size_t { diffuse, emissive, roughness, metallic, opacity, normal, count };
@@ -331,7 +333,16 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
             std::string tail;
             std::getline(fields, tail);
             std::string_view filename = Trim(tail);
-            bool clampSeen = false, strengthSeen = false;
+            bool clampSeen = false, strengthSeen = false, channelSeen = false, rangeSeen = false;
+            const bool scalarMap = map==MtlMap::opacity || map==MtlMap::roughness || map==MtlMap::metallic;
+            if (map==MtlMap::opacity) target.channel='l';
+            const auto parseFinite = [](std::string_view token, float& output) {
+                if (token.starts_with('+')) token.remove_prefix(1);
+                if (token.empty()) return false;
+                const auto end=token.data()+token.size();
+                const auto parsed=std::from_chars(token.data(),end,output);
+                return parsed.ec==std::errc{} && parsed.ptr==end && std::isfinite(output);
+            };
             while (!filename.empty() && filename.front()=='-') {
                 const auto optionEnd = filename.find_first_of(" \t");
                 if (optionEnd==std::string_view::npos)
@@ -349,6 +360,21 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
                     clampSeen=true;
                     target.wrap=value=="on" ? horizon::TextureAddressV1::Clamp :
                                               horizon::TextureAddressV1::Repeat;
+                } else if (option=="-imfchan" && scalarMap) {
+                    if (channelSeen || value.size()!=1u ||
+                        std::string_view("rgbml").find(value.front())==std::string_view::npos)
+                        return fail("expected unique -imfchan r/g/b/m/l; depth z is unsupported");
+                    channelSeen=true;
+                    target.channel=value.front();
+                } else if (option=="-mm" && scalarMap) {
+                    if (rangeSeen) return fail("duplicate scalar map range");
+                    rangeSeen=true;
+                    const auto gainEnd=filename.find_first_of(" \t");
+                    if (gainEnd==std::string_view::npos ||
+                        !parseFinite(value,target.scalarBase) ||
+                        !parseFinite(filename.substr(0u,gainEnd),target.scalarGain))
+                        return fail("expected -mm finite base and gain followed by filename");
+                    filename=Trim(filename.substr(gainEnd));
                 } else if (option=="-bm" && map==MtlMap::normal) {
                     if (strengthSeen) return fail("duplicate normal scale");
                     strengthSeen=true;
@@ -361,7 +387,7 @@ bool ParseMtl(const std::filesystem::path& path, MaterialDefinitions& definition
                         return fail("normal -bm scale must be finite in [0,1000]");
                     current->asset.normalScale=strength;
                 } else {
-                    return fail("expected map filename; only -clamp (and -bm on an RGB normal map) is supported");
+                    return fail("expected map filename; only -clamp, -bm on RGB normal maps and -imfchan/-mm on scalar maps are supported");
                 }
             }
             if (filename.empty() || !DecodeName(filename,target.filename))
@@ -431,6 +457,23 @@ bool LoadMtlImage(const std::filesystem::path& root, const std::filesystem::path
     return true;
 }
 
+// Map channels are scalar data; no sRGB transform is applied. Luminance uses
+// deterministic Rec.709 weights on the decoded channels. The matte selector
+// addresses decoded alpha (opaque for RGB-only sources).
+std::uint8_t SampleMtlScalar(const MtlTexture& map, const std::uint8_t* rgba) {
+    double sample=0.;
+    switch (map.channel) {
+        case 'g': sample=rgba[1]; break;
+        case 'b': sample=rgba[2]; break;
+        case 'm': sample=rgba[3]; break;
+        case 'l': sample=.2126*rgba[0]+.7152*rgba[1]+.0722*rgba[2]; break;
+        default: sample=rgba[0]; break;
+    }
+    const double result=static_cast<double>(map.scalarBase)+
+        static_cast<double>(map.scalarGain)*(sample/255.);
+    return static_cast<std::uint8_t>(std::lround(255.*std::clamp(result,0.,1.)));
+}
+
 bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
                  std::size_t& decodedBudget, std::string& error) {
     std::array<DecodedImageRgba8V1,static_cast<std::size_t>(MtlMap::count)> decoded;
@@ -444,6 +487,9 @@ bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
     auto& metallic=decoded[idx(MtlMap::metallic)];
     auto& normal=decoded[idx(MtlMap::normal)];
     const auto wrap = [&](MtlMap m) { return mtl.maps[idx(m)].wrap; };
+    const auto scalar = [&](MtlMap m, const std::uint8_t* rgba) {
+        return SampleMtlScalar(mtl.maps[idx(m)],rgba);
+    };
     const auto canPack = [&](const DecodedImageRgba8V1& a, const DecodedImageRgba8V1& b,
                              MtlMap am, MtlMap bm) {
         return !a.width || !b.width ||
@@ -469,7 +515,7 @@ bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
             // sRGB, while the independent opacity byte remains linear.
             const unsigned diffuseAlpha=hasDiffuse ? dst.rgba[i+3] : 255u;
             const unsigned explicitOpacity=!opacityMapped ? 255u :
-                hasDiffuse ? opacity.rgba[i] : dst.rgba[i];
+                scalar(MtlMap::opacity,hasDiffuse ? opacity.rgba.data()+i : dst.rgba.data()+i);
             const auto alpha=static_cast<std::uint8_t>((diffuseAlpha*explicitOpacity+127u)/255u);
             if (!hasDiffuse) dst.rgba[i]=dst.rgba[i+1]=dst.rgba[i+2]=255;
             dst.rgba[i+3]=alpha;
@@ -489,9 +535,9 @@ bool LoadMtlMaps(const std::filesystem::path& root, MtlDefinition& mtl,
         if (hasRoughness && !mtl.hasRoughness) asset.roughnessFactor=1.f;
         if (hasMetallic && !mtl.hasMetallic) asset.metallicFactor=1.f;
         for (std::size_t i=0; i<dst.rgba.size(); i+=4) {
-            const auto rough = hasRoughness ? dst.rgba[i] : std::uint8_t{255};
+            const auto rough = hasRoughness ? scalar(MtlMap::roughness,dst.rgba.data()+i) : std::uint8_t{255};
             const auto metal = !hasMetallic ? std::uint8_t{255} :
-                               hasRoughness ? metallic.rgba[i] : dst.rgba[i];
+                scalar(MtlMap::metallic,hasRoughness ? metallic.rgba.data()+i : dst.rgba.data()+i);
             dst.rgba[i]=255; dst.rgba[i+1]=rough; dst.rgba[i+2]=metal; dst.rgba[i+3]=255;
         }
     }

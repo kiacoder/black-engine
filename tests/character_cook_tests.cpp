@@ -1,0 +1,293 @@
+#include "character_cook.h"
+#include "asset_import.h"
+#include "fbx_skin_import.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <limits>
+#include <vector>
+
+namespace {
+namespace fs=std::filesystem;
+int failures=0;
+void Check(bool ok,const char* text) {if(!ok){std::cerr<<"FAIL "<<text<<'\n';++failures;}}
+std::vector<std::uint8_t> Read(const fs::path& path) {
+    std::ifstream in(path,std::ios::binary);
+    return {std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
+}
+bool Write(const fs::path& path,const std::vector<std::uint8_t>& bytes) {
+    std::ofstream out(path,std::ios::binary|std::ios::trunc);
+    return bool(out.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())));
+}
+std::uint32_t Crc(std::span<const std::uint8_t> bytes) {
+    std::uint32_t x=0xffffffffu;
+    for(auto byte:bytes){x^=byte;for(int j=0;j<8;++j)x=(x>>1)^((0u-(x&1u))&0xedb88320u);}
+    return ~x;
+}
+void Put32(std::vector<std::uint8_t>& b,std::size_t p,std::uint32_t x) {
+    for(std::size_t i=0;i<4;++i)b[p+i]=static_cast<std::uint8_t>(x>>(8*i));
+}
+struct Workspace {
+    fs::path path;
+    std::vector<fs::path> files;
+    ~Workspace() {
+        std::error_code e;
+        for(const auto& file:files)fs::remove(file,e);
+        fs::remove(path,e);
+    }
+    fs::path Create(const char* name){auto p=path/name;files.push_back(p);return p;}
+};
+double Compare(const std::vector<black::DeformedSkinPartV1>& a,
+               const std::vector<black::DeformedSkinPartV1>& b) {
+    if(a.size()!=b.size())return 1e30;
+    double maxError=0;
+    for(std::size_t i=0;i<a.size();++i) {
+        const auto& x=a[i];const auto& y=b[i];
+        if(x.nodeIndex!=y.nodeIndex||x.meshIndex!=y.meshIndex||x.skinIndex!=y.skinIndex||
+           x.primitiveIndex!=y.primitiveIndex)return 1e30;
+        const auto& m=x.worldMesh;const auto& n=y.worldMesh;
+        if(m.indices!=n.indices||m.vertices.size()!=n.vertices.size()||m.normals.size()!=n.normals.size()||
+           m.tangents.size()!=n.tangents.size()||m.texcoords0!=n.texcoords0||m.triangleMaterialIds!=n.triangleMaterialIds)
+            return 1e30;
+        for(std::size_t v=0;v<m.vertices.size();++v)
+            for(int k=0;k<3;++k)maxError=std::max(maxError,std::abs(double(m.vertices[v].position[k])-n.vertices[v].position[k]));
+        for(std::size_t v=0;v<m.normals.size();++v)
+            for(int k=0;k<3;++k)maxError=std::max(maxError,std::abs(double(m.normals[v][k])-n.normals[v][k]));
+        for(std::size_t v=0;v<m.tangents.size();++v)
+            for(int k=0;k<4;++k)maxError=std::max(maxError,std::abs(double(m.tangents[v][k])-n.tangents[v][k]));
+    }
+    return maxError;
+}
+bool SameMaterial(const std::shared_ptr<const black::horizon::MaterialAssetV1>& a,
+                  const std::shared_ptr<const black::horizon::MaterialAssetV1>& b) {
+    if(bool(a)!=bool(b))return false;
+    if(!a)return true;
+    const auto image=[](const auto& x,const auto& y){return x.width==y.width&&x.height==y.height&&
+        x.encoding==y.encoding&&x.rgba==y.rgba;};
+    return a->baseColorFactor==b->baseColorFactor&&a->metallicFactor==b->metallicFactor&&
+        a->roughnessFactor==b->roughnessFactor&&a->wrapU==b->wrapU&&a->wrapV==b->wrapV&&
+        a->metallicRoughnessWrapU==b->metallicRoughnessWrapU&&a->metallicRoughnessWrapV==b->metallicRoughnessWrapV&&
+        a->normalWrapU==b->normalWrapU&&a->normalWrapV==b->normalWrapV&&a->normalScale==b->normalScale&&
+        a->emissiveFactor==b->emissiveFactor&&a->emissiveWrapU==b->emissiveWrapU&&a->emissiveWrapV==b->emissiveWrapV&&
+        a->alphaMode==b->alphaMode&&a->alphaCutoff==b->alphaCutoff&&a->doubleSided==b->doubleSided&&
+        a->bakedVertexOcclusionV1==b->bakedVertexOcclusionV1&&
+        a->nativeThinGlassV1==b->nativeThinGlassV1&&
+        a->nativePackedTerrainDetailV1==b->nativePackedTerrainDetailV1&&
+        a->nativePackedTerrainNormalV1==b->nativePackedTerrainNormalV1&&
+        a->nativePackedTerrainPortableFilterV1==b->nativePackedTerrainPortableFilterV1&&
+        a->nativePackedTerrainAdaptiveFilterV1==b->nativePackedTerrainAdaptiveFilterV1&&
+        image(a->baseColor,b->baseColor)&&image(a->metallicRoughness,b->metallicRoughness)&&
+        image(a->normalMap,b->normalMap)&&image(a->emissive,b->emissive);
+}
+template<class Source> bool CompareData(const Source& source,const black::CookedCharacterSourceV1& cooked) {
+    if(source.Parts().size()!=cooked.Parts().size()||source.Skins().size()!=cooked.Skins().size()||
+       source.Clips().size()!=cooked.Clips().size()||source.RestPose().size()!=cooked.RestPose().size()||
+       source.RestMorphWeights()!=cooked.RestMorphWeights())return false;
+    for(std::size_t i=0;i<source.RestPose().size();++i) {
+        const auto& x=source.RestPose()[i];const auto& y=cooked.RestPose()[i];
+        if(x.sourceId!=y.sourceId||x.parentIndex!=y.parentIndex||x.name!=y.name||x.mesh!=y.mesh||
+           x.bone!=y.bone||x.camera!=y.camera||x.light!=y.light||x.local.values!=y.local.values||
+           x.world.values!=y.world.values||x.geometryWorld.values!=y.geometryWorld.values)return false;
+    }
+    for(std::size_t i=0;i<source.Skins().size();++i) {
+        const auto& a=source.Skins()[i];const auto& b=cooked.Skins()[i];
+        if(a.name!=b.name||a.joints!=b.joints||a.inverseBind.size()!=b.inverseBind.size())return false;
+        for(std::size_t j=0;j<a.inverseBind.size();++j)
+            if(a.inverseBind[j].values!=b.inverseBind[j].values)return false;
+        if constexpr(requires{a.jointSourceIds;}) {
+            if(a.sourceId!=b.sourceId||a.jointSourceIds!=b.jointSourceIds||a.clusters!=b.clusters)return false;
+        } else if(a.skeletonNode!=b.skeletonNode)return false;
+    }
+    for(std::size_t i=0;i<source.Clips().size();++i) {
+        const auto& a=source.Clips()[i];const auto& b=cooked.Clips()[i];
+        if(a.name!=b.name||a.startSeconds!=b.startSeconds||a.durationSeconds!=b.durationSeconds)return false;
+    }
+    for(std::size_t i=0;i<source.Parts().size();++i) {
+        const auto& a=source.Parts()[i];const auto& b=cooked.Parts()[i];
+        const auto& m=a.bindMesh;const auto& n=b.bindMesh;
+        if(a.nodeIndex!=b.nodeIndex||a.meshIndex!=b.meshIndex||a.primitiveIndex!=b.primitiveIndex||a.skinIndex!=b.skinIndex||
+           a.morphTargets.size()!=b.morphTargets.size()||m.vertices.size()!=n.vertices.size()||m.indices!=n.indices||
+           m.normals!=n.normals||m.tangents!=n.tangents||m.texcoords0!=n.texcoords0||
+           m.jointIndices!=n.jointIndices||m.jointWeights!=n.jointWeights||m.jointIndices1!=n.jointIndices1||
+           m.jointWeights1!=n.jointWeights1||m.triangleMaterialIds!=n.triangleMaterialIds||
+           m.pbrMetallic!=n.pbrMetallic||m.pbrRoughness!=n.pbrRoughness||!SameMaterial(m.material,n.material))return false;
+        for(std::size_t v=0;v<m.vertices.size();++v)for(int k=0;k<3;++k)
+            if(m.vertices[v].position[k]!=n.vertices[v].position[k]||m.vertices[v].color[k]!=n.vertices[v].color[k])return false;
+        for(std::size_t t=0;t<a.morphTargets.size();++t) {
+            const auto& x=a.morphTargets[t];const auto& y=b.morphTargets[t];
+            if(x.name!=y.name||x.position!=y.position||x.normal!=y.normal||x.tangent!=y.tangent)return false;
+        }
+    }
+    return true;
+}
+template<class Source> double Parity(const Source& source,const black::CookedCharacterSourceV1& cooked,
+                                    std::string& error) {
+    std::vector<black::DeformedSkinPartV1> a,b;
+    if(!source.DeformRest(a,error)||!cooked.DeformRest(b,error))return 1e30;
+    double maximum=Compare(a,b);
+    for(std::size_t clip=0;clip<source.Clips().size();++clip) {
+        const double duration=source.Clips()[clip].durationSeconds;
+        for(double f:{0.,.137,.25,.5,.731,1.}) {
+            const double t=duration*f;
+            if(!source.SampleDeformed(clip,t,a,error)||!cooked.SampleDeformed(clip,t,b,error))return 1e30;
+            maximum=std::max(maximum,Compare(a,b));
+        }
+    }
+    return maximum;
+}
+}
+int main() {
+    const auto root=fs::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets";
+    Workspace work;
+    work.path=fs::temp_directory_path()/("black-character-cook-"+std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    if(!fs::create_directory(work.path))return 1;
+    const auto sourceCopy=work.Create("source.gltf"),output=work.Create("figure.bchar"),
+               repeat=work.Create("repeat.bchar"),bad=work.Create("bad.bchar");
+    fs::copy_file(root/"interchange_skin8/eight_morph.gltf",sourceCopy);
+    std::string error;
+    black::GltfSkinSourceV1 source;
+    if(!source.Load(sourceCopy.wstring(),error)||
+       !black::CookCharacterAssetV1(sourceCopy.wstring(),output.wstring(),60,error)||
+       !black::CookCharacterAssetV1(sourceCopy.wstring(),repeat.wstring(),60,error)) {
+        std::cerr<<error<<'\n';return 1;
+    }
+    const auto pristine=Read(output);
+    Check(pristine.size()>100&&pristine==Read(repeat),"repeat cook deterministic payload");
+    fs::remove(sourceCopy);
+    black::CookedCharacterSourceV1 cooked;
+    if(!cooked.Load(output.wstring(),error)){std::cerr<<error<<'\n';return 1;}
+    Check(cooked.SamplesPerSecond()==60&&CompareData(source,cooked),"source-independent exact bind metadata and texture");
+    const double analytic=Parity(source,cooked,error);
+    Check(analytic<1e-5,"8-influence texture+morph sampled CPU parity");
+    std::cout<<"Cooked eight influence interpolation max error "<<analytic<<'\n';
+    Check(!black::CookCharacterAssetV1(sourceCopy.wstring(),output.wstring(),60,error)&&Read(output)==pristine,
+          "failed cook preserves last good output");
+    Check(!black::CookCharacterAssetV1((root/"interchange_skin8/eight_morph.gltf").wstring(),output.wstring(),0,error)&&
+          Read(output)==pristine,"invalid rate preserves last good output");
+    auto invalidPose=source.RestPose();
+    Check(!cooked.SamplePose(0,-1,invalidPose,error)&&invalidPose.size()==source.RestPose().size()&&
+          invalidPose[0].local.values==source.RestPose()[0].local.values,"invalid sample preserves prior pose");
+    for(int test=0;test<5;++test) {
+        auto corrupt=pristine;
+        if(test==0)corrupt.back()^=0x40;
+        if(test==1)corrupt.pop_back();
+        if(test==2)Put32(corrupt,8,7);
+        if(test==3)Put32(corrupt,12,1);
+        if(test==4){Put32(corrupt,24,121);Put32(corrupt,20,Crc(std::span<const std::uint8_t>(corrupt).subspan(24)));}
+        Check(Write(bad,corrupt)&&!cooked.Load(bad.wstring(),error)&&CompareData(source,cooked),
+              "corrupt/version/truncated/semantic file rejected transactionally");
+    }
+    const auto testOther=[&](auto& original,const fs::path& input,const char* name,double tolerance) {
+        const auto target=work.Create(name);
+        black::CookedCharacterSourceV1 baked;
+        if(!original.Load(input.wstring(),error)||!black::CookCharacterAssetV1(input.wstring(),target.wstring(),120,error)||
+           !baked.Load(target.wstring(),error)) {
+            std::cerr<<name<<": "<<error<<'\n';++failures;return;
+        }
+        Check(CompareData(original,baked),"cooked source metadata exactly preserved");
+        const auto max=Parity(original,baked,error);
+        std::cout<<name<<" 120 Hz sample/interpolation max error "<<max<<'\n';
+        Check(max<tolerance,"cooked real asset deform parity");
+    };
+    black::GltfSkinSourceV1 face,walker,staticFace;
+    black::FbxSkinSourceV1 ribbon,embedded,morphOnly;
+    testOther(face,root/"interchange_morph/blender_face.glb","face.bchar",.002);
+    testOther(walker,root/"interchange_skin/blender_walker.glb","walker.bchar",.002);
+    testOther(staticFace,root/"interchange_morph/face_static.gltf","static_face.bchar",.002);
+    testOther(ribbon,root/"interchange_fbx_skin/ribbon.fbx","ribbon.bchar",.002);
+    const auto fbxRoot=root/"interchange_fbx_skin_fidelity";
+    testOther(embedded,fbxRoot/"rig_embedded.fbx","embedded_morph.bchar",.002);
+    testOther(morphOnly,fbxRoot/"morph_only.fbx","morph_only.bchar",.002);
+    // Copy an external-textured FBX fixture and only its explicit data
+    // dependencies into the disposable workspace; do not mutate source repo.
+    const auto external=work.Create("rig_external.fbx"),externalCook=work.Create("external_morph.bchar");
+    const auto depDir=work.path/"rig_external.fbm";fs::create_directory(depDir);
+    work.files.push_back(depDir); // remove after contained files manually below
+    fs::copy_file(fbxRoot/"rig_external.fbx",external);
+    for(const auto* name:{"base.png","normal.png","emissive.png"}) {
+        const auto dep=depDir/name;
+        fs::copy_file(fbxRoot/"rig_external.fbm"/name,dep);
+        work.files.insert(work.files.begin(),dep);
+    }
+    black::FbxSkinSourceV1 externalSource;
+    black::CookedCharacterSourceV1 externalReader;
+    if(!externalSource.Load(external.wstring(),error)||
+       !black::CookCharacterAssetV1(external.wstring(),externalCook.wstring(),120,error)) {
+        std::cerr<<"external-textured FBX: "<<error<<'\n';++failures;
+    } else {
+        for(const auto* name:{"base.png","normal.png","emissive.png"})fs::remove(depDir/name);
+        fs::remove(depDir);fs::remove(external);
+        if(!externalReader.Load(externalCook.wstring(),error)) {
+            std::cerr<<"cooked external FBX reload: "<<error<<'\n';++failures;
+        } else {
+            Check(CompareData(externalSource,externalReader),"FBX source and all external texture files removed before reload");
+            const auto max=Parity(externalSource,externalReader,error);
+            std::cout<<"external-textured FBX cooked max error "<<max<<'\n';
+            Check(max<.002,"external textured FBX source/cooked parity");
+        }
+    }
+    // Explicit static packaging: native draw-ready geometry has no skeleton,
+    // no fabricated motion, and a constant one-second preview clip.
+    const auto staticRoundtrip=[&](const fs::path& input,const char* name,bool removeInput) {
+        const auto target=work.Create(name);
+        std::vector<black::ImportedStaticPart> original;
+        black::CookedCharacterSourceV1 reader;
+        if(!black::ImportStaticAssetParts(input.wstring(),original,error)||
+           !black::CookStaticCharacterAssetV1(input.wstring(),target.wstring(),error)) {
+            std::cerr<<name<<": "<<error<<'\n';++failures;return;
+        }
+        if(removeInput) {
+            fs::remove(input);
+            for(const auto* dependency:{"mirrored_opaque.mtl","albedo_opaque.png","normal.png"})
+                fs::remove(input.parent_path()/dependency);
+        }
+        if(!reader.Load(target.wstring(),error)) {
+            std::cerr<<name<<" reload: "<<error<<'\n';++failures;return;
+        }
+        Check(reader.IsStaticAsset()&&reader.Skins().empty()&&reader.Parts().size()==original.size()&&
+              reader.Clips().size()==1&&reader.Clips()[0].name=="Static"&&reader.Clips()[0].durationSeconds==1,
+              "static asset cook contract");
+        if(reader.Parts().size()!=original.size())return;
+        std::vector<black::DeformedSkinPartV1> expected;
+        for(std::size_t i=0;i<original.size();++i) {
+            const auto id=static_cast<std::uint32_t>(i);
+            const auto& m=original[i].mesh;const auto& p=reader.Parts()[i];const auto& q=p.bindMesh;
+            Check(reader.RestPose()[i].sourceId==id&&reader.RestPose()[i].name==original[i].name&&
+                  p.nodeIndex==id&&p.meshIndex==id&&p.skinIndex==UINT32_MAX&&q.jointIndices.empty()&&q.jointIndices1.empty()&&
+                  p.morphTargets.empty(),"static partition identity and no authored skeleton");
+            Check(SameMaterial(m.material,q.material)&&m.normals==q.normals&&m.tangents==q.tangents&&m.texcoords0==q.texcoords0,
+                  "static immutable material, normals, tangents and UV exact");
+            Check(m.vertices.size()==q.vertices.size(),"static vertex count exact");
+            if(m.vertices.size()==q.vertices.size())for(std::size_t v=0;v<m.vertices.size();++v)
+                for(int k=0;k<3;++k)Check(m.vertices[v].color[k]==q.vertices[v].color[k],
+                                         "static vertex color exact");
+            expected.push_back({id,id,0,UINT32_MAX,m});
+        }
+        std::vector<black::DeformedSkinPartV1> actual;
+        Check(reader.DeformRest(actual,error)&&Compare(expected,actual)==0,"static exact rest geometry");
+        for(double time:{0.,.5,1.})Check(reader.SampleDeformed(0,time,actual,error)&&Compare(expected,actual)==0,
+                                        "constant static clip exact geometry");
+        const auto before=Read(target);
+        Check(!black::CookStaticCharacterAssetV1((root/"interchange_skin8/eight_morph.gltf").wstring(),target.wstring(),error)&&
+              Read(target)==before,"static cooker cannot silently discard animated rig");
+        std::cout<<name<<" exact static part count "<<original.size()<<'\n';
+    };
+    const auto objRoot=root/"interchange_obj_mtl";
+    for(const auto* name:{"mirrored_opaque.obj","mirrored_opaque.mtl","albedo_opaque.png","normal.png"})
+        fs::copy_file(objRoot/name,work.Create(name));
+    staticRoundtrip(work.path/"mirrored_opaque.obj","obj_static.bchar",true);
+    staticRoundtrip(root/"interchange_parts/panels.glb","glb_static.bchar",false);
+    staticRoundtrip(root/"interchange_parts/panels.gltf","gltf_static.bchar",false);
+    staticRoundtrip(root/"interchange_parts/panels.fbx","fbx_static.bchar",false);
+    staticRoundtrip(root/"interchange_parts/texture_embedded.fbx","fbx_textured_static.bchar",false);
+    Check(!black::CookCharacterAssetV1((objRoot/"mirrored_opaque.obj").wstring(),output.wstring(),60,error)&&
+          Read(output)==pristine,"explicit static route only, no rig fallback");
+    Check(!black::CookStaticCharacterAssetV1((objRoot/"mirrored_opaque.mtl").wstring(),output.wstring(),error)&&
+          Read(output)==pristine,"MTL is a dependency, not independent geometry");
+    return failures?1:0;
+}

@@ -37,4 +37,8 @@ Primary source: [Khronos glTF 2.0 specification](https://registry.khronos.org/gl
 
 **Batch 7:** [Resident GPU animation, state graph, root translation and core glTF morphs](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native flat preview and portable CPU checks; full qualification remains open.
 
-**Batch 8:** [Scene GPU PBR animation and format fidelity](../docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md). [Batch 9 production acceptance](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) remains planned.
+**Batch 8:** [Scene GPU PBR animation and format fidelity](../docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md). [Batch 9 production acceptance](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) is qualified for the bounded runtime profile below; broader acceptance remains open.
+
+## Batch 9 asset runtime qualification (2026-12-22)
+
+Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, native Win32 character inspector, per-actor GPU residency lifecycle and licensed interchange corpus now have scoped acceptance evidence. The 11-asset offline Windows package passed 46/46 entry checks on RTX 4060 Vulkan/Direct3D 12 CPU/GPU paths; the identical cooked assets passed Linux CPU playback. Full format conformance, arbitrary source curves, full rig/mesh authoring, advanced animated render modes, clean-machine packaging and physical Linux graphics remain open. BAP-F001/F002/F003 are not marked fully complete. See [Batch 9 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09.md).
