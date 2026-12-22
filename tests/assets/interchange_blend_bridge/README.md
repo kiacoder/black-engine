@@ -48,7 +48,7 @@ factory startup, disable-autoexec, use_scripts=False and load_ui=False. The
 worker checks graph and dependencies before export; this is NOT proof that the
 Blender loader cannot read external paths or execute vulnerable native code.
 Logs, file sizes and per-process time are bounded (source 128 MiB, GLB 128 MiB,
-cooked 256 MiB, log 1 MiB, default 120 seconds). Windows Job Objects limit committed memory to 4 GiB per subprocess and 6 GiB per job tree, terminate descendants on close; on Linux process group and address-space (8 GiB), file-size (256 MiB), and zero core-file limits are enforced. Windows child starts immediately before job assignment; job containment is not race-free. There is still no hostile-file OS access/network sandbox or hostile parser/fuzz certification.
+cooked 256 MiB, log 1 MiB, default 120 seconds). Windows Job Objects limit committed memory to 4 GiB per subprocess and 6 GiB per job tree, terminate descendants on close; on Linux process group and address-space (8 GiB), file-size (256 MiB), and zero core-file limits are enforced. Windows workers are now created suspended, assigned to the Job Object before their primary thread may resume, and rejected without executing child code if assignment fails. Cleanup terminates and drains the process tree before staging removal. Private stage aggregate polling caps 768 MiB and 2048 entries and rejects links/reparse points/nonregular outputs; this is not an OS disk quota or hostile concurrent-process defense. There is still no qualified hostile-file OS access/network sandbox or hostile parser/fuzz certification for Blender conversion.
 Snapshot/output input hashes rechecked; staged source/GLB are removed before
 native inspection/play; atomic exclusive output link prevents overwrites.
 These checks do not claim perfect resistance to a hostile concurrent OS user.
@@ -241,3 +241,49 @@ Blender 5.3.0 stable (build 02f0899d78e3) and existing pinned 5.2.2 LTS now have
 ## Scene interchange Batch 5 (2026-12-22)
 
 Batch 5 verifies native Alembic animated inherited visibility and independent property clocks, explicit v2 mixed empty/visible frames, bounded disk-range streaming with single encoded-frame cache, actual Blender 5.3 issued-archive numeric oracle, and source-free Windows Vulkan/D3D12 and WSL CPU. In a 64 MiB archive peak process memory fell about 89.6% Windows/82.4% Linux with identical eager playback. Fresh package 73/73 Windows and 23/23 Linux CPU. Blender hidden-frame export timing discrepancy is documented, not silently corrected. All three production rows remain open. [Detailed Batch 5 evidence](../../../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_05.md).
+
+
+## Batch 6: worker hardening and strict-route boundary (2026-12-22)
+
+- Windows trusted-local worker process uses explicit executable, clean
+  environment, narrowed inherited standard handles, suspended creation,
+  pre-resume Job Object assignment and an explicit timeout/cancellation
+  cleanup that terminates and drains descendants. A benign child marker
+  remains absent when job assignment is deliberately refused, and descendant
+  heartbeat tests verify cancellation and timeout. This is process/resource
+  containment, not Windows filesystem/network isolation.
+- POSIX trusted-local worker keeps process group and resource limits; audio
+  disabled and PulseAudio points only to private, non-existing runtime/socket,
+  preventing a user daemon lookup or automatically created external symlink.
+  Separate private source, Blender output, native output, inspector and
+  playback areas prevent accidental reuse. Source-free playback and original
+  source hashes/atomic exclusive final publication remain acceptance gates.
+- An optional experimental `--strict-isolation` routes each Linux worker
+  through Linux Landlock/seccomp helper, with separate read/write paths,
+  network and descendant-process restrictions, memory/file/time/open-file
+  limits, and fail-closed diagnostics; no automatic trusted-mode fallback.
+  Blender raw is the only candidate strict source: compressed decoder work
+  currently runs in the host, so strict compressed input explicitly refuses
+  (`STRICT_COMPRESSION_UNQUALIFIED`), even with `--allow-compressed`.
+  Strict Windows explicitly refuses (`STRICT_ISOLATION_UNAVAILABLE`).
+- **Full strict .blend conversion NOT qualified.** Actual pinned Linux
+  Blender 5.2.2 and 5.3.0 can report their versions under the strict helper
+  but background startup or script loading crashes, fails or times out.
+  Latest actual 5.3 raw PBR import timed out with denied shared memfd/socket/
+  symlink and script-open access; no output appeared. No broad host access,
+  network or process restrictions were relaxed to get a pass. Existing
+  supported trusted-local sources continue to use the normal documented
+  command; this is not a recommendation to process untrusted files.
+- Independently, the already-exported real Blender multi-rig GLB passed
+  strict Linux native cooker and source-free player (2 independent skins,
+  168 vertices, 31 distinct poses). Its archive SHA matches the prior
+  qualified output, but this proves only native downstream isolation, not
+  opening Blender sources under strict confinement.
+- Portable security regression: 25 enumerated tests; Windows 24 passed,
+  1 Linux-only skipped; WSL 23 passed, 2 Windows-only skipped. Fresh trusted
+  WSL 5.3.0 and 5.2.2 source-to-cooked suites pass 32 and 29 checks, eight
+  assets each, 12 deformation frame comparisons (max 3.60e-7 m), exact
+  texture/channel validation and evaluated geometry (max 2.67e-7 m).
+  Windows trusted-local full regression after suspended Job/staging changes
+  also passes the corresponding 32/29 checks. Production claims remain
+  bounded to those qualified trusted-source profiles.

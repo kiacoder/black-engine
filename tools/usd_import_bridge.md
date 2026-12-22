@@ -183,15 +183,15 @@ not arbitrary USD Shade/MaterialX execution.
   it does not contribute to the surface. Explicit default float32 values
   are compared with bounded tolerance.
 
-The optional dependency lock now includes Pillow 12.3.0, pinned and verified
+The optional dependency lock now includes Pillow 13.0.0, pinned and verified
 on Windows CPython 3.12 and WSL CPython 3.14. Official PyPI package
-https://pypi.org/project/Pillow/12.3.0/; installed package license expression
+https://pypi.org/project/Pillow/13.0.0/; installed package license expression
 MIT-CMU. No image decoder wheel is vendored.
 
 | Platform | Official Pillow wheel | SHA-256 |
 | --- | --- | --- |
-| Windows x64, CPython 3.12 | pillow-12.3.0-cp312-cp312-win_amd64.whl | a2b55dd6b2a4c4b7d87ffa56bdb33fdc5fdb9a462173861a7bc097f17d91cb09 |
-| Linux x86_64, CPython 3.14 | pillow-12.3.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl | 251bf95b67017e27b13d82f5b326234ca62d70f9cf4c2b9032de2358a3b12c7b |
+| Windows x64, CPython 3.12 | pillow-13.0.0-cp312-cp312-win_amd64.whl | ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b |
+| Linux x86_64, CPython 3.14 | pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl | e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d |
 
 ```sh
 python tools/usd_import_bridge.py tests/assets/interchange_usd/textures/stage_textured.usdz --output /tmp/black-usd-textured
@@ -231,6 +231,140 @@ allowed alongside required default IOR=1.5; nonneutral values reject.
 No arbitrary custom metadata or color management is qualified.
 Metadata remains source-only, not an editable output feature.
 
+## Batch 6 qualification: bounded worker and optional strict isolation
+
+The public `tools/usd_import_bridge.py` command now supervises the native SDK
+in a separate process by default. It does not import Pixar USD or Pillow into
+the supervisor. The direct Python `import_asset` API is a trusted internal
+test/authoring entry point only; it is not the hostile-input execution path.
+The worker's private intermediate outputs are not published directly. The
+parent verifies the bounded JSON manifest/schema, frame names, ordered time
+codes, timeline metadata, exact GLB header/length/SHA-256 and expected file
+set, source and every local/archive dependency identity. Duplicate JSON
+keys, malformed digests and unexpected output entries are rejected. Only
+after successful worker exit and parent validation is a new output directory
+published by an atomic no-replace rename. Existing destinations are untouched.
+
+### Ordinary bounded process
+
+- Default timeout 60 seconds; configurable `--worker-timeout`.
+- Default 3072 MiB process memory ceiling; configure `--worker-memory-mib`.
+  Windows uses a Job Object process/job committed-memory ceiling, one active
+  process and kill-on-close; a stdin launch gate holds the SDK worker until
+  assignment. Linux uses RLIMIT_AS (virtual-address-space), RLIMIT_CPU,
+  RLIMIT_FSIZE and disabled core dumps plus process-group cancellation.
+  These limits are not the same memory metric across platforms. The SDK's
+  explicit worker thread budget is two. No unbounded fallback if Windows Job
+  assignment or platform resource controls are unavailable.
+- Default 256 KiB combined stdout/stderr ceiling; configure
+  `--worker-log-kib`. Diagnostic overflow, timeout or interruption kills the
+  worker/tree or process group and discards private outputs.
+- Default maximum 128 MiB verified output GLB aggregate, configurable
+  `--worker-artifact-mib` (1..128); the worker checks before writing and the
+  parent independently verifies actual bytes. This is not a general disk
+  quota for hostile native code.
+- Linux publication requires a destination supporting
+  renameat2(RENAME_NOREPLACE). On WSL DrvFS (/mnt/d, etc.), EINVAL is an
+  explicit refusal rather than a possible replacement race. Use a native
+  Linux directory such as /home/... or /tmp for worker output, or run the
+  Windows route to publish on NTFS.
+
+The ordinary subprocess path is **not an OS security sandbox**. The verified
+local dependency snapshot prevents accidental arbitrary path loading during
+supported composition, but native parser compromise could still access
+other resources available to the OS user. Use the strict route below for
+stronger confinement of untrusted self-contained sources.
+
+### Strict Linux route
+
+```sh
+python tools/usd_import_bridge.py tests/assets/interchange_usd/stage_animated.usdz --output /tmp/black-usd-strict-animated --all-samples --strict-isolation
+python tools/usd_import_bridge.py tests/assets/interchange_usd/textures/stage_textured.usdz --output /tmp/black-usd-strict-textured --strict-isolation
+```
+
+The shared strict launcher requires supported Linux x86_64 Landlock ABI >=6
+and libseccomp. It never silently falls back; unsupported Windows/host or
+unavailable policy returns explicit denial. The actual THINKCOCO WSL Linux
+6.18.33 x86_64 kernel reported Landlock ABI 7. The private root is a real
+owner-only directory on a native Linux filesystem; only the selected source
+file and three trusted bridge Python modules are copied into separate
+read-only input/code trees before launch. The pinned selected Python and SDK
+runtime package directories receive explicit read/execute grants as needed,
+not the original authoring folder. The worker's home, temp and outputs are
+private writable work. Strict wall-clock limit is at most 600 seconds; the
+launcher also watches bounded private work output bytes (64 MiB snapshot +
+selected artifact budget + 2 MiB metadata) and 2048 entries. Landlock and
+seccomp deny outside file traversal,
+socket creation, fork/setsid and other unsupported operations in tested
+canaries; they also limit resources. Strict publication transfers only
+verified artifacts, then revalidates the destination copies and uses the
+same no-replace rename.
+
+Strict single-file input supports a self-contained USDZ package or standalone
+USD/USDA/USDC. A bare stage requiring sibling layer/image files fails closed
+because the original source directory is not exposed to strict SDK parsing.
+Package it in a validated USDZ, or use the ordinary trusted-authoring worker
+for confined relative dependencies. This is deliberately not automatic
+access to a directory of unrelated source files.
+
+### Evidence and dependency security
+
+The actual public SDK wrapper passed exact direct-vs-supervised manifest and
+GLB byte parity, malformed crate/USDA/topology refusal, real SDK timeout and
+successful retry, output hash/size/path/schema tamper rejection, diagnostic
+and memory cap, cancellation and no-replace publication tests; the Linux
+strict positive test additionally exercises actual animated USDZ and
+four-texture USDZ with byte parity, malformed crate rejection, timeout
+refusal and standalone sibling dependency denial. Qualification requires
+strict success via `BLACK_TEST_REQUIRE_STRICT=1` on a supported test host;
+Windows instead proves explicit strict denial.
+
+```sh
+python tests/usd_worker_supervisor_tests.py -v
+BLACK_TEST_REQUIRE_STRICT=1 python tests/usd_worker_supervisor_tests.py -v
+```
+
+Final Batch 6 OpenUSD regression: 35/35 cases on each Windows and WSL
+(6 original bridge, 7 composition, 5 texture material, 8 dependency/payload,
+9 supervisor). WSL strict positive gate explicitly required and passed,
+including worker cancellation without subprocess-resource warning.
+The strict four-map GLB SHA-256
+c1da369e2c670e6a8dce6105579e21a0b70bdb5bc491a3dfd865897abf6ca302
+matches original Batch 3 Windows Pillow 12.3 output byte-for-byte despite
+patched Pillow 13 and strict Linux worker.
+
+Latest native geometry-cache cooker and source-free CPU playback accepted
+both strict-produced sample sets; verified artifacts, manifests and receipts
+are under Scene-Interchange-Batch6/linux, with exact byte parity against the
+previous Batch 5 runtime package:
+
+| Cache | Samples | Bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| strict-usd.bgcache | 3 | 3923 | 5d740051c48fd87dd08dcb8de9ecc719bbe0e81f1df39614258c1078ab6ba381 |
+| strict-usd-textured.bgcache | 1 | 693 | d7916a5646d488ef9fd4ee9190f0c39b72cc21f9c4bffa611175c758d3d8906b |
+
+The native cooker qualified CPU replay after removing its private intermediate
+GLBs. These are native cooked assets, not an OpenUSD runtime or a new GPU
+renderer claim.
+
+Pillow 13.0.0 replaces historical 12.3.0 after dependency advisory review;
+both exact pinned Windows/Linux wheel hashes verified by pip --require-hashes.
+The image decoder now supplies explicit `formats=["PNG"]` or
+`formats=["JPEG"]` to Pillow Image.open after bounded PNG/JPEG signature,
+structure, CRC/dimension/metadata preflight; it does not auto-probe other
+image formats. Single-frame L/RGB/RGBA remains required. Texture fixture
+oracles are rerun with the patched dependency. The remaining open advisory
+[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+concerns ImageMath integer arithmetic/evaluation; no ImageMath import or
+evaluation is used by this image decoder (Image.open, metadata, mode,
+convert RGBA, tobytes only). Its open dependency alert remains reported;
+this reachability finding is not a claim that Pillow or the worker is
+universally vulnerability-free.
+
+Strict isolation and dependency controls are mitigation evidence, not a
+general security certification. Adversarial fuzzing, platform policy
+coverage and ongoing dependency vigilance remain release gates.
+
 ## Fail-closed boundaries and future qualification gates
 
 Inputs are limited to 32 MiB, 32,768 authored specs, 4,096 prims, 500,000 corners,
@@ -243,9 +377,9 @@ instancing, subdivision, nonplanar/self-intersecting or degenerate polygon faces
 unsupported attribute and material networks, nonconstant visibility/purpose,
 skinning, topology animation, cameras/lights, curves, NURBS and arbitrary
 texture links. The SDK decodes crate data before bridge-level complexity checks;
-these checks are not a security sandbox. Untrusted files still require a
-resource-limited isolated process and external validation/fuzzing before broad
-production deployment. No full OpenUSD, full USDZ, general native runtime or general
+ordinary bridge checks are not a security sandbox. The optional Linux strict
+worker adds tested OS isolation, but external validation and adversarial fuzzing
+remain necessary before broad production deployment. No full OpenUSD, full USDZ, general native runtime or general
 production-ready support claim is made by this lane.
 
 ## Official technical references

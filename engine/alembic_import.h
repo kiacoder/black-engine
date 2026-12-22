@@ -43,6 +43,7 @@ struct AlembicClipReadStats {
     std::size_t archiveOpens=0, scheduleScans=0, validatedSamples=0, deliveredSamples=0;
     std::size_t decodedVertices=0, decodedIndices=0, polygonPredicates=0, objectVisits=0;
     std::size_t peakSampleVertices=0, peakSampleIndices=0;
+    std::size_t sourceArrayElements=0;
 };
 // Bounded one-open/one-schedule-scan sequential delivery. No global cache;
 // opens/counters and committed deliveries are reported even on failure.

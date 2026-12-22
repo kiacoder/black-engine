@@ -52,6 +52,29 @@ void Build(const std::filesystem::path& path,bool change=false,bool concave=fals
     }
 }
 
+void BuildOverBudget(const std::filesystem::path& path,int mode){
+    a::OArchive archive(o::WriteArchive(),path.string());
+    auto top=archive.getTop();
+    if(mode==0){
+        a::OObject group(top,"group");
+        for(std::size_t n=0;n<129;++n)group=a::OObject(group,"x");
+        return;
+    }
+    if(mode==1){
+        a::OObject group(top,std::string(1025,'x'));
+        return;
+    }
+    if(mode==2){
+        a::OObject group(top,"group");
+        for(std::size_t n=0;n<1025;++n){a::OInt32Property prop(group.getProperties(),"p"+std::to_string(n));prop.set(0);}
+        return;
+    }
+    g::OPolyMesh m(top,"mesh");
+    std::vector<Imath::V3f> points(2'000'001,Imath::V3f(0,0,0));
+    points[1]=Imath::V3f(0,1,0);points[2]=Imath::V3f(1,0,0);
+    const std::int32_t ids[]={0,1,2},counts[]={3};
+    m.getSchema().set(g::OPolyMeshSchema::Sample(a::P3fArraySample(points.data(),points.size()),a::Int32ArraySample(ids,3),a::Int32ArraySample(counts,1)));
+}
 void BuildFaceSets(const std::filesystem::path& path,int mode=0){
     a::OArchive archive(o::WriteArchive(),path.string());
     const auto t=archive.addTimeSampling(a::TimeSampling(0.5,2.0));
@@ -264,7 +287,7 @@ int main(int argc,char** argv){
         const auto seqEnd=std::chrono::steady_clock::now();
         Check(delivered==frameCount&&stats.archiveOpens==1&&stats.scheduleScans==1&&stats.deliveredSamples==frameCount&&
               stats.validatedSamples==frameCount&&stats.decodedVertices==frameCount*3&&stats.decodedIndices==frameCount*3&&
-              stats.peakSampleVertices==3&&stats.peakSampleIndices==3&&stats.objectVisits==frameCount*2,
+              stats.peakSampleVertices==3&&stats.peakSampleIndices==3&&stats.objectVisits==frameCount*2&&stats.sourceArrayElements==frameCount*7,
               "long clip actual open scan and bounded sample counters");
         std::cout<<"Alembic 240-frame benchmark legacy_ms="
                  <<std::chrono::duration<double,std::milli>(oldEnd-oldStart).count()
@@ -322,6 +345,25 @@ int main(int argc,char** argv){
             const std::array<std::string,4> names={"Points","Curves","SubD","Camera"};
             Check(!black::InspectAlembicArchive(unsupported.wstring(),info,e)&&e.find(names[static_cast<std::size_t>(i)])!=std::string::npos,"unsupported schema explicit diagnostic");
         }
+
+        const auto preservedParts=parts;
+        const auto preservedTimes=info.sampleTimesSeconds;
+        const auto checkInfo=[&](){Check(info.sampleTimesSeconds==preservedTimes,"failed inspect preserves output");};
+        for(int mode=0;mode<4;++mode){
+            const auto bounded=temp.dir/("bounded-"+std::to_string(mode)+".abc");BuildOverBudget(bounded,mode);
+            if(mode<3){
+                Check(!black::InspectAlembicArchive(bounded.wstring(),info,e)&&(e.find("budget")!=std::string::npos||(mode==0&&e.find("hierarchy limit")!=std::string::npos)),"hierarchy/property budget refusal: "+e);checkInfo();
+            }else{
+                Check(black::InspectAlembicArchive(bounded.wstring(),info,e),e);
+                Check(!black::SampleAlembicArchive(bounded.wstring(),info.startSeconds,parts,e)&&e.find("array dimensions")!=std::string::npos&&parts.size()==preservedParts.size(),"oversize positions refused before materialization");
+            }
+        }
+        Check(!black::InspectAlembicArchive(std::wstring(32768,L'x'),info,e)&&e.find("source path")!=std::string::npos,"source path length limit");
+        Check(!black::InspectAlembicArchive(std::wstring(L"bad\0path",8),info,e)&&e.find("source path")!=std::string::npos,"source path embedded NUL refusal");
+        const auto tooLarge=temp.dir/"oversize.abc";
+        {std::ofstream file(tooLarge,std::ios::binary);file.write("Ogawa",5);}
+        std::filesystem::resize_file(tooLarge,128u*1024u*1024u+1u);
+        Check(!black::InspectAlembicArchive(tooLarge.wstring(),info,e)&&e.find("file-size")!=std::string::npos,"source size limit before snapshot");
 
         if(argc>1){
             auto real=std::filesystem::path(argv[1]);

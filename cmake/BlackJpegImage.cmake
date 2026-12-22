@@ -1,8 +1,8 @@
 # Offline, exact pinned libjpeg-turbo source archive. Upstream explicitly
 # requires an independent CMake project rather than add_subdirectory().
 include(ExternalProject)
-set(_jpeg_archive "${CMAKE_CURRENT_SOURCE_DIR}/engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.1.tar.gz")
-set(_jpeg_root "${CMAKE_BINARY_DIR}/black-jpeg-vendor")
+set(_jpeg_archive "${CMAKE_CURRENT_SOURCE_DIR}/engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz")
+set(_jpeg_root "${CMAKE_BINARY_DIR}/black-jpeg-vendor-3.2.2")
 set(_jpeg_install "${_jpeg_root}/install")
 if(MSVC)
     set(_jpeg_lib "turbojpeg-static.lib")
@@ -23,7 +23,7 @@ if(MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY)
 endif()
 ExternalProject_Add(black_jpeg_vendor
     URL "${_jpeg_archive}"
-    URL_HASH SHA256=c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
+    URL_HASH SHA256=6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     PREFIX "${_jpeg_root}"
     INSTALL_DIR "${_jpeg_install}"

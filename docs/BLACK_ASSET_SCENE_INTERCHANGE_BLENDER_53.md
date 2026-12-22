@@ -71,3 +71,24 @@ Fresh packages contain 12 cooked assets, with all Blender slots populated from a
 ## Scene interchange Batch 5 (2026-12-22)
 
 Batch 5 verifies native Alembic animated inherited visibility and independent property clocks, explicit v2 mixed empty/visible frames, bounded disk-range streaming with single encoded-frame cache, actual Blender 5.3 issued-archive numeric oracle, and source-free Windows Vulkan/D3D12 and WSL CPU. In a 64 MiB archive peak process memory fell about 89.6% Windows/82.4% Linux with identical eager playback. Fresh package 73/73 Windows and 23/23 Linux CPU. Blender hidden-frame export timing discrepancy is documented, not silently corrected. All three production rows remain open. [Detailed Batch 5 evidence](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_05.md).
+
+
+## Batch 6 security qualification boundary
+
+The trusted-local Blender 5.2.2/5.3.0 compatibility matrix above remains in
+scope: actual fresh Windows and WSL integrations passed both versions.
+Windows now creates workers suspended and assigns a memory-bounded Job Object
+before resuming the primary thread; cancellation/timeout drains descendants.
+Private stages are partitioned and aggregate byte/entry limits are polled
+(768 MiB, 2048 entries), not an operating-system disk quota.
+
+The experimental Linux strict route is separately fail-closed. Actual
+Blender --version succeeds, but strict background startup or worker loading
+fails/times out on both exact host pins; raw .blend hostile-file conversion
+is therefore **not qualified**. Strict compressed source refuses before
+decoder invocation, and strict Windows refuses because no equivalent
+filesystem/network sandbox has been implemented. Actual Blender-exported
+multi-rig GLB downstream native cooker/player succeeds under the Linux
+strict helper (2 skins, 168 vertices, 31 distinct poses), which does not
+prove strict Blender-source loading. See the [fixture threat boundaries
+and Batch 6 evidence](../tests/assets/interchange_blend_bridge/README.md#batch-6-worker-hardening-and-strict-route-boundary-2026-12-22).

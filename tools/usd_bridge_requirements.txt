@@ -5,6 +5,6 @@ usd-core==26.11 \
     --hash=sha256:c3684b90075c56f986e96860142ee586092ba202a12a2b70512c5a05b0ea1af1
 
 # Image decoder for the bounded Preview Surface lane.
-Pillow==12.3.0 \
-    --hash=sha256:a2b55dd6b2a4c4b7d87ffa56bdb33fdc5fdb9a462173861a7bc097f17d91cb09 \
-    --hash=sha256:251bf95b67017e27b13d82f5b326234ca62d70f9cf4c2b9032de2358a3b12c7b
+Pillow==13.0.0 \
+    --hash=sha256:ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b \
+    --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d

@@ -5,7 +5,7 @@ engine/third_party/ufbx/ufbx.h -text
 engine/third_party/ufbx/LICENSE -text
 
 # Preserve official JPEG source archive checksum.
-engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.1.tar.gz -text
+engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz -text
 
 # Preserve independent upstream glTF corpus exact source bytes.
 tests/assets/interchange_corpus/khronos/Box/** -text
@@ -13,7 +13,7 @@ tests/assets/interchange_corpus/khronos/TextureTransformTest/** -text
 tests/assets/interchange_corpus/khronos/Fox/** -text
 
 # Preserve pinned SDK archives and original cross-format fixture bytes.
-engine/alembic_vendor/alembic-1.8.9.tar.gz -text
+engine/alembic_vendor/alembic-1.8.13.tar.gz -text
 engine/alembic_vendor/imath-3.1.12.tar.gz -text
 tests/assets/interchange_usd/*.usd -text
 tests/assets/interchange_usd/*.usda -text
@@ -36,3 +36,4 @@ tests/assets/interchange_usd_public/*.usdz -text
 tests/assets/interchange_usd_public/*-README.md -text -whitespace
 tests/assets/interchange_usd_dcc/original/**/*.usda -text -whitespace
 tests/assets/interchange_usd_dcc/original/**/oracle.json -text -whitespace
+engine/third_party/libjpeg-turbo/README.ijg -text -whitespace

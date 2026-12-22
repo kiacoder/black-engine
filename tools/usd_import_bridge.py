@@ -42,9 +42,18 @@ def require(condition, message):
     if not condition:
         raise BridgeError(message)
 
-def sha(path):
+def sha(path,max_bytes=MAX_GLBS):
+    digest=hashlib.sha256()
+    size=0
     with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        while True:
+            data=f.read(min(1024*1024,max_bytes+1-size))
+            if not data:break
+            size+=len(data)
+            require(size<=max_bytes,"file hash byte budget exceeded")
+            digest.update(data)
+    require(size>0,"empty source/output file")
+    return digest.hexdigest()
 
 def is_link(path):
     s = path.lstat()
@@ -570,7 +579,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures):
     require(parts and len(parts)<=MAX_PRIMS,"invalid part count")
     return parts,total_vertices
 
-def glb_write(path,parts):
+def glb_write(path,parts,max_bytes=MAX_GLBS):
     binary=bytearray()
     views=[];accessors=[];materials=[];meshes=[];nodes=[]
     images=[];texture_defs=[];samplers=[];texture_index={};image_index={};sampler_index={}
@@ -636,24 +645,25 @@ def glb_write(path,parts):
     js+=b" "*((-len(js))%4)
     binary.extend(b"\0"*((-len(binary))%4))
     total=12+8+len(js)+8+len(binary)
-    require(total<=MAX_GLBS,"GLB byte budget exceeded")
+    require(total<=min(MAX_GLBS,max_bytes),"GLB byte budget exceeded")
     with path.open("xb") as f:
         f.write(struct.pack("<4sII",b"glTF",2,total))
         f.write(struct.pack("<I4s",len(js),b"JSON"));f.write(js)
         f.write(struct.pack("<I4s",len(binary),b"BIN\0"));f.write(binary)
 
-def import_asset(source:Path,output:Path,time=None,all_samples=False):
+def import_asset(source:Path,output:Path,time=None,all_samples=False,max_artifact_bytes=MAX_GLBS):
+    require(type(max_artifact_bytes) is int and 0<max_artifact_bytes<=MAX_GLBS,"invalid artifact budget")
     require(not (time is not None and all_samples),"choose --time or --all-samples")
     require(not output.exists() and output.parent.is_dir(),"output must be a new directory in existing parent")
     preflight_source(source)
-    source_hash=sha(source)
+    source_hash=sha(source,MAX_INPUT)
     Sdf,Usd,UsdGeom,UsdShade,Gf=sdk()
     with stage_snapshot(source, Sdf, require, is_link, recognized_header, preflight_layer) as (root, receipts, verify):
         from pxr import Ar
         with Ar.ResolverContextBinder(Ar.DefaultResolverContext([str(root.parent)])):
-            return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf)
+            return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes)
 
-def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf):
+def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes):
     layer=Sdf.Layer.FindOrOpen(str(root))
     stage=Usd.Stage.Open(layer,load=Usd.Stage.LoadAll)
     require(stage and not stage.GetCompositionErrors(),"USD composition errors")
@@ -691,13 +701,13 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
             parts,n=export_parts(stage,value,up,meters,UsdGeom,UsdShade,Gf,textures)
             filename=f"frame-{i:06d}.glb"
             dst=stage_dir/filename
-            glb_write(dst,parts)
+            glb_write(dst,parts,max_artifact_bytes-total_bytes)
             total_vertices+=n;total_bytes+=dst.stat().st_size
-            require(total_vertices<=MAX_TOTAL_VERTICES and total_bytes<=MAX_GLBS,"aggregate export budget exceeded")
+            require(total_vertices<=MAX_TOTAL_VERTICES and total_bytes<=max_artifact_bytes,"aggregate export budget exceeded")
             frames.append({"time_code":t,"seconds":t/tcps,"file":filename,"sha256":sha(dst),
                            "bytes":dst.stat().st_size,"parts":[p[0] for p in parts]})
         verify()
-        require(sha(source)==source_hash,"source changed during conversion")
+        require(sha(source,MAX_INPUT)==source_hash,"source changed during conversion")
         meta={"schema":"black.usd-bridge.v1","route":"optional-openusd-python-sdk",
               "sdk_version":"26.11","source_sha256":source_hash,"source_bytes":source.stat().st_size,
               "layer_dependencies":receipts,
@@ -719,9 +729,28 @@ def main():
     choice=parser.add_mutually_exclusive_group()
     choice.add_argument("--time",type=float,help="explicit USD time code, not seconds")
     choice.add_argument("--all-samples",action="store_true",help="emit bounded union of authored keys and range endpoints")
+    parser.add_argument("--worker-timeout",type=float,default=60.,help="SDK worker wall-clock limit, seconds")
+    parser.add_argument("--worker-memory-mib",type=int,default=3072,help="SDK worker process memory ceiling")
+    parser.add_argument("--worker-log-kib",type=int,default=256,help="combined stdout/stderr limit")
+    parser.add_argument("--worker-artifact-mib",type=int,default=128,help="verified GLB aggregate artifact limit")
+    parser.add_argument("--strict-isolation",action="store_true",help="strict Linux OS isolation; never falls back")
+    parser.add_argument("--internal-worker",action="store_true",help=argparse.SUPPRESS)
+    parser.add_argument("--worker-gate",action="store_true",help=argparse.SUPPRESS)
     args=parser.parse_args()
     try:
-        meta=import_asset(args.source,args.output,args.time,args.all_samples)
+        if args.internal_worker:
+            # Trust-bound worker script sets deterministic thread budget before
+            # first SDK import; no caller-provided plugin/resolver overrides.
+            os.environ["PXR_WORK_THREAD_LIMIT"]="2"
+            if args.worker_gate:
+                require(__import__("sys").stdin.buffer.read(1)==b"1","SDK worker launch gate refused")
+            meta=import_asset(args.source,args.output,args.time,args.all_samples,args.worker_artifact_mib*1024*1024)
+        else:
+            require(not args.worker_gate,"invalid SDK worker invocation")
+            from usd_worker_supervisor import import_supervised
+            meta=import_supervised(args.source,args.output,time_code=args.time,all_samples=args.all_samples,
+                timeout=args.worker_timeout,memory_mib=args.worker_memory_mib,log_kib=args.worker_log_kib,
+                artifact_mib=args.worker_artifact_mib,strict=args.strict_isolation)
         print(f"OpenUSD SDK bridge: {len(meta['frames'])} verified snapshot(s), {args.output/'manifest.json'}")
     except Exception as e:
         print(f"OpenUSD bridge rejected: {e}",file=__import__("sys").stderr)

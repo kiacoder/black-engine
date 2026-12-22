@@ -271,7 +271,7 @@ int CookAlembic(const fs::path& input,const fs::path& output,const AlembicImport
     std::cout<<"Cooked native Alembic "<<builder.Count()<<" authored samples\n"
         <<"Native archive opens: "<<stats.archiveOpens<<"; schedule scans: "<<stats.scheduleScans
         <<"; delivered samples: "<<stats.deliveredSamples<<"; peak decoded vertices: "<<stats.peakSampleVertices
-        <<"; peak decoded indices: "<<stats.peakSampleIndices<<'\n';return 0;
+        <<"; peak decoded indices: "<<stats.peakSampleIndices<<"; source array elements: "<<stats.sourceArrayElements<<'\n';return 0;
 
 }
 int InspectAlembic(const fs::path& input) {

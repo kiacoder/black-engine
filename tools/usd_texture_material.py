@@ -64,10 +64,10 @@ class TextureBank:
             from PIL import Image, __version__
         except ImportError as e:
             raise ValueError("textured USD requires optional pinned Pillow dependency") from e
-        r(__version__=="12.3.0","Pillow version mismatch, require 12.3.0")
-        with Image.open(io.BytesIO(blob)) as img:
+        r(__version__=="13.0.0","Pillow version mismatch, require 13.0.0")
+        expected="PNG" if target.suffix.lower()==".png" else "JPEG"
+        with Image.open(io.BytesIO(blob),formats=[expected]) as img:
             width,height=img.size
-            expected="PNG" if target.suffix.lower()==".png" else "JPEG"
             r(img.format==expected and img.mode in {"L","RGB","RGBA"} and
               getattr(img,"n_frames",1)==1 and 0<width*height<=MAX_PIXELS and max(width,height)<=4096,
               "unsupported image precision/mode/dimensions")

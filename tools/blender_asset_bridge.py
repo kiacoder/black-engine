@@ -229,7 +229,95 @@ def environment(stage):
         env["PATH"] = str(win / "System32") + ";" + str(win)
     else:
         env["PATH"] = "/usr/bin:/bin"
+        # Blender initializes libpulse even with headless audio disabled on
+        # some builds. Never let it discover a user daemon or create its
+        # default /tmp runtime symlink inside the staging tree.
+        pulse_runtime=stage/"env-pulse"
+        pulse_runtime.mkdir(exist_ok=True,mode=0o700)
+        env["PULSE_RUNTIME_PATH"]=str(pulse_runtime)
+        env["PULSE_SERVER"]="unix:"+str(pulse_runtime/"disabled.socket")
     return env
+
+class WindowsSuspendedProcess:
+    """CreateProcessW with explicit inherited stdio handles and primary thread suspended.
+
+    CPython's Popen closes the primary thread handle, so use the same
+    underlying _winapi CreateProcess wrapper and documented ResumeThread.
+    No untrusted child user code executes until assignment succeeds.
+    """
+    def __init__(self,args,stage,env,stream):
+        import _winapi
+        import msvcrt
+        self.api=_winapi
+        self._handle=None;self._thread=None;self.returncode=None;self.pid=None
+        current=_winapi.GetCurrentProcess()
+        handles=[]
+        try:
+            with open(os.devnull,"rb") as null:
+                try:
+                    for source in (msvcrt.get_osfhandle(null.fileno()),msvcrt.get_osfhandle(stream.fileno())):
+                        # Inheritable duplicates only; original handles remain
+                        # non-inheritable. The explicit handle list excludes
+                        # unrelated inheritable handles from this new process.
+                        duplicate=_winapi.DuplicateHandle(current,source,current,0,True,_winapi.DUPLICATE_SAME_ACCESS)
+                        handles.append(duplicate)
+                    startup=subprocess.STARTUPINFO()
+                    startup.dwFlags|=_winapi.STARTF_USESTDHANDLES
+                    startup.hStdInput=handles[0];startup.hStdOutput=handles[1];startup.hStdError=handles[1]
+                    startup.lpAttributeList={"handle_list":handles}
+                    command=subprocess.list2cmdline([str(x) for x in args])
+                    # CREATE_SUSPENDED (documented Win32 flag 0x4).
+                    self._handle,self._thread,self.pid,_tid=_winapi.CreateProcess(
+                        str(args[0]),command,None,None,True,
+                        0x4|_winapi.CREATE_NO_WINDOW,env,str(stage),startup)
+                finally:
+                    for handle in handles:_winapi.CloseHandle(handle)
+        except BaseException:
+            if self._handle is not None:
+                try:
+                    self.kill();self.wait()
+                finally:self.close()
+            raise
+
+    def resume(self):
+        import ctypes
+        from ctypes import wintypes
+        k=ctypes.WinDLL("kernel32",use_last_error=True)
+        k.ResumeThread.argtypes=[wintypes.HANDLE]
+        k.ResumeThread.restype=wintypes.DWORD
+        value=k.ResumeThread(wintypes.HANDLE(int(self._thread)))
+        if value==0xffffffff:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if value!=1:
+            raise OSError("Unexpected primary-thread suspend count")
+        self.api.CloseHandle(self._thread);self._thread=None
+
+    def poll(self):
+        if self.returncode is not None:return self.returncode
+        if self.api.WaitForSingleObject(self._handle,0)==self.api.WAIT_TIMEOUT:return None
+        self.returncode=self.api.GetExitCodeProcess(self._handle)
+        return self.returncode
+
+    def kill(self):
+        if self.poll() is not None:return
+        try:self.api.TerminateProcess(self._handle,1)
+        except OSError:
+            # TerminateProcess may report ACCESS_DENIED when another actor
+            # has already initiated asynchronous termination. Wait briefly
+            # for the signaled process before treating it as a failure.
+            if self.api.WaitForSingleObject(self._handle,2000)==self.api.WAIT_TIMEOUT:raise
+
+    def wait(self):
+        self.api.WaitForSingleObject(self._handle,0xffffffff)
+        self.returncode=self.api.GetExitCodeProcess(self._handle)
+        return self.returncode
+
+    def close(self):
+        if self._thread is not None:
+            self.api.CloseHandle(self._thread);self._thread=None
+        if self._handle is not None:
+            self.api.CloseHandle(self._handle);self._handle=None
+
 
 def make_windows_job(proc):
     """Bound Windows process-tree committed memory and terminate on close."""
@@ -242,6 +330,8 @@ def make_windows_job(proc):
             ("priority",wintypes.DWORD),("scheduling",wintypes.DWORD)]
     class IO(ctypes.Structure):
         _fields_=[(x,ctypes.c_uint64) for x in ("reads","writes","other","read_bytes","write_bytes","other_bytes")]
+    class Accounting(ctypes.Structure):
+        _fields_=[(x,ctypes.c_int64) for x in ("total_user","total_kernel","period_user","period_kernel")]+[(x,wintypes.DWORD) for x in ("page_faults","total_processes","active_processes","terminated_processes")]
     class Extended(ctypes.Structure):
         _fields_=[("basic",Basic),("io",IO),
             ("process_memory",ctypes.c_size_t),("job_memory",ctypes.c_size_t),
@@ -255,6 +345,10 @@ def make_windows_job(proc):
     k.AssignProcessToJobObject.restype=wintypes.BOOL
     k.CloseHandle.argtypes=[wintypes.HANDLE]
     k.CloseHandle.restype=wintypes.BOOL
+    k.TerminateJobObject.argtypes=[wintypes.HANDLE,wintypes.UINT] if hasattr(wintypes,"UINT") else [wintypes.HANDLE,wintypes.DWORD]
+    k.TerminateJobObject.restype=wintypes.BOOL
+    k.QueryInformationJobObject.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD,ctypes.c_void_p]
+    k.QueryInformationJobObject.restype=wintypes.BOOL
     handle=k.CreateJobObjectW(None,None)
     if not handle: raise ctypes.WinError(ctypes.get_last_error())
     limits=Extended()
@@ -265,7 +359,23 @@ def make_windows_job(proc):
         code=ctypes.get_last_error();k.CloseHandle(handle);raise ctypes.WinError(code)
     if not k.AssignProcessToJobObject(handle,wintypes.HANDLE(int(proc._handle))):
         code=ctypes.get_last_error();k.CloseHandle(handle);raise ctypes.WinError(code)
-    return lambda: k.CloseHandle(handle)
+    def finish_job():
+        # Terminate and drain the whole job before closing its handle. Closing
+        # alone initiates asynchronous kill, which can race log cleanup.
+        try:
+            if not k.TerminateJobObject(handle,1):
+                raise ctypes.WinError(ctypes.get_last_error())
+            deadline=time.monotonic()+5.
+            while True:
+                counts=Accounting()
+                if not k.QueryInformationJobObject(handle,1,ctypes.byref(counts),ctypes.sizeof(counts),None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if counts.active_processes==0:break
+                if time.monotonic()>=deadline:raise OSError("Windows job descendants did not drain before deadline")
+                time.sleep(.025)
+        finally:
+            k.CloseHandle(handle) # KILL_ON_JOB_CLOSE remains a fallback
+    return finish_job
 
 
 def apply_posix_limits():
@@ -278,49 +388,152 @@ def apply_posix_limits():
         if hard!=resource.RLIM_INFINITY:limit=min(limit,hard)
         resource.setrlimit(what,(limit,limit))
 
+MAX_STAGE_BYTES=768*1024*1024
+MAX_STAGE_ENTRIES=2048
+
+
+def check_stage_budget(stage):
+    """Bound aggregate scratch output and directory entries without following links.
+    Polling is not an OS disk quota; hard per-file/resource limits still apply.
+    """
+    entries=0;total=0;pending=[stage]
+    while pending:
+        directory=pending.pop()
+        try:
+            with os.scandir(directory) as scan:
+                for entry in scan:
+                    entries+=1
+                    if entries>MAX_STAGE_ENTRIES:
+                        fail("STAGING_LIMIT","Private staging entry budget exceeded")
+                    try:info=entry.stat(follow_symlinks=False)
+                    except FileNotFoundError:continue # worker removed transient temp file
+                    if stat.S_ISLNK(info.st_mode) or getattr(info,"st_file_attributes",0)&0x400:
+                        fail("UNSAFE_STAGING",f"Private staging contains a link or reparse point: {Path(entry.path).relative_to(stage)}")
+                    if stat.S_ISDIR(info.st_mode):pending.append(Path(entry.path))
+                    elif stat.S_ISREG(info.st_mode):
+                        total+=info.st_size
+                        if total>MAX_STAGE_BYTES:
+                            fail("STAGING_LIMIT","Private staging byte budget exceeded")
+                    else:fail("UNSAFE_STAGING","Private staging contains nonregular output")
+        except FileNotFoundError:
+            continue
+
 def run_bounded(args, stage, env, seconds, label, capped=()):
-    log = stage / (label + ".log")
+    log=stage/(label+".log")
     with log.open("wb") as stream:
+        win=os.name=="nt"
+        proc=None;close_job=None
+        deadline=time.monotonic()+seconds
         try:
-            options={} if os.name=="nt" else {"start_new_session":True,"preexec_fn":apply_posix_limits}
-            proc = subprocess.Popen([str(x) for x in args], cwd=stage, env=env,
-                stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
-                shell=False,**options)
-        except (OSError,subprocess.SubprocessError) as e:
-            fail("PROCESS_START_FAILED", f"{label} startup failed: {e}")
-        close_job=None
-        try:
-            if os.name=="nt":
-                close_job=make_windows_job(proc)
-        except OSError as e:
-            proc.kill();proc.wait()
-            fail("CONTAINMENT_FAILED",f"{label} Windows job assignment failed: {e}")
-        deadline = time.monotonic() + seconds
-        try:
+            try:
+                if win:
+                    proc=WindowsSuspendedProcess(args,stage,env,stream)
+                else:
+                    proc=subprocess.Popen([str(x) for x in args],cwd=stage,env=env,
+                        stdin=subprocess.DEVNULL,stdout=stream,stderr=subprocess.STDOUT,
+                        shell=False,start_new_session=True,preexec_fn=apply_posix_limits)
+            except (OSError,subprocess.SubprocessError) as e:
+                fail("PROCESS_START_FAILED",f"{label} startup failed: {e}")
+            if win:
+                try:
+                    close_job=make_windows_job(proc)
+                    if time.monotonic()>=deadline:
+                        fail("TIMEOUT",f"{label} exceeded timeout before worker resume")
+                    proc.resume()
+                except OSError as e:
+                    # Failed assignment/resume leaves no opportunity to run
+                    # uncontained; finally kills even a suspended child.
+                    fail("CONTAINMENT_FAILED",f"{label} Windows suspended containment failed: {e}")
             while proc.poll() is None:
-                if time.monotonic() >= deadline:
-                    fail("TIMEOUT", f"{label} exceeded timeout")
-                if log.stat().st_size > MAX_LOG or any(
-                    f.exists() and f.stat().st_size > cap for f, cap in capped):
-                    fail("OUTPUT_LIMIT", f"{label} exceeded output budget")
+                check_stage_budget(stage)
+                if time.monotonic()>=deadline:
+                    fail("TIMEOUT",f"{label} exceeded timeout")
+                if log.stat().st_size>MAX_LOG or any(f.exists() and f.stat().st_size>cap for f,cap in capped):
+                    fail("OUTPUT_LIMIT",f"{label} exceeded output budget")
                 time.sleep(.05)
         finally:
-            if close_job is not None:
-                close_job()  # close always kills surviving descendants
-            elif os.name!="nt":
-                import signal
-                try: os.killpg(proc.pid,signal.SIGKILL)
-                except ProcessLookupError: pass
-            if proc.poll() is None:
-                proc.kill();proc.wait()
-    if log.stat().st_size > MAX_LOG or any(f.exists() and f.stat().st_size > cap for f, cap in capped):
-        fail("OUTPUT_LIMIT", f"{label} exceeded output budget")
-    output = log.read_text(encoding="utf-8", errors="replace")
+            if proc is not None:
+                try:
+                    if close_job is not None:
+                        close_job()
+                    elif not win:
+                        import signal
+                        try:os.killpg(proc.pid,signal.SIGKILL)
+                        except ProcessLookupError:pass
+                finally:
+                    try:
+                        if proc.poll() is None:
+                            if win and close_job is not None:
+                                if proc.api.WaitForSingleObject(proc._handle,5000)==proc.api.WAIT_TIMEOUT:proc.kill()
+                            else:proc.kill()
+                            proc.wait()
+                    finally:
+                        if win:proc.close()
+    check_stage_budget(stage)
+    if log.stat().st_size>MAX_LOG or any(f.exists() and f.stat().st_size>cap for f,cap in capped):
+        fail("OUTPUT_LIMIT",f"{label} exceeded output budget")
+    output=log.read_text(encoding="utf-8",errors="replace")
     if proc.returncode:
-        # Keep diagnostic bounded and expose the worker's explicit reason.
-        tail = output[-3500:]
-        fail("PROCESS_FAILED", f"{label} exit={proc.returncode}: {tail}")
+        fail("PROCESS_FAILED",f"{label} exit={proc.returncode}: {output[-3500:]}")
     return output
+
+def run_isolated_blender_worker(args,stage,cwd,timeout,label,reads,writes,runtime_reads=(),capped=()):
+    """Strict Linux worker only. No fallback to ordinary trusted mode."""
+    try:
+        from import_worker_isolation import (StrictWorkerLimits,run_strict_worker,
+            StrictIsolationUnavailable,StrictWorkerFailure)
+    except ImportError as e:
+        fail("STRICT_ISOLATION_UNAVAILABLE",f"Strict worker helper unavailable: {e}")
+    check_stage_budget(stage)
+    env=environment(cwd)
+    # Strict worker receives only approved values, while HOME and TMPDIR are
+    # established by the helper. Blender's user dirs lie in its scratch area.
+    env={k:v for k,v in env.items() if k in {"BLENDER_USER_CONFIG","BLENDER_USER_SCRIPTS","BLENDER_USER_DATAFILES","BLENDER_USER_EXTENSIONS","LANG"}}
+    try:
+        result=run_strict_worker([str(x) for x in args],private_root=stage,cwd=cwd,
+            read_paths=tuple(reads),write_paths=tuple(writes),
+            runtime_read_paths=tuple(runtime_reads),runtime_execute_paths=(Path(args[0]),),
+            env=env,limits=StrictWorkerLimits(timeout_seconds=timeout,address_space_bytes=8*1024**3,
+                cpu_seconds=timeout,file_bytes=MAX_COOK,log_bytes=MAX_LOG,process_limit=256,open_files=256))
+    except (StrictIsolationUnavailable,ValueError) as e:
+        fail("STRICT_ISOLATION_UNAVAILABLE",str(e))
+    except subprocess.TimeoutExpired as e:
+        tail=b"".join(x if isinstance(x,bytes) else (x or "").encode("utf-8",errors="replace") for x in (e.output,e.stderr)).decode("utf-8","replace")[-3500:]
+        fail("TIMEOUT",f"{label} strict worker exceeded timeout: {tail}")
+    except StrictWorkerFailure as e:
+        fail("STRICT_WORKER_FAILURE",f"{label}: {e}")
+    output=(result.stdout or "")+(result.stderr or "")
+    if len(output.encode("utf-8",errors="replace"))>MAX_LOG:
+        fail("OUTPUT_LIMIT",f"{label} strict worker exceeded output budget")
+    (stage/(label+".log")).write_text(output,encoding="utf-8")
+    check_stage_budget(stage)
+    if any(f.exists() and f.stat().st_size>cap for f,cap in capped):
+        fail("OUTPUT_LIMIT",f"{label} strict worker exceeded output budget")
+    if result.returncode:
+        fail("PROCESS_FAILED",f"{label} exit={result.returncode}: {output[-3500:]}")
+    return output
+
+
+def publish_exclusive(cooked,output,strict):
+    def link(path):
+        try:os.link(path,output)
+        except FileExistsError:fail("OUTPUT_EXISTS","Destination appeared during conversion")
+        except OSError as e:fail("PUBLICATION_FAILED",f"Atomic exclusive file publication unavailable: {e}")
+    if not strict:link(cooked);return
+    # Strict Linux stage lives on private ext4. Copy the fully verified cooked
+    # product to a fresh sibling directory on the destination volume, then
+    # publish one exclusive hard link. No isolated process accesses it.
+    expected=digest(cooked,MAX_COOK)
+    with tempfile.TemporaryDirectory(prefix="black-blend-publish-",dir=output.parent) as name:
+        local=Path(name)/"asset.bchar";total=0
+        with cooked.open("rb") as r,local.open("xb") as w:
+            while chunk:=r.read(1024*1024):
+                total+=len(chunk)
+                if total>MAX_COOK:fail("OUTPUT_LIMIT","Cooked output exceeded transfer budget")
+                w.write(chunk)
+            w.flush();os.fsync(w.fileno())
+        if digest(local,MAX_COOK)!=expected:fail("PUBLICATION_FAILED","Cooked file changed during destination copy")
+        link(local)
 
 def validate_glb(path):
     size = path.stat().st_size
@@ -458,7 +671,9 @@ def check_native_accounting(report,parts,skins=None):
         if not m or int(m.group(1))!=skins:
             fail("NATIVE_SKIN_ACCOUNTING",f"Native cooker skin count differs; expected {skins}")
 
-def bridge(source, root, output, blender, cook, player, mode, timeout, allow_compressed=False):
+def bridge(source, root, output, blender, cook, player, mode, timeout, allow_compressed=False, strict_isolation=False):
+    if strict_isolation and (sys.platform!="linux" or os.name!="posix"):
+        fail("STRICT_ISOLATION_UNAVAILABLE","Strict worker isolation requires supported Linux; on this OS use trusted-local route only for trusted projects")
     source, rel = within_root(source, root)
     blender, cook = checked_regular(blender), checked_regular(cook)
     if player is not None:
@@ -475,24 +690,36 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
     if source.stat().st_size > MAX_SOURCE:
         fail("SOURCE_LIMIT", "Blend source exceeds input budget")
     worker = Path(__file__).with_name("blender_bridge_worker.py").resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="black-blend-staging-", dir=output.parent) as tmp:
-        stage = Path(tmp)
-        local_source = stage / "source.blend"
-        raw_source=stage/"source.snapshot"
+    with tempfile.TemporaryDirectory(prefix="black-blend-staging-",dir=None if strict_isolation else output.parent) as tmp:
+        stage=Path(tmp)
+        input_dir=stage/"source";input_dir.mkdir()
+        blender_dir=stage/"blender-out";blender_dir.mkdir()
+        native_dir=stage/"native-out";native_dir.mkdir()
+        inspect_dir=stage/"inspect-scratch";inspect_dir.mkdir()
+        play_dir=stage/"play-scratch";play_dir.mkdir()
+        local_source=input_dir/"source.blend"
+        raw_source=input_dir/"source.snapshot"
         sha = snapshot(source, raw_source)
+        if strict_isolation:
+            with raw_source.open("rb") as f:
+                if f.read(4)==ZSTD_MAGIC:fail("STRICT_COMPRESSION_UNQUALIFIED","Strict worker route requires raw Blend; compressed source codec executes in host")
         compression=unpack_blend(raw_source,local_source,allow_compressed)
         blocks = preflight(local_source)
         header,(source_version,allowed_hosts)=source_profile(local_source)
         no_project_ancestry(stage)
         decoded_sha=digest(local_source,MAX_SOURCE)
-        glb = stage / "source.glb"
-        metadata = stage / "worker.json"
-        cooked = stage / "asset.bchar"
-        env = environment(stage)
-        result = run_bounded([blender, "--background", "--factory-startup",
+        glb=blender_dir/"source.glb"
+        metadata=blender_dir/"worker.json"
+        cooked=native_dir/"asset.bchar"
+        env=environment(stage) if not strict_isolation else None
+        def invoke(args,label,cwd,reads,writes,runtime_reads=(),capped=()):
+            if strict_isolation:
+                return run_isolated_blender_worker(args,stage,cwd,timeout,label,reads,writes,runtime_reads,capped)
+            return run_bounded(args,stage,env,timeout,label,capped)
+        result = invoke([blender, "--background", "-noaudio", "--factory-startup",
             "--disable-autoexec", "--python-exit-code", "17", "--python", worker,
-            "--", local_source, glb, metadata, mode], stage, env, timeout, "blender",
-            [(glb, MAX_GLTF), (metadata, MAX_LOG)])
+            "--", local_source, glb, metadata, mode], "blender", blender_dir, (local_source,), (blender_dir,),
+            (blender.parent,worker), [(glb, MAX_GLTF), (metadata, MAX_LOG)])
         if not metadata.is_file() or not glb.is_file():
             fail("MISSING_OUTPUT", "Blender worker did not produce both validated artifacts")
         audit = json.loads(metadata.read_text(encoding="utf-8"))
@@ -506,7 +733,7 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
         if mode == "static" and any(doc.get(x) for x in ("animations","skins")):
             fail("UNEXPECTED_ANIMATION", "Static export unexpectedly carries rig or animation")
         args = [cook, "cook-static", glb, cooked] if mode == "static" else [cook,"cook",glb,cooked,"--hz","120"]
-        cooked_report = run_bounded(args, stage, env, timeout, "cook", [(cooked, MAX_COOK)])
+        cooked_report=invoke(args,"cook",native_dir,(glb,),(native_dir,),(),[(cooked,MAX_COOK)])
         check_native_accounting(cooked_report,expected_parts,len(audit["armature_joints"]))
         if not cooked.is_file() or not 1 <= cooked.stat().st_size <= MAX_COOK:
             fail("MISSING_OUTPUT", "Native cook did not produce a valid-sized asset")
@@ -515,9 +742,9 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
         # and GLB have been removed (never delete the user source).
         glb.unlink()
         local_source.unlink()
-        run_bounded([cook,"inspect",cooked], stage, env, timeout, "inspect")
+        invoke([cook,"inspect",cooked],"inspect",inspect_dir,(cooked,),(inspect_dir,))
         if player:
-            run_bounded([player,cooked],stage,env,timeout,"play")
+            invoke([player,cooked],"play",play_dir,(cooked,),(play_dir,))
         if digest(source, MAX_SOURCE) != sha:
             fail("SOURCE_CHANGED", "Blend source changed during bridge conversion")
         receipt = {"status":"ok", "route":"external-blender-glb-native-cook",
@@ -528,15 +755,9 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
             "cooked_bytes":cooked.stat().st_size, "mode":mode, "expected_native_parts":expected_parts,"expected_native_skins":len(audit["armature_joints"]),
             "animation_semantics":"Blender scene frame sampling, then native glTF curves" if mode=="animated" else "static",
             "runtime_verified":bool(player), "output":str(output),
+            "worker_isolation":"strict-linux-landlock-seccomp" if strict_isolation else ("windows-suspended-job" if os.name=="nt" else "posix-resource-limits"),
             "native_summary":cooked_report[-3000:]}
-        try:
-            # One atomic exclusive link to a fully validated file, same volume.
-            # Existing destination is never replaced. Unsupported FS fails closed.
-            os.link(cooked, output)
-        except FileExistsError:
-            fail("OUTPUT_EXISTS", "Destination appeared during conversion")
-        except OSError as e:
-            fail("PUBLICATION_FAILED", f"Atomic exclusive file publication unavailable: {e}")
+        publish_exclusive(cooked,output,strict_isolation)
         return receipt
 
 def main():
@@ -547,13 +768,14 @@ def main():
     p.add_argument("--mode", choices=["static","animated"], required=True)
     p.add_argument("--timeout",type=int,default=120)
     p.add_argument("--allow-compressed",action="store_true",help="Opt into bounded Blender seekable-Zstd decode before loader")
+    p.add_argument("--strict-isolation",action="store_true",help="Strict Linux worker containment; fail closed if unavailable. Raw Blend only.")
     p.add_argument("--trusted-local-project", action="store_true", required=True,
         help="Required: this is not a hostile-file or OS sandbox")
     a = p.parse_args()
     try:
         if not 1 <= a.timeout <= 180:
             fail("INVALID_TIMEOUT","Timeout must be 1..180 seconds per process")
-        print(json.dumps(bridge(a.source,a.project_root,a.output,a.blender,a.cook,a.player,a.mode,a.timeout,a.allow_compressed),sort_keys=True))
+        print(json.dumps(bridge(a.source,a.project_root,a.output,a.blender,a.cook,a.player,a.mode,a.timeout,a.allow_compressed,a.strict_isolation),sort_keys=True))
     except (BridgeError, OSError, ValueError, KeyError) as e:
         print(json.dumps({"status":"error","code":getattr(e,"code","BRIDGE_FAILURE"),"message":str(e)}))
         return 2

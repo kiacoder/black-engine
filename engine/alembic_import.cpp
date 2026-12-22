@@ -9,6 +9,7 @@
 #include <fstream>
 #include <limits>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -23,7 +24,7 @@ using M = Imath::M44d;
 constexpr std::size_t MaxFile = 128u*1024u*1024u, MaxObjects = 8192,
     MaxParts = 4096, MaxDepth = 128, MaxSamples = 4096, MaxTimeWork = 2'000'000,
     MaxVertices = 2'000'000, MaxIndices = 6'000'000, MaxFaceCorners = 128,
-    MaxPolygonWork = 8'000'000;
+    MaxPolygonWork = 8'000'000, MaxSourceElements = 12'000'000;
 constexpr double MaxCoordinate = 1e8, MaxTime = 3600.0*24.0*365.0;
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -77,27 +78,48 @@ void CheckOptions(const AlembicImportOptions& opt) {
         "invalid source up-axis");
 }
 class Archive {
-    std::ifstream stream;
+    std::istringstream stream;
 public:
     abc::IArchive archive;
     explicit Archive(const std::wstring& path) {
+        Require(!path.empty()&&path.size()<=32767&&path.find(L'\0')==std::wstring::npos,
+            "invalid Alembic source path");
         const std::filesystem::path p(path);
         Require(std::filesystem::is_regular_file(p),"Alembic source must be a regular file");
-        const auto size = std::filesystem::file_size(p);
-        Require(size>=16&&size<=MaxFile,"Alembic source exceeds file-size bound or is truncated");
-        stream.open(p,std::ios::binary);
-        Require(stream.good(),"cannot open Alembic source");
-        std::array<char,5> magic{};
-        stream.read(magic.data(),static_cast<std::streamsize>(magic.size()));
-        Require(stream.good()&&std::string(magic.data(),magic.size())=="Ogawa",
+        std::ifstream file(p,std::ios::binary|std::ios::ate);
+        Require(file.good(),"cannot open Alembic source");
+        const auto size=file.tellg();
+        Require(size>=16&&size<=static_cast<std::streamoff>(MaxFile),
+            "Alembic source exceeds file-size bound or is truncated");
+        file.seekg(0);
+        std::string bytes(static_cast<std::size_t>(size),'\0');
+        file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+        Require(file.good()&&file.peek()==std::char_traits<char>::eof(),
+            "Alembic source length changed during snapshot");
+        Require(bytes.compare(0,5,"Ogawa")==0,
             "only native Ogawa Alembic archives supported (not HDF5)");
-        stream.seekg(0);
+        // SDK reads only from the bounded private in-memory snapshot after open.
+        // This is not a filesystem atomicity or third-party sandbox guarantee.
+        stream.str(std::move(bytes));
         std::vector<std::istream*> streams{&stream};
         archive=abc::IArchive(Alembic::AbcCoreOgawa::ReadArchive(streams),"archive",
             abc::ErrorHandler::kThrowPolicy);
         Require(archive.valid(),"invalid Alembic archive");
     }
 };
+template<class P> std::size_t ArrayLength(const P& property,const abc::ISampleSelector& selector,
+                                         std::size_t limit,bool emptyAllowed=false) {
+    Alembic::Util::Dimensions dimensions;
+    Require(property.valid(),"missing Alembic array property");
+    property.getDimensions(dimensions,selector);
+    Require(dimensions.rank()==1&&dimensions[0]<=limit&&(emptyAllowed||dimensions[0]>0),
+            "invalid/excessive Alembic array dimensions");
+    return dimensions[0];
+}
+void ChargeSource(std::size_t& total,std::size_t elements) {
+    Require(elements<=MaxSourceElements-total,"Alembic aggregate source array budget exceeded");
+    total+=elements;
+}
 struct Scan {
     std::set<double> animated;
     double firstStatic=std::numeric_limits<double>::infinity();
@@ -132,6 +154,10 @@ struct Scan {
         Require(!object.isInstanceRoot()&&!object.isInstanceDescendant(),
                 "Alembic instances unsupported in fixed mesh profile");
         const auto& header=object.getHeader();
+        Require(object.getFullName().size()<=4096&&object.getName().size()<=1024,
+                "Alembic hierarchy name/path budget exceeded");
+        Require(object.getProperties().getNumProperties()<=1024,
+                "Alembic object property budget exceeded");
         auto visibility=geom::GetVisibilityProperty(object);
         if(visibility.valid()){
             Property(visibility);
@@ -234,12 +260,19 @@ template<class Param,class Vec> struct Attribute {
     geom::GeometryScope scope=geom::kUnknownScope;
     std::vector<Vec> values;
     Attribute(Param param,const abc::ISampleSelector& sel,
-            std::size_t positions,std::size_t faces,std::size_t corners) {
+            std::size_t positions,std::size_t faces,std::size_t corners,std::size_t& sourceElements) {
         if(!param.valid())return;
         scope=param.getScope();
-        auto v=param.getValueProperty().getValue(sel);
         const auto count=ScopeCount(scope,positions,faces,corners);
-        Require(v&&v->size()>0&&v->size()<=MaxVertices&&count<=MaxVertices,
+        const auto valueCount=ArrayLength(param.getValueProperty(),sel,MaxVertices);
+        ChargeSource(sourceElements,valueCount);
+        if(param.isIndexed()){
+            const auto idxCount=ArrayLength(param.getIndexProperty(),sel,MaxVertices);
+            Require(idxCount==count,"invalid Alembic attribute index cardinality");
+            ChargeSource(sourceElements,idxCount);
+        }else Require(valueCount==count,"invalid Alembic attribute value cardinality");
+        auto v=param.getValueProperty().getValue(sel);
+        Require(v&&v->size()==valueCount&&count<=MaxVertices,
                 "invalid/excessive Alembic attribute values");
         if(param.isIndexed()){
             auto indices=param.getIndexProperty().getValue(sel);
@@ -366,14 +399,23 @@ struct Sample {
     const AlembicImportOptions& options;
     abc::ISampleSelector selector;
     std::vector<ImportedStaticPart> parts;
-    std::size_t totalVertices=0,totalIndices=0,work=0,objects=0;
+    std::size_t totalVertices=0,totalIndices=0,work=0,objects=0,sourceElements=0;
     explicit Sample(const AlembicImportOptions& opt,double seconds)
         :options(opt),selector(seconds,abc::ISampleSelector::kFloorIndex){}
     void Mesh(geom::IPolyMesh shape,const M& world,bool publishVisible) {
         auto& schema=shape.getSchema();
-        const auto sample=schema.getValue(selector);
-        auto p=sample.getPositions(); auto indices=sample.getFaceIndices(); auto counts=sample.getFaceCounts();
-        Require(p&&indices&&counts&&p->size()>0&&p->size()<=MaxVertices&&
+        auto positionsProperty=schema.getPositionsProperty();
+        auto indicesProperty=schema.getFaceIndicesProperty();
+        auto countsProperty=schema.getFaceCountsProperty();
+        const auto npRaw=ArrayLength(positionsProperty,selector,MaxVertices);
+        const auto ncRaw=ArrayLength(indicesProperty,selector,MaxVertices-totalVertices);
+        const auto nfRaw=ArrayLength(countsProperty,selector,ncRaw/3);
+        ChargeSource(sourceElements,npRaw);ChargeSource(sourceElements,ncRaw);ChargeSource(sourceElements,nfRaw);
+        // Read only explicitly supported streams rather than materializing ignored schema fields.
+        auto p=positionsProperty.getValue(selector);
+        auto indices=indicesProperty.getValue(selector);
+        auto counts=countsProperty.getValue(selector);
+        Require(p&&indices&&counts&&p->size()==npRaw&&indices->size()==ncRaw&&counts->size()==nfRaw&&
                 indices->size()>0&&indices->size()<=MaxVertices-totalVertices&&
                 counts->size()>0&&counts->size()<=indices->size()/3,"invalid Alembic mesh stream counts");
         const std::size_t nc=indices->size(),nf=counts->size(),np=p->size();
@@ -400,8 +442,8 @@ struct Sample {
             V x;world.multVecMatrix(local,x);x=Up(x,options)*options.metersPerUnit;
             Require(Bounded(x),"invalid transformed Alembic position");positions.push_back(x);
         }
-        Attribute<geom::IV2fGeomParam,Imath::V2f> uv(schema.getUVsParam(),selector,np,nf,nc);
-        Attribute<geom::IN3fGeomParam,Imath::V3f> norm(schema.getNormalsParam(),selector,np,nf,nc);
+        Attribute<geom::IV2fGeomParam,Imath::V2f> uv(schema.getUVsParam(),selector,np,nf,nc,sourceElements);
+        Attribute<geom::IN3fGeomParam,Imath::V3f> norm(schema.getNormalsParam(),selector,np,nf,nc,sourceElements);
         for(const auto& v:uv.values)Require(Bounded(v.x)&&Bounded(v.y),"invalid Alembic UV");
         for(const auto& v:norm.values)Require(Bounded(V(v))&&V(v).length()>1e-15,"invalid Alembic normal");
         // Face sets retain their authored full path as stable geometry part name.
@@ -417,8 +459,11 @@ struct Sample {
         for(std::size_t slot=0;slot<faceSets.size();++slot){
             auto fs=schema.getFaceSet(faceSets[slot]);
             partitions[slot+1].name=fs.getFullName();
-            const auto faces=fs.getSchema().getFacesProperty().getValue(selector);
-            Require(faces&&faces->size()<=nf-membership,"invalid Alembic face-set membership count");
+            const auto facesProperty=fs.getSchema().getFacesProperty();
+            const auto faceLength=ArrayLength(facesProperty,selector,nf-membership,true);
+            ChargeSource(sourceElements,faceLength);
+            const auto faces=facesProperty.getValue(selector);
+            Require(faces&&faces->size()==faceLength,"invalid Alembic face-set membership count");
             membership+=faces->size();
             for(std::size_t f=0;f<faces->size();++f){
                 const auto index=(*faces)[f];
@@ -492,7 +537,10 @@ struct Sample {
         const auto& header=object.getHeader();
         if(geom::IXform::matches(header)){
             geom::IXform xf(object,abc::kWrapExisting);
-            const auto s=xf.getSchema().getValue(selector);
+            auto& schema=xf.getSchema();
+            if(const auto* values=schema.getPropertyHeader(".vals");values&&values->isArray())
+                ChargeSource(sourceElements,ArrayLength(abc::IArrayProperty(schema,".vals"),selector,1024));
+            const auto s=schema.getValue(selector);
             const auto local=s.getMatrix();CheckMatrix(local);
             world=s.getInheritsXforms()?local*parent:local;
             CheckMatrix(world);Determinant(world);
@@ -531,15 +579,15 @@ bool ForEachAlembicSample(const std::wstring& path,const AlembicSampleVisitor& v
         // Sequence limits cap aggregate decode effort independently of output
         // storage. The cache builder can impose a smaller byte budget.
         constexpr std::size_t MaxClipVertices=16'000'000,MaxClipIndices=48'000'000,
-            MaxClipPredicates=128'000'000,MaxClipObjectVisits=16'000'000;
+            MaxClipPredicates=128'000'000,MaxClipObjectVisits=16'000'000,MaxClipSourceElements=96'000'000;
         for(const auto seconds:info.sampleTimesSeconds){
             Sample sampler(options,seconds);M identity;identity.makeIdentity();sampler.Visit(top,identity,0);
             // All meshes may be hidden at an authored event; no dummy geometry.
             Require(sampler.totalVertices<=MaxClipVertices-run.decodedVertices&&
                 sampler.totalIndices<=MaxClipIndices-run.decodedIndices&&sampler.work<=MaxClipPredicates-run.polygonPredicates&&
-                sampler.objects<=MaxClipObjectVisits-run.objectVisits,"Alembic aggregate clip work limit exceeded");
+                sampler.objects<=MaxClipObjectVisits-run.objectVisits&&sampler.sourceElements<=MaxClipSourceElements-run.sourceArrayElements,"Alembic aggregate clip work limit exceeded");
             run.decodedVertices+=sampler.totalVertices;run.decodedIndices+=sampler.totalIndices;
-            run.polygonPredicates+=sampler.work;run.objectVisits+=sampler.objects;
+            run.polygonPredicates+=sampler.work;run.objectVisits+=sampler.objects;run.sourceArrayElements+=sampler.sourceElements;
             run.peakSampleVertices=std::max(run.peakSampleVertices,sampler.totalVertices);
             run.peakSampleIndices=std::max(run.peakSampleIndices,sampler.totalIndices);
             ++run.validatedSamples;
