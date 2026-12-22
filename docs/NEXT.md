@@ -33,7 +33,7 @@ The [universal platform roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md) adds 221 UNI
 
 ## New parallel priority: native Linux support (2026-12-16)
 
-**CPU CI verified; native graphics unimplemented.** Track LNX-001–LNX-064 in the [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md). Ubuntu CPU/Vulkan-discovery CI recovered 5/5 research tests (LNX-001/002 complete); strict GCC/Clang CI is verified (LNX-003); audit Win32 and build dependencies (LNX-008); design platform-neutral OS/window/input/lifecycle contracts (LNX-009); then Linux headless executable and native Vulkan Wayland + X11 WSI before broader feature parity. Keep Windows CI passing and preserve BVG/renderer acceptance gates. Existing BVG work below remains open; this Linux track does not imply BVG promotion or graphics support.
+**Merged to main; Windows build and Linux GCC/Clang CI passed.** Standalone X11/Wayland software-Vulkan three-frame probes are verified; production native Linux rendering remains open. Track LNX-001–LNX-064 in the [full Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md). Ubuntu CPU/Vulkan-discovery CI recovered 5/5 research tests (LNX-001/002 complete); strict GCC/Clang CI is verified (LNX-003); audit Win32 and build dependencies (LNX-008); design platform-neutral OS/window/input/lifecycle contracts (LNX-009); then Linux headless executable and native Vulkan Wayland + X11 WSI before broader feature parity. Keep Windows CI passing and preserve BVG/renderer acceptance gates. Existing BVG work below remains open; this Linux track does not imply BVG promotion or graphics support.
 
 ## Current BVG checkpoint (2026-12-08)
 

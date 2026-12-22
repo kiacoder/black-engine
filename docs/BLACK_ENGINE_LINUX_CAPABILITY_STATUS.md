@@ -1,17 +1,19 @@
 # Black Engine — Linux capability and release evidence
 
-**As of:** 2026-12-16. **Scope:** current feature branch `feature/linux-platform-roadmap-20261216`; standalone Linux research programs must never be conflated with the production renderer. See [the Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) and [platform build guide](PLATFORM_BUILD.md).
+**As of:** 2026-12-22. **Scope:** Linux roadmap merged into main at `a8097c4`; standalone Linux research programs must never be conflated with the production renderer. The original feature branch was retired after its history was verified on main. See [the Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md) and [platform build guide](PLATFORM_BUILD.md).
 
 | Target / program | Compiles | Starts | GPU presentation / readback | Qualification scope | Shipped |
 | --- | --- | --- | --- | --- | --- |
 | Linux portable CPU research | **Yes** | **Yes**, unit tests | Not applicable | Ubuntu 24.04 GCC and Clang, **9/9 CTest** per compiler | **No** |
-| Linux Xlib/X11 *standalone probe* | **Yes** | **Yes**, Xvfb | **Yes**, one blue Vulkan clear, present and 1x1 RGBA readback verified | CI Mesa-capable driver only; layer checks; not a visual screenshot | **No** |
-| Linux Wayland/xdg-shell *standalone probe* | **Yes** | **Yes**, Weston headless | **Yes**, one blue Vulkan clear, present and 1x1 RGBA readback verified | CI Mesa-capable driver only; layer checks; not GNOME/KDE/wlroots matrix | **No** |
+| Linux Xlib/X11 *standalone probe* | **Yes** | **Yes**, Xvfb | **Yes**, three bounded Vulkan clears/presents and three verified 1x1 RGBA readbacks | CI Mesa-capable driver only; layer checks; not a visual screenshot | **No** |
+| Linux Wayland/xdg-shell *standalone probe* | **Yes** | **Yes**, Weston headless | **Yes**, three bounded Vulkan clears/presents and three verified 1x1 RGBA readbacks | CI Mesa-capable driver only; layer checks; not GNOME/KDE/wlroots matrix | **No** |
 | Linux production Black Engine Vulkan renderer | **No** | **No** | **Not implemented** | Native production WSI integration, input, shaders, resize, lifecycle and assets pending | **No** |
-| Windows production renderer on this Linux feature branch | Yes, mountain executable | CPU smoke only | Not tested | MSVC native build and 4/4 baseline CTest at 46d99b0 | No new release |
+| Windows production renderer on merged main | Yes, mountain executable | CPU smoke only | Not tested | MSVC native build and 4/4 baseline CTest at 46d99b0 | No new release |
 | Linux hardware GPU vendor matrix | Not established | Not established | Not established | AMD/Intel/NVIDIA physical hardware and driver versions not tested here | **No** |
 
 ## Reproducible evidence
+
+- **Main integration, 2026-12-21 (a8097c4):** [Linux GCC/Clang WSI CI](https://github.com/kiacoder/black-engine/actions/runs/50808896898) and [Windows build/CPU smoke](https://github.com/kiacoder/black-engine/actions/runs/50808896849) both completed successfully after the merge. CI requires three completed frames/readbacks per X11 and Wayland probe, Khronos validation-layer insertion and software-pinned Lavapipe; neither Linux production renderer nor physical GPU parity is established.
 
 - **[CI 49773348849](https://github.com/kiacoder/black-engine/actions/runs/49773348849), commit `51e2de6`**: GCC job `153337464549`, Clang job `153337465131`. Both built Xlib/Wayland probes, ran CTest 9/9, detected one Vulkan physical device, and returned success from a single X11 and Wayland Vulkan present.
 - **[CI 49774151250](https://github.com/kiacoder/black-engine/actions/runs/49774151250), commit `7d7710b`**: both WSI probes ran with `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` requested; captured logs showed no matching `VUID-` or `Validation Error` lines. Layer activation tracing was not captured in this run.
