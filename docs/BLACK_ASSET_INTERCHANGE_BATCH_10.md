@@ -24,7 +24,7 @@ Native RC2 GUI package: four face inspector and four rig inspector runs (CPU/GPU
 
 Static MSVC runtime link configuration (MultiThreaded, /MT) built from source; PE imports and delay imports parsed safely, including recursive packaged dependencies and explicitly dynamically loaded Vulkan loader. Audit checks for both VC runtime and UCRT/API-set import and unclassified external DLLs, versus normal host Windows graphics/system components. New independent archive packager uses bounded, canonical case-preserving names, duplicate/path traversal/device name/symlink rejection, deterministic ZIP records, exclusive publication and fresh verified extraction. Five archive regressions, four synthetic PE parser regressions, and 12 exact independent corpus file hashes passed. Package manifest is an integrity inventory, not a signature. Mutable .bedit projects remain separate.
 
-CI adds independent hosted Windows/Linux headless package verification from a fresh private authoring source copy, then deletes that temporary copy before launching each cooked model with a reduced environment. This validates CPU playback on independent runner images once CI succeeds; not proof on a bare retail machine or a dedicated GPU.
+CI adds independent hosted Windows/Linux headless package verification from a fresh private authoring source copy, then deletes that temporary copy before launching each cooked model with a reduced environment. This validates CPU playback on independent runner images as verified by the successful Windows and Linux hosted runs; not proof on a bare retail machine or a dedicated GPU.
 
 **58/58** final freshly extracted Windows archive entry checks: 56 actual render/inspector runs plus 2 deliberate path rejections. Compare the earlier 54/58 draft which exposed missing Fox normals; RC2 fixed that regression and reran all checks. 30 immutable files, 13 cooked assets. Static PE audit has no dynamic VC/UCRT imports, with Windows system components and Vulkan loader/driver still required. OS-only PATH and fresh temp, source-free execution from unrelated CWD; no clean retail OS GUI claim. Windows CPU and Linux WSL CPU independently cooked 13 private source copies, deleted those copies and played all 13. Linux 21-file archive verified fresh extraction and Fox three-clip playback; all 13 cooked asset files byte-identical across the Windows and Linux packages. [Machine-readable native results](media/animation-batch10-package-results.json).
 
@@ -40,7 +40,7 @@ WSL device inspection: Windows RTX 4060 visible to WSL, but the available Vulkan
 | Existing-rig bone key and numeric vertex weight authoring | Native editor and portable tests; full modeling/weight painting not claimed |
 | GPU ordinary Scene PBR playback and dense load | 18/18 targeted native tests; RTX 4060, 32 independent actors, 131,072 vertices, 254,016 triangles, 4,096 joint matrices, 30 measured frames. Logical resident 27,985,280 bytes. Vulkan host-submit p50 1.0312 ms/max 3.4332; D3D12 p50 0.861 ms/max 2.2343. CPU/GPU image oracle at two poses and invalid-pose recovery passed. Host submit is not GPU frame time. |
 | Fresh archive and static VC dependency qualification | 58/58 fresh extraction package checks, static CRT PE audit passed |
-| Linux CPU and independent runner acceptance | 33/33 Windows and strict WSL GCC CPU tests; 13 headless assets pass on both. Hosted CI pending. |
+| Linux CPU and independent runner acceptance | 33/33 Windows and strict WSL GCC CPU tests; 13 headless assets pass on both. Hosted Windows and Linux CI passed on 65197e3. |
 | Physical native Linux GPU/rendered application | Blocked by available platform/hardware |
 | Completely clean retail GUI install / diverse graphics driver matrix | Open |
 | All advanced material extensions, independent UV streams, FBX DQ/cache, OBJ freeform | Open |
@@ -64,3 +64,17 @@ Local verified archives (not public binaries):
 - Linux CPU x64: SHA-256 `e74d7264534ed4c6bb10364ad4dc82ba04e08ddcecee0fb6a49e7e42db4925fa`.
 
 **Sign-off:** verified Windows asset/runtime release candidate for the declared profile, Linux CPU portable qualification. Physical Linux native graphics, independent clean retail GUI and universal format/authoring gates remain open. No engine-wide production claim.
+
+## Essential native import milestone: COMPLETE (2026-12-22)
+
+Owner marked the five essential extensions complete for their **verified native importer/runtime profile** after Batch 10. BAP-F001, F002 and F003 are closed at this milestone (three grouped roadmap entries, five unique file extensions); not a certification of every vendor extension or production-ready engine as a whole.
+
+| Extension | Native scope | Milestone |
+| --- | --- | --- |
+| `.glb` | Binary glTF static meshes, materials, rig/morph animation and native curves | Complete |
+| `.gltf` | JSON glTF and supported dependencies, same declared native rig/material profile | Complete |
+| `.fbx` | Supported native binary/ASCII rigid and skeletal assets, textures, morphs, event-aware cooked animation | Complete |
+| `.obj` | Native polygon mesh, UV/normal/tangent and material partitions | Complete |
+| `.mtl` | Native supported material definitions, image maps, shared planar UV transforms | Complete |
+
+Evidence: [Batch 10](BLACK_ASSET_INTERCHANGE_BATCH_10.md), 58/58 fresh-package checks, 18/18 native tests, 33/33 CPU on each OS, 13 cooked assets, [Windows CI](https://github.com/kiacoder/black-engine/actions/runs/51086097327) and [Linux CI](https://github.com/kiacoder/black-engine/actions/runs/51086097533) both green on `65197e3`. Windows native Vulkan/D3D12 ordinary PBR CPU/GPU; Linux portable CPU/headless. Full-format conformance, unsupported advanced material/FBX/OBJ semantics, clean retail GUI and physical Linux GPU remain separately tracked. BAP-F095 and F098 are broader material coverage tasks and stay open; the supported MTL/glTF material importer itself is included in this completed milestone.

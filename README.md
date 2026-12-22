@@ -31,6 +31,8 @@ Extract the ZIP and open **Black-Engine-Alpine-Pass.exe**. Press **Space** to pa
 
 **Asset runtime Batch 9:** 11 self-contained cooked assets, static GLB/glTF/FBX/OBJ/MTL and animated skeletal/morph playback on native Windows Vulkan and D3D12 (CPU/GPU), plus Linux CPU runtime. [Scope and 46/46 package checks](docs/BLACK_ASSET_INTERCHANGE_BATCH_09.md) | [Native capture comparison](docs/media/animation-batch9-package-proof.jpg). Full-format/engine-wide production readiness remains open.
 
+**Essential native import milestone: COMPLETE** (.glb, .gltf, .fbx, .obj, .mtl; supported profile only). [Completion record](docs/BLACK_ASSET_PIPELINE_ROADMAP.md#essential-native-import-milestone-complete-2026-12-22).
+
 **Asset runtime Batch 10:** native glTF source curves, versioned cooked assets, real Fox character, mixed rigid/skin FBX, bone key and numeric weight editing, 32-actor PBR qualification, static-CRT offline release package. [Batch 10 status and qualification](docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md). Full-format, engine-wide and physical Linux GPU gates remain open.
 
 ## What it can do

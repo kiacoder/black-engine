@@ -41,12 +41,12 @@
 
 ## Selected inventory
 
-All entries are selected. Unchecked boxes indicate engineering work remains open; selection is not a completion claim.
+All 98 entries remain selected. Checked BAP-F001--F003 denote completion of the verified native importer/runtime milestone, not universal format-spec or all-platform sign-off. Unchecked rows remain future work; overlapping advanced material qualifications F095/F098 remain separate. See the [completion record](#essential-native-import-milestone-complete-2026-12-22).
 
 ## 1. Essential 3D interchange (highest priority)
-- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **Batch 8 static, node motion, 8-influence CPU/GPU skin/morph, KHR_mesh_quantization subset and ordinary native PBR; full acceptance open.**
-- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx - **Batch 8 textured rigs, combined/standalone blendshapes, up to 8 influences and ordinary native PBR; remaining texture/deformer/exporter/cook acceptance open.**
-- [ ] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **Batch 8 polygon geometry, explicit RGB normal maps, mirrored tangent frames and alpha maps; full acceptance open.**
+- [x] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **COMPLETE - verified native support (glTF core supported static/rig/morph, exact supported curves, cooked runtime). Advanced extensions and physical Linux graphics remain separate gates.**
+- [x] **BAP-F002 / M1** — Autodesk FBX — .fbx - **COMPLETE - verified native support (supported rigid/skin/morph/texture, event-aware cooking and PBR). Unsupported deformers and general FBX curve fidelity remain separate gates.**
+- [x] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **COMPLETE - verified native support (polygon geometry, material partitions, supported maps/shared UV transforms, offline runtime). Advanced/free-form semantics remain separate gates.**
 - [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz
 - [ ] **BAP-F005 / M2** — Blender — .blend
 - [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc
@@ -154,10 +154,10 @@ All entries are selected. Unchecked boxes indicate engineering work remains open
 - [ ] **BAP-F092 / M5** — MaterialX — .mtlx
 - [ ] **BAP-F093 / M5** — Compiled Substance materials — .sbsar
 - [ ] **BAP-F094 / M5** — Substance source graphs — .sbs
-- [ ] **BAP-F095 / M2** — Wavefront materials — .mtl - **Batch 8 polygon geometry, explicit RGB normal maps, mirrored tangent frames and alpha maps; full acceptance open.**
+- [ ] **BAP-F095 / M2** — Wavefront materials — .mtl - **Native supported MTL importer complete under F003; broader material qualification remains open.**
 - [ ] **BAP-F096 / M5** — NVIDIA Material Definition Language — .mdl (compatible tooling)
 - [ ] **BAP-F097 / M2** — USD material networks
-- [ ] **BAP-F098 / M2** — glTF PBR materials and supported extensions
+- [ ] **BAP-F098 / M2** — glTF PBR materials and supported extensions - **Native supported glTF PBR importer complete under F001; additional extensions/material semantics remain open.**
 
 ## Evidence and source references
 
@@ -178,3 +178,17 @@ Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, nat
 ## Batch 10: asset production qualification (2026-12-22)
 
 Cooked .bchar v2 preserves supported native glTF curves exactly (v1 reader compatibility); FBX adds authored event/STEP boundary sampling and mixed rigid/skinned geometry. Core UV1 and shared OBJ/MTL material UV transforms expanded; native inspector now supports additive existing-bone TRS keys, numeric normalized vertex weights, clip transitions and persistent undo/redo. Static CRT, independent Fox GLB, dense 32-actor Scene PBR tests and source-independent offline archive verification were added. Windows and Linux CPU/headless suites are green; full specification coverage, rig/topology/paint-brush authoring, diverse clean retail GUI and physical Linux GPU remain unqualified. See [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md).
+
+## Essential native import milestone: COMPLETE (2026-12-22)
+
+Owner marked the five essential extensions complete for their **verified native importer/runtime profile** after Batch 10. BAP-F001, F002 and F003 are closed at this milestone (three grouped roadmap entries, five unique file extensions); not a certification of every vendor extension or production-ready engine as a whole.
+
+| Extension | Native scope | Milestone |
+| --- | --- | --- |
+| `.glb` | Binary glTF static meshes, materials, rig/morph animation and native curves | Complete |
+| `.gltf` | JSON glTF and supported dependencies, same declared native rig/material profile | Complete |
+| `.fbx` | Supported native binary/ASCII rigid and skeletal assets, textures, morphs, event-aware cooked animation | Complete |
+| `.obj` | Native polygon mesh, UV/normal/tangent and material partitions | Complete |
+| `.mtl` | Native supported material definitions, image maps, shared planar UV transforms | Complete |
+
+Evidence: [Batch 10](BLACK_ASSET_INTERCHANGE_BATCH_10.md), 58/58 fresh-package checks, 18/18 native tests, 33/33 CPU on each OS, 13 cooked assets, [Windows CI](https://github.com/kiacoder/black-engine/actions/runs/51086097327) and [Linux CI](https://github.com/kiacoder/black-engine/actions/runs/51086097533) both green on `65197e3`. Windows native Vulkan/D3D12 ordinary PBR CPU/GPU; Linux portable CPU/headless. Full-format conformance, unsupported advanced material/FBX/OBJ semantics, clean retail GUI and physical Linux GPU remain separately tracked. BAP-F095 and F098 are broader material coverage tasks and stay open; the supported MTL/glTF material importer itself is included in this completed milestone.

@@ -29,3 +29,17 @@ Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, nat
 ## Batch 10: asset production qualification (2026-12-22)
 
 Cooked .bchar v2 preserves supported native glTF curves exactly (v1 reader compatibility); FBX adds authored event/STEP boundary sampling and mixed rigid/skinned geometry. Core UV1 and shared OBJ/MTL material UV transforms expanded; native inspector now supports additive existing-bone TRS keys, numeric normalized vertex weights, clip transitions and persistent undo/redo. Static CRT, independent Fox GLB, dense 32-actor Scene PBR tests and source-independent offline archive verification were added. Windows and Linux CPU/headless suites are green; full specification coverage, rig/topology/paint-brush authoring, diverse clean retail GUI and physical Linux GPU remain unqualified. See [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md).
+
+## Essential native import milestone: COMPLETE (2026-12-22)
+
+Owner marked the five essential extensions complete for their **verified native importer/runtime profile** after Batch 10. BAP-F001, F002 and F003 are closed at this milestone (three grouped roadmap entries, five unique file extensions); not a certification of every vendor extension or production-ready engine as a whole.
+
+| Extension | Native scope | Milestone |
+| --- | --- | --- |
+| `.glb` | Binary glTF static meshes, materials, rig/morph animation and native curves | Complete |
+| `.gltf` | JSON glTF and supported dependencies, same declared native rig/material profile | Complete |
+| `.fbx` | Supported native binary/ASCII rigid and skeletal assets, textures, morphs, event-aware cooked animation | Complete |
+| `.obj` | Native polygon mesh, UV/normal/tangent and material partitions | Complete |
+| `.mtl` | Native supported material definitions, image maps, shared planar UV transforms | Complete |
+
+Evidence: [Batch 10](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md), 58/58 fresh-package checks, 18/18 native tests, 33/33 CPU on each OS, 13 cooked assets, [Windows CI](https://github.com/kiacoder/black-engine/actions/runs/51086097327) and [Linux CI](https://github.com/kiacoder/black-engine/actions/runs/51086097533) both green on `65197e3`. Windows native Vulkan/D3D12 ordinary PBR CPU/GPU; Linux portable CPU/headless. Full-format conformance, unsupported advanced material/FBX/OBJ semantics, clean retail GUI and physical Linux GPU remain separately tracked. BAP-F095 and F098 are broader material coverage tasks and stay open; the supported MTL/glTF material importer itself is included in this completed milestone.
