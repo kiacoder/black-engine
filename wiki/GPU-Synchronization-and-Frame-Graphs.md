@@ -26,3 +26,9 @@ Primary sources: [Khronos Vulkan synchronization examples](https://docs.vulkan.o
 See [Black Engine frame graph evidence](Frame-Graph-Evidence.md) for tests of slot reuse, cache identity, and invalid graphs.
 
 Practice the scheduling step with the [pass dependency lab](Lab-Pass-Dependency-Graph.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Same-device compute-to-vertex resident path uses explicit state transition, immutable mesh owner, per-actor deformation streams and fence retirement. Bounds fault refuses completed frame status then recovers; normal frames require no deformed vertex readback.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

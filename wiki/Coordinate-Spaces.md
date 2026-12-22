@@ -26,3 +26,9 @@ Given screen barycentrics λ and per-vertex values a and w, compute a = Σ(λᵢ
 Primary source: [WebGPU coordinate systems](https://www.w3.org/TR/webgpu/#coordinate-systems).
 
 Test the midpoint yourself with the [perspective-correct UV lab](Lab-Perspective-Correct-UVs.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Static world transforms and skinned bind-space must not be conflated. glTF column-vector jointWorld * inverseBind equals row-vector inverseBind * jointWorld. FBX geometryWorld is distinct from bone node world; independent exporter position oracle catches double-transform errors.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

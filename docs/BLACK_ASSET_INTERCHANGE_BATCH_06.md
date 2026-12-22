@@ -59,3 +59,9 @@ No BAP format entry is marked fully complete. FBX extra materials, geometry edge
 Sources: [Khronos glTF core specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#skins), pinned ufbx source in repository, and actual local engine/Blender outputs documented above.
 
 **Successor:** [Batch 7 native GPU-resident render and animation](BLACK_ASSET_INTERCHANGE_BATCH_07.md) removes normal-frame deformed vertex readback in the dedicated preview and adds morphs and transitions. Batch 6 metrics above remain historical.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+This report preserves the historical stage and the exact evidence obtained at that time. The later Batch 10 results and owner-approved native support completion supersede early planned gates only where explicitly verified; do not reinterpret historical unsupported features or test counts as current claims. The retrospective records the chronology, compiler failures, renderer bugs and resulting reusable regressions.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

@@ -22,3 +22,9 @@ This register credits and tracks Kiacoder's project work separately from the pub
 Use the [record template](Research-Record-Template.md), include an exact reproducible scope, and link related literature. A negative result is an entry if it changes the project's choices. Keep unreviewed materials out of public entries. A contribution can be a new implementation, a measurement, a failed experiment or a clearer test; it need not be labeled an invention.
 
 **Primary project records:** [original research index](Original-Research-Index.md), [Black-Mesh findings](../research/BLACK_MESH_FINDINGS.md), [Horizon lighting foundations](../research/21-black-horizon-v1-lighting-foundations.md), [RHI contract](../docs/RHI_CONTRACT.md), [creative and rendering research](../research/README.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Native asset pipeline now carries evidence across CPU source, GPU resident real PBR rendering, editable project, self-contained versioned data and deterministic archive. Research ideas outside declared profile remain proposals.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

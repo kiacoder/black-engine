@@ -32,3 +32,9 @@ License-review the independent corpus and retain attribution; do not imply that 
 - All acceptance rows must be green or labeled explicitly unsupported in the declared release profile. Unresolved *required* capabilities block production-ready sign-off. Do not mark the 98-format roadmap complete; this milestone concerns the five selected essential interchange extensions only.
 
 Batch 9 may need multiple iterations. Its name is not evidence that a gate passed.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+This plan was implemented over Batches 9 and 10; the native importer milestone is closed. Review the current evidence and the remaining broader specification/platform gates, rather than treating the original plan as an outstanding native milestone.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

@@ -1,5 +1,11 @@
 # Black Engine
 
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer milestone. Ten batches established the validated CPU reference, native GPU residency and ordinary Scene PBR shadow parity, .bchar v2 native glTF curves / FBX event-aware sampling, versioned storage, real Win32 bone-key/weight editability and a verified source-free package. Batch 10 passed 58/58 Windows archive entry checks, 18/18 native tests, 33/33 CPU cases on each OS, and both hosted CI workflows. Full-spec semantics, independent clean retail GUI and physical Linux graphics remain open.
+
+[Engineering retrospective](docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)
+
 **Founded November 7, 2026** ? First functioning prototype documented November 10 ? GitHub repository created November 17. [Development history and milestones](docs/BLACK_ENGINE_HISTORY.md) ? [Complete 288-commit ledger (Dec 22 snapshot)](docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 **Asset interchange:** [Batch 8](docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md) integrates GPU-resident eight-influence skeletal/morph geometry into native Scene PBR lighting and shadows, adds FBX textured rigs and blendshapes, scoped glTF mesh quantization, and OBJ/MTL normal maps/mirrored tangents. [Batch 7](docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md) supplies animation states and root motion. [Batch 9 acceptance plan](docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) | [98-entry asset roadmap](docs/BLACK_ASSET_PIPELINE_ROADMAP.md). Complete cooked/editor/runtime, unsupported render modes, format coverage and physical Linux GPU remain open.

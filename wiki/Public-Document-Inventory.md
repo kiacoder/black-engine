@@ -377,3 +377,9 @@ A navigation index of public Markdown as of this wiki revision. Start with the [
 ## 2D physics follow-up (2026-12-17)
 
 Review-only work, excluded from the dated public counts above: [rigid-body follow-up](../research/physics-rigid-body-roadmap-2026-12-17.md) and [rotating contacts implementation](../docs/2d/rigid_contacts2d.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New editorial additions (2026-12-22): three detailed living documents and their wiki mirrors, indexed here without changing historical inventory counts.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

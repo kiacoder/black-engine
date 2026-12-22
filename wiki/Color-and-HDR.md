@@ -18,3 +18,9 @@ A fixed exposure is useful for comparisons; auto-exposure changing after a small
 Render with descriptive alt text and provide before/after crops plus a numerical table. Colors alone are a poor indicator of severity in a diagnostic UI.
 
 **Sources:** [CSS Color 4 (color spaces and transfer definitions)](https://www.w3.org/TR/2026/CRD-css-color-4-20261207/), [SVG paint/compositing context](https://www.w3.org/TR/SVG2/painting.html), [Filament PBR reference](https://google.github.io/filament/Filament.html).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Native supported material maps preserve color encoding: base/emissive sRGB, normal/roughness/metallic linear. JPEG scope remains 8-bit baseline/progressive supported inputs; ICC/EXIF, high precision, and full HDR codec support remain separately tracked.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

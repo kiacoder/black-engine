@@ -25,3 +25,9 @@ Fresh x64 Windows Release build at public source revision [6bb25ef](https://gith
   - black horizon temporal resolve gpu : Passed.
 
 This result is scoped, not the whole suite, and does not qualify a release. Use the [benchmark methods](Validation-and-Benchmarks.md) to choose tests for a performance claim and [the repository research atlas](Repository-Research-Atlas.md) to follow older results.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Start with analytic and independent exporter or licensed model oracles, verify supported/refused semantics, native image pair and actual edit undo/reload, source-independent cook and archive, exact commit and named platform evidence.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

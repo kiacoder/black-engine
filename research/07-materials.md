@@ -73,3 +73,9 @@
 - ❌ Substrate-style full BSDF graphs — permutation explosion vs our pillar; bounded layers instead.
 - ❌ ML-OIT on 1650 without the tiny-ML budget check (brief 04 §2.4 math).
 - ❌ Presenting "16× texels" NTC as a VRAM spec — paper-level, quality-conditional.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Research-to-practice update: supported native material partitions, common UV transforms, UV1, bounded shared PNG/JPEG, sRGB versus linear maps, mirrored tangent signs, normal-map conversion and actual PBR/shadow comparisons. Additional map transforms, HDR/advanced extensions, texture containers and full blending remain separate gates.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

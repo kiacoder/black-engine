@@ -1,5 +1,11 @@
 # Essential 3D interchange
 
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer milestone. Ten batches established the validated CPU reference, native GPU residency and ordinary Scene PBR shadow parity, .bchar v2 native glTF curves / FBX event-aware sampling, versioned storage, real Win32 bone-key/weight editability and a verified source-free package. Batch 10 passed 58/58 Windows archive entry checks, 18/18 native tests, 33/33 CPU cases on each OS, and both hosted CI workflows. Full-spec semantics, independent clean retail GUI and physical Linux graphics remain open.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)
+
 **Batch 6:** [FBX rig, GPU skinning and live character preview](Skeletal-Animation-and-Skinning.md). Native RTX 4060 Vulkan/D3D12 compute and renderer readback tested; zero-copy and full qualification remain open.
 
 **Batch 5:** [Skeletal Animation and Skinning](Skeletal-Animation-and-Skinning.md) adds native CPU GLB/glTF joint-driven deformation validated against Blender. GPU/FBX skeletal playback and morphs remain open.
@@ -41,3 +47,5 @@ Owner marked the five essential extensions complete for their **verified native 
 | `.mtl` | Native supported material definitions, image maps, shared planar UV transforms | Complete |
 
 Evidence: [Batch 10](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md), 58/58 fresh-package checks, 18/18 native tests, 33/33 CPU on each OS, 13 cooked assets, [Windows CI](https://github.com/kiacoder/black-engine/actions/runs/51086097327) and [Linux CI](https://github.com/kiacoder/black-engine/actions/runs/51086097533) both green on `65197e3`. Windows native Vulkan/D3D12 ordinary PBR CPU/GPU; Linux portable CPU/headless. Full-format conformance, unsupported advanced material/FBX/OBJ semantics, clean retail GUI and physical Linux GPU remain separately tracked. BAP-F095 and F098 are broader material coverage tasks and stay open; the supported MTL/glTF material importer itself is included in this completed milestone.
+
+Read the complete wiki mirrors: [Native Interchange Engineering Lessons](Native-Interchange-Engineering-Lessons.md) | [Importer Qualification Playbook](Importer-Qualification-Playbook.md) | [Asset Import and AI Authoring Transfer](Asset-Import-and-AI-Authoring-Transfer.md).

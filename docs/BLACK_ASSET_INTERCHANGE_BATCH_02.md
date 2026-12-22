@@ -61,3 +61,9 @@ A file extension is not a feature-completeness metric. Qualify per format and pe
 | Security/robustness | Corpus fuzzing, ASan/UBSan, in-process caps plus isolated worker/cancel/timeout, canonical/open race hardening; valid malformed fixture outcomes, CPU/memory budget. |
 
 Core glTF 2.0 and commonly used extensions need distinct qualification; vendor-proprietary files and undocumented exporter behavior require a version/feature support matrix rather than an unbounded all FBX claim. The five extensions and overlapping MTL/glTF material roadmap rows remain open for full coverage.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+This report preserves the historical stage and the exact evidence obtained at that time. The later Batch 10 results and owner-approved native support completion supersede early planned gates only where explicitly verified; do not reinterpret historical unsupported features or test counts as current claims. The retrospective records the chronology, compiler failures, renderer bugs and resulting reusable regressions.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

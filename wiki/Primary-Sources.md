@@ -20,3 +20,9 @@ Start with the exact chapter or paper relevant to a claim. A course or vendor pr
 | Editing and verification | [OpenTimelineIO](https://opentimelineio.readthedocs.io/en/latest/), [Nsight Graphics GPU Trace](https://docs.nvidia.com/nsight-graphics/UserGuide/gpu-trace-overview.html) | Timeline semantics and measurement scope |
 
 For local original project work, see the [research catalogue](Original-Research-Index.md). Keep links pointed at originals and prefer a pinned specification or paper version when exact behavior matters.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Interchange lessons are grounded in the pinned Khronos sample corpus and glTF specification, original Wavefront material options, pinned ufbx and libjpeg-turbo sources and licenses; exact provenance lives in the corpus/third-party manifests rather than an unsupported attribution.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

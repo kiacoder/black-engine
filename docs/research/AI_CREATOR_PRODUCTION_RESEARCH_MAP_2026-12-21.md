@@ -41,3 +41,9 @@ Black Engine has real mesh/material ingress worth building on. The reviewed glTF
 - **Do not decide yet:** the shipping model, whether to adopt USD, whether a full material graph is necessary, whether runtime AI is justified, and whether a broad editor layer should be built first. Those are questions with costs, not steps already earned.
 
 The next research deliverable is the benchmark suite definition: a modular kit that can be revised, an organic prop with withheld views, a three-room constrained layout, an audio-timed character action, and a short offline game loop. Write their ground truth and rejection cases before choosing the tools. The existing cabinet remains a control, never the finish line.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New verified engine contracts include source/part/rig identities, exact supported GLTF curves, real inspector bone/weight/clip edits, undo/reload, reference-safe immutable sources and offline native/runtime qualification. Apply them to authoring benchmarks as independent acceptance gates. Full AI text/image/audio provider, model creation, general scene and game-generation workflows remain proposals, not implemented services.
+
+[Engineering retrospective](../BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../BLACK_ASSET_INTERCHANGE_BATCH_10.md)

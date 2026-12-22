@@ -214,3 +214,9 @@ DXGI process dedicated-memory samples were stable across both modes: 20.8 MiB D3
 ## 2D physics follow-up (2026-12-17)
 
 The four-crate [rotating contacts experiment](../2d/rigid_contacts2d.md) compares 1/2/4 substeps using matching configured iteration budgets, not equal timing. Treat it as a local microbenchmark, not hardware qualification.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Native asset acceptance uses independent geometry oracles, actual matched CPU/GPU captures and bounded resource stress. Batch 10 final archive 58/58; 32-actor Scene PBR proof on RTX 4060. Keep host submission, wall time including readback, logical resident memory, numerical error and pixel parity separate.
+
+[Engineering retrospective](../BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../BLACK_ASSET_INTERCHANGE_BATCH_10.md)

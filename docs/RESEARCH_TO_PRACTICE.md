@@ -63,3 +63,9 @@ Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, nat
 ## Batch 10: asset production qualification (2026-12-22)
 
 Cooked .bchar v2 preserves supported native glTF curves exactly (v1 reader compatibility); FBX adds authored event/STEP boundary sampling and mixed rigid/skinned geometry. Core UV1 and shared OBJ/MTL material UV transforms expanded; native inspector now supports additive existing-bone TRS keys, numeric normalized vertex weights, clip transitions and persistent undo/redo. Static CRT, independent Fox GLB, dense 32-actor Scene PBR tests and source-independent offline archive verification were added. Windows and Linux CPU/headless suites are green; full specification coverage, rig/topology/paint-brush authoring, diverse clean retail GUI and physical Linux GPU remain unqualified. See [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+The completed essential importer milestone demonstrates the research-to-implementation method: analytic oracle -> independent exporter/licensed input -> portable CPU -> native compute -> actual Scene PBR and shadow captures -> stable editable/cooked asset -> fresh independent package/CI. A source paper, CLI parse, screenshot or CI test alone does not establish full production readiness.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

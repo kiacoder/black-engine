@@ -55,3 +55,9 @@ C++: include `gltf_skin_import.h`; call `Load`, `Skins`, `Parts`, `RestPose`, `C
 Remaining: FBX skeleton/skin ingestion and bind link convention, glTF additional influence sets, morph targets and their weights, editable joint poses/animation/retargeting, runtime controller/blending, GPU palette upload and compute/vertex skinning, surface/winding parity, reference material rendering, performance on larger animated characters, save/cook/reimport. Preserve distinct CPU and GPU paths and use the CPU oracle as acceptance reference. Existing pose-only FBX and rigid glTF motion are unchanged; static importer must still reject authored skin rather than silently dropping it. No BAP format entry is marked fully complete.
 
 Reference: [Khronos glTF core specification: Skins](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#skins).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+This report preserves the historical stage and the exact evidence obtained at that time. The later Batch 10 results and owner-approved native support completion supersede early planned gates only where explicitly verified; do not reinterpret historical unsupported features or test counts as current claims. The retrospective records the chronology, compiler failures, renderer bugs and resulting reusable regressions.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

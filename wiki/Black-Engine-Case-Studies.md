@@ -22,3 +22,9 @@ A candidate index sped up a sparse rotating-box scene but did not solve unfinish
 
 ## How to read future results
 Prefer exact render settings and an evidence link to a single result number. Distinguish original/expanded checks, current/archived fixtures, and diagnostic/accepted builds. Don't compare the Windows preview to a later local capture without explicit labels. See the [benchmark protocol](Validation-and-Benchmarks.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Asset case study: four independent real geometry exports, Blender sleeve/face/mixed FBX position oracles, Khronos Fox actual skinning, GPU bounds recovery, package draft failure and final fresh archive 58/58.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

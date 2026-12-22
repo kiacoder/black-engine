@@ -41,3 +41,9 @@ The [guided graphics workshop](Graphics-Workshop.md) puts these into an order an
 Build a small offline demo with a fixed camera, one opaque object, one light and a reproducible timeline. Write down what you expect before rendering. Add one feature at a time: depth, texturing, material response, then shadows or motion. Save one accepted capture for each step. If a change makes it worse, keep the evidence and explain why.
 
 Jump to the matching [reference articles](README.md) when you need definitions, limitations, or sources. For a systems starting point, pair the fundamentals lesson with [Memory layout](Memory-Layout-for-Graphics.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Learn the validated end-to-end importer ladder: source/semantic contract, analytic fixture and independent export, CPU reference, GPU capture, editor edit/undo, cooked runtime and fresh package. Reuse the playbook for practical exercises.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

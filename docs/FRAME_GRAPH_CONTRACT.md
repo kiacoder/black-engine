@@ -210,3 +210,9 @@ The three frame slots are three separate native heap allocations, so this pool i
 ## 10. Explicit non-goals
 
 No render-pass merging, multi-queue scheduling, async compute, DMA copy queue, sampled post-process shader, or measured VRAM savings are claimed by v0.3.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Batch 9/10 application evidence exercises persistent skin resources, invalid-frame completion bookkeeping, same-owner independent actors, explicit bounds and shadow invalidation, and edit-time mesh replacement. Preserve immutable source owner and fence-safe retirement. This does not close advanced GI/temporal or physical Linux graphics contracts.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

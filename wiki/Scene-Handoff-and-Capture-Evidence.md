@@ -11,3 +11,9 @@ Use this page to review an authored environment and cinematic shot without mista
 | What did the two reference videos actually say? | [City assembly](../docs/research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md#full-caption-pass-opening-to-sign-off) and [camera blocking](../docs/research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md#full-caption-pass-opening-to-sign-off) |
 
 **Rule of thumb:** use fixed cameras to judge assets and fixed assets to judge cameras. Reject clipping and an unexpected cut independently. A preview is accepted against its own budget and playback requirements; a production runtime needs separate qualification.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Format parse, inspect pose, independent authored curve oracles, actual native render capture and source-free runtime are different handoff acceptance checks. Use stable IDs and image comparisons with the same camera/mode, then package, verify, test independently.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

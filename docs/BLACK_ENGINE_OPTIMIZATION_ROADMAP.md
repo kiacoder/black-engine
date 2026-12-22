@@ -264,3 +264,9 @@ Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, nat
 ## Batch 10: asset production qualification (2026-12-22)
 
 Cooked .bchar v2 preserves supported native glTF curves exactly (v1 reader compatibility); FBX adds authored event/STEP boundary sampling and mixed rigid/skinned geometry. Core UV1 and shared OBJ/MTL material UV transforms expanded; native inspector now supports additive existing-bone TRS keys, numeric normalized vertex weights, clip transitions and persistent undo/redo. Static CRT, independent Fox GLB, dense 32-actor Scene PBR tests and source-independent offline archive verification were added. Windows and Linux CPU/headless suites are green; full specification coverage, rig/topology/paint-brush authoring, diverse clean retail GUI and physical Linux GPU remain unqualified. See [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Animation Batch 10: measured 32 independent actors, 131072 vertices, 254016 triangles, 4096 joint matrices and 27985280 logical resident bytes on RTX 4060 native ordinary PBR. Vulkan host-submit p50 1.0312 ms; D3D12 0.861 ms (30-frame fixture). These are host-submit timings, not isolated GPU execution or gameplay FPS. Preserve resource/state and actual capture parity during optimization.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

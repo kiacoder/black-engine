@@ -194,3 +194,9 @@ Relative ranking uses **novelty × GTX 1650 feasibility × impact**, heavily wei
 15. [Epic AnimDynamics docs](https://dev.epicgames.com/documentation/unreal-engine/animation-blueprint-animdynamics-in-unreal-engine); [Fortnite Animation Blueprint GDC 2018 talk](https://www.gdcvault.com/play/1025245/Making-the-Most-of-Animation).
 
 **Unverified items explicitly:** GTX 1650/Laptop end-to-end skin/IK/face/viseme/secondary-motion costs; MediaPipe CPU latency on target laptop; exact original FABRIK benchmark hardware/timings; MetaHuman live runtime vs editor requirements and latency; Audio2Face model-specific fps/GPU; exact current Kinematica support; Fortnite-specific low-tier quill/cape/back-bling implementation and budget; exact implicit-skinning hardware/mesh timing; general neural-skinning advantage over LBS/DQS.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Research-to-practice update: actual imported native glTF/FBX rigs, supported curve semantics, morph composition then skinning, CPU reference before GPU, real numeric bone/key/weight editing and image comparison exist. IK, retargeting, full curve/tangent editing, automatic rigging, brush weight paint and topology still open; do not infer them from inspector success.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

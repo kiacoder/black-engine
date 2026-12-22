@@ -14,3 +14,9 @@ Use one asset to prove the whole chain. For a display, encode screen aspect rati
 Fine scratches, pores and weave belong in texture maps with stable UVs; add geometry when the detail changes silhouette, fit, deformability or meaningful shading at the intended distance. Keep generated and authored variants comparable by recording base and evaluated triangle counts, texture footprint, and a representative camera path. Do not give a creative generator arbitrary commands as an asset format; a bounded declarative recipe is easier to validate and reproduce.
 
 Related: [Material import](Material-Import-Checklist.md), [glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), and [terrain and procedural worlds](Terrain-and-Procedural-Worlds.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New importer/creator actions must preserve unrelated mesh/part/skin identity and materials, validate expected geometry, support undo and source-independent cook/play. Full AI-created asset generation and arbitrary topology edits are unproven.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

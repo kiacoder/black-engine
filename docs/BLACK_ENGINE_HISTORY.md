@@ -143,3 +143,9 @@ Owner marked the five essential extensions complete for their **verified native 
 | `.mtl` | Native supported material definitions, image maps, shared planar UV transforms | Complete |
 
 Evidence: [Batch 10](BLACK_ASSET_INTERCHANGE_BATCH_10.md), 58/58 fresh-package checks, 18/18 native tests, 33/33 CPU on each OS, 13 cooked assets, [Windows CI](https://github.com/kiacoder/black-engine/actions/runs/51086097327) and [Linux CI](https://github.com/kiacoder/black-engine/actions/runs/51086097533) both green on `65197e3`. Windows native Vulkan/D3D12 ordinary PBR CPU/GPU; Linux portable CPU/headless. Full-format conformance, unsupported advanced material/FBX/OBJ semantics, clean retail GUI and physical Linux GPU remain separately tracked. BAP-F095 and F098 are broader material coverage tasks and stay open; the supported MTL/glTF material importer itself is included in this completed milestone.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Dec 22 follow-on timeline: 121789f Batch 1; afcb2c1 compiler correction; cc1f9cb Batch 2; ecff532 Batch 3; b567acb Batch 4; dfff719 Batch 5; 7e00f40 and c50bc96 Batch 6; 9e1db16 Batch 7; 21f23de Batch 8; d0cf7ed Batch 9; 65197e3 Batch 10 with both CI green; 1e74ccd owner milestone close. These dated commits are subsequent additions to the older historical ledger, not a recalculation of its historical count.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

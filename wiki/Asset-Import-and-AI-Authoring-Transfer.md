@@ -1,0 +1,68 @@
+# From native asset import to AI-assisted engine authoring
+
+2026-12-22 | Follow-up to the [AI Creator research map](../docs/research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md), [Blender MCP benchmark](../docs/research/BLENDER_MCP_BLACK_ENGINE_BENCHMARK_2026-12-21.md), and [ten-batch native interchange retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md).
+
+The new asset work changes what can be tested now, not whether an AI provider or full editor exists. Black Engine has a source-to-cooked runtime lane for supported native GLB/glTF/FBX/OBJ/MTL and a real Win32 existing-rig editor. There is still no integrated AI text/image/audio provider, complete text-to-3D generator, topology/rig creation system, full project editor or automated game creator certified by this work.
+
+## 1. Concrete capabilities available for future tool adapters
+
+| AI action category | Current engine contract | Evidence or gap |
+| --- | --- | --- |
+| Discover format and supported feature profile | Static asset format registry, source inspector, explicit invalid/unsupported diagnostics | Real assets import; a file extension is not a full capability promise. |
+| Inspect geometry and source identity | Static parts with immutable material; skinned node, mesh, primitive, skin and joint palette identities | CPU CLI and source data. General scene-editor tree not implemented. |
+| Inspect materials and dependencies | Supported native material/color/maps, root-contained dependencies, standalone MTL | Licensed Box/TextureTransform/Fox and Blender/analytic fixtures. More materials and distinct per-map UV streams still open. |
+| Preview a rig | Native CPU/GPU sampling and ordinary PBR captures | Real native images and comparison metrics. Native Linux graphics unqualified. |
+| Edit existing bone motion | Additive stable bone-source IDs and discrete TRS keys in .bedit, hold and shortest-quaternion interpolation | Actual Win32 controls, CPU geometry, native pixel changes and undo. No new bones or arbitrary authored tangent graph. |
+| Edit vertex weights | Complete 1-8 normalized palette-bound replacement for selected vertex | Existing eight-weight rig proof, immutable bind snapshots and GPU owner replacement. Not a brush/automatic weighting workflow. |
+| Change shape / transition | Supported node morph overrides, clip selection and editor fade | Actual native face blend and morph controls; no arbitrary blend tree/retargeting UI. |
+| Save and resume | Versioned .bedit identity, CRC and atomic replacement; bounded undo/redo | Real save/reopen and restored pixels. Source editing/scene reimport beyond this inspector is open. |
+| Cook and run offline | .bchar version 2 plus portable player/Windows native package | 13 assets, extracted ZIP, actual CPU/GPU playback. No requirement for Blender or AI model after cook. |
+| Reject invalid actions | Transactional source candidate, stable identities, numeric bounds, GPU recovery | Pattern for tool calls; not a mature authenticated multi-user automation server. |
+
+## 2. Tool design implications (proposed, not shipped MCP)
+
+Our Blender MCP review identified the inspect-change-view-refine loop. The engine's verified pipeline now supplies several independent acceptance steps to extend that loop:
+
+1. Inspect source and capability profile. Treat user-supplied files and embedded content as data, not instructions. Record identity, units, dependencies, licenses and allowed operations.
+2. Propose a typed edit plan with target IDs and a small set of explicit edits. Do not execute arbitrary scripts inside the asset importer. Prefer an existing editor transaction over mutating source/bind assets.
+3. Validate constraints before edit, including current asset fingerprint, node/part ID, allowed axis/units, selected clip/time and finite allowed weights. If the operation is unsupported, report exactly why and leave prior state intact.
+4. Commit to an editable project sidecar. Record meaningful before/after state and dependency/revision identity. A failed operation does not get a success receipt; no modification of unrelated source or mesh resources.
+5. Produce actual engine viewport/capture outputs, paired with analytic geometry/attribute checks. A pretty screenshot alone is insufficient; hidden edits, broken rigging or materials must be detectable by independent semantic checks.
+6. Verify undo/reopen and offline package replay. Native engine output has a separate visual/playability contract from authoring program output. Run reduced-environment package verification and retain manifest/fixture provenance.
+7. For AI prompts, specify observable constraints and acceptance criteria (selected node, parent-local or world-space transform, allowed maximum error, identity stability, unrelated objects unchanged, per-platform output). The specific model/prompt strategy remains to be benchmarked with text, image and audio references; the runtime does not itself read multimodal prompts.
+
+### Example future tool interfaces
+
+These are proposed structured operations, not tools currently exposed through BlackBridge/MCP:
+
+- inspect_asset(source_ref) -> asset_id, fingerprint, capabilities, stable parts/nodes, diagnostics
+- sample_pose(asset_id, clip_id, seconds) -> pose metadata and optional capture reference
+- propose_edits(asset_id, fingerprint, explicit_typed_edits) -> preview diff and validation result
+- apply_validated_edits(plan_id, expected_revision) -> transaction_id / diagnostics
+- verify_edit(transaction_id, acceptance_cases) -> geometry/identity/capture/undo evidence
+- cook_candidate(asset_id, supported_profile, destination) -> asset hash, feature/approximation report
+- verify_package(package_ref, target_profile) -> native evidence, unavailable platform gates
+
+Allowlist operations and project-contained authorized paths; do not make a code-execution endpoint the default. Keep expensive GPU verification explicit/bounded and CPU reference available. Require confirmation for irreversible publication/external actions under the eventual product approval model. Current asset APIs are the underlying contracts, not proof of this permission/transport API.
+
+## 3. Update the five AI Creator benchmark cases
+
+| Research case | New feasible acceptance slice | Still required to prove complete AI creation |
+| --- | --- | --- |
+| Modular kit | Import independent static parts, validate partitions/units/materials and cook source-free | Constrained model creation, topology and collision footprint authoring, scene-level persistence. |
+| Organic prop | Verified native UV/material semantics and inspect actual rendered result; shape morphs on existing source | AI model generation/retopology, editability, UV unwrapping, material painting. |
+| Three-room layout | Static part ingress and native ordinary Scene rendering | Full scene editor, stable scene transforms/project save/reopen, collisions and interaction verification. |
+| Audio-timed character action | Existing-rig keys, normalized weights, morphs, clip fades and actual native rendered playback | Audio ingestion/timing markers, automated rigging or animation synthesis, synchronized timing test. |
+| Short offline game | Cooked source-free Windows runtime and Linux CPU playback with verified archives | Game logic/interaction, executable gameplay build, input/saves, native Linux game graphics, independent clean GUI test. |
+
+Do not inflate the benchmark score because file formats or an inspector are supported. Each benchmark needs its own expected output, task duration, resource budget, independence and reproducible validation. Use the [importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) for all future format adapters. Native CPU/GPU diagnostic proof and output authoring capability are independent axes.
+
+## 4. Selected real evidence for benchmark calibration
+
+- Independent Fox source and Blender face/rig fixtures: [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md).
+- Actual per-vertex and image comparisons with CPU/GPU, real editor edit/reset/undo in ordinary PBR: [native capture pairs](../docs/media/animation-batch10-package-proof.jpg), [quantitative metrics](../docs/media/animation-batch10-package-proof.json).
+- Real archive: [58 native and negative checks](../docs/media/animation-batch10-package-results.json); Windows/Linux hosted headless CI.
+- Existing isolated cabinet handle fixture remains a separate research case. Its unchanged camera/geometry records and hinge check do not prove the native runtime can edit arbitrary cabinet meshes.
+- Previous subtitle/research lessons remain: block the shot before detail; inspect reference and camera; use geographic and material constraints, stable identity, side-by-side comparison and real playability evidence. Do not conflate AI reference quality with source geometry or engine renderer quality.
+
+This is a handoff for future creator tool design, not a feature announcement. Native runtime code and acceptance artifacts are reproducible; future AI operations are deliberately clearly labeled as proposed.

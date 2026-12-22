@@ -1,5 +1,11 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+The native interchange retrospective retains the observed Clang recursive JSON failure, Clang FBX initialization warnings, incorrect Vulkan clip-Y adaptation, cold D3D12 startup timeout, GPU bounds rejection/recovery, cross-platform manifest sort, and missing Fox normals (draft 54/58 to final 58/58). These were corrected in scoped regressions. Remaining explicit gaps: advanced material/format semantics, full topology/rig authoring, clean retail GUI, native physical Linux GPU; bounded parsers are not isolated hostile-input workers.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)
+
 ## Current sky and game caveats (2026-12-20)
 
 - **Project Horizon Direct3D 12:** one demo startup attempt timed out at 55 s, before renderer initialization completed. Use Vulkan for this preview. A cloud-off D3D12 control is still needed; the timeout does not identify a cloud-shader defect.

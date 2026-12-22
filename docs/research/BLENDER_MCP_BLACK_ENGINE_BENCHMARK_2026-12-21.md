@@ -44,3 +44,9 @@ Use two benchmark lanes. **Authoring parity:** same pinned model, same brief/ref
 Use at least three repeats per lane for each brief and retain failed runs. Record **time to an accepted playable asset**, human interventions, import failures, constraint and collision passes, prompt/provider cost, and unwanted scene changes. Hard gates: failed/canceled/stale job stays non-mutating; retry never creates duplicates; targeted revisions preserve unrelated entities; saved scene reloads; offline package plays. A screenshot cannot substitute for any of these. Report raw results before picking targets or claiming a win.
 
 The first implementation should use a deterministic fake provider and a fixed Blender recipe worker to prove the full loop without API bills. Then run one authorized real multimodal provider through the same fixture. Add skeletal motion, broader scene editing and game-loop generation only after the underlying import and runtime support are qualified.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New verified engine contracts include source/part/rig identities, exact supported GLTF curves, real inspector bone/weight/clip edits, undo/reload, reference-safe immutable sources and offline native/runtime qualification. Apply them to authoring benchmarks as independent acceptance gates. Full AI text/image/audio provider, model creation, general scene and game-generation workflows remain proposals, not implemented services.
+
+[Engineering retrospective](../BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../BLACK_ASSET_INTERCHANGE_BATCH_10.md)

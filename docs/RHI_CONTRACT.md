@@ -472,3 +472,9 @@ pipelines and not a promise of parity across all API families.
 
 ---
 *Initially frozen 2026-11-13 by the Contract Owner under Director Kiacoder; v1.6 is a documentation clarification of the same contract. Files: `engine/rhi/rhi_types.h` (types) · `engine/rhi/rhi_capabilities.{h,cpp}` (registry) · `engine/rhi/rhi_device.{h,cpp}` (device contract + factory) · `engine/rhi/rhi_d3d12.{h,cpp}` (backend #1) · `tests/rhi_capabilities_tests.cpp` + `tests/rhi_d3d12_tests.cpp` (locks).*
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Application-level evidence: resident animation dispatch and raster share the same device/command state with explicit storage-to-vertex transition, per-actor ownership and completed retirement. Normal deformed-vertex readback is not required. This is native Windows ordinary Scene PBR evidence, not a new RHI ABI or a physical Linux graphics claim.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

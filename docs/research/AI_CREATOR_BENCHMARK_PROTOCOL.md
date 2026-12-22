@@ -50,3 +50,9 @@
 5. **Architecture decision:** require evidence of reduced human repair before locking a provider, scene interchange dependency or general AI editor. Report remaining gaps.
 
 [Production research map](AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md) · [Blender MCP audit](BLENDER_MCP_BLACK_ENGINE_BENCHMARK_2026-12-21.md) · [Cabinet control](AI_CREATOR_CABINET_EDITABILITY_2026-12-21.md) · [V1 release gates](../BLACK_ENGINE_V1_RELEASE_GATES.md)
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New verified engine contracts include source/part/rig identities, exact supported GLTF curves, real inspector bone/weight/clip edits, undo/reload, reference-safe immutable sources and offline native/runtime qualification. Apply them to authoring benchmarks as independent acceptance gates. Full AI text/image/audio provider, model creation, general scene and game-generation workflows remain proposals, not implemented services.
+
+[Engineering retrospective](../BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../BLACK_ASSET_INTERCHANGE_BATCH_10.md)

@@ -15,3 +15,9 @@ A source-guided study and two creator transcript reviews, not an Unreal benchmar
 | Count workflows, not generated lines. | Import → edit → save/reopen → cook → standalone playtest from a clean directory. |
 
 Start with the three-object neutral scene. Keep GPU and external services optional, visual references rights-aware, and private game assets outside the public engine. Neither a sponsor-supported render test nor an experimental Unreal feature qualifies a Black Engine backend.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Batch 9/10 source-independent cooked assets, versioned editor transactions, dependency/manifest checks, and native capture evidence instantiate earlier research lessons. These are Black Engine verified subsets and not an Unreal parity claim.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

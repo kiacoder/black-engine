@@ -66,3 +66,9 @@ Source measurements and experiment packages remain in their original locations. 
 ## 2D physics follow-up (2026-12-17)
 
 Review-branch follow-up, not a retroactive change to the public catalogue: [Rigid-body physics evidence and roadmap](../research/physics-rigid-body-roadmap-2026-12-17.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New applied native importer research synthesis and acceptance template connect source semantics, implementation contracts, developer experience, production evidence and remaining scope.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

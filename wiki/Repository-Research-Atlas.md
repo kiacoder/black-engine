@@ -37,3 +37,9 @@ Start with the [implementation evidence guide](Implementation-Evidence-Guide.md)
 ## 2D physics follow-up (2026-12-17)
 
 [Rigid-body evidence and roadmap](../research/physics-rigid-body-roadmap-2026-12-17.md) → [rotating contacts implementation and tests](../docs/2d/rigid_contacts2d.md). This is not a production 3D solver or a public release.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Read retrospective for source contracts, chronology, negative tests and methods; playbook for next format; AI transfer for research-to-implementation benchmark design.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

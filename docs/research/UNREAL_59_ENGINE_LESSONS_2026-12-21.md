@@ -69,3 +69,9 @@ Four official documentation HTML snapshots are in the adjacent `reference-docs` 
 **Proposed release gate:** Unassisted third-party import → edit → save → reopen → cook → play on a clean Windows install; no dropped dependencies; valid fallback after corrupt input; undo matches prior scene; repeatable reference images and comparable cold/warm timing traces. Set numeric performance requirements from measured baseline and target hardware before optimizing; don't change a gate after seeing an unfavorable run.
 
 **This pass made no engine implementation changes, did not benchmark Unreal, and made no commit or push.**
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New verified engine contracts include source/part/rig identities, exact supported GLTF curves, real inspector bone/weight/clip edits, undo/reload, reference-safe immutable sources and offline native/runtime qualification. Apply them to authoring benchmarks as independent acceptance gates. Full AI text/image/audio provider, model creation, general scene and game-generation workflows remain proposals, not implemented services.
+
+[Engineering retrospective](../BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../BLACK_ASSET_INTERCHANGE_BATCH_10.md)

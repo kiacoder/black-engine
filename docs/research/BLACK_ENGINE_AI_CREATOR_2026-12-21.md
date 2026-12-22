@@ -65,3 +65,9 @@ Judge clearances with engine colliders; use the reference renderer for appearanc
 ## How to find “best” instead of guessing
 
 Run the same four tasks above with **A: one-shot brief**, **B: structured brief with schema and references**, and **C: the same brief plus a validator/render/repair pass**. Freeze provider/model and tool versions, inputs, starting project and total call/time budgets; record seeds where supported, repeat across at least three examples per task, and randomize which output the visual reviewer sees first. Record first-pass and final validation, percent meeting hard constraints, visual preferences, manual rework minutes, budget, cancellation behavior and time-to-first-valid-result. A failed hard constraint cannot be rescued by a prettier frame. Run a parallel team only after a sequential baseline, and compare total resource consumption as well as elapsed time. No prompt, model or GPU performance winner has been measured in this pass.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New verified engine contracts include source/part/rig identities, exact supported GLTF curves, real inspector bone/weight/clip edits, undo/reload, reference-safe immutable sources and offline native/runtime qualification. Apply them to authoring benchmarks as independent acceptance gates. Full AI text/image/audio provider, model creation, general scene and game-generation workflows remain proposals, not implemented services.
+
+[Engineering retrospective](../BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../BLACK_ASSET_INTERCHANGE_BATCH_10.md)

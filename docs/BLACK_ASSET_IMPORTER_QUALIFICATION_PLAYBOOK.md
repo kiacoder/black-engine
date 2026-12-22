@@ -1,0 +1,122 @@
+# Black Engine importer qualification playbook
+
+**Reusable acceptance procedure | adopted after essential native interchange Batch 10 | 2026-12-22**
+
+Use this for each new format, format version, decoder, geometry stream, animation feature or editor workflow. It converts the [engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) into reproducible release gates. It is not a statement that all gates are presently implemented. The [roadmap](BLACK_ASSET_PIPELINE_ROADMAP.md) remains the owner-approved inventory; the five essential format extensions are closed for their supported native profile only.
+
+## 1. Scope card: define the work before coding
+
+For each candidate, record:
+
+| Field | Required information |
+| --- | --- |
+| ID and extension | BAP-F ID; exact extension(s); textual/binary/container forms and version ranges. |
+| Source of semantics | Pinned normative standard/API or upstream developer documentation and license, source commit/version, references to exact fixture provenance. |
+| Native route | Native engine adapter, vendored library, optional external conversion bridge, or unavailable; never conflate the routes. |
+| Accepted semantic lane | Geometry primitive type, attributes, transform hierarchy, materials, texture maps, rig/morph/curve support, dependencies, units and axis behavior. |
+| Refused semantics | Precisely state unsupported required extensions/deformers/image encodings/material effects and how diagnostics distinguish invalid versus unsupported. |
+| Runtime route | Static part, skinned/morph source, cooked .bchar, BSX where appropriate, CPU/GPU, supported Scene renderer profile, target platforms. |
+| Authoring | Stable source ID/editability, what can change, undo/reload, source preservation, output loss policy. |
+| Evidence | At least one analytic fixture, one independent exporter or licensed public file, malformed and source-removal cases, cross-platform tests and actual native renderer if part of claim. |
+| Release blockers | Which unsupported features are outside this declared profile, which missing requirements block sign-off, exact platform and hardware evidence. |
+
+The extension picker or inspector listing is Stage 0 discovery; it does not mean parsing, rendering, editing, reimport or offline packaging is production-ready.
+
+## 2. Fixture design
+
+Test independent failure dimensions; do not generate every fixture using the same importer logic you are testing.
+
+**Analytic fixture:**
+- A small known mesh with measured coordinates, mirrored/nonuniform transforms, negative and positive winding, shared corners, two materials, source object/group identities and UV seams.
+- Strict attribute cardinality, float/integer normalization edge cases, sparse accessors and malformed indices/offset lengths. For formats that support point/line/surface primitives, either provide explicit tested representation or reject those primitives before publishing a triangle result.
+- One embedded image and one root-contained sidecar image, known RGB and alpha/linear data samples. Test optional/required unsupported features, nonidentity per-map UVs, color-space rules, malformed image signatures and decoded dimension budgets.
+- For skeletal formats, two joints with nontrivial bind offsets, one deliberately offset mesh node to catch double transforms, mixed weights, malformed weight sum/index and mirrored tangent sign. If supporting 8 influences, exact equal lanes with known expected vertex position; test both four and eight.
+- For native curves, key times that do not align with chosen bake rate, exact STEP before/at/after boundaries, linear midpoints, analytic cubic tangents scaled by interval, antipodal quaternion signs, nonfinite sample and invalid time. Include simultaneous morph and skin, negative/signed morph deltas and distinct node defaults.
+
+**Independent authored/exporter fixture:**
+- Author a small asset in a real exporter (e.g. original Blender source) and save its generator/parameters. Record exporter version, output hashes, dependency names and license classification.
+- Export corresponding evaluated positions at known poses from the independent authoring application. Compare bidirectional nearest-point coverage if exporter splits/reorders vertices, rather than assuming index order. Normal/color/UV or material comparisons are separate since equal positions do not prove equal shading.
+- Include at least one genuinely independently authored public model rather than only generated own-file examples. Record raw file bytes, source URL and pinned commit, copyright and license; verify SHA-256 on both platforms and preserve byte-exact archive notices with Git attributes. No unlicensed sample or personal path in checked-in fixture.
+- Capture the real scene on CPU and GPU with identical camera, timing, light/materials and renderer settings. Compare actual image values and shadow/coverage diagnostics. Use original inputs and store evidence, not illustrative image generation.
+- Test missing normals on real files (Fox lesson), mixed source object types (FBX rigid-and-skinned lesson), four/eight influence cases, multi-material/shared and divergent UVs, special cases of absent/invalid declared data.
+
+**Malformed suite:**
+- Reject malformed headers, lengths, envelope versions/checksum, independent stream size mismatch, overflow/NaN/Inf, invalid weight indices, parent cycles, corrupt or missing dependencies, external paths, path traversal, unexpected binary signature, unsupported required features and singular transforms.
+- Invalid asset/load/edit/sample/reload leaves previous accepted object unchanged. Invalid GPU frame must not strand state, resource bindings or fence bookkeeping. Always execute a known-valid follow-up after the bad input.
+- Bounds and negative tests are not a security certification. A truly isolated worker, fuzzing, cancellation/timeouts, aggregate project limits and symlink/TOCTOU race prevention need tracked security tasks.
+
+## 3. Implementation order and gates
+
+1. **Parse/probe**: establish a bounded format-specific source adapter and structured diagnostic. Validate before allocation, then construct a candidate result. A file extension is only dispatch selection.
+2. **Representation**: adapt to the canonical runtime streams and explicit metadata. Keep source identity, dependency metadata, node hierarchy and material partitions separate from rendering. Define exactly which transforms are baked and which stay local.
+3. **CPU validation**: compare measured attributes/positions/curves/material bytes against independently calculated/exported reference at multiple times. Test bad-input transactional behavior. Reuse shared codecs and CPU oracle.
+4. **Scene integration**: ensure actual native Scene ownership/update path consumes valid immutable mesh/material. For animated assets derive palette/shape from stable source state, not material-specific hacks. Native Scene adoption is not a GPU draw proof.
+5. **GPU/CPU comparison**: run ordinary PBR color + shadow paths on each named hardware backend; capture matched frames and compare pixel/vertex metrics. Maintain a distinct useful CPU path. Validate bounds/state/retirement, invalid frame recovery, resize/rebind, repeated drawing and multiple independent owners.
+6. **Cook/versioning**: version schema before storing new streams. Preserve accepted data, old version golden readers, explicit rejection by incompatible readers. Validate deterministic source-independent load/save; test static vs animated explicit operation. Record whether curves are exact original tracks, adaptive sampled approximations or unsupported.
+7. **Editor**: use same validated operations for GUI and automation. Stable IDs and immutable source; edit/reopen/undo must preserve all unrelated data. Prove actual rendered/deformed behavior for meaningful changes, not merely button success. Rebind immutable GPU geometry upon weight edits and verify no stale bindings.
+8. **Distribution**: inspect native executable PE imports/delay imports and relevant dynamic loader requirements. Build a deterministic archive, reject malformed/colliding/unsafe names and verify fresh extraction. Move/copy source inputs to temporary private authoring root, cook, remove only that temporary copy, then launch the shipped runtime from an unrelated CWD with reduced PATH and no authoring resources. Verify every expected file digest before and after. Package mutable projects separately.
+9. **Cross-platform**: Windows MSVC and Linux GCC and Clang CPU approvals; actual Vulkan/D3D12 hardware testing per claimed platform. Hosted Linux software presentation tests only validate surface path and pixel readback under software driver. Independent headless tests do not certify a clean retail GUI.
+10. **Sign-off**: publish test identities, source revision, quantified results, fixture licenses, supported matrix, remaining gates and release labels. Mark only the declared milestone complete after all required gates pass. Format-wide claims require all required semantics; do not promote a bounded release candidate to whole-engine readiness.
+
+## 4. Example evidence commands (current essential lane)
+
+These commands exercise real entry points in the source checkout. They are an example, not commands required of every image/material adapter. Build output paths differ with Visual Studio multi-config vs Ninja; below use a single-config Release Ninja-style build. On Windows run from a configured x64 MSVC developer environment and set Vulkan headers to the project's validated SDK include path if discovery requires it.
+
+```sh
+cmake -S . -B build-cpu -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cpu --target black_asset_inspect black_character_cook black_character_player character_cook_tests character_editor_session_tests interchange_corpus_tests
+ctest --test-dir build-cpu -R '^(character_cook|character_editor_session|interchange_corpus)$' --output-on-failure --no-tests=error
+build-cpu/black_asset_inspect --parts tests/assets/interchange_corpus/khronos/Box/Box.gltf
+build-cpu/black_asset_inspect --skin tests/assets/interchange_corpus/khronos/Fox/Fox.glb
+build-cpu/black_character_cook cook tests/assets/interchange_corpus/khronos/Fox/Fox.glb fox.bchar --hz 120
+build-cpu/black_character_cook inspect fox.bchar
+build-cpu/black_character_player fox.bchar
+python3 tests/interchange_corpus_manifest_tests.py
+python3 tests/audit_windows_pe_dependencies_tests.py
+python3 tests/archive_character_package_tests.py
+python3 tools/verify_headless_release.py --player build-cpu/black_character_player --cook build-cpu/black_character_cook
+```
+
+```powershell
+cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake --build build-native --target black_skin_preview black_character_cook skin_scene_gpu_tests
+$env:BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS='1'
+$env:BLACK_ENGINE_D3D12_OFFLINE_SHADERS='1'
+ctest --test-dir build-native -R 'skin_scene_gpu_(d3d12|vulkan)(_point|_crowd)?' --output-on-failure --timeout 300 --no-tests=error
+python tools/audit_windows_pe_dependencies.py build-native/black_skin_preview.exe --vulkan --require-static-crt
+python tools/package_character_demo.py --runtime build-native/black_skin_preview.exe --cook build-native/black_character_cook.exe --output package --hz 120 --require-static-crt
+python tools/archive_character_package.py create package package.zip
+python tools/archive_character_package.py extract package.zip fresh-package
+python tools/verify_character_package.py fresh-package proof --backend both --isolated-environment --rig-editor
+python tools/render_batch10_evidence.py proof cpu-gpu-comparison.jpg
+```
+
+All package/proof outputs must be new paths; do not delete the user's previous packages to get an apparently clean run. The native GPU tests use real physical Windows hardware; avoid overlapping heavy GPU cases and record thermals/driver. The capture montage is optional documentation-only Pillow, not a packaged dependency. Do not equate exact SHA-256 manifest bytes with a signature or security trust chain.
+
+## 5. Acceptance checklist to copy for each new format or capability
+
+- [ ] Scope contract and exact format/version / backend route documented.
+- [ ] License and source revision verified; independent test copies are byte-exact.
+- [ ] Source size, decoded dimensions, aggregate counts and arithmetic caps declared.
+- [ ] Valid analytic fixtures and independent reference/exporter pass.
+- [ ] Unknown required features and malformed dependencies fail with clear diagnostics.
+- [ ] Multiple materials/parts/object IDs and transform/topology semantics preserved where supported.
+- [ ] Correct color/normal/tangent/UV, texture dependency and image decode route.
+- [ ] Animated rigs/morphs/curve samples match independent reference where supported.
+- [ ] CPU source and cooked runtime deformation agree within measured tolerance; exact lanes tested at subframe boundaries.
+- [ ] Native renderer CPU and GPU results independently verified on each claimed backend/profile.
+- [ ] GPU resources are stable over multiple frames/actors; invalid input, resize, rebind and retirement recover.
+- [ ] Existing engine fixtures and prior format behavior regressions preserved.
+- [ ] Versioned deterministic cook/load; older versions still read or fail explicitly.
+- [ ] Editor retains stable identity and unrelated data; meaningful actual visible edit/undo/save/reopen demonstrated if claimed.
+- [ ] New package builds, audits, verifies manifest, extracts and runs without source or authoring-tool dependency.
+- [ ] Windows local and hosted, Linux GCC and Clang local or hosted gate passed; physical GPU evidence per claimed platform.
+- [ ] Published run/commit/test identifiers, quantitative evidence and known limitations; all required gates pass before changing milestone checkbox.
+
+For an image-only format, skip skeletal or mesh criteria only with a written not-applicable explanation. Keep material color, decode, upload/sampling, alpha, mip behavior and packaged runtime evidence as relevant. For an optional bridge, label it a conversion route; do not pass it off as native.
+
+## 6. Next format family handoff: texture ingress
+
+Current PNG/JPEG decoder paths are established but their supported subsets are not an automatic completion of all PNG/JPEG variants or the whole texture family. Baseline PNG/JPEG inventories first; then add remaining selected LDR/HDR/container formats using a common image descriptor/channels/encoding contract. Prioritize image decoding separate from GPU texture containers. Lossless formats compare exact channel values; lossy codecs compare known color/tolerance and dimensions; HDR tests must retain values above one without LDR clamp. Document embedded vs external texture routing, mip semantics, alpha and normal-map color spaces. A decoder alone is not texture sampling qualification.
+
+Future GLTF extensions, FBX DQ/cache, OBJ freeform, USD/Blender/Alembic bridge, GPU compression and CAD need their own declared contracts. Preserve source/authoring identity and package independence; use the same release ladder. See [98 selected entry roadmap](BLACK_ASSET_PIPELINE_ROADMAP.md) and [platform matrix](PLATFORM_BUILD.md).

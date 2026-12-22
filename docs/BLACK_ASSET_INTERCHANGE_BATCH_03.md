@@ -44,3 +44,9 @@ Do not mark BAP-F001, F002, F003 or overlapping F095 fully complete. Highest rem
 - Hosted Windows/GCC/Clang CI is a separate gate; no claim of GPU rendering, visual parity or full release qualification.
 
 References: [Khronos glTF core specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), [ufbx node transform animation/evaluation](https://ufbx.github.io/elements/nodes/), [libjpeg-turbo docs](https://libjpeg-turbo.org/Documentation/Documentation), [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+This report preserves the historical stage and the exact evidence obtained at that time. The later Batch 10 results and owner-approved native support completion supersede early planned gates only where explicitly verified; do not reinterpret historical unsupported features or test counts as current claims. The retrospective records the chronology, compiler failures, renderer bugs and resulting reusable regressions.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

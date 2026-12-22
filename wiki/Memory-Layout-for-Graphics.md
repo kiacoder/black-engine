@@ -18,3 +18,9 @@ For an uncompressed interleaved buffer, the byte offset is base + y×rowStride +
 | Texture hues correct, lighting wrong | sRGB decode may be applied to data maps |
 
 Primary references: [WebGPU image data layouts](https://www.w3.org/TR/webgpu/#dictdef-gputexelcopybufferlayout) and [WGSL memory layout](https://www.w3.org/TR/WGSL/#memory-layout). See also [Textures and sampling](Textures-and-Sampling.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Optional aligned second joint lanes/BSX v3 preserve old binary layouts and reject truncation. .bchar v2 self-contained curves/geometry and versioned bounds; editor sidecars separate. Resource bytes in diagnostics are logical residency, not all VRAM.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

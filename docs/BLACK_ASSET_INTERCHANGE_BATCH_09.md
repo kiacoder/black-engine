@@ -51,3 +51,9 @@ Package verification uses an unrelated working directory, rejects external/non-c
 | Clean OS distribution validation | Pending |
 
 The release candidate is for the verified ordinary native Windows asset and character runtime profile plus portable CPU processing. BAP-F001, F002 and F003 full-format gates and engine-wide production sign-off remain open; the remaining format roadmap remains unchanged. Do not equate fixture coverage or passing local tests with certification of every file from every exporter.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+This report preserves the historical stage and the exact evidence obtained at that time. The later Batch 10 results and owner-approved native support completion supersede early planned gates only where explicitly verified; do not reinterpret historical unsupported features or test counts as current claims. The retrospective records the chronology, compiler failures, renderer bugs and resulting reusable regressions.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)

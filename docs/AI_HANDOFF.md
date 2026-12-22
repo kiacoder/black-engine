@@ -1,5 +1,11 @@
 # Black Engine — active AI handoff (2026-12-08)
 
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer milestone. Ten batches established the validated CPU reference, native GPU residency and ordinary Scene PBR shadow parity, .bchar v2 native glTF curves / FBX event-aware sampling, versioned storage, real Win32 bone-key/weight editability and a verified source-free package. Batch 10 passed 58/58 Windows archive entry checks, 18/18 native tests, 33/33 CPU cases on each OS, and both hosted CI workflows. Full-spec semantics, independent clean retail GUI and physical Linux graphics remain open.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)
+
 ## Handoff: shared cumulus, camera fix and editor contract (2026-12-20)
 
 Keep the approved Project Horizon cumulus preset. Verify changes with matched clear/0 s/60 s captures and the scene contract CTest. D3D12 still needs a controlled startup test. Dated notes below retain their original scope.

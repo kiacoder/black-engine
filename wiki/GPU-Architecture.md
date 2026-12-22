@@ -26,3 +26,9 @@ Stress two in-flight frames, resize, a shader-to-copy barrier, two subresources 
 ## Next steps
 
 Continue with [GPU synchronization and frame graphs](GPU-Synchronization-and-Frame-Graphs.md) and [Memory layout](Memory-Layout-for-Graphics.md).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+Native RTX 4060 stress evidence: 32 actors and 131072 vertices, 254016 triangles, 4096 joint matrices; measure host submit separately from GPU elapsed/render FPS. Native D3D12/Vulkan only; Linux CPU and software smoke separate.
+
+[Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)

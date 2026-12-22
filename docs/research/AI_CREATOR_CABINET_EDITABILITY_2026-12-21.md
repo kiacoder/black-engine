@@ -38,3 +38,9 @@ Use a new output directory to avoid overwriting the baseline. This standalone re
 2. **Lane A** uses a planner producing a typed part recipe; the fixed Blender worker bakes geometry. **Lane B** uses TripoSR locally, with all scale fixes, cleanup, UV adjustments and part/hinge authoring counted. Image-to-mesh has not run in this fixture; neither lane has a measured live model result yet.
 3. **Score:** blinded silhouette preference from held-out view; metric bounds; usable UV/material mapping; triangle count; editable door and handle; time and human fixes; unrelated-record count after the same revision. An unsupported input or failed import counts as a failed run, not a win for the other model.
 4. **Engine handoff:** export each rigid part as one GLB within the engine's supported subset, run the real Black Engine importer, then add door interaction and a timed cue to the fixture. Verify save/reopen, collision in play and a clean offline package. Those steps are still pending. Don't claim a playable cabinet based on Blender alone.
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+New verified engine contracts include source/part/rig identities, exact supported GLTF curves, real inspector bone/weight/clip edits, undo/reload, reference-safe immutable sources and offline native/runtime qualification. Apply them to authoring benchmarks as independent acceptance gates. Full AI text/image/audio provider, model creation, general scene and game-generation workflows remain proposals, not implemented services.
+
+[Engineering retrospective](../BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../BLACK_ASSET_INTERCHANGE_BATCH_10.md)

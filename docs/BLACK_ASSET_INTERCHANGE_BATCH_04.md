@@ -44,3 +44,9 @@ The limits provide bounded parsing and evaluation, not an isolated hostile-file 
 Do not mark BAP-F001, F002, F003 or F095 complete. Next: editable mesh-local hierarchy and stable node-to-instance bindings, glTF and FBX skeleton/joint weights and inverse bind transforms, CPU skin deformation with reference fixtures, morph weights, GPU/cook parity, material extensions and visual comparisons. Full acceptance remains defined in the [Batch 2 completion checklist](BLACK_ASSET_INTERCHANGE_BATCH_02.md#full-coverage-completion-checklist).
 
 Reference: [Khronos glTF core specification, animation and Appendix C interpolation](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).
+
+## Native interchange lessons and reusable qualification (2026-12-22)
+
+This report preserves the historical stage and the exact evidence obtained at that time. The later Batch 10 results and owner-approved native support completion supersede early planned gates only where explicitly verified; do not reinterpret historical unsupported features or test counts as current claims. The retrospective records the chronology, compiler failures, renderer bugs and resulting reusable regressions.
+
+[Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)
