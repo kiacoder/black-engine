@@ -1,4 +1,5 @@
 #include "character_cook.h"
+#include "geometry_cache_frame_codec.h"
 #include "animation_runtime.h"
 #include "asset_import.h"
 #include "fbx_skin_import.h"
@@ -744,6 +745,70 @@ bool GetBracket(const Data& d,std::size_t clip,double seconds,Bracket& b,std::st
     return true;
 }
 } // namespace
+
+namespace detail {
+namespace {
+bool ValidateCacheParts(std::span<const ImportedStaticPart> parts,std::string& error) {
+    if(parts.empty()||parts.size()>MaxParts)return Fail(error,"Cache frame part count outside bounds");
+    std::size_t vb=MaxVertices,ib=MaxIndices,tb=128u*1024u*1024u;
+    std::set<std::string> names;
+    for(const auto& part:parts) {
+        const auto& m=part.mesh;
+        if(part.name.empty()||part.name.size()>4096||!names.insert(part.name).second||
+           m.vertices.empty()||m.indices.empty()||m.indices.size()%3u||
+           m.vertices.size()>vb||m.indices.size()>ib||!ValidateMeshAttributeStreams(m)||
+           !m.jointIndices.empty()||!m.jointWeights.empty()||
+           !m.jointIndices1.empty()||!m.jointWeights1.empty())
+            return Fail(error,"Invalid cache frame identity or mesh streams");
+        vb-=m.vertices.size();ib-=m.indices.size();
+        for(const auto& v:m.vertices) {
+            for(float q:v.position)if(!std::isfinite(q))return Fail(error,"Nonfinite cache position");
+            for(float q:v.color)if(!std::isfinite(q))return Fail(error,"Nonfinite cache color");
+        }
+        for(auto index:m.indices)if(index>=m.vertices.size())return Fail(error,"Cache index out of bounds");
+        if(m.material)for(auto image:{&m.material->baseColor,&m.material->metallicRoughness,&m.material->normalMap,&m.material->emissive}) {
+            if(image->rgba.size()>tb)return Fail(error,"Cache material byte budget exceeded");
+            tb-=image->rgba.size();
+        }
+    }
+    error.clear();return true;
+}
+}
+bool EncodeCacheFramePartsV1(std::span<const ImportedStaticPart> parts,std::vector<std::uint8_t>& output,std::string& error) {
+    try {
+        if(!ValidateCacheParts(parts,error))return false;
+        std::vector<std::uint8_t> bytes;Archive ar(bytes,false);
+        auto count=static_cast<std::uint32_t>(parts.size());ar.UInt(count);
+        for(const auto& part:parts) {
+            auto name=part.name;auto mesh=part.mesh;
+            ar.String(name);Mesh(ar,mesh);
+            if(!ar.Ok())return Fail(error,"Cache frame wire budget exceeded");
+        }
+        output=std::move(bytes);error.clear();return true;
+    } catch(const std::exception&) {return Fail(error,"Cache frame encoding failed");}
+}
+bool DecodeCacheFramePartsV1(std::span<const std::uint8_t> input,std::vector<ImportedStaticPart>& output,std::string& error) {
+    try {
+        if(input.size()<4||input.size()>MaxBytes)return Fail(error,"Cache frame wire size outside bounds");
+        std::vector<std::uint8_t> bytes(input.begin(),input.end());Archive ar(bytes,true);
+        std::uint32_t count=0;ar.UInt(count);
+        if(!count||count>MaxParts||count>ar.Remaining()/4u)return Fail(error,"Cache frame part count outside bounds");
+        std::vector<ImportedStaticPart> draft;draft.reserve(count);
+        for(std::uint32_t i=0;i<count;++i) {
+            ImportedStaticPart part;ar.String(part.name);Mesh(ar,part.mesh);
+            if(!ar.Ok())return Fail(error,"Invalid cache frame wire payload");
+            draft.push_back(std::move(part));
+        }
+        if(!ar.Complete()||!ValidateCacheParts(draft,error))return Fail(error,"Invalid or trailing cache frame parts");
+        output=std::move(draft);error.clear();return true;
+    } catch(const std::exception&) {return Fail(error,"Cache frame decoding failed");}
+}
+std::uint32_t CacheCrc32V1(std::span<const std::uint8_t> bytes) noexcept {return Crc(bytes);}
+bool SaveCacheBytesAtomicV1(const std::filesystem::path& output,std::span<const std::uint8_t> bytes,std::string& error) {
+    return SaveAtomic(output,bytes,error);
+}
+} // namespace detail
+
 struct CookedCharacterSourceV1::Impl : Data {};
 
 bool CookCharacterAssetV1(const std::wstring& sourcePath,const std::wstring& outputPath,

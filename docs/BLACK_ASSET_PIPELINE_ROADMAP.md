@@ -47,9 +47,9 @@ All 98 entries remain selected. Checked BAP-F001--F003 denote completion of the 
 - [x] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf - **COMPLETE - verified native support (glTF core supported static/rig/morph, exact supported curves, cooked runtime). Advanced extensions and physical Linux graphics remain separate gates.**
 - [x] **BAP-F002 / M1** — Autodesk FBX — .fbx - **COMPLETE - verified native support (supported rigid/skin/morph/texture, event-aware cooking and PBR). Unsupported deformers and general FBX curve fidelity remain separate gates.**
 - [x] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **COMPLETE - verified native support (polygon geometry, material partitions, supported maps/shared UV transforms, offline runtime). Advanced/free-form semantics remain separate gates.**
-- [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz
-- [ ] **BAP-F005 / M2** — Blender — .blend
-- [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc
+- [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz - **In progress: verified optional OpenUSD SDK bridge, all four containers; full composition, material, native C++ and production gates open.**
+- [ ] **BAP-F005 / M2** — Blender — .blend - **In progress: trusted-local Blender 5.2.2 -> native GLB/.bchar bridge; general .blend and Linux host conversion open.**
+- [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc - **In progress: optional native Alembic 1.8.9 Ogawa geometry cache, authored samples and changing topology; advanced schemas/streaming/interpolation open.**
 - [ ] **BAP-F007 / M3** — COLLADA — .dae
 - [ ] **BAP-F008 / M3** — Polygon meshes and scans — .ply
 - [ ] **BAP-F009 / M3** — Stereolithography — .stl
@@ -198,3 +198,7 @@ Evidence: [Batch 10](BLACK_ASSET_INTERCHANGE_BATCH_10.md), 58/58 fresh-package c
 GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer milestone. Ten batches established the validated CPU reference, native GPU residency and ordinary Scene PBR shadow parity, .bchar v2 native glTF curves / FBX event-aware sampling, versioned storage, real Win32 bone-key/weight editability and a verified source-free package. Batch 10 passed 58/58 Windows archive entry checks, 18/18 native tests, 33/33 CPU cases on each OS, and both hosted CI workflows. Full-spec semantics, independent clean retail GUI and physical Linux graphics remain open.
 
 [Engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md)
+
+## Scene interchange geometry cache Batch 1 (2026-12-22)
+
+BAP-F004 OpenUSD (.usd/.usda/.usdc/.usdz) has a working explicit pinned SDK bridge, F005 Blender (.blend) a trusted-local pinned Blender GLB-to-native cook bridge, and F006 Alembic (.abc) a working optional native C++ Ogawa SDK importer including changing topology. Shared .bgcache exact authored sample/previous-sample hold runtime, source-free Windows and Linux CPU packages; actual native Windows Vulkan and D3D12 ordinary PBR captures. Windows 18/18 fresh-package entry checks and Linux 5/5 passed locally. Full-format, Linux host Blender, native Linux graphical and production isolation/large streaming gates remain open; the three roadmap rows stay unchecked. [Technical evidence](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_01.md).

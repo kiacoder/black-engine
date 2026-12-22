@@ -5,6 +5,16 @@
 
 namespace black {
 enum class StaticAssetFormat { unsupported, glb, gltf, obj, fbx };
+// Route discovery, not a capability claim from file extension alone.
+enum class AssetInterchangeRouteV1 { Unsupported, NativeStaticOrRig, NativeMaterialLibrary,
+    OpenUsdSdkBridge, BlenderTrustedLocalBridge, AlembicOptionalSDK, NativeCookedCharacter, NativeGeometryCache };
+struct AssetRouteInfoV1 {
+    AssetInterchangeRouteV1 route=AssetInterchangeRouteV1::Unsupported;
+    const char* family="Unsupported";
+    const char* entryPoint="No supported route";
+};
+AssetRouteInfoV1 DiscoverAssetRouteV1(const std::wstring& path);
+
 StaticAssetFormat StaticAssetFormatFromPath(const std::wstring& path);
 const char* StaticAssetFormatName(StaticAssetFormat format) noexcept;
 

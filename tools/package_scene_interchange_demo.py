@@ -1,0 +1,78 @@
+'''Create a local source-free scene/cache runtime package for the selected import profiles.
+Authoring SDKs and raw source formats are intentionally absent; release evidence
+distinguishes actual Windows graphics from portable Linux CPU playback.
+'''
+from pathlib import Path
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from package_character_demo import manifest,verify,sha,ROOT
+
+def build(runtime,output,platform,inputs):
+    runtime=runtime.resolve(strict=True);output=output.absolute()
+    if output.exists():raise FileExistsError(output)
+    output.parent.mkdir(parents=True,exist_ok=True)
+    stage=Path(tempfile.mkdtemp(prefix=output.name+'-stage-',dir=output.parent));done=False
+    try:
+        (stage/'assets').mkdir();(stage/'licenses').mkdir()
+        ext='.exe' if platform=='windows' else ''
+        names=['black_geometry_cache','black_character_player']
+        if platform=='windows':names+=['black_geometry_cache_preview','black_skin_preview']
+        for name in names:shutil.copy2(runtime/(name+ext),stage/(name+ext))
+        for name,src in inputs.items():shutil.copy2(src.resolve(strict=True),stage/'assets'/name)
+        licenses={'BlackEngine-LICENSE.txt':ROOT/'LICENSE',
+                  'Alembic-LICENSE.txt':ROOT/'engine/alembic_vendor/ALEMBIC-LICENSE.txt',
+                  'Imath-LICENSE.md':ROOT/'engine/alembic_vendor/IMATH-LICENSE.md',
+                  'Alembic-source-provenance.md':ROOT/'engine/alembic_vendor/README.md'}
+        for name,src in licenses.items():shutil.copy2(src,stage/'licenses'/name)
+        if platform=='windows':
+            from audit_windows_pe_dependencies import audit,is_crt_import
+            system32=Path(os.environ['SystemRoot'])/'System32'
+            reports=[]
+            for name in names:
+                result=audit(stage/(name+ext),system32,name.endswith('preview'))
+                if any(r['status']=='unclassified-external' or is_crt_import(r['dll']) for r in result['dependencies']):
+                    raise RuntimeError(f'Unexpected runtime dependency in {name}')
+                reports.append(result)
+            (stage/'windows-dependencies.json').write_text(json.dumps(reports,indent=2)+'\n',encoding='utf-8')
+            for name,args in {'USD sample animation.cmd':'black_geometry_cache_preview.exe assets\\usd.bgcache --vulkan',
+                              'Alembic geometry cache.cmd':'black_geometry_cache_preview.exe assets\\alembic.bgcache --vulkan',
+                              'Blender rig playback.cmd':'black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\blender-animated.bchar',
+                              'Blender static preview.cmd':'black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\blender-static.bchar'}.items():
+                (stage/name).write_text('@echo off\ncd /d "%~dp0"\n'+args+'\nif errorlevel 1 pause\n',encoding='ascii')
+        (stage/'README.txt').write_text(
+            'BLACK ENGINE | scene/cache interchange release candidate\n'
+            'All four assets are self-contained native cooked data. Authoring routes: pinned OpenUSD SDK bridge, native optional Alembic SDK, trusted-local installed Blender bridge.\n'
+            'Geometry cache uses exact authored sample/previous sample hold; no continuous interpolation or GPU cache decoding claim.\n'+
+            ('Windows ordinary native Vulkan/D3D12 raster playback with CPU cache decode; graphics driver and OS components required.\n' if platform=='windows' else 'Linux portable CPU runtime only; no native graphical application claim.\n')+
+            'Full composition, arbitrary Blender scenes, arbitrary Alembic schemas and clean-machine physical Linux GPU remain unqualified.\n',
+            encoding='utf-8')
+        meta={'format':'black-character-runtime-package-v1','profile':'scene-interchange-'+platform,'assets':[
+            {'path':f'assets/{name}','sha256':sha(stage/'assets'/name)} for name in sorted(inputs)],'files':manifest(stage)}
+        (stage/'manifest.json').write_text(json.dumps(meta,sort_keys=True,indent=2)+'\n',encoding='utf-8')
+        count=verify(stage)
+        with tempfile.TemporaryDirectory(prefix='black-scene-cwd-') as tmp:
+            for name in sorted(inputs):
+                exe='black_geometry_cache' if name.endswith('.bgcache') else 'black_character_player'
+                flags=['play'] if name.endswith('.bgcache') else []
+                subprocess.run([str(stage/(exe+ext)),*flags,str(stage/'assets'/name)],cwd=tmp,check=True,timeout=90)
+        if verify(stage)!=count:raise RuntimeError('Package mutated during playback')
+        if output.exists():raise FileExistsError(output)
+        os.rename(stage,output);done=True
+        print(f'PACKAGE_SCENE_INTERCHANGE PASS: {platform}, {count} immutable files, {len(inputs)} assets')
+    finally:
+        if not done:shutil.rmtree(stage)
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--runtime-dir',required=True,type=Path)
+    parser.add_argument('--output',required=True,type=Path)
+    parser.add_argument('--platform',required=True,choices=['windows','linux'])
+    for name in ('usd-cache','alembic-cache','blender-static','blender-animated'):parser.add_argument('--'+name,required=True,type=Path)
+    args=parser.parse_args()
+    build(args.runtime_dir,args.output,args.platform,{'usd.bgcache':args.usd_cache,'alembic.bgcache':args.alembic_cache,
+        'blender-static.bchar':args.blender_static,'blender-animated.bchar':args.blender_animated})
+if __name__=='__main__':main()

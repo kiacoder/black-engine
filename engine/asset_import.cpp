@@ -135,6 +135,22 @@ StaticAssetFormat StaticAssetFormatFromPath(const std::wstring& path) {
     if (ext == L".fbx") return StaticAssetFormat::fbx;
     return StaticAssetFormat::unsupported;
 }
+AssetRouteInfoV1 DiscoverAssetRouteV1(const std::wstring& path) {
+    auto ext=std::filesystem::path(path).extension().wstring();
+    for(auto& c:ext)if(c>=L'A'&&c<=L'Z')c=static_cast<wchar_t>(c+L'a'-L'A');
+    using R=AssetInterchangeRouteV1;
+    if(ext==L".glb"||ext==L".gltf")return {R::NativeStaticOrRig,"glTF","black_asset_inspect --parts or --skin; black_character_cook"};
+    if(ext==L".fbx")return {R::NativeStaticOrRig,"FBX","black_asset_inspect --parts or --skin; black_character_cook"};
+    if(ext==L".obj")return {R::NativeStaticOrRig,"OBJ","black_asset_inspect --parts; static cook only"};
+    if(ext==L".mtl")return {R::NativeMaterialLibrary,"MTL","black_asset_inspect --materials"};
+    if(ext==L".usd"||ext==L".usda"||ext==L".usdc"||ext==L".usdz")
+        return {R::OpenUsdSdkBridge,"OpenUSD","Explicit optional tools/usd_import_bridge.py; dependency required"};
+    if(ext==L".blend")return {R::BlenderTrustedLocalBridge,"Blender","Explicit optional trusted-local tools/blender_asset_bridge.py; installed Blender required"};
+    if(ext==L".abc")return {R::AlembicOptionalSDK,"Alembic","Optional native SDK build: black_geometry_cache alembic-cook"};
+    if(ext==L".bchar")return {R::NativeCookedCharacter,"Cooked Character","black_character_cook inspect; black_character_player"};
+    if(ext==L".bgcache")return {R::NativeGeometryCache,"Geometry Cache","black_geometry_cache inspect or play"};
+    return {};
+}
 const char* StaticAssetFormatName(StaticAssetFormat format) noexcept {
     switch (format) {
     case StaticAssetFormat::glb: return "GLB";

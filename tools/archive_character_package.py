@@ -51,7 +51,7 @@ def make_archive(package, archive):
                 info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
                 info.create_system=3;info.external_attr=(stat.S_IFREG|0o644)<<16
                 # Linux executable needs its portable execute bit after extraction.
-                if name=='black_character_player': info.external_attr=(stat.S_IFREG|0o755)<<16
+                if name in ('black_character_player','black_geometry_cache'): info.external_attr=(stat.S_IFREG|0o755)<<16
                 info.compress_type=zipfile.ZIP_DEFLATED
                 with src.open('rb') as srcfile,z.open(info,'w') as dst:
                     shutil.copyfileobj(srcfile,dst,1024*1024)
@@ -88,7 +88,7 @@ def extract_verified(archive,dest):
                 with z.open(info) as src,output.open('xb') as dst:
                     shutil.copyfileobj(src,dst,1024*1024)
                 if output.stat().st_size!=info.file_size:raise ValueError('Archive size mismatch')
-                if info.filename=='black_character_player':output.chmod(0o755)
+                if info.filename in ('black_character_player','black_geometry_cache'):output.chmod(0o755)
             if 'manifest.json' not in seen:raise ValueError('No package manifest')
         files=verify(temp)
         if (temp/'black_skin_preview.exe').exists():(temp/'projects').mkdir(exist_ok=True)

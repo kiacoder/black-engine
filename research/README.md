@@ -140,3 +140,7 @@ Do not upgrade a hypothesis into a design decision because it appears in a ranke
 - [Batch 7 native animation evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md): matched actual CPU/GPU silhouettes, explicit transition and root checks, Blender face oracle and bounded crowd workloads.
 
 - [Batch 8 PBR import and animation evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md): same-device position/normal/tangent GPU streams, actual native lighting/shadows, independent import references, exact-source offline D3D12 startup and matched captures.
+
+## Scene interchange geometry cache Batch 1 (2026-12-22)
+
+BAP-F004 OpenUSD (.usd/.usda/.usdc/.usdz) has a working explicit pinned SDK bridge, F005 Blender (.blend) a trusted-local pinned Blender GLB-to-native cook bridge, and F006 Alembic (.abc) a working optional native C++ Ogawa SDK importer including changing topology. Shared .bgcache exact authored sample/previous-sample hold runtime, source-free Windows and Linux CPU packages; actual native Windows Vulkan and D3D12 ordinary PBR captures. Windows 18/18 fresh-package entry checks and Linux 5/5 passed locally. Full-format, Linux host Blender, native Linux graphical and production isolation/large streaming gates remain open; the three roadmap rows stay unchecked. [Technical evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_01.md).

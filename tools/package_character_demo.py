@@ -74,7 +74,7 @@ def verify(directory):
         raise RuntimeError('Package manifest mismatch')
     if not any((directory/'assets').glob('*.bchar')):
         raise RuntimeError('No cooked character assets')
-    if any(p.suffix.lower() in {'.gltf','.glb','.fbx','.obj','.mtl','.blend'} for p in package_paths(directory)):
+    if any(p.suffix.lower() in {'.gltf','.glb','.fbx','.obj','.mtl','.blend','.usd','.usda','.usdc','.usdz','.abc'} for p in package_paths(directory)):
         raise RuntimeError('Raw source detected in package')
     return len(meta['files'])
 def build(runtime,cook,output,hz,require_static_crt=False):

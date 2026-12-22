@@ -11,3 +11,16 @@ engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.1.tar.gz -text
 tests/assets/interchange_corpus/khronos/Box/** -text
 tests/assets/interchange_corpus/khronos/TextureTransformTest/** -text
 tests/assets/interchange_corpus/khronos/Fox/** -text
+
+# Preserve pinned SDK archives and original cross-format fixture bytes.
+engine/alembic_vendor/alembic-1.8.9.tar.gz -text
+engine/alembic_vendor/imath-3.1.12.tar.gz -text
+tests/assets/interchange_usd/*.usd -text
+tests/assets/interchange_usd/*.usda -text
+tests/assets/interchange_usd/*.usdc -text
+tests/assets/interchange_usd/*.usdz -text
+tests/assets/interchange_alembic/*.abc -text
+
+# Preserve upstream license and generated USDA fixture formatting exactly.
+engine/alembic_vendor/ALEMBIC-LICENSE.txt -text -whitespace
+tests/assets/interchange_usd/*.usda -whitespace

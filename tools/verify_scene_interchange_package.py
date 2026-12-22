@@ -1,0 +1,57 @@
+'''Verify extracted source-free scene/cache packages on their declared runtime platform.'''
+from pathlib import Path
+import argparse
+import json
+import os
+import subprocess
+from package_character_demo import verify
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('package',type=Path);p.add_argument('proof',type=Path)
+    p.add_argument('--platform',required=True,choices=['windows','linux'])
+    args=p.parse_args()
+    package=args.package.resolve(strict=True);proof=args.proof.resolve()
+    count=verify(package)
+    proof.mkdir(parents=True,exist_ok=False)
+    cwd=proof/'unrelated cwd';cwd.mkdir()
+    temp=proof/'fresh temp';temp.mkdir()
+    win=args.platform=='windows'
+    ext='.exe' if win else ''
+    if win:
+        root=Path(os.environ['SystemRoot'])
+        env={k:os.environ[k] for k in ('SystemRoot','WINDIR','SystemDrive','COMSPEC','PATHEXT','USERPROFILE','LOCALAPPDATA','APPDATA','PROGRAMDATA','USERNAME','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','COMPUTERNAME') if k in os.environ}
+        env.update(PATH=str(root/'System32')+';'+str(root),TEMP=str(temp),TMP=str(temp),
+                   BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS='1',BLACK_ENGINE_D3D12_OFFLINE_SHADERS='1')
+    else:env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','HOME':str(temp),'TMPDIR':str(temp)}
+    results=[]
+    def invoke(label,name,flags,expected,marker=''):
+        proc=subprocess.run([str(package/(name+ext)),*map(str,flags)],cwd=cwd,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=300)
+        (proof/(label+'.log')).write_text(proc.stdout,encoding='utf-8')
+        ok=proc.returncode==expected and marker in proc.stdout
+        results.append({'case':label,'exit':proc.returncode,'expected':expected,'passed':ok})
+        print(label,'PASS' if ok else 'FAIL',f'code={proc.returncode}',flush=True)
+        if not ok:print(proc.stdout,flush=True)
+    for n in ('usd','alembic'):
+        invoke('cpu-'+n,'black_geometry_cache',['play',package/'assets'/(n+'.bgcache')],0,'SELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS')
+    for n in ('blender-static','blender-animated'):
+        invoke('cpu-'+n,'black_character_player',[package/'assets'/(n+'.bchar')],0,'SELF_CONTAINED_CPU_PLAYBACK PASS')
+    invoke('raw-cache-refused','black_geometry_cache',['play',package/'assets'/'not-cooked.abc'],1)
+    if win:
+        invoke('raw-blender-refused','black_skin_preview',['--packaged','--asset',package/'assets'/'not-cooked.blend'],2)
+        for backend in ('vulkan','d3d12'):
+            for n in ('usd','alembic'):
+                label=f'{backend}-{n}'
+                invoke(label,'black_geometry_cache_preview',[package/'assets'/(n+'.bgcache'),'--'+backend,'--verify',proof/label,'--expect-motion'],0,'NATIVE_CACHE_RENDER PASS')
+            for mode in ('cpu-skin','gpu-skin'):
+                for n in ('blender-static','blender-animated'):
+                    label=f'{backend}-{mode}-{n}'
+                    flags=['--packaged','--'+backend,'--'+mode,'--pbr','--asset',package/'assets'/(n+'.bchar'),'--verify',proof/label]
+                    if n=='blender-static':flags.append('--verify-static')
+                    invoke(label,'black_skin_preview',flags,0,'STATIC_COOKED_RENDER_PROOF' if n=='blender-static' else 'capture=2')
+    if verify(package)!=count:raise RuntimeError('Package mutated during verification')
+    (proof/'results.json').write_text(json.dumps(results,indent=2)+'\n',encoding='utf-8')
+    n=sum(r['passed'] for r in results)
+    print(f'{n}/{len(results)} package checks passed',flush=True)
+    return int(n!=len(results))
+if __name__=='__main__':raise SystemExit(main())

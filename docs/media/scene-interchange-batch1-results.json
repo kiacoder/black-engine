@@ -1,0 +1,144 @@
+{
+  "windows": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "raw-blender-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    }
+  ],
+  "linux": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    }
+  ]
+}

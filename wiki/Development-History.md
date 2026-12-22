@@ -39,3 +39,7 @@ Evidence: [Batch 10](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md), 58/58 fresh-p
 Dec 22: native import Batches 1-10, commit timeline and lessons retained in the retrospective; 65197e3 both CI green, 1e74ccd marks five declared native extensions complete. Broader spec/platform gates remain open.
 
 [Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)
+
+## Scene interchange geometry cache Batch 1 (2026-12-22)
+
+BAP-F004 OpenUSD (.usd/.usda/.usdc/.usdz) has a working explicit pinned SDK bridge, F005 Blender (.blend) a trusted-local pinned Blender GLB-to-native cook bridge, and F006 Alembic (.abc) a working optional native C++ Ogawa SDK importer including changing topology. Shared .bgcache exact authored sample/previous-sample hold runtime, source-free Windows and Linux CPU packages; actual native Windows Vulkan and D3D12 ordinary PBR captures. Windows 18/18 fresh-package entry checks and Linux 5/5 passed locally. Full-format, Linux host Blender, native Linux graphical and production isolation/large streaming gates remain open; the three roadmap rows stay unchecked. [Technical evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_01.md).

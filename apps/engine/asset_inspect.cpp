@@ -14,6 +14,12 @@
 #include <string_view>
 
 namespace {
+int inspectRoute(const std::wstring& path) {
+    const auto route=black::DiscoverAssetRouteV1(path);
+    std::cout<<"Family: "<<route.family<<"\nEntry point: "<<route.entryPoint<<"\n"
+        <<"Route discovery is not a support or dependency-availability test.\n";
+    return route.route==black::AssetInterchangeRouteV1::Unsupported?1:0;
+}
 int inspect(const std::wstring& path) {
     black::MeshData mesh;
     std::string diagnostic;
@@ -244,11 +250,12 @@ int inspectMotion(const std::wstring& path) {
 int wmain(int argc, wchar_t** argv) {
     if(argc==5&&std::wstring_view(argv[1])==L"--skin-frame")
         return inspectSkinFrame(std::wstring(argv[2]),std::wstring_view(argv[3]),std::wstring_view(argv[4]));
+    if (argc==3 && std::wstring_view(argv[1])==L"--route") return inspectRoute(argv[2]);
     if (argc==3 && std::wstring_view(argv[1])==L"--parts") return inspectParts(argv[2]);
     if (argc==3 && std::wstring_view(argv[1])==L"--materials") return inspectMaterials(argv[2]);
     if (argc==3 && std::wstring_view(argv[1])==L"--skin") return inspectSkin(argv[2]);
     if (argc==3 && std::wstring_view(argv[1])==L"--motion") return inspectMotion(argv[2]);
-    if (argc != 2) { std::cerr << "Usage: black_asset_inspect [--parts|--materials|--motion|--skin] <asset-file>\n       black_asset_inspect --skin-frame <asset-file> <clip-index> <seconds>\n"; return 2; }
+    if (argc != 2) { std::cerr << "Usage: black_asset_inspect [--route|--parts|--materials|--motion|--skin] <asset-file>\n       black_asset_inspect --skin-frame <asset-file> <clip-index> <seconds>\n"; return 2; }
     return inspect(argv[1]);
 }
 #else
@@ -257,10 +264,11 @@ int main(int argc, char** argv) {
         try {return inspectSkinFrame(std::filesystem::path(argv[2]).wstring(),std::string_view(argv[3]),std::string_view(argv[4]));}
         catch(const std::exception&) {std::cerr<<"Unsupported path encoding\n";return 1;}
     }
-    if (argc != 2 && !(argc==3 && (std::string_view(argv[1])=="--parts"||std::string_view(argv[1])=="--materials"||std::string_view(argv[1])=="--motion"||std::string_view(argv[1])=="--skin"))) {
-        std::cerr << "Usage: black_asset_inspect [--parts|--materials|--motion|--skin] <asset-file>\n       black_asset_inspect --skin-frame <asset-file> <clip-index> <seconds>\n"; return 2;
+    if (argc != 2 && !(argc==3 && (std::string_view(argv[1])=="--route"||std::string_view(argv[1])=="--parts"||std::string_view(argv[1])=="--materials"||std::string_view(argv[1])=="--motion"||std::string_view(argv[1])=="--skin"))) {
+        std::cerr << "Usage: black_asset_inspect [--route|--parts|--materials|--motion|--skin] <asset-file>\n       black_asset_inspect --skin-frame <asset-file> <clip-index> <seconds>\n"; return 2;
     }
     try {
+        if(argc==3 && std::string_view(argv[1])=="--route") return inspectRoute(std::filesystem::path(argv[2]).wstring());
         if(argc==3 && std::string_view(argv[1])=="--materials")
             return inspectMaterials(std::filesystem::path(argv[2]).wstring());
         if(argc==3 && std::string_view(argv[1])=="--skin")

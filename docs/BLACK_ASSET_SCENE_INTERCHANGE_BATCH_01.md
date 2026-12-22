@@ -1,0 +1,91 @@
+# Black Asset Pipeline: Scene interchange and geometry cache, Batch 1
+
+2026-12-22 | Engine-only implementation following the completed [basic native interchange milestone](BLACK_ASSET_PIPELINE_ROADMAP.md#essential-native-import-milestone-complete-2026-12-22) and the [qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md).
+
+**Status:** working and locally qualified first scene/cache profiles. The new BAP-F004 OpenUSD, F005 Blender, F006 Alembic roadmap items remain in progress. Do not equate an optional SDK/authoring bridge with a native file parser, or validated bounded support with complete format-spec production readiness.
+
+![Actual native Vulkan and Direct3D 12 captures from four cooked assets](media/scene-interchange-batch1-proof.jpg)
+
+## 1. Route and current support matrix
+
+| Format / route | Actual bounded implementation | Remaining production gates |
+| --- | --- | --- |
+| OpenUSD .usd, .usda, .usdc, .usdz | **Explicit optional official OpenUSD Python SDK bridge**, usd-core 26.11. Single local polygon layer; transforms, scopes, static and sampled geometry, authored units/up, concave planar triangulation, UV0 and display RGB, constant UsdPreviewSurface factors/material subsets. Genuine ASCII, crate, extension autodetection and single-member USDZ containers. Outputs native-readable timed GLBs, then .bgcache. | Native C++ integration, composition/arcs/dependencies, layer stacks, variants, instancing, full shading/textures, Stage/prim editing, skel/curves/SubD, topology animation, full USDZ packages, isolated hostile-file worker, real independent external scenes. |
+| Blender .blend | **Explicit trusted-local Blender 5.2.2 LTS conversion bridge** (build d13f752e3b9c), GLB export then native .bchar static/animated cook. Static triangle meshes, packed image/basic Principled, existing armature rigs and sampled animation; native glTF curves after export. | Native .blend parsing or general scene import not claimed. Linked libraries, unpacked resources, unsupported graph/modifier/physics/constraints/NLA/drivers/shape-key semantics, multiple scenes and full animation curves are outside profile; Linux authoring executable unqualified; isolated worker needed. |
+| Alembic .abc | **Native optional upstream C++ SDK** Alembic 1.8.9 + Imath 3.1.12, pinned offline source, binary Ogawa. Hierarchy transforms, authored exact sample union, convex planar polygon meshes (including changing topology), normals and UV scopes/indexing, units/up/winding options, point animation. Native cook to .bgcache. | HDF5, SubD, curves, cameras, points-only/volumes, instances, authored face sets/materials, arbitrary geometry parameters, velocity, concave/nonplanar geometry, hidden/animated visibility, huge-stream cache and interpolation, hostile-file isolation. |
+| .bgcache | **Native core runtime**, explicit absolute seconds, sampled worlds and materials, variable topology/part counts, exact authored sample with previous-frame hold. All data self-contained, no SDK after cook. | Continuous interpolation, editing scene graphs, material dedup, streaming/out-of-core large caches, GPU direct decoding, skinning integration, motion vectors and advanced rendering. |
+
+The route registry (`black_asset_inspect --route file.ext`) distinguishes native geometry/material/cooked, OpenUSD bridge, trusted-local Blender bridge, and optional Alembic SDK. It reports a route, not actual installed dependency availability or full support. Standard native static/rig calls never launch an authoring application implicitly.
+
+## 2. OpenUSD SDK bridge
+
+See [official SDK dependency, commands, security limits and profile](../tools/usd_import_bridge.md), [hash-pinned platform wheels](../tools/usd_bridge_requirements.txt) and [fixture generator](../tests/assets/interchange_usd/generate_usd_fixtures.py). The two verified wheels are Windows CPython 3.12 and WSL Linux CPython 3.14; the package metadata includes TOST 1.0, and no SDK wheel is redistributed. Python dependency is explicitly installed only for the bridge. Ordinary native builds have no OpenUSD dependency.
+
+The bridge preflights single local layers and archive members, refuses composition/external asset references before opening the composed stage, evaluates actual SDK transforms and time samples, corrects reflected winding and inverse-transpose normals, converts authored Z-up centimeters to engine Y-up meters, supports const material factors and named face subsets. Per-material GLB nodes retain path labels. Negative/nonzero time codes retain absolute seconds. Snapshot manifest includes source digest and each frame's basename, size, SHA-256, absolute seconds/time code and parts. The separate cache cooker hashes/stages authorized generated GLB-only samples, uses native static importer, removes the staged inputs and replays the candidate before exclusive publication. SDK code runs before all bridge complexity gates; this is not isolated hostile-file handling.
+
+**Verified:** six test cases each on Windows and WSL; four static and twelve animated native GLB snapshot outputs per platform, all 16 accepted, equivalent containers byte-identical per corresponding frame. Analytic concave 0.75 m2 area, winding, normals, axis/unit, material and UV tests; time codes -2/1/13 at 24 tcps plus explicit intermediate sample. Rejects external references/payloads, sublayers, variants, subdivision, malformed geometry, compression/traversal in USDZ, spoofed signature, unsafe input and overwrite. Animated USDZ produces 3 cache samples, 3 parts, 15 vertices, 5 triangles; times -0.0833333, 0.0416667, 0.5416667 seconds. Native sample position hashes 5633634970139718264, 2575163073134521301, 12457326026846838901. Actual Vulkan/D3D12 ordinary PBR captures at all 3 samples differed over time and matched backend-to-backend at measured checkpoints.
+
+## 3. Blender trusted-local bridge
+
+See [fixture generation and actual test measurements](../tests/assets/interchange_blend_bridge/README.md), [bridge](../tools/blender_asset_bridge.py) and [fixed worker](../tools/blender_bridge_worker.py). The tool requires explicit trusted-local acknowledgment, explicit local executable and cooker paths, pinned 5.2.2 LTS version/build hash, project-contained source, and exclusive new output. It does not open arbitrary untrusted .blend from external sources. No autoexec, no user addons or UI scripts, factory startup, bounded envelope and denied block type preflight, controlled subprocess without shell, timeout/log/source and output budgets, graph/material audit before export. The loader itself still executes native parser code; no OS sandbox or untrusted parser certification.
+
+Native cooked output is immutable: source+intermediate stage copies removed before native inspection/playback; both output and original source digest verified. The animated route uses existing mesh armature, normalized weights and frame sampling. It does not preserve general Blender F-curves. Source docs show supported simple packed textures/shaders; unsatisfied semantics refused rather than silently exported.
+
+**Bug discovered:** the initial GLB exporter left frame 1 at 1/24 s, producing ~0.0995 m error at native game time 0.5. After explicitly sliding exported animation to zero, independent Blender evaluated 84-vertex sleeve vs engine CPU world-space comparison at 0/0.5/1 s gave maximum errors 4.44e-16 / 1.69e-7 / 2.38e-7 m. Nine portable validation unit tests passed on Windows and WSL; Windows actual integrated static/rig, source hash, overwrite, wrong-mode, procedural/unpacked/script rejection and source-removal playback passed. Static 2 authored meshes, 3 cooked parts, 10 vertices, 4 triangles, 16 embedded image bytes. Rig 2 bones, 84 vertices, 144 triangles, at most 2 positive influences, 1 clip. Windows native GPU/CPU ordinary PBR playback and Linux headless cooked playback independently verified; Linux host Blender conversion unqualified.
+
+## 4. Native Alembic import
+
+[SDK provenance and pinned source archives](../engine/alembic_vendor/README.md), [native reader](../engine/alembic_import.h), [actual importer tests](../tests/alembic_import_tests.cpp), [Blender export + analytical geometry fixture](../tests/assets/interchange_alembic/README.md). CMake `BLACK_ENGINE_ENABLE_ALEMBIC=ON` opts into SDK; default OFF leaves ordinary builds unchanged. Offline native C++ builds only Ogawa static libraries, no HDF5/tools/Python bindings. Explicit matching SDK prefix is an optional faster developer route. Engine build/CRT compatibility is required.
+
+The adapter exposes InspectAlembicArchive (absolute sample event union) and SampleAlembicArchive (per-property floor sampling, full path identity, normalized world-space geometry); CLI `alembic-inspect` and `alembic-cook`. Source units and winding are explicit because Alembic does not guarantee a unit/up convention. Default right-handed Y-up meters and clockwise input faces; `--meters-per-unit`, `--up y|z`, `--face-order cw|ccw` allow caller overrides. Negative/positive nonzero absolute seconds retain their authored coordinates. UV/normal scope and index checks, inherit transforms and mirrored winding are tested. Missing normals become flat per-face normals. Degenerate/concave/nonplanar polygons are explicitly refused; no fabricated material data claim.
+
+**Verified:** native C++ binary Ogawa writer test for mismatched geometry/transform clocks (2, 2.25, 2.5 authored seconds), indexed scoped UV/normal, time/coordinate/winding/unit handling, transactional malformed/hidden/concave rejection, changing topology quad to triangle at exact 2.5 with old quad held at 2.49. Independent Blender native exporter generated a separate 24 FPS 3-frame source, with X bounds [1,2], [2,3], [3,4], world Z [-1,0], Y deformation heights 0,0.5,1. Windows MSVC and strict GCC WSL optional SDK builds passed, including independently authored fixture; Windows/Linux cooked .bgcache bytes **exactly equal**, SHA-256 `f8d07a94ef7a8ba8b5f7a6ccba78305770bc9d25de75d647a40f04f326c86b1c`. Actual cache 3 frames at 1/24, 2/24, 3/24 seconds, 1 part/4 vertices/2 triangles, native Vulkan and D3D12 captures changed over time and matched at measured checkpoints.
+
+## 5. Geometry cache and runtime contract
+
+`BLACKGEO` little-endian v1 magic, length and CRC32 (accidental corruption only, not a signature), source-route category, strictly ordered absolute timestamp table and bounded encoded per-frame world-space named MeshData parts. Reuses the character cooker's bounded mesh/material wire representation without changing .bchar or BSX version semantics. Up to 4096 samples, 256 MiB encoded cache, one-hour authored duration, bounded per-frame geometry/texture budgets, unique part names, no authored rig streams in this baked frame route. Reject invalid or trailing payloads, CRC failure, out-of-range time and nonfinite/duplicate frame time. Builder validates candidate before appending, saves atomically; loader validates all frame data before publishing source; sampling is exact authored frame or previous-sample hold, no interpolation. Per-frame decode does not require the original archive or external image/dependency; source cache is immutable in memory, not a streaming/mmap large-cache solution.
+
+Use `black_geometry_cache inspect` or `play` for native CPU headless verification, `black_geometry_cache_preview` for Windows native ordinary PBR raster: computes all-sample camera bounds, stages new immutable Scene owners before retiring old handles, renders actual changed geometry and permits topology/part count changes. This is native GPU rasterization of CPU-decoded geometry frames, not GPU compute decode or GPU-resident cache streaming. Generated vertex/tangent/normal handling remains bounded and the cache source is unchanged.
+
+**Cross-compiler fix:** GCC strict Release warned on reserve/push integer byte serialization and a test unchecked vector end; pre-sized exact output byte buffer and checked writes preserve the same wire bytes, bounds-checked negative fixture mutation. Final strict CPU tests pass on both Windows and WSL. The cache regression includes deterministic bytes, changing topology, distinct material/UV data, source file deletion, checksum/version/truncation/forged count with recomputed CRC, failed-load previous source preservation, and separate importer-route discovery.
+
+## 6. Reproduction
+
+Build a portable Release CPU configuration; use the actual generator path (Ninja single config at build root; Visual Studio multi-config under Release). The native Alembic SDK is optional and its vendored offline sources and licenses are included; do not install system SDKs for this route.
+
+```sh
+cmake -S . -B build-scenes -DCMAKE_BUILD_TYPE=Release -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON -DBLACK_ENGINE_ENABLE_ALEMBIC=ON
+cmake --build build-scenes --target black_geometry_cache_cli geometry_cache_tests alembic_import_tests black_asset_inspect black_character_cook
+ctest --test-dir build-scenes -R '^(geometry_cache|alembic_import|character_cook|asset_import_interchange)$' --output-on-failure --no-tests=error
+build-scenes/black_geometry_cache alembic-inspect tests/assets/interchange_alembic/blender_animated_quad.abc
+build-scenes/black_geometry_cache alembic-cook tests/assets/interchange_alembic/blender_animated_quad.abc example.bgcache
+build-scenes/black_geometry_cache play example.bgcache
+```
+
+OpenUSD explicit environment (see pinned setup docs), then:
+
+```sh
+python tools/usd_import_bridge.py tests/assets/interchange_usd/stage_animated.usdz --output usd-samples --all-samples
+python tools/cook_geometry_cache.py usd-samples/manifest.json --cache-exe build-scenes/black_geometry_cache --output usd.bgcache
+```
+
+Blender uses its explicit trusted-local CLI [documented here](../tests/assets/interchange_blend_bridge/README.md). Native Windows graphics target `black_geometry_cache_preview` consumes .bgcache independently of optional authoring SDK; `--vulkan` or `--d3d12`, Space pause, Escape close, `--verify new-directory --expect-motion` for capture proof. Native Blender output is a .bchar played with `black_skin_preview --pbr --gpu-skin --asset source.bchar`.
+
+## 7. Source-free package evidence
+
+Local Windows static CRT release package contains native runtime executables, four cooked assets only (USD animated, Alembic animated, Blender static and animated), license/provenance and digest manifest; no OpenUSD wheel, Blender executable, native authoring SDK or raw source scene included. PE audit finds no dynamic VC runtime/UCRT import; Windows system components and graphics driver/loader stay prerequisites. Linux package contains portable CPU-only player and cache reader with the optional Alembic SDK disabled at runtime. Both use a deterministic ZIP with safe names, digest checks and exclusive publication; test fresh extraction from unrelated reduced-environment CWD.
+
+- **Windows 18/18** package entries: 4 headless plays, 2 deliberate raw-path refusals, 4 native cache renders and 8 Blender native GPU and CPU runs over both backend APIs.
+- **Linux 5/5**: all 4 cooked assets source-free CPU playback plus deliberate raw-cache refusal.
+- Windows x64 ZIP SHA256 `5593fdde85f90ba59d6852570fe76683c8f060634861a67c327ee15564a90a9a`; Linux CPU x64 ZIP SHA256 `9ea80b046dcd5d0db6744c764be9eafc2d257f4a538a04ef0a19bc0dd507c957`. Local test artifacts, not public release uploads.
+- [Machine-readable entry results](media/scene-interchange-batch1-results.json), [native comparison metrics](media/scene-interchange-batch1-proof.json). Measured cross-backend pose-1 screenshots were bit-identical for USD, Alembic and static Blender; animated Blender mean absolute RGB error 0.00030436/255, peak 33. These are diagnostic geometry/lighting captures, not art-quality certification.
+- New hosted scene-interchange workflow covers Windows MSVC and Linux GCC/Clang, optional pinned offline SDK, USD hash-pinned SDK, native cache/bridge regression, actual USDZ/native ABC cook and headless playback and portable Blender validation. Actual local Blender host conversion is not part of CI; no physical Linux graphics or independent clean retail Windows GUI claim. Hosted CI pending at publication.
+
+## 8. Next batch gates
+
+1. Broader OpenUSD local composition/resolution with blocked external network and bounded layer graph, USDZ dependencies, textures/material fidelity, variants/instances and changing topology, editable stage/prim hierarchy; research native C++ SDK integration separately.
+2. Broader Blender trusted-local source semantics (shape keys, rigid animation, modifiers and existing evaluated meshes, mixed material/texture channels), independently qualify supported Linux host runtime, preserve source editability/provenance rather than claim exported GLB reopens as full .blend.
+3. Native Alembic expand polygon and source schema/material handling, independent larger archives, bounded out-of-core streaming, interpolation contract (floor versus exact continuous), motion vectors/visibility and cache/editor UI. HDF5 separate optional dependency and compatibility lane.
+4. Production isolation/resource cancel, clean runtime install outside dev machine, physical Linux graphical renderer and GPU testing, additional independent corpus and failure recovery under load. Keep BAP-F004/F005/F006 unchecked until the owner-approved declared production profile has passed required gates; no universal conformance claim.
+
+Batch 1 proves concrete real assets from all six requested extensions (four USD variants plus .blend and .abc) and their cooked runtime route, not all features of those formats.

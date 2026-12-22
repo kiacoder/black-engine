@@ -1,0 +1,566 @@
+"""Explicit optional OpenUSD SDK bridge, never an implicit/native file parser.
+
+The declared lane imports a single-layer polygon stage, with bounded local
+transforms/mesh samples and constant UsdPreviewSurface materials. It writes
+source-independent GLB snapshots and an integrity manifest for Black Engine's
+native static importer/cache cooker. SDK 26.11 is pinned separately.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path, PurePosixPath
+import shutil
+import stat
+import struct
+import tempfile
+import zipfile
+
+USD_VERSION = (0, 26, 11)
+MAX_INPUT = 32 * 1024 * 1024
+MAX_SPECS = 32768
+MAX_PRIMS = 4096
+MAX_CORNERS = 500000
+MAX_FACE = 128
+MAX_TRIANGULATION_WORK = 12000000
+MAX_VERTICES = 1000000
+MAX_TOTAL_VERTICES = 2000000
+MAX_FRAMES = 64
+MAX_GLBS = 128 * 1024 * 1024
+EPSILON = 1e-10
+ALLOWED_SUFFIXES = {".usd", ".usda", ".usdc", ".usdz"}
+
+class BridgeError(ValueError):
+    """Invalid or deliberately unsupported OpenUSD asset."""
+
+def require(condition, message):
+    if not condition:
+        raise BridgeError(message)
+
+def sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+def is_link(path):
+    s = path.lstat()
+    return path.is_symlink() or bool(getattr(s, "st_file_attributes", 0) & 0x400)
+
+def recognized_header(header, suffix):
+    textual = header.startswith(b"#usda ")
+    crate = header.startswith(b"PXR-USDC")
+    if suffix == ".usda":
+        return textual
+    if suffix == ".usdc":
+        return crate
+    return textual or crate
+
+def preflight_source(path):
+    require(path.is_file() and not is_link(path), "source must be an ordinary local file")
+    suffix = path.suffix.lower()
+    require(suffix in ALLOWED_SUFFIXES, "not a selected OpenUSD extension")
+    require(0 < path.stat().st_size <= MAX_INPUT, "source size exceeds bounded SDK profile")
+    if suffix != ".usdz":
+        with path.open("rb") as f:
+            require(recognized_header(f.read(16), suffix), "invalid USD container signature")
+        return
+    # Deliberately root-layer-only packages in v1. Reject archive traversal,
+    # links, compression, subordinate layers and sidecars before SDK parsing.
+    with zipfile.ZipFile(path, "r") as z:
+        info = z.infolist()
+        require(len(info) == 1, "USDZ profile accepts one self-contained root layer only")
+        item = info[0]
+        name = PurePosixPath(item.filename)
+        require(not item.is_dir() and len(name.parts) == 1 and
+                not name.is_absolute() and "\\" not in item.filename and ":" not in item.filename and
+                name.name not in {"", ".", ".."}, "unsafe USDZ root filename")
+        require(name.suffix.lower() in {".usd", ".usda", ".usdc"}, "USDZ must start with USD layer")
+        require(not item.flag_bits & 1 and item.compress_type == zipfile.ZIP_STORED and
+                0 < item.file_size <= MAX_INPUT, "unsupported compressed/encrypted/oversized USDZ root")
+        mode = item.external_attr >> 16
+        require(not stat.S_ISLNK(mode) and stat.S_IFMT(mode) in {0, stat.S_IFREG},
+                "USDZ root must be a regular file")
+        with z.open(item) as f:
+            require(recognized_header(f.read(16), name.suffix.lower()), "invalid USDZ root signature")
+        require(z.testzip() is None, "USDZ CRC failed")
+
+def sdk():
+    # Project-local interpreter/SDK chosen explicitly by the caller.
+    # Do not enable caller-provided custom resolver or plugin registrations.
+    require(not os.environ.get("PXR_PLUGINPATH_NAME"), "custom USD plugin path refused")
+    require(not os.environ.get("PXR_AR_DEFAULT_SEARCH_PATH"), "custom USD asset search path refused")
+    try:
+        from pxr import Sdf, Usd, UsdGeom, UsdShade, Gf
+    except ImportError as e:
+        raise BridgeError("OpenUSD SDK not available; install pinned usd-core in a private environment") from e
+    require(tuple(Usd.GetVersion()) == USD_VERSION, "OpenUSD SDK version mismatch, require 26.11")
+    return Sdf, Usd, UsdGeom, UsdShade, Gf
+
+FORBIDDEN_SPEC_FIELDS = {
+    "references", "payload", "payloads", "inheritPaths", "specializes",
+    "variantSetNames", "variantSelections", "variantSelection", "variants",
+    "relocates", "clips", "clipSets", "subLayers", "subLayerOffsets",
+    "customLayerData", "customData", "assetInfo",
+}
+ALLOWED_TYPES = {"Xform", "Scope", "Mesh", "Material", "Shader", "GeomSubset", ""}
+MESH_ATTRIBUTES = {
+    "points", "faceVertexCounts", "faceVertexIndices", "normals", "extent",
+    "subdivisionScheme", "orientation", "doubleSided", "visibility", "purpose",
+    "primvars:st", "primvars:displayColor", "primvars:displayOpacity", "primvars:normals",
+}
+XFORM_ATTRIBUTES = {"visibility", "purpose", "xformOpOrder"}
+SUBSET_ATTRIBUTES = {"elementType", "indices", "familyName"}
+
+def preflight_layer(layer, Sdf):
+    require(layer and not layer.subLayerPaths, "sub-layer composition unsupported")
+    count = 0
+    def visit(path):
+        nonlocal count
+        count += 1
+        require(count <= MAX_SPECS, "too many authored layer specs")
+        spec = layer.GetObjectAtPath(path)
+        if spec is None:
+            # Sdf traverses relationship target paths without a concrete spec.
+            return
+        keys = set(spec.ListInfoKeys())
+        if keys & FORBIDDEN_SPEC_FIELDS:
+            raise BridgeError(f"composition/external metadata refused at {path}: {sorted(keys & FORBIDDEN_SPEC_FIELDS)}")
+        if "instanceable" in keys:
+            require(not spec.GetInfo("instanceable"), f"instancing unsupported: {path}")
+        if isinstance(spec, Sdf.PrimSpec):
+            require(str(spec.typeName) in ALLOWED_TYPES, f"unsupported prim type: {path} ({spec.typeName})")
+        if isinstance(spec, Sdf.AttributeSpec):
+            require(str(spec.typeName) not in {"asset", "asset[]", "opaque", "group"},
+                    f"external asset/opaque attribute refused: {path}")
+        if isinstance(spec, Sdf.RelationshipSpec):
+            # One local material binding per mesh or subset, inherited via Xform.
+            require(spec.name == "material:binding", f"unsupported relationship: {path}")
+    layer.Traverse(Sdf.Path.absoluteRootPath, visit)
+
+def authored_prim_attributes(prim):
+    return [a for a in prim.GetAttributes() if a.IsAuthored()]
+
+def validate_stage(stage, UsdGeom, UsdShade):
+    samples = set()
+    prims = list(stage.TraverseAll())
+    require(len(prims) <= MAX_PRIMS, "stage prim count exceeds bridge budget")
+    mesh_count = 0
+    for prim in prims:
+        path = str(prim.GetPath())
+        kind = str(prim.GetTypeName())
+        require(kind in ALLOWED_TYPES and prim.IsActive() and prim.IsDefined() and
+                not prim.IsAbstract() and not prim.IsInstance(), f"unsupported/inactive/instance prim: {path}")
+        applied = set(prim.GetAppliedSchemas())
+        require(applied <= ({"MaterialBindingAPI","NodeDefAPI"} if kind == "Shader" else {"MaterialBindingAPI"}), f"unsupported applied APIs: {path}: {sorted(applied)}")
+        if kind == "Mesh":
+            mesh_count += 1
+        for attr in authored_prim_attributes(prim):
+            name = attr.GetName()
+            allowed = (name.startswith("xformOp:") or name in XFORM_ATTRIBUTES)
+            if kind == "Mesh":
+                allowed |= name in MESH_ATTRIBUTES or name in {
+                    "primvars:st:indices", "primvars:displayColor:indices",
+                    "primvars:displayOpacity:indices", "primvars:normals:indices",
+                    "subsetFamily:materialBind:familyType",
+                }
+            elif kind == "GeomSubset":
+                allowed |= name in SUBSET_ATTRIBUTES
+            elif kind == "Shader":
+                allowed = name == "info:id" or name.startswith(("inputs:", "outputs:"))
+            elif kind == "Material":
+                allowed = name == "outputs:surface"
+            require(allowed, f"unrepresented authored attribute: {path}.{name}")
+            times = attr.GetTimeSamples()
+            if times:
+                # The declared animated lane samples xform, points, normals,
+                # UV and RGB primvars. Topology changes are a separate contract.
+                animation_ok = (name.startswith("xformOp:") or name in {
+                    "points", "normals", "primvars:st", "primvars:displayColor",
+                    "primvars:displayOpacity", "primvars:normals", "extent",
+                }) and kind in {"Xform", "Mesh"}
+                require(animation_ok, f"unsupported animated attribute: {path}.{name}")
+                require(len(times) <= MAX_FRAMES, f"too many time samples: {path}.{name}")
+                for value in times:
+                    require(math.isfinite(value) and abs(value) <= 1e9, "invalid source timeline")
+                    samples.add(float(value))
+                    require(len(samples) <= MAX_FRAMES, "time-sample union exceeds budget")
+        if kind == "Mesh":
+            m = UsdGeom.Mesh(prim)
+            require(str(m.GetSubdivisionSchemeAttr().Get()) == "none", f"subdivision unsupported: {path}")
+            require(str(m.ComputePurpose()) in {"default", "render"}, f"guide/proxy geometry unsupported: {path}")
+        elif kind == "GeomSubset":
+            require(prim.GetParent().IsA(UsdGeom.Mesh), f"nonmesh geometry subset: {path}")
+            sub = UsdGeom.Subset(prim)
+            require(sub.GetElementTypeAttr().Get() == "face" and sub.GetFamilyNameAttr().Get() == "materialBind",
+                    f"unsupported geometry subset: {path}")
+        elif kind == "Shader":
+            require(UsdShade.Shader(prim).GetIdAttr().Get() == "UsdPreviewSurface",
+                    f"unsupported shader type: {path}")
+    require(mesh_count > 0, "no polygon mesh in stage")
+    return samples
+
+def vec(value, n, label, limit=1e8):
+    require(value is not None and len(value) == n, f"invalid {label} vector")
+    r = tuple(float(x) for x in value)
+    require(all(math.isfinite(x) and abs(x) <= limit for x in r), f"invalid {label} numbers")
+    return r
+
+def normalized(v):
+    magnitude = math.sqrt(sum(x * x for x in v))
+    require(math.isfinite(magnitude) and magnitude > 1e-14, "degenerate normal")
+    return tuple(x / magnitude for x in v)
+
+def sub(a,b):
+    return tuple(a[i]-b[i] for i in range(3))
+
+def cross(a,b):
+    return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
+
+def dot(a,b):
+    return sum(a[i]*b[i] for i in range(len(a)))
+
+def engine_axis(v, up):
+    return (v[0],v[2],-v[1]) if up == "Z" else v
+
+def face_triangles(coords):
+    """Deterministic ear clipping for bounded simple planar polygons."""
+    n = len(coords)
+    require(3 <= n <= MAX_FACE, "unsupported face corner count")
+    origin = coords[0]
+    points = [sub(p,origin) for p in coords]
+    span = max(math.sqrt(dot(p,p)) for p in points)
+    require(span > 1e-12, "collapsed polygon")
+    # Normalize geometry first, for dimensionless planar/area tolerances.
+    points = [tuple(x/span for x in p) for p in points]
+    sums = [0.0]*3
+    for i in range(n):
+        k = cross(points[i],points[(i+1)%n])
+        for a in range(3):
+            sums[a] += k[a]
+    normal = normalized(sums)
+    require(all(abs(dot(p,normal)) < 1e-5 for p in points), "nonplanar polygon unsupported")
+    axis = max(range(3),key=lambda k:abs(normal[k]))
+    plane = [tuple(p[k] for k in range(3) if k != axis) for p in points]
+    def orient(a,b,c):
+        return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+    def within(a,b,c):
+        return all(min(a[i],b[i])-EPSILON <= c[i] <= max(a[i],b[i])+EPSILON for i in (0,1))
+    def intersects(a,b,c,d):
+        o,p,q,r = orient(a,b,c),orient(a,b,d),orient(c,d,a),orient(c,d,b)
+        return (((o>EPSILON and p< -EPSILON) or (p>EPSILON and o< -EPSILON)) and
+                ((q>EPSILON and r< -EPSILON) or (r>EPSILON and q< -EPSILON))) or (
+                abs(o)<=EPSILON and within(a,b,c) or abs(p)<=EPSILON and within(a,b,d) or
+                abs(q)<=EPSILON and within(c,d,a) or abs(r)<=EPSILON and within(c,d,b))
+    for i in range(n):
+        a,b = plane[i],plane[(i+1)%n]
+        require(math.dist(a,b)>EPSILON, "duplicate polygon corner")
+        for j in range(i+1,n):
+            if j in {i,(i+1)%n} or (j+1)%n==i:
+                continue
+            require(not intersects(a,b,plane[j],plane[(j+1)%n]), "self-intersecting polygon")
+    area = sum(plane[i][0]*plane[(i+1)%n][1]-plane[(i+1)%n][0]*plane[i][1] for i in range(n))
+    require(abs(area)>EPSILON,"zero projected polygon area")
+    sign = 1 if area>0 else -1
+    rem = list(range(n))
+    triangles=[]
+    while len(rem)>3:
+        for i,b in enumerate(rem):
+            a,c = rem[i-1], rem[(i+1)%len(rem)]
+            if sign*orient(plane[a],plane[b],plane[c]) <= EPSILON:
+                continue
+            if any(k not in {a,b,c} and
+                   min(sign*orient(plane[a],plane[b],plane[k]), sign*orient(plane[b],plane[c],plane[k]),
+                       sign*orient(plane[c],plane[a],plane[k])) >= -EPSILON for k in rem):
+                continue
+            triangles.append((a,b,c));rem.pop(i);break
+        else:
+            raise BridgeError("degenerate polygon cannot triangulate")
+    require(sign*orient(*(plane[i] for i in rem))>EPSILON, "degenerate final triangle")
+    triangles.append(tuple(rem))
+    return triangles,normal
+
+def read_stream(prim, name, counts, indices, points, time, UsdGeom, mesh=None):
+    pv = UsdGeom.PrimvarsAPI(prim).GetPrimvar(name)
+    if pv and pv.GetAttr().HasAuthoredValueOpinion():
+        vals = pv.ComputeFlattened(time)
+        interpolation = str(pv.GetInterpolation())
+    elif mesh is not None and name == "normals" and mesh.GetNormalsAttr().HasAuthoredValueOpinion():
+        vals = mesh.GetNormalsAttr().Get(time)
+        interpolation = str(mesh.GetNormalsInterpolation())
+    else:
+        return None
+    sizes = {"constant":1,"uniform":len(counts),"vertex":len(points),
+             "varying":len(points),"faceVarying":len(indices)}
+    require(vals is not None and interpolation in sizes and len(vals)==sizes[interpolation],
+            f"invalid stream {name} interpolation/cardinality in {prim.GetPath()}")
+    def at(face,corner):
+        ix = {"constant":0,"uniform":face,"vertex":indices[corner],
+              "varying":indices[corner],"faceVarying":corner}[interpolation]
+        return vals[ix]
+    return at
+
+def material_for(prim, double_sided, UsdShade, time):
+    mat, relation = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+    values = {"diffuseColor":(.18,.18,.18),"emissiveColor":(0,0,0),
+              "metallic":0.0,"roughness":.5,"opacity":1.0,"opacityThreshold":0.0}
+    label = "Unbound"
+    if mat:
+        label = str(mat.GetPath())
+        shader, source_name, source_type = mat.ComputeSurfaceSource()
+        require(shader and shader.GetIdAttr().Get()=="UsdPreviewSurface" and source_name=="surface",
+                f"unsupported material source: {label}")
+        allowed_defaults={"useSpecularWorkflow":0,"clearcoat":0.0,"clearcoatRoughness":.01,
+                          "ior":1.5,"occlusion":1.0,"normal":(0,0,1),
+                          "specularColor":(0,0,0),"displacement":0.0}
+        for item in shader.GetInputs():
+            name=item.GetBaseName()
+            require(not item.HasConnectedSource(), f"textured/procedural input unsupported: {label}.{name}")
+            v=item.Get(time)
+            if name in values:
+                require(v is not None, f"invalid material input {name}")
+                if name in {"diffuseColor","emissiveColor"}:
+                    values[name]=vec(v,3,name,1)
+                else:
+                    values[name]=float(v)
+            elif name in allowed_defaults:
+                expected=allowed_defaults[name]
+                actual=vec(v,len(expected),name) if isinstance(expected,tuple) else float(v)
+                require(actual==expected, f"unsupported material input: {label}.{name}")
+            else:
+                raise BridgeError(f"unsupported material input: {label}.{name}")
+    else:
+        values["diffuseColor"]=(1.,1.,1.)
+    require(all(math.isfinite(v) and 0<=v<=1 for name,value in values.items()
+                for v in (value if isinstance(value,tuple) else (value,))), f"material value outside supported range: {label}")
+    require(values["opacity"]==1 or values["opacityThreshold"]>0,
+            f"blended transparency not in bridge profile: {label}")
+    out={"name":label,"doubleSided":double_sided,
+         "pbrMetallicRoughness":{"baseColorFactor":[*values["diffuseColor"],values["opacity"]],
+                                "metallicFactor":values["metallic"],"roughnessFactor":values["roughness"]},
+         "emissiveFactor":list(values["emissiveColor"])}
+    if values["opacityThreshold"]>0:
+        out["alphaMode"]="MASK"; out["alphaCutoff"]=values["opacityThreshold"]
+    return out
+
+def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf):
+    parts = []
+    total_corners=0
+    total_vertices=0
+    work=0
+    cache=UsdGeom.XformCache(time)
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdGeom.Mesh):
+            continue
+        mesh=UsdGeom.Mesh(prim)
+        path=str(prim.GetPath())
+        require(str(mesh.ComputeVisibility(time))=="inherited", f"invisible geometry unsupported: {path}")
+        points=mesh.GetPointsAttr().Get(time)
+        counts=mesh.GetFaceVertexCountsAttr().Get(time)
+        indices=mesh.GetFaceVertexIndicesAttr().Get(time)
+        require(points is not None and 0<len(points)<=MAX_CORNERS and counts is not None and
+                0<len(counts)<=MAX_CORNERS and indices is not None and
+                0<len(indices)<=MAX_CORNERS and sum(counts)==len(indices) and
+                all(3<=n<=MAX_FACE for n in counts) and all(0<=i<len(points) for i in indices),
+                f"invalid polygon topology: {path}")
+        total_corners+=len(indices)
+        work+=sum(n*n for n in counts)
+        require(total_corners<=MAX_CORNERS and work<=MAX_TRIANGULATION_WORK,"geometry/triangulation budget exceeded")
+        xform=cache.GetLocalToWorldTransform(prim)
+        matrix=[float(xform[r][c]) for r in range(4) for c in range(4)]
+        require(all(math.isfinite(v) and abs(v)<=1e8 for v in matrix) and
+                all(abs(matrix[r*4+3])<=1e-12 for r in range(3)) and abs(matrix[15]-1)<1e-12,
+                f"invalid affine transform: {path}")
+        determinant=xform.GetDeterminant()
+        require(math.isfinite(determinant) and abs(determinant)>1e-12, f"singular transform: {path}")
+        normal_matrix=xform.GetInverse().GetTranspose()
+        transformed=[]
+        for point in points:
+            world=xform.Transform(Gf.Vec3d(*vec(point,3,"source point")))
+            transformed.append(vec(tuple(a*meters for a in engine_axis(vec(world,3,"world point"),up)),3,"meter point"))
+        orientation=str(mesh.GetOrientationAttr().Get(time))
+        require(orientation in {"rightHanded","leftHanded"},"invalid geometry orientation")
+        flip=(orientation=="leftHanded") != (determinant<0)
+        uv=read_stream(prim,"st",counts,indices,points,time,UsdGeom)
+        color=read_stream(prim,"displayColor",counts,indices,points,time,UsdGeom)
+        opacity=read_stream(prim,"displayOpacity",counts,indices,points,time,UsdGeom)
+        normals_pv=UsdGeom.PrimvarsAPI(prim).GetPrimvar("normals")
+        require(not (normals_pv and normals_pv.GetAttr().HasAuthoredValueOpinion() and
+                     mesh.GetNormalsAttr().HasAuthoredValueOpinion()), "ambiguous duplicate authored normals")
+        normals=read_stream(prim,"normals",counts,indices,points,time,UsdGeom,mesh=mesh)
+        assigned={}
+        groups={}
+        material_api=UsdShade.MaterialBindingAPI(prim)
+        subsets=material_api.GetMaterialBindSubsets()
+        if subsets:
+            valid, reason=UsdGeom.Subset.ValidateFamily(mesh,"face","materialBind")
+            require(valid, f"invalid material partition: {reason}")
+        for subset in subsets:
+            subset_indices=subset.GetIndicesAttr().Get(time)
+            key=str(subset.GetPrim().GetPath())
+            require(subset_indices and all(0<=v<len(counts) and v not in assigned for v in subset_indices),
+                    f"invalid/overlapping material subset: {key}")
+            for i in subset_indices:
+                assigned[i]=key
+            groups[key]={"material":material_for(subset.GetPrim(),bool(mesh.GetDoubleSidedAttr().Get(time)),UsdShade,time),
+                         "positions":[],"normals":[],"uv":[],"color":[]}
+        begin=0
+        for face,n in enumerate(counts):
+            key=assigned.get(face,path)
+            if key not in groups:
+                groups[key]={"material":material_for(prim,bool(mesh.GetDoubleSidedAttr().Get(time)),UsdShade,time),
+                             "positions":[],"normals":[],"uv":[],"color":[]}
+            g=groups[key]
+            coords=[transformed[indices[begin+i]] for i in range(n)]
+            triangles,flat=face_triangles(coords)
+            if flip:flat=tuple(-x for x in flat)
+            total_vertices += 3*len(triangles)
+            require(total_vertices<=MAX_VERTICES,"frame vertex budget exceeded")
+            for tri in triangles:
+                ordered=(tri[0],tri[2],tri[1]) if flip else tri
+                for c in ordered:
+                    g["positions"].extend(coords[c])
+                    corner=begin+c
+                    if normals:
+                        source=vec(normals(face,corner),3,"normal")
+                        direction=normal_matrix.TransformDir(Gf.Vec3d(*source))
+                        normal=normalized(engine_axis(vec(direction,3,"world normal"),up))
+                    else:normal=flat
+                    g["normals"].extend(normal)
+                    if uv:
+                        u,v=vec(uv(face,corner),2,"UV",1e6)
+                        g["uv"].extend((u,1-v))
+                    if color:
+                        value=vec(color(face,corner),3,"RGB",1)
+                        require(min(value)>=0,"negative RGB unsupported")
+                        g["color"].extend(value)
+                    if opacity:
+                        alpha=float(opacity(face,corner))
+                        require(alpha==1,"nonopaque vertex alpha unsupported")
+            begin+=n
+        for key in sorted(groups):
+            group=groups[key]
+            require(group["positions"], f"empty material partition {key}")
+            parts.append((key,group))
+    require(parts and len(parts)<=MAX_PRIMS,"invalid part count")
+    return parts,total_vertices
+
+def glb_write(path,parts):
+    binary=bytearray()
+    views=[];accessors=[];materials=[];meshes=[];nodes=[]
+    def pack(values,typ,width,target,component):
+        pad=(-len(binary))%4
+        binary.extend(b"\0"*pad)
+        start=len(binary)
+        fmt="f" if component==5126 else "I"
+        binary.extend(struct.pack(f"<{len(values)}{fmt}",*values))
+        index=len(views)
+        views.append({"buffer":0,"byteOffset":start,"byteLength":len(binary)-start,"target":target})
+        entry={"bufferView":index,"componentType":component,"count":len(values)//width,"type":typ}
+        accessors.append(entry)
+        return len(accessors)-1
+    for name,p in parts:
+        pos=p["positions"]
+        count=len(pos)//3
+        attrs={"POSITION":pack(pos,"VEC3",3,34962,5126),
+               "NORMAL":pack(p["normals"],"VEC3",3,34962,5126)}
+        accessors[attrs["POSITION"]]["min"]=[min(pos[i::3]) for i in range(3)]
+        accessors[attrs["POSITION"]]["max"]=[max(pos[i::3]) for i in range(3)]
+        if p["uv"]: attrs["TEXCOORD_0"]=pack(p["uv"],"VEC2",2,34962,5126)
+        if p["color"]:attrs["COLOR_0"]=pack(p["color"],"VEC3",3,34962,5126)
+        ix=pack(list(range(count)),"SCALAR",1,34963,5125)
+        meshes.append({"name":name,"primitives":[{"attributes":attrs,"indices":ix,"material":len(materials),"mode":4}]})
+        materials.append(p["material"])
+        nodes.append({"name":name,"mesh":len(meshes)-1})
+    doc={"asset":{"version":"2.0","generator":"Black Engine explicit OpenUSD SDK bridge 26.11"},
+         "scene":0,"scenes":[{"nodes":list(range(len(nodes)))}],"nodes":nodes,
+         "meshes":meshes,"materials":materials,"accessors":accessors,"bufferViews":views,
+         "buffers":[{"byteLength":len(binary)}]}
+    js=json.dumps(doc,ensure_ascii=True,allow_nan=False,sort_keys=True,separators=(",",":")).encode()
+    js+=b" "*((-len(js))%4)
+    binary.extend(b"\0"*((-len(binary))%4))
+    total=12+8+len(js)+8+len(binary)
+    require(total<=MAX_GLBS,"GLB byte budget exceeded")
+    with path.open("xb") as f:
+        f.write(struct.pack("<4sII",b"glTF",2,total))
+        f.write(struct.pack("<I4s",len(js),b"JSON"));f.write(js)
+        f.write(struct.pack("<I4s",len(binary),b"BIN\0"));f.write(binary)
+
+def import_asset(source:Path,output:Path,time=None,all_samples=False):
+    require(not (time is not None and all_samples),"choose --time or --all-samples")
+    require(not output.exists() and output.parent.is_dir(),"output must be a new directory in existing parent")
+    preflight_source(source)
+    source_hash=sha(source)
+    Sdf,Usd,UsdGeom,UsdShade,Gf=sdk()
+    layer=Sdf.Layer.FindOrOpen(str(source.resolve()))
+    preflight_layer(layer,Sdf)
+    stage=Usd.Stage.Open(layer,load=Usd.Stage.LoadNone)
+    require(stage and len(stage.GetUsedLayers())<=2,"unexpected composed layer dependencies")
+    samples=validate_stage(stage,UsdGeom,UsdShade)
+    meters=float(UsdGeom.GetStageMetersPerUnit(stage))
+    up=str(UsdGeom.GetStageUpAxis(stage))
+    tcps=float(stage.GetTimeCodesPerSecond())
+    require(math.isfinite(meters) and 0<meters<=1e6 and math.isfinite(tcps) and 0<tcps<=1e6
+            and up in {"Y","Z"},"unsupported stage units/timeline")
+    require(time is not None or all_samples or not samples,"animated source needs explicit --time or --all-samples")
+    default_time=not samples and time is None
+    if time is not None:
+        require(math.isfinite(time) and abs(time)<=1e9,"invalid selected time code")
+        times=[float(time)]
+    elif samples:
+        if stage.HasAuthoredTimeCodeRange():
+            for value in (stage.GetStartTimeCode(),stage.GetEndTimeCode()):
+                require(math.isfinite(value) and abs(value)<=1e9,"invalid authored time range")
+                samples.add(float(value))
+        times=sorted(samples)
+    else:
+        times=[0.]
+    require(len(times)<=MAX_FRAMES,"timeline exceeds frame count budget")
+    require(all(math.isfinite(t/tcps) for t in times),"invalid seconds")
+    stage_dir=Path(tempfile.mkdtemp(prefix=".black-usd-stage-",dir=output.parent))
+    done=False
+    try:
+        frames=[];total_vertices=0;total_bytes=0
+        for i,t in enumerate(times):
+            value=Usd.TimeCode.Default() if default_time else Usd.TimeCode(t)
+            parts,n=export_parts(stage,value,up,meters,UsdGeom,UsdShade,Gf)
+            filename=f"frame-{i:06d}.glb"
+            dst=stage_dir/filename
+            glb_write(dst,parts)
+            total_vertices+=n;total_bytes+=dst.stat().st_size
+            require(total_vertices<=MAX_TOTAL_VERTICES and total_bytes<=MAX_GLBS,"aggregate export budget exceeded")
+            frames.append({"time_code":t,"seconds":t/tcps,"file":filename,"sha256":sha(dst),
+                           "bytes":dst.stat().st_size,"parts":[p[0] for p in parts]})
+        require(sha(source)==source_hash,"source changed during conversion")
+        meta={"schema":"black.usd-bridge.v1","route":"optional-openusd-python-sdk",
+              "sdk_version":"26.11","source_sha256":source_hash,"source_bytes":source.stat().st_size,
+              "up_axis":up,"meters_per_unit":meters,"time_codes_per_second":tcps,
+              "interpolation":"discrete-evaluated-samples","default_time":default_time,"frames":frames}
+        (stage_dir/"manifest.json").write_text(json.dumps(meta,sort_keys=True,indent=2)+"\n",encoding="utf-8")
+        require(not output.exists(),"output appeared during conversion")
+        stage_dir.rename(output)
+        done=True
+        return meta
+    finally:
+        if not done:
+            shutil.rmtree(stage_dir)
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source",type=Path)
+    parser.add_argument("--output",type=Path,required=True)
+    choice=parser.add_mutually_exclusive_group()
+    choice.add_argument("--time",type=float,help="explicit USD time code, not seconds")
+    choice.add_argument("--all-samples",action="store_true",help="emit bounded union of authored keys and range endpoints")
+    args=parser.parse_args()
+    try:
+        meta=import_asset(args.source,args.output,args.time,args.all_samples)
+        print(f"OpenUSD SDK bridge: {len(meta['frames'])} verified snapshot(s), {args.output/'manifest.json'}")
+    except Exception as e:
+        print(f"OpenUSD bridge rejected: {e}",file=__import__("sys").stderr)
+        return 2
+    return 0
+
+if __name__=="__main__":
+    raise SystemExit(main())

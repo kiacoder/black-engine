@@ -1,0 +1,5 @@
+# Official OpenUSD Python wheels, verified only on these two exact ABI/platform combinations.
+# Use pip install --require-hashes --only-binary=:all: -r tools/usd_bridge_requirements.txt
+usd-core==26.11 \
+    --hash=sha256:2e7df4865f9e997b460b29d397e3a3e802a6c08837c0b8ac8deb91bd88e7da4b \
+    --hash=sha256:c3684b90075c56f986e96860142ee586092ba202a12a2b70512c5a05b0ea1af1

@@ -1,0 +1,22 @@
+[
+  {
+    "case": "usd",
+    "mean_abs_rgb_0_255": 0.0,
+    "max_channel": 0
+  },
+  {
+    "case": "alembic",
+    "mean_abs_rgb_0_255": 0.0,
+    "max_channel": 0
+  },
+  {
+    "case": "gpu-skin-blender-static",
+    "mean_abs_rgb_0_255": 0.0,
+    "max_channel": 0
+  },
+  {
+    "case": "gpu-skin-blender-animated",
+    "mean_abs_rgb_0_255": 0.00030436197916666665,
+    "max_channel": 33
+  }
+]

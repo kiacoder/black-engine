@@ -1,0 +1,50 @@
+#pragma once
+#include "asset_import_parts.h"
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+namespace black {
+// Provenance category, not authorization or an assertion about a source file.
+enum class GeometryCacheOriginV1 : std::uint32_t { ExplicitSamples=0, OpenUsdSdkBridge=1, AlembicNative=2, AlembicBridge=3 };
+struct GeometryCacheFrameV1 {
+    double seconds=0; // absolute authored time; strictly increasing
+    std::vector<ImportedStaticPart> parts; // world-space draw-ready parts; topology may vary
+};
+struct GeometryCacheSampleV1 { double seconds=0;std::size_t partCount=0,vertexCount=0,triangleCount=0; std::array<float,3> low{},high{}; };
+constexpr std::size_t kGeometryCacheMaxFramesV1=4096;
+constexpr std::size_t kGeometryCacheMaxBytesV1=256u*1024u*1024u;
+class GeometryCacheBuilderV1 {
+public:
+    explicit GeometryCacheBuilderV1(GeometryCacheOriginV1 origin=GeometryCacheOriginV1::ExplicitSamples):origin_(origin){}
+    bool Append(double seconds,std::span<const ImportedStaticPart> parts,std::string& error);
+    bool Save(const std::filesystem::path&,std::string& error) const; // valid output atomically replaces file
+    std::size_t Count() const noexcept {return frames_.size();}
+private:
+    struct Encoded {double seconds=0;std::vector<std::uint8_t> bytes;};
+    GeometryCacheOriginV1 origin_;
+    std::vector<Encoded> frames_;
+    std::size_t byteCount_=0;
+};
+bool SaveGeometryCacheV1(const std::filesystem::path& path,std::span<const GeometryCacheFrameV1> frames,
+    std::string& error,GeometryCacheOriginV1 origin=GeometryCacheOriginV1::ExplicitSamples);
+// Self-contained sampled geometry archive; no original GLB/ABC/USD or external
+// file dependency after Load. Every frame validated before publishing the new
+// source. Sampling chooses the previous authored frame, not interpolation.
+class GeometryCacheSourceV1 {
+public:
+    bool Load(const std::filesystem::path&,std::string& error);
+    const std::vector<GeometryCacheSampleV1>& Samples()const noexcept;
+    GeometryCacheOriginV1 Origin()const noexcept;
+    bool Sample(double seconds,std::vector<ImportedStaticPart>& output,std::string& error) const;
+    bool SampleFrame(std::size_t frame,std::vector<ImportedStaticPart>& output,std::string& error) const;
+    bool Valid()const noexcept {return bool(impl_);}
+private:
+    struct Impl;
+    std::shared_ptr<const Impl> impl_;
+};
+const char* GeometryCacheOriginNameV1(GeometryCacheOriginV1) noexcept;
+}
