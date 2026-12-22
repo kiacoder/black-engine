@@ -1,0 +1,69 @@
+# Black Asset Pipeline: Blender 5.3 stable compatibility qualification
+
+2026-12-22 | Follow-up to [Scene interchange Batch 4](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md). User requested latest stable Blender support while retaining the LTS source workflow, before the next Alembic batch. The production acceptance matrix remains authoritative; this extends a bounded mesh/linear-rig/PBR adapter rather than claiming arbitrary Blender project fidelity.
+
+## Release and source semantics
+
+The official [Blender 5.3 release](https://www.blender.org/releases/5-3/) and [stable binary index](https://download.blender.org/release/Blender5.3/) identify Blender 5.3.0, released November 10, 2026. A development daily build is not a generally released stable version. The currently installed Windows portable host reports 5.3.0 Release, build hash 02f0899d78e3. Windows executable SHA-256 6670c69fbb562c0fd1fae1e35f5413a90781cdf7d44af151ee4c9c3b82a38174.
+
+Official [5.3.0 checksums](https://download.blender.org/release/Blender5.3/blender-5.3.0.sha256) for Windows x64 ZIP (425299259 bytes) 3ac567a63d59d9934f7b9213bfb27ba05760e1fb366f8f55c381573ec3eabfa8; Linux x64 tar.xz (406944100 bytes) dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05. Windows existing portable binary is not a claim that the archive was re-downloaded. Keep Blender separately installed and use exact supported build identity; native packages do not ship Blender or an authoring Python runtime.
+
+Important changes from the official 5.3 release notes:
+- [Python API](https://developer.blender.org/docs/release_notes/5.3/python_api/): image color spaces can carry interoperability IDs and name remapping on file load. Color and data maps must preserve semantics, not just string names.
+- [Core](https://developer.blender.org/docs/release_notes/5.3/core/): optional project-wide context and stable-saving improvements. Use the private source snapshot, explicitly disable scripts, don't discover or authorize unrelated project content; this is not hostile input isolation.
+- [Pipeline and I/O](https://developer.blender.org/docs/release_notes/5.3/pipeline_io/): new glTF extension support and collection-level import/export workflows; unsupported fields must not silently disappear. The [5.3 glTF documentation](https://docs.blender.org/manual/en/5.3/addons/scene_gltf2.html) distinguishes baked scene animation, NLA and editable action semantics.
+- [Rendering](https://developer.blender.org/docs/release_notes/5.3/rendering/): point cloud/Gaussian splat editing is a distinct semantic lane. Mesh conversion by itself is not Gaussian splat support.
+- [Blend file compatibility guidance](https://developer.blender.org/docs/handbook/guidelines/compatibility_handling_for_blend_files/): correct decoding and preservation are not guaranteed from a version string; new-to-old downgrade must be deliberately constrained.
+
+## Qualification matrix
+
+| Source envelope / actual internal data version | Host exact version/build | Status |
+| --- | --- | --- |
+| 5.2 `BLENDER17-01v0502`, data 5.2.45 | 5.2.2 LTS d13f752e3b9c | Qualified existing profile retained, Windows and WSL |
+| 5.2 same source profile | 5.3.0 02f0899d78e3 | Qualified backward route; eight old-source assets byte-identical to old-host cooks |
+| 5.3 `BLENDER17-01v0503`, data 5.3.31 | 5.3.0 02f0899d78e3 | Qualified latest stable bounded profile |
+| 5.3 same source profile | 5.2.2 LTS | Refused before opening source; all eight matrix cases, including Zstd |
+| Other source headers, data subversions, builds | Any | Explicit refusal until independently qualified |
+
+Exact Linux 5.3 ELF SHA256 baaa36cb5d7a35092388e6d123739b0829012c252b0705bc2debec292e4ebffb. The verified official Linux archive was downloaded once and extracted privately under the user cache; the two prior hash-verified libSM/libICE files were added only if missing. Dependency inspection reported no missing libraries; no privileged or global system changes, overwrites or Linux physical GPU claims.
+
+### Correctness and trust boundaries
+
+- Independently validate the exact source header/allowed host identity before opening; validate Blender's actual internal file data version and returned receipt before cooking/publication. No wildcard 5.x support. The v0502/v0503 envelopes identify source major/minor, not all patch data versions. Source and host are independent compatibility dimensions.
+- 5.3's glTF exporter replaced the WebP-specific option with newer compressed-image selection options. Set the supported per-host options so WebP/KTX and extra compressed images remain disabled. Retain core PNG/JPEG, exact 64 packed PBR map bytes, sRGB/data and normal strength; on 5.3 also verify the color interoperability identifiers `srgb_rec709_display` and `data` plus expected names/flags.
+- A 5.3 host with old 5.2 source may convert directly; it does not rewrite, upgrade or save the source. 5.3-created source must not enter 5.2's loader. Archive-level compression still explicitly opt-in and bounded.
+- 5.3 project marker `.blender_project` is refused in staging/output ancestry before launch and worker validates no active project before/after source load. User extensions directory isolated alongside private config/scripts/data. The pointcloud fixture is refused with specific unsupported object diagnostic; do not assume Gaussian splats are carried as ordinary meshes.
+- Found stale previous static CRT cooker during independent matrix bring-up: it dropped the rigid tag in mixed rigs just as the previously corrected native issue. Accounting guard refused, publishing no output. Repeated the actual latest raw source through the current Ninja cooker: 3 parts/172 vertices/290 triangles restored, identical to actual Linux output. No change to native importer was needed. Use a current built cooker, not a stale demo executable. This also verifies safety of native accounting against older tool binaries.
+
+## Actual independent source and same-source cross-platform proof
+
+All eight Windows-authored 5.3 source scenes were converted using separately installed real 5.3 host on Windows and WSL Linux, and the original source SHA, decoded source SHA, GLB SHA, native BCHAR SHA/size, expected native parts/skins, and source-free runtime status match between platforms. Identical cooked byte payload for each asset. The three relevant advanced lanes:
+- Evaluated modifier mesh: 18 triangles, 6/12 separate material buckets, independent native cooked rest oracle max error 2.66560e-7 m.
+- Packed four-role PBR, raw and actual three-frame compressed .blend: exact native data, raw/compressed cooked SHA equality, independently decoded 64 texture bytes and encoding/normal strength. Windows pinned zstandard 0.25.0 and Linux 3.14 stdlib compressed decode both prove matching source bytes.
+- Two independent rig palettes: 168 vertices, 288 triangles, 2 mesh parts/2 skins and scene clip; real Blender world-point vs native cooked comparison at 0/.5/1 s max 3.60e-7 m. Both OS source-free player passes.
+
+Actual full suite: 18 portable bridge checks; fresh pinned 5.3 source on current host 32 reported checks, pinned 5.2 on LTS 29, and pinned 5.2 authored source on 5.3 host backward suite 29 on Windows. The Linux current 5.2/5.3 integration suites and 32 actual public CLI host matrix also pass. All eight accepted assets per lane are replayed after removing generated temporary sources/intermediate GLBs. Test results are reported checks, not a percentage of the overall Blender specification.
+
+## Reproduce the version matrix
+
+~~~text
+python tests/blender_asset_bridge_tests.py
+python tests/blender_bridge_integration.py --blender /path/to/Blender-5.3 --cook /path/to/current/black_character_cook --player /path/to/current/black_character_player --inspect /path/to/current/black_asset_inspect
+python tests/blender_bridge_integration.py --blender /path/to/Blender-5.3 --author-blender /path/to/Blender-5.2 --cook /path/to/current/black_character_cook --player /path/to/current/black_character_player --inspect /path/to/current/black_asset_inspect
+python tests/blender_host_matrix_integration.py --lts /path/to/Blender-5.2 --stable /path/to/Blender-5.3 --cook /path/to/current/black_character_cook --player /path/to/current/black_character_player --report new-matrix.json --backward
+~~~
+
+Both host executables must be supplied explicitly. The matrix generates actual files in fresh temporary roots, compares all eight 5.2 cooked outputs on the two hosts, checks newer-to-older refusals without publication, verifies source unchanged and replays all accepted .bchar assets source-free. Keep the separately installed optional host and [trusted-local restriction](../tests/assets/interchange_blend_bridge/README.md).
+
+## Fresh package and visual regression
+
+![Actual 5.3-native source-to-cooked captures](media/scene-interchange-blender53-proof.jpg)
+
+Final strict host matrix Windows/WSL **32/32 each**: 24 accepted combinations and eight newer-to-older expected refusals. Every old-to-new cooked payload matches the corresponding old-to-old payload byte-for-byte; the exact diagnostic for mismatch is checked. All accepted assets play after removal of all temporary Blend sources. Native regression suite 36/36 each OS. Portable suite 18/18 each OS. Batch 4 prior hosted CI subsequently all green: [scene interchange](https://github.com/kiacoder/black-engine/actions/runs/51121920133), [Windows](https://github.com/kiacoder/black-engine/actions/runs/51121920259) and [Linux](https://github.com/kiacoder/black-engine/actions/runs/51121920154). New hosted CI pending publication.
+
+Fresh packages contain 12 cooked assets, with all Blender slots populated from actual 5.3 sources. Windows 57/57 including both native graphics APIs and CPU/GPU paths; WSL Linux 15/15 CPU; actual external raw .blend/.abc refuse, no mutable authoring data or SDK in package. Immutable manifest and static CRT audit pass.
+- Windows local ZIP SHA256 7ad7e4577097915275ecfe2643abb0172629e82a2c6b43eff885522e366b9f14 (12602756 bytes, 34 immutable files).
+- Linux local CPU ZIP SHA256 afbc915d2d07f8cffa2a7ded72ce49a5df70cd776297f58698ebbf9e81d9fe47 (2273710 bytes, 19 immutable files).
+- The latest 5.3 package's capture hashes and entire measured screenshot comparison ledger are identical to the Batch 4 5.2 package. That includes all three diagnostic lanes: native Vulkan/D3D12 CPU/GPU comparisons and start/end intent. Compressed PBR and multirig midpoint equal across four paths; evaluated static GPU cross-API differences 198/614400 pixels, mean 0.0022054/255, peak 15. No visual degradation across the qualified versions.
+
+[Exact version/host matrix and native receipt ledger](media/scene-interchange-blender53-results.json) | [Actual image metrics](media/scene-interchange-blender53-proof.json). No full Blender authoring semantics claim. Proceed to [production gates](BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md) and next planned Alembic batch.

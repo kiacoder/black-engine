@@ -232,3 +232,11 @@ arr.count=17
 bpy.ops.wm.save_as_mainfile(filepath=str(out/"modifier-budget.blend"),compress=False)
 arr.count=3;arr.fit_type="FIT_LENGTH"
 bpy.ops.wm.save_as_mainfile(filepath=str(out/"modifier-dynamic-fit.blend"),compress=False)
+
+# Actual 5.3 point-cloud object is outside this mesh bridge. Never let the
+# exporter silently omit it. No Gaussian renderer/attribute claim.
+if tuple(bpy.app.version)==(5,3,0):
+    scene=clear()
+    bpy.ops.object.pointcloud_random_add()
+    assert bpy.context.object.type=="POINTCLOUD" and len(bpy.context.object.data.points)>0
+    bpy.ops.wm.save_as_mainfile(filepath=str(out/"pointcloud53.blend"),compress=False)

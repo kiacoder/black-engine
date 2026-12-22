@@ -125,4 +125,16 @@ class Tests(unittest.TestCase):
         b.check_native_accounting("Parts: 2\nSkins: 2\n",2,2)
         self.reject("NATIVE_SKIN_ACCOUNTING",b.check_native_accounting,"Parts: 2\nSkins: 1\n",2,2)
 
+    def test_exact_source_headers(self):
+        for header in b.SOURCE_PROFILES:
+            self.source.write_bytes(header+block(b"DNA1",b"X")+block(b"ENDB"))
+            self.assertEqual(b.preflight(self.source),2)
+            self.assertEqual(b.source_profile(self.source)[0],header)
+        self.source.write_bytes(b"BLENDER17-01v0504"+block(b"DNA1",b"X")+block(b"ENDB"))
+        self.reject("UNSUPPORTED_HEADER",b.preflight,self.source)
+    def test_project_ancestor_marker(self):
+        child=self.path/"child";child.mkdir()
+        b.no_project_ancestry(child)
+        marker=self.path/".blender_project";marker.mkdir()
+        self.reject("PROJECT_CONFIGURATION",b.no_project_ancestry,child)
 if __name__=="__main__":unittest.main()

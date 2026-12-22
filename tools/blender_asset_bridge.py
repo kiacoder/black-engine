@@ -19,6 +19,22 @@ MAX_COOK = 256 * 1024 * 1024
 MAX_LOG = 1024 * 1024
 MAX_BLOCKS = 2_000_000
 PIN_HEADER = b"BLENDER17-01v0502"
+# Each source format is qualified against exact runtime release/build tuples.
+SOURCE_PROFILES={PIN_HEADER:((5,2,45),{((5,2,2),"d13f752e3b9c"),((5,3,0),"02f0899d78e3")}),
+                 b"BLENDER17-01v0503":((5,3,31),{((5,3,0),"02f0899d78e3")})}
+
+def source_profile(path):
+    with path.open("rb") as f: header=f.read(17)
+    if header not in SOURCE_PROFILES:
+        fail("UNSUPPORTED_HEADER","Only exact Blender 5.2/5.3 file format v1 headers are qualified")
+    return header,SOURCE_PROFILES[header]
+
+def no_project_ancestry(path):
+    # Blender 5.3 searches upwards for .blender_project before opening a file.
+    # Do not let a user-selected output directory implicitly load a config.
+    for directory in (path,*path.parents):
+        if os.path.lexists(directory/".blender_project"):
+            fail("PROJECT_CONFIGURATION","Staging/output ancestry contains a Blender project marker; use an output directory outside a Blender Project")
 # Reject external library/reference placeholders, stored scripts/preferences,
 # and external-resource-heavy datablock types before opening a file in Blender.
 DENIED_CODES = {b"LI", b"ID", b"TX", b"USER", b"CF", b"MC", b"SO", b"VO", b"VF"}
@@ -75,8 +91,8 @@ def preflight(path):
     if size < 49 or size > MAX_SOURCE:
         fail("SOURCE_LIMIT", "Blend source exceeds size budget or is too small")
     with path.open("rb") as f:
-        if f.read(17) != PIN_HEADER:
-            fail("UNSUPPORTED_HEADER", "Only uncompressed Blender 5.2 file format v1 is qualified")
+        if f.read(17) not in SOURCE_PROFILES:
+            fail("UNSUPPORTED_HEADER", "Only exact Blender 5.2/5.3 file format v1 headers are qualified")
         dna = False
         for n in range(MAX_BLOCKS):
             h = f.read(32)
@@ -204,7 +220,7 @@ def environment(stage):
             "LD_LIBRARY_PATH", "LANG")
     env = {k: os.environ[k] for k in keys if k in os.environ and k != "LD_LIBRARY_PATH"}
     for var in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR",
-                "BLENDER_USER_CONFIG", "BLENDER_USER_SCRIPTS", "BLENDER_USER_DATAFILES"):
+                "BLENDER_USER_CONFIG", "BLENDER_USER_SCRIPTS", "BLENDER_USER_DATAFILES", "BLENDER_USER_EXTENSIONS"):
         d = stage / ("env-" + var.lower())
         d.mkdir(exist_ok=True)
         env[var] = str(d)
@@ -451,6 +467,7 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
     if output.suffix.lower() != ".bchar":
         fail("UNSUPPORTED_OUTPUT", "Expected a new .bchar destination")
     check_no_links(output.parent)
+    no_project_ancestry(output.parent)
     if not output.parent.is_dir():
         fail("UNSAFE_PATH", "Output parent must exist")
     if output.exists() or output.is_symlink():
@@ -465,6 +482,8 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
         sha = snapshot(source, raw_source)
         compression=unpack_blend(raw_source,local_source,allow_compressed)
         blocks = preflight(local_source)
+        header,(source_version,allowed_hosts)=source_profile(local_source)
+        no_project_ancestry(stage)
         decoded_sha=digest(local_source,MAX_SOURCE)
         glb = stage / "source.glb"
         metadata = stage / "worker.json"
@@ -477,8 +496,9 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
         if not metadata.is_file() or not glb.is_file():
             fail("MISSING_OUTPUT", "Blender worker did not produce both validated artifacts")
         audit = json.loads(metadata.read_text(encoding="utf-8"))
-        if audit.get("status") != "ok" or audit.get("version") != [5,2,2]:
-            fail("BLENDER_VERSION", "Unexpected worker receipt/version")
+        if (audit.get("status")!="ok" or (tuple(audit.get("version",[])),audit.get("build_hash")) not in allowed_hosts
+            or tuple(audit.get("source_data_version",[]))!=source_version or audit.get("source_header")!=header.decode("ascii")):
+            fail("BLENDER_VERSION", "Unexpected worker receipt or source/host pair")
         doc = validate_glb(glb)
         expected_parts = check_export_accounting(doc,audit,mode)
         if mode == "animated" and not doc.get("animations"):
@@ -503,6 +523,7 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
         receipt = {"status":"ok", "route":"external-blender-glb-native-cook",
             "source":rel.as_posix(), "source_sha256":sha, "source_block_count":blocks,
             "source_compression":compression, "decoded_source_sha256":decoded_sha,
+            "source_header":header.decode("ascii"),"source_data_version":source_version,
             "blender":audit, "glb_sha256":glb_hash, "cooked_sha256":digest(cooked),
             "cooked_bytes":cooked.stat().st_size, "mode":mode, "expected_native_parts":expected_parts,"expected_native_skins":len(audit["armature_joints"]),
             "animation_semantics":"Blender scene frame sampling, then native glTF curves" if mode=="animated" else "static",

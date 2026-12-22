@@ -1,0 +1,4776 @@
+{
+  "host_matrix_windows": {
+    "accepted": 24,
+    "backward": true,
+    "cases": [
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PanelA": {
+              "Slate": 1,
+              "Steel": 1
+            },
+            "PanelB": {
+              "Steel": 2
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "Slate": [
+              "baseColor"
+            ],
+            "Steel": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 1,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 8
+        },
+        "case": "lts->lts:panels",
+        "cooked_sha256": "ba7e2dbd8f98444e9e8d7519e7543ea108e1187cbdf3526e6d317e5f83548d0f",
+        "decoded_source_sha256": "3d90bb328daf81c77aa4c805e9bd0402464a9ac77e6e6cdc8a425cc22a64d331",
+        "glb_sha256": "7dc79a69fc91962205eb1bec846bcbff947a83231a2f041b0b212dcb4ac24fa6",
+        "runtime_verified": true,
+        "source_sha256": "3d90bb328daf81c77aa4c805e9bd0402464a9ac77e6e6cdc8a425cc22a64d331"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 8
+        },
+        "case": "lts->lts:pbr",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "abe08629bf5eb2a249dadd67e530244b054f36fb8baa1b24b69a2ba3b731fd90",
+        "glb_sha256": "241f7a489e402f7b23b613f3c8631545724183b69196422a79217df559c653eb",
+        "runtime_verified": true,
+        "source_sha256": "abe08629bf5eb2a249dadd67e530244b054f36fb8baa1b24b69a2ba3b731fd90"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 8
+        },
+        "case": "lts->lts:pbr-compressed",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "0beccd6f8bbda714b04b7008b6af9e55635187de470d761c09745c29e1ca79b7",
+        "glb_sha256": "241f7a489e402f7b23b613f3c8631545724183b69196422a79217df559c653eb",
+        "runtime_verified": true,
+        "source_sha256": "a282a087435e310d0404f5996ad6c7a2907b375da7d062b27da765522d236816"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 30
+        },
+        "case": "lts->lts:evaluated",
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "318ec30aa321ac882dea65e4780a111bbf0c1671a8838d98618b7e1d83cfedcf",
+        "glb_sha256": "146090020afeb973940c410e6916e9544e9741abd0035197416f80d65015b2fe",
+        "runtime_verified": true,
+        "source_sha256": "318ec30aa321ac882dea65e4780a111bbf0c1671a8838d98618b7e1d83cfedcf"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 84,
+          "bones": 2,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 288,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 1,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 1,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 84
+        },
+        "case": "lts->lts:sleeve",
+        "cooked_sha256": "ebdcf8d21543d51f25178cba2e0171d91a3f42cbff00bbc9b1560a6f305e820a",
+        "decoded_source_sha256": "e783a2d7723507f7e1dcddc46cc6660c5366f54cd277cb9a371c4b31885a3508",
+        "glb_sha256": "50071ec330617f6d0e6e25499691bfa2e4f912414a2da019140bef83082ab636",
+        "runtime_verified": true,
+        "source_sha256": "e783a2d7723507f7e1dcddc46cc6660c5366f54cd277cb9a371c4b31885a3508"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 2,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 168
+        },
+        "case": "lts->lts:multiskin",
+        "cooked_sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7",
+        "decoded_source_sha256": "4240de7dceb671050dfbc8766898e251c31fe4ca42411c9d852ce1743ded8d89",
+        "glb_sha256": "f6a4c341bc8e6adca99b8e057f8cc756e1162f0e0c182b009a604943a0a301cd",
+        "runtime_verified": true,
+        "source_sha256": "4240de7dceb671050dfbc8766898e251c31fe4ca42411c9d852ce1743ded8d89"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "MovingTag": {
+              "": 2
+            },
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 172,
+          "bones": 2,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 582,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 3,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 172
+        },
+        "case": "lts->lts:mixed",
+        "cooked_sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b",
+        "decoded_source_sha256": "745b566a93b7e09b7eaa6ae72e1839258da5db27580bdacc383812792054c848",
+        "glb_sha256": "4f150d3c8226785819a351765d4f33d31092aa9ebc89002d8da219f5d0577237",
+        "runtime_verified": true,
+        "source_sha256": "745b566a93b7e09b7eaa6ae72e1839258da5db27580bdacc383812792054c848"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 168
+        },
+        "case": "lts->lts:multirig",
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "3981a9b8ae8fb6d146b6c8dcdb7bd2540be458ec0227a67d5f44576b4efbd3eb",
+        "glb_sha256": "3cd2b1a7c72cc8bb7ac64478eeb730a5a54d80c6b254ff755852959a6b973055",
+        "runtime_verified": true,
+        "source_sha256": "3981a9b8ae8fb6d146b6c8dcdb7bd2540be458ec0227a67d5f44576b4efbd3eb"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PanelA": {
+              "Slate": 1,
+              "Steel": 1
+            },
+            "PanelB": {
+              "Steel": 2
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "Slate": [
+              "baseColor"
+            ],
+            "Steel": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 1,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "stable->stable:panels",
+        "cooked_sha256": "ba7e2dbd8f98444e9e8d7519e7543ea108e1187cbdf3526e6d317e5f83548d0f",
+        "decoded_source_sha256": "5518917ec09ce8dc8bf892a8fac804ed3c3e4a29bd9d4b95f877942bad178edc",
+        "glb_sha256": "9b7903c8d47d2db9f45695579a529a395cafc437a9d8cbb92795d5bb8f600c93",
+        "runtime_verified": true,
+        "source_sha256": "5518917ec09ce8dc8bf892a8fac804ed3c3e4a29bd9d4b95f877942bad178edc"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "stable->stable:pbr",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "2cf2669dd5a080a18405586b389b5a53e4bbf672c565d97b37efb4936ff24db4",
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "runtime_verified": true,
+        "source_sha256": "2cf2669dd5a080a18405586b389b5a53e4bbf672c565d97b37efb4936ff24db4"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "stable->stable:pbr-compressed",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "74d46dc0d34fe7e7b57a918ffe18627df3fbf61852831a65c99851360b7cf4a4",
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "runtime_verified": true,
+        "source_sha256": "20c36e7228dd51aa5524179589bbfa7fd893a9012a5ad3712ae780ec08ad9f33"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 30
+        },
+        "case": "stable->stable:evaluated",
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "9c222a2f8baf5494c2f843da0c879adfcb23a860b63bc271e775bad3322a9c0c",
+        "glb_sha256": "fbe4d2be562cf49079886bc4bcf68094154a3c39366338998bafac3f3d3ad0c7",
+        "runtime_verified": true,
+        "source_sha256": "9c222a2f8baf5494c2f843da0c879adfcb23a860b63bc271e775bad3322a9c0c"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 84,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 288,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 1,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 1,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 84
+        },
+        "case": "stable->stable:sleeve",
+        "cooked_sha256": "ebdcf8d21543d51f25178cba2e0171d91a3f42cbff00bbc9b1560a6f305e820a",
+        "decoded_source_sha256": "80686c67689f6a21322299418fd7b7e1f3bc9897e4030328db1ca058f0b78f42",
+        "glb_sha256": "2d6d188ecb5b3665e6cb081136f8475a0a2653ab766be87b137beb9bf7be81f7",
+        "runtime_verified": true,
+        "source_sha256": "80686c67689f6a21322299418fd7b7e1f3bc9897e4030328db1ca058f0b78f42"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "case": "stable->stable:multiskin",
+        "cooked_sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7",
+        "decoded_source_sha256": "c225df88cdea875870eb279e11e413a58a24796c55140241bbe1385878394a13",
+        "glb_sha256": "71b66ad59c7eb3711e7bf4b82062d22779eb1d4b38d4fa7573a4337f7b0d8454",
+        "runtime_verified": true,
+        "source_sha256": "c225df88cdea875870eb279e11e413a58a24796c55140241bbe1385878394a13"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "MovingTag": {
+              "": 2
+            },
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 172,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 582,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 3,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 172
+        },
+        "case": "stable->stable:mixed",
+        "cooked_sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b",
+        "decoded_source_sha256": "304c4a52eaf05b9e95d9a439ada5fc838a6997f8acee3c89a3209460e1006592",
+        "glb_sha256": "2244736e7897c1dfe2547df2648163d6b4f800c31c7f3304279bf28d2668d831",
+        "runtime_verified": true,
+        "source_sha256": "304c4a52eaf05b9e95d9a439ada5fc838a6997f8acee3c89a3209460e1006592"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "case": "stable->stable:multirig",
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "775b9dd750ed21450591b15bdf894f30a91ae60221bcc06686969cb35684b81d",
+        "glb_sha256": "21b4e0e3e9d17513794dad9e32c5342c09d3494da537795672cc0dc1c4a84578",
+        "runtime_verified": true,
+        "source_sha256": "775b9dd750ed21450591b15bdf894f30a91ae60221bcc06686969cb35684b81d"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PanelA": {
+              "Slate": 1,
+              "Steel": 1
+            },
+            "PanelB": {
+              "Steel": 2
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "Slate": [
+              "baseColor"
+            ],
+            "Steel": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 1,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "lts->stable:panels",
+        "cooked_sha256": "ba7e2dbd8f98444e9e8d7519e7543ea108e1187cbdf3526e6d317e5f83548d0f",
+        "decoded_source_sha256": "3d90bb328daf81c77aa4c805e9bd0402464a9ac77e6e6cdc8a425cc22a64d331",
+        "glb_sha256": "9b7903c8d47d2db9f45695579a529a395cafc437a9d8cbb92795d5bb8f600c93",
+        "runtime_verified": true,
+        "source_sha256": "3d90bb328daf81c77aa4c805e9bd0402464a9ac77e6e6cdc8a425cc22a64d331"
+      },
+      {
+        "case": "stable->lts:panels",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "lts->stable:pbr",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "abe08629bf5eb2a249dadd67e530244b054f36fb8baa1b24b69a2ba3b731fd90",
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "runtime_verified": true,
+        "source_sha256": "abe08629bf5eb2a249dadd67e530244b054f36fb8baa1b24b69a2ba3b731fd90"
+      },
+      {
+        "case": "stable->lts:pbr",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "lts->stable:pbr-compressed",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "0beccd6f8bbda714b04b7008b6af9e55635187de470d761c09745c29e1ca79b7",
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "runtime_verified": true,
+        "source_sha256": "a282a087435e310d0404f5996ad6c7a2907b375da7d062b27da765522d236816"
+      },
+      {
+        "case": "stable->lts:pbr-compressed",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 30
+        },
+        "case": "lts->stable:evaluated",
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "318ec30aa321ac882dea65e4780a111bbf0c1671a8838d98618b7e1d83cfedcf",
+        "glb_sha256": "fbe4d2be562cf49079886bc4bcf68094154a3c39366338998bafac3f3d3ad0c7",
+        "runtime_verified": true,
+        "source_sha256": "318ec30aa321ac882dea65e4780a111bbf0c1671a8838d98618b7e1d83cfedcf"
+      },
+      {
+        "case": "stable->lts:evaluated",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 84,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 288,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 1,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 1,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 84
+        },
+        "case": "lts->stable:sleeve",
+        "cooked_sha256": "ebdcf8d21543d51f25178cba2e0171d91a3f42cbff00bbc9b1560a6f305e820a",
+        "decoded_source_sha256": "e783a2d7723507f7e1dcddc46cc6660c5366f54cd277cb9a371c4b31885a3508",
+        "glb_sha256": "2d6d188ecb5b3665e6cb081136f8475a0a2653ab766be87b137beb9bf7be81f7",
+        "runtime_verified": true,
+        "source_sha256": "e783a2d7723507f7e1dcddc46cc6660c5366f54cd277cb9a371c4b31885a3508"
+      },
+      {
+        "case": "stable->lts:sleeve",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "case": "lts->stable:multiskin",
+        "cooked_sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7",
+        "decoded_source_sha256": "4240de7dceb671050dfbc8766898e251c31fe4ca42411c9d852ce1743ded8d89",
+        "glb_sha256": "71b66ad59c7eb3711e7bf4b82062d22779eb1d4b38d4fa7573a4337f7b0d8454",
+        "runtime_verified": true,
+        "source_sha256": "4240de7dceb671050dfbc8766898e251c31fe4ca42411c9d852ce1743ded8d89"
+      },
+      {
+        "case": "stable->lts:multiskin",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "MovingTag": {
+              "": 2
+            },
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 172,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 582,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 3,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 172
+        },
+        "case": "lts->stable:mixed",
+        "cooked_sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b",
+        "decoded_source_sha256": "745b566a93b7e09b7eaa6ae72e1839258da5db27580bdacc383812792054c848",
+        "glb_sha256": "2244736e7897c1dfe2547df2648163d6b4f800c31c7f3304279bf28d2668d831",
+        "runtime_verified": true,
+        "source_sha256": "745b566a93b7e09b7eaa6ae72e1839258da5db27580bdacc383812792054c848"
+      },
+      {
+        "case": "stable->lts:mixed",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "case": "lts->stable:multirig",
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "3981a9b8ae8fb6d146b6c8dcdb7bd2540be458ec0227a67d5f44576b4efbd3eb",
+        "glb_sha256": "21b4e0e3e9d17513794dad9e32c5342c09d3494da537795672cc0dc1c4a84578",
+        "runtime_verified": true,
+        "source_sha256": "3981a9b8ae8fb6d146b6c8dcdb7bd2540be458ec0227a67d5f44576b4efbd3eb"
+      },
+      {
+        "case": "stable->lts:multirig",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      }
+    ],
+    "refused": 8
+  },
+  "host_matrix_wsl_linux": {
+    "accepted": 24,
+    "backward": true,
+    "cases": [
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PanelA": {
+              "Slate": 1,
+              "Steel": 1
+            },
+            "PanelB": {
+              "Steel": 2
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "Slate": [
+              "baseColor"
+            ],
+            "Steel": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 1,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 8
+        },
+        "case": "lts->lts:panels",
+        "cooked_sha256": "ba7e2dbd8f98444e9e8d7519e7543ea108e1187cbdf3526e6d317e5f83548d0f",
+        "decoded_source_sha256": "d047cfa74f4f34a92cdfdbd4c287e3199cd5dd0882e423e45903c65e42a0c6a0",
+        "glb_sha256": "7dc79a69fc91962205eb1bec846bcbff947a83231a2f041b0b212dcb4ac24fa6",
+        "runtime_verified": true,
+        "source_sha256": "d047cfa74f4f34a92cdfdbd4c287e3199cd5dd0882e423e45903c65e42a0c6a0"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 8
+        },
+        "case": "lts->lts:pbr",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "047f3f5373c4bdc54ea4b29e5d26193c56389cef893b5a30d235a24bd7aee35b",
+        "glb_sha256": "241f7a489e402f7b23b613f3c8631545724183b69196422a79217df559c653eb",
+        "runtime_verified": true,
+        "source_sha256": "047f3f5373c4bdc54ea4b29e5d26193c56389cef893b5a30d235a24bd7aee35b"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 8
+        },
+        "case": "lts->lts:pbr-compressed",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "49c2d7a69ce77fa50c564fd7c241f136df432b70c52c58392b296bee24bf5fb4",
+        "glb_sha256": "241f7a489e402f7b23b613f3c8631545724183b69196422a79217df559c653eb",
+        "runtime_verified": true,
+        "source_sha256": "69f43e2483c69533483f421322a3f700c80046b5825b26de0bc02ac2e60461ce"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 30
+        },
+        "case": "lts->lts:evaluated",
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "71f0a684d350c2108148f58c53392ff25d6bb69a0139497d58d522eaede0de62",
+        "glb_sha256": "146090020afeb973940c410e6916e9544e9741abd0035197416f80d65015b2fe",
+        "runtime_verified": true,
+        "source_sha256": "71f0a684d350c2108148f58c53392ff25d6bb69a0139497d58d522eaede0de62"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 84,
+          "bones": 2,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 288,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 1,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 1,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 84
+        },
+        "case": "lts->lts:sleeve",
+        "cooked_sha256": "ebdcf8d21543d51f25178cba2e0171d91a3f42cbff00bbc9b1560a6f305e820a",
+        "decoded_source_sha256": "9288551379f962730b0b6f6fd82de3a5b1ef18df0b60a1815d4144516a2653c2",
+        "glb_sha256": "50071ec330617f6d0e6e25499691bfa2e4f912414a2da019140bef83082ab636",
+        "runtime_verified": true,
+        "source_sha256": "9288551379f962730b0b6f6fd82de3a5b1ef18df0b60a1815d4144516a2653c2"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 2,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 168
+        },
+        "case": "lts->lts:multiskin",
+        "cooked_sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7",
+        "decoded_source_sha256": "f4d04b4de9fded108535aa428f43b3d40b682dffe482593b83e179ad0fa254c6",
+        "glb_sha256": "f6a4c341bc8e6adca99b8e057f8cc756e1162f0e0c182b009a604943a0a301cd",
+        "runtime_verified": true,
+        "source_sha256": "f4d04b4de9fded108535aa428f43b3d40b682dffe482593b83e179ad0fa254c6"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "MovingTag": {
+              "": 2
+            },
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 172,
+          "bones": 2,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 582,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 3,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 172
+        },
+        "case": "lts->lts:mixed",
+        "cooked_sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b",
+        "decoded_source_sha256": "d6279444af1ab84091d5a352e42c747fa42a3d66aeb9f7a1d1584507764bdda7",
+        "glb_sha256": "4f150d3c8226785819a351765d4f33d31092aa9ebc89002d8da219f5d0577237",
+        "runtime_verified": true,
+        "source_sha256": "d6279444af1ab84091d5a352e42c747fa42a3d66aeb9f7a1d1584507764bdda7"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "d13f752e3b9c",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            2,
+            2
+          ],
+          "vertices": 168
+        },
+        "case": "lts->lts:multirig",
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "92435052e89fb3d0e2311a8114497666446986c4c59134d0f778be3fc9810937",
+        "glb_sha256": "3cd2b1a7c72cc8bb7ac64478eeb730a5a54d80c6b254ff755852959a6b973055",
+        "runtime_verified": true,
+        "source_sha256": "92435052e89fb3d0e2311a8114497666446986c4c59134d0f778be3fc9810937"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PanelA": {
+              "Slate": 1,
+              "Steel": 1
+            },
+            "PanelB": {
+              "Steel": 2
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "Slate": [
+              "baseColor"
+            ],
+            "Steel": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 1,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "stable->stable:panels",
+        "cooked_sha256": "ba7e2dbd8f98444e9e8d7519e7543ea108e1187cbdf3526e6d317e5f83548d0f",
+        "decoded_source_sha256": "bf19a201f3005553c4ead83cde2bebbd50fd659dddfd6d646bf425974ca69d1f",
+        "glb_sha256": "9b7903c8d47d2db9f45695579a529a395cafc437a9d8cbb92795d5bb8f600c93",
+        "runtime_verified": true,
+        "source_sha256": "bf19a201f3005553c4ead83cde2bebbd50fd659dddfd6d646bf425974ca69d1f"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "stable->stable:pbr",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "85cccab425103ed66d131154a75ae0a5c17100d997e4c67462ff6a1975f48991",
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "runtime_verified": true,
+        "source_sha256": "85cccab425103ed66d131154a75ae0a5c17100d997e4c67462ff6a1975f48991"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "stable->stable:pbr-compressed",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "58f8ec488173c7227ae4516ff9481c3d381568a31517b9f24beb2ce6b711d8d1",
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "runtime_verified": true,
+        "source_sha256": "83ee051503fa97461d2de9be3c867f11ee7aadf6c5cc2177075409aea59a9d20"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 30
+        },
+        "case": "stable->stable:evaluated",
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "7c823deaed24ccbcc3af13394091d1d0c480326144c7e585c71ce2a85b79cc2b",
+        "glb_sha256": "fbe4d2be562cf49079886bc4bcf68094154a3c39366338998bafac3f3d3ad0c7",
+        "runtime_verified": true,
+        "source_sha256": "7c823deaed24ccbcc3af13394091d1d0c480326144c7e585c71ce2a85b79cc2b"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 84,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 288,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 1,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 1,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 84
+        },
+        "case": "stable->stable:sleeve",
+        "cooked_sha256": "ebdcf8d21543d51f25178cba2e0171d91a3f42cbff00bbc9b1560a6f305e820a",
+        "decoded_source_sha256": "27833f2a3cea53f53a79e20c13586de72112aadb047e5af783b36c7a56b17f50",
+        "glb_sha256": "2d6d188ecb5b3665e6cb081136f8475a0a2653ab766be87b137beb9bf7be81f7",
+        "runtime_verified": true,
+        "source_sha256": "27833f2a3cea53f53a79e20c13586de72112aadb047e5af783b36c7a56b17f50"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "case": "stable->stable:multiskin",
+        "cooked_sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7",
+        "decoded_source_sha256": "ac8742ac36837a318bdf07ac9018c8e8db3f370e63ae41d22bc0594f7443883e",
+        "glb_sha256": "71b66ad59c7eb3711e7bf4b82062d22779eb1d4b38d4fa7573a4337f7b0d8454",
+        "runtime_verified": true,
+        "source_sha256": "ac8742ac36837a318bdf07ac9018c8e8db3f370e63ae41d22bc0594f7443883e"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "MovingTag": {
+              "": 2
+            },
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 172,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 582,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 3,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 172
+        },
+        "case": "stable->stable:mixed",
+        "cooked_sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b",
+        "decoded_source_sha256": "d0953248ec004f5da0925a97cff6a4389522a5998990dded07a61bdc1d6b38f1",
+        "glb_sha256": "2244736e7897c1dfe2547df2648163d6b4f800c31c7f3304279bf28d2668d831",
+        "runtime_verified": true,
+        "source_sha256": "d0953248ec004f5da0925a97cff6a4389522a5998990dded07a61bdc1d6b38f1"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "case": "stable->stable:multirig",
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "8e8a0844aef8860b8d81f285b93bc4e1b162d922794476c7d3675d8fd1a91dcf",
+        "glb_sha256": "21b4e0e3e9d17513794dad9e32c5342c09d3494da537795672cc0dc1c4a84578",
+        "runtime_verified": true,
+        "source_sha256": "8e8a0844aef8860b8d81f285b93bc4e1b162d922794476c7d3675d8fd1a91dcf"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PanelA": {
+              "Slate": 1,
+              "Steel": 1
+            },
+            "PanelB": {
+              "Steel": 2
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "Slate": [
+              "baseColor"
+            ],
+            "Steel": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 1,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "lts->stable:panels",
+        "cooked_sha256": "ba7e2dbd8f98444e9e8d7519e7543ea108e1187cbdf3526e6d317e5f83548d0f",
+        "decoded_source_sha256": "d047cfa74f4f34a92cdfdbd4c287e3199cd5dd0882e423e45903c65e42a0c6a0",
+        "glb_sha256": "9b7903c8d47d2db9f45695579a529a395cafc437a9d8cbb92795d5bb8f600c93",
+        "runtime_verified": true,
+        "source_sha256": "d047cfa74f4f34a92cdfdbd4c287e3199cd5dd0882e423e45903c65e42a0c6a0"
+      },
+      {
+        "case": "stable->lts:panels",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "lts->stable:pbr",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "047f3f5373c4bdc54ea4b29e5d26193c56389cef893b5a30d235a24bd7aee35b",
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "runtime_verified": true,
+        "source_sha256": "047f3f5373c4bdc54ea4b29e5d26193c56389cef893b5a30d235a24bd7aee35b"
+      },
+      {
+        "case": "stable->lts:pbr",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "case": "lts->stable:pbr-compressed",
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "49c2d7a69ce77fa50c564fd7c241f136df432b70c52c58392b296bee24bf5fb4",
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "runtime_verified": true,
+        "source_sha256": "69f43e2483c69533483f421322a3f700c80046b5825b26de0bc02ac2e60461ce"
+      },
+      {
+        "case": "stable->lts:pbr-compressed",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 30
+        },
+        "case": "lts->stable:evaluated",
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "71f0a684d350c2108148f58c53392ff25d6bb69a0139497d58d522eaede0de62",
+        "glb_sha256": "fbe4d2be562cf49079886bc4bcf68094154a3c39366338998bafac3f3d3ad0c7",
+        "runtime_verified": true,
+        "source_sha256": "71f0a684d350c2108148f58c53392ff25d6bb69a0139497d58d522eaede0de62"
+      },
+      {
+        "case": "stable->lts:evaluated",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 84,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 288,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 1,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 1,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 84
+        },
+        "case": "lts->stable:sleeve",
+        "cooked_sha256": "ebdcf8d21543d51f25178cba2e0171d91a3f42cbff00bbc9b1560a6f305e820a",
+        "decoded_source_sha256": "9288551379f962730b0b6f6fd82de3a5b1ef18df0b60a1815d4144516a2653c2",
+        "glb_sha256": "2d6d188ecb5b3665e6cb081136f8475a0a2653ab766be87b137beb9bf7be81f7",
+        "runtime_verified": true,
+        "source_sha256": "9288551379f962730b0b6f6fd82de3a5b1ef18df0b60a1815d4144516a2653c2"
+      },
+      {
+        "case": "stable->lts:sleeve",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "case": "lts->stable:multiskin",
+        "cooked_sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7",
+        "decoded_source_sha256": "f4d04b4de9fded108535aa428f43b3d40b682dffe482593b83e179ad0fa254c6",
+        "glb_sha256": "71b66ad59c7eb3711e7bf4b82062d22779eb1d4b38d4fa7573a4337f7b0d8454",
+        "runtime_verified": true,
+        "source_sha256": "f4d04b4de9fded108535aa428f43b3d40b682dffe482593b83e179ad0fa254c6"
+      },
+      {
+        "case": "stable->lts:multiskin",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "MovingTag": {
+              "": 2
+            },
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 172,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 582,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 3,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 172
+        },
+        "case": "lts->stable:mixed",
+        "cooked_sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b",
+        "decoded_source_sha256": "d6279444af1ab84091d5a352e42c747fa42a3d66aeb9f7a1d1584507764bdda7",
+        "glb_sha256": "2244736e7897c1dfe2547df2648163d6b4f800c31c7f3304279bf28d2668d831",
+        "runtime_verified": true,
+        "source_sha256": "d6279444af1ab84091d5a352e42c747fa42a3d66aeb9f7a1d1584507764bdda7"
+      },
+      {
+        "case": "stable->lts:mixed",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      },
+      {
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            2,
+            45
+          ],
+          "source_header": "BLENDER17-01v0502",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "case": "lts->stable:multirig",
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "92435052e89fb3d0e2311a8114497666446986c4c59134d0f778be3fc9810937",
+        "glb_sha256": "21b4e0e3e9d17513794dad9e32c5342c09d3494da537795672cc0dc1c4a84578",
+        "runtime_verified": true,
+        "source_sha256": "92435052e89fb3d0e2311a8114497666446986c4c59134d0f778be3fc9810937"
+      },
+      {
+        "case": "stable->lts:multirig",
+        "exit": 2,
+        "expected_refusal": "Unqualified source/host pair"
+      }
+    ],
+    "refused": 8
+  },
+  "hostile_source_isolation_qualified": false,
+  "hosts": {
+    "linux_53_archive_sha256": "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05",
+    "linux_53_elf_sha256": "baaa36cb5d7a35092388e6d123739b0829012c252b0705bc2debec292e4ebffb",
+    "lts": "5.2.2 d13f752e3b9c",
+    "stable": "5.3.0 02f0899d78e3",
+    "windows_53_exe_sha256": "6670c69fbb562c0fd1fae1e35f5413a90781cdf7d44af151ee4c9c3b82a38174"
+  },
+  "linux_package": {
+    "archive_bytes": 2273710,
+    "archive_sha256": "afbc915d2d07f8cffa2a7ded72ce49a5df70cd776297f58698ebbf9e81d9fe47",
+    "assets": [
+      {
+        "path": "assets/alembic.bgcache",
+        "sha256": "8a90966d2567d1c47fd7ba851a8b0425e9a822c415135ec73d1738638df51c37"
+      },
+      {
+        "path": "assets/blender-animated.bchar",
+        "sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7"
+      },
+      {
+        "path": "assets/blender-compressed.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/blender-evaluated.bchar",
+        "sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d"
+      },
+      {
+        "path": "assets/blender-mixed.bchar",
+        "sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b"
+      },
+      {
+        "path": "assets/blender-multirig.bchar",
+        "sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2"
+      },
+      {
+        "path": "assets/blender-static.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/usd-composed.bgcache",
+        "sha256": "7544313464ffbc32536c8ddd8de450c92aadbced53cde8c1971a156594805d10"
+      },
+      {
+        "path": "assets/usd-dcc-base.bchar",
+        "sha256": "7ea4829f70b046f67dd12e69236b8e0164c2caa8c7c783a614a4932c982adc9f"
+      },
+      {
+        "path": "assets/usd-dcc-normal.bchar",
+        "sha256": "f8cf2d70cd8bc9d6710d848d2ef6440bffc0ed616906115aaf276ba576f05562"
+      },
+      {
+        "path": "assets/usd-textured.bgcache",
+        "sha256": "d7916a5646d488ef9fd4ee9190f0c39b72cc21f9c4bffa611175c758d3d8906b"
+      },
+      {
+        "path": "assets/usd.bgcache",
+        "sha256": "5d740051c48fd87dd08dcb8de9ecc719bbe0e81f1df39614258c1078ab6ba381"
+      }
+    ],
+    "files": 19
+  },
+  "native_capture_hashes_equal_previous_batch": true,
+  "native_regressions_each_platform": {
+    "passed": 36,
+    "total": 36
+  },
+  "package_checks_windows": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-alembic-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-player-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-preview-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "raw-blender-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-cpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "vulkan-gpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-cpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "d3d12-gpu-skin-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    }
+  ],
+  "package_checks_wsl_linux": [
+    {
+      "case": "cpu-usd",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-alembic",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-composed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-textured",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-static",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-animated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-mixed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-base",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-usd-dcc-normal",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-evaluated",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-compressed",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "cpu-blender-multirig",
+      "exit": 0,
+      "expected": 0,
+      "passed": true
+    },
+    {
+      "case": "raw-cache-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-alembic-refused",
+      "exit": 1,
+      "expected": 1,
+      "passed": true
+    },
+    {
+      "case": "existing-raw-blend-player-refused",
+      "exit": 2,
+      "expected": 2,
+      "passed": true
+    }
+  ],
+  "physical_linux_gpu_tested": false,
+  "portable_tests_each_platform": {
+    "passed": 18,
+    "total": 18
+  },
+  "same_source_53_receipts": {
+    "evaluated": {
+      "windows": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 30
+        },
+        "cooked_bytes": 3921,
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "c796c704b2a23eb4d2f39ee92e36080256b4c8e90e01ee91f6aceb7be351d1de",
+        "expected_native_parts": 2,
+        "expected_native_skins": 0,
+        "glb_sha256": "fbe4d2be562cf49079886bc4bcf68094154a3c39366338998bafac3f3d3ad0c7",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 2\nSkins: 0\nParts: 2\nVertices: 54\nTriangles: 18\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "evaluated.blend",
+        "source_block_count": 1407,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "c796c704b2a23eb4d2f39ee92e36080256b4c8e90e01ee91f6aceb7be351d1de",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "EvaluatedPanel": {
+              "PanelHigh": 6,
+              "PanelLow": 12
+            }
+          },
+          "authored_vertices": 5,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {
+            "EvaluatedPanel": [
+              "MIRROR",
+              "ARRAY",
+              "TRIANGULATE"
+            ]
+          },
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 54,
+          "material_map_roles": {
+            "PanelHigh": [],
+            "PanelLow": []
+          },
+          "materials": 2,
+          "mesh_objects": 1,
+          "mode": "static",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 30
+        },
+        "cooked_bytes": 3921,
+        "cooked_sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d",
+        "decoded_source_sha256": "c796c704b2a23eb4d2f39ee92e36080256b4c8e90e01ee91f6aceb7be351d1de",
+        "expected_native_parts": 2,
+        "expected_native_skins": 0,
+        "glb_sha256": "fbe4d2be562cf49079886bc4bcf68094154a3c39366338998bafac3f3d3ad0c7",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 2\nSkins: 0\nParts: 2\nVertices: 54\nTriangles: 18\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "evaluated.blend",
+        "source_block_count": 1407,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "c796c704b2a23eb4d2f39ee92e36080256b4c8e90e01ee91f6aceb7be351d1de",
+        "status": "ok"
+      }
+    },
+    "mixed": {
+      "windows": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "MovingTag": {
+              "": 2
+            },
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 172,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 582,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 3,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 172
+        },
+        "cooked_bytes": 19707,
+        "cooked_sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b",
+        "decoded_source_sha256": "a3bc301461039959bc493581966b440b224d477703ebb8a9e844b60b94806ff8",
+        "expected_native_parts": 3,
+        "expected_native_skins": 1,
+        "glb_sha256": "2244736e7897c1dfe2547df2648163d6b4f800c31c7f3304279bf28d2668d831",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 6\nSkins: 1\nParts: 3\nVertices: 172\nTriangles: 290\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "mixed.blend",
+        "source_block_count": 1531,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "a3bc301461039959bc493581966b440b224d477703ebb8a9e844b60b94806ff8",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "MovingTag": {
+              "": 2
+            },
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 172,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 582,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 3,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 1,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 172
+        },
+        "cooked_bytes": 19707,
+        "cooked_sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b",
+        "decoded_source_sha256": "a3bc301461039959bc493581966b440b224d477703ebb8a9e844b60b94806ff8",
+        "expected_native_parts": 3,
+        "expected_native_skins": 1,
+        "glb_sha256": "2244736e7897c1dfe2547df2648163d6b4f800c31c7f3304279bf28d2668d831",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 6\nSkins: 1\nParts: 3\nVertices: 172\nTriangles: 290\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "mixed.blend",
+        "source_block_count": 1531,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "a3bc301461039959bc493581966b440b224d477703ebb8a9e844b60b94806ff8",
+        "status": "ok"
+      }
+    },
+    "multirig": {
+      "windows": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "cooked_bytes": 22646,
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "618b8bf0196868fef4394d6b3a0bc96dfae56d0b0f6b8b69fac33104cf6eaa57",
+        "expected_native_parts": 2,
+        "expected_native_skins": 2,
+        "glb_sha256": "21b4e0e3e9d17513794dad9e32c5342c09d3494da537795672cc0dc1c4a84578",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 8\nSkins: 2\nParts: 2\nVertices: 168\nTriangles: 288\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "multirig.blend",
+        "source_block_count": 1511,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "618b8bf0196868fef4394d6b3a0bc96dfae56d0b0f6b8b69fac33104cf6eaa57",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 2,
+          "armature_joints": {
+            "SecondRig": [
+              "Lower",
+              "Upper"
+            ],
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "SecondSleeve": {
+              "": 144
+            },
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 4,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "SecondSleeve": "SecondRig",
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "cooked_bytes": 22646,
+        "cooked_sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2",
+        "decoded_source_sha256": "618b8bf0196868fef4394d6b3a0bc96dfae56d0b0f6b8b69fac33104cf6eaa57",
+        "expected_native_parts": 2,
+        "expected_native_skins": 2,
+        "glb_sha256": "21b4e0e3e9d17513794dad9e32c5342c09d3494da537795672cc0dc1c4a84578",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 8\nSkins: 2\nParts: 2\nVertices: 168\nTriangles: 288\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "multirig.blend",
+        "source_block_count": 1511,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "618b8bf0196868fef4394d6b3a0bc96dfae56d0b0f6b8b69fac33104cf6eaa57",
+        "status": "ok"
+      }
+    },
+    "multiskin": {
+      "windows": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "cooked_bytes": 18578,
+        "cooked_sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7",
+        "decoded_source_sha256": "3c0291e2831b3431a7c4d9e22222c79bab9c42a485ba6da0738f990287dff420",
+        "expected_native_parts": 2,
+        "expected_native_skins": 1,
+        "glb_sha256": "71b66ad59c7eb3711e7bf4b82062d22779eb1d4b38d4fa7573a4337f7b0d8454",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 5\nSkins: 1\nParts: 2\nVertices: 168\nTriangles: 288\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "multiskin.blend",
+        "source_block_count": 1477,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "3c0291e2831b3431a7c4d9e22222c79bab9c42a485ba6da0738f990287dff420",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            },
+            "SleevePanel": {
+              "": 144
+            }
+          },
+          "authored_vertices": 168,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 576,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 2,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig",
+            "SleevePanel": "SleeveRig"
+          },
+          "skinned_meshes": 2,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 168
+        },
+        "cooked_bytes": 18578,
+        "cooked_sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7",
+        "decoded_source_sha256": "3c0291e2831b3431a7c4d9e22222c79bab9c42a485ba6da0738f990287dff420",
+        "expected_native_parts": 2,
+        "expected_native_skins": 1,
+        "glb_sha256": "71b66ad59c7eb3711e7bf4b82062d22779eb1d4b38d4fa7573a4337f7b0d8454",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 5\nSkins: 1\nParts: 2\nVertices: 168\nTriangles: 288\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "multiskin.blend",
+        "source_block_count": 1477,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "3c0291e2831b3431a7c4d9e22222c79bab9c42a485ba6da0738f990287dff420",
+        "status": "ok"
+      }
+    },
+    "panels": {
+      "windows": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PanelA": {
+              "Slate": 1,
+              "Steel": 1
+            },
+            "PanelB": {
+              "Steel": 2
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "Slate": [
+              "baseColor"
+            ],
+            "Steel": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 1,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "cooked_bytes": 3054,
+        "cooked_sha256": "ba7e2dbd8f98444e9e8d7519e7543ea108e1187cbdf3526e6d317e5f83548d0f",
+        "decoded_source_sha256": "81f416d703c0aff173dcb4a61d5a55d130f36266a93db1261d03480ed6db17c4",
+        "expected_native_parts": 3,
+        "expected_native_skins": 0,
+        "glb_sha256": "9b7903c8d47d2db9f45695579a529a395cafc437a9d8cbb92795d5bb8f600c93",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 3\nSkins: 0\nParts: 3\nVertices: 10\nTriangles: 4\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 16\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "panels.blend",
+        "source_block_count": 1457,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "81f416d703c0aff173dcb4a61d5a55d130f36266a93db1261d03480ed6db17c4",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PanelA": {
+              "Slate": 1,
+              "Steel": 1
+            },
+            "PanelB": {
+              "Steel": 2
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "Slate": [
+              "baseColor"
+            ],
+            "Steel": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 1,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "cooked_bytes": 3054,
+        "cooked_sha256": "ba7e2dbd8f98444e9e8d7519e7543ea108e1187cbdf3526e6d317e5f83548d0f",
+        "decoded_source_sha256": "81f416d703c0aff173dcb4a61d5a55d130f36266a93db1261d03480ed6db17c4",
+        "expected_native_parts": 3,
+        "expected_native_skins": 0,
+        "glb_sha256": "9b7903c8d47d2db9f45695579a529a395cafc437a9d8cbb92795d5bb8f600c93",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 3\nSkins: 0\nParts: 3\nVertices: 10\nTriangles: 4\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 16\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "panels.blend",
+        "source_block_count": 1457,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "81f416d703c0aff173dcb4a61d5a55d130f36266a93db1261d03480ed6db17c4",
+        "status": "ok"
+      }
+    },
+    "pbr": {
+      "windows": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "cooked_bytes": 3111,
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "11f966b50a3a31599e44cb76baa4cea4dba6b3f551375b245cc0bafc25a2f6dd",
+        "expected_native_parts": 3,
+        "expected_native_skins": 0,
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 3\nSkins: 0\nParts: 3\nVertices: 10\nTriangles: 4\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 64\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "pbr.blend",
+        "source_block_count": 1523,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "11f966b50a3a31599e44cb76baa4cea4dba6b3f551375b245cc0bafc25a2f6dd",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "cooked_bytes": 3111,
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "11f966b50a3a31599e44cb76baa4cea4dba6b3f551375b245cc0bafc25a2f6dd",
+        "expected_native_parts": 3,
+        "expected_native_skins": 0,
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 3\nSkins: 0\nParts: 3\nVertices: 10\nTriangles: 4\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 64\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "pbr.blend",
+        "source_block_count": 1523,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "11f966b50a3a31599e44cb76baa4cea4dba6b3f551375b245cc0bafc25a2f6dd",
+        "status": "ok"
+      }
+    },
+    "pbr-compressed": {
+      "windows": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "cooked_bytes": 3111,
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "86db3c1efa3c41da2e409d471f0461205039821da3b8ff3cd3399fe4a9fdf56f",
+        "expected_native_parts": 3,
+        "expected_native_skins": 0,
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 3\nSkins: 0\nParts: 3\nVertices: 10\nTriangles: 4\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 64\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "pbr-compressed.blend",
+        "source_block_count": 1523,
+        "source_compression": {
+          "container": "blender-seekable-zstd",
+          "decoder": "zstandard-0.25.0",
+          "frames": 3
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "9b95725faff8961023529b10821887af10176a7a42441a0e3cba8891b73f6576",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "static",
+        "blender": {
+          "animation_sources": 0,
+          "armature_joints": {},
+          "assignments": {
+            "PbrInstance": {
+              "PaintedBack": 2
+            },
+            "PbrPanel": {
+              "FullPackedPBR": 1,
+              "PaintedBack": 1
+            }
+          },
+          "authored_vertices": 8,
+          "bones": 0,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 12,
+          "material_map_roles": {
+            "FullPackedPBR": [
+              "baseColor",
+              "emissive",
+              "metallicRoughness",
+              "normal"
+            ],
+            "PaintedBack": []
+          },
+          "materials": 2,
+          "mesh_objects": 2,
+          "mode": "static",
+          "packed_images": 4,
+          "rigid_meshes": 2,
+          "skin_owners": {},
+          "skinned_meshes": 0,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 8
+        },
+        "cooked_bytes": 3111,
+        "cooked_sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7",
+        "decoded_source_sha256": "86db3c1efa3c41da2e409d471f0461205039821da3b8ff3cd3399fe4a9fdf56f",
+        "expected_native_parts": 3,
+        "expected_native_skins": 0,
+        "glb_sha256": "6192e6575a51f7a1d08eed4ed030e788529586799be74d39ce712d4a7dcb7cc7",
+        "mode": "static",
+        "native_summary": "Cooked character (static)\nNodes: 3\nSkins: 0\nParts: 3\nVertices: 10\nTriangles: 4\nMax influences: 0\nMorph targets: 0\nEmbedded material bytes: 64\nBake Hz: 1\nCurve profile: static or legacy sampled\nClips: 1\nClip 0: Static, 1 seconds, sampled 3 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "pbr-compressed.blend",
+        "source_block_count": 1523,
+        "source_compression": {
+          "container": "blender-seekable-zstd",
+          "decoder": "stdlib-zstd",
+          "frames": 3
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "9b95725faff8961023529b10821887af10176a7a42441a0e3cba8891b73f6576",
+        "status": "ok"
+      }
+    },
+    "sleeve": {
+      "windows": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 84,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 288,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 1,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 1,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 84
+        },
+        "cooked_bytes": 11365,
+        "cooked_sha256": "ebdcf8d21543d51f25178cba2e0171d91a3f42cbff00bbc9b1560a6f305e820a",
+        "decoded_source_sha256": "222d3df54b570df7b82257dd56ff79889d81a02fe626fe5a082fd3a7359b8bb3",
+        "expected_native_parts": 1,
+        "expected_native_skins": 1,
+        "glb_sha256": "2d6d188ecb5b3665e6cb081136f8475a0a2653ab766be87b137beb9bf7be81f7",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 4\nSkins: 1\nParts: 1\nVertices: 84\nTriangles: 144\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 1 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "sleeve.blend",
+        "source_block_count": 1358,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "222d3df54b570df7b82257dd56ff79889d81a02fe626fe5a082fd3a7359b8bb3",
+        "status": "ok"
+      },
+      "wsl_linux": {
+        "animation_semantics": "Blender scene frame sampling, then native glTF curves",
+        "blender": {
+          "animation_sources": 1,
+          "armature_joints": {
+            "SleeveRig": [
+              "Lower",
+              "Upper"
+            ]
+          },
+          "assignments": {
+            "Sleeve": {
+              "": 144
+            }
+          },
+          "authored_vertices": 84,
+          "bones": 2,
+          "build_hash": "02f0899d78e3",
+          "evaluated_modifiers": {},
+          "fps": 24,
+          "frames": [
+            1,
+            25
+          ],
+          "loops": 288,
+          "material_map_roles": {},
+          "materials": 0,
+          "mesh_objects": 1,
+          "mode": "animated",
+          "packed_images": 0,
+          "rigid_meshes": 0,
+          "skin_owners": {
+            "Sleeve": "SleeveRig"
+          },
+          "skinned_meshes": 1,
+          "source_data_version": [
+            5,
+            3,
+            31
+          ],
+          "source_header": "BLENDER17-01v0503",
+          "status": "ok",
+          "version": [
+            5,
+            3,
+            0
+          ],
+          "vertices": 84
+        },
+        "cooked_bytes": 11365,
+        "cooked_sha256": "ebdcf8d21543d51f25178cba2e0171d91a3f42cbff00bbc9b1560a6f305e820a",
+        "decoded_source_sha256": "222d3df54b570df7b82257dd56ff79889d81a02fe626fe5a082fd3a7359b8bb3",
+        "expected_native_parts": 1,
+        "expected_native_skins": 1,
+        "glb_sha256": "2d6d188ecb5b3665e6cb081136f8475a0a2653ab766be87b137beb9bf7be81f7",
+        "mode": "animated",
+        "native_summary": "Cooked character (animated)\nNodes: 4\nSkins: 1\nParts: 1\nVertices: 84\nTriangles: 144\nMax influences: 2\nMorph targets: 0\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 1 parts\n",
+        "route": "external-blender-glb-native-cook",
+        "runtime_verified": true,
+        "source": "sleeve.blend",
+        "source_block_count": 1358,
+        "source_compression": {
+          "container": "raw",
+          "frames": 0
+        },
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "source_header": "BLENDER17-01v0503",
+        "source_sha256": "222d3df54b570df7b82257dd56ff79889d81a02fe626fe5a082fd3a7359b8bb3",
+        "status": "ok"
+      }
+    }
+  },
+  "windows_package": {
+    "archive_bytes": 12602756,
+    "archive_sha256": "7ad7e4577097915275ecfe2643abb0172629e82a2c6b43eff885522e366b9f14",
+    "assets": [
+      {
+        "path": "assets/alembic.bgcache",
+        "sha256": "8a90966d2567d1c47fd7ba851a8b0425e9a822c415135ec73d1738638df51c37"
+      },
+      {
+        "path": "assets/blender-animated.bchar",
+        "sha256": "dc2cb05f741e165b7d80aebd7da8144aea54aba410571a72c37052991a1a6ea7"
+      },
+      {
+        "path": "assets/blender-compressed.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/blender-evaluated.bchar",
+        "sha256": "66c0e5cfef43dc1749ff9abbd19f955b26595823a8f7f61e5cd8885fcaae917d"
+      },
+      {
+        "path": "assets/blender-mixed.bchar",
+        "sha256": "29b4178af2ddd7f306c125dfa41984bc0d3f4f2c9d480313fc2334e63c51205b"
+      },
+      {
+        "path": "assets/blender-multirig.bchar",
+        "sha256": "669261fa401f8606500a0ea6da7190c62c8db076746d982a3984aa735b3035e2"
+      },
+      {
+        "path": "assets/blender-static.bchar",
+        "sha256": "401c5ca085d4788aa041edfd3aa1567bfcd5c9db8059c82b3725521a41e726c7"
+      },
+      {
+        "path": "assets/usd-composed.bgcache",
+        "sha256": "7544313464ffbc32536c8ddd8de450c92aadbced53cde8c1971a156594805d10"
+      },
+      {
+        "path": "assets/usd-dcc-base.bchar",
+        "sha256": "7ea4829f70b046f67dd12e69236b8e0164c2caa8c7c783a614a4932c982adc9f"
+      },
+      {
+        "path": "assets/usd-dcc-normal.bchar",
+        "sha256": "f8cf2d70cd8bc9d6710d848d2ef6440bffc0ed616906115aaf276ba576f05562"
+      },
+      {
+        "path": "assets/usd-textured.bgcache",
+        "sha256": "d7916a5646d488ef9fd4ee9190f0c39b72cc21f9c4bffa611175c758d3d8906b"
+      },
+      {
+        "path": "assets/usd.bgcache",
+        "sha256": "5d740051c48fd87dd08dcb8de9ecc719bbe0e81f1df39614258c1078ab6ba381"
+      }
+    ],
+    "files": 34
+  }
+}

@@ -96,3 +96,7 @@ Windows 39/39 fresh ZIP checks: nine native CPU headless assets, two raw-source 
 The next planned batch is Blender source-scene fidelity and Linux host authoring. Beyond that, additional Alembic schemas and streaming, isolation, performance, editor workflows and final cross-platform corpus qualification remain. OpenUSD still needs broad shader and transform semantics, general color-space conversion, multi-UV, smooth tangent generation/reference, more composition/schema coverage including skel/instances/curves, edit/reimport, full external real assets, native SDK strategy and untrusted-worker isolation. Production-format rows remain unchecked.
 
 **Next batch:** [Blender source-scene fidelity and exact Linux host qualification](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md).
+
+## Blender 5.3 stable qualification (2026-12-22)
+
+Blender 5.3.0 stable (build 02f0899d78e3) and existing pinned 5.2.2 LTS now have verified Windows and WSL source-to-cooked mesh/rig/PBR/modifier profiles. Explicit backward support: 5.2.45 source on 5.3.0. 5.3.31 source on 5.2.2 refuses; no silent downgrade. All eight real 5.3 sources yield byte-identical native assets across OS. Other versions, pointcloud/Gaussian splats, arbitrary modifiers, NLA, shapes and hostile-file processing remain open. [Release and test evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BLENDER_53.md).

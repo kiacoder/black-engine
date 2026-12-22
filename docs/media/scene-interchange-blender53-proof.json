@@ -1,0 +1,215 @@
+[
+  {
+    "case": "blender-evaluated",
+    "comparisons": {
+      "vulkan_cpu_gpu": {
+        "pixels": 614400,
+        "different_pixels": 1,
+        "rgb_mean_abs": 1.1393229166666667e-05,
+        "rgb_peak_abs": 7,
+        "left_sha256": "2447eb68ee132d64a766eea30e8d4893d5993f67212eaf0628073aaf32d54ef2",
+        "right_sha256": "966564c03f3c68409e4a4d5abdceda8150f5e63bdc6a4498906e825f89300cdf"
+      },
+      "d3d12_cpu_gpu": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "962f6cfe9800f5856e3acd01bd1ffdc57d7e126c92136394de5652ff673cb315",
+        "right_sha256": "962f6cfe9800f5856e3acd01bd1ffdc57d7e126c92136394de5652ff673cb315"
+      },
+      "cpu_cross_api": {
+        "pixels": 614400,
+        "different_pixels": 197,
+        "rgb_mean_abs": 0.0021940104166666666,
+        "rgb_peak_abs": 15,
+        "left_sha256": "2447eb68ee132d64a766eea30e8d4893d5993f67212eaf0628073aaf32d54ef2",
+        "right_sha256": "962f6cfe9800f5856e3acd01bd1ffdc57d7e126c92136394de5652ff673cb315"
+      },
+      "gpu_cross_api": {
+        "pixels": 614400,
+        "different_pixels": 198,
+        "rgb_mean_abs": 0.0022054036458333333,
+        "rgb_peak_abs": 15,
+        "left_sha256": "966564c03f3c68409e4a4d5abdceda8150f5e63bdc6a4498906e825f89300cdf",
+        "right_sha256": "962f6cfe9800f5856e3acd01bd1ffdc57d7e126c92136394de5652ff673cb315"
+      }
+    },
+    "temporal": {
+      "vulkan-cpu-skin-blender-evaluated": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "2447eb68ee132d64a766eea30e8d4893d5993f67212eaf0628073aaf32d54ef2",
+        "right_sha256": "2447eb68ee132d64a766eea30e8d4893d5993f67212eaf0628073aaf32d54ef2"
+      },
+      "vulkan-gpu-skin-blender-evaluated": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "966564c03f3c68409e4a4d5abdceda8150f5e63bdc6a4498906e825f89300cdf",
+        "right_sha256": "966564c03f3c68409e4a4d5abdceda8150f5e63bdc6a4498906e825f89300cdf"
+      },
+      "d3d12-cpu-skin-blender-evaluated": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "962f6cfe9800f5856e3acd01bd1ffdc57d7e126c92136394de5652ff673cb315",
+        "right_sha256": "962f6cfe9800f5856e3acd01bd1ffdc57d7e126c92136394de5652ff673cb315"
+      },
+      "d3d12-gpu-skin-blender-evaluated": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "962f6cfe9800f5856e3acd01bd1ffdc57d7e126c92136394de5652ff673cb315",
+        "right_sha256": "962f6cfe9800f5856e3acd01bd1ffdc57d7e126c92136394de5652ff673cb315"
+      }
+    }
+  },
+  {
+    "case": "blender-compressed",
+    "comparisons": {
+      "vulkan_cpu_gpu": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+        "right_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+      },
+      "d3d12_cpu_gpu": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+        "right_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+      },
+      "cpu_cross_api": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+        "right_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+      },
+      "gpu_cross_api": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+        "right_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+      }
+    },
+    "temporal": {
+      "vulkan-cpu-skin-blender-compressed": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+        "right_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+      },
+      "vulkan-gpu-skin-blender-compressed": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+        "right_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+      },
+      "d3d12-cpu-skin-blender-compressed": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+        "right_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+      },
+      "d3d12-gpu-skin-blender-compressed": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563",
+        "right_sha256": "e32de4faa60221351ce0f0c0ccc86e10b8228b7cb527cac9bbbb88fc88fa0563"
+      }
+    }
+  },
+  {
+    "case": "blender-multirig",
+    "comparisons": {
+      "vulkan_cpu_gpu": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "7ba90414e5734939254d54ed0febbeadabfbbed0f54c3680e844d7648ee5ddc3",
+        "right_sha256": "7ba90414e5734939254d54ed0febbeadabfbbed0f54c3680e844d7648ee5ddc3"
+      },
+      "d3d12_cpu_gpu": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "7ba90414e5734939254d54ed0febbeadabfbbed0f54c3680e844d7648ee5ddc3",
+        "right_sha256": "7ba90414e5734939254d54ed0febbeadabfbbed0f54c3680e844d7648ee5ddc3"
+      },
+      "cpu_cross_api": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "7ba90414e5734939254d54ed0febbeadabfbbed0f54c3680e844d7648ee5ddc3",
+        "right_sha256": "7ba90414e5734939254d54ed0febbeadabfbbed0f54c3680e844d7648ee5ddc3"
+      },
+      "gpu_cross_api": {
+        "pixels": 614400,
+        "different_pixels": 0,
+        "rgb_mean_abs": 0.0,
+        "rgb_peak_abs": 0,
+        "left_sha256": "7ba90414e5734939254d54ed0febbeadabfbbed0f54c3680e844d7648ee5ddc3",
+        "right_sha256": "7ba90414e5734939254d54ed0febbeadabfbbed0f54c3680e844d7648ee5ddc3"
+      }
+    },
+    "temporal": {
+      "vulkan-cpu-skin-blender-multirig": {
+        "pixels": 614400,
+        "different_pixels": 7670,
+        "rgb_mean_abs": 0.5136778428819445,
+        "rgb_peak_abs": 119,
+        "left_sha256": "ed9691452c936cb341b3f410bf01ef4be853c16520d5050f77048b83b198a448",
+        "right_sha256": "d17045db54e6ec2a3c3ca7bb6f6758f2fc18b90f50974898b463e66c32f9f83c"
+      },
+      "vulkan-gpu-skin-blender-multirig": {
+        "pixels": 614400,
+        "different_pixels": 7670,
+        "rgb_mean_abs": 0.5136778428819445,
+        "rgb_peak_abs": 119,
+        "left_sha256": "ed9691452c936cb341b3f410bf01ef4be853c16520d5050f77048b83b198a448",
+        "right_sha256": "d17045db54e6ec2a3c3ca7bb6f6758f2fc18b90f50974898b463e66c32f9f83c"
+      },
+      "d3d12-cpu-skin-blender-multirig": {
+        "pixels": 614400,
+        "different_pixels": 7670,
+        "rgb_mean_abs": 0.5136566840277778,
+        "rgb_peak_abs": 119,
+        "left_sha256": "ed9691452c936cb341b3f410bf01ef4be853c16520d5050f77048b83b198a448",
+        "right_sha256": "daa8d3ff1e2a748c524abc810e4b2c9cfd0934ce3ea54c6bda15e6129a06df36"
+      },
+      "d3d12-gpu-skin-blender-multirig": {
+        "pixels": 614400,
+        "different_pixels": 7670,
+        "rgb_mean_abs": 0.5136566840277778,
+        "rgb_peak_abs": 119,
+        "left_sha256": "ed9691452c936cb341b3f410bf01ef4be853c16520d5050f77048b83b198a448",
+        "right_sha256": "daa8d3ff1e2a748c524abc810e4b2c9cfd0934ce3ea54c6bda15e6129a06df36"
+      }
+    }
+  }
+]

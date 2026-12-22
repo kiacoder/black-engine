@@ -59,16 +59,38 @@ def check_evaluated_cooked(path,reference):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("blender","cook","player","inspect"): parser.add_argument("--"+name,type=Path,required=True)
+    parser.add_argument("--author-blender",type=Path,help="Generate fixture on this exact older host; test import on --blender")
+    parser.add_argument("--reject-host",type=Path,help="Prove a source/host mismatch refuses before publication")
     a=parser.parse_args()
     for name in ("blender","cook","player","inspect"): setattr(a,name,getattr(a,name).resolve(strict=True))
+    for name in ("author_blender","reject_host"):
+        if getattr(a,name): setattr(a,name,getattr(a,name).resolve(strict=True))
     with tempfile.TemporaryDirectory(prefix="black-blend-regression-") as d:
         path=Path(d)
         args=[str(a.blender),"--background","--factory-startup","--disable-autoexec","--python-exit-code","17"]
-        subprocess.run(args+["--python",str(ROOT/"tests/assets/interchange_blend_bridge/generate_fixtures.py"),"--",d],check=True,capture_output=True,timeout=60)
-        subprocess.run(args+["--python",str(ROOT/"tests/assets/interchange_blend_bridge/generate_multirig.py"),"--",d],check=True,capture_output=True,timeout=60)
+        author_args=[str(a.author_blender or a.blender),*args[1:]]
+        subprocess.run(author_args+["--python",str(ROOT/"tests/assets/interchange_blend_bridge/generate_fixtures.py"),"--",d],check=True,capture_output=True,timeout=60)
+        subprocess.run(author_args+["--python",str(ROOT/"tests/assets/interchange_blend_bridge/generate_multirig.py"),"--",d],check=True,capture_output=True,timeout=60)
         def run(name,mode,output=None,allow_compressed=False):
             return bridge(path/(name+".blend"),path,path/(output or name+".bchar"),a.blender,a.cook,a.player,mode,60,allow_compressed)
         original={x:digest(path/(x+".blend")) for x in ("panels","sleeve")}
+        project_dir=path/"project-root";project_dir.mkdir()
+        (project_dir/".blender_project").mkdir()
+        try:
+            bridge(path/"panels.blend",path,project_dir/"forbidden.bchar",a.blender,a.cook,a.player,"static",60)
+            raise AssertionError("Unexpected project marker acceptance")
+        except BridgeError as e:
+            assert e.code=="PROJECT_CONFIGURATION" and not (project_dir/"forbidden.bchar").exists()
+            print("PASS project-marker ancestry rejected before host launch")
+        if a.reject_host:
+            for name,compressed in (("pbr",False),("pbr-compressed",True)):
+                bad=path/(name+"-wrong-host.bchar")
+                try:
+                    bridge(path/(name+".blend"),path,bad,a.reject_host,a.cook,a.player,"static",60,compressed)
+                    raise AssertionError("Unexpected mismatched source/host acceptance")
+                except BridgeError as e:
+                    assert "Unqualified source/host pair" in str(e) and not bad.exists(),str(e)
+                    print("PASS source/host mismatch",name)
         panels=run("panels","static")
         sleeve=run("sleeve","animated")
         pbr=run("pbr","static")
@@ -108,7 +130,7 @@ def main():
         assert multi["blender"]["skinned_meshes"]==2
         assert "Parts: 2" in multi["native_summary"] and "Vertices: 168" in multi["native_summary"] and "Clips: 1" in multi["native_summary"]
         outputhash=digest(path/"panels.bchar")
-        for name,mode,output,phrase in [
+        negatives=[
             ("panels","static","panels.bchar","OUTPUT_EXISTS"),
             ("sleeve","static","static-rig.bchar","Armatures require animated mode"),
             ("procedural","static","procedural.bchar","Unsupported material graph"),
@@ -119,7 +141,10 @@ def main():
             ("compressed","static","compressed.bchar","UNSUPPORTED_HEADER"),
             ("linked","static","linked.bchar","UNSUPPORTED_DATABLOCK"),
             ("modifier-budget","static","modifier-budget.bchar","Array external object"),
-            ("modifier-dynamic-fit","static","modifier-dynamic-fit.bchar","Array external object")]:
+            ("modifier-dynamic-fit","static","modifier-dynamic-fit.bchar","Array external object")]
+        if (path/"pointcloud53.blend").exists():
+            negatives.append(("pointcloud53","static","pointcloud.bchar","Unsupported object type: POINTCLOUD"))
+        for name,mode,output,phrase in negatives:
             try:
                 run(name,mode,output)
             except BridgeError as e:

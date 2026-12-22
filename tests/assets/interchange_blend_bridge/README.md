@@ -8,7 +8,7 @@ certification for malicious documents or every Blender release.
 
 ## Qualified runtime and command
 
-Pinned Blender 5.2.2 LTS build hash d13f752e3b9c; exact uncompressed version-1 5.2 envelope BLENDER17-01v0502. Optional explicit --allow-compressed validates Blender seekable Zstd frames, decompresses to a private raw file, then applies the same envelope scan. Different build/version, gzip, externally wrapped compression and unknown formats fail.
+Pinned runtimes: Blender 5.2.2 LTS d13f752e3b9c and latest stable Blender 5.3.0 02f0899d78e3. Exact uncompressed version-1 source envelopes BLENDER17-01v0502 (source subversion 5.2.45) and BLENDER17-01v0503 (source subversion 5.3.31). Source header is checked before load and source data subversion after isolated load. See the qualified pair table below. Optional explicit --allow-compressed validates Blender seekable Zstd frames, decompresses to a private raw file, then applies the same envelope scan. Unqualified source/host pairs and data subversions, gzip, externally wrapped compression and unknown formats fail.
 Supply the trusted local Blender executable, native cooker, and optional player
 explicitly. Paths must be regular files; project root bounds source reads. The
 new output's existing parent must support same-volume exclusive hard links.
@@ -168,3 +168,72 @@ pinned package https://pypi.org/project/zstandard/0.25.0/ .
 ## Blender 5.3 compatibility target (2026-12-22)
 
 Blender 5.3.0 released 2026-11-10 ([official Blender 5.3 release](https://www.blender.org/releases/5-3/)). Track it as an explicit second compatibility target alongside 5.2 LTS (including newer maintenance builds). The tested pin remains 5.2.2 d13f752e3b9c; do not broaden the file-header/host allowlist without testing actual 5.3-created raw and compressed files, re-exported geometry/PBR/multi-rig fidelity, malformed refusals and source-free outcomes on Windows and Linux. New 5.3 scene types (including Gaussian splats) need a separate explicit semantic lane, not silent mesh substitution.
+
+## Latest stable Blender 5.3.0 host qualification (December 22, 2026)
+
+Official release index and download page identify 5.3.0, released November
+10, 2026, as the published stable release; daily stable-branch builds do not
+count as released versions. The actual Windows portable installation and
+official hash-verified Linux portable distribution both report build hash
+02f0899d78e3. The older 5.2.2 host remains intact.
+
+| Exact source envelope / internal data subversion | Exact qualified host |
+| --- | --- |
+| BLENDER17-01v0502 / (5,2,45) | 5.2.2 d13f752e3b9c and 5.3.0 02f0899d78e3 |
+| BLENDER17-01v0503 / (5,3,31) | 5.3.0 02f0899d78e3 only |
+
+The header identifies a format generation, not every patch writer. The
+worker checks the actual runtime version/build and source header before file
+load, internal data version after private load, and host-side receipt checks
+all three independently. Genuine 5.3 raw and compressed source to 5.2 host
+are rejected before file loading or publishing any cooked asset. Neither
+unverified patch builds nor arbitrary 5.x formats are allowed.
+
+Blender 5.3 adds project-aware file loading. Opening the private copy must
+not implicitly discover project settings: the host rejects any
+.blender_project marker in the output/staging ancestor chain, the worker
+rechecks that chain before load and verifies bpy.data.project is unset before
+and after load. The original source itself may be inside a user project, but
+only its standalone validated packed-data snapshot is opened and no project
+configuration is loaded. Environment isolates user extensions/config/scripts
+and never forwards custom OCIO environment. This is not a hostile-file sandbox.
+
+Packed image validation now checks exact sRGB/Non-Color names, matching
+interop identifiers srgb_rec709_display/data where that API exists, and the
+is_data bit. 5.3's glTF exporter renamed the compressed image controls; both
+version profiles explicitly disable additional compressed image output and
+select AUTO image format. All four PBR cooked pixel payloads, encodings and
+normal strength remain independently tested.
+
+Windows full latest suite (fresh 5.3-authored fixtures): 18 portable tests,
+32 integration checks including actual point-cloud object rejection, both
+raw/seekable-compressed 5.3-to-5.2-host mismatch refusals, project marker
+refusal, eight cooked assets, exact 64 PBR decoded texture bytes, 18 evaluated
+triangles with geometric/material oracle max 2.666e-7 m, 12 deformation frame
+comparisons (two independent rigs included) max 3.60e-7 m and native
+source-free playback. The actual 5.3 original PBR native archive matches
+the previously qualified 5.2 result byte-for-byte; raw/compressed archives
+match within the 5.3 profile. Actual complete Windows 5.2->5.2 and 5.2->5.3 integration both passed 29 checks each with 8 source-free native assets. On Linux, full 5.2 and 5.3 suites passed, plus a 32-case exact same-source host matrix (24 accepted, 8 expected newer-to-older refusals); all eight 5.2 source assets converted by the 5.3 host are byte-identical to their 5.2 host equivalents. All eight exact Windows-authored 5.3 fixture sources produce identical decoded-source, GLB and cooked archive SHA-256 on actual Windows and Linux 5.3 hosts. The 5.3 point-cloud/gaussian content path remains
+explicitly unsupported, not silently stripped.
+
+For the host/source matrix, generate on the selected source host separately:
+
+~~~text
+python tests/blender_bridge_integration.py --blender /path/to/5.3/blender --author-blender /path/to/5.2/blender --cook /path/to/black_character_cook --player /path/to/black_character_player --inspect /path/to/black_asset_inspect
+python tests/blender_bridge_integration.py --blender /path/to/5.3/blender --reject-host /path/to/5.2/blender --cook /path/to/black_character_cook --player /path/to/black_character_player --inspect /path/to/black_asset_inspect
+~~~
+
+Primary references:
+- https://www.blender.org/releases/5-3/
+- https://download.blender.org/release/Blender5.3/
+- https://docs.blender.org/manual/en/5.3/projects/introduction.html
+- https://code.blender.org/2026/11/project-setup-whats-in-and-whats-next/
+- https://developer.blender.org/docs/release_notes/5.3/python_api/
+
+Same limits remain for arbitrary project-aware dependencies, color config,
+procedural geometry, NLA/shape-key animation, splats/point clouds, older/newer
+unqualified source generations and hostile-file processing.
+
+## Blender 5.3 stable qualification (2026-12-22)
+
+Blender 5.3.0 stable (build 02f0899d78e3) and existing pinned 5.2.2 LTS now have verified Windows and WSL source-to-cooked mesh/rig/PBR/modifier profiles. Explicit backward support: 5.2.45 source on 5.3.0. 5.3.31 source on 5.2.2 refuses; no silent downgrade. All eight real 5.3 sources yield byte-identical native assets across OS. Other versions, pointcloud/Gaussian splats, arbitrary modifiers, NLA, shapes and hostile-file processing remain open. [Release and test evidence](../../../docs/BLACK_ASSET_SCENE_INTERCHANGE_BLENDER_53.md).

@@ -5,9 +5,13 @@ import math
 from pathlib import Path
 import sys
 import struct
+import os
 
-PIN = (5, 2, 2)
-PIN_HASH = b"d13f752e3b9c"
+HOST_52=((5,2,2),b"d13f752e3b9c")
+HOST_53=((5,3,0),b"02f0899d78e3")
+SOURCE_PROFILES={b"BLENDER17-01v0502":((5,2,45),{HOST_52,HOST_53}),
+                 b"BLENDER17-01v0503":((5,3,31),{HOST_53})}
+
 MAX_VERTICES = 100000
 MAX_LOOPS = 300000
 MAX_PACKED = 32 * 1024 * 1024
@@ -95,8 +99,12 @@ def verified_texture(tex, colorspace):
         tex.projection=="FLAT" and tex.extension=="REPEAT" and tex.interpolation=="Linear",
         "Unsupported texture connection/sampling")
     image=tex.image
-    require(image.source=="FILE" and image.packed_file and len(image.packed_files)==1 and
-        image.colorspace_settings.name==colorspace, "Texture must be packed with "+colorspace+" color space")
+    space=image.colorspace_settings
+    interop=getattr(space,"interop_id",None)
+    desired_id="srgb_rec709_display" if colorspace=="sRGB" else "data"
+    semantic=space.name==colorspace and (interop==desired_id if interop is not None else True)
+    require(image.source=="FILE" and image.packed_file and len(image.packed_files)==1 and semantic
+        and space.is_data==(colorspace=="Non-Color"), "Texture must be packed with "+colorspace+" color space")
     packed=image.packed_file
     require(0 < packed.size <= 16*1024*1024, "Packed image exceeds per-file budget")
     data=bytes(packed.data)
@@ -208,11 +216,19 @@ def evaluate_static_modifiers(o,scene):
 
 def main():
     infile, outfile, receipt, mode = sys.argv[sys.argv.index("--")+1:]
-    require(tuple(bpy.app.version)==PIN and bpy.app.build_hash==PIN_HASH,
-        "Unqualified Blender version/build: " + bpy.app.version_string)
+    host=(tuple(bpy.app.version),bpy.app.build_hash)
+    with Path(infile).open("rb") as f:header=f.read(17)
+    require(header in SOURCE_PROFILES,"Unqualified source header")
+    expected_version,allowed=SOURCE_PROFILES[header]
+    require(host in allowed,"Unqualified source/host pair: "+header.decode("ascii")+" / "+bpy.app.version_string)
+    for directory in Path(infile).parent,*Path(infile).parents[1:]:
+        require(not os.path.lexists(directory/".blender_project"),"Blender project marker outside private source profile")
+    require(getattr(bpy.data,"project",None) is None,"Unexpected active Blender project before source load")
     require(not bpy.app.autoexec_fail, "Unexpected autoexec failure at startup")
     require(bpy.context.preferences.filepaths.use_scripts_auto_execute is False, "Auto execution is not disabled")
     require(bpy.ops.wm.open_mainfile(filepath=infile, load_ui=False, use_scripts=False)=={"FINISHED"}, "Failed to open source")
+    require(tuple(bpy.data.version)==expected_version,"Unqualified source file subversion")
+    require(getattr(bpy.data,"project",None) is None,"Unexpected active Blender project after source load")
     require(bpy.context.preferences.filepaths.use_scripts_auto_execute is False, "Auto execution is not disabled")
     require(not bpy.data.libraries and not bpy.data.texts, "Linked libraries or script texts not supported")
     require(len(bpy.data.scenes)==1 and bpy.context.scene is bpy.data.scenes[0], "Exactly one scene is required")
@@ -325,17 +341,19 @@ def main():
     require(sum(w*h*4 for w,h in dims)<=64*1024*1024, "Decoded packed texture aggregate exceeds budget")
     bpy.data.materials.remove(temp)
     scene.frame_set(scene.frame_start)
-    result = bpy.ops.export_scene.gltf(filepath=outfile, export_format="GLB",
+    image_options=({"export_image_add_webp":False} if host==HOST_52 else {"export_image_add_compressed_images":False,"export_compressed_images_fallback":False,"export_use_ktx_compression":False})
+    result = bpy.ops.export_scene.gltf(filepath=outfile, export_format="GLB", export_image_format="AUTO",
         use_active_scene=True, export_animations=(mode=="animated"), export_skins=(mode=="animated"),
         export_morph=False, export_frame_range=True, export_force_sampling=True,
         export_animation_mode="SCENE", export_anim_scene_split_object=False, export_anim_slide_to_zero=True, export_influence_nb=8, export_all_influences=False,
         export_apply=False, export_tangents=True, export_yup=True, export_cameras=False, export_lights=False,
         export_extras=False, export_attributes=False, export_meshopt_compression_enable=False,
-        export_draco_mesh_compression_enable=False, export_image_add_webp=False,
-        export_optimize_animation_size=False)
+        export_draco_mesh_compression_enable=False,
+        export_optimize_animation_size=False,**image_options)
     require(result=={"FINISHED"}, "glTF export failed")
     Path(receipt).write_text(json.dumps({"status":"ok","version":list(bpy.app.version),
-        "build_hash":bpy.app.build_hash.decode("ascii"),"mesh_objects":meshes,
+        "build_hash":bpy.app.build_hash.decode("ascii"),"source_header":header.decode("ascii"),
+        "source_data_version":list(bpy.data.version),"mesh_objects":meshes,
         "vertices":total_vertices,"loops":total_loops,"bones":bones,
         "materials":len(used_materials),"packed_images":len(images),"material_map_roles":material_roles,
         "rigid_meshes":rigid_meshes,"skinned_meshes":skinned_meshes,
