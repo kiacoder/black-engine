@@ -1,0 +1,9 @@
+# Development History
+
+Black Engine began with the inaugural constitution on **November 7, 2026**. A working local D3D12 prototype was already documented November 10; the first tracked code was committed November 13. The GitHub repository was created November 17 at 17:48:04 UTC. The public preview is recorded on December 8.
+
+The [complete development history](../docs/BLACK_ENGINE_HISTORY.md) traces the research foundation, Win32/D3D12 cube and multi-backend RHI, Black-Mesh, Black-Horizon, Project Horizon, renderer/BVG evidence, public prereleases, Linux platform integration, 2D and physics, AI authoring research, and the four essential asset interchange batches.
+
+[All 288 reachable commits](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md) are listed with exact source links and original author dates as of the Dec 22 checkpoint. Commit counts do not measure hours or production readiness.
+
+[Archived handoffs](../docs/archive/INDEX.md) | [Current status](../docs/CURRENT_STATUS.md) | [Release gates](../docs/BLACK_ENGINE_V1_RELEASE_GATES.md)

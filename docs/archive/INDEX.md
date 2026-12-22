@@ -1,5 +1,7 @@
 # Documentation archive index
 
+**History navigator:** [Development history](../BLACK_ENGINE_HISTORY.md) ? [Complete commit ledger](../BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+
 **Archived:** 2026-11-16
 **Purpose:** preserve all historical handoffs and snapshots while removing them from the active project-navigation path. Nothing in this archive is deleted or silently rewritten.
 

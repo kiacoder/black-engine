@@ -1,0 +1,114 @@
+# Black Engine: the development history
+
+**Historical snapshot: 22 December 2026, 14:43 Tehran (UTC+03:30).** Source checkpoint [`b567acb`](https://github.com/kiacoder/black-engine/commit/b567acb12bee3a9f402e4a1d333dbc8cbb3ca37a), before this history document. Project directed by Kiacoder; work includes human direction, AI-assisted development, research, implementation, testing and documentation.
+
+## When did Black Engine begin?
+
+There are three distinct birthdays: the project, working software, and the hosted repository. They should never be conflated.
+
+| Milestone | Verified timestamp / date | Evidence |
+| --- | --- | --- |
+| Earliest local project record; formal founding / constitution | **2026-11-07 13:07:11 +03:30** | [Root commit 2880733](https://github.com/kiacoder/black-engine/commit/28807339927e13f647f5f5cbfadc0d775e778f20) creates README and master plan; README explicitly says engine skeleton not started |
+| Functioning local prototype, at the latest | **2026-11-10** | [Archived November 10 handoff](archive/handoffs/HANDOFF-2026-11-10.md): Windows D3D12 two-cube demo already ran, 5/5 CPU tests; explicitly no commit yet |
+| First tracked engine implementation | **2026-11-13 16:12:48 +03:30** | [Foundation commit 7ae80af](https://github.com/kiacoder/black-engine/commit/7ae80af22486b6bebe627457023d21b3ac50a435) imports actual C++ source, CMake and tests, including earlier handoff |
+| GitHub repository created (originally private) | **2026-11-17 17:48:04 UTC / 21:18:04 +03:30** | [GitHub REST repository metadata](https://api.github.com/repos/kiacoder/black-engine), repository ID 1461768530; [private checkpoint record f35b89a](https://github.com/kiacoder/black-engine/commit/f35b89a0d60b740b2b35d2d3cfef76ae645c53a7) |
+| First recorded GitHub prerelease | **2026-12-01 19:58:17 UTC** | [Renderer Foundations v4 developer checkpoint](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201); prerelease metadata, not proof it was public that day |
+| Public preview and open-source launch records | **2026-12-08** | [Public preview commit](https://github.com/kiacoder/black-engine/commit/953a7b3440226eb6a0db157a30117307b76ab2a0), [license commit](https://github.com/kiacoder/black-engine/commit/ed5d88f), [Alpine Pass v2 prerelease](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208) |
+
+At the snapshot, the project was **45 elapsed days and about 1 hour 36 minutes old**, and the hosted GitHub repository was **34 elapsed days and about 17 hours 25 minutes old** (35 calendar days between Nov 17 and Dec 22). The first tracked code was roughly 39 days old. The public-preview record was 14 calendar days old. An earlier undocumented idea or coding session may have existed, but its exact time is not proven. The local November 10 snapshot establishes working software before the November 13 code commit, not the precise first moment of coding.
+
+## Phase 1 ? founding and research (November 7?8)
+
+- **Nov 7:** Constitution ratified. Black-Mesh virtualized geometry, Black-Horizon lighting/GI, Black-Upscale temporal reconstruction, low-end hardware targets, original-system research and evidence-first contracts were the original direction. Research sweeps studied geometry virtualization, dynamic GI, memory, upscaling, physics/destruction, animation, materials/transparency, lighting, reflections, terrain, shadows, audio and VFX. Gap-map ranking and dead-end ledgers explicitly separated hypotheses from implemented features. Research is recorded in [the research index](../research/README.md) and [the historical gap map](archive/snapshots/GAP_MAP.md).
+- **Nov 8:** The research expanded to Lumen internals, DDGI/RTXGI, occlusion lineage, GigaVoxels and the SIGGRAPH Advances archive, with corrections to mistaken interpretations rather than repeating them. No engine implementation commit exists yet.
+- **Nov 9?12:** No commits on the snapshot's reachable history. The Nov 10 handoff records real local work in this interval: C++23, Win32/D3D12, depth, camera, raw input, BlackMath, immutable CPU mesh ownership, validated scene handles and five passing CPU tests. The live scene-update change still required visual acceptance at that point. This is a key example of development happening between commits.
+
+## Phase 2 ? first renderer and RHI (November 13?14)
+
+- **Nov 13:** First engine implementation commit. The user accepted live scene manipulation and input, the renderer adopted fence-tagged deferred GPU retirement, and six CPU suites passed. Then the renderer was extracted from the app into a reusable PIMPL, diagnostics were added, and the Black Cube logo selected. [Foundation](archive/snapshots/FOUNDATION.md) and [Nov 13 handoff](archive/handoffs/HANDOFF-2026-11-13.md).
+- The Render Hardware Interface contract froze a common API ([RHI v1](https://github.com/kiacoder/black-engine/commit/daf5141)); D3D12, Vulkan and OpenGL were migrated, followed by WebGL (first-party WASM) and WebGPU with browser pixel-readback evidence. Browser results refer to the bounded historical demos, not equivalent support for the present full renderer. See [RHI contract](RHI_CONTRACT.md) and [backend record](archive/ledgers/BACKEND_OPEN_TASKS-legacy-through-2026-11-16.md).
+- **Nov 14:** D3D11 fallback, D3D9 Minimal and WebGL1 Minimal tiers were recorded. Scene-scale benchmarks and VSync plumbing separated measurement from demo limits. A D3D12 upload strategy initially measured slower; device-local placement won at tested sizes, while Vulkan staging hit a barrier failure. SoA scene, auto-instancing, persistent rings, faster boot and a BSX-loading foundation were recorded. [Nov 14 handoff](archive/handoffs/HANDOFF-2026-11-14.md). These are historical measured checkpoints, not current full API parity promises.
+
+## Phase 3 ? Black-Mesh (November 15?21)
+
+- **Nov 15:** GPU hierarchy and RHI campaign checkpoint; waves 3?10 tested staged geometry, RHI dispatch and CPU LOD. Detailed historical records are in the [27 archived handoffs](archive/INDEX.md), including [wave 10](archive/handoffs/HANDOFF-2026-11-15-wave10-rhi.md) and [CPU LOD](archive/handoffs/HANDOFF-2026-11-15-black-mesh-lod1.md).
+- **Nov 16:** Recursive LOD, geometric error, parent representations, spatial/connected clusters, neighbor graph, lossless leaf frontier, continuous renderer-owned LOD, count-buffer indexed indirect draws, GPU visibility compaction and dispatch dimensions, persistent GPU LOD atlas. Tested/detailed evidence is in [Black-Mesh findings](../research/BLACK_MESH_FINDINGS.md), [recursive LOD handoff](archive/handoffs/HANDOFF-2026-11-16-black-mesh-recursive-lod.md), [16 Nov archive](archive/INDEX.md) and [GPU atlas commit](https://github.com/kiacoder/black-engine/commit/b3f12d7). Historical experiments did not establish general Nanite equivalence.
+- **Nov 17:** Production geometry and GPU LOD checkpoint; private GitHub repository created and local history published privately. The original implementation checkpoint [41ec302](https://github.com/kiacoder/black-engine/commit/41ec302) is preserved. The hosted repository is not the start of the project.
+- **Nov 18?20:** No reachable commit dates. Do not infer inactivity during this interval.
+- **Nov 21:** [Black-Mesh v1 and Horizon One graphics foundation](https://github.com/kiacoder/black-engine/commit/5703dda) captured virtual geometry, asset streaming, visibility and D3D12/Vulkan bindings. Commit reports **57/57 enabled Debug tests and 57/57 Release tests**; this is a historical suite, not a current full test count.
+
+## Phase 4 ? atmosphere, Project Horizon and renderer foundations (November 23?December 1)
+
+- **Nov 23:** [Black Horizon H3.4 atmosphere foundations](https://github.com/kiacoder/black-engine/commit/d85b696). The engine shifted toward physically motivated atmosphere/material/lighting experiments and increasingly representative scenes.
+- **Nov 24?29:** Git has no commit in this span, but the dated **Nov 29** reconciliation records extensive local Project Horizon evidence: detailed terrain, trees, grass, rocks, world visibility and shadow-page experiments, physically derived diffuse illumination, HDR environment approximations, cached atmosphere LUT versus direct reference, clustered lights, native raster comparisons, materials, glass, environmental props, offline spatial authoring and route/collision-oracle work. Versions v0.13?v0.49 are scene/demonstration checkpoints, not engine production releases. Exact measurements, failures and limitations are in [Project Horizon findings](PROJECT_HORIZON_FINDINGS.md) and [current status](CURRENT_STATUS.md). Dynamic collision, whole-scene performance, glass parity, full runtime GI and tooling remained incomplete.
+- **Dec 1:** Research expanded into radiance transport, 2D and creative technology; [renderer foundations v4 checkpoint](https://github.com/kiacoder/black-engine/commit/e76aefc) preserved accumulated development. [GitHub prerelease](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) was recorded at 19:58:17 UTC. It was labeled prerelease; the earlier repository was private, and publication timestamp alone does not establish visibility.
+
+## Phase 5 ? visual quality, audits and public preview (December 2?8)
+
+Black Visual Guardian (BVG) became an evidence harness for controlled render comparisons, with explicit pass/fail gates rather than subjective quality claims. Many milestones were documented in source/status notes before the next Git checkpoint.
+
+| Date | Dated technical records |
+| --- | --- |
+| Dec 2 | Renderer foundations V5.1?V6.2; visual repair V1?V4 (glass, environment and GI); BVG V1?V4 lighting forensics; renderer repair V1?V11. |
+| Dec 3 | BVG repair V12?V27: successive lighting, reflection, geometry and timing investigations, with failures retained. |
+| Dec 4 | V28?V36: further controlled native comparison and optimization work. |
+| Dec 5 | V37?V52: baseline/evidence refinement, deferred and reflection investigations, repeatability, cache and timing qualification. V46 remained an accepted experimental baseline, not a production default. |
+| Dec 6 | V53?V56: diagnostic A/B comparisons, chart/triangle/volume GI witness replay, independent lighting residual audits, shadow texel checks and timing failure analysis. |
+| Dec 7?8 | V57/V58: scene/manifest compatibility and cache-rebinding comparisons. Current-scene V58 achieved 60/68 original and 61/71 expanded guardian gates; best archived 61/68 and 62/71. Some lighting gates and stable timing qualification remained open. |
+
+See the dated [BVG status entries](CURRENT_STATUS.md) and [current evidence](BVG_CURRENT_EVIDENCE.md) for precise measurements and rejected defaults. A later source checkpoint captured accumulated work; a report date is not a commit date.
+
+**Dec 8:** Public preview documentation, community and accessibility guidance, [0BSD license for original software](LICENSING.md), public research wiki, tutorials, primary-source evidence atlas, executable graphics labs and renderer invariant tests entered the history. Alpine Pass provided a self-contained Windows D3D12 preview. The initial prerelease published at 09:56:16 UTC; corrected [v2](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208) published at 10:03:13 UTC after a foreground lighting fix. Both are explicitly prereleases. The original constitution's proposed MIT/zero-third-party policy is historical, not the current license or dependency inventory: the current original software is 0BSD, and isolated references and later importer dependencies have separately documented terms.
+
+## Phase 6 ? renderer checkpoint, platform expansion and teamwork (December 15?16)
+
+- **Dec 9?14:** No reachable Git commits in this interval. That does not prove a pause in development; no unsupported exact dates are assigned here.
+- **Dec 15:** [Renderer foundations v6.2/BVG checkpoint](https://github.com/kiacoder/black-engine/commit/50e89e0), public preview history merged, portable Vulkan SDK discovery and Linux CPU CI added. The previous visual-quality reports and renderer code moved into the tracked history without reclassifying their experimental results as production validation.
+- **Dec 16, morning:** Native Linux roadmap defined in 64 gated tasks, strict GCC/Clang fixes, cross-platform environment/clock and window contracts, platform probe, Vulkan loader ownership, actual Vulkan instance/device enumeration, standalone X11 and Wayland surface probes. Universal platform/RHI/WSI/XR/console expansion was planned, not implemented in full. [Linux roadmap](BLACK_ENGINE_LINUX_ROADMAP.md), [universal roadmap](BLACK_ENGINE_UNIVERSAL_ROADMAP.md).
+- **Dec 16, afternoon:** Parallel team work expanded native Wayland shell lifecycle, device/queue/swapchain prerequisites, bounded present, 1x1 readback and validation-layer evidence. Mesa Lavapipe software ICD was pinned in CI; Windows regression gate ran alongside Linux. RHI audits rejected unsupported backend requests instead of silently falling through to D3D12. This proves bounded platform probes, not a qualified physical Linux GPU renderer.
+- **Dec 16, 2D/gameplay:** Native engine 2D transforms, camera, sprites, render queue, geometry, atlases, animation, scene hierarchy, fixed ticks, input, CPU rasterization, textures, tile maps and collision queries. The headless game became a Win32 reference frontend with input-trace playback, exact replay, ghost trials, personal-best persistence, original Ghost Circuit art and reusable UI. The day ended with fixed-step 2D physics and grounded crate stacks. [2D physics](2d/physics2d.md), [2D source checkpoint](https://github.com/kiacoder/black-engine/commit/883a7d9), [Ghost Circuit](https://github.com/kiacoder/black-engine/commit/62bf734).
+- **158 distinct Dec 16 commits** are recorded in the complete ledger, including parallel branch work, documentation and fixes. The count is not 158 independent new features.
+
+## Phase 7 ? physics and the playable graphics reference (December 17?20)
+
+- **Dec 17:** Persistent rotating 2D contacts, conservative rotating-box sweeps, moving-body continuous collision detection (CCD), bounded remaining-tick event processing and initial contact resolution. These remained opt-in experimental paths in areas where stability/performance was not yet proven.
+- **Dec 18:** Ordered/axis-aware broad phase, pair pruning, sustained dense workload gates, cap telemetry, deferred impacts and near-grazing bounds. Dense crush scenarios exposed limits even when candidate counts improved; subsequent fixes focused on approaching/timed corner contacts. [2D physics evidence](2d/physics2d.md) and [physics experiments wiki](../wiki/Physics-Experiments.md).
+- **Dec 19:** Rotating CCD release/re-entry and initial overlap tests progressed. [3D Crate Lab](3d/crate_lab.md) introduced a pinned Jolt reference, then synchronized Jolt/Bullet comparisons and a walkable first-person sample. This is a reference lab, not a claim that the engine's first-party general 3D solver or GPU physics is complete. A canonical shader source was shared with RHI consumers. A tracked-tree measurement found **241,572 nonblank source lines** including tests/tools, excluding generated artifacts and unrelated games; [240K milestone](BLACK_ENGINE_240K_MILESTONE.md).
+- **Dec 20:** User-approved one-family cumulus sky migrated into Project Horizon's engine integration. Vulkan captures at 0/60 seconds and CPU settings tests passed; the D3D12 timed startup was unverified. README and native captures updated; engine-only history merged to main without including separate game development. At measured snapshot `f69dedf`, the full tracked text repository was **1,137,621 physical lines**, including **786,134 generated shader-header lines**, **249,863 nonblank source lines** and **27,006 Markdown lines** (distinct counting definitions; do not sum them as mutually exclusive totals). [Repository size methodology](REPOSITORY_SIZE.md), [cumulus evidence](PROJECT_HORIZON_CUMULUS_SKY.md), [gallery](PROJECT_HORIZON_GALLERY.md).
+
+## Phase 8 ? AI authoring, Linux integration and asset interoperability (December 21?22)
+
+- **Dec 21:** Headless sky settings inspector with validated parameter changes and undo/redo (not visible editor UI). Research expanded from Unreal 5.9 source review, benchmark/release gates, Blender MCP and multimodal AI authoring to scene handoff, camera blocking and reproducible asset evaluation. The cabinet-handle experiment proved a narrow Blender editability check, not an engine AI creator. [Research evidence](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md), [AI creator benchmark](research/AI_CREATOR_BENCHMARK_PROTOCOL.md).
+- **Dec 21:** Native Linux feature history integrated through [PR #1](https://github.com/kiacoder/black-engine/pull/1) into main at [a8097c4](https://github.com/kiacoder/black-engine/commit/a8097c4). Verified GCC/Clang CPU and software-rendered X11/Wayland Vulkan smoke tests; full native rendering parity, physical GPU and Steam Deck still open.
+- **Dec 22:** [Universal asset pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) defined **98 selected format entries** (not 98 completed formats). The essential interchange group GLB/glTF/FBX/OBJ/MTL was split into qualified increments:
+
+| Batch | Commit | Verified capability and scope |
+| --- | --- | --- |
+| 1 | [121789f](https://github.com/kiacoder/black-engine/commit/121789f), [afcb2c1](https://github.com/kiacoder/black-engine/commit/afcb2c1) | Foundational native CPU static importer and strict checks, GLB/glTF, vendored FBX parser and OBJ/MTL; recursive JSON type portability fix. |
+| 2 | [cc1f9cb](https://github.com/kiacoder/black-engine/commit/cc1f9cb) | Static scene parts, multi-material tables, concave OBJ and standalone MTL, multiple glTF buffers and texture support. Hosted Windows/GCC/Clang passed. |
+| 3 | [ecff532](https://github.com/kiacoder/black-engine/commit/ecff532) | Sparse/vertex color accessors, normals and object/group partitions, FBX tangent/material fidelity and node motion, shared pinned JPEG decoder. Local tests passed; hosted Clang rejected three FBX initializer warnings. |
+| 4 | [b567acb](https://github.com/kiacoder/black-engine/commit/b567acb12bee3a9f402e4a1d333dbc8cbb3ca37a) | Native GLB/glTF translation/rotation/scale, LINEAR/STEP/CUBICSPLINE clip evaluation, actual Blender fixtures, transactional failures; FBX Clang warnings fixed. Local Windows and GCC 14/14 targeted tests; two native CPU checks; hosted [Windows](https://github.com/kiacoder/black-engine/actions/runs/51039352202) and [Linux GCC/Clang](https://github.com/kiacoder/black-engine/actions/runs/51039352157) all passed. |
+
+Follow [Batch 1](BLACK_ASSET_INTERCHANGE_BATCH_01.md), [Batch 2](BLACK_ASSET_INTERCHANGE_BATCH_02.md), [Batch 3](BLACK_ASSET_INTERCHANGE_BATCH_03.md), [Batch 4](BLACK_ASSET_INTERCHANGE_BATCH_04.md) for the actual test records and limitations. These are native CPU pathways, not full skeletal deformation, editable rigs, all material extension semantics, cook/reimport, GPU or visual parity.
+
+## Recorded GitHub prereleases
+
+| Tag | Published UTC | Classification |
+| --- | --- | --- |
+| [renderer-foundations-v4-dev-20261201](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) | 2026-12-01 19:58:17 | Prerelease |
+| [alpine-pass-dev-20261208](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev-20261208) | 2026-12-08 09:56:16 | Prerelease |
+| [alpine-pass-dev2-20261208](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208) | 2026-12-08 10:03:13 | Corrected prerelease |
+
+Source: [GitHub release metadata](https://api.github.com/repos/kiacoder/black-engine/releases), retrieved for this snapshot. No v1 production release is claimed.
+
+## Full records and how to read them
+
+- [Complete 288-commit ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md): every distinct commit reachable from the snapshot, grouped by the original author date in Tehran, with a direct SHA link and per-day counts. Merge history is included; charting commits does not measure effort.
+- [Historical archive](archive/INDEX.md): 27 dated session handoffs plus foundational snapshots and the historical backend ledger. Historical claims may have been superseded.
+- [Current status](CURRENT_STATUS.md), [research index](../research/README.md), [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [release gates](BLACK_ENGINE_V1_RELEASE_GATES.md) and [platform guide](PLATFORM_BUILD.md): distinguish implemented, tested, experimental and planned capabilities now.
+- Separate game projects and temporary local experiments are not included in the repository commit/line counts. Project Horizon is an engine-facing demo/reference, not a completed commercial game or editor.
+- This is a sourced reconstruction up through Dec 22, not a claim that every hour or uncommitted task is observable. Historical notes provide the best evidence for work that was not committed on the day it occurred. Add future milestones with dated primary evidence, and regenerate the commit ledger against an exact snapshot rather than silently changing the historical count.
+
+## What comes next (not completed at this snapshot)
+
+Skeletal animation/skin deformation and morph targets; robust editable scene identity and asset cook/reimport; visual/material parity and GPU paths; full tested Linux/native graphics parity; editor and AI creation integration; general physics qualification; production packaging. The project is still an ambitious development preview, regardless of repository size.

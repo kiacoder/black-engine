@@ -1,5 +1,7 @@
 # Black Engine research library
 
+**Research history:** [Black Engine development timeline](../docs/BLACK_ENGINE_HISTORY.md) ? [Complete commit ledger](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+
 **Batch 3 implementation evidence and limits:** [Essential 3D interchange](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md).
 
 **Batch 2 implementation and full coverage plan:** [Essential 3D interchange](../docs/BLACK_ASSET_INTERCHANGE_BATCH_02.md).

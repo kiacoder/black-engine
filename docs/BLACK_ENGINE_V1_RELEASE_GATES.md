@@ -1,5 +1,7 @@
 # Black Engine v1: proposed release gates
 
+**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) ? [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+
 **Essential interchange Batch 3:** [Sparse accessors, normals/colors, material maps, FBX motion and JPEG](BLACK_ASSET_INTERCHANGE_BATCH_03.md). Full rigged animation, editable scene hierarchy, visual/cook qualification and remaining semantic features are still required.
 
 **Essential interchange Batch 4:** [GLB/glTF native transform animation](BLACK_ASSET_INTERCHANGE_BATCH_04.md) supports LINEAR, STEP and CUBICSPLINE on immutable CPU node poses. Skinning, morphs, editable scene linkage and visual/cook qualification remain open.

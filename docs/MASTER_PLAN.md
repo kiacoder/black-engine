@@ -1,5 +1,7 @@
 # Black Engine — product constitution and master plan
 
+**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) ? [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+
 ## Current playable sky decision (2026-12-20)
 
 Use the approved single cumulus family in the game and mountain-base demo. Keep future editor support data-driven and separate from shipping the UI. Preserve native atmosphere and weather research paths; this is a bounded backdrop, not a lighting or volume replacement.
