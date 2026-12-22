@@ -1,5 +1,7 @@
 # Kiacoder Graphics & Rendering Wiki
 
+**Implemented Batch 1:** [Essential 3D interchange](Essential-3D-Interchange.md) documents the Windows/Linux tested static CPU subset for GLB/glTF, FBX and OBJ/MTL and separates remaining visual/editor/runtime gates.
+
 **Asset interoperability:** [Black Asset Pipeline](Black-Asset-Pipeline.md) links the 98 selected targets and cross-platform roadmap.
 
 **Cinematics:** [Camera blocking and native capture](Camera-Blocking-and-Native-Capture.md).

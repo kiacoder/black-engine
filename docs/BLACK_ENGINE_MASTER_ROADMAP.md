@@ -1,5 +1,7 @@
 # Black Engine — Master Development Roadmap
 
+**Essential interchange Batch 1:** [Supported CPU subset, CLI, validation and remaining gates](BLACK_ASSET_INTERCHANGE_BATCH_01.md). GLB/glTF, FBX and OBJ/MTL static ingestion verified; scene editing, cooked launch and visual/GPU parity are not claimed.
+
 **Asset pipeline expansion (2026-12-22):** [BAP-F001–F098 and shared foundations](BLACK_ASSET_PIPELINE_ROADMAP.md) are selected future scope, overlapping earlier asset tasks. Do not inflate historical totals or count these as implementations.
 
 **Research track:** [AI Creator benchmark protocol](research/AI_CREATOR_BENCHMARK_PROTOCOL.md). The five cases are proposals and do not add completed implementation milestones.

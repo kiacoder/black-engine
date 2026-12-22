@@ -547,10 +547,89 @@ struct DecodedEmbeddedTextureV1 {
     horizon::MaterialImageRgba8V1 image;
 };
 
+
+// glTF dependencies are local, relative and contained by the asset folder.
+bool ReadGltfUri(const std::filesystem::path& directory,
+    std::string_view uri,std::size_t limit,std::vector<std::uint8_t>& output,
+    bool image) {
+    if(uri.starts_with("data:")) {
+        const auto comma=uri.find(',');
+        if(comma==std::string_view::npos) return false;
+        const auto type=uri.substr(0,comma);
+        if(image ? type!="data:image/png;base64" :
+           (type!="data:application/octet-stream;base64" &&
+            type!="data:application/gltf-buffer;base64")) return false;
+        uri.remove_prefix(comma+1u);
+        if(uri.empty() || (uri.size()&3u) || uri.size()/4u>(limit+2u)/3u)
+            return false;
+        auto digit=[](char c) {
+            if(c>='A'&&c<='Z') return c-'A';
+            if(c>='a'&&c<='z') return c-'a'+26;
+            if(c>='0'&&c<='9') return c-'0'+52;
+            if(c=='+') return 62;
+            if(c=='/') return 63;
+            return -1;
+        };
+        for(std::size_t i=0;i<uri.size();i+=4u) {
+            const int a=digit(uri[i]),b=digit(uri[i+1]);
+            const bool cPad=uri[i+2]=='=',dPad=uri[i+3]=='=';
+            const int c=cPad?0:digit(uri[i+2]),d=dPad?0:digit(uri[i+3]);
+            if(a<0||b<0||c<0||d<0||(cPad&&!dPad)||
+               ((cPad||dPad)&&i+4u!=uri.size())||
+               (cPad&&(b&15))||(dPad&&(c&3))) return false;
+            const std::size_t count=cPad?1u:dPad?2u:3u;
+            if(count>limit-output.size()) return false;
+            output.push_back(static_cast<std::uint8_t>((a<<2)|(b>>4)));
+            if(count>1u) output.push_back(static_cast<std::uint8_t>((b<<4)|(c>>2)));
+            if(count>2u) output.push_back(static_cast<std::uint8_t>((c<<6)|d));
+        }
+        return true;
+    }
+    if(uri.empty() || uri.size()>4096u) return false;
+    std::u8string name;
+    auto hex=[](char c) {
+        if(c>='0'&&c<='9') return c-'0';
+        if(c>='a'&&c<='f') return c-'a'+10;
+        if(c>='A'&&c<='F') return c-'A'+10;
+        return -1;
+    };
+    for(std::size_t i=0;i<uri.size();++i) {
+        unsigned char c=static_cast<unsigned char>(uri[i]);
+        if(c=='%') {
+            if(i+2u>=uri.size()) return false;
+            const int hi=hex(uri[i+1]),lo=hex(uri[i+2]);
+            if(hi<0||lo<0) return false;
+            c=static_cast<unsigned char>((hi<<4)|lo);
+            if(c=='/') return false;
+            i+=2u;
+        }
+        if(c<32u||c==127u||c==':'||c=='\\'||c=='?'||c=='#'||c=='<'||
+           c=='>'||c=='"'||c=='|'||c=='*') return false;
+        name.push_back(static_cast<char8_t>(c));
+    }
+    const std::filesystem::path path{name};
+    if(path.has_root_path()) return false;
+    for(const auto& part:path)
+        if(part.empty()||part==".."||part==".") return false;
+    std::error_code ec;
+    const auto full=std::filesystem::canonical(directory/path,ec);
+    if(ec || !std::filesystem::is_regular_file(full,ec) || ec) return false;
+    const auto inside=full.lexically_relative(directory);
+    if(inside.empty() || inside.has_root_path() || *inside.begin()=="..") return false;
+    std::ifstream input(full,std::ios::binary|std::ios::ate);
+    const auto size=input.tellg();
+    if(!input || size<=0 || static_cast<std::uint64_t>(size)>limit) return false;
+    output.resize(static_cast<std::size_t>(size));
+    input.seekg(0);
+    return bool(input.read(reinterpret_cast<char*>(output.data()),
+                           static_cast<std::streamsize>(output.size())));
+}
+
 GlbImportResult DecodeEmbeddedTextureV1(
     const JsonValue& root,
     const std::vector<BufferView>& views,
     const std::vector<std::uint8_t>& bin,
+    const std::filesystem::path& directory,
     const JsonValue& textureInfo,
     horizon::ColorEncodingV1 encoding,
     std::string_view label,
@@ -601,27 +680,37 @@ GlbImportResult DecodeEmbeddedTextureV1(
             "ImportGlbMeshV1: texture source missing",error);
     const auto* images=root.Find("images");
     const auto* image=ArrayIndex(images,imageIndex);
-    if(!image || image->type!=JsonValue::Type::Object || image->Find("uri") ||
+    if(!image || image->type!=JsonValue::Type::Object ||
        image->Find("extensions"))
         return Fail(GlbImportError::unsupportedFeature,0,
             "ImportGlbMeshV1: requires an unextended embedded image.bufferView",error);
 
-    std::size_t imageView=0;
-    std::string_view mime;
-    if(!AsIndex(image->Find("bufferView"),imageView) || imageView>=views.size() ||
-       !AsString(image->Find("mimeType"),mime) ||
-       (mime!="image/png" && mime!="image/jpeg"))
-        return Fail(GlbImportError::invalidReference,0,
-            "ImportGlbMeshV1: embedded image bufferView/mimeType invalid",error);
-    if(mime=="image/jpeg")
-        return Fail(GlbImportError::unsupportedFeature,0,
-            "ImportGlbMeshV1: embedded JPEG decode is not implemented yet",error);
-
-    const auto& view=views[imageView];
-    candidate.encoded.mimeType.assign(mime);
-    candidate.encoded.bytes.assign(
-        bin.begin()+static_cast<std::ptrdiff_t>(view.offset),
-        bin.begin()+static_cast<std::ptrdiff_t>(view.offset+view.length));
+    if(const auto* uriValue=image->Find("uri")) {
+        std::string_view uri;
+        std::string_view mime;
+        if(directory.empty() || image->Find("bufferView") || !AsString(uriValue,uri) ||
+           (image->Find("mimeType") && (!AsString(image->Find("mimeType"),mime) || mime!="image/png")) ||
+           !ReadGltfUri(directory,uri,16u*1024u*1024u,candidate.encoded.bytes,true))
+            return Fail(GlbImportError::invalidReference,0,
+                "Invalid or unsupported glTF image URI (local PNG or PNG data URI required)",error);
+        candidate.encoded.mimeType="image/png";
+    } else {
+        std::size_t imageView=0;
+        std::string_view mime;
+        if(!AsIndex(image->Find("bufferView"),imageView) || imageView>=views.size() ||
+           !AsString(image->Find("mimeType"),mime) ||
+           (mime!="image/png" && mime!="image/jpeg"))
+            return Fail(GlbImportError::invalidReference,0,
+                "Invalid glTF embedded image view or MIME type",error);
+        if(mime=="image/jpeg")
+            return Fail(GlbImportError::unsupportedFeature,0,
+                "glTF JPEG decode is not implemented yet",error);
+        const auto& view=views[imageView];
+        candidate.encoded.mimeType.assign(mime);
+        candidate.encoded.bytes.assign(
+            bin.begin()+static_cast<std::ptrdiff_t>(view.offset),
+            bin.begin()+static_cast<std::ptrdiff_t>(view.offset+view.length));
+    }
 
     DecodedImageRgba8V1 decoded{};
     std::string imageError;
@@ -647,29 +736,38 @@ GlbImportResult DecodeEmbeddedTextureV1(
 
 } // namespace
 
-GlbImportResult ImportGlbMeshV1(
+static GlbImportResult ImportGltfInternal(
     const std::wstring& path,
+    bool textual,
     MeshData& output,
     std::string& error) {
     try {
-        std::ifstream input(std::filesystem::path(path),std::ios::binary|std::ios::ate);
+        const auto source=std::filesystem::path(path);
+        std::ifstream input(source,std::ios::binary|std::ios::ate);
         if(!input) return Fail(GlbImportError::ioFailed,0,"ImportGlbMeshV1: cannot open GLB file",error);
         const auto end=input.tellg();
-        if(end<0 || static_cast<std::uint64_t>(end)>kMaxGlbBytes)
+        if(end<0 || static_cast<std::uint64_t>(end)>(textual?kMaxJsonBytes:kMaxGlbBytes))
             return Fail(GlbImportError::malformedContainer,0,"ImportGlbMeshV1: GLB size invalid or exceeds 128 MiB",error);
         std::vector<std::uint8_t> file(static_cast<std::size_t>(end));
         input.seekg(0,std::ios::beg);
         if(!file.empty() && !input.read(reinterpret_cast<char*>(file.data()),
                                        static_cast<std::streamsize>(file.size())))
             return Fail(GlbImportError::ioFailed,0,"ImportGlbMeshV1: GLB read failed",error);
+        std::string_view jsonText;
+        std::vector<std::uint8_t> bin;
+        std::filesystem::path directory;
+        bool sawBin=false;
+        if(textual) {
+            if(file.empty()) return Fail(GlbImportError::malformedJson,0,"Empty glTF JSON",error);
+            jsonText={reinterpret_cast<const char*>(file.data()),file.size()};
+            directory=std::filesystem::canonical(std::filesystem::absolute(source).parent_path());
+        } else {
         if(file.size()<20u || ReadU32(file.data())!=kGlbMagic ||
            ReadU32(file.data()+4u)!=2u || ReadU32(file.data()+8u)!=file.size())
             return Fail(GlbImportError::malformedContainer,0,"ImportGlbMeshV1: invalid GLB 2.0 header",error);
 
-        std::string_view jsonText;
-        std::vector<std::uint8_t> bin;
         std::size_t cursor=12u;
-        bool sawJson=false,sawBin=false;
+        bool sawJson=false;
         while(cursor<file.size()) {
             if(file.size()-cursor<8u)
                 return Fail(GlbImportError::malformedContainer,cursor,"ImportGlbMeshV1: truncated chunk header",error);
@@ -699,11 +797,13 @@ GlbImportResult ImportGlbMeshV1(
         if(!sawJson)
             return Fail(GlbImportError::malformedContainer,12u,"ImportGlbMeshV1: missing JSON chunk",error);
 
+        }
+
         JsonValue root;
         std::size_t jsonError=0;
         JsonParser parser(jsonText);
         if(!parser.Parse(root,jsonError) || root.type!=JsonValue::Type::Object)
-            return Fail(GlbImportError::malformedJson,12u+8u+jsonError,"ImportGlbMeshV1: malformed JSON",error);
+            return Fail(GlbImportError::malformedJson,(textual?0u:20u)+jsonError,"ImportGlbMeshV1: malformed JSON",error);
 
         if(const auto* required=root.Find("extensionsRequired")) {
             if(required->type!=JsonValue::Type::Array || !required->array.empty())
@@ -718,17 +818,26 @@ GlbImportResult ImportGlbMeshV1(
 
         const auto* buffers=root.Find("buffers");
         if(!buffers || buffers->type!=JsonValue::Type::Array || buffers->array.size()!=1u ||
-           buffers->array[0].type!=JsonValue::Type::Object ||
-           buffers->array[0].Find("uri"))
-            return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: H1.0C.1 requires one embedded GLB BIN buffer",error);
+           buffers->array[0].type!=JsonValue::Type::Object)
+            return Fail(GlbImportError::unsupportedFeature,0,"glTF mesh import requires one buffer",error);
+        const auto& buffer=buffers->array[0];
         std::size_t declaredBin=0;
-        if(!AsIndex(buffers->array[0].Find("byteLength"),declaredBin) ||
-           declaredBin>bin.size() || (declaredBin && !sawBin) ||
-           bin.size()-declaredBin>3u)
-            return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: BIN byteLength/padding is invalid",error);
-        for(std::size_t i=declaredBin;i<bin.size();++i)
-            if(bin[i]!=0u)
-                return Fail(GlbImportError::malformedContainer,i,"ImportGlbMeshV1: nonzero GLB BIN padding",error);
+        if(!AsIndex(buffer.Find("byteLength"),declaredBin) || declaredBin>kMaxGlbBytes)
+            return Fail(GlbImportError::invalidReference,0,"Invalid glTF buffer byteLength",error);
+        if(textual) {
+            std::string_view uri;
+            if(!AsString(buffer.Find("uri"),uri) ||
+               !ReadGltfUri(directory,uri,declaredBin,bin,false) || bin.size()!=declaredBin)
+                return Fail(GlbImportError::invalidReference,0,"Missing or invalid local glTF buffer",error);
+        } else {
+            if(buffer.Find("uri"))
+                return Fail(GlbImportError::unsupportedFeature,0,"GLB import requires an embedded BIN buffer",error);
+            if(declaredBin>bin.size() || (declaredBin && !sawBin) || bin.size()-declaredBin>3u)
+                return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: BIN byteLength/padding is invalid",error);
+            for(std::size_t i=declaredBin;i<bin.size();++i)
+                if(bin[i]!=0u)
+                    return Fail(GlbImportError::malformedContainer,i,"ImportGlbMeshV1: nonzero GLB BIN padding",error);
+        }
 
         std::vector<BufferView> views;
         std::vector<Accessor> accessors;
@@ -918,7 +1027,7 @@ GlbImportResult ImportGlbMeshV1(
                             "ImportGlbMeshV1: textured material requires TEXCOORD_0",error);
                     DecodedEmbeddedTextureV1 decodedTexture;
                     const auto decodedResult=DecodeEmbeddedTextureV1(
-                        root,views,bin,*baseTexture,horizon::ColorEncodingV1::SRGB,
+                        root,views,bin,directory,*baseTexture,horizon::ColorEncodingV1::SRGB,
                         "base-color",decodedTexture,error);
                     if(!decodedResult) return decodedResult;
                     material->wrapU=decodedTexture.wrapU;
@@ -932,7 +1041,7 @@ GlbImportResult ImportGlbMeshV1(
                             "ImportGlbMeshV1: textured material requires TEXCOORD_0",error);
                     DecodedEmbeddedTextureV1 decodedTexture;
                     const auto decodedResult=DecodeEmbeddedTextureV1(
-                        root,views,bin,*mrTexture,horizon::ColorEncodingV1::Linear,
+                        root,views,bin,directory,*mrTexture,horizon::ColorEncodingV1::Linear,
                         "metallic-roughness",decodedTexture,error);
                     if(!decodedResult) return decodedResult;
                     material->metallicRoughnessWrapU=decodedTexture.wrapU;
@@ -954,7 +1063,7 @@ GlbImportResult ImportGlbMeshV1(
                             error);
                 DecodedEmbeddedTextureV1 decodedTexture;
                 const auto decodedResult=DecodeEmbeddedTextureV1(
-                    root,views,bin,*normalTexture,horizon::ColorEncodingV1::Linear,
+                    root,views,bin,directory,*normalTexture,horizon::ColorEncodingV1::Linear,
                     "normal",decodedTexture,error);
                 if(!decodedResult) return decodedResult;
                 material->normalWrapU=decodedTexture.wrapU;
@@ -975,7 +1084,7 @@ GlbImportResult ImportGlbMeshV1(
                         error);
                 DecodedEmbeddedTextureV1 decodedTexture;
                 const auto decodedResult=DecodeEmbeddedTextureV1(
-                    root,views,bin,*emissiveTexture,
+                    root,views,bin,directory,*emissiveTexture,
                     horizon::ColorEncodingV1::SRGB,
                     "emissive",decodedTexture,error);
                 if(!decodedResult) return decodedResult;
@@ -998,9 +1107,19 @@ GlbImportResult ImportGlbMeshV1(
         output=std::move(candidate);
         error.clear();
         return success;
+    } catch(const std::filesystem::filesystem_error&) {
+        return Fail(GlbImportError::ioFailed,0,"Invalid glTF/GLB filesystem path",error);
     } catch(const std::bad_alloc&) {
         return Fail(GlbImportError::allocationFailed,0,"ImportGlbMeshV1: allocation failed",error);
     }
+}
+
+GlbImportResult ImportGlbMeshV1(const std::wstring& path,MeshData& output,std::string& error) {
+    return ImportGltfInternal(path,false,output,error);
+}
+
+GlbImportResult ImportGltfMeshV1(const std::wstring& path,MeshData& output,std::string& error) {
+    return ImportGltfInternal(path,true,output,error);
 }
 
 const char* GlbImportErrorMessage(GlbImportError error) noexcept {

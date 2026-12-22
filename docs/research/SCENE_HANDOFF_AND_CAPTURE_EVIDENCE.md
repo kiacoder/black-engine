@@ -1,5 +1,7 @@
 # Scene handoff and native capture: evidence and acceptance
 
+**Import path update:** [Batch 1](../BLACK_ASSET_INTERCHANGE_BATCH_01.md) adds CPU static interchange for GLB/glTF, FBX and OBJ/MTL; the capture harness remains separately qualified for its narrower GLB scene contract.
+
 **Future formats:** [Black Asset Pipeline](../BLACK_ASSET_PIPELINE_ROADMAP.md) includes all selected formats; this capture contract remains a narrow GLB path.
 
 **Verified against Black Engine source at bdad0d0, December 21, 2026.** This is a practical reference for a Blender-authored static environment and a native cinematic preview. It is not a feature announcement. The source of truth for the executable is [the manifest capture harness](../../tests/project_horizon_manifest_capture.cpp). The [city-assembly](UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md#full-caption-pass-opening-to-sign-off) and [camera-blocking](CAMERA_BLOCKING_RESEARCH_2026-12-21.md#full-caption-pass-opening-to-sign-off) videos motivate the workflow; their creator-reported results do not qualify this engine.

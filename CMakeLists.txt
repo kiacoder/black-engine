@@ -3,6 +3,15 @@ project(BlackEngine VERSION 0.1.0 LANGUAGES CXX)
 include(cmake/BlackPhysics2D.cmake)
 option(BLACK_ENGINE_CPU_ONLY "Build the portable CPU research subset" OFF)
 option(BLACK_ENGINE_CHECK_VULKAN_HEADERS "Check Vulkan SDK headers in the CPU research build" OFF)
+# MSVC's compiler PDB server can otherwise reject independent target builds
+# with C1041 when multiple compiler processes touch their vc*.pdb files.
+# /FS serializes PDB writes without disabling parallel compilation.
+if(MSVC)
+    add_compile_options(/FS)
+endif()
+
+include(CTest)
+include(cmake/BlackAssetImport.cmake)
 if(NOT WIN32 OR BLACK_ENGINE_CPU_ONLY)
     message(STATUS "Black Engine: CPU research subset only; native graphics application currently requires Windows")
     if(BLACK_ENGINE_CHECK_VULKAN_HEADERS)
@@ -13,13 +22,6 @@ if(NOT WIN32 OR BLACK_ENGINE_CPU_ONLY)
     return()
 endif()
 enable_language(RC)
-
-# MSVC's compiler PDB server can otherwise reject independent target builds
-# with C1041 when multiple compiler processes touch their vc*.pdb files.
-# /FS serializes PDB writes without disabling parallel compilation.
-if(MSVC)
-    add_compile_options(/FS)
-endif()
 
 add_library(black_geometry_validation STATIC
     engine/geometry_validation.cpp
@@ -46,22 +48,6 @@ add_library(black_horizon STATIC
 target_compile_features(black_horizon PUBLIC cxx_std_23)
 target_include_directories(black_horizon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_horizon PROPERTIES CXX_EXTENSIONS OFF)
-
-add_library(black_mesh_obj_import STATIC engine/mesh_obj_import.cpp)
-target_compile_features(black_mesh_obj_import PUBLIC cxx_std_23)
-target_include_directories(black_mesh_obj_import PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-set_target_properties(black_mesh_obj_import PROPERTIES CXX_EXTENSIONS OFF)
-
-add_library(black_png_image STATIC engine/png_image.cpp)
-target_compile_features(black_png_image PUBLIC cxx_std_23)
-target_include_directories(black_png_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-set_target_properties(black_png_image PROPERTIES CXX_EXTENSIONS OFF)
-
-add_library(black_gltf_import STATIC engine/gltf_import.cpp)
-target_compile_features(black_gltf_import PUBLIC cxx_std_23)
-target_include_directories(black_gltf_import PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-target_link_libraries(black_gltf_import PUBLIC black_png_image)
-set_target_properties(black_gltf_import PROPERTIES CXX_EXTENSIONS OFF)
 
 add_library(black_math STATIC engine/black_math.cpp engine/camera.cpp engine/scene.cpp engine/bsx_asset.cpp engine/black_horizon_gi_scene.cpp)
 target_compile_features(black_math PUBLIC cxx_std_23)
@@ -234,7 +220,6 @@ target_include_directories(black_mesh_hzb_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(black_mesh_hzb_gpu PUBLIC black_mesh_hzb black_rhi)
 set_target_properties(black_mesh_hzb_gpu PROPERTIES CXX_EXTENSIONS OFF)
 
-include(CTest)
 if(BUILD_TESTING)
     add_executable(geometry_validation_tests
         tests/geometry_validation_tests.cpp
@@ -279,14 +264,6 @@ if(BUILD_TESTING)
         black_mesh_gpu_lod
         black_mesh_page_residency)
     add_test(NAME mesh_obj_import COMMAND mesh_obj_import_tests)
-
-    add_executable(gltf_import_tests tests/gltf_import_tests.cpp)
-    target_link_libraries(gltf_import_tests PRIVATE black_gltf_import)
-    add_test(NAME gltf_import COMMAND gltf_import_tests)
-
-    add_executable(png_image_tests tests/png_image_tests.cpp)
-    target_link_libraries(png_image_tests PRIVATE black_png_image)
-    add_test(NAME png_image COMMAND png_image_tests)
 
     add_executable(black_horizon_tests tests/black_horizon_tests.cpp)
 target_link_libraries(black_horizon_tests PRIVATE black_horizon)

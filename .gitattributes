@@ -1,0 +1,5 @@
+
+# Preserve exact upstream ufbx bytes and recorded hashes across platforms.
+engine/third_party/ufbx/ufbx.c -text
+engine/third_party/ufbx/ufbx.h -text
+engine/third_party/ufbx/LICENSE -text

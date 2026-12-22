@@ -71,6 +71,12 @@ GlbImportResult ImportGlbMeshV1(
     MeshData& output,
     std::string& error);
 
+// JSON glTF 2.0 with the same static mesh/PBR subset. One relative local or
+// base64 buffer; local PNG, PNG data URI and PNG bufferView textures. External
+// paths may not leave the source directory. No network access.
+GlbImportResult ImportGltfMeshV1(
+    const std::wstring& path, MeshData& output, std::string& error);
+
 const char* GlbImportErrorMessage(GlbImportError error) noexcept;
 
 } // namespace black

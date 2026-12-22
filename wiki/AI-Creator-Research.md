@@ -1,5 +1,7 @@
 # Black Engine AI Creator research
 
+**Implemented Batch 1:** [Essential 3D interchange](Essential-3D-Interchange.md) documents the Windows/Linux tested static CPU subset for GLB/glTF, FBX and OBJ/MTL and separates remaining visual/editor/runtime gates.
+
 **AI asset handoff:** [Black Asset Pipeline](Black-Asset-Pipeline.md) records future formats. AI and editor share validated import preview, commit, undo and diagnostics.
 
 **Authoring workflow:** [Camera blocking and native capture](Camera-Blocking-and-Native-Capture.md).

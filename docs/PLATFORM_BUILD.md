@@ -1,5 +1,7 @@
 # Building Black Engine on different operating systems
 
+**Essential interchange Batch 1:** [Supported CPU subset, CLI, validation and remaining gates](BLACK_ASSET_INTERCHANGE_BATCH_01.md). GLB/glTF, FBX and OBJ/MTL static ingestion verified; scene editing, cooked launch and visual/GPU parity are not claimed.
+
 **Asset compatibility:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) requires equivalent semantic/CPU fixtures in Windows and Linux CI; optional SDK bridges and physical GPU capabilities are qualified separately.
 
 ## Project Horizon mountain-base preview on Windows (2026-12-20)

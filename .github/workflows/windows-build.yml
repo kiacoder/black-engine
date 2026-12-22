@@ -45,9 +45,9 @@ jobs:
           if errorlevel 1 exit /b 1
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           if errorlevel 1 exit /b 1
-          cmake --build build --parallel 3 --target black_engine_mountain frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests gltf_import_tests
+          cmake --build build --parallel 3 --target black_engine_mountain frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests gltf_import_tests mesh_obj_import_tests obj_mtl_import_tests fbx_import_tests asset_import_tests black_asset_inspect
           if errorlevel 1 exit /b 1
-          ctest --test-dir build -R "^(black_engine_mountain_terrain|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages|gltf_import)$" --output-on-failure --timeout 90 --no-tests=error
+          ctest --test-dir build -R "^(black_engine_mountain_terrain|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages|gltf_import|mesh_obj_import|obj_mtl_import|fbx_import|asset_import_interchange|asset_inspect_obj|asset_inspect_unsupported)$" --output-on-failure --timeout 90 --no-tests=error
           exit /b %ERRORLEVEL%
           "@
           $file = Join-Path $env:RUNNER_TEMP 'black-engine-windows-build.cmd'

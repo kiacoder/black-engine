@@ -1,5 +1,7 @@
 # Graphics research library
 
+**Implemented Batch 1:** [Essential 3D interchange](Essential-3D-Interchange.md) documents the Windows/Linux tested static CPU subset for GLB/glTF, FBX and OBJ/MTL and separates remaining visual/editor/runtime gates.
+
 **Import research:** [Black Asset Pipeline](Black-Asset-Pipeline.md) organizes selected future formats, sources and platform gates.
 
 **Authoring evidence guide:** [Scene handoff and capture evidence](Scene-Handoff-and-Capture-Evidence.md).

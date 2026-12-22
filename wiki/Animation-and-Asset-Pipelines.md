@@ -1,5 +1,7 @@
 # Animation, modeling, scene assets and cinematic timelines
 
+**Implemented Batch 1:** [Essential 3D interchange](Essential-3D-Interchange.md) documents the Windows/Linux tested static CPU subset for GLB/glTF, FBX and OBJ/MTL and separates remaining visual/editor/runtime gates.
+
 **Selected future formats:** [Black Asset Pipeline](Black-Asset-Pipeline.md). Scene, skeleton, morph and cache semantics are qualified separately from static meshes.
 
 **Shot production:** [Camera blocking and native capture](Camera-Blocking-and-Native-Capture.md). Motion authoring and capture validation are independent of skeletal runtime readiness.

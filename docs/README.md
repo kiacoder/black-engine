@@ -1,5 +1,7 @@
 # Black Engine — documentation map
 
+**Essential interchange Batch 1:** [Supported CPU subset, CLI, validation and remaining gates](BLACK_ASSET_INTERCHANGE_BATCH_01.md). GLB/glTF, FBX and OBJ/MTL static ingestion verified; scene editing, cooked launch and visual/GPU parity are not claimed.
+
 **Asset import:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) is the authoritative 98-item selection and acceptance plan.
 
 **Production reference:** [Scene handoff and native capture evidence](research/SCENE_HANDOFF_AND_CAPTURE_EVIDENCE.md) covers the verified import subset, frame-count math, clip inspection and acceptance records.

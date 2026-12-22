@@ -1,0 +1,7 @@
+# Essential 3D interchange
+
+[Batch 1 technical report](../docs/BLACK_ASSET_INTERCHANGE_BATCH_01.md) records the first Windows and Linux CPU-proven static import slice: GLB 2.0, textual glTF 2.0, binary/ASCII FBX and OBJ with MTL. `black_asset_inspect` is the command-line validation entry point. The four Blender exports of one quad each produce 4 vertices, 2 triangles, 4 normals and 4 UVs with matched 2 x 1 m bounds. MTL remains a dependent material file rather than geometry.
+
+Existing static PBR limits remain. FBX uses pinned, vendored ufbx 0.23.1, with no external file loads, one mesh/instance and one untextured material. OBJ can retain multiple material slots on the CPU but classic rendering is single-material. This does not imply full animation/scene import, GPU visual matching, editor or offline cooked launch.
+
+[Black Asset Pipeline](Black-Asset-Pipeline.md) | [Material Import Checklist](Material-Import-Checklist.md)

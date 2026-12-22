@@ -1,7 +1,9 @@
 # Black Asset Pipeline
 
+**Implemented Batch 1:** [Essential 3D interchange](Essential-3D-Interchange.md) documents the Windows/Linux tested static CPU subset for GLB/glTF, FBX and OBJ/MTL and separates remaining visual/editor/runtime gates.
+
 The owner selected all 98 format/capability entries for future Black Engine development. The [canonical roadmap](../docs/BLACK_ASSET_PIPELINE_ROADMAP.md) assigns each BAP-F ID and acceptance milestone; ten shared foundation tasks cover registry, adapters, portable representations, bounded import, transactions, Windows/Linux tests and AI/editor use.
 
-M0 foundations; M1 core static assets and textures; M2 Blender/OpenUSD/Alembic and animation; M3 legacy and wide image/interchange formats; M4 professional source/CAD bridges; M5 scanning, terrain, special geometry and advanced materials. Existing OBJ/GLB support is narrow; these are selected targets rather than implemented features.
+M0 foundations; M1 core static assets and textures; M2 Blender/OpenUSD/Alembic and animation; M3 legacy and wide image/interchange formats; M4 professional source/CAD bridges; M5 scanning, terrain, special geometry and advanced materials. Batch 1 has a tested CPU static subset across the first three families; full feature and release gates are still open.
 
 See [material import](Material-Import-Checklist.md), [textures](Textures-and-Sampling.md), [animation and pipelines](Animation-and-Asset-Pipelines.md), [AI Creator](AI-Creator-Research.md), and [v1 gates](../docs/BLACK_ENGINE_V1_RELEASE_GATES.md).

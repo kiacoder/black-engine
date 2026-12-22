@@ -1,6 +1,6 @@
 # Black Engine — active next work
 
-**Future asset pipeline:** [98 selected format/capability records](BLACK_ASSET_PIPELINE_ROADMAP.md). Start with shared foundations and the existing narrow OBJ/GLB paths; first v1 three-prop fixture remains the executable milestone.
+**Asset pipeline next:** [Batch 1 CPU ingress](BLACK_ASSET_INTERCHANGE_BATCH_01.md) is verified for GLB/glTF, FBX and OBJ/MTL. Next qualify visual/material parity, multi-material splitting and the three-prop scene edit/save/reopen/cook workflow; [98 selected records](BLACK_ASSET_PIPELINE_ROADMAP.md) remain in scope.
 
 **Proposed camera test:** stage one bounded, replayable path with matched cameras and explicit event times before adding higher-cost FX or 4K output. [Camera research](research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md).
 

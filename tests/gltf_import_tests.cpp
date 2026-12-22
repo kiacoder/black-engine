@@ -659,6 +659,66 @@ int main() {
           badHeaderResult.error==black::GlbImportError::malformedContainer,
           "corrupt GLB header rejected");
 
+    auto textualJson=MakeJson();
+    const auto binMarker=textualJson.find("\"byteLength\"");
+    textualJson.insert(binMarker,"\"uri\":\"mesh%20payload.bin\",");
+    const auto embedded=MakeGlb(MakeJson());
+    const std::size_t jsonLength=std::size_t(embedded[12])|
+        (std::size_t(embedded[13])<<8)|(std::size_t(embedded[14])<<16)|
+        (std::size_t(embedded[15])<<24);
+    const std::vector<std::uint8_t> sidecar(embedded.begin()+28+jsonLength,embedded.end());
+    check(WriteFixture(temp/"mesh payload.bin",sidecar),"glTF local BIN fixture");
+    const auto textualPath=temp/"external.gltf";
+    auto writeJson=[&](const std::string& json) {
+        return WriteFixture(textualPath,{json.begin(),json.end()});
+    };
+    check(writeJson(textualJson),"glTF local URI fixture");
+    black::MeshData textualMesh;
+    const auto textualResult=black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error);
+    check(bool(textualResult)&&textualMesh.indices.size()==3&&textualMesh.material&&
+          textualMesh.material->baseColor.rgba.size()==16,
+          "text glTF preserves geometry and bufferView PNG");
+    check(WriteFixture(temp/"test.png",{kBaseColorPng.begin(),kBaseColorPng.end()}),
+          "glTF local PNG fixture");
+    const std::string embeddedImage="\"bufferView\":4,\"mimeType\":\"image/png\"";
+    const auto imageAt=textualJson.find(embeddedImage);
+    textualJson.replace(imageAt,embeddedImage.size(),"\"uri\":\"test.png\"");
+    check(writeJson(textualJson),"glTF standalone PNG fixture");
+    check(bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
+          textualMesh.material->baseColor.rgba[0]==10,
+          "text glTF supports a local PNG URI");
+    auto base64=[](const std::vector<std::uint8_t>& bytes) {
+        constexpr char table[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        std::string out;
+        for(std::size_t i=0;i<bytes.size();i+=3) {
+            const unsigned b=bytes[i], c=i+1<bytes.size()?bytes[i+1]:0u,
+                d=i+2<bytes.size()?bytes[i+2]:0u;
+            out+=table[b>>2]; out+=table[((b&3u)<<4)|(c>>4)];
+            out+=i+1<bytes.size()?table[((c&15u)<<2)|(d>>6)]:'=';
+            out+=i+2<bytes.size()?table[d&63u]:'=';
+        }
+        return out;
+    };
+    auto dataJson=textualJson;
+    dataJson.replace(dataJson.find("test.png"),8,
+        "data:image/png;base64,"+base64({kBaseColorPng.begin(),kBaseColorPng.end()}));
+    const std::string relativeBin="mesh%20payload.bin";
+    dataJson.replace(dataJson.find(relativeBin),relativeBin.size(),
+        "data:application/octet-stream;base64,"+base64(sidecar));
+    check(writeJson(dataJson),"glTF data URI fixture");
+    check(bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
+          textualMesh.indices.size()==3&&textualMesh.material->baseColor.rgba[0]==10,
+          "text glTF supports base64 mesh and image data");
+    for(const std::string invalidUri:{"../mesh.bin","%2e%2e/mesh.bin","https://example.invalid/mesh.bin",
+                                      "data:application/octet-stream;base64,AB=="}) {
+        auto invalid=textualJson;
+        invalid.replace(invalid.find(relativeBin),relativeBin.size(),invalidUri);
+        check(writeJson(invalid),"invalid dependency URI fixture");
+        check(!black::ImportGltfMeshV1(textualPath.wstring(),sentinel,error)&&
+              sentinel.vertices[0].position[0]==42.0f,
+              "invalid glTF dependency fails transactionally");
+    }
+
     std::filesystem::remove_all(temp,ec);
 
     if(failures) {

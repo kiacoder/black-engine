@@ -1,5 +1,7 @@
 # Black Engine research library
 
+**Batch 1 implementation evidence:** [Essential static 3D interchange](../docs/BLACK_ASSET_INTERCHANGE_BATCH_01.md), with real Blender cross-format fixture and per-format boundaries.
+
 **Asset research index:** [Black Asset Pipeline roadmap and primary references](../docs/BLACK_ASSET_PIPELINE_ROADMAP.md); implementation qualification is separate from listed upstream formats.
 
 **Cinematic workflow research:** [Camera planning from Blender to native capture](../docs/research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md).
