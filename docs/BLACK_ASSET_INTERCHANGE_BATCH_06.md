@@ -48,6 +48,10 @@ MSVC local build tip: opt-in -DBLACK_ENGINE_FAST_VULKAN_DEV_BUILD=ON selects /O1
 
 Assets and generators: [FBX fixture](../tests/assets/interchange_fbx_skin/export_blender_fixture.py), [GLB walker](../tests/assets/interchange_skin/export_blender_character.py), [GPU test](../tests/skin_gpu_tests.cpp), [shader generation/check](../tests/skin_gpu_compile.py), [native preview](../apps/engine/skin_preview.cpp).
 
+## CI portability correction (2026-12-22)
+
+The original Batch 6 Windows and Linux GCC hosted jobs passed. Linux Clang rejected two ufbx vector aggregate initializations under -Werror,-Wmissing-braces. The correction assigns the three components explicitly (cross product and tangent projection), preserving the math and retaining the warning gate. Windows Clang syntax checking with -Wall -Wextra -Werror -Wmissing-braces passed, and the 20-case portable Windows MSVC and Linux GCC suites each passed again. Hosted verification of the correction is a separate gate.
+
 ## Remaining full qualification
 
 No BAP format entry is marked fully complete. FBX extra materials, geometry edge cases and alternate deformers/texture paths; glTF >4 influence sets and morphs; editable rigs/animation/retargeting, animation blending and state graphs; zero-copy GPU render integration and shared scene/GPU resource lifetime, large-character/crowd performance, animated PBR/lighting/shadow parity, cooked game runtime, physical Linux GPU rendering. Gameplay and editor are not claimed production ready. The current preview is deliberately separate from downstream games.

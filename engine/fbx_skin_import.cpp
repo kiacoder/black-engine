@@ -64,12 +64,12 @@ bool Index(const Attr& attr,std::uint32_t corner,std::uint32_t& result) {
     return result<attr.values.count;
 }
 double Dot(ufbx_vec3 a,ufbx_vec3 b) {return a.x*b.x+a.y*b.y+a.z*b.z;}
-ufbx_vec3 Cross(ufbx_vec3 a,ufbx_vec3 b) {return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+ufbx_vec3 Cross(ufbx_vec3 a,ufbx_vec3 b) {ufbx_vec3 result{};result.x=a.y*b.z-a.z*b.y;result.y=a.z*b.x-a.x*b.z;result.z=a.x*b.y-a.y*b.x;return result;}
 bool Tangent(ufbx_vec3 n,ufbx_vec3 t,ufbx_vec3 b,MeshTangent& out) {
     if(!FitFloat(t)||!FitFloat(b)) return false;
     t=ufbx_vec3_normalize(t); b=ufbx_vec3_normalize(b);
     const auto along=Dot(n,t);
-    t={t.x-along*n.x,t.y-along*n.y,t.z-along*n.z};
+    t.x-=along*n.x;t.y-=along*n.y;t.z-=along*n.z;
     if(Dot(t,t)<1e-12) return false;
     t=ufbx_vec3_normalize(t);
     const auto sign=Dot(Cross(n,t),b);
