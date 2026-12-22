@@ -1,5 +1,7 @@
 # Texture sampling, mipmaps, and material inputs
 
+**Future texture formats:** [Black Asset Pipeline](Black-Asset-Pipeline.md) tracks LDR/HDR, GPU containers/compression, layered/vector sources and CPU decode/transcode fallback.
+
 **Reference article.** A texture filter estimates an average over the footprint of a screen sample in texture space. Bilinear filtering interpolates neighboring texels at one mip level. Trilinear filtering blends between the corresponding two levels. Anisotropic filtering attempts to use a footprint that better approximates an elongated view, such as a road receding toward the horizon. Increasing texture resolution cannot cure an incorrect footprint.
 
 ## Inspect the data path

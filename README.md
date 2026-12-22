@@ -1,5 +1,7 @@
 # Black Engine
 
+**Future asset interoperability:** [Black Asset Pipeline](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) tracks all 98 selected formats/capabilities; current support is not implied.
+
 **Research spotlight:** [AI Creator research](wiki/AI-Creator-Research.md) · [Five benchmark cases](docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [Implementation status](docs/CURRENT_STATUS.md).
 
 <img src="design/logos/logo-1-black-cube.png" alt="Black Engine cube logo" width="100">

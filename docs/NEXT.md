@@ -1,5 +1,9 @@
 # Black Engine — active next work
 
+**Future asset pipeline:** [98 selected format/capability records](BLACK_ASSET_PIPELINE_ROADMAP.md). Start with shared foundations and the existing narrow OBJ/GLB paths; first v1 three-prop fixture remains the executable milestone.
+
+**Proposed camera test:** stage one bounded, replayable path with matched cameras and explicit event times before adding higher-cost FX or 4K output. [Camera research](research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md).
+
 ## AI Creator: research before architecture (2026-12-21)
 
 Freeze the evidence, ground truth and rejection checks for five cases before choosing models or committing to an editor design. The cabinet result is a Blender control, not a feature. [Benchmark protocol](research/AI_CREATOR_BENCHMARK_PROTOCOL.md).

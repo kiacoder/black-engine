@@ -1,5 +1,13 @@
 # From research to engine decisions
 
+**Asset research:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) covers registry, adapters, provenance, source/cooked separation and staged acceptance.
+
+**Before the first native cut:** use the [handoff and capture reference](research/SCENE_HANDOFF_AND_CAPTURE_EVIDENCE.md) to separate specifications, code limits, artifact measurements and unrun tests.
+
+**From both videos:** lock scale and assigned files first; lock rough motion and framing second. Pair the [city authoring checklist](research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md#full-caption-pass-opening-to-sign-off) with the [camera negative controls](research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md#full-caption-pass-opening-to-sign-off) before adding final looks.
+
+**Cinematic evidence:** separate city assembly, camera blocking and native picture validation. [Camera research and shot contract](research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md).
+
 **AI Creator:** compare scoped revisions and offline play separately from visual preference. [Verified Blender control](research/AI_CREATOR_CABINET_EDITABILITY_2026-12-21.md) · [five proposed cases](research/AI_CREATOR_BENCHMARK_PROTOCOL.md).
 
 ## 2026-12-21 research checkpoint

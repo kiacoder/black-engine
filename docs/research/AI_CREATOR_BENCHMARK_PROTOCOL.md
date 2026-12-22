@@ -1,5 +1,7 @@
 # Black Engine AI Creator: benchmark protocol v0.1
 
+**Related research:** [reusable camera blocking and matched native capture](CAMERA_BLOCKING_RESEARCH_2026-12-21.md). Do not use a polished video to pass an interaction or packaging test.
+
 2026-12-21 · Research proposal. Only the separate cabinet editability control has run. The five cases below are specified, not implemented or passed. Thresholds are test targets, not platform guarantees.
 
 ## Experiment controls

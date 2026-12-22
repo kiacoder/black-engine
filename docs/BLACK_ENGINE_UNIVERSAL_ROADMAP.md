@@ -1,5 +1,7 @@
 # Black Engine — Universal Platform Roadmap
 
+**Cross-platform asset import:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) assigns every selected format/capability a milestone; require Windows and Linux evidence and separately qualify native GPU paths.
+
 ## Keep the baked sky optional across tiers (2026-12-20)
 
 The new scene data is backend-neutral, but the playable native demo is verified on Windows Vulkan only. The standalone game CPU fallback is not Linux presentation or renderer parity. Future tiers must choose a verified sky path or fallback, not imply all assets run everywhere.

@@ -1,0 +1,72 @@
+# Scene handoff and native capture: evidence and acceptance
+
+**Future formats:** [Black Asset Pipeline](../BLACK_ASSET_PIPELINE_ROADMAP.md) includes all selected formats; this capture contract remains a narrow GLB path.
+
+**Verified against Black Engine source at bdad0d0, December 21, 2026.** This is a practical reference for a Blender-authored static environment and a native cinematic preview. It is not a feature announcement. The source of truth for the executable is [the manifest capture harness](../../tests/project_horizon_manifest_capture.cpp). The [city-assembly](UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md#full-caption-pass-opening-to-sign-off) and [camera-blocking](CAMERA_BLOCKING_RESEARCH_2026-12-21.md#full-caption-pass-opening-to-sign-off) videos motivate the workflow; their creator-reported results do not qualify this engine.
+
+## How to label evidence
+
+| Label | What to keep | What it does not prove |
+| --- | --- | --- |
+| Standard | Specification section, version and link | That every importer supports the feature |
+| Source-checked | Commit, relevant source and conditions | That a build or GPU ran the path |
+| Artifact-measured | Named log, manifest or media, method and result | Results for any other scene, driver, backend or revision |
+| Presenter-reported | Speaker's claim, timestamp and scope | A reproduced benchmark or public product guarantee |
+| Proposed / not run | Owner, acceptance condition and named missing evidence | Completed work |
+
+One successful still qualifies only that scene and render path. Six stills do not qualify motion. An encoded clip can prove timestamps but not unique native render samples unless it is traced back to the capture manifest. Never use offline capture wall time as interactive frame rate.
+
+## Minimum handoff from Blender
+
+1. **Freeze one area.** Define the ground-level shot, overhead view, boundaries, non-goals and a known length. Assign each mesh or collection one owner so contributors are not saving over the same file. Deliver one editable source plus the exact exports actually ingested.
+2. **Check the frame of reference.** Record source units, up/forward axes, handedness, origin and pivot alongside a named anchor and reference dimension. The [Khronos glTF coordinate system](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#coordinate-system-and-units) is right-handed, Y-up and metre-based. [Blender's exporter manual](https://docs.blender.org/manual/en/latest/addons/scene_gltf2.html) documents export conversion. Do not apply a second transform merely because the source was a Blender file. Check three non-collinear markers and a dimension in the runtime scene.
+3. **Prove placement and material behavior separately.** Validate bounds/pivot and route clearance independently of shading. Under a fixed light and exposure, compare one matte control, one metallic control and one normal-map control. A visually appealing still is not proof of correct encodings: the [glTF material definition](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials) distinguishes sRGB base-color RGB from linear metallic/roughness data; the metallic-roughness texture places roughness in G and metallic in B. Blender may split vertices at discontinuous normals and UVs, so do not equate Blender vertex counts with exported vertex counts.
+4. **Review a proxy import before committing detail.** Preserve meaningful boundaries, especially supports, doorways, obstacles and negative space. Give a deliberate wrong-scale asset, a double-axis conversion and an obstructed route distinct rejection outcomes. These are acceptance scenarios, not tests run in this docs pass.
+
+### Handoff ticket fields
+
+Stable asset ID; editable source; export path and revision; owner; authority and provenance for reference imagery; declared basis and units; anchor, pivot and bounds; expected materials and attribute streams; screenshot/view ID; collision or clearance assumptions; known omissions; entity/triangle budgets; import and rendered acceptance evidence. An exported mesh is not the authoring master, and a render is not a collision proxy.
+
+## What the capture source accepts
+
+| Input | Source-checked contract | Consequence for authoring |
+| --- | --- | --- |
+| Scene header | V1, V2, V3; 1–256 entities; manifest no more than 65,536 bytes; V1 1,000,000 triangles, V2/V3 3,000,000 | These are limits of this harness, not engine-wide guarantees. Count triangles per instance, not only unique meshes. |
+| Mesh entry | Root-contained regular GLB, up to 64 MiB per file; manifest path token up to 240 characters under a restricted folder/filename grammar | Export within the project using short ASCII directory names. A spec-valid glTF asset can still be outside this program's supported subset. |
+| Geometry and materials | Uses the V1 GLB mesh importer; material and full per-vertex normals/UV0 required; normal maps require full tangents; PBR stream validation runs before use | Test an ordinary opaque indexed mesh first. Do not infer skinning, animation, arbitrary material graphs, or general transparency support. There is a specific opt-in thin-glass route, not a blanket alpha claim. |
+| Scene placement | Per-instance uniform scale from 0.01 to 100 and translation; positions constrained to ±10,000 in this manifest | Bake intended orientation into the export, and record any scene-level preview scale separately. Passing a scaled preview is not a claim about 1:1 precision. |
+| Light and camera | Scene FOV 30–100°, near plane 0.1–10, weather list; V3 adds up to 64 local lights subject to validation | Capture builds a single scene and projection. Do not mistake camera pose sampling for animated lens, exposure or editor support. |
+| Camera path | HORIZON_CAMERA_V1 with 2–240 poses by default, up to 320 only in the benchmark mode; each row is eye.xyz and target.xyz; all components ±10,000 and horizontal target separation at least 0.1 | Keep a source camera with editable keys. The text format has no timestamps, lens animation or roll field; record the sampling clock and frame mapping outside it. An authored vertical look may need a different route because the harness rejects a near-vertical target. |
+| Output | Vulkan and D3D12 accepted as selectors; 360p, 720p, 1080p and 2160p accepted; output must be new | An accepted selector is not a tested platform/performance result. Log the actual executable, driver, backend, dimensions and return code separately. |
+
+Contract examples are documented here, not installed or executed by this edit. For exact switch order and diagnostic options use the linked source. Re-check it when the capture executable is rebuilt at another revision.
+
+## Camera sampling and picture review
+
+For integer frame rate F and duration T with TF integral, generate TF samples at t = n/F for n = 0 through TF-1. The endpoint stays defined in the authoring timeline but does not add an extra output frame. Twelve seconds at 20 fps is 240 poses (last t = 11.95 s), which fits the ordinary cap. Twelve seconds at 24 fps is 288 poses (last t = 11.958333 s), which does not. Do not silently duplicate poses or label the 20 fps master as native 24 fps. Qualify an extended or segmented capture route before publication and compare both sides of any segment boundary.
+
+Record authoring keys and targets, the sampled pose table, a frame-output index and screen-space checks for the start, route entry, tightest clearance, reveal and hold. For a camera A/B, freeze geometry, shading, exposure, output size and sample times. For an asset A/B, also lock the poses and lighting. For a loop, check final→first direction and screen velocity, not just composition. For a one-take, examine the actual route and keep camera clearance independent of visual framing. Reject hidden cuts, a drifted target and collisions as different failures.
+
+### Verify the encoded file
+
+The [ffprobe manual](https://ffmpeg.org/ffprobe.html) describes frame counting and frame entries. These commands read an existing output without modifying it:
+
+```powershell
+ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,pix_fmt,avg_frame_rate,nb_read_frames,duration -of json preview.mp4
+ffprobe -v error -select_streams v:0 -show_frames -show_entries frame=best_effort_timestamp_time -of json preview.mp4
+ffprobe -v error -show_entries stream=codec_type -of csv=p=0 preview.mp4
+```
+
+Compare decoded count with the frame manifest; check timestamps against the intended grid at the reported precision. Read the actual pixel format instead of calling footage 10-bit based on resolution. Inspect first, last and beat frames visually, and check audio against cue times if audio is part of the deliverable. Matching average FPS alone does not detect uneven timing. Distinct timestamps do not prove distinct images; use an image comparison or engine frame provenance, and allow intentional holds.
+
+## Acceptance record template
+
+| Statement | Status | Evidence to attach |
+| --- | --- | --- |
+| Scale and axis conversion reproduce the authored spacing | Not run | Named control length, axis marker image, measured runtime bounds |
+| Valid import and within budget | Not run | Commit, manifest revision, importer result, entity/source-triangle totals |
+| Camera route is clear and continuous | Not run | Pose count, minimum clearance, indexed beat screenshots and negative control |
+| Encoded deliverable matches planned sampling | Not run | Probe JSON, timestamp verdict, source-frame mapping, bit depth and audio presence |
+| Interactive release is ready | Out of scope | Separate packaged launch, input and runtime measurements on the named hardware |
+
+Suggested initial milestone: a camera-only render of one coherent street, then an independently imported set of detailed assets, then a fresh packaged traversal if gameplay is actually in scope. Do not add a wider district or premium generation to compensate for a failed first shot.

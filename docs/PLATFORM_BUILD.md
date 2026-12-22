@@ -1,5 +1,7 @@
 # Building Black Engine on different operating systems
 
+**Asset compatibility:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) requires equivalent semantic/CPU fixtures in Windows and Linux CI; optional SDK bridges and physical GPU capabilities are qualified separately.
+
 ## Project Horizon mountain-base preview on Windows (2026-12-20)
 
 Configure the Win64 Release build with the Vulkan headers option described below and build target **black_engine**. Run [run-project-horizon-cumulus.cmd](../run-project-horizon-cumulus.cmd) from the checkout. The launcher checks build/Release and supports a user-supplied **BLACK_ENGINE_HORIZON_EXE**. The mountain-base artifact bundle is separately required; the PNG does not include level geometry. Native Windows Vulkan was verified. The D3D12 startup attempt timed out; Linux CPU tests do not imply a native interactive build there.

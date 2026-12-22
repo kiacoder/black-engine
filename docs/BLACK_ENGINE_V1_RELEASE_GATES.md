@@ -12,3 +12,5 @@
 **Not release blockers:** a 5M line count, a new full editor framework, giant streaming worlds, generative art services, a render farm, advanced animation generation, Nanite- or Lumen-class features, or every target on the roadmap. Keep original demos and archived negative results; this scope does not promote or remove them.
 
 **Testing rule:** introduce thresholds from a measured baseline before comparing an optimization. Show what failed, what was untested, and where the quality threshold came from. Report generated lines apart from maintained code.
+
+**Future inventory:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) lists all 98 selections. They are not all v1 release blockers; the narrow first three-prop import/cook/reopen workflow remains the gate.

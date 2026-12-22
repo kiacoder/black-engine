@@ -1,5 +1,9 @@
 # Black Engine research library
 
+**Asset research index:** [Black Asset Pipeline roadmap and primary references](../docs/BLACK_ASSET_PIPELINE_ROADMAP.md); implementation qualification is separate from listed upstream formats.
+
+**Cinematic workflow research:** [Camera planning from Blender to native capture](../docs/research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md).
+
 **AI authoring:** [Research map](../docs/research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md) · [benchmark protocol](../docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [source PDF manifest](../docs/research/ai-production-research-papers.json).
 
 **Multimodal 3D authoring:** [AI Creator research](../docs/research/BLACK_ENGINE_AI_CREATOR_2026-12-21.md) covers text/image/audio input, editable 3D outputs, provider capabilities and repeatable prompt evaluations.

@@ -1,5 +1,9 @@
 # Animation, modeling, scene assets and cinematic timelines
 
+**Selected future formats:** [Black Asset Pipeline](Black-Asset-Pipeline.md). Scene, skeleton, morph and cache semantics are qualified separately from static meshes.
+
+**Shot production:** [Camera blocking and native capture](Camera-Blocking-and-Native-Capture.md). Motion authoring and capture validation are independent of skeletal runtime readiness.
+
 **AI authoring research:** [Character/audio and editable-asset acceptance cases](../docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md). These do not imply skeletal runtime qualification.
 
 ## Separate clips, models and playable behavior

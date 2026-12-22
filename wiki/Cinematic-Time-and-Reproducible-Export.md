@@ -1,5 +1,7 @@
 # Cinematic time and reproducible export
 
+**Worked research reference:** [Camera blocking and native capture](Camera-Blocking-and-Native-Capture.md).
+
 A timeline has at least three clocks: editorial frames, simulation ticks and audio samples. Drift appears when an approximation is used as the timebase. For a display rate of 30000/1001 fps, zero-based frame n begins at n × 1001/30000 seconds. Thus 30,000 frames span exactly 1,001 seconds, not 1,000. At 48 kHz, multiplying that duration by sample rate gives 48,048,000 samples before any edit offsets.
 
 ## Evaluate and dispatch separately

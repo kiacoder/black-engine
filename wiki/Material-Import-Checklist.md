@@ -1,5 +1,7 @@
 # Material import: color, tangents, and glTF
 
+**Future material formats:** [Black Asset Pipeline](Black-Asset-Pipeline.md) tracks glTF/MTL, USD networks, MaterialX, Substance and MDL with explicit limits.
+
 A recognizable model loading with the wrong lighting is still a broken import. Test decoded inputs as well as beauty renders. This checklist describes glTF core metallic-roughness materials; extension features require their own support checks.
 
 | Input | Interpretation | Quick test |

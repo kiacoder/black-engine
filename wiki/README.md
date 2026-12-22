@@ -1,5 +1,9 @@
 # Kiacoder Graphics & Rendering Wiki
 
+**Asset interoperability:** [Black Asset Pipeline](Black-Asset-Pipeline.md) links the 98 selected targets and cross-platform roadmap.
+
+**Cinematics:** [Camera blocking and native capture](Camera-Blocking-and-Native-Capture.md).
+
 **AI Creator:** [research navigator, verified control, and five benchmark cases](AI-Creator-Research.md).
 
 ## Unreal 5.9 lessons

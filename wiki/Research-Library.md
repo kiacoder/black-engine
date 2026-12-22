@@ -1,5 +1,11 @@
 # Graphics research library
 
+**Import research:** [Black Asset Pipeline](Black-Asset-Pipeline.md) organizes selected future formats, sources and platform gates.
+
+**Authoring evidence guide:** [Scene handoff and capture evidence](Scene-Handoff-and-Capture-Evidence.md).
+
+**Cinematic authoring:** [Camera blocking and native capture](Camera-Blocking-and-Native-Capture.md).
+
 **AI authoring:** [Creator research guide](AI-Creator-Research.md) and [source archive manifest](../docs/research/ai-production-research-papers.json).
 
 For the wider AI Creator investigation, start with the [production research map](../docs/research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md).

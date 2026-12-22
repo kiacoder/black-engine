@@ -1,5 +1,7 @@
 # Black Engine — current implementation status
 
+**Planned asset expansion:** [98 selected import targets](BLACK_ASSET_PIPELINE_ROADMAP.md) are roadmap items. Existing narrow OBJ/GLB import remains partial; no new importer or parity claim.
+
 **AI Creator is research only.** A Blender-only handle-edit fixture was reproduced; no model, engine editor integration, skeletal lane or packaged play was verified. See the [fixture evidence](research/AI_CREATOR_CABINET_EDITABILITY_2026-12-21.md) and [proposed benchmarks](research/AI_CREATOR_BENCHMARK_PROTOCOL.md).
 
 ## Research checkpoint (2026-12-21)

@@ -1,0 +1,20 @@
+# Camera blocking and native capture
+
+**Authoring and QA:** use the [capture evidence guide](Scene-Handoff-and-Capture-Evidence.md) for what to check on props, sampled motion and encoded media.
+
+Full subtitle passes: [city assembly (533 cues)](../docs/research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md#full-caption-pass-opening-to-sign-off) and [camera blocking (482 cues)](../docs/research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md#full-caption-pass-opening-to-sign-off). Captions are evidence about the creators' accounts, not Black Engine benchmarks or claims about visual playback.
+
+## Start with a shot, not a render
+
+Block the camera in a simple 3D scene, keep a fixed source clock, and preserve the editable route. Near props tell the viewer scale; mid-distance action motivates the camera movement; the distant reveal needs time to register. Plan motion and effects on separate tracks. Use an intentional cut only when the shot brief calls for it.
+
+[Timestamped camera study and shot contract](../docs/research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md) · [AI city assembly review](../docs/research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md) · [AI Creator research](AI-Creator-Research.md)
+
+## Blender to the engine
+
+1. Freeze units, origin, camera settings, event markers and matching review viewpoints.
+2. Keep the editable Blender file and export named camera poses. Qualify transform conversion, view orientation and framing before adding new render features.
+3. Review a short low-resolution Black Engine sequence. Inspect the first, last and critical frames; validate continuous motion and any intended holds, cuts or loops.
+4. Save the input paths, screenshots, selected output evidence and current limitations together. A generator-produced movie cannot qualify a native camera path or gameplay.
+
+This is a research playbook. It does not claim a shipped cinematics editor, arbitrary animated lens import, 4K qualification, or tool parity with the source demos.

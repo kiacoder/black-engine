@@ -1,0 +1,160 @@
+# Black Asset Pipeline: Universal Asset Import Roadmap
+
+**Owner selected all 98 checklist entries on 2026-12-22 for future development.** This is a roadmap, not a feature claim. OBJ and GLB have existing narrow import paths; full qualification remains open. Overlapping items (such as PLY for meshes and scans, MTL for geometry and materials, TIFF for images and terrain) intentionally cover different semantics. Four GPU compression/fallback entries are capabilities rather than extensions. Do not silently add these counts to historical roadmap totals.
+
+## Foundations
+
+| ID | Engineering task | Acceptance evidence |
+| --- | --- | --- |
+| BAP-C01 | Versioned format registry and adapters | Header/signature and capability probing; explicit format, supported subset and route (direct, optional bridge, unavailable). |
+| BAP-C02 | Shared semantic asset representation | Stable asset/object IDs, unit scale, axes, hierarchy, transforms, streams, materials, texture dependencies, skeletons and animation; explicit dropped-data diagnostics. |
+| BAP-C03 | Bounded import worker | Project-contained dependency paths, size/depth limits, checked arithmetic, cancellation and timeout, malformed-file tests; no execution of embedded scripts; preserve last good result on error. |
+| BAP-C04 | Mesh and animation normalization | Winding, normals, tangents, UVs, indices, rigging, morphs, animation timebase and interpolation; known-scale and axis fixtures. |
+| BAP-C05 | Texture/material pipeline | Correct linear/sRGB, HDR, alpha, normal conventions, packed channels, mipmaps, arrays/cubes, UDIM, CPU decode/transcode fallback where supported. |
+| BAP-C06 | Import/cook/reimport transaction | Source hashes and options, stable IDs, atomic staging, undo/redo, save/reopen, deterministic fixture output and fresh packaged launch without authoring tools. |
+| BAP-C07 | Cross-platform qualification | MSVC Windows and GCC/Clang Linux CPU fixtures; Vulkan native GPU upload/render checks separately on each OS, Windows-specific backends independently; software Vulkan is not physical hardware qualification. |
+| BAP-C08 | AI/editor/BlackBridge API | Same validated operations for humans and AI; structured preview, diagnostic, diff, cancel and commit. |
+| BAP-C09 | Licensed optional conversions | Pin libraries and versions, review licenses and SDK OS availability; no proprietary app/SDK purchase commitment. Do not claim native support for conversion-only paths. |
+| BAP-C10 | Performance and regression record | Cold/warm import time, peak memory, source/cooked bytes, malformed inputs, fixture revisions and supported features per platform. |
+
+## Delivery milestones
+
+- **M0:** establish shared foundations (BAP-C01–C10 are shared work, staged as needed).
+- **M1:** game-ready GLB/glTF, OBJ/MTL and FBX; essential LDR/HDR and GPU texture targets; prove a three-prop editable scene, save/reopen and cook. Do not make all 98 items v1 blockers.
+- **M2:** scene and animation: Blender bridge, USD, Alembic, motion capture and humanoid assets; editable hierarchy and baseline materials.
+- **M3:** legacy and wider texture/interchange formats; test each subset and optional layered source conversions.
+- **M4:** professional artist apps and CAD; use authorized SDKs/tool bridges as available, measure tessellation and unit/assembly fidelity. No promise of identical app-native procedural graphs.
+- **M5:** scans, terrain, voxels, volumes, splats, advanced shaders/material systems; distinguish specialized renderers and data representations.
+- Release only a per-format, per-version, per-platform qualified subset: parse, visual preview, editability and cooked runtime are distinct gates.
+
+## Selected inventory
+
+All entries are selected. Unchecked boxes indicate engineering work remains open; selection is not a completion claim.
+
+## 1. Essential 3D interchange (highest priority)
+- [ ] **BAP-F001 / M1** — glTF 2.0 — .glb, .gltf
+- [ ] **BAP-F002 / M1** — Autodesk FBX — .fbx
+- [ ] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl
+- [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz
+- [ ] **BAP-F005 / M2** — Blender — .blend
+- [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc
+- [ ] **BAP-F007 / M3** — COLLADA — .dae
+- [ ] **BAP-F008 / M3** — Polygon meshes and scans — .ply
+- [ ] **BAP-F009 / M3** — Stereolithography — .stl
+- [ ] **BAP-F010 / M3** — Legacy 3D Studio — .3ds
+- [ ] **BAP-F011 / M3** — Modern 3D printing — .3mf
+- [ ] **BAP-F012 / M3** — X3D and VRML — .x3d, .x3dv, .wrl
+- [ ] **BAP-F013 / M3** — Object File Format — .off
+- [ ] **BAP-F014 / M3** — OpenGEX — .ogex
+
+## 2. Professional artist source formats
+- [ ] **BAP-F015 / M4** — Autodesk Maya — .ma, .mb
+- [ ] **BAP-F016 / M4** — Autodesk 3ds Max — .max
+- [ ] **BAP-F017 / M4** — Cinema 4D — .c4d
+- [ ] **BAP-F018 / M4** — Houdini — .hip, .hiplc, .hipnc
+- [ ] **BAP-F019 / M4** — LightWave — .lwo, .lws
+- [ ] **BAP-F020 / M4** — Modo — .lxo
+- [ ] **BAP-F021 / M4** — ZBrush — .zpr, .ztl
+- [ ] **BAP-F022 / M4** — SketchUp — .skp
+- [ ] **BAP-F023 / M4** — Rhino — .3dm
+
+## 3. Game assets and animation
+- [ ] **BAP-F024 / M2** — BVH motion capture — .bvh
+- [ ] **BAP-F025 / M2** — Acclaim motion capture — .amc, .asf
+- [ ] **BAP-F026 / M3** — Inter-Quake Model — .iqm
+- [ ] **BAP-F027 / M3** — Quake/Doom legacy models and animations — .md2, .md3, .md5mesh, .md5anim
+- [ ] **BAP-F028 / M3** — Valve workflows — .smd, .dmx
+- [ ] **BAP-F029 / M3** — DirectX legacy meshes — .x
+- [ ] **BAP-F030 / M3** — OGRE — .mesh, .mesh.xml
+- [ ] **BAP-F031 / M3** — MilkShape 3D — .ms3d
+- [ ] **BAP-F032 / M3** — Blitz3D — .b3d
+- [ ] **BAP-F033 / M3** — MikuMikuDance models and animation — .pmx, .pmd, .vmd
+- [ ] **BAP-F034 / M2** — VRM humanoid avatars (glTF-based) — .vrm
+
+## 4. CAD, architecture and engineering
+- [ ] **BAP-F035 / M4** — STEP — .step, .stp
+- [ ] **BAP-F036 / M4** — IGES — .iges, .igs
+- [ ] **BAP-F037 / M4** — AutoCAD DWG/DXF — .dwg, .dxf
+- [ ] **BAP-F038 / M4** — Industry Foundation Classes (IFC) — .ifc
+- [ ] **BAP-F039 / M4** — ACIS — .sat, .sab
+- [ ] **BAP-F040 / M4** — Parasolid — .x_t, .x_b
+- [ ] **BAP-F041 / M4** — SolidWorks — .sldprt, .sldasm
+- [ ] **BAP-F042 / M4** — Inventor — .ipt, .iam
+- [ ] **BAP-F043 / M4** — Revit — .rvt, .rfa
+- [ ] **BAP-F044 / M4** — CATIA — .CATPart, .CATProduct
+- [ ] **BAP-F045 / M4** — FreeCAD — .FCStd
+- [ ] **BAP-F046 / M4** — BREP — .brep
+- [ ] **BAP-F047 / M4** — JT — .jt
+- [ ] **BAP-F048 / M4** — AMF — .amf
+
+## 5. Scanning, terrain and advanced geometry
+- [ ] **BAP-F049 / M5** — LiDAR — .las, .laz
+- [ ] **BAP-F050 / M5** — Laser scans — .e57
+- [ ] **BAP-F051 / M5** — Point clouds — .pcd
+- [ ] **BAP-F052 / M5** — Point data — .xyz, .pts
+- [ ] **BAP-F053 / M5** — Polygon / point cloud / Gaussian splat PLY (specific schemas) — .ply
+- [ ] **BAP-F054 / M5** — Gaussian splats (explicit format variants) — .splat
+- [ ] **BAP-F055 / M5** — Sparse volumetric data — .vdb
+- [ ] **BAP-F056 / M5** — Voxel models — .vox
+- [ ] **BAP-F057 / M5** — Digital elevation data — .dem, .hgt
+- [ ] **BAP-F058 / M5** — GeoTIFF terrain imagery where georeferencing is present — .tif, .tiff
+
+## 6. Standard texture and image formats
+- [ ] **BAP-F059 / M1** — PNG — .png
+- [ ] **BAP-F060 / M1** — JPEG — .jpg, .jpeg
+- [ ] **BAP-F061 / M1** — WebP — .webp
+- [ ] **BAP-F062 / M1** — Targa — .tga
+- [ ] **BAP-F063 / M3** — Bitmap — .bmp
+- [ ] **BAP-F064 / M1** — TIFF — .tif, .tiff
+- [ ] **BAP-F065 / M3** — AVIF — .avif
+- [ ] **BAP-F066 / M3** — HEIF — .heif, .heic
+- [ ] **BAP-F067 / M3** — GIF — .gif
+- [ ] **BAP-F068 / M3** — JPEG 2000 — .jp2, .j2k
+- [ ] **BAP-F069 / M3** — JPEG XL — .jxl
+- [ ] **BAP-F070 / M3** — Netpbm — .ppm, .pgm, .pbm, .pnm
+- [ ] **BAP-F071 / M3** — OpenRaster — .ora
+- [ ] **BAP-F072 / M3** — Photoshop — .psd, .psb
+- [ ] **BAP-F073 / M3** — Krita — .kra
+- [ ] **BAP-F074 / M3** — GIMP — .xcf
+- [ ] **BAP-F075 / M3** — Aseprite — .ase, .aseprite
+- [ ] **BAP-F076 / M3** — SVG vector assets — .svg (rasterize or use the vector system)
+
+## 7. GPU-ready textures and HDR
+- [ ] **BAP-F077 / M1** — DDS — .dds (compressed textures, mipmaps, arrays, cubemaps)
+- [ ] **BAP-F078 / M1** — KTX and KTX2 — .ktx, .ktx2 (cross-platform GPU texture containers)
+- [ ] **BAP-F079 / M1** — Basis Universal — .basis (universal texture compression)
+- [ ] **BAP-F080 / M1** — ASTC — .astc
+- [ ] **BAP-F081 / M3** — PowerVR texture container — .pvr
+- [ ] **BAP-F082 / M1** — OpenEXR — .exr (HDR and floating-point images)
+- [ ] **BAP-F083 / M1** — Radiance HDR — .hdr (environment maps)
+- [ ] **BAP-F084 / M3** — Portable Float Map — .pfm
+- [ ] **BAP-F085 / M3** — Cinematic images — .dpx, .cin
+- [ ] **BAP-F086 / M3** — Tiled / mipmapped texture caches — .tx
+
+### GPU texture compression and fallback (not file extensions)
+- [ ] **BAP-F087 / M1** — BC1–BC7 (desktop block compression)
+- [ ] **BAP-F088 / M1** — ETC2 / EAC
+- [ ] **BAP-F089 / M1** — ASTC
+- [ ] **BAP-F090 / M1** — Uncompressed integer and floating-point texture formats
+- [ ] **BAP-F091 / M1** — CPU decoding / transcoding fallback where available
+
+## 8. Materials and shading
+- [ ] **BAP-F092 / M5** — MaterialX — .mtlx
+- [ ] **BAP-F093 / M5** — Compiled Substance materials — .sbsar
+- [ ] **BAP-F094 / M5** — Substance source graphs — .sbs
+- [ ] **BAP-F095 / M2** — Wavefront materials — .mtl
+- [ ] **BAP-F096 / M5** — NVIDIA Material Definition Language — .mdl (compatible tooling)
+- [ ] **BAP-F097 / M2** — USD material networks
+- [ ] **BAP-F098 / M2** — glTF PBR materials and supported extensions
+
+## Evidence and source references
+
+Each format record needs exact version/variant, importer route, test fixture, expected and actual transforms, geometry, material channels, animation if applicable, diagnostics, input bounds, source/cooked sizes, CPU results on both targets, GPU results where applicable, save/reimport, and known gaps. Reuse earlier accepted fixtures without claiming full family support.
+
+- [Blender interchange](https://docs.blender.org/manual/en/latest/files/import_export/index.html)
+- [Assimp format inventory](https://github.com/assimp/assimp/blob/master/doc/Fileformats.md)
+- [OpenUSD documentation](https://openusd.org/release/usdfaq.html)
+- [PDAL format readers](https://pdal.io/en/stable/stages/readers.html)
+- [Khronos KTX2 specification](https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html)
+- [OpenImageIO format documentation](https://openimageio.readthedocs.io/en/main/builtinplugins.html)
+- [Master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md) · [v1 gates](BLACK_ENGINE_V1_RELEASE_GATES.md) · [platform guide](PLATFORM_BUILD.md)

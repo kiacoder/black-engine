@@ -1,5 +1,13 @@
 # Black Engine — documentation map
 
+**Asset import:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) is the authoritative 98-item selection and acceptance plan.
+
+**Production reference:** [Scene handoff and native capture evidence](research/SCENE_HANDOFF_AND_CAPTURE_EVIDENCE.md) covers the verified import subset, frame-count math, clip inspection and acceptance records.
+
+**December 21 subtitle audit:** [City assembly, 533 English auto-generated cues](research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md#full-caption-pass-opening-to-sign-off) and [Camera blocking, 482 manual English cues](research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md#full-caption-pass-opening-to-sign-off). Includes chapter-by-chapter notes and engine acceptance checks.
+
+**Cinematic authoring research:** [Timestamped camera workflow and native capture contract](research/CAMERA_BLOCKING_RESEARCH_2026-12-21.md).
+
 **AI Creator benchmark:** [Five cases with measurable acceptance criteria](research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [research navigator](../wiki/AI-Creator-Research.md).
 
 **AI Creator research map:** [Production workflows and decision gates](research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md).
