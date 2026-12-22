@@ -48,7 +48,7 @@ All 98 entries remain selected. Checked BAP-F001--F003 denote completion of the 
 - [x] **BAP-F002 / M1** — Autodesk FBX — .fbx - **COMPLETE - verified native support (supported rigid/skin/morph/texture, event-aware cooking and PBR). Unsupported deformers and general FBX curve fidelity remain separate gates.**
 - [x] **BAP-F003 / M1** — Wavefront geometry and materials — .obj, .mtl - **COMPLETE - verified native support (polygon geometry, material partitions, supported maps/shared UV transforms, offline runtime). Advanced/free-form semantics remain separate gates.**
 - [ ] **BAP-F004 / M2** — OpenUSD — .usd, .usda, .usdc, .usdz - **In progress (Batch 3): optional SDK bridge; four containers, confined textured USDZ, direct PBR maps, local payloads/offsets and independent Blender/public sources verified. Broader material/schema coverage, native C++ and security gates open.**
-- [ ] **BAP-F005 / M2** — Blender — .blend - **In progress (Batch 4): trusted-local Blender 5.2.2 host on Windows and WSL; opt-in compressed .blend, evaluated static modifiers, packed PBR, multi-mesh and independent rig palettes. Broader semantics, dependency isolation and editor/reimport open.**
+- [ ] **BAP-F005 / M2** — Blender — .blend - **In progress (Batch 4): trusted-local Blender 5.2.2 host on Windows and WSL; opt-in compressed .blend, evaluated static modifiers, packed PBR, multi-mesh and independent rig palettes. Blender 5.3 and newer 5.2 LTS builds, broader semantics, dependency isolation and editor/reimport open.**
 - [ ] **BAP-F006 / M2** — Alembic animation / geometry cache — .abc - **In progress (Batch 2): optional native C++ Ogawa SDK; concave polygon/animated face sets, sequential cooking and opt-in cache interpolation tested. Advanced schemas, streaming and isolation open.**
 - [ ] **BAP-F007 / M3** — COLLADA — .dae
 - [ ] **BAP-F008 / M3** — Polygon meshes and scans — .ply
@@ -214,3 +214,7 @@ Batch 3 verifies bounded USD PreviewSurface PBR textures and layer+image USDZ bu
 ## Scene interchange Batch 4 (2026-12-22)
 
 Batch 4 qualifies the exact Blender 5.2.2 host on both Windows and WSL Linux, explicitly opted-in seekable Zstd source containers, bounded evaluated Mirror/Array/Triangulate geometry and independently animated rig palettes. It retains source-free native playback and exact Blender/engine validation. BAP-F005 remains open for broader semantics, version matrix, dependency isolation and editor/reimport qualification. [Detailed Batch 4 evidence](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_04.md).
+
+## Blender 5.3 compatibility target (2026-12-22)
+
+Blender 5.3.0 released 2026-11-10 ([official Blender 5.3 release](https://www.blender.org/releases/5-3/)). Track it as an explicit second compatibility target alongside 5.2 LTS (including newer maintenance builds). The tested pin remains 5.2.2 d13f752e3b9c; do not broaden the file-header/host allowlist without testing actual 5.3-created raw and compressed files, re-exported geometry/PBR/multi-rig fidelity, malformed refusals and source-free outcomes on Windows and Linux. New 5.3 scene types (including Gaussian splats) need a separate explicit semantic lane, not silent mesh substitution.

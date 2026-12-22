@@ -164,3 +164,7 @@ official Zstandard seekable format
 https://github.com/facebook/zstd/blob/dev/contrib/seekable_format/zstd_seekable_compression_format.md ;
 Python stdlib documentation https://docs.python.org/3/library/compression.zstd.html ;
 pinned package https://pypi.org/project/zstandard/0.25.0/ .
+
+## Blender 5.3 compatibility target (2026-12-22)
+
+Blender 5.3.0 released 2026-11-10 ([official Blender 5.3 release](https://www.blender.org/releases/5-3/)). Track it as an explicit second compatibility target alongside 5.2 LTS (including newer maintenance builds). The tested pin remains 5.2.2 d13f752e3b9c; do not broaden the file-header/host allowlist without testing actual 5.3-created raw and compressed files, re-exported geometry/PBR/multi-rig fidelity, malformed refusals and source-free outcomes on Windows and Linux. New 5.3 scene types (including Gaussian splats) need a separate explicit semantic lane, not silent mesh substitution.
