@@ -1,3 +1,5 @@
+#include <set>
+#include "frame_benchmark.h"
 #include "gltf_skin_import.h"
 #include "fbx_skin_import.h"
 #include "character_cook.h"
@@ -295,7 +297,7 @@ struct ResidentPart {
 };
 struct NewPreviewOptions {
     bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false,pbr=false,verifyEditor=false,verifyStatic=false,verifyMorphRender=false;
-    unsigned crowd=1;
+    unsigned crowd=1,profileFrames=0;
     std::uint32_t proofVertex=0,proofPart=UINT32_MAX;
     std::size_t initialClip=0;
     std::filesystem::path editorProject,assetPath;
@@ -577,7 +579,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     if(!hwnd){error="Cannot create animation window";return 22;}
     struct WindowGuard { HWND handle; ~WindowGuard(){if(handle)DestroyWindow(handle);} } guard{hwnd};
     std::unique_ptr<app::CharacterInspectorWindowV1> inspector;
-    if(capture.empty()){ShowWindow(hwnd,SW_SHOW);UpdateWindow(hwnd);}
+    if(capture.empty()&&!options.profileFrames){ShowWindow(hwnd,SW_SHOW);UpdateWindow(hwnd);}
     if(editing&&(capture.empty()||options.verifyEditor)){
         inspector=std::make_unique<app::CharacterInspectorWindowV1>(editor,options.editorProject);
         if(!inspector->Open(hwnd,capture.empty())){error="Cannot open native inspector window";return 22;}
@@ -610,7 +612,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             if(!resident.AddMesh(p.bindMesh,palettes[k],targets,error))return 23;
         }
     } else {
-        renderer.SetDirect3DGeneration({12,0});renderer.SetVsync(capture.empty());
+        renderer.SetDirect3DGeneration({12,0});renderer.SetVsync(capture.empty()&&!options.profileFrames);
         if(options.pbr){
             RendererOptionsV1 config{};
             config.profile=RendererProfileV1::NativeHorizonV1;
@@ -825,6 +827,43 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         for(auto& r:runtime)if(!r.RequestState(next,error))return false;
         return true;
     };
+    if(options.profileFrames){
+        using namespace frame_benchmark;
+        std::vector<double> pose,render,total,gpu;
+        pose.reserve(options.profileFrames);render.reserve(options.profileFrames);
+        total.reserve(options.profileFrames);gpu.reserve(options.profileFrames);
+        std::set<std::uint64_t> measured,observed;
+        const auto collectGpu=[&](){
+            const auto d=renderer.Diagnostics();
+            for(std::uint32_t j=0;j<d.gpuTimestampCount;++j){
+                const auto& timing=d.gpuTimestampResults[j];
+                if(timing.scope==rhi::GpuTimestampScope::Frame&&timing.durationNanoseconds&&
+                   measured.contains(timing.submissionSerial)&&observed.insert(timing.submissionSerial).second)
+                    gpu.push_back(double(timing.durationNanoseconds)/1e6);
+            }
+        };
+        for(unsigned i=0;i<30+options.profileFrames;++i){
+            const auto t=clock.Duration()*double(i%options.profileFrames)/double(options.profileFrames-1);
+            const auto a=Clock::now();
+            if(!evaluate(t,0.))return 25;
+            const auto b=Clock::now();
+            if(!draw(nullptr))return 26;
+            const auto c=Clock::now();
+            if(i>=30){
+                pose.push_back(Ms(a,b));render.push_back(Ms(b,c));total.push_back(Ms(a,c));
+                const auto serial=renderer.Diagnostics().lastSubmittedSerial;if(serial)measured.insert(serial);
+            }
+            collectGpu();
+        }
+        for(unsigned i=0;i<8&&gpu.size()<measured.size();++i){if(!draw(nullptr))return 26;collectGpu();}
+        Report("cpu_pose",pose);Report("cpu_draw",render);Report("cpu_total",total);Report("gpu_timestamp",gpu);
+        std::size_t vertices=0;for(auto& part:parts)vertices+=part.input.bindMesh.vertices.size();
+        if(gpu.size()!=options.profileFrames||measured.size()!=options.profileFrames){std::cerr<<"Incomplete GPU frame timestamp coverage\n";return 1;}
+        std::cout<<"NATIVE_CHARACTER_PROFILE PASS frames="<<options.profileFrames<<" warmup=30 width="<<width<<" height="<<height
+            <<" gpu_skin="<<options.gpu<<" crowd="<<options.crowd<<" total_vertices="<<vertices*options.crowd
+            <<" gpu_samples="<<gpu.size()<<" measured_serials="<<measured.size()<<'\n';
+        return 0;
+    }
     if(!capture.empty()){
         if(!fs::create_directories(capture)){error="Verification output directory already exists";return 24;}
         if(!morphEditedProof.empty()&&(!WritePpm(capture/L"morph-edited.ppm",width,height,morphEditedProof)||
@@ -984,11 +1023,12 @@ int wmain(int argc,wchar_t** argv) {
             else if(arg==L"--verify-static")options.verifyStatic=true;
             else if(arg==L"--verify-transitions"){options.locomotion=true;options.verifyTransitions=true;}
             else if(arg==L"--benchmark")options.benchmark=true;
+            else if(arg==L"--profile-frames"&&i+1<argc&&!options.profileFrames){if(!frame_benchmark::ParseCount(std::wstring_view(argv[++i]),options.profileFrames))return 2;}
             else if(arg==L"--clip"&&i+1<argc)options.initialClip=std::stoull(argv[++i]);
             else if(arg==L"--crowd"&&i+1<argc){
                 const auto n=std::stoul(argv[++i]);if(n<1u||n>32u)return 2;options.crowd=static_cast<unsigned>(n);
             }
-            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx/bchar>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--packaged] [--editor <project.bedit>] [--verify-editor] [--verify-morph-render] [--verify-editor-vertex N] [--verify-editor-part N] [--verify-static] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
+            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx/bchar>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--packaged] [--editor <project.bedit>] [--verify-editor] [--verify-morph-render] [--verify-editor-vertex N] [--verify-editor-part N] [--verify-static] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark] [--profile-frames 100..2000]\n";return 2;}
         }
         // Native Horizon's exact-source offline DXBC table avoids large cold
         // shader compilations on D3D12. Preserve any explicit user setting.
@@ -1007,6 +1047,7 @@ int wmain(int argc,wchar_t** argv) {
             }
             file=resolved;
         }
+        if(options.profileFrames&&(!options.pbr||gpuSkin||!capture.empty()||options.benchmark||options.locomotion||options.verifyTransitions||options.verifyStatic||options.verifyEditor||options.verifyMorphRender||!options.editorProject.empty()))return 2;
         if(options.verifyTransitions&&capture.empty())return 2;
         if(options.benchmark&&capture.empty())return 2;
         if(options.verifyTransitions&&options.benchmark)return 2;

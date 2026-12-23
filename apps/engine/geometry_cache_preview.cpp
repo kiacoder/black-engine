@@ -1,4 +1,5 @@
 #include "geometry_cache.h"
+#include "frame_benchmark.h"
 #include "renderer.h"
 #include "scene.h"
 #include <windows.h>
@@ -90,7 +91,7 @@ std::uint64_t Hash(std::span<const std::uint8_t> pixels){
     std::uint64_t value=14695981039346656037ull;
     for(auto b:pixels){value^=b;value*=1099511628211ull;}return value;
 }
-int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectMotion,bool verifyInterpolation,bool stream,bool verifyVisibility,bool verifyAll){
+int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectMotion,bool verifyInterpolation,bool stream,bool verifyVisibility,bool verifyAll,unsigned benchmark,bool restage){
     GeometryCacheSourceV1 src;std::string err;
     if(!(stream?src.LoadStreaming(file,err):src.Load(file,err))){std::cerr<<err<<'\n';return 1;}
     const auto& samples=src.Samples();
@@ -140,10 +141,10 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
     auto hwnd=CreateWindowExW(0,cls.lpszClassName,L"Black Engine | Geometry cache | Space pause",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,nullptr,nullptr,cls.hInstance,&state);
     if(!hwnd)return 1;
     struct Guard{HWND hwnd;~Guard(){DestroyWindow(hwnd);}} guard{hwnd};
-    if(proof.empty()){ShowWindow(hwnd,SW_SHOW);UpdateWindow(hwnd);}
+    if(proof.empty()&&!benchmark){ShowWindow(hwnd,SW_SHOW);UpdateWindow(hwnd);}
     RECT client{};GetClientRect(hwnd,&client);
     unsigned width=static_cast<unsigned>(client.right),height=static_cast<unsigned>(client.bottom);
-    Renderer renderer;Scene scene;renderer.SetDirect3DGeneration({12,0});renderer.SetVsync(proof.empty());
+    Renderer renderer;Scene scene;renderer.SetDirect3DGeneration({12,0});renderer.SetVsync(proof.empty()&&!benchmark);
     RendererOptionsV1 config{};config.profile=RendererProfileV1::NativeHorizonV1;config.nativeDiffuseEnvironmentV1={.4f,.45f,.5f};
     horizon::SceneLightingV1 lighting{};lighting.sun.directional.illuminanceLux=14.f;lighting.environment.ambientRadiance={.35f,.4f,.45f};
     if(!scene.SetLightingV1(lighting)||!renderer.Initialize(hwnd,width,height,backend,config)){std::cerr<<renderer.LastError()<<'\n';return 1;}
@@ -182,6 +183,50 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
                 <<" parts="<<entities.size()<<" lit_draws="<<renderer.Diagnostics().blackHorizonLitDrawCalls<<" image_hash="<<*hash<<'\n';
         return true;
     };
+    if(benchmark){
+        using namespace frame_benchmark;
+        std::vector<double> stage,submit,total,gpu;
+        stage.reserve(benchmark);submit.reserve(benchmark);total.reserve(benchmark);gpu.reserve(benchmark);
+        std::set<std::uint64_t> measured,observed;
+        const auto collectGpu=[&](){
+            const auto d=renderer.Diagnostics();
+            for(std::uint32_t j=0;j<d.gpuTimestampCount;++j){
+                const auto& timing=d.gpuTimestampResults[j];
+                if(timing.scope==rhi::GpuTimestampScope::Frame&&timing.durationNanoseconds&&
+                   measured.contains(timing.submissionSerial)&&observed.insert(timing.submissionSerial).second)
+                    gpu.push_back(double(timing.durationNanoseconds)/1e6);
+            }
+        };
+        std::size_t active=std::numeric_limits<std::size_t>::max();unsigned staged=0;
+        for(unsigned i=0;i<30+benchmark;++i){
+            const auto index=std::size_t(i)%samples.size();
+            const auto a=Clock::now();
+            if(restage||index!=active){
+                if(!StageFrame(scene,src,index,entities,err)){std::cerr<<err<<'\n';return 1;}
+                active=index;if(i>=30)++staged;
+            }
+            const auto b=Clock::now();
+            if(!renderStaged(false,{},nullptr)){std::cerr<<err<<'\n';return 1;}
+            const auto c=Clock::now();
+            if(i>=30){
+                stage.push_back(Ms(a,b));submit.push_back(Ms(b,c));total.push_back(Ms(a,c));
+                const auto serial=renderer.Diagnostics().lastSubmittedSerial;
+                if(serial)measured.insert(serial);
+            }
+            collectGpu();
+        }
+        // Drain delayed hardware timestamps without adding CPU observations.
+        for(unsigned i=0;i<8&&gpu.size()<measured.size();++i){
+            if(!renderStaged(false,{},nullptr)){std::cerr<<err<<'\n';return 1;}
+            collectGpu();
+        }
+        Report("cpu_stage",stage);Report("cpu_render_call",submit);Report("cpu_total",total);Report("gpu_timestamp",gpu);
+        if(gpu.size()!=benchmark||measured.size()!=benchmark){std::cerr<<"Incomplete GPU frame timestamp coverage\n";return 1;}
+        std::cout<<"NATIVE_CACHE_BENCHMARK PASS frames="<<benchmark<<" warmup=30 width="<<width<<" height="<<height
+            <<" stream="<<stream<<" authored_frames="<<samples.size()<<" forced_restage="<<restage<<" staged_frames="<<staged
+            <<" gpu_samples="<<gpu.size()<<" measured_serials="<<measured.size()<<'\n';
+        return 0;
+    }
     if(!proof.empty()){
         std::set<std::size_t> checkpoints{0,samples.size()/2u,samples.size()-1u};
         if(verifyInterpolation)checkpoints.insert(1u);
@@ -253,20 +298,24 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
 }
 int wmain(int argc,wchar_t** argv){
     try{
-        if(argc<2){std::cerr<<"Usage: black_geometry_cache_preview asset.bgcache [--vulkan|--d3d12] [--stream] [--verify new-folder] [--expect-motion] [--verify-all (max 32; requires --verify)] [--verify-visibility (requires --verify)] [--verify-interpolation (asserts stable vertex slots; requires --verify)]\n";return 2;}
-        fs::path proof;auto backend=rhi::Api::Vulkan;bool motion=false,interpolation=false,stream=false,visibility=false,all=false;
+        if(argc<2){std::cerr<<"Usage: black_geometry_cache_preview asset.bgcache [--vulkan|--d3d12] [--stream] [--benchmark 100..2000] [--benchmark-restage] [--verify new-folder] [--expect-motion] [--verify-all (max 32; requires --verify)] [--verify-visibility (requires --verify)] [--verify-interpolation (asserts stable vertex slots; requires --verify)]\n";return 2;}
+        fs::path proof;auto backend=rhi::Api::Vulkan;bool motion=false,interpolation=false,stream=false,visibility=false,all=false;unsigned benchmark=0;bool restage=false;
         for(int i=2;i<argc;++i){const std::wstring_view arg=argv[i];
             if(arg==L"--vulkan")backend=rhi::Api::Vulkan;
             else if(arg==L"--d3d12")backend=rhi::Api::Direct3D;
             else if(arg==L"--verify"&&i+1<argc)proof=argv[++i];
             else if(arg==L"--expect-motion")motion=true;
             else if(arg==L"--stream")stream=true;
+            else if(arg==L"--benchmark-restage")restage=true;
+            else if(arg==L"--benchmark"&&i+1<argc&&!benchmark){if(!frame_benchmark::ParseCount(std::wstring_view(argv[++i]),benchmark))return 2;}
             else if(arg==L"--verify-visibility")visibility=true;
             else if(arg==L"--verify-all")all=true;
             else if(arg==L"--verify-interpolation")interpolation=true;else return 2;}
+        if(restage&&!benchmark)return 2;
+        if(benchmark&&(!proof.empty()||motion||interpolation||visibility||all))return 2;
         if((interpolation||visibility||all)&&proof.empty()){
             std::cerr<<"--verify-all/--verify-interpolation/--verify-visibility requires --verify with a new folder; interpolation caller asserts stable authored vertex slots\n";return 2;
         }
-        return run(argv[1],backend,proof,motion,interpolation,stream,visibility,all);
+        return run(argv[1],backend,proof,motion,interpolation,stream,visibility,all,benchmark,restage);
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

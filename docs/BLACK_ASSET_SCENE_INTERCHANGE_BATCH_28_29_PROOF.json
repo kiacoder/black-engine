@@ -1,0 +1,1181 @@
+{
+  "schema": "black-scene-latency-v1",
+  "hardware": "Intel Core i9-14900HX; NVIDIA GeForce RTX 4060 Laptop GPU on Windows; Ubuntu WSL CPU only",
+  "observations": {
+    "windows": {
+      "platform": "Windows",
+      "machine": "AMD64",
+      "frames": 180,
+      "warmup": 30,
+      "asset_sha256": {
+        "alembic-visibility-sdk.bgcache": "8922bbb6694cbe8b7f9939121976f21e0828c22f1323aa181076367e5dc1d801",
+        "warehouse-usd.bgcache": "65f02903f26b6cb826b6f2ba4f41964324b4f16429c97caae7f2cad83644e00b",
+        "warehouse-alembic.bgcache": "fd0c3b1566302af9aca03f15432c044abe194b458e7e93af68d9689539bf1741",
+        "blender-shape-rig.bchar": "8f167984b67776c23b1f87228baa30f41d36351d34b34e5d4bfaa3b23e62807f",
+        "usd-mixed-indexed.bchar": "b11418211bae4d4ef51b737cdefde5df6da74ca4d0e7a32f3d50ba86f2a312de",
+        "warehouse-blender.bchar": "1e9656ff3d7e57b44cc3ea41780ba7fbb9cdce1a575e314ce4ee326591553d7d"
+      },
+      "cases": [
+        {
+          "case": "cpu-cache-alembic-visibility-sdk-eager",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 0.0028,
+              "p99_ms": 0.0051,
+              "max_ms": 0.0052
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-alembic-visibility-sdk-stream",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 0.0053,
+              "p99_ms": 0.0171,
+              "max_ms": 0.0378
+            }
+          }
+        },
+        {
+          "case": "vulkan-cache-alembic-visibility-sdk",
+          "exit": 0,
+          "metrics": {
+            "cpu_stage": {
+              "count": 180,
+              "p50_ms": 0.0068,
+              "p99_ms": 0.0282,
+              "max_ms": 0.0387
+            },
+            "cpu_render_call": {
+              "count": 180,
+              "p50_ms": 1.4696,
+              "p99_ms": 2.9392,
+              "max_ms": 3.2454
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 1.4801,
+              "p99_ms": 2.947,
+              "max_ms": 3.2532
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.09776,
+              "p99_ms": 0.155424,
+              "max_ms": 0.162624
+            }
+          }
+        },
+        {
+          "case": "d3d12-cache-alembic-visibility-sdk",
+          "exit": 0,
+          "metrics": {
+            "cpu_stage": {
+              "count": 180,
+              "p50_ms": 0.0068,
+              "p99_ms": 0.0234,
+              "max_ms": 0.0297
+            },
+            "cpu_render_call": {
+              "count": 180,
+              "p50_ms": 1.6996,
+              "p99_ms": 3.7823,
+              "max_ms": 3.846
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 1.7062,
+              "p99_ms": 3.7889,
+              "max_ms": 3.8562
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.099328,
+              "p99_ms": 0.119808,
+              "max_ms": 0.123904
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-warehouse-usd-eager",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 5.3201,
+              "p99_ms": 17.9392,
+              "max_ms": 20.1511
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-warehouse-usd-stream",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 4.9421,
+              "p99_ms": 17.1577,
+              "max_ms": 17.8092
+            }
+          }
+        },
+        {
+          "case": "vulkan-cache-warehouse-usd",
+          "exit": 0,
+          "metrics": {
+            "cpu_stage": {
+              "count": 180,
+              "p50_ms": 0.0,
+              "p99_ms": 0.0001,
+              "max_ms": 0.0001
+            },
+            "cpu_render_call": {
+              "count": 180,
+              "p50_ms": 0.4376,
+              "p99_ms": 4.164,
+              "max_ms": 4.1994
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.4376,
+              "p99_ms": 4.164,
+              "max_ms": 4.1994
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.111456,
+              "p99_ms": 0.171392,
+              "max_ms": 0.1888
+            }
+          }
+        },
+        {
+          "case": "d3d12-cache-warehouse-usd",
+          "exit": 0,
+          "metrics": {
+            "cpu_stage": {
+              "count": 180,
+              "p50_ms": 0.0,
+              "p99_ms": 0.0001,
+              "max_ms": 0.0001
+            },
+            "cpu_render_call": {
+              "count": 180,
+              "p50_ms": 0.3654,
+              "p99_ms": 4.0678,
+              "max_ms": 4.3771
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.3655,
+              "p99_ms": 4.0679,
+              "max_ms": 4.3771
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.103424,
+              "p99_ms": 0.121856,
+              "max_ms": 0.129024
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-warehouse-alembic-eager",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 4.7932,
+              "p99_ms": 15.8211,
+              "max_ms": 16.6524
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-warehouse-alembic-stream",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 4.9582,
+              "p99_ms": 19.8528,
+              "max_ms": 23.5137
+            }
+          }
+        },
+        {
+          "case": "vulkan-cache-warehouse-alembic",
+          "exit": 0,
+          "metrics": {
+            "cpu_stage": {
+              "count": 180,
+              "p50_ms": 0.0,
+              "p99_ms": 0.0001,
+              "max_ms": 0.0001
+            },
+            "cpu_render_call": {
+              "count": 180,
+              "p50_ms": 0.4206,
+              "p99_ms": 3.8827,
+              "max_ms": 4.1909
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.4206,
+              "p99_ms": 3.8827,
+              "max_ms": 4.1909
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.109984,
+              "p99_ms": 0.157472,
+              "max_ms": 0.160064
+            }
+          }
+        },
+        {
+          "case": "d3d12-cache-warehouse-alembic",
+          "exit": 0,
+          "metrics": {
+            "cpu_stage": {
+              "count": 180,
+              "p50_ms": 0.0,
+              "p99_ms": 0.0001,
+              "max_ms": 0.0001
+            },
+            "cpu_render_call": {
+              "count": 180,
+              "p50_ms": 0.3598,
+              "p99_ms": 3.652,
+              "max_ms": 4.1151
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.3598,
+              "p99_ms": 3.6521,
+              "max_ms": 4.1151
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.101376,
+              "p99_ms": 0.12288,
+              "max_ms": 0.126976
+            }
+          }
+        },
+        {
+          "case": "cpu-character-blender-shape-rig",
+          "exit": 0,
+          "metrics": {
+            "cpu_deform": {
+              "count": 180,
+              "p50_ms": 0.0022,
+              "p99_ms": 0.0024,
+              "max_ms": 0.0025
+            }
+          }
+        },
+        {
+          "case": "vulkan-cpu-skin-blender-shape-rig",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.002,
+              "p99_ms": 0.0084,
+              "max_ms": 0.0094
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.4662,
+              "p99_ms": 3.8514,
+              "max_ms": 4.2858
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.4678,
+              "p99_ms": 3.8534,
+              "max_ms": 4.2877
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.124,
+              "p99_ms": 0.176768,
+              "max_ms": 0.406592
+            }
+          }
+        },
+        {
+          "case": "vulkan-gpu-skin-blender-shape-rig",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0028,
+              "p99_ms": 0.0123,
+              "max_ms": 0.0294
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.4603,
+              "p99_ms": 3.9891,
+              "max_ms": 4.4356
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.4626,
+              "p99_ms": 3.9926,
+              "max_ms": 4.4377
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.127424,
+              "p99_ms": 0.184896,
+              "max_ms": 0.190848
+            }
+          }
+        },
+        {
+          "case": "d3d12-cpu-skin-blender-shape-rig",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0026,
+              "p99_ms": 0.0071,
+              "max_ms": 0.008
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.3025,
+              "p99_ms": 3.2712,
+              "max_ms": 3.3304
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.3051,
+              "p99_ms": 3.2738,
+              "max_ms": 3.3328
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.099328,
+              "p99_ms": 0.116736,
+              "max_ms": 0.120832
+            }
+          }
+        },
+        {
+          "case": "d3d12-gpu-skin-blender-shape-rig",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0025,
+              "p99_ms": 0.0094,
+              "max_ms": 0.0328
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.3812,
+              "p99_ms": 1.621,
+              "max_ms": 2.6457
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.3837,
+              "p99_ms": 1.6237,
+              "max_ms": 2.6483
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.132096,
+              "p99_ms": 0.149504,
+              "max_ms": 0.150528
+            }
+          }
+        },
+        {
+          "case": "cpu-character-usd-mixed-indexed",
+          "exit": 0,
+          "metrics": {
+            "cpu_deform": {
+              "count": 180,
+              "p50_ms": 0.1447,
+              "p99_ms": 0.3581,
+              "max_ms": 0.3801
+            }
+          }
+        },
+        {
+          "case": "vulkan-cpu-skin-usd-mixed-indexed",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0172,
+              "p99_ms": 0.0683,
+              "max_ms": 0.0684
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.4572,
+              "p99_ms": 4.0199,
+              "max_ms": 4.0357
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.4726,
+              "p99_ms": 4.0404,
+              "max_ms": 4.0766
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.110112,
+              "p99_ms": 0.168992,
+              "max_ms": 0.16944
+            }
+          }
+        },
+        {
+          "case": "vulkan-gpu-skin-usd-mixed-indexed",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0152,
+              "p99_ms": 0.0421,
+              "max_ms": 0.0451
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.4359,
+              "p99_ms": 3.677,
+              "max_ms": 4.409
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.4517,
+              "p99_ms": 3.6925,
+              "max_ms": 4.4541
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.13856,
+              "p99_ms": 0.19856,
+              "max_ms": 0.203552
+            }
+          }
+        },
+        {
+          "case": "d3d12-cpu-skin-usd-mixed-indexed",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0177,
+              "p99_ms": 0.0876,
+              "max_ms": 0.3491
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.5931,
+              "p99_ms": 2.1835,
+              "max_ms": 2.6727
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.6113,
+              "p99_ms": 2.5326,
+              "max_ms": 2.6895
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.091136,
+              "p99_ms": 0.11264,
+              "max_ms": 0.113472
+            }
+          }
+        },
+        {
+          "case": "d3d12-gpu-skin-usd-mixed-indexed",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0181,
+              "p99_ms": 0.0506,
+              "max_ms": 0.0809
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.3934,
+              "p99_ms": 3.0027,
+              "max_ms": 3.6415
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.4145,
+              "p99_ms": 3.0186,
+              "max_ms": 3.6617
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.1536,
+              "p99_ms": 0.172032,
+              "max_ms": 0.181248
+            }
+          }
+        },
+        {
+          "case": "cpu-character-warehouse-blender",
+          "exit": 0,
+          "metrics": {
+            "cpu_deform": {
+              "count": 180,
+              "p50_ms": 0.9619,
+              "p99_ms": 2.487,
+              "max_ms": 3.412
+            }
+          }
+        },
+        {
+          "case": "vulkan-cpu-skin-warehouse-blender",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0318,
+              "p99_ms": 0.1104,
+              "max_ms": 0.1165
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 10.563,
+              "p99_ms": 22.6172,
+              "max_ms": 23.4742
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 10.5917,
+              "p99_ms": 22.6448,
+              "max_ms": 23.5907
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.20464,
+              "p99_ms": 0.522816,
+              "max_ms": 0.53168
+            }
+          }
+        },
+        {
+          "case": "vulkan-gpu-skin-warehouse-blender",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0191,
+              "p99_ms": 0.0679,
+              "max_ms": 0.0762
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.7596,
+              "p99_ms": 3.9415,
+              "max_ms": 4.1528
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.7793,
+              "p99_ms": 3.9603,
+              "max_ms": 4.1714
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.640256,
+              "p99_ms": 0.923136,
+              "max_ms": 0.9416
+            }
+          }
+        },
+        {
+          "case": "d3d12-cpu-skin-warehouse-blender",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0317,
+              "p99_ms": 0.0913,
+              "max_ms": 0.1652
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 10.5298,
+              "p99_ms": 21.3667,
+              "max_ms": 21.5247
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 10.5555,
+              "p99_ms": 21.421,
+              "max_ms": 21.5581
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.205376,
+              "p99_ms": 0.478688,
+              "max_ms": 0.535488
+            }
+          }
+        },
+        {
+          "case": "d3d12-gpu-skin-warehouse-blender",
+          "exit": 0,
+          "metrics": {
+            "cpu_pose": {
+              "count": 180,
+              "p50_ms": 0.0188,
+              "p99_ms": 0.0821,
+              "max_ms": 0.0888
+            },
+            "cpu_draw": {
+              "count": 180,
+              "p50_ms": 0.5518,
+              "p99_ms": 2.7093,
+              "max_ms": 3.5425
+            },
+            "cpu_total": {
+              "count": 180,
+              "p50_ms": 0.572,
+              "p99_ms": 2.7283,
+              "max_ms": 3.5609
+            },
+            "gpu_timestamp": {
+              "count": 180,
+              "p50_ms": 0.40448,
+              "p99_ms": 0.649216,
+              "max_ms": 0.705536
+            }
+          }
+        },
+        {
+          "case": "bad-cache-count",
+          "exit": 2,
+          "metrics": {}
+        },
+        {
+          "case": "bad-character-count",
+          "exit": 2,
+          "metrics": {}
+        },
+        {
+          "case": "conflicting-cache-mode",
+          "exit": 2,
+          "metrics": {}
+        },
+        {
+          "case": "missing-character-pbr",
+          "exit": 2,
+          "metrics": {}
+        }
+      ]
+    },
+    "linux": {
+      "platform": "Linux",
+      "machine": "x86_64",
+      "frames": 180,
+      "warmup": 30,
+      "asset_sha256": {
+        "alembic-visibility-sdk.bgcache": "8922bbb6694cbe8b7f9939121976f21e0828c22f1323aa181076367e5dc1d801",
+        "warehouse-usd.bgcache": "65f02903f26b6cb826b6f2ba4f41964324b4f16429c97caae7f2cad83644e00b",
+        "warehouse-alembic.bgcache": "fd0c3b1566302af9aca03f15432c044abe194b458e7e93af68d9689539bf1741",
+        "blender-shape-rig.bchar": "8f167984b67776c23b1f87228baa30f41d36351d34b34e5d4bfaa3b23e62807f",
+        "usd-mixed-indexed.bchar": "b11418211bae4d4ef51b737cdefde5df6da74ca4d0e7a32f3d50ba86f2a312de",
+        "warehouse-blender.bchar": "1e9656ff3d7e57b44cc3ea41780ba7fbb9cdce1a575e314ce4ee326591553d7d"
+      },
+      "cases": [
+        {
+          "case": "cpu-cache-alembic-visibility-sdk-eager",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 0.000388,
+              "p99_ms": 0.000769,
+              "max_ms": 0.00077
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-alembic-visibility-sdk-stream",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 0.149364,
+              "p99_ms": 0.463579,
+              "max_ms": 0.519517
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-warehouse-usd-eager",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 5.076331,
+              "p99_ms": 5.87853,
+              "max_ms": 6.488595
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-warehouse-usd-stream",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 5.169155,
+              "p99_ms": 6.526798,
+              "max_ms": 7.778186
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-warehouse-alembic-eager",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 4.990885,
+              "p99_ms": 6.211021,
+              "max_ms": 6.320877
+            }
+          }
+        },
+        {
+          "case": "cpu-cache-warehouse-alembic-stream",
+          "exit": 0,
+          "metrics": {
+            "cpu_sample": {
+              "count": 180,
+              "p50_ms": 4.930116,
+              "p99_ms": 5.880558,
+              "max_ms": 5.982748
+            }
+          }
+        },
+        {
+          "case": "cpu-character-blender-shape-rig",
+          "exit": 0,
+          "metrics": {
+            "cpu_deform": {
+              "count": 180,
+              "p50_ms": 0.001309,
+              "p99_ms": 0.001465,
+              "max_ms": 0.00577
+            }
+          }
+        },
+        {
+          "case": "cpu-character-usd-mixed-indexed",
+          "exit": 0,
+          "metrics": {
+            "cpu_deform": {
+              "count": 180,
+              "p50_ms": 0.137385,
+              "p99_ms": 0.254804,
+              "max_ms": 0.267438
+            }
+          }
+        },
+        {
+          "case": "cpu-character-warehouse-blender",
+          "exit": 0,
+          "metrics": {
+            "cpu_deform": {
+              "count": 180,
+              "p50_ms": 0.14171,
+              "p99_ms": 0.534539,
+              "max_ms": 0.537958
+            }
+          }
+        },
+        {
+          "case": "bad-cache-count",
+          "exit": 2,
+          "metrics": {}
+        },
+        {
+          "case": "bad-character-count",
+          "exit": 2,
+          "metrics": {}
+        }
+      ]
+    }
+  },
+  "forced_restage_windows": [
+    {
+      "case": "vulkan-warehouse-usd-forced",
+      "metrics": {
+        "cpu_stage": {
+          "count": 180,
+          "p50_ms": 5.6471,
+          "p99_ms": 18.0675,
+          "max_ms": 20.5324
+        },
+        "cpu_render_call": {
+          "count": 180,
+          "p50_ms": 41.3091,
+          "p99_ms": 65.0847,
+          "max_ms": 65.2745
+        },
+        "cpu_total": {
+          "count": 180,
+          "p50_ms": 47.265,
+          "p99_ms": 77.9892,
+          "max_ms": 80.5395
+        },
+        "gpu_timestamp": {
+          "count": 180,
+          "p50_ms": 0.211712,
+          "p99_ms": 0.609664,
+          "max_ms": 2.075392
+        }
+      }
+    },
+    {
+      "case": "d3d12-warehouse-usd-forced",
+      "metrics": {
+        "cpu_stage": {
+          "count": 180,
+          "p50_ms": 6.3996,
+          "p99_ms": 21.4333,
+          "max_ms": 22.9707
+        },
+        "cpu_render_call": {
+          "count": 180,
+          "p50_ms": 56.4077,
+          "p99_ms": 105.3487,
+          "max_ms": 114.2289
+        },
+        "cpu_total": {
+          "count": 180,
+          "p50_ms": 65.4442,
+          "p99_ms": 124.0129,
+          "max_ms": 124.8019
+        },
+        "gpu_timestamp": {
+          "count": 180,
+          "p50_ms": 0.340992,
+          "p99_ms": 1.567744,
+          "max_ms": 1.921024
+        }
+      }
+    }
+  ],
+  "visual_comparisons_against_batch27": [
+    {
+      "case": "vulkan-cache",
+      "file": "empty-reference.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-0.ppm",
+      "current_sha256": "fbaaeed9c8b5e884944c49c41599a9121646ddf71fd9adb56e05d86e0f5ea232",
+      "batch27_sha256": "fbaaeed9c8b5e884944c49c41599a9121646ddf71fd9adb56e05d86e0f5ea232",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-1.ppm",
+      "current_sha256": "3ab6482e7ecf686d5e4d7bbda6d41811263c62c84f586e1ea6da9703e8dd6178",
+      "batch27_sha256": "3ab6482e7ecf686d5e4d7bbda6d41811263c62c84f586e1ea6da9703e8dd6178",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-10.ppm",
+      "current_sha256": "3e2744a8b652a650aa8f6ba0b37a941a2dc21fe6801f8741831d2cb4bd5c7095",
+      "batch27_sha256": "3e2744a8b652a650aa8f6ba0b37a941a2dc21fe6801f8741831d2cb4bd5c7095",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-11.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-12.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-13.ppm",
+      "current_sha256": "36ae38dd718e9ffa895818382362ff2fd07b8523d063483535dbfad4d327cead",
+      "batch27_sha256": "36ae38dd718e9ffa895818382362ff2fd07b8523d063483535dbfad4d327cead",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-14.ppm",
+      "current_sha256": "0c7eab83625aefb30771bfb63f2ec0ec21eb7861d3f4d11cf637ae0ae2b1d9e6",
+      "batch27_sha256": "0c7eab83625aefb30771bfb63f2ec0ec21eb7861d3f4d11cf637ae0ae2b1d9e6",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-15.ppm",
+      "current_sha256": "f489abc28b399463cee7ba9bd64a1a07f75f6ac194db9ce55fdb18d8505cf0e6",
+      "batch27_sha256": "f489abc28b399463cee7ba9bd64a1a07f75f6ac194db9ce55fdb18d8505cf0e6",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-16.ppm",
+      "current_sha256": "c0d45cf672e92105e4b2247ed1109f86d5a6e02e7218cf7a5bd7950f500fc0be",
+      "batch27_sha256": "c0d45cf672e92105e4b2247ed1109f86d5a6e02e7218cf7a5bd7950f500fc0be",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-2.ppm",
+      "current_sha256": "3a5df5f718d47adc5a308e0f367195b41b5258bfc5457be3f968c7cc197136fa",
+      "batch27_sha256": "3a5df5f718d47adc5a308e0f367195b41b5258bfc5457be3f968c7cc197136fa",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-3.ppm",
+      "current_sha256": "3a5df5f718d47adc5a308e0f367195b41b5258bfc5457be3f968c7cc197136fa",
+      "batch27_sha256": "3a5df5f718d47adc5a308e0f367195b41b5258bfc5457be3f968c7cc197136fa",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-4.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-5.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-6.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-7.ppm",
+      "current_sha256": "d75bb85e052cc3f63bf36e87a7c89bfdcaaa44cbcf343e3e9c718cb6b13be20c",
+      "batch27_sha256": "d75bb85e052cc3f63bf36e87a7c89bfdcaaa44cbcf343e3e9c718cb6b13be20c",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-8.ppm",
+      "current_sha256": "d4e5d03ba43a83ea7b323e53eb9231c1b2c219f71911341b5402ba902d5f6a06",
+      "batch27_sha256": "d4e5d03ba43a83ea7b323e53eb9231c1b2c219f71911341b5402ba902d5f6a06",
+      "identical": true
+    },
+    {
+      "case": "vulkan-cache",
+      "file": "sample-9.ppm",
+      "current_sha256": "3e2744a8b652a650aa8f6ba0b37a941a2dc21fe6801f8741831d2cb4bd5c7095",
+      "batch27_sha256": "3e2744a8b652a650aa8f6ba0b37a941a2dc21fe6801f8741831d2cb4bd5c7095",
+      "identical": true
+    },
+    {
+      "case": "vulkan-character",
+      "file": "pose-0.ppm",
+      "current_sha256": "fa9ab76644a5a6d4db4fa1c989b53c6e4a68040fb1311e192904d5892862eb9c",
+      "batch27_sha256": "fa9ab76644a5a6d4db4fa1c989b53c6e4a68040fb1311e192904d5892862eb9c",
+      "identical": true
+    },
+    {
+      "case": "vulkan-character",
+      "file": "pose-1.ppm",
+      "current_sha256": "3300a179ccd0437b90db4c9787f3eb64090f045e8b9859dfb54a3b1110cee5a8",
+      "batch27_sha256": "3300a179ccd0437b90db4c9787f3eb64090f045e8b9859dfb54a3b1110cee5a8",
+      "identical": true
+    },
+    {
+      "case": "vulkan-character",
+      "file": "pose-2.ppm",
+      "current_sha256": "e9b31983f57aab965bc837109b9ccc27039f38889d029246832b334cdeaf9d36",
+      "batch27_sha256": "e9b31983f57aab965bc837109b9ccc27039f38889d029246832b334cdeaf9d36",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "empty-reference.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-0.ppm",
+      "current_sha256": "fbaaeed9c8b5e884944c49c41599a9121646ddf71fd9adb56e05d86e0f5ea232",
+      "batch27_sha256": "fbaaeed9c8b5e884944c49c41599a9121646ddf71fd9adb56e05d86e0f5ea232",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-1.ppm",
+      "current_sha256": "3ab6482e7ecf686d5e4d7bbda6d41811263c62c84f586e1ea6da9703e8dd6178",
+      "batch27_sha256": "3ab6482e7ecf686d5e4d7bbda6d41811263c62c84f586e1ea6da9703e8dd6178",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-10.ppm",
+      "current_sha256": "3e2744a8b652a650aa8f6ba0b37a941a2dc21fe6801f8741831d2cb4bd5c7095",
+      "batch27_sha256": "3e2744a8b652a650aa8f6ba0b37a941a2dc21fe6801f8741831d2cb4bd5c7095",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-11.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-12.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-13.ppm",
+      "current_sha256": "36ae38dd718e9ffa895818382362ff2fd07b8523d063483535dbfad4d327cead",
+      "batch27_sha256": "36ae38dd718e9ffa895818382362ff2fd07b8523d063483535dbfad4d327cead",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-14.ppm",
+      "current_sha256": "0c7eab83625aefb30771bfb63f2ec0ec21eb7861d3f4d11cf637ae0ae2b1d9e6",
+      "batch27_sha256": "0c7eab83625aefb30771bfb63f2ec0ec21eb7861d3f4d11cf637ae0ae2b1d9e6",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-15.ppm",
+      "current_sha256": "f489abc28b399463cee7ba9bd64a1a07f75f6ac194db9ce55fdb18d8505cf0e6",
+      "batch27_sha256": "f489abc28b399463cee7ba9bd64a1a07f75f6ac194db9ce55fdb18d8505cf0e6",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-16.ppm",
+      "current_sha256": "c0d45cf672e92105e4b2247ed1109f86d5a6e02e7218cf7a5bd7950f500fc0be",
+      "batch27_sha256": "c0d45cf672e92105e4b2247ed1109f86d5a6e02e7218cf7a5bd7950f500fc0be",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-2.ppm",
+      "current_sha256": "3a5df5f718d47adc5a308e0f367195b41b5258bfc5457be3f968c7cc197136fa",
+      "batch27_sha256": "3a5df5f718d47adc5a308e0f367195b41b5258bfc5457be3f968c7cc197136fa",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-3.ppm",
+      "current_sha256": "3a5df5f718d47adc5a308e0f367195b41b5258bfc5457be3f968c7cc197136fa",
+      "batch27_sha256": "3a5df5f718d47adc5a308e0f367195b41b5258bfc5457be3f968c7cc197136fa",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-4.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-5.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-6.ppm",
+      "current_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "batch27_sha256": "5c5c4a2555cec744ec35a7c801e6f9d472c85e5bd55463479602861592cd6c8e",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-7.ppm",
+      "current_sha256": "d75bb85e052cc3f63bf36e87a7c89bfdcaaa44cbcf343e3e9c718cb6b13be20c",
+      "batch27_sha256": "d75bb85e052cc3f63bf36e87a7c89bfdcaaa44cbcf343e3e9c718cb6b13be20c",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-8.ppm",
+      "current_sha256": "d4e5d03ba43a83ea7b323e53eb9231c1b2c219f71911341b5402ba902d5f6a06",
+      "batch27_sha256": "d4e5d03ba43a83ea7b323e53eb9231c1b2c219f71911341b5402ba902d5f6a06",
+      "identical": true
+    },
+    {
+      "case": "d3d12-cache",
+      "file": "sample-9.ppm",
+      "current_sha256": "3e2744a8b652a650aa8f6ba0b37a941a2dc21fe6801f8741831d2cb4bd5c7095",
+      "batch27_sha256": "3e2744a8b652a650aa8f6ba0b37a941a2dc21fe6801f8741831d2cb4bd5c7095",
+      "identical": true
+    },
+    {
+      "case": "d3d12-character",
+      "file": "pose-0.ppm",
+      "current_sha256": "542668d24c5ad57389f7104b75107c5c9eee746cf38714124c2d2e5111a0b969",
+      "batch27_sha256": "542668d24c5ad57389f7104b75107c5c9eee746cf38714124c2d2e5111a0b969",
+      "identical": true
+    },
+    {
+      "case": "d3d12-character",
+      "file": "pose-1.ppm",
+      "current_sha256": "1edb95acdfd87820c4033d45b280fb174ed16a599b5e2bc58a18d7135b7b2e87",
+      "batch27_sha256": "1edb95acdfd87820c4033d45b280fb174ed16a599b5e2bc58a18d7135b7b2e87",
+      "identical": true
+    },
+    {
+      "case": "d3d12-character",
+      "file": "pose-2.ppm",
+      "current_sha256": "82b927f998faffbe7d62c496760e37f9726d89c323702d409a11b9b18bbefe51",
+      "batch27_sha256": "82b927f998faffbe7d62c496760e37f9726d89c323702d409a11b9b18bbefe51",
+      "identical": true
+    }
+  ],
+  "scope": "CPU monotonic-clock operation boundaries; asynchronous renderer Frame timestamp scope only; hidden diagnostic 960x640, no vsync, not presented FPS or whole-GPU-work latency."
+}

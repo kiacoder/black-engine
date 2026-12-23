@@ -1,4 +1,5 @@
 #include "geometry_cache.h"
+#include "frame_benchmark.h"
 #include "asset_import.h"
 #ifdef BLACK_ENGINE_HAS_ALEMBIC
 #include "alembic_import.h"
@@ -288,8 +289,39 @@ template<class C> bool Eq(const C* value,const char* expected){
     for(;expected[i];++i)if(i>=v.size()||v[i]!=static_cast<C>(expected[i]))return false;
     return i==v.size();
 }
+int Benchmark(const fs::path& input,unsigned count,bool stream) {
+    using namespace frame_benchmark;
+    GeometryCacheSourceV1 src;std::string error;
+    const auto start=Clock::now();
+    if(!(stream?src.LoadStreaming(input,error):src.Load(input,error))){std::cerr<<error<<'\n';return 1;}
+    const double load=Ms(start,Clock::now());
+    const auto& frames=src.Samples();
+    if(frames.empty())return 1;
+    std::vector<double> times;times.reserve(count);
+    std::uint64_t totalVertices=0;
+    for(unsigned i=0;i<30+count;++i){
+        std::vector<ImportedStaticPart> parts;
+        const auto index=std::size_t(i)%frames.size();
+        const auto a=Clock::now();
+        if(!src.SampleFrame(index,parts,error)){std::cerr<<error<<'\n';return 1;}
+        const auto b=Clock::now();
+        if(parts.size()!=frames[index].partCount)return 1;
+        if(i>=30){times.push_back(Ms(a,b));totalVertices+=frames[index].vertexCount;}
+    }
+    Report("cpu_sample",times);
+    const auto stats=src.StreamingStats();
+    std::cout<<"CACHE_BENCHMARK PASS frames="<<count<<" warmup=30 authored_frames="<<frames.size()
+        <<" stream="<<stream<<" load_ms="<<load<<" vertices_sampled="<<totalVertices
+        <<" peak_encoded_frame_bytes="<<stats.peakFrameBufferBytes<<'\n';
+    return 0;
+}
 template<class C> int Run(int argc,C** argv){
     try{
+        if((argc==4||argc==5)&&Eq(argv[1],"benchmark")){
+            unsigned count=0;if(!frame_benchmark::ParseCount(std::basic_string_view<C>(argv[3]),count))return 2;
+            if(argc==5&&!Eq(argv[4],"--stream"))return 2;
+            return Benchmark(fs::path(argv[2]),count,argc==5);
+        }
         if(argc==4&&Eq(argv[1],"pack"))return PackManifest(fs::path(argv[2]),fs::path(argv[3]));
 #ifdef BLACK_ENGINE_HAS_ALEMBIC
         if(argc==3&&Eq(argv[1],"alembic-inspect"))return InspectAlembic(fs::path(argv[2]));
@@ -363,7 +395,7 @@ template<class C> int Run(int argc,C** argv){
         }
         if(argc==3&&Eq(argv[1],"inspect"))return Inspect(fs::path(argv[2]),false);
         if(argc==3&&Eq(argv[1],"play"))return Inspect(fs::path(argv[2]),true);
-        std::cerr<<"Usage: black_geometry_cache pack sequence.tsv output.bgcache | alembic-cook input.abc output.bgcache [--meters-per-unit N --up y|z --face-order cw|ccw] | alembic-inspect input.abc | inspect input.bgcache | play input.bgcache | sample input.bgcache seconds [--interpolate] [--stream] | stream-inspect|stream-play input.bgcache [--frame-mib N] | stream-seek input.bgcache seconds... [--interpolate] | materials input.bgcache frame-index [part-index]\n";
+        std::cerr<<"Usage: black_geometry_cache pack sequence.tsv output.bgcache | alembic-cook input.abc output.bgcache [--meters-per-unit N --up y|z --face-order cw|ccw] | alembic-inspect input.abc | inspect input.bgcache | play input.bgcache | sample input.bgcache seconds [--interpolate] [--stream] | stream-inspect|stream-play input.bgcache [--frame-mib N] | stream-seek input.bgcache seconds... [--interpolate] | benchmark input.bgcache 100..2000 [--stream] | materials input.bgcache frame-index [part-index]\n";
         return 2;
     } catch(const std::exception& e){std::cerr<<"Cache command failed: "<<e.what()<<'\n';return 1;}
 }
