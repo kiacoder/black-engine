@@ -56,6 +56,8 @@ struct MeshData {
     // Secondary four-slot stream appended to retain existing field order.
     std::vector<MeshJointIndices> jointIndices1;
     std::vector<MeshJointWeights> jointWeights1;
+    // USD classicLinear normals blend individual inverse-transpose matrices.
+    bool jointInverseTransposeNormals=false;
 };
 
 inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
@@ -84,6 +86,7 @@ inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
          mesh.tangents.size()!=vertexCount ||
          mesh.texcoords0.size()!=vertexCount))
         return false;
+    if (mesh.jointInverseTransposeNormals && (mesh.jointIndices.empty() || mesh.normals.empty())) return false;
     if (mesh.jointIndices.empty() != mesh.jointWeights.empty() ||
         mesh.jointIndices1.empty() != mesh.jointWeights1.empty() ||
         (!mesh.jointIndices1.empty() && mesh.jointIndices.empty())) return false;

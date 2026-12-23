@@ -67,20 +67,31 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
             for(float color:bindMesh.vertices[i].color)
                 if(!std::isfinite(color)) return fail("Invalid bind vertex color");
             std::array<double,16> blend{};
+            std::array<D3,3> normalRows{};
             double sum=0;
             const auto accumulate=[&](const MeshJointIndices& joints,const MeshJointWeights& weights) {
                 for(std::size_t k=0;k<4;++k) {
                     if(joints[k]>=palette.size()) return false;
                     sum+=weights[k];
                     if(weights[k]==0) continue;
-                    for(std::size_t j=0;j<16;++j) blend[j]+=double(weights[k])*palette[joints[k]].values[j];
+                    const auto& m=palette[joints[k]].values;
+                    for(std::size_t j=0;j<16;++j) blend[j]+=double(weights[k])*m[j];
+                    if(bindMesh.jointInverseTransposeNormals&&!bindMesh.normals.empty()) {
+                        const D3 x{m[0],m[1],m[2]},y{m[4],m[5],m[6]},z{m[8],m[9],m[10]};
+                        const std::array<D3,3> cof{cross(y,z),cross(z,x),cross(x,y)};
+                        const double d=dot(x,cof[0]);
+                        const double lengths=std::sqrt(dot(x,x)*dot(y,y)*dot(z,z));
+                        if(!std::isfinite(d)||!(lengths>0)||std::abs(d)<=1e-12*lengths)return false;
+                        for(unsigned row=0;row<3;++row)for(unsigned col=0;col<3;++col)
+                            normalRows[row][col]+=double(weights[k])*cof[row][col]/d;
+                    }
                 }
                 return true;
             };
             if(!accumulate(bindMesh.jointIndices[i],bindMesh.jointWeights[i])||
                (!bindMesh.jointIndices1.empty()&&
                 !accumulate(bindMesh.jointIndices1[i],bindMesh.jointWeights1[i])))
-                return fail("Joint index exceeds palette");
+                return fail("Invalid joint index or singular joint normal transform");
             if(!std::isfinite(sum)||sum<=0) return fail("Invalid skin weight sum");
             for(auto& v:blend) v/=sum;
             const D3 a{blend[0],blend[1],blend[2]},b{blend[4],blend[5],blend[6]},c{blend[8],blend[9],blend[10]};
@@ -98,7 +109,9 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
                 if(!std::isfinite(det)||!std::isfinite(magnitude)||magnitude==0||
                    std::abs(det)<=1e-12*magnitude) return fail("Singular blended skin normal matrix");
                 auto normal=transform(bindMesh.normals[i],u,v,w);
-                if(det<0) for(auto& n:normal) n=-n;
+                if(bindMesh.jointInverseTransposeNormals)
+                    normal=transform(bindMesh.normals[i],normalRows[0],normalRows[1],normalRows[2]);
+                else if(det<0) for(auto& n:normal) n=-n;
                 if(!normalize(normal)) return fail("Invalid skinned normal");
                 for(std::size_t k=0;k<3;++k) result.normals[i][k]=static_cast<float>(normal[k]);
                 if(!bindMesh.tangents.empty()) {
@@ -115,6 +128,7 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
         }
         // Per-vertex varying determinants cannot be corrected by one winding
         // flip. Preserve authored topology; the caller evaluates culling.
+        result.jointInverseTransposeNormals=false;
         result.jointIndices.clear();
         result.jointWeights.clear();
         result.jointIndices1.clear();

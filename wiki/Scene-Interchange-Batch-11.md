@@ -1,0 +1,53 @@
+# Black Asset Pipeline: Scene interchange Batch 11 - USD normal fidelity and native blend shapes
+
+2026-12-23 | Engine-only continuation of [Batch 10](Scene-Interchange-Batch-10). All three Batch 10 hosted workflows passed. Batch 11 closes the measured source-normal convention gap for the bounded editable USD classicLinear rig lane, and adds real native dense/sparse UsdSkel blend shape tracks. BAP-F004/F005/F006 remain open.
+
+## Deformation mathematics and native representation
+
+For each source normal n, geometry-bind inverse transpose first puts it into skeleton bind space. Each joint contributes the inverse transpose of its own affine linear part with the authored influence weight. The resulting vector is normalized after summation; the skeleton world transform and basis conversion are incorporated consistently in the palette. The previous native convention inverted the weighted affine matrix instead, which is not generally equivalent. The new mesh flag is carried by the private primitive extras key blackJointInverseTransposeNormals in the bridge GLB and stored in cooked character revision 3; old v1/v2 readers remain supported. Assets without the new flag still write v2, so ordinary glTF and FBX semantics and cooked bytes are not silently changed. Reimport old USD GLBs from the source to acquire the new convention. A generic glTF viewer need not interpret Black Engine's private extras.
+
+CPU accumulates weighted per-joint cofactor/determinant matrices in double precision. GLSL and HLSL diagnostic and resident Scene shaders condition individual matrices before computing their inverse transpose; restore the scale and signed determinant before weighting (not merely direction-normalizing each contribution). A zero-weight joint is not inverted. The existing conservative blended affine conditioning and tangent orthogonalization are retained; unsupported singular or numerically ill-conditioned transforms refuse or visibly mark invalid GPU samples. The GPU readback deformer now accepts immutable morph deltas and dynamic weights, uses the same compute path, and verifies all transformed position/normal/tangent streams against CPU. There is no CPU pre-deformation hiding behind the GPU claim.
+
+## Native USD blend-shape contract
+
+Explicit --native-skeleton --all-samples supports authored UsdSkel BlendShape targets bound directly on a skinned mesh. Each has a local target, named token mapping to the animation, dense offsets or sparse unique in-range point indices, optional normal offsets and finite sampled weights. Animation token order may differ from mesh order. The composed clock includes weight keys; the GLB holds native POSITION and NORMAL morph targets, named target metadata, scalar weight animation channels, and initial weights from the first composed time. Shapes are additive before LBS. Geometry-bind transforms affect delta directions; base-normal normalization is carried consistently into normal offsets. Meter and up-axis conversion applies to position offsets, direction-only conversion to normal offsets. Native cook retains tracks, supports CPU/GPU and editor override, and remains source-free.
+
+Limits: 64 targets per mesh/animation, aggregate one million source-point/target and emitted-corner/target entries, bounded source clocks and native GPU per-mesh budgets. Duplicate/missing/malformed names, out-of-range/duplicate sparse indices, wrong weight cardinality, orphan targets, unrepresented animation channels, inbetween shapes and morphs requiring animated normal-map tangent frames are rejected. The separate baked USD skeleton path still refuses shapes instead of silently ignoring them. DQS, custom/sparse joint remapping, arbitrary animation layering, broader composition and material networks remain open. No claims of native .usd crate parsing: the pinned OpenUSD SDK is used at import time only.
+
+## Tests and real graphics
+
+The genuine public RiggedSimple and RiggedFigure assets (Cesium CC BY 4.0, [provenance](https://github.com/kiacoder/black-engine/blob/main/tests/assets/interchange_usd_public/README.md)) plus coordinate, eight-influence, combined and blend-shape derivatives exercise source-to-GLB-to-.bchar. The independent manual oracle uses source matrices and source offsets, compares actual SDK SkinNormals/ComputeSkinnedPoints, and compares C++ decoded triangle corners at every authored key and interval midpoint.
+
+| Case | Skeletons/joints | Evaluated times |
+| --- | --- | ---: |
+| RiggedSimple | 2 | 99 |
+| RiggedFigure | 19 | 3 |
+| FigureZcm | 19, Z-up centimeters | 3 |
+| FigureEight | 19, eight influences and nonuniform scale | 3 |
+| FigureMorph | 19, two animated dense/sparse shapes, reversed animation token order | 5 |
+| CombinedFlat | 2 + 19, independently placed palettes | 101 |
+
+214 evaluated times per Windows, WSL bounded and WSL strict route. The maximum position error is 4.1878e-6 meters, maximum source unit-normal error 1.8041e-6 (Batch 10 measured source convention difference 0.03486). All six GLBs are byte-identical across the tested routes. Five cooked assets match exactly; Zcm still exhibits a small cross-platform floating-point difference (full hashes retained). Actual .bchar CPU playback passes after source and intermediary GLB deletion; original Batch 10 v2 asset still plays. The legacy explicit baked USD regression passes and all three prior public cache hashes are unchanged. Ten expected refusal scenarios and real registry reimport/rollback are exercised. Windows and WSL native CPU regression selections: 36/36 each.
+
+Physical RTX 4060 Laptop GPU, native Vulkan and D3D12: two cases x two APIs x three modes (GPU compute readback, resident GPU PBR, CPU PBR) = 12 render runs at 31 sampled poses each. All four diagnostic readback runs match CPU within 2.38419e-7 maximum component difference; five of six corresponding Vulkan/D3D12 readback screenshot pairs are exact and the sixth differs by one pixel/channel level. Resident GPU PBR status and shadow work passed; max cross-API PBR difference 2896/614400 pixels (0.472%), max channel difference 66. CPU PBR and resident PBR shadow workloads are not identical, so their render colors are not presented as a strict equality test. Real Win32 morph override, bone-key and normalized weight editing, undo/redo and save/reopen pass on both APIs, including actual restored pixels for bone/weight edits and matching saved fingerprint. Figures are diagnostic geometry, not polished art: the intentionally asymmetric sparse point displacement exaggerates the response.
+
+[Actual before/after and cross-API render comparisons](https://github.com/kiacoder/black-engine/blob/main/docs/media/scene-interchange-batch11-native-shapes.jpg) | [Machine-readable numerical and render ledger](https://github.com/kiacoder/black-engine/blob/main/docs/media/scene-interchange-batch11-results.json) | [Native qualification runner](https://github.com/kiacoder/black-engine/blob/main/tests/usd_native_rig_tests.py).
+
+## Commands and integration
+
+~~~sh
+python tools/usd_import_bridge.py character.usdz --native-skeleton --all-samples --output rig
+black_character_cook cook rig/frame-000000.glb character.bchar --hz 120
+black_character_cook inspect-pose character.bchar 0.625
+black_character_player character.bchar --frames 31
+black_skin_preview --asset character.bchar --vulkan --gpu-readback --verify proof
+black_skin_preview --asset character.bchar --d3d12 --gpu-skin --pbr --editor character.bedit
+~~~
+
+Existing registry import/reimport uses the same explicit recipe and preserves immutable cooked revision identity and revision-bound overlays. Old v2 assets do not change convention on loading. New v3 assets need a current runtime. The SDK worker's receipt now declares weighted-joint-inverse-transposes; no change to default static or explicit cache routes.
+
+## Remaining production gates
+
+Continue with real sparse/remapped joint bindings and inbetweens, morph-only and mixed animated scenes, expanded source material/scene/instancing semantics, independent corpus, clean-machine package qualification and physical Linux graphics. For Blender: strict host isolation, arbitrary evaluated modifiers and NLA/shape-key semantics. For Alembic: HDF5, additional schemas, broader stress and authoring. Strict Windows worker, complete editor UX and full production security and platform qualification remain open. All three roadmap rows stay unchecked. Hosted Batch 11 CI pending at publication.
+
+Primary references: [OpenUSD skinning utilities](https://openusd.org/release/api/group___usd_skel___skinning_utils.html), [UsdSkel schema semantics and blend shapes](https://openusd.org/release/api/_usd_skel__schemas.html), [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).

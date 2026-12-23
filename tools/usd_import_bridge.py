@@ -104,9 +104,10 @@ MESH_ATTRIBUTES = {
 XFORM_ATTRIBUTES = {"visibility", "purpose", "xformOpOrder"}
 SUBSET_ATTRIBUTES = {"elementType", "indices", "familyName"}
 
-def preflight_layer(layer, Sdf, bake_skeleton=False):
+def preflight_layer(layer, Sdf, bake_skeleton=False,native_skeleton=False):
     if bake_skeleton: from usd_skeleton_bake import TYPES, RELATIONSHIPS
     else: TYPES, RELATIONSHIPS = set(), set()
+    if native_skeleton:TYPES=TYPES|{"BlendShape"};RELATIONSHIPS=RELATIONSHIPS|{"skel:blendShapeTargets"}
     require(layer, "invalid USD layer")
     dependencies = list(layer.subLayerPaths)
     require(all(Path(x).suffix.lower() in {".usd",".usda",".usdc"} for x in dependencies),"sublayer must be a USD layer")
@@ -203,9 +204,15 @@ def mesh_uv_names(prim,UsdGeom):
     require(len(names)<=1,f"multiple UV sets unsupported: {prim.GetPath()}")
     return names
 
-def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False):
+def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False,native_skeleton=False):
     if bake_skeleton: from usd_skeleton_bake import TYPES, ATTRS, ANIM_ATTRS
     else: TYPES, ATTRS, ANIM_ATTRS = set(), {}, set()
+    if native_skeleton:
+        TYPES=TYPES|{"BlendShape"}
+        ATTRS={**ATTRS,"Mesh":ATTRS["Mesh"]|{"skel:blendShapes"},
+               "SkelAnimation":ATTRS["SkelAnimation"]|{"blendShapes","blendShapeWeights"},
+               "BlendShape":{"offsets","normalOffsets","pointIndices"}}
+        ANIM_ATTRS=ANIM_ATTRS|{"blendShapeWeights"}
     samples = set()
     prims = []
     for prim in stage.TraverseAll():
@@ -254,6 +261,7 @@ def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False):
             elif kind == "Material":
                 allowed = name == "outputs:surface"
             allowed |= name in ATTRS.get(kind,set())
+            if kind=="BlendShape":allowed=name in ATTRS[kind]
             require(allowed, f"unrepresented authored attribute: {path}.{name}")
             times = attr.GetTimeSamples()
             if times:
@@ -463,6 +471,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
     parts = []
     total_corners=0
     total_vertices=0
+    total_morph_vertices=0
     work=0
     cache=UsdGeom.XformCache(time)
     for prim in stage.Traverse():
@@ -483,6 +492,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
         work+=sum(n*n for n in counts)
         require(total_corners<=MAX_CORNERS and work<=MAX_TRIANGULATION_WORK,"geometry/triangulation budget exceeded")
         rig=native.mesh_data(prim,points,time,counts) if native is not None else None
+        shapes=native.mesh_shapes(prim,points) if rig is not None else None
         baked=skeleton.evaluate(prim,points,time,cache,counts) if skeleton is not None and native is None else None
         if baked is not None:
             points,baked_normals,xform=baked
@@ -570,6 +580,24 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                         normal=normalized(engine_axis(vec(direction,3,"world normal"),up))
                     else:normal=flat
                     g["normals"].extend(normal)
+                    if shapes:
+                        total_morph_vertices+=len(shapes[0])
+                        require(total_morph_vertices<=1_000_000,"native blend shape expansion budget")
+                        require("normalTexture" not in g["material"].get("_textures",{}),"native blend shapes with normal maps require authored animated tangents")
+                        point_index=indices[corner]
+                        g.setdefault("shape_names",shapes[0])
+                        g.setdefault("shape_weights",shapes[1])
+                        morphs=g.setdefault("morphs",[[[],[]] for _ in shapes[0]])
+                        for target,(positions,normal_offsets) in zip(morphs,shapes[2]):
+                            offset=positions.get(point_index,(0.,0.,0.))
+                            d=xform.TransformDir(Gf.Vec3d(*offset))
+                            target[0].extend(vec(tuple(x*meters for x in engine_axis(d,up)),3,"morph position"))
+                            delta=normal_matrix.TransformDir(Gf.Vec3d(*normal_offsets.get(point_index,(0.,0.,0.))))
+                            # Base normal is normalized when emitted; scale the linear delta
+                            # by the same bind-normal length, not by its own length.
+                            length=math.sqrt(sum(float(x)**2 for x in direction))
+                            require(length>0 and math.isfinite(length),"invalid bind morph normal")
+                            target[1].extend(vec(tuple(x/length for x in engine_axis(delta,up)),3,"morph normal"))
                     if uv:
                         u,v=vec(uv(face,corner),2,"UV",1e6)
                         g["uv"].extend((u,1-v))
@@ -640,6 +668,15 @@ def glb_write(path,parts,max_bytes=MAX_GLBS,native=None):
                     attrs[f"WEIGHTS_{k}"]=pack(p[f"weights{k}"],"VEC4",4,34962,5126)
         ix=pack(list(range(count)),"SCALAR",1,34963,5125)
         meshes.append({"name":name,"primitives":[{"attributes":attrs,"indices":ix,"material":len(materials),"mode":4}]})
+        if "rig" in p:meshes[-1]["primitives"][0]["extras"]={"blackJointInverseTransposeNormals":True}
+        if "morphs" in p:
+            mesh=meshes[-1];mesh["extras"]={"targetNames":p["shape_names"]}
+            mesh["weights"]=p["shape_weights"][0]
+            mesh["primitives"][0]["targets"]=[{"POSITION":pack(pos,"VEC3",3,34962,5126),
+                                               "NORMAL":pack(norm,"VEC3",3,34962,5126)}
+                                              for pos,norm in p["morphs"]]
+            for target,(pos,_) in zip(mesh["primitives"][0]["targets"],p["morphs"]):
+                accessors[target["POSITION"]].update(min=[min(pos[i::3]) for i in range(3)],max=[max(pos[i::3]) for i in range(3)])
         material=dict(p["material"])
         material["pbrMetallicRoughness"]=dict(material["pbrMetallicRoughness"])
         material.pop("_uv_name",None)
@@ -696,7 +733,7 @@ def import_asset(source:Path,output:Path,time=None,all_samples=False,max_artifac
     preflight_source(source)
     source_hash=sha(source,MAX_INPUT)
     Sdf,Usd,UsdGeom,UsdShade,Gf=sdk()
-    with stage_snapshot(source, Sdf, require, is_link, recognized_header, lambda layer,Sdf:preflight_layer(layer,Sdf,bake_skeleton or native_skeleton)) as (root, receipts, verify):
+    with stage_snapshot(source, Sdf, require, is_link, recognized_header, lambda layer,Sdf:preflight_layer(layer,Sdf,bake_skeleton or native_skeleton,native_skeleton)) as (root, receipts, verify):
         from pxr import Ar
         with Ar.ResolverContextBinder(Ar.DefaultResolverContext([str(root.parent)])):
             return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes,bake_skeleton,bake_step,native_skeleton)
@@ -708,7 +745,7 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
     expected={str((root.parent/Path(r["file"])).resolve()) for r in receipts}
     actual={str(Path(l.realPath).resolve()) for l in stage.GetUsedLayers() if not l.anonymous}
     require(actual<=expected,"unexpected composed layer dependencies")
-    samples=validate_stage(stage,UsdGeom,UsdShade,bake_skeleton or native_skeleton)
+    samples=validate_stage(stage,UsdGeom,UsdShade,bake_skeleton or native_skeleton,native_skeleton)
     skeleton=None
     if bake_skeleton or native_skeleton:
         from usd_skeleton_bake import SkeletonBake
@@ -770,7 +807,7 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
             meta["deformation"]="usdskel-native-rig"
             meta["interpolation"]="native-trs-tracks"
             meta["animation_time_codes"]=native.times
-            meta["normal_policy"]="inverse-transpose-blended-affine"
+            meta["normal_policy"]="weighted-joint-inverse-transposes"
         if bake_step is not None:meta["bake_step_time_codes"]=bake_step
         (stage_dir/"manifest.json").write_text(json.dumps(meta,sort_keys=True,indent=2)+"\n",encoding="utf-8")
         require(not output.exists(),"output appeared during conversion")

@@ -219,6 +219,7 @@ void Transfer(Archive& ar,Data& d,std::uint32_t version) {
     ar.Vec(d.parts,MaxParts,60,[&](auto& p){
         ar.UInt(p.nodeIndex);ar.UInt(p.meshIndex);ar.UInt(p.primitiveIndex);ar.UInt(p.skinIndex);
         Mesh(ar,p.bindMesh);
+        if(version>=3)ar.Bool(p.bindMesh.jointInverseTransposeNormals);
         ar.Vec(p.morphTargets,MaxMorphs,16,[&](auto& m){
             ar.String(m.name);
             auto stream=[&](auto& v){ar.Vec(v,p.bindMesh.vertices.size(),12,[&](auto& x){ar.Floats(x);});};
@@ -695,12 +696,13 @@ bool SaveAtomic(const std::filesystem::path& output,std::span<const std::uint8_t
     error.clear();return true;
 }
 bool WriteCooked(const std::filesystem::path& output,Data& data,std::string& error) {
-    std::vector<std::uint8_t> bytes;Archive ar(bytes,false);Transfer(ar,data,2);
+    const std::uint32_t version=std::any_of(data.parts.begin(),data.parts.end(),[](const auto& p){return p.bindMesh.jointInverseTransposeNormals;})?3u:2u;
+    std::vector<std::uint8_t> bytes;Archive ar(bytes,false);Transfer(ar,data,version);
     if(!ar.Ok()||bytes.size()>MaxBytes-Header)return Fail(error,"Cooked character byte budget exceeded");
     const auto length=bytes.size();const auto crc=Crc(bytes);
     bytes.insert(bytes.begin(),Header,0);
     std::copy(Magic.begin(),Magic.end(),bytes.begin());
-    Put<std::uint32_t>(bytes,8,2u);Put<std::uint64_t>(bytes,12,length);Put<std::uint32_t>(bytes,20,crc);
+    Put<std::uint32_t>(bytes,8,version);Put<std::uint64_t>(bytes,12,length);Put<std::uint32_t>(bytes,20,crc);
     return SaveAtomic(output,bytes,error);
 }
 bool ReadCooked(const std::filesystem::path& path,Data& data,std::string& error) {
@@ -711,7 +713,7 @@ bool ReadCooked(const std::filesystem::path& path,Data& data,std::string& error)
     if(!stream.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))||
        stream.peek()!=std::char_traits<char>::eof())return Fail(error,"Cooked character read failed");
     const auto version=Get<std::uint32_t>(bytes,8);
-    if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||(version!=1u&&version!=2u))
+    if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||(version!=1u&&version!=2u&&version!=3u))
         return Fail(error,"Cooked character magic/version mismatch");
     if(Get<std::uint64_t>(bytes,12)!=bytes.size()-Header||
        Get<std::uint32_t>(bytes,20)!=Crc(std::span<const std::uint8_t>(bytes).subspan(Header)))

@@ -9,6 +9,7 @@ inline constexpr std::size_t kSkinGpuMaxJointsV1=8'192;
 // Reusable synchronous diagnostic deformer. The initialized device must outlive
 // the deformer; calls are serialized on the owning device thread. Same-sized
 // dispatches reuse shader, pipeline, and buffers on ordered-update backends.
+struct SkinGpuMorphTargetViewV1;
 class SkinGpuDeformerV1 {
 public:
     explicit SkinGpuDeformerV1(rhi::IDevice& device) noexcept;
@@ -16,6 +17,9 @@ public:
     SkinGpuDeformerV1(const SkinGpuDeformerV1&)=delete;
     SkinGpuDeformerV1& operator=(const SkinGpuDeformerV1&)=delete;
     bool Deform(const MeshData& bindMesh,std::span<const math::Mat4> palette,
+                MeshData& output,std::string& error);
+    bool Deform(const MeshData& bindMesh,std::span<const math::Mat4> palette,
+                std::span<const SkinGpuMorphTargetViewV1> targets,std::span<const float> weights,
                 MeshData& output,std::string& error);
 private:
     struct State;

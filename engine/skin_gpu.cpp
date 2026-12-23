@@ -22,6 +22,7 @@ std::uint32_t encode(float f){return std::bit_cast<std::uint32_t>(f);}
 float decode(std::uint32_t u){return std::bit_cast<float>(u);}
 
 bool PackPalette(std::span<const math::Mat4> palette,Words& matrices);
+bool PackMorphDeltas(Words& words,const MeshData& mesh,std::span<const SkinGpuMorphTargetViewV1> targets);
 
 bool Pack(const MeshData& mesh,std::span<const math::Mat4> palette,Words& vertices,Words& matrices) {
     const auto count=mesh.vertices.size();
@@ -38,7 +39,7 @@ bool Pack(const MeshData& mesh,std::span<const math::Mat4> palette,Words& vertic
     vertices[0]=static_cast<std::uint32_t>(count);
     vertices[2]=0u; // diagnostic output mode
     vertices[3]=0u;
-    vertices[1]=(mesh.normals.empty()?0u:1u)|(mesh.tangents.empty()?0u:2u)|(extended?4u:0u);
+    vertices[1]=(mesh.normals.empty()?0u:1u)|(mesh.tangents.empty()?0u:2u)|(extended?4u:0u)|(mesh.jointInverseTransposeNormals?8u:0u);
     for(std::size_t i=0;i<count;++i) {
         auto* out=vertices.data()+kHeaderWords+i*stride;
         for(std::size_t axis=0;axis<3;++axis) {
@@ -122,6 +123,11 @@ SkinGpuDeformerV1::~SkinGpuDeformerV1()=default;
 
 bool SkinGpuDeformerV1::Deform(const MeshData& bindMesh,
     std::span<const math::Mat4> palette,MeshData& output,std::string& error) {
+    return Deform(bindMesh,palette,{},{},output,error);
+}
+bool SkinGpuDeformerV1::Deform(const MeshData& bindMesh,
+    std::span<const math::Mat4> palette,std::span<const SkinGpuMorphTargetViewV1> targets,
+    std::span<const float> weights,MeshData& output,std::string& error) {
     auto& device=device_;
     auto fail=[&](const char* reason,bool backend=false) {
         error=reason;
@@ -134,8 +140,14 @@ bool SkinGpuDeformerV1::Deform(const MeshData& bindMesh,
         if((!d3d12&&api!=rhi::Api::Vulkan)||!device.SupportsCompute()||!device.SupportsCompletionWait())
             return fail("GPU skinning requires D3D12/Vulkan compute");
         Words vertexWords,jointWords;
-        if(!Pack(bindMesh,palette,vertexWords,jointWords))
+        if(!Pack(bindMesh,palette,vertexWords,jointWords)||targets.size()!=weights.size()||
+           !PackMorphDeltas(vertexWords,bindMesh,targets))
             return fail("Invalid or oversized GPU skinning input");
+        vertexWords[2]=static_cast<std::uint32_t>(palette.size())<<1u;
+        for(float weight:weights) {
+            if(!bounded(weight))return fail("Invalid GPU morph weight");
+            jointWords.push_back(encode(weight));
+        }
         if(!state_)state_=std::make_unique<State>(device);
         auto& res=*state_;
         if(res.unusable)return fail("GPU skin context previously failed dispatch setup");
@@ -237,6 +249,7 @@ bool SkinGpuDeformerV1::Deform(const MeshData& bindMesh,
                 result.tangents[i][3]=sign;
             }
         }
+        result.jointInverseTransposeNormals=false;
         result.jointIndices.clear();
         result.jointWeights.clear();
         result.jointIndices1.clear();

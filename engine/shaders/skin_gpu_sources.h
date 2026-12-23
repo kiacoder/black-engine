@@ -45,6 +45,7 @@ void main() {
         write3(o+3u,vec3(1.0,0.0,1.0)); // explicit invalid pose marker
     }
     vec3 a=vec3(0,0,0), b=vec3(0,0,0), c=vec3(0,0,0), t=vec3(0,0,0);
+    vec3 na=vec3(0,0,0),nb=na,nc=na;
     float sum=0.0;
     for (uint k=0u;k<(extended?8u:4u);++k) {
         uint lane=k<4u?k:k-4u;
@@ -52,6 +53,17 @@ void main() {
         uint weightBase=k<4u?14u:22u;
         float w=asFloat(inputWord(v+weightBase+lane));
         uint j=inputWord(v+jointBase+lane)*12u;
+        if((flags&8u)!=0u && w>0.0) {
+            vec3 x=joint3(j),y=joint3(j+3u),z=joint3(j+6u);
+            float scaleJ=max(max(max(abs(x.x),abs(x.y)),abs(x.z)),max(max(max(abs(y.x),abs(y.y)),abs(y.z)),max(max(abs(z.x),abs(z.y)),abs(z.z))));
+            if(!(scaleJ>0.0))return;
+            x/=scaleJ;y/=scaleJ;z/=scaleJ;
+            vec3 cx=cross(y,z),cy=cross(z,x),cz=cross(x,y);
+            float dj=dot(x,cx),lj=length(x)*length(y)*length(z);
+            if(!(lj>0.0)||!(abs(dj)>1.0e-6*lj))return;
+            float factor=(w/dj)/scaleJ;
+            na+=factor*cx;nb+=factor*cy;nc+=factor*cz;
+        }
         sum+=w;
         a+=w*joint3(j);
         b+=w*joint3(j+3u);
@@ -96,6 +108,7 @@ void main() {
         float winding=det<0.0?-1.0:1.0;
         vec3 n=localN;
         n=winding*(n.x*u+n.y*vC+n.z*wC);
+        if((flags&8u)!=0u)n=localN.x*na+localN.y*nb+localN.z*nc;
         if (!finite3(n) || !unitize(n)) return;
         if(resident) shade=0.45+0.55*abs(dot(n,vec3(0.3,0.85,0.43)));
         else write3(o+4u,n);
@@ -160,6 +173,7 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
         write3(o+3u,float3(1.0,0.0,1.0)); // explicit invalid pose marker
     }
     float3 a=float3(0,0,0), b=float3(0,0,0), c=float3(0,0,0), t=float3(0,0,0);
+    float3 na=float3(0,0,0),nb=na,nc=na;
     float sum=0.0;
     for (uint k=0u;k<(extended?8u:4u);++k) {
         uint lane=k<4u?k:k-4u;
@@ -167,6 +181,17 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
         uint weightBase=k<4u?14u:22u;
         float w=asFloat(inputWord(v+weightBase+lane));
         uint j=inputWord(v+jointBase+lane)*12u;
+        if((flags&8u)!=0u && w>0.0) {
+            float3 x=joint3(j),y=joint3(j+3u),z=joint3(j+6u);
+            float scaleJ=max(max(max(abs(x.x),abs(x.y)),abs(x.z)),max(max(max(abs(y.x),abs(y.y)),abs(y.z)),max(max(abs(z.x),abs(z.y)),abs(z.z))));
+            if(!(scaleJ>0.0))return;
+            x/=scaleJ;y/=scaleJ;z/=scaleJ;
+            float3 cx=cross(y,z),cy=cross(z,x),cz=cross(x,y);
+            float dj=dot(x,cx),lj=length(x)*length(y)*length(z);
+            if(!(lj>0.0)||!(abs(dj)>1.0e-6*lj))return;
+            float factor=(w/dj)/scaleJ;
+            na+=factor*cx;nb+=factor*cy;nc+=factor*cz;
+        }
         sum+=w;
         a+=w*joint3(j);
         b+=w*joint3(j+3u);
@@ -209,6 +234,7 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
         float winding=det<0.0?-1.0:1.0;
         float3 n=localN;
         n=winding*(n.x*u+n.y*vC+n.z*wC);
+        if((flags&8u)!=0u)n=localN.x*na+localN.y*nb+localN.z*nc;
         if (!finite3(n) || !unitize(n)) return;
         if(resident) shade=0.45+0.55*abs(dot(n,float3(0.3,0.85,0.43)));
         else write3(o+4u,n);

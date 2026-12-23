@@ -45,6 +45,44 @@ def main():
         scales=attr.Get(times[-1]);scales[0]=Gf.Vec3h(1.25,.75,1.);attr.Set(scales,times[-1])
         stage.GetRootLayer().Save();stage=None;mesh=None
         cases.append(("FigureEight",source,[19]))
+        # A real USD rig derivative with dense and sparse targets, animated
+        # names intentionally reordered, a normal delta and fractional weights.
+        source=base/"FigureMorph.usda";shutil.copy2(base/"FigureEight.usda",source)
+        stage=Usd.Stage.Open(str(source));mesh=next(p for p in stage.Traverse() if p.IsA(UsdGeom.Mesh))
+        bind=UsdSkel.BindingAPI(mesh);points=UsdGeom.Mesh(mesh).GetPointsAttr().Get()
+        sparse=UsdSkel.BlendShape.Define(stage,mesh.GetPath().AppendChild("Raise"))
+        selected=list(range(0,len(points),3))
+        sparse.CreatePointIndicesAttr(Vt.IntArray(selected))
+        sparse.CreateOffsetsAttr(Vt.Vec3fArray([Gf.Vec3f(0,.15,.07)]*len(selected)))
+        sparse.CreateNormalOffsetsAttr(Vt.Vec3fArray([Gf.Vec3f(.15,0,.03)]*len(selected)))
+        dense=UsdSkel.BlendShape.Define(stage,mesh.GetPath().AppendChild("Expand"))
+        dense.CreateOffsetsAttr(Vt.Vec3fArray([Gf.Vec3f(.07*float(p[0]),0,.04) for p in points]))
+        bind.CreateBlendShapesAttr(Vt.TokenArray(["raise","expand"]))
+        bind.CreateBlendShapeTargetsRel().SetTargets([sparse.GetPath(),dense.GetPath()])
+        anim=next(UsdSkel.Animation(p) for p in stage.Traverse() if p.IsA(UsdSkel.Animation))
+        anim.CreateBlendShapesAttr(Vt.TokenArray(["expand","raise"]))
+        weight=anim.CreateBlendShapeWeightsAttr()
+        weight.Set(Vt.FloatArray([0.,0.]),0);weight.Set(Vt.FloatArray([.6,.9]),15);weight.Set(Vt.FloatArray([1.,.2]),30)
+        stage.GetRootLayer().Save();stage=None;mesh=None
+        cases.append(("FigureMorph",source,[19]))
+        # Negative mutation cases run before positive sources are removed.
+        for label in ("bad_shape_index","duplicate_shape_index","bad_shape_weights","orphan_shape","bake_shape"):
+            bad=base/(label+".usda");shutil.copy2(source,bad)
+            st=Usd.Stage.Open(str(bad))
+            if label in {"bad_shape_index","duplicate_shape_index"}:
+                shape=next(UsdSkel.BlendShape(p) for p in st.Traverse() if p.IsA(UsdSkel.BlendShape) and p.GetName()=="Raise")
+                indices_attr=shape.GetPointIndicesAttr();v=indices_attr.Get();v[1]=999999 if label=="bad_shape_index" else v[0];indices_attr.Set(v)
+            elif label=="bad_shape_weights":
+                an=next(UsdSkel.Animation(p) for p in st.Traverse() if p.IsA(UsdSkel.Animation))
+                an.GetBlendShapeWeightsAttr().Set(Vt.FloatArray([1.]),15)
+            elif label=="orphan_shape":
+                UsdSkel.BlendShape.Define(st,"/Orphan")
+            st.GetRootLayer().Save();st=None
+            digest=sha(bad);dest=base/(label+"-out")
+            cmd=[sys.executable,BRIDGE,bad,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_shape" else "--native-skeleton"]
+            if a.strict:cmd.append("--strict-isolation")
+            run(cmd,expect=2);assert sha(bad)==digest and not dest.exists()
+        print("PASS five blend shape refusal cases",flush=True)
         for name in ("RiggedSimple","RiggedFigure"):
             stage=Usd.Stage.Open(str(FIX/(name+".usdz")))
             assert stage.GetRootLayer().Export(str(base/(name+".usda")))
@@ -67,18 +105,20 @@ def main():
             if a.strict:cmd.append("--strict-isolation")
             run(cmd)
             meta=json.loads((out/"manifest.json").read_text())
-            assert meta["deformation"]=="usdskel-native-rig" and meta["normal_policy"]=="inverse-transpose-blended-affine" and len(meta["frames"])==1
+            assert meta["deformation"]=="usdskel-native-rig" and meta["normal_policy"]=="weighted-joint-inverse-transposes" and len(meta["frames"])==1
             glb=out/meta["frames"][0]["file"]
             import struct
             data=glb.read_bytes();n=struct.unpack_from("<I",data,12)[0];doc=json.loads(data[20:20+n])
             assert sorted(len(s["joints"]) for s in doc["skins"])==joints
-            assert len(doc["animations"][0]["channels"])==sum(joints)*3
+            assert len(doc["animations"][0]["channels"])==sum(joints)*3+(1 if name=="FigureMorph" else 0)
             cooked=base/(name+".bchar")
             receipt=run([cook,"cook",glb,cooked,"--hz","120"])
             assert "exact glTF source tracks" in receipt and f"Skins: {len(joints)}" in receipt
-            if name=="FigureEight":
+            if name in {"FigureEight","FigureMorph"}:
                 attrs=doc["meshes"][0]["primitives"][0]["attributes"]
                 assert "JOINTS_1" in attrs and "WEIGHTS_1" in attrs and "Max influences: 8" in receipt
+            if name=="FigureMorph":
+                assert len(doc["meshes"][0]["primitives"][0]["targets"])==2 and doc["meshes"][0]["extras"]["targetNames"]==["raise","expand"]
             times=meta["animation_time_codes"];tcps=meta["time_codes_per_second"]
             stage=Usd.Stage.Open(str(source));assert stage
             # Validate every authored key and selected fractional samples.
@@ -89,7 +129,7 @@ def main():
                 text=run([cook,"inspect-pose",cooked,format(seconds,".17g")])
                 corners=[line.split() for line in text.splitlines() if line.startswith("Corner ")]
                 for i,part in enumerate(meta["frames"][0]["parts"]):
-                    expected=reference(stage,t,part,native_normal=True)
+                    expected=reference(stage,t,part)
                     usd_normals=reference(stage,t,part)[1]
                     values=[tuple(map(float,line[2:])) for line in corners if int(line[1])==i]
                     assert len(values)==len(expected[0]),(name,t,len(values),len(expected[0]))

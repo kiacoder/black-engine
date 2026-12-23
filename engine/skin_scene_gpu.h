@@ -84,7 +84,7 @@ struct Binding {
         morphWords=targets*count*9u;
         if(morphWords>kMaxMorphWords){error="GPU PBR morph budget exceeded";return false;}
         Words words;words.reserve(4+count*29+morphWords);
-        words.push_back(static_cast<std::uint32_t>(count));words.push_back(m.tangents.empty()?1u:3u);
+        words.push_back(static_cast<std::uint32_t>(count));words.push_back((m.tangents.empty()?1u:3u)|(m.jointInverseTransposeNormals?8u:0u));
         words.push_back(static_cast<std::uint32_t>(joints));words.push_back(static_cast<std::uint32_t>(targets));
         const auto push3=[&](const auto& v) {
             for(unsigned k=0;k<3;++k){if(!bounded(v[k]))return false;words.push_back(bits(v[k]));}return true;

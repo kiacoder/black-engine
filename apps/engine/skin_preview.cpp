@@ -107,17 +107,25 @@ struct Rig {
                 const auto& skin=source.Skins()[i];
                 if(!black::BuildSkinPaletteWorldV1(pose,skin.joints,skin.inverseBind,palettes[i],error))return false;
             }
+            black::MorphWeightsV1 weights;
+            if(!source.SampleMorphWeights(clip,seconds,weights,error))return false;
             std::vector<black::DeformedSkinPartV1> frame;
             frame.reserve(source.Parts().size());
             for(const auto& part:source.Parts()) {
                 black::DeformedSkinPartV1 dst;
                 dst.nodeIndex=part.nodeIndex;dst.meshIndex=part.meshIndex;
                 dst.primitiveIndex=part.primitiveIndex;dst.skinIndex=part.skinIndex;
+                if(part.skinIndex>=palettes.size()){error="GPU readback preview requires a skin";return false;}
+                std::vector<black::SkinGpuMorphTargetViewV1> targets;
+                std::span<const float> row;
                 if constexpr(requires {part.morphTargets;}) {
-                    if(!part.morphTargets.empty()){error="GPU readback preview does not accept morph streams; select CPU";return false;}
+                    if(!part.morphTargets.empty()) {
+                        if(part.nodeIndex>=weights.size()){error="Missing GPU readback morph weights";return false;}
+                        row=weights[part.nodeIndex];
+                        for(const auto& target:part.morphTargets)targets.push_back({target.position,target.normal,target.tangent});
+                    }
                 }
-                if(part.skinIndex>=palettes.size()||
-                   !gpu->Deform(part.bindMesh,palettes[part.skinIndex],dst.worldMesh,error))return false;
+                if(!gpu->Deform(part.bindMesh,palettes[part.skinIndex],targets,row,dst.worldMesh,error))return false;
                 frame.push_back(std::move(dst));
             }
             out=std::move(frame);error.clear();return true;

@@ -1,7 +1,7 @@
 """Independent public USD rig LBS oracle and native geometry-cache playback."""
 import argparse,hashlib,json,math,shutil,struct,subprocess,sys,tempfile,zlib
 from pathlib import Path
-from pxr import Sdf,Usd,UsdGeom,UsdSkel,Gf
+from pxr import Sdf,Usd,UsdGeom,UsdSkel,Gf,Vt
 ROOT=Path(__file__).resolve().parents[1]
 FIX=ROOT/"tests/assets/interchange_usd_public"
 BRIDGE=ROOT/"tools/usd_import_bridge.py"
@@ -44,6 +44,21 @@ def reference(stage,t,part=None,native_normal=False):
     q=cache.GetSkinningQuery(b.GetSkinningTargets()[0].GetPrim());m=UsdGeom.Mesh(q.GetPrim())
     time=Usd.TimeCode(t);pts=m.GetPointsAttr().Get(time)
     source_norm=UsdGeom.PrimvarsAPI(q.GetPrim()).GetPrimvar("normals").ComputeFlattened(time)
+    # Independent authored blend shape accumulation before LBS. Check the
+    # shape order against the animation names rather than assuming index order.
+    api=UsdSkel.BindingAPI(q.GetPrim())
+    names=list(api.GetBlendShapesAttr().Get() or [])
+    if names:
+        anim=UsdSkel.Animation(stage.GetPrimAtPath(UsdSkel.BindingAPI(skel.GetPrim()).GetAnimationSourceRel().GetTargets()[0]))
+        animated=list(anim.GetBlendShapesAttr().Get())
+        ws=anim.GetBlendShapeWeightsAttr().Get(time)
+        pts=[Gf.Vec3d(p) for p in pts];source_norm=[Gf.Vec3d(n) for n in source_norm]
+        for name,path in zip(names,api.GetBlendShapeTargetsRel().GetTargets()):
+            shape=UsdSkel.BlendShape(stage.GetPrimAtPath(path))
+            indices=shape.GetPointIndicesAttr().Get() or range(len(pts))
+            weight=float(ws[animated.index(name)])
+            for i,d in zip(indices,shape.GetOffsetsAttr().Get()):pts[i]+=Gf.Vec3d(d)*weight
+            for i,d in zip(indices,shape.GetNormalOffsetsAttr().Get() or []):source_norm[i]+=Gf.Vec3d(d)*weight
     ids,weights=q.ComputeVaryingJointInfluences(len(pts),time);width=q.GetNumInfluencesPerComponent()
     # Independent row-vector LBS: local joint-to-skeleton pose and inverse authored bind,
     # then weighted transform of bind-space point. Do not call bridge's SkinPoints/Normals.
@@ -68,6 +83,17 @@ def reference(stage,t,part=None,native_normal=False):
             sn=direction(b,normal_matrix(blended))
         pos.append(tuple(v*meters for v in axis(xf.Transform(sp),up)))
         normals.append(norm(axis(direction(sn,wn),up)))
+    if not native_normal:
+        # Validate the independent calculation against the actual USD SDK as
+        # well, including the shape-adjusted bind points and normal offsets.
+        sdk_points=Vt.Vec3fArray([Gf.Vec3f(p) for p in pts])
+        sdk_normals=Vt.Vec3fArray([Gf.Vec3f(n) for n in source_norm])
+        assert q.ComputeSkinnedPoints(Vt.Matrix4dArray(xforms),sdk_points,time)
+        assert UsdSkel.SkinNormals("classicLinear",bn,Vt.Matrix3dArray(jn),ids,weights,width,sdk_normals,True)
+        sdk_positions=[tuple(v*meters for v in axis(xf.Transform(Gf.Vec3d(p)),up)) for p in sdk_points]
+        sdk_directions=[norm(axis(direction(n,wn),up)) for n in sdk_normals]
+        assert max(math.dist(a,b) for a,b in zip(pos,sdk_positions))<5e-5
+        assert max(math.dist(a,b) for a,b in zip(normals,sdk_directions))<5e-5
     indices=list(m.GetFaceVertexIndicesAttr().Get(time));assert all(c==3 for c in m.GetFaceVertexCountsAttr().Get(time))
     flip=(m.GetOrientationAttr().Get(time)=="leftHanded") != (xf.GetDeterminant()<0)
     if flip:

@@ -32,13 +32,54 @@ class NativeRig:
         self.seconds=packed
         self.interpolation="STEP" if stage.GetInterpolationType()==Usd.InterpolationTypeHeld else "LINEAR"
         self.rigs={}
+        self.shapes={}
+        used_shapes=set();used_anim_shapes={};total_shape_points=0
         for prim in stage.Traverse():
             for a in prim.GetAttributes():
                 if a.GetTimeSamples():
-                    require(str(prim.GetTypeName())=="SkelAnimation" and a.GetName() in {"translations","rotations","scales"},"native rig requires static non-skeletal scene attributes")
+                    require(str(prim.GetTypeName())=="SkelAnimation" and a.GetName() in {"translations","rotations","scales","blendShapeWeights"},"native rig requires static non-skeletal scene attributes")
         time=Usd.TimeCode(times[0])
         xcache=UsdGeom.XformCache(time)
-        for q,sq,anim,n in skeleton.meshes.values():
+        for mesh_path,(q,sq,anim,n) in skeleton.meshes.items():
+            mp=q.GetPrim()
+            api=UsdSkel.BindingAPI(mp)
+            names=list(api.GetBlendShapesAttr().Get() or [])
+            targets=api.GetBlendShapeTargetsRel().GetTargets()
+            anim_names=list(anim.GetBlendShapesAttr().Get() or [])
+            if names or targets:
+                require(0<len(names)<=64 and len(names)==len(targets)==len(set(names)) and len(set(targets))==len(targets),
+                        "invalid blend shape name/target cardinality")
+                require(0<len(anim_names)<=64 and len(set(anim_names))==len(anim_names) and set(names)<=set(anim_names),
+                        "unmapped or duplicate animation blend shape")
+                used_anim_shapes.setdefault(str(anim.GetPath()),set()).update(names)
+                points=UsdGeom.Mesh(mp).GetPointsAttr().Get(time)
+                require(points is not None,"missing blend shape source points")
+                total_shape_points+=len(points)*len(names)
+                require(total_shape_points<=1_000_000,"blend shape point budget")
+                streams=[]
+                for name,target in zip(names,targets):
+                    require(target.IsAbsolutePath() and target.IsPrimPath(),"nonlocal blend shape target")
+                    prim=stage.GetPrimAtPath(target)
+                    require(prim and prim.IsA(UsdSkel.BlendShape) and not prim.IsInstance(),"invalid blend shape target")
+                    used_shapes.add(str(target))
+                    shape=UsdSkel.BlendShape(prim)
+                    require(not shape.GetAuthoredInbetweens(),"blend shape inbetweens unsupported")
+                    offsets=shape.GetOffsetsAttr().Get()
+                    normal_offsets=shape.GetNormalOffsetsAttr().Get()
+                    ids=shape.GetPointIndicesAttr().Get()
+                    ids=list(ids) if ids is not None and len(ids) else list(range(len(points)))
+                    require(offsets is not None and len(offsets)==len(ids) and len(ids)==len(set(ids)) and
+                            all(0<=i<len(points) for i in ids),"invalid blend shape offsets or sparse indices")
+                    require(normal_offsets is None or len(normal_offsets) in {0,len(ids)},"invalid blend shape normal offset count")
+                    for stream in (offsets,normal_offsets or []):
+                        require(all(all(math.isfinite(float(x)) and abs(float(x))<=1e8 for x in v) for v in stream),"nonfinite blend shape delta")
+                    streams.append((dict(zip(ids,offsets)),dict(zip(ids,normal_offsets or []))))
+                values=[]
+                for t in self.times:
+                    weights=anim.GetBlendShapeWeightsAttr().Get(Usd.TimeCode(t))
+                    require(weights is not None and len(weights)==len(anim_names) and all(math.isfinite(float(w)) and abs(float(w))<=100 for w in weights),"invalid authored blend shape weights")
+                    values.append([float(weights[anim_names.index(name)]) for name in names])
+                self.shapes[mesh_path]=([str(x) for x in names],values,streams)
             path=str(sq.GetPrim().GetPath())
             if path in self.rigs:continue
             skel=UsdSkel.Skeleton(sq.GetPrim())
@@ -54,6 +95,18 @@ class NativeRig:
                 tc=Usd.TimeCode(t);skeleton.check_animation(anim,tc,n)
                 values.append((anim.GetTranslationsAttr().Get(tc),anim.GetRotationsAttr().Get(tc),anim.GetScalesAttr().Get(tc)))
             self.rigs[path]=(joints,parents,tr,ro,sc,root,skel.GetBindTransformsAttr().Get(),values)
+        require(used_shapes=={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.BlendShape)},"orphan blend shape")
+        for prim in stage.Traverse():
+            rel=prim.GetRelationship("skel:blendShapeTargets")
+            if rel and rel.IsAuthored():
+                require(str(prim.GetPath()) in self.shapes,"unrepresented blend shape target relationship")
+            if prim.IsA(UsdSkel.Animation):
+                anim=UsdSkel.Animation(prim)
+                names=set(anim.GetBlendShapesAttr().Get() or [])
+                require(names==used_anim_shapes.get(str(prim.GetPath()),set()),"unrepresented animation blend shape")
+                require(bool(names) or not anim.GetBlendShapeWeightsAttr().HasAuthoredValueOpinion(),"unmapped blend shape weights")
+    def mesh_shapes(self,prim,points):
+        return self.shapes.get(str(prim.GetPath()))
     def convert_matrix(self,m):
         result=self.inv_basis*m*self.basis
         checked_matrix(result,self.require,"native coordinate conversion")
@@ -108,5 +161,10 @@ class NativeRig:
             skins.append({"name":path,"joints":palette,"skeleton":root_id,"inverseBindMatrices":inverse})
         for i,(_,part) in enumerate(parts):
             if "rig" in part:nodes[i]["skin"]=index[part["rig"]]
+            if "shape_weights" in part:
+                values=part["shape_weights"]
+                sampler=len(samplers)
+                samplers.append({"input":clock,"output":pack([w for row in values for w in row],"SCALAR",1,None,5126),"interpolation":self.interpolation})
+                channels.append({"sampler":sampler,"target":{"node":i,"path":"weights"}})
         doc["skins"]=skins
         doc["animations"]=[{"name":"USD animation","channels":channels,"samplers":samplers}]

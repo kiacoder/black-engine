@@ -1292,6 +1292,13 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
                 return Fail(GlbImportError::inconsistentAttributes,0,"_BLACK_AO must be grayscale in [0,1]",error);
     }
     MeshData candidate;
+    if(const auto* extras=primitive.Find("extras")) {
+        if(const auto* policy=extras->Find("blackJointInverseTransposeNormals")) {
+            if(!skinJointCount||normals.empty()||!AsBool(policy,candidate.jointInverseTransposeNormals)||
+               !candidate.jointInverseTransposeNormals)
+                return Fail(GlbImportError::invalidReference,0,"Invalid Black Engine skin normal policy",error);
+        }
+    }
     if(skinJointCount) {
         const auto* joints1=attributes->Find("JOINTS_1");
         const auto* weights1=attributes->Find("WEIGHTS_1");

@@ -89,7 +89,7 @@ def validate_output(root,source,source_identity,artifact_limit,bake_skeleton=Fal
             "unexpected manifest fields")
     if bake_skeleton:require(meta["deformation"]=="usdskel-lbs-baked","unexpected skeletal bake receipt")
     if native_skeleton:
-        require(meta["deformation"]=="usdskel-native-rig" and meta["normal_policy"]=="inverse-transpose-blended-affine","unexpected native skeletal receipt")
+        require(meta["deformation"]=="usdskel-native-rig" and meta["normal_policy"]=="weighted-joint-inverse-transposes","unexpected native skeletal receipt")
         ts=meta["animation_time_codes"]
         require(isinstance(ts,list) and 2<=len(ts)<=MAX_FRAMES and all(type(t) in (float,int) and math.isfinite(t) and abs(t)<=1e9 for t in ts) and all(a<b for a,b in zip(ts,ts[1:])),"invalid native skeletal timeline")
     if bake_step is not None:require(type(meta["bake_step_time_codes"]) in (int,float) and meta["bake_step_time_codes"]==bake_step,"invalid skeletal resampling receipt")
