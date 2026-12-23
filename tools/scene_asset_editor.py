@@ -286,7 +286,7 @@ def tool_fingerprints(recipe, options, checkpoint=None):
     if kind != "alembic" or recipe["trust"]=="strict":
         result["python"] = identity(Path(sys.executable).resolve(strict=True),MAX_TOOL,checkpoint=checkpoint)
     if recipe.get("bake_skeleton") or recipe.get("native_skeleton"):scripts += ("usd_skeleton_bake.py","usd_morph_source.py")
-    if recipe.get("native_skeleton"):scripts += ("usd_skeleton_native.py",)
+    if recipe.get("native_skeleton"):scripts += ("usd_skeleton_native.py","usd_rigid_stack.py")
     if recipe["trust"]=="strict":
         scripts += ("import_worker_isolation.py",)
     for script in scripts:

@@ -343,7 +343,7 @@ def import_supervised(source,output,*,time_code=None,all_samples=False,timeout=6
             # Trusted code files are copied to the private native filesystem,
             # separately read-only. WSL DrvFS is not used as a runtime grant.
             code=private/"code";code.mkdir()
-            for filename in ("usd_import_bridge.py","usd_composition.py","usd_texture_material.py","usd_skeleton_bake.py","usd_skeleton_native.py","usd_morph_source.py"):
+            for filename in ("usd_import_bridge.py","usd_composition.py","usd_texture_material.py","usd_skeleton_bake.py","usd_skeleton_native.py","usd_morph_source.py","usd_rigid_stack.py"):
                 original=script.with_name(filename)
                 require(ordinary(original),"trusted USD worker script missing")
                 shutil.copyfile(original,code/filename)

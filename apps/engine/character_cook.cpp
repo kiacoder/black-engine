@@ -104,6 +104,26 @@ int inspectPose(const std::filesystem::path& path,double seconds) {
     }
     return 0;
 }
+// Source-free transform oracle: report actual cooked world/local matrices.
+int inspectNodePose(const std::filesystem::path& path,double seconds) {
+    black::CookedCharacterSourceV1 asset;std::string error;
+    std::vector<black::ImportedMotionNodeV1> pose;
+    if(!std::isfinite(seconds)||seconds<0||!asset.Load(path.wstring(),error)||
+       asset.Clips().empty()||seconds>asset.Clips()[0].durationSeconds+1e-6||
+       !asset.SamplePose(0,(std::min)(seconds,asset.Clips()[0].durationSeconds),pose,error)){
+        std::cerr<<"Cooked node inspection rejected: "<<error<<'\n';return 1;
+    }
+    std::cout<<std::setprecision(9);
+    for(const auto& n:pose){
+        std::cout<<"WorldMatrix "<<n.sourceId;
+        for(int r=0;r<4;++r)for(int c=0;c<4;++c)std::cout<<' '<<n.world.at(r,c);
+        std::cout<<'\n';
+        std::cout<<"LocalMatrix "<<n.sourceId;
+        for(int r=0;r<4;++r)for(int c=0;c<4;++c)std::cout<<' '<<n.local.at(r,c);
+        std::cout<<'\n';
+    }
+    return 0;
+}
 // Source-free numeric witness for the same editor logic used by the inspector.
 int inspectMorph(const std::filesystem::path& path,double seconds,std::uint32_t node,std::uint32_t logical,float weight){
     black::CookedCharacterSourceV1 asset;std::string error;
@@ -157,13 +177,13 @@ int run(int argc,Char** argv) {
     };
     if(argc==3&&ascii(View(argv[1]),"inspect"))return inspect(std::filesystem::path(argv[2]));
     if(argc==3&&ascii(View(argv[1]),"inspect-world"))return inspectWorld(std::filesystem::path(argv[2]));
-    if(argc==4&&ascii(View(argv[1]),"inspect-pose")){
+    if(argc==4&&(ascii(View(argv[1]),"inspect-pose")||ascii(View(argv[1]),"inspect-node-pose"))){
         std::string n;
         for(Char c:View(argv[3])){if(static_cast<unsigned long>(c)>127ul)return 2;n.push_back(static_cast<char>(c));}
         double t=0;
         const auto result=std::from_chars(n.data(),n.data()+n.size(),t);
         if(result.ec!=std::errc{}||result.ptr!=n.data()+n.size())return 2;
-        return inspectPose(std::filesystem::path(argv[2]),t);
+        return ascii(View(argv[1]),"inspect-node-pose")?inspectNodePose(std::filesystem::path(argv[2]),t):inspectPose(std::filesystem::path(argv[2]),t);
     }
 
     if(argc==7&&ascii(View(argv[1]),"inspect-morph")){
@@ -212,6 +232,7 @@ int run(int argc,Char** argv) {
              <<"       black_character_cook inspect <output.bchar>\n"
              <<"       black_character_cook inspect-world <output.bchar>\n"
              <<"       black_character_cook inspect-pose <output.bchar> <seconds>\n"
+             <<"       black_character_cook inspect-node-pose <output.bchar> <seconds>\n"
              <<"       black_character_cook inspect-morph <output.bchar> <seconds> <node-source-id> <logical-index> <weight>\n";
     return 2;
 }

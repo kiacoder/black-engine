@@ -125,15 +125,15 @@ def main():
         assert st.Export(str(base/"MixedZcm.usda"));st=None
         # The native profile must fail for unsupported skeletal ancestry,
         # noncanonical pivots, orphan animation, and invalid morph-only bindings.
-        for label in ("animated_skin","pivot","orphan_rigid","bad_morph_source","morph_joint","bake_bad_morph","reset_stack"):
+        for label in ("animated_skin","animated_matrix","orphan_rigid","bad_morph_source","morph_joint","bake_bad_morph","inverse_scale"):
             src=base/(label+".usda");shutil.copy2(base/"MixedScene.usda",src);st=Usd.Stage.Open(str(src))
             if label=="animated_skin":
                 m=next(p for p in st.Traverse() if p.IsA(UsdSkel.Skeleton))
                 root=UsdGeom.Xformable(m.GetParent());op=root.AddTranslateOp(opSuffix="bad")
                 op.Set(Gf.Vec3d(0),0);op.Set(Gf.Vec3d(1,0,0),30)
-            elif label=="pivot":
-                x=UsdGeom.Xformable(st.GetPrimAtPath("/RigidAssembly"));op=x.AddTranslateOp(opSuffix="pivot")
-                op.Set(Gf.Vec3d(.3,0,0))
+            elif label=="animated_matrix":
+                x=UsdGeom.Xformable(st.GetPrimAtPath("/RigidAssembly"));op=x.AddTransformOp(opSuffix="animated")
+                op.Set(Gf.Matrix4d(1.),0);op.Set(Gf.Matrix4d().SetTranslate(Gf.Vec3d(.3,0,0)),30)
             elif label=="orphan_rigid":
                 x=UsdGeom.Xform.Define(st,"/NoGeometry");op=x.AddTranslateOp();op.Set(Gf.Vec3d(0),0);op.Set(Gf.Vec3d(1),30)
             elif label in {"bad_morph_source","bake_bad_morph"}:
@@ -141,8 +141,9 @@ def main():
             elif label=="morph_joint":
                 api=UsdSkel.BindingAPI(st.GetPrimAtPath("/MorphRoot/Carrier/Face"));api.CreateJointIndicesPrimvar(False,1).Set([0]*8)
                 api.CreateJointWeightsPrimvar(False,1).Set([1.]*8)
-            elif label=="reset_stack":
-                UsdGeom.Xformable(st.GetPrimAtPath("/RigidAssembly/Joint")).SetResetXformStack(True)
+            elif label=="inverse_scale":
+                x=UsdGeom.Xformable(st.GetPrimAtPath("/RigidAssembly/Joint"))
+                x.AddScaleOp(isInverseOp=True)
             st.GetRootLayer().Save();st=None;digest=sha(src);dest=base/(label+"-out")
             cmd=[sys.executable,BRIDGE,src,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_bad_morph" else "--native-skeleton"]
             if a.strict:cmd.append("--strict-isolation")

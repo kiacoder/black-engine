@@ -35,12 +35,13 @@ class NativeRig:
         self.rigs={}
         self.shapes={}
         self.rigid_nodes={}
+        self.rigid_chain_keys=0
         self.rigid_meshes={}
         animated_xforms=set()
         for prim in stage.Traverse():
             for a in prim.GetAttributes():
                 if a.GetTimeSamples():
-                    if prim.GetTypeName() in {"Xform","Mesh"} and a.GetName().startswith("xformOp:"):
+                    if prim.GetTypeName() in {"Xform","Mesh","SkelRoot"} and a.GetName().startswith("xformOp:"):
                         animated_xforms.add(str(prim.GetPath()))
                     else:
                         require(str(prim.GetTypeName())=="SkelAnimation" and a.GetName() in {"translations","rotations","scales","blendShapeWeights"},"native rig requires static non-TRS scene attributes")
@@ -90,7 +91,10 @@ class NativeRig:
         def lineage(prim):
             paths=[]
             while prim and not prim.IsPseudoRoot():
-                if UsdGeom.Xformable(prim):paths.append(prim)
+                x=UsdGeom.Xformable(prim)
+                if x:
+                    paths.append(prim)
+                    if x.GetResetXformStack():break
                 prim=prim.GetParent()
             return list(reversed(paths))
         for path,(_,sq,_,_) in self.skeleton.meshes.items():
@@ -100,19 +104,23 @@ class NativeRig:
             path=str(prim.GetPath())
             if path in self.rigid_nodes:return path
             x=UsdGeom.Xformable(prim)
-            req(not x.GetResetXformStack(),"animated scene resetXformStack unsupported")
+            if x.GetResetXformStack():parent=None
             if path not in animated:
                 m=checked_matrix(x.GetLocalTransformation(Usd.TimeCode(self.times[0])),req,path)
                 self.rigid_nodes[path]=(parent,self.convert_matrix(m),None)
             else:
                 ops=x.GetOrderedXformOps()
                 order={UsdGeom.XformOp.TypeTranslate:0,UsdGeom.XformOp.TypeOrient:1,UsdGeom.XformOp.TypeScale:2}
-                req(ops and all(op.GetOpType() in order and not op.IsInverseOp() and op.GetPrecision()!=UsdGeom.XformOp.PrecisionHalf for op in ops),
-                    "animated rigid transform requires float/double ordered translate/orient/scale")
-                keys=[order[op.GetOpType()] for op in ops]
-                req(keys==sorted(set(keys)),"unsupported animated rigid transform order/pivots")
-                req({a.GetName() for a in prim.GetAttributes() if a.GetTimeSamples()}<={op.GetAttr().GetName() for op in ops},
+                req(ops and {a.GetName() for a in prim.GetAttributes() if a.GetTimeSamples()}<={op.GetAttr().GetName() for op in ops},
                     "unrepresented animated transform op")
+                canonical=all(op.GetOpType() in order and not op.IsInverseOp() and op.GetPrecision()!=UsdGeom.XformOp.PrecisionHalf for op in ops)
+                keys=[order[op.GetOpType()] for op in ops] if canonical else []
+                if not canonical or keys!=sorted(set(keys)):
+                    from usd_rigid_stack import encode_stack
+                    for t in self.times:checked_matrix(x.GetLocalTransformation(Usd.TimeCode(t)),req,path)
+                    encode_stack(self,prim,parent,ops,tcps)
+                    used.add(path)
+                    return path
                 trs=[([0.,0.,0.],None),([0.,0.,0.,1.],None),([1.,1.,1.],None)]
                 for op,k in zip(ops,keys):
                     prop=("translation","rotation","scale")[k]

@@ -46,3 +46,7 @@ The pixel classifier counts a changed pixel when at least one of the two states 
 ## Status and next gate
 
 Bounded material-partition synchronization is closed for USD logical morphs. Broader source curve reauthoring, more complete transform stacks and shader/composition semantics, expanded real-world independent corpus, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification remain pending. Blender and Alembic production scopes are unchanged. BAP-F004/F005/F006 remain unchecked. Next proposed batch: qualify broader USD transform stack fidelity (animated pivots/reset stacks and transform order) against independent SDK world-matrix evidence, retaining native editable TRS only where exact representation is possible. Hosted CI for this batch is pending at publication.
+
+**Follow-up:** [Batch 17](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_17.md) qualifies bounded rigid/morph animated transform stacks; animated skinned ancestry remains open.
+
+Batch 16 exact-commit hosted Windows, Linux GCC/Clang, and Scene SDK CI all passed.
