@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 import subprocess
-from package_character_demo import verify
+from package_character_demo import verify,sha
 
 def main():
     p=argparse.ArgumentParser()
@@ -18,13 +18,16 @@ def main():
     metadata=json.loads((package/'manifest.json').read_text(encoding='utf-8'))
     mandatory={'usd.bgcache','alembic.bgcache','blender-static.bchar','blender-animated.bchar'}
     optional={'usd-composed.bgcache','blender-mixed.bchar','usd-textured.bgcache','usd-dcc-base.bchar','usd-dcc-normal.bchar','blender-evaluated.bchar','blender-compressed.bchar','blender-multirig.bchar','alembic-affine.bgcache','alembic-visibility.bgcache','alembic-empty-visibility.bgcache','alembic-visibility-sdk.bgcache','warehouse-usd.bgcache','warehouse-alembic.bgcache','warehouse-blender.bchar'}
+    optional.update({'usd-dqs-rigid.bchar','usd-dqs-rigid.bgcache','usd-dqs-affine.bgcache','usd-mixed-indexed.bchar','usd-mixed-indexed.bgcache','blender-shape.bchar','blender-shape-rig.bchar','alembic-instance.bgcache','usd-uv-axis.bgcache','usd-uv-rotation.bgcache','usd-uv-partition.bgcache'})
     names={p.name for p in (package/'assets').iterdir() if p.is_file()}
     if not mandatory<=names<=mandatory|optional:
         raise RuntimeError('Unexpected packaged scene asset inventory')
     if {a['path'] for a in metadata['assets']}!={f'assets/{n}' for n in names}:
         raise RuntimeError('Scene asset manifest mismatch')
-    cache_names=['usd','alembic']+[n for n in ('usd-composed','usd-textured','alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk','warehouse-usd','warehouse-alembic') if n+'.bgcache' in names]
-    character_names=['blender-static','blender-animated']+[n for n in ('blender-mixed','usd-dcc-base','usd-dcc-normal','blender-evaluated','blender-compressed','blender-multirig','warehouse-blender') if n+'.bchar' in names]
+    for record in metadata['assets']:
+        if sha(package/record['path'])!=record['sha256']:raise RuntimeError('Scene asset digest mismatch')
+    cache_names=sorted(n[:-8] for n in names if n.endswith('.bgcache'))
+    character_names=sorted(n[:-6] for n in names if n.endswith('.bchar'))
     static_characters={'blender-static','usd-dcc-base','usd-dcc-normal','blender-evaluated','blender-compressed','warehouse-blender'}
     proof.mkdir(parents=True,exist_ok=False)
     cwd=proof/'unrelated cwd';cwd.mkdir()
@@ -47,7 +50,7 @@ def main():
         if not ok:print(proc.stdout,flush=True)
     for n in cache_names:
         invoke('cpu-'+n,'black_geometry_cache',['play',package/'assets'/(n+'.bgcache')],0,'SELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS')
-        if n in ('alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk','warehouse-usd','warehouse-alembic'):
+        if n in ('alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk','warehouse-usd','warehouse-alembic','alembic-instance','usd-dqs-rigid','usd-dqs-affine','usd-mixed-indexed'):
             invoke('stream-'+n,'black_geometry_cache',['stream-play',package/'assets'/(n+'.bgcache')],0,'SELF_CONTAINED_GEOMETRY_CACHE_PLAYBACK PASS')
     for n in character_names:
         invoke('cpu-'+n,'black_character_player',[package/'assets'/(n+'.bchar')],0,'SELF_CONTAINED_CPU_PLAYBACK PASS')
@@ -70,11 +73,11 @@ def main():
             for n in cache_names:
                 label=f'{backend}-{n}'
                 flags=[package/'assets'/(n+'.bgcache'),'--'+backend,'--verify',proof/label]
-                if n in ('usd','alembic','alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk'):flags.append('--expect-motion')
+                if n in ('usd','alembic','alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk','alembic-instance','usd-dqs-rigid','usd-dqs-affine','usd-mixed-indexed'):flags.append('--expect-motion')
                 if n in ('alembic-empty-visibility','alembic-visibility-sdk'):flags.append('--verify-visibility')
-                if n in ('alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk','warehouse-usd','warehouse-alembic'):flags.extend(['--stream','--verify-all'])
+                if n in ('alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk','warehouse-usd','warehouse-alembic','alembic-instance','usd-dqs-rigid','usd-dqs-affine','usd-mixed-indexed'):flags.extend(['--stream','--verify-all'])
                 invoke(label,'black_geometry_cache_preview',flags,0,'NATIVE_CACHE_RENDER PASS')
-                if n in ('alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk','warehouse-usd','warehouse-alembic'):
+                if n in ('alembic-affine','alembic-visibility','alembic-empty-visibility','alembic-visibility-sdk','warehouse-usd','warehouse-alembic','alembic-instance','usd-dqs-rigid','usd-dqs-affine','usd-mixed-indexed'):
                     log=(proof/(label+'.log')).read_text(encoding='utf-8')
                     if 'NATIVE_CACHE_STREAM_RENDER PASS' not in log or (n in ('alembic-empty-visibility','alembic-visibility-sdk') and 'NATIVE_CACHE_VISIBILITY_RENDER PASS' not in log):
                         results[-1]['passed']=False
@@ -90,6 +93,11 @@ def main():
                         if 'gpu_scene_meshes=2 gpu_scene_vertices=168 gpu_palette_bytes=240 gpu_status_verified=1' not in log:
                             results[-1]['passed']=False
                             print(label,'FAIL: independent two-palette GPU accounting',flush=True)
+    for suffix,exe,flags,expected in (('.bgcache','black_geometry_cache',['play'],1),('.bchar','black_character_player',[],1)):
+        original=next((package/'assets').glob('*'+suffix))
+        bad=proof/('corrupt'+suffix)
+        raw=bytearray(original.read_bytes());raw[-1]^=1;bad.write_bytes(raw)
+        invoke('corrupt-'+suffix[1:],exe,[*flags,bad],expected)
     if verify(package)!=count:raise RuntimeError('Package mutated during verification')
     (proof/'results.json').write_text(json.dumps(results,indent=2)+'\n',encoding='utf-8')
     n=sum(r['passed'] for r in results)

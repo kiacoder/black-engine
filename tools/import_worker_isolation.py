@@ -445,7 +445,9 @@ def run_strict_worker(argv: Sequence[str|Path], *, private_root: Path, cwd: Path
         selector.register(proc.stderr,selectors.EVENT_READ,err)
         deadline=time.monotonic()+limits.timeout_seconds
         next_scan=0.
-        while selector.get_map():
+        # A parser may close both log streams and keep writing files.
+        # Enforce the staged-output budget until the process actually exits.
+        while selector.get_map() or proc.poll() is None:
             remaining=deadline-time.monotonic()
             if remaining<=0:raise subprocess.TimeoutExpired(argv,limits.timeout_seconds,bytes(out),bytes(err))
             now=time.monotonic()

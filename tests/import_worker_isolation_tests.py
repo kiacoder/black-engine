@@ -136,6 +136,26 @@ class WorkerTests(unittest.TestCase):
             self.worker(code,StrictWorkerLimits(file_bytes=8192,output_bytes=10000))
         self.assertEqual(self.outside.read_text(),"safe canary")
 
+    def test_closed_logs_do_not_disable_output_monitor(self):
+        self.require_supported()
+        # Harmless bounded synthetic output. Closing both pipes must not
+        # disable monitoring while the worker is still alive.
+        code=("import os, time; from pathlib import Path; os.close(1); os.close(2); "
+              "Path('a').write_bytes(b'x'*6000); Path('b').write_bytes(b'x'*6000); "
+              "time.sleep(2); Path('late').write_text('unexpected')")
+        with self.assertRaises(StrictWorkerFailure):
+            self.worker(code,StrictWorkerLimits(timeout_seconds=6,file_bytes=8192,output_bytes=10000))
+        self.assertFalse((self.output/"late").exists())
+        self.assertEqual(self.outside.read_text(),"safe canary")
+
+    def test_closed_logs_valid_worker(self):
+        self.require_supported()
+        code=("import os, time; from pathlib import Path; os.close(1); os.close(2); "
+              "time.sleep(0.15); Path('valid').write_text('ok')")
+        proc=self.worker(code,StrictWorkerLimits(timeout_seconds=6))
+        self.assertEqual(proc.returncode,0)
+        self.assertEqual((self.output/"valid").read_text(),"ok")
+
     def test_file_size_limit(self):
         self.require_supported()
         p=self.worker("from pathlib import Path; Path('large').write_bytes(b'x'*131072)",StrictWorkerLimits(file_bytes=8192))

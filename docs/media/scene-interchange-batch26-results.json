@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-23",
+  "baseline": "44b5b4c723df49d662b0e3523a59460b5dd3ea4d",
+  "baseline_ci": {
+    "windows": {
+      "id": 51341800585,
+      "result": "failure LNK2019/LNK1120"
+    },
+    "linux": {
+      "id": 51341800584,
+      "result": "success"
+    },
+    "scene_sdk": {
+      "id": 51341800569,
+      "result": "success"
+    }
+  },
+  "windows": {
+    "msvc": "VS 2026 18.12.2",
+    "build": "full hosted target list, Ninja Release static CRT",
+    "cpu_pass": 40,
+    "cpu_fail": 0,
+    "cpu_seconds": 5.52,
+    "mountain_terrain_seconds": 0.19,
+    "pe_audit": "passed; external Vulkan loader; no clean machine claim",
+    "pe_tests": 4,
+    "corpus_manifest_tests": 1,
+    "corpus_hashes": 12,
+    "archive_tests": 5,
+    "headless_assets": 13,
+    "isolation_pass": 2,
+    "isolation_skipped": 7
+  },
+  "linux": {
+    "kernel": "6.18.33.1-microsoft-standard-WSL2",
+    "ubuntu_isolation_pass": 9,
+    "kali_isolation_pass": 9,
+    "before_fix_regression": "FAIL delayed marker existed",
+    "after_fix": "PASS delayed marker never written; valid worker succeeds",
+    "usd_supervisor_pass": 9,
+    "alembic_cases": 15,
+    "alembic_refusals": 14,
+    "alembic_valid_sha256": "8922bbb6694cbe8b7f9939121976f21e0828c22f1323aa181076367e5dc1d801",
+    "alembic_cli": "previously built 1.8.13, new supervisor",
+    "cpu_full_build": "Ubuntu WSL GCC Release CPU-only",
+    "cpu_pass": 42,
+    "cpu_fail": 0,
+    "cpu_seconds": 3.85
+  },
+  "full_production": false
+}

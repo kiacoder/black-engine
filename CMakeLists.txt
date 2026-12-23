@@ -170,7 +170,7 @@ target_include_directories(black_renderer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/eng
 set_target_properties(black_renderer PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(black_renderer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(black_renderer PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
-target_link_libraries(black_renderer PUBLIC black_math black_mesh_clusters black_mesh_culling black_mesh_lod_runtime black_mesh_gpu_lod PRIVATE black_rhi black_frame_graph black_mesh_virtual_geometry_runtime black_mesh_hzb_gpu black_horizon)
+target_link_libraries(black_renderer PUBLIC black_math black_mesh_clusters black_mesh_culling black_mesh_lod_runtime black_mesh_gpu_lod PRIVATE black_rhi black_frame_graph black_mesh_virtual_geometry_runtime black_mesh_hzb_gpu black_horizon black_skin_deform)
 
 add_library(black_diagnostics STATIC engine/process_diagnostics.cpp)
 target_compile_features(black_diagnostics PUBLIC cxx_std_23)

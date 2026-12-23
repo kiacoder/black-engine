@@ -86,6 +86,11 @@ def build(runtime,output,platform,inputs):
                     launchers[title]='black_geometry_cache_preview.exe assets\\'+key+' --vulkan --stream'
             if 'warehouse-blender.bchar' in inputs:
                 launchers['Warehouse Blender stress scene.cmd']='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\warehouse-blender.bchar'
+            for key in inputs:
+                if key.startswith(('usd-dqs-','usd-mixed-indexed','blender-shape','alembic-instance','usd-uv-')):
+                    launcher=key.rsplit('.',1)[0]+('-cache.cmd' if key.endswith('.bgcache') else '-character.cmd')
+                    if key.endswith('.bgcache'): launchers[launcher]='black_geometry_cache_preview.exe assets\\'+key+' --vulkan --stream'
+                    else: launchers[launcher]='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\'+key
             for name,args in launchers.items():
                 (stage/name).write_text('@echo off\ncd /d "%~dp0"\n'+args+'\nif errorlevel 1 pause\n',encoding='ascii')
         (stage/'README.txt').write_text(
