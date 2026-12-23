@@ -83,7 +83,15 @@ def reference(stage,t,part=None,native_normal=False,override=None):
     # then weighted transform of bind-space point. Do not call bridge's SkinPoints/Normals.
     bind=skel.GetBindTransformsAttr().Get();posed=sq.ComputeJointSkelTransforms(time)
     full_xforms=[a.GetInverse()*v for a,v in zip(bind,posed)]
-    local=list(api.GetJointsAttr().Get() or []);full=list(sq.GetJointOrder())
+    # Independently walk the composed prim ancestry for an explicit palette.
+    owner=q.GetPrim();local=[]
+    while owner and not owner.IsPseudoRoot():
+        attr=owner.GetAttribute("skel:joints")
+        if attr and attr.IsAuthored():
+            local=list(attr.Get());break
+        owner=owner.GetParent()
+    if local:assert list(q.GetJointOrder())==local
+    full=list(sq.GetJointOrder())
     xforms=[full_xforms[full.index(j)] for j in local] if local else full_xforms
     gb=q.GetGeomBindTransform(time)
     xf=UsdGeom.XformCache(time).GetLocalToWorldTransform(skel.GetPrim())

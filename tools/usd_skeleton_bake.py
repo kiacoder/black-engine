@@ -5,12 +5,14 @@ from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
 
 TYPES={"SkelRoot","Skeleton","SkelAnimation"}
 RELATIONSHIPS={"skel:skeleton","skel:animationSource"}
+SKIN_ATTRS={"primvars:skel:geomBindTransform","primvars:skel:jointIndices",
+            "primvars:skel:jointWeights","primvars:skel:skinningMethod","skel:joints"}
 ATTRS={
-    "SkelRoot":set(),
+    "SkelRoot":SKIN_ATTRS,
+    "Xform":SKIN_ATTRS,
     "Skeleton":{"joints","bindTransforms","restTransforms"},
     "SkelAnimation":{"joints","translations","rotations","scales"},
-    "Mesh":{"primvars:skel:geomBindTransform","primvars:skel:jointIndices",
-            "primvars:skel:jointWeights","primvars:skel:skinningMethod"},
+    "Mesh":SKIN_ATTRS,
 }
 ANIM_ATTRS={"translations","rotations","scales"}
 MAX_JOINTS=256
@@ -56,11 +58,32 @@ def inherited_target(prim,name,kind,require,used):
         owner=owner.GetParent()
     require(False,f"{name} requires one local prim target: {prim.GetPath()}")
 
+def effective_skin_attr(prim,name,require,used,required=False,sdk_attr=None):
+    """Validate the nearest composed authored provider and the SDK query owner."""
+    owner=prim
+    while owner and not owner.IsPseudoRoot():
+        attr=owner.GetAttribute(name)
+        if attr and attr.IsAuthored():
+            require(owner.GetTypeName() in {"Mesh","SkelRoot","Xform"} and
+                    "SkelBindingAPI" in owner.GetAppliedSchemas(),
+                    f"invalid skin attribute owner: {attr.GetPath()}")
+            require(attr.HasAuthoredValueOpinion() and attr.Get() is not None and not attr.GetTimeSamples(),
+                    f"blocked, missing or animated skin attribute: {attr.GetPath()}")
+            if sdk_attr is not None:
+                require(sdk_attr and sdk_attr.GetPath()==attr.GetPath(),f"SDK skin attribute owner mismatch: {attr.GetPath()}")
+            used.add(str(attr.GetPath()))
+            return attr
+        owner=owner.GetParent()
+    require(not required and (sdk_attr is None or not sdk_attr or not sdk_attr.HasAuthoredValueOpinion()),
+            f"missing explicit skin attribute: {prim.GetPath()}.{name}")
+    return None
+
 class SkeletonBake:
     def __init__(self,stage,require,native_mappings=False):
         self.require=require
         self.cache=UsdSkel.Cache()
         self.meshes={}
+        self.joint_orders={}
         self.morph_meshes={}
         self.baked_shapes={}
         roots=[p for p in stage.Traverse() if p.IsA(UsdSkel.Root)]
@@ -68,7 +91,7 @@ class SkeletonBake:
         all_animations={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.Animation)}
         require((0<len(roots)<=32 and len(all_skeletons)<=32 and 0<len(all_animations)<=32) if native_mappings else
                 (0<len(roots)<=32 and 0<len(all_skeletons)<=32 and 0<len(all_animations)<=32),"bounded skeletal root/skeleton/animation count")
-        used_skeletons=set();used_animations=set();used_relationships=set()
+        used_skeletons=set();used_animations=set();used_relationships=set();used_attributes=set()
         for root in roots:
             require(not any(root.GetPath().HasPrefix(other.GetPath()) for other in roots if other!=root),
                     "nested skeletal roots unsupported")
@@ -112,21 +135,30 @@ class SkeletonBake:
                             f"unsupported skeletal influence mapping/method: {path}")
                     require(inherited_target(mp,"skel:skeleton",UsdSkel.Skeleton,require,used_relationships)==sp,
                             "skeletal binding mismatch")
-                    require(q.GetJointIndicesPrimvar().GetAttr().GetPrim()==mp and
-                            q.GetJointWeightsPrimvar().GetAttr().GetPrim()==mp and
-                            q.GetGeomBindTransformAttr().GetPrim()==mp,
-                            "inherited influence or geometry bind streams unsupported")
-                    if native_mappings:
-                        authored=UsdSkel.BindingAPI(mp).GetJointsAttr()
-                        local=list(authored.Get() or [])
-                        if authored.HasAuthoredValueOpinion():
-                            require(local and len(local)==len(set(local)) and set(local)<=set(joints) and list(q.GetJointOrder())==local,
-                                    "invalid mesh-local joint order")
-                        else:
-                            require(not q.GetJointMapper(),"inherited mesh joint order unsupported")
-                    require(1<=q.GetNumInfluencesPerComponent()<=MAX_INFLUENCES,"skeletal influence budget")
-                    require(q.GetGeomBindTransformAttr().HasAuthoredValueOpinion(),"explicit geometry bind transform required")
-                    checked_matrix(q.GetGeomBindTransform(),require,path)
+                    ip=q.GetJointIndicesPrimvar();wp=q.GetJointWeightsPrimvar()
+                    ia=effective_skin_attr(mp,"primvars:skel:jointIndices",require,used_attributes,True,ip.GetAttr())
+                    wa=effective_skin_attr(mp,"primvars:skel:jointWeights",require,used_attributes,True,wp.GetAttr())
+                    bind=effective_skin_attr(mp,"primvars:skel:geomBindTransform",require,used_attributes,True,q.GetGeomBindTransformAttr())
+                    method=effective_skin_attr(mp,"primvars:skel:skinningMethod",require,used_attributes,False,q.GetSkinningMethodAttr())
+                    palette=effective_skin_attr(mp,"skel:joints",require,used_attributes)
+                    local=list(palette.Get()) if palette else []
+                    if palette:
+                        require(native_mappings and local and len(local)==len(set(local)) and set(local)<=set(joints)
+                                and list(q.GetJointOrder())==local,"invalid effective joint order")
+                    else:
+                        require(not q.GetJointMapper(),"unexpected joint mapper without explicit effective palette")
+                    width=q.GetNumInfluencesPerComponent()
+                    require(1<=width<=MAX_INFLUENCES and ip.GetElementSize()==wp.GetElementSize()==width and
+                            ip.GetInterpolation()==wp.GetInterpolation()==q.GetInterpolation() and not ip.IsIndexed() and not wp.IsIndexed(),
+                            "invalid effective skeletal influence metadata")
+                    # Validate actual effective rows before asking the SDK to expand/deform.
+                    points=UsdGeom.Mesh(mp).GetPointsAttr().Get(Usd.TimeCode.EarliestTime())
+                    require(points is not None and 0<len(points)<=MAX_POINTS,"invalid bound point count")
+                    row_count=1 if str(q.GetInterpolation())=="constant" else len(points)
+                    require(len(ia.Get())==len(wa.Get())==row_count*width,"invalid effective skeletal influence cardinality")
+                    require(method is None or str(method.Get())=="classicLinear","unsupported effective skinning method")
+                    checked_matrix(bind.Get(),require,path)
+                    self.joint_orders[path]=local
                     self.meshes[path]=(q,sq,anim,len(joints))
         if native_mappings:
             skeletal_animations=set(used_animations)
@@ -160,6 +192,9 @@ class SkeletonBake:
             skeletal_attrs=any(a.IsAuthored() and ("skel:" in a.GetName()) for a in prim.GetAttributes())
             if prim.IsA(UsdGeom.Mesh) and (has or skeletal_attrs):
                 require(path in self.meshes or path in self.morph_meshes,"unresolved authored skeletal mesh binding")
+            for attr in prim.GetAttributes():
+                if attr.GetName() in SKIN_ATTRS and attr.IsAuthored():
+                    require(str(attr.GetPath()) in used_attributes,f"unresolved authored skin attribute: {attr.GetPath()}")
             for rel in prim.GetRelationships():
                 if not rel.IsAuthored():continue
                 if rel.GetName() in RELATIONSHIPS:
@@ -226,7 +261,7 @@ class SkeletonBake:
         self.check_animation(anim,time,len(anim.GetJointsAttr().Get()))
         ids,weights=q.ComputeVaryingJointInfluences(len(points),time)
         width=q.GetNumInfluencesPerComponent()
-        local=list(UsdSkel.BindingAPI(prim).GetJointsAttr().Get() or [])
+        local=self.joint_orders[path]
         full=list(sq.GetJointOrder())
         remap=[full.index(j) for j in local] if local else list(range(n))
         req(len(ids)==len(weights)==len(points)*width and

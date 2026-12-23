@@ -201,7 +201,7 @@ class NativeRig:
         req(len(points)<=MAX_POINTS and all(c==3 for c in counts),"native rig requires bounded triangles")
         ids,weights=q.ComputeVaryingJointInfluences(len(points),time)
         width=q.GetNumInfluencesPerComponent()
-        local=list(UsdSkel.BindingAPI(prim).GetJointsAttr().Get() or [])
+        local=self.skeleton.joint_orders[str(prim.GetPath())]
         full=list(sq.GetJointOrder())
         remap=[full.index(j) for j in local] if local else list(range(n))
         req(len(ids)==len(weights)==len(points)*width and all(0<=j<len(remap) for j in ids) and all(math.isfinite(float(w)) and 0<=w<=1 for w in weights),"invalid native joint index/weight stream")
