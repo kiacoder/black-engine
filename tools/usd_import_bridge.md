@@ -375,7 +375,7 @@ arcs, asset-path attributes other than validated layer arcs and static image inp
 USDZ members, encrypted/compressed archives, unsupported schemas,
 instancing, subdivision, nonplanar/self-intersecting or degenerate polygon faces,
 unsupported attribute and material networks, nonconstant visibility/purpose,
-skinning, topology animation, cameras/lights, curves, NURBS and arbitrary
+skinning outside the explicit bounded skeletal lanes, topology animation, cameras/lights, curves, NURBS and arbitrary
 texture links. The SDK decodes crate data before bridge-level complexity checks;
 ordinary bridge checks are not a security sandbox. The optional Linux strict
 worker adds tested OS isolation, but external validation and adversarial fuzzing
@@ -398,3 +398,11 @@ production-ready support claim is made by this lane.
 ## Batch 9 ? explicit USD skeletal bake profile
 
 The optional --bake-skeleton flag enables checked UsdSkel classicLinear skinning into normal geometry snapshots (not a native editable skeletal asset). With --all-samples, optional --bake-step is a positive USD time-code increment; union with authored events must fit the existing maximum of 64 samples. With --time it evaluates the exact requested USD time. Default mode still refuses skel relationships. Source and receipt identify the explicit baked deformation profile; strict supported Linux closed USDZ/self-contained source routes qualify and never fall back. The editor registry retains this recipe for reimport and rollback. See [Batch 9 evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_09.md) for precise support and refusal boundaries.
+
+## Scene interchange Batch 10 (2026-12-23)
+
+Batch 10 implements a separate explicit OpenUSD native editable classicLinear rig route through the pinned SDK into GLB joint hierarchy/TRS/4-8 influence skinning and native .bchar. Genuine public rigs, Z-up centimeters, eight influences and independent palettes pass native deformation oracles on Windows and WSL bounded/strict; actual Vulkan/D3D12 GPU skinning and Win32 bone/weight editing, save/reopen, registry reimport/rollback pass. Native blended-affine normal policy intentionally differs from SDK-weighted normals and is documented; physical Linux GPU, broad source semantics, strict Windows and full editor/release qualification remain open. Blender/Alembic scope is unchanged; BAP-F004/F005/F006 remain unchecked. [Batch 10 evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_10.md).
+
+### Native editable profile command
+
+Use --native-skeleton --all-samples (exclusive of --bake-skeleton and --time). The output is one verified GLB with native skin and TRS tracks. Cook it using black_character_cook cook rig/frame-000000.glb character.bchar --hz 120. The geometry-cache cooker refuses this receipt. Native normal policy = inverse transpose of blended affine, not the SDK per-joint normal blend. Use the explicit bake lane for exact SDK-evaluated normals. The registry accepts the matching native recipe, and native playback remains source/SDK-free.

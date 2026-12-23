@@ -36,6 +36,8 @@ UUID = re.compile(r"[0-9a-f]{32}")
 FORMATS = {".usd": "usd", ".usda": "usd", ".usdc": "usd", ".usdz": "usd",
            ".blend": "blend", ".abc": "alembic"}
 SUFFIX = {"usd": ".bgcache", "blend": ".bchar", "alembic": ".bgcache"}
+def cooked_suffix(recipe):
+    return ".bchar" if recipe.get("native_skeleton") else SUFFIX[recipe["format"]]
 
 class Refused(RuntimeError):
     pass
@@ -216,7 +218,8 @@ def validate_record(record, name):
     require(isinstance(recipe,dict) and set(recipe) in (
             {"format","trust","mode","allow_compressed","time","all_samples"},
             {"format","trust","mode","allow_compressed","time","all_samples","bake_skeleton"},
-            {"format","trust","mode","allow_compressed","time","all_samples","bake_skeleton","bake_step"}),
+            {"format","trust","mode","allow_compressed","time","all_samples","bake_skeleton","bake_step"},
+            {"format","trust","mode","allow_compressed","time","all_samples","native_skeleton"}),
             "invalid import recipe")
     require(recipe["format"] == FORMATS.get(Path(record["source"]).suffix.lower()) and
             recipe["trust"] in {"trusted-local", "strict"} and
@@ -225,6 +228,7 @@ def validate_record(record, name):
             (type(recipe["time"]) in {float,int} and math.isfinite(recipe["time"]) and abs(recipe["time"]) <= 1e9)),
             "invalid recipe options")
     require("bake_skeleton" not in recipe or (recipe["format"]=="usd" and recipe["bake_skeleton"] is True), "invalid skeletal bake recipe")
+    require("native_skeleton" not in recipe or (recipe["format"]=="usd" and recipe["native_skeleton"] is True and recipe["all_samples"] and recipe["time"] is None),"invalid native skeletal recipe")
     step=recipe.get("bake_step")
     require(step is None or (recipe.get("bake_skeleton") and recipe["all_samples"] and type(step) in (float,int) and math.isfinite(step) and 0<step<=1e9),"invalid skeletal sampling step")
     require(not (recipe["time"] is not None and recipe["all_samples"]), "ambiguous USD time")
@@ -267,6 +271,7 @@ def tool_fingerprints(recipe, options, checkpoint=None):
     kind=recipe["format"]
     binaries = {"usd": ("cache",), "alembic": ("cache",),
                 "blend": ("blender","cook","player")}[kind]
+    if recipe.get("native_skeleton"):binaries=("cook","player")
     scripts = {"usd": ("usd_import_bridge.py", "usd_composition.py", "usd_texture_material.py",
                        "usd_worker_supervisor.py","usd_bridge_requirements.txt","cook_geometry_cache.py"),
                "blend": ("blender_asset_bridge.py","blender_bridge_worker.py","blender_zstd_requirements.txt"),
@@ -280,7 +285,8 @@ def tool_fingerprints(recipe, options, checkpoint=None):
         result["binary:"+key] = identity(p,MAX_TOOL,checkpoint=checkpoint)
     if kind != "alembic" or recipe["trust"]=="strict":
         result["python"] = identity(Path(sys.executable).resolve(strict=True),MAX_TOOL,checkpoint=checkpoint)
-    if recipe.get("bake_skeleton"):scripts += ("usd_skeleton_bake.py",)
+    if recipe.get("bake_skeleton") or recipe.get("native_skeleton"):scripts += ("usd_skeleton_bake.py",)
+    if recipe.get("native_skeleton"):scripts += ("usd_skeleton_native.py",)
     if recipe["trust"]=="strict":
         scripts += ("import_worker_isolation.py",)
     for script in scripts:
@@ -395,7 +401,7 @@ def convert(root, source, recipe, options, stage, operation, initial):
     src=project_path(root,source)
     kind=recipe["format"]
     strict=recipe["trust"]=="strict"
-    candidate=stage/("candidate"+SUFFIX[kind])
+    candidate=stage/("candidate"+cooked_suffix(recipe))
     manifest=None
     def binary(key): return Path(getattr(options,key)).resolve(strict=True)
     if kind=="usd":
@@ -403,6 +409,7 @@ def convert(root, source, recipe, options, stage, operation, initial):
         args=[sys.executable,TOOLS/"usd_import_bridge.py",src,"--output",output]
         if recipe["all_samples"]: args.append("--all-samples")
         if recipe.get("bake_skeleton"): args.append("--bake-skeleton")
+        if recipe.get("native_skeleton"): args.append("--native-skeleton")
         if recipe.get("bake_step") is not None:args.extend(["--bake-step",str(recipe["bake_step"])])
         if recipe["time"] is not None:args.extend(["--time",str(recipe["time"])])
         if strict:args.append("--strict-isolation")
@@ -410,20 +417,35 @@ def convert(root, source, recipe, options, stage, operation, initial):
         manifest=read_json(output/"manifest.json")
         require(manifest["source_sha256"]==initial["sha256"] and manifest["source_bytes"]==initial["bytes"],
                 "USD source receipt differs")
-        report=last_json(invoke([sys.executable,TOOLS/"cook_geometry_cache.py",
-                                 output/"manifest.json","--cache-exe",binary("cache"),"--output",candidate],
-                                stage,operation,"usd-cook",650))
-        require(report["source_sha256"]==initial["sha256"],"USD cook source binding differs")
-        receipt={"route":manifest["route"],"sdk_version":manifest["sdk_version"],
-                 "samples":len(manifest["frames"]), "interpolation":manifest["interpolation"]}
-        if recipe.get("bake_skeleton"):
-            require(manifest.get("deformation")=="usdskel-lbs-baked" and report.get("deformation")=="usdskel-lbs-baked","missing explicit skeletal bake provenance")
-            receipt["deformation"]="usdskel-lbs-baked"
-            if recipe.get("bake_step") is not None:
-                require(manifest.get("bake_step_time_codes")==recipe["bake_step"] and report.get("bake_step_time_codes")==recipe["bake_step"],"skeletal resampling receipt differs")
-                receipt["bake_step_time_codes"]=recipe["bake_step"]
-        else:require("deformation" not in manifest,"unexpected skeletal bake")
-        declared=report["cache_sha256"]
+        if recipe.get("native_skeleton"):
+            require(manifest.get("deformation")=="usdskel-native-rig" and len(manifest["frames"])==1,"missing native skeletal receipt")
+            frame=manifest["frames"][0]
+            require(frame["file"]=="frame-000000.glb","invalid native skeletal artifact")
+            glb=output/frame["file"]
+            require(identity(glb,MAX_OBJECT,checkpoint=operation.check)=={"bytes":frame["bytes"],"sha256":frame["sha256"]},"native skeletal artifact identity differs")
+            invoke([binary("cook"),"cook",glb,candidate,"--hz","120"],stage,operation,"usd-rig-cook",650)
+            glb.unlink()
+            report=invoke([binary("player"),candidate,"--frames","31"],stage,operation,"usd-rig-play",300)
+            require("SELF_CONTAINED_CPU_PLAYBACK PASS" in report,"native skeletal playback missing")
+            receipt={"route":manifest["route"],"sdk_version":manifest["sdk_version"],
+                     "deformation":"usdskel-native-rig","interpolation":manifest["interpolation"],"normal_policy":manifest["normal_policy"],
+                     "samples":len(manifest["animation_time_codes"])}
+            declared=None
+        else:
+            report=last_json(invoke([sys.executable,TOOLS/"cook_geometry_cache.py",
+                                     output/"manifest.json","--cache-exe",binary("cache"),"--output",candidate],
+                                    stage,operation,"usd-cook",650))
+            require(report["source_sha256"]==initial["sha256"],"USD cook source binding differs")
+            receipt={"route":manifest["route"],"sdk_version":manifest["sdk_version"],
+                     "samples":len(manifest["frames"]), "interpolation":manifest["interpolation"]}
+            if recipe.get("bake_skeleton"):
+                require(manifest.get("deformation")=="usdskel-lbs-baked" and report.get("deformation")=="usdskel-lbs-baked","missing explicit skeletal bake provenance")
+                receipt["deformation"]="usdskel-lbs-baked"
+                if recipe.get("bake_step") is not None:
+                    require(manifest.get("bake_step_time_codes")==recipe["bake_step"] and report.get("bake_step_time_codes")==recipe["bake_step"],"skeletal resampling receipt differs")
+                    receipt["bake_step_time_codes"]=recipe["bake_step"]
+            else:require("deformation" not in manifest,"unexpected skeletal bake")
+            declared=report["cache_sha256"]
     elif kind=="blend":
         args=[sys.executable,TOOLS/"blender_asset_bridge.py","--source",src,"--project-root",root,
               "--output",candidate,"--blender",binary("blender"),"--cook",binary("cook"),
@@ -454,7 +476,7 @@ def convert(root, source, recipe, options, stage, operation, initial):
         declared=None
     cooked=identity(candidate,MAX_OBJECT,checkpoint=operation.check)
     if declared is not None: require(cooked["sha256"]==declared,"native output digest differs")
-    if kind=="usd":
+    if kind=="usd" and not recipe.get("native_skeleton"):
         invoke([binary("cache"),"stream-play",candidate],stage,operation,"usd-play",300)
     # Native Blender bridge plays after deleting staged original / GLB;
     # native USD cooker also deletes private GLB inputs prior to play.
@@ -481,7 +503,7 @@ class Registry:
         return validate_record(read_json(self.record),self.name)
     def payload(self, record, rev=None, verify=True):
         rev=rev or active(record)
-        path=self.objects/(rev["cooked"]["sha256"]+SUFFIX[record["recipe"]["format"]])
+        path=self.objects/(rev["cooked"]["sha256"]+cooked_suffix(record["recipe"]))
         if verify:
             require(identity(path,MAX_OBJECT)==rev["cooked"],"immutable cooked artifact missing or corrupt")
         return path
@@ -489,7 +511,7 @@ class Registry:
         rev=revision or active(record)
         result={"asset_id":record["asset_id"],"revision":rev["id"],"generation":record["generation"],
                 "path":str(self.payload(record,rev)),"cooked_sha256":rev["cooked"]["sha256"]}
-        if record["recipe"]["format"]=="blend":
+        if cooked_suffix(record["recipe"])==".bchar":
             overlay=self.overlays/(rev["cooked"]["sha256"]+".bedit")
             result["overlay_path"]=str(overlay)
             result["overlay_fingerprint"]=rev["cooked"]["sha256"]
@@ -582,6 +604,7 @@ def main():
             p.add_argument("--source",required=True,help="portable project-relative source path")
             p.add_argument("--strict-isolation",action="store_true")
             p.add_argument("--bake-step",type=float,help="bounded USD skeleton resampling step")
+            p.add_argument("--native-skeleton",action="store_true",help="explicit editable USD rig to native character asset")
             p.add_argument("--bake-skeleton",action="store_true",help="explicit bounded USD skeletal animation to geometry cache")
             p.add_argument("--mode",choices=("static","animated"),default="static")
             p.add_argument("--allow-compressed",action="store_true")
@@ -600,10 +623,13 @@ def main():
             kind=FORMATS.get(Path(a.source).suffix.lower())
             require(kind is not None,"unsupported source extension")
             relative(a.source)
-            require(kind=="usd" or (a.time is None and not a.all_samples and not a.bake_skeleton and a.bake_step is None),"USD time and skeleton options require USD")
+            require(kind=="usd" or (a.time is None and not a.all_samples and not a.bake_skeleton and not a.native_skeleton and a.bake_step is None),"USD time and skeleton options require USD")
             require(kind=="blend" or (a.mode=="static" and not a.allow_compressed),"Blend options require Blend")
             recipe={"format":kind,"trust":"strict" if a.strict_isolation else "trusted-local",
                     "mode":a.mode,"allow_compressed":a.allow_compressed,"time":a.time,"all_samples":a.all_samples}
+            if a.native_skeleton:
+                require(a.all_samples and not a.bake_skeleton and a.bake_step is None,"native USD rig requires --all-samples, mutually exclusive with bake")
+                recipe["native_skeleton"]=True
             if a.bake_skeleton:recipe["bake_skeleton"]=True
             if a.bake_step is not None:
                 require(a.bake_skeleton and a.all_samples and math.isfinite(a.bake_step) and 0<a.bake_step<=1e9,"invalid skeletal resampling option")

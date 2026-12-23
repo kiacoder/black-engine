@@ -80,7 +80,7 @@ public:
     }
     // Exercise actual Win32 control and button handlers against a new verified
     // project. The viewport and inspector remain hidden during automation.
-    bool VerifyControls(std::string& error){
+    bool VerifyControls(std::string& error,std::uint32_t proofVertex=0){
         if(!hwnd_||
            SendMessageW(clip_,CB_GETCOUNT,0,0)!=static_cast<LRESULT>(session_.Clips().size()+1u)||
            SendMessageW(part_,CB_GETCOUNT,0,0)!=static_cast<LRESULT>(session_.Parts().size()+1u)||
@@ -109,13 +109,14 @@ public:
         }
         const auto part=std::find_if(session_.Parts().begin(),session_.Parts().end(),[](const auto& p){return p.vertexCount&&!p.jointSourceIds.empty();});
         if(part!=session_.Parts().end()){
-            Select(part_,static_cast<std::size_t>(part-session_.Parts().begin())+1u);Number(vertex_,0);
+            if(proofVertex>=part->vertexCount){error="Native weight proof vertex outside mesh";return false;}
+            Select(part_,static_cast<std::size_t>(part-session_.Parts().begin())+1u);Number(vertex_,proofVertex);
             std::wstring values=std::to_wstring(part->jointSourceIds.front())+L":3";
             if(part->jointSourceIds.size()>1)values+=L", "+std::to_wstring(part->jointSourceIds[1])+L":1";
             SetWindowTextW(influences_,values.c_str());
             SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(SetWeights,BN_CLICKED),0);
             const auto& edits=session_.State().vertexWeights;
-            if(std::none_of(edits.begin(),edits.end(),[&](const auto& w){return w.partKey==part->key&&w.vertexIndex==0&&!w.influences.empty();})){
+            if(std::none_of(edits.begin(),edits.end(),[&](const auto& w){return w.partKey==part->key&&w.vertexIndex==proofVertex&&!w.influences.empty();})){
                 error="Native vertex weight control failed";return false;
             }
         }

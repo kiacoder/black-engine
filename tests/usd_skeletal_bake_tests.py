@@ -31,7 +31,7 @@ def glb_arrays(p,part=None):
         assert a["type"]=="VEC3" and a["componentType"]==5126
         return [struct.unpack_from("<fff",blob,v["byteOffset"]+i*12) for i in range(a["count"])]
     return get("POSITION"),get("NORMAL")
-def reference(stage,t,part=None):
+def reference(stage,t,part=None,native_normal=False):
     cache=UsdSkel.Cache()
     matches=[]
     for p in stage.Traverse():
@@ -61,6 +61,11 @@ def reference(stage,t,part=None):
             j=ids[k];weight=float(weights[k])
             sp+=xforms[j].Transform(a)*weight
             sn+=direction(b,jn[j])*weight
+        if native_normal:
+            # Black Engine uses inverse transpose of the blended affine,
+            # rather than USD's weighted per-joint inverse transposes.
+            blended=Gf.Matrix4d(*[sum(float(weights[k])*float(xforms[ids[k]][r][c]) for k in range(i*width,(i+1)*width)) for r in range(4) for c in range(4)])
+            sn=direction(b,normal_matrix(blended))
         pos.append(tuple(v*meters for v in axis(xf.Transform(sp),up)))
         normals.append(norm(axis(direction(sn,wn),up)))
     indices=list(m.GetFaceVertexIndicesAttr().Get(time));assert all(c==3 for c in m.GetFaceVertexCountsAttr().Get(time))

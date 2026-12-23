@@ -1,0 +1,64 @@
+# Black Asset Pipeline: Scene interchange Batch 10 - editable USD skeletal rigs
+
+2026-12-23 | Engine-only continuation of [Batch 9 explicit skeletal bake](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_09.md). Batch 9's Windows, Linux and scene interchange hosted workflows all passed. Batch 10 implements a distinct native character path; broader BAP-F004/F005/F006 production gates remain open.
+
+## 1. Native character route
+
+The optional pinned OpenUSD 26.11 SDK resolves the same checked classicLinear bindings as the bake lane, but does **not** export posed vertex snapshots. Instead it emits one actual glTF 2.0 binary asset with the authored skeleton joint hierarchy, bind inverse matrices, joint-local TRS animation channels, native four/eight-slot joint indices and weights, material partitions, normals, UVs and vertex colors. The existing native C++ character cooker stores those tracks and editable palettes in .bchar v2. The runtime has no source or USD SDK dependency. This is native *runtime* and editor support through an explicit external SDK source route, not a native C++ USD crate parser.
+
+Coordinate contract: USD row-vector skeleton-space points are transformed by the authored geometry bind matrix exactly once. Native coordinates use C, the Y-up meter conversion (Z-up source maps x,z,-y). Local, inverse-bind and root transforms use C^-1 M C; the quaternion imaginary vector is rotated by the basis and scale axes permuted. A static parent carries the skeleton's authored world transform. Mesh node identity prevents double world transforms. Rest decomposition must reconstruct authored rest matrices within the numerical bound; singular, mirrored and nonrepresentable rest transforms are refused. Positive finite animation scales, full joint-order mapping, normalized influences and bounded matrices/clocks are checked. Up to 256 joints per supported skeleton, eight influences per point, 32 skeletons, 128 meshes, 64 union time codes and prior geometry/output budgets apply.
+
+Keys are evaluated from the SDK at the composed union of authored TRS sample clocks and authored range endpoints; animation seconds start at zero while source time codes are recorded separately. Float32 timing conversion must retain strict ordering. Quaternion signs are made continuous for shortest-path interpolation. Native glTF curves are preserved by the cooker. This lane is limited to static non-skeletal scene attributes and bounded direct bindings; no sparse/custom joint mapping, blend shapes, dual quaternion skinning, animated mesh topology/visibility, arbitrary time-varying xforms or nonlocal bindings are accepted.
+
+### Normal policy: a measured fidelity boundary
+
+OpenUSD's classical SDK normal lane weights individual inverse-transposed joint matrices. Black Engine's existing glTF/native CPU and GPU deformers use the inverse transpose of the blended affine. The math is not identical for nontrivial blends; the native receipt explicitly declares **inverse-transpose-blended-affine**. Independent checks evaluate both conventions. Native normal errors are below the numerical tolerance against the engine's mathematical convention. The measured absolute unit-normal difference from the SDK convention reaches 0.03486 (about two degrees), not machine-precision equality. Use the existing explicit Batch 9 bake lane when exact SDK-evaluated normals are needed. Do not silently downgrade an editable rig to a cache or mark source-normal fidelity complete.
+
+## 2. User-facing commands
+
+~~~sh
+python tools/usd_import_bridge.py character.usdz --native-skeleton --all-samples --output rig
+black_character_cook cook rig/frame-000000.glb character.bchar --hz 120
+black_character_cook inspect character.bchar
+black_character_cook inspect-pose character.bchar 0.625
+black_character_player character.bchar --frames 31
+black_skin_preview --asset character.bchar --vulkan --gpu-skin --pbr --editor character.bedit
+~~~
+
+Registry provides transactional import directly to .bchar, immutable source/recipe/revision fingerprints, overlay .bedit bound to cooked SHA, reimport with stable asset identity and source-free rollback. Use a separate registry directory, not inside the source project.
+
+~~~sh
+python tools/scene_asset_editor.py --store ./asset-library import hero --project-root ./source-project --source character.usdz --native-skeleton --all-samples --trusted-local-project --cook ./black_character_cook --player ./black_character_player
+~~~
+
+The strict Linux single-file/closed-package source worker is separate from the native cooker, copies the native conversion module privately, retains fail-closed Landlock/seccomp and checks exact manifest/artifact and dependency hashes. --native-skeleton and --bake-skeleton are mutually exclusive; the geometry-cache cooker rejects native-rig receipts. Windows bounded SDK worker is not an OS-level security sandbox. Source files stay read-only and no source scripts run.
+
+## 3. Independent numerical and real-render matrices
+
+[Unmodified public RiggedSimple and RiggedFigure](../tests/assets/interchange_usd_public/README.md) (Cesium CC BY 4.0) plus derived test-only coordinate/weight/composition variants are converted with the genuine SDK, cooked, and then numerically tested through the actual C++ inspect-pose command. The independent oracle calculates bind-inverse times posed joint transforms and weighted bind-space points, separately evaluating native and SDK normal conventions. It compares indexed triangle corners, not only bounding boxes or screenshots. Every authored key and each adjacent midpoint is checked. Five cases, 209 time evaluations per platform lane (including 101 times with two independent palettes); all source and GLB files are removed before native CPU playback. Windows, WSL bounded and WSL strict lanes qualify.
+
+| Fixture | Palettes | Times checked | Design check |
+| --- | --- | ---: | --- |
+| RiggedSimple | 2 joints | 99 | two-joint motion, nonzero USD start time |
+| RiggedFigure | 19 joints | 3 | source interpolation and hierarchical rig |
+| FigureZcm | 19 joints | 3 | Z-up centimeter conversion |
+| FigureEight | 19 joints | 3 | genuine eight distinct nonzero influences, nonuniform animated scale |
+| CombinedFlat | 2 + 19 joints | 101 | flattened composition, independent skeleton clocks, authored root placement |
+
+Across all 209 evaluated times per route, maximum native position error is 4.188e-6 m (4.2 micrometers) including the authored fourfold scaled combined rig; maximum native normal error is 1.805e-6. All five generated GLBs are byte-identical across the three platform routes; four cooked cases are byte-identical, with the disclosed Z-up centimeter one-ULP difference.
+
+Detailed per-platform position/normal errors, artifact SHA256, sizes, and rendered comparison values are in [results ledger](media/scene-interchange-batch10-results.json). The original public pair and eight-influence derivative cooked identically across Windows and WSL; GLB bytes match even for Z-up centimeters, but the latter cooked assets differ in four payload bytes plus CRC (one-ULP floating-point differences). This is disclosed, not treated as identical native package bytes. Calculated position and normal outputs are within the numerical acceptance thresholds across platforms. Independently generated flattened USD text can have differing source digests because of exporter provenance.
+
+Malformed index, weight, dualQuaternion, animated points and conflicting explicit flags are rejected without publishing an artifact. Real registry import/reimport/rollback passes on all three lanes. The existing Batch 9 bake hashes remain unchanged on Windows regression. [Native test runner](../tests/usd_native_rig_tests.py) is added to hosted scene qualification.
+
+### Physical graphics and actual editor
+
+Native RTX 4060 Laptop GPU on Windows: Vulkan and Direct3D 12, 4 rig cases, twice per API (compute readback and GPU-resident PBR). 31 poses per run, actual GPU readback comparison against the native CPU deformation at three checkpoints. PBR path confirms GPU status, lighting and shadow draw calls; CPU PBR path also tested for the two original rigs. The independent palettes case renders both authored characters in one scene. Across four fixtures and both APIs, readback maximum absolute CPU/GPU error is 9.537e-7. Eleven of twelve paired readback images are exact; the remaining pair differs at one pixel by one channel level. Resident PBR cross-API pairs differ by at most 2,895 of 614,400 pixels (0.471%), peak channel delta 65. The numerical and visual claims are kept separate. Readback/RHI raster comparison and resident PBR comparison are recorded separately because the ordinary CPU PBR preview and resident GPU path do not use identical shadow work. [Actual native screenshots](media/scene-interchange-batch10-native-rigs.jpg).
+
+Native Win32 character inspector now verifies rigs without morphs. Actual application controls edit bone keys and vertex weights, undo/redo and save/reopen .bedit; GPU render proof requires the edited pixels to change and undo to restore them byte-exact. The cylinder uses corner 0; the humanoid initially had no visible change at corner 0 but proves the same operation on a visible corner 64 through the explicit verification vertex option. Both rigs pass on both APIs. The original strict morph proof is retained. Physical Linux GPU is still not qualified. Selected native CPU regression suites passed 36/36 on Windows and WSL; Windows bridge/supervisor, old skeletal bake, and 12 editor regression tests passed as well. Hosted Batch 10 runs are pending at publication.
+
+## 4. Release boundary and next priorities
+
+The supported editable native USD LBS profile is implemented and independently qualified, but all three broad production rows remain open. Subsequent work should close native/source normal convention parity (CPU + GPU + renderer + serialization), sparse joint remaps and morphs, arbitrary scene/material/visibility/topology and composition features, wider authoring/editor workflows and licensed asset corpus, clean-machine release, strict Windows isolation, and physical Linux graphics. Blender 5.2.2/5.3.0 and Alembic Ogawa scope is unchanged this batch; strict Blender startup and Alembic HDF5/additional schemas remain substantive gaps. Do not mark BAP-F004/F005/F006 complete from this bounded result.
+
+Primary references: [OpenUSD skeleton-space semantics](https://openusd.org/release/api/_usd_skel__intro.html), [joint query API](https://openusd.org/release/api/class_usd_skel_skeleton_query.html), [joint transform utilities](https://openusd.org/release/api/group___usd_skel___joint_transform_utils.html), [UsdSkel best practices](https://openusd.org/release/api/_usd_skel__best_practices.html), [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).

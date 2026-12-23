@@ -459,7 +459,7 @@ def material_for(prim, double_sided, UsdShade, time, textures):
     textures.materials[material_key]=out
     return out
 
-def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None):
+def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None,native=None):
     parts = []
     total_corners=0
     total_vertices=0
@@ -482,9 +482,12 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
         total_corners+=len(indices)
         work+=sum(n*n for n in counts)
         require(total_corners<=MAX_CORNERS and work<=MAX_TRIANGULATION_WORK,"geometry/triangulation budget exceeded")
-        baked=skeleton.evaluate(prim,points,time,cache,counts) if skeleton is not None else None
+        rig=native.mesh_data(prim,points,time,counts) if native is not None else None
+        baked=skeleton.evaluate(prim,points,time,cache,counts) if skeleton is not None and native is None else None
         if baked is not None:
             points,baked_normals,xform=baked
+        elif rig is not None:
+            xform=rig[0]
         else:
             xform=cache.GetLocalToWorldTransform(prim)
         matrix=[float(xform[r][c]) for r in range(4) for c in range(4)]
@@ -513,6 +516,8 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
         normals=read_stream(prim,"normals",counts,indices,points,time,UsdGeom,mesh=mesh)
         if baked is not None:
             normals=(lambda face,corner: baked_normals[indices[corner]]) if baked_normals is not None else None
+        if rig is not None:
+            require(normals is not None,"native skeletal mesh requires authored normals")
         assigned={}
         groups={}
         material_api=UsdShade.MaterialBindingAPI(prim)
@@ -548,6 +553,17 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                 for c in ordered:
                     g["positions"].extend(coords[c])
                     corner=begin+c
+                    if rig is not None:
+                        _,rig_path,ids,weights,width=rig
+                        g["rig"]=rig_path
+                        k=indices[corner]*width
+                        padded_ids=list(ids[k:k+width])+[0]*(8-width)
+                        padded_weights=list(weights[k:k+width])+[0.]*(8-width)
+                        g.setdefault("joints0",[]).extend(padded_ids[:4])
+                        g.setdefault("weights0",[]).extend(padded_weights[:4])
+                        if width>4:
+                            g.setdefault("joints1",[]).extend(padded_ids[4:])
+                            g.setdefault("weights1",[]).extend(padded_weights[4:])
                     if normals:
                         source=vec(normals(face,corner),3,"normal")
                         direction=normal_matrix.TransformDir(Gf.Vec3d(*source))
@@ -591,7 +607,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
     require(parts and len(parts)<=MAX_PRIMS,"invalid part count")
     return parts,total_vertices
 
-def glb_write(path,parts,max_bytes=MAX_GLBS):
+def glb_write(path,parts,max_bytes=MAX_GLBS,native=None):
     binary=bytearray()
     views=[];accessors=[];materials=[];meshes=[];nodes=[]
     images=[];texture_defs=[];samplers=[];texture_index={};image_index={};sampler_index={}
@@ -599,10 +615,11 @@ def glb_write(path,parts,max_bytes=MAX_GLBS):
         pad=(-len(binary))%4
         binary.extend(b"\0"*pad)
         start=len(binary)
-        fmt="f" if component==5126 else "I"
+        fmt={5126:"f",5125:"I",5123:"H"}[component]
         binary.extend(struct.pack(f"<{len(values)}{fmt}",*values))
         index=len(views)
-        views.append({"buffer":0,"byteOffset":start,"byteLength":len(binary)-start,"target":target})
+        views.append({"buffer":0,"byteOffset":start,"byteLength":len(binary)-start})
+        if target is not None:views[-1]["target"]=target
         entry={"bufferView":index,"componentType":component,"count":len(values)//width,"type":typ}
         accessors.append(entry)
         return len(accessors)-1
@@ -616,6 +633,11 @@ def glb_write(path,parts,max_bytes=MAX_GLBS):
         if p.get("tangents"):attrs["TANGENT"]=pack(p["tangents"],"VEC4",4,34962,5126)
         if p["uv"]: attrs["TEXCOORD_0"]=pack(p["uv"],"VEC2",2,34962,5126)
         if p["color"]:attrs["COLOR_0"]=pack(p["color"],"VEC3",3,34962,5126)
+        if "rig" in p:
+            for k in (0,1):
+                if f"joints{k}" in p:
+                    attrs[f"JOINTS_{k}"]=pack(p[f"joints{k}"],"VEC4",4,34962,5123)
+                    attrs[f"WEIGHTS_{k}"]=pack(p[f"weights{k}"],"VEC4",4,34962,5126)
         ix=pack(list(range(count)),"SCALAR",1,34963,5125)
         meshes.append({"name":name,"primitives":[{"attributes":attrs,"indices":ix,"material":len(materials),"mode":4}]})
         material=dict(p["material"])
@@ -651,6 +673,8 @@ def glb_write(path,parts,max_bytes=MAX_GLBS):
          "scene":0,"scenes":[{"nodes":list(range(len(nodes)))}],"nodes":nodes,
          "meshes":meshes,"materials":materials,"accessors":accessors,"bufferViews":views,
          "buffers":[{"byteLength":len(binary)}]}
+    if native is not None:native.attach(doc,parts,pack)
+    doc["buffers"][0]["byteLength"]=len(binary)
     if images:
         doc.update({"images":images,"textures":texture_defs,"samplers":samplers})
     js=json.dumps(doc,ensure_ascii=True,allow_nan=False,sort_keys=True,separators=(",",":")).encode()
@@ -663,29 +687,30 @@ def glb_write(path,parts,max_bytes=MAX_GLBS):
         f.write(struct.pack("<I4s",len(js),b"JSON"));f.write(js)
         f.write(struct.pack("<I4s",len(binary),b"BIN\0"));f.write(binary)
 
-def import_asset(source:Path,output:Path,time=None,all_samples=False,max_artifact_bytes=MAX_GLBS,bake_skeleton=False,bake_step=None):
+def import_asset(source:Path,output:Path,time=None,all_samples=False,max_artifact_bytes=MAX_GLBS,bake_skeleton=False,bake_step=None,native_skeleton=False):
     require(type(max_artifact_bytes) is int and 0<max_artifact_bytes<=MAX_GLBS,"invalid artifact budget")
     require(not (time is not None and all_samples),"choose --time or --all-samples")
+    require(not native_skeleton or (all_samples and not bake_skeleton and bake_step is None and time is None),"--native-skeleton requires --all-samples, mutually exclusive with bake")
     require(bake_step is None or (bake_skeleton and all_samples and type(bake_step) in (float,int) and math.isfinite(bake_step) and 0<bake_step<=1e9),"--bake-step requires --bake-skeleton --all-samples and a positive finite step")
     require(not output.exists() and output.parent.is_dir(),"output must be a new directory in existing parent")
     preflight_source(source)
     source_hash=sha(source,MAX_INPUT)
     Sdf,Usd,UsdGeom,UsdShade,Gf=sdk()
-    with stage_snapshot(source, Sdf, require, is_link, recognized_header, lambda layer,Sdf:preflight_layer(layer,Sdf,bake_skeleton)) as (root, receipts, verify):
+    with stage_snapshot(source, Sdf, require, is_link, recognized_header, lambda layer,Sdf:preflight_layer(layer,Sdf,bake_skeleton or native_skeleton)) as (root, receipts, verify):
         from pxr import Ar
         with Ar.ResolverContextBinder(Ar.DefaultResolverContext([str(root.parent)])):
-            return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes,bake_skeleton,bake_step)
+            return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes,bake_skeleton,bake_step,native_skeleton)
 
-def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes,bake_skeleton=False,bake_step=None):
+def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes,bake_skeleton=False,bake_step=None,native_skeleton=False):
     layer=Sdf.Layer.FindOrOpen(str(root))
     stage=Usd.Stage.Open(layer,load=Usd.Stage.LoadAll)
     require(stage and not stage.GetCompositionErrors(),"USD composition errors")
     expected={str((root.parent/Path(r["file"])).resolve()) for r in receipts}
     actual={str(Path(l.realPath).resolve()) for l in stage.GetUsedLayers() if not l.anonymous}
     require(actual<=expected,"unexpected composed layer dependencies")
-    samples=validate_stage(stage,UsdGeom,UsdShade,bake_skeleton)
+    samples=validate_stage(stage,UsdGeom,UsdShade,bake_skeleton or native_skeleton)
     skeleton=None
-    if bake_skeleton:
+    if bake_skeleton or native_skeleton:
         from usd_skeleton_bake import SkeletonBake
         skeleton=SkeletonBake(stage,require)
     textures=TextureBank(root.parent,receipts,require)
@@ -714,16 +739,21 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
         times=[0.]
     require(len(times)<=MAX_FRAMES,"timeline exceeds frame count budget")
     require(all(math.isfinite(t/tcps) for t in times),"invalid seconds")
+    native=None
+    if native_skeleton:
+        from usd_skeleton_native import NativeRig
+        native=NativeRig(stage,skeleton,times,tcps,up,meters,require)
+        times=[times[0]]
     stage_dir=Path(tempfile.mkdtemp(prefix=".black-usd-stage-",dir=output.parent))
     done=False
     try:
         frames=[];total_vertices=0;total_bytes=0
         for i,t in enumerate(times):
             value=Usd.TimeCode.Default() if default_time else Usd.TimeCode(t)
-            parts,n=export_parts(stage,value,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton)
+            parts,n=export_parts(stage,value,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton,native)
             filename=f"frame-{i:06d}.glb"
             dst=stage_dir/filename
-            glb_write(dst,parts,max_artifact_bytes-total_bytes)
+            glb_write(dst,parts,max_artifact_bytes-total_bytes,native)
             total_vertices+=n;total_bytes+=dst.stat().st_size
             require(total_vertices<=MAX_TOTAL_VERTICES and total_bytes<=max_artifact_bytes,"aggregate export budget exceeded")
             frames.append({"time_code":t,"seconds":t/tcps,"file":filename,"sha256":sha(dst),
@@ -736,6 +766,11 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
               "up_axis":up,"meters_per_unit":meters,"time_codes_per_second":tcps,
               "interpolation":"discrete-evaluated-samples","default_time":default_time,"frames":frames}
         if bake_skeleton:meta["deformation"]="usdskel-lbs-baked"
+        if native_skeleton:
+            meta["deformation"]="usdskel-native-rig"
+            meta["interpolation"]="native-trs-tracks"
+            meta["animation_time_codes"]=native.times
+            meta["normal_policy"]="inverse-transpose-blended-affine"
         if bake_step is not None:meta["bake_step_time_codes"]=bake_step
         (stage_dir/"manifest.json").write_text(json.dumps(meta,sort_keys=True,indent=2)+"\n",encoding="utf-8")
         require(not output.exists(),"output appeared during conversion")
@@ -758,6 +793,7 @@ def main():
     parser.add_argument("--worker-log-kib",type=int,default=256,help="combined stdout/stderr limit")
     parser.add_argument("--worker-artifact-mib",type=int,default=128,help="verified GLB aggregate artifact limit")
     parser.add_argument("--bake-step",type=float,help="optional resample step in USD time codes (max 64 total samples)")
+    parser.add_argument("--native-skeleton",action="store_true",help="explicit bounded editable UsdSkel rig and animation")
     parser.add_argument("--bake-skeleton",action="store_true",help="explicit bounded UsdSkel LBS geometry bake; not an editable rig")
     parser.add_argument("--strict-isolation",action="store_true",help="strict Linux OS isolation; never falls back")
     parser.add_argument("--internal-worker",action="store_true",help=argparse.SUPPRESS)
@@ -770,14 +806,15 @@ def main():
             os.environ["PXR_WORK_THREAD_LIMIT"]="2"
             if args.worker_gate:
                 require(__import__("sys").stdin.buffer.read(1)==b"1","SDK worker launch gate refused")
-            meta=import_asset(args.source,args.output,args.time,args.all_samples,args.worker_artifact_mib*1024*1024,args.bake_skeleton,args.bake_step)
+            meta=import_asset(args.source,args.output,args.time,args.all_samples,args.worker_artifact_mib*1024*1024,args.bake_skeleton,args.bake_step,args.native_skeleton)
         else:
             require(not args.worker_gate,"invalid SDK worker invocation")
             from usd_worker_supervisor import import_supervised
             meta=import_supervised(args.source,args.output,time_code=args.time,all_samples=args.all_samples,
                 timeout=args.worker_timeout,memory_mib=args.worker_memory_mib,log_kib=args.worker_log_kib,
-                artifact_mib=args.worker_artifact_mib,strict=args.strict_isolation,bake_skeleton=args.bake_skeleton,bake_step=args.bake_step)
-        print(f"OpenUSD SDK bridge: {len(meta['frames'])} verified snapshot(s), {args.output/'manifest.json'}")
+                artifact_mib=args.worker_artifact_mib,strict=args.strict_isolation,bake_skeleton=args.bake_skeleton,bake_step=args.bake_step,native_skeleton=args.native_skeleton)
+        kind="editable rig" if args.native_skeleton else "snapshot(s)"
+        print(f"OpenUSD SDK bridge: {len(meta['frames'])} verified {kind}, {args.output/'manifest.json'}")
     except Exception as e:
         print(f"OpenUSD bridge rejected: {e}",file=__import__("sys").stderr)
         return 2

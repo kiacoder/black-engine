@@ -76,7 +76,7 @@ def exact_json(data):
         raise WorkerError("nonfinite worker JSON constant")
     return json.loads(data,object_pairs_hook=pairs,parse_constant=invalid_constant)
 
-def validate_output(root,source,source_identity,artifact_limit,bake_skeleton=False,bake_step=None):
+def validate_output(root,source,source_identity,artifact_limit,bake_skeleton=False,bake_step=None,native_skeleton=False):
     require(root.is_dir() and not link(root),"worker did not produce ordinary output directory")
     manifest_path=root/"manifest.json"
     bounded_identity(manifest_path,MAX_MANIFEST)
@@ -85,20 +85,25 @@ def validate_output(root,source,source_identity,artifact_limit,bake_skeleton=Fal
             meta.get("route")=="optional-openusd-python-sdk" and meta.get("sdk_version")=="26.11",
             "unexpected worker manifest schema/route/version")
     require(set(meta)=={"schema","route","sdk_version","source_sha256","source_bytes","layer_dependencies",
-                        "up_axis","meters_per_unit","time_codes_per_second","interpolation","default_time","frames"} | ({"deformation"} if bake_skeleton else set()) | ({"bake_step_time_codes"} if bake_step is not None else set()),
+                        "up_axis","meters_per_unit","time_codes_per_second","interpolation","default_time","frames"} | ({"deformation"} if bake_skeleton or native_skeleton else set()) | ({"animation_time_codes","normal_policy"} if native_skeleton else set()) | ({"bake_step_time_codes"} if bake_step is not None else set()),
             "unexpected manifest fields")
     if bake_skeleton:require(meta["deformation"]=="usdskel-lbs-baked","unexpected skeletal bake receipt")
+    if native_skeleton:
+        require(meta["deformation"]=="usdskel-native-rig" and meta["normal_policy"]=="inverse-transpose-blended-affine","unexpected native skeletal receipt")
+        ts=meta["animation_time_codes"]
+        require(isinstance(ts,list) and 2<=len(ts)<=MAX_FRAMES and all(type(t) in (float,int) and math.isfinite(t) and abs(t)<=1e9 for t in ts) and all(a<b for a,b in zip(ts,ts[1:])),"invalid native skeletal timeline")
     if bake_step is not None:require(type(meta["bake_step_time_codes"]) in (int,float) and meta["bake_step_time_codes"]==bake_step,"invalid skeletal resampling receipt")
     tcps=meta.get("time_codes_per_second");meters=meta.get("meters_per_unit")
     require(type(tcps) in {int,float} and math.isfinite(tcps) and 0<tcps<=1e6 and
             type(meters) in {int,float} and math.isfinite(meters) and 0<meters<=1e6 and
-            meta.get("up_axis") in {"Y","Z"} and meta.get("interpolation")=="discrete-evaluated-samples"
+            meta.get("up_axis") in {"Y","Z"} and meta.get("interpolation")==("native-trs-tracks" if native_skeleton else "discrete-evaluated-samples")
             and type(meta.get("default_time")) is bool,"invalid worker coordinate/timeline metadata")
     n,digest=source_identity
     require(meta.get("source_sha256")==digest and meta.get("source_bytes")==n,
             "worker source identity mismatch")
     frames=meta.get("frames")
     require(isinstance(frames,list) and 1<=len(frames)<=MAX_FRAMES,"invalid frame count")
+    if native_skeleton:require(len(frames)==1 and frames[0]["time_code"]==ts[0],"native rig requires exactly one GLB")
     names={"manifest.json"}
     size=0;previous=None
     for i,frame in enumerate(frames):
@@ -304,7 +309,7 @@ def bounded_run(argv,*,env,cwd,timeout,memory,log_limit):
         if job:job.close()
 
 def import_supervised(source,output,*,time_code=None,all_samples=False,timeout=60.,memory_mib=3072,
-                      log_kib=256,artifact_mib=128,strict=False,bake_skeleton=False,bake_step=None):
+                      log_kib=256,artifact_mib=128,strict=False,bake_skeleton=False,bake_step=None,native_skeleton=False):
     require(0.01<=timeout<=3600 and 64<=memory_mib<=8192 and 1<=log_kib<=4096 and 1<=artifact_mib<=128,
             "invalid USD worker budget")
     if strict:
@@ -334,7 +339,7 @@ def import_supervised(source,output,*,time_code=None,all_samples=False,timeout=6
             # Trusted code files are copied to the private native filesystem,
             # separately read-only. WSL DrvFS is not used as a runtime grant.
             code=private/"code";code.mkdir()
-            for filename in ("usd_import_bridge.py","usd_composition.py","usd_texture_material.py","usd_skeleton_bake.py"):
+            for filename in ("usd_import_bridge.py","usd_composition.py","usd_texture_material.py","usd_skeleton_bake.py","usd_skeleton_native.py"):
                 original=script.with_name(filename)
                 require(ordinary(original),"trusted USD worker script missing")
                 shutil.copyfile(original,code/filename)
@@ -344,6 +349,7 @@ def import_supervised(source,output,*,time_code=None,all_samples=False,timeout=6
         if time_code is not None:argv.extend(("--time",str(time_code)))
         if all_samples:argv.append("--all-samples")
         if bake_skeleton:argv.append("--bake-skeleton")
+        if native_skeleton:argv.append("--native-skeleton")
         if bake_step is not None:argv.extend(("--bake-step",str(bake_step)))
         env=worker_env(tmp)
         if strict:
@@ -376,7 +382,7 @@ def import_supervised(source,output,*,time_code=None,all_samples=False,timeout=6
         else:
             result=bounded_run(argv,env=env,cwd=work,timeout=timeout,memory=memory_mib*1024*1024,log_limit=log_kib*1024)
         require(result.returncode==0,("strict " if strict else "")+"USD worker failed: "+(result.stderr or result.stdout).strip()[-4096:])
-        meta=validate_output(stage_out,source,identity,artifact_mib*1024*1024,bake_skeleton,bake_step)
+        meta=validate_output(stage_out,source,identity,artifact_mib*1024*1024,bake_skeleton,bake_step,native_skeleton)
         if strict:
             with tempfile.TemporaryDirectory(prefix=".black-usd-worker-",dir=output.parent) as transfer:
                 copied=Path(transfer)/"result";copied.mkdir()
@@ -385,7 +391,7 @@ def import_supervised(source,output,*,time_code=None,all_samples=False,timeout=6
                     shutil.copyfile(path,copied/path.name)
                 # Revalidate destination bytes and original identities after
                 # the copy, then publish by no-replace rename on its filesystem.
-                validate_output(copied,source,identity,artifact_mib*1024*1024,bake_skeleton,bake_step)
+                validate_output(copied,source,identity,artifact_mib*1024*1024,bake_skeleton,bake_step,native_skeleton)
                 publish_no_replace(copied,output)
         else:
             publish_no_replace(stage_out,output)

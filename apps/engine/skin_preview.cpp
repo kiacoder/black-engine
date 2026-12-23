@@ -271,6 +271,7 @@ struct ResidentPart {
 struct NewPreviewOptions {
     bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false,pbr=false,verifyEditor=false,verifyStatic=false;
     unsigned crowd=1;
+    std::uint32_t proofVertex=0;
     std::size_t initialClip=0;
     std::filesystem::path editorProject,assetPath;
 };
@@ -378,21 +379,24 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             if(!editor.Open(options.editorProject,error))return 21;
         }else if(!editor.SelectClip(static_cast<std::uint32_t>(options.initialClip),error))return 21;
         if(options.verifyEditor){
-            if(editor.Morphs().empty()){error="Editor proof requires morph target";return 21;}
+            const auto bone=std::find_if(editor.Nodes().begin(),editor.Nodes().end(),[](const auto& n){return n.bone;});
+            if(editor.Morphs().empty()&&bone==editor.Nodes().end()){error="Editor proof requires a morph or bone";return 21;}
             auto next=editor.State();
             next.seconds=source.Clips()[options.initialClip].durationSeconds*.25;
             next.rate=.75;next.loop=false;next.crossfadeSeconds=.4;
-            next.selectedMorph=editor.Morphs().front().key;
-            next.selectedNodeId=next.selectedMorph.nodeSourceId;
-            next.overrides.push_back({next.selectedMorph,.75f});
+            if(!editor.Morphs().empty()){
+                next.selectedMorph=editor.Morphs().front().key;
+                next.selectedNodeId=next.selectedMorph.nodeSourceId;
+                next.overrides.push_back({next.selectedMorph,.75f});
+            }else next.selectedNodeId=bone->sourceId;
             if(!editor.Edit(next,error)||!editor.CanUndo()||!editor.Undo(error)||!editor.CanRedo()||
                !editor.Redo(error)){error="Editor edit/undo/redo proof failed: "+error;return 21;}
             const auto saved=editor.State();
-            if(saved.overrides.size()!=1u||!editor.Save(options.editorProject,error)||
+            if(saved.overrides.size()!=(editor.Morphs().empty()?0u:1u)||!editor.Save(options.editorProject,error)||
                !editor.Open(options.editorProject,error)||editor.State()!=saved){
                 error="Editor project save/reopen proof failed: "+error;return 21;
             }
-            std::cout<<"EDITOR_PROOF saved and reopened matching fingerprint, undo/redo, override=.75 rate=.75 crossfade=.4\n";
+            std::cout<<"EDITOR_PROOF saved and reopened matching fingerprint, undo/redo, "<<(editor.Morphs().empty()?"":"override=.75 ")<<"rate=.75 crossfade=.4\n";
         }
     }
     SkinPlaybackClockV1 clock;
@@ -547,7 +551,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         inspector=std::make_unique<app::CharacterInspectorWindowV1>(editor,options.editorProject);
         if(!inspector->Open(hwnd,capture.empty())){error="Cannot open native inspector window";return 22;}
         if(options.verifyEditor){
-            if(!inspector->VerifyControls(error))return 22;
+            if(!inspector->VerifyControls(error,options.proofVertex))return 22;
             std::cout<<"NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS\n";
         }
     }
@@ -737,7 +741,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
            !evaluate(sampleTime,0)||!draw(&reset)||
            !editor.Undo(error)||editor.State()!=saved||!refreshEditorWeights()||
            !evaluate(sampleTime,0)||!draw(&restored))return 23;
-        if(authored!=restored||authored==reset){error="Native weight edit did not change and restore actual rendered pixels";return 23;}
+        if(authored!=restored||authored==reset){error=authored==reset?"Native weight edit was not visible at the selected proof vertex":"Native weight edit undo did not restore actual rendered pixels";return 23;}
         std::cout<<"NATIVE_WEIGHT_RENDER_PROOF edit/reset/undo exact pixel restoration PASS\n";
     }
     if(options.verifyEditor&&source.Clips().size()>1u){
@@ -925,6 +929,7 @@ int wmain(int argc,wchar_t** argv) {
             else if(arg==L"--packaged")packaged=true;
             else if(arg==L"--editor"&&i+1<argc)options.editorProject=argv[++i];
             else if(arg==L"--verify-editor")options.verifyEditor=true;
+            else if(arg==L"--verify-editor-vertex"&&i+1<argc){const auto n=std::stoull(argv[++i]);if(n>UINT32_MAX)return 2;options.proofVertex=static_cast<std::uint32_t>(n);}
             else if(arg==L"--verify-static")options.verifyStatic=true;
             else if(arg==L"--verify-transitions"){options.locomotion=true;options.verifyTransitions=true;}
             else if(arg==L"--benchmark")options.benchmark=true;
@@ -932,7 +937,7 @@ int wmain(int argc,wchar_t** argv) {
             else if(arg==L"--crowd"&&i+1<argc){
                 const auto n=std::stoul(argv[++i]);if(n<1u||n>32u)return 2;options.crowd=static_cast<unsigned>(n);
             }
-            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx/bchar>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--packaged] [--editor <project.bedit>] [--verify-editor] [--verify-static] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
+            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx/bchar>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--packaged] [--editor <project.bedit>] [--verify-editor] [--verify-editor-vertex N] [--verify-static] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
         }
         // Native Horizon's exact-source offline DXBC table avoids large cold
         // shader compilations on D3D12. Preserve any explicit user setting.

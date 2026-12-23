@@ -79,6 +79,30 @@ int inspectWorld(const std::filesystem::path& path) {
     std::cout<<"World totals: "<<parts.size()<<" parts "<<triangles<<" triangles\n";
     return 0;
 }
+// Numeric deformation oracle: outputs indexed triangle corners, not a render.
+int inspectPose(const std::filesystem::path& path,double seconds) {
+    black::CookedCharacterSourceV1 asset;
+    std::string error;
+    std::vector<black::DeformedSkinPartV1> parts;
+    if(!std::isfinite(seconds)||seconds<0||!asset.Load(path.wstring(),error)||
+       asset.Clips().empty()||seconds>asset.Clips()[0].durationSeconds+1e-6||
+       !asset.SampleDeformed(0,(std::min)(seconds,asset.Clips()[0].durationSeconds),parts,error)||parts.empty()){
+        std::cerr<<"Cooked pose inspection rejected: "<<error<<'\n';return 1;
+    }
+    std::cout<<std::setprecision(9);
+    for(std::size_t i=0;i<parts.size();++i){
+        const auto& mesh=parts[i].worldMesh;
+        for(auto index:mesh.indices){
+            if(index>=mesh.vertices.size()||index>=mesh.normals.size())return 1;
+            const auto& v=mesh.vertices[index];
+            std::cout<<"Corner "<<i;
+            for(float x:v.position)std::cout<<' '<<x;
+            for(float x:mesh.normals[index])std::cout<<' '<<x;
+            std::cout<<'\n';
+        }
+    }
+    return 0;
+}
 template<class Char>
 int run(int argc,Char** argv) {
     using View=std::basic_string_view<Char>;
@@ -89,6 +113,15 @@ int run(int argc,Char** argv) {
     };
     if(argc==3&&ascii(View(argv[1]),"inspect"))return inspect(std::filesystem::path(argv[2]));
     if(argc==3&&ascii(View(argv[1]),"inspect-world"))return inspectWorld(std::filesystem::path(argv[2]));
+    if(argc==4&&ascii(View(argv[1]),"inspect-pose")){
+        std::string n;
+        for(Char c:View(argv[3])){if(static_cast<unsigned long>(c)>127ul)return 2;n.push_back(static_cast<char>(c));}
+        double t=0;
+        const auto result=std::from_chars(n.data(),n.data()+n.size(),t);
+        if(result.ec!=std::errc{}||result.ptr!=n.data()+n.size())return 2;
+        return inspectPose(std::filesystem::path(argv[2]),t);
+    }
+
     if(argc==4&&ascii(View(argv[1]),"cook-static")){
         const auto source=std::filesystem::path(argv[2]);const auto destination=std::filesystem::path(argv[3]);
         if(destination.extension()!=L".bchar"){std::cerr<<"Cook destination must use .bchar\n";return 2;}
@@ -121,7 +154,8 @@ int run(int argc,Char** argv) {
     std::cerr<<"Usage: black_character_cook cook <gltf/glb/fbx> <output.bchar> [--hz 1..120]\n"
              <<"       black_character_cook cook-static <obj/glb/gltf/fbx> <output.bchar>\n"
              <<"       black_character_cook inspect <output.bchar>\n"
-             <<"       black_character_cook inspect-world <output.bchar>\n";
+             <<"       black_character_cook inspect-world <output.bchar>\n"
+             <<"       black_character_cook inspect-pose <output.bchar> <seconds>\n";
     return 2;
 }
 }

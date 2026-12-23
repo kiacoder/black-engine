@@ -44,3 +44,7 @@ The prior default-mode 35 USD bridge/supervisor tests, 12 editor unit tests, thr
 ## 4. Remaining production gates
 
 U-05 now has an explicit supported LBS geometry-bake alternative, including genuine public animated rigs, strict closed packages, per-frame numerical oracles and bounded resampling. Native rig import into .bchar with editable joints, general blend shapes/DQS/sparse or retargeted joints, changing topology/visibility, broader material graphs and standalone native C++ source parsing remain separate gates. Blender and Alembic production rows retain Batch 8 scope. Physical Linux GPU, broad security and full editor UI remain open. No full-format production-ready checkbox from this bounded positive lane.
+
+## Scene interchange Batch 10 (2026-12-23)
+
+Batch 10 implements a separate explicit OpenUSD native editable classicLinear rig route through the pinned SDK into GLB joint hierarchy/TRS/4-8 influence skinning and native .bchar. Genuine public rigs, Z-up centimeters, eight influences and independent palettes pass native deformation oracles on Windows and WSL bounded/strict; actual Vulkan/D3D12 GPU skinning and Win32 bone/weight editing, save/reopen, registry reimport/rollback pass. Native blended-affine normal policy intentionally differs from SDK-weighted normals and is documented; physical Linux GPU, broad source semantics, strict Windows and full editor/release qualification remain open. Blender/Alembic scope is unchanged; BAP-F004/F005/F006 remain unchecked. [Batch 10 evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_10.md).
