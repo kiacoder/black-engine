@@ -36,12 +36,13 @@ class NativeRig:
         self.shapes={}
         self.rigid_nodes={}
         self.rigid_chain_keys=0
+        self.animated_rig_roots={}
         self.rigid_meshes={}
         animated_xforms=set()
         for prim in stage.Traverse():
             for a in prim.GetAttributes():
                 if a.GetTimeSamples():
-                    if prim.GetTypeName() in {"Xform","Mesh","SkelRoot"} and a.GetName().startswith("xformOp:"):
+                    if prim.GetTypeName() in {"Xform","Mesh","SkelRoot","Skeleton"} and a.GetName().startswith("xformOp:"):
                         animated_xforms.add(str(prim.GetPath()))
                     else:
                         require(str(prim.GetTypeName())=="SkelAnimation" and a.GetName() in {"translations","rotations","scales","blendShapeWeights"},"native rig requires static non-TRS scene attributes")
@@ -97,9 +98,6 @@ class NativeRig:
                     if x.GetResetXformStack():break
                 prim=prim.GetParent()
             return list(reversed(paths))
-        for path,(_,sq,_,_) in self.skeleton.meshes.items():
-            for p in (stage.GetPrimAtPath(path),sq.GetPrim()):
-                req(not any(str(node.GetPath()) in animated for node in lineage(p)),"animated skinned mesh/skeleton ancestry unsupported")
         def register(prim,parent):
             path=str(prim.GetPath())
             if path in self.rigid_nodes:return path
@@ -152,6 +150,22 @@ class NativeRig:
                 self.rigid_nodes[path]=(parent,None,trs);used.add(path)
             req(len(self.rigid_nodes)<=1024,"native rigid hierarchy budget")
             return path
+        # UsdSkel deformation is in skeleton space. Move the entire joint
+        # palette with the skeleton's effective world lineage, not the mesh's
+        # ordinary world transform (which would apply shared ancestry twice).
+        # Extra animated mesh-only xforms still fail closed.
+        for path,(_,sq,_,_) in self.skeleton.meshes.items():
+            skeleton_prim=sq.GetPrim()
+            skeleton_path=str(skeleton_prim.GetPath())
+            chain=lineage(skeleton_prim)
+            skeleton_chain={str(node.GetPath()) for node in chain}
+            mesh_chain={str(node.GetPath()) for node in lineage(stage.GetPrimAtPath(path))}
+            req(not (animated & (mesh_chain-skeleton_chain)),
+                "animated skinned mesh-only ancestry unsupported")
+            if not (animated & skeleton_chain) or skeleton_path in self.animated_rig_roots:continue
+            parent=None
+            for node in chain:parent=register(node,parent)
+            self.animated_rig_roots[skeleton_path]=parent
         for prim in stage.Traverse():
             path=str(prim.GetPath())
             if not prim.IsA(UsdGeom.Mesh) or path in self.skeleton.meshes:continue
@@ -198,12 +212,18 @@ class NativeRig:
 
     def attach(self,doc,parts,pack):
         nodes=doc["nodes"];roots=doc["scenes"][0]["nodes"]
-        skins=[];channels=[];samplers=[];index={}
+        skins=[];channels=[];samplers=[];index={};pending_rig_roots={}
         clock=pack(self.seconds,"SCALAR",1,None,5126)
         doc["accessors"][clock].update(min=[self.seconds[0]],max=[self.seconds[-1]])
         for path,(joints,parents,tr,ro,sc,root,bind,values,animated,scale_clock,scale_values) in sorted(self.rigs.items()):
             root_id=len(nodes)
-            nodes.append({"name":path,"matrix":self.convert_matrix(root),"children":[]});roots.append(root_id)
+            if path in self.animated_rig_roots:
+                # Skin root is an identity child of the source skeleton anchor.
+                # Preserve the static rig layout and allocation for all old assets.
+                nodes.append({"name":path+"#skin-root","matrix":self.convert_matrix(Gf.Matrix4d(1.)),"children":[]})
+                pending_rig_roots[path]=root_id
+            else:
+                nodes.append({"name":path,"matrix":self.convert_matrix(root),"children":[]});roots.append(root_id)
             palette=[]
             source_scale_clock=clock
             if len(scale_clock)>=2 and scale_clock!=self.seconds:
@@ -254,6 +274,8 @@ class NativeRig:
             nodes.append(node)
             if parent is None:roots.append(node_id)
             else:nodes[rigid_index[parent]]["children"].append(node_id)
+        for path,root_id in pending_rig_roots.items():
+            nodes[rigid_index[self.animated_rig_roots[path]]]["children"].append(root_id)
         for i,(_,part) in enumerate(parts):
             if "rig" in part:nodes[i]["skin"]=index[part["rig"]]
             if "rigid_parent" in part:

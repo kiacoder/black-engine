@@ -44,7 +44,8 @@ def reference(stage,t,part=None,native_normal=False,override=None):
     target=next(q for q in b.GetSkinningTargets() if part is None or str(q.GetPrim().GetPath())==part)
     q=cache.GetSkinningQuery(target.GetPrim());m=UsdGeom.Mesh(q.GetPrim())
     time=Usd.TimeCode(t);pts=m.GetPointsAttr().Get(time)
-    source_norm=UsdGeom.PrimvarsAPI(q.GetPrim()).GetPrimvar("normals").ComputeFlattened(time)
+    pv=UsdGeom.PrimvarsAPI(q.GetPrim()).GetPrimvar("normals")
+    source_norm=pv.ComputeFlattened(time) if pv and pv.GetAttr().HasAuthoredValueOpinion() else m.GetNormalsAttr().Get(time)
     # Independent authored blend shape accumulation before LBS. Check the
     # shape order against the animation names rather than assuming index order.
     api=UsdSkel.BindingAPI(q.GetPrim())
@@ -155,7 +156,7 @@ def compare_native(src,meta,path):
         offset=end
     assert offset==len(data) and max(maximum)<5e-5,maximum
     return maximum
-def compare_baked_native(src,out,cooked,cook,cache,oracle,strict=False,output=None,native_events=None):
+def compare_baked_native(src,out,cooked,cook,cache,oracle,strict=False,output=None,native_events=None,verify_cache_parts=False):
     """Compare every exported sample against independent source and native playback."""
     cmd=[sys.executable,BRIDGE,src,"--output",out,"--bake-skeleton","--all-samples","--bake-step","2.5"]
     if strict:cmd.append("--strict-isolation")
@@ -194,6 +195,9 @@ def compare_baked_native(src,out,cooked,cook,cache,oracle,strict=False,output=No
     if cache:
         package=out.parent/(src.stem+".bgcache")
         run([sys.executable,COOK,out/"manifest.json","--cache-exe",cache,"--output",package])
+        if verify_cache_parts:
+            from geometry_cache_numeric_oracle import cache_glb_parity
+            result["cache_glb_parity"]=cache_glb_parity(package,meta,out,glb_arrays)
         if len(meta["frames"][0]["parts"])==1 and UsdSkel.BindingAPI(stage.GetPrimAtPath(meta["frames"][0]["parts"][0])).GetSkeletonRel().IsAuthored():
             result["cache_source_max"]=compare_native(src,meta,package)
         stage=None

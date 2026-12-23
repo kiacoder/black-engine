@@ -270,7 +270,7 @@ def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False,native_skeleton
                 animation_ok = (name.startswith("xformOp:") or name in {"primvars:"+n for n in uv_names} or name in {
                     "points", "normals", "primvars:st", "primvars:displayColor",
                     "primvars:displayOpacity", "primvars:normals", "extent",
-                }) and kind in {"Xform", "Mesh", *({"SkelRoot"} if bake_skeleton else set())}
+                }) and kind in {"Xform", "Mesh", *({"SkelRoot","Skeleton"} if bake_skeleton else set())}
                 animation_ok |= kind=="SkelAnimation" and name in ANIM_ATTRS
                 require(animation_ok, f"unsupported animated attribute: {path}.{name}")
                 require(len(times) <= MAX_FRAMES, f"too many time samples: {path}.{name}")

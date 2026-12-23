@@ -80,7 +80,7 @@ public:
     }
     // Exercise actual Win32 control and button handlers against a new verified
     // project. The viewport and inspector remain hidden during automation.
-    bool VerifyControls(std::string& error,std::uint32_t proofVertex=0){
+    bool VerifyControls(std::string& error,std::uint32_t proofVertex=0,std::uint32_t proofPart=UINT32_MAX){
         if(!hwnd_||
            SendMessageW(clip_,CB_GETCOUNT,0,0)!=static_cast<LRESULT>(session_.Clips().size()+1u)||
            SendMessageW(part_,CB_GETCOUNT,0,0)!=static_cast<LRESULT>(session_.Parts().size()+1u)||
@@ -110,7 +110,13 @@ public:
                 error="Native bone key control failed";return false;
             }
         }
-        const auto part=std::find_if(session_.Parts().begin(),session_.Parts().end(),[](const auto& p){return p.vertexCount&&!p.jointSourceIds.empty();});
+        auto part=std::find_if(session_.Parts().begin(),session_.Parts().end(),[](const auto& p){return p.vertexCount&&!p.jointSourceIds.empty();});
+        if(proofPart!=UINT32_MAX){
+            if(proofPart>=session_.Parts().size()||!session_.Parts()[proofPart].vertexCount||session_.Parts()[proofPart].jointSourceIds.empty()){
+                error="Native weight proof part outside skinned meshes";return false;
+            }
+            part=session_.Parts().begin()+proofPart;
+        }
         if(part!=session_.Parts().end()){
             if(proofVertex>=part->vertexCount){error="Native weight proof vertex outside mesh";return false;}
             Select(part_,static_cast<std::size_t>(part-session_.Parts().begin())+1u);Number(vertex_,proofVertex);

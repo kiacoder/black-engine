@@ -43,3 +43,5 @@ Eight runs on Windows NVIDIA RTX 4060 Laptop GPU: two fixtures x Vulkan/D3D12 x 
 ## Scope and next gate
 
 Bounded rigid/morph animated transform stacks are qualified; no claim of arbitrary matrix or source curve authoring. Next: animated skeleton-root ancestry with reset and exact skin world binding, with independent SDK LBS/corner, native CPU and GPU resident proofs. More complete USD shaders/composition, broader corpus, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification remain pending. Blender and Alembic production scopes are unchanged. Existing Pillow ImageMath moderate advisory remains open and no patched version is listed in the repository alert; no direct bridge ImageMath use was found. BAP-F004/F005/F006 remain unchecked. Hosted CI for this batch is pending at publication.
+
+**Follow-up:** [Batch 18](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_18.md) qualifies animated skeletal ancestry in the bounded classicLinear profile. Batch 17 hosted Windows/Linux/SDK CI passed.
