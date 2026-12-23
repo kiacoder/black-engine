@@ -7,10 +7,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from import_worker_isolation import (StrictIsolationUnavailable, StrictWorkerFailure,
-    StrictWorkerLimits, run_strict_worker, strict_isolation_available)
+    StrictWorkerLimits, run_strict_worker, strict_isolation_available,
+    _SECCOMP_REQUIRED_NAMES, _require_seccomp_syscalls)
 
 CANARY = r"""
 from pathlib import Path
@@ -73,13 +75,29 @@ class WorkerTests(unittest.TestCase):
         return run_strict_worker([self.exe,"-I","-c",text,str(self.private),str(self.outside)],**config)
     def require_supported(self):
         avail,why=strict_isolation_available()
-        if not avail:self.skipTest(why)
+        if not avail:
+            if os.environ.get("BLACK_TEST_REQUIRE_STRICT")=="1":
+                self.fail(why)
+            self.skipTest(why)
     def test_explicit_unsupported(self):
         avail,why=strict_isolation_available()
         if avail:self.assertIn("Landlock ABI",why)
         else:
-            with self.assertRaises(StrictIsolationUnavailable):self.worker("raise AssertionError('must not launch')")
+            with self.assertRaises(StrictIsolationUnavailable):self.worker("from pathlib import Path; Path('candidate.txt').write_text('must not launch')")
             self.assertFalse((self.output/"candidate.txt").exists())
+    def test_required_syscall_table(self):
+        lib=Mock()
+        lib.seccomp_syscall_resolve_name.return_value=1
+        _require_seccomp_syscalls(lib)
+        self.assertEqual([x.args[0].decode("ascii") for x in
+                          lib.seccomp_syscall_resolve_name.call_args_list],
+                         list(_SECCOMP_REQUIRED_NAMES))
+        for required in ("setxattrat","removexattrat","clone3","clone","prlimit64"):
+            self.assertIn(required,_SECCOMP_REQUIRED_NAMES)
+            lib.seccomp_syscall_resolve_name.side_effect=lambda n: -1 if n==required.encode("ascii") else 1
+            with self.assertRaisesRegex(StrictIsolationUnavailable,required):
+                _require_seccomp_syscalls(lib)
+
     def test_synthetic_canary(self):
         self.require_supported()
         prior_mode=self.outside.stat().st_mode

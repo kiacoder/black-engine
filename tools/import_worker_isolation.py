@@ -66,6 +66,28 @@ _SCOPED = 3  # abstract UNIX sockets and signals outside the domain (ABI6)
 _READ_DIR_MASK = _READ_FILE | _READ_DIR
 _WRITE_DIR_MASK = _READ_DIR_MASK | _WRITE_FILE | _REMOVE_DIR | _REMOVE_FILE | _MAKE_DIR | _MAKE_REG | _TRUNCATE
 
+# Shared by the capability check and enforcing filter; older name tables
+# must fail closed rather than omit a denial.
+_SECCOMP_DENIED_NAMES = (
+    "socket socketpair connect bind listen accept accept4 sendto sendmsg sendmmsg recvfrom recvmsg recvmmsg "
+    "getsockname getpeername getsockopt setsockopt "
+    "fork vfork unshare setns setsid setpgid ptrace process_vm_readv process_vm_writev "
+    "pidfd_getfd pidfd_open pidfd_send_signal io_uring_setup io_uring_enter io_uring_register "
+    "bpf perf_event_open userfaultfd open_by_handle_at name_to_handle_at process_madvise "
+    "chmod fchmod fchmodat fchmodat2 chown fchown lchown fchownat utime utimes futimesat utimensat "
+    "setxattr lsetxattr fsetxattr removexattr lremovexattr fremovexattr setxattrat removexattrat "
+    "keyctl add_key request_key shmget shmat shmctl semget semop semctl msgget msgsnd msgrcv msgctl "
+    "mq_open mq_unlink memfd_create execveat setpriority"
+).split()
+_SECCOMP_REQUIRED_NAMES = (*_SECCOMP_DENIED_NAMES, "clone3", "clone", "prlimit64")
+
+def _require_seccomp_syscalls(lib):
+    lib.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+    lib.seccomp_syscall_resolve_name.restype = ctypes.c_int
+    for name in _SECCOMP_REQUIRED_NAMES:
+        if lib.seccomp_syscall_resolve_name(name.encode("ascii")) < 0:
+            raise StrictIsolationUnavailable(f"Required seccomp syscall unavailable: {name}")
+
 class _RulesetAttr(ctypes.Structure):
     _fields_ = [("handled_access_fs", ctypes.c_uint64),
                 ("handled_access_net", ctypes.c_uint64),
@@ -104,9 +126,10 @@ def _check_linux() -> int:
     if abi < 6:
         raise StrictIsolationUnavailable(f"Strict import worker requires Landlock ABI >= 6 (observed {abi})")
     try:
-        ctypes.CDLL("libseccomp.so.2", use_errno=True)
+        seccomp = ctypes.CDLL("libseccomp.so.2", use_errno=True)
     except OSError as exc:
         raise StrictIsolationUnavailable("Strict import worker requires libseccomp.so.2") from exc
+    _require_seccomp_syscalls(seccomp)
     return abi
 
 def strict_isolation_available() -> tuple[bool, str]:
@@ -311,18 +334,7 @@ def _install_seccomp(lib):
     try:
         # Socket creation AND use are denied, all address families. No
         # inherited network descriptors (close_fds + explicit ready pipe).
-        names=(
-            "socket socketpair connect bind listen accept accept4 sendto sendmsg sendmmsg recvfrom recvmsg recvmmsg "
-            "getsockname getpeername getsockopt setsockopt "
-            "fork vfork unshare setns setsid setpgid ptrace process_vm_readv process_vm_writev "
-            "pidfd_getfd pidfd_open pidfd_send_signal io_uring_setup io_uring_enter io_uring_register "
-            "bpf perf_event_open userfaultfd open_by_handle_at name_to_handle_at process_madvise "
-            "chmod fchmod fchmodat fchmodat2 chown fchown lchown fchownat utime utimes futimesat utimensat "
-            "setxattr lsetxattr fsetxattr removexattr lremovexattr fremovexattr setxattrat removexattrat "
-            "keyctl add_key request_key shmget shmat shmctl semget semop semctl msgget msgsnd msgrcv msgctl "
-            "mq_open mq_unlink memfd_create execveat setpriority"
-        ).split()
-        for name in names:add(name)
+        for name in _SECCOMP_DENIED_NAMES:add(name)
         # glibc normally retries pthread creation through classic clone on
         # ENOSYS. Only CLONE_THREAD is permitted; no fork/descendant escape.
         add("clone3",notimpl)
