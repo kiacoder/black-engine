@@ -294,12 +294,27 @@ bool BuildCharacterEditorMetadataV1(std::span<const ImportedMotionNodeV1> nodes,
             if(count!=SIZE_MAX&&count!=part.morphTargets.size())return Fail(error,"Character node primitive target count differs");
             count=part.morphTargets.size();
             if((weights.empty()?0:weights[part.nodeIndex].size())!=count)return Fail(error,"Character morph defaults do not match targets");
+            if(!ValidateUsdMorphDriversV1(part.morphTargets))return Fail(error,"Invalid USD morph driver mapping");
+            std::vector<CharacterEditorMorphV1> logical;
+            std::map<std::string,std::size_t> driverIndex;
             for(std::size_t t=0;t<count;++t){
                 const auto& target=part.morphTargets[t];const float weight=weights[part.nodeIndex][t];
                 if(!Name(target.name)||!std::isfinite(weight))return Fail(error,"Invalid character morph metadata");
-                const CharacterEditorMorphKeyV1 mk{node.sourceId,static_cast<std::uint32_t>(t)};
-                const auto [it,inserted]=m.emplace(Order(mk),CharacterEditorMorphV1{mk,target.name,weight});
-                if(!inserted&&(it->second.name!=target.name||it->second.defaultWeight!=weight))
+                if(target.usdDriver.empty()){
+                    logical.push_back({{node.sourceId,static_cast<std::uint32_t>(logical.size())},target.name,weight,{}});
+                }else{
+                    const auto [it,inserted]=driverIndex.emplace(target.usdDriver,logical.size());
+                    if(inserted)logical.push_back({{node.sourceId,static_cast<std::uint32_t>(logical.size())},target.usdDriver,0.f,{}});
+                    auto& driver=logical[it->second];
+                    driver.usdTargets.emplace_back(static_cast<std::uint32_t>(t),target.usdKnot);
+                    driver.defaultWeight+=target.usdKnot*weight;
+                }
+            }
+            for(const auto& driver:logical){
+                if(!std::isfinite(driver.defaultWeight))return Fail(error,"Invalid logical morph default");
+                const auto [it,inserted]=m.emplace(Order(driver.key),driver);
+                if(!inserted&&(it->second.name!=driver.name||it->second.defaultWeight!=driver.defaultWeight||
+                               it->second.usdTargets!=driver.usdTargets))
                     return Fail(error,"Character node primitive morph identity differs");
                 if(m.size()>MaxMorphs)return Fail(error,"Character morph metadata exceeds bounds");
             }
@@ -331,11 +346,23 @@ bool CharacterEditorSessionV1::Configure(std::string fingerprint,std::span<const
             std::set<std::uint32_t> joints;
             for(auto id:p.jointSourceIds)if(!nodeIds.contains(id)||!joints.insert(id).second)return Fail(error,"Invalid character joint palette identity");
         }
-        std::map<std::uint32_t,std::set<std::uint32_t>> morphKeys;
+        std::map<std::uint32_t,std::set<std::uint32_t>> morphKeys,expandedKeys;
         for(const auto& m:morphs){
             if(!Name(m.name)||!std::isfinite(m.defaultWeight)||!nodeIds.contains(m.key.nodeSourceId)||
                m.key.targetIndex>=64||!morphKeys[m.key.nodeSourceId].insert(m.key.targetIndex).second)
                 return Fail(error,"Invalid character morph identity");
+            auto& expanded=expandedKeys[m.key.nodeSourceId];
+            if(m.usdTargets.empty()){
+                if(!expanded.insert(m.key.targetIndex).second)return Fail(error,"Overlapping direct morph lane");
+            }else{
+                std::set<float> knots;
+                if(m.usdTargets.size()>64||m.name.empty())return Fail(error,"Invalid logical morph metadata");
+                for(const auto& [target,knot]:m.usdTargets)
+                    if(target>=64||!std::isfinite(knot)||knot==0.f||std::abs(knot)>100.f||
+                       !knots.insert(knot).second||!expanded.insert(target).second)
+                        return Fail(error,"Invalid or overlapping USD morph knot");
+                if(!knots.contains(1.f))return Fail(error,"Missing USD primary shape");
+            }
             const auto hasPart=partKeys.lower_bound(std::tuple{m.key.nodeSourceId,0u,0u});
             if(hasPart==partKeys.end()||std::get<0>(*hasPart)!=m.key.nodeSourceId)
                 return Fail(error,"Character morph node has no part");
@@ -343,6 +370,10 @@ bool CharacterEditorSessionV1::Configure(std::string fingerprint,std::span<const
         for(const auto& [id,indices]:morphKeys){
             static_cast<void>(id);std::uint32_t next=0;
             for(const auto i:indices)if(i!=next++)return Fail(error,"Character morph indices not contiguous");
+        }
+        for(const auto& [id,indices]:expandedKeys){
+            static_cast<void>(id);std::uint32_t next=0;
+            for(auto i:indices)if(i!=next++)return Fail(error,"Character expanded morph indices not contiguous");
         }
         CharacterEditorSessionV1 next;
         next.fingerprint_=std::move(fingerprint);next.nodes_.assign(nodes.begin(),nodes.end());
@@ -357,6 +388,7 @@ bool CharacterEditorSessionV1::Configure(std::string fingerprint,std::span<const
         *this=std::move(next);error.clear();return true;
     }catch(...){return Fail(error,"Character editor configuration failed");}
 }
+namespace { bool ResolveEditorMorph(const CharacterEditorMorphV1&,float,std::vector<std::pair<std::uint32_t,float>>&); }
 bool CharacterEditorSessionV1::Validate(CharacterEditorStateV1& s,std::string& e) const{
     if(!Valid())return Fail(e,"Character editor has no source");
     if(!std::isfinite(s.rate)||s.rate<.125||s.rate>8||
@@ -379,6 +411,9 @@ bool CharacterEditorSessionV1::Validate(CharacterEditorStateV1& s,std::string& e
         const auto& o=s.overrides[i];
         if(!std::isfinite(o.weight)||std::abs(o.weight)>MaxOverrideWeight||!hasMorph(o.key)||
            (i!=0&&s.overrides[i-1].key==o.key))return Fail(e,"Invalid, duplicate or out-of-range morph override");
+        const auto morph=std::find_if(morphs_.begin(),morphs_.end(),[&](const auto& m){return m.key==o.key;});
+        std::vector<std::pair<std::uint32_t,float>> expanded;
+        if(!ResolveEditorMorph(*morph,o.weight,expanded))return Fail(e,"USD logical morph override exceeds coefficient budget");
     }
     if(s.boneKeys.size()>MaxBoneKeys||s.vertexWeights.size()>MaxVertexOverrides)
         return Fail(e,"Character authored key/vertex override budget exceeded");
@@ -573,6 +608,26 @@ bool CharacterEditorSessionV1::Open(const std::filesystem::path& path,std::strin
         state_=std::move(next);undo_.clear();redo_.clear();error.clear();return true;
     }catch(...){return Fail(error,"Character editor open failed");}
 }
+namespace {
+bool ResolveEditorMorph(const CharacterEditorMorphV1& m,float w,std::vector<std::pair<std::uint32_t,float>>& out){
+    if(m.usdTargets.empty()){out={{m.key.targetIndex,w}};return true;}
+    auto knots=m.usdTargets;
+    knots.emplace_back(UINT32_MAX,0.f);
+    std::sort(knots.begin(),knots.end(),[](const auto& a,const auto& b){return a.second<b.second;});
+    auto hi=std::lower_bound(knots.begin()+1,knots.end(),w,[](const auto& k,float x){return k.second<x;});
+    if(hi==knots.end())--hi;
+    const auto lo=hi-1;
+    const double t=(double(w)-lo->second)/(double(hi->second)-lo->second);
+    if(!std::isfinite(t)||std::abs(t)>1e4||std::abs(1.-t)>1e4)return false;
+    out.clear();
+    for(const auto& k:m.usdTargets)out.emplace_back(k.first,0.f);
+    for(auto& k:out){
+        if(k.first==lo->first)k.second=static_cast<float>(1.-t);
+        if(k.first==hi->first)k.second=static_cast<float>(t);
+    }
+    return true;
+}
+}
 bool CharacterEditorSessionV1::ApplyMorphOverrides(MorphWeightsV1& weights,std::string& error) const{
     try{
         if(!Valid())return Fail(error,"Character editor has no source");
@@ -581,14 +636,25 @@ bool CharacterEditorSessionV1::ApplyMorphOverrides(MorphWeightsV1& weights,std::
         std::vector<std::size_t> counts(nodes_.size());
         std::map<std::uint32_t,std::size_t> nodeIndex;
         for(std::size_t i=0;i<nodes_.size();++i)nodeIndex.emplace(nodes_[i].sourceId,i);
-        for(const auto& m:morphs_)++counts[nodeIndex.at(m.key.nodeSourceId)];
+        for(const auto& m:morphs_)counts[nodeIndex.at(m.key.nodeSourceId)]+=m.usdTargets.empty()?1:m.usdTargets.size();
         for(std::size_t i=0;i<weights.size();++i){
             if(weights[i].size()!=counts[i])return Fail(error,"Character sampled morph lane count mismatch");
             for(float v:weights[i])if(!std::isfinite(v))return Fail(error,"Character sampled morph weight nonfinite");
         }
-        // Every possible write validated first; no allocation after this point.
-        for(const auto& o:state_.overrides)weights[nodeIndex.at(o.key.nodeSourceId)][o.key.targetIndex]=o.weight;
-        error.clear();return true;
+        // Work in a draft so validation/allocation failures leave caller weights untouched.
+        auto draft=weights;
+        for(const auto& o:state_.overrides){
+            const auto morph=std::find_if(morphs_.begin(),morphs_.end(),[&](const auto& m){return m.key==o.key;});
+            if(morph==morphs_.end())return Fail(error,"Unknown logical morph override");
+            std::vector<std::pair<std::uint32_t,float>> expanded;
+            if(!ResolveEditorMorph(*morph,o.weight,expanded))return Fail(error,"USD logical morph override exceeds coefficient budget");
+            auto& row=draft[nodeIndex.at(o.key.nodeSourceId)];
+            for(const auto& [target,value]:expanded){
+                if(target>=row.size())return Fail(error,"Invalid expanded morph target");
+                row[target]=value;
+            }
+        }
+        weights=std::move(draft);error.clear();return true;
     }catch(...){return Fail(error,"Character morph override application failed");}
 }
 }

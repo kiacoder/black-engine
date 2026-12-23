@@ -66,7 +66,7 @@ def build_rigid(stage):
     sibling.AddTranslateOp().Set(Gf.Vec3d(-.9,0,0))
     sibling.AddScaleOp().Set(Gf.Vec3f(.4,.4,.4))
 
-def oracle(stage,part,t):
+def oracle(stage,part,t,override=None):
     prim=stage.GetPrimAtPath(part)
     api=UsdSkel.BindingAPI(prim)
     if api.GetSkeletonRel().IsAuthored():return reference(stage,t,part)
@@ -80,7 +80,7 @@ def oracle(stage,part,t):
         for name,path in zip(names,api.GetBlendShapeTargetsRel().GetTargets()):
             shape=UsdSkel.BlendShape(stage.GetPrimAtPath(path))
             ids=shape.GetPointIndicesAttr().Get() or range(len(points))
-            weight=float(weights[an.index(name)])
+            weight=float(override[1] if override and name==override[0] else weights[an.index(name)])
             entries=[(0.,[],[]),(1.,shape.GetOffsetsAttr().Get(),shape.GetNormalOffsetsAttr().Get() or [])]
             entries.extend((float(ib.GetWeight()),ib.GetOffsets(),ib.GetNormalOffsets() or []) for ib in shape.GetAuthoredInbetweens())
             entries.sort(key=lambda e:e[0]);segment=next((k for k in range(len(entries)-1) if weight<=entries[k+1][0]),len(entries)-2)
@@ -157,6 +157,34 @@ def main():
             cooked=base/(name+".bchar");receipt=run([cook,"cook",glb,cooked,"--hz","120"])
             assert f"Skins: {skin_count}" in receipt
             st=Usd.Stage.Open(str(src));events=meta["shape_event_time_codes"];tcps=meta["time_codes_per_second"]
+            assert struct.unpack_from("<I",cooked.read_bytes(),8)[0]==5
+            morph_part=next(i for i,p in enumerate(meta["frames"][0]["parts"]) if "/MorphRoot/Carrier/Face" in p)
+            driver_meta=doc["meshes"][morph_part]["extras"]["blackUsdMorphDrivers"]
+            assert [v["name"] for v in driver_meta]==["squash","stretch","stretch"]
+            assert [round(v["knot"],4) for v in driver_meta]==[1.,.4,1.]
+            driver_node=next(i for i,n in enumerate(doc["nodes"]) if n.get("mesh")==morph_part)
+            max_override_error=0.
+            for w in (-.3,0.,.2,.4,.75,1.,1.3):
+                t=12.5
+                text=run([cook,"inspect-morph",cooked,format((t-events[0])/tcps,".17g"),str(driver_node),"1",str(w)])
+                assert "Driver stretch" in text and "lanes=2" in text
+                actual=[tuple(map(float,line.split()[2:])) for line in text.splitlines() if line.startswith(f"Corner {morph_part} ")]
+                expected=oracle(st,meta["frames"][0]["parts"][morph_part],t,("stretch",w))
+                assert len(actual)==len(expected[0])
+                err=max(max(math.dist(v[k*3:k*3+3],ref) for v,ref in zip(actual,expected[k])) for k in (0,1))
+                assert err<5e-5,(name,w,err)
+                max_override_error=max(max_override_error,err)
+            print(f"PASS {name} logical stretch driver; 7 signed/knot/interval edits, max error {max_override_error:g}",flush=True)
+            # Corrupt only metadata; a well-formed GLB with a duplicate driver knot must refuse.
+            if name=="MorphOnly":
+                bad_doc=json.loads(json.dumps(doc))
+                bad_doc["meshes"][morph_part]["extras"]["blackUsdMorphDrivers"][1]["knot"]=1.
+                raw=json.dumps(bad_doc,separators=(",",":")).encode()
+                raw+=b" "*((-len(raw))%4)
+                payload=struct.pack("<II",len(raw),0x4e4f534a)+raw+data[20+size:]
+                bad_glb=base/"bad-driver.glb";bad_glb.write_bytes(struct.pack("<III",0x46546c67,2,12+len(payload))+payload)
+                bad_cooked=base/"bad-driver.bchar"
+                run([cook,"cook",bad_glb,bad_cooked],expect=1);assert not bad_cooked.exists()
             check=sorted(set(events+[sum(pair)/2 for pair in zip(events,events[1:])]+[i*.75 for i in range(41)]))
             maxerr=[0.,0.];per_part={}
             for t in check:
@@ -190,7 +218,7 @@ def main():
             (project/src.name).unlink();src.unlink();shutil.rmtree(out)
             assert "SELF_CONTAINED_CPU_PLAYBACK PASS" in run([player,cooked,"--frames","31"])
             assert "SELF_CONTAINED_CPU_PLAYBACK PASS" in run([player,resolved["path"],"--frames","31"])
-            result={"source_sha256":digest,"glb_sha256":meta["frames"][0]["sha256"],"cooked_sha256":sha(cooked),"skins":skin_count,"parts":part_count,"times":len(check),"max_position_m":maxerr[0],"max_normal":maxerr[1],"per_part":per_part,"event_times":events}
+            result={"source_sha256":digest,"glb_sha256":meta["frames"][0]["sha256"],"cooked_sha256":sha(cooked),"skins":skin_count,"parts":part_count,"times":len(check),"max_position_m":maxerr[0],"max_normal":maxerr[1],"per_part":per_part,"event_times":events,"logical_override_count":7,"logical_override_max_error":max_override_error}
             results[name]=result
             if a.output:
                 a.output.mkdir(parents=True,exist_ok=True);shutil.copy2(cooked,a.output/cooked.name)

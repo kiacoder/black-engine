@@ -592,6 +592,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                         g.setdefault("shape_names",shapes[0])
                         g.setdefault("shape_weights",shapes[1])
                         g.setdefault("shape_clock",shapes[3])
+                        g.setdefault("shape_drivers",shapes[4])
                         morphs=g.setdefault("morphs",[[[],[]] for _ in shapes[0]])
                         for target,(positions,normal_offsets) in zip(morphs,shapes[2]):
                             offset=positions.get(point_index,(0.,0.,0.))
@@ -675,7 +676,7 @@ def glb_write(path,parts,max_bytes=MAX_GLBS,native=None):
         meshes.append({"name":name,"primitives":[{"attributes":attrs,"indices":ix,"material":len(materials),"mode":4}]})
         if "rig" in p:meshes[-1]["primitives"][0]["extras"]={"blackJointInverseTransposeNormals":True}
         if "morphs" in p:
-            mesh=meshes[-1];mesh["extras"]={"targetNames":p["shape_names"]}
+            mesh=meshes[-1];mesh["extras"]={"targetNames":p["shape_names"],"blackUsdMorphDrivers":p["shape_drivers"]}
             mesh["weights"]=p["shape_weights"][0]
             mesh["primitives"][0]["targets"]=[{"POSITION":pack(pos,"VEC3",3,34962,5126),
                                                "NORMAL":pack(norm,"VEC3",3,34962,5126)}

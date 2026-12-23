@@ -410,7 +410,10 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             next.seconds=source.Clips()[options.initialClip].durationSeconds*.25;
             next.rate=.75;next.loop=false;next.crossfadeSeconds=.4;
             if(!editor.Morphs().empty()){
-                next.selectedMorph=editor.Morphs().front().key;
+                const auto preferred=std::find_if(editor.Morphs().begin(),editor.Morphs().end(),[](const auto& m){return m.usdTargets.size()>1;});
+                const auto& morph=preferred!=editor.Morphs().end()?*preferred:editor.Morphs().front();
+                next.selectedMorph=morph.key;
+                if(morph.usdTargets.size()>1)std::cout<<"LOGICAL_MORPH_PROOF driver="<<morph.name<<" expanded_lanes="<<morph.usdTargets.size()<<'\n';
                 next.selectedNodeId=next.selectedMorph.nodeSourceId;
                 next.overrides.push_back({next.selectedMorph,.75f});
             }else next.selectedNodeId=bone->sourceId;
@@ -743,6 +746,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         }
         return true;
     };
+    std::vector<std::uint8_t> morphEditedProof,morphClearedProof;
     if(options.verifyMorphRender) {
         const auto saved=editor.State();
         if(saved.overrides.empty()){error="Morph render proof requires an authored override";return 23;}
@@ -753,6 +757,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
            !editor.Edit(cleared,error)||!evaluate(sampleTime,0)||!draw(&reset)||
            !editor.Undo(error)||editor.State()!=saved||!evaluate(sampleTime,0)||!draw(&restored))return 23;
         if(authored!=restored||authored==reset){error="Native morph edit did not change and restore actual rendered pixels";return 23;}
+        if(!capture.empty()){morphEditedProof=std::move(authored);morphClearedProof=std::move(reset);}
         std::cout<<"NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS\n";
     }
     if(options.verifyEditor&&!editor.State().boneKeys.empty()){
@@ -819,6 +824,10 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     };
     if(!capture.empty()){
         if(!fs::create_directories(capture)){error="Verification output directory already exists";return 24;}
+        if(!morphEditedProof.empty()&&(!WritePpm(capture/L"morph-edited.ppm",width,height,morphEditedProof)||
+                                      !WritePpm(capture/L"morph-cleared.ppm",width,height,morphClearedProof))){
+            error="Cannot write native morph edit comparison";return 24;
+        }
         const unsigned ticks=options.benchmark?120u:(options.verifyTransitions?65u:30u);
         std::vector<double> timings;
         std::array<std::uint64_t,3> hashes{};

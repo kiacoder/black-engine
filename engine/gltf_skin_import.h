@@ -2,6 +2,9 @@
 #include "gltf_motion_import.h"
 #include "mesh.h"
 #include <span>
+#include <cmath>
+#include <map>
+#include <set>
 
 namespace black {
 struct ImportedSkinV1 {
@@ -14,7 +17,29 @@ struct ImportedMorphTargetV1 {
     std::string name;
     // Object-local vertex-aligned deltas; missing streams are zero.
     std::vector<MeshNormal> position,normal,tangent;
+    // Optional OpenUSD driver identity and nonzero authored shape knot.
+    // The implicit neutral point is at zero and consumes no morph lane.
+    std::string usdDriver;
+    float usdKnot=1.0f;
 };
+// A complete, disjoint mapping is required when any USD driver is present.
+inline bool ValidateUsdMorphDriversV1(std::span<const ImportedMorphTargetV1> targets) {
+    if(targets.size()>64)return false;
+    bool authored=false,plain=false;
+    std::map<std::string,std::set<float>> groups;
+    for(const auto& t:targets){
+        if(t.usdDriver.empty()){
+            if(t.usdKnot!=1.f)return false;
+            plain=true;continue;
+        }
+        authored=true;
+        if(t.usdDriver.size()>4096||!std::isfinite(t.usdKnot)||t.usdKnot==0.f||
+           std::abs(t.usdKnot)>100.f||!groups[t.usdDriver].insert(t.usdKnot).second)return false;
+    }
+    if(authored&&plain)return false;
+    for(const auto& group:groups)if(!group.second.contains(1.f))return false;
+    return true;
+}
 using MorphWeightsV1=std::vector<std::vector<float>>; // node order
 // Authored glTF core curves, exported without resampling. VEC3 values use
 // xyz, VEC4 quaternion values use xyzw, SCALAR morph arrays use x per scalar.

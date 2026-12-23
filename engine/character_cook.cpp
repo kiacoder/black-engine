@@ -222,6 +222,7 @@ void Transfer(Archive& ar,Data& d,std::uint32_t version) {
         if(version>=3)ar.Bool(p.bindMesh.jointInverseTransposeNormals);
         ar.Vec(p.morphTargets,MaxMorphs,16,[&](auto& m){
             ar.String(m.name);
+            if(version>=5){ar.String(m.usdDriver);ar.Float(m.usdKnot);}
             auto stream=[&](auto& v){ar.Vec(v,p.bindMesh.vertices.size(),12,[&](auto& x){ar.Floats(x);});};
             stream(m.position);stream(m.normal);stream(m.tangent);
         });
@@ -453,6 +454,7 @@ bool ValidateData(Data& d,std::string& error) {
             if(image->rgba.size()>leftTextures)return Fail(error,"Cooked aggregate texture budget exceeded");
             leftTextures-=image->rgba.size();
         }
+        if(!ValidateUsdMorphDriversV1(part.morphTargets))return Fail(error,"Invalid cooked USD morph driver mapping");
         for(const auto& morph:part.morphTargets) {
             if((morph.position.empty()&&morph.normal.empty()&&morph.tangent.empty())||
                (!morph.normal.empty()&&m.normals.empty())||(!morph.tangent.empty()&&m.tangents.empty()))
@@ -465,6 +467,16 @@ bool ValidateData(Data& d,std::string& error) {
                     if(!std::isfinite(w))return Fail(error,"Invalid cooked morph delta");
             }
         }
+    }
+    std::map<std::uint32_t,const ImportedSkinnedPartV1*> driverParts;
+    for(const auto& part:d.parts){
+        const auto [it,inserted]=driverParts.emplace(part.nodeIndex,&part);
+        if(inserted)continue;
+        const auto& a=it->second->morphTargets;const auto& b=part.morphTargets;
+        if(a.size()!=b.size())return Fail(error,"Cooked morph primitive target count differs");
+        for(std::size_t i=0;i<a.size();++i)
+            if(a[i].usdDriver!=b[i].usdDriver||a[i].usdKnot!=b[i].usdKnot)
+                return Fail(error,"Cooked morph primitive USD driver mapping differs");
     }
     std::vector<DeformedSkinPartV1> restGeometry;
     if(!Deform(d,d.rest,d.restMorph,restGeometry,error))return false;
@@ -700,7 +712,10 @@ bool WriteCooked(const std::filesystem::path& output,Data& data,std::string& err
     const bool usdHalfScale=std::any_of(data.curves.clips.begin(),data.curves.clips.end(),[](const auto& tracks){
         return std::any_of(tracks.begin(),tracks.end(),[](const auto& t){return t.interpolation==GltfCurveInterpolationV1::UsdHalfScale;});
     });
-    const std::uint32_t version=usdHalfScale?4u:(std::any_of(data.parts.begin(),data.parts.end(),[](const auto& p){return p.bindMesh.jointInverseTransposeNormals;})?3u:2u);
+    const bool usdDrivers=std::any_of(data.parts.begin(),data.parts.end(),[](const auto& p){
+        return std::any_of(p.morphTargets.begin(),p.morphTargets.end(),[](const auto& t){return !t.usdDriver.empty();});
+    });
+    const std::uint32_t version=usdDrivers?5u:usdHalfScale?4u:(std::any_of(data.parts.begin(),data.parts.end(),[](const auto& p){return p.bindMesh.jointInverseTransposeNormals;})?3u:2u);
     std::vector<std::uint8_t> bytes;Archive ar(bytes,false);Transfer(ar,data,version);
     if(!ar.Ok()||bytes.size()>MaxBytes-Header)return Fail(error,"Cooked character byte budget exceeded");
     const auto length=bytes.size();const auto crc=Crc(bytes);
@@ -717,7 +732,7 @@ bool ReadCooked(const std::filesystem::path& path,Data& data,std::string& error)
     if(!stream.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))||
        stream.peek()!=std::char_traits<char>::eof())return Fail(error,"Cooked character read failed");
     const auto version=Get<std::uint32_t>(bytes,8);
-    if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||(version!=1u&&version!=2u&&version!=3u&&version!=4u))
+    if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||(version!=1u&&version!=2u&&version!=3u&&version!=4u&&version!=5u))
         return Fail(error,"Cooked character magic/version mismatch");
     if(Get<std::uint64_t>(bytes,12)!=bytes.size()-Header||
        Get<std::uint32_t>(bytes,20)!=Crc(std::span<const std::uint8_t>(bytes).subspan(Header)))

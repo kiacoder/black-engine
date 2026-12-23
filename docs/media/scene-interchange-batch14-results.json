@@ -1,0 +1,399 @@
+{
+  "routes": {
+    "win": {
+      "MorphOnly": {
+        "source_sha256": "3d201ce3119a6886a68a1e70339ca672cc1d22cd5e2b2cc90cf329adf277be85",
+        "glb_sha256": "cdff770386d5e7f77996d91ba7c0218a481f475d012bd60d17098bb0444c64a3",
+        "cooked_sha256": "150c72f21714e2a6fc7454767677e2b0ca566e8b3abe320f2cbda61794e18e20",
+        "skins": 0,
+        "parts": 1,
+        "times": 47,
+        "max_position_m": 7.912618292159492e-08,
+        "max_normal": 5.009296627645013e-08,
+        "per_part": {
+          "/MorphRoot/Carrier/Face": [
+            7.912618292159492e-08,
+            5.009296627645013e-08
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666666942614103,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 5.0952579326942225e-08
+      },
+      "MixedScene": {
+        "source_sha256": "8b05d592389bba6e45c44d3b1feabf83b46c45e0e572236281e4552998fdc8fd",
+        "glb_sha256": "bfbb4ea48f6a330206883a086f07cbb18b14899acc85fe57c3c556383fbcbe07",
+        "cooked_sha256": "d4d4d3417b7508d0a4ad25ee7c4b0cb5414f089a2fac0a33fd2b219cd4a8c7d5",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.4203879096821973e-06,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0417939266790387e-06,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.448745566252589e-06,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            2.931110544768911e-06,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.4203879096821973e-06,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 4.6842820680016214e-07
+      },
+      "MixedZcm": {
+        "source_sha256": "2e68afb1f0a4d965ba4d6bd30ce2e04135aa256dce3bbf507815e2054299f12f",
+        "glb_sha256": "1d13083570d0f1793b55e4bc8a61a6cacfd7e8e62bc4990fef8c007f942c1451",
+        "cooked_sha256": "35201d6740b6117d682fc1ead3bd0fa2baa96448b0893cf49d0c95d07e01f460",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.427770758237743e-08,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0321319099368174e-08,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.4241383074158054e-08,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            3.028261970129131e-08,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.427770758237743e-08,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 2.6475144306320515e-07
+      }
+    },
+    "linux": {
+      "MorphOnly": {
+        "source_sha256": "3d201ce3119a6886a68a1e70339ca672cc1d22cd5e2b2cc90cf329adf277be85",
+        "glb_sha256": "cdff770386d5e7f77996d91ba7c0218a481f475d012bd60d17098bb0444c64a3",
+        "cooked_sha256": "150c72f21714e2a6fc7454767677e2b0ca566e8b3abe320f2cbda61794e18e20",
+        "skins": 0,
+        "parts": 1,
+        "times": 47,
+        "max_position_m": 7.912618292159492e-08,
+        "max_normal": 5.009296627645013e-08,
+        "per_part": {
+          "/MorphRoot/Carrier/Face": [
+            7.912618292159492e-08,
+            5.009296627645013e-08
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666666942614103,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 5.0952579326942225e-08
+      },
+      "MixedScene": {
+        "source_sha256": "8b05d592389bba6e45c44d3b1feabf83b46c45e0e572236281e4552998fdc8fd",
+        "glb_sha256": "bfbb4ea48f6a330206883a086f07cbb18b14899acc85fe57c3c556383fbcbe07",
+        "cooked_sha256": "d4d4d3417b7508d0a4ad25ee7c4b0cb5414f089a2fac0a33fd2b219cd4a8c7d5",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.4203879096821973e-06,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0417939266790387e-06,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.448745566252589e-06,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            2.931110544768911e-06,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.4203879096821973e-06,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 4.6842820680016214e-07
+      },
+      "MixedZcm": {
+        "source_sha256": "35c14f907683c190e6ce95464baa038a7b450fee0cd156e6164547156d05947a",
+        "glb_sha256": "1d13083570d0f1793b55e4bc8a61a6cacfd7e8e62bc4990fef8c007f942c1451",
+        "cooked_sha256": "3138763350270a2753f8e1900fc48385929ebdbdffaaae30ee3ade31148caeb6",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.427770758237743e-08,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0321319099368174e-08,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.4241383074158054e-08,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            3.028261970129131e-08,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.427770758237743e-08,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 2.6475144306320515e-07
+      }
+    },
+    "strict": {
+      "MorphOnly": {
+        "source_sha256": "3d201ce3119a6886a68a1e70339ca672cc1d22cd5e2b2cc90cf329adf277be85",
+        "glb_sha256": "cdff770386d5e7f77996d91ba7c0218a481f475d012bd60d17098bb0444c64a3",
+        "cooked_sha256": "150c72f21714e2a6fc7454767677e2b0ca566e8b3abe320f2cbda61794e18e20",
+        "skins": 0,
+        "parts": 1,
+        "times": 47,
+        "max_position_m": 7.912618292159492e-08,
+        "max_normal": 5.009296627645013e-08,
+        "per_part": {
+          "/MorphRoot/Carrier/Face": [
+            7.912618292159492e-08,
+            5.009296627645013e-08
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666666942614103,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 5.0952579326942225e-08
+      },
+      "MixedScene": {
+        "source_sha256": "8b05d592389bba6e45c44d3b1feabf83b46c45e0e572236281e4552998fdc8fd",
+        "glb_sha256": "bfbb4ea48f6a330206883a086f07cbb18b14899acc85fe57c3c556383fbcbe07",
+        "cooked_sha256": "d4d4d3417b7508d0a4ad25ee7c4b0cb5414f089a2fac0a33fd2b219cd4a8c7d5",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.4203879096821973e-06,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0417939266790387e-06,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.448745566252589e-06,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            2.931110544768911e-06,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.4203879096821973e-06,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 4.6842820680016214e-07
+      },
+      "MixedZcm": {
+        "source_sha256": "7a1773fa9aeccaafd608f064f42b8a0b05d4e47cdff477ce54f04e0ca1de9bf2",
+        "glb_sha256": "1d13083570d0f1793b55e4bc8a61a6cacfd7e8e62bc4990fef8c007f942c1451",
+        "cooked_sha256": "3138763350270a2753f8e1900fc48385929ebdbdffaaae30ee3ade31148caeb6",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.427770758237743e-08,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0321319099368174e-08,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.4241383074158054e-08,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            3.028261970129131e-08,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.427770758237743e-08,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 2.6475144306320515e-07
+      }
+    }
+  },
+  "gpu_proofs": {
+    "MorphOnly-vulkan-final": {
+      "changed_pixels": 91994,
+      "max_channel_delta": 204,
+      "size": [
+        960,
+        640
+      ],
+      "proof": true,
+      "log_lines": [
+        "LOGICAL_MORPH_PROOF driver=stretch expanded_lanes=2",
+        "NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS",
+        "NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS",
+        "PBR lit_draws=2 shadow_draws=14 gpu_scene_meshes=1 gpu_scene_vertices=36 gpu_palette_bytes=84 gpu_status_verified=1",
+        "resident-gpu characters=1 total_vertices=36 measured_frames=28 submit_ms_p50=0.5806 submit_ms_p95=1.0748 batch_wall_ms=220.725 including_checkpoints=31 blend_frames=0 root_delta_z=0"
+      ]
+    },
+    "MorphOnly-d3d12-final": {
+      "changed_pixels": 91937,
+      "max_channel_delta": 204,
+      "size": [
+        960,
+        640
+      ],
+      "proof": true,
+      "log_lines": [
+        "LOGICAL_MORPH_PROOF driver=stretch expanded_lanes=2",
+        "NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS",
+        "NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS",
+        "PBR lit_draws=2 shadow_draws=14 gpu_scene_meshes=1 gpu_scene_vertices=36 gpu_palette_bytes=84 gpu_status_verified=1",
+        "resident-gpu characters=1 total_vertices=36 measured_frames=28 submit_ms_p50=0.7389 submit_ms_p95=1.2781 batch_wall_ms=163.402 including_checkpoints=31 blend_frames=0 root_delta_z=0"
+      ]
+    },
+    "MixedScene-vulkan-final": {
+      "changed_pixels": 2777,
+      "max_channel_delta": 204,
+      "size": [
+        960,
+        640
+      ],
+      "proof": true,
+      "log_lines": [
+        "LOGICAL_MORPH_PROOF driver=stretch expanded_lanes=2",
+        "NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS",
+        "NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS",
+        "PBR lit_draws=5 shadow_draws=28 gpu_scene_meshes=4 gpu_scene_vertices=876 gpu_palette_bytes=1164 gpu_status_verified=1",
+        "resident-gpu characters=1 total_vertices=876 measured_frames=28 submit_ms_p50=0.4693 submit_ms_p95=1.0114 batch_wall_ms=259.631 including_checkpoints=31 blend_frames=0 root_delta_z=0"
+      ]
+    },
+    "MixedScene-d3d12-final": {
+      "changed_pixels": 2771,
+      "max_channel_delta": 204,
+      "size": [
+        960,
+        640
+      ],
+      "proof": true,
+      "log_lines": [
+        "LOGICAL_MORPH_PROOF driver=stretch expanded_lanes=2",
+        "NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS",
+        "NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS",
+        "PBR lit_draws=5 shadow_draws=28 gpu_scene_meshes=4 gpu_scene_vertices=876 gpu_palette_bytes=1164 gpu_status_verified=1",
+        "resident-gpu characters=1 total_vertices=876 measured_frames=28 submit_ms_p50=0.4689 submit_ms_p95=1.5585 batch_wall_ms=107.318 including_checkpoints=31 blend_frames=0 root_delta_z=0"
+      ]
+    }
+  },
+  "portable_editor_and_cook_tests": {
+    "win": "PASS",
+    "linux": "PASS"
+  },
+  "native_rig_regression": {
+    "win": "PASS",
+    "linux": "PASS"
+  },
+  "legacy_readback": {
+    "v2_morph_only": "PASS",
+    "v4_mixed_scene": "PASS",
+    "v4_mixed_zcm": "PASS"
+  },
+  "qualification": "Bounded logical USD morph controls; not full production readiness."
+}

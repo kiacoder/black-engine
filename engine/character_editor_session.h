@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace black {
 
@@ -27,6 +28,8 @@ struct CharacterEditorMorphV1 {
     CharacterEditorMorphKeyV1 key;
     std::string name;
     float defaultWeight=0;
+    // Empty for the legacy direct lane; otherwise expanded target index / knot pairs.
+    std::vector<std::pair<std::uint32_t,float>> usdTargets{};
 };
 struct CharacterEditorMorphOverrideV1 {
     CharacterEditorMorphKeyV1 key;

@@ -77,7 +77,7 @@ target_include_directories(black_character_editor_session PUBLIC ${CMAKE_CURRENT
 set_target_properties(black_character_editor_session PROPERTIES CXX_EXTENSIONS OFF)
 
 add_executable(black_character_cook apps/engine/character_cook.cpp)
-target_link_libraries(black_character_cook PRIVATE black_character_cook_lib)
+target_link_libraries(black_character_cook PRIVATE black_character_cook_lib black_character_editor_session)
 add_executable(black_character_player apps/engine/character_player.cpp)
 target_link_libraries(black_character_player PRIVATE black_character_cook_lib)
 

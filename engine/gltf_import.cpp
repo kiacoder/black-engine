@@ -2158,11 +2158,16 @@ bool DecodeMorphTargets(const JsonValue& root,const JsonValue& mesh,const JsonVa
     const std::vector<BufferView>& views,const std::vector<Accessor>& accessors,const BufferBytes& bin,
     ImportedSkinnedPartV1& part,std::size_t& budget) {
     const auto* targets=primitive.Find("targets");
-    if(!targets) return true;
+    if(!targets){
+        const auto* ex=mesh.Find("extras");
+        return !ex||!ex->Find("blackUsdMorphDrivers");
+    }
     const auto n=part.bindMesh.vertices.size();
-    const auto* names=mesh.Find("extras");
-    names=names?names->Find("targetNames"):nullptr;
+    const auto* extras=mesh.Find("extras");
+    const auto* names=extras?extras->Find("targetNames"):nullptr;
+    const auto* drivers=extras?extras->Find("blackUsdMorphDrivers"):nullptr;
     if(names&&(names->type!=JsonValue::Type::Array||names->array.size()!=targets->array.size())) return false;
+    if(drivers&&(!names||drivers->type!=JsonValue::Type::Array||drivers->array.size()!=targets->array.size()))return false;
     for(std::size_t i=0;i<targets->array.size();++i) {
         const auto& entry=targets->array[i];
         if(entry.type!=JsonValue::Type::Object||entry.object.empty()) return false;
@@ -2171,6 +2176,13 @@ bool DecodeMorphTargets(const JsonValue& root,const JsonValue& mesh,const JsonVa
             std::string_view name;
             if(!AsString(&names->array[i],name)||name.size()>4096) return false;
             target.name=name;
+        }
+        if(drivers){
+            const auto& d=drivers->array[i];std::string_view name;
+            if(d.type!=JsonValue::Type::Object||d.object.size()!=2||
+               !AsString(d.Find("name"),name)||name.empty()||name.size()>4096||
+               !AsFloat(d.Find("knot"),target.usdKnot))return false;
+            target.usdDriver=name;
         }
         for(const auto& field:entry.object) {
             const auto& [semantic,value]=field;
@@ -2191,7 +2203,7 @@ bool DecodeMorphTargets(const JsonValue& root,const JsonValue& mesh,const JsonVa
         }
         part.morphTargets.push_back(std::move(target));
     }
-    return true;
+    return ValidateUsdMorphDriversV1(part.morphTargets);
 }
 GlbImportResult DecodeSkin(const JsonValue& root,const std::vector<BufferView>& views,
     const std::vector<Accessor>& accessors,const BufferBytes& bin,const std::filesystem::path& directory,

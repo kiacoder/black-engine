@@ -62,7 +62,7 @@ class NativeRig:
                 used_anim_shapes.setdefault(str(anim.GetPath()),set()).update(names)
                 points=UsdGeom.Mesh(mp).GetPointsAttr().Get(time)
                 require(points is not None,"missing blend shape source points")
-                streams=[];expanded_names=[];knots=[];subshape_map={};subshape_base=0
+                streams=[];expanded_names=[];drivers=[];knots=[];subshape_map={};subshape_base=0
                 for name,target in zip(names,targets):
                     require(target.IsAbsolutePath() and target.IsPrimPath(),"nonlocal blend shape target")
                     prim=stage.GetPrimAtPath(target)
@@ -101,6 +101,7 @@ class NativeRig:
                         subshape_map[subshape_base+j]=len(streams)
                         streams.append((dict(zip(ids,offsets)),dict(zip(ids,normal_offsets or []))))
                         expanded_names.append(label)
+                        drivers.append({"name":str(name),"knot":weight})
                     subshape_base+=len(entries)
                 require(len(set(expanded_names))==len(expanded_names),"duplicate expanded morph names")
                 def source_weights(t):
@@ -133,7 +134,7 @@ class NativeRig:
                         require(sub in subshape_map and query.GetBlendShapeIndex(sub)==parent and math.isfinite(float(w)) and abs(float(w))<=1e4,"invalid resolved inbetween coefficient")
                         row[subshape_map[sub]]=float(w)
                     values.append(row)
-                self.shapes[mesh_path]=(expanded_names,values,streams,clock)
+                self.shapes[mesh_path]=(expanded_names,values,streams,clock,drivers)
             if sq is None:continue
             path=str(sq.GetPrim().GetPath())
             if path in self.rigs:continue

@@ -89,9 +89,12 @@ public:
         }
         const auto before=session_.State();
         if(!session_.Morphs().empty()){
-            Select(morph_,1);Number(value_,.5);
+            const auto& morphs=session_.Morphs();
+            const auto preferred=std::find_if(morphs.begin(),morphs.end(),[](const auto& m){return m.usdTargets.size()>1;});
+            const auto index=preferred==morphs.end()?std::size_t(0):static_cast<std::size_t>(preferred-morphs.begin());
+            Select(morph_,index+1);Number(value_,.5);
             SendMessageW(hwnd_,WM_COMMAND,MAKEWPARAM(Override,BN_CLICKED),0);
-            const auto key=session_.Morphs().front().key;
+            const auto key=morphs[index].key;
             if(std::none_of(session_.State().overrides.begin(),session_.State().overrides.end(),[&](const auto& v){return v.key==key&&v.weight==.5f;})){
                 error="Native morph Set Weight control failed";return false;
             }
@@ -242,7 +245,12 @@ private:
         Add(node_,L"(none)");Add(root_,L"(none)");
         for(const auto& n:session_.Nodes()){auto label=Wide(n.name)+(n.bone?L" [bone ID ":L" [ID ")+std::to_wstring(n.sourceId)+L"]";Add(node_,label);Add(root_,label);}
         Add(part_,L"(none)");for(const auto& p:session_.Parts())Add(part_,Wide(p.name)+L" [node "+std::to_wstring(p.key.nodeSourceId)+L" / mesh "+std::to_wstring(p.key.meshIndex)+L" / part "+std::to_wstring(p.key.primitiveIndex)+L"]");
-        Add(morph_,L"(none)");for(const auto& m:session_.Morphs())Add(morph_,Wide(m.name)+L" [node "+std::to_wstring(m.key.nodeSourceId)+L" / target "+std::to_wstring(m.key.targetIndex)+L"]");
+        Add(morph_,L"(none)");for(const auto& m:session_.Morphs()){
+            auto label=Wide(m.name)+L" [node "+std::to_wstring(m.key.nodeSourceId);
+            if(m.usdTargets.empty())label+=L" / target "+std::to_wstring(m.key.targetIndex);
+            else label+=L" / USD driver / "+std::to_wstring(m.usdTargets.size())+L" shapes";
+            Add(morph_,label+L"]");
+        }
         return true;
     }
     void Refresh(){

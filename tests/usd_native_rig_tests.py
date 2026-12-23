@@ -172,9 +172,9 @@ def main():
                 assert len(doc["meshes"][0]["primitives"][0]["targets"])==2 and doc["meshes"][0]["extras"]["targetNames"]==["raise","expand"]
             times=meta["animation_time_codes"];tcps=meta["time_codes_per_second"]
             if name=="FigureMappedInbetween":
-                assert struct.unpack_from("<I",cooked.read_bytes(),8)[0]==4
-                forged=base/"forged-v3.bchar";blob=bytearray(cooked.read_bytes())
-                struct.pack_into("<I",blob,8,3);forged.write_bytes(blob)
+                assert struct.unpack_from("<I",cooked.read_bytes(),8)[0]==5
+                forged=base/"forged-v4.bchar";blob=bytearray(cooked.read_bytes())
+                struct.pack_into("<I",blob,8,4);forged.write_bytes(blob)
                 assert "rejected" in run([cook,"inspect",forged],expect=1).lower()
                 forged.unlink()
                 assert len(doc["meshes"][0]["primitives"][0]["targets"])==6

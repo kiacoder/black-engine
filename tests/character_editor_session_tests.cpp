@@ -267,6 +267,56 @@ void rigAuthoring(const Source& source,const std::string& fingerprint,const std:
     auto pristine=originalPart.bindMesh;require(reopened.ApplyVertexWeights(parts.front().key,pristine,e)&&pristine.jointWeights==originalPart.bindMesh.jointWeights,"clear reuses immutable bind");
     std::cout<<"rig author key blend and "<<w.influences.size()<<" normalized influence geometry delta "<<moved<<" m\n";
 }
+void logicalUsdDriver(const Temp& temp){
+    Sentinels f;std::string e;
+    for(auto& p:f.parts){
+        p.morphTargets.resize(5);
+        for(std::size_t i=0;i<5;++i){
+            auto& t=p.morphTargets[i];t.name="lane"+std::to_string(i);
+            t.usdDriver=i==4?"Blink":"Smile";
+            t.usdKnot=std::array<float,5>{-.5f,.4f,1.f,1.5f,1.f}[i];
+        }
+    }
+    f.defaults={{0,.5f,.5f,0,.2f},{}};
+    std::vector<CharacterEditorPartV1> parts;std::vector<CharacterEditorMorphV1> morphs;
+    checked(BuildCharacterEditorMetadataV1(f.nodes,f.parts,f.defaults,parts,morphs,e),e,"logical metadata");
+    require(morphs.size()==2&&morphs[0].name=="Smile"&&morphs[0].usdTargets.size()==4&&
+        std::abs(morphs[0].defaultWeight-.7f)<1e-6f&&morphs[1].name=="Blink","logical source identities and inverse default");
+    CharacterEditorSessionV1 session;
+    const auto id=std::string(64,'a');
+    checked(session.Configure(id,f.nodes,f.clips,parts,morphs,e),e,"logical configure");
+    const auto key=morphs[0].key;
+    struct Case {float w;std::array<float,4> coefficients;};
+    const Case cases[]={{-1.f,{2,0,0,0}},{-.25f,{.5f,0,0,0}},{0,{0,0,0,0}},
+        {.2f,{0,.5f,0,0}},{.4f,{0,1,0,0}},{.7f,{0,.5f,.5f,0}},
+        {1.f,{0,0,1,0}},{1.25f,{0,0,.5f,.5f}},{2.f,{0,0,-1,2}}};
+    for(const auto& c:cases){
+        checked(session.SetMorphOverride(key,c.w,e),e,"logical edit");
+        MorphWeightsV1 w={{.11f,.22f,.33f,.44f,.98f},{}};
+        checked(session.ApplyMorphOverrides(w,e),e,"expanded logical override");
+        for(std::size_t j=0;j<4;++j)require(std::abs(w[0][j]-c.coefficients[j])<1e-6f,"resolved signed knot coefficient");
+        require(w[0][4]==.98f,"unrelated driver unchanged");
+    }
+    const auto saved=session.State();const auto file=temp.dir/"logical.bceditor";
+    checked(session.Save(file,e),e,"logical save");
+    CharacterEditorSessionV1 reopened;
+    require(reopened.Configure(id,f.nodes,f.clips,parts,morphs,e)&&reopened.Open(file,e)&&reopened.State()==saved,"logical save/reopen");
+    require(reopened.SetMorphOverride(key,std::nullopt,e),"clear logical override");
+    auto weights=f.defaults;
+    require(reopened.ApplyMorphOverrides(weights,e)&&weights==f.defaults,"clear returns all authored lanes");
+    require(reopened.Undo(e)&&reopened.ApplyMorphOverrides(weights,e)&&weights[0][2]==-1&&weights[0][3]==2,"undo logical clear");
+    auto invalid=f.parts;invalid[1].morphTargets[1].usdKnot=.6f;
+    require(!BuildCharacterEditorMetadataV1(f.nodes,invalid,f.defaults,parts,morphs,e)&&morphs.size()==2,"primitive agreement");
+    invalid=f.parts;invalid[0].morphTargets[0].usdKnot=.4f;
+    require(!BuildCharacterEditorMetadataV1(f.nodes,invalid,f.defaults,parts,morphs,e),"duplicate knot refused");
+    invalid=f.parts;invalid[0].morphTargets[2].usdKnot=.8f;
+    require(!BuildCharacterEditorMetadataV1(f.nodes,invalid,f.defaults,parts,morphs,e),"missing primary refused");
+    invalid=f.parts;invalid[0].morphTargets[0].usdKnot=std::numeric_limits<float>::quiet_NaN();
+    require(!BuildCharacterEditorMetadataV1(f.nodes,invalid,f.defaults,parts,morphs,e),"nonfinite knot refused");
+    auto overlapping=morphs;overlapping[1].usdTargets[0].first=0;
+    require(!reopened.Configure(id,f.nodes,f.clips,parts,overlapping,e),"overlapping driver lane refused");
+    std::cout<<"logical USD morph driver: nine signed/interval/knot/extrapolation cases, persistence, rejection\n";
+}
 void fixtures(const Temp& temp){
     const auto root=std::filesystem::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_morph/face.gltf";
     GltfSkinSourceV1 source;std::string e;
@@ -294,4 +344,4 @@ void fixtures(const Temp& temp){
 #endif
 }
 }
-int main(){try{const Temp temp;synthetic(temp);syntheticAuthoring(temp);fixtures(temp);std::cout<<"character editor session tests passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
+int main(){try{const Temp temp;synthetic(temp);syntheticAuthoring(temp);logicalUsdDriver(temp);fixtures(temp);std::cout<<"character editor session tests passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

@@ -1,4 +1,5 @@
 #include "character_cook.h"
+#include "character_editor_session.h"
 #include <charconv>
 #include <algorithm>
 #include <filesystem>
@@ -103,6 +104,47 @@ int inspectPose(const std::filesystem::path& path,double seconds) {
     }
     return 0;
 }
+// Source-free numeric witness for the same editor logic used by the inspector.
+int inspectMorph(const std::filesystem::path& path,double seconds,std::uint32_t node,std::uint32_t logical,float weight){
+    black::CookedCharacterSourceV1 asset;std::string error;
+    std::vector<black::CharacterEditorPartV1> meta;
+    std::vector<black::CharacterEditorMorphV1> morphs;
+    std::vector<black::ImportedMotionNodeV1> pose;
+    black::MorphWeightsV1 weights;
+    std::vector<black::DeformedSkinPartV1> parts;
+    black::CharacterEditorSessionV1 editor;
+    std::vector<std::vector<std::uint32_t>> palettes;
+    if(!asset.Load(path.wstring(),error))return 1;
+    for(const auto& skin:asset.Skins())palettes.push_back(skin.jointSourceIds);
+    const black::CharacterEditorMorphKeyV1 key{node,logical};
+    if(!black::BuildCharacterEditorMetadataV1(asset.RestPose(),asset.Parts(),asset.RestMorphWeights(),meta,morphs,error,palettes)||
+       !editor.Configure(std::string(64,'a'),asset.RestPose(),asset.Clips(),meta,morphs,error)||
+       !editor.SetMorphOverride(key,weight,error)||
+       !asset.SamplePose(0,seconds,pose,error)||!asset.SampleMorphWeights(0,seconds,weights,error)||
+       !editor.ApplyMorphOverrides(weights,error)||!asset.DeformPose(pose,weights,parts,error)){
+        std::cerr<<"Logical morph inspection rejected: "<<error<<'\n';return 1;
+    }
+    // Prove clearing and undo/redo restore identical expanded samples.
+    const auto edited=weights;
+    if(!editor.Undo(error)||!asset.SampleMorphWeights(0,seconds,weights,error)||
+       !editor.ApplyMorphOverrides(weights,error)||!editor.Redo(error)||
+       !editor.ApplyMorphOverrides(weights,error)||weights!=edited)return 1;
+    const auto selected=std::find_if(morphs.begin(),morphs.end(),[&](const auto& m){return m.key==key;});
+    if(selected==morphs.end())return 1;
+    std::cout<<std::setprecision(9)<<"Driver "<<selected->name<<" default="<<selected->defaultWeight<<" lanes="<<selected->usdTargets.size()<<'\n';
+    for(std::size_t i=0;i<weights.size();++i)for(std::size_t k=0;k<weights[i].size();++k)std::cout<<"Lane "<<i<<' '<<k<<' '<<weights[i][k]<<'\n';
+    for(std::size_t i=0;i<parts.size();++i){
+        const auto& mesh=parts[i].worldMesh;
+        for(auto index:mesh.indices){
+            if(index>=mesh.vertices.size()||index>=mesh.normals.size())return 1;
+            std::cout<<"Corner "<<i;
+            for(float x:mesh.vertices[index].position)std::cout<<' '<<x;
+            for(float x:mesh.normals[index])std::cout<<' '<<x;
+            std::cout<<'\n';
+        }
+    }
+    return 0;
+}
 template<class Char>
 int run(int argc,Char** argv) {
     using View=std::basic_string_view<Char>;
@@ -120,6 +162,18 @@ int run(int argc,Char** argv) {
         const auto result=std::from_chars(n.data(),n.data()+n.size(),t);
         if(result.ec!=std::errc{}||result.ptr!=n.data()+n.size())return 2;
         return inspectPose(std::filesystem::path(argv[2]),t);
+    }
+
+    if(argc==7&&ascii(View(argv[1]),"inspect-morph")){
+        const auto parse=[&](int arg,auto& out){
+            std::string n;
+            for(Char c:View(argv[arg])){if(static_cast<unsigned long>(c)>127ul)return false;n.push_back(static_cast<char>(c));}
+            const auto v=std::from_chars(n.data(),n.data()+n.size(),out);
+            return v.ec==std::errc{}&&v.ptr==n.data()+n.size();
+        };
+        double t=0;std::uint32_t node=0,logical=0;float weight=0;
+        if(!parse(3,t)||!parse(4,node)||!parse(5,logical)||!parse(6,weight)||!std::isfinite(t)||!std::isfinite(weight))return 2;
+        return inspectMorph(std::filesystem::path(argv[2]),t,node,logical,weight);
     }
 
     if(argc==4&&ascii(View(argv[1]),"cook-static")){
@@ -155,7 +209,8 @@ int run(int argc,Char** argv) {
              <<"       black_character_cook cook-static <obj/glb/gltf/fbx> <output.bchar>\n"
              <<"       black_character_cook inspect <output.bchar>\n"
              <<"       black_character_cook inspect-world <output.bchar>\n"
-             <<"       black_character_cook inspect-pose <output.bchar> <seconds>\n";
+             <<"       black_character_cook inspect-pose <output.bchar> <seconds>\n"
+             <<"       black_character_cook inspect-morph <output.bchar> <seconds> <node-source-id> <logical-index> <weight>\n";
     return 2;
 }
 }
