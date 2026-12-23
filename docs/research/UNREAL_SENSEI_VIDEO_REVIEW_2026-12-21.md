@@ -59,3 +59,7 @@ A usable task ticket specifies: **owned file/collection, shared frame, named ref
 4. **Stop:** once the fixed views, round-trip and clean playtest pass. Log review time and rework; do not count lines or iterations as accepted quality.
 
 **Follow-up:** [Camera blocking, match cuts, reusable shots, and Black Engine native capture](CAMERA_BLOCKING_RESEARCH_2026-12-21.md) from a third video reviewed via its full manual English captions.
+
+## Blender Lab and community MCP dual benchmark (2026-12-23)
+
+A complete 1,766-cue English caption review of Unreal Sensei's 70-minute tutorial identified the separate official Blender Lab MCP; local Blender 5.2/5.3 add-ons are the Siddharth Ahuja community implementation. The prior audit remains valid for community source only. The new dual benchmark freezes both source implementations, evaluates identical isolated scene fixtures through actual MCP calls, records editability, latency, numeric/render parity, errors and capability limits, and separates transport tests from AI art quality. The creator roadmap now explicitly prioritizes reference selection, segmented asset manifests, graybox, editable modular geometry, local catalog reuse, typed material variants, scoped repair, native runtime proof and opt-in external generation. No new production readiness claim. [Detailed source review and protocol](BLENDER_MCP_DUAL_BENCHMARK_2026-12-23.md).
