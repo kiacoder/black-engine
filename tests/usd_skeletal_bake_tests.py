@@ -57,13 +57,23 @@ def reference(stage,t,part=None,native_normal=False):
             shape=UsdSkel.BlendShape(stage.GetPrimAtPath(path))
             indices=shape.GetPointIndicesAttr().Get() or range(len(pts))
             weight=float(ws[animated.index(name)])
-            for i,d in zip(indices,shape.GetOffsetsAttr().Get()):pts[i]+=Gf.Vec3d(d)*weight
-            for i,d in zip(indices,shape.GetNormalOffsetsAttr().Get() or []):source_norm[i]+=Gf.Vec3d(d)*weight
+            # Independent piecewise interpolation over authored shapes, not
+            # the bridge's SDK coefficient extraction or its emitted keys.
+            entries=[(0.,[],[]),(1.,shape.GetOffsetsAttr().Get(),shape.GetNormalOffsetsAttr().Get() or [])]
+            entries.extend((float(ib.GetWeight()),ib.GetOffsets(),ib.GetNormalOffsets() or []) for ib in shape.GetAuthoredInbetweens())
+            entries.sort(key=lambda e:e[0])
+            k=next((k for k in range(len(entries)-1) if weight<=entries[k+1][0]),len(entries)-2)
+            lo,hi=entries[k:k+2];u=(weight-lo[0])/(hi[0]-lo[0])
+            for row,coefficient in ((lo,1-u),(hi,u)):
+                for i,d in zip(indices,row[1]):pts[i]+=Gf.Vec3d(d)*coefficient
+                for i,d in zip(indices,row[2]):source_norm[i]+=Gf.Vec3d(d)*coefficient
     ids,weights=q.ComputeVaryingJointInfluences(len(pts),time);width=q.GetNumInfluencesPerComponent()
     # Independent row-vector LBS: local joint-to-skeleton pose and inverse authored bind,
     # then weighted transform of bind-space point. Do not call bridge's SkinPoints/Normals.
     bind=skel.GetBindTransformsAttr().Get();posed=sq.ComputeJointSkelTransforms(time)
-    xforms=[a.GetInverse()*v for a,v in zip(bind,posed)]
+    full_xforms=[a.GetInverse()*v for a,v in zip(bind,posed)]
+    local=list(api.GetJointsAttr().Get() or []);full=list(sq.GetJointOrder())
+    xforms=[full_xforms[full.index(j)] for j in local] if local else full_xforms
     gb=q.GetGeomBindTransform(time)
     xf=UsdGeom.XformCache(time).GetLocalToWorldTransform(skel.GetPrim())
     up=str(UsdGeom.GetStageUpAxis(stage));meters=UsdGeom.GetStageMetersPerUnit(stage)
@@ -88,7 +98,7 @@ def reference(stage,t,part=None,native_normal=False):
         # well, including the shape-adjusted bind points and normal offsets.
         sdk_points=Vt.Vec3fArray([Gf.Vec3f(p) for p in pts])
         sdk_normals=Vt.Vec3fArray([Gf.Vec3f(n) for n in source_norm])
-        assert q.ComputeSkinnedPoints(Vt.Matrix4dArray(xforms),sdk_points,time)
+        assert q.ComputeSkinnedPoints(Vt.Matrix4dArray(full_xforms),sdk_points,time)
         assert UsdSkel.SkinNormals("classicLinear",bn,Vt.Matrix3dArray(jn),ids,weights,width,sdk_normals,True)
         sdk_positions=[tuple(v*meters for v in axis(xf.Transform(Gf.Vec3d(p)),up)) for p in sdk_points]
         sdk_directions=[norm(axis(direction(n,wn),up)) for n in sdk_normals]

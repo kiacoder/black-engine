@@ -1705,7 +1705,7 @@ GlbImportResult DecodeStaticScene(const JsonValue& root,const JsonValue& meshes,
 // Pose-only lane deliberately shares the static importer's parser and resource
 // confinement. It never uses the static-bake path to discard animation.
 enum class MotionPath { Translation, Rotation, Scale, Weights };
-enum class MotionInterpolation { Linear, Step, Cubic };
+enum class MotionInterpolation { Linear, Step, Cubic, UsdHalfScale };
 using MotionValue=std::array<float,4>;
 struct MotionTrs {
     std::array<float,3> translation{},scale{1,1,1};
@@ -1766,6 +1766,24 @@ bool NormalizeMotionQuaternion(MotionValue& q) {
     for(auto& x:q) x=static_cast<float>(x/n);
     return true;
 }
+// OpenUSD's GfVec3h linear interpolation rounds each weighted product and
+// the final addition to binary16 (ties to even). This positive-scale-only
+// path is explicitly selected by the USD bridge; ordinary glTF is unchanged.
+float RoundPositiveHalf(float x) noexcept {
+    if(!std::isfinite(x)||x<0.f||x>65504.f)return std::numeric_limits<float>::quiet_NaN();
+    if(x==0.f)return 0.f;
+    int exponent=0;
+    std::frexp(x,&exponent);
+    const double step=std::ldexp(1.0,(std::max)(-24,exponent-11));
+    const double scaled=double(x)/step,lower=std::floor(scaled),fraction=scaled-lower;
+    const auto odd=static_cast<unsigned>(lower)&1u;
+    return static_cast<float>((lower+(fraction>.5||(fraction==.5&&odd)?1.:0.))*step);
+}
+bool ValidUsdHalfScale(const MotionValue& value) noexcept {
+    for(unsigned i=0;i<3;++i)
+        if(!(value[i]>=1.e-5f&&value[i]<=65504.f)||RoundPositiveHalf(value[i])!=value[i])return false;
+    return true;
+}
 bool MotionSampleValue(const MotionTrack& track,double seconds,MotionValue& result) {
     const auto& times=track.times;
     const auto& values=track.values;
@@ -1796,6 +1814,11 @@ bool MotionSampleValue(const MotionTrack& track,double seconds,MotionValue& resu
         }
         for(std::size_t k=0;k<(rotation?4u:3u);++k) {
             double x=wa*a[k]+wb*b[k];
+            if(track.interpolation==MotionInterpolation::UsdHalfScale) {
+                const float leftProduct=RoundPositiveHalf(static_cast<float>(wa)*a[k]);
+                const float rightProduct=RoundPositiveHalf(static_cast<float>(wb)*b[k]);
+                x=RoundPositiveHalf(leftProduct+rightProduct);
+            }
             if(cubic) {
                 const double u2=u*u,u3=u2*u;
                 x=(2*u3-3*u2+1)*a[k]+(u3-2*u2+u)*dt*values[3*left+2][k]
@@ -1971,6 +1994,14 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
                 else if(mode!="LINEAR") return unsupported("Unsupported animation interpolation");
             }
             if(sampler.Find("extensions")) return unsupported("Extended glTF animation sampler unsupported");
+            if(const auto* extras=sampler.Find("extras")) {
+                if(const auto* policy=extras->Find("blackUsdHalfScale")) {
+                    bool enabled=false;
+                    if(track.path!=MotionPath::Scale||track.interpolation!=MotionInterpolation::Linear||
+                       !AsBool(policy,enabled)||!enabled)return fail("Invalid USD half-scale interpolation policy");
+                    track.interpolation=MotionInterpolation::UsdHalfScale;
+                }
+            }
             const auto& in=accessors[input];
             const auto& out=accessors[output];
             const bool cubic=track.interpolation==MotionInterpolation::Cubic;
@@ -1988,6 +2019,7 @@ GlbImportResult DecodeMotion(const JsonValue& root,const std::vector<BufferView>
             for(std::size_t k=0;k<track.times.size();++k) {
                 const auto t=track.times[k][0];
                 if(t<0||t>3600||(k&&t<=track.times[k-1][0])) return fail("Invalid animation timestamps");
+                if(track.interpolation==MotionInterpolation::UsdHalfScale&&!ValidUsdHalfScale(track.values[k]))return fail("Invalid binary16 scale key");
                 if(track.path==MotionPath::Rotation&&!ValidUnitQuaternion(track.values[cubic?3*k+1:k]))
                     return fail("Animation rotation key is not a unit quaternion");
             }
@@ -2841,7 +2873,7 @@ bool GltfCurveSamplerV1::Load(const GltfCurveDataV1& curves,const std::vector<Im
             double duration=0;
             for(const auto& t:tracks) {
                 const auto p=static_cast<std::size_t>(t.path),interpolation=static_cast<std::size_t>(t.interpolation);
-                if(p>=4||interpolation>=3||t.node>=count||seen[t.node][p]||
+                if(p>=4||interpolation>=4||(interpolation==3&&p!=2)||t.node>=count||seen[t.node][p]||
                    (p!=3&&draft->transforms[t.node].matrix))return fail("Invalid glTF cooked channel");
                 seen[t.node][p]=true;
                 const auto expectedWeights=p==3?weights[t.node].size():0;
@@ -2860,6 +2892,7 @@ bool GltfCurveSamplerV1::Load(const GltfCurveDataV1& curves,const std::vector<Im
                     const auto time=t.times[k];
                     if(!std::isfinite(time)||time<0||time>3600||(k&&time<=t.times[k-1]))
                         return fail("Invalid glTF cooked key time");
+                    if(interpolation==3&&!ValidUsdHalfScale(t.values[k]))return fail("Invalid cooked binary16 scale key");
                     if(p==1&&!ValidUnitQuaternion(t.values[cubic?3*k+1:k]))
                         return fail("Invalid glTF cooked rotation key");
                     out.times.push_back({time,0,0,0});

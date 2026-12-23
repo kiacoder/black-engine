@@ -429,7 +429,7 @@ def convert(root, source, recipe, options, stage, operation, initial):
             require("SELF_CONTAINED_CPU_PLAYBACK PASS" in report,"native skeletal playback missing")
             receipt={"route":manifest["route"],"sdk_version":manifest["sdk_version"],
                      "deformation":"usdskel-native-rig","interpolation":manifest["interpolation"],"normal_policy":manifest["normal_policy"],
-                     "samples":len(manifest["animation_time_codes"])}
+                     "samples":len(manifest.get("shape_event_time_codes",manifest["animation_time_codes"]))}
             declared=None
         else:
             report=last_json(invoke([sys.executable,TOOLS/"cook_geometry_cache.py",

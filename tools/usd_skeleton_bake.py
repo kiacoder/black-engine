@@ -38,7 +38,7 @@ def checked_target(prim,name,kind,require):
     return target
 
 class SkeletonBake:
-    def __init__(self,stage,require):
+    def __init__(self,stage,require,native_mappings=False):
         self.require=require
         self.cache=UsdSkel.Cache()
         self.meshes={}
@@ -68,12 +68,14 @@ class SkeletonBake:
                 ap=checked_target(sp,"skel:animationSource",UsdSkel.Animation,require)
                 used_animations.add(str(ap.GetPath()))
                 anim=UsdSkel.Animation(ap)
-                require(list(anim.GetJointsAttr().Get() or [])==list(joints),"custom/sparse animation joint order unsupported")
+                animated=list(anim.GetJointsAttr().Get() or [])
+                require((bool(animated) and len(animated)==len(set(animated)) and set(animated)<=set(joints)) if native_mappings else animated==list(joints),
+                        "invalid/custom animation joint order")
                 attrs=[anim.GetTranslationsAttr(),anim.GetRotationsAttr(),anim.GetScalesAttr()]
                 clocks=set().union(*(set(a.GetTimeSamples()) for a in attrs))
                 require(clocks,"skeletal animation requires authored samples")
                 for t in sorted(clocks):
-                    self.check_animation(anim,Usd.TimeCode(t),len(joints))
+                    self.check_animation(anim,Usd.TimeCode(t),len(animated))
                 sq=self.cache.GetSkelQuery(skel)
                 require(bool(sq) and list(sq.GetJointOrder())==list(joints),"invalid skeleton query")
                 targets=binding.GetSkinningTargets()
@@ -83,11 +85,19 @@ class SkeletonBake:
                     path=str(mp.GetPath())
                     require(mp.IsA(UsdGeom.Mesh) and path not in self.meshes,"invalid/duplicate skeletal mesh")
                     q=self.cache.GetSkinningQuery(mp)
-                    require(bool(q) and q.HasJointInfluences() and not q.GetJointMapper() and
+                    require(bool(q) and q.HasJointInfluences() and (native_mappings or not q.GetJointMapper()) and
                             str(q.GetSkinningMethod())=="classicLinear" and str(q.GetInterpolation()) in {"vertex","constant"},
                             f"unsupported skeletal influence mapping/method: {path}")
                     require(checked_target(mp,"skel:skeleton",UsdSkel.Skeleton,require)==sp,
                             "inherited/nonlocal skeletal binding unsupported")
+                    if native_mappings:
+                        authored=UsdSkel.BindingAPI(mp).GetJointsAttr()
+                        local=list(authored.Get() or [])
+                        if authored.HasAuthoredValueOpinion():
+                            require(local and len(local)==len(set(local)) and set(local)<=set(joints) and list(q.GetJointOrder())==local,
+                                    "invalid mesh-local joint order")
+                        else:
+                            require(not q.GetJointMapper(),"inherited mesh joint order unsupported")
                     require(1<=q.GetNumInfluencesPerComponent()<=MAX_INFLUENCES,"skeletal influence budget")
                     require(q.GetGeomBindTransformAttr().HasAuthoredValueOpinion(),"explicit geometry bind transform required")
                     checked_matrix(q.GetGeomBindTransform(),require,path)

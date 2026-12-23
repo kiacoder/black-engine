@@ -85,13 +85,17 @@ def validate_output(root,source,source_identity,artifact_limit,bake_skeleton=Fal
             meta.get("route")=="optional-openusd-python-sdk" and meta.get("sdk_version")=="26.11",
             "unexpected worker manifest schema/route/version")
     require(set(meta)=={"schema","route","sdk_version","source_sha256","source_bytes","layer_dependencies",
-                        "up_axis","meters_per_unit","time_codes_per_second","interpolation","default_time","frames"} | ({"deformation"} if bake_skeleton or native_skeleton else set()) | ({"animation_time_codes","normal_policy"} if native_skeleton else set()) | ({"bake_step_time_codes"} if bake_step is not None else set()),
+                        "up_axis","meters_per_unit","time_codes_per_second","interpolation","default_time","frames"} | ({"deformation"} if bake_skeleton or native_skeleton else set()) | ({"animation_time_codes","normal_policy","shape_event_time_codes"} if native_skeleton else set()) | ({"bake_step_time_codes"} if bake_step is not None else set()),
             "unexpected manifest fields")
     if bake_skeleton:require(meta["deformation"]=="usdskel-lbs-baked","unexpected skeletal bake receipt")
     if native_skeleton:
         require(meta["deformation"]=="usdskel-native-rig" and meta["normal_policy"]=="weighted-joint-inverse-transposes","unexpected native skeletal receipt")
         ts=meta["animation_time_codes"]
         require(isinstance(ts,list) and 2<=len(ts)<=MAX_FRAMES and all(type(t) in (float,int) and math.isfinite(t) and abs(t)<=1e9 for t in ts) and all(a<b for a,b in zip(ts,ts[1:])),"invalid native skeletal timeline")
+        events=meta["shape_event_time_codes"]
+        require(isinstance(events,list) and len(ts)<=len(events)<=256 and
+                all(type(t) in (float,int) and math.isfinite(t) and ts[0]<=t<=ts[-1] for t in events) and
+                all(a<b for a,b in zip(events,events[1:])) and set(ts)<=set(events),"invalid native shape event timeline")
     if bake_step is not None:require(type(meta["bake_step_time_codes"]) in (int,float) and meta["bake_step_time_codes"]==bake_step,"invalid skeletal resampling receipt")
     tcps=meta.get("time_codes_per_second");meters=meta.get("meters_per_unit")
     require(type(tcps) in {int,float} and math.isfinite(tcps) and 0<tcps<=1e6 and

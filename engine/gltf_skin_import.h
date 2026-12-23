@@ -20,7 +20,7 @@ using MorphWeightsV1=std::vector<std::vector<float>>; // node order
 // xyz, VEC4 quaternion values use xyzw, SCALAR morph arrays use x per scalar.
 // Cubic stores [in, value, out] elements per key exactly as source glTF.
 enum class GltfCurvePathV1 : std::uint8_t { Translation,Rotation,Scale,Weights };
-enum class GltfCurveInterpolationV1 : std::uint8_t { Linear,Step,CubicSpline };
+enum class GltfCurveInterpolationV1 : std::uint8_t { Linear,Step,CubicSpline,UsdHalfScale };
 struct GltfCurveNodeV1 {
     std::array<float,3> translation{},scale{1,1,1};
     std::array<float,4> rotation{0,0,0,1};

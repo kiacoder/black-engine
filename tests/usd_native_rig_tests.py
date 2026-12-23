@@ -83,6 +83,57 @@ def main():
             if a.strict:cmd.append("--strict-isolation")
             run(cmd,expect=2);assert sha(bad)==digest and not dest.exists()
         print("PASS five blend shape refusal cases",flush=True)
+        # Reordered mesh-local palette (strict subset of full skeleton), sparse
+        # and reverse-ordered animation, and corrective inbetweens at non-key weights.
+        source=base/"FigureMappedInbetween.usda";shutil.copy2(base/"FigureMorph.usda",source)
+        stage=Usd.Stage.Open(str(source));mesh=next(p for p in stage.Traverse() if p.IsA(UsdGeom.Mesh))
+        skel=next(UsdSkel.Skeleton(p) for p in stage.Traverse() if p.IsA(UsdSkel.Skeleton))
+        # Add an independently authored unused joint to guarantee a strict
+        # mesh palette subset, rather than only testing a permutation.
+        joints=list(skel.GetJointsAttr().Get())+["QualificationUnused"]
+        skel.GetJointsAttr().Set(Vt.TokenArray(joints))
+        for attr in (skel.GetBindTransformsAttr(),skel.GetRestTransformsAttr()):
+            attr.Set(Vt.Matrix4dArray(list(attr.Get())+[Gf.Matrix4d(1.)]))
+        bind=UsdSkel.BindingAPI(mesh)
+        ids=bind.GetJointIndicesPrimvar();weights=bind.GetJointWeightsPrimvar().Get()
+        raw_ids=list(ids.Get());used=sorted({j for j,w in zip(raw_ids,weights) if w>0},reverse=True)
+        assert 8<len(used)<len(joints)
+        bind.CreateJointsAttr(Vt.TokenArray([joints[j] for j in used]))
+        ids.Set(Vt.IntArray([used.index(j) if w>0 else 0 for j,w in zip(raw_ids,weights)]))
+        anim=next(UsdSkel.Animation(p) for p in stage.Traverse() if p.IsA(UsdSkel.Animation))
+        aj=list(anim.GetJointsAttr().Get());order=[len(aj)-1,7,3,0]
+        for attr in (anim.GetTranslationsAttr(),anim.GetRotationsAttr(),anim.GetScalesAttr()):
+            for t in attr.GetTimeSamples():
+                vals=attr.Get(t);attr.Set(type(vals)([vals[i] for i in order]),t)
+        anim.GetJointsAttr().Set(Vt.TokenArray([aj[i] for i in order]))
+        sparse=next(UsdSkel.BlendShape(p) for p in stage.Traverse() if p.IsA(UsdSkel.BlendShape) and p.GetName()=="Raise")
+        count=len(sparse.GetPointIndicesAttr().Get())
+        for label,k,offset in (("negative",-.25,-.035),("mid",.4,.11),("high",1.3,.19)):
+            ib=sparse.CreateInbetween(label);ib.SetWeight(k);ib.SetOffsets(Vt.Vec3fArray([Gf.Vec3f(.02,offset,-.01)]*count))
+            ib.SetNormalOffsets(Vt.Vec3fArray([Gf.Vec3f(.03,offset*.1,0)]*count))
+        dense=next(UsdSkel.BlendShape(p) for p in stage.Traverse() if p.IsA(UsdSkel.BlendShape) and p.GetName()=="Expand")
+        count=len(dense.GetOffsetsAttr().Get());ib=dense.CreateInbetween("mid")
+        ib.SetWeight(.55);ib.SetOffsets(Vt.Vec3fArray([Gf.Vec3f(0,.01,.06)]*count))
+        attr=anim.GetBlendShapeWeightsAttr()
+        attr.Set(Vt.FloatArray([0.,-.5]),0);attr.Set(Vt.FloatArray([.6,1.5]),15);attr.Set(Vt.FloatArray([1.,-.1]),30)
+        stage.GetRootLayer().Save();stage=None;mesh=None
+        cases.append(("FigureMappedInbetween",source,[20]))
+        for label in ("bad_mesh_order","duplicate_mesh_order","bad_anim_order","duplicate_anim_order","duplicate_inbetween","reserved_inbetween","wrong_inbetween_size","bake_remapped"):
+            bad=base/(label+".usda");shutil.copy2(source,bad);st=Usd.Stage.Open(str(bad))
+            if "mesh_order" in label:
+                m=next(p for p in st.Traverse() if p.IsA(UsdGeom.Mesh));attr=UsdSkel.BindingAPI(m).GetJointsAttr();v=attr.Get();v[1]="UNKNOWN" if label=="bad_mesh_order" else v[0];attr.Set(v)
+            elif "anim_order" in label:
+                an=next(UsdSkel.Animation(p) for p in st.Traverse() if p.IsA(UsdSkel.Animation));attr=an.GetJointsAttr();v=attr.Get();v[1]="UNKNOWN" if label=="bad_anim_order" else v[0];attr.Set(v)
+            elif label!="bake_remapped":
+                sh=next(UsdSkel.BlendShape(p) for p in st.Traverse() if p.IsA(UsdSkel.BlendShape) and p.GetName()=="Raise")
+                ib=sh.CreateInbetween("invalid");ib.SetWeight(.4 if label=="duplicate_inbetween" else 1. if label=="reserved_inbetween" else .61)
+                ib.SetOffsets(Vt.Vec3fArray([Gf.Vec3f(0,0,0)]*(1 if label=="wrong_inbetween_size" else len(sh.GetPointIndicesAttr().Get()))))
+            st.GetRootLayer().Save();st=None;digest=sha(bad);dest=base/(label+"-out")
+            cmd=[sys.executable,BRIDGE,bad,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_remapped" else "--native-skeleton"]
+            if a.strict:cmd.append("--strict-isolation")
+            run(cmd,expect=2);assert sha(bad)==digest and not dest.exists()
+        print("PASS eight mapped rig and inbetween refusal cases",flush=True)
+
         for name in ("RiggedSimple","RiggedFigure"):
             stage=Usd.Stage.Open(str(FIX/(name+".usdz")))
             assert stage.GetRootLayer().Export(str(base/(name+".usda")))
@@ -110,16 +161,31 @@ def main():
             import struct
             data=glb.read_bytes();n=struct.unpack_from("<I",data,12)[0];doc=json.loads(data[20:20+n])
             assert sorted(len(s["joints"]) for s in doc["skins"])==joints
-            assert len(doc["animations"][0]["channels"])==sum(joints)*3+(1 if name=="FigureMorph" else 0)
+            assert len(doc["animations"][0]["channels"])==sum(joints)*3+(1 if name in {"FigureMorph","FigureMappedInbetween"} else 0)
             cooked=base/(name+".bchar")
             receipt=run([cook,"cook",glb,cooked,"--hz","120"])
             assert "exact glTF source tracks" in receipt and f"Skins: {len(joints)}" in receipt
-            if name in {"FigureEight","FigureMorph"}:
+            if name in {"FigureEight","FigureMorph","FigureMappedInbetween"}:
                 attrs=doc["meshes"][0]["primitives"][0]["attributes"]
                 assert "JOINTS_1" in attrs and "WEIGHTS_1" in attrs and "Max influences: 8" in receipt
             if name=="FigureMorph":
                 assert len(doc["meshes"][0]["primitives"][0]["targets"])==2 and doc["meshes"][0]["extras"]["targetNames"]==["raise","expand"]
             times=meta["animation_time_codes"];tcps=meta["time_codes_per_second"]
+            if name=="FigureMappedInbetween":
+                assert struct.unpack_from("<I",cooked.read_bytes(),8)[0]==4
+                forged=base/"forged-v3.bchar";blob=bytearray(cooked.read_bytes())
+                struct.pack_into("<I",blob,8,3);forged.write_bytes(blob)
+                assert "rejected" in run([cook,"inspect",forged],expect=1).lower()
+                forged.unlink()
+                assert len(doc["meshes"][0]["primitives"][0]["targets"])==6
+                assert len(meta["shape_event_time_codes"])>len(times)
+                events=meta["shape_event_time_codes"]
+                # Analytic crossing for rise from -0.5 to 1.5 at t=15,
+                # including the negative knot, null knot, primary and positive knot.
+                for level in (-.25,0,.4,1,1.3):
+                    expected=15*(level+.5)/2
+                    assert min(abs(t-expected) for t in events)<2e-6
+                times=events
             stage=Usd.Stage.Open(str(source));assert stage
             # Validate every authored key and selected fractional samples.
             tests=times+[sum(pair)/2 for pair in zip(times,times[1:])]

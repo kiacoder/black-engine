@@ -209,7 +209,7 @@ def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False,native_skeleton
     else: TYPES, ATTRS, ANIM_ATTRS = set(), {}, set()
     if native_skeleton:
         TYPES=TYPES|{"BlendShape"}
-        ATTRS={**ATTRS,"Mesh":ATTRS["Mesh"]|{"skel:blendShapes"},
+        ATTRS={**ATTRS,"Mesh":ATTRS["Mesh"]|{"skel:blendShapes","skel:joints"},
                "SkelAnimation":ATTRS["SkelAnimation"]|{"blendShapes","blendShapeWeights"},
                "BlendShape":{"offsets","normalOffsets","pointIndices"}}
         ANIM_ATTRS=ANIM_ATTRS|{"blendShapeWeights"}
@@ -261,7 +261,7 @@ def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False,native_skeleton
             elif kind == "Material":
                 allowed = name == "outputs:surface"
             allowed |= name in ATTRS.get(kind,set())
-            if kind=="BlendShape":allowed=name in ATTRS[kind]
+            if kind=="BlendShape":allowed=name in ATTRS[kind] or (native_skeleton and name.startswith("inbetweens:"))
             require(allowed, f"unrepresented authored attribute: {path}.{name}")
             times = attr.GetTimeSamples()
             if times:
@@ -587,6 +587,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                         point_index=indices[corner]
                         g.setdefault("shape_names",shapes[0])
                         g.setdefault("shape_weights",shapes[1])
+                        g.setdefault("shape_clock",shapes[3])
                         morphs=g.setdefault("morphs",[[[],[]] for _ in shapes[0]])
                         for target,(positions,normal_offsets) in zip(morphs,shapes[2]):
                             offset=positions.get(point_index,(0.,0.,0.))
@@ -749,7 +750,7 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
     skeleton=None
     if bake_skeleton or native_skeleton:
         from usd_skeleton_bake import SkeletonBake
-        skeleton=SkeletonBake(stage,require)
+        skeleton=SkeletonBake(stage,require,native_skeleton)
     textures=TextureBank(root.parent,receipts,require)
     meters=float(UsdGeom.GetStageMetersPerUnit(stage))
     up=str(UsdGeom.GetStageUpAxis(stage))
@@ -807,6 +808,7 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
             meta["deformation"]="usdskel-native-rig"
             meta["interpolation"]="native-trs-tracks"
             meta["animation_time_codes"]=native.times
+            meta["shape_event_time_codes"]=sorted(native.shape_event_times)
             meta["normal_policy"]="weighted-joint-inverse-transposes"
         if bake_step is not None:meta["bake_step_time_codes"]=bake_step
         (stage_dir/"manifest.json").write_text(json.dumps(meta,sort_keys=True,indent=2)+"\n",encoding="utf-8")
