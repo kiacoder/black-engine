@@ -87,9 +87,9 @@ def validate_output(root,source,source_identity,artifact_limit,bake_skeleton=Fal
     require(set(meta)=={"schema","route","sdk_version","source_sha256","source_bytes","layer_dependencies",
                         "up_axis","meters_per_unit","time_codes_per_second","interpolation","default_time","frames"} | ({"deformation"} if bake_skeleton or native_skeleton else set()) | ({"animation_time_codes","normal_policy","shape_event_time_codes"} if native_skeleton else set()) | ({"bake_step_time_codes"} if bake_step is not None else set()),
             "unexpected manifest fields")
-    if bake_skeleton:require(meta["deformation"]=="usdskel-lbs-baked","unexpected skeletal bake receipt")
+    if bake_skeleton:require(meta["deformation"] in {"usdskel-lbs-baked","usdskel-dqs-baked"},"unexpected skeletal bake receipt")
     if native_skeleton:
-        require(meta["deformation"]=="usdskel-native-rig" and meta["normal_policy"]=="weighted-joint-inverse-transposes","unexpected native skeletal receipt")
+        require(meta["deformation"]=="usdskel-native-rig" and meta["normal_policy"] in {"weighted-joint-inverse-transposes","rigid-dqs-or-weighted-joint-inverse-transposes"},"unexpected native skeletal receipt")
         ts=meta["animation_time_codes"]
         require(isinstance(ts,list) and 2<=len(ts)<=MAX_FRAMES and all(type(t) in (float,int) and math.isfinite(t) and abs(t)<=1e9 for t in ts) and all(a<b for a,b in zip(ts,ts[1:])),"invalid native skeletal timeline")
         events=meta["shape_event_time_codes"]

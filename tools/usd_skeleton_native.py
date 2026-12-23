@@ -1,10 +1,16 @@
-"""Bounded editable USD LBS rig conversion. No baked vertex animation."""
+"""Bounded editable USD LBS and rigid DQS rig conversion. No baked vertex animation."""
 from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
 import math,struct
 from usd_skeleton_bake import checked_matrix,MAX_POINTS
 
 def matrix_values(m):
     return [float(m[r][c]) for r in range(4) for c in range(4)]
+
+def rigid_matrix(m,require,label):
+    checked_matrix(m,require,label)
+    axes=[Gf.Vec3d(*[float(m[r][c]) for c in range(3)]) for r in range(3)]
+    require(all(abs(Gf.Dot(axes[r],axes[c])-(1 if r==c else 0))<1e-5 for r in range(3) for c in range(3)),
+            f"native DQS requires rigid joint and skeleton transforms; use explicit bake: {label}")
 
 def quat(q):
     v=[*map(float,q.GetImaginary()),float(q.GetReal())]
@@ -52,6 +58,7 @@ class NativeRig:
         xcache=UsdGeom.XformCache(time)
         entries=[(path,q.GetPrim(),sq,anim,n) for path,(q,sq,anim,n) in skeleton.meshes.items()]
         entries.extend((path,mp,None,anim,0) for path,(mp,anim) in skeleton.morph_meshes.items())
+        dqs_rigs={str(sq.GetPrim().GetPath()) for path,q,sq,anim,n in entries if sq is not None and skeleton.methods[path]=="dualQuaternion"}
         for mesh_path,mp,sq,anim,n in entries:
             if sq is None:continue
             path=str(sq.GetPrim().GetPath())
@@ -64,6 +71,24 @@ class NativeRig:
             rebuild=UsdSkel.MakeTransforms(tr,ro,sc)
             require(all(max(abs(a-b) for a,b in zip(matrix_values(x),matrix_values(y)))<2e-5 for x,y in zip(rests,rebuild)),"native rig rest shear or nonrepresentable scale")
             root=checked_matrix(xcache.GetLocalToWorldTransform(sq.GetPrim()),require,path)
+            if path in dqs_rigs:
+                for m in list(rests)+list(skel.GetBindTransformsAttr().Get()):rigid_matrix(m,require,path)
+                require(all(all(abs(float(x)-1)<1e-6 for x in v) for v in sc),"native DQS requires unit rest scale")
+                scale_attr=anim.GetScalesAttr()
+                for t in scale_attr.GetTimeSamples():
+                    require(all(all(abs(float(x)-1)<1e-6 for x in v) for v in scale_attr.Get(Usd.TimeCode(t))),
+                            "native DQS requires unit animated joint scale; use explicit bake")
+                owner=sq.GetPrim()
+                while owner and not owner.IsPseudoRoot():
+                    xf=UsdGeom.Xformable(owner)
+                    if xf:
+                        for op in xf.GetOrderedXformOps():
+                            if op.GetAttr().GetTimeSamples():
+                                require("scale" not in str(op.GetOpType()).lower() and "transform" not in str(op.GetOpType()).lower(),
+                                        "native DQS does not support animated ancestral scale/matrix; use explicit bake")
+                        for t in times:rigid_matrix(xf.GetLocalTransformation(Usd.TimeCode(t)),require,str(owner.GetPath()))
+                        if xf.GetResetXformStack():break
+                    owner=owner.GetParent()
             values=[]
             for t in times:
                 tc=Usd.TimeCode(t)
@@ -208,7 +233,7 @@ class NativeRig:
         req(all(abs(sum(weights[i:i+width])-1)<1e-4 for i in range(0,len(weights),width)),"native skeletal weights not normalized")
         ids=[remap[j] for j in ids]
         # A geometry's bind transform is applied just once before skinning.
-        return checked_matrix(q.GetGeomBindTransform(time),req,str(prim.GetPath())),str(sq.GetPrim().GetPath()),ids,weights,width
+        return checked_matrix(q.GetGeomBindTransform(time),req,str(prim.GetPath())),str(sq.GetPrim().GetPath()),ids,weights,width,self.skeleton.methods[str(prim.GetPath())]
 
     def attach(self,doc,parts,pack):
         nodes=doc["nodes"];roots=doc["scenes"][0]["nodes"]

@@ -44,11 +44,11 @@ def load_manifest(path):
     if not isinstance(m,dict) or m.get('schema') not in SCHEMAS:raise ValueError('Unsupported bridge manifest')
     if not isinstance(m.get('source_sha256'),str) or not HASH.fullmatch(m['source_sha256']):
         raise ValueError('Missing source digest')
-    if 'deformation' in m and (m['schema']!='black.usd-bridge.v1' or m['deformation']!='usdskel-lbs-baked'):
+    if 'deformation' in m and (m['schema']!='black.usd-bridge.v1' or m['deformation'] not in {'usdskel-lbs-baked','usdskel-dqs-baked'}):
         raise ValueError('Unsupported bridge deformation profile')
     if 'bake_step_time_codes' in m:
         step=m['bake_step_time_codes']
-        if m.get('deformation')!='usdskel-lbs-baked' or type(step) not in (int,float) or not math.isfinite(step) or not 0<step<=1e9:raise ValueError('Invalid skeletal resampling receipt')
+        if m.get('deformation') not in {'usdskel-lbs-baked','usdskel-dqs-baked'} or type(step) not in (int,float) or not math.isfinite(step) or not 0<step<=1e9:raise ValueError('Invalid skeletal resampling receipt')
     frames=m.get('frames')
     if not isinstance(frames,list) or not 1<=len(frames)<=MAX_SAMPLES:raise ValueError('Frame count outside bounds')
     previous=None;first=None;seen=set();total=0

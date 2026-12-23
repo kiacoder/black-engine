@@ -439,8 +439,8 @@ def convert(root, source, recipe, options, stage, operation, initial):
             receipt={"route":manifest["route"],"sdk_version":manifest["sdk_version"],
                      "samples":len(manifest["frames"]), "interpolation":manifest["interpolation"]}
             if recipe.get("bake_skeleton"):
-                require(manifest.get("deformation")=="usdskel-lbs-baked" and report.get("deformation")=="usdskel-lbs-baked","missing explicit skeletal bake provenance")
-                receipt["deformation"]="usdskel-lbs-baked"
+                require(manifest.get("deformation") in {"usdskel-lbs-baked","usdskel-dqs-baked"} and report.get("deformation")==manifest["deformation"],"missing explicit skeletal bake provenance")
+                receipt["deformation"]=manifest["deformation"]
                 if recipe.get("bake_step") is not None:
                     require(manifest.get("bake_step_time_codes")==recipe["bake_step"] and report.get("bake_step_time_codes")==recipe["bake_step"],"skeletal resampling receipt differs")
                     receipt["bake_step_time_codes"]=recipe["bake_step"]

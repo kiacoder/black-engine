@@ -21,7 +21,7 @@ bool bounded(float value) {return std::isfinite(value)&&std::abs(value)<=kMaxMag
 std::uint32_t encode(float f){return std::bit_cast<std::uint32_t>(f);}
 float decode(std::uint32_t u){return std::bit_cast<float>(u);}
 
-bool PackPalette(std::span<const math::Mat4> palette,Words& matrices);
+bool PackPalette(std::span<const math::Mat4> palette,Words& matrices,bool dqs);
 bool PackMorphDeltas(Words& words,const MeshData& mesh,std::span<const SkinGpuMorphTargetViewV1> targets);
 
 bool Pack(const MeshData& mesh,std::span<const math::Mat4> palette,Words& vertices,Words& matrices) {
@@ -39,7 +39,7 @@ bool Pack(const MeshData& mesh,std::span<const math::Mat4> palette,Words& vertic
     vertices[0]=static_cast<std::uint32_t>(count);
     vertices[2]=0u; // diagnostic output mode
     vertices[3]=0u;
-    vertices[1]=(mesh.normals.empty()?0u:1u)|(mesh.tangents.empty()?0u:2u)|(extended?4u:0u)|(mesh.jointInverseTransposeNormals?8u:0u);
+    vertices[1]=(mesh.normals.empty()?0u:1u)|(mesh.tangents.empty()?0u:2u)|(extended?4u:0u)|(mesh.jointInverseTransposeNormals?8u:0u)|(mesh.dualQuaternionSkinning?16u:0u);
     for(std::size_t i=0;i<count;++i) {
         auto* out=vertices.data()+kHeaderWords+i*stride;
         for(std::size_t axis=0;axis<3;++axis) {
@@ -75,14 +75,21 @@ bool Pack(const MeshData& mesh,std::span<const math::Mat4> palette,Words& vertic
             }
         }
     }
-    return PackPalette(palette,matrices);
+    return PackPalette(palette,matrices,mesh.dualQuaternionSkinning);
 }
 
-bool PackPalette(std::span<const math::Mat4> palette,Words& matrices) {
-    if(palette.empty()||palette.size()>kSkinGpuMaxJointsV1)return false;
+bool PackPalette(std::span<const math::Mat4> palette,Words& matrices,bool dqs) {
+    if(palette.empty()||palette.size()>kSkinGpuMaxJointsV1||(dqs&&palette.size()>kRigidDqsMaxJointsV1))return false;
     matrices.clear();
     matrices.reserve(palette.size()*kPaletteStride);
     for(const auto& joint:palette) {
+        if(dqs) {
+            std::array<float,8> q{};
+            if(!RigidDualQuaternionV1(joint,q))return false;
+            for(float value:q){if(!bounded(value))return false;matrices.push_back(encode(value));}
+            matrices.insert(matrices.end(),4u,0u);
+            continue;
+        }
         if(joint.at(0,3)!=0.f||joint.at(1,3)!=0.f||joint.at(2,3)!=0.f||joint.at(3,3)!=1.f)
             return false;
         for(int row=0;row<4;++row) for(int axis=0;axis<3;++axis) {
@@ -148,6 +155,7 @@ bool SkinGpuDeformerV1::Deform(const MeshData& bindMesh,
             if(!bounded(weight))return fail("Invalid GPU morph weight");
             jointWords.push_back(encode(weight));
         }
+        if(bindMesh.dualQuaternionSkinning&&!AppendDqsHemisphereMaskV1(jointWords,palette.size()))return fail("DQS hemisphere mask budget exceeded");
         if(!state_)state_=std::make_unique<State>(device);
         auto& res=*state_;
         if(res.unusable)return fail("GPU skin context previously failed dispatch setup");
@@ -250,6 +258,7 @@ bool SkinGpuDeformerV1::Deform(const MeshData& bindMesh,
             }
         }
         result.jointInverseTransposeNormals=false;
+        result.dualQuaternionSkinning=false;
         result.jointIndices.clear();
         result.jointWeights.clear();
         result.jointIndices1.clear();
@@ -307,6 +316,7 @@ struct ResidentMesh {
     BufferHandle bind{},palette{},vertex{},index{},statusReadback{};
     std::size_t vertices=0,joints=0,indices=0,targets=0,morphWords=0,bindBytes=0,paletteBytes=0;
     std::size_t vertexBytes=0,statusBytes=0;
+    bool dqs=false;
     void Destroy(IDevice& device) {
         for(auto handle:{bind,palette,vertex,index,statusReadback})if(handle)device.Destroy(handle);
         *this={};
@@ -418,9 +428,10 @@ bool SkinGpuResidentRendererV1::AddMesh(const MeshData& bindMesh,
         bind[2]=1u|(static_cast<std::uint32_t>(initialPalette.size())<<1u);
         if(!PackMorphDeltas(bind,bindMesh,targets)){error="Invalid resident morph targets";return false;}
         mesh.vertices=bindMesh.vertices.size();mesh.indices=bindMesh.indices.size();mesh.joints=initialPalette.size();
+        mesh.dqs=bindMesh.dualQuaternionSkinning;
         mesh.targets=targets.size();mesh.morphWords=mesh.vertices*mesh.targets*kMorphDeltaWords;
         mesh.bindBytes=bind.size()*sizeof(std::uint32_t);
-        mesh.paletteBytes=(palette.size()+mesh.targets)*sizeof(std::uint32_t);
+        mesh.paletteBytes=(palette.size()+mesh.targets+(mesh.dqs?mesh.joints*((mesh.joints+31u)/32u):0u))*sizeof(std::uint32_t);
         mesh.vertexBytes=mesh.vertices*kResidentStride;mesh.statusBytes=mesh.vertices*sizeof(std::uint32_t);
         const auto storageRead=static_cast<std::uint16_t>(Usage(BufferUsage::StorageReadOnly)|Usage(BufferUsage::CopyDestination));
         const auto storageVertex=static_cast<std::uint16_t>(Usage(BufferUsage::Storage)|Usage(BufferUsage::Vertex)|Usage(BufferUsage::CopySource));
@@ -456,7 +467,7 @@ bool SkinGpuResidentRendererV1::Render(std::span<const std::vector<math::Mat4>> 
         updates.reserve(palettes.size());
         for(std::size_t i=0;i<palettes.size();++i) {
             auto& m=s.meshes[i];
-            if(palettes[i].size()!=m.joints||!PackPalette(palettes[i],payloads[i])) {
+            if(palettes[i].size()!=m.joints||!PackPalette(palettes[i],payloads[i],m.dqs)) {
                 error="Invalid resident palette";return false;
             }
             const auto morph=weights.empty()?std::span<const float>{}:std::span<const float>(weights[i]);
@@ -464,6 +475,7 @@ bool SkinGpuResidentRendererV1::Render(std::span<const std::vector<math::Mat4>> 
                 error="Invalid resident morph weights";return false;
             }
             for(float w:morph)payloads[i].push_back(encode(w));
+            if(m.dqs&&!AppendDqsHemisphereMaskV1(payloads[i],m.joints)){error="Resident DQS hemisphere mask budget exceeded";return false;}
             updates.push_back({m.palette,0,payloads[i].data(),m.paletteBytes});
         }
         if(verifyPixels)for(auto& mesh:s.meshes)if(!mesh.statusReadback) {

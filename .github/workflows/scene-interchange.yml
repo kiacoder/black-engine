@@ -85,6 +85,7 @@ jobs:
           python tests/usd_composition_tests.py --inspector "scene-build/black_asset_inspect$suffix"
           python tests/usd_texture_dependency_tests.py
           python tests/usd_texture_material_tests.py --inspector "scene-build/black_asset_inspect$suffix"
+          python tests/usd_uv_transform_tests.py --inspector "scene-build/black_asset_inspect$suffix"
           python tests/usd_public_corpus_tests.py --inspector "scene-build/black_asset_inspect$suffix" --cache-exe "scene-build/black_geometry_cache$suffix"
           python tests/usd_skeletal_bake_tests.py --cache "scene-build/black_geometry_cache$suffix"
           python tests/usd_native_rig_tests.py --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix" --cache "scene-build/black_geometry_cache$suffix"
@@ -95,6 +96,7 @@ jobs:
           python tests/usd_inherited_normals_tests.py --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix" --cache "scene-build/black_geometry_cache$suffix"
           python tests/usd_inherited_skin_attributes_tests.py --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix" --cache "scene-build/black_geometry_cache$suffix"
           python tests/usd_indexed_influences_morph_tests.py --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix" --cache "scene-build/black_geometry_cache$suffix"
+          python tests/usd_dual_quaternion_tests.py --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix" --cache "scene-build/black_geometry_cache$suffix"
           python tests/assets/interchange_usd_dcc/validate_blender_usd.py --fixtures tests/assets/interchange_usd_dcc/original --inspector "scene-build/black_asset_inspect$suffix" --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix"
           python tests/import_worker_isolation_tests.py
           python tests/usd_worker_supervisor_tests.py

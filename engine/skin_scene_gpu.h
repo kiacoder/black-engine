@@ -73,7 +73,7 @@ struct Binding {
         owner=std::move(mesh);
         const auto& m=*owner;count=m.vertices.size();joints=jointCount;targets=views.size();
         if(count==0||count>kSkinGpuMaxVerticesV1||joints==0||joints>kSkinGpuMaxJointsV1||
-           targets>64||m.indices.empty()||m.indices.size()%3||m.indices.size()>6'000'000||
+           targets>64||(m.dualQuaternionSkinning&&joints>kRigidDqsMaxJointsV1)||m.indices.empty()||m.indices.size()%3||m.indices.size()>6'000'000||
            !ValidateMeshAttributeStreams(m)||m.normals.size()!=count||
            m.texcoords0.size()!=count||m.jointIndices.size()!=count||m.jointWeights.size()!=count||
            !m.material||m.material->alphaMode==horizon::AlphaModeV1::Blend||m.material->nativeThinGlassV1||
@@ -84,7 +84,7 @@ struct Binding {
         morphWords=targets*count*9u;
         if(morphWords>kMaxMorphWords){error="GPU PBR morph budget exceeded";return false;}
         Words words;words.reserve(4+count*29+morphWords);
-        words.push_back(static_cast<std::uint32_t>(count));words.push_back((m.tangents.empty()?1u:3u)|(m.jointInverseTransposeNormals?8u:0u));
+        words.push_back(static_cast<std::uint32_t>(count));words.push_back((m.tangents.empty()?1u:3u)|(m.jointInverseTransposeNormals?8u:0u)|(m.dualQuaternionSkinning?16u:0u));
         words.push_back(static_cast<std::uint32_t>(joints));words.push_back(static_cast<std::uint32_t>(targets));
         const auto push3=[&](const auto& v) {
             for(unsigned k=0;k<3;++k){if(!bounded(v[k]))return false;words.push_back(bits(v[k]));}return true;
@@ -129,7 +129,7 @@ struct Binding {
                 }
             }
         }
-        bindBytes=words.size()*4u;paletteBytes=(joints*12u+targets+6u)*4u; // matrix/weight/dynamic AABB
+        bindBytes=words.size()*4u;paletteBytes=(joints*12u+targets+6u+(m.dualQuaternionSkinning?joints*((joints+31u)/32u):0u))*4u; // matrix/weight/dynamic AABB
         vertexBytes=count*sizeof(MeshVertex);statusBytes=count*4u;
         normalBytes=count*sizeof(MeshNormal);tangentBytes=count*sizeof(MeshTangent);
         const auto read=std::uint16_t(usage(BufferUsage::StorageReadOnly)|usage(BufferUsage::CopyDestination));
@@ -161,14 +161,23 @@ struct Binding {
         }
         // Union of all joint-transformed, expanded morph AABBs contains any
         // normalized nonnegative weighted point. O(joints*8), no vertex walk.
+        double maxTranslation=0;
         for(const auto& joint:matrices) {
             if(joint.at(0,3)!=0||joint.at(1,3)!=0||joint.at(2,3)!=0||joint.at(3,3)!=1){
                 error="GPU PBR palette must be affine";return false;
             }
-            for(unsigned row=0;row<4;++row)for(unsigned col=0;col<3;++col){
-                const auto x=joint.at(row,col);
-                if(!bounded(x)){error="Invalid GPU PBR palette value";return false;}
-                next.palette.push_back(bits(x));
+            if(owner->dualQuaternionSkinning) {
+                std::array<float,8> q{};
+                if(!RigidDualQuaternionV1(joint,q)){error="GPU PBR DQS requires a proper rigid palette";return false;}
+                for(float x:q){if(!bounded(x)){error="Invalid GPU PBR DQS value";return false;}next.palette.push_back(bits(x));}
+                next.palette.insert(next.palette.end(),4u,0u);
+                maxTranslation=std::max(maxTranslation,std::hypot(double(joint.at(3,0)),double(joint.at(3,1)),double(joint.at(3,2))));
+            } else {
+                for(unsigned row=0;row<4;++row)for(unsigned col=0;col<3;++col){
+                    const auto x=joint.at(row,col);
+                    if(!bounded(x)){error="Invalid GPU PBR palette value";return false;}
+                    next.palette.push_back(bits(x));
+                }
             }
             for(unsigned j=0;j<3;++j)errorScale[j]=std::max(errorScale[j],
                 sourceAbs[0]*std::abs(joint.at(0,j))+sourceAbs[1]*std::abs(joint.at(1,j))+
@@ -179,6 +188,15 @@ struct Binding {
                 for(unsigned j=0;j<3;++j)q[j]=p[0]*joint.at(0,j)+p[1]*joint.at(1,j)+p[2]*joint.at(2,j)+joint.at(3,j);
                 next.bounds.Add(q);
             }
+        }
+        if(owner->dualQuaternionSkinning) {
+            // With heaviest-joint hemisphere alignment, norm of weighted real
+            // quaternion >= max weight. For <=8 positive influences the
+            // translation bound is <=8*max joint translation; rotation
+            // preserves point radius. Conservative even at screw overshoot.
+            const double radius=std::hypot(sourceAbs[0],sourceAbs[1],sourceAbs[2])+8*maxTranslation;
+            next.bounds.Add({-radius,-radius,-radius});next.bounds.Add({radius,radius,radius});
+            for(auto& x:errorScale)x=std::max(x,radius);
         }
         for(float weight:weights)next.palette.push_back(bits(weight));
         // The shader's invalid-pose fallback uses original bind positions.
@@ -201,6 +219,7 @@ struct Binding {
         }
         for(double x:next.bounds.lo)next.palette.push_back(bits(static_cast<float>(x)));
         for(double x:next.bounds.hi)next.palette.push_back(bits(static_cast<float>(x)));
+        if(owner->dualQuaternionSkinning&&!AppendDqsHemisphereMaskV1(next.palette,joints)){error="GPU PBR DQS hemisphere mask budget exceeded";return false;}
         out=std::move(next);return true;
     }
     bool EnsureVerification(std::string& error) {

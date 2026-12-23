@@ -199,9 +199,10 @@ def authored_prim_attributes(prim):
 def mesh_uv_names(prim,UsdGeom):
     names=[]
     for pv in UsdGeom.PrimvarsAPI(prim).GetAuthoredPrimvars():
-        if str(pv.GetTypeName())=="texCoord2f[]":
-            names.append(str(pv.GetPrimvarName()))
-    require(len(names)<=1,f"multiple UV sets unsupported: {prim.GetPath()}")
+        name=str(pv.GetPrimvarName());kind=str(pv.GetTypeName())
+        if kind=="texCoord2f[]" or (name=="st" and kind=="float2[]"):
+            names.append(name)
+    require(len(names)<=8,f"UV set budget exceeded: {prim.GetPath()}")
     return names
 
 def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False,native_skeleton=False):
@@ -288,7 +289,7 @@ def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False,native_skeleton
             require(sub.GetElementTypeAttr().Get() == "face" and sub.GetFamilyNameAttr().Get() == "materialBind",
                     f"unsupported geometry subset: {path}")
         elif kind == "Shader":
-            require(UsdShade.Shader(prim).GetIdAttr().Get() in {"UsdPreviewSurface","UsdUVTexture","UsdPrimvarReader_float2"},
+            require(UsdShade.Shader(prim).GetIdAttr().Get() in {"UsdPreviewSurface","UsdUVTexture","UsdPrimvarReader_float2","UsdTransform2d"},
                     f"unsupported shader type: {path}")
     require(mesh_count > 0, "no polygon mesh in stage")
     return samples
@@ -470,6 +471,7 @@ def material_for(prim, double_sided, UsdShade, time, textures):
     if texture_maps:
         out["_textures"]=texture_maps
         out["_uv_name"]=next(iter(maps.values())).uv
+        out["_uv_transform"]=next(iter(maps.values())).transform
     textures.materials[material_key]=out
     return out
 
@@ -524,9 +526,11 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
         require(orientation in {"rightHanded","leftHanded"},"invalid geometry orientation")
         flip=(orientation=="leftHanded") != (determinant<0)
         uv_names=mesh_uv_names(prim,UsdGeom)
-        # Native importer has one UV0 stream; preserve a unique typed named UV set.
-        uv_name=uv_names[0] if uv_names else "st"
-        uv=read_stream(prim,uv_name,counts,indices,points,time,UsdGeom)
+        # Each native material part has one effective chart. Distinct named
+        # charts on the same source mesh are representable across partitions.
+        uv_streams={name:read_stream(prim,name,counts,indices,points,time,UsdGeom)
+                    for name in (uv_names or ["st"])}
+        used_uv_names=set()
         color=read_stream(prim,"displayColor",counts,indices,points,time,UsdGeom)
         opacity=read_stream(prim,"displayOpacity",counts,indices,points,time,UsdGeom)
         normals_pv=UsdGeom.PrimvarsAPI(prim).GetPrimvar("normals")
@@ -562,8 +566,17 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
             g=groups[key]
             if rigid_parent is not None:g["rigid_parent"]=rigid_parent
             if shapes:g["shape_source_mesh"]=path
-            require(not g["material"].get("_textures") or (uv is not None and g["material"]["_uv_name"]==uv_name),
-                    f"textured mesh requires matching authored UV set: {path}")
+            material=g["material"]
+            if material.get("_textures"):
+                uv_name=material["_uv_name"]
+                require(uv_streams.get(uv_name) is not None,
+                        f"textured mesh requires matching authored UV set: {path}")
+            else:
+                require(len(uv_streams)==1,f"untextured part cannot select among multiple authored UV sets: {path}")
+                uv_name=next(iter(uv_streams))
+            uv=uv_streams[uv_name]
+            if uv:used_uv_names.add(uv_name)
+            uv_transform=material.get("_uv_transform",(1.,0.,0.,1.,0.,0.))
             coords=[transformed[indices[begin+i]] for i in range(n)]
             triangles,flat=face_triangles(coords)
             if flip:flat=tuple(-x for x in flat)
@@ -575,8 +588,9 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                     g["positions"].extend(coords[c])
                     corner=begin+c
                     if rig is not None:
-                        _,rig_path,ids,weights,width=rig
+                        _,rig_path,ids,weights,width,skin_method=rig
                         g["rig"]=rig_path
+                        g["skin_method"]=skin_method
                         k=indices[corner]*width
                         padded_ids=list(ids[k:k+width])+[0]*(8-width)
                         padded_weights=list(weights[k:k+width])+[0.]*(8-width)
@@ -613,6 +627,9 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                             target[1].extend(vec(tuple(x/length for x in engine_axis(delta,up)),3,"morph normal"))
                     if uv:
                         u,v=vec(uv(face,corner),2,"UV",1e6)
+                        if uv_transform!=(1.,0.,0.,1.,0.,0.):
+                            a,b,c,d,e,f=uv_transform
+                            u,v=vec((a*u+b*v+e,c*u+d*v+f),2,"transformed UV",1e6)
                         g["uv"].extend((u,1-v))
                     if color:
                         value=vec(color(face,corner),3,"RGB",1)
@@ -641,6 +658,8 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                         require(abs(handedness)>1e-12,"degenerate normal-map tangent frame")
                         g.setdefault("tangents",[]).extend((*tangent,1. if handedness>0 else -1.))
             begin+=n
+        if len(uv_names)>1:
+            require(used_uv_names==set(uv_names),f"unused authored secondary UV charts cannot be preserved: {path}")
         for key in sorted(groups):
             group=groups[key]
             require(group["positions"], f"empty material partition {key}")
@@ -705,7 +724,7 @@ def glb_write(path,parts,max_bytes=MAX_GLBS,native=None):
         ix=pack(list(range(count)),"SCALAR",1,34963,5125)
         primitive={"attributes":attrs,"indices":ix,"material":len(materials),"mode":4}
         mesh["primitives"].append(primitive)
-        if "rig" in p:primitive["extras"]={"blackJointInverseTransposeNormals":True}
+        if "rig" in p:primitive["extras"]={("blackDualQuaternionSkinning" if p.get("skin_method")=="dualQuaternion" else "blackJointInverseTransposeNormals"):True}
         if source is not None and shape_counts[source]>1:
             primitive.setdefault("extras",{})["blackUsdPartPath"]=name
         if "morphs" in p:
@@ -719,6 +738,7 @@ def glb_write(path,parts,max_bytes=MAX_GLBS,native=None):
         material=dict(p["material"])
         material["pbrMetallicRoughness"]=dict(material["pbrMetallicRoughness"])
         material.pop("_uv_name",None)
+        material.pop("_uv_transform",None)
         for semantic,(blob,wrap) in material.pop("_textures",{}).items():
             digest=hashlib.sha256(blob).digest()
             key=(digest,wrap)
@@ -855,13 +875,13 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
               "layer_dependencies":receipts,
               "up_axis":up,"meters_per_unit":meters,"time_codes_per_second":tcps,
               "interpolation":"discrete-evaluated-samples","default_time":default_time,"frames":frames}
-        if bake_skeleton:meta["deformation"]="usdskel-lbs-baked"
+        if bake_skeleton:meta["deformation"]="usdskel-dqs-baked" if "dualQuaternion" in skeleton.methods.values() else "usdskel-lbs-baked"
         if native_skeleton:
             meta["deformation"]="usdskel-native-rig"
             meta["interpolation"]="native-trs-tracks"
             meta["animation_time_codes"]=native.times
             meta["shape_event_time_codes"]=sorted(native.shape_event_times)
-            meta["normal_policy"]="weighted-joint-inverse-transposes"
+            meta["normal_policy"]="rigid-dqs-or-weighted-joint-inverse-transposes" if "dualQuaternion" in skeleton.methods.values() else "weighted-joint-inverse-transposes"
         if bake_step is not None:meta["bake_step_time_codes"]=bake_step
         (stage_dir/"manifest.json").write_text(json.dumps(meta,sort_keys=True,indent=2)+"\n",encoding="utf-8")
         require(not output.exists(),"output appeared during conversion")

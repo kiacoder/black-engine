@@ -1298,6 +1298,11 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
                !candidate.jointInverseTransposeNormals)
                 return Fail(GlbImportError::invalidReference,0,"Invalid Black Engine skin normal policy",error);
         }
+        if(const auto* policy=extras->Find("blackDualQuaternionSkinning")) {
+            if(!skinJointCount||candidate.jointInverseTransposeNormals||!AsBool(policy,candidate.dualQuaternionSkinning)||
+               !candidate.dualQuaternionSkinning)
+                return Fail(GlbImportError::invalidReference,0,"Invalid Black Engine DQS policy",error);
+        }
     }
     if(skinJointCount) {
         const auto* joints1=attributes->Find("JOINTS_1");

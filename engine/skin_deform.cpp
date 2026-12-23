@@ -1,5 +1,6 @@
 #include "skin_deform.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -26,6 +27,73 @@ bool validPalette(const math::Mat4& m) {
     return std::all_of(m.values.begin(),m.values.end(),[](float v){return std::isfinite(v);})&&
         m.at(0,3)==0&&m.at(1,3)==0&&m.at(2,3)==0&&m.at(3,3)==1;
 }
+using Q4=std::array<double,4>;
+Q4 qmul(const Q4& a,const Q4& b) {
+    return {a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],
+            a[3]*b[1]+a[1]*b[3]+a[2]*b[0]-a[0]*b[2],
+            a[3]*b[2]+a[2]*b[3]+a[0]*b[1]-a[1]*b[0],
+            a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]};
+}
+double qdot(const Q4& a,const Q4& b) {
+    double d=0;for(unsigned i=0;i<4;++i)d+=a[i]*b[i];return d;
+}
+D3 qrot(const Q4& q,const D3& p) {
+    const D3 v{q[0],q[1],q[2]};auto s=cross(v,p);
+    for(auto& x:s)x*=2;
+    const auto t=cross(v,s);
+    return {p[0]+q[3]*s[0]+t[0],p[1]+q[3]*s[1]+t[1],p[2]+q[3]*s[2]+t[2]};
+}
+bool dqBlend(const MeshData& mesh,std::size_t vertex,std::span<const std::array<float,8>> palette,
+             std::array<double,16>& blend) {
+    std::array<unsigned,8> ids{};std::array<double,8> weights{};
+    unsigned count=4;
+    for(unsigned k=0;k<4;++k){ids[k]=mesh.jointIndices[vertex][k];weights[k]=mesh.jointWeights[vertex][k];}
+    if(!mesh.jointIndices1.empty()){count=8;for(unsigned k=0;k<4;++k){ids[4+k]=mesh.jointIndices1[vertex][k];weights[4+k]=mesh.jointWeights1[vertex][k];}}
+    unsigned pivot=0;
+    for(unsigned k=0;k<count;++k){if(ids[k]>=palette.size())return false;if(weights[k]>weights[pivot])pivot=k;}
+    Q4 ref{},r{},d{};
+    for(unsigned k=0;k<4;++k)ref[k]=palette[ids[pivot]][k];
+    for(unsigned k=0;k<count;++k) {
+        const auto& q=palette[ids[k]];Q4 qr{q[0],q[1],q[2],q[3]};
+        double w=weights[k];if(qdot(qr,ref)<0)w=-w;
+        for(unsigned j=0;j<4;++j){r[j]+=w*q[j];d[j]+=w*q[j+4];}
+    }
+    const double n=std::sqrt(qdot(r,r));if(!std::isfinite(n)||n<=1.e-10)return false;
+    for(unsigned j=0;j<4;++j){r[j]/=n;d[j]/=n;}
+    const Q4 trans=qmul(d,{-r[0],-r[1],-r[2],r[3]});
+    for(unsigned k=0;k<3;++k){D3 e{};e[k]=1;const auto row=qrot(r,e);for(unsigned j=0;j<3;++j)blend[4*k+j]=row[j];}
+    for(unsigned k=0;k<3;++k)blend[12+k]=2*trans[k];
+    blend[15]=1;
+    return true;
+}
+}
+bool RigidDualQuaternionV1(const math::Mat4& m,std::array<float,8>& output) noexcept {
+    if(!validPalette(m))return false;
+    const D3 a{m.at(0,0),m.at(0,1),m.at(0,2)},b{m.at(1,0),m.at(1,1),m.at(1,2)},c{m.at(2,0),m.at(2,1),m.at(2,2)};
+    // Tolerance covers FLOAT accumulation but never allows meaningful scale/shear.
+    if(std::abs(dot(a,a)-1)>2.e-4||std::abs(dot(b,b)-1)>2.e-4||std::abs(dot(c,c)-1)>2.e-4||
+       std::abs(dot(a,b))>2.e-4||std::abs(dot(a,c))>2.e-4||std::abs(dot(b,c))>2.e-4||std::abs(dot(a,cross(b,c))-1)>3.e-4)return false;
+    const double x=a[0],y=b[1],z=c[2],trace=x+y+z;Q4 q{};
+    if(trace>0){const double s=2*std::sqrt(trace+1);q={(b[2]-c[1])/s,(c[0]-a[2])/s,(a[1]-b[0])/s,s*.25};}
+    else if(x>=y&&x>=z){const double s=2*std::sqrt(1+x-y-z);q={s*.25,(a[1]+b[0])/s,(a[2]+c[0])/s,(b[2]-c[1])/s};}
+    else if(y>=z){const double s=2*std::sqrt(1+y-x-z);q={(a[1]+b[0])/s,s*.25,(b[2]+c[1])/s,(c[0]-a[2])/s};}
+    else {const double s=2*std::sqrt(1+z-x-y);q={(a[2]+c[0])/s,(b[2]+c[1])/s,s*.25,(a[1]-b[0])/s};}
+    const double n=std::sqrt(qdot(q,q));if(!std::isfinite(n)||n<=0)return false;for(auto& i:q)i/=n;
+    const Q4 t{m.at(3,0),m.at(3,1),m.at(3,2),0};const Q4 d=qmul(t,q);
+    std::array<float,8> result{};for(unsigned i=0;i<4;++i){result[i]=static_cast<float>(q[i]);result[i+4]=static_cast<float>(.5*d[i]);}
+    for(auto i:result)if(!std::isfinite(i))return false;
+    output=result;return true;
+}
+bool AppendDqsHemisphereMaskV1(std::vector<std::uint32_t>& words,std::size_t joints) {
+    if(joints==0||joints>kRigidDqsMaxJointsV1||words.size()<joints*12u)return false;
+    const auto stride=(joints+31u)/32u;const auto start=words.size();
+    words.resize(start+joints*stride,0u);
+    for(std::size_t i=0;i<joints;++i)for(std::size_t j=0;j<joints;++j){
+        double d=0;
+        for(unsigned k=0;k<4;++k)d+=double(std::bit_cast<float>(words[12u*i+k]))*std::bit_cast<float>(words[12u*j+k]);
+        if(d<0)words[start+i*stride+j/32u]|=std::uint32_t(1)<<(j%32u);
+    }
+    return true;
 }
 bool BuildSkinPaletteWorldV1(std::span<const ImportedMotionNodeV1> pose,
     std::span<const std::uint32_t> joints,std::span<const math::Mat4> inverseBind,
@@ -62,6 +130,13 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
             return fail("Invalid or oversized skin input");
         for(auto index:bindMesh.indices) if(index>=count) return fail("Invalid skin index");
         for(const auto& m:palette) if(!validPalette(m)) return fail("Invalid affine joint palette");
+        std::vector<std::array<float,8>> dual;
+        if(bindMesh.dualQuaternionSkinning) {
+            if(palette.size()>kRigidDqsMaxJointsV1)return fail("DQS joint palette budget exceeded");
+            dual.resize(palette.size());
+            for(std::size_t j=0;j<palette.size();++j)
+                if(!RigidDualQuaternionV1(palette[j],dual[j]))return fail("DQS requires a proper rigid palette");
+        }
         MeshData result=bindMesh;
         for(std::size_t i=0;i<count;++i) {
             for(float color:bindMesh.vertices[i].color)
@@ -88,7 +163,10 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
                 }
                 return true;
             };
-            if(!accumulate(bindMesh.jointIndices[i],bindMesh.jointWeights[i])||
+            if(bindMesh.dualQuaternionSkinning) {
+                if(!dqBlend(bindMesh,i,dual,blend))return fail("Invalid dual quaternion blend");
+                sum=1;
+            } else if(!accumulate(bindMesh.jointIndices[i],bindMesh.jointWeights[i])||
                (!bindMesh.jointIndices1.empty()&&
                 !accumulate(bindMesh.jointIndices1[i],bindMesh.jointWeights1[i])))
                 return fail("Invalid joint index or singular joint normal transform");
@@ -129,6 +207,7 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
         // Per-vertex varying determinants cannot be corrected by one winding
         // flip. Preserve authored topology; the caller evaluates culling.
         result.jointInverseTransposeNormals=false;
+        result.dualQuaternionSkinning=false;
         result.jointIndices.clear();
         result.jointWeights.clear();
         result.jointIndices1.clear();

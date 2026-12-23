@@ -58,6 +58,8 @@ struct MeshData {
     std::vector<MeshJointWeights> jointWeights1;
     // USD classicLinear normals blend individual inverse-transpose matrices.
     bool jointInverseTransposeNormals=false;
+    // Native rigid dual-quaternion palette, not the LBS normal policy.
+    bool dualQuaternionSkinning=false;
 };
 
 inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
@@ -87,6 +89,7 @@ inline bool ValidateMeshAttributeStreams(const MeshData& mesh) noexcept {
          mesh.texcoords0.size()!=vertexCount))
         return false;
     if (mesh.jointInverseTransposeNormals && (mesh.jointIndices.empty() || mesh.normals.empty())) return false;
+    if (mesh.dualQuaternionSkinning && (mesh.jointIndices.empty() || mesh.jointInverseTransposeNormals)) return false;
     if (mesh.jointIndices.empty() != mesh.jointWeights.empty() ||
         mesh.jointIndices1.empty() != mesh.jointWeights1.empty() ||
         (!mesh.jointIndices1.empty() && mesh.jointIndices.empty())) return false;

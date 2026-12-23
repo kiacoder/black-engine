@@ -220,6 +220,7 @@ void Transfer(Archive& ar,Data& d,std::uint32_t version) {
         ar.UInt(p.nodeIndex);ar.UInt(p.meshIndex);ar.UInt(p.primitiveIndex);ar.UInt(p.skinIndex);
         Mesh(ar,p.bindMesh);
         if(version>=3)ar.Bool(p.bindMesh.jointInverseTransposeNormals);
+        if(version>=6)ar.Bool(p.bindMesh.dualQuaternionSkinning);
         ar.Vec(p.morphTargets,MaxMorphs,16,[&](auto& m){
             ar.String(m.name);
             if(version>=5){ar.String(m.usdDriver);ar.Float(m.usdKnot);}
@@ -715,7 +716,8 @@ bool WriteCooked(const std::filesystem::path& output,Data& data,std::string& err
     const bool usdDrivers=std::any_of(data.parts.begin(),data.parts.end(),[](const auto& p){
         return std::any_of(p.morphTargets.begin(),p.morphTargets.end(),[](const auto& t){return !t.usdDriver.empty();});
     });
-    const std::uint32_t version=usdDrivers?5u:usdHalfScale?4u:(std::any_of(data.parts.begin(),data.parts.end(),[](const auto& p){return p.bindMesh.jointInverseTransposeNormals;})?3u:2u);
+    const bool dqs=std::any_of(data.parts.begin(),data.parts.end(),[](const auto& p){return p.bindMesh.dualQuaternionSkinning;});
+    const std::uint32_t version=dqs?6u:usdDrivers?5u:usdHalfScale?4u:(std::any_of(data.parts.begin(),data.parts.end(),[](const auto& p){return p.bindMesh.jointInverseTransposeNormals;})?3u:2u);
     std::vector<std::uint8_t> bytes;Archive ar(bytes,false);Transfer(ar,data,version);
     if(!ar.Ok()||bytes.size()>MaxBytes-Header)return Fail(error,"Cooked character byte budget exceeded");
     const auto length=bytes.size();const auto crc=Crc(bytes);
@@ -732,7 +734,7 @@ bool ReadCooked(const std::filesystem::path& path,Data& data,std::string& error)
     if(!stream.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))||
        stream.peek()!=std::char_traits<char>::eof())return Fail(error,"Cooked character read failed");
     const auto version=Get<std::uint32_t>(bytes,8);
-    if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||(version!=1u&&version!=2u&&version!=3u&&version!=4u&&version!=5u))
+    if(!std::equal(Magic.begin(),Magic.end(),bytes.begin())||(version!=1u&&version!=2u&&version!=3u&&version!=4u&&version!=5u&&version!=6u))
         return Fail(error,"Cooked character magic/version mismatch");
     if(Get<std::uint64_t>(bytes,12)!=bytes.size()-Header||
        Get<std::uint32_t>(bytes,20)!=Crc(std::span<const std::uint8_t>(bytes).subspan(Header)))

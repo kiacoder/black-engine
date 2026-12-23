@@ -11,7 +11,7 @@ struct CookedCharacterSkinV1 {
     std::vector<std::uint32_t> joints,jointSourceIds,clusters;
     std::vector<math::Mat4> inverseBind;
 };
-// Self-contained .bchar little-endian formats v1-v5; v5 retains USD logical morph knots. GLB/glTF core
+// Self-contained .bchar little-endian formats v1-v6; v5 retains USD logical morph knots, v6 rigid DQS policy. GLB/glTF core
 // tracks retain original keys, interpolation and cubic tangents exactly.
 // FBX retains authored key times + bounded bake and side samples at constant
 // discontinuities; layered/cubic behavior between samples remains approximate.

@@ -40,3 +40,10 @@ Sixteen actual Windows RTX 4060 native runs: four fixtures x Vulkan/D3D12 x resi
 ## Scope and next gate
 
 This closes the tested indexed static influence and inherited morph-only animation lane. Additional skinning methods (DQS), morph-only geometry with inherited skeletons, animated source normals in editable rigs, broader USD composition/material networks, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification still require independent tests. Blender and Alembic production scopes are unchanged. BAP-F004/F005/F006 remain unchecked. Exact-batch hosted CI pending at publication.
+
+**Follow-up:** [Batch 22](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_22.md) qualifies native rigid and SDK-baked positive-affine dual-quaternion skinning.
+
+
+## Scene interchange Batch 23 (2026-12-23)
+
+Bounded static USD texture-coordinate graphs and material-specific UV charts are implemented and qualified: up to eight chained transforms and eight named charts across partitions, one effective chart/transform per native material part, positive-axis-aligned normal-map scale/translation. 24 real four-container imports across Windows/WSL, 18 malformed refusals, 24 tangent checks, 10 legacy regression passes, 12 native Vulkan/D3D12 renders with six graph/control pairs and six cross-backend pairs all pixel-identical; maximum UV error 2.9496e-8. Strict WSL self-contained USDZ qualified; arbitrary shader networks, animated/per-map UVs, physical Linux GPU and final full-format production gates remain open. See [Batch 23 report](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_23.md) and [proof](https://github.com/kiacoder/black-engine/blob/main/docs/media/scene-interchange-batch23-results.json).

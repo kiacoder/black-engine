@@ -157,7 +157,7 @@ def main():
                 elif typ=="wrongWidth":UsdGeom.Primvar(st.GetAttributeAtPath(field[FIELDS[2]])).SetElementSize(4)
                 elif typ=="wrongRows":st.GetAttributeAtPath(field[FIELDS[2]]).Set(Vt.FloatArray([1.]))
                 elif typ=="singularBind":st.GetAttributeAtPath(field[FIELDS[3]]).Set(Gf.Matrix4d(0.))
-                elif typ=="dqsMethod":st.GetAttributeAtPath(field[METHOD]).Set("dualQuaternion")
+                elif typ=="dqsMethod":st.GetAttributeAtPath(field[METHOD]).Set("unsupportedSkinningMethod")
                 elif typ=="orphanAttribute":
                     orphan=UsdGeom.Xform.Define(st,"/OrphanBinding").GetPrim()
                     UsdSkel.BindingAPI.Apply(orphan).CreateGeomBindTransformAttr().Set(Gf.Matrix4d(1.))

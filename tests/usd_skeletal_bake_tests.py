@@ -287,7 +287,7 @@ def main():
             elif label=="weight":
                 a1=mesh.GetAttribute("primvars:skel:jointWeights");v=a1.Get();v[0]=10.;a1.Set(v)
             elif label=="method":
-                mesh.CreateAttribute("primvars:skel:skinningMethod",Sdf.ValueTypeNames.Token).Set("dualQuaternion")
+                mesh.CreateAttribute("primvars:skel:skinningMethod",Sdf.ValueTypeNames.Token).Set("unsupportedSkinningMethod")
             elif label=="missing_binding":
                 mesh.GetRelationship("skel:skeleton").ClearTargets(True)
             else:

@@ -1,0 +1,275 @@
+{
+  "routes": {
+    "win": {
+      "RigidDQS": {
+        "cache_glb_parity": {
+          "corner_count": 1512,
+          "max": [
+            0.0,
+            0.0
+          ]
+        },
+        "frames": 21,
+        "baked_corners": 1512,
+        "baked_error": [
+          1.3296390297879436e-07,
+          1.0887625050364162e-07
+        ],
+        "dqs_vs_lbs_max_m": 1.0512015118044467,
+        "cache_sha256": "3c28c81a4955f633dc60a47736fc7b078dda600ed1301857129ae59708898dac",
+        "glb_sha256": "428188c662723c18558623ccfbb8f055e551c0a2815bbefeee33e0f0dc673fab",
+        "cooked_sha256": "4084db52e5d239a6377a9a8b13ad36ff9489fdf59afa5d29240b4a14d2c2753b",
+        "native_poses": 51,
+        "edits": 6,
+        "native_corners": 4104,
+        "native_error": [
+          3.1935586746208444e-07,
+          2.722898743187596e-07
+        ],
+        "negative_cases": {
+          "badMethod--native-skeleton": "OpenUSD bridge rejected: unsupported skeletal influence mapping/method: /Rig/DQS",
+          "badMethod--bake-skeleton": "OpenUSD bridge rejected: unsupported skeletal influence mapping/method: /Rig/DQS",
+          "badIndex--native-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "badIndex--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "singularBind--native-skeleton": "OpenUSD bridge rejected: unsupported singular/mirrored/nonaffine skeletal matrix: /Rig/DQS",
+          "singularBind--bake-skeleton": "OpenUSD bridge rejected: unsupported singular/mirrored/nonaffine skeletal matrix: /Rig/DQS"
+        }
+      },
+      "AffineDQS": {
+        "cache_glb_parity": {
+          "corner_count": 1512,
+          "max": [
+            0.0,
+            0.0
+          ]
+        },
+        "frames": 21,
+        "baked_corners": 1512,
+        "baked_error": [
+          1.3192786563011986e-07,
+          1.4077616052046626e-07
+        ],
+        "dqs_vs_lbs_max_m": 1.0591621456082243,
+        "cache_sha256": "953482f1722bb96311dc0f5922866d8cc828cb345885cd78cf9432fa494e9242",
+        "native_affine_refused": true,
+        "negative_cases": {
+          "badMethod--native-skeleton": "OpenUSD bridge rejected: unsupported skeletal influence mapping/method: /Rig/DQS",
+          "badMethod--bake-skeleton": "OpenUSD bridge rejected: unsupported skeletal influence mapping/method: /Rig/DQS",
+          "badIndex--native-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "badIndex--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "singularBind--native-skeleton": "OpenUSD bridge rejected: unsupported singular/mirrored/nonaffine skeletal matrix: /Rig/DQS",
+          "singularBind--bake-skeleton": "OpenUSD bridge rejected: unsupported singular/mirrored/nonaffine skeletal matrix: /Rig/DQS"
+        }
+      }
+    },
+    "linux": {
+      "RigidDQS": {
+        "cache_glb_parity": {
+          "corner_count": 1512,
+          "max": [
+            0.0,
+            0.0
+          ]
+        },
+        "frames": 21,
+        "baked_corners": 1512,
+        "baked_error": [
+          1.3296390297879436e-07,
+          1.0887625050364162e-07
+        ],
+        "dqs_vs_lbs_max_m": 1.0512015118044467,
+        "cache_sha256": "1479d09eba725b77948b10bd52b868b93354b7ab7e395400cd10546c8a4d8737",
+        "glb_sha256": "51bf418b2f5981f0684053c0cc31c747ceb281a251b0c2b35a74e5d66b5bca05",
+        "cooked_sha256": "2bb1182c5ce35cad3d8244ebb80ef5e6511cc5130748106cb755a362716f53e4",
+        "native_poses": 51,
+        "edits": 6,
+        "native_corners": 4104,
+        "native_error": [
+          3.1935586746208444e-07,
+          2.722898743187596e-07
+        ],
+        "negative_cases": {
+          "badMethod--native-skeleton": "OpenUSD bridge rejected: unsupported skeletal influence mapping/method: /Rig/DQS",
+          "badMethod--bake-skeleton": "OpenUSD bridge rejected: unsupported skeletal influence mapping/method: /Rig/DQS",
+          "badIndex--native-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "badIndex--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "singularBind--native-skeleton": "OpenUSD bridge rejected: unsupported singular/mirrored/nonaffine skeletal matrix: /Rig/DQS",
+          "singularBind--bake-skeleton": "OpenUSD bridge rejected: unsupported singular/mirrored/nonaffine skeletal matrix: /Rig/DQS"
+        }
+      },
+      "AffineDQS": {
+        "cache_glb_parity": {
+          "corner_count": 1512,
+          "max": [
+            0.0,
+            0.0
+          ]
+        },
+        "frames": 21,
+        "baked_corners": 1512,
+        "baked_error": [
+          1.3192786563011986e-07,
+          1.4077616052046626e-07
+        ],
+        "dqs_vs_lbs_max_m": 1.0591621456082243,
+        "cache_sha256": "5962d523bb931ba856e690ad314e58f014bc449bd75e2e101fe557a0bd438fc5",
+        "native_affine_refused": true,
+        "negative_cases": {
+          "badMethod--native-skeleton": "OpenUSD bridge rejected: unsupported skeletal influence mapping/method: /Rig/DQS",
+          "badMethod--bake-skeleton": "OpenUSD bridge rejected: unsupported skeletal influence mapping/method: /Rig/DQS",
+          "badIndex--native-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "badIndex--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "singularBind--native-skeleton": "OpenUSD bridge rejected: unsupported singular/mirrored/nonaffine skeletal matrix: /Rig/DQS",
+          "singularBind--bake-skeleton": "OpenUSD bridge rejected: unsupported singular/mirrored/nonaffine skeletal matrix: /Rig/DQS"
+        }
+      }
+    }
+  },
+  "registry": {
+    "win": {
+      "native_affine_reimport_refused": true,
+      "active_rig_unchanged": true,
+      "explicit_baked_receipt": true,
+      "source_free_native_and_cache": true
+    },
+    "linux": {
+      "native_affine_reimport_refused": true,
+      "active_rig_unchanged": true,
+      "explicit_baked_receipt": true,
+      "source_free_native_and_cache": true
+    }
+  },
+  "cross": {
+    "baked_numeric_cross_platform": {
+      "RigidDQS": {
+        "frames": 21,
+        "numerically_changed_frames": 9,
+        "max": {
+          "seconds": 0.0,
+          "position_m": 1.3328003749250113e-07,
+          "normal": 9.912352782227151e-08,
+          "color": 0.0,
+          "tangent": 0.0,
+          "uv": 0.0
+        }
+      },
+      "AffineDQS": {
+        "frames": 21,
+        "numerically_changed_frames": 9,
+        "max": {
+          "seconds": 0.0,
+          "position_m": 1.9824705564454303e-07,
+          "normal": 1.0745380149674383e-07,
+          "color": 0.0,
+          "tangent": 0.0,
+          "uv": 0.0
+        }
+      }
+    },
+    "native_numeric_cross_platform": {
+      "samples": 49,
+      "corners": 3528,
+      "max": [
+        2.9999999984209325e-08,
+        6.000000007944095e-08
+      ]
+    }
+  },
+  "native_gpu": [
+    {
+      "fixture": "RigidDQS",
+      "backend": "vulkan",
+      "mode": "resident",
+      "hashes": [
+        "f8823c76fe5cb41cb95d283447681378691af7ad9541d371c8c260ed1cc174ba",
+        "311848a9d5203c1723454407fbd677aca17937636b6067851d2378d44cd69d64",
+        "15b8641c06ab959ac13980a46017c5a9749e95bff5ed617c71e3bd8f458effbf"
+      ],
+      "readback_hashes": [
+        "def27437352fbdd1170fa73c41bc3d400714f50de58d54c87e04930fdb86f027",
+        "f2761c7b97c3be32a1cc908be728ff544ba5c3d3da0350774aa41c16ae584a46",
+        "c5b19b1ec67a505f8a088ee1ead19078db4db84f160174bb1ddeae816f6171d5"
+      ]
+    },
+    {
+      "fixture": "RigidDQS",
+      "backend": "d3d12",
+      "mode": "resident",
+      "hashes": [
+        "8c558e6e1eb0f1d4b361ebd3d66b3ad6d8970d6c7ae22df9e272a5f3a9255d58",
+        "311848a9d5203c1723454407fbd677aca17937636b6067851d2378d44cd69d64",
+        "d8451c39e94a890f8967783ed1c69d2809a706f07a5b0205a81f3312e7fed119"
+      ],
+      "readback_hashes": [
+        "def27437352fbdd1170fa73c41bc3d400714f50de58d54c87e04930fdb86f027",
+        "f2761c7b97c3be32a1cc908be728ff544ba5c3d3da0350774aa41c16ae584a46",
+        "c5b19b1ec67a505f8a088ee1ead19078db4db84f160174bb1ddeae816f6171d5"
+      ]
+    },
+    {
+      "fixture": "RigidDQS",
+      "backend": "vulkan",
+      "mode": "cache",
+      "hashes": [
+        "5d215f0fe75270abed9be1b92bc4329c0b7115c59b66e860d45ce30598a00c8e",
+        "3817bc36382f4c3e451c2fae6159ea13c6b31a42a023567df18a933a58a9f99c",
+        "7431491a90e40d57d684ae49bc1fa5682bbf579f4309a5c483afcda88f7b4f13"
+      ]
+    },
+    {
+      "fixture": "RigidDQS",
+      "backend": "d3d12",
+      "mode": "cache",
+      "hashes": [
+        "1d203a975d83ad8e51d7387e864706f32846351537f128f0fb1f15b7b9d02e5b",
+        "f9daad69006d38886ab7665b635790af81f26820c81f01b1bd0622e9b346e68c",
+        "6d69067c670692b0cb91545f8f3e4974c7746fce4cd5653461e7618674a30860"
+      ]
+    },
+    {
+      "fixture": "AffineDQS",
+      "backend": "vulkan",
+      "mode": "cache",
+      "hashes": [
+        "295d61af915a3f0818c25aee5a41e5b7bcad487b4aab831890693dc1b30b1d03",
+        "1eb696402307b9458eca6836500850c32aa60fae5f09e5b216690951dcd42ff0",
+        "1c98af0b11e912b9fa0ed22b1b54158775d98cee551e0312805dd94e18c15782"
+      ]
+    },
+    {
+      "fixture": "AffineDQS",
+      "backend": "d3d12",
+      "mode": "cache",
+      "hashes": [
+        "7a60df24311a80ee238672ae9a843b677a584e4d36c06c493a70c84fce33945f",
+        "5f2e0f78779229cccdc0af725f589b4eb75e01f46c365a0c7207ff22d42549dd",
+        "dbc24e0c0bd2244f0b07ac6db7dcf3c8eae9b52b34bb3e3dab8283e0a64f1d8e"
+      ]
+    },
+    {
+      "fixture": "RigidDQS",
+      "backend": "vulkan",
+      "mode": "flat resident",
+      "hashes": [
+        "d0ad7a9bc12088ebf05195c474f779f08e4b25e2792489f881adbaa48a9d0827",
+        "9035866f17c0d7e7df01d8c478b3b0a6066a3619eb1cf7f69eb57e58a589dd88",
+        "f58d9470f3a7c10b2844772afc37de35ef8f19efd35024601a6f0d02c09b940b"
+      ]
+    },
+    {
+      "fixture": "RigidDQS",
+      "backend": "d3d12",
+      "mode": "flat resident",
+      "hashes": [
+        "ada3ae553ac02a3c14a65a06c165cda418fd2e2d0401ac8e20cebc67c598cb7a",
+        "9035866f17c0d7e7df01d8c478b3b0a6066a3619eb1cf7f69eb57e58a589dd88",
+        "f58d9470f3a7c10b2844772afc37de35ef8f19efd35024601a6f0d02c09b940b"
+      ]
+    }
+  ],
+  "cpu_gpu_max": 2.68221e-07,
+  "regression_byte_identity": {
+    "win": 4,
+    "linux": 4
+  }
+}

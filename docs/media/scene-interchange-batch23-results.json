@@ -1,0 +1,191 @@
+{
+  "scope": "Static bounded UsdTransform2d, multiple effective named UV charts across material parts; strict USDZ, ordinary loose USDA/USD/USDC; normal map positive diagonal transforms only",
+  "routes": {
+    "win": {
+      "AxisAligned": {
+        "parts": 1,
+        "max_uv_error": 0.0,
+        "tangent_checks": 6,
+        "sha256": "b1682bf8ea7b7328d217e2199b85b2de0ad989e7caf150d3209a0bbbf33917ce",
+        "native_inspector": true,
+        "expanded_control_byte_equal": true,
+        "containers": 4,
+        "strict_usdz": false
+      },
+      "FreeRotation": {
+        "parts": 1,
+        "max_uv_error": 2.9495768149086633e-08,
+        "tangent_checks": 0,
+        "sha256": "f664308a8395f41b0b285f6bca326391d4aaaae47aea665414c5dd3bd2607cb0",
+        "native_inspector": true,
+        "expanded_control_byte_equal": false,
+        "containers": 4,
+        "strict_usdz": false
+      },
+      "PartitionedCharts": {
+        "parts": 2,
+        "max_uv_error": 4.440892098500626e-16,
+        "tangent_checks": 6,
+        "sha256": "8f1c6310e9a4c9d88d0d478468bc380f06bc777bb4662ff0ce6edb200cafdc9b",
+        "native_inspector": true,
+        "expanded_control_byte_equal": true,
+        "containers": 4,
+        "strict_usdz": false
+      },
+      "negative_cases": {
+        "cycle": "OpenUSD bridge rejected: cyclic/overdeep UV transform graph",
+        "animatedScale": "OpenUSD bridge rejected: unsupported animated attribute: /A/Transform0.inputs:scale",
+        "singularScale": "OpenUSD bridge rejected: invalid or singular UV transform",
+        "differentTransform": "OpenUSD bridge rejected: multiple effective UV charts/transforms in one material unsupported",
+        "badInput": "OpenUSD bridge rejected: unsupported shader parameter: mystery",
+        "normalRotation": "OpenUSD bridge rejected: normal-map UV transform must preserve tangent axes",
+        "orphanChart": "OpenUSD bridge rejected: unused authored secondary UV charts cannot be preserved: /Panel",
+        "blockedIndex": "OpenUSD bridge rejected: invalid indexed stream st: /Panel",
+        "depth": "OpenUSD bridge rejected: cyclic/overdeep UV transform graph"
+      }
+    },
+    "linux": {
+      "AxisAligned": {
+        "parts": 1,
+        "max_uv_error": 0.0,
+        "tangent_checks": 6,
+        "sha256": "b1682bf8ea7b7328d217e2199b85b2de0ad989e7caf150d3209a0bbbf33917ce",
+        "native_inspector": true,
+        "expanded_control_byte_equal": true,
+        "containers": 4,
+        "strict_usdz": true
+      },
+      "FreeRotation": {
+        "parts": 1,
+        "max_uv_error": 2.9495768149086633e-08,
+        "tangent_checks": 0,
+        "sha256": "f664308a8395f41b0b285f6bca326391d4aaaae47aea665414c5dd3bd2607cb0",
+        "native_inspector": true,
+        "expanded_control_byte_equal": false,
+        "containers": 4,
+        "strict_usdz": true
+      },
+      "PartitionedCharts": {
+        "parts": 2,
+        "max_uv_error": 4.440892098500626e-16,
+        "tangent_checks": 6,
+        "sha256": "8f1c6310e9a4c9d88d0d478468bc380f06bc777bb4662ff0ce6edb200cafdc9b",
+        "native_inspector": true,
+        "expanded_control_byte_equal": true,
+        "containers": 4,
+        "strict_usdz": true
+      },
+      "negative_cases": {
+        "cycle": "OpenUSD bridge rejected: cyclic/overdeep UV transform graph",
+        "animatedScale": "OpenUSD bridge rejected: unsupported animated attribute: /A/Transform0.inputs:scale",
+        "singularScale": "OpenUSD bridge rejected: invalid or singular UV transform",
+        "differentTransform": "OpenUSD bridge rejected: multiple effective UV charts/transforms in one material unsupported",
+        "badInput": "OpenUSD bridge rejected: unsupported shader parameter: mystery",
+        "normalRotation": "OpenUSD bridge rejected: normal-map UV transform must preserve tangent axes",
+        "orphanChart": "OpenUSD bridge rejected: unused authored secondary UV charts cannot be preserved: /Panel",
+        "blockedIndex": "OpenUSD bridge rejected: invalid indexed stream st: /Panel",
+        "depth": "OpenUSD bridge rejected: cyclic/overdeep UV transform graph"
+      }
+    }
+  },
+  "cross_platform_glb_sha256": {
+    "AxisAligned": {
+      "graph": "b1682bf8ea7b7328d217e2199b85b2de0ad989e7caf150d3209a0bbbf33917ce",
+      "control": "b1682bf8ea7b7328d217e2199b85b2de0ad989e7caf150d3209a0bbbf33917ce"
+    },
+    "FreeRotation": {
+      "graph": "f664308a8395f41b0b285f6bca326391d4aaaae47aea665414c5dd3bd2607cb0",
+      "control": "9492091e7f602a7029d7c6d1bcaa1b6d66f363a4e6adb819a09e3a0b1b747057"
+    },
+    "PartitionedCharts": {
+      "graph": "8f1c6310e9a4c9d88d0d478468bc380f06bc777bb4662ff0ce6edb200cafdc9b",
+      "control": "8f1c6310e9a4c9d88d0d478468bc380f06bc777bb4662ff0ce6edb200cafdc9b"
+    }
+  },
+  "gpu": {
+    "AxisAligned": {
+      "cache_sha256": {
+        "graph": "bdd16c60ac67f14141cb4f0d1a16d55c3c5a08c0e9c4b6536d9ca003a2ff1fd4",
+        "control": "bdd16c60ac67f14141cb4f0d1a16d55c3c5a08c0e9c4b6536d9ca003a2ff1fd4"
+      },
+      "render_comparison": {
+        "vulkan": {
+          "image_sha256": [
+            "6276661c492d23ae419f37bf1f11bd679985dcccdcfc30bdaddce322e078087e",
+            "6276661c492d23ae419f37bf1f11bd679985dcccdcfc30bdaddce322e078087e"
+          ],
+          "changed_pixels": 0,
+          "max_channel_delta": 0
+        },
+        "d3d12": {
+          "image_sha256": [
+            "6276661c492d23ae419f37bf1f11bd679985dcccdcfc30bdaddce322e078087e",
+            "6276661c492d23ae419f37bf1f11bd679985dcccdcfc30bdaddce322e078087e"
+          ],
+          "changed_pixels": 0,
+          "max_channel_delta": 0
+        }
+      }
+    },
+    "FreeRotation": {
+      "cache_sha256": {
+        "graph": "05f45ffe656ffbe69e075f604d0be509930b1abc28609c9dd5e34acb2534a199",
+        "control": "f6b69677a8f4e6e00793223040cea3e53976fc413d4218716323d04d8862945d"
+      },
+      "render_comparison": {
+        "vulkan": {
+          "image_sha256": [
+            "a9316d1d91dfc332835bb1b647b39b65ba85ada8621fb46ff78f0acc5d68d416",
+            "a9316d1d91dfc332835bb1b647b39b65ba85ada8621fb46ff78f0acc5d68d416"
+          ],
+          "changed_pixels": 0,
+          "max_channel_delta": 0
+        },
+        "d3d12": {
+          "image_sha256": [
+            "a9316d1d91dfc332835bb1b647b39b65ba85ada8621fb46ff78f0acc5d68d416",
+            "a9316d1d91dfc332835bb1b647b39b65ba85ada8621fb46ff78f0acc5d68d416"
+          ],
+          "changed_pixels": 0,
+          "max_channel_delta": 0
+        }
+      }
+    },
+    "PartitionedCharts": {
+      "cache_sha256": {
+        "graph": "ed1d389e21ee5b4751151c4878803267b66acedce18b27718bb59fa5a1a57283",
+        "control": "ed1d389e21ee5b4751151c4878803267b66acedce18b27718bb59fa5a1a57283"
+      },
+      "render_comparison": {
+        "vulkan": {
+          "image_sha256": [
+            "9ef844bde1a49e902054d0171eeb36c15e57fe41569d5124debba567ff420e36",
+            "9ef844bde1a49e902054d0171eeb36c15e57fe41569d5124debba567ff420e36"
+          ],
+          "changed_pixels": 0,
+          "max_channel_delta": 0
+        },
+        "d3d12": {
+          "image_sha256": [
+            "9ef844bde1a49e902054d0171eeb36c15e57fe41569d5124debba567ff420e36",
+            "9ef844bde1a49e902054d0171eeb36c15e57fe41569d5124debba567ff420e36"
+          ],
+          "changed_pixels": 0,
+          "max_channel_delta": 0
+        }
+      }
+    }
+  },
+  "regressions": {
+    "usd_texture_material_tests.py": {
+      "win": 5,
+      "linux": 5
+    }
+  },
+  "container_imports": 24,
+  "strict_positive_packages": 3,
+  "manifest_rejections": 18,
+  "gpu_render_runs": 12,
+  "exact_graph_control_image_pairs": 6,
+  "exact_cross_backend_pairs": 6
+}

@@ -182,6 +182,27 @@ int main(int argc,char** argv) {
        unchanged.vertices[0].position[0]!=42.f) {
         std::cerr<<"singular GPU transform was not transactional\n";return 1;
     }
+    // Per-mesh DQS must use the same GPU variant for both secondary lanes and
+    // mixed hemisphere rotations. A nonrigid palette must not alter output.
+    auto dqMesh=eightMesh;dqMesh.dualQuaternionSkinning=true;
+    for(float t:{0.f,.85f,1.7f}) {
+        auto dqPalette=eightPalette;
+        for(std::size_t j=0;j<dqPalette.size();++j) {
+            const float angle=t*(float(j)-3.4f);
+            const float si=std::sin(angle),co=std::cos(angle);
+            dqPalette[j].at(0,0)=co;dqPalette[j].at(0,1)=si;
+            dqPalette[j].at(1,0)=-si;dqPalette[j].at(1,1)=co;
+        }
+        MeshData cpu,out;
+        if(!DeformSkinMeshWorldV1(dqMesh,dqPalette,cpu,error)||!deformer.Deform(dqMesh,dqPalette,out,error)||
+           !match(cpu,out,maxAbs)||out.dualQuaternionSkinning) {
+            std::cerr<<"DQS GPU parity failed: "<<error<<'\n';return 1;
+        }
+        dqPalette[0].at(2,2)=1.2f;
+        if(DeformSkinMeshWorldV1(dqMesh,dqPalette,unchanged,error)||deformer.Deform(dqMesh,dqPalette,unchanged,error)||
+           unchanged.vertices[0].position[0]!=42.f){std::cerr<<"DQS nonrigid palette was not transactional\n";return 1;}
+    }
+    std::cout<<"Native DQS 3 eight-influence GPU poses and nonrigid rejection PASS\n";
     std::cout<<"GPU skin parity PASS: 3 four-influence poses and one eight-influence pose x 67 vertices, max_abs="<<maxAbs
              <<", mirrored tangent signs, invalid joint and singular transform rejected\n";
 }

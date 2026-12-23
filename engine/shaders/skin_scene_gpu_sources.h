@@ -18,6 +18,10 @@ bool finite3(vec3 v){return !any(isnan(v))&&!any(isinf(v));}
 
 vec3 input3(uint k){return vec3(F(inputWord(k)),F(inputWord(k+1u)),F(inputWord(k+2u)));}
 vec3 joint3(uint k){return vec3(F(jointWord(k)),F(jointWord(k+1u)),F(jointWord(k+2u)));}
+vec4 joint4(uint k) {return vec4(F(jointWord(k)),F(jointWord(k+1u)),F(jointWord(k+2u)),F(jointWord(k+3u)));}
+vec4 qmul(vec4 a,vec4 b) {return vec4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
+vec3 qrotate(vec4 q,vec3 p) {vec3 t=2.0*cross(q.xyz,p);return p+q.w*t+cross(q.xyz,t);}
+
 void vertex3(uint k,vec3 v){writeVertex(k,U(v.x));writeVertex(k+1u,U(v.y));writeVertex(k+2u,U(v.z));}
 void normal3(uint k,vec3 v){writeNormal(k,U(v.x));writeNormal(k+1u,U(v.y));writeNormal(k+2u,U(v.z));}
 void tangent3(uint k,vec3 v){writeTangent(k,U(v.x));writeTangent(k+1u,U(v.y));writeTangent(k+2u,U(v.z));}
@@ -57,6 +61,32 @@ void main() {
     vec3 a=vec3(0,0,0),b=a,c=a,t=a;
     vec3 na=vec3(0,0,0),nb=na,nc=na;
     float sum=0.0;
+    if((flags&16u)!=0u) {
+        uint pivotId=0u;float maxWeight=-1.0;
+        uint signStride=(joints+31u)/32u,signBase=joints*12u+targets+6u;
+        for(uint k=0u;k<8u;++k){
+            uint setBase=k<4u?v+10u:v+18u;
+            uint slot=k%4u;
+            float w=F(inputWord(setBase+4u+slot));
+            uint j=inputWord(setBase+slot)*12u;
+            if(w>maxWeight){maxWeight=w;pivotId=j/12u;}
+        }
+        vec4 realQ=vec4(0,0,0,0),dualQ=realQ;
+        for(uint k=0u;k<8u;++k){
+            uint setBase=k<4u?v+10u:v+18u;
+            uint slot=k%4u;
+            float w=F(inputWord(setBase+4u+slot));
+            uint j=inputWord(setBase+slot)*12u;
+            vec4 q=joint4(j);
+            uint jid=j/12u;uint mask=jointWord(signBase+pivotId*signStride+jid/32u);
+            if((mask&(1u<<(jid%32u)))!=0u)w=-w;
+            realQ+=q*w;dualQ+=joint4(j+4u)*w;
+        }
+        float len=length(realQ);if(!(len>1.0e-8))return;
+        realQ/=len;dualQ/=len;
+        a=qrotate(realQ,vec3(1,0,0));b=qrotate(realQ,vec3(0,1,0));c=qrotate(realQ,vec3(0,0,1));
+        t=2.0*qmul(dualQ,vec4(-realQ.xyz,realQ.w)).xyz;sum=1.0;
+    } else {
     for(uint k=0u;k<8u;++k) {
         uint setBase=k<4u?v+10u:v+18u;
         uint slot=k%4u;
@@ -78,6 +108,7 @@ void main() {
     }
     if(!(sum>0.0))return;
     a/=sum;b/=sum;c/=sum;t/=sum;
+    }
     p=p.x*a+p.y*b+p.z*c+t;
     if(!finite3(p))return;
     uint boundsStart=joints*12u+targets;
@@ -123,6 +154,10 @@ bool finite3(float3 v){return all(isfinite(v));}
 
 float3 input3(uint k){return float3(F(inputWord(k)),F(inputWord(k+1u)),F(inputWord(k+2u)));}
 float3 joint3(uint k){return float3(F(jointWord(k)),F(jointWord(k+1u)),F(jointWord(k+2u)));}
+float4 joint4(uint k) {return float4(F(jointWord(k)),F(jointWord(k+1u)),F(jointWord(k+2u)),F(jointWord(k+3u)));}
+float4 qmul(float4 a,float4 b) {return float4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
+float3 qrotate(float4 q,float3 p) {float3 t=2.0*cross(q.xyz,p);return p+q.w*t+cross(q.xyz,t);}
+
 void vertex3(uint k,float3 v){writeVertex(k,U(v.x));writeVertex(k+1u,U(v.y));writeVertex(k+2u,U(v.z));}
 void normal3(uint k,float3 v){writeNormal(k,U(v.x));writeNormal(k+1u,U(v.y));writeNormal(k+2u,U(v.z));}
 void tangent3(uint k,float3 v){writeTangent(k,U(v.x));writeTangent(k+1u,U(v.y));writeTangent(k+2u,U(v.z));}
@@ -163,6 +198,32 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
     float3 a=float3(0,0,0),b=a,c=a,t=a;
     float3 na=float3(0,0,0),nb=na,nc=na;
     float sum=0.0;
+    if((flags&16u)!=0u) {
+        uint pivotId=0u;float maxWeight=-1.0;
+        uint signStride=(joints+31u)/32u,signBase=joints*12u+targets+6u;
+        for(uint k=0u;k<8u;++k){
+            uint setBase=k<4u?v+10u:v+18u;
+            uint slot=k%4u;
+            float w=F(inputWord(setBase+4u+slot));
+            uint j=inputWord(setBase+slot)*12u;
+            if(w>maxWeight){maxWeight=w;pivotId=j/12u;}
+        }
+        float4 realQ=float4(0,0,0,0),dualQ=realQ;
+        for(uint k=0u;k<8u;++k){
+            uint setBase=k<4u?v+10u:v+18u;
+            uint slot=k%4u;
+            float w=F(inputWord(setBase+4u+slot));
+            uint j=inputWord(setBase+slot)*12u;
+            float4 q=joint4(j);
+            uint jid=j/12u;uint mask=jointWord(signBase+pivotId*signStride+jid/32u);
+            if((mask&(1u<<(jid%32u)))!=0u)w=-w;
+            realQ+=q*w;dualQ+=joint4(j+4u)*w;
+        }
+        float len=length(realQ);if(!(len>1.0e-8))return;
+        realQ/=len;dualQ/=len;
+        a=qrotate(realQ,float3(1,0,0));b=qrotate(realQ,float3(0,1,0));c=qrotate(realQ,float3(0,0,1));
+        t=2.0*qmul(dualQ,float4(-realQ.xyz,realQ.w)).xyz;sum=1.0;
+    } else {
     for(uint k=0u;k<8u;++k) {
         uint setBase=k<4u?v+10u:v+18u;
         uint slot=k%4u;
@@ -184,6 +245,7 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
     }
     if(!(sum>0.0))return;
     a/=sum;b/=sum;c/=sum;t/=sum;
+    }
     p=p.x*a+p.y*b+p.z*c+t;
     if(!finite3(p))return;
     uint boundsStart=joints*12u+targets;

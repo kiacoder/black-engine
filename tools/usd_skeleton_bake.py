@@ -1,4 +1,4 @@
-"""Explicit bounded UsdSkel LBS snapshot lane. Mapped LBS and source morph snapshots; no editable rig or DQS."""
+"""Explicit bounded UsdSkel LBS/DQS snapshot lane with mapped influences and source morphs."""
 from __future__ import annotations
 import math
 from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
@@ -105,6 +105,7 @@ class SkeletonBake:
         self.cache=UsdSkel.Cache()
         self.meshes={}
         self.joint_orders={}
+        self.methods={}
         self.morph_meshes={}
         self.baked_shapes={}
         roots=[p for p in stage.Traverse() if p.IsA(UsdSkel.Root)]
@@ -152,7 +153,7 @@ class SkeletonBake:
                     require(mp.IsA(UsdGeom.Mesh) and path not in self.meshes,"invalid/duplicate skeletal mesh")
                     q=self.cache.GetSkinningQuery(mp)
                     require(bool(q) and q.HasJointInfluences() and (native_mappings or not q.GetJointMapper()) and
-                            str(q.GetSkinningMethod())=="classicLinear" and str(q.GetInterpolation()) in {"vertex","constant"},
+                            str(q.GetSkinningMethod()) in {"classicLinear","dualQuaternion"} and str(q.GetInterpolation()) in {"vertex","constant"},
                             f"unsupported skeletal influence mapping/method: {path}")
                     require(inherited_target(mp,"skel:skeleton",UsdSkel.Skeleton,require,used_relationships)==sp,
                             "skeletal binding mismatch")
@@ -184,7 +185,8 @@ class SkeletonBake:
                             "invalid skeletal joint index/weight table")
                     require(all(abs(sum(raw_weights[i:i+width])-1)<1e-4 for i in range(0,len(raw_weights),width)),
                             "skeletal weight table rows not normalized")
-                    require(method is None or str(method.Get())=="classicLinear","unsupported effective skinning method")
+                    require(method is None or str(method.Get())==str(q.GetSkinningMethod()),"unsupported effective skinning method")
+                    self.methods[path]=str(q.GetSkinningMethod())
                     checked_matrix(bind.Get(),require,path)
                     self.joint_orders[path]=local
                     self.meshes[path]=(q,sq,anim,len(joints))
@@ -299,7 +301,7 @@ class SkeletonBake:
         req(len(xforms)==n,"invalid skeletal transform count")
         for m in xforms:checked_matrix(m,req,str(sq.GetPrim().GetPath()))
         bind=checked_matrix(q.GetGeomBindTransform(time),req,path)
-        req(q.ComputeSkinnedPoints(xforms,points,time),"SDK LBS point deformation failed")
+        req(q.ComputeSkinnedPoints(xforms,points,time),"SDK skin point deformation failed")
         if normals is not None:
             # ComputeSkinnedPoints applies the query's mesh-local joint mapper.
             # The low-level normal API does not, so map its matrix palette explicitly.
@@ -310,5 +312,5 @@ class SkeletonBake:
             if face_varying:
                 ids=Vt.IntArray([ids[i*width+j] for i in corners for j in range(width)])
                 weights=Vt.FloatArray([weights[i*width+j] for i in corners for j in range(width)])
-            req(UsdSkel.SkinNormals("classicLinear",normal_matrix(bind),mapped_normals,ids,weights,width,normals,True),"SDK LBS normal deformation failed")
+            req(UsdSkel.SkinNormals(self.methods[path],normal_matrix(bind),mapped_normals,ids,weights,width,normals,True),"SDK skin normal deformation failed")
         return points,normals,face_varying,cache.GetLocalToWorldTransform(sq.GetPrim())

@@ -18,6 +18,8 @@ MAX_PIXELS=4*1024*1024
 MAX_TOTAL_PIXELS=8*1024*1024
 MAX_IMAGE_BYTES=8*1024*1024
 MAX_GENERATED_BYTES=64*1024*1024
+MAX_UV_TRANSFORMS=8
+IDENTITY_UV=(1.,0.,0.,1.,0.,0.)
 
 @dataclass(frozen=True)
 class Map:
@@ -27,6 +29,7 @@ class Map:
     wrap:tuple
     channel:str
     uv:str
+    transform:tuple=IDENTITY_UV
 
 def png(width,height,rgba):
     def chunk(tag,body):
@@ -105,21 +108,65 @@ class TextureBank:
             result[str(name)]=inp
         return result
 
+    def coordinate_graph(self,inp,UsdShade,time,seen=()):
+        """Resolve a bounded static affine chart, in USD's bottom-left space."""
+        r=self.require
+        shader,port=self.connection(inp,UsdShade,"result")
+        path=str(shader.GetPath())
+        r(path not in seen and len(seen)<=MAX_UV_TRANSFORMS,"cyclic/overdeep UV transform graph")
+        kind=str(shader.GetIdAttr().Get())
+        if kind=="UsdPrimvarReader_float2":
+            params=self.inputs(shader,{"varname","fallback"})
+            r("varname" in params and all(not x.GetRawConnectedSourcePaths() for x in params.values()),
+              "only literal UV set names supported")
+            uv_name=str(params["varname"].Get(time))
+            r(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}",uv_name) is not None,"unsupported UV set name")
+            return uv_name,IDENTITY_UV
+        r(kind=="UsdTransform2d","texture coordinates must originate in a float2 primvar reader")
+        r(len(seen)<MAX_UV_TRANSFORMS,"cyclic/overdeep UV transform graph")
+        params=self.inputs(shader,{"in","scale","rotation","translation"})
+        r("in" in params and all(not x.GetRawConnectedSourcePaths() for k,x in params.items() if k!="in"),
+          "UV transform requires literal scale/rotation/translation and one connected input")
+        def pair(key,default):
+            v=params[key].Get(time) if key in params else default
+            r(v is not None and len(v)==2,"invalid UV transform "+key)
+            v=tuple(float(x) for x in v)
+            r(all(math.isfinite(x) and abs(x)<=1e6 for x in v),"invalid UV transform "+key)
+            return v
+        sx,sy=pair("scale",(1.,1.));tx,ty=pair("translation",(0.,0.))
+        angle=float(params["rotation"].Get(time)) if "rotation" in params else 0.
+        r(math.isfinite(angle) and abs(angle)<=360000 and abs(sx)>1e-8 and abs(sy)>1e-8,
+          "invalid or singular UV transform")
+        # Use exact quarter-turn values to avoid cross-platform near-zero
+        # floating residue; otherwise the specification uses CCW degrees.
+        angle=angle%360
+        if angle%90==0:
+            co,si=((1.,0.),(0.,1.),(-1.,0.),(0.,-1.))[int(angle//90)]
+        else:
+            co,si=math.cos(math.radians(angle)),math.sin(math.radians(angle))
+        name,(a,b,c,d,e,f)=self.coordinate_graph(params["in"],UsdShade,time,seen+(path,))
+        aa,bb,cc,dd=co*sx,-si*sy,si*sx,co*sy
+        transform=(aa*a+bb*c,aa*b+bb*d,cc*a+dd*c,cc*b+dd*d,aa*e+bb*f+tx,cc*e+dd*f+ty)
+        r(all(math.isfinite(x) and abs(x)<=1e6 for x in transform) and
+          abs(transform[0]*transform[3]-transform[1]*transform[2])>1e-12,
+          "UV transform composition exceeds finite nonsingular budget")
+        return name,transform
+
     def texture(self,inp,semantic,UsdShade,time):
         r=self.require
         shader,channel=self.connection(inp,UsdShade,None)
         r(shader.GetIdAttr().Get()=="UsdUVTexture","only UsdUVTexture direct sampled input is supported")
         params=self.inputs(shader,{"file","st","sourceColorSpace","wrapS","wrapT","scale","bias","fallback"})
         r(all(k in params for k in ("file","st","sourceColorSpace","wrapS","wrapT")),"texture requires explicit file/st/colorspace/wrap")
-        r(all(not v.HasConnectedSource() for k,v in params.items() if k!="st"),"unsupported nested UV texture input graph")
-        # No approximation of arbitrary UV transformations or named UV sets.
-        reader,port=self.connection(params["st"],UsdShade,"result")
-        r(reader.GetIdAttr().Get()=="UsdPrimvarReader_float2","texture coordinates must come directly from st primvar reader")
-        reader_params=self.inputs(reader,{"varname","fallback"})
-        r("varname" in reader_params and all(not x.HasConnectedSource() for x in reader_params.values()),
-          "only literal UV set names supported")
-        uv_name=str(reader_params["varname"].Get(time))
-        r(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}",uv_name) is not None,"unsupported UV set name")
+        r(all(not v.GetRawConnectedSourcePaths() for k,v in params.items() if k!="st"),"unsupported nested UV texture input graph")
+        uv_name,transform=self.coordinate_graph(params["st"],UsdShade,time)
+        if semantic=="normal":
+            # The current runtime owns one tangent chart. Translation and
+            # positive axis-aligned scaling preserve its tangent directions
+            # and handedness; rotation, shear, reflection are deliberately
+            # excluded until transformed normal-map tangent parity is proven.
+            a,b,c,d,_,_=transform
+            r(a>0 and d>0 and b==0 and c==0,"normal-map UV transform must preserve tangent axes")
         file=params["file"].Get(time)
         r(file is not None and hasattr(file,"resolvedPath"),"invalid USD file input")
         width,height,rgba=self.image(file.resolvedPath)
@@ -141,7 +188,7 @@ class TextureBank:
               "normal texture requires explicit USD RGB scale/bias decode")
         else:
             r(scale==(1,1,1,1) and bias==(0,0,0,0),"nonidentity texture scale/bias unsupported")
-        return Map(width,height,rgba,wrap,channel,uv_name)
+        return Map(width,height,rgba,wrap,channel,uv_name,transform)
 
     def encode(self,rgba,w,h,wrap):
         key=(hashlib.sha256(rgba).digest(),w,h,wrap)
@@ -157,7 +204,7 @@ class TextureBank:
     def make_maps(self,maps,values):
         r=self.require
         textures={}
-        r(len({m.uv for m in maps.values()})<=1,"multiple UV set names in a material unsupported")
+        r(len({(m.uv,m.transform) for m in maps.values()})<=1,"multiple effective UV charts/transforms in one material unsupported")
         def common(keys):
             selected=[maps[k] for k in keys if k in maps]
             if not selected:return None
