@@ -40,5 +40,57 @@ Official Lab: separate MCP process and Blender extension with documented local c
 - Environment graph: reference and segmentation, graybox, review, asset resolution, placement, materials, lighting, repair, native export and playtest. Use visual and structural checks, per-object receipts and checkpoint rollback. No silent swallowing of geometry, textures, unsupported formats or failed imports.
 - Runtime verification: use existing Black Asset Pipeline and engine renderer, not external preview alone; compare fixed-camera images, geometry counts, collision, nav, FPS and save/reopen. Maintain Windows/Linux portability and CPU/GPU fallback. Keep separate art-score and engineering acceptance columns.
 - Safety/permissions: blacklisted or unavailable provider does not interrupt local scene authoring; task-scoped permissions, bounded worker, no arbitrary code execution in production editor, no external transfer by default, undo or rollback for edits. Store actual errors, no fabricated success.
-## Status
+## Pre-benchmark status (historical)
 Documentation completed before benchmarking. No new MCP was installed, no project scene changed, and no comparative runtime result exists yet in this revision. Existing scene interchange Batch 13 and F004-F006 qualification are unaffected. A follow-up report will publish exact execution evidence and limitations.
+
+## Measured MCP and Marso benchmark results (2026-12-23)
+
+### Controlled local runs
+
+Tested on THINKCOCO, Windows, Blender 5.2.2 LTS build d13f752e3b9c, executable SHA-256 f141a3c5754500e6f84361099a4cd53f0bb7662b6a0d2cfaaa8fbb63e92234a0, Python 3.12 MCP client SDK 1.30.0. Official Lab 1.0.2 commit 5181fa06d5c601e910eb680a0012d20d1203b8d5; community server mcp-for-blender 2.6.7 and its bundled 2.9 add-on. The installed 2.3 add-ons remain untouched and were not used for these tests. Each process used factory startup, separate disposable profile, local loopback port, reviewed fixture scripts and no provider API credentials. Community telemetry disabled and optional update callback suppressed for the benchmark only. No user scene, installed app settings or existing add-on was changed. The actual MCP SDK client initialized stdio servers, listed tools, queried and edited live Blender, captured visual outputs and independently reopened the saved fixture through background Blender. No cloud API calls or external media assets used.
+
+| Route | Round | Schema bytes | Tools | MCP handshake (ms) | Native query p50 / p95 (ms) | Same Python query p50 / p95 (ms) | Fixture create + save + export + render (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| lab | 1 | 19809 | 26 | 1234.4 | 50.73 / 111.65 | 53.14 / 58.20 | 5929.5 |
+| community | 1 | 30946 | 13 | 794.9 | 51.09 / 101.36 | 53.94 / 57.64 | 2066.9 |
+| lab | 2 | 19809 | 26 | 983.8 | 52.17 / 70.60 | 53.31 / 67.21 | 1852.8 |
+| community | 2 | 30946 | 13 | 896.1 | 52.52 / 99.40 | 52.80 / 56.83 | 1792.3 |
+
+Each row is one fresh process and ten samples per query. p95 uses the conservative nearest upper rank; with ten samples that is the maximum. Initial run Lab first; after correction of a community tool-name mismatch, community passed. Second run community first, then Lab. First fixture time is affected by cold caches, driver, compilation and render startup. Reverse order nearly equalizes fixture time (1.79 vs 1.85 seconds). Do not use the first-run 5.93 vs 2.07 seconds as evidence that one general modeler is intrinsically faster. Native query payloads differ. Same Python payload provides a fairer transport comparison. Tool schema byte count is serialized bytes, not token usage.
+
+Four runs produced the identical glTF/GLB SHA-256 53cf95db39f73069f32c5c35a901ab2487d8f81eb78993143f48321dec5a253b. The independent reopens agree: 10 editable mesh objects, 80 source vertices, 10 UV layer occurrences, three material names, four panels sharing one mesh datablock, non-destructive 0.035 m bevel, saved camera, animated prop at (0,-1.2,0.35), (1.5,-1.2,0.35), (0,-1.2,0.35) at frames 1/24/48. Both APIs read back the initial cube at Z=5 after edit; intentional ValueError was surfaced and subsequent request succeeded. All four scene inspection and independent reopen gates passed. Pairwise CPU Cycles render pixels identical on both rounds (400x300, 120,000 pixels, zero differing pixels); PNG file hashes are not all identical across four runs, so report pixel identity per pair, not global PNG byte identity. Official window screenshot and community camera/solid look returned images; different views and dimensions mean their latency is not an apples-to-apples screenshot timing benchmark. Official API docs tool responded without MCP error (response measured, content coverage not certified). Community supports optional generation and asset search in its declared schema but no cloud operation was invoked.
+
+![Actual same-scene CPU Cycles render comparison](../media/blender-mcp-dual-render-comparison.jpg)
+
+[Full quantitative receipt](../media/blender-mcp-dual-benchmark-results.json)
+
+### Tool discovery (actual negotiated schema)
+
+- lab: `execute_blender_code`, `execute_blender_code_for_cli`, `get_blendfile_summary_datablocks`, `get_blendfile_summary_datablocks_for_cli`, `get_blendfile_summary_missing_files`, `get_blendfile_summary_missing_files_for_cli`, `get_blendfile_summary_of_linked_libraries`, `get_blendfile_summary_of_linked_libraries_for_cli`, `get_blendfile_summary_path_info`, `get_blendfile_summary_path_info_for_cli`, `get_blendfile_summary_usage_guess`, `get_blendfile_summary_usage_guess_for_cli`, `get_object_detail_summary`, `get_objects_summary`, `get_python_api_docs`, `get_screenshot_of_area_as_image`, `get_screenshot_of_window_as_image`, `get_screenshot_of_window_as_json`, `jump_to_tab_by_name`, `jump_to_tab_by_space_type`, `jump_to_view3d_object_by_name`, `jump_to_view3d_object_data_by_name`, `render_thumbnail_to_path`, `render_viewport_to_path`, `search_api_docs`, `search_manual_docs`.
+- community: `disable_telemetry`, `execute_blender_code`, `generate_3d`, `generate_gaussian_world`, `generate_image`, `generate_video`, `get_addon_status`, `get_scene_info`, `import_asset`, `look`, `record_trajectory_feedback`, `render_cloud`, `search_assets`.
+
+The official server has specialized Blender API/manual lookups, CLI inspection/execution, data-block and missing-dependency inspection and viewport/navigation tools. Community exposes fewer but consolidated tools with multi-angle visual inspection and optional asset/generative services. Source feature lists are not execution evidence. Recommendation: use Lab as canonical baseline for Marso integration and Blender-native scripting/documentation; retain community as complementary adapter for visual inspection and future asset integrations. No general art-quality or provider-cost winner; an actual model-driven prompt benchmark with fixed references remains separate.
+
+### Marso Skills source inventory and offline microbenchmark
+
+Pinned [Marso Skills d52dd78](https://github.com/mxr-software/marso-skills/tree/d52dd781811dba4d4bbb5a9cabff5ef2c1f24d45) (Apache-2.0 source). Source checkout contained 34 skill manifests: 13 Blender, 8 core, 7 Unreal, 6 workflows. These are instructions and local helper code, not a third replacement MCP server. Its documented setup uses the official Lab MCP plus a distinct Blender add-on and account/API key. Read its source inventory; selected reviewed local Python functions ran without installing the skill collection, without a Marso account, or calling a cloud endpoint. This is a representative local benchmark, not an end-to-end assertion for all 34 skills.
+
+| Local function | Inputs / positive and negative checks | Verified result |
+| --- | --- | --- |
+| prompt_budget.check | text A + emoji, codepoints/UTF-16/UTF-8 modes | Four expected limit outcomes: 2 codepoints, 3 UTF-16 code units, 5 UTF-8 bytes |
+| validate_graph.check | 10/100/1000-node reference graph, ten samples each | Median 0.017 / 0.155 / 1.701 ms; rejects cycle, missing parent, duplicate ID, out-of-range box and unknown image |
+| audit_uv.audit_uv | Clean disjoint triangle pair, identical overlapping UV chart, negative orientation with strict mirroring, out-of-tile triangle | Clean pass, one overlap pair, mirrored and out-of-tile rejected; positive median 0.025 ms |
+| snap_component.snap_component | Two rigid connector frames with 45-degree twist; nonunit target scale | Position 3.5763e-7 m, 0-degree measured angle error; median 0.061 ms; rejects nonrigid target and preserves prior root transform |
+
+**Found a validation gap:** graph checker accepted a synthetic NaN bounding box coordinate because range comparisons alone do not reject NaN. Nonfinite coordinates are not valid JSON numbers, but Python's permissive JSON decoder can admit them. Black Engine should enforce strict finite scalar validation and fail on typed malformed inputs before any graph, transform or asset application. Do not equate script validation of indices/ranges/counts with verifying visual truth. UV overlap audit's pair sweep can be expensive in densely overlapping charts; do not generalize the tiny-case timing. Connector fit is transform verification, not collision/clearance or physical compatibility.
+
+Inventory categories and planned transfer:
+- Core: orchestration, image, model generation, library, scene decomposition, asset graph, scene and set-piece planning. Adopt stable IDs, uncertainty groups, support relationships and explicit reuse/generate/model/instance decisions.
+- Blender: reference, modeling, blockout, cameras, compose, kit, scene placement, render, scene assets, set piece, setup, texture, UV. Adopt independent held asset geometry, parametric construction constraints, contact and UV checks, camera reproducibility, connector tolerance and review checkpoints. Do not copy vendor account assumptions.
+- Unreal: Blender export/import, blockout, level, library, set-piece placement, setup, staging. Adopt engine-neutral scene and asset interchange validation rather than Unreal-specific API coupling.
+- Workflows: dress-level, make-asset, make-kit, make-realistic, make-set-piece, stage-set-piece. Define deterministic native Black Engine orchestration stages and explicit failure/rollback paths.
+
+Cloud model generation, Retexture, I2M PBR, enriched USD minting, community paid generation, library search with real credentials, real-image segmentation, Unreal plugin, Blender 5.3, Linux and multi-agent AI visual quality remain unqualified. A future benchmark should use opt-in actual measured outputs and verify sampled texture values, identical UVs, native .usd ingestion and physics/surface metadata; no credit-bearing calls were made. There is no universal winner across MCP transports and skill workflows because they solve different layers.
+
+### Reproduction
+Source pins and the exact local fixture, verifier and benchmark harness are archived in [the benchmark scripts](../benchmarks/blender-mcp-dual/README.md). Protocol uses local user-provided Blender, isolated Python environment and local-only processes. Review all source and dependencies before running; the scripts are research tools, not sandbox boundaries. Current Black Engine import feature and release status unchanged.

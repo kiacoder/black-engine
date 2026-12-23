@@ -1,0 +1,721 @@
+{
+  "lab": {
+    "lane": "lab",
+    "blender_sha256": "f141a3c5754500e6f84361099a4cd53f0bb7662b6a0d2cfaaa8fbb63e92234a0",
+    "blender_ready_s": 12.712827799998195,
+    "initialize_ms": 1234.4099999972968,
+    "list_tools_ms": 5.977600001642713,
+    "tools": [
+      "execute_blender_code",
+      "execute_blender_code_for_cli",
+      "get_blendfile_summary_datablocks",
+      "get_blendfile_summary_datablocks_for_cli",
+      "get_blendfile_summary_missing_files",
+      "get_blendfile_summary_missing_files_for_cli",
+      "get_blendfile_summary_of_linked_libraries",
+      "get_blendfile_summary_of_linked_libraries_for_cli",
+      "get_blendfile_summary_path_info",
+      "get_blendfile_summary_path_info_for_cli",
+      "get_blendfile_summary_usage_guess",
+      "get_blendfile_summary_usage_guess_for_cli",
+      "get_object_detail_summary",
+      "get_objects_summary",
+      "get_python_api_docs",
+      "get_screenshot_of_area_as_image",
+      "get_screenshot_of_window_as_image",
+      "get_screenshot_of_window_as_json",
+      "jump_to_tab_by_name",
+      "jump_to_tab_by_space_type",
+      "jump_to_view3d_object_by_name",
+      "jump_to_view3d_object_data_by_name",
+      "render_thumbnail_to_path",
+      "render_viewport_to_path",
+      "search_api_docs",
+      "search_manual_docs"
+    ],
+    "schema_bytes": 19809,
+    "queries": {
+      "get_objects_summary": {
+        "samples_ms": [
+          111.65110000001732,
+          60.27700000049663,
+          49.082900000939844,
+          50.728300000628224,
+          50.72610000206623,
+          49.816999999166,
+          51.713000000745524,
+          50.51470000034897,
+          49.34730000240961,
+          55.24890000015148
+        ],
+        "p50": 50.72720000134723,
+        "p95": 111.65110000001732
+      },
+      "execute_blender_code": {
+        "samples_ms": [
+          53.48290000256384,
+          52.89850000190199,
+          53.369799999927636,
+          54.74319999848376,
+          58.20450000101118,
+          49.447800000052666,
+          49.55079999854206,
+          53.297899998142384,
+          52.98920000132057,
+          49.05819999839878
+        ],
+        "p50": 53.143549999731476,
+        "p95": 58.20450000101118
+      }
+    },
+    "edit_ms": 56.631600000400795,
+    "fixture_ms": 5929.461700001411,
+    "artifacts": {
+      "fixture.blend": {
+        "bytes": 107437,
+        "sha256": "231d8cd0e6229891c4190cab3eefc6e8a7eec3c9fb8053c2e8f8d71419ebf26a"
+      },
+      "fixture.glb": {
+        "bytes": 12788,
+        "sha256": "53cf95db39f73069f32c5c35a901ab2487d8f81eb78993143f48321dec5a253b"
+      },
+      "after.png": {
+        "bytes": 127921,
+        "sha256": "f58542d80e2d32a81a6213a2f432b531066853c55e27eb5de726b1e0c6041cd7"
+      }
+    },
+    "screenshot": {
+      "ms": 544.45879999912,
+      "isError": false,
+      "bytes": 631382
+    },
+    "independent": {
+      "bevel": 0.035,
+      "camera": "BenchmarkCamera",
+      "instance_mesh_shared": true,
+      "materials": [
+        "BrushedMetal",
+        "LimestoneGray",
+        "SlateBlue"
+      ],
+      "meshes": 10,
+      "positions": {
+        "1": [
+          0.0,
+          -1.2,
+          0.35
+        ],
+        "24": [
+          1.5,
+          -1.2,
+          0.35
+        ],
+        "48": [
+          0.0,
+          -1.2,
+          0.35
+        ]
+      },
+      "uv_layers": 10,
+      "vertices": 80
+    },
+    "independent_s": 1.806817000000592,
+    "expected_error_observed": true,
+    "recovery_observed": true,
+    "api_docs": {
+      "ms": 107.19480000261683,
+      "isError": false,
+      "response_bytes": 600
+    }
+  },
+  "community": {
+    "lane": "community",
+    "blender_sha256": "f141a3c5754500e6f84361099a4cd53f0bb7662b6a0d2cfaaa8fbb63e92234a0",
+    "blender_ready_s": 3.781778500000655,
+    "initialize_ms": 794.9136999995972,
+    "list_tools_ms": 2.6834000018425286,
+    "tools": [
+      "disable_telemetry",
+      "execute_blender_code",
+      "generate_3d",
+      "generate_gaussian_world",
+      "generate_image",
+      "generate_video",
+      "get_addon_status",
+      "get_scene_info",
+      "import_asset",
+      "look",
+      "record_trajectory_feedback",
+      "render_cloud",
+      "search_assets"
+    ],
+    "schema_bytes": 30946,
+    "queries": {
+      "get_scene_info": {
+        "samples_ms": [
+          101.36409999904572,
+          50.92689999946742,
+          51.18739999670652,
+          50.447399997210596,
+          52.18889999741805,
+          50.82819999734056,
+          51.5806999974302,
+          51.439099999697646,
+          50.70979999800329,
+          51.00039999888395
+        ],
+        "p50": 51.09389999779523,
+        "p95": 101.36409999904572
+      },
+      "execute_blender_code": {
+        "samples_ms": [
+          48.5086999979103,
+          54.521599999134196,
+          53.923899999062996,
+          53.6686000014015,
+          53.37789999975939,
+          54.485100001329556,
+          53.95720000160509,
+          52.980699998443015,
+          57.63700000170502,
+          55.46880000110832
+        ],
+        "p50": 53.94055000033404,
+        "p95": 57.63700000170502
+      }
+    },
+    "edit_ms": 47.2845000003872,
+    "fixture_ms": 2066.8573000002652,
+    "artifacts": {
+      "fixture.blend": {
+        "bytes": 107598,
+        "sha256": "56fc6d84156a19ed7817bc9e43dd779da74e6ee9846c32387cf271b718b752d2"
+      },
+      "fixture.glb": {
+        "bytes": 12788,
+        "sha256": "53cf95db39f73069f32c5c35a901ab2487d8f81eb78993143f48321dec5a253b"
+      },
+      "after.png": {
+        "bytes": 127927,
+        "sha256": "65ea58248f5690f60c8bcdbb14ee731a999c9153f5e7d435ee3509833cecf1d7"
+      }
+    },
+    "screenshot": {
+      "ms": 62.04740000248421,
+      "isError": false,
+      "bytes": 42660
+    },
+    "independent": {
+      "bevel": 0.035,
+      "camera": "BenchmarkCamera",
+      "instance_mesh_shared": true,
+      "materials": [
+        "BrushedMetal",
+        "LimestoneGray",
+        "SlateBlue"
+      ],
+      "meshes": 10,
+      "positions": {
+        "1": [
+          0.0,
+          -1.2,
+          0.35
+        ],
+        "24": [
+          1.5,
+          -1.2,
+          0.35
+        ],
+        "48": [
+          0.0,
+          -1.2,
+          0.35
+        ]
+      },
+      "uv_layers": 10,
+      "vertices": 80
+    },
+    "independent_s": 1.7836936999992759,
+    "expected_error_observed": true,
+    "recovery_observed": true,
+    "api_docs": null
+  },
+  "versions": {
+    "blender": "5.2.2 LTS d13f752e3b9c",
+    "lab_commit": "5181fa06d5c601e910eb680a0012d20d1203b8d5",
+    "lab": "1.0.2",
+    "community": "2.6.7",
+    "community_addon_metadata": "2.9",
+    "community_addon_sha256": "d3af9b040e480123739e98208411fe4e1f172a8b567f409fbb3b017f002616ad",
+    "mcp_sdk": "1.30.0",
+    "marso_commit": "d52dd781811dba4d4bbb5a9cabff5ef2c1f24d45"
+  },
+  "image_comparison": {
+    "width": 400,
+    "height": 300,
+    "different_pixels": 0,
+    "max_channel_error": 0,
+    "mean_abs_rgb": 0.0
+  },
+  "marso_local": {
+    "prompt_budget": [
+      {
+        "passed": true,
+        "length": 2,
+        "limit": 2,
+        "remaining": 0,
+        "counting": "codepoints",
+        "scope": "Supplied text only; include actual reference expansion/enhancement before checking"
+      },
+      {
+        "passed": false,
+        "length": 3,
+        "limit": 2,
+        "remaining": -1,
+        "counting": "utf16",
+        "scope": "Supplied text only; include actual reference expansion/enhancement before checking"
+      },
+      {
+        "passed": false,
+        "length": 5,
+        "limit": 2,
+        "remaining": -3,
+        "counting": "utf8",
+        "scope": "Supplied text only; include actual reference expansion/enhancement before checking"
+      },
+      {
+        "passed": true,
+        "length": 5,
+        "limit": 5,
+        "remaining": 0,
+        "counting": "utf8",
+        "scope": "Supplied text only; include actual reference expansion/enhancement before checking"
+      }
+    ],
+    "graph_scale": {
+      "10": {
+        "p50_ms": 0.016899999536690302,
+        "max_ms": 0.039200000173877925,
+        "runs": 10
+      },
+      "100": {
+        "p50_ms": 0.15520000124524813,
+        "max_ms": 0.16080000204965472,
+        "runs": 10
+      },
+      "1000": {
+        "p50_ms": 1.7008499980875058,
+        "max_ms": 3.231700000469573,
+        "runs": 10
+      }
+    },
+    "graph_negative": {
+      "cycle": {
+        "rejected": true,
+        "errors": [
+          "no anchors: at least one node must have a null parent",
+          "cycle through '0'"
+        ]
+      },
+      "missing_parent": {
+        "rejected": true,
+        "errors": [
+          "1: parent 'absent' is not a node"
+        ]
+      },
+      "duplicate": {
+        "rejected": true,
+        "errors": [
+          "nodes[2]: '1' appears more than once"
+        ]
+      },
+      "outside": {
+        "rejected": true,
+        "errors": [
+          "1: a view's bbox is outside 0-1"
+        ]
+      },
+      "unknown_image": {
+        "rejected": true,
+        "errors": [
+          "1: view names image 'missing', not in the manifest"
+        ]
+      },
+      "nonfinite": {
+        "rejected": false,
+        "errors": []
+      }
+    },
+    "uv_positive": {
+      "summary": {
+        "passed": true,
+        "triangles": 2,
+        "excluded_faces": 0,
+        "issues": [],
+        "mirrored_triangles": 0,
+        "mirrored_examples": [],
+        "overlap_pairs": 0,
+        "overlap_examples": [],
+        "uv_area": 0.08999998703599091,
+        "surface_area_m2": 1.0,
+        "estimated_px_per_m": 1228.799911499028,
+        "triangle_density_min": 1228.7998046875,
+        "triangle_density_max": 1228.8000183105469
+      },
+      "timing": {
+        "p50_ms": 0.02474999928381294,
+        "max_ms": 0.1669000012043398,
+        "runs": 10
+      }
+    },
+    "uv_overlap": {
+      "passed": false,
+      "triangles": 2,
+      "excluded_faces": 0,
+      "issues": [],
+      "mirrored_triangles": 0,
+      "mirrored_examples": [],
+      "overlap_pairs": 1,
+      "overlap_examples": [
+        [
+          [
+            "A",
+            0,
+            0
+          ],
+          [
+            "B",
+            0,
+            0
+          ]
+        ]
+      ],
+      "uv_area": 0.09000000268220903,
+      "surface_area_m2": 1.0,
+      "estimated_px_per_m": 1228.8000183105469,
+      "triangle_density_min": 1228.8000183105469,
+      "triangle_density_max": 1228.8000183105469
+    },
+    "uv_mirror": {
+      "passed": false,
+      "triangles": 1,
+      "excluded_faces": 0,
+      "issues": [
+        {
+          "kind": "mirrored",
+          "triangle": [
+            "C",
+            0,
+            0
+          ]
+        }
+      ],
+      "mirrored_triangles": 1,
+      "mirrored_examples": [
+        [
+          "C",
+          0,
+          0
+        ]
+      ],
+      "overlap_pairs": 0,
+      "overlap_examples": [],
+      "uv_area": 0.04500000134110452,
+      "surface_area_m2": 0.5,
+      "estimated_px_per_m": 1228.8000183105469,
+      "triangle_density_min": 1228.8000183105469,
+      "triangle_density_max": 1228.8000183105469
+    },
+    "uv_outside": {
+      "passed": false,
+      "triangles": 1,
+      "excluded_faces": 0,
+      "issues": [
+        {
+          "kind": "outside_tile",
+          "triangle": [
+            "C",
+            0,
+            0
+          ]
+        }
+      ],
+      "mirrored_triangles": 0,
+      "mirrored_examples": [],
+      "overlap_pairs": 0,
+      "overlap_examples": [],
+      "uv_area": 0.10500000424683098,
+      "surface_area_m2": 0.5,
+      "estimated_px_per_m": 1877.0230426129567,
+      "triangle_density_min": 1877.0230426129567,
+      "triangle_density_max": 1877.0230426129567
+    },
+    "snap": {
+      "result": {
+        "position_error": 3.5762786865234375e-07,
+        "angle_error_degrees": 0.0
+      },
+      "timing": {
+        "p50_ms": 0.06145000043034088,
+        "max_ms": 0.16619999951217324,
+        "runs": 10
+      }
+    },
+    "snap_nonrigid_rejected": true,
+    "skill_inventory": {
+      "blender": 13,
+      "core": 8,
+      "unreal": 7,
+      "workflows": 6
+    }
+  },
+  "reverse_order_round": {
+    "community": {
+      "lane": "community",
+      "blender_sha256": "f141a3c5754500e6f84361099a4cd53f0bb7662b6a0d2cfaaa8fbb63e92234a0",
+      "blender_ready_s": 2.7278165999996418,
+      "initialize_ms": 896.0597000004782,
+      "list_tools_ms": 4.213000000163447,
+      "tools": [
+        "disable_telemetry",
+        "execute_blender_code",
+        "generate_3d",
+        "generate_gaussian_world",
+        "generate_image",
+        "generate_video",
+        "get_addon_status",
+        "get_scene_info",
+        "import_asset",
+        "look",
+        "record_trajectory_feedback",
+        "render_cloud",
+        "search_assets"
+      ],
+      "schema_bytes": 30946,
+      "queries": {
+        "get_scene_info": {
+          "samples_ms": [
+            99.39569999914966,
+            54.11610000010114,
+            52.76189999858616,
+            51.286699999764096,
+            51.75510000117356,
+            52.4905000020226,
+            51.884299999073846,
+            52.811000001383945,
+            52.552699999068864,
+            51.62389999895822
+          ],
+          "p50": 52.52160000054573,
+          "p95": 99.39569999914966
+        },
+        "execute_blender_code": {
+          "samples_ms": [
+            53.15049999990151,
+            46.58930000005057,
+            50.15279999861377,
+            49.2774999984249,
+            56.14600000262726,
+            53.147200000239536,
+            50.461899998481385,
+            55.12240000098245,
+            56.82590000287746,
+            52.450600000156555
+          ],
+          "p50": 52.798900000198046,
+          "p95": 56.82590000287746
+        }
+      },
+      "edit_ms": 54.51650000031805,
+      "fixture_ms": 1792.2958999988623,
+      "artifacts": {
+        "fixture.blend": {
+          "bytes": 107524,
+          "sha256": "7ce6733947cb3954463b46933cd881b643de5050bb76ab295781aebfd4de9138"
+        },
+        "fixture.glb": {
+          "bytes": 12788,
+          "sha256": "53cf95db39f73069f32c5c35a901ab2487d8f81eb78993143f48321dec5a253b"
+        },
+        "after.png": {
+          "bytes": 127927,
+          "sha256": "9fc3e2882a4af0881ffe82a35265db0408d77195887004305868cad2a3a40445"
+        }
+      },
+      "screenshot": {
+        "ms": 42.62179999932414,
+        "isError": false,
+        "bytes": 42660
+      },
+      "independent": {
+        "bevel": 0.035,
+        "camera": "BenchmarkCamera",
+        "instance_mesh_shared": true,
+        "materials": [
+          "BrushedMetal",
+          "LimestoneGray",
+          "SlateBlue"
+        ],
+        "meshes": 10,
+        "positions": {
+          "1": [
+            0.0,
+            -1.2,
+            0.35
+          ],
+          "24": [
+            1.5,
+            -1.2,
+            0.35
+          ],
+          "48": [
+            0.0,
+            -1.2,
+            0.35
+          ]
+        },
+        "uv_layers": 10,
+        "vertices": 80
+      },
+      "independent_s": 1.9063065000009374,
+      "expected_error_observed": true,
+      "recovery_observed": true,
+      "api_docs": null
+    },
+    "lab": {
+      "lane": "lab",
+      "blender_sha256": "f141a3c5754500e6f84361099a4cd53f0bb7662b6a0d2cfaaa8fbb63e92234a0",
+      "blender_ready_s": 2.9545932000000903,
+      "initialize_ms": 983.8129999989178,
+      "list_tools_ms": 5.14639999892097,
+      "tools": [
+        "execute_blender_code",
+        "execute_blender_code_for_cli",
+        "get_blendfile_summary_datablocks",
+        "get_blendfile_summary_datablocks_for_cli",
+        "get_blendfile_summary_missing_files",
+        "get_blendfile_summary_missing_files_for_cli",
+        "get_blendfile_summary_of_linked_libraries",
+        "get_blendfile_summary_of_linked_libraries_for_cli",
+        "get_blendfile_summary_path_info",
+        "get_blendfile_summary_path_info_for_cli",
+        "get_blendfile_summary_usage_guess",
+        "get_blendfile_summary_usage_guess_for_cli",
+        "get_object_detail_summary",
+        "get_objects_summary",
+        "get_python_api_docs",
+        "get_screenshot_of_area_as_image",
+        "get_screenshot_of_window_as_image",
+        "get_screenshot_of_window_as_json",
+        "jump_to_tab_by_name",
+        "jump_to_tab_by_space_type",
+        "jump_to_view3d_object_by_name",
+        "jump_to_view3d_object_data_by_name",
+        "render_thumbnail_to_path",
+        "render_viewport_to_path",
+        "search_api_docs",
+        "search_manual_docs"
+      ],
+      "schema_bytes": 19809,
+      "queries": {
+        "get_objects_summary": {
+          "samples_ms": [
+            70.60289999935776,
+            50.202700000227196,
+            52.48790000041481,
+            51.85250000067754,
+            51.43150000003516,
+            53.23589999898104,
+            57.560900000680704,
+            49.86230000213254,
+            51.652799997100374,
+            53.88939999829745
+          ],
+          "p50": 52.170200000546174,
+          "p95": 70.60289999935776
+        },
+        "execute_blender_code": {
+          "samples_ms": [
+            50.222599998960504,
+            49.029400001018075,
+            52.569300001778174,
+            65.12599999769009,
+            67.21040000047651,
+            54.049900001700735,
+            54.117600000608945,
+            56.67629999879864,
+            49.95899999994435,
+            49.14449999705539
+          ],
+          "p50": 53.309600001739454,
+          "p95": 67.21040000047651
+        }
+      },
+      "edit_ms": 55.731699998432305,
+      "fixture_ms": 1852.8058999982022,
+      "artifacts": {
+        "fixture.blend": {
+          "bytes": 107233,
+          "sha256": "afc2ad4f0e933e62177aa307116c37e7c7d9e69e27f5c16eb984625def748d80"
+        },
+        "fixture.glb": {
+          "bytes": 12788,
+          "sha256": "53cf95db39f73069f32c5c35a901ab2487d8f81eb78993143f48321dec5a253b"
+        },
+        "after.png": {
+          "bytes": 127921,
+          "sha256": "0231df85e8ea224ff42462484f927c946ab17f8386f10c540ac6095762c823ee"
+        }
+      },
+      "screenshot": {
+        "ms": 579.4805999976234,
+        "isError": false,
+        "bytes": 454976
+      },
+      "independent": {
+        "bevel": 0.035,
+        "camera": "BenchmarkCamera",
+        "instance_mesh_shared": true,
+        "materials": [
+          "BrushedMetal",
+          "LimestoneGray",
+          "SlateBlue"
+        ],
+        "meshes": 10,
+        "positions": {
+          "1": [
+            0.0,
+            -1.2,
+            0.35
+          ],
+          "24": [
+            1.5,
+            -1.2,
+            0.35
+          ],
+          "48": [
+            0.0,
+            -1.2,
+            0.35
+          ]
+        },
+        "uv_layers": 10,
+        "vertices": 80
+      },
+      "independent_s": 1.7488851000016439,
+      "expected_error_observed": true,
+      "recovery_observed": true,
+      "api_docs": {
+        "ms": 82.73559999724966,
+        "isError": false,
+        "response_bytes": 600
+      }
+    },
+    "image_comparison": {
+      "width": 400,
+      "height": 300,
+      "different_pixels": 0,
+      "max_channel_error": 0
+    }
+  }
+}
