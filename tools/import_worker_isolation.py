@@ -86,7 +86,7 @@ def _require_seccomp_syscalls(lib):
     lib.seccomp_syscall_resolve_name.restype = ctypes.c_int
     for name in _SECCOMP_REQUIRED_NAMES:
         if lib.seccomp_syscall_resolve_name(name.encode("ascii")) < 0:
-            raise StrictIsolationUnavailable(f"Required seccomp syscall unavailable: {name}")
+            raise StrictIsolationUnavailable(f"Strict import worker: Required seccomp syscall unavailable: {name}")
 
 class _RulesetAttr(ctypes.Structure):
     _fields_ = [("handled_access_fs", ctypes.c_uint64),
@@ -327,7 +327,7 @@ def _install_seccomp(lib):
     if not ctx:raise StrictIsolationUnavailable("seccomp_init failed")
     def add(name,action=deny,comparisons=()):
         num=lib.seccomp_syscall_resolve_name(name.encode("ascii"))
-        if num<0:raise StrictIsolationUnavailable(f"Required seccomp syscall unavailable: {name}")
+        if num<0:raise StrictIsolationUnavailable(f"Strict import worker: Required seccomp syscall unavailable: {name}")
         args=(_ArgCmp*len(comparisons))(*comparisons) if comparisons else None
         result=lib.seccomp_rule_add_array(ctx,action,num,len(comparisons),args)
         if result<0:raise OSError(-result,f"seccomp rule {name}")

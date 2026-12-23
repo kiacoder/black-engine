@@ -95,7 +95,7 @@ class WorkerTests(unittest.TestCase):
         for required in ("setxattrat","removexattrat","clone3","clone","prlimit64"):
             self.assertIn(required,_SECCOMP_REQUIRED_NAMES)
             lib.seccomp_syscall_resolve_name.side_effect=lambda n: -1 if n==required.encode("ascii") else 1
-            with self.assertRaisesRegex(StrictIsolationUnavailable,required):
+            with self.assertRaisesRegex(StrictIsolationUnavailable,"Strict.*"+required):
                 _require_seccomp_syscalls(lib)
 
     def test_synthetic_canary(self):
