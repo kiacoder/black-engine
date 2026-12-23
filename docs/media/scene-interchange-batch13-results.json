@@ -1,0 +1,810 @@
+{
+  "windows": {
+    "MorphOnly": {
+      "source_sha256": "3d201ce3119a6886a68a1e70339ca672cc1d22cd5e2b2cc90cf329adf277be85",
+      "glb_sha256": "02d509b130cff695d469dc5a54a82ef7f64a8858e0dd023c9be9f7172f2f8159",
+      "cooked_sha256": "cb152ea5aa4492962c091600964bcd77c399ef2f1ca128258892c589fa6b8735",
+      "skins": 0,
+      "parts": 1,
+      "times": 47,
+      "max_position_m": 7.912618292159492e-08,
+      "max_normal": 5.009296627645013e-08,
+      "per_part": {
+        "/MorphRoot/Carrier/Face": [
+          7.912618292159492e-08,
+          5.009296627645013e-08
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666666942614103,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    },
+    "MixedScene": {
+      "source_sha256": "8b05d592389bba6e45c44d3b1feabf83b46c45e0e572236281e4552998fdc8fd",
+      "glb_sha256": "d3ace1d7aa345c0fdfc248e61a08cf33772b05800cbe207379185c290b2c20a4",
+      "cooked_sha256": "458a49891cf44673fffc041f32f206756d789ecc6b4272c525325532bc9a26a0",
+      "skins": 1,
+      "parts": 4,
+      "times": 49,
+      "max_position_m": 3.4203879096821973e-06,
+      "max_normal": 2.6505197533086337e-06,
+      "per_part": {
+        "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+          1.0417939266790387e-06,
+          1.5760942121047956e-06
+        ],
+        "/MorphRoot/Carrier/Face": [
+          2.448745566252589e-06,
+          2.2920151252069792e-06
+        ],
+        "/RigidAssembly/Joint/Prop": [
+          2.931110544768911e-06,
+          2.6505197533086337e-06
+        ],
+        "/RigidAssembly/Sibling": [
+          3.4203879096821973e-06,
+          2.6207813607748205e-06
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666667163372069,
+        10.0,
+        12.0,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    },
+    "MixedZcm": {
+      "source_sha256": "25e1a710c2292e649bf8a1335313eb43b892cbd3fe58e70c4abfc6be12d301e2",
+      "glb_sha256": "1f676b491c657d4c50fadeec50e774a9cb88cfd7c2fd81e0553b74eb71c0d21d",
+      "cooked_sha256": "156ffcbfeef1d58777aed611a170e7b95500dd4e72bdc1fa3b44ad58d91687fa",
+      "skins": 1,
+      "parts": 4,
+      "times": 49,
+      "max_position_m": 3.427770758237743e-08,
+      "max_normal": 2.6505197533086337e-06,
+      "per_part": {
+        "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+          1.0321319099368174e-08,
+          1.5760942121047956e-06
+        ],
+        "/MorphRoot/Carrier/Face": [
+          2.4241383074158054e-08,
+          2.2920151252069792e-06
+        ],
+        "/RigidAssembly/Joint/Prop": [
+          3.028261970129131e-08,
+          2.6505197533086337e-06
+        ],
+        "/RigidAssembly/Sibling": [
+          3.427770758237743e-08,
+          2.6207813607748205e-06
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666667163372069,
+        10.0,
+        12.0,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    }
+  },
+  "linux": {
+    "MorphOnly": {
+      "source_sha256": "3d201ce3119a6886a68a1e70339ca672cc1d22cd5e2b2cc90cf329adf277be85",
+      "glb_sha256": "02d509b130cff695d469dc5a54a82ef7f64a8858e0dd023c9be9f7172f2f8159",
+      "cooked_sha256": "cb152ea5aa4492962c091600964bcd77c399ef2f1ca128258892c589fa6b8735",
+      "skins": 0,
+      "parts": 1,
+      "times": 47,
+      "max_position_m": 7.912618292159492e-08,
+      "max_normal": 5.009296627645013e-08,
+      "per_part": {
+        "/MorphRoot/Carrier/Face": [
+          7.912618292159492e-08,
+          5.009296627645013e-08
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666666942614103,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    },
+    "MixedScene": {
+      "source_sha256": "8b05d592389bba6e45c44d3b1feabf83b46c45e0e572236281e4552998fdc8fd",
+      "glb_sha256": "d3ace1d7aa345c0fdfc248e61a08cf33772b05800cbe207379185c290b2c20a4",
+      "cooked_sha256": "458a49891cf44673fffc041f32f206756d789ecc6b4272c525325532bc9a26a0",
+      "skins": 1,
+      "parts": 4,
+      "times": 49,
+      "max_position_m": 3.4203879096821973e-06,
+      "max_normal": 2.6505197533086337e-06,
+      "per_part": {
+        "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+          1.0417939266790387e-06,
+          1.5760942121047956e-06
+        ],
+        "/MorphRoot/Carrier/Face": [
+          2.448745566252589e-06,
+          2.2920151252069792e-06
+        ],
+        "/RigidAssembly/Joint/Prop": [
+          2.931110544768911e-06,
+          2.6505197533086337e-06
+        ],
+        "/RigidAssembly/Sibling": [
+          3.4203879096821973e-06,
+          2.6207813607748205e-06
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666667163372069,
+        10.0,
+        12.0,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    },
+    "MixedZcm": {
+      "source_sha256": "f40f1344ce067ed8008595e1f9a6f19c770a482018c63963f702f69d90403cca",
+      "glb_sha256": "1f676b491c657d4c50fadeec50e774a9cb88cfd7c2fd81e0553b74eb71c0d21d",
+      "cooked_sha256": "ad2072159997a8ed5d695264404d86a9c09ec560c0addf8b9a04c6f1f8974eb9",
+      "skins": 1,
+      "parts": 4,
+      "times": 49,
+      "max_position_m": 3.427770758237743e-08,
+      "max_normal": 2.6505197533086337e-06,
+      "per_part": {
+        "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+          1.0321319099368174e-08,
+          1.5760942121047956e-06
+        ],
+        "/MorphRoot/Carrier/Face": [
+          2.4241383074158054e-08,
+          2.2920151252069792e-06
+        ],
+        "/RigidAssembly/Joint/Prop": [
+          3.028261970129131e-08,
+          2.6505197533086337e-06
+        ],
+        "/RigidAssembly/Sibling": [
+          3.427770758237743e-08,
+          2.6207813607748205e-06
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666667163372069,
+        10.0,
+        12.0,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    }
+  },
+  "linux_strict": {
+    "MorphOnly": {
+      "source_sha256": "3d201ce3119a6886a68a1e70339ca672cc1d22cd5e2b2cc90cf329adf277be85",
+      "glb_sha256": "02d509b130cff695d469dc5a54a82ef7f64a8858e0dd023c9be9f7172f2f8159",
+      "cooked_sha256": "cb152ea5aa4492962c091600964bcd77c399ef2f1ca128258892c589fa6b8735",
+      "skins": 0,
+      "parts": 1,
+      "times": 47,
+      "max_position_m": 7.912618292159492e-08,
+      "max_normal": 5.009296627645013e-08,
+      "per_part": {
+        "/MorphRoot/Carrier/Face": [
+          7.912618292159492e-08,
+          5.009296627645013e-08
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666666942614103,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    },
+    "MixedScene": {
+      "source_sha256": "8b05d592389bba6e45c44d3b1feabf83b46c45e0e572236281e4552998fdc8fd",
+      "glb_sha256": "d3ace1d7aa345c0fdfc248e61a08cf33772b05800cbe207379185c290b2c20a4",
+      "cooked_sha256": "458a49891cf44673fffc041f32f206756d789ecc6b4272c525325532bc9a26a0",
+      "skins": 1,
+      "parts": 4,
+      "times": 49,
+      "max_position_m": 3.4203879096821973e-06,
+      "max_normal": 2.6505197533086337e-06,
+      "per_part": {
+        "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+          1.0417939266790387e-06,
+          1.5760942121047956e-06
+        ],
+        "/MorphRoot/Carrier/Face": [
+          2.448745566252589e-06,
+          2.2920151252069792e-06
+        ],
+        "/RigidAssembly/Joint/Prop": [
+          2.931110544768911e-06,
+          2.6505197533086337e-06
+        ],
+        "/RigidAssembly/Sibling": [
+          3.4203879096821973e-06,
+          2.6207813607748205e-06
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666667163372069,
+        10.0,
+        12.0,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    },
+    "MixedZcm": {
+      "source_sha256": "c9e8604c17bf06ac34422ee1319770943f4d5b5ea05753c842f923c69878b208",
+      "glb_sha256": "1f676b491c657d4c50fadeec50e774a9cb88cfd7c2fd81e0553b74eb71c0d21d",
+      "cooked_sha256": "ad2072159997a8ed5d695264404d86a9c09ec560c0addf8b9a04c6f1f8974eb9",
+      "skins": 1,
+      "parts": 4,
+      "times": 49,
+      "max_position_m": 3.427770758237743e-08,
+      "max_normal": 2.6505197533086337e-06,
+      "per_part": {
+        "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+          1.0321319099368174e-08,
+          1.5760942121047956e-06
+        ],
+        "/MorphRoot/Carrier/Face": [
+          2.4241383074158054e-08,
+          2.2920151252069792e-06
+        ],
+        "/RigidAssembly/Joint/Prop": [
+          3.028261970129131e-08,
+          2.6505197533086337e-06
+        ],
+        "/RigidAssembly/Sibling": [
+          3.427770758237743e-08,
+          2.6207813607748205e-06
+        ]
+      },
+      "event_times": [
+        0.0,
+        6.666667163372069,
+        10.0,
+        12.0,
+        15.0,
+        25.714285486206705,
+        30.0
+      ]
+    }
+  },
+  "legacy_rig": {
+    "RiggedSimple": {
+      "source_sha256": "9a738436c39b2503de78be3a1e6bdc0452b290b81beebdbd042d039c5983b0f7",
+      "glb_sha256": "9e84034045e03cd0a854e0f87a57ab7775f81d2958fb63b5127d94fd55062738",
+      "joints": [
+        2
+      ],
+      "samples": 99,
+      "max_position_error_m": 1.2004737909355468e-06,
+      "max_native_normal_error": 2.4206355752427827e-07,
+      "max_usd_normal_delta": 2.4206355752427827e-07,
+      "cooked_sha256": "bce481a72940a223eaac79c8551cfc7399485fc3f5dc7e49b38587cea29434f1",
+      "cooked_bytes": 44583
+    },
+    "RiggedFigure": {
+      "source_sha256": "9c582d1ead200f167de7ae9f839695ab49e749567ecf5189c4389857d94b98a1",
+      "glb_sha256": "12d30be7a9a5c1f1852cdccf62e24ef6831e28be467a2a45258284502db7b360",
+      "joints": [
+        19
+      ],
+      "samples": 3,
+      "max_position_error_m": 8.955679429419031e-07,
+      "max_native_normal_error": 1.4028879041978073e-06,
+      "max_usd_normal_delta": 1.4028879041978073e-06,
+      "cooked_sha256": "ca6f97c966d31b32a9422b416ac5de1a892794ed214a3e6bf57e83b9fc891b1b",
+      "cooked_bytes": 61641
+    },
+    "FigureZcm": {
+      "source_sha256": "31dfe154b09b6e85aa9d90b90b2c47fd2fa45bf1f4c2fbc1da3904cec1c80c78",
+      "glb_sha256": "b197e2f8f732d719a6e78a13b899547785ea94023837c6a02a2d3d16a6de76b2",
+      "joints": [
+        19
+      ],
+      "samples": 3,
+      "max_position_error_m": 8.937411763722209e-09,
+      "max_native_normal_error": 1.4028879041978073e-06,
+      "max_usd_normal_delta": 1.4028879041978073e-06,
+      "cooked_sha256": "0a41edc1470c078cee6ae103df81fda5a37cc569fce861a9dbee9a307935519d",
+      "cooked_bytes": 61641
+    },
+    "FigureEight": {
+      "source_sha256": "4fb08b459ccdb943ba620d8da51e9e00362cf5322b5ec09f06347835794c6b2a",
+      "glb_sha256": "ccbc053656b674f7b74bd7a02c8ff02774fa666975a113c60b7468375b9c3f9b",
+      "joints": [
+        19
+      ],
+      "samples": 3,
+      "max_position_error_m": 8.955679429419031e-07,
+      "max_native_normal_error": 1.8040256041343116e-06,
+      "max_usd_normal_delta": 1.8040256041343116e-06,
+      "cooked_sha256": "3fdabaf023e08f11f33f37b3c9abf454e16bfe9ce80cf7d5dabcf493f20ac2f2",
+      "cooked_bytes": 80073
+    },
+    "FigureMorph": {
+      "source_sha256": "f36fe983586edd87f421b3fe17eef1c1ee2c6839a4950f7ba4253b7289933eb7",
+      "glb_sha256": "c37d924af21e34da368095169d69eb48e2df7cff6ad17beefe180d9113d8e7bc",
+      "joints": [
+        19
+      ],
+      "samples": 5,
+      "max_position_error_m": 8.955679429419031e-07,
+      "max_native_normal_error": 1.803538384045951e-06,
+      "max_usd_normal_delta": 1.803538384045951e-06,
+      "cooked_sha256": "98fa6081632d650bc7fb2138461fbd9248a146bf10985cfaf14bbc17380c4f34",
+      "cooked_bytes": 117874
+    },
+    "FigureMappedInbetween": {
+      "source_sha256": "952885ab833b9a50f4ea7a38999017e4848b22ef05ef0a9ac66b55aaf3ffa8db",
+      "glb_sha256": "b703ac55812396cad8946af9f0c76667193c20c09a1bffc7b1ffeb59844b7da7",
+      "joints": [
+        20
+      ],
+      "samples": 25,
+      "max_position_error_m": 9.900280316523092e-07,
+      "max_native_normal_error": 5.625089894134093e-07,
+      "max_usd_normal_delta": 5.625089894134093e-07,
+      "cooked_sha256": "7b03c4aca295b9cd147294616647769cd4b9e4afd4ad8f1d344fb214b3342e46",
+      "cooked_bytes": 193839
+    },
+    "CombinedFlat": {
+      "source_sha256": "e0ecc50bbccfafc2be795f5b92131e3cdc45eb96044667101461e557d76c543c",
+      "glb_sha256": "8b829043d6d9c5a97bc8a56f49e081c952935669fd08e0c63c634fad073d9cff",
+      "joints": [
+        2,
+        19
+      ],
+      "samples": 101,
+      "max_position_error_m": 4.187794745681242e-06,
+      "max_native_normal_error": 1.5168095622035232e-06,
+      "max_usd_normal_delta": 1.5168095622035232e-06,
+      "cooked_sha256": "3c0afd716c79ea84131d63ed3b7e2598ebffa57d3a11990f127a2846394ae779",
+      "cooked_bytes": 143446
+    }
+  },
+  "legacy_bake": {
+    "RiggedFigure": {
+      "cache_bytes": 64030,
+      "cache_sha256": "632e427f759e109faee3492f19f9819479e724588deb021d4df3861786c32897",
+      "distinct_positions": 2,
+      "max_normal_error": 8.414494015914325e-08,
+      "max_position_error_m": 1.2000485107962767e-07,
+      "mid_normal_error": 7.941901949592651e-08,
+      "mid_position_error_m": 9.336399078376488e-08,
+      "mid_time": 15.0,
+      "native_max_normal_error": 8.414494015914325e-08,
+      "native_max_position_error_m": 1.2000485107962767e-07,
+      "samples": 2,
+      "source_sha256": "9c582d1ead200f167de7ae9f839695ab49e749567ecf5189c4389857d94b98a1"
+    },
+    "RiggedFigure-resampled": {
+      "cache_bytes": 992001,
+      "cache_sha256": "de18ee41ce1a397a477f396d791938a96418189d62d1bd84cee65f515abcdfee",
+      "distinct_positions": 31,
+      "max_normal_error": 1.446507195381234e-07,
+      "max_position_error_m": 1.7612339259495387e-07,
+      "mid_normal_error": 7.941901949592651e-08,
+      "mid_position_error_m": 9.336399078376488e-08,
+      "mid_time": 15.0,
+      "native_max_normal_error": 1.446507195381234e-07,
+      "native_max_position_error_m": 1.7612339259495387e-07,
+      "samples": 31,
+      "source_sha256": "9c582d1ead200f167de7ae9f839695ab49e749567ecf5189c4389857d94b98a1"
+    },
+    "RiggedSimple": {
+      "cache_bytes": 1178082,
+      "cache_sha256": "9d3e439ef56a717383acb59fe49a42917c8a28bd5164277bfc88d0c49ce68a29",
+      "distinct_positions": 49,
+      "max_normal_error": 1.139187850817114e-07,
+      "max_position_error_m": 4.817613374806441e-07,
+      "mid_normal_error": 9.666220578811648e-08,
+      "mid_position_error_m": 4.684998654678597e-07,
+      "mid_time": 25.5,
+      "native_max_normal_error": 1.139187850817114e-07,
+      "native_max_position_error_m": 4.817613374806441e-07,
+      "samples": 50,
+      "source_sha256": "9a738436c39b2503de78be3a1e6bdc0452b290b81beebdbd042d039c5983b0f7"
+    }
+  },
+  "cpu_regression": {
+    "windows": {
+      "passed": 36,
+      "total": 36
+    },
+    "wsl": {
+      "passed": 36,
+      "total": 36
+    }
+  },
+  "gpu": {
+    "final-MorphOnly-vulkan-readback": {
+      "samples": 31,
+      "max_abs_cpu_gpu": 5.96046e-08,
+      "pbr_status_verified": false
+    },
+    "final-MorphOnly-vulkan-gpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": true
+    },
+    "final-MorphOnly-vulkan-cpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": false
+    },
+    "final-MorphOnly-d3d12-readback": {
+      "samples": 31,
+      "max_abs_cpu_gpu": 5.96046e-08,
+      "pbr_status_verified": false
+    },
+    "final-MorphOnly-d3d12-gpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": true
+    },
+    "final-MorphOnly-d3d12-cpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": false
+    },
+    "final-MixedScene-vulkan-readback": {
+      "samples": 31,
+      "max_abs_cpu_gpu": 2.38419e-07,
+      "pbr_status_verified": false
+    },
+    "final-MixedScene-vulkan-gpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": true
+    },
+    "final-MixedScene-vulkan-cpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": false
+    },
+    "final-MixedScene-d3d12-readback": {
+      "samples": 31,
+      "max_abs_cpu_gpu": 2.38419e-07,
+      "pbr_status_verified": false
+    },
+    "final-MixedScene-d3d12-gpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": true
+    },
+    "final-MixedScene-d3d12-cpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": false
+    },
+    "final-MixedZcm-vulkan-readback": {
+      "samples": 31,
+      "max_abs_cpu_gpu": 1.19209e-07,
+      "pbr_status_verified": false
+    },
+    "final-MixedZcm-vulkan-gpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": true
+    },
+    "final-MixedZcm-vulkan-cpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": false
+    },
+    "final-MixedZcm-d3d12-readback": {
+      "samples": 31,
+      "max_abs_cpu_gpu": 1.19209e-07,
+      "pbr_status_verified": false
+    },
+    "final-MixedZcm-d3d12-gpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": true
+    },
+    "final-MixedZcm-d3d12-cpu": {
+      "samples": 31,
+      "max_abs_cpu_gpu": null,
+      "pbr_status_verified": false
+    }
+  },
+  "image_pairs": [
+    {
+      "case": "MorphOnly",
+      "lane": "readback",
+      "pose": 0,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MorphOnly",
+      "lane": "readback",
+      "pose": 1,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MorphOnly",
+      "lane": "readback",
+      "pose": 2,
+      "different_pixels": 1,
+      "pixels": 614400,
+      "max_channel": 1,
+      "mean_abs_rgb": 5.425347222222222e-07
+    },
+    {
+      "case": "MorphOnly",
+      "lane": "gpu",
+      "pose": 0,
+      "different_pixels": 14669,
+      "pixels": 614400,
+      "max_channel": 19,
+      "mean_abs_rgb": 0.14619140625
+    },
+    {
+      "case": "MorphOnly",
+      "lane": "gpu",
+      "pose": 1,
+      "different_pixels": 26475,
+      "pixels": 614400,
+      "max_channel": 27,
+      "mean_abs_rgb": 0.34569661458333334
+    },
+    {
+      "case": "MorphOnly",
+      "lane": "gpu",
+      "pose": 2,
+      "different_pixels": 5276,
+      "pixels": 614400,
+      "max_channel": 37,
+      "mean_abs_rgb": 0.06996310763888888
+    },
+    {
+      "case": "MorphOnly",
+      "lane": "cpu",
+      "pose": 0,
+      "different_pixels": 14664,
+      "pixels": 614400,
+      "max_channel": 19,
+      "mean_abs_rgb": 0.14617838541666667
+    },
+    {
+      "case": "MorphOnly",
+      "lane": "cpu",
+      "pose": 1,
+      "different_pixels": 26485,
+      "pixels": 614400,
+      "max_channel": 27,
+      "mean_abs_rgb": 0.3456792534722222
+    },
+    {
+      "case": "MorphOnly",
+      "lane": "cpu",
+      "pose": 2,
+      "different_pixels": 5277,
+      "pixels": 614400,
+      "max_channel": 37,
+      "mean_abs_rgb": 0.06994845920138888
+    },
+    {
+      "case": "MixedScene",
+      "lane": "readback",
+      "pose": 0,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MixedScene",
+      "lane": "readback",
+      "pose": 1,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MixedScene",
+      "lane": "readback",
+      "pose": 2,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MixedScene",
+      "lane": "gpu",
+      "pose": 0,
+      "different_pixels": 233,
+      "pixels": 614400,
+      "max_channel": 27,
+      "mean_abs_rgb": 0.003076171875
+    },
+    {
+      "case": "MixedScene",
+      "lane": "gpu",
+      "pose": 1,
+      "different_pixels": 428,
+      "pixels": 614400,
+      "max_channel": 33,
+      "mean_abs_rgb": 0.005687934027777778
+    },
+    {
+      "case": "MixedScene",
+      "lane": "gpu",
+      "pose": 2,
+      "different_pixels": 686,
+      "pixels": 614400,
+      "max_channel": 26,
+      "mean_abs_rgb": 0.008473307291666666
+    },
+    {
+      "case": "MixedScene",
+      "lane": "cpu",
+      "pose": 0,
+      "different_pixels": 235,
+      "pixels": 614400,
+      "max_channel": 27,
+      "mean_abs_rgb": 0.0031016710069444444
+    },
+    {
+      "case": "MixedScene",
+      "lane": "cpu",
+      "pose": 1,
+      "different_pixels": 426,
+      "pixels": 614400,
+      "max_channel": 33,
+      "mean_abs_rgb": 0.005658094618055555
+    },
+    {
+      "case": "MixedScene",
+      "lane": "cpu",
+      "pose": 2,
+      "different_pixels": 680,
+      "pixels": 614400,
+      "max_channel": 26,
+      "mean_abs_rgb": 0.008425564236111112
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "readback",
+      "pose": 0,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "readback",
+      "pose": 1,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "readback",
+      "pose": 2,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "gpu",
+      "pose": 0,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "gpu",
+      "pose": 1,
+      "different_pixels": 277,
+      "pixels": 614400,
+      "max_channel": 30,
+      "mean_abs_rgb": 0.0035134548611111113
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "gpu",
+      "pose": 2,
+      "different_pixels": 345,
+      "pixels": 614400,
+      "max_channel": 9,
+      "mean_abs_rgb": 0.003820529513888889
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "cpu",
+      "pose": 0,
+      "different_pixels": 0,
+      "pixels": 614400,
+      "max_channel": 0,
+      "mean_abs_rgb": 0.0
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "cpu",
+      "pose": 1,
+      "different_pixels": 266,
+      "pixels": 614400,
+      "max_channel": 30,
+      "mean_abs_rgb": 0.0033778211805555554
+    },
+    {
+      "case": "MixedZcm",
+      "lane": "cpu",
+      "pose": 2,
+      "different_pixels": 335,
+      "pixels": 614400,
+      "max_channel": 9,
+      "mean_abs_rgb": 0.003722873263888889
+    }
+  ],
+  "editor": {
+    "final-MorphOnly-vulkan-editor": [
+      "EDITOR_PROOF saved and reopened matching fingerprint, undo/redo, override=.75 rate=.75 crossfade=.4",
+      "NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS",
+      "NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS"
+    ],
+    "final-MorphOnly-d3d12-editor": [
+      "EDITOR_PROOF saved and reopened matching fingerprint, undo/redo, override=.75 rate=.75 crossfade=.4",
+      "NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS",
+      "NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS"
+    ],
+    "final-MixedScene-vulkan-editor": [
+      "EDITOR_PROOF saved and reopened matching fingerprint, undo/redo, override=.75 rate=.75 crossfade=.4",
+      "NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS",
+      "NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS",
+      "NATIVE_BONE_RENDER_PROOF edit/reset/undo exact pixel restoration PASS",
+      "NATIVE_WEIGHT_RENDER_PROOF edit/reset/undo exact pixel restoration PASS"
+    ],
+    "final-MixedScene-d3d12-editor": [
+      "EDITOR_PROOF saved and reopened matching fingerprint, undo/redo, override=.75 rate=.75 crossfade=.4",
+      "NATIVE_INSPECTOR_PROOF actual Win32 controls: metadata, available morph/bone/key/weight edits, Undo/Redo, Save/Open PASS",
+      "NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS",
+      "NATIVE_BONE_RENDER_PROOF edit/reset/undo exact pixel restoration PASS",
+      "NATIVE_WEIGHT_RENDER_PROOF edit/reset/undo exact pixel restoration PASS"
+    ]
+  }
+}

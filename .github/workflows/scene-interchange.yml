@@ -88,6 +88,7 @@ jobs:
           python tests/usd_public_corpus_tests.py --inspector "scene-build/black_asset_inspect$suffix" --cache-exe "scene-build/black_geometry_cache$suffix"
           python tests/usd_skeletal_bake_tests.py --cache "scene-build/black_geometry_cache$suffix"
           python tests/usd_native_rig_tests.py --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix"
+          python tests/usd_mixed_native_tests.py --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix"
           python tests/assets/interchange_usd_dcc/validate_blender_usd.py --fixtures tests/assets/interchange_usd_dcc/original --inspector "scene-build/black_asset_inspect$suffix" --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix"
           python tests/import_worker_isolation_tests.py
           python tests/usd_worker_supervisor_tests.py

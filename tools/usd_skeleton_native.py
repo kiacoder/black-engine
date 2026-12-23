@@ -34,15 +34,22 @@ class NativeRig:
         self.interpolation="STEP" if stage.GetInterpolationType()==Usd.InterpolationTypeHeld else "LINEAR"
         self.rigs={}
         self.shapes={}
+        self.rigid_nodes={}
+        self.rigid_meshes={}
+        animated_xforms=set()
         used_shapes=set();used_anim_shapes={};total_shape_points=0
         for prim in stage.Traverse():
             for a in prim.GetAttributes():
                 if a.GetTimeSamples():
-                    require(str(prim.GetTypeName())=="SkelAnimation" and a.GetName() in {"translations","rotations","scales","blendShapeWeights"},"native rig requires static non-skeletal scene attributes")
+                    if prim.GetTypeName() in {"Xform","Mesh"} and a.GetName().startswith("xformOp:"):
+                        animated_xforms.add(str(prim.GetPath()))
+                    else:
+                        require(str(prim.GetTypeName())=="SkelAnimation" and a.GetName() in {"translations","rotations","scales","blendShapeWeights"},"native rig requires static non-TRS scene attributes")
         time=Usd.TimeCode(times[0])
         xcache=UsdGeom.XformCache(time)
-        for mesh_path,(q,sq,anim,n) in skeleton.meshes.items():
-            mp=q.GetPrim()
+        entries=[(path,q.GetPrim(),sq,anim,n) for path,(q,sq,anim,n) in skeleton.meshes.items()]
+        entries.extend((path,mp,None,anim,0) for path,(mp,anim) in skeleton.morph_meshes.items())
+        for mesh_path,mp,sq,anim,n in entries:
             api=UsdSkel.BindingAPI(mp)
             names=list(api.GetBlendShapesAttr().Get() or [])
             targets=api.GetBlendShapeTargetsRel().GetTargets()
@@ -127,6 +134,7 @@ class NativeRig:
                         row[subshape_map[sub]]=float(w)
                     values.append(row)
                 self.shapes[mesh_path]=(expanded_names,values,streams,clock)
+            if sq is None:continue
             path=str(sq.GetPrim().GetPath())
             if path in self.rigs:continue
             skel=UsdSkel.Skeleton(sq.GetPrim())
@@ -158,6 +166,7 @@ class NativeRig:
             scale_values=[scale_attr.Get(Usd.TimeCode(t)) for t in scale_times]
             self.rigs[path]=(joints,parents,tr,ro,sc,root,skel.GetBindTransformsAttr().Get(),values,list(anim.GetJointsAttr().Get()),scale_clock,scale_values)
         require(used_shapes=={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.BlendShape)},"orphan blend shape")
+        self.prepare_rigid(stage,animated_xforms,tcps)
         for prim in stage.Traverse():
             rel=prim.GetRelationship("skel:blendShapeTargets")
             if rel and rel.IsAuthored():
@@ -167,6 +176,80 @@ class NativeRig:
                 names=set(anim.GetBlendShapesAttr().Get() or [])
                 require(names==used_anim_shapes.get(str(prim.GetPath()),set()),"unrepresented animation blend shape")
                 require(bool(names) or not anim.GetBlendShapeWeightsAttr().HasAuthoredValueOpinion(),"unmapped blend shape weights")
+    def prepare_rigid(self,stage,animated,tcps):
+        req=self.require
+        if not animated:return
+        used=set()
+        def lineage(prim):
+            paths=[]
+            while prim and not prim.IsPseudoRoot():
+                if UsdGeom.Xformable(prim):paths.append(prim)
+                prim=prim.GetParent()
+            return list(reversed(paths))
+        for path,(_,sq,_,_) in self.skeleton.meshes.items():
+            for p in (stage.GetPrimAtPath(path),sq.GetPrim()):
+                req(not any(str(node.GetPath()) in animated for node in lineage(p)),"animated skinned mesh/skeleton ancestry unsupported")
+        def register(prim,parent):
+            path=str(prim.GetPath())
+            if path in self.rigid_nodes:return path
+            x=UsdGeom.Xformable(prim)
+            req(not x.GetResetXformStack(),"animated scene resetXformStack unsupported")
+            if path not in animated:
+                m=checked_matrix(x.GetLocalTransformation(Usd.TimeCode(self.times[0])),req,path)
+                self.rigid_nodes[path]=(parent,self.convert_matrix(m),None)
+            else:
+                ops=x.GetOrderedXformOps()
+                order={UsdGeom.XformOp.TypeTranslate:0,UsdGeom.XformOp.TypeOrient:1,UsdGeom.XformOp.TypeScale:2}
+                req(ops and all(op.GetOpType() in order and not op.IsInverseOp() and op.GetPrecision()!=UsdGeom.XformOp.PrecisionHalf for op in ops),
+                    "animated rigid transform requires float/double ordered translate/orient/scale")
+                keys=[order[op.GetOpType()] for op in ops]
+                req(keys==sorted(set(keys)),"unsupported animated rigid transform order/pivots")
+                req({a.GetName() for a in prim.GetAttributes() if a.GetTimeSamples()}<={op.GetAttr().GetName() for op in ops},
+                    "unrepresented animated transform op")
+                trs=[([0.,0.,0.],None),([0.,0.,0.,1.],None),([1.,1.,1.],None)]
+                for op,k in zip(ops,keys):
+                    prop=("translation","rotation","scale")[k]
+                    def convert(t):
+                        v=op.Get(Usd.TimeCode(t))
+                        req(v is not None,"missing rigid transform sample")
+                        if k==1:
+                            raw=[float(v.GetReal()),*map(float,v.GetImaginary())]
+                            req(all(math.isfinite(z) for z in raw) and abs(sum(z*z for z in raw)-1)<1e-3,"invalid rigid orient quaternion")
+                            value=self.vector(quat(v),prop)
+                        else:
+                            value=self.vector(v,prop)
+                            if k==2:req(all(1e-5<=z<=1e5 for z in value),"invalid rigid scale")
+                        return value
+                    initial=convert(self.times[0])
+                    samples=op.GetAttr().GetTimeSamples()
+                    track=None
+                    if samples:
+                        times=sorted(set(samples)|{self.times[0],self.times[-1]})
+                        clock=[struct.unpack("<f",struct.pack("<f",(t-self.times[0])/tcps))[0] for t in times]
+                        req(all(a<b for a,b in zip(clock,clock[1:])),"rigid float timeline collision")
+                        values=[convert(t) for t in times]
+                        if k==1:
+                            for i in range(1,len(values)):
+                                if sum(a*b for a,b in zip(values[i-1],values[i]))<0:values[i]=[-a for a in values[i]]
+                        track=(clock,[v for row in values for v in row])
+                    trs[k]=(initial,track)
+                for t in self.times:checked_matrix(x.GetLocalTransformation(Usd.TimeCode(t)),req,path)
+                self.rigid_nodes[path]=(parent,None,trs);used.add(path)
+            req(len(self.rigid_nodes)<=1024,"native rigid hierarchy budget")
+            return path
+        for prim in stage.Traverse():
+            path=str(prim.GetPath())
+            if not prim.IsA(UsdGeom.Mesh) or path in self.skeleton.meshes:continue
+            chain=lineage(prim)
+            if not any(str(node.GetPath()) in animated for node in chain):continue
+            parent=None
+            for node in chain:parent=register(node,parent)
+            self.rigid_meshes[path]=parent
+        req(used==animated,"orphan or unrepresented animated rigid transform")
+
+    def rigid_mesh(self,prim):
+        return self.rigid_meshes.get(str(prim.GetPath()))
+
     def mesh_shapes(self,prim,points):
         return self.shapes.get(str(prim.GetPath()))
     def convert_matrix(self,m):
@@ -235,8 +318,31 @@ class NativeRig:
             inverse=pack([v for m in bind for v in self.convert_matrix(m.GetInverse())],"MAT4",16,None,5126)
             index[path]=len(skins)
             skins.append({"name":path,"joints":palette,"skeleton":root_id,"inverseBindMatrices":inverse})
+        rigid_index={}
+        for path,(parent,matrix,trs) in self.rigid_nodes.items():
+            node_id=len(nodes);rigid_index[path]=node_id
+            node={"name":path,"children":[]}
+            if matrix is not None:node["matrix"]=matrix
+            else:
+                for k,prop in enumerate(("translation","rotation","scale")):
+                    initial,track=trs[k];node[prop]=initial
+                    if track:
+                        times,values=track
+                        width=4 if k==1 else 3
+                        tc=clock
+                        if times!=self.seconds:
+                            tc=pack(times,"SCALAR",1,None,5126)
+                            doc["accessors"][tc].update(min=[times[0]],max=[times[-1]])
+                        sampler=len(samplers)
+                        samplers.append({"input":tc,"output":pack(values,"VEC"+str(width),width,None,5126),"interpolation":self.interpolation})
+                        channels.append({"sampler":sampler,"target":{"node":node_id,"path":prop}})
+            nodes.append(node)
+            if parent is None:roots.append(node_id)
+            else:nodes[rigid_index[parent]]["children"].append(node_id)
         for i,(_,part) in enumerate(parts):
             if "rig" in part:nodes[i]["skin"]=index[part["rig"]]
+            if "rigid_parent" in part:
+                roots.remove(i);nodes[rigid_index[part["rigid_parent"]]]["children"].append(i)
             if "shape_weights" in part:
                 values=part["shape_weights"]
                 shape_clock=clock
@@ -246,5 +352,5 @@ class NativeRig:
                 sampler=len(samplers)
                 samplers.append({"input":shape_clock,"output":pack([w for row in values for w in row],"SCALAR",1,None,5126),"interpolation":self.interpolation})
                 channels.append({"sampler":sampler,"target":{"node":i,"path":"weights"}})
-        doc["skins"]=skins
+        if skins:doc["skins"]=skins
         doc["animations"]=[{"name":"USD animation","channels":channels,"samplers":samplers}]

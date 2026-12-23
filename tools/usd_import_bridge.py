@@ -492,12 +492,15 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
         work+=sum(n*n for n in counts)
         require(total_corners<=MAX_CORNERS and work<=MAX_TRIANGULATION_WORK,"geometry/triangulation budget exceeded")
         rig=native.mesh_data(prim,points,time,counts) if native is not None else None
-        shapes=native.mesh_shapes(prim,points) if rig is not None else None
+        shapes=native.mesh_shapes(prim,points) if native is not None else None
+        rigid_parent=native.rigid_mesh(prim) if native is not None else None
         baked=skeleton.evaluate(prim,points,time,cache,counts) if skeleton is not None and native is None else None
         if baked is not None:
             points,baked_normals,xform=baked
         elif rig is not None:
             xform=rig[0]
+        elif rigid_parent is not None:
+            xform=Gf.Matrix4d(1.)
         else:
             xform=cache.GetLocalToWorldTransform(prim)
         matrix=[float(xform[r][c]) for r in range(4) for c in range(4)]
@@ -526,8 +529,8 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
         normals=read_stream(prim,"normals",counts,indices,points,time,UsdGeom,mesh=mesh)
         if baked is not None:
             normals=(lambda face,corner: baked_normals[indices[corner]]) if baked_normals is not None else None
-        if rig is not None:
-            require(normals is not None,"native skeletal mesh requires authored normals")
+        if rig is not None or shapes:
+            require(normals is not None,"native skeletal/morph mesh requires authored normals")
         assigned={}
         groups={}
         material_api=UsdShade.MaterialBindingAPI(prim)
@@ -551,6 +554,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                 groups[key]={"material":material_for(prim,bool(mesh.GetDoubleSidedAttr().Get(time)),UsdShade,time,textures),
                              "positions":[],"normals":[],"uv":[],"color":[]}
             g=groups[key]
+            if rigid_parent is not None:g["rigid_parent"]=rigid_parent
             require(not g["material"].get("_textures") or (uv is not None and g["material"]["_uv_name"]==uv_name),
                     f"textured mesh requires matching authored UV set: {path}")
             coords=[transformed[indices[begin+i]] for i in range(n)]

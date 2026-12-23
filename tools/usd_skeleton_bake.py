@@ -42,17 +42,19 @@ class SkeletonBake:
         self.require=require
         self.cache=UsdSkel.Cache()
         self.meshes={}
+        self.morph_meshes={}
         roots=[p for p in stage.Traverse() if p.IsA(UsdSkel.Root)]
         all_skeletons={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.Skeleton)}
         all_animations={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.Animation)}
-        require(0<len(roots)<=32 and 0<len(all_skeletons)<=32 and 0<len(all_animations)<=32,"bounded skeletal root/skeleton/animation count")
+        require((0<len(roots)<=32 and len(all_skeletons)<=32 and 0<len(all_animations)<=32) if native_mappings else
+                (0<len(roots)<=32 and 0<len(all_skeletons)<=32 and 0<len(all_animations)<=32),"bounded skeletal root/skeleton/animation count")
         used_skeletons=set();used_animations=set()
         for root in roots:
             require(not any(root.GetPath().HasPrefix(other.GetPath()) for other in roots if other!=root),
                     "nested skeletal roots unsupported")
             require(self.cache.Populate(UsdSkel.Root(root),Usd.PrimDefaultPredicate),"skeletal cache populate failed")
             bindings=self.cache.ComputeSkelBindings(UsdSkel.Root(root),Usd.PrimDefaultPredicate)
-            require(bindings,"skeletal root has no valid bindings")
+            require(bindings or native_mappings,"skeletal root has no valid bindings")
             for binding in bindings:
                 skel=binding.GetSkeleton();sp=skel.GetPrim();skelpath=str(sp.GetPath())
                 require(skelpath not in used_skeletons,"duplicate skeleton binding")
@@ -102,20 +104,44 @@ class SkeletonBake:
                     require(q.GetGeomBindTransformAttr().HasAuthoredValueOpinion(),"explicit geometry bind transform required")
                     checked_matrix(q.GetGeomBindTransform(),require,path)
                     self.meshes[path]=(q,sq,anim,len(joints))
+        if native_mappings:
+            skeletal_animations=set(used_animations)
+            for mp in stage.Traverse():
+                path=str(mp.GetPath())
+                if not mp.IsA(UsdGeom.Mesh) or path in self.meshes:continue
+                api=UsdSkel.BindingAPI(mp)
+                names=api.GetBlendShapesAttr();targets=api.GetBlendShapeTargetsRel()
+                if not (names.HasAuthoredValueOpinion() or targets.IsAuthored()):continue
+                require(names.HasAuthoredValueOpinion() and targets.IsAuthored() and
+                        any(mp.GetPath().HasPrefix(root.GetPath()) for root in roots),"morph-only mesh requires explicit binding inside SkelRoot")
+                q=self.cache.GetSkinningQuery(mp)
+                require(q and not q.HasJointInfluences() and not api.GetSkeletonRel().IsAuthored() and
+                        all(not a.IsAuthored() or a.GetName()=="skel:blendShapes" or "skel:" not in a.GetName() for a in mp.GetAttributes()),
+                        "invalid joint binding on morph-only mesh")
+                ap=checked_target(mp,"skel:animationSource",UsdSkel.Animation,require)
+                anim=UsdSkel.Animation(ap)
+                if str(ap.GetPath()) not in skeletal_animations:
+                    require(not any(a.HasAuthoredValueOpinion() for a in (anim.GetJointsAttr(),anim.GetTranslationsAttr(),anim.GetRotationsAttr(),anim.GetScalesAttr())),
+                            "orphan skeletal tracks on morph-only animation")
+                used_animations.add(str(ap.GetPath()))
+                self.morph_meshes[path]=(mp,anim)
+            for root in roots:
+                require(any(stage.GetPrimAtPath(path).GetPath().HasPrefix(root.GetPath()) for path in set(self.meshes)|set(self.morph_meshes)),
+                        "skeletal root has no valid bindings")
         require(used_skeletons==all_skeletons and used_animations==all_animations,"unresolved/orphan skeletal prim")
-        require(0<len(self.meshes)<=128,"skeletal mesh budget")
+        require(0<len(self.meshes)+len(self.morph_meshes)<=128,"skeletal/morph mesh budget")
         for prim in stage.Traverse():
             path=str(prim.GetPath())
             has="SkelBindingAPI" in prim.GetAppliedSchemas()
             skeletal_attrs=any(a.IsAuthored() and ("skel:" in a.GetName()) for a in prim.GetAttributes())
             if prim.IsA(UsdGeom.Mesh) and (has or skeletal_attrs):
-                require(path in self.meshes,"unresolved authored skeletal mesh binding")
+                require(path in self.meshes or path in self.morph_meshes,"unresolved authored skeletal mesh binding")
             for rel in prim.GetRelationships():
                 if not rel.IsAuthored():continue
                 if rel.GetName()=="skel:skeleton":
                     require(prim.IsA(UsdGeom.Mesh) and path in self.meshes,"nonmesh/inherited skeletal binding unsupported")
                 if rel.GetName()=="skel:animationSource":
-                    require(prim.IsA(UsdSkel.Skeleton) and path in used_skeletons,"non-skeleton animation binding unsupported")
+                    require((prim.IsA(UsdSkel.Skeleton) and path in used_skeletons) or (native_mappings and path in self.morph_meshes),"non-skeleton animation binding unsupported")
     def check_animation(self,anim,time,n):
         req=self.require
         t=anim.GetTranslationsAttr().Get(time);r=anim.GetRotationsAttr().Get(time);s=anim.GetScalesAttr().Get(time)

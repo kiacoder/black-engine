@@ -1,0 +1,46 @@
+# Black Asset Pipeline: Scene Interchange Batch 13
+
+Date: 2026-12-23. Engine-only change, direct main. **Verified bounded native OpenUSD morph-only and mixed animated scene profile; not a production-ready full-format declaration.** Batch 12 hosted Windows, Linux GCC/Clang, and scene SDK CI all passed.
+
+## Why this batch matters
+
+Previously native USD animation required a source skeleton, even when the asset only needed deformation shapes, and animated rigid siblings could not travel in the same native package. The new explicit native route preserves real scene components without manufacturing joints in the source representation or converting animated objects into baked mesh snapshots.
+
+## Source and runtime contract
+
+- Explicit native mode uses the OpenUSD 26.11 SDK. A morph-only mesh inside a SkelRoot has direct animationSource, authored blend shape names and targets, and a valid skinning query without joint influences, authored skeleton or geomBind data. Standalone shape animation must not carry orphan joint channels.
+- Dense and sparse POSITION/NORMAL deltas and corrective in-between targets share the existing checked native representation. A pure morph asset emits zero glTF skins; mixed sources retain actual skeleton palettes. Static transforms are applied once; animated unskinned geometry remains local and is moved by the native node hierarchy. Authored normals are mandatory for shapes.
+- Canonical ordered, non-inverse translate/orient/scale float or double xform ops become native animation channels with original independent sample clocks, explicit endpoints and quaternion hemisphere continuity. Shared ancestor nodes are not duplicated for sibling meshes. Axis and meter conversion occurs in the exported basis.
+- Fail closed: orphan animated Xforms, animated ancestry of skin/skeleton, resetXformStack, pivots, inverse/half/noncanonical animated ops, singular or mirrored animated ancestry, malformed bindings, and legacy baked morph-only requests are not silently accepted.
+- Native cooked playback does not need source USD or intermediate GLB. The GPU diagnostic uses a temporary one-weight adapter only for unskinned parts, supplying actual sampled geometryWorld and morph deltas to GPU compute. The resident PBR renderer retains its normal skin/morph path. No synthetic source skeleton is serialized for pure morphs.
+- Win32 inspector adds explicit morph-render regression: edit an authored override, clear it, undo clearing, and require pixel restoration at the same clock. Existing skeletal bone/key and normalized skin-weight proofs remain intact.
+
+## Independent numerical and real-render evidence
+
+| Fixture | Native skins | Parts | Sample times per route | Max position error (m, across routes) | Max unit-normal error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MorphOnly | 0 | 1 | 47 | 7.91261829e-08 | 5.00929663e-08 |
+| MixedScene | 1 | 4 | 49 | 3.42038791e-06 | 2.65051975e-06 |
+| MixedZcm | 1 | 4 | 49 | 3.42777076e-08 | 2.65051975e-06 |
+
+MorphOnly: actual SDK-authored cube, two logical shapes and one corrective target, nonuniform static parent, reversed animation token order. MixedScene: public Cesium RiggedFigure fixture (CC BY 4.0), 19-joint rig, independently moving morph object and nested animated rigid prop hierarchy with shared parents; 876 emitted vertices, four parts. MixedZcm: source authored in Z-up centimeters. The oracle evaluates SDK world transforms, independently calculated piecewise morph deltas and skin data, and indexed native CPU geometry/normals at authored events and intervals, not a second invocation of the importer. 145 time samples per route (Windows trusted, WSL trusted, WSL strict), 435 total. All three intermediate GLBs are byte-identical across routes. MorphOnly and MixedScene cooked packages match byte-for-byte; MixedZcm cooked bytes differ across Windows/Linux, with numerical parity passing tolerance.
+
+Registry gates: strict and trusted import, stable asset UUID on changed-source reimport, distinct revision, saved trust recipe, rollback and source-free runtime, including deletion of test source and GLB in the isolated fixture directories. Seven targeted negative cases cover animated skin ancestry, pivot, orphan rigid node, invalid morph binding, orphan joint animation, legacy baked morph and reset stack. Legacy native rig and baked USD suites passed on Windows. Selected portable CPU suites: Windows 36/36; WSL 36/36.
+
+Physical GPU: NVIDIA GeForce RTX 4060 Laptop GPU on Windows, Vulkan and Direct3D 12. Three fixtures x two backends x CPU, GPU-readback and resident GPU modes = 18 native runs, 31 sampled poses each. Maximum measured CPU/GPU component difference 2.38419e-7. Resident PBR includes real lighting/shadow draws and verified GPU status; mixed scene has four resident meshes and 876 vertices. Four actual inspector runs (MorphOnly and MixedScene on both APIs) passed metadata, available edits, Undo/Redo, Save/Open, and exact morph pixel restoration; MixedScene also passed weight edit/reset/undo proof. Across 27 paired backend screenshots, 10 are byte-pixel identical; largest individual channel difference 37/255. These are raster comparison measurements, not a claim of exact cross-API rendering.
+
+![Actual native Vulkan and D3D12 sampled PBR scenes](https://github.com/kiacoder/black-engine/blob/main/docs/media/scene-interchange-batch13-native-mixed.jpg)
+
+[Structured numerical, legacy and image comparison evidence](https://github.com/kiacoder/black-engine/blob/main/docs/media/scene-interchange-batch13-results.json)
+
+## Reproduction and CI
+
+The new tests/usd_mixed_native_tests.py uses real SDK sources, the bridge, native cooker, independent pose inspector and asset registry. The scene-interchange workflow invokes the same suite. Existing Windows/Linux builds remain in CI. The hosted Batch 13 run is pending at publication; local numerical and native GPU evidence is recorded separately.
+
+## Boundaries and next gate
+
+No full USD composition or shader coverage, no full logical morph-driver authoring or baked-mapped-rig-plus-shape parity, no arbitrary transform stacks or skeletal ancestry animation, no general rigid-only scene animation claim. Blender and Alembic qualifications are unchanged. Strict Windows isolation, physical Linux hardware Vulkan GPU, larger independent DCC corpus, release-machine qualification and F004-F006 production decisions remain open.
+
+Next: logical morph-driver preservation and editable in-between mapping; baked/native parity for mapped rig plus shape, then broader independent scene and release evidence.
+
+Primary references: [UsdSkel schemas](https://openusd.org/release/api/_usd_skel__schemas.html), [UsdSkel introduction](https://openusd.org/release/api/_usd_skel__intro.html), [UsdGeomXformable](https://openusd.org/release/api/class_usd_geom_xformable.html), [USD Xformable guide](https://openusd.org/release/user_guides/schemas/usdGeom/Xformable.html).

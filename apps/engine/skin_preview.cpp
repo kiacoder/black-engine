@@ -115,7 +115,7 @@ struct Rig {
                 black::DeformedSkinPartV1 dst;
                 dst.nodeIndex=part.nodeIndex;dst.meshIndex=part.meshIndex;
                 dst.primitiveIndex=part.primitiveIndex;dst.skinIndex=part.skinIndex;
-                if(part.skinIndex>=palettes.size()){error="GPU readback preview requires a skin";return false;}
+                if(part.skinIndex!=UINT32_MAX&&part.skinIndex>=palettes.size()){error="GPU readback preview invalid skin";return false;}
                 std::vector<black::SkinGpuMorphTargetViewV1> targets;
                 std::span<const float> row;
                 if constexpr(requires {part.morphTargets;}) {
@@ -125,7 +125,24 @@ struct Rig {
                         for(const auto& target:part.morphTargets)targets.push_back({target.position,target.normal,target.tangent});
                     }
                 }
-                if(!gpu->Deform(part.bindMesh,palettes[part.skinIndex],targets,row,dst.worldMesh,error))return false;
+                if(part.skinIndex==UINT32_MAX) {
+                    // True GPU diagnostic for unskinned rigid/morph parts:
+                    // a temporary one-weight adapter uses the sampled object
+                    // transform; no authored skeleton or CPU morph bake.
+                    if(part.nodeIndex>=pose.size()){error="Invalid rigid GPU pose node";return false;}
+                    auto mesh=part.bindMesh;
+                    mesh.jointIndices.assign(mesh.vertices.size(),black::MeshJointIndices{0,0,0,0});
+                    mesh.jointWeights.assign(mesh.vertices.size(),black::MeshJointWeights{1,0,0,0});
+                    const std::array<black::math::Mat4,1> palette{pose[part.nodeIndex].geometryWorld};
+                    if(!gpu->Deform(mesh,palette,targets,row,dst.worldMesh,error))return false;
+                    const auto& m=palette[0];
+                    const double a=m.at(0,0),b=m.at(0,1),c=m.at(0,2),
+                        x=m.at(1,0),y=m.at(1,1),z=m.at(1,2),u=m.at(2,0),v=m.at(2,1),w=m.at(2,2);
+                    const double det=a*(y*w-z*v)-b*(x*w-z*u)+c*(x*v-y*u);
+                    if(!std::isfinite(det)||det==0){error="Invalid rigid GPU determinant";return false;}
+                    if(det<0)for(std::size_t k=0;k<dst.worldMesh.indices.size();k+=3)
+                        std::swap(dst.worldMesh.indices[k+1],dst.worldMesh.indices[k+2]);
+                } else if(!gpu->Deform(part.bindMesh,palettes[part.skinIndex],targets,row,dst.worldMesh,error))return false;
                 frame.push_back(std::move(dst));
             }
             out=std::move(frame);error.clear();return true;
@@ -277,7 +294,7 @@ struct ResidentPart {
     bool standalone=false;
 };
 struct NewPreviewOptions {
-    bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false,pbr=false,verifyEditor=false,verifyStatic=false;
+    bool gpu=false,locomotion=false,benchmark=false,verifyTransitions=false,pbr=false,verifyEditor=false,verifyStatic=false,verifyMorphRender=false;
     unsigned crowd=1;
     std::uint32_t proofVertex=0;
     std::size_t initialClip=0;
@@ -726,6 +743,18 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         }
         return true;
     };
+    if(options.verifyMorphRender) {
+        const auto saved=editor.State();
+        if(saved.overrides.empty()){error="Morph render proof requires an authored override";return 23;}
+        auto cleared=saved;cleared.overrides.clear();
+        const auto sampleTime=clock.Duration()*.5;
+        std::vector<std::uint8_t> authored,reset,restored;
+        if(!evaluate(sampleTime,0)||!draw(&authored)||
+           !editor.Edit(cleared,error)||!evaluate(sampleTime,0)||!draw(&reset)||
+           !editor.Undo(error)||editor.State()!=saved||!evaluate(sampleTime,0)||!draw(&restored))return 23;
+        if(authored!=restored||authored==reset){error="Native morph edit did not change and restore actual rendered pixels";return 23;}
+        std::cout<<"NATIVE_MORPH_RENDER_PROOF edit/reset/undo exact pixel restoration PASS\n";
+    }
     if(options.verifyEditor&&!editor.State().boneKeys.empty()){
         const auto saved=editor.State();
         const auto entry=saved.boneKeys.front();
@@ -937,6 +966,7 @@ int wmain(int argc,wchar_t** argv) {
             else if(arg==L"--packaged")packaged=true;
             else if(arg==L"--editor"&&i+1<argc)options.editorProject=argv[++i];
             else if(arg==L"--verify-editor")options.verifyEditor=true;
+            else if(arg==L"--verify-morph-render")options.verifyMorphRender=true;
             else if(arg==L"--verify-editor-vertex"&&i+1<argc){const auto n=std::stoull(argv[++i]);if(n>UINT32_MAX)return 2;options.proofVertex=static_cast<std::uint32_t>(n);}
             else if(arg==L"--verify-static")options.verifyStatic=true;
             else if(arg==L"--verify-transitions"){options.locomotion=true;options.verifyTransitions=true;}
@@ -945,7 +975,7 @@ int wmain(int argc,wchar_t** argv) {
             else if(arg==L"--crowd"&&i+1<argc){
                 const auto n=std::stoul(argv[++i]);if(n<1u||n>32u)return 2;options.crowd=static_cast<unsigned>(n);
             }
-            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx/bchar>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--packaged] [--editor <project.bedit>] [--verify-editor] [--verify-editor-vertex N] [--verify-static] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
+            else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx/bchar>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--packaged] [--editor <project.bedit>] [--verify-editor] [--verify-morph-render] [--verify-editor-vertex N] [--verify-static] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark]\n";return 2;}
         }
         // Native Horizon's exact-source offline DXBC table avoids large cold
         // shader compilations on D3D12. Preserve any explicit user setting.
@@ -968,6 +998,7 @@ int wmain(int argc,wchar_t** argv) {
         if(options.benchmark&&capture.empty())return 2;
         if(options.verifyTransitions&&options.benchmark)return 2;
         if(options.locomotion&&options.initialClip!=0)return 2;
+        if(options.verifyMorphRender&&!options.verifyEditor)return 2;
         if(options.verifyEditor&&(options.editorProject.empty()||capture.empty()))return 2;
         if(options.verifyStatic&&(capture.empty()||options.locomotion||options.verifyEditor))return 2;
         if(!options.editorProject.empty()&&(options.locomotion||options.benchmark||options.crowd!=1u||options.editorProject.extension()!=L".bedit"||
