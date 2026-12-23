@@ -1,0 +1,42 @@
+# Black Asset Pipeline: Scene Interchange Batch 21
+
+Date: 2026-12-23. Engine only, direct main. **Indexed UsdSkel skin influence rows and inherited morph-only animation qualified within the bounded classicLinear native and baked profile; not unrestricted USD or full production qualification.**
+
+## Engineering implementation
+
+The SDK accepts indexed jointIndices and jointWeights primvars with elementSize indicating the number of influences per point or constant row. The importer validates the raw table, element width 1–8, bounded table row count and exact index cardinality before SDK expansion. An indexed value's index is a row number, not a scalar offset; indices and weights may independently use different tables or unindexed data. The table-index property must be co-located with the effective inherited primvar and consumed by a valid skinning target; orphan index properties, wrong/blocked/animated indices, out-of-range and unauthored-value indices reject transactionally. Raw indices must map to the effective joint palette, raw weights must be finite and normalized (including unused rows), and the native/baked paths retain their existing validated expanded influence and pose checks. No change to native runtime or cooked versions.
+
+Pure and mixed morph-only meshes may inherit the nearest authored skel:animationSource from an ancestor with SkelBindingAPI, including a direct per-mesh overriding animation. Existing nearest-source and SDK cross-check rules apply, including orphan relationship and animation rejection. The meshes still require explicit local shape names/targets, no inherited skeleton/influences and independently editable logical morph controls; shared animation input does not couple local editor overrides. Signed inbetweens, composed transform stacks, multiple materials and rigid siblings retain prior behavior.
+
+Primary references: [OpenUSD SkinningQuery](https://openusd.org/release/api/class_usd_skel_skinning_query.html), [BindingAPI](https://openusd.org/release/api/class_usd_skel_binding_a_p_i.html), [UsdGeom Primvar](https://openusd.org/release/api/class_usd_geom_primvar.html).
+
+## Independent qualification
+
+RootIndexed uses a reversed deduplicated joint-index table with unindexed weights. SplitIndexed uses independent reversed deduplicated index and weight tables with split inherited providers and shared constant influences, and retains hard-edge normals and mapped eight-influence rig. PureInheritedMorph has zero skins and three independently editable morph-only mesh nodes; two share an inherited ancestor animation and the third explicitly overrides a different animation with signed weights. MixedIndexedMorph combines indexed eight-weight/constant-influence deformation with those three morph-only sibling meshes under a separate SkelRoot. Expanded/unindexed and direct-animation controls keep the same scene paths and produce the same native GLB bytes in each OS. The independent helper reconstructs exact row expansion from authored table/index/elementSize and verifies the SDK's actual expanded point influence stream. Source deformation comparisons use independent authored piecewise shape weights, sparse mapped palettes, weighted LBS, world-space transformations, inverse-transpose normals, material parts and winding.
+
+| Fixture | Indexed accesses / OS | Morph-only nodes | Native pose samples / OS | Signed edits / OS | Max position difference (m) | Max normal difference | Baked frames / OS | Cache bytes match OSes? |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| RootIndexed | 2 | 0 | 28 | 6 | 2.16894e-06 | 1.42317e-06 | 16 | True |
+| SplitIndexed | 6 | 0 | 28 | 6 | 2.27949e-06 | 1.42317e-06 | 16 | True |
+| PureInheritedMorph | 0 | 3 | 33 | 18 | 3.57224e-06 | 1.01569e-06 | 21 | True |
+| MixedIndexedMorph | 6 | 3 | 34 | 24 | 5.88526e-06 | 1.67334e-06 | 22 | True |
+
+Across Windows trusted and strict WSL: 28 indexed attribute accesses, 3718 authored index rows, 12 morph-only animation target checks, 246 native pose samples, 108 signed logical edits and 241,848 native triangle corners pass. Maximum native pose error 5.88526e-06 m and normal error 1.67334e-06. All four native GLB and character pairs match between OSes. 150 baked frame samples and 102,744 cache triangle corners exactly match their baked GLB positions and normals on the same platform. Cross-platform baked maximum decoded position and normal differences 0 m and 0. 116 native/baked malformed cases reject transactionally across two OSes, including invalid/negative table index, index count, raw row size, unauthored index, blocked/animated index, orphan property, invalid weight table index/count or unused invalid weight, invalid/empty/ambiguous/wrong-type animation override and orphan animation relationship. Source bytes untouched.
+
+## Real asset registry
+
+The actual scene_asset_editor CLI imports the mixed expanded/direct control, reimports the equivalent indexed/inherited source, and preserves the same asset ID, cooked hash and editor overlay while recording distinct source hashes and immutable revisions. Reimport of an out-of-range weight-table index refuses transactionally and retains the prior active revision. After removal of the source file, rollback and source-free runtime playback pass. Both Windows and strict WSL report identical cooked hashes.
+
+## Native GPU and regression
+
+Sixteen actual Windows RTX 4060 native runs: four fixtures x Vulkan/D3D12 x resident PBR inspector and explicit compute readback. Each renders 31 sampled poses. Eight actual resident inspector tests exercise save/reopen, Undo/Redo, logical morph edits and exact pixel restoration. Six skinned resident tests also exercise bone and vertex-weight edit/reset/undo. The initial mixed fixture default proof and two alternate vertices were not visibly changed, and part 5 was a rigid witness; those attempts were not counted. The successful explicit selection is actual skinned material part 2, vertex 50 on both backends; all assertions remain enabled. Pure morph-only scenes have no bone or joint weight controls. Eight explicit compute readback tests compare actual CPU/GPU outputs, max component error 2.38419e-07; 10/12 paired cross-backend readback images have identical bytes. Six prior inherited attribute and mixed/morph scenes per OS preserve their prior GLB, character and baked cache hashes. The new rig and registry test is included in hosted SDK CI.
+
+![Actual native Vulkan and Direct3D 12 pose checkpoints](media/scene-interchange-batch21-indexed-morph-playback.jpg)
+
+![Actual rig-render close crops, nearest-neighbor enlargement](media/scene-interchange-batch21-indexed-morph-close.jpg)
+
+[Structured numeric evidence](media/scene-interchange-batch21-results.json)
+
+## Scope and next gate
+
+This closes the tested indexed static influence and inherited morph-only animation lane. Additional skinning methods (DQS), morph-only geometry with inherited skeletons, animated source normals in editable rigs, broader USD composition/material networks, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification still require independent tests. Blender and Alembic production scopes are unchanged. BAP-F004/F005/F006 remain unchecked. Exact-batch hosted CI pending at publication.

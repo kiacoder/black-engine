@@ -7,12 +7,13 @@ TYPES={"SkelRoot","Skeleton","SkelAnimation"}
 RELATIONSHIPS={"skel:skeleton","skel:animationSource"}
 SKIN_ATTRS={"primvars:skel:geomBindTransform","primvars:skel:jointIndices",
             "primvars:skel:jointWeights","primvars:skel:skinningMethod","skel:joints"}
+SKIN_INDEX_ATTRS={"primvars:skel:jointIndices:indices","primvars:skel:jointWeights:indices"}
 ATTRS={
-    "SkelRoot":SKIN_ATTRS,
-    "Xform":SKIN_ATTRS,
+    "SkelRoot":SKIN_ATTRS|SKIN_INDEX_ATTRS,
+    "Xform":SKIN_ATTRS|SKIN_INDEX_ATTRS,
     "Skeleton":{"joints","bindTransforms","restTransforms"},
     "SkelAnimation":{"joints","translations","rotations","scales"},
-    "Mesh":SKIN_ATTRS,
+    "Mesh":SKIN_ATTRS|SKIN_INDEX_ATTRS,
 }
 ANIM_ATTRS={"translations","rotations","scales"}
 MAX_JOINTS=256
@@ -77,6 +78,26 @@ def effective_skin_attr(prim,name,require,used,required=False,sdk_attr=None):
     require(not required and (sdk_attr is None or not sdk_attr or not sdk_attr.HasAuthoredValueOpinion()),
             f"missing explicit skin attribute: {prim.GetPath()}.{name}")
     return None
+
+def validate_influence_table(pv,attr,width,row_count,require,used):
+    """Bound and validate an indexed primvar as rows of elementSize values."""
+    vals=attr.Get()
+    require(vals is not None and 0<len(vals)<=MAX_POINTS*width and len(vals)%width==0,
+            f"invalid effective skeletal influence table: {attr.GetPath()}")
+    index_attr=pv.GetIndicesAttr()
+    if index_attr and index_attr.IsAuthored():
+        index=index_attr.Get()
+        require(index_attr.GetPrim()==attr.GetPrim() and not index_attr.GetTimeSamples()
+                and index is not None and pv.IsIndexed() and len(index)==row_count,
+                f"invalid effective skeletal influence index cardinality: {attr.GetPath()}")
+        unauthored=pv.GetUnauthoredValuesIndex()
+        require(all(0<=i<len(vals)//width and i!=unauthored for i in index),
+                f"invalid effective skeletal influence table index: {attr.GetPath()}")
+        used.add(str(index_attr.GetPath()))
+    else:
+        require(not pv.IsIndexed() and len(vals)==row_count*width,
+                f"invalid effective skeletal influence cardinality: {attr.GetPath()}")
+    return vals
 
 class SkeletonBake:
     def __init__(self,stage,require,native_mappings=False):
@@ -149,13 +170,20 @@ class SkeletonBake:
                         require(not q.GetJointMapper(),"unexpected joint mapper without explicit effective palette")
                     width=q.GetNumInfluencesPerComponent()
                     require(1<=width<=MAX_INFLUENCES and ip.GetElementSize()==wp.GetElementSize()==width and
-                            ip.GetInterpolation()==wp.GetInterpolation()==q.GetInterpolation() and not ip.IsIndexed() and not wp.IsIndexed(),
+                            ip.GetInterpolation()==wp.GetInterpolation()==q.GetInterpolation(),
                             "invalid effective skeletal influence metadata")
                     # Validate actual effective rows before asking the SDK to expand/deform.
                     points=UsdGeom.Mesh(mp).GetPointsAttr().Get(Usd.TimeCode.EarliestTime())
                     require(points is not None and 0<len(points)<=MAX_POINTS,"invalid bound point count")
                     row_count=1 if str(q.GetInterpolation())=="constant" else len(points)
-                    require(len(ia.Get())==len(wa.Get())==row_count*width,"invalid effective skeletal influence cardinality")
+                    raw_ids=validate_influence_table(ip,ia,width,row_count,require,used_attributes)
+                    raw_weights=validate_influence_table(wp,wa,width,row_count,require,used_attributes)
+                    palette_size=len(local) if local else len(joints)
+                    require(all(0<=j<palette_size for j in raw_ids) and
+                            all(math.isfinite(float(w)) and 0<=w<=1 for w in raw_weights),
+                            "invalid skeletal joint index/weight table")
+                    require(all(abs(sum(raw_weights[i:i+width])-1)<1e-4 for i in range(0,len(raw_weights),width)),
+                            "skeletal weight table rows not normalized")
                     require(method is None or str(method.Get())=="classicLinear","unsupported effective skinning method")
                     checked_matrix(bind.Get(),require,path)
                     self.joint_orders[path]=local
@@ -168,7 +196,7 @@ class SkeletonBake:
                 api=UsdSkel.BindingAPI(mp)
                 names=api.GetBlendShapesAttr();targets=api.GetBlendShapeTargetsRel()
                 if not (names.HasAuthoredValueOpinion() or targets.IsAuthored()):continue
-                require(names.HasAuthoredValueOpinion() and targets.IsAuthored() and api.GetAnimationSourceRel().IsAuthored() and
+                require(names.HasAuthoredValueOpinion() and targets.IsAuthored() and
                         any(mp.GetPath().HasPrefix(root.GetPath()) for root in roots),"morph-only mesh requires explicit binding inside SkelRoot")
                 q=self.cache.GetSkinningQuery(mp)
                 require(q and not q.HasJointInfluences() and not api.GetSkeletonRel().IsAuthored() and not api.GetInheritedSkeleton() and
@@ -193,7 +221,7 @@ class SkeletonBake:
             if prim.IsA(UsdGeom.Mesh) and (has or skeletal_attrs):
                 require(path in self.meshes or path in self.morph_meshes,"unresolved authored skeletal mesh binding")
             for attr in prim.GetAttributes():
-                if attr.GetName() in SKIN_ATTRS and attr.IsAuthored():
+                if attr.GetName() in SKIN_ATTRS|SKIN_INDEX_ATTRS and attr.IsAuthored():
                     require(str(attr.GetPath()) in used_attributes,f"unresolved authored skin attribute: {attr.GetPath()}")
             for rel in prim.GetRelationships():
                 if not rel.IsAuthored():continue

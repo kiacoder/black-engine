@@ -1,0 +1,961 @@
+{
+  "routes": {
+    "win": {
+      "RootIndexed": {
+        "indexed_accesses": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 39,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": false,
+              "table_rows": 370,
+              "index_count": 0,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/RigidMarker": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/RigidMarker.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": false,
+              "table_rows": 8,
+              "index_count": 0,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/RigidMarker.primvars:skel:jointWeights"
+            }
+          }
+        },
+        "morph_animations": {},
+        "native_pose_times": 28,
+        "edit_count": 6,
+        "compared_native_corners": 28560,
+        "max_pose_position_m": 2.168939952377386e-06,
+        "max_pose_normal": 1.4231666675251914e-06,
+        "edit_error": [
+          1.730432536179198e-06,
+          6.303375792589991e-07
+        ],
+        "control_glb_equal": true,
+        "baked": {
+          "frames": 16,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.768234289696082e-07
+          ],
+          "native_max": [
+            2.212476014883972e-06,
+            1.4309486831498444e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 13440,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "6ebc4952694c6f69786084d218c930cb21402ff57bb06037d2b9c7b297c4bbfd"
+        },
+        "glb_sha256": "6e93236149e034169e905814f20a8c1d01405db8e6aa0ff430830337103b81dd",
+        "cooked_sha256": "0fe696518a277bd65284e198d4573ead72b76492ba446133814050af072d3ff6",
+        "negative_cases": {
+          "badIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "negativeIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "negativeIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "indexCardinality--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "indexCardinality--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badTableWidth--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badTableWidth--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "unauthoredIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "unauthoredIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "blockedIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "blockedIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "animatedIndex--native-skeleton": "OpenUSD bridge rejected: unsupported animated attribute: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices:indices",
+          "animatedIndex--bake-skeleton": "OpenUSD bridge rejected: unsupported animated attribute: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices:indices",
+          "orphanIndex--native-skeleton": "OpenUSD bridge rejected: unresolved authored skin attribute: /OrphanIndex.primvars:skel:jointIndices:indices",
+          "orphanIndex--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skin attribute: /OrphanIndex.primvars:skel:jointIndices:indices"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      },
+      "SplitIndexed": {
+        "indexed_accesses": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier/Proxy_1": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 39,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 122,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier/RigidMarker": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier/RigidMarkerSecond": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointWeights"
+            }
+          }
+        },
+        "morph_animations": {},
+        "native_pose_times": 28,
+        "edit_count": 6,
+        "compared_native_corners": 29784,
+        "max_pose_position_m": 2.279485889442906e-06,
+        "max_pose_normal": 1.4231666675251914e-06,
+        "edit_error": [
+          1.761615017913412e-06,
+          6.303375792589991e-07
+        ],
+        "control_glb_equal": true,
+        "baked": {
+          "frames": 16,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.768234289696082e-07
+          ],
+          "native_max": [
+            2.265330096864695e-06,
+            1.4309486831498444e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 14016,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "6abfac27ef0cd0834cc89771d3aaf7cce743d3e6cf189622ae8a7ed1b62bff0f"
+        },
+        "glb_sha256": "f595422e4b451b2e5a1467de624c390868897d095ec474050082e3fdd8567643",
+        "cooked_sha256": "1909419165cf3ef30e6b1023dc9f4dff7e1ff62e33f80ba33a101b66f6d61443",
+        "negative_cases": {
+          "badIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "negativeIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "negativeIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "indexCardinality--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "indexCardinality--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badTableWidth--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badTableWidth--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "unauthoredIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "unauthoredIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "blockedIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "blockedIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "animatedIndex--native-skeleton": "OpenUSD bridge rejected: unsupported animated attribute: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices:indices",
+          "animatedIndex--bake-skeleton": "OpenUSD bridge rejected: unsupported animated attribute: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices:indices",
+          "orphanIndex--native-skeleton": "OpenUSD bridge rejected: unresolved authored skin attribute: /OrphanIndex.primvars:skel:jointIndices:indices",
+          "orphanIndex--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skin attribute: /OrphanIndex.primvars:skel:jointIndices:indices",
+          "weightIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights",
+          "weightIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights",
+          "weightIndexCount--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights",
+          "weightIndexCount--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights",
+          "unusedBadWeight--native-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "unusedBadWeight--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      },
+      "PureInheritedMorph": {
+        "indexed_accesses": {},
+        "morph_animations": {
+          "/MorphRoot/Carrier/Face": "/MorphRoot/Shapes",
+          "/MorphRoot/Carrier/FaceTwin": "/MorphRoot/Shapes",
+          "/MorphRoot/Carrier/FaceOverride": "/MorphRoot/OverrideShapes"
+        },
+        "native_pose_times": 33,
+        "edit_count": 18,
+        "compared_native_corners": 5508,
+        "max_pose_position_m": 3.5722368345759416e-06,
+        "max_pose_normal": 1.0156915245590932e-06,
+        "edit_error": [
+          9.478952391836073e-07,
+          2.5698100424704447e-07
+        ],
+        "control_glb_equal": true,
+        "baked": {
+          "frames": 21,
+          "source_max": [
+            2.415702513478706e-07,
+            7.69823194417152e-08
+          ],
+          "native_max": [
+            3.631325654670241e-06,
+            1.013013650695232e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 2268,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "063aceaf274d3e7c257d6cd963fa844beef2f661d9f40c1dd879ffb7cb543934"
+        },
+        "glb_sha256": "6da81135f44d073e6c7ec60b427c787c08c3cec0c5c9396ca202e91148ef6c54",
+        "cooked_sha256": "4b1cee90c46bb56149c0db8fcc4f847c8423014c4ac771b881d7b0df44d183a6",
+        "negative_cases": {
+          "invalidInheritedAnimation--native-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /Missing",
+          "invalidInheritedAnimation--bake-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /Missing",
+          "emptyOverride--native-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "emptyOverride--bake-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "wrongTypeOverride--native-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /MorphRoot/Carrier/Face",
+          "wrongTypeOverride--bake-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /MorphRoot/Carrier/Face",
+          "ambiguousOverride--native-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "ambiguousOverride--bake-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "orphanAnimation--native-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal relationship: /OrphanMorphBinding.skel:animationSource",
+          "orphanAnimation--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal relationship: /OrphanMorphBinding.skel:animationSource"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      },
+      "MixedIndexedMorph": {
+        "indexed_accesses": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier/Proxy_1": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 39,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 122,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier/RigidMarker": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier/RigidMarkerSecond": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointWeights"
+            }
+          }
+        },
+        "morph_animations": {
+          "/MorphRoot/Carrier/Face": "/MorphRoot/Shapes",
+          "/MorphRoot/Carrier/FaceTwin": "/MorphRoot/Shapes",
+          "/MorphRoot/Carrier/FaceOverride": "/MorphRoot/OverrideShapes"
+        },
+        "native_pose_times": 34,
+        "edit_count": 24,
+        "compared_native_corners": 57072,
+        "max_pose_position_m": 5.8852614999605205e-06,
+        "max_pose_normal": 1.6733409959944782e-06,
+        "edit_error": [
+          1.8119158450328246e-06,
+          6.303375792589991e-07
+        ],
+        "control_glb_equal": true,
+        "baked": {
+          "frames": 22,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.937812200572015e-07
+          ],
+          "native_max": [
+            5.86902381672764e-06,
+            1.6860518016843529e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 21648,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "178e46a7885c84c0c9ef892d79dc42e11324b19a73012cd4badc3299f6bb197c"
+        },
+        "glb_sha256": "c370c0e1e0d7218ccc1c5e2c1450ce0526c62145a48c9437b8174558b267f466",
+        "cooked_sha256": "b11418211bae4d4ef51b737cdefde5df6da74ca4d0e7a32f3d50ba86f2a312de",
+        "negative_cases": {
+          "invalidInheritedAnimation--native-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /Missing",
+          "invalidInheritedAnimation--bake-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /Missing",
+          "emptyOverride--native-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "emptyOverride--bake-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "wrongTypeOverride--native-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /MorphRoot/Carrier/Face",
+          "wrongTypeOverride--bake-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /MorphRoot/Carrier/Face",
+          "ambiguousOverride--native-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "ambiguousOverride--bake-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "orphanAnimation--native-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal relationship: /OrphanMorphBinding.skel:animationSource",
+          "orphanAnimation--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal relationship: /OrphanMorphBinding.skel:animationSource"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      }
+    },
+    "linux": {
+      "RootIndexed": {
+        "indexed_accesses": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 39,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": false,
+              "table_rows": 370,
+              "index_count": 0,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/RigidMarker": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/RigidMarker.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": false,
+              "table_rows": 8,
+              "index_count": 0,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/RigidMarker.primvars:skel:jointWeights"
+            }
+          }
+        },
+        "morph_animations": {},
+        "native_pose_times": 28,
+        "edit_count": 6,
+        "compared_native_corners": 28560,
+        "max_pose_position_m": 2.168939952377386e-06,
+        "max_pose_normal": 1.4231666675251914e-06,
+        "edit_error": [
+          1.730432536179198e-06,
+          6.303375792589991e-07
+        ],
+        "control_glb_equal": true,
+        "baked": {
+          "frames": 16,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.768234289696082e-07
+          ],
+          "native_max": [
+            2.212476014883972e-06,
+            1.4309486831498444e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 13440,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "6ebc4952694c6f69786084d218c930cb21402ff57bb06037d2b9c7b297c4bbfd"
+        },
+        "glb_sha256": "6e93236149e034169e905814f20a8c1d01405db8e6aa0ff430830337103b81dd",
+        "cooked_sha256": "0fe696518a277bd65284e198d4573ead72b76492ba446133814050af072d3ff6",
+        "negative_cases": {
+          "badIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "negativeIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "negativeIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "indexCardinality--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "indexCardinality--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badTableWidth--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badTableWidth--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "unauthoredIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "unauthoredIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "blockedIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "blockedIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "animatedIndex--native-skeleton": "OpenUSD bridge rejected: unsupported animated attribute: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices:indices",
+          "animatedIndex--bake-skeleton": "OpenUSD bridge rejected: unsupported animated attribute: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices:indices",
+          "orphanIndex--native-skeleton": "OpenUSD bridge rejected: unresolved authored skin attribute: /OrphanIndex.primvars:skel:jointIndices:indices",
+          "orphanIndex--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skin attribute: /OrphanIndex.primvars:skel:jointIndices:indices"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      },
+      "SplitIndexed": {
+        "indexed_accesses": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier/Proxy_1": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 39,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 122,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier/RigidMarker": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier/RigidMarkerSecond": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointWeights"
+            }
+          }
+        },
+        "morph_animations": {},
+        "native_pose_times": 28,
+        "edit_count": 6,
+        "compared_native_corners": 29784,
+        "max_pose_position_m": 2.279485889036099e-06,
+        "max_pose_normal": 1.4231666675251914e-06,
+        "edit_error": [
+          1.761615017913412e-06,
+          6.303375792589991e-07
+        ],
+        "control_glb_equal": true,
+        "baked": {
+          "frames": 16,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.768234289696082e-07
+          ],
+          "native_max": [
+            2.265330096864695e-06,
+            1.4309486831498444e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 14016,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "6abfac27ef0cd0834cc89771d3aaf7cce743d3e6cf189622ae8a7ed1b62bff0f"
+        },
+        "glb_sha256": "f595422e4b451b2e5a1467de624c390868897d095ec474050082e3fdd8567643",
+        "cooked_sha256": "1909419165cf3ef30e6b1023dc9f4dff7e1ff62e33f80ba33a101b66f6d61443",
+        "negative_cases": {
+          "badIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "negativeIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "negativeIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "indexCardinality--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "indexCardinality--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badTableWidth--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "badTableWidth--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "unauthoredIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "unauthoredIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "blockedIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "blockedIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices",
+          "animatedIndex--native-skeleton": "OpenUSD bridge rejected: unsupported animated attribute: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices:indices",
+          "animatedIndex--bake-skeleton": "OpenUSD bridge rejected: unsupported animated attribute: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices:indices",
+          "orphanIndex--native-skeleton": "OpenUSD bridge rejected: unresolved authored skin attribute: /OrphanIndex.primvars:skel:jointIndices:indices",
+          "orphanIndex--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skin attribute: /OrphanIndex.primvars:skel:jointIndices:indices",
+          "weightIndex--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights",
+          "weightIndex--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence table index: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights",
+          "weightIndexCount--native-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights",
+          "weightIndexCount--bake-skeleton": "OpenUSD bridge rejected: invalid effective skeletal influence index cardinality: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights",
+          "unusedBadWeight--native-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table",
+          "unusedBadWeight--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal joint index/weight table"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      },
+      "PureInheritedMorph": {
+        "indexed_accesses": {},
+        "morph_animations": {
+          "/MorphRoot/Carrier/Face": "/MorphRoot/Shapes",
+          "/MorphRoot/Carrier/FaceTwin": "/MorphRoot/Shapes",
+          "/MorphRoot/Carrier/FaceOverride": "/MorphRoot/OverrideShapes"
+        },
+        "native_pose_times": 33,
+        "edit_count": 18,
+        "compared_native_corners": 5508,
+        "max_pose_position_m": 3.5722368345759416e-06,
+        "max_pose_normal": 1.0156915245590932e-06,
+        "edit_error": [
+          9.478952391836073e-07,
+          2.5698100424704447e-07
+        ],
+        "control_glb_equal": true,
+        "baked": {
+          "frames": 21,
+          "source_max": [
+            2.415702513478706e-07,
+            7.69823194417152e-08
+          ],
+          "native_max": [
+            3.631325654670241e-06,
+            1.013013650695232e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 2268,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "063aceaf274d3e7c257d6cd963fa844beef2f661d9f40c1dd879ffb7cb543934"
+        },
+        "glb_sha256": "6da81135f44d073e6c7ec60b427c787c08c3cec0c5c9396ca202e91148ef6c54",
+        "cooked_sha256": "4b1cee90c46bb56149c0db8fcc4f847c8423014c4ac771b881d7b0df44d183a6",
+        "negative_cases": {
+          "invalidInheritedAnimation--native-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /Missing",
+          "invalidInheritedAnimation--bake-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /Missing",
+          "emptyOverride--native-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "emptyOverride--bake-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "wrongTypeOverride--native-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /MorphRoot/Carrier/Face",
+          "wrongTypeOverride--bake-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /MorphRoot/Carrier/Face",
+          "ambiguousOverride--native-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "ambiguousOverride--bake-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "orphanAnimation--native-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal relationship: /OrphanMorphBinding.skel:animationSource",
+          "orphanAnimation--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal relationship: /OrphanMorphBinding.skel:animationSource"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      },
+      "MixedIndexedMorph": {
+        "indexed_accesses": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier/Proxy_1": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 39,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 122,
+              "index_count": 370,
+              "points": 370,
+              "width": 8,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/VertexCarrier.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier/RigidMarker": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointWeights"
+            }
+          },
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier/RigidMarkerSecond": {
+            "indices": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointIndices"
+            },
+            "weights": {
+              "indexed": true,
+              "table_rows": 1,
+              "index_count": 1,
+              "points": 8,
+              "width": 1,
+              "owner": "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/ConstantCarrier.primvars:skel:jointWeights"
+            }
+          }
+        },
+        "morph_animations": {
+          "/MorphRoot/Carrier/Face": "/MorphRoot/Shapes",
+          "/MorphRoot/Carrier/FaceTwin": "/MorphRoot/Shapes",
+          "/MorphRoot/Carrier/FaceOverride": "/MorphRoot/OverrideShapes"
+        },
+        "native_pose_times": 34,
+        "edit_count": 24,
+        "compared_native_corners": 57072,
+        "max_pose_position_m": 5.8852614999605205e-06,
+        "max_pose_normal": 1.6733409959944782e-06,
+        "edit_error": [
+          1.8119158450328246e-06,
+          6.303375792589991e-07
+        ],
+        "control_glb_equal": true,
+        "baked": {
+          "frames": 22,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.937812200572015e-07
+          ],
+          "native_max": [
+            5.86902381672764e-06,
+            1.6860518016843529e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 21648,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "178e46a7885c84c0c9ef892d79dc42e11324b19a73012cd4badc3299f6bb197c"
+        },
+        "glb_sha256": "c370c0e1e0d7218ccc1c5e2c1450ce0526c62145a48c9437b8174558b267f466",
+        "cooked_sha256": "b11418211bae4d4ef51b737cdefde5df6da74ca4d0e7a32f3d50ba86f2a312de",
+        "negative_cases": {
+          "invalidInheritedAnimation--native-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /Missing",
+          "invalidInheritedAnimation--bake-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /Missing",
+          "emptyOverride--native-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "emptyOverride--bake-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "wrongTypeOverride--native-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /MorphRoot/Carrier/Face",
+          "wrongTypeOverride--bake-skeleton": "OpenUSD bridge rejected: invalid skel:animationSource target: /MorphRoot/Carrier/Face",
+          "ambiguousOverride--native-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "ambiguousOverride--bake-skeleton": "OpenUSD bridge rejected: skel:animationSource requires one local prim target: /MorphRoot/Carrier/Face",
+          "orphanAnimation--native-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal relationship: /OrphanMorphBinding.skel:animationSource",
+          "orphanAnimation--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal relationship: /OrphanMorphBinding.skel:animationSource"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      }
+    }
+  },
+  "registry": {
+    "win": {
+      "stable_asset_id": true,
+      "distinct_source_revisions": true,
+      "identical_cooked_and_overlay": true,
+      "invalid_index_reimport_retains_active": true,
+      "source_free_rollback": true,
+      "cooked_sha256": "b11418211bae4d4ef51b737cdefde5df6da74ca4d0e7a32f3d50ba86f2a312de"
+    },
+    "linux": {
+      "stable_asset_id": true,
+      "distinct_source_revisions": true,
+      "identical_cooked_and_overlay": true,
+      "invalid_index_reimport_retains_active": true,
+      "source_free_rollback": true,
+      "cooked_sha256": "b11418211bae4d4ef51b737cdefde5df6da74ca4d0e7a32f3d50ba86f2a312de"
+    }
+  },
+  "cross_platform_baked_cache_numeric": {
+    "RootIndexed": {
+      "frames": 16,
+      "numerically_changed_frames": 0,
+      "max": {
+        "seconds": 0.0,
+        "position_m": 0.0,
+        "normal": 0.0,
+        "color": 0.0,
+        "tangent": 0.0,
+        "uv": 0.0
+      },
+      "byte_identical": true
+    },
+    "SplitIndexed": {
+      "frames": 16,
+      "numerically_changed_frames": 0,
+      "max": {
+        "seconds": 0.0,
+        "position_m": 0.0,
+        "normal": 0.0,
+        "color": 0.0,
+        "tangent": 0.0,
+        "uv": 0.0
+      },
+      "byte_identical": true
+    },
+    "PureInheritedMorph": {
+      "frames": 21,
+      "numerically_changed_frames": 0,
+      "max": {
+        "seconds": 0.0,
+        "position_m": 0.0,
+        "normal": 0.0,
+        "color": 0.0,
+        "tangent": 0.0,
+        "uv": 0.0
+      },
+      "byte_identical": true
+    },
+    "MixedIndexedMorph": {
+      "frames": 22,
+      "numerically_changed_frames": 0,
+      "max": {
+        "seconds": 0.0,
+        "position_m": 0.0,
+        "normal": 0.0,
+        "color": 0.0,
+        "tangent": 0.0,
+        "uv": 0.0
+      },
+      "byte_identical": true
+    }
+  },
+  "gpu_runs": [
+    {
+      "fixture": "RootIndexed",
+      "backend": "vulkan",
+      "resident_hashes": [
+        "c998b7594b26f32fafafaf8b9eef5988be5990b7f555b521f2918742aecafd39",
+        "7239817f6c18d07d70b518eb291f597151a51e6a9161c47ad6a4fdd3af431066",
+        "d9fe460b4d836a8482473b98f3826825be70da0348c3744989d3ad09679232eb"
+      ],
+      "readback_hashes": [
+        "ee1f5e8b66005f4a004c4a3851a55d7dae1c72778f916e80064d3e114b160032",
+        "8c75d21d294e9076da2aa0d5b97dbab39e7cf7e14e575dad41abcef87dfa6d48",
+        "75e0056c48075876a7d999fdec0ed7c70dfd446bfcea5f5a911c2779778b2232"
+      ],
+      "edit_changed_pixels": 3512,
+      "cpu_gpu_max_abs": 2.38419e-07,
+      "weight_proof_part": 0,
+      "weight_proof_vertex": 0
+    },
+    {
+      "fixture": "RootIndexed",
+      "backend": "d3d12",
+      "resident_hashes": [
+        "2229920565321f2cf08095d15bd891b61a4abf1b9ca6e36c9e843beda50ce03a",
+        "ef09fc7a2bcf0eb525ba87ff6b45d94f1e9f66b71f885c06675fd61874889002",
+        "8ff8ff9d405bda821ced14928e5cee57c403d42f0ca9d9e378bb9c31fca506f5"
+      ],
+      "readback_hashes": [
+        "0db5f2adb3cdb743c5aadd78bc20074f89cd66f01e8cfa5248ba5dbff54227d9",
+        "8c75d21d294e9076da2aa0d5b97dbab39e7cf7e14e575dad41abcef87dfa6d48",
+        "75e0056c48075876a7d999fdec0ed7c70dfd446bfcea5f5a911c2779778b2232"
+      ],
+      "edit_changed_pixels": 3510,
+      "cpu_gpu_max_abs": 2.38419e-07,
+      "weight_proof_part": 0,
+      "weight_proof_vertex": 0
+    },
+    {
+      "fixture": "SplitIndexed",
+      "backend": "vulkan",
+      "resident_hashes": [
+        "71c7a9f68308356fe3c9256869960b908ac0d48d95d37a26053c9a98058c8784",
+        "5999964e87f2e7acd69ba06749bbc329dc7654dd5c8ad59ff0d003e65095f940",
+        "1f595dd75fb07d44935191baa20e1d150f7c8a78966ca61f5e3ee4b8bb761d30"
+      ],
+      "readback_hashes": [
+        "e44a908a33908f9a55212660d5dd1066965b0425b5c0af3cc998ac87a802e0c7",
+        "8932bca1153fe211340b4a7fceae538f7c31a78f1aac84766788462d5fe3627e",
+        "95e3f2a40e8c3f714c4001e610432fcad72c264368fe79d8240e30f0ebd9a662"
+      ],
+      "edit_changed_pixels": 3510,
+      "cpu_gpu_max_abs": 2.38419e-07,
+      "weight_proof_part": 0,
+      "weight_proof_vertex": 0
+    },
+    {
+      "fixture": "SplitIndexed",
+      "backend": "d3d12",
+      "resident_hashes": [
+        "0e73308ddb2e8e947549d365530791c79e9d172736d424aac8462884f5b72a20",
+        "8946c7d629cbf9e8776eeb2245d12c05e048ace737c251170b3b5496997e0851",
+        "e23fd406394f420ef5c66b98d64558d9cdb2198a56f5e7c0154f4385c8ab2a64"
+      ],
+      "readback_hashes": [
+        "3faa6ce97c070c5074df1fe5b65613397ef9f4d1d946018f477e7b94d47f9413",
+        "8932bca1153fe211340b4a7fceae538f7c31a78f1aac84766788462d5fe3627e",
+        "95e3f2a40e8c3f714c4001e610432fcad72c264368fe79d8240e30f0ebd9a662"
+      ],
+      "edit_changed_pixels": 3510,
+      "cpu_gpu_max_abs": 2.38419e-07,
+      "weight_proof_part": 0,
+      "weight_proof_vertex": 0
+    },
+    {
+      "fixture": "MixedIndexedMorph",
+      "backend": "vulkan",
+      "resident_hashes": [
+        "5bd1293fed9e2f6f943168e8a9ac6935b903148482f49c5f4c1b4e43f5a38746",
+        "1fcf8c5ee8a717b17504b02b10ac986ddd332247184dc49731e598f2fde4207f",
+        "9316e54865ee6f8a92be426b345f351ef577b308536601d43137c9f17d737818"
+      ],
+      "readback_hashes": [
+        "fafeaea46105ee7a06cf79323d418747f009e5362f3673291738f2fc62a97083",
+        "f031eb3bdc40b946390c6723f40f61fddac39d7515d1075e50b5d52d298deb4c",
+        "c9f0dd73e705a65a538ed3358e2ed4f3f7eccd43b130b86debd28a232d0b398b"
+      ],
+      "edit_changed_pixels": 964,
+      "cpu_gpu_max_abs": 2.38419e-07,
+      "weight_proof_part": 2,
+      "weight_proof_vertex": 50
+    },
+    {
+      "fixture": "MixedIndexedMorph",
+      "backend": "d3d12",
+      "resident_hashes": [
+        "cc7cb921c648f639224e19aa7008f25812d63c66aea46816d62a86226aed9c2d",
+        "521004e2aed22f7f998e0ad661861c21830b7bbe082f56612476752faa167131",
+        "25bdcdcf337c17faf46dffdc6c984546efefd1edb405231b470349aee72000f3"
+      ],
+      "readback_hashes": [
+        "fafeaea46105ee7a06cf79323d418747f009e5362f3673291738f2fc62a97083",
+        "f031eb3bdc40b946390c6723f40f61fddac39d7515d1075e50b5d52d298deb4c",
+        "c9f0dd73e705a65a538ed3358e2ed4f3f7eccd43b130b86debd28a232d0b398b"
+      ],
+      "edit_changed_pixels": 966,
+      "cpu_gpu_max_abs": 2.38419e-07,
+      "weight_proof_part": 2,
+      "weight_proof_vertex": 50
+    },
+    {
+      "fixture": "PureInheritedMorph",
+      "backend": "vulkan",
+      "resident_hashes": [
+        "436da5d721e4c562bce517f62d5c8e957025466e29a94dfbe0552b77ba236cf9",
+        "d615dc6dbf0024818f9114db4feb5f1a69bc17e0b6051311acbe8f396ab698f0",
+        "21307310c6a3e160236669c24917c2c436b97663bd0a731ae4b6056446d05533"
+      ],
+      "readback_hashes": [
+        "a5d3b4e4a75e4300630397eb43f406fd89d925658eeaf3d3f4955350c161ef8f",
+        "9466a1476a9a0413dd9f0659d38a8465db7ce290bc1f09b1a432860005deb948",
+        "ea02f69790d5012df243e196f70b6ad55131d60bdf7ecbb17680852766046f77"
+      ],
+      "edit_changed_pixels": 3129,
+      "cpu_gpu_max_abs": 2.38419e-07,
+      "weight_proof_part": null,
+      "weight_proof_vertex": null
+    },
+    {
+      "fixture": "PureInheritedMorph",
+      "backend": "d3d12",
+      "resident_hashes": [
+        "c46f876b45ff4c671004fb5eba93534b32af4e7e0411b6a2c1226316b867ba61",
+        "48121094db1f3730c0abd15064424a3a6eb6adfee50b7d793c5257dbfc1f8fd9",
+        "99d46ffc68c6a87f8fd2ad001c0005d117a7813a219a701bf873d22488821b7b"
+      ],
+      "readback_hashes": [
+        "a5d3b4e4a75e4300630397eb43f406fd89d925658eeaf3d3f4955350c161ef8f",
+        "9466a1476a9a0413dd9f0659d38a8465db7ce290bc1f09b1a432860005deb948",
+        "ea02f69790d5012df243e196f70b6ad55131d60bdf7ecbb17680852766046f77"
+      ],
+      "edit_changed_pixels": 3132,
+      "cpu_gpu_max_abs": 2.38419e-07,
+      "weight_proof_part": null,
+      "weight_proof_vertex": null
+    }
+  ],
+  "cross_backend_exact_readback_image_pairs": 10,
+  "regression_byte_identity": {
+    "win": 6,
+    "linux": 6
+  }
+}
