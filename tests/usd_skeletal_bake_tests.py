@@ -45,13 +45,17 @@ def reference(stage,t,part=None,native_normal=False,override=None):
     q=cache.GetSkinningQuery(target.GetPrim());m=UsdGeom.Mesh(q.GetPrim())
     time=Usd.TimeCode(t);pts=m.GetPointsAttr().Get(time)
     pv=UsdGeom.PrimvarsAPI(q.GetPrim()).GetPrimvar("normals")
-    source_norm=pv.ComputeFlattened(time) if pv and pv.GetAttr().HasAuthoredValueOpinion() else m.GetNormalsAttr().Get(time)
+    is_pv=pv and pv.GetAttr().HasAuthoredValueOpinion()
+    source_norm=pv.ComputeFlattened(time) if is_pv else m.GetNormalsAttr().Get(time)
+    fv=str(pv.GetInterpolation() if is_pv else m.GetNormalsInterpolation())=="faceVarying"
+    indices=list(m.GetFaceVertexIndicesAttr().Get(time))
+    normal_points=indices if fv else list(range(len(pts)))
     # Independent authored blend shape accumulation before LBS. Check the
     # shape order against the animation names rather than assuming index order.
     api=UsdSkel.BindingAPI(q.GetPrim())
     names=list(api.GetBlendShapesAttr().Get() or [])
     if names:
-        anim=UsdSkel.Animation(stage.GetPrimAtPath(UsdSkel.BindingAPI(skel.GetPrim()).GetAnimationSourceRel().GetTargets()[0]))
+        anim=UsdSkel.Animation(UsdSkel.BindingAPI(skel.GetPrim()).GetInheritedAnimationSource())
         animated=list(anim.GetBlendShapesAttr().Get())
         ws=anim.GetBlendShapeWeightsAttr().Get(time)
         pts=[Gf.Vec3d(p) for p in pts];source_norm=[Gf.Vec3d(n) for n in source_norm]
@@ -68,7 +72,12 @@ def reference(stage,t,part=None,native_normal=False,override=None):
             lo,hi=entries[k:k+2];u=(weight-lo[0])/(hi[0]-lo[0])
             for row,coefficient in ((lo,1-u),(hi,u)):
                 for i,d in zip(indices,row[1]):pts[i]+=Gf.Vec3d(d)*coefficient
-                for i,d in zip(indices,row[2]):source_norm[i]+=Gf.Vec3d(d)*coefficient
+                if fv:
+                    deltas=dict(zip(indices,row[2]))
+                    for c,i in enumerate(normal_points):
+                        if i in deltas:source_norm[c]+=Gf.Vec3d(deltas[i])*coefficient
+                else:
+                    for i,d in zip(indices,row[2]):source_norm[i]+=Gf.Vec3d(d)*coefficient
     ids,weights=q.ComputeVaryingJointInfluences(len(pts),time);width=q.GetNumInfluencesPerComponent()
     # Independent row-vector LBS: local joint-to-skeleton pose and inverse authored bind,
     # then weighted transform of bind-space point. Do not call bridge's SkinPoints/Normals.
@@ -81,19 +90,20 @@ def reference(stage,t,part=None,native_normal=False,override=None):
     up=str(UsdGeom.GetStageUpAxis(stage));meters=UsdGeom.GetStageMetersPerUnit(stage)
     bn=normal_matrix(gb);jn=[normal_matrix(x) for x in xforms];wn=normal_matrix(xf)
     pos=[];normals=[]
-    for i,(p,n) in enumerate(zip(pts,source_norm)):
-        a=gb.Transform(Gf.Vec3d(p));b=direction(n,bn)
-        sp=Gf.Vec3d(0);sn=Gf.Vec3d(0)
+    for i,p in enumerate(pts):
+        a=gb.Transform(Gf.Vec3d(p));sp=Gf.Vec3d(0)
         for k in range(i*width,(i+1)*width):
-            j=ids[k];weight=float(weights[k])
-            sp+=xforms[j].Transform(a)*weight
-            sn+=direction(b,jn[j])*weight
+            sp+=xforms[ids[k]].Transform(a)*float(weights[k])
+        pos.append(tuple(v*meters for v in axis(xf.Transform(sp),up)))
+    for i,n in zip(normal_points,source_norm):
+        b=direction(n,bn);sn=Gf.Vec3d(0)
+        for k in range(i*width,(i+1)*width):
+            sn+=direction(b,jn[ids[k]])*float(weights[k])
         if native_normal:
             # Black Engine uses inverse transpose of the blended affine,
             # rather than USD's weighted per-joint inverse transposes.
             blended=Gf.Matrix4d(*[sum(float(weights[k])*float(xforms[ids[k]][r][c]) for k in range(i*width,(i+1)*width)) for r in range(4) for c in range(4)])
             sn=direction(b,normal_matrix(blended))
-        pos.append(tuple(v*meters for v in axis(xf.Transform(sp),up)))
         normals.append(norm(axis(direction(sn,wn),up)))
     if not native_normal:
         # Validate the independent calculation against the actual USD SDK as
@@ -101,16 +111,19 @@ def reference(stage,t,part=None,native_normal=False,override=None):
         sdk_points=Vt.Vec3fArray([Gf.Vec3f(p) for p in pts])
         sdk_normals=Vt.Vec3fArray([Gf.Vec3f(n) for n in source_norm])
         assert q.ComputeSkinnedPoints(Vt.Matrix4dArray(full_xforms),sdk_points,time)
-        assert UsdSkel.SkinNormals("classicLinear",bn,Vt.Matrix3dArray(jn),ids,weights,width,sdk_normals,True)
+        normal_ids=Vt.IntArray([ids[i*width+k] for i in normal_points for k in range(width)]) if fv else ids
+        normal_weights=Vt.FloatArray([weights[i*width+k] for i in normal_points for k in range(width)]) if fv else weights
+        assert UsdSkel.SkinNormals("classicLinear",bn,Vt.Matrix3dArray(jn),normal_ids,normal_weights,width,sdk_normals,True)
         sdk_positions=[tuple(v*meters for v in axis(xf.Transform(Gf.Vec3d(p)),up)) for p in sdk_points]
         sdk_directions=[norm(axis(direction(n,wn),up)) for n in sdk_normals]
         assert max(math.dist(a,b) for a,b in zip(pos,sdk_positions))<5e-5
         assert max(math.dist(a,b) for a,b in zip(normals,sdk_directions))<5e-5
     indices=list(m.GetFaceVertexIndicesAttr().Get(time));assert all(c==3 for c in m.GetFaceVertexCountsAttr().Get(time))
+    order=list(range(len(indices)))
     flip=(m.GetOrientationAttr().Get(time)=="leftHanded") != (xf.GetDeterminant()<0)
     if flip:
-        for i in range(0,len(indices),3):indices[i+1],indices[i+2]=indices[i+2],indices[i+1]
-    return [pos[i] for i in indices],[normals[i] for i in indices]
+        for i in range(0,len(order),3):order[i+1],order[i+2]=order[i+2],order[i+1]
+    return [pos[indices[i]] for i in order],[normals[i if fv else indices[i]] for i in order]
 def compare_frames(src,output):
     stage=Usd.Stage.Open(str(src));assert stage
     meta=json.loads((output/"manifest.json").read_text());assert meta["deformation"]=="usdskel-lbs-baked"

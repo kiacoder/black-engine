@@ -229,7 +229,7 @@ def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False,native_skeleton
             variant=variants.GetVariantSet(name)
             require(variant.GetVariantSelection() in variant.GetVariantNames(), f"unselected or invalid variant: {path}:{name}")
         applied = set(prim.GetAppliedSchemas())
-        require(applied <= (({"MaterialBindingAPI","NodeDefAPI","ColorSpaceAPI"} if kind == "Shader" else {"MaterialBindingAPI","ColorSpaceAPI"}) | ({"SkelBindingAPI"} if bake_skeleton and kind in {"Mesh","Skeleton"} else set())), f"unsupported applied APIs: {path}: {sorted(applied)}")
+        require(applied <= (({"MaterialBindingAPI","NodeDefAPI","ColorSpaceAPI"} if kind == "Shader" else {"MaterialBindingAPI","ColorSpaceAPI"}) | ({"SkelBindingAPI"} if bake_skeleton and kind in {"Mesh","Skeleton","SkelRoot","Xform"} else set())), f"unsupported applied APIs: {path}: {sorted(applied)}")
         uv_names=[]
         if kind == "Mesh":
             mesh_count += 1
@@ -376,6 +376,12 @@ def face_triangles(coords):
 def read_stream(prim, name, counts, indices, points, time, UsdGeom, mesh=None):
     pv = UsdGeom.PrimvarsAPI(prim).GetPrimvar(name)
     if pv and pv.GetAttr().HasAuthoredValueOpinion():
+        require(pv.GetElementSize()==1,f"unsupported stream {name} element size")
+        if pv.IsIndexed():
+            table=pv.Get(time);index=pv.GetIndices(time)
+            require(table is not None and index is not None and
+                    all(0<=i<len(table) and i!=pv.GetUnauthoredValuesIndex() for i in index),
+                    f"invalid indexed stream {name}: {prim.GetPath()}")
         vals = pv.ComputeFlattened(time)
         interpolation = str(pv.GetInterpolation())
     elif mesh is not None and name == "normals" and mesh.GetNormalsAttr().HasAuthoredValueOpinion():
@@ -496,7 +502,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
         rigid_parent=native.rigid_mesh(prim) if native is not None else None
         baked=skeleton.evaluate(prim,points,time,cache,counts) if skeleton is not None and native is None else None
         if baked is not None:
-            points,baked_normals,xform=baked
+            points,baked_normals,baked_face_varying,xform=baked
         elif rig is not None:
             xform=rig[0]
         elif rigid_parent is not None:
@@ -528,7 +534,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                      mesh.GetNormalsAttr().HasAuthoredValueOpinion()), "ambiguous duplicate authored normals")
         normals=read_stream(prim,"normals",counts,indices,points,time,UsdGeom,mesh=mesh)
         if baked is not None:
-            normals=(lambda face,corner: baked_normals[indices[corner]]) if baked_normals is not None else None
+            normals=(lambda face,corner: baked_normals[corner if baked_face_varying else indices[corner]]) if baked_normals is not None else None
         if rig is not None or shapes:
             require(normals is not None,"native skeletal/morph mesh requires authored normals")
         assigned={}

@@ -1,0 +1,303 @@
+{
+  "routes": {
+    "win": {
+      "InheritedIndexed": {
+        "seam_corners": 426,
+        "native_pose_times": 28,
+        "edit_count": 6,
+        "compared_native_corners": 28560,
+        "max_pose_position_m": 2.168939952377386e-06,
+        "max_pose_normal": 1.4231666675251914e-06,
+        "edit_error": [
+          1.730432536179198e-06,
+          6.303375792589991e-07
+        ],
+        "direct_binding_glb_equal": true,
+        "baked": {
+          "frames": 16,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.768234289696082e-07
+          ],
+          "native_max": [
+            2.212476014883972e-06,
+            1.4309486831498444e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 13440,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "6ebc4952694c6f69786084d218c930cb21402ff57bb06037d2b9c7b297c4bbfd"
+        },
+        "glb_sha256": "6e93236149e034169e905814f20a8c1d01405db8e6aa0ff430830337103b81dd",
+        "cooked_sha256": "0fe696518a277bd65284e198d4573ead72b76492ba446133814050af072d3ff6",
+        "negative_cases": {
+          "emptyOverride--native-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "emptyOverride--bake-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "wrongTarget--native-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "wrongTarget--bake-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "ambiguousTarget--native-skeleton": "OpenUSD bridge rejected: skel:skeleton requires one local prim target: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "ambiguousTarget--bake-skeleton": "OpenUSD bridge rejected: skel:skeleton requires one local prim target: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "orphanRelationship--native-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal mesh binding",
+          "orphanRelationship--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal mesh binding",
+          "normalCardinality--native-skeleton": "OpenUSD bridge rejected: invalid stream normals interpolation/cardinality in /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "normalCardinality--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal normals",
+          "normalIndex--native-skeleton": "OpenUSD bridge rejected: invalid indexed stream normals: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "normalIndex--bake-skeleton": "OpenUSD bridge rejected: invalid indexed skeletal normals"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      },
+      "InheritedAuthored": {
+        "seam_corners": 426,
+        "native_pose_times": 28,
+        "edit_count": 6,
+        "compared_native_corners": 28560,
+        "max_pose_position_m": 2.168939952377386e-06,
+        "max_pose_normal": 1.4231666675251914e-06,
+        "edit_error": [
+          1.730432536179198e-06,
+          6.303375792589991e-07
+        ],
+        "direct_binding_glb_equal": true,
+        "baked": {
+          "frames": 16,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.768234289696082e-07
+          ],
+          "native_max": [
+            2.212476014883972e-06,
+            1.4309486831498444e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 13440,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "d14af26ac9005efe4ab790e2220d85c9260b0c9025728cadcc9f86492bbab032"
+        },
+        "glb_sha256": "cac08c579b4be8e5b03aa93e6018df2b6e8026ca24f1e85a5ac8dcce753dcc2d",
+        "cooked_sha256": "ac3fe0e66f752be6c377d9c94218523de05847bf7ee9852bca6da161d2d28c29",
+        "negative_cases": {
+          "emptyOverride--native-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "emptyOverride--bake-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "wrongTarget--native-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "wrongTarget--bake-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "ambiguousTarget--native-skeleton": "OpenUSD bridge rejected: skel:skeleton requires one local prim target: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "ambiguousTarget--bake-skeleton": "OpenUSD bridge rejected: skel:skeleton requires one local prim target: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "orphanRelationship--native-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal mesh binding",
+          "orphanRelationship--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal mesh binding",
+          "normalCardinality--native-skeleton": "OpenUSD bridge rejected: invalid stream normals interpolation/cardinality in /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "normalCardinality--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal normals",
+          "normalIndex--native-skeleton": "OpenUSD bridge rejected: invalid indexed stream normals: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "normalIndex--bake-skeleton": "OpenUSD bridge rejected: invalid indexed skeletal normals"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      }
+    },
+    "linux": {
+      "InheritedIndexed": {
+        "seam_corners": 426,
+        "native_pose_times": 28,
+        "edit_count": 6,
+        "compared_native_corners": 28560,
+        "max_pose_position_m": 2.168939952377386e-06,
+        "max_pose_normal": 1.4231666675251914e-06,
+        "edit_error": [
+          1.730432536179198e-06,
+          6.303375792589991e-07
+        ],
+        "direct_binding_glb_equal": true,
+        "baked": {
+          "frames": 16,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.768234289696082e-07
+          ],
+          "native_max": [
+            2.212476014883972e-06,
+            1.4309486831498444e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 13440,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "6ebc4952694c6f69786084d218c930cb21402ff57bb06037d2b9c7b297c4bbfd"
+        },
+        "glb_sha256": "6e93236149e034169e905814f20a8c1d01405db8e6aa0ff430830337103b81dd",
+        "cooked_sha256": "0fe696518a277bd65284e198d4573ead72b76492ba446133814050af072d3ff6",
+        "negative_cases": {
+          "emptyOverride--native-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "emptyOverride--bake-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "wrongTarget--native-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "wrongTarget--bake-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "ambiguousTarget--native-skeleton": "OpenUSD bridge rejected: skel:skeleton requires one local prim target: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "ambiguousTarget--bake-skeleton": "OpenUSD bridge rejected: skel:skeleton requires one local prim target: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "orphanRelationship--native-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal mesh binding",
+          "orphanRelationship--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal mesh binding",
+          "normalCardinality--native-skeleton": "OpenUSD bridge rejected: invalid stream normals interpolation/cardinality in /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "normalCardinality--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal normals",
+          "normalIndex--native-skeleton": "OpenUSD bridge rejected: invalid indexed stream normals: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "normalIndex--bake-skeleton": "OpenUSD bridge rejected: invalid indexed skeletal normals"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      },
+      "InheritedAuthored": {
+        "seam_corners": 426,
+        "native_pose_times": 28,
+        "edit_count": 6,
+        "compared_native_corners": 28560,
+        "max_pose_position_m": 2.168939952377386e-06,
+        "max_pose_normal": 1.4231666675251914e-06,
+        "edit_error": [
+          1.730432536179198e-06,
+          6.303375792589991e-07
+        ],
+        "direct_binding_glb_equal": true,
+        "baked": {
+          "frames": 16,
+          "source_max": [
+            2.5261447152798274e-07,
+            1.768234289696082e-07
+          ],
+          "native_max": [
+            2.212476014883972e-06,
+            1.4309486831498444e-06
+          ],
+          "cache_glb_parity": {
+            "corner_count": 13440,
+            "max": [
+              0.0,
+              0.0
+            ]
+          },
+          "cache_sha256": "d14af26ac9005efe4ab790e2220d85c9260b0c9025728cadcc9f86492bbab032"
+        },
+        "glb_sha256": "cac08c579b4be8e5b03aa93e6018df2b6e8026ca24f1e85a5ac8dcce753dcc2d",
+        "cooked_sha256": "ac3fe0e66f752be6c377d9c94218523de05847bf7ee9852bca6da161d2d28c29",
+        "negative_cases": {
+          "emptyOverride--native-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "emptyOverride--bake-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "wrongTarget--native-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "wrongTarget--bake-skeleton": "OpenUSD bridge rejected: invalid joint binding on morph-only mesh",
+          "ambiguousTarget--native-skeleton": "OpenUSD bridge rejected: skel:skeleton requires one local prim target: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "ambiguousTarget--bake-skeleton": "OpenUSD bridge rejected: skel:skeleton requires one local prim target: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "orphanRelationship--native-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal mesh binding",
+          "orphanRelationship--bake-skeleton": "OpenUSD bridge rejected: unresolved authored skeletal mesh binding",
+          "normalCardinality--native-skeleton": "OpenUSD bridge rejected: invalid stream normals interpolation/cardinality in /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "normalCardinality--bake-skeleton": "OpenUSD bridge rejected: invalid skeletal normals",
+          "normalIndex--native-skeleton": "OpenUSD bridge rejected: invalid indexed stream normals: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1",
+          "normalIndex--bake-skeleton": "OpenUSD bridge rejected: invalid indexed skeletal normals"
+        },
+        "player_tail": "SELF_CONTAINED_CPU_PLAYBACK PASS (headless, no graphics claim)"
+      }
+    }
+  },
+  "cross_platform_baked_cache_numeric": {
+    "InheritedIndexed": {
+      "frames": 16,
+      "numerically_changed_frames": 0,
+      "max": {
+        "seconds": 0.0,
+        "position_m": 0.0,
+        "normal": 0.0,
+        "color": 0.0,
+        "tangent": 0.0,
+        "uv": 0.0
+      },
+      "byte_identical": true
+    },
+    "InheritedAuthored": {
+      "frames": 16,
+      "numerically_changed_frames": 0,
+      "max": {
+        "seconds": 0.0,
+        "position_m": 0.0,
+        "normal": 0.0,
+        "color": 0.0,
+        "tangent": 0.0,
+        "uv": 0.0
+      },
+      "byte_identical": true
+    }
+  },
+  "gpu_runs": [
+    {
+      "fixture": "InheritedIndexed",
+      "backend": "vulkan",
+      "resident_hashes": [
+        "c998b7594b26f32fafafaf8b9eef5988be5990b7f555b521f2918742aecafd39",
+        "7239817f6c18d07d70b518eb291f597151a51e6a9161c47ad6a4fdd3af431066",
+        "d9fe460b4d836a8482473b98f3826825be70da0348c3744989d3ad09679232eb"
+      ],
+      "readback_hashes": [
+        "ee1f5e8b66005f4a004c4a3851a55d7dae1c72778f916e80064d3e114b160032",
+        "8c75d21d294e9076da2aa0d5b97dbab39e7cf7e14e575dad41abcef87dfa6d48",
+        "75e0056c48075876a7d999fdec0ed7c70dfd446bfcea5f5a911c2779778b2232"
+      ],
+      "edit_changed_pixels": 3512,
+      "cpu_gpu_max_abs": 2.38419e-07
+    },
+    {
+      "fixture": "InheritedIndexed",
+      "backend": "d3d12",
+      "resident_hashes": [
+        "2229920565321f2cf08095d15bd891b61a4abf1b9ca6e36c9e843beda50ce03a",
+        "ef09fc7a2bcf0eb525ba87ff6b45d94f1e9f66b71f885c06675fd61874889002",
+        "8ff8ff9d405bda821ced14928e5cee57c403d42f0ca9d9e378bb9c31fca506f5"
+      ],
+      "readback_hashes": [
+        "0db5f2adb3cdb743c5aadd78bc20074f89cd66f01e8cfa5248ba5dbff54227d9",
+        "8c75d21d294e9076da2aa0d5b97dbab39e7cf7e14e575dad41abcef87dfa6d48",
+        "75e0056c48075876a7d999fdec0ed7c70dfd446bfcea5f5a911c2779778b2232"
+      ],
+      "edit_changed_pixels": 3510,
+      "cpu_gpu_max_abs": 2.38419e-07
+    },
+    {
+      "fixture": "InheritedAuthored",
+      "backend": "vulkan",
+      "resident_hashes": [
+        "b521f0506e4153281eb8e4ecadcba778c71a582a3bd57a69db5e883294863f21",
+        "5ce974fcdd2d5db0effe24215ee72ef7651d6b0d10c683ac04bfcea1250ff9e3",
+        "7a310e7965065bd9a9ddde4908c8ef5f7012056539ee516890abd53317c1f734"
+      ],
+      "readback_hashes": [
+        "ee1f5e8b66005f4a004c4a3851a55d7dae1c72778f916e80064d3e114b160032",
+        "8c75d21d294e9076da2aa0d5b97dbab39e7cf7e14e575dad41abcef87dfa6d48",
+        "75e0056c48075876a7d999fdec0ed7c70dfd446bfcea5f5a911c2779778b2232"
+      ],
+      "edit_changed_pixels": 3512,
+      "cpu_gpu_max_abs": 2.38419e-07
+    },
+    {
+      "fixture": "InheritedAuthored",
+      "backend": "d3d12",
+      "resident_hashes": [
+        "08fcc713ca72beafc10747eb605fc44698d05eca5d806651cff1edf8e0f62f53",
+        "a4f18a929e718427ebfdbbef1dca674e0e1c939e7092809ea7934467a8b6bb60",
+        "d472225489cf7ce5dcc19238e8ab580dc2b2e80c6fbba60ec17b013c9764274e"
+      ],
+      "readback_hashes": [
+        "0db5f2adb3cdb743c5aadd78bc20074f89cd66f01e8cfa5248ba5dbff54227d9",
+        "8c75d21d294e9076da2aa0d5b97dbab39e7cf7e14e575dad41abcef87dfa6d48",
+        "75e0056c48075876a7d999fdec0ed7c70dfd446bfcea5f5a911c2779778b2232"
+      ],
+      "edit_changed_pixels": 3510,
+      "cpu_gpu_max_abs": 2.38419e-07
+    }
+  ],
+  "cross_backend_exact_readback_image_pairs": 4,
+  "regression_byte_identity": {
+    "win": 7,
+    "linux": 7
+  }
+}

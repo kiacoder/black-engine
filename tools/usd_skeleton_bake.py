@@ -37,6 +37,25 @@ def checked_target(prim,name,kind,require):
     require(target and target.IsA(kind) and not target.IsInstance(),f"invalid {name} target: {targets[0]}")
     return target
 
+def inherited_target(prim,name,kind,require,used):
+    # Resolve nearest authored relationship; an explicit empty/malformed binding
+    # must not silently fall through to an ancestor. Cross-check SDK resolution.
+    owner=prim
+    while owner and not owner.IsPseudoRoot():
+        rel=owner.GetRelationship(name)
+        if rel and rel.IsAuthored():
+            require(owner.GetTypeName() in {"Mesh","Skeleton","SkelRoot","Xform"} and
+                    "SkelBindingAPI" in owner.GetAppliedSchemas(),
+                    f"invalid ancestral binding owner: {owner.GetPath()}")
+            target=checked_target(owner,name,kind,require)
+            api=UsdSkel.BindingAPI(prim)
+            resolved=api.GetInheritedSkeleton().GetPrim() if kind==UsdSkel.Skeleton else api.GetInheritedAnimationSource()
+            require(resolved==target,f"SDK inherited binding mismatch: {prim.GetPath()}")
+            used.add((str(owner.GetPath()),name))
+            return target
+        owner=owner.GetParent()
+    require(False,f"{name} requires one local prim target: {prim.GetPath()}")
+
 class SkeletonBake:
     def __init__(self,stage,require,native_mappings=False):
         self.require=require
@@ -49,7 +68,7 @@ class SkeletonBake:
         all_animations={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.Animation)}
         require((0<len(roots)<=32 and len(all_skeletons)<=32 and 0<len(all_animations)<=32) if native_mappings else
                 (0<len(roots)<=32 and 0<len(all_skeletons)<=32 and 0<len(all_animations)<=32),"bounded skeletal root/skeleton/animation count")
-        used_skeletons=set();used_animations=set()
+        used_skeletons=set();used_animations=set();used_relationships=set()
         for root in roots:
             require(not any(root.GetPath().HasPrefix(other.GetPath()) for other in roots if other!=root),
                     "nested skeletal roots unsupported")
@@ -68,7 +87,7 @@ class SkeletonBake:
                     matrices=attr.Get()
                     require(matrices is not None and len(matrices)==len(joints),"invalid rest/bind matrix cardinality")
                     for m in matrices:checked_matrix(m,require,skelpath)
-                ap=checked_target(sp,"skel:animationSource",UsdSkel.Animation,require)
+                ap=inherited_target(sp,"skel:animationSource",UsdSkel.Animation,require,used_relationships)
                 used_animations.add(str(ap.GetPath()))
                 anim=UsdSkel.Animation(ap)
                 animated=list(anim.GetJointsAttr().Get() or [])
@@ -80,7 +99,7 @@ class SkeletonBake:
                 for t in sorted(clocks):
                     self.check_animation(anim,Usd.TimeCode(t),len(animated))
                 sq=self.cache.GetSkelQuery(skel)
-                require(bool(sq) and list(sq.GetJointOrder())==list(joints),"invalid skeleton query")
+                require(bool(sq) and list(sq.GetJointOrder())==list(joints) and sq.GetAnimQuery() and sq.GetAnimQuery().GetPrim()==ap,"invalid skeleton query or animation binding")
                 targets=binding.GetSkinningTargets()
                 require(targets,"skeleton has no skinned mesh")
                 for target in targets:
@@ -91,8 +110,12 @@ class SkeletonBake:
                     require(bool(q) and q.HasJointInfluences() and (native_mappings or not q.GetJointMapper()) and
                             str(q.GetSkinningMethod())=="classicLinear" and str(q.GetInterpolation()) in {"vertex","constant"},
                             f"unsupported skeletal influence mapping/method: {path}")
-                    require(checked_target(mp,"skel:skeleton",UsdSkel.Skeleton,require)==sp,
-                            "inherited/nonlocal skeletal binding unsupported")
+                    require(inherited_target(mp,"skel:skeleton",UsdSkel.Skeleton,require,used_relationships)==sp,
+                            "skeletal binding mismatch")
+                    require(q.GetJointIndicesPrimvar().GetAttr().GetPrim()==mp and
+                            q.GetJointWeightsPrimvar().GetAttr().GetPrim()==mp and
+                            q.GetGeomBindTransformAttr().GetPrim()==mp,
+                            "inherited influence or geometry bind streams unsupported")
                     if native_mappings:
                         authored=UsdSkel.BindingAPI(mp).GetJointsAttr()
                         local=list(authored.Get() or [])
@@ -113,13 +136,13 @@ class SkeletonBake:
                 api=UsdSkel.BindingAPI(mp)
                 names=api.GetBlendShapesAttr();targets=api.GetBlendShapeTargetsRel()
                 if not (names.HasAuthoredValueOpinion() or targets.IsAuthored()):continue
-                require(names.HasAuthoredValueOpinion() and targets.IsAuthored() and
+                require(names.HasAuthoredValueOpinion() and targets.IsAuthored() and api.GetAnimationSourceRel().IsAuthored() and
                         any(mp.GetPath().HasPrefix(root.GetPath()) for root in roots),"morph-only mesh requires explicit binding inside SkelRoot")
                 q=self.cache.GetSkinningQuery(mp)
-                require(q and not q.HasJointInfluences() and not api.GetSkeletonRel().IsAuthored() and
+                require(q and not q.HasJointInfluences() and not api.GetSkeletonRel().IsAuthored() and not api.GetInheritedSkeleton() and
                         all(not a.IsAuthored() or a.GetName()=="skel:blendShapes" or "skel:" not in a.GetName() for a in mp.GetAttributes()),
                         "invalid joint binding on morph-only mesh")
-                ap=checked_target(mp,"skel:animationSource",UsdSkel.Animation,require)
+                ap=inherited_target(mp,"skel:animationSource",UsdSkel.Animation,require,used_relationships)
                 anim=UsdSkel.Animation(ap)
                 if str(ap.GetPath()) not in skeletal_animations:
                     require(not any(a.HasAuthoredValueOpinion() for a in (anim.GetJointsAttr(),anim.GetTranslationsAttr(),anim.GetRotationsAttr(),anim.GetScalesAttr())),
@@ -139,10 +162,9 @@ class SkeletonBake:
                 require(path in self.meshes or path in self.morph_meshes,"unresolved authored skeletal mesh binding")
             for rel in prim.GetRelationships():
                 if not rel.IsAuthored():continue
-                if rel.GetName()=="skel:skeleton":
-                    require(prim.IsA(UsdGeom.Mesh) and path in self.meshes,"nonmesh/inherited skeletal binding unsupported")
-                if rel.GetName()=="skel:animationSource":
-                    require((prim.IsA(UsdSkel.Skeleton) and path in used_skeletons) or (native_mappings and path in self.morph_meshes),"non-skeleton animation binding unsupported")
+                if rel.GetName() in RELATIONSHIPS:
+                    require((path,rel.GetName()) in used_relationships,
+                            f"unresolved authored skeletal relationship: {path}.{rel.GetName()}")
     def check_animation(self,anim,time,n):
         req=self.require
         t=anim.GetTranslationsAttr().Get(time);r=anim.GetRotationsAttr().Get(time);s=anim.GetScalesAttr().Get(time)
@@ -161,18 +183,29 @@ class SkeletonBake:
         req(len(source_points)<=MAX_POINTS and all(x==3 for x in counts),"skeletal lane requires bounded triangles")
         req(all(len(p)==3 and all(math.isfinite(float(x)) and abs(float(x))<=1e8 for x in p) for p in source_points),"invalid skeletal point")
         mesh=UsdGeom.Mesh(prim);pv=UsdGeom.PrimvarsAPI(prim).GetPrimvar("normals")
-        raw=None
+        raw=None;face_varying=False
+        corners=mesh.GetFaceVertexIndicesAttr().Get(time)
         if pv and pv.GetAttr().HasAuthoredValueOpinion():
             req(not mesh.GetNormalsAttr().HasAuthoredValueOpinion(),"duplicate skeletal normal stream")
-            req(str(pv.GetInterpolation()) in {"vertex","varying"},"skeletal normals support vertex/varying only")
+            req(str(pv.GetInterpolation()) in {"vertex","varying","faceVarying"},"unsupported skeletal normal interpolation")
+            face_varying=str(pv.GetInterpolation())=="faceVarying"
+            req(pv.GetElementSize()==1,"unsupported skeletal normal element size")
+            if pv.IsIndexed():
+                table=pv.Get(time);index=pv.GetIndices(time)
+                req(table is not None and index is not None and
+                    all(0<=i<len(table) and i!=pv.GetUnauthoredValuesIndex() for i in index),
+                    "invalid indexed skeletal normals")
             raw=pv.ComputeFlattened(time)
+            req(raw is not None,"invalid indexed skeletal normals")
         elif mesh.GetNormalsAttr().HasAuthoredValueOpinion():
-            req(str(mesh.GetNormalsInterpolation()) in {"vertex","varying"},"skeletal normals support vertex/varying only")
+            req(str(mesh.GetNormalsInterpolation()) in {"vertex","varying","faceVarying"},"unsupported skeletal normal interpolation")
+            face_varying=str(mesh.GetNormalsInterpolation())=="faceVarying"
             raw=mesh.GetNormalsAttr().Get(time)
+            req(raw is not None,"invalid skeletal normal stream")
         points=Vt.Vec3fArray(source_points)
         normals=None
         if raw is not None:
-            req(len(raw)==len(points) and all(all(math.isfinite(float(c)) for c in v) and sum(float(c)**2 for c in v)>1e-14 for v in raw),"invalid skeletal normals")
+            req(len(raw)==(len(corners) if face_varying else len(points)) and all(all(math.isfinite(float(c)) for c in v) and sum(float(c)**2 for c in v)>1e-14 for v in raw),"invalid skeletal normals")
             normals=Vt.Vec3fArray(raw)
         if shapes:
             streams,rows=shapes
@@ -182,9 +215,13 @@ class SkeletonBake:
             for coefficient,(offsets,normal_offsets) in zip(rows[time.GetValue()],streams):
                 if coefficient==0:continue
                 for i,offset in offsets.items():points[i]=points[i]+offset*coefficient
-                for i,offset in normal_offsets.items():normals[i]=normals[i]+offset*coefficient
+                if face_varying:
+                    for c,i in enumerate(corners):
+                        if i in normal_offsets:normals[c]=normals[c]+normal_offsets[i]*coefficient
+                else:
+                    for i,offset in normal_offsets.items():normals[i]=normals[i]+offset*coefficient
         if entry is None:
-            return points,normals,cache.GetLocalToWorldTransform(prim)
+            return points,normals,face_varying,cache.GetLocalToWorldTransform(prim)
         q,sq,anim,n=entry
         self.check_animation(anim,time,len(anim.GetJointsAttr().Get()))
         ids,weights=q.ComputeVaryingJointInfluences(len(points),time)
@@ -204,5 +241,11 @@ class SkeletonBake:
             # ComputeSkinnedPoints applies the query's mesh-local joint mapper.
             # The low-level normal API does not, so map its matrix palette explicitly.
             mapped_normals=Vt.Matrix3dArray([normal_matrix(xforms[j]) for j in remap])
+            # Python SDK exposes SkinNormals but not SkinFaceVaryingNormals.
+            # Expand the validated point influence rows in original corner order.
+            # This is bounded by the existing polygon corner and influence caps.
+            if face_varying:
+                ids=Vt.IntArray([ids[i*width+j] for i in corners for j in range(width)])
+                weights=Vt.FloatArray([weights[i*width+j] for i in corners for j in range(width)])
             req(UsdSkel.SkinNormals("classicLinear",normal_matrix(bind),mapped_normals,ids,weights,width,normals,True),"SDK LBS normal deformation failed")
-        return points,normals,cache.GetLocalToWorldTransform(sq.GetPrim())
+        return points,normals,face_varying,cache.GetLocalToWorldTransform(sq.GetPrim())

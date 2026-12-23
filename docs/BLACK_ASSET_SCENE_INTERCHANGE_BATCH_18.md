@@ -52,3 +52,5 @@ Twelve Windows runs on RTX 4060 Laptop GPU: three fixtures x Vulkan/Direct3D 12 
 Thirteen existing native rig, mixed and transform-stack fixtures per Windows and WSL route preserve their prior GLB/character hashes and prior applicable baked hashes. Batch 17 exact-commit hosted Windows, Linux GCC/Clang, and Scene SDK CI all passed. New moving skeleton qualification is added to the hosted SDK CI matrix.
 
 The bounded animated skeletal ancestry gate is now closed. Inherited skin binding relationships and face-varying authored normals are still important source semantics to qualify next; mesh-only animated transforms, DQS, more general USD composition/material networks, corpus, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification remain pending. Blender and Alembic production scopes are unchanged. BAP-F004/F005/F006 remain unchecked. Hosted CI for this exact batch is pending at publication.
+
+**Follow-up:** [Batch 19](BLACK_ASSET_SCENE_INTERCHANGE_BATCH_19.md) qualifies inherited relationships and authored hard-edge normals in the bounded classicLinear profile.
