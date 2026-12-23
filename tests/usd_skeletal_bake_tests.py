@@ -31,7 +31,7 @@ def glb_arrays(p,part=None):
         assert a["type"]=="VEC3" and a["componentType"]==5126
         return [struct.unpack_from("<fff",blob,v["byteOffset"]+i*12) for i in range(a["count"])]
     return get("POSITION"),get("NORMAL")
-def reference(stage,t,part=None,native_normal=False):
+def reference(stage,t,part=None,native_normal=False,override=None):
     cache=UsdSkel.Cache()
     matches=[]
     for p in stage.Traverse():
@@ -57,7 +57,7 @@ def reference(stage,t,part=None,native_normal=False):
         for name,path in zip(names,api.GetBlendShapeTargetsRel().GetTargets()):
             shape=UsdSkel.BlendShape(stage.GetPrimAtPath(path))
             indices=shape.GetPointIndicesAttr().Get() or range(len(pts))
-            weight=float(ws[animated.index(name)])
+            weight=float(override[1] if override and name==override[0] else ws[animated.index(name)])
             # Independent piecewise interpolation over authored shapes, not
             # the bridge's SDK coefficient extraction or its emitted keys.
             entries=[(0.,[],[]),(1.,shape.GetOffsetsAttr().Get(),shape.GetNormalOffsetsAttr().Get() or [])]

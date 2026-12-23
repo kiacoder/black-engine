@@ -1,0 +1,258 @@
+{
+  "routes": {
+    "win": {
+      "PartitionedMorph": {
+        "frames": 28,
+        "logical_edits": 7,
+        "partition_count": 3,
+        "seam_vertices": 8,
+        "seam_max_m": 0.0,
+        "baked_parity": {
+          "frames": 16,
+          "source_max": [
+            1.3328725803530566e-07,
+            7.69823194417152e-08
+          ],
+          "native_max": [
+            1.1104882548386187e-06,
+            1.0124728829354002e-06
+          ],
+          "cache_sha256": "6e1a74ffd595feee10091dfca28dc41e7167be19ff34d8c66d933365bc5fa189"
+        },
+        "changed_parts": [
+          0,
+          1,
+          2
+        ],
+        "source_max": [
+          1.1194913508027234e-06,
+          1.0156915245590932e-06
+        ],
+        "edited_max": [
+          4.6842820680016214e-07,
+          2.6475144306320515e-07
+        ],
+        "glb_sha256": "7eb5815dd58b56ad8057c4e1a7790ba11f51ac709cc1df58769d587f7ba11bd1",
+        "cooked_sha256": "fe8e25fd87199726e9ec326d9825b77b9c70d85245dba3f6ace2fdebc85ec7e8",
+        "source_sha256": "de941a4fc682962fe3a65e3a0a31f2786c2058dbee9eee4c7d74184be86bcae6"
+      },
+      "PartitionedRig": {
+        "frames": 27,
+        "logical_edits": 7,
+        "partition_count": 3,
+        "seam_vertices": 204,
+        "seam_max_m": 0.0,
+        "baked_parity": {
+          "frames": 15,
+          "source_max": [
+            2.3452055782702494e-07,
+            1.1220132685923537e-07
+          ],
+          "native_max": [
+            1.0837520208627733e-06,
+            1.5198953583109436e-06
+          ],
+          "cache_sha256": "2cb044b8ebc044797599a855e4c19d84ed926daa8c2c9afc7bb37a9ba04ff522"
+        },
+        "changed_parts": [
+          0,
+          1,
+          2
+        ],
+        "source_max": [
+          1.1364770407259798e-06,
+          1.5134305940430767e-06
+        ],
+        "edited_max": [
+          1.1777433321717463e-06,
+          1.270442164375e-06
+        ],
+        "glb_sha256": "6a0e0ea1497cb4f80b6d2508fde38aeb6263ac5fcb2c4c6b253b5c9701e83fb6",
+        "cooked_sha256": "20ee2a76e6dfbf59f5453fe2b89aa96c0547ba41975b3b142dbb0ef0c21c5302",
+        "source_sha256": "3aaf2a5dfcf0f51a4baf0b9e20ea1432272195eb9dfc31c88a94aec3cac62397"
+      }
+    },
+    "linux": {
+      "PartitionedMorph": {
+        "frames": 28,
+        "logical_edits": 7,
+        "partition_count": 3,
+        "seam_vertices": 8,
+        "seam_max_m": 0.0,
+        "baked_parity": {
+          "frames": 16,
+          "source_max": [
+            1.3328725803530566e-07,
+            7.69823194417152e-08
+          ],
+          "native_max": [
+            1.1104882548386187e-06,
+            1.0124728829354002e-06
+          ],
+          "cache_sha256": "6e1a74ffd595feee10091dfca28dc41e7167be19ff34d8c66d933365bc5fa189"
+        },
+        "changed_parts": [
+          0,
+          1,
+          2
+        ],
+        "source_max": [
+          1.1194913508027234e-06,
+          1.0156915245590932e-06
+        ],
+        "edited_max": [
+          4.6842820680016214e-07,
+          2.6475144306320515e-07
+        ],
+        "glb_sha256": "7eb5815dd58b56ad8057c4e1a7790ba11f51ac709cc1df58769d587f7ba11bd1",
+        "cooked_sha256": "fe8e25fd87199726e9ec326d9825b77b9c70d85245dba3f6ace2fdebc85ec7e8",
+        "source_sha256": "de941a4fc682962fe3a65e3a0a31f2786c2058dbee9eee4c7d74184be86bcae6"
+      },
+      "PartitionedRig": {
+        "frames": 27,
+        "logical_edits": 7,
+        "partition_count": 3,
+        "seam_vertices": 204,
+        "seam_max_m": 0.0,
+        "baked_parity": {
+          "frames": 15,
+          "source_max": [
+            2.3452055782702494e-07,
+            1.1220132685923537e-07
+          ],
+          "native_max": [
+            1.0837520208627733e-06,
+            1.5198953583109436e-06
+          ],
+          "cache_sha256": "2cb044b8ebc044797599a855e4c19d84ed926daa8c2c9afc7bb37a9ba04ff522"
+        },
+        "changed_parts": [
+          0,
+          1,
+          2
+        ],
+        "source_max": [
+          1.1364770407259798e-06,
+          1.5134305940430767e-06
+        ],
+        "edited_max": [
+          1.1777433321717463e-06,
+          1.270442164375e-06
+        ],
+        "glb_sha256": "6a0e0ea1497cb4f80b6d2508fde38aeb6263ac5fcb2c4c6b253b5c9701e83fb6",
+        "cooked_sha256": "20ee2a76e6dfbf59f5453fe2b89aa96c0547ba41975b3b142dbb0ef0c21c5302",
+        "source_sha256": "3aaf2a5dfcf0f51a4baf0b9e20ea1432272195eb9dfc31c88a94aec3cac62397"
+      }
+    }
+  },
+  "regression_byte_identity": {
+    "windows": 4,
+    "linux_strict": 4
+  },
+  "gpu_color_change_counts": [
+    {
+      "scene": "morph",
+      "backend": "vulkan",
+      "visible_color_pixels": [
+        [
+          1915,
+          2224,
+          348
+        ],
+        [
+          1512,
+          1833,
+          375
+        ]
+      ],
+      "changed_color_pixels": [
+        2168,
+        2027,
+        723
+      ],
+      "changed_pixels": 3913,
+      "sha256": [
+        "23c9ec9c2ef064991141a32778df2842a67086aa04c45509c597b62cf56a258d",
+        "5723e678bbe6540118abf61049817dfbdbc9ae1a9dab4f168e07bb350603e564"
+      ]
+    },
+    {
+      "scene": "morph",
+      "backend": "d3d12",
+      "visible_color_pixels": [
+        [
+          1915,
+          2224,
+          348
+        ],
+        [
+          1512,
+          1833,
+          375
+        ]
+      ],
+      "changed_color_pixels": [
+        2168,
+        2027,
+        723
+      ],
+      "changed_pixels": 3911,
+      "sha256": [
+        "016fd8f7a48f438f4f68f71e97053496a9b4fb9988ce8aafa96779388db90011",
+        "a798b035047fff28a78b21acf643e6cb4f46b2804b11111a6a272f2479975b5e"
+      ]
+    },
+    {
+      "scene": "rig",
+      "backend": "vulkan",
+      "visible_color_pixels": [
+        [
+          2870,
+          3062,
+          3884
+        ],
+        [
+          2701,
+          2703,
+          3440
+        ]
+      ],
+      "changed_color_pixels": [
+        2450,
+        2255,
+        2685
+      ],
+      "changed_pixels": 5924,
+      "sha256": [
+        "c4d32c0ef0bbbd7c2c64b8508f42ac8038989dc79cfcb14d56e4b9fe7d4b7f2a",
+        "a141cbcc98f8919b4093b565cc909be42deb2d5bb1b35e6cb3b960868bb001d6"
+      ]
+    },
+    {
+      "scene": "rig",
+      "backend": "d3d12",
+      "visible_color_pixels": [
+        [
+          2870,
+          3062,
+          3884
+        ],
+        [
+          2701,
+          2703,
+          3440
+        ]
+      ],
+      "changed_color_pixels": [
+        2441,
+        2251,
+        2675
+      ],
+      "changed_pixels": 5899,
+      "sha256": [
+        "07cc3853d17b59f6e967a9f11f26c256a4ef788933dbc792716636eca029a1ac",
+        "b7c2f9aaec965b60905fc9834e074a2b11574f7f29550b1caab3b53e62d6de77"
+      ]
+    }
+  ]
+}

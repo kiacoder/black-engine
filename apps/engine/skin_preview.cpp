@@ -414,6 +414,9 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
                 const auto& morph=preferred!=editor.Morphs().end()?*preferred:editor.Morphs().front();
                 next.selectedMorph=morph.key;
                 if(morph.usdTargets.size()>1)std::cout<<"LOGICAL_MORPH_PROOF driver="<<morph.name<<" expanded_lanes="<<morph.usdTargets.size()<<'\n';
+                const auto linked=std::count_if(editor.Parts().begin(),editor.Parts().end(),
+                    [&](const auto& p){return p.key.nodeSourceId==morph.key.nodeSourceId;});
+                if(linked>1)std::cout<<"LINKED_MORPH_PROOF parts="<<linked<<" one node override\n";
                 next.selectedNodeId=next.selectedMorph.nodeSourceId;
                 next.overrides.push_back({next.selectedMorph,.75f});
             }else next.selectedNodeId=bone->sourceId;

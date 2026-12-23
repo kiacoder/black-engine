@@ -132,6 +132,8 @@ int inspectMorph(const std::filesystem::path& path,double seconds,std::uint32_t 
     const auto selected=std::find_if(morphs.begin(),morphs.end(),[&](const auto& m){return m.key==key;});
     if(selected==morphs.end())return 1;
     std::cout<<std::setprecision(9)<<"Driver "<<selected->name<<" default="<<selected->defaultWeight<<" lanes="<<selected->usdTargets.size()<<'\n';
+    const auto linked=std::count_if(meta.begin(),meta.end(),[&](const auto& part){return part.key.nodeSourceId==node;});
+    std::cout<<"Linked parts "<<linked<<'\n';
     for(std::size_t i=0;i<weights.size();++i)for(std::size_t k=0;k<weights[i].size();++k)std::cout<<"Lane "<<i<<' '<<k<<' '<<weights[i][k]<<'\n';
     for(std::size_t i=0;i<parts.size();++i){
         const auto& mesh=parts[i].worldMesh;

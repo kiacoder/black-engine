@@ -248,7 +248,12 @@ private:
         Add(morph_,L"(none)");for(const auto& m:session_.Morphs()){
             auto label=Wide(m.name)+L" [node "+std::to_wstring(m.key.nodeSourceId);
             if(m.usdTargets.empty())label+=L" / target "+std::to_wstring(m.key.targetIndex);
-            else label+=L" / USD driver / "+std::to_wstring(m.usdTargets.size())+L" shapes";
+            else {
+                label+=L" / USD driver / "+std::to_wstring(m.usdTargets.size())+L" shapes";
+                const auto partitions=std::count_if(session_.Parts().begin(),session_.Parts().end(),
+                    [&](const auto& p){return p.key.nodeSourceId==m.key.nodeSourceId;});
+                if(partitions>1)label+=L" / "+std::to_wstring(partitions)+L" linked parts";
+            }
             Add(morph_,label+L"]");
         }
         return true;

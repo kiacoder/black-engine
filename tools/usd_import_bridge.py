@@ -555,6 +555,7 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None
                              "positions":[],"normals":[],"uv":[],"color":[]}
             g=groups[key]
             if rigid_parent is not None:g["rigid_parent"]=rigid_parent
+            if shapes:g["shape_source_mesh"]=path
             require(not g["material"].get("_textures") or (uv is not None and g["material"]["_uv_name"]==uv_name),
                     f"textured mesh requires matching authored UV set: {path}")
             coords=[transformed[indices[begin+i]] for i in range(n)]
@@ -657,7 +658,30 @@ def glb_write(path,parts,max_bytes=MAX_GLBS,native=None):
         entry={"bufferView":index,"componentType":component,"count":len(values)//width,"type":typ}
         accessors.append(entry)
         return len(accessors)-1
+    # The editable morph domain is a source mesh, not a material subset.
+    # Preserve separate material primitives and corner arrays while assigning
+    # one node/mesh and one animation channel to each actual source mesh.
+    node_parts=[];shape_nodes={}
+    shape_counts={}
+    for _,part in parts:
+        source=part.get("shape_source_mesh")
+        if source is not None:shape_counts[source]=shape_counts.get(source,0)+1
     for name,p in parts:
+        source=p.get("shape_source_mesh") if native is not None else None
+        if source is not None and source in shape_nodes:
+            node_id=shape_nodes[source]
+            representative=node_parts[node_id][1]
+            require(all(p.get(k)==representative.get(k) for k in ("shape_names","shape_drivers","shape_weights","shape_clock","rig","rigid_parent")),
+                    "material partitions disagree on source morph domain")
+            mesh=meshes[node_id]
+        else:
+            node_id=len(nodes)
+            node_name=source if source is not None and shape_counts[source]>1 else name
+            mesh={"name":node_name,"primitives":[]}
+            meshes.append(mesh)
+            nodes.append({"name":node_name,"mesh":node_id})
+            node_parts.append((node_name,p))
+            if source is not None:shape_nodes[source]=node_id
         pos=p["positions"]
         count=len(pos)//3
         attrs={"POSITION":pack(pos,"VEC3",3,34962,5126),
@@ -673,15 +697,18 @@ def glb_write(path,parts,max_bytes=MAX_GLBS,native=None):
                     attrs[f"JOINTS_{k}"]=pack(p[f"joints{k}"],"VEC4",4,34962,5123)
                     attrs[f"WEIGHTS_{k}"]=pack(p[f"weights{k}"],"VEC4",4,34962,5126)
         ix=pack(list(range(count)),"SCALAR",1,34963,5125)
-        meshes.append({"name":name,"primitives":[{"attributes":attrs,"indices":ix,"material":len(materials),"mode":4}]})
-        if "rig" in p:meshes[-1]["primitives"][0]["extras"]={"blackJointInverseTransposeNormals":True}
+        primitive={"attributes":attrs,"indices":ix,"material":len(materials),"mode":4}
+        mesh["primitives"].append(primitive)
+        if "rig" in p:primitive["extras"]={"blackJointInverseTransposeNormals":True}
+        if source is not None and shape_counts[source]>1:
+            primitive.setdefault("extras",{})["blackUsdPartPath"]=name
         if "morphs" in p:
-            mesh=meshes[-1];mesh["extras"]={"targetNames":p["shape_names"],"blackUsdMorphDrivers":p["shape_drivers"]}
+            mesh["extras"]={"targetNames":p["shape_names"],"blackUsdMorphDrivers":p["shape_drivers"]}
             mesh["weights"]=p["shape_weights"][0]
-            mesh["primitives"][0]["targets"]=[{"POSITION":pack(pos,"VEC3",3,34962,5126),
-                                               "NORMAL":pack(norm,"VEC3",3,34962,5126)}
-                                              for pos,norm in p["morphs"]]
-            for target,(pos,_) in zip(mesh["primitives"][0]["targets"],p["morphs"]):
+            primitive["targets"]=[{"POSITION":pack(pos,"VEC3",3,34962,5126),
+                                   "NORMAL":pack(norm,"VEC3",3,34962,5126)}
+                                  for pos,norm in p["morphs"]]
+            for target,(pos,_) in zip(primitive["targets"],p["morphs"]):
                 accessors[target["POSITION"]].update(min=[min(pos[i::3]) for i in range(3)],max=[max(pos[i::3]) for i in range(3)])
         material=dict(p["material"])
         material["pbrMetallicRoughness"]=dict(material["pbrMetallicRoughness"])
@@ -711,12 +738,11 @@ def glb_write(path,parts,max_bytes=MAX_GLBS,native=None):
             else:
                 material[semantic]=value
         materials.append(material)
-        nodes.append({"name":name,"mesh":len(meshes)-1})
     doc={"asset":{"version":"2.0","generator":"Black Engine explicit OpenUSD SDK bridge 26.11"},
          "scene":0,"scenes":[{"nodes":list(range(len(nodes)))}],"nodes":nodes,
          "meshes":meshes,"materials":materials,"accessors":accessors,"bufferViews":views,
          "buffers":[{"byteLength":len(binary)}]}
-    if native is not None:native.attach(doc,parts,pack)
+    if native is not None:native.attach(doc,node_parts,pack)
     doc["buffers"][0]["byteLength"]=len(binary)
     if images:
         doc.update({"images":images,"textures":texture_defs,"samplers":samplers})

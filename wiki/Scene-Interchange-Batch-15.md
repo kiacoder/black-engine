@@ -39,3 +39,7 @@ Four Windows native geometry-cache preview runs: mapped rig and mixed scene on V
 ## Scope and next work
 
 The bounded mapped baked/native parity gate is closed. Source-level synchronized logical edits across multiple material-derived nodes, general shader networks, more complete USD composition and transform semantics, explicit strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification remain open. No new Blender or Alembic semantics qualified here. BAP-F004/F005/F006 remain unchecked. Next: source logical driver synchronization across material-partition siblings, with transactional editing and an independent GPU proof. Hosted CI for this exact batch is pending at publication.
+
+**Follow-up:** [Batch 16](Scene-Interchange-Batch-16) closes bounded material-partition morph synchronization.
+
+Batch 15 exact-commit hosted Windows, Linux GCC/Clang, and Scene SDK CI all passed.
