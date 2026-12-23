@@ -44,6 +44,11 @@ def load_manifest(path):
     if not isinstance(m,dict) or m.get('schema') not in SCHEMAS:raise ValueError('Unsupported bridge manifest')
     if not isinstance(m.get('source_sha256'),str) or not HASH.fullmatch(m['source_sha256']):
         raise ValueError('Missing source digest')
+    if 'deformation' in m and (m['schema']!='black.usd-bridge.v1' or m['deformation']!='usdskel-lbs-baked'):
+        raise ValueError('Unsupported bridge deformation profile')
+    if 'bake_step_time_codes' in m:
+        step=m['bake_step_time_codes']
+        if m.get('deformation')!='usdskel-lbs-baked' or type(step) not in (int,float) or not math.isfinite(step) or not 0<step<=1e9:raise ValueError('Invalid skeletal resampling receipt')
     frames=m.get('frames')
     if not isinstance(frames,list) or not 1<=len(frames)<=MAX_SAMPLES:raise ValueError('Frame count outside bounds')
     previous=None;first=None;seen=set();total=0
@@ -104,6 +109,8 @@ def cook(manifest,cache_exe,output):
         subprocess.run([str(exe),'play',str(candidate)],cwd=stage,check=True,timeout=300)
         result={'format':'black.geometry-cache.v1','bridge_schema':m['schema'],'source_sha256':m['source_sha256'],
                 'samples':len(m['frames']),'cache_sha256':sha(candidate),'bytes':candidate.stat().st_size}
+        if 'deformation' in m:result['deformation']=m['deformation']
+        if 'bake_step_time_codes' in m:result['bake_step_time_codes']=m['bake_step_time_codes']
         # Publish only a complete validated artifact; never overwrite existing file.
         os.link(candidate,output)
         print(json.dumps(result,sort_keys=True))

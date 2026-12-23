@@ -1,0 +1,46 @@
+# Black Asset Pipeline: Scene interchange Batch 9 - explicit USD skeletal animation bake
+
+2026-12-23 | Engine-only continuation of [Batch 8 final bounded qualification](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_08.md). All three Batch 8 hosted workflows completed green. The USD skeletal blocker is now partially closed with a real, explicit animation-to-cache path; full native editable skeletal import and broader product gates remain open.
+
+## 1. Design and trust boundary
+
+The pinned OpenUSD 26.11 SDK resolves the authored local Skeleton, SkelAnimation and Mesh binding through UsdSkelCache, gets actual animated joint transforms, and performs linear blend skinning (LBS). Geometry is transformed from skeleton space to world space exactly once. Bind, rest, evaluated matrices, topology, ordered joints, quaternions, scale, array lengths, joint-index bounds and normalized weights are checked. Normals use the SDK inverse-transposed bind/joint transforms and the skeleton world normal transform, not the unposed mesh normal. Triangles-only LBS avoids silently triangulating a bent nonplanar n-gon after deformation.
+
+Supported bounded profile: explicit classicLinear, direct local skeleton and animation-source relationships, full matching joint order, up to 256 joints and eight influences per point, vertex/constant influence interpolation, vertex/varying authored normals (or reconstructed flat normals when omitted), no sparse remap, no nested roots, no blend shapes, no dual quaternion, no animated weights, no arbitrary nonmesh binding, mirrored/singular skeletal transforms refused. Ordinary geometry/material/composition validation still applies. Existing 64-frame and decoded/output budgets are unchanged. Static bridge remains unchanged unless the authoring user explicitly selects the skeletal flag; malformed or unsupported states refuse rather than publishing a rest-pose approximation.
+
+The new profile is **baked geometry cache**: no native editable joint hierarchy, direct USD rig runtime, animation-state graph on USD joints, or GPU skeletal evaluation claim. The engine's existing native .bgcache plays these independently validated SDK snapshots without SDK or source. Material handling is the existing supported PreviewSurface workflow. No broadening of OS privileges or default trust policy.
+
+## 2. Usage and resampling
+
+```sh
+python tools/usd_import_bridge.py character.usdz --bake-skeleton --all-samples --output snapshots
+python tools/usd_import_bridge.py character.usdz --bake-skeleton --all-samples --bake-step 1 --output samples24
+python tools/cook_geometry_cache.py samples24/manifest.json --cache-exe ./black_geometry_cache --output character.bgcache
+./black_geometry_cache stream-play character.bgcache
+```
+
+With --time, the SDK evaluates an exact requested time code, including fractional and interpolated authored joint times. --all-samples without a step takes the bounded union of authored keys. --bake-step adds regular sample points in USD time codes (not seconds) without dropping authored events. For a 24 time-code-per-second stage, step 1 yields 24 samples per second; a finer step is refused if the union exceeds 64 frames. Runtime default remains exact authored/previous sample hold; resampling is not a claim of exact continuous native skeletal interpolation.
+
+Explicit route metadata in the manifest and cook receipt declares usdskel-lbs-baked, and the optional resampling step. The scene registry accepts --bake-skeleton and optional --bake-step with --all-samples, retains the recipe and records the deformation receipt. Existing registry records remain compatible. Reimport does not change stable asset identity; rollback restores prior cooked bytes and works without the source. Strict Linux single-file or closed USDZ worker copies the dedicated module into private staging, still uses fail-closed Landlock/seccomp. Windows ordinary worker remains bounded, not full filesystem/network containment.
+
+Official primary references: [OpenUSD UsdSkel API introduction](https://openusd.org/release/api/_usd_skel__a_p_i__intro.html), [schema and skeleton-space transform semantics](https://openusd.org/release/api/_usd_skel__schemas.html), [skinning query](https://openusd.org/release/api/class_usd_skel_skinning_query.html), [skinning/normal implementation](https://openusd.org/release/api/group___usd_skel___skinning_utils.html).
+
+## 3. Independent acceptance
+
+Two independent, unchanged [ASWF USD Working Group public fixtures](../tests/assets/interchange_usd_public/README.md) (Cesium, CC BY 4.0) were formerly specifically refused. They still refuse in default non-skeletal mode; opt-in now positively converts both through actual SDK and native cache, not mocks. RiggedSimple has two joints and 50 authored poses; RiggedFigure has nineteen joints and two authored poses, or 31 evaluated poses with explicit step 1. The independent Python LBS oracle calculates bind-inverse times posed joint transforms and weighted bind-space/normal transforms without using ComputeSkinnedPoints or SkinNormals from the bridge. All emitted GLB samples and the actual native cooked vertex/normal streams were compared. Exact animated subframes 25.5 and 15.0 were measured separately. No data loss hidden as success.
+
+| Actual asset and lane | Baked frames | Native max position error (m) | Native max normal error |
+| --- | ---: | ---: | ---: |
+| RiggedSimple authored | 50 | 4.82e-7 | 1.14e-7 |
+| RiggedFigure authored | 2 | 1.20e-7 | 8.42e-8 |
+| RiggedFigure uniform step 1 | 31 | 1.77e-7 | 1.45e-7 |
+
+All three cooked cache digests match byte-for-byte on Windows, WSL bounded and WSL strict. Actual source-free stream playback produces 49, 2 and 31 distinct position hashes respectively. The independently authored 2-root local composition is also qualified on the bounded-worker lane with 51 samples (two separate deforming meshes; strict single-file policy does not silently permit loose dependencies). Invalid index, weight, method, missing binding, blend-shape attribute, resampling budget and default-mode refusal are deliberate tests; no output, unchanged source. Registry skeletal recipe, genuine reimport and source-free rollback pass. [Test runner](../tests/usd_skeletal_bake_tests.py).
+
+Native Windows Vulkan/D3D12 render proof: RiggedSimple three checkpoints each backend, and RiggedFigure all 31 resampled poses each backend with 31 distinct images. These are native CPU cache decode + GPU raster captures, not live GPU joint deformation. Cross-API image comparison is not byte-identical: 34 matched checkpoints, maximum 3040 of 614,400 differing pixels (0.495%), peak channel delta 76. Geometry/cache hashes and independent numerical deformation agree; do not claim perfect raster parity. [Actual native pose comparison](../docs/media/scene-interchange-batch9-skeletal-poses.jpg), [exact hashes, numeric errors and per-API image comparison ledger](../docs/media/scene-interchange-batch9-results.json).
+
+The prior default-mode 35 USD bridge/supervisor tests, 12 editor unit tests, three real existing editor cycles and independent public corpus regression remain qualified separately; new skeptical cases are added to hosted scene CI. Exact Batch 9 hosted results pending at publication.
+
+## 4. Remaining production gates
+
+U-05 now has an explicit supported LBS geometry-bake alternative, including genuine public animated rigs, strict closed packages, per-frame numerical oracles and bounded resampling. Native rig import into .bchar with editable joints, general blend shapes/DQS/sparse or retargeted joints, changing topology/visibility, broader material graphs and standalone native C++ source parsing remain separate gates. Blender and Alembic production rows retain Batch 8 scope. Physical Linux GPU, broad security and full editor UI remain open. No full-format production-ready checkbox from this bounded positive lane.

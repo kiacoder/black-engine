@@ -104,7 +104,9 @@ MESH_ATTRIBUTES = {
 XFORM_ATTRIBUTES = {"visibility", "purpose", "xformOpOrder"}
 SUBSET_ATTRIBUTES = {"elementType", "indices", "familyName"}
 
-def preflight_layer(layer, Sdf):
+def preflight_layer(layer, Sdf, bake_skeleton=False):
+    if bake_skeleton: from usd_skeleton_bake import TYPES, RELATIONSHIPS
+    else: TYPES, RELATIONSHIPS = set(), set()
     require(layer, "invalid USD layer")
     dependencies = list(layer.subLayerPaths)
     require(all(Path(x).suffix.lower() in {".usd",".usda",".usdc"} for x in dependencies),"sublayer must be a USD layer")
@@ -150,7 +152,7 @@ def preflight_layer(layer, Sdf):
         if "instanceable" in keys:
             require(not spec.GetInfo("instanceable"), f"instancing unsupported: {path}")
         if isinstance(spec, Sdf.PrimSpec):
-            require(str(spec.typeName) in ALLOWED_TYPES, f"unsupported prim type: {path} ({spec.typeName})")
+            require(str(spec.typeName) in ALLOWED_TYPES | TYPES, f"unsupported prim type: {path} ({spec.typeName})")
         if "references" in keys:
             op=spec.GetInfo("references")
             for name in ("explicitItems","prependedItems","appendedItems","addedItems","deletedItems","orderedItems"):
@@ -186,7 +188,7 @@ def preflight_layer(layer, Sdf):
                 require(kind not in {"asset[]","opaque","group"},f"external asset/opaque attribute refused: {path}")
         if isinstance(spec, Sdf.RelationshipSpec):
             # One local material binding per mesh or subset, inherited via Xform.
-            require(spec.name == "material:binding", f"unsupported relationship: {path}")
+            require(spec.name in {"material:binding"} | RELATIONSHIPS, f"unsupported relationship: {path}")
     layer.Traverse(Sdf.Path.absoluteRootPath, visit)
     return dependencies,count
 
@@ -201,7 +203,9 @@ def mesh_uv_names(prim,UsdGeom):
     require(len(names)<=1,f"multiple UV sets unsupported: {prim.GetPath()}")
     return names
 
-def validate_stage(stage, UsdGeom, UsdShade):
+def validate_stage(stage, UsdGeom, UsdShade, bake_skeleton=False):
+    if bake_skeleton: from usd_skeleton_bake import TYPES, ATTRS, ANIM_ATTRS
+    else: TYPES, ATTRS, ANIM_ATTRS = set(), {}, set()
     samples = set()
     prims = []
     for prim in stage.TraverseAll():
@@ -211,14 +215,14 @@ def validate_stage(stage, UsdGeom, UsdShade):
     for prim in prims:
         path = str(prim.GetPath())
         kind = str(prim.GetTypeName())
-        require(kind in ALLOWED_TYPES and prim.IsActive() and prim.IsDefined() and
+        require(kind in ALLOWED_TYPES | TYPES and prim.IsActive() and prim.IsDefined() and
                 not prim.IsAbstract() and not prim.IsInstance(), f"unsupported/inactive/instance prim: {path}")
         variants=prim.GetVariantSets()
         for name in variants.GetNames():
             variant=variants.GetVariantSet(name)
             require(variant.GetVariantSelection() in variant.GetVariantNames(), f"unselected or invalid variant: {path}:{name}")
         applied = set(prim.GetAppliedSchemas())
-        require(applied <= ({"MaterialBindingAPI","NodeDefAPI","ColorSpaceAPI"} if kind == "Shader" else {"MaterialBindingAPI","ColorSpaceAPI"}), f"unsupported applied APIs: {path}: {sorted(applied)}")
+        require(applied <= (({"MaterialBindingAPI","NodeDefAPI","ColorSpaceAPI"} if kind == "Shader" else {"MaterialBindingAPI","ColorSpaceAPI"}) | ({"SkelBindingAPI"} if bake_skeleton and kind in {"Mesh","Skeleton"} else set())), f"unsupported applied APIs: {path}: {sorted(applied)}")
         uv_names=[]
         if kind == "Mesh":
             mesh_count += 1
@@ -249,6 +253,7 @@ def validate_stage(stage, UsdGeom, UsdShade):
                 allowed = name == "info:id" or name.startswith(("inputs:", "outputs:"))
             elif kind == "Material":
                 allowed = name == "outputs:surface"
+            allowed |= name in ATTRS.get(kind,set())
             require(allowed, f"unrepresented authored attribute: {path}.{name}")
             times = attr.GetTimeSamples()
             if times:
@@ -257,7 +262,8 @@ def validate_stage(stage, UsdGeom, UsdShade):
                 animation_ok = (name.startswith("xformOp:") or name in {"primvars:"+n for n in uv_names} or name in {
                     "points", "normals", "primvars:st", "primvars:displayColor",
                     "primvars:displayOpacity", "primvars:normals", "extent",
-                }) and kind in {"Xform", "Mesh"}
+                }) and kind in {"Xform", "Mesh", *({"SkelRoot"} if bake_skeleton else set())}
+                animation_ok |= kind=="SkelAnimation" and name in ANIM_ATTRS
                 require(animation_ok, f"unsupported animated attribute: {path}.{name}")
                 require(len(times) <= MAX_FRAMES, f"too many time samples: {path}.{name}")
                 for value in times:
@@ -453,7 +459,7 @@ def material_for(prim, double_sided, UsdShade, time, textures):
     textures.materials[material_key]=out
     return out
 
-def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures):
+def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton=None):
     parts = []
     total_corners=0
     total_vertices=0
@@ -476,7 +482,11 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures):
         total_corners+=len(indices)
         work+=sum(n*n for n in counts)
         require(total_corners<=MAX_CORNERS and work<=MAX_TRIANGULATION_WORK,"geometry/triangulation budget exceeded")
-        xform=cache.GetLocalToWorldTransform(prim)
+        baked=skeleton.evaluate(prim,points,time,cache,counts) if skeleton is not None else None
+        if baked is not None:
+            points,baked_normals,xform=baked
+        else:
+            xform=cache.GetLocalToWorldTransform(prim)
         matrix=[float(xform[r][c]) for r in range(4) for c in range(4)]
         require(all(math.isfinite(v) and abs(v)<=1e8 for v in matrix) and
                 all(abs(matrix[r*4+3])<=1e-12 for r in range(3)) and abs(matrix[15]-1)<1e-12,
@@ -501,6 +511,8 @@ def export_parts(stage,time,up,meters,UsdGeom,UsdShade,Gf,textures):
         require(not (normals_pv and normals_pv.GetAttr().HasAuthoredValueOpinion() and
                      mesh.GetNormalsAttr().HasAuthoredValueOpinion()), "ambiguous duplicate authored normals")
         normals=read_stream(prim,"normals",counts,indices,points,time,UsdGeom,mesh=mesh)
+        if baked is not None:
+            normals=(lambda face,corner: baked_normals[indices[corner]]) if baked_normals is not None else None
         assigned={}
         groups={}
         material_api=UsdShade.MaterialBindingAPI(prim)
@@ -651,26 +663,31 @@ def glb_write(path,parts,max_bytes=MAX_GLBS):
         f.write(struct.pack("<I4s",len(js),b"JSON"));f.write(js)
         f.write(struct.pack("<I4s",len(binary),b"BIN\0"));f.write(binary)
 
-def import_asset(source:Path,output:Path,time=None,all_samples=False,max_artifact_bytes=MAX_GLBS):
+def import_asset(source:Path,output:Path,time=None,all_samples=False,max_artifact_bytes=MAX_GLBS,bake_skeleton=False,bake_step=None):
     require(type(max_artifact_bytes) is int and 0<max_artifact_bytes<=MAX_GLBS,"invalid artifact budget")
     require(not (time is not None and all_samples),"choose --time or --all-samples")
+    require(bake_step is None or (bake_skeleton and all_samples and type(bake_step) in (float,int) and math.isfinite(bake_step) and 0<bake_step<=1e9),"--bake-step requires --bake-skeleton --all-samples and a positive finite step")
     require(not output.exists() and output.parent.is_dir(),"output must be a new directory in existing parent")
     preflight_source(source)
     source_hash=sha(source,MAX_INPUT)
     Sdf,Usd,UsdGeom,UsdShade,Gf=sdk()
-    with stage_snapshot(source, Sdf, require, is_link, recognized_header, preflight_layer) as (root, receipts, verify):
+    with stage_snapshot(source, Sdf, require, is_link, recognized_header, lambda layer,Sdf:preflight_layer(layer,Sdf,bake_skeleton)) as (root, receipts, verify):
         from pxr import Ar
         with Ar.ResolverContextBinder(Ar.DefaultResolverContext([str(root.parent)])):
-            return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes)
+            return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes,bake_skeleton,bake_step)
 
-def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes):
+def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes,bake_skeleton=False,bake_step=None):
     layer=Sdf.Layer.FindOrOpen(str(root))
     stage=Usd.Stage.Open(layer,load=Usd.Stage.LoadAll)
     require(stage and not stage.GetCompositionErrors(),"USD composition errors")
     expected={str((root.parent/Path(r["file"])).resolve()) for r in receipts}
     actual={str(Path(l.realPath).resolve()) for l in stage.GetUsedLayers() if not l.anonymous}
     require(actual<=expected,"unexpected composed layer dependencies")
-    samples=validate_stage(stage,UsdGeom,UsdShade)
+    samples=validate_stage(stage,UsdGeom,UsdShade,bake_skeleton)
+    skeleton=None
+    if bake_skeleton:
+        from usd_skeleton_bake import SkeletonBake
+        skeleton=SkeletonBake(stage,require)
     textures=TextureBank(root.parent,receipts,require)
     meters=float(UsdGeom.GetStageMetersPerUnit(stage))
     up=str(UsdGeom.GetStageUpAxis(stage))
@@ -687,6 +704,11 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
             for value in (stage.GetStartTimeCode(),stage.GetEndTimeCode()):
                 require(math.isfinite(value) and abs(value)<=1e9,"invalid authored time range")
                 samples.add(float(value))
+        if bake_step is not None:
+            lo,hi=min(samples),max(samples)
+            require(hi>lo and (hi-lo)/bake_step<=MAX_FRAMES-1,"skeletal resampling exceeds frame budget")
+            for i in range(math.floor((hi-lo)/bake_step)+1):
+                samples.add(lo+i*bake_step)
         times=sorted(samples)
     else:
         times=[0.]
@@ -698,7 +720,7 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
         frames=[];total_vertices=0;total_bytes=0
         for i,t in enumerate(times):
             value=Usd.TimeCode.Default() if default_time else Usd.TimeCode(t)
-            parts,n=export_parts(stage,value,up,meters,UsdGeom,UsdShade,Gf,textures)
+            parts,n=export_parts(stage,value,up,meters,UsdGeom,UsdShade,Gf,textures,skeleton)
             filename=f"frame-{i:06d}.glb"
             dst=stage_dir/filename
             glb_write(dst,parts,max_artifact_bytes-total_bytes)
@@ -713,6 +735,8 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
               "layer_dependencies":receipts,
               "up_axis":up,"meters_per_unit":meters,"time_codes_per_second":tcps,
               "interpolation":"discrete-evaluated-samples","default_time":default_time,"frames":frames}
+        if bake_skeleton:meta["deformation"]="usdskel-lbs-baked"
+        if bake_step is not None:meta["bake_step_time_codes"]=bake_step
         (stage_dir/"manifest.json").write_text(json.dumps(meta,sort_keys=True,indent=2)+"\n",encoding="utf-8")
         require(not output.exists(),"output appeared during conversion")
         stage_dir.rename(output)
@@ -733,6 +757,8 @@ def main():
     parser.add_argument("--worker-memory-mib",type=int,default=3072,help="SDK worker process memory ceiling")
     parser.add_argument("--worker-log-kib",type=int,default=256,help="combined stdout/stderr limit")
     parser.add_argument("--worker-artifact-mib",type=int,default=128,help="verified GLB aggregate artifact limit")
+    parser.add_argument("--bake-step",type=float,help="optional resample step in USD time codes (max 64 total samples)")
+    parser.add_argument("--bake-skeleton",action="store_true",help="explicit bounded UsdSkel LBS geometry bake; not an editable rig")
     parser.add_argument("--strict-isolation",action="store_true",help="strict Linux OS isolation; never falls back")
     parser.add_argument("--internal-worker",action="store_true",help=argparse.SUPPRESS)
     parser.add_argument("--worker-gate",action="store_true",help=argparse.SUPPRESS)
@@ -744,13 +770,13 @@ def main():
             os.environ["PXR_WORK_THREAD_LIMIT"]="2"
             if args.worker_gate:
                 require(__import__("sys").stdin.buffer.read(1)==b"1","SDK worker launch gate refused")
-            meta=import_asset(args.source,args.output,args.time,args.all_samples,args.worker_artifact_mib*1024*1024)
+            meta=import_asset(args.source,args.output,args.time,args.all_samples,args.worker_artifact_mib*1024*1024,args.bake_skeleton,args.bake_step)
         else:
             require(not args.worker_gate,"invalid SDK worker invocation")
             from usd_worker_supervisor import import_supervised
             meta=import_supervised(args.source,args.output,time_code=args.time,all_samples=args.all_samples,
                 timeout=args.worker_timeout,memory_mib=args.worker_memory_mib,log_kib=args.worker_log_kib,
-                artifact_mib=args.worker_artifact_mib,strict=args.strict_isolation)
+                artifact_mib=args.worker_artifact_mib,strict=args.strict_isolation,bake_skeleton=args.bake_skeleton,bake_step=args.bake_step)
         print(f"OpenUSD SDK bridge: {len(meta['frames'])} verified snapshot(s), {args.output/'manifest.json'}")
     except Exception as e:
         print(f"OpenUSD bridge rejected: {e}",file=__import__("sys").stderr)

@@ -16,3 +16,7 @@ RoughnessTest is a real-world boundary asset, not a demonstration that this enti
 - [RiggedSimple](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/RiggedSimple) and [RiggedFigure](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/RiggedFigure): Cesium donation for glTF testing, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original bytes and README attribution are unmodified. Both expose USD skeletal animation relationships which the bridge refuses explicitly; no unskinned approximation or false successful import.
 
 These are new independent negative tests, not accepted model support. All runs must preserve the input digest and publish nothing on refusal.
+
+## Batch 9 explicit skeletal bake lane
+
+RiggedSimple/RiggedFigure still must refuse in the default static/discrete geometry bridge when the skeletal flag is omitted. The separate explicit opt-in --bake-skeleton evaluates supported native USD Skel linear-blend skinning through the pinned SDK into a source-free geometry cache. It does not expose an editable native skeleton, blend shapes, or arbitrary USD Skel. See [independent LBS oracle and actual source-free runtime tests](../../usd_skeletal_bake_tests.py).

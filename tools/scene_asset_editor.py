@@ -213,8 +213,10 @@ def validate_record(record, name):
             "registry identity mismatch")
     relative(record["source"])
     recipe = record["recipe"]
-    require(isinstance(recipe,dict) and set(recipe) ==
+    require(isinstance(recipe,dict) and set(recipe) in (
             {"format","trust","mode","allow_compressed","time","all_samples"},
+            {"format","trust","mode","allow_compressed","time","all_samples","bake_skeleton"},
+            {"format","trust","mode","allow_compressed","time","all_samples","bake_skeleton","bake_step"}),
             "invalid import recipe")
     require(recipe["format"] == FORMATS.get(Path(record["source"]).suffix.lower()) and
             recipe["trust"] in {"trusted-local", "strict"} and
@@ -222,6 +224,9 @@ def validate_record(record, name):
             type(recipe["all_samples"]) is bool and (recipe["time"] is None or
             (type(recipe["time"]) in {float,int} and math.isfinite(recipe["time"]) and abs(recipe["time"]) <= 1e9)),
             "invalid recipe options")
+    require("bake_skeleton" not in recipe or (recipe["format"]=="usd" and recipe["bake_skeleton"] is True), "invalid skeletal bake recipe")
+    step=recipe.get("bake_step")
+    require(step is None or (recipe.get("bake_skeleton") and recipe["all_samples"] and type(step) in (float,int) and math.isfinite(step) and 0<step<=1e9),"invalid skeletal sampling step")
     require(not (recipe["time"] is not None and recipe["all_samples"]), "ambiguous USD time")
     require(type(record["generation"]) is int and record["generation"] > 0,
             "invalid registry generation")
@@ -275,6 +280,7 @@ def tool_fingerprints(recipe, options, checkpoint=None):
         result["binary:"+key] = identity(p,MAX_TOOL,checkpoint=checkpoint)
     if kind != "alembic" or recipe["trust"]=="strict":
         result["python"] = identity(Path(sys.executable).resolve(strict=True),MAX_TOOL,checkpoint=checkpoint)
+    if recipe.get("bake_skeleton"):scripts += ("usd_skeleton_bake.py",)
     if recipe["trust"]=="strict":
         scripts += ("import_worker_isolation.py",)
     for script in scripts:
@@ -396,6 +402,8 @@ def convert(root, source, recipe, options, stage, operation, initial):
         output=stage/"usd"
         args=[sys.executable,TOOLS/"usd_import_bridge.py",src,"--output",output]
         if recipe["all_samples"]: args.append("--all-samples")
+        if recipe.get("bake_skeleton"): args.append("--bake-skeleton")
+        if recipe.get("bake_step") is not None:args.extend(["--bake-step",str(recipe["bake_step"])])
         if recipe["time"] is not None:args.extend(["--time",str(recipe["time"])])
         if strict:args.append("--strict-isolation")
         invoke(args,stage,operation,"usd-worker",120)
@@ -408,6 +416,13 @@ def convert(root, source, recipe, options, stage, operation, initial):
         require(report["source_sha256"]==initial["sha256"],"USD cook source binding differs")
         receipt={"route":manifest["route"],"sdk_version":manifest["sdk_version"],
                  "samples":len(manifest["frames"]), "interpolation":manifest["interpolation"]}
+        if recipe.get("bake_skeleton"):
+            require(manifest.get("deformation")=="usdskel-lbs-baked" and report.get("deformation")=="usdskel-lbs-baked","missing explicit skeletal bake provenance")
+            receipt["deformation"]="usdskel-lbs-baked"
+            if recipe.get("bake_step") is not None:
+                require(manifest.get("bake_step_time_codes")==recipe["bake_step"] and report.get("bake_step_time_codes")==recipe["bake_step"],"skeletal resampling receipt differs")
+                receipt["bake_step_time_codes"]=recipe["bake_step"]
+        else:require("deformation" not in manifest,"unexpected skeletal bake")
         declared=report["cache_sha256"]
     elif kind=="blend":
         args=[sys.executable,TOOLS/"blender_asset_bridge.py","--source",src,"--project-root",root,
@@ -566,6 +581,8 @@ def main():
         if command=="import":
             p.add_argument("--source",required=True,help="portable project-relative source path")
             p.add_argument("--strict-isolation",action="store_true")
+            p.add_argument("--bake-step",type=float,help="bounded USD skeleton resampling step")
+            p.add_argument("--bake-skeleton",action="store_true",help="explicit bounded USD skeletal animation to geometry cache")
             p.add_argument("--mode",choices=("static","animated"),default="static")
             p.add_argument("--allow-compressed",action="store_true")
             g=p.add_mutually_exclusive_group()
@@ -583,10 +600,14 @@ def main():
             kind=FORMATS.get(Path(a.source).suffix.lower())
             require(kind is not None,"unsupported source extension")
             relative(a.source)
-            require(kind=="usd" or (a.time is None and not a.all_samples),"USD time options require USD")
+            require(kind=="usd" or (a.time is None and not a.all_samples and not a.bake_skeleton and a.bake_step is None),"USD time and skeleton options require USD")
             require(kind=="blend" or (a.mode=="static" and not a.allow_compressed),"Blend options require Blend")
             recipe={"format":kind,"trust":"strict" if a.strict_isolation else "trusted-local",
                     "mode":a.mode,"allow_compressed":a.allow_compressed,"time":a.time,"all_samples":a.all_samples}
+            if a.bake_skeleton:recipe["bake_skeleton"]=True
+            if a.bake_step is not None:
+                require(a.bake_skeleton and a.all_samples and math.isfinite(a.bake_step) and 0<a.bake_step<=1e9,"invalid skeletal resampling option")
+                recipe["bake_step"]=a.bake_step
             result=registry.transact(a.project_root,a.source,recipe,a)
         elif a.command=="reimport":
             r=registry.read()

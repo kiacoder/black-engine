@@ -394,3 +394,7 @@ production-ready support claim is made by this lane.
 - [USDZ format specification](https://openusd.org/files/USDZFileFormatSpecification.pdf)
 
 - [Official USD Preview Surface specification](https://openusd.org/release/spec_usdpreviewsurface.html)
+
+## Batch 9 ? explicit USD skeletal bake profile
+
+The optional --bake-skeleton flag enables checked UsdSkel classicLinear skinning into normal geometry snapshots (not a native editable skeletal asset). With --all-samples, optional --bake-step is a positive USD time-code increment; union with authored events must fit the existing maximum of 64 samples. With --time it evaluates the exact requested USD time. Default mode still refuses skel relationships. Source and receipt identify the explicit baked deformation profile; strict supported Linux closed USDZ/self-contained source routes qualify and never fall back. The editor registry retains this recipe for reimport and rollback. See [Batch 9 evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_09.md) for precise support and refusal boundaries.

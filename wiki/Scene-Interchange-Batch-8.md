@@ -71,3 +71,7 @@ Pass below always means only the tested declared profile. Partial or open means 
 Required next work, not a blanket indefinite rewrite: prioritize USD skeletal animation and visibility/topology/material production coverage; Blender trusted semantics and actual host isolation; Alembic additional schemas and explicit HDF5/streaming writer decision; then cross-platform native editor and physical Linux graphics/clean-machine qualification. Keep narrow, measurable gates for each item. A supported bounded authoring route is usable for compatible files now; arbitrary external project files require refusal or a separately qualified conversion route. Always keep original input intact and verify cooked replay.
 
 [Machine-readable ledger](../docs/media/scene-interchange-batch8-results.json).
+
+## Follow-up
+
+All three Batch 8 hosted workflows passed on cc34aa5. Batch 9 adds explicit LBS-baked USD animation for the two previously refused public rigs while default refusal remains intact. See [Batch 9](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_09.md); full native skeletal and other production gates are still open.
