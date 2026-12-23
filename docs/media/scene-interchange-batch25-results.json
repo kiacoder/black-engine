@@ -1,0 +1,62 @@
+{
+  "vulkan0": {
+    "sha256": "8fee99993cfd12d4fe5f2aea0aea6ee79fe5abab7663dafc084e72c91b5415ed",
+    "size": [
+      960,
+      640
+    ]
+  },
+  "vulkan1": {
+    "sha256": "1aafa4bf32f113b2496deee795a0ab851c359a23cd7e1160799c0170f9e027b1",
+    "size": [
+      960,
+      640
+    ]
+  },
+  "d3d120": {
+    "sha256": "8fee99993cfd12d4fe5f2aea0aea6ee79fe5abab7663dafc084e72c91b5415ed",
+    "size": [
+      960,
+      640
+    ]
+  },
+  "d3d121": {
+    "sha256": "1aafa4bf32f113b2496deee795a0ab851c359a23cd7e1160799c0170f9e027b1",
+    "size": [
+      960,
+      640
+    ]
+  },
+  "cross_backend_exact_pixels": true,
+  "cached_win_sha256": "7f2913723730d519080f0aa639333d8c295b39365d2a9032c17a90aa75ce15d7",
+  "cached_linux_sha256": "7f2913723730d519080f0aa639333d8c295b39365d2a9032c17a90aa75ce15d7",
+  "contact_sheet_sha256": "da022a10d0f8b1d9ff645c9cb768d83aac2a32c5ecc62ba51be7f26089853b4e",
+  "source_sha256": "ca7a4ec35bc842a55bd5da1acc79659e43a47fba0636527e1f265baf75c65bee",
+  "cache_bytes": 1635,
+  "visible_parts": [
+    4,
+    3
+  ],
+  "vertices": [
+    12,
+    9
+  ],
+  "triangles": [
+    4,
+    3
+  ],
+  "position_hashes": [
+    9142985961072838357,
+    9879567326947736386
+  ],
+  "strict_wsl": true,
+  "windows_native": true,
+  "oracle_exact": true,
+  "old_malformed_per_os": {
+    "refusals": 14,
+    "valid_mutations": 1
+  },
+  "stream_ranges": 2,
+  "stream_range_bytes": 1571,
+  "largest_frame_bytes": 895
+}

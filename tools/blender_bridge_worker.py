@@ -61,6 +61,55 @@ def verify_object_animation(o,scene):
                 scene.frame_start<=key.co.x<=scene.frame_end,"Key outside finite scene sampling range")
     return True
 
+def verify_shape_keys(o,scene,mode):
+    """Bounded Basis-relative unmasked morphs with linear sampled weights."""
+    me=o.data;keys=me.shape_keys
+    require(mode=="animated","Shape keys require animated mode")
+    require(keys.use_relative and not o.show_only_shape_key and not o.use_shape_key_edit_mode
+        and not list(keys.keys()),"Only relative Basis shape keys supported")
+    blocks=list(keys.key_blocks)
+    require(2<=len(blocks)<=9 and keys.reference_key==blocks[0],"Shape key target count exceeds budget")
+    basis=blocks[0];require(not basis.mute and not basis.vertex_group,"Masked or muted Basis unsupported")
+    require(all((v.co-b.co).length<=1e-6 for v,b in zip(me.vertices,basis.data)),"Basis differs from mesh")
+    names=[];defaults=[];paths={}
+    for block in blocks[1:]:
+        require(block.relative_key==basis and not block.mute and not block.vertex_group,"Only unmasked, unmuted Basis-relative targets supported")
+        require(block.name and len(block.name)<=128 and len(block.data)==len(me.vertices)
+            and all(finite(v.co) for v in block.data),"Invalid shape key geometry")
+        require(math.isfinite(block.value) and 0<=block.value<=1,"Shape key weights outside [0,1]")
+        require(any((v.co-b.co).length>1e-7 for v,b in zip(block.data,basis.data)),"Empty shape target unsupported")
+        names.append(block.name);defaults.append(float(block.value));paths[block.path_from_id("value")]=block
+    animated=no_drivers(keys)
+    samples=[]
+    if animated:
+        data=keys.animation_data;action=data.action
+        require(data.action_blend_type=="REPLACE" and data.action_influence==1.0,"Shape action blending unsupported")
+        require(data.action_slot and len(action.layers)==1 and len(action.layers[0].strips)==1,
+            "Only single-layer shape action supported")
+        strip=action.layers[0].strips[0]
+        require(strip.type=="KEYFRAME","Unsupported shape action strip")
+        bag=strip.channelbag(data.action_slot)
+        require(bag and bag.fcurves,"Shape key action has no channels")
+        seen=set();curves={}
+        for curve in bag.fcurves:
+            require(curve.data_path in paths and curve.array_index==0 and curve.data_path not in seen
+                and not curve.modifiers and not curve.mute and curve.is_valid and
+                2<=len(curve.keyframe_points)<=301,"Unsupported shape animation channel")
+            seen.add(curve.data_path);curves[curve.data_path]=curve
+            previous=None
+            for key in curve.keyframe_points:
+                require(finite(key.co) and key.interpolation=="LINEAR" and
+                    scene.frame_start<=key.co.x<=scene.frame_end and key.co.x==int(key.co.x)
+                    and 0<=key.co.y<=1 and (previous is None or key.co.x>previous),
+                    "Shape keys require finite ordered integer-frame linear [0,1] keys")
+                previous=key.co.x
+            require(curve.extrapolation=="CONSTANT","Shape key extrapolation unsupported")
+        for frame in range(scene.frame_start,scene.frame_end+1):
+            values=[float(curves[path].evaluate(frame)) if path in curves else float(block.value) for path,block in paths.items()]
+            require(all(math.isfinite(v) and 0<=v<=1 for v in values),"Sampled shape weights outside [0,1]")
+            samples.extend(values)
+    return {"names":names,"weights":defaults,"animated":animated,"samples":samples}
+
 def tuple_value(socket):
     value = socket.default_value
     try:
@@ -246,6 +295,7 @@ def main():
     evaluated_modifiers={}
     skin_owners={}
     armature_joints={}
+    morphs={};morph_vertices=0;morph_samples=0;morph_materials=set()
     authored_vertices=0; authored_loops=0
     scene.frame_set(scene.frame_start)
     total_vertices = total_loops = bones = animation_sources = 0
@@ -275,7 +325,13 @@ def main():
         authored_loops += len(me.loops)
         require(authored_vertices<=MAX_VERTICES and authored_loops<=MAX_LOOPS and me.polygons, "Source topology exceeds budget")
         require(len(me.uv_layers)<=1 and len(me.color_attributes)==0, "Only one UV set, no vertex color supported initially")
-        require(not me.shape_keys, "Shape key source semantics not yet qualified in this bridge")
+        if me.shape_keys:
+            info=verify_shape_keys(o,scene,mode)
+            morphs[o.name]=info;animation_sources+=int(info["animated"])
+            morph_vertices+=len(me.vertices)*len(info["names"])
+            morph_samples+=len(info["samples"])
+            require(morph_samples<=32000,"Aggregate morph sample budget exceeded")
+            require(morph_vertices<=400000,"Aggregate morph vertex budget exceeded")
         mods=list(o.modifiers)
         if mode=="static" and mods:
             me,names=evaluate_static_modifiers(o,scene)
@@ -308,6 +364,7 @@ def main():
         for slot in o.material_slots:
             require(slot.material is not None, "Empty material slot unsupported")
             used_materials.add(slot.material)
+            if o.name in morphs:morph_materials.add(slot.material)
         counts={}
         me.calc_loop_triangles()
         for triangle in me.loop_triangles:
@@ -319,7 +376,8 @@ def main():
     if mode=="static":
         require(not animation_sources, "Static mode refuses animated objects")
     else:
-        require(animation_sources>=1 and 1<=rigs<=8 and bones and skinned_meshes and set(skin_owners.values())==set(armature_joints), "Animated mode requires 1..8 used armatures, at least one source action and skinned parts")
+        require(animation_sources>=1 and (rigs or morphs) and rigs<=8 and set(skin_owners.values())==set(armature_joints)
+            and (not rigs or (bones and skinned_meshes)), "Animated mode requires a source action and used rigs or shape keys")
     # Check images without resolving filenames or accessing external pixels.
     for image in bpy.data.images:
         if image.source=="FILE":
@@ -335,6 +393,7 @@ def main():
     images=set();material_roles={}
     for mat in used_materials:
         ims,roles=verify_material(mat,default)
+        require(mat not in morph_materials or "normal" not in roles,"Morph tangent-space normal map not yet qualified")
         images.update(ims);material_roles[mat.name]=sorted(roles)
     require(sum(im.packed_file.size for im in images)<=MAX_PACKED, "Packed texture aggregate exceeds budget")
     dims=[packed_dimensions(bytes(im.packed_file.data)) for im in images]
@@ -344,7 +403,7 @@ def main():
     image_options=({"export_image_add_webp":False} if host==HOST_52 else {"export_image_add_compressed_images":False,"export_compressed_images_fallback":False,"export_use_ktx_compression":False})
     result = bpy.ops.export_scene.gltf(filepath=outfile, export_format="GLB", export_image_format="AUTO",
         use_active_scene=True, export_animations=(mode=="animated"), export_skins=(mode=="animated"),
-        export_morph=False, export_frame_range=True, export_force_sampling=True,
+        export_morph=bool(morphs), export_morph_normal=True, export_morph_tangent=False, export_frame_range=True, export_force_sampling=True,
         export_animation_mode="SCENE", export_anim_scene_split_object=False, export_anim_slide_to_zero=True, export_influence_nb=8, export_all_influences=False,
         export_apply=False, export_tangents=True, export_yup=True, export_cameras=False, export_lights=False,
         export_extras=False, export_attributes=False, export_meshopt_compression_enable=False,
@@ -360,6 +419,6 @@ def main():
         "assignments":assignments,"authored_vertices":authored_vertices,"evaluated_modifiers":evaluated_modifiers,
         "skin_owners":skin_owners,"armature_joints":armature_joints,
         "frames":[scene.frame_start,scene.frame_end],"fps":scene.render.fps,
-        "animation_sources":animation_sources,"mode":mode},sort_keys=True),encoding="utf-8")
+        "animation_sources":animation_sources,"morphs":morphs,"mode":mode},sort_keys=True),encoding="utf-8")
 
 main()

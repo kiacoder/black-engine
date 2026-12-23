@@ -84,3 +84,12 @@ Use the visibility verification option only for clips with visible-empty-visible
 ## Remaining production gates
 
 BAP-F004 OpenUSD, F005 Blender and F006 Alembic remain open. Three planned batches remain: 6 isolation, malformed native source and performance hardening (including dependency alert review); 7 editor/reimport and Windows/Linux workflows; 8 independent corpus and final QA. Alembic Points/Curves/SubD/Camera and HDF5, broader source schemas/deformers and material semantics, streaming cooker/async I/O and larger archive profile, complete platform GPU validation and hostile source isolation remain open. GitHub has reported repository dependency alerts, including critical severity; investigate current alert applicability and remediation before final release, not evidence that every alert affects these specific importers.
+
+
+## Scene interchange Batch 24 (2026-12-23)
+
+Blender 5.2.2 and 5.3.0 trusted-authoring bridge now converts bounded named relative shape-key animation into native editable .bchar, standalone or mixed with skeletal animation. 68 actual Windows/WSL host checks, exact cross-host native asset bytes, maximum source geometry error 1.491e-7 m, 8 actual native Vulkan/D3D12 runs with 5.96046e-8 CPU/GPU error and exact morph undo pixels. Legacy Blender checks passed. Static/absolute/masked/muted/nonlinear shapes, drivers/NLA, tangent-space normal maps and hostile input remain refused. [Detailed Batch 24 evidence](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_24.md).
+
+## Scene interchange Batch 25 (2026-12-23)
+
+Pinned native Ogawa Alembic SDK now expands bounded archive-local acyclic mesh/hierarchy instances with use-site transforms, inherited visibility, distinct part/face-set paths and reflected winding. Actual Windows MSVC + strict WSL native cook, independent exact decoded-cache oracle, identical 1,635-byte cache, old malformed corpus unchanged, 2 source-free Vulkan/D3D12 streams with exact paired frame hashes. Missing/cyclic/expanding targets refuse. Not hardware instancing or general nontriangle schema support. [Detailed Batch 25 evidence](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_25.md). BAP-F004/F005/F006 remain open pending final release gates.

@@ -75,6 +75,59 @@ void BuildOverBudget(const std::filesystem::path& path,int mode){
     const std::int32_t ids[]={0,1,2},counts[]={3};
     m.getSchema().set(g::OPolyMeshSchema::Sample(a::P3fArraySample(points.data(),points.size()),a::Int32ArraySample(ids,3),a::Int32ArraySample(counts,1)));
 }
+void BuildInstances(const std::filesystem::path& path,int mode=0){
+    a::OArchive archive(o::WriteArchive(),path.string());
+    auto top=archive.getTop();
+    if(mode==1||mode==2){
+        a::OObject group(top,"group");
+        if(mode==1){
+            a::MetaData md;md.set("isInstance","1");
+            a::OObject bad(group,"missing",md);
+            a::OStringProperty source(bad.getProperties(),".instanceSource");source.set("/absent");
+        }else{
+            a::OObject other(top,"other");
+            Check(group.addChildInstance(other,"ref")&&other.addChildInstance(group,"ref"),"SDK cyclic instance fixture");
+        }
+        return;
+    }
+    const auto clock=archive.addTimeSampling(a::TimeSampling(1.0,1.0));
+    g::OXform proto(top,"prototype",clock);
+    for(int i=0;i<2;++i){g::XformSample s;s.setTranslation(Imath::V3d(2.0+i,0.,0.));proto.getSchema().set(s);}
+    g::OPolyMesh mesh(proto,"mesh",clock);
+    std::array<Imath::V3f,3> points{{{0,0,0},{0,1,0},{1,0,0}}};
+    const std::int32_t ids[]={0,1,2},counts[]={3};
+    const Imath::V2f uv[]={{0,0},{0,1},{1,0}};
+    const Imath::V3f normals[]={{0,0,1}};
+    g::OV2fGeomParam::Sample uvp(a::V2fArraySample(uv,3),g::kFacevaryingScope);
+    g::ON3fGeomParam::Sample np(a::N3fArraySample(normals,1),g::kConstantScope);
+    for(int i=0;i<2;++i){
+        for(auto& q:points)q.z=static_cast<float>(i);
+        mesh.getSchema().set(g::OPolyMeshSchema::Sample(a::P3fArraySample(points.data(),3),a::Int32ArraySample(ids,3),a::Int32ArraySample(counts,1),uvp,np));
+    }
+    auto& set=mesh.getSchema().createFaceSet("surface");
+    const std::int32_t faces[]={0};
+    g::OFaceSetSchema::Sample fs(a::Int32ArraySample(faces,1));
+    fs.setSelfBounds(Imath::Box3d(Imath::V3d(0,0,0),Imath::V3d(1,1,1)));set.getSchema().set(fs);
+    if(mode==3){
+        a::OObject previous=proto;
+        for(int i=0;i<14;++i){
+            a::OObject next(top,"fan"+std::to_string(i));
+            Check(next.addChildInstance(previous,"a")&&next.addChildInstance(previous,"b"),"SDK expansion fixture");
+            previous=next;
+        }
+        return;
+    }
+    g::OXform direct(top,"direct");
+    g::XformSample d;d.setTranslation(Imath::V3d(10,0,0));direct.getSchema().set(d);
+    auto visibility=g::CreateVisibilityProperty(direct,clock);visibility.set(g::kVisibilityVisible);visibility.set(g::kVisibilityHidden);
+    Check(direct.addChildInstance(mesh,"copied"),"SDK direct shape instance");
+    a::OObject bundle(top,"bundle");
+    Check(bundle.addChildInstance(proto,"link"),"SDK subtree instance");
+    g::OXform mirror(top,"mirror");
+    Imath::M44d matrix;matrix.makeIdentity();matrix[0][0]=-2;matrix[3][0]=20;
+    g::XformSample m;m.setMatrix(matrix);mirror.getSchema().set(m);
+    Check(mirror.addChildInstance(bundle,"cluster"),"SDK nested acyclic instance");
+}
 void BuildFaceSets(const std::filesystem::path& path,int mode=0){
     a::OArchive archive(o::WriteArchive(),path.string());
     const auto t=archive.addTimeSampling(a::TimeSampling(0.5,2.0));
@@ -186,6 +239,10 @@ void BuildUnsupported(const std::filesystem::path& path,int mode){
 }
 int main(int argc,char** argv){
     try{
+        if(argc==3&&std::string(argv[1])=="--emit-instance-fixture"){
+            const std::filesystem::path path(argv[2]);Check(!std::filesystem::exists(path),"refusing fixture overwrite");
+            BuildInstances(path);return 0;
+        }
         if(argc==3&&std::string(argv[1])=="--emit-visibility-fixture"){
             const auto path=std::filesystem::path(argv[2]);
             Check(!std::filesystem::exists(path),"refusing to overwrite visibility fixture");
@@ -365,6 +422,45 @@ int main(int argc,char** argv){
         std::filesystem::resize_file(tooLarge,128u*1024u*1024u+1u);
         Check(!black::InspectAlembicArchive(tooLarge.wstring(),info,e)&&e.find("file-size")!=std::string::npos,"source size limit before snapshot");
 
+        const auto inst=temp.dir/"instances.abc";BuildInstances(inst);
+        Check(black::InspectAlembicArchive(inst.wstring(),info,e),e);
+        Check(info.sampleTimesSeconds==std::vector<double>({1,2}),"instance shared authored clock");
+        // Independent SDK high-level reader proves the exact source hierarchy
+        // identities and direct alias path, not only our raw graph traversal.
+        {
+            a::IArchive actual(o::ReadArchive(),inst.string());
+            auto root=actual.getTop();
+            auto alias=root.getChild("direct").getChild("copied");
+            Check(alias.isInstanceRoot()&&alias.instanceSourcePath()=="/prototype/mesh"&&alias.getFullName()=="/direct/copied","SDK alias identity and target");
+            g::IPolyMesh source(alias,a::kWrapExisting);
+            auto sample=source.getSchema().getValue(a::ISampleSelector(2.0,a::ISampleSelector::kFloorIndex));
+            Check(Close((*sample.getPositions())[0].z,1),"SDK direct alias source position");
+        }
+        for(std::size_t n=0;n<2;++n){
+            Check(black::SampleAlembicArchive(inst.wstring(),double(n)+1,parts,e),e);
+            Check(parts.size()==(n==0?4u:3u),"instance per-parent visibility count");
+            std::vector<std::string> names;
+            for(const auto& part:parts){
+                names.push_back(part.name);
+                const auto& m=part.mesh;
+                const bool mirrored=part.name=="/mirror/cluster/link/mesh/surface";
+                const bool direct=part.name=="/direct/copied/surface";
+                const double x=direct?10:mirrored?20-2*(2+double(n)):2+double(n);
+                Check(m.vertices.size()==3&&m.normals.size()==3&&m.texcoords0.size()==3,"instance attribute cardinality");
+                Check(Close(m.vertices[0].position[0],x)&&Close(m.vertices[2].position[0],x+(mirrored?-2:1))&&Close(m.vertices[0].position[2],double(n)),"instance use-site world transform and shared animated geometry");
+                Check(Close(m.normals[0][2],1)&&Close(m.texcoords0[1][1],0)&&m.indices==std::vector<std::uint32_t>({0,mirrored?1u:2u,mirrored?2u:1u}),"instance normal UV and mirrored winding");
+            }
+            const auto expected=n==0?std::vector<std::string>{"/prototype/mesh/surface","/direct/copied/surface","/bundle/link/mesh/surface","/mirror/cluster/link/mesh/surface"}:
+                std::vector<std::string>{"/prototype/mesh/surface","/bundle/link/mesh/surface","/mirror/cluster/link/mesh/surface"};
+            Check(names==expected,"instance logical names are unique and stable");
+        }
+        for(int mode=1;mode<=3;++mode){
+            const auto badGraph=temp.dir/("instance-negative-"+std::to_string(mode)+".abc");BuildInstances(badGraph,mode);
+            const auto hold=info.sampleTimesSeconds;
+            Check(!black::InspectAlembicArchive(badGraph.wstring(),info,e)&&info.sampleTimesSeconds==hold,"transactional unsafe instance graph refusal");
+            const std::array<std::string,3> reasons={"instance source","cyclic","expanded hierarchy"};
+            Check(e.find(reasons[static_cast<std::size_t>(mode-1)])!=std::string::npos,"specific instance graph diagnostic: "+e);
+        }
         if(argc>1){
             auto real=std::filesystem::path(argv[1]);
             Check(black::InspectAlembicArchive(real.wstring(),info,e),e);

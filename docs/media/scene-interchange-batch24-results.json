@@ -1,0 +1,326 @@
+{
+  "hosts": {
+    "win52": {
+      "shape": {
+        "cooked_sha256": "5ca440b144205df57eab8cf936381963fc9437d045e2ab2e97f788198f5ded35",
+        "glb_sha256": "9189cd6af5cf2f10aa589b5c6ae8a079123aeb909d2c25b8666e95de1b7b9639",
+        "source_sha256": "d955d34c6568f2551366ade543c945134ed0624b5c27f70860389176c8cad637",
+        "source_data_version": [
+          5,
+          2,
+          45
+        ],
+        "expected_native_morphs": 4,
+        "expected_native_parts": 2,
+        "expected_native_skins": 0,
+        "runtime_verified": true,
+        "native_summary": "Cooked character (animated)\nNodes: 1\nSkins: 0\nParts: 2\nVertices: 6\nTriangles: 2\nMax influences: 0\nMorph targets: 4\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "blender_build": "d13f752e3b9c"
+      },
+      "shape-rig": {
+        "cooked_sha256": "8f167984b67776c23b1f87228baa30f41d36351d34b34e5d4bfaa3b23e62807f",
+        "glb_sha256": "caebb9a3509c1c6281e1b9e1d29f71043bb3213b4679f5bed584cca4308642b8",
+        "source_sha256": "fde763c8c12cf3965d2fc3b8b085d5a3f2d0381be32c898444134208cd1288a4",
+        "source_data_version": [
+          5,
+          2,
+          45
+        ],
+        "expected_native_morphs": 4,
+        "expected_native_parts": 2,
+        "expected_native_skins": 1,
+        "runtime_verified": true,
+        "native_summary": "Cooked character (animated)\nNodes: 3\nSkins: 1\nParts: 2\nVertices: 6\nTriangles: 2\nMax influences: 1\nMorph targets: 4\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "blender_build": "d13f752e3b9c"
+      }
+    },
+    "win53": {
+      "shape": {
+        "cooked_sha256": "5ca440b144205df57eab8cf936381963fc9437d045e2ab2e97f788198f5ded35",
+        "glb_sha256": "23aee2bf017c15a6af6a999954a24c85cf06a1fff48c5ad55b2300a983ec42fb",
+        "source_sha256": "af814eae37ee615d5d966aa7642b340d2429d229d70b5e77f33efba17e212ffd",
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "expected_native_morphs": 4,
+        "expected_native_parts": 2,
+        "expected_native_skins": 0,
+        "runtime_verified": true,
+        "native_summary": "Cooked character (animated)\nNodes: 1\nSkins: 0\nParts: 2\nVertices: 6\nTriangles: 2\nMax influences: 0\nMorph targets: 4\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "blender_build": "02f0899d78e3"
+      },
+      "shape-rig": {
+        "cooked_sha256": "8f167984b67776c23b1f87228baa30f41d36351d34b34e5d4bfaa3b23e62807f",
+        "glb_sha256": "e2eb73c770decc225659aaa74cc07da6992eed923a397115df25873337ab6eae",
+        "source_sha256": "5c4d9a47c143d276460f0fbd32b6692a48c61c99e450bd2d9bcd86604f33e571",
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "expected_native_morphs": 4,
+        "expected_native_parts": 2,
+        "expected_native_skins": 1,
+        "runtime_verified": true,
+        "native_summary": "Cooked character (animated)\nNodes: 3\nSkins: 1\nParts: 2\nVertices: 6\nTriangles: 2\nMax influences: 1\nMorph targets: 4\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "blender_build": "02f0899d78e3"
+      }
+    },
+    "linux52": {
+      "shape": {
+        "cooked_sha256": "5ca440b144205df57eab8cf936381963fc9437d045e2ab2e97f788198f5ded35",
+        "glb_sha256": "9189cd6af5cf2f10aa589b5c6ae8a079123aeb909d2c25b8666e95de1b7b9639",
+        "source_sha256": "d955d34c6568f2551366ade543c945134ed0624b5c27f70860389176c8cad637",
+        "source_data_version": [
+          5,
+          2,
+          45
+        ],
+        "expected_native_morphs": 4,
+        "expected_native_parts": 2,
+        "expected_native_skins": 0,
+        "runtime_verified": true,
+        "native_summary": "Cooked character (animated)\nNodes: 1\nSkins: 0\nParts: 2\nVertices: 6\nTriangles: 2\nMax influences: 0\nMorph targets: 4\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "blender_build": "d13f752e3b9c"
+      },
+      "shape-rig": {
+        "cooked_sha256": "8f167984b67776c23b1f87228baa30f41d36351d34b34e5d4bfaa3b23e62807f",
+        "glb_sha256": "caebb9a3509c1c6281e1b9e1d29f71043bb3213b4679f5bed584cca4308642b8",
+        "source_sha256": "fde763c8c12cf3965d2fc3b8b085d5a3f2d0381be32c898444134208cd1288a4",
+        "source_data_version": [
+          5,
+          2,
+          45
+        ],
+        "expected_native_morphs": 4,
+        "expected_native_parts": 2,
+        "expected_native_skins": 1,
+        "runtime_verified": true,
+        "native_summary": "Cooked character (animated)\nNodes: 3\nSkins: 1\nParts: 2\nVertices: 6\nTriangles: 2\nMax influences: 1\nMorph targets: 4\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "blender_build": "d13f752e3b9c"
+      }
+    },
+    "linux53": {
+      "shape": {
+        "cooked_sha256": "5ca440b144205df57eab8cf936381963fc9437d045e2ab2e97f788198f5ded35",
+        "glb_sha256": "23aee2bf017c15a6af6a999954a24c85cf06a1fff48c5ad55b2300a983ec42fb",
+        "source_sha256": "af814eae37ee615d5d966aa7642b340d2429d229d70b5e77f33efba17e212ffd",
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "expected_native_morphs": 4,
+        "expected_native_parts": 2,
+        "expected_native_skins": 0,
+        "runtime_verified": true,
+        "native_summary": "Cooked character (animated)\nNodes: 1\nSkins: 0\nParts: 2\nVertices: 6\nTriangles: 2\nMax influences: 0\nMorph targets: 4\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "blender_build": "02f0899d78e3"
+      },
+      "shape-rig": {
+        "cooked_sha256": "8f167984b67776c23b1f87228baa30f41d36351d34b34e5d4bfaa3b23e62807f",
+        "glb_sha256": "e2eb73c770decc225659aaa74cc07da6992eed923a397115df25873337ab6eae",
+        "source_sha256": "5c4d9a47c143d276460f0fbd32b6692a48c61c99e450bd2d9bcd86604f33e571",
+        "source_data_version": [
+          5,
+          3,
+          31
+        ],
+        "expected_native_morphs": 4,
+        "expected_native_parts": 2,
+        "expected_native_skins": 1,
+        "runtime_verified": true,
+        "native_summary": "Cooked character (animated)\nNodes: 3\nSkins: 1\nParts: 2\nVertices: 6\nTriangles: 2\nMax influences: 1\nMorph targets: 4\nEmbedded material bytes: 0\nBake Hz: 120\nCurve profile: exact glTF source tracks\nClips: 1\nClip 0: Scene, 1 seconds, sampled 2 parts\n",
+        "blender_build": "02f0899d78e3"
+      }
+    }
+  },
+  "gpu": {
+    "shape-vulkan": {
+      "max_cpu_gpu_abs": 5.96046e-08,
+      "linked_morph": true,
+      "native_editor": true,
+      "exact_morph_undo": true,
+      "exact_bone_undo": false,
+      "motion_pose_change": {
+        "changed_pixels": 34626,
+        "total_pixels": 614400,
+        "mean_abs_channel": 1.786083984375,
+        "max_channel": 176
+      },
+      "morph_edit_delta": {
+        "changed_pixels": 51304,
+        "total_pixels": 614400,
+        "mean_abs_channel": 3.640386284722222,
+        "max_channel": 204
+      },
+      "screens": {
+        "pose-0.ppm": "af17d48e3e140376d53d76c2eeb5e6156e557cc9da95b4f3e4475301bb24f82a",
+        "pose-1.ppm": "27c8863c769b43f3d7184e6b904c20308b4b774bd3cb761243eb273aad287a70",
+        "pose-2.ppm": "169a461295ee0c755a2b2f53dc2f3fe0878fd6698a0c8044c7f260c03c612ece",
+        "morph-cleared.ppm": "95906458c708f69f4ab683daec58e32ecd3d5b12463ab511f1cda14a51238f05",
+        "morph-edited.ppm": "27c8863c769b43f3d7184e6b904c20308b4b774bd3cb761243eb273aad287a70"
+      }
+    },
+    "shape-d3d12": {
+      "max_cpu_gpu_abs": 5.96046e-08,
+      "linked_morph": true,
+      "native_editor": true,
+      "exact_morph_undo": true,
+      "exact_bone_undo": false,
+      "motion_pose_change": {
+        "changed_pixels": 35336,
+        "total_pixels": 614400,
+        "mean_abs_channel": 1.8204584418402778,
+        "max_channel": 176
+      },
+      "morph_edit_delta": {
+        "changed_pixels": 51304,
+        "total_pixels": 614400,
+        "mean_abs_channel": 3.640349392361111,
+        "max_channel": 204
+      },
+      "screens": {
+        "pose-0.ppm": "aa12817fafbf4166c9311e5ca21787e30dd09db81cf64cc503221005bfb40260",
+        "pose-1.ppm": "ab008a28e047d1f94ef4a87debd5d6c46af3728675ba7abf4b5cd48566cfb616",
+        "pose-2.ppm": "9c7202a455fdc1a6ba2f64ba406bf6efd14f2cac9acae7010df9006ff6032e8e",
+        "morph-cleared.ppm": "0c8fe540abc243fd6571bdeb5071ca01bc0a945df25b78a103ab4c03d97ad439",
+        "morph-edited.ppm": "ab008a28e047d1f94ef4a87debd5d6c46af3728675ba7abf4b5cd48566cfb616"
+      }
+    },
+    "shape-rig-vulkan": {
+      "max_cpu_gpu_abs": 5.96046e-08,
+      "linked_morph": true,
+      "native_editor": true,
+      "exact_morph_undo": true,
+      "exact_bone_undo": true,
+      "motion_pose_change": {
+        "changed_pixels": 48653,
+        "total_pixels": 614400,
+        "mean_abs_channel": 5.593275824652778,
+        "max_channel": 176
+      },
+      "morph_edit_delta": {
+        "changed_pixels": 32836,
+        "total_pixels": 614400,
+        "mean_abs_channel": 1.8004074435763888,
+        "max_channel": 191
+      },
+      "screens": {
+        "pose-0.ppm": "21779c2fe32e4ce97054b9db852f4fa169c3df2c9f6b56c52a17077ddc8cec5e",
+        "pose-1.ppm": "a32d6d36af72aa330509fd585b65212df8dabb402df23699d9c544eff7792436",
+        "pose-2.ppm": "cf43c93b7505f32813718facbdb4d1a0965f81794721e44e808ded1437cd1f74",
+        "morph-cleared.ppm": "53b7db5a9848c184da5beee6c4cec5f03af8b0c6788860390518eb87a381ed0c",
+        "morph-edited.ppm": "a32d6d36af72aa330509fd585b65212df8dabb402df23699d9c544eff7792436"
+      }
+    },
+    "shape-rig-d3d12": {
+      "max_cpu_gpu_abs": 5.96046e-08,
+      "linked_morph": true,
+      "native_editor": true,
+      "exact_morph_undo": true,
+      "exact_bone_undo": true,
+      "motion_pose_change": {
+        "changed_pixels": 48653,
+        "total_pixels": 614400,
+        "mean_abs_channel": 5.593255750868056,
+        "max_channel": 176
+      },
+      "morph_edit_delta": {
+        "changed_pixels": 32836,
+        "total_pixels": 614400,
+        "mean_abs_channel": 1.800422092013889,
+        "max_channel": 191
+      },
+      "screens": {
+        "pose-0.ppm": "21779c2fe32e4ce97054b9db852f4fa169c3df2c9f6b56c52a17077ddc8cec5e",
+        "pose-1.ppm": "090044bd408d5ef0dbe7c67ea018403006149be44c3d6804386c766af2a64274",
+        "pose-2.ppm": "c342d47031b56157e2979e36e7d409159d530eb701474dded40b3ed960bb2dc2",
+        "morph-cleared.ppm": "53b7db5a9848c184da5beee6c4cec5f03af8b0c6788860390518eb87a381ed0c",
+        "morph-edited.ppm": "090044bd408d5ef0dbe7c67ea018403006149be44c3d6804386c766af2a64274"
+      }
+    }
+  },
+  "cross_backend_pbr": {
+    "shape": {
+      "pose-0.ppm": {
+        "changed_pixels": 4,
+        "total_pixels": 614400,
+        "mean_abs_channel": 0.00010850694444444444,
+        "max_channel": 25
+      },
+      "pose-1.ppm": {
+        "changed_pixels": 3,
+        "total_pixels": 614400,
+        "mean_abs_channel": 3.363715277777778e-05,
+        "max_channel": 8
+      },
+      "pose-2.ppm": {
+        "changed_pixels": 2214,
+        "total_pixels": 614400,
+        "mean_abs_channel": 0.052179361979166665,
+        "max_channel": 41
+      },
+      "morph-cleared.ppm": {
+        "changed_pixels": 6,
+        "total_pixels": 614400,
+        "mean_abs_channel": 7.161458333333333e-05,
+        "max_channel": 11
+      },
+      "morph-edited.ppm": {
+        "changed_pixels": 3,
+        "total_pixels": 614400,
+        "mean_abs_channel": 3.363715277777778e-05,
+        "max_channel": 8
+      }
+    },
+    "shape-rig": {
+      "pose-0.ppm": {
+        "changed_pixels": 0,
+        "total_pixels": 614400,
+        "mean_abs_channel": 0.0,
+        "max_channel": 0
+      },
+      "pose-1.ppm": {
+        "changed_pixels": 1,
+        "total_pixels": 614400,
+        "mean_abs_channel": 1.46484375e-05,
+        "max_channel": 9
+      },
+      "pose-2.ppm": {
+        "changed_pixels": 1,
+        "total_pixels": 614400,
+        "mean_abs_channel": 2.0073784722222223e-05,
+        "max_channel": 13
+      },
+      "morph-cleared.ppm": {
+        "changed_pixels": 0,
+        "total_pixels": 614400,
+        "mean_abs_channel": 0.0,
+        "max_channel": 0
+      },
+      "morph-edited.ppm": {
+        "changed_pixels": 1,
+        "total_pixels": 614400,
+        "mean_abs_channel": 1.46484375e-05,
+        "max_channel": 9
+      }
+    }
+  },
+  "local_geometry_max_position_m": 1.491e-07,
+  "override_max_position_m": 1.885e-09,
+  "actual_host_checks": 68,
+  "legacy_windows53_checks": 32,
+  "portable": {
+    "Windows": {
+      "passed": 26,
+      "skipped": 1
+    },
+    "WSL": {
+      "passed": 25,
+      "skipped": 2
+    }
+  }
+}

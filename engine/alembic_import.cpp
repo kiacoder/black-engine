@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -107,6 +108,77 @@ public:
         Require(archive.valid(),"invalid Alembic archive");
     }
 };
+// Resolve the archive-local instance graph using raw SDK metadata, before
+// constructing an IObject for any alias. The SDK's automatic resolver can
+// follow paths recursively; do not invoke it on unchecked instance topology.
+class InstanceGraph {
+    using Raw=Alembic::AbcCoreAbstract::ObjectReaderPtr;
+    static constexpr std::size_t NoParent=std::numeric_limits<std::size_t>::max();
+    struct Node {Raw raw;std::string target;std::vector<std::size_t> children;};
+    std::vector<Node> nodes;
+    std::map<std::string,std::size_t> paths;
+    std::set<std::size_t> active;
+    std::set<std::string> logicalPaths;
+    std::size_t Collect(const Raw& raw,std::size_t depth) {
+        Require(raw&&depth<=MaxDepth&&nodes.size()<MaxObjects,"Alembic raw hierarchy budget exceeded");
+        const auto& path=raw->getFullName();const auto& name=raw->getName();
+        Require(path.size()<=4096&&name.size()<=1024&&(depth==0||(!name.empty()&&name.find('/')==std::string::npos))&&name.find('\0')==std::string::npos&&path.find('\0')==std::string::npos,"Alembic hierarchy name/path budget exceeded");
+        const auto idx=nodes.size();
+        Require(paths.emplace(path,idx).second,"duplicate Alembic raw object path");
+        nodes.push_back({raw,{},{}});
+        const auto tag=raw->getMetaData().get("isInstance");
+        Require(tag.empty()||tag=="1","invalid Alembic instance metadata");
+        const auto num=raw->getNumChildren();
+        Require(num<=MaxObjects-nodes.size(),"Alembic raw child count exceeds hierarchy budget");
+        if(tag=="1"){
+            Require(depth>0&&num==0&&raw->getMetaData().get("schema").empty(),"invalid Alembic instance placeholder");
+            abc::ICompoundProperty props(raw->getProperties(),abc::kWrapExisting,abc::ErrorHandler::kThrowPolicy);
+            Require(props.valid()&&props.getNumProperties()==1&&props.getPropertyHeader(0).getName()==".instanceSource"&&
+                abc::IStringProperty::matches(props.getPropertyHeader(0)),"invalid Alembic instance source property");
+            abc::IStringProperty source(props,".instanceSource");
+            Require(source.getNumSamples()==1,"animated Alembic instance target unsupported");
+            auto target=source.getValue();
+            Require(target.size()>1&&target.size()<=4096&&target.front()=='/'&&target.find('\0')==std::string::npos,
+                    "invalid Alembic instance source path");
+            nodes[idx].target=std::move(target);
+        }else for(std::size_t n=0;n<num;++n){
+            const auto child=Collect(raw->getChild(n),depth+1);
+            nodes[idx].children.push_back(child);
+        }
+        return idx;
+    }
+    void Expand(std::size_t idx,std::string path,std::size_t parent,std::size_t depth) {
+        Require(depth<=MaxDepth&&expanded.size()<MaxObjects&&path.size()<=4096,
+                "Alembic expanded hierarchy budget exceeded");
+        if(!nodes[idx].target.empty()){
+            const auto it=paths.find(nodes[idx].target);
+            Require(it!=paths.end()&&nodes[it->second].target.empty(),"missing or aliased Alembic instance source");
+            idx=it->second;
+            Require(!geom::IFaceSet::matches(nodes[idx].raw->getHeader()),
+                    "Alembic face-set instance unsupported");
+        }
+        Require(active.insert(idx).second,"cyclic Alembic instance hierarchy");
+        Require(logicalPaths.insert(path).second,"duplicate Alembic expanded object path");
+        const auto slot=expanded.size();
+        expanded.push_back({abc::IObject(nodes[idx].raw,abc::ErrorHandler::kThrowPolicy),std::move(path),parent});
+        for(const auto child:nodes[idx].children){
+            const auto childPath=(expanded[slot].path=="/"?std::string():expanded[slot].path)+"/"+nodes[child].raw->getName();
+            Expand(child,childPath,slot,depth+1);
+        }
+        active.erase(idx);
+    }
+public:
+    struct Entry {abc::IObject object;std::string path;std::size_t parent;};
+    std::vector<Entry> expanded;
+    explicit InstanceGraph(abc::IArchive& archive){
+        // Keep all physical nodes and alias paths indexed. Expanded objects
+        // are source readers with hierarchy paths supplied by the actual use
+        // site, never source-parent world transforms or names.
+        const auto root=Collect(archive.getPtr()->getTop(),0);
+        Expand(root,nodes[root].raw->getFullName(),NoParent,0);
+    }
+    static bool IsRoot(const Entry& e){return e.parent==NoParent;}
+};
 template<class P> std::size_t ArrayLength(const P& property,const abc::ISampleSelector& selector,
                                          std::size_t limit,bool emptyAllowed=false) {
     Alembic::Util::Dimensions dimensions;
@@ -149,12 +221,12 @@ struct Scan {
         Property(p.getValueProperty());
         if(p.isIndexed())Property(p.getIndexProperty());
     }
-    void Visit(abc::IObject object,std::size_t level) {
-        Require(level<=MaxDepth&&++objects<=MaxObjects,"Alembic hierarchy limit exceeded");
-        Require(!object.isInstanceRoot()&&!object.isInstanceDescendant(),
-                "Alembic instances unsupported in fixed mesh profile");
+    void Visit(const InstanceGraph& graph,std::size_t idx) {
+        const auto& entry=graph.expanded[idx];auto object=entry.object;
+        const bool root=InstanceGraph::IsRoot(entry);
+        Require(++objects<=MaxObjects,"Alembic hierarchy limit exceeded");
         const auto& header=object.getHeader();
-        Require(object.getFullName().size()<=4096&&object.getName().size()<=1024,
+        Require(entry.path.size()<=4096&&object.getName().size()<=1024,
                 "Alembic hierarchy name/path budget exceeded");
         Require(object.getProperties().getNumProperties()<=1024,
                 "Alembic object property budget exceeded");
@@ -205,7 +277,7 @@ struct Scan {
             Property(schema.getFaceIndicesProperty());
             GeomParam(schema.getUVsParam());GeomParam(schema.getNormalsParam());
         }else if(geom::IFaceSet::matches(header)){
-            Require(object.getParent().valid()&&geom::IPolyMesh::matches(object.getParent().getHeader())&&object.getNumChildren()==0,"Alembic face set must be a leaf child of polygon mesh");
+            Require(!root&&geom::IPolyMesh::matches(graph.expanded[entry.parent].object.getHeader())&&object.getNumChildren()==0,"Alembic face set must be a leaf child of polygon mesh");
             geom::IFaceSet fs(object,abc::kWrapExisting);auto& schema=fs.getSchema();
             Require(!schema.getArbGeomParams().valid()||schema.getArbGeomParams().getNumProperties()==0,"arbitrary Alembic face-set attributes unsupported");
             Property(schema.getFacesProperty());
@@ -219,15 +291,13 @@ struct Scan {
             Require(header.getMetaData().get("schema").empty(),"unsupported Alembic object schema");
             auto props=object.getProperties();
             for(std::size_t i=0;i<props.getNumProperties();++i)
-                Require(props.getPropertyHeader(i).getName()==geom::kVisibilityPropertyName || (level==0 && props.getPropertyHeader(i).getName()==".childBnds" && abc::IBox3dProperty::matches(props.getPropertyHeader(i))),
+                Require(props.getPropertyHeader(i).getName()==geom::kVisibilityPropertyName || (root && props.getPropertyHeader(i).getName()==".childBnds" && abc::IBox3dProperty::matches(props.getPropertyHeader(i))),
                         ("unsupported Alembic grouping object property: "+object.getFullName()+"/"+props.getPropertyHeader(i).getName()).c_str());
         }
-        const auto n=object.getNumChildren();
-        Require(n<=MaxObjects-objects,"Alembic child count exceeds hierarchy budget");
-        for(std::size_t i=0;i<n;++i)Visit(object.getChild(i),level+1);
+
     }
-    AlembicClipInfo Inspect(abc::IObject top) {
-        Visit(std::move(top),0);
+    AlembicClipInfo Inspect(const InstanceGraph& graph) {
+        for(std::size_t idx=0;idx<graph.expanded.size();++idx)Visit(graph,idx);
         Require(meshes>0,"Alembic archive has no supported polygon mesh");
         AlembicClipInfo out;
         if(animated.empty()){
@@ -402,7 +472,7 @@ struct Sample {
     std::size_t totalVertices=0,totalIndices=0,work=0,objects=0,sourceElements=0;
     explicit Sample(const AlembicImportOptions& opt,double seconds)
         :options(opt),selector(seconds,abc::ISampleSelector::kFloorIndex){}
-    void Mesh(geom::IPolyMesh shape,const M& world,bool publishVisible) {
+    void Mesh(geom::IPolyMesh shape,const M& world,bool publishVisible,const std::string& path) {
         auto& schema=shape.getSchema();
         auto positionsProperty=schema.getPositionsProperty();
         auto indicesProperty=schema.getFaceIndicesProperty();
@@ -453,12 +523,12 @@ struct Sample {
         std::sort(faceSets.begin(),faceSets.end());
         Require(faceSets.size()<MaxParts&&faceSets.size()+1<=MaxParts-parts.size(),"Alembic face-set partition limit exceeded");
         std::vector<ImportedStaticPart> partitions(faceSets.size()+1);
-        partitions[0].name=shape.getFullName();
+        partitions[0].name=path;
         std::vector<std::size_t> owners(nf,0);
         std::size_t membership=0;
         for(std::size_t slot=0;slot<faceSets.size();++slot){
             auto fs=schema.getFaceSet(faceSets[slot]);
-            partitions[slot+1].name=fs.getFullName();
+            partitions[slot+1].name=path+"/"+faceSets[slot];
             const auto facesProperty=fs.getSchema().getFacesProperty();
             const auto faceLength=ArrayLength(facesProperty,selector,nf-membership,true);
             ChargeSource(sourceElements,faceLength);
@@ -530,30 +600,37 @@ struct Sample {
             totalVertices+=part.mesh.vertices.size();totalIndices+=part.mesh.indices.size();if(publishVisible)parts.push_back(std::move(part));
         }
     }
-    void Visit(abc::IObject object,const M& parent,std::size_t level,bool parentVisible=true){
-        Require(level<=MaxDepth&&++objects<=MaxObjects,"Alembic sample traversal exceeded");
-        M world=parent;
-        const bool visible=VisibilityValue(geom::GetVisibility(object,selector),parentVisible);
-        const auto& header=object.getHeader();
-        if(geom::IXform::matches(header)){
-            geom::IXform xf(object,abc::kWrapExisting);
-            auto& schema=xf.getSchema();
-            if(const auto* values=schema.getPropertyHeader(".vals");values&&values->isArray())
-                ChargeSource(sourceElements,ArrayLength(abc::IArrayProperty(schema,".vals"),selector,1024));
-            const auto s=schema.getValue(selector);
-            const auto local=s.getMatrix();CheckMatrix(local);
-            world=s.getInheritsXforms()?local*parent:local;
-            CheckMatrix(world);Determinant(world);
-        }else if(geom::IPolyMesh::matches(header)){
-            Mesh(geom::IPolyMesh(object,abc::kWrapExisting),world,visible);
+    void Visit(const InstanceGraph& graph){
+        std::vector<M> transforms;transforms.reserve(graph.expanded.size());
+        std::vector<bool> visibilities;visibilities.reserve(graph.expanded.size());
+        for(const auto& entry:graph.expanded){
+            Require(++objects<=MaxObjects,"Alembic sample traversal exceeded");
+            auto object=entry.object;
+            const bool root=InstanceGraph::IsRoot(entry);
+            M parent;parent.makeIdentity();if(!root)parent=transforms[entry.parent];
+            M world=parent;
+            const bool visible=VisibilityValue(geom::GetVisibility(object,selector),root?true:visibilities[entry.parent]);
+            const auto& header=object.getHeader();
+            if(geom::IXform::matches(header)){
+                geom::IXform xf(object,abc::kWrapExisting);
+                auto& schema=xf.getSchema();
+                if(const auto* values=schema.getPropertyHeader(".vals");values&&values->isArray())
+                    ChargeSource(sourceElements,ArrayLength(abc::IArrayProperty(schema,".vals"),selector,1024));
+                const auto s=schema.getValue(selector);
+                const auto local=s.getMatrix();CheckMatrix(local);
+                world=s.getInheritsXforms()?local*parent:local;
+                CheckMatrix(world);Determinant(world);
+            }else if(geom::IPolyMesh::matches(header)){
+                Mesh(geom::IPolyMesh(object,abc::kWrapExisting),world,visible,entry.path);
+            }
+            transforms.push_back(world);visibilities.push_back(visible);
         }
-        for(std::size_t i=0;i<object.getNumChildren();++i)Visit(object.getChild(i),world,level+1,visible);
     }
 };
 } // namespace
 bool InspectAlembicArchive(const std::wstring& path,AlembicClipInfo& output,std::string& error) {
     try{
-        Archive source(path);Scan scan;auto out=scan.Inspect(source.archive.getTop());
+        Archive source(path);InstanceGraph graph(source.archive);Scan scan;auto out=scan.Inspect(graph);
         output=std::move(out);error.clear();return true;
     }catch(const std::exception& e){error=std::string("Alembic inspect: ")+e.what();return false;}
 }
@@ -561,9 +638,9 @@ bool SampleAlembicArchive(const std::wstring& path,double seconds,std::vector<Im
                          std::string& error,const AlembicImportOptions& options) {
     try{
         CheckOptions(options);Require(Bounded(seconds,MaxTime),"invalid Alembic sample time");
-        Archive source(path);Scan scan;const auto info=scan.Inspect(source.archive.getTop());
+        Archive source(path);InstanceGraph graph(source.archive);Scan scan;const auto info=scan.Inspect(graph);
         Require(seconds>=info.startSeconds&&seconds<=info.endSeconds,"Alembic sample time outside authored clip");
-        Sample sampler(options,seconds);M identity;identity.makeIdentity();sampler.Visit(source.archive.getTop(),identity,0);
+        Sample sampler(options,seconds);sampler.Visit(graph);
         // All meshes may be hidden at an authored event; no dummy geometry.
         output=std::move(sampler.parts);error.clear();return true;
     }catch(const std::exception& e){error=std::string("Alembic sample: ")+e.what();return false;}
@@ -574,14 +651,14 @@ bool ForEachAlembicSample(const std::wstring& path,const AlembicSampleVisitor& v
     try{
         CheckOptions(options);Require(bool(visitor),"missing Alembic sample visitor");
         Archive source(path);++run.archiveOpens;
-        const auto top=source.archive.getTop();
-        Scan scan;++run.scheduleScans;const auto info=scan.Inspect(top);
+        const InstanceGraph graph(source.archive);
+        Scan scan;++run.scheduleScans;const auto info=scan.Inspect(graph);
         // Sequence limits cap aggregate decode effort independently of output
         // storage. The cache builder can impose a smaller byte budget.
         constexpr std::size_t MaxClipVertices=16'000'000,MaxClipIndices=48'000'000,
             MaxClipPredicates=128'000'000,MaxClipObjectVisits=16'000'000,MaxClipSourceElements=96'000'000;
         for(const auto seconds:info.sampleTimesSeconds){
-            Sample sampler(options,seconds);M identity;identity.makeIdentity();sampler.Visit(top,identity,0);
+            Sample sampler(options,seconds);sampler.Visit(graph);
             // All meshes may be hidden at an authored event; no dummy geometry.
             Require(sampler.totalVertices<=MaxClipVertices-run.decodedVertices&&
                 sampler.totalIndices<=MaxClipIndices-run.decodedIndices&&sampler.work<=MaxClipPredicates-run.polygonPredicates&&

@@ -63,6 +63,37 @@ class Tests(unittest.TestCase):
         del doc["nodes"][0]["children"]
         audit["material_map_roles"]["PBR"]=["baseColor"]
         self.reject("GLB_MATERIAL_ACCOUNTING",b.check_export_accounting,doc,audit,"static")
+    def test_morph_accounting(self):
+        doc={"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"Obj"}],
+            "meshes":[{"extras":{"targetNames":["Wide"]},"weights":[.2],
+                "primitives":[{"indices":0,"attributes":{"POSITION":1},"targets":[{"POSITION":2}]}]}],
+            "accessors":[{"count":3},{"count":3},{"count":3,"type":"VEC3","componentType":5126},
+                {"count":2},{"count":2,"type":"SCALAR"}],
+            "animations":[{"channels":[{"target":{"node":0,"path":"weights"},"sampler":0}],
+                "samplers":[{"input":3,"output":4,"interpolation":"LINEAR"}]}]}
+        audit={"mesh_objects":1,"material_map_roles":{},"assignments":{"Obj":{"":1}},
+               "morphs":{"Obj":{"names":["Wide"],"weights":[.2],"animated":True}}}
+        self.assertEqual(b.check_export_accounting(doc,audit,"animated"),1)
+        doc["meshes"][0]["weights"]=[.3]
+        self.reject("GLB_MORPH_ACCOUNTING",b.check_export_accounting,doc,audit,"animated")
+        doc["meshes"][0]["weights"]=[.2]
+        doc["animations"][0]["channels"]=[]
+        self.reject("GLB_MORPH_ACCOUNTING",b.check_export_accounting,doc,audit,"animated")
+        b.check_native_accounting("Parts: 1\nSkins: 0\nMorph targets: 1\n",1,0,1)
+        self.reject("NATIVE_MORPH_ACCOUNTING",b.check_native_accounting,"Parts: 1\nSkins: 0\nMorph targets: 0\n",1,0,1)
+    def test_morph_sample_clock_and_weight(self):
+        doc={"nodes":[{"name":"Obj"}],"animations":[{"channels":[{"target":{"node":0,"path":"weights"},"sampler":0}],
+            "samplers":[{"input":0,"output":1}]}],
+            "accessors":[{"type":"SCALAR","componentType":5126,"count":2,"bufferView":0},
+                         {"type":"SCALAR","componentType":5126,"count":2,"bufferView":1}],
+            "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":8},{"buffer":0,"byteOffset":8,"byteLength":8}]}
+        p=self.path/"weights.glb";raw=glb(doc);data=struct.pack("<4f",0,.5,.2,.4)
+        blob=raw+struct.pack("<I4s",len(data),b"BIN\0")+data
+        blob=blob[:8]+struct.pack("<I",len(blob))+blob[12:];p.write_bytes(blob)
+        audit={"frames":[1,2],"fps":2,"morphs":{"Obj":{"animated":True,"samples":[.2,.4]}}}
+        b.check_morph_samples(p,doc,audit)
+        audit["morphs"]["Obj"]["samples"][1]=.9
+        self.reject("GLB_MORPH_ACCOUNTING",b.check_morph_samples,p,doc,audit)
     def test_native_part_accounting(self):
         b.check_native_accounting("Native summary\nParts: 3\n",3)
         self.reject("NATIVE_PART_ACCOUNTING",b.check_native_accounting,"Parts: 2\n",3)

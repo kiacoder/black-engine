@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -655,6 +656,48 @@ def check_export_accounting(doc,audit,mode):
                 actual_owners[node["name"]]=skins[j]["name"]
         if actual_owners!=expected_owners:
             fail("GLB_SKIN_ACCOUNTING","Mesh/armature ownership differs")
+        expected_morphs=audit.get("morphs",{})
+        actual_morphs={};weight_nodes=set()
+        for i in seen:
+            node=nodes[i]
+            if "mesh" not in node:continue
+            mesh=meshes[node["mesh"]];name=node["name"]
+            targets=[p.get("targets",[]) for p in mesh["primitives"]]
+            if not any(targets):continue
+            expected=expected_morphs.get(name)
+            names=mesh.get("extras",{}).get("targetNames")
+            weights=node.get("weights",mesh.get("weights",[]))
+            if not expected or names!=expected["names"] or len(weights)!=len(names) or any(
+                not math.isfinite(w) or abs(w-e)>1e-6 for w,e in zip(weights,expected["weights"])):
+                fail("GLB_MORPH_ACCOUNTING","Target names or initial weights differ: "+name)
+            for primitive,group in zip(mesh["primitives"],targets):
+                if len(group)!=len(names):fail("GLB_MORPH_ACCOUNTING","Target count mismatch per primitive")
+                count=doc["accessors"][primitive["attributes"]["POSITION"]]["count"]
+                for target in group:
+                    if "POSITION" not in target or not set(target)<= {"POSITION","NORMAL"}:
+                        fail("GLB_MORPH_ACCOUNTING","Unsupported target attributes")
+                    for index in target.values():
+                        accessor=doc["accessors"][index]
+                        if accessor["count"]!=count or accessor["type"]!="VEC3" or accessor["componentType"]!=5126:
+                            fail("GLB_MORPH_ACCOUNTING","Target accessor shape mismatch")
+            actual_morphs[name]=expected
+        if actual_morphs!=expected_morphs:fail("GLB_MORPH_ACCOUNTING","Shape key mesh dropped")
+        for anim in doc.get("animations",[]):
+            for channel in anim["channels"]:
+                target=channel["target"]
+                if target.get("path")!="weights":continue
+                idx=target["node"];name=nodes[idx]["name"]
+                if idx not in seen or name not in expected_morphs or name in weight_nodes:
+                    fail("GLB_MORPH_ACCOUNTING","Unexpected or duplicate animated weight node")
+                sampler=anim["samplers"][channel["sampler"]]
+                if sampler.get("interpolation","LINEAR")!="LINEAR":
+                    fail("GLB_MORPH_ACCOUNTING","Unexpected morph interpolation")
+                source=doc["accessors"][sampler["input"]];output=doc["accessors"][sampler["output"]]
+                if output["type"]!="SCALAR" or output["count"]!=source["count"]*len(expected_morphs[name]["names"]):
+                    fail("GLB_MORPH_ACCOUNTING","Animated weight count mismatch")
+                weight_nodes.add(name)
+        if weight_nodes!={name for name,info in expected_morphs.items() if info["animated"]}:
+            fail("GLB_MORPH_ACCOUNTING","Animated weight channel missing")
         if mode=="animated" and len(doc.get("animations",[]))!=1:
             fail("GLB_ANIMATION_ACCOUNTING","Expected one scene-timeline clip")
         return parts
@@ -662,7 +705,43 @@ def check_export_accounting(doc,audit,mode):
         fail("GLB_SCENE_ACCOUNTING","Invalid exported scene structure: "+str(e))
 
 
-def check_native_accounting(report,parts,skins=None):
+def check_morph_samples(path,doc,audit):
+    """Check exact scene clock and sampled scalar weight values in GLB binary."""
+    expected=audit.get("morphs",{})
+    if not any(info["animated"] for info in expected.values()):return
+    try:
+        with path.open("rb") as f:
+            f.seek(12);size,kind=struct.unpack("<I4s",f.read(8))
+            if kind!=b"JSON":raise ValueError("JSON chunk")
+            f.seek(size,1);bin_size,kind=struct.unpack("<I4s",f.read(8));base=f.tell()
+            if kind!=b"BIN\0" or base+bin_size!=path.stat().st_size:raise ValueError("BIN chunk extent")
+            def read_scalar(index):
+                a=doc["accessors"][index];view=doc["bufferViews"][a["bufferView"]]
+                if (a["type"]!="SCALAR" or a["componentType"]!=5126 or a.get("normalized") or "sparse" in a
+                    or view.get("buffer",0)!=0 or view.get("byteStride",4)!=4):raise ValueError("Non-dense scalar float")
+                count=a["count"];off=a.get("byteOffset",0);begin=view.get("byteOffset",0)
+                if (not 0<count<=32000 or off<0 or begin<0 or off%4 or begin%4 or off+count*4>view["byteLength"]
+                    or begin+view["byteLength"]>bin_size):raise ValueError("Accessor bounds")
+                f.seek(base+begin+off);values=struct.unpack("<"+"f"*count,f.read(count*4))
+                if not all(math.isfinite(v) for v in values):raise ValueError("Nonfinite scalar")
+                return values
+            start,end=audit["frames"];fps=audit["fps"]
+            for animation in doc["animations"]:
+                for chan in animation["channels"]:
+                    if chan["target"]["path"]!="weights":continue
+                    name=doc["nodes"][chan["target"]["node"]]["name"]
+                    sampler=animation["samplers"][chan["sampler"]]
+                    times=read_scalar(sampler["input"]);values=read_scalar(sampler["output"])
+                    authored=expected[name]["samples"]
+                    if (len(times)!=end-start+1 or len(values)!=len(authored)
+                        or any(abs(t-i/fps)>2e-6 for i,t in enumerate(times))
+                        or any(abs(v-w)>2e-6 for v,w in zip(values,authored))):
+                        raise ValueError("Scene clock or sampled weights differ: "+name)
+    except (ValueError,TypeError,KeyError,IndexError,struct.error,OSError) as exc:
+        fail("GLB_MORPH_ACCOUNTING","Invalid weight stream: "+str(exc))
+
+
+def check_native_accounting(report,parts,skins=None,morphs=None):
     m=re.search(r"^Parts: ([0-9]+)$",report,re.MULTILINE)
     if not m or int(m.group(1))!=parts:
         fail("NATIVE_PART_ACCOUNTING",f"Native cooker lost or duplicated mesh parts; expected {parts}")
@@ -670,6 +749,12 @@ def check_native_accounting(report,parts,skins=None):
         m=re.search(r"^Skins: ([0-9]+)$",report,re.MULTILINE)
         if not m or int(m.group(1))!=skins:
             fail("NATIVE_SKIN_ACCOUNTING",f"Native cooker skin count differs; expected {skins}")
+
+    if morphs is not None:
+        m=re.search(r"^Morph targets: ([0-9]+)$",report,re.MULTILINE)
+        if not m or int(m.group(1))!=morphs:
+            fail("NATIVE_MORPH_ACCOUNTING",f"Native cooker morph target count differs; expected {morphs}")
+
 
 def bridge(source, root, output, blender, cook, player, mode, timeout, allow_compressed=False, strict_isolation=False):
     if strict_isolation and (sys.platform!="linux" or os.name!="posix"):
@@ -728,13 +813,15 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
             fail("BLENDER_VERSION", "Unexpected worker receipt or source/host pair")
         doc = validate_glb(glb)
         expected_parts = check_export_accounting(doc,audit,mode)
+        check_morph_samples(glb,doc,audit)
         if mode == "animated" and not doc.get("animations"):
             fail("MISSING_ANIMATION", "Requested animation, but GLB contains no animation")
         if mode == "static" and any(doc.get(x) for x in ("animations","skins")):
             fail("UNEXPECTED_ANIMATION", "Static export unexpectedly carries rig or animation")
         args = [cook, "cook-static", glb, cooked] if mode == "static" else [cook,"cook",glb,cooked,"--hz","120"]
         cooked_report=invoke(args,"cook",native_dir,(glb,),(native_dir,),(),[(cooked,MAX_COOK)])
-        check_native_accounting(cooked_report,expected_parts,len(audit["armature_joints"]))
+        expected_morphs=sum(len(info["names"])*len(audit["assignments"][name]) for name,info in audit.get("morphs",{}).items())
+        check_native_accounting(cooked_report,expected_parts,len(audit["armature_joints"]),expected_morphs)
         if not cooked.is_file() or not 1 <= cooked.stat().st_size <= MAX_COOK:
             fail("MISSING_OUTPUT", "Native cook did not produce a valid-sized asset")
         glb_hash = digest(glb)
@@ -752,7 +839,7 @@ def bridge(source, root, output, blender, cook, player, mode, timeout, allow_com
             "source_compression":compression, "decoded_source_sha256":decoded_sha,
             "source_header":header.decode("ascii"),"source_data_version":source_version,
             "blender":audit, "glb_sha256":glb_hash, "cooked_sha256":digest(cooked),
-            "cooked_bytes":cooked.stat().st_size, "mode":mode, "expected_native_parts":expected_parts,"expected_native_skins":len(audit["armature_joints"]),
+            "cooked_bytes":cooked.stat().st_size, "mode":mode, "expected_native_parts":expected_parts,"expected_native_skins":len(audit["armature_joints"]),"expected_native_morphs":expected_morphs,
             "animation_semantics":"Blender scene frame sampling, then native glTF curves" if mode=="animated" else "static",
             "runtime_verified":bool(player), "output":str(output),
             "worker_isolation":"strict-linux-landlock-seccomp" if strict_isolation else ("windows-suspended-job" if os.name=="nt" else "posix-resource-limits"),

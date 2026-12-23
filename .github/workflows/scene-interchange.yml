@@ -102,6 +102,7 @@ jobs:
           python tests/usd_worker_supervisor_tests.py
           python tests/alembic_cli_malformed.py --cli "scene-build/black_geometry_cache$suffix" --source tests/assets/interchange_alembic/visibility_sdk.abc
           python tests/alembic_upstream_boundary_tests.py --cache "scene-build/black_geometry_cache$suffix"
+          python tests/alembic_instance_cache_test.py --cli "scene-build/black_geometry_cache$suffix" --source tests/assets/interchange_alembic/instance_sdk.abc
           python tests/alembic_isolated_integration.py --cli "scene-build/black_geometry_cache$suffix" --source tests/assets/interchange_alembic/visibility_sdk.abc
           python tests/blender_asset_bridge_tests.py
           python tests/scene_asset_editor_tests.py

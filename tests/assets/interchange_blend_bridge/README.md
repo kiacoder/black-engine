@@ -35,7 +35,7 @@ to the exported GLB, not original Blender authoring F-curves. Materials use a ca
 Rejected rather than approximated: linked libraries, text scripts, stored
 preferences/caches/media datablocks, unpacked external images, procedural nodes,
 unsupported shader/material features, multiple scenes, modifiers other than bounded evaluated static Mirror/fixed Array/Triangulate chains or
-one qualified linear armature per animated mesh, constraints, NLA/drivers, physics, shape keys, lights,
+one qualified linear armature per animated mesh, constraints, NLA/drivers, physics, shape keys outside Batch 24's bounded relative profile, lights,
 cameras, vertex colors, and unsupported GLB extensions. Version checks are
 mandatory.
 
@@ -287,3 +287,50 @@ Batch 5 verifies native Alembic animated inherited visibility and independent pr
   Windows trusted-local full regression after suspended Job/staging changes
   also passes the corresponding 32/29 checks. Production claims remain
   bounded to those qualified trusted-source profiles.
+
+
+## Batch 24: qualified relative shape keys and editable animation
+
+The animated bridge now accepts a mesh without an armature when it has a
+qualified Blender shape-key action, and accepts those same morph targets
+alongside the existing linear armature profile. Each mesh has one Basis and
+1..8 named relative targets, all directly relative to Basis, unmuted and
+unmasked, with finite data, exact Basis geometry, nonempty target displacement
+and initial weights in [0,1]. Target vertex aggregate is at most 400,000;
+weight sample aggregate at most 32,000. No shape key drivers/NLA, non-replace
+action blends, muted/modifier curves, nonconstant extrapolation, duplicate
+channels, fractional-frame keys, non-linear interpolation or out-of-range
+weights; unsupported inputs refuse instead of flattening. Scene sampling
+exports 25 scalar weight samples per channel for the one-second 24fps fixture.
+The host validates target names, default weights, every material primitive's
+target count/accessor shape, exact weight channel ownership, float binary
+clock and sampled weight values against the Blender action, plus native
+cooked target count. Static-only morph import, arbitrary Blender interpolation
+and morph tangent-space normal maps remain unqualified. glTF morph position
+and normal streams are emitted, but the numeric oracle qualifies geometry
+positions, not arbitrary Blender recalculated normals or tangent fidelity.
+
+Original independently authored fixtures: two separate names Bend and Lift
+and a two-material asymmetric panel (two triangles, six native split vertices).
+The rig variant combines both shapes with an actual animated one-bone linear
+armature. Each cooks four physical target lanes across two linked material
+parts and an exact scene clip. Both pinned Blender 5.2.2 and 5.3.0 hosts on
+Windows and WSL converted and played the original inputs; each native archive
+is byte-identical across versions/platforms. Five source-free native cooked
+triangle-position comparisons per asset pass at frames 1/7/13/19/25; max
+mesh-only error 4.77e-9 m, combined morph+skin 1.491e-7 m. The existing native
+editor sets Bend to 0.35 at 0.5 s across both linked material parts, with
+undo/redo checked and independently evaluated Blender geometry max error
+1.885e-9 m. The static route and three deliberately invalid sources
+(non-Basis-relative, muted target, Bezier curve) explicitly fail without
+creating output. This is native editable cooked morph support, not arbitrary
+Blender authoring equivalence or untrusted .blend parsing.
+
+Reproduce with:
+```text
+python tests/blender_asset_bridge_tests.py
+python tests/blender_shape_integration.py --blender /path/to/blender --cook /path/to/black_character_cook --player /path/to/black_character_player --out /fresh/proof/directory
+```
+For same-source cross-platform proof, reuse the generated originals folder with
+`--fixtures /path/to/originals`. The output contains each cooked archive,
+JSON receipt, authored source and independent geometry reference.
