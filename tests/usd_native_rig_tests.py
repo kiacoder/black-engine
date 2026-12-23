@@ -227,7 +227,7 @@ def main():
             elif label=="weight":
                 attr=mesh.GetAttribute("primvars:skel:jointWeights");v=attr.Get();v[0]=10.;attr.Set(v)
             elif label=="method":
-                mesh.CreateAttribute("primvars:skel:skinningMethod",Sdf.ValueTypeNames.Token).Set("dualQuaternion")
+                mesh.CreateAttribute("primvars:skel:skinningMethod",Sdf.ValueTypeNames.Token).Set("unsupportedSkinningMethod")
             elif label=="animated_mesh":
                 attr=mesh.GetAttribute("points");v=attr.Get();attr.Set(v,1);attr.Set(v,2)
             s.GetRootLayer().Save();s=None;mesh=None
