@@ -41,7 +41,8 @@ def reference(stage,t,part=None,native_normal=False):
     if part is not None:matches=[b for b in matches if any(str(q.GetPrim().GetPath())==part for q in b.GetSkinningTargets())]
     assert len(matches)==1
     b=matches[0];skel=b.GetSkeleton();sq=cache.GetSkelQuery(skel)
-    q=cache.GetSkinningQuery(b.GetSkinningTargets()[0].GetPrim());m=UsdGeom.Mesh(q.GetPrim())
+    target=next(q for q in b.GetSkinningTargets() if part is None or str(q.GetPrim().GetPath())==part)
+    q=cache.GetSkinningQuery(target.GetPrim());m=UsdGeom.Mesh(q.GetPrim())
     time=Usd.TimeCode(t);pts=m.GetPointsAttr().Get(time)
     source_norm=UsdGeom.PrimvarsAPI(q.GetPrim()).GetPrimvar("normals").ComputeFlattened(time)
     # Independent authored blend shape accumulation before LBS. Check the
@@ -154,6 +155,60 @@ def compare_native(src,meta,path):
         offset=end
     assert offset==len(data) and max(maximum)<5e-5,maximum
     return maximum
+def compare_baked_native(src,out,cooked,cook,cache,oracle,strict=False,output=None,native_events=None):
+    """Compare every exported sample against independent source and native playback."""
+    cmd=[sys.executable,BRIDGE,src,"--output",out,"--bake-skeleton","--all-samples","--bake-step","2.5"]
+    if strict:cmd.append("--strict-isolation")
+    run(cmd)
+    stage=Usd.Stage.Open(str(src));assert stage
+    meta=json.loads((out/"manifest.json").read_text())
+    assert meta["deformation"]=="usdskel-lbs-baked"
+    if native_events is not None:
+        assert set(native_events)<={f["time_code"] for f in meta["frames"]},"bake grid lost an authored morph event"
+    first=meta["frames"][0]["time_code"];tcps=meta["time_codes_per_second"]
+    maximum=[0.,0.];parity=[0.,0.]
+    for f in meta["frames"]:
+        t=f["time_code"]
+        text=run([cook,"inspect-pose",cooked,format((t-first)/tcps,".17g")])
+        corners=[line.split() for line in text.splitlines() if line.startswith("Corner ")]
+        for idx,part in enumerate(f["parts"]):
+            baked=glb_arrays(out/f["file"],part)
+            expected=oracle(stage,part,t)
+            native=[tuple(map(float,line[2:])) for line in corners if int(line[1])==idx]
+            assert len(native)==len(baked[0])==len(expected[0]),(part,t)
+            for k,(b,e) in enumerate(zip(baked,expected)):
+                err=max(math.dist(x,y) for x,y in zip(b,e))
+                diff=max(math.dist(x[3*k:3*k+3],y) for x,y in zip(native,b))
+                assert max(err,diff)<5e-5,(src.name,part,t,k,err,diff)
+                maximum[k]=max(maximum[k],err);parity[k]=max(parity[k],diff)
+    # Exact selected-time route independently retains the source time.
+    explicit=out.parent/(out.name+"-single")
+    cmd=[sys.executable,BRIDGE,src,"--output",explicit,"--bake-skeleton","--time","12.5"]
+    if strict:cmd.append("--strict-isolation")
+    run(cmd);single=json.loads((explicit/"manifest.json").read_text())
+    assert len(single["frames"])==1 and single["frames"][0]["time_code"]==12.5
+    for part in single["frames"][0]["parts"]:
+        for b,e in zip(glb_arrays(explicit/single["frames"][0]["file"],part),oracle(stage,part,12.5)):
+            assert max(math.dist(x,y) for x,y in zip(b,e))<5e-5
+    result={"frames":len(meta["frames"]),"source_max":maximum,"native_max":parity}
+    if cache:
+        package=out.parent/(src.stem+".bgcache")
+        run([sys.executable,COOK,out/"manifest.json","--cache-exe",cache,"--output",package])
+        if len(meta["frames"][0]["parts"])==1 and UsdSkel.BindingAPI(stage.GetPrimAtPath(meta["frames"][0]["parts"][0])).GetSkeletonRel().IsAuthored():
+            result["cache_source_max"]=compare_native(src,meta,package)
+        stage=None
+        shutil.rmtree(out);shutil.rmtree(explicit)
+        # Isolate the package: no source files or intermediate assets in its working directory.
+        with tempfile.TemporaryDirectory(prefix="usd-baked-playback-") as clean:
+            isolated=Path(clean)/package.name;shutil.copy2(package,isolated)
+            playback=run([cache,"play",isolated])
+            assert "PASS" in playback,playback
+        result["cache_sha256"]=sha(package)
+        if output:
+            output.mkdir(parents=True,exist_ok=True);shutil.copy2(package,output/package.name)
+    print("BAKED_NATIVE_PARITY",src.name,result,flush=True)
+    return result
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache",type=Path,required=True)

@@ -2,7 +2,7 @@
 import argparse,json,math,shutil,struct,sys,tempfile
 from pathlib import Path
 from pxr import Usd,UsdGeom,UsdSkel,Gf,Vt,Sdf
-from usd_skeletal_bake_tests import ROOT,FIX,BRIDGE,run,reference,sha,axis,norm,direction,normal_matrix
+from usd_skeletal_bake_tests import ROOT,FIX,BRIDGE,run,reference,sha,axis,norm,direction,normal_matrix,compare_baked_native
 
 def cube(stage,path):
     mesh=UsdGeom.Mesh.Define(stage,path)
@@ -17,9 +17,9 @@ def cube(stage,path):
     mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
     return mesh
 
-def build_morph(stage,animated):
-    root=UsdSkel.Root.Define(stage,"/MorphRoot")
-    parent=UsdGeom.Xform.Define(stage,"/MorphRoot/Carrier")
+def build_morph(stage,animated,root_path="/MorphRoot"):
+    root=UsdSkel.Root.Define(stage,root_path)
+    parent=UsdGeom.Xform.Define(stage,root_path+"/Carrier")
     translate=parent.AddTranslateOp()
     translate.Set(Gf.Vec3d(2.,.7,-.3))
     if animated:
@@ -28,21 +28,21 @@ def build_morph(stage,animated):
         orient=parent.AddOrientOp()
         orient.Set(Gf.Quatf(1.),0);orient.Set(Gf.Quatf(math.cos(.35),Gf.Vec3f(0,math.sin(.35),0)),30)
     parent.AddScaleOp().Set(Gf.Vec3f(1.25,.75,1.125))
-    mesh=cube(stage,"/MorphRoot/Carrier/Face")
+    mesh=cube(stage,root_path+"/Carrier/Face")
     if animated:
         op=mesh.AddTranslateOp()
         op.Set(Gf.Vec3d(0,0,0),0);op.Set(Gf.Vec3d(.3,.2,0),12);op.Set(Gf.Vec3d(0,.1,.2),30)
-    anim=UsdSkel.Animation.Define(stage,"/MorphRoot/Shapes")
+    anim=UsdSkel.Animation.Define(stage,root_path+"/Shapes")
     anim.CreateBlendShapesAttr(["stretch","squash"])
     weights=anim.CreateBlendShapeWeightsAttr()
     weights.Set(Vt.FloatArray([0.,.1]),0);weights.Set(Vt.FloatArray([.9,.7]),15);weights.Set(Vt.FloatArray([.2,0.]),30)
-    a=UsdSkel.BlendShape.Define(stage,"/MorphRoot/Stretch")
+    a=UsdSkel.BlendShape.Define(stage,root_path+"/Stretch")
     a.CreatePointIndicesAttr([2,3,6,7])
     a.CreateOffsetsAttr([(0,.5,0)]*4)
     a.CreateNormalOffsetsAttr([(.08,.02,0)]*4)
     mid=a.CreateInbetween("mid");mid.SetWeight(.4);mid.SetOffsets([(0,.13,.12)]*4)
     mid.SetNormalOffsets([(0,.04,.05)]*4)
-    b=UsdSkel.BlendShape.Define(stage,"/MorphRoot/Squash")
+    b=UsdSkel.BlendShape.Define(stage,root_path+"/Squash")
     b.CreateOffsetsAttr([(0,0,-.15),(0,0,-.15),(0,0,-.1),(0,0,-.1),(0,0,.15),(0,0,.15),(0,0,.1),(0,0,.1)])
     bind=UsdSkel.BindingAPI.Apply(mesh.GetPrim())
     bind.CreateAnimationSourceRel().SetTargets([anim.GetPath()])
@@ -100,18 +100,24 @@ def oracle(stage,part,t,override=None):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cook",type=Path,required=True);parser.add_argument("--player",type=Path,required=True)
-    parser.add_argument("--strict",action="store_true");parser.add_argument("--output",type=Path)
+    parser.add_argument("--cache",type=Path);parser.add_argument("--strict",action="store_true");parser.add_argument("--output",type=Path)
     a=parser.parse_args();cook=a.cook.resolve(strict=True);player=a.player.resolve(strict=True)
     results={}
     with tempfile.TemporaryDirectory(prefix="usd-mixed-native-") as work:
         base=Path(work)
-        for name in ("MorphOnly","MixedScene"):
+        for name in ("MorphOnly","MultiMorph","MixedScene"):
             src=base/(name+".usda")
             if name=="MixedScene":
                 st=Usd.Stage.Open(str(FIX/"RiggedFigure.usdz"));assert st.GetRootLayer().Export(str(src));st=None
                 st=Usd.Stage.Open(str(src));build_morph(st,True);build_rigid(st)
             else:
                 st=Usd.Stage.CreateNew(str(src));build_morph(st,False)
+                if name=="MultiMorph":
+                    sibling=build_morph(st,True,"/OtherMorphRoot")
+                    UsdGeom.Xformable(sibling.GetPrim().GetParent()).GetOrderedXformOps()[0].Set(Gf.Vec3d(-1.,1.,.2),0)
+                    anim=UsdSkel.Animation(st.GetPrimAtPath("/OtherMorphRoot/Shapes"))
+                    weights=anim.GetBlendShapeWeightsAttr()
+                    weights.Set(Vt.FloatArray([-.3,.2]),0);weights.Set(Vt.FloatArray([1.2,.3]),18);weights.Set(Vt.FloatArray([.6,.1]),30)
             st.SetStartTimeCode(0);st.SetEndTimeCode(30);st.SetTimeCodesPerSecond(24)
             UsdGeom.SetStageUpAxis(st,UsdGeom.Tokens.y);UsdGeom.SetStageMetersPerUnit(st,1.)
             st.GetRootLayer().Save();st=None
@@ -119,7 +125,7 @@ def main():
         assert st.Export(str(base/"MixedZcm.usda"));st=None
         # The native profile must fail for unsupported skeletal ancestry,
         # noncanonical pivots, orphan animation, and invalid morph-only bindings.
-        for label in ("animated_skin","pivot","orphan_rigid","bad_morph_source","morph_joint","bake_morph","reset_stack"):
+        for label in ("animated_skin","pivot","orphan_rigid","bad_morph_source","morph_joint","bake_bad_morph","reset_stack"):
             src=base/(label+".usda");shutil.copy2(base/"MixedScene.usda",src);st=Usd.Stage.Open(str(src))
             if label=="animated_skin":
                 m=next(p for p in st.Traverse() if p.IsA(UsdSkel.Skeleton))
@@ -130,7 +136,7 @@ def main():
                 op.Set(Gf.Vec3d(.3,0,0))
             elif label=="orphan_rigid":
                 x=UsdGeom.Xform.Define(st,"/NoGeometry");op=x.AddTranslateOp();op.Set(Gf.Vec3d(0),0);op.Set(Gf.Vec3d(1),30)
-            elif label=="bad_morph_source":
+            elif label in {"bad_morph_source","bake_bad_morph"}:
                 UsdSkel.BindingAPI(st.GetPrimAtPath("/MorphRoot/Carrier/Face")).GetAnimationSourceRel().SetTargets(["/Missing"])
             elif label=="morph_joint":
                 api=UsdSkel.BindingAPI(st.GetPrimAtPath("/MorphRoot/Carrier/Face"));api.CreateJointIndicesPrimvar(False,1).Set([0]*8)
@@ -138,11 +144,11 @@ def main():
             elif label=="reset_stack":
                 UsdGeom.Xformable(st.GetPrimAtPath("/RigidAssembly/Joint")).SetResetXformStack(True)
             st.GetRootLayer().Save();st=None;digest=sha(src);dest=base/(label+"-out")
-            cmd=[sys.executable,BRIDGE,src,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_morph" else "--native-skeleton"]
+            cmd=[sys.executable,BRIDGE,src,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_bad_morph" else "--native-skeleton"]
             if a.strict:cmd.append("--strict-isolation")
             run(cmd,expect=2);assert not dest.exists() and sha(src)==digest
         print("PASS seven mixed/morph refusal cases",flush=True)
-        for name,skin_count,part_count in (("MorphOnly",0,1),("MixedScene",1,4),("MixedZcm",1,4)):
+        for name,skin_count,part_count in (("MorphOnly",0,1),("MultiMorph",0,2),("MixedScene",1,4),("MixedZcm",1,4)):
             src=base/(name+".usda");digest=sha(src);out=base/(name+"-bridge")
             cmd=[sys.executable,BRIDGE,src,"--output",out,"--native-skeleton","--all-samples"]
             if a.strict:cmd.append("--strict-isolation")
@@ -151,7 +157,7 @@ def main():
             assert len(doc.get("skins",[]))==skin_count and len(doc["meshes"])==part_count
             assert len(meta["frames"][0]["parts"])==part_count
             assert any(c["target"]["path"]=="weights" for c in doc["animations"][0]["channels"])
-            if name=="MorphOnly":assert not any("skin" in n for n in doc["nodes"])
+            if skin_count==0:assert not any("skin" in n for n in doc["nodes"])
             else:
                 assert any(c["target"]["path"]=="rotation" and doc["nodes"][c["target"]["node"]]["name"]=="/RigidAssembly" for c in doc["animations"][0]["channels"])
             cooked=base/(name+".bchar");receipt=run([cook,"cook",glb,cooked,"--hz","120"])
@@ -197,6 +203,7 @@ def main():
                     assert max(errs)<5e-5,(name,part,t,errs)
                     maxerr=[max(x,y) for x,y in zip(maxerr,errs)]
                     per_part[part]=[max(x,y) for x,y in zip(per_part.get(part,[0.,0.]),errs)]
+            baked_result=compare_baked_native(src,base/(name+"-baked"),cooked,cook,a.cache,oracle,a.strict,a.output,meta["shape_event_time_codes"])
             st=None;assert sha(src)==digest
             # Reimport through the real registry as a native cooked character,
             # then remove raw source/GLB and play both direct and registry assets.
@@ -219,6 +226,7 @@ def main():
             assert "SELF_CONTAINED_CPU_PLAYBACK PASS" in run([player,cooked,"--frames","31"])
             assert "SELF_CONTAINED_CPU_PLAYBACK PASS" in run([player,resolved["path"],"--frames","31"])
             result={"source_sha256":digest,"glb_sha256":meta["frames"][0]["sha256"],"cooked_sha256":sha(cooked),"skins":skin_count,"parts":part_count,"times":len(check),"max_position_m":maxerr[0],"max_normal":maxerr[1],"per_part":per_part,"event_times":events,"logical_override_count":7,"logical_override_max_error":max_override_error}
+            result["baked_parity"]=baked_result
             results[name]=result
             if a.output:
                 a.output.mkdir(parents=True,exist_ok=True);shutil.copy2(cooked,a.output/cooked.name)

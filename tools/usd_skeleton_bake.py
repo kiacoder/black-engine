@@ -1,4 +1,4 @@
-"""Explicit bounded UsdSkel LBS snapshot lane. No editor rig, DQS or blend shapes."""
+"""Explicit bounded UsdSkel LBS snapshot lane. Mapped LBS and source morph snapshots; no editable rig or DQS."""
 from __future__ import annotations
 import math
 from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
@@ -43,6 +43,7 @@ class SkeletonBake:
         self.cache=UsdSkel.Cache()
         self.meshes={}
         self.morph_meshes={}
+        self.baked_shapes={}
         roots=[p for p in stage.Traverse() if p.IsA(UsdSkel.Root)]
         all_skeletons={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.Skeleton)}
         all_animations={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.Animation)}
@@ -153,23 +154,12 @@ class SkeletonBake:
             req(all(math.isfinite(float(x)) and 1e-5<=float(x)<=1e5 for x in v),"unsupported mirrored/singular animation scale")
     def evaluate(self,prim,source_points,time,cache,counts):
         req=self.require
-        entry=self.meshes.get(str(prim.GetPath()))
-        if entry is None:return None
-        q,sq,anim,n=entry
+        path=str(prim.GetPath())
+        entry=self.meshes.get(path)
+        shapes=self.baked_shapes.get(path)
+        if entry is None and shapes is None:return None
         req(len(source_points)<=MAX_POINTS and all(x==3 for x in counts),"skeletal lane requires bounded triangles")
         req(all(len(p)==3 and all(math.isfinite(float(x)) and abs(float(x))<=1e8 for x in p) for p in source_points),"invalid skeletal point")
-        self.check_animation(anim,time,n)
-        ids,weights=q.ComputeVaryingJointInfluences(len(source_points),time)
-        width=q.GetNumInfluencesPerComponent()
-        req(len(ids)==len(weights)==len(source_points)*width and
-            all(0<=j<n for j in ids) and all(math.isfinite(float(w)) and 0<=w<=1 for w in weights),"invalid skeletal joint index/weight stream")
-        req(all(abs(sum(weights[i:i+width])-1)<1e-4 for i in range(0,len(weights),width)),"skeletal weights not normalized")
-        xforms=sq.ComputeSkinningTransforms(time)
-        req(len(xforms)==n,"invalid skeletal transform count")
-        for m in xforms:checked_matrix(m,req,str(sq.GetPrim().GetPath()))
-        bind=checked_matrix(q.GetGeomBindTransform(time),req,str(prim.GetPath()))
-        points=Vt.Vec3fArray(source_points)
-        req(q.ComputeSkinnedPoints(xforms,points,time),"SDK LBS point deformation failed")
         mesh=UsdGeom.Mesh(prim);pv=UsdGeom.PrimvarsAPI(prim).GetPrimvar("normals")
         raw=None
         if pv and pv.GetAttr().HasAuthoredValueOpinion():
@@ -179,11 +169,40 @@ class SkeletonBake:
         elif mesh.GetNormalsAttr().HasAuthoredValueOpinion():
             req(str(mesh.GetNormalsInterpolation()) in {"vertex","varying"},"skeletal normals support vertex/varying only")
             raw=mesh.GetNormalsAttr().Get(time)
+        points=Vt.Vec3fArray(source_points)
         normals=None
         if raw is not None:
             req(len(raw)==len(points) and all(all(math.isfinite(float(c)) for c in v) and sum(float(c)**2 for c in v)>1e-14 for v in raw),"invalid skeletal normals")
             normals=Vt.Vec3fArray(raw)
-            req(UsdSkel.SkinNormals("classicLinear",normal_matrix(bind),Vt.Matrix3dArray([normal_matrix(m) for m in xforms]),ids,weights,width,normals,True),"SDK LBS normal deformation failed")
-        # Skinning output is skeleton-space; only the skeleton's world transform
-        # positions it. Applying the mesh world again would double-transform it.
+        if shapes:
+            streams,rows=shapes
+            req(not mesh.GetPointsAttr().GetTimeSamples(),"baked morph requires static source points")
+            req(normals is not None,"baked morph requires authored normals")
+            req(time.GetValue() in rows,"missing baked morph clock")
+            for coefficient,(offsets,normal_offsets) in zip(rows[time.GetValue()],streams):
+                if coefficient==0:continue
+                for i,offset in offsets.items():points[i]=points[i]+offset*coefficient
+                for i,offset in normal_offsets.items():normals[i]=normals[i]+offset*coefficient
+        if entry is None:
+            return points,normals,cache.GetLocalToWorldTransform(prim)
+        q,sq,anim,n=entry
+        self.check_animation(anim,time,len(anim.GetJointsAttr().Get()))
+        ids,weights=q.ComputeVaryingJointInfluences(len(points),time)
+        width=q.GetNumInfluencesPerComponent()
+        local=list(UsdSkel.BindingAPI(prim).GetJointsAttr().Get() or [])
+        full=list(sq.GetJointOrder())
+        remap=[full.index(j) for j in local] if local else list(range(n))
+        req(len(ids)==len(weights)==len(points)*width and
+            all(0<=j<len(remap) for j in ids) and all(math.isfinite(float(w)) and 0<=w<=1 for w in weights),"invalid skeletal joint index/weight stream")
+        req(all(abs(sum(weights[i:i+width])-1)<1e-4 for i in range(0,len(weights),width)),"skeletal weights not normalized")
+        xforms=sq.ComputeSkinningTransforms(time)
+        req(len(xforms)==n,"invalid skeletal transform count")
+        for m in xforms:checked_matrix(m,req,str(sq.GetPrim().GetPath()))
+        bind=checked_matrix(q.GetGeomBindTransform(time),req,path)
+        req(q.ComputeSkinnedPoints(xforms,points,time),"SDK LBS point deformation failed")
+        if normals is not None:
+            # ComputeSkinnedPoints applies the query's mesh-local joint mapper.
+            # The low-level normal API does not, so map its matrix palette explicitly.
+            mapped_normals=Vt.Matrix3dArray([normal_matrix(xforms[j]) for j in remap])
+            req(UsdSkel.SkinNormals("classicLinear",normal_matrix(bind),mapped_normals,ids,weights,width,normals,True),"SDK LBS normal deformation failed")
         return points,normals,cache.GetLocalToWorldTransform(sq.GetPrim())

@@ -37,7 +37,6 @@ class NativeRig:
         self.rigid_nodes={}
         self.rigid_meshes={}
         animated_xforms=set()
-        used_shapes=set();used_anim_shapes={};total_shape_points=0
         for prim in stage.Traverse():
             for a in prim.GetAttributes():
                 if a.GetTimeSamples():
@@ -45,96 +44,13 @@ class NativeRig:
                         animated_xforms.add(str(prim.GetPath()))
                     else:
                         require(str(prim.GetTypeName())=="SkelAnimation" and a.GetName() in {"translations","rotations","scales","blendShapeWeights"},"native rig requires static non-TRS scene attributes")
+        from usd_morph_source import prepare_shapes
+        self.shapes,self.shape_event_times,_=prepare_shapes(stage,skeleton,times,tcps,require)
         time=Usd.TimeCode(times[0])
         xcache=UsdGeom.XformCache(time)
         entries=[(path,q.GetPrim(),sq,anim,n) for path,(q,sq,anim,n) in skeleton.meshes.items()]
         entries.extend((path,mp,None,anim,0) for path,(mp,anim) in skeleton.morph_meshes.items())
         for mesh_path,mp,sq,anim,n in entries:
-            api=UsdSkel.BindingAPI(mp)
-            names=list(api.GetBlendShapesAttr().Get() or [])
-            targets=api.GetBlendShapeTargetsRel().GetTargets()
-            anim_names=list(anim.GetBlendShapesAttr().Get() or [])
-            if names or targets:
-                require(0<len(names)<=64 and len(names)==len(targets)==len(set(names)) and len(set(targets))==len(targets),
-                        "invalid blend shape name/target cardinality")
-                require(0<len(anim_names)<=64 and len(set(anim_names))==len(anim_names) and set(names)<=set(anim_names),
-                        "unmapped or duplicate animation blend shape")
-                used_anim_shapes.setdefault(str(anim.GetPath()),set()).update(names)
-                points=UsdGeom.Mesh(mp).GetPointsAttr().Get(time)
-                require(points is not None,"missing blend shape source points")
-                streams=[];expanded_names=[];drivers=[];knots=[];subshape_map={};subshape_base=0
-                for name,target in zip(names,targets):
-                    require(target.IsAbsolutePath() and target.IsPrimPath(),"nonlocal blend shape target")
-                    prim=stage.GetPrimAtPath(target)
-                    require(prim and prim.IsA(UsdSkel.BlendShape) and not prim.IsInstance(),"invalid blend shape target")
-                    used_shapes.add(str(target))
-                    shape=UsdSkel.BlendShape(prim)
-                    inbetweens=list(shape.GetAuthoredInbetweens())
-                    authored_attrs={a.GetName() for a in prim.GetAttributes() if a.IsAuthored() and a.GetName().startswith("inbetweens:")}
-                    expected_attrs=set()
-                    entries=[(0.,None,None,None),(1.,str(name),shape.GetOffsetsAttr().Get(),shape.GetNormalOffsetsAttr().Get())]
-                    for ib in inbetweens:
-                        attr=ib.GetAttr()
-                        require(ib.HasAuthoredWeight(),"missing inbetween weight metadata")
-                        weight=float(ib.GetWeight())
-                        require(math.isfinite(weight) and abs(weight)<=100 and weight not in {0.,1.},"invalid inbetween weight")
-                        expected_attrs.add(attr.GetName())
-                        normals_attr=ib.GetNormalOffsetsAttr()
-                        if normals_attr and normals_attr.IsAuthored():expected_attrs.add(normals_attr.GetName())
-                        entries.append((weight,str(name)+"@"+attr.GetName(),ib.GetOffsets(),ib.GetNormalOffsets()))
-                    require(authored_attrs==expected_attrs,"unrecognized authored inbetween attribute")
-                    entries.sort(key=lambda row:row[0])
-                    require(len({row[0] for row in entries})==len(entries),"duplicate inbetween weight")
-                    require(len(expanded_names)+len(entries)-1<=64,"expanded blend shape target budget")
-                    total_shape_points+=len(points)*(len(entries)-1)
-                    require(total_shape_points<=1_000_000,"blend shape point budget")
-                    ids=shape.GetPointIndicesAttr().Get()
-                    ids=list(ids) if ids is not None and len(ids) else list(range(len(points)))
-                    require(len(ids)==len(set(ids)) and all(0<=i<len(points) for i in ids),"invalid sparse blend shape indices")
-                    knots.append([row[0] for row in entries])
-                    for j,(weight,label,offsets,normal_offsets) in enumerate(entries):
-                        if label is None:continue
-                        require(offsets is not None and len(offsets)==len(ids),"invalid blend shape offsets")
-                        require(normal_offsets is None or len(normal_offsets) in {0,len(ids)},"invalid blend shape normal offset count")
-                        for stream in (offsets,normal_offsets or []):
-                            require(all(all(math.isfinite(float(x)) and abs(float(x))<=1e8 for x in v) for v in stream),"nonfinite blend shape delta")
-                        subshape_map[subshape_base+j]=len(streams)
-                        streams.append((dict(zip(ids,offsets)),dict(zip(ids,normal_offsets or []))))
-                        expanded_names.append(label)
-                        drivers.append({"name":str(name),"knot":weight})
-                    subshape_base+=len(entries)
-                require(len(set(expanded_names))==len(expanded_names),"duplicate expanded morph names")
-                def source_weights(t):
-                    weights=anim.GetBlendShapeWeightsAttr().Get(Usd.TimeCode(t))
-                    require(weights is not None and len(weights)==len(anim_names) and all(math.isfinite(float(w)) and abs(float(w))<=100 for w in weights),"invalid authored blend shape weights")
-                    return [float(weights[anim_names.index(name)]) for name in names]
-                shape_times=set(self.times)
-                if self.interpolation=="LINEAR":
-                    for left,right in zip(self.times,self.times[1:]):
-                        a,b=source_weights(left),source_weights(right)
-                        for x,y,levels in zip(a,b,knots):
-                            if x!=y and len(levels)>2:
-                                for level in levels:
-                                    if min(x,y)<level<max(x,y):
-                                        shape_times.add(left+(right-left)*(level-x)/(y-x))
-                                        require(len(shape_times)<=256,"inbetween event budget")
-                shape_times=sorted(shape_times)
-                self.shape_event_times.update(shape_times)
-                require(len(self.shape_event_times)<=256,"aggregate inbetween event budget")
-                clock=[struct.unpack("<f",struct.pack("<f",(t-self.times[0])/tcps))[0] for t in shape_times]
-                require(all(x<y for x,y in zip(clock,clock[1:])),"inbetween float timeline collision")
-                query=UsdSkel.BlendShapeQuery(api)
-                require(query.GetNumSubShapes()==subshape_base,"SDK subshape cardinality mismatch")
-                values=[]
-                for t in shape_times:
-                    weights=source_weights(t)
-                    resolved,blend_ids,subids=query.ComputeSubShapeWeights(Vt.FloatArray(weights))
-                    row=[0.]*len(streams)
-                    for w,parent,sub in zip(resolved,blend_ids,subids):
-                        require(sub in subshape_map and query.GetBlendShapeIndex(sub)==parent and math.isfinite(float(w)) and abs(float(w))<=1e4,"invalid resolved inbetween coefficient")
-                        row[subshape_map[sub]]=float(w)
-                    values.append(row)
-                self.shapes[mesh_path]=(expanded_names,values,streams,clock,drivers)
             if sq is None:continue
             path=str(sq.GetPrim().GetPath())
             if path in self.rigs:continue
@@ -166,17 +82,7 @@ class NativeRig:
             require(all(x<y for x,y in zip(scale_clock,scale_clock[1:])),"scale float timeline collision")
             scale_values=[scale_attr.Get(Usd.TimeCode(t)) for t in scale_times]
             self.rigs[path]=(joints,parents,tr,ro,sc,root,skel.GetBindTransformsAttr().Get(),values,list(anim.GetJointsAttr().Get()),scale_clock,scale_values)
-        require(used_shapes=={str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdSkel.BlendShape)},"orphan blend shape")
         self.prepare_rigid(stage,animated_xforms,tcps)
-        for prim in stage.Traverse():
-            rel=prim.GetRelationship("skel:blendShapeTargets")
-            if rel and rel.IsAuthored():
-                require(str(prim.GetPath()) in self.shapes,"unrepresented blend shape target relationship")
-            if prim.IsA(UsdSkel.Animation):
-                anim=UsdSkel.Animation(prim)
-                names=set(anim.GetBlendShapesAttr().Get() or [])
-                require(names==used_anim_shapes.get(str(prim.GetPath()),set()),"unrepresented animation blend shape")
-                require(bool(names) or not anim.GetBlendShapeWeightsAttr().HasAuthoredValueOpinion(),"unmapped blend shape weights")
     def prepare_rigid(self,stage,animated,tcps):
         req=self.require
         if not animated:return

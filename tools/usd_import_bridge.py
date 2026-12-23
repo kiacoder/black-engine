@@ -739,7 +739,7 @@ def import_asset(source:Path,output:Path,time=None,all_samples=False,max_artifac
     preflight_source(source)
     source_hash=sha(source,MAX_INPUT)
     Sdf,Usd,UsdGeom,UsdShade,Gf=sdk()
-    with stage_snapshot(source, Sdf, require, is_link, recognized_header, lambda layer,Sdf:preflight_layer(layer,Sdf,bake_skeleton or native_skeleton,native_skeleton)) as (root, receipts, verify):
+    with stage_snapshot(source, Sdf, require, is_link, recognized_header, lambda layer,Sdf:preflight_layer(layer,Sdf,bake_skeleton or native_skeleton,bake_skeleton or native_skeleton)) as (root, receipts, verify):
         from pxr import Ar
         with Ar.ResolverContextBinder(Ar.DefaultResolverContext([str(root.parent)])):
             return import_snapshot(source,output,time,all_samples,source_hash,root,receipts,verify,Sdf,Usd,UsdGeom,UsdShade,Gf,max_artifact_bytes,bake_skeleton,bake_step,native_skeleton)
@@ -751,11 +751,11 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
     expected={str((root.parent/Path(r["file"])).resolve()) for r in receipts}
     actual={str(Path(l.realPath).resolve()) for l in stage.GetUsedLayers() if not l.anonymous}
     require(actual<=expected,"unexpected composed layer dependencies")
-    samples=validate_stage(stage,UsdGeom,UsdShade,bake_skeleton or native_skeleton,native_skeleton)
+    samples=validate_stage(stage,UsdGeom,UsdShade,bake_skeleton or native_skeleton,bake_skeleton or native_skeleton)
     skeleton=None
     if bake_skeleton or native_skeleton:
         from usd_skeleton_bake import SkeletonBake
-        skeleton=SkeletonBake(stage,require,native_skeleton)
+        skeleton=SkeletonBake(stage,require,True)
     textures=TextureBank(root.parent,receipts,require)
     meters=float(UsdGeom.GetStageMetersPerUnit(stage))
     up=str(UsdGeom.GetStageUpAxis(stage))
@@ -764,6 +764,7 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
             and up in {"Y","Z"},"unsupported stage units/timeline")
     require(time is not None or all_samples or not samples,"animated source needs explicit --time or --all-samples")
     default_time=not samples and time is None
+    authored_clock=set(samples)
     if time is not None:
         require(math.isfinite(time) and abs(time)<=1e9,"invalid selected time code")
         times=[float(time)]
@@ -772,6 +773,7 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
             for value in (stage.GetStartTimeCode(),stage.GetEndTimeCode()):
                 require(math.isfinite(value) and abs(value)<=1e9,"invalid authored time range")
                 samples.add(float(value))
+        authored_clock=set(samples)
         if bake_step is not None:
             lo,hi=min(samples),max(samples)
             require(hi>lo and (hi-lo)/bake_step<=MAX_FRAMES-1,"skeletal resampling exceeds frame budget")
@@ -783,6 +785,19 @@ def import_snapshot(source,output,time,all_samples,source_hash,root,receipts,ver
     require(len(times)<=MAX_FRAMES,"timeline exceeds frame count budget")
     require(all(math.isfinite(t/tcps) for t in times),"invalid seconds")
     native=None
+    if bake_skeleton:
+        from usd_morph_source import prepare_shapes
+        # Knot crossings are derived from original authored clocks, not rounded
+        # float values sampled on the chosen bake grid. All meshes then evaluate
+        # every time in the union, even a knot belonging to a sibling mesh.
+        validation_times=sorted(authored_clock if all_samples else authored_clock|set(times))
+        _,events,skeleton.baked_shapes=prepare_shapes(stage,skeleton,validation_times or times,tcps,require,
+                                                        include_events=all_samples,native_clock=False)
+        if all_samples:
+            times=sorted(set(times)|events)
+            require(len(times)<=MAX_FRAMES,"skeletal shape event budget")
+            if skeleton.baked_shapes:
+                _,_,skeleton.baked_shapes=prepare_shapes(stage,skeleton,times,tcps,require,include_events=False,native_clock=False)
     if native_skeleton:
         from usd_skeleton_native import NativeRig
         native=NativeRig(stage,skeleton,times,tcps,up,meters,require)

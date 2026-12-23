@@ -1,7 +1,7 @@
 """Real OpenUSD source -> editable glTF skin -> Black Engine cooked GPU/CPU asset."""
 import argparse,json,math,shutil,sys,tempfile
 from pathlib import Path
-from usd_skeletal_bake_tests import ROOT,FIX,BRIDGE,run,reference,sha
+from usd_skeletal_bake_tests import ROOT,FIX,BRIDGE,run,reference,sha,compare_baked_native
 from pxr import Usd,UsdGeom,UsdSkel,Sdf,Vt,Gf
 
 def main():
@@ -10,6 +10,7 @@ def main():
     p.add_argument("--player",type=Path,required=True)
     p.add_argument("--strict",action="store_true")
     p.add_argument("--output",type=Path)
+    p.add_argument("--cache",type=Path)
     a=p.parse_args()
     cook=a.cook.resolve(strict=True);player=a.player.resolve(strict=True)
     results={}
@@ -66,20 +67,20 @@ def main():
         stage.GetRootLayer().Save();stage=None;mesh=None
         cases.append(("FigureMorph",source,[19]))
         # Negative mutation cases run before positive sources are removed.
-        for label in ("bad_shape_index","duplicate_shape_index","bad_shape_weights","orphan_shape","bake_shape"):
+        for label in ("bad_shape_index","duplicate_shape_index","bad_shape_weights","orphan_shape","bake_bad_shape"):
             bad=base/(label+".usda");shutil.copy2(source,bad)
             st=Usd.Stage.Open(str(bad))
             if label in {"bad_shape_index","duplicate_shape_index"}:
                 shape=next(UsdSkel.BlendShape(p) for p in st.Traverse() if p.IsA(UsdSkel.BlendShape) and p.GetName()=="Raise")
                 indices_attr=shape.GetPointIndicesAttr();v=indices_attr.Get();v[1]=999999 if label=="bad_shape_index" else v[0];indices_attr.Set(v)
-            elif label=="bad_shape_weights":
+            elif label in {"bad_shape_weights","bake_bad_shape"}:
                 an=next(UsdSkel.Animation(p) for p in st.Traverse() if p.IsA(UsdSkel.Animation))
                 an.GetBlendShapeWeightsAttr().Set(Vt.FloatArray([1.]),15)
             elif label=="orphan_shape":
                 UsdSkel.BlendShape.Define(st,"/Orphan")
             st.GetRootLayer().Save();st=None
             digest=sha(bad);dest=base/(label+"-out")
-            cmd=[sys.executable,BRIDGE,bad,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_shape" else "--native-skeleton"]
+            cmd=[sys.executable,BRIDGE,bad,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_bad_shape" else "--native-skeleton"]
             if a.strict:cmd.append("--strict-isolation")
             run(cmd,expect=2);assert sha(bad)==digest and not dest.exists()
         print("PASS five blend shape refusal cases",flush=True)
@@ -118,18 +119,18 @@ def main():
         attr.Set(Vt.FloatArray([0.,-.5]),0);attr.Set(Vt.FloatArray([.6,1.5]),15);attr.Set(Vt.FloatArray([1.,-.1]),30)
         stage.GetRootLayer().Save();stage=None;mesh=None
         cases.append(("FigureMappedInbetween",source,[20]))
-        for label in ("bad_mesh_order","duplicate_mesh_order","bad_anim_order","duplicate_anim_order","duplicate_inbetween","reserved_inbetween","wrong_inbetween_size","bake_remapped"):
+        for label in ("bad_mesh_order","duplicate_mesh_order","bad_anim_order","duplicate_anim_order","duplicate_inbetween","reserved_inbetween","wrong_inbetween_size","bake_bad_mapping"):
             bad=base/(label+".usda");shutil.copy2(source,bad);st=Usd.Stage.Open(str(bad))
-            if "mesh_order" in label:
-                m=next(p for p in st.Traverse() if p.IsA(UsdGeom.Mesh));attr=UsdSkel.BindingAPI(m).GetJointsAttr();v=attr.Get();v[1]="UNKNOWN" if label=="bad_mesh_order" else v[0];attr.Set(v)
+            if "mesh_order" in label or label=="bake_bad_mapping":
+                m=next(p for p in st.Traverse() if p.IsA(UsdGeom.Mesh));attr=UsdSkel.BindingAPI(m).GetJointsAttr();v=attr.Get();v[1]="UNKNOWN" if label in {"bad_mesh_order","bake_bad_mapping"} else v[0];attr.Set(v)
             elif "anim_order" in label:
                 an=next(UsdSkel.Animation(p) for p in st.Traverse() if p.IsA(UsdSkel.Animation));attr=an.GetJointsAttr();v=attr.Get();v[1]="UNKNOWN" if label=="bad_anim_order" else v[0];attr.Set(v)
-            elif label!="bake_remapped":
+            else:
                 sh=next(UsdSkel.BlendShape(p) for p in st.Traverse() if p.IsA(UsdSkel.BlendShape) and p.GetName()=="Raise")
                 ib=sh.CreateInbetween("invalid");ib.SetWeight(.4 if label=="duplicate_inbetween" else 1. if label=="reserved_inbetween" else .61)
                 ib.SetOffsets(Vt.Vec3fArray([Gf.Vec3f(0,0,0)]*(1 if label=="wrong_inbetween_size" else len(sh.GetPointIndicesAttr().Get()))))
             st.GetRootLayer().Save();st=None;digest=sha(bad);dest=base/(label+"-out")
-            cmd=[sys.executable,BRIDGE,bad,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_remapped" else "--native-skeleton"]
+            cmd=[sys.executable,BRIDGE,bad,"--output",dest,"--all-samples","--bake-skeleton" if label=="bake_bad_mapping" else "--native-skeleton"]
             if a.strict:cmd.append("--strict-isolation")
             run(cmd,expect=2);assert sha(bad)==digest and not dest.exists()
         print("PASS eight mapped rig and inbetween refusal cases",flush=True)
@@ -203,11 +204,15 @@ def main():
                     for k in (0,1):maximum[k]=max(maximum[k],errors[k])
                     usd_normal_delta=max(usd_normal_delta,max(math.dist(v[3:],r) for v,r in zip(values,usd_normals)))
                     assert max(errors)<5e-5,(name,t,errors)
+            baked_result=None
+            if name=="FigureMappedInbetween":
+                baked_result=compare_baked_native(source,base/"baked-mapped",cooked,cook,a.cache,lambda st,part,t:reference(st,t,part),a.strict,a.output,meta["shape_event_time_codes"])
             stage=None
             assert sha(source)==digest
             source.unlink();shutil.rmtree(out)
             assert "SELF_CONTAINED_CPU_PLAYBACK PASS" in run([player,cooked,"--frames","31"])
             results[name]={"source_sha256":digest,"glb_sha256":meta["frames"][0]["sha256"],"joints":joints,"samples":len(tests),"max_position_error_m":maximum[0],"max_native_normal_error":maximum[1],"max_usd_normal_delta":usd_normal_delta,"cooked_sha256":sha(cooked),"cooked_bytes":cooked.stat().st_size}
+            if baked_result:results[name]["baked_parity"]=baked_result
             if a.output:
                 a.output.mkdir(parents=True,exist_ok=True)
                 shutil.copy2(cooked,a.output/cooked.name)

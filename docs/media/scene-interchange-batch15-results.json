@@ -1,0 +1,501 @@
+{
+  "routes": {
+    "win": {
+      "FigureMappedInbetween": {
+        "source_sha256": "952885ab833b9a50f4ea7a38999017e4848b22ef05ef0a9ac66b55aaf3ffa8db",
+        "glb_sha256": "7f648056c00eeea8ae954fa95573bbcbc5fe59e93e04fc3487f40c95f57b99fc",
+        "joints": [
+          20
+        ],
+        "samples": 25,
+        "max_position_error_m": 9.900280316523092e-07,
+        "max_native_normal_error": 5.625089894134093e-07,
+        "max_usd_normal_delta": 5.625089894134093e-07,
+        "cooked_sha256": "62258e1b03551f9de5a9a8ffb970618242640cfca7fef338d14960b2dda2afab",
+        "cooked_bytes": 193919,
+        "baked_parity": {
+          "frames": 23,
+          "source_max": [
+            2.819117175133621e-07,
+            1.027863197206229e-07
+          ],
+          "native_max": [
+            1.0128042252030893e-06,
+            5.627071062948225e-07
+          ],
+          "cache_source_max": [
+            2.819117175133621e-07,
+            1.027863197206229e-07
+          ],
+          "cache_sha256": "5e9d683c4d1d47597047e6262028ae98db1dcaae2d5a8abcda2e1784ee30e23f"
+        }
+      },
+      "MorphOnly": {
+        "source_sha256": "3d201ce3119a6886a68a1e70339ca672cc1d22cd5e2b2cc90cf329adf277be85",
+        "glb_sha256": "cdff770386d5e7f77996d91ba7c0218a481f475d012bd60d17098bb0444c64a3",
+        "cooked_sha256": "150c72f21714e2a6fc7454767677e2b0ca566e8b3abe320f2cbda61794e18e20",
+        "skins": 0,
+        "parts": 1,
+        "times": 47,
+        "max_position_m": 7.912618292159492e-08,
+        "max_normal": 5.009296627645013e-08,
+        "per_part": {
+          "/MorphRoot/Carrier/Face": [
+            7.912618292159492e-08,
+            5.009296627645013e-08
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666666942614103,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 5.0952579326942225e-08,
+        "baked_parity": {
+          "frames": 15,
+          "source_max": [
+            9.595711651410593e-08,
+            6.810346245399987e-08
+          ],
+          "native_max": [
+            1.2378670251887944e-07,
+            1.0293497183699405e-07
+          ],
+          "cache_sha256": "7c7fe8312bbc2b5cd9351ae5ed572928ab0fc0514104966b1f6ae8a320d5118c"
+        }
+      },
+      "MultiMorph": {
+        "source_sha256": "440729f15a688adfc95e1690ba50a7d8c8b79d5b3832efc31c26dee265ecea04",
+        "glb_sha256": "fb55f63e71857d9ef430940ae5653f933f044b45a29699c76ac682a04650d836",
+        "cooked_sha256": "d26c2b682edb9c25667a52809a45a3011c485bb5472b91ad2284dc122b7da7e8",
+        "skins": 0,
+        "parts": 2,
+        "times": 56,
+        "max_position_m": 2.6195666198620026e-06,
+        "max_normal": 2.3647038411240576e-06,
+        "per_part": {
+          "/MorphRoot/Carrier/Face": [
+            8.06079091064071e-08,
+            5.012856727874301e-08
+          ],
+          "/OtherMorphRoot/Carrier/Face": [
+            2.6195666198620026e-06,
+            2.3647038411240576e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          3.750000232830649,
+          6.666667052993085,
+          8.750000419095167,
+          12.0,
+          15.0,
+          16.0,
+          18.0,
+          22.000000794728564,
+          25.71428555463041,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 5.0952579326942225e-08,
+        "baked_parity": {
+          "frames": 21,
+          "source_max": [
+            1.3428661056290695e-07,
+            6.810346245399987e-08
+          ],
+          "native_max": [
+            1.212341094879675e-06,
+            1.0331807430335735e-06
+          ],
+          "cache_sha256": "38e2da29851b2113f8a8ddd73197e08114f6c35c1c0bb3322bb3b64addc4d83f"
+        }
+      },
+      "MixedScene": {
+        "source_sha256": "8b05d592389bba6e45c44d3b1feabf83b46c45e0e572236281e4552998fdc8fd",
+        "glb_sha256": "bfbb4ea48f6a330206883a086f07cbb18b14899acc85fe57c3c556383fbcbe07",
+        "cooked_sha256": "d4d4d3417b7508d0a4ad25ee7c4b0cb5414f089a2fac0a33fd2b219cd4a8c7d5",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.4203879096821973e-06,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0417939266790387e-06,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.448745566252589e-06,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            2.931110544768911e-06,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.4203879096821973e-06,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 4.6842820680016214e-07,
+        "baked_parity": {
+          "frames": 16,
+          "source_max": [
+            1.7497285845200775e-07,
+            1.446507195381234e-07
+          ],
+          "native_max": [
+            2.9303074074015893e-06,
+            2.2437823332843208e-06
+          ],
+          "cache_sha256": "fc1904ba7c31d4345436359b7b18ceef04997f3c2b3b19eddc8be0b8973e52f1"
+        }
+      },
+      "MixedZcm": {
+        "source_sha256": "922ce9704c844d2f6070be6e1a2a9744bc5697c6d3ac5c60c53fa52058ce9402",
+        "glb_sha256": "1d13083570d0f1793b55e4bc8a61a6cacfd7e8e62bc4990fef8c007f942c1451",
+        "cooked_sha256": "35201d6740b6117d682fc1ead3bd0fa2baa96448b0893cf49d0c95d07e01f460",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.427770758237743e-08,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0321319099368174e-08,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.4241383074158054e-08,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            3.028261970129131e-08,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.427770758237743e-08,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 2.6475144306320515e-07,
+        "baked_parity": {
+          "frames": 16,
+          "source_max": [
+            2.0855571620887156e-09,
+            1.446507195381234e-07
+          ],
+          "native_max": [
+            2.9593965642604757e-08,
+            2.2437823332843208e-06
+          ],
+          "cache_sha256": "beb241741334d44fe339be29f8360de647baee989c566bc34f4addeb9b2f9da0"
+        }
+      }
+    },
+    "linux": {
+      "FigureMappedInbetween": {
+        "source_sha256": "952885ab833b9a50f4ea7a38999017e4848b22ef05ef0a9ac66b55aaf3ffa8db",
+        "glb_sha256": "7f648056c00eeea8ae954fa95573bbcbc5fe59e93e04fc3487f40c95f57b99fc",
+        "joints": [
+          20
+        ],
+        "samples": 25,
+        "max_position_error_m": 9.900280316523092e-07,
+        "max_native_normal_error": 5.625089894134093e-07,
+        "max_usd_normal_delta": 5.625089894134093e-07,
+        "cooked_sha256": "62258e1b03551f9de5a9a8ffb970618242640cfca7fef338d14960b2dda2afab",
+        "cooked_bytes": 193919,
+        "baked_parity": {
+          "frames": 23,
+          "source_max": [
+            2.819117175133621e-07,
+            1.027863197206229e-07
+          ],
+          "native_max": [
+            1.0128042252030893e-06,
+            5.627071062948225e-07
+          ],
+          "cache_source_max": [
+            2.819117175133621e-07,
+            1.027863197206229e-07
+          ],
+          "cache_sha256": "5e9d683c4d1d47597047e6262028ae98db1dcaae2d5a8abcda2e1784ee30e23f"
+        }
+      },
+      "MorphOnly": {
+        "source_sha256": "3d201ce3119a6886a68a1e70339ca672cc1d22cd5e2b2cc90cf329adf277be85",
+        "glb_sha256": "cdff770386d5e7f77996d91ba7c0218a481f475d012bd60d17098bb0444c64a3",
+        "cooked_sha256": "150c72f21714e2a6fc7454767677e2b0ca566e8b3abe320f2cbda61794e18e20",
+        "skins": 0,
+        "parts": 1,
+        "times": 47,
+        "max_position_m": 7.912618292159492e-08,
+        "max_normal": 5.009296627645013e-08,
+        "per_part": {
+          "/MorphRoot/Carrier/Face": [
+            7.912618292159492e-08,
+            5.009296627645013e-08
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666666942614103,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 5.0952579326942225e-08,
+        "baked_parity": {
+          "frames": 15,
+          "source_max": [
+            9.595711651410593e-08,
+            6.810346245399987e-08
+          ],
+          "native_max": [
+            1.2378670251887944e-07,
+            1.0293497183699405e-07
+          ],
+          "cache_sha256": "7c7fe8312bbc2b5cd9351ae5ed572928ab0fc0514104966b1f6ae8a320d5118c"
+        }
+      },
+      "MultiMorph": {
+        "source_sha256": "440729f15a688adfc95e1690ba50a7d8c8b79d5b3832efc31c26dee265ecea04",
+        "glb_sha256": "fb55f63e71857d9ef430940ae5653f933f044b45a29699c76ac682a04650d836",
+        "cooked_sha256": "d26c2b682edb9c25667a52809a45a3011c485bb5472b91ad2284dc122b7da7e8",
+        "skins": 0,
+        "parts": 2,
+        "times": 56,
+        "max_position_m": 2.6195666198620026e-06,
+        "max_normal": 2.3647038411240576e-06,
+        "per_part": {
+          "/MorphRoot/Carrier/Face": [
+            8.06079091064071e-08,
+            5.012856727874301e-08
+          ],
+          "/OtherMorphRoot/Carrier/Face": [
+            2.6195666198620026e-06,
+            2.3647038411240576e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          3.750000232830649,
+          6.666667052993085,
+          8.750000419095167,
+          12.0,
+          15.0,
+          16.0,
+          18.0,
+          22.000000794728564,
+          25.71428555463041,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 5.0952579326942225e-08,
+        "baked_parity": {
+          "frames": 21,
+          "source_max": [
+            1.3428661056290695e-07,
+            6.810346245399987e-08
+          ],
+          "native_max": [
+            1.212341094879675e-06,
+            1.0331807430335735e-06
+          ],
+          "cache_sha256": "38e2da29851b2113f8a8ddd73197e08114f6c35c1c0bb3322bb3b64addc4d83f"
+        }
+      },
+      "MixedScene": {
+        "source_sha256": "8b05d592389bba6e45c44d3b1feabf83b46c45e0e572236281e4552998fdc8fd",
+        "glb_sha256": "bfbb4ea48f6a330206883a086f07cbb18b14899acc85fe57c3c556383fbcbe07",
+        "cooked_sha256": "d4d4d3417b7508d0a4ad25ee7c4b0cb5414f089a2fac0a33fd2b219cd4a8c7d5",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.4203879096821973e-06,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0417939266790387e-06,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.448745566252589e-06,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            2.931110544768911e-06,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.4203879096821973e-06,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 4.6842820680016214e-07,
+        "baked_parity": {
+          "frames": 16,
+          "source_max": [
+            1.7497285845200775e-07,
+            1.446507195381234e-07
+          ],
+          "native_max": [
+            2.9303074074015893e-06,
+            2.2437823332843208e-06
+          ],
+          "cache_sha256": "fc1904ba7c31d4345436359b7b18ceef04997f3c2b3b19eddc8be0b8973e52f1"
+        }
+      },
+      "MixedZcm": {
+        "source_sha256": "006094c70ec203abff28f852b177cbcb9db9a980a7f4e51e710d8d4917336d6e",
+        "glb_sha256": "1d13083570d0f1793b55e4bc8a61a6cacfd7e8e62bc4990fef8c007f942c1451",
+        "cooked_sha256": "3138763350270a2753f8e1900fc48385929ebdbdffaaae30ee3ade31148caeb6",
+        "skins": 1,
+        "parts": 4,
+        "times": 49,
+        "max_position_m": 3.427770758237743e-08,
+        "max_normal": 2.6505197533086337e-06,
+        "per_part": {
+          "/RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Proxy_1": [
+            1.0321319099368174e-08,
+            1.5760942121047956e-06
+          ],
+          "/MorphRoot/Carrier/Face": [
+            2.4241383074158054e-08,
+            2.2920151252069792e-06
+          ],
+          "/RigidAssembly/Joint/Prop": [
+            3.028261970129131e-08,
+            2.6505197533086337e-06
+          ],
+          "/RigidAssembly/Sibling": [
+            3.427770758237743e-08,
+            2.6207813607748205e-06
+          ]
+        },
+        "event_times": [
+          0.0,
+          6.666667163372069,
+          10.0,
+          12.0,
+          15.0,
+          25.714285486206705,
+          30.0
+        ],
+        "logical_override_count": 7,
+        "logical_override_max_error": 2.6475144306320515e-07,
+        "baked_parity": {
+          "frames": 16,
+          "source_max": [
+            2.0855571620887156e-09,
+            1.446507195381234e-07
+          ],
+          "native_max": [
+            2.9593965642604757e-08,
+            2.2437823332843208e-06
+          ],
+          "cache_sha256": "beb241741334d44fe339be29f8360de647baee989c566bc34f4addeb9b2f9da0"
+        }
+      }
+    }
+  },
+  "baked_frames_per_route": 91,
+  "exact_cross_platform_cache_hashes": 5,
+  "max_baked_native_position_m": 2.9303074074015893e-06,
+  "max_baked_native_normal_error": 2.2437823332843208e-06,
+  "max_baked_source_position_m": 2.819117175133621e-07,
+  "gpu_native_cache_render": [
+    {
+      "scene": "mapped",
+      "backend": "vulkan",
+      "samples": [
+        "sample-0",
+        "sample-11",
+        "sample-22"
+      ],
+      "sha256": [
+        "222d8e2ed80e6355cbcdfcd83b626c228d0f93dbb04bf70b77bd3fd4c7f28386",
+        "c5140f23d2915c3dfb8f39ec83ebcf1949aaebb4849629bc15da7f21b2481c3c",
+        "4d2749560b6cb4fb23a6f4e6406e3a8603a24dabef3bb206c9fa37883c50c2d9"
+      ]
+    },
+    {
+      "scene": "mapped",
+      "backend": "d3d12",
+      "samples": [
+        "sample-0",
+        "sample-11",
+        "sample-22"
+      ],
+      "sha256": [
+        "04b6350d1bb04cb8474550aaa247956b79ac00d98cf1d963410714aacc22ee8b",
+        "68e57e8e0a8e06cc2de531ca0fcca97d6fbf56179bb75e69cf47a6d3e78ec9ea",
+        "92f97ce1752330f92aca5c64ee478d7e06babc305d0f41c29c73730a4bb6fd27"
+      ]
+    },
+    {
+      "scene": "mixed",
+      "backend": "vulkan",
+      "samples": [
+        "sample-0",
+        "sample-8",
+        "sample-15"
+      ],
+      "sha256": [
+        "7a64481e9704f5d469e4465632c2c90e149c843bde1aeda1db547e0cdf4f0cb1",
+        "5055909af75f92716dcee65a663fc8e82b65760af819c2471c2f28c7ed203a48",
+        "e4404958c404fbefa8cf0e7738e09437ebbf3ae718b1f867481298e76a9115d7"
+      ]
+    },
+    {
+      "scene": "mixed",
+      "backend": "d3d12",
+      "samples": [
+        "sample-0",
+        "sample-8",
+        "sample-15"
+      ],
+      "sha256": [
+        "89c2c21a3cbb2d04f3a1ba2ec7098c32f0bea5a21f867ea36e445239a9a64ce6",
+        "3c50e891a19c27ab3102f05bb3fe61820f34df7ff5bb60797fb84f7a8475b6cc",
+        "a09af3442c8c63d453d8a42999e8d23ba67bac98cf48779d08f1459a269255b0"
+      ]
+    }
+  ]
+}
