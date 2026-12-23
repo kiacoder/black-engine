@@ -1,4 +1,4 @@
-﻿{
+{
   "upstream_commit": "091bb5c6f8eb665ad4cf9d6c10025cecc07eda88",
   "assets": [
     {
@@ -7,7 +7,13 @@
       "sha256": "bee2de46973d7b8cbeea7eafaed371096969a8d95516f336961a7d44a9452954",
       "license": "CC0-1.0",
       "expected": "accept",
-      "codes": [0, 6, 12, 18, 24],
+      "codes": [
+        0,
+        6,
+        12,
+        18,
+        24
+      ],
       "parts": 1,
       "vertices": 3,
       "triangles": 1
@@ -18,7 +24,12 @@
       "sha256": "49104424591a280e2752b43abcc2ae7270d48baea90f57820ca02bf4e723da6f",
       "license": "CC-BY-4.0",
       "expected": "accept",
-      "codes": [0, 30, 60, 89],
+      "codes": [
+        0,
+        30,
+        60,
+        89
+      ],
       "parts": 2,
       "vertices": 762,
       "triangles": 254
@@ -30,6 +41,30 @@
       "license": "CC0-1.0",
       "expected": "refuse",
       "diagnostic": "texture requires explicit file/st/colorspace/wrap"
+    },
+    {
+      "file": "InterpolationTest.usdz",
+      "bytes": 23296,
+      "sha256": "91df0ffd49d0d9b037526d6263417cdfabc348ff127d928f673ce0e4aad38259",
+      "license": "CC0-1.0",
+      "expected": "refuse",
+      "diagnostic": "unsupported JPEG APP/COM metadata"
+    },
+    {
+      "file": "RiggedSimple.usdz",
+      "bytes": 13777,
+      "sha256": "9a738436c39b2503de78be3a1e6bdc0452b290b81beebdbd042d039c5983b0f7",
+      "license": "CC-BY-4.0",
+      "expected": "refuse",
+      "diagnostic": "unsupported relationship: /RiggedSimple/Geom/Z_UP/Armature/Bone_3/Skeleton.skel:animationSource"
+    },
+    {
+      "file": "RiggedFigure.usdz",
+      "bytes": 23092,
+      "sha256": "9c582d1ead200f167de7ae9f839695ab49e749567ecf5189c4389857d94b98a1",
+      "license": "CC-BY-4.0",
+      "expected": "refuse",
+      "diagnostic": "unsupported relationship: /RiggedFigure/Geom/Z_UP/Armature/torso_joint_1_2/Skeleton.skel:animationSource"
     }
   ]
 }

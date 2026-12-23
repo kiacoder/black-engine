@@ -1,0 +1,73 @@
+# Black Asset Pipeline: Scene interchange Batch 8 - final qualification and release boundary
+
+2026-12-23 | Engine-only continuation of [Batch 7](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_07.md). [Production acceptance matrix](../docs/BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md).
+
+**Conclusion:** the bounded trusted authoring and source-free runtime profiles have extensive real evidence. The overall six-extension production-ready gate is **not passed**. Do not equate finishing eight planned work batches with supporting all vendor semantics or all platform/security requirements. The unsupported inputs below are observed, reproducible blockers. BAP-F004/005/006 remain unchecked. Keep the prior five essential importer completions separate.
+
+## 1. Independent workload and six-source comparison
+
+A new deterministic workload was authored through actual Blender 5.3.0 (build 02f0899d78e3) from the independently authored Cesium Khronos Box (2017, CC BY 4.0), repeated with 32 different affine transforms, plus four original densely tessellated grid surfaces. Geometry is 36 objects and 33,152 triangles. This is a fixed medium-sized test, not a city-scale benchmark. Source-specific original DCC outputs and world bounds were exported independently from the engine. [Fixture attribution and checked-in five SDK source containers](../tests/assets/scene_interchange_release/README.md); the raw .blend remains a local genuine source, reproducible by the generator. [Generator](../tests/scene_interchange_release_generate.py) and [cross-format native acceptance](../tests/scene_interchange_release_tests.py).
+
+All six extensions converted three times each on Windows and WSL (36 positive conversions total). In each run the source copy was removed before native validation/playback. All corresponding per-extension cooked SHA256 values match across Windows and WSL and across repeated conversions; WSL strict USDZ and Alembic additionally produce the exact same bytes as trusted routes on this source. Direct native .bchar inspect-world reads the cooked rest pose, reports finite per-part world bounds and triangle counts, and has an independent public unit-cube and truncated-file refusal test.
+
+A discovered DCC export-order difference is important: four independently exported USD containers enumerate root children in different orders, giving different raw cache byte streams and transient node indices. The complete 36 per-authored-path mesh/material payloads match byte-for-byte across the four exports (verified separately from bounds). Do not report this as four identical entire archive hashes, and do not reorder the authored source silently. Equivalent stable geometry is verified by authored identity. The first overly strict whole-cache assertion failed for this reason; the corrected oracle checks all 36 exact payloads with independently verified world bounds, not merely a weaker aggregate.
+
+| Source | Windows p50 import ms | WSL p50 import ms | Max world-bound error m | Cooked SHA prefix |
+|---|---:|---:|---:|---|
+| .usd | 4430.7 | 2819.8 | 3.81e-06 | `45c071558057` |
+| .usda | 4396.2 | 2924.8 | 3.81e-06 | `55cccc713b30` |
+| .usdc | 4340.0 | 2842.8 | 3.81e-06 | `bdaa32fed9c5` |
+| .usdz | 4424.5 | 2885.4 | 3.81e-06 | `65f02903f26b` |
+| .abc | 50.0 | 23.5 | 3.81e-06 | `fd0c3b156630` |
+| .blend | 1319.1 | 852.9 | 9.5e-07 | `1e9656ff3d7e` |
+
+
+Timing is three end-to-end wall-clock samples per format on THINKCOCO (authoring worker, cook, validation, process overhead; concurrent Windows/WSL qualification caused contention). It is not a GPU frame-time benchmark or a production performance SLA. The larger previous 64 MiB disk-backed streaming memory evidence remains applicable only to its measured workload; no new p99 or universal scale claim.
+
+## 2. External public corpus and honest refusals
+
+The pinned [ASWF USD Working Group test corpus](../tests/assets/interchange_usd_public/README.md) expands from 3 to 6 independent original files, preserving source-specific licenses and SHA256. Two accepted animated assets continue to match their direct SDK bounds/sampling oracle. Four intentional bounded refusals pass on each OS, including new InterpolationTest (EXIF/XMP/other JPEG APP metadata not supported) and RiggedSimple/RiggedFigure (USD skel animation relationships not supported). These assets are not supported just because refusal tests pass.
+
+The actual upstream Alembic 1.8.13 archive's prman testdata cube.abc and xforms.abc contain HDF5 headers. Both refused with the exact native Ogawa-only message, and repeat attempts with an existing destination preserved bytes; no partial cache. [Boundary test](../tests/alembic_upstream_boundary_tests.py). There is no HDF5 support claim. Batch 6's malformed source, resource bounds, strict Linux worker and explicit Windows/Blender strict limitations remain in force.
+
+## 2a. Fresh offline package, graphics and license audit
+
+Rebuilt/extracted 19-cooked-asset release packages, including the three new warehouse runtime lanes. Windows native Vulkan/D3D12 ordinary PBR CPU/GPU and streaming paths passed 86/86 checks; WSL Linux CPU passed 28/28. All 19 asset SHA256 values identical across packages; no raw Blender, Alembic or USD source included. Both manifests now include libjpeg-turbo license plus IJG notice, ufbx notice and the newly adapted Cesium Box CC BY attribution, in addition to prior engine and Alembic/Imath notices. There are eight license/provenance entries in each package. Source-free archived runtime checks include actual format refusal and unchanged extracted manifest. [Portable package runner](../tests/scene_interchange_release_package.py).
+
+36/36 selected native asset/cook/runtime CPU regressions per OS passed. Other test binaries not built in these specialized cached local builds were not claimed as executed (5 Windows and 6 WSL, unrelated renderer/platform targets); the full previous hosted workflows completed green.
+
+[Native six-view comparison](../docs/media/scene-interchange-batch8-native-comparison.jpg). USD and Alembic are geometry lanes using fallback materials; Blender is authored PBR, so cross-format image equality is not claimed. Measure within each lane per API; raw comparison counts and exact results are in the ledger. Runtime log records actual 36-mesh GPU-resident scene and CPU cache decoding plus p50/p95 submission metrics for Blender static preview; no p99 or GPU decode claim.
+
+## 3. Qualification gate disposition
+
+Pass below always means only the tested declared profile. Partial or open means broader production requirement not demonstrated.
+
+| Gate | Bounded evidence | Missing for broader production |
+|---|---|---|
+| U-01 | PASS: four containers; independent exact per-path payloads and existing malformed containers | Additional container/schema variants beyond declared scope |
+| U-02 | PARTIAL: local layer/reference/payload/offset/variant support | General composition/resolvers, additional arcs, strict dependency graph handling |
+| U-03 | PARTIAL: reflected/nonuniform affine mesh and multi-part geometry | General instances, changing visibility/topology/subdivision/geometry schemas |
+| U-04 | PARTIAL: supported PreviewSurface/pinned PNG/JPEG and material oracles | General shader networks, ICC/EXIF/XMP metadata, independent public material refusals |
+| U-05 | PARTIAL: actual authored animation clocks and source-free seek | USD skel and changing topology; RiggedSimple/RiggedFigure explicitly refuse |
+| U-06 | PARTIAL: bounded SDK bridge, registry, strict Linux single-file or closed USDZ | Native C++ source path, Windows strict, complete asset editor |
+| B-01 | PASS for exact Blender 5.2.2 LTS/5.3.0 stable raw/compressed trusted host profiles | Arbitrary Blender versions and unsupported file/container profiles |
+| B-02/B-03 | PARTIAL: evaluated modifiers/transform geometry, packed supported PBR | Arbitrary modifiers and graphs, external resources and scene schema |
+| B-04 | PARTIAL: independent rigs, native animated/rigid playback | Arbitrary shapes/NLA/deformers/animation semantics |
+| B-05 | PARTIAL: source preflight, suspended Windows job, bounded local worker | Full strict Blender source startup, strict Windows, broader linked assets |
+| B-06 | PARTIAL: source-free runtime and stable reimport/rollback, editor handoff | Full cross-platform native editor UI and source editing |
+| A-01 | PASS declared exact 1.8.13 native Ogawa SDK; two HDF5 refusals | HDF5 storage unimplemented |
+| A-02/A-03 | PARTIAL: polygon/face sets, changing topology/visibility, independent clocks and real DCC oracles | Additional schemas including curves/points/camera/subdivision and other material data |
+| A-04 | PARTIAL: exact/hold, bounded streaming reader and prior large-cache test | Full streaming writer and large arbitrary cache workloads |
+| A-05 | PARTIAL: malformed corpus, bounded adapter and strict Linux cook | Full parser fuzzing and Windows strict/security matrix |
+| G-01/G-02 | PASS bounded independent source/world/pixel oracles and transactional failure | Representative broadened production-scale corpus |
+| G-03 | PARTIAL: qualified strict Linux USDZ/native ABC; trusted Blender bounded workers | Broader OS confinement, dependency/security review, one moderate authoring-side Pillow advisory remains |
+| G-04 | PASS scoped source-free native packaging/playback | Clean retail OS/driver diversity |
+| G-05 | PARTIAL: native Windows Vulkan/D3D12 raster and WSL/headless CPU | Physical Linux GPU, p99 and broad measured performance/memory matrix |
+| G-06 | PARTIAL: CLI, clear route and registry identity/reimport/rollback | Full editor integration and operations across platforms |
+| G-07 | Batch 7 all three hosted workflows green; Batch 8 new CI pending | Broader gates above and completed exact-revision hosted confirmation |
+
+## 4. Follow-through
+
+Required next work, not a blanket indefinite rewrite: prioritize USD skeletal animation and visibility/topology/material production coverage; Blender trusted semantics and actual host isolation; Alembic additional schemas and explicit HDF5/streaming writer decision; then cross-platform native editor and physical Linux graphics/clean-machine qualification. Keep narrow, measurable gates for each item. A supported bounded authoring route is usable for compatible files now; arbitrary external project files require refusal or a separately qualified conversion route. Always keep original input intact and verify cooked replay.
+
+[Machine-readable ledger](../docs/media/scene-interchange-batch8-results.json).

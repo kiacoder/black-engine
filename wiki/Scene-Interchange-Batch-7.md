@@ -64,3 +64,7 @@ Resolved a Blender 5.3 animated multiskin .bchar and its revision-specific edito
 ## 5. Production boundary and next milestone
 
 The declared bounded workflows have editor-facing stable identity and transactional reimport evidence, but BAP-F004/F005/F006 remain unchecked. Final qualification (Batch 8) must review the representative independent corpus, exact numeric and material oracles, failure/security and performance gates, supported platform/version matrix and CI. Full native asset-browser GUI, broad hostile-file containment, arbitrary USD/Blender/Alembic semantics and physical Linux GPU remain open. No universal production-ready promise from passing a fixed number of batches.
+
+## Hosted qualification follow-up
+
+On 2026-12-23 the dedicated scene interchange SDK workflow (MSVC, GCC, Clang), Windows build/CPU smoke and Linux CPU/Vulkan discovery all finished green for Batch 7 commit 3dff4b7. See [Batch 8 final qualification](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_08.md) for scope and outstanding blockers.

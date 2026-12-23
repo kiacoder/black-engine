@@ -90,10 +90,13 @@ jobs:
           python tests/import_worker_isolation_tests.py
           python tests/usd_worker_supervisor_tests.py
           python tests/alembic_cli_malformed.py --cli "scene-build/black_geometry_cache$suffix" --source tests/assets/interchange_alembic/visibility_sdk.abc
+          python tests/alembic_upstream_boundary_tests.py --cache "scene-build/black_geometry_cache$suffix"
           python tests/alembic_isolated_integration.py --cli "scene-build/black_geometry_cache$suffix" --source tests/assets/interchange_alembic/visibility_sdk.abc
           python tests/blender_asset_bridge_tests.py
           python tests/scene_asset_editor_tests.py
           python tests/scene_asset_editor_integration.py --cache "scene-build/black_geometry_cache$suffix"
+          python tests/character_inspect_world_tests.py --cook "scene-build/black_character_cook$suffix"
+          python tests/scene_interchange_release_tests.py --sdk-only --repeats 1 --input tests/assets/scene_interchange_release --output scene-release-proof --cache "scene-build/black_geometry_cache$suffix" --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix"
           python tests/geometry_cache_bridge_tests.py --cache-exe "scene-build/black_geometry_cache$suffix"
           python tests/geometry_cache_process_boundary_tests.py --cache-exe "scene-build/black_geometry_cache$suffix"
           python tests/assets/interchange_alembic/blender53_visibility/validate.py --cache "scene-build/black_geometry_cache$suffix" --streaming

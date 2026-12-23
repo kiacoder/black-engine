@@ -28,6 +28,17 @@ def build(runtime,output,platform,inputs):
                   'Imath-LICENSE.md':ROOT/'engine/alembic_vendor/IMATH-LICENSE.md',
                   'Alembic-source-provenance.md':ROOT/'engine/alembic_vendor/README.md'}
         for name,src in licenses.items():shutil.copy2(src,stage/'licenses'/name)
+        (stage/'licenses'/'libjpeg-turbo').mkdir()
+        for name in ('LICENSE.md','README.ijg'):
+            shutil.copy2(ROOT/'engine/third_party/libjpeg-turbo'/name,stage/'licenses'/'libjpeg-turbo'/name)
+        shutil.copy2(ROOT/'engine/third_party/ufbx/LICENSE',stage/'licenses'/'ufbx-LICENSE.txt')
+        if any(name.startswith('warehouse-') for name in inputs):
+            (stage/'licenses'/'warehouse-attribution.txt').write_text(
+                'Warehouse test scene: adapted Box geometry by Cesium (2017), CC BY 4.0. '
+                'Source: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/Box\n'
+                'License: https://creativecommons.org/licenses/by/4.0/\n'
+                'Modifications: replicated geometry, altered transforms/materials, original tessellated panels, Blender DCC export and Black Engine native cooked conversion. No endorsement implied.\n',encoding='utf-8')
+
         if platform=='windows':
             from audit_windows_pe_dependencies import audit,is_crt_import
             system32=Path(os.environ['SystemRoot'])/'System32'
@@ -67,6 +78,14 @@ def build(runtime,output,platform,inputs):
             ):
                 if key in inputs:
                     launchers[title]='black_geometry_cache_preview.exe assets\\'+key+' --vulkan --stream'
+            for key, title in (
+                ('warehouse-usd.bgcache','Warehouse USD stress scene.cmd'),
+                ('warehouse-alembic.bgcache','Warehouse Alembic stress scene.cmd'),
+            ):
+                if key in inputs:
+                    launchers[title]='black_geometry_cache_preview.exe assets\\'+key+' --vulkan --stream'
+            if 'warehouse-blender.bchar' in inputs:
+                launchers['Warehouse Blender stress scene.cmd']='black_skin_preview.exe --packaged --vulkan --gpu-skin --pbr --asset assets\\warehouse-blender.bchar'
             for name,args in launchers.items():
                 (stage/name).write_text('@echo off\ncd /d "%~dp0"\n'+args+'\nif errorlevel 1 pause\n',encoding='ascii')
         (stage/'README.txt').write_text(

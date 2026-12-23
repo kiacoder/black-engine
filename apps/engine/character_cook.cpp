@@ -2,6 +2,9 @@
 #include <charconv>
 #include <algorithm>
 #include <filesystem>
+#include <array>
+#include <cmath>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <string_view>
@@ -46,6 +49,36 @@ int inspect(const std::filesystem::path& path) {
     }
     return 0;
 }
+// Read-only cooked-world geometry oracle, separate from ordinary summary.
+int inspectWorld(const std::filesystem::path& path) {
+    black::CookedCharacterSourceV1 asset;
+    std::string error;
+    std::vector<black::DeformedSkinPartV1> parts;
+    if(!asset.Load(path.wstring(),error)||!asset.DeformRest(parts,error)||parts.empty()){
+        std::cerr<<"Cooked world inspection rejected: "<<error<<'\n';return 1;
+    }
+    std::cout<<std::setprecision(9);
+    std::size_t triangles=0;
+    for(std::size_t i=0;i<parts.size();++i){
+        const auto& mesh=parts[i].worldMesh;
+        if(mesh.vertices.empty()||mesh.indices.empty()||mesh.indices.size()%3u!=0u)return 1;
+        std::array<float,3> lo,hi;
+        lo.fill(std::numeric_limits<float>::max());
+        hi.fill(std::numeric_limits<float>::lowest());
+        for(const auto& vertex:mesh.vertices)
+            for(std::size_t k=0;k<3;++k){
+                const auto x=vertex.position[k];
+                if(!std::isfinite(x))return 1;
+                lo[k]=(std::min)(lo[k],x);hi[k]=(std::max)(hi[k],x);
+            }
+        const auto n=mesh.indices.size()/3u;triangles+=n;
+        std::cout<<"World part "<<i<<" triangles="<<n<<" low="
+            <<lo[0]<<','<<lo[1]<<','<<lo[2]<<" high="
+            <<hi[0]<<','<<hi[1]<<','<<hi[2]<<'\n';
+    }
+    std::cout<<"World totals: "<<parts.size()<<" parts "<<triangles<<" triangles\n";
+    return 0;
+}
 template<class Char>
 int run(int argc,Char** argv) {
     using View=std::basic_string_view<Char>;
@@ -55,6 +88,7 @@ int run(int argc,Char** argv) {
         return i==raw.size();
     };
     if(argc==3&&ascii(View(argv[1]),"inspect"))return inspect(std::filesystem::path(argv[2]));
+    if(argc==3&&ascii(View(argv[1]),"inspect-world"))return inspectWorld(std::filesystem::path(argv[2]));
     if(argc==4&&ascii(View(argv[1]),"cook-static")){
         const auto source=std::filesystem::path(argv[2]);const auto destination=std::filesystem::path(argv[3]);
         if(destination.extension()!=L".bchar"){std::cerr<<"Cook destination must use .bchar\n";return 2;}
@@ -86,7 +120,8 @@ int run(int argc,Char** argv) {
     }
     std::cerr<<"Usage: black_character_cook cook <gltf/glb/fbx> <output.bchar> [--hz 1..120]\n"
              <<"       black_character_cook cook-static <obj/glb/gltf/fbx> <output.bchar>\n"
-             <<"       black_character_cook inspect <output.bchar>\n";
+             <<"       black_character_cook inspect <output.bchar>\n"
+             <<"       black_character_cook inspect-world <output.bchar>\n";
     return 2;
 }
 }

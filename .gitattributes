@@ -37,3 +37,6 @@ tests/assets/interchange_usd_public/*-README.md -text -whitespace
 tests/assets/interchange_usd_dcc/original/**/*.usda -text -whitespace
 tests/assets/interchange_usd_dcc/original/**/oracle.json -text -whitespace
 engine/third_party/libjpeg-turbo/README.ijg -text -whitespace
+
+# Preserve independent DCC release archives and original USDA text bytes.
+tests/assets/scene_interchange_release/warehouse.* -text -whitespace
