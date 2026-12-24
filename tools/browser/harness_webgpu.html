@@ -33,6 +33,8 @@
   let verified = false;
   let readback = null;
   let sample = null;
+  let clearSample = null;
+  const drawPageProbe = new URLSearchParams(location.search).get("drawPages") === "1";
   window.addEventListener("error", e => {
     verify.textContent = "BE_VERIFY: FAIL " + e.message + " @ " + (e.filename || "") + ":" + (e.lineno || 0);
   });
@@ -64,6 +66,7 @@
     }
     verified = false;
     sample = null;
+    clearSample = null;
     verify.textContent = "BE_VERIFY: pending";
   }
 
@@ -72,8 +75,14 @@
   // poll until the promise resolves (-1 pending, -2 failed, else 0xRRGGBBAA).
   function finishVerification(x, y) {
     if (!readback) {
-      readback = { x: sample ? 0 : x, y: sample ? 0 : y,
-        width: canvas.width, height: canvas.height, clear: !!sample };
+      const phase = !sample ? "sample" : !clearSample ? "clear" : "marker";
+      const markerX = Math.floor(canvas.width / 2);
+      const markerY = Math.floor(canvas.height * (0.5 - 0.21650635094610965));
+      readback = {
+        x: phase === "sample" ? x : phase === "clear" ? 0 : markerX,
+        y: phase === "sample" ? y : phase === "clear" ? 0 : markerY,
+        width: canvas.width, height: canvas.height, phase
+      };
     }
     const result = module._BE_ReadPixel(readback.x, readback.y);
     if (result === -1) return false;
@@ -86,16 +95,24 @@
     const r = (rgba >>> 24) & 255, g = (rgba >>> 16) & 255, b = (rgba >>> 8) & 255;
     const delta = result === -2 ? -1 : Math.abs(r - 6) + Math.abs(g - 9) + Math.abs(b - 14);
     const devErr = module._BE_DeviceError ? module._BE_DeviceError() : -1;
-    if (!done.clear && result !== -2 && delta > 60 && devErr === 0) {
+    if (done.phase === "sample" && result !== -2 && delta > 60 && devErr === 0) {
       sample = { x: done.x, y: done.y, r, g, b, delta };
-      return false; // verify a distinct pixel using a second actual GPU copy
+      return false;
     }
-    const ok = done.clear && sample && delta >= 0 && delta <= 12 && devErr === 0;
+    if (done.phase === "clear" && sample && delta >= 0 && delta <= 12 && devErr === 0) {
+      clearSample = { r, g, b };
+      if (drawPageProbe) return false;
+    }
+    const drawCount = module._BE_DrawCount ? module._BE_DrawCount() : 0;
+    const markerOk = done.phase === "marker" && result !== -2 && r <= 45 && g >= 200 && b <= 45;
+    const ok = !!(sample && clearSample && devErr === 0 &&
+      (drawPageProbe ? markerOk && drawCount >= 33 : done.phase === "clear"));
     verify.textContent = "BE_VERIFY: " + (ok ? "PASS" : "FAIL") +
       (sample ? " | pixel(" + sample.x + "," + sample.y + ")=" +
         sample.r + "," + sample.g + "," + sample.b + " | delta=" + sample.delta : "") +
-      " | secondPixel=" + r + "," + g + "," + b +
-      " | extent=" + canvas.width + "x" + canvas.height +
+      (clearSample ? " | secondPixel=" + clearSample.r + "," + clearSample.g + "," + clearSample.b : "") +
+      (drawPageProbe ? " | marker=" + r + "," + g + "," + b : "") +
+      " | draws=" + drawCount + " | extent=" + canvas.width + "x" + canvas.height +
       " | deviceErrors=" + devErr + " | frames=" + frameCount;
     verified = true;
     return true;
@@ -170,6 +187,10 @@
       }
       if (!m._BE_VerifyShaderRetirement || m._BE_VerifyShaderRetirement() !== 1) {
         verify.textContent = "BE_VERIFY: FAIL (shader module retirement)";
+        return;
+      }
+      if (drawPageProbe && (!m._BE_VerifyDrawPages || m._BE_VerifyDrawPages() !== 1)) {
+        verify.textContent = "BE_VERIFY: FAIL (draw page probe setup)";
         return;
       }
       window.__beInitialized = true;

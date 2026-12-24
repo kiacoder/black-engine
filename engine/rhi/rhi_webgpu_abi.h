@@ -95,10 +95,11 @@ void BE_WGPU_SetPipeline(int pipelineId);
 void BE_WGPU_SetVertexBuffer(int bufferId);
 void BE_WGPU_SetIndexBuffer(int bufferId);
 
-// Records one indexed draw using the dynamic-offset uniform slot for the
-// current draw index. The 64-byte block was appended by the device before the
-// draw (SetPushConstants) and is written to the uniform buffer at submit.
-void BE_WGPU_DrawIndexed(int indexCount);
+// Records one indexed draw using an explicitly identified uniform page/slot.
+// Page data is written by the device before submitting the encoder.
+int BE_WGPU_DrawIndexed(int indexCount, int uniformPageId, int offsetBytes);
+void BE_WGPU_AbortFrame();
+int BE_WGPU_LastDrawCount();
 
 // Ends the render pass. The device then writes its accumulated push-constant
 // staging (BE_WGPU_WriteBuffer) and submits.
@@ -130,9 +131,7 @@ int BE_WGPU_CreateDepth(int width, int height);
 // only after fence-safe retirement (resize path).
 void BE_WGPU_DestroyDepth(int depthId);
 
-// Registers the engine's uniform buffer (the 64-byte push-constant blocks are
-// written into it at submit, one 256-byte-aligned slot per draw) so the shim
-// can create the dynamic-offset bind group used by every draw.
-void BE_WGPU_SetUniformBuffer(int bufferId);
+// Releases a private uniform page after queue completion (device teardown).
+void BE_WGPU_RetireUniformPage(int bufferId);
 
 } // extern "C"

@@ -40,7 +40,9 @@ function send(method, params = {}) {
 
 try {
   if (!chromePath || !url) throw new Error("usage: node verify_webgpu.mjs <chromePath> <localHarnessUrl> [outFile]");
-  const harness = harnessUrl(url);
+  const harness = new URL(harnessUrl(url));
+  const drawProbe = process.env.BLACK_ENGINE_BROWSER_VERIFY_DRAWS === "1";
+  if (drawProbe) harness.searchParams.set("drawPages", "1");
   profile = mkdtempSync(join(tmpdir(), "be-verify-"));
   chrome = spawn(chromePath, [
     "--headless=new", "--remote-debugging-port=0",
@@ -93,7 +95,7 @@ try {
     width: Number(sizes[1]), height: Number(sizes[2]),
     deviceScaleFactor: 1, mobile: false
   });
-  await send("Page.navigate", { url: harness });
+  await send("Page.navigate", { url: harness.href });
   async function waitForVerification(expected) {
     for (let attempt = 0; attempt < 100; ++attempt) {
       await delay(200);
@@ -125,6 +127,35 @@ try {
       }
       results.push(check);
     }
+  }
+  if (drawProbe && results.some(check => {
+    const marker = /marker=(\d+),(\d+),(\d+)/.exec(check);
+    return !marker || Number(marker[1]) > 45 || Number(marker[2]) < 200 ||
+      Number(marker[3]) > 45 || !(Number(/draws=(\d+)/.exec(check)?.[1]) >= 33);
+  })) {
+    throw new Error("draw page marker or draw-count proof missing");
+  }
+  if (process.env.BLACK_ENGINE_BROWSER_VERIFY_SHADER_DIAGNOSTICS === "1") {
+    const start = await send("Runtime.evaluate", {
+      expression: "({ before: window.__be._BE_WGPU_ShaderDiagnosticCount(), started: window.__be._BE_VerifyShaderDiagnostics() })",
+      returnByValue: true
+    });
+    const baseline = start.result?.value;
+    if (!baseline || baseline.started !== 1) throw new Error("shader diagnostic probe did not start");
+    let diagnostic = "";
+    for (let attempt = 0; attempt < 50; ++attempt) {
+      await delay(100);
+      const poll = await send("Runtime.evaluate", {
+        expression: "({ count: window.__be._BE_WGPU_ShaderDiagnosticCount(), text: window.__be._BE_WGPU_GetLastShaderDiagnostic() })",
+        returnByValue: true
+      });
+      const value = poll.result?.value;
+      if (value && value.count > baseline.before) { diagnostic = value.text; break; }
+    }
+    if (!diagnostic.startsWith("WGSL compile error:") || !/line \d+, column \d+/.test(diagnostic)) {
+      throw new Error("expected detailed shader compilation diagnostic not observed: " + diagnostic);
+    }
+    results.push("BE_VERIFY: PASS | intentional invalid-shader diagnostic: " + diagnostic);
   }
   passed = true;
   result = results.join("\n");

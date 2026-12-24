@@ -20,6 +20,8 @@ mergeInto(LibraryManager.library, {
     ready: 0, // -1 permanent failure, 0 pending, 1 ready
     lastError: '',
     deviceErrors: 0,
+    shaderDiagnosticCount: 0,
+    lastShaderDiagnostic: '',
     nextId: 1, // resource ids; 0 means "invalid"
     canvas: null,
     context: null,
@@ -28,8 +30,9 @@ mergeInto(LibraryManager.library, {
     shaders: {},
     pipelines: {},
     depths: {},
-    uniformBufferId: 0,
-    bindGroup: null,
+    uniformLayout: null,
+    uniformBindGroups: {},
+    lastDrawCount: 0,
     encoder: null,
     pass: null,
     currentPipeline: null,
@@ -211,41 +214,68 @@ mergeInto(LibraryManager.library, {
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateShaderModule: device not ready'; return 0; }
     var code = UTF8ToString(codePtr);
     var id = s.nextId++;
+    var module = null;
+    var scope;
+    var creationError = '';
+    s.device.pushErrorScope('validation');
     try {
-      var module = s.device.createShaderModule({ code: code });
+      module = s.device.createShaderModule({ code: code });
       s.shaders[id] = module;
-      // WGSL compilation is asynchronous: surface compilationInfo errors via
-      // the device-error path so the harness can assert on them (contract §9:
-      // sources are drafts until the browser compile check passes).
-      if (module.compilationInfo) {
-        module.compilationInfo().then(function(info) {
-          for (var i = 0; i < info.messages.length; ++i) {
-            if (info.messages[i].severity === 'error') {
-              s.deviceErrors++;
-              s.lastError = 'WGSL compile error: ' + info.messages[i].message + ' (line ' + info.messages[i].lineNum + ')';
-            }
-          }
-        });
-      }
     } catch (error) {
-      s.lastError = 'createShaderModule failed: ' + String(error && error.message ? error.message : error);
-      return 0;
+      creationError = 'createShaderModule failed: ' + String(error);
+      s.lastError = creationError;
+    } finally {
+      scope = s.device.popErrorScope();
     }
-    return id;
+    // GPUShaderModule.getCompilationInfo() is asynchronous. Message.type
+    // (not severity) identifies compiler errors. Consume the validation
+    // scope too, without double-counting the same compilation failure.
+    var infoPromise = module ? Promise.resolve().then(function() {
+      return module.getCompilationInfo();
+    }) : Promise.resolve({messages: []});
+    Promise.allSettled([infoPromise, scope]).then(function(results) {
+      var messages = [];
+      if (results[0].status === 'fulfilled') {
+        for (var message of results[0].value.messages) {
+          if (message.type === 'error') messages.push('WGSL compile error: ' + message.message +
+            ' (line ' + message.lineNum + ', column ' + message.linePos + ')');
+        }
+      } else {
+        messages.push('WGSL compilation info failed: ' + String(results[0].reason));
+      }
+      if (!messages.length) {
+        if (creationError) messages.push(creationError);
+        else if (results[1].status === 'rejected') messages.push('WGSL validation scope failed: ' + String(results[1].reason));
+        else if (results[1].value) messages.push('WGSL validation error: ' + String(results[1].value.message));
+      }
+      for (var diagnostic of messages) {
+        s.shaderDiagnosticCount++;
+        s.deviceErrors++;
+        s.lastShaderDiagnostic = diagnostic;
+        s.lastError = diagnostic;
+      }
+    });
+    return module ? id : 0;
   },
+
+  BE_WGPU_ShaderDiagnosticCount: function() { return BE_WGPU.shaderDiagnosticCount; },
+  BE_WGPU_GetLastShaderDiagnostic: function() { return BE_WGPU.lastShaderDiagnostic; },
 
   BE_WGPU_CreatePipeline: function(shaderModuleId) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreatePipeline: device not ready'; return 0; }
     var module = s.shaders[shaderModuleId];
     if (!module) { s.lastError = 'BE_WGPU_CreatePipeline: invalid shader module'; return 0; }
-    var layout = s.device.createBindGroupLayout({
-      entries: [{
-        binding: 0,
-        visibility: GPUShaderStage.VERTEX,
-        buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 64 },
-      }],
-    });
+    if (!s.uniformLayout) {
+      s.uniformLayout = s.device.createBindGroupLayout({
+        entries: [{
+          binding: 0,
+          visibility: GPUShaderStage.VERTEX,
+          buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 64 },
+        }],
+      });
+    }
+    var layout = s.uniformLayout;
     var id = s.nextId++;
     s.device.pushErrorScope('validation');
     try {
@@ -277,15 +307,19 @@ mergeInto(LibraryManager.library, {
       });
     } catch (error) {
       s.lastError = 'createRenderPipeline failed: ' + String(error && error.message ? error.message : error);
-      return 0;
-    }
-    s.device.popErrorScope().then(function(error) {
-      if (error) {
+      delete s.pipelines[id];
+    } finally {
+      s.device.popErrorScope().then(function(error) {
+        if (error) {
+          s.deviceErrors++;
+          s.lastError = 'pipeline validation error: ' + String(error.message);
+        }
+      }).catch(function(error) {
         s.deviceErrors++;
-        s.lastError = 'pipeline validation error: ' + String(error.message);
-      }
-    });
-    return id;
+        s.lastError = 'pipeline validation scope failed: ' + String(error);
+      });
+    }
+    return s.pipelines[id] ? id : 0;
   },
 
   BE_WGPU_DestroyDepth: function(depthId) {
@@ -296,6 +330,7 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_DestroyBuffer: function(bufferId) {
     var buffer = BE_WGPU.buffers[bufferId];
     if (buffer) { buffer.destroy(); delete BE_WGPU.buffers[bufferId]; }
+    delete BE_WGPU.uniformBindGroups[bufferId];
   },
 
   BE_WGPU_DestroyShaderModule: function(shaderModuleId) {
@@ -326,21 +361,14 @@ mergeInto(LibraryManager.library, {
     return id;
   },
 
-  BE_WGPU_SetUniformBuffer: function(bufferId) {
+  BE_WGPU_RetireUniformPage__deps: ['BE_WGPU_DestroyBuffer'],
+  BE_WGPU_RetireUniformPage: function(bufferId) {
     var s = BE_WGPU;
-    if (s.ready !== 1) { s.lastError = 'BE_WGPU_SetUniformBuffer: device not ready'; return; }
-    var buffer = s.buffers[bufferId];
-    if (!buffer) { s.lastError = 'BE_WGPU_SetUniformBuffer: invalid buffer'; return; }
-    s.uniformBufferId = bufferId;
-    s.bindGroup = s.device.createBindGroup({
-      layout: s.device.createBindGroupLayout({
-        entries: [{
-          binding: 0,
-          visibility: GPUShaderStage.VERTEX,
-          buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 64 },
-        }],
-      }),
-      entries: [{ binding: 0, resource: { buffer: buffer, offset: 0, size: 64 } }],
+    if (!s.buffers[bufferId] || !s.device) return;
+    s.device.queue.onSubmittedWorkDone().then(function() {
+      _BE_WGPU_DestroyBuffer(bufferId);
+    }).catch(function(error) {
+      s.lastError = 'uniform page retirement failed: ' + String(error);
     });
   },
 
@@ -376,6 +404,7 @@ mergeInto(LibraryManager.library, {
       },
     });
     s.drawIndex = 0;
+    s.currentPipeline = null;
     return 1;
   },
 
@@ -385,7 +414,6 @@ mergeInto(LibraryManager.library, {
     if (!s.pass || !pipeline) { s.lastError = 'BE_WGPU_SetPipeline: invalid pass or pipeline'; return; }
     s.pass.setPipeline(pipeline);
     s.currentPipeline = pipeline;
-    if (s.bindGroup) s.pass.setBindGroup(0, s.bindGroup, [0]);
   },
 
   BE_WGPU_SetVertexBuffer: function(bufferId) {
@@ -402,17 +430,45 @@ mergeInto(LibraryManager.library, {
     s.pass.setIndexBuffer(buffer, 'uint32');
   },
 
-  BE_WGPU_DrawIndexed: function(indexCount) {
+  BE_WGPU_DrawIndexed: function(indexCount, bufferId, offset) {
     var s = BE_WGPU;
-    if (!s.pass) { s.lastError = 'BE_WGPU_DrawIndexed: no render pass'; return; }
-    if (s.bindGroup) {
-      // One 256-byte-aligned uniform slot per draw (WebGPU dynamic-offset
-      // alignment); the device wrote the blocks before submit.
-      s.pass.setBindGroup(0, s.bindGroup, [s.drawIndex * 256]);
+    var buffer = s.buffers[bufferId];
+    if (!s.pass || !s.currentPipeline || !s.uniformLayout || !buffer ||
+        indexCount <= 0 || offset < 0 ||
+        offset % s.device.limits.minUniformBufferOffsetAlignment !== 0 ||
+        offset + 64 > buffer.size) {
+      s.lastError = 'BE_WGPU_DrawIndexed: invalid uniform page or draw state';
+      return 0;
     }
-    s.pass.drawIndexed(indexCount);
-    s.drawIndex++;
+    try {
+      if (!s.uniformBindGroups[bufferId]) {
+        s.uniformBindGroups[bufferId] = s.device.createBindGroup({
+          layout: s.uniformLayout,
+          entries: [{ binding: 0, resource: { buffer: buffer, offset: 0, size: 64 } }],
+        });
+      }
+      s.pass.setBindGroup(0, s.uniformBindGroups[bufferId], [offset]);
+      s.pass.drawIndexed(indexCount);
+      s.drawIndex++;
+      return 1;
+    } catch (error) {
+      s.lastError = 'draw recording failed: ' + String(error);
+      return 0;
+    }
   },
+
+  BE_WGPU_AbortFrame: function() {
+    var s = BE_WGPU;
+    if (s.pass) {
+      try { s.pass.end(); } catch (_) { /* discard the incomplete encoder */ }
+    }
+    s.pass = null;
+    s.encoder = null;
+    s.frameTexture = null;
+    s.currentPipeline = null;
+  },
+
+  BE_WGPU_LastDrawCount: function() { return BE_WGPU.lastDrawCount; },
 
   BE_WGPU_EndFrame: function() {
     var s = BE_WGPU;
@@ -433,6 +489,7 @@ mergeInto(LibraryManager.library, {
         [s.snapshotW, s.snapshotH, 1]);
       s.device.queue.submit([s.encoder.finish()]);
       s.snapshotReady = true;
+      s.lastDrawCount = s.drawIndex;
     } catch (error) {
       s.lastError = 'frame submit failed: ' + String(error);
       s.snapshotReady = false;

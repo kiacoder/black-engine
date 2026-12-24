@@ -252,6 +252,54 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderRetirement() {
     return 1;
 }
 
+EMSCRIPTEN_KEEPALIVE int BE_DrawCount() { return BE_WGPU_LastDrawCount(); }
+
+// Optional harness regression: two original cubes + 31 small background
+// cubes + one bright marker force draws across three uniform pages.
+EMSCRIPTEN_KEEPALIVE int BE_VerifyDrawPages() {
+    const auto mesh = gScene.GetMesh(gMovableCube);
+    if (!mesh) return 0;
+    std::vector<black::EntityHandle> added;
+    const auto add = [&](black::MeshInstance instance) {
+        const auto handle = gScene.Add(std::move(instance));
+        if (handle) added.push_back(handle);
+        return static_cast<bool>(handle);
+    };
+    for (int i = 0; i < 31; ++i) {
+        black::MeshInstance instance{mesh};
+        for (int axis = 0; axis < 3; ++axis) instance.world.at(axis, axis) = 0.12f;
+        instance.world.at(3, 0) = -1.5f + 0.42f * static_cast<float>(i % 8);
+        instance.world.at(3, 1) = -0.75f + 0.35f * static_cast<float>(i / 8);
+        instance.world.at(3, 2) = -2.5f;
+        if (!add(std::move(instance))) {
+            for (auto handle : added) gScene.Remove(handle);
+            return 0;
+        }
+    }
+    auto green = std::make_shared<black::MeshData>(*mesh);
+    for (auto& vertex : green->vertices) {
+        vertex.color[0] = 0.0f; vertex.color[1] = 1.0f; vertex.color[2] = 0.0f;
+    }
+    black::MeshInstance marker{green};
+    for (int axis = 0; axis < 3; ++axis) marker.world.at(axis, axis) = 0.4f;
+    marker.world.at(3, 1) = 1.0f;
+    if (!add(std::move(marker))) {
+        for (auto handle : added) gScene.Remove(handle);
+        return 0;
+    }
+    return 1;
+}
+
+// Run only when the isolated verifier explicitly requests a diagnostic probe.
+EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderDiagnostics() {
+    constexpr char invalid[] =
+        "@vertex fn broken() -> @builtin(position) vec4<f32> { return; }";
+    const int module = BE_WGPU_CreateShaderModule(
+        static_cast<int>(reinterpret_cast<std::uintptr_t>(invalid)));
+    if (module) BE_WGPU_DestroyShaderModule(module);
+    return 1;
+}
+
 #else
 
 // WebGL verification hooks (synchronous glReadPixels on the default

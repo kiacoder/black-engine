@@ -16,16 +16,18 @@
 // engine/deferred_retirement.h, implemented against the async counter).
 //
 // Push constants: the contract's single 64-byte block per draw is realized as
-// one engine-owned uniform buffer with 256-byte-aligned dynamic offsets —
-// WebGPU's dynamic-offset alignment. Blocks accumulate device-side during
-// encoding and are written with queue.writeBuffer before submit (ordered).
+// reusable uniform pages with 256-byte-aligned dynamic offsets. Blocks
+// accumulate per actual draw and each used page is written before submit.
 
 #include "rhi_webgpu.h"
 
 #include "rhi_webgpu_abi.h"
 #include "rhi_capabilities.h"
 
+#include <algorithm>
+#include <array>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -108,11 +110,11 @@ private:
     std::vector<std::uint32_t> freeList_;
 };
 
-// Uniform-buffer budget: 256-byte-aligned slots per frame (WebGPU dynamic
-// offset alignment). Exceeding it is an honest error, not silent clipping.
-constexpr std::uint32_t kPushSlotBytes = 256;
-constexpr std::uint32_t kMaxDrawsPerFrame = 16;
-constexpr std::uint32_t kUniformBufferBytes = kPushSlotBytes * kMaxDrawsPerFrame;
+// Sixteen aligned slots per page, not per frame. Grow by a page on demand
+// and reuse those allocations across queue-ordered frames.
+constexpr std::size_t kPushSlotBytes = 256;
+constexpr std::size_t kDrawsPerPage = 16;
+constexpr std::size_t kUniformPageBytes = kPushSlotBytes * kDrawsPerPage;
 
 class WebGPUDevice final : public IDevice {
 public:
@@ -122,6 +124,7 @@ public:
         // device must not destroy GPU objects still referenced by submitted
         // work, and a synchronous wait is impossible on the main thread).
         FlushCompletedDestroys();
+        for (const int page : uniformPages_) BE_WGPU_RetireUniformPage(page);
     }
 
     bool Initialize(const DeviceDesc& desc) {
@@ -133,22 +136,7 @@ public:
             return false;
         }
         initialized_ = true;
-        // Engine-owned uniform buffer for the 64-byte push-constant blocks
-        // (one 256-byte-aligned slot per draw, dynamic offsets).
-        BufferDesc uniformDesc;
-        uniformDesc.sizeBytes = kUniformBufferBytes;
-        uniformDesc.usage = static_cast<std::uint16_t>(BufferUsage::Uniform) |
-                            static_cast<std::uint16_t>(BufferUsage::CopyDestination);
-        uniformDesc.residency = MemoryResidency::HostVisible;
-        const BufferHandle uniform = CreateBuffer(uniformDesc);
-        if (!uniform) {
-            initialized_ = false;
-            return false;
-        }
-        const BufferEntry* uniformEntry = buffers_.Get(uniform);
-        uniformShimId_ = uniformEntry->shimId;
-        BE_WGPU_SetUniformBuffer(static_cast<int>(uniformShimId_));
-        return true;
+        return true; // uniform pages are allocated lazily on the first draw
     }
 
     // --- IDevice: identity ---------------------------------------------------
@@ -307,6 +295,8 @@ public:
         if (!initialized_) return FailHandle("Device not initialized");
         if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
         encoderOpen_ = true;
+        recordingFailed_ = false;
+        pushConstantsValid_ = false;
         pushStaging_.clear();
         return CommandListHandle(Handle{1, 1});
     }
@@ -341,16 +331,13 @@ public:
 
     void SetPushConstants(CommandListHandle handle, const void* data, std::uint32_t byteSize) override {
         if (!ValidCommandList(handle)) return;
-        if (!data || byteSize != 64) { lastError_ = "SetPushConstants: expected 64 bytes"; return; }
-        if (pushStaging_.size() >= kUniformBufferBytes) {
-            lastError_ = "SetPushConstants: uniform slots exhausted for this frame";
+        if (!data || byteSize != currentPushConstants_.size()) {
+            lastError_ = "SetPushConstants: expected 64 bytes";
+            recordingFailed_ = true;
             return;
         }
-        // One 256-byte-aligned slot per draw (WebGPU dynamic-offset alignment);
-        // the draw consumes the next slot in submission order.
-        const auto* bytes = static_cast<const std::uint8_t*>(data);
-        pushStaging_.insert(pushStaging_.end(), bytes, bytes + byteSize);
-        pushStaging_.resize(((pushStaging_.size() + kPushSlotBytes - 1) / kPushSlotBytes) * kPushSlotBytes);
+        std::memcpy(currentPushConstants_.data(), data, byteSize);
+        pushConstantsValid_ = true;
     }
 
     void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
@@ -369,8 +356,35 @@ public:
     }
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
-        if (!ValidCommandList(handle)) return;
-        BE_WGPU_DrawIndexed(static_cast<int>(indexCount));
+        if (!ValidCommandList(handle) || recordingFailed_) return;
+        if (!pushConstantsValid_ || indexCount == 0 ||
+            indexCount > static_cast<std::uint32_t>((std::numeric_limits<int>::max)()) ||
+            pushStaging_.size() > pushStaging_.max_size() - kPushSlotBytes) {
+            lastError_ = "DrawIndexed: invalid constants or draw extent";
+            recordingFailed_ = true;
+            return;
+        }
+        const std::size_t offset = pushStaging_.size();
+        const std::size_t pageIndex = offset / kUniformPageBytes;
+        const std::size_t pageOffset = offset % kUniformPageBytes;
+        if (pageIndex == uniformPages_.size()) {
+            const int page = BE_WGPU_CreateBuffer(static_cast<int>(kUniformPageBytes),
+                kWebGpuBufferUsageUniform | kWebGpuBufferUsageCopyDestination);
+            if (!page) {
+                CopyShimError();
+                recordingFailed_ = true;
+                return;
+            }
+            uniformPages_.push_back(page);
+        }
+        pushStaging_.resize(offset + kPushSlotBytes, 0);
+        std::memcpy(pushStaging_.data() + offset, currentPushConstants_.data(),
+                    currentPushConstants_.size());
+        if (!BE_WGPU_DrawIndexed(static_cast<int>(indexCount), uniformPages_[pageIndex],
+                                 static_cast<int>(pageOffset))) {
+            CopyShimError();
+            recordingFailed_ = true;
+        }
     }
 
     void BindInstanceBuffer(CommandListHandle handle, BufferHandle, std::uint32_t) override {
@@ -398,9 +412,16 @@ public:
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
-        if (!pushStaging_.empty()) {
-            BE_WGPU_WriteBuffer(uniformShimId_, static_cast<int>(reinterpret_cast<std::uintptr_t>(pushStaging_.data())),
-                                static_cast<int>(pushStaging_.size()));
+        if (recordingFailed_) {
+            BE_WGPU_AbortFrame();
+            return 0;
+        }
+        for (std::size_t offset = 0, page = 0; offset < pushStaging_.size();
+             offset += kUniformPageBytes, ++page) {
+            const std::size_t bytes = (std::min)(kUniformPageBytes, pushStaging_.size() - offset);
+            BE_WGPU_WriteBuffer(uniformPages_[page],
+                static_cast<int>(reinterpret_cast<std::uintptr_t>(pushStaging_.data() + offset)),
+                static_cast<int>(bytes));
         }
         const int ordinal = BE_WGPU_Submit();
         if (!ordinal) {
@@ -498,7 +519,10 @@ private:
     std::uint32_t height_ = 0;
     bool initialized_ = false;
     bool encoderOpen_ = false;
-    std::uint32_t uniformShimId_ = 0;
+    bool recordingFailed_ = false;
+    bool pushConstantsValid_ = false;
+    std::array<std::uint8_t, 64> currentPushConstants_{};
+    std::vector<int> uniformPages_;
     std::uint64_t submittedFrames_ = 0;
     friend std::unique_ptr<IDevice> CreateWebGPUDevice(const DeviceDesc&, std::string&);
     std::vector<std::uint8_t> pushStaging_;
