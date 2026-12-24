@@ -1,7 +1,10 @@
 # Offline, exact pinned libjpeg-turbo source archive. Upstream explicitly
 # requires an independent CMake project rather than add_subdirectory().
 include(ExternalProject)
-set(_jpeg_archive "${CMAKE_CURRENT_SOURCE_DIR}/engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz")
+# Resolve source paths relative to this module so standalone consumers can
+# reuse the same pinned decoder with their own build and runtime library.
+get_filename_component(_jpeg_source_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(_jpeg_archive "${_jpeg_source_root}/engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz")
 set(_jpeg_root "${CMAKE_BINARY_DIR}/black-jpeg-vendor-3.2.2")
 set(_jpeg_install "${_jpeg_root}/install")
 if(MSVC)
@@ -44,9 +47,9 @@ else()
     set_property(TARGET black_jpeg_codec PROPERTY IMPORTED_LOCATION "${_jpeg_install}/${CMAKE_BUILD_TYPE}/lib/${_jpeg_lib}")
 endif()
 add_dependencies(black_jpeg_codec black_jpeg_vendor)
-add_library(black_jpeg_image STATIC engine/jpeg_image.cpp)
+add_library(black_jpeg_image STATIC "${_jpeg_source_root}/engine/jpeg_image.cpp")
 target_compile_features(black_jpeg_image PUBLIC cxx_std_23)
-target_include_directories(black_jpeg_image PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine"
+target_include_directories(black_jpeg_image PUBLIC "${_jpeg_source_root}/engine"
     PRIVATE "${_jpeg_install}/$<CONFIG>/include")
 target_link_libraries(black_jpeg_image PRIVATE black_jpeg_codec)
 if(UNIX)
