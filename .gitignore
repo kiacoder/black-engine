@@ -11,3 +11,7 @@
 # Local Python test-runner caches
 __pycache__/
 *.pyc
+
+
+# Local editor rules
+.github/instructions/codacy.instructions.md
