@@ -4,12 +4,13 @@
 namespace black::crate_lab {
 struct WalkInput {
     float forward{}, strafe{}, yaw_delta{}, pitch_delta{};
-    bool jump{}, shove{};
+    bool jump{}, shove{}, sprint{}, crouch{};
 };
 struct Walker {
     Vec feet;
     float yaw{}, pitch{};
-    bool grounded{};
+    bool grounded{}, crouched{}, sprinting{};
+    float view_height{1.55f};
 };
 struct WalkSnapshot {
     Walker player;
@@ -18,7 +19,7 @@ struct WalkSnapshot {
 };
 class WalkLab {
 public:
-    WalkLab();
+    explicit WalkLab(bool hotel=false);
     ~WalkLab();
     void reset();
     bool tick(WalkInput input);
@@ -27,6 +28,7 @@ public:
     static constexpr float shove_range=2.65f;
 private:
     struct Impl;
+    bool hotel_;
     std::unique_ptr<Impl> impl_;
 };
 }

@@ -12,6 +12,7 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <stdexcept>
@@ -134,13 +135,29 @@ struct WalkLab::Impl {
     detail::Jolt sim;
     std::unique_ptr<JPH::CharacterVirtual> character;
     float yaw=0,pitch=start_pitch;
-    bool shoved=false;
-    Impl() {
+    bool shoved=false,crouched=false,sprinting=false;
+    bool hotel;
+    float view_height=WalkLab::eye_height;
+    JPH::Vec3 move{JPH::Vec3::sZero()};
+    JPH::RefConst<JPH::Shape> stand,duck;
+    explicit Impl(bool use_hotel): hotel(use_hotel) {
+        if(hotel) pitch=-.07f;
         sim.add({{0,-.3f,0},{8,.3f,7},{},true});
         sim.add({{-8,1.3f,0},{.18f,1.3f,7},{},true});
         sim.add({{8,1.3f,0},{.18f,1.3f,7},{},true});
         sim.add({{0,1.3f,-7},{8,1.3f,.18f},{},true});
         sim.add({{0,1.3f,7},{8,1.3f,.18f},{},true});
+        if(hotel) {
+            sim.add({{0,.052f,-3.85f},{2.5f,.052f,3.0f},{},true});
+            sim.add({{0,1.51f,.5f},{1.15f,.12f,1.20f},{},true});
+            sim.add({{-2.15f,.55f,1.6f},{.65f,.55f,1.33f},{},true});
+            sim.add({{2.8f,.55f,3.6f},{.5f,.55f,2.1f},{},true});
+            sim.add({{-5.5f,1.25f,-2.5f},{.12f,1.25f,3.0f},{},true});
+            sim.add({{-5.5f,1.25f,4.7f},{.12f,1.25f,1.5f},{},true});
+            sim.add({{5.7f,1.25f,2.9f},{.12f,1.25f,3.6f},{},true});
+            sim.add({{5.6f,.37f,-.5f},{.65f,.37f,.54f},{},true});
+            sim.add({{-3.7f,.44f,5.f},{.72f,.44f,.56f},{},true});
+        } else {
         sim.add({{4,.74f,1.25f},{1.15f,.12f,2.50f},
             {std::sin(-.145f),0,0,std::cos(-.145f)},true});
         sim.add({{4,1.47f,4.55f},{1.15f,.10f,.92f},{},true});
@@ -149,10 +166,19 @@ struct WalkLab::Impl {
         sim.add({{-2.6f,1.515f,2.1f},{.5f,.5f,.5f}});
         sim.add({{-2.6f,2.53f,2.1f},{.5f,.5f,.5f}});
         sim.add({{1.7f,.45f,3.8f},{.45f,.45f,.45f}});
+        }
         sim.ready();
         JPH::CharacterVirtualSettings settings;
         settings.mShape=new JPH::CapsuleShape(.51f,.31f);
         settings.mShapeOffset=JPH::Vec3(0,.82f,0);
+        if(hotel) {
+            const auto shape=[](float half) {
+                JPH::RefConst<JPH::Shape> capsule=new JPH::CapsuleShape(half,.31f);
+                return new JPH::RotatedTranslatedShape(JPH::Vec3(0,half+.31f,0),JPH::Quat::sIdentity(),capsule);
+            };
+            stand=shape(.51f);duck=shape(.25f);
+            settings.mShape=stand;settings.mShapeOffset=JPH::Vec3::sZero();
+        }
         settings.mSupportingVolume=JPH::Plane(JPH::Vec3::sAxisY(),-.36f);
         settings.mMaxSlopeAngle=.785398f;
         settings.mMaxStrength=450.f;
@@ -173,6 +199,10 @@ struct WalkLab::Impl {
         yaw=std::remainder(yaw+bounded(input.yaw_delta,.35f),6.2831853f);
         pitch=std::clamp(pitch+bounded(input.pitch_delta,.25f),-1.28f,1.28f);
         shoved=false;
+        if(hotel && input.crouch!=crouched && character->SetShape(input.crouch?duck.GetPtr():stand.GetPtr(),.025f,
+            sim.world.GetDefaultBroadPhaseLayerFilter(detail::moving),sim.world.GetDefaultLayerFilter(detail::moving),{},{},sim.temp))
+            crouched=input.crouch;
+        view_height+=( (crouched?1.03f:WalkLab::eye_height)-view_height)*.24f;
         if(input.shove) {
             const auto r=ray();
             JPH::RayCastResult hit;
@@ -189,8 +219,17 @@ struct WalkLab::Impl {
         const auto gravity=sim.world.GetGravity();
         const auto old=character->GetLinearVelocity();
         const bool on_ground=grounded() && old.GetY()<=character->GetGroundVelocity().GetY()+.1f;
-        auto velocity=horizontal*3.1f + (on_ground?character->GetGroundVelocity():JPH::Vec3(0,old.GetY(),0));
-        if(on_ground && input.jump) velocity+=JPH::Vec3(0,4.5f,0);
+        sprinting=hotel && !crouched && input.sprint && input.forward>.05f && on_ground;
+        auto requested=horizontal*(crouched?1.36f:sprinting?5.0f:3.1f);
+        if(hotel) {
+            auto change=requested-move;
+            const float max_change=(on_ground?(horizontal.LengthSq()>.001f?14.f:20.f):5.f)*walk_dt;
+            if(change.LengthSq()>max_change*max_change) change=change.Normalized()*max_change;
+            move+=change;
+            requested=move;
+        }
+        auto velocity=requested + (on_ground?character->GetGroundVelocity():JPH::Vec3(0,old.GetY(),0));
+        if(on_ground && input.jump && !crouched) velocity+=JPH::Vec3(0,4.5f,0);
         velocity+=gravity*walk_dt;
         character->SetLinearVelocity(velocity);
         JPH::CharacterVirtual::ExtendedUpdateSettings update;
@@ -201,18 +240,18 @@ struct WalkLab::Impl {
     }
 };
 
-WalkLab::WalkLab() {
+WalkLab::WalkLab(bool hotel):hotel_(hotel) {
     detail::init_jolt();
     reset();
 }
 WalkLab::~WalkLab()=default;
-void WalkLab::reset() {impl_=std::make_unique<Impl>();}
+void WalkLab::reset() {impl_=std::make_unique<Impl>(hotel_);}
 bool WalkLab::tick(WalkInput input) {return impl_->tick(input);}
 WalkSnapshot WalkLab::snapshot() const {
     const auto& m=*impl_;
     const auto p=m.character->GetPosition();
     JPH::RayCastResult hit;
     return {{{static_cast<float>(p.GetX()),static_cast<float>(p.GetY()),static_cast<float>(p.GetZ())},
-        m.yaw,m.pitch,m.grounded()},m.sim.poses(),m.aim(m.ray(),hit),m.shoved};
+        m.yaw,m.pitch,m.grounded(),m.crouched,m.sprinting,m.view_height},m.sim.poses(),m.aim(m.ray(),hit),m.shoved};
 }
 }

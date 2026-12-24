@@ -17,6 +17,7 @@
 
 #include "rhi_vulkan.h"
 #include "rhi_flat_shader_source.h"
+#include "../shaders/generated/stayborough_horizon_sky.h"
 #include "../shaders/generated/horizon_baked_sky.h"
 #include "../shaders/black_mesh_topdown_sources.h"
 #include "../shaders/black_horizon_clustered_lighting_sources.h"
@@ -3653,11 +3654,21 @@ public:
             spirv = kBlackHorizonNormalFragSpirv;
             spirvWords = sizeof(kBlackHorizonNormalFragSpirv) / sizeof(std::uint32_t);
         }
+        if (!spirv && stage == ShaderStage::Vertex && length == sizeof(kStayboroughSkyVertexGlsl)-1 &&
+            std::memcmp(text,kStayboroughSkyVertexGlsl,length)==0) {
+            spirv=kStayboroughSkyVertexSpirv;
+            spirvWords=sizeof(kStayboroughSkyVertexSpirv)/sizeof(std::uint32_t);
+        }
         if (!spirv && stage == ShaderStage::Pixel &&
             length == sizeof(horizon::shaders::kBakedSkyGlsl)-1 &&
             std::memcmp(text,horizon::shaders::kBakedSkyGlsl,length)==0) {
             spirv=horizon::shaders::kBakedSkySpirv;
             spirvWords=sizeof(horizon::shaders::kBakedSkySpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel && length == sizeof(kStayboroughSkyGlsl)-1 &&
+            std::memcmp(text,kStayboroughSkyGlsl,length)==0) {
+            spirv=kStayboroughSkySpirv;
+            spirvWords=sizeof(kStayboroughSkySpirv)/sizeof(std::uint32_t);
         }
         if (!spirv && stage == ShaderStage::Pixel && length == std::strlen(kCanonicalPixel) &&
                    std::memcmp(text, kCanonicalPixel, length) == 0) {

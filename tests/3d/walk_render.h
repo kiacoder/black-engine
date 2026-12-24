@@ -95,16 +95,19 @@ public:
     static constexpr int width=640,height=360;
     std::vector<std::uint32_t> pixels;
     Frame():depth_(width*height),pixels(width*height){}
-    void draw(const WalkSnapshot& s) {
+    void draw(const WalkSnapshot& s,float roll=0.f,bool hotel=false) {
         std::fill(depth_.begin(),depth_.end(),0.f);
         for(int y=0;y<height;++y) {
             const auto rgb=color(10+y/27,18+y/22,30+y/17);
             std::fill_n(pixels.begin()+y*width,width,rgb);
         }
-        eye_=s.player.feet+Vec{0,WalkLab::eye_height,0};
+        eye_=s.player.feet+Vec{0,s.player.view_height,0};
         const auto cy=std::cos(s.player.yaw),sy=std::sin(s.player.yaw);
         const auto cp=std::cos(s.player.pitch),sp=std::sin(s.player.pitch);
         right_={cy,0,-sy}; front_={sy*cp,sp,cy*cp};up_={-sy*sp,cp,-cy*sp};
+        const auto r=right_,u=up_;
+        right_=r*std::cos(roll)+u*std::sin(roll);
+        up_=u*std::cos(roll)-r*std::sin(roll);
         for(int x=-8;x<8;++x) for(int z=-7;z<7;++z) {
             const float a=static_cast<float>(x),b=static_cast<float>(z);
             constexpr float y=.008f,pad=.012f;
@@ -116,7 +119,8 @@ public:
             const auto& b=s.boxes[i];
             const auto rgb=i==0?color(38,47,59): b.fixed? (i<=4?color(105,126,150):color(124,155,177)):
                 (i==7?color(79,180,205):color(96,150,175));
-            box(b,rgb,!b.fixed || i>=5);
+            const auto hotel_rgb=i==5?color(45,99,114):i==6?color(109,129,150):i<5?rgb:color(118,134,144);
+            box(b,hotel?hotel_rgb:rgb,hotel?(i>5 && i!=9 && i!=10 && i!=11):(!b.fixed || i>=5));
         }
         for(float x:{-7.804f,7.804f})
             quad({Vec{x,.68f,-6.8f},Vec{x,.68f,6.8f},Vec{x,.72f,6.8f},Vec{x,.72f,-6.8f}},color(56,158,183));
