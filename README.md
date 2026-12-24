@@ -4,6 +4,11 @@
 
 **An independent C++23 game engine and real-time renderer.** Black Engine explores GPU-driven virtualized geometry with Black-Mesh and physically motivated lighting and weather with Black-Horizon. Vulkan and Direct3D 12 are the primary native targets.
 
+
+![Black Engine coding time](https://hackatime.hackclub.com/api/v1/badge/U0CSVH31RRS/repo/kiacoder/black-engine)
+
+**Black Engine crossed 240k lines.** At commit `7f8f424`, the repository had **241,572 nonblank source lines**, including shaders, tests, tools, and comments. [See the breakdown and counting scope](docs/BLACK_ENGINE_240K_MILESTONE.md).
+
 ## Try the demo: Alpine Pass
 
 **[Download the Windows x64 demo](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/black-engine-alpine-pass-windows-x64.zip)** · [Watch the actual capture](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/alpine-pass-demo.mp4) · [Quickstart](docs/ALPINE_PASS.md) · [Release and checksum](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208)

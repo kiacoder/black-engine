@@ -1,5 +1,7 @@
 # Black Engine — documentation map
 
+[240k-line milestone and counting scope](BLACK_ENGINE_240K_MILESTONE.md)
+
 ## Research integration update - 2026-12-01
 
 Read [implementation readiness](BLACK_ENGINE_RESEARCH_INTEGRATION_2026-12-01.md) for the distinction between local v31 renderer evidence and published research-only checkpoints, new 2D and creative-system contracts, dependency ordering and experimental acceptance. The [research library](../research/README.md) contains the second-wave source review and six additional reference checks. No change to release or production qualification.
