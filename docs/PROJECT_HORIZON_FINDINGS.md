@@ -1,5 +1,9 @@
 # Project Horizon — v0.13–v0.23 findings and evidence
 
+## D3D12 startup correction (2026-12-23)
+
+BE-002: Native default cumulus, explicit-fast cumulus and default clear captures completed inside the previous 55 s timeout, at 42.000, 12.203 and 11.672 s. Integrated Release repeated these in 39.375, 11.329 and 10.531 s; explicit online compiler control took 117.266 s; all cumulus captures match the older D3D12 image bytes exactly. The original December 20 failed attempt is retained below as historical context. Cold PSO creation and strict cross-API image parity remain separate concerns. [Proof and reproduction](BLACK_ENGINE_BE002_STARTUP_QUALIFICATION.md).
+
 ## Playable v63: shared cumulus evidence (2026-12-20)
 
 The Project Horizon atlas PNG decodes to the approved RGBA bake. Actual RTX 4060 Laptop GPU Vulkan frames at **1,280 × 720**: original clear atmosphere, cumulus at 0 s, and cumulus at 60 s. Identical exterior camera and level lighting; the 60 s frame verifies motion. The CPU settings contract passed. D3D12 did not finish starting in its 55 s window, so cross-API image parity remains open. These are visual regression captures, not a timing qualification or public release.

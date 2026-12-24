@@ -11,7 +11,7 @@ For common tuning choices and a fixed-camera A/B checklist, see the [shared sky 
 
 ## Run the preview
 
-- On THINKCOCO, use **Play Project Horizon - Cumulus**. It launches the tested Windows Vulkan build.
+- On THINKCOCO, use **Play Project Horizon - Cumulus**. It launches the tested Windows Vulkan build. The source launcher also accepts `run-project-horizon-cumulus.cmd d3d12` to opt into the corrected Direct3D 12 path.
 - In the engine checkout, build the Release **black_engine** target, then run [run-project-horizon-cumulus.cmd](../run-project-horizon-cumulus.cmd). See [platform build](PLATFORM_BUILD.md) for SDK requirements.
 - The scene geometry uses the existing Project Horizon artifact bundle. A source-only checkout has the sky preset and shader but cannot launch the complete demo without the mountain-base assets.
 - The scene defaults to this preset. Set **enabled** to 0 in the profile, or set the **BLACK_HORIZON_CLOUDS_OFF** environment variable to 1 with the normal launcher, to compare the original physical atmosphere. The dedicated cumulus launcher clears that override by design.
@@ -35,7 +35,7 @@ There is no editor UI yet. The [headless inspector core](../engine/baked_sky_edi
 
 Two stacked 3 × 2 directional atlases hold clear display RGB and signed, 128-biased cloud RGB. Direction is sampled continuously across the cube faces. The cloud lookup applies authored azimuth, wind time and a bounded shape warp; the clear lookup remains fixed. The native HDR renderer inverts the standard Reinhard mapping before the existing composite so the display-referred bake is not tone-mapped twice. The original lighting and LUT paths still feed geometry. This is a background, not a fog or cloud-density provider, reflection probe, cloud shadow map, live volumetric simulation, or editor feature. Native HDR with the standard composite is the verified configuration; alternate composites have not been qualified.
 
-The texture is retained by asset identity. A replacement waits for the last GPU use; validated numeric edits only update the frame-safe buffer ring. The Vulkan shader is deterministically generated; the D3D12 source is maintained alongside it but has not passed the native demo smoke. See [RHI](RHI_CONTRACT.md) and [FrameGraph](FRAME_GRAPH_CONTRACT.md).
+The texture is retained by asset identity. A replacement waits for the last GPU use; validated numeric edits only update the frame-safe buffer ring. The Vulkan shader is deterministically generated; the D3D12 shader now passes the native startup/capture and cloud-off smoke on the tested RTX 4060 Laptop GPU. Offline and online D3D12 output is byte-identical. Cross-API image parity remains a separate qualification. See [RHI](RHI_CONTRACT.md) and [FrameGraph](FRAME_GRAPH_CONTRACT.md).
 
 ### Rebuild the bake and shaders
 
@@ -49,7 +49,7 @@ The texture is retained by asset identity. A replacement waits for the last GPU 
 | --- | --- |
 | CPU settings contract | CTest horizon_baked_sky_contract passed. Covers bounds, atlas shape and time packing. |
 | Native Vulkan | Actual v63 scene on RTX 4060 Laptop GPU: 1,280 × 720 clear/cumulus matched-camera captures; another capture at 60 seconds verified animation. |
-| Native Direct3D 12 | Attempt timed out after 55 seconds before renderer initialization completed. This result is unverified, not evidence that the new shader failed. |
+| Native Direct3D 12 | Original 55 s timeout corrected with built-in offline DXBC default. Integrated default cumulus 39.375 s and clear control 10.531 s; exact cumulus image parity with explicit online reference (117.266 s). [BE-002 proof](BLACK_ENGINE_BE002_STARTUP_QUALIFICATION.md). |
 | Other renderers | Not qualified by this task. |
 
 For a repeatable PPM, launch black_engine.exe with BLACK_ENGINE_DEMO=project_horizon and BLACK_HORIZON_CLOUDS_CAPTURE set to an output file. BLACK_HORIZON_CAPTURE_SECONDS chooses the wind time. Capture mode is for verification and is not a frame-time benchmark. Native evidence, clear baseline and actual asset scope are in [findings](PROJECT_HORIZON_FINDINGS.md). This source integration is not a binary release.

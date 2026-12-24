@@ -3327,6 +3327,12 @@ private:
         retired_.Sweep(CompletedValue());
     }
 
+    // ID3D12Device1::CreatePipelineLibrary borrows the input memory rather
+    // than copying it. Members destruct in reverse declaration order, so
+    // this storage must precede every native D3D12 object that may retain it.
+    // In particular, keeping it after pipelineLibrary_ made warm-cache
+    // device teardown violate the documented lifetime contract (BE-001).
+    std::vector<std::uint8_t> pipelineLibraryBlob_;
     ComPtr<IDXGIFactory6> factory_;
     ComPtr<IDXGIAdapter1> adapter_;
     ComPtr<ID3D12Device> device_;
@@ -3459,7 +3465,6 @@ private:
     bool vsync_ = true;
     bool initialized_ = false;
     ComPtr<ID3D12PipelineLibrary> pipelineLibrary_;
-    std::vector<std::uint8_t> pipelineLibraryBlob_;
     std::wstring pipelineCachePath_;
     bool pipelineLibraryDirty_ = false;
     ShaderStartupStatsV1 shaderStartup_{};

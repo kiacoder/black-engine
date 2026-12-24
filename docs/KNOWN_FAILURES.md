@@ -1,5 +1,14 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Critical audit repair batch (2026-12-23)
+
+- **WEB-01/WEB-02:** all three browser compile/link targets passed with Emscripten 7.0.0 after portable renderer changes and a shared source manifest. Emscripten 4.0.9 is not locally qualified (official download service unavailable in this location). Browser execution and individual runtime faults remain unqualified.
+- **BE-001:** corrected a D3D12 PSO library backing-store lifetime violation: the library borrows the serialized blob, and the previous declaration order destroyed that backing storage before its COM library. A focused cold/warm-cache lifetime regression now exercises real adapters. The historical intermittent crash did not reproduce during baseline cache tests, but the integrated monolithic Intel iGPU run reproduced an access violation (0xC0000005) after the last flushed GPU timestamp checkpoint; NVIDIA passed. BE-001 remains open; the confirmed cache lifetime repair does not close the crash class.
+- **BE-002:** exact-matched offline DXBC is now default for Horizon on D3D12, preserving opt-out and identical captures. See the startup qualification below.
+- **BE-003:** both Mat4::at overloads check row and column before indexing, including Release and exception-disabled builds, with fail-fast diagnostics on invalid coordinates. Valid matrix layout and noexcept contract remain unchanged.
+
+[Critical audit repair report](BLACK_ENGINE_CRITICAL_AUDIT_BATCH_01.md)
+
 ## Native interchange lessons and reusable qualification (2026-12-22)
 
 The native interchange retrospective retains the observed Clang recursive JSON failure, Clang FBX initialization warnings, incorrect Vulkan clip-Y adaptation, cold D3D12 startup timeout, GPU bounds rejection/recovery, cross-platform manifest sort, and missing Fox normals (draft 54/58 to final 58/58). These were corrected in scoped regressions. Remaining explicit gaps: advanced material/format semantics, full topology/rig authoring, clean retail GUI, native physical Linux GPU; bounded parsers are not isolated hostile-input workers.
@@ -8,7 +17,7 @@ The native interchange retrospective retains the observed Clang recursive JSON f
 
 ## Current sky and game caveats (2026-12-20)
 
-- **Project Horizon Direct3D 12:** one demo startup attempt timed out at 55 s, before renderer initialization completed. Use Vulkan for this preview. A cloud-off D3D12 control is still needed; the timeout does not identify a cloud-shader defect.
+- **Project Horizon Direct3D 12 (BE-002, corrected 2026-12-23):** historical 55 s startup timeout reproduced as a slow online shader path. D3D12 Horizon defaults to exact-matched offline DXBC with explicit opt-out. Integrated default/fast/clear captures completed in 39.375/11.329/10.531 s; earlier explicit online control 117.266 s, exact cumulus output parity. Cold PSO creation remains a separate hardware/driver-dependent risk. [Qualification](BLACK_ENGINE_BE002_STARTUP_QUALIFICATION.md).
 - **Rendering scope:** native HDR with the standard composite is verified. Alternate compositing, other backends, clouds in reflections and cloud-projected shadows are not verified.
 - **Bad profile:** startup falls back to original atmosphere and logs the error; a bad editor-side setter value leaves the accepted settings intact.
 

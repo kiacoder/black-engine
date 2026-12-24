@@ -1,0 +1,63 @@
+name: Browser WASM builds
+
+'on':
+  push:
+    branches: [main]
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', '.github/workflows/browser-wasm.yml']
+  pull_request:
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', '.github/workflows/browser-wasm.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-build:
+    name: ${{ matrix.target }} / Emscripten ${{ matrix.sdk }} compile and link
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: ['4.0.9', '7.0.0']
+        target: [webgl2, webgl1, webgpu]
+        include:
+          - sdk: '4.0.9'
+            sdk_ref: 3bcf1dcd01f040f370e10fe673a092d9ed79ebb5
+          - sdk: '7.0.0'
+            sdk_ref: 708dcbcc9ee23bc7d2dad44fc90db377e38b771c
+          - target: webgl2
+            artifact: black_engine
+          - target: webgl1
+            artifact: black_engine_webgl1
+          - target: webgpu
+            artifact: black_engine_webgpu
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      # Official SDK at immutable source revisions for both compatibility
+      # profiles. No Dawn-derived runtime is installed.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: emscripten-core/emsdk
+          ref: ${{ matrix.sdk_ref }}
+          path: .ci-emsdk
+          persist-credentials: false
+      - name: Install and verify pinned Emscripten
+        env:
+          SDK_VERSION: ${{ matrix.sdk }}
+        run: |
+          ./.ci-emsdk/emsdk install "$SDK_VERSION"
+          ./.ci-emsdk/emsdk activate "$SDK_VERSION"
+          source .ci-emsdk/emsdk_env.sh
+          em++ --version | tee "$RUNNER_TEMP/emscripten-version.txt"
+          python3 -c 'from pathlib import Path; import os,re,sys; line=Path(sys.argv[1]).read_text().splitlines()[0]; assert re.search(r"(?<![\d.])" + re.escape(os.environ["SDK_VERSION"]) + r"(?![\d.])", line), line' "$RUNNER_TEMP/emscripten-version.txt"
+      - name: Compile/link full browser renderer
+        run: |
+          source .ci-emsdk/emsdk_env.sh
+          python3 tools/browser/build_wasm.py "${{ matrix.target }}" --emsdk .ci-emsdk --out "$RUNNER_TEMP/black-wasm"
+          test -s "$RUNNER_TEMP/black-wasm/index.html"
+          test -s "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.js"
+          python3 -c 'from pathlib import Path; import sys; p=Path(sys.argv[1]); assert p.stat().st_size>8 and p.read_bytes()[:8]==b"\x00asm\x01\x00\x00\x00"' "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.wasm"
+          node -e 'const bytes = require("node:fs").readFileSync(process.argv[1]); if (!WebAssembly.validate(bytes)) throw new Error("WASM validation failed"); const mod = new WebAssembly.Module(bytes); console.log("WASM module valid; exports:", WebAssembly.Module.exports(mod).length)' "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.wasm"

@@ -12,9 +12,7 @@
 #include "black_mesh_lod_runtime.h"
 #include "black_mesh_virtual_geometry_runtime.h"
 #include "black_mesh_hzb_gpu.h"
-#if !defined(BLACK_PLATFORM_WASM)
 #include "env.h"
-#endif
 #include "shaders/black_mesh_topdown_sources.h"
 
 #include "frame_arena.h"
@@ -8394,20 +8392,15 @@ void main() {
             }
         }
         std::uint32_t hierarchyFanout = 4;
-        char configuredFanout[16]{};
-        const DWORD configuredFanoutLength =
-            GetEnvironmentVariableA("BLACK_ENGINE_GPU_CULLING_FANOUT",
-                                    configuredFanout, static_cast<DWORD>(sizeof(configuredFanout)));
-        if (configuredFanoutLength >= sizeof(configuredFanout))
+        const std::string configuredFanout = EnvAnsi("BLACK_ENGINE_GPU_CULLING_FANOUT");
+        if (configuredFanout.size() >= 16)
             return Fail("BLACK_ENGINE_GPU_CULLING_FANOUT exceeds the supported input length");
-        if (configuredFanoutLength != 0) {
-            if (*configuredFanout) {
-                char* end = nullptr;
-                const unsigned long parsed = std::strtoul(configuredFanout, &end, 10);
-                if (end == configuredFanout || *end != 0 || parsed < 2 || parsed > 16)
-                    return Fail("BLACK_ENGINE_GPU_CULLING_FANOUT must be an integer from 2 through 16");
-                hierarchyFanout = static_cast<std::uint32_t>(parsed);
-            }
+        if (!configuredFanout.empty()) {
+            char* end = nullptr;
+            const unsigned long parsed = std::strtoul(configuredFanout.c_str(), &end, 10);
+            if (end == configuredFanout.c_str() || *end != 0 || parsed < 2 || parsed > 16)
+                return Fail("BLACK_ENGINE_GPU_CULLING_FANOUT must be an integer from 2 through 16");
+            hierarchyFanout = static_cast<std::uint32_t>(parsed);
         }
         MeshData worldMesh;
         // Preflight exact totals once, instead of reallocating at every instance.
@@ -8854,7 +8847,8 @@ void main() {
             std::vector<rhi::IDevice::OrderedBufferUpdateV1> updates;
             const auto upload=[&](rhi::BufferHandle target,const auto& data,const std::vector<Range>& ranges){
                 for(auto r:ranges){
-                    const auto stride=sizeof(data[0]),bytes=r.count*stride;
+                    const auto stride=sizeof(data[0]);
+                    const std::uint64_t bytes=r.count*stride;
                     if(ordered)updates.push_back({target,r.first*stride,data.data()+r.first,bytes});
                     else if(!device->UpdateBuffer(target,r.first*stride,data.data()+r.first,bytes))return false;
                     geometryRefitUploadBytes_+=bytes;++geometryRefitRanges_;

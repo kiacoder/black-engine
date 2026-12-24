@@ -50,17 +50,22 @@ float4 PSMain(PixelInput input) : SV_TARGET { return float4(input.color, 1.0); }
 } // namespace
 
 int main() {
+    // Emit each checkpoint immediately so a late crash cannot hide the actual last phase.
+    std::cout << std::unitbuf;
     int failures = 0;
     auto check = [&](bool v, const char* m) {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
     };
 
+    struct TeardownTrace { const char* message; ~TeardownTrace() { std::cout << message << std::endl; } };
+    TeardownTrace afterDevice{"D3D12 device teardown complete"};
     std::string error;
     DeviceDesc desc;
     // v1.4 potato-tier support: BLACK_ENGINE_GPU=igpu runs the integrated GPU
     // on purpose (CMake registers an iGPU variant of this suite).
     desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
     auto device = CreateDevice(Api::Direct3D, desc, error);
+    TeardownTrace beforeDevice{"D3D12 device teardown begin"};
     if (!device) {
         std::cout << "note: D3D12 backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";

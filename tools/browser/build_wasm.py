@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Build Black Engine's three first-party browser targets with Emscripten.
+
+The native renderer shares Horizon, mesh and skin implementations. Keep the
+source manifest common to all targets: each executable adds only its own RHI.
+No external graphics runtime or Dawn port is linked.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+# Full renderer source dependency closure. Keep synchronized with the native
+# libraries in CMakeLists.txt. A link is a required part of every browser build.
+COMMON_SOURCES = (
+    'apps/wasm/wasm_main.cpp',
+    'engine/black_math.cpp',
+    'engine/camera.cpp',
+    'engine/scene.cpp',
+    'engine/bsx_asset.cpp',
+    'engine/geometry_validation.cpp',
+    'engine/renderer.cpp',
+    'engine/frame_graph.cpp',
+    'engine/skin_deform.cpp',
+    'engine/rhi/rhi_capabilities.cpp',
+    'engine/rhi/rhi_device.cpp',
+    'engine/black_horizon.cpp',
+    'engine/black_horizon_atmosphere.cpp',
+    'engine/black_horizon_clustered_lighting.cpp',
+    'engine/black_horizon_environment_asset.cpp',
+    'engine/black_horizon_gi_probes.cpp',
+    'engine/black_horizon_gi_reference.cpp',
+    'engine/black_horizon_gi_scene.cpp',
+    'engine/black_horizon_local_shadow.cpp',
+    'engine/black_horizon_normal.cpp',
+    'engine/black_horizon_rgbe.cpp',
+    'engine/black_horizon_shadow_pages.cpp',
+    'engine/black_horizon_textured_pbr.cpp',
+    'engine/black_horizon_weather_composition.cpp',
+    'engine/black_horizon_weather_environment.cpp',
+    'engine/black_horizon_weather_graph.cpp',
+    'engine/black_mesh_asset.cpp',
+    'engine/black_mesh_clusters.cpp',
+    'engine/black_mesh_culling.cpp',
+    'engine/black_mesh_geometric_error.cpp',
+    'engine/black_mesh_gpu_lod.cpp',
+    'engine/black_mesh_gpu_page_cache.cpp',
+    'engine/black_mesh_hierarchy.cpp',
+    'engine/black_mesh_hzb.cpp',
+    'engine/black_mesh_hzb_gpu.cpp',
+    'engine/black_mesh_lod_hierarchy.cpp',
+    'engine/black_mesh_lod_runtime.cpp',
+    'engine/black_mesh_lod_selection.cpp',
+    'engine/black_mesh_lod_transition.cpp',
+    'engine/black_mesh_page_reader.cpp',
+    'engine/black_mesh_page_residency.cpp',
+    'engine/black_mesh_parent_representation.cpp',
+    'engine/black_mesh_recursive_spatial_lod.cpp',
+    'engine/black_mesh_simplification.cpp',
+    'engine/black_mesh_spatial_lod.cpp',
+    'engine/black_mesh_streaming_runtime.cpp',
+    'engine/black_mesh_virtual_geometry_runtime.cpp',
+)
+TARGETS = {
+    "webgl2": ("BLACK_RHI_WEBGL_ONLY", "rhi_webgl.cpp", "wasm", "black_engine.js", "harness.html", 2),
+    "webgl1": ("BLACK_RHI_WEBGL1_ONLY", "rhi_webgl1.cpp", "wasm-webgl1", "black_engine_webgl1.js", "harness_webgl1.html", 1),
+    "webgpu": ("BLACK_RHI_WEBGPU_ONLY", "rhi_webgpu.cpp", "wasm-webgpu", "black_engine_webgpu.js", "harness_webgpu.html", None),
+}
+BASE_EXPORTS = ["BE_Init", "BE_Frame", "BE_Resize", "BE_Key", "BE_Look", "BE_Status", "BE_BackendName", "BE_ReadPixel"]
+
+
+def compiler(emsdk: Path | None) -> str:
+    if emsdk is not None:
+        base = emsdk.expanduser().resolve() / "upstream" / "emscripten"
+        for name in ("em++.exe", "em++.bat", "em++"):
+            candidate = base / name
+            if candidate.is_file():
+                return str(candidate)
+        raise SystemExit(f"em++ not found under {base}")
+    for name in ("em++", "em++.exe", "em++.bat"):
+        found = shutil.which(name)
+        if found:
+            return found
+    raise SystemExit("em++ not on PATH; activate emsdk or pass --emsdk")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=TARGETS)
+    parser.add_argument("--emsdk", type=Path, default=Path(os.environ["EMSDK"]) if os.environ.get("EMSDK") else None)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    define, backend, folder, artifact, harness, version = TARGETS[args.target]
+    out = args.out.resolve() if args.out else ROOT / "build" / folder
+    out.mkdir(parents=True, exist_ok=True)
+    exports = list(BASE_EXPORTS)
+    command = [compiler(args.emsdk), "-std=c++23", "-O2", "-DBLACK_PLATFORM_WASM", f"-D{define}", "-I", str(ROOT / "engine")]
+    if version is not None:
+        command.extend((f"-sMIN_WEBGL_VERSION={version}", f"-sMAX_WEBGL_VERSION={version}"))
+        exports.append("BE_GlError")
+    else:
+        command.extend(("--js-library", str(ROOT / "tools/browser/webgpu_shim.js")))
+        exports.extend(("BE_LastError", "BE_DeviceError", "BE_WGPU_Startup", "BE_WGPU_GetLastError"))
+    command.extend(("-sWASM=1", "-sMODULARIZE=1", "-sEXPORT_NAME=createBlackEngine", "-sEXPORTED_FUNCTIONS=[" + ",".join("_" + x for x in exports) + "]", "-sEXPORTED_RUNTIME_METHODS=[UTF8ToString]", "-sALLOW_MEMORY_GROWTH=1", "-sENVIRONMENT=web"))
+    command.extend(str(ROOT / p) for p in COMMON_SOURCES)
+    command.extend((str(ROOT / "engine/rhi" / backend), "-o", str(out / artifact)))
+    subprocess.run(command, cwd=ROOT, check=True)
+    shutil.copyfile(ROOT / "tools/browser" / harness, out / "index.html")
+    print(f"{args.target} WASM build complete: {out}")
+
+
+if __name__ == "__main__":
+    main()

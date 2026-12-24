@@ -23,7 +23,7 @@ The approved sky uses a display-referred clear atlas (including the deliberately
 3. Inspect the horizon and cube-face boundaries, the sun disc at the same field of view, small cloud silhouettes, and foreground occlusion. Do not judge motion from one frame.
 4. Use a separate warmed run to claim performance. PPM readback and isolated render-pass timing do not measure displayed FPS.
 
-**Evidence boundary:** Actual Windows Vulkan captures ran on the RTX 4060 Laptop GPU with the native v63 scene. The native D3D12 startup timed out before rendering was verified. See [Horizon findings](../docs/PROJECT_HORIZON_FINDINGS.md).
+**Evidence boundary:** Actual Windows Vulkan captures ran on the RTX 4060 Laptop GPU with the native v63 scene. Native D3D12 startup was corrected on 2026-12-23: integrated default cumulus 39.375 s, explicit offline 11.329 s, default clear 10.531 s; earlier online-only reference 117.266 s. All cumulus D3D12 captures are byte-identical. Cold driver/PSO costs and cross-API image parity remain distinct qualification items. See [BE-002 proof](../docs/BLACK_ENGINE_BE002_STARTUP_QUALIFICATION.md) and [Horizon findings](../docs/PROJECT_HORIZON_FINDINGS.md).
 
 ## Future editor acceptance (not implemented)
 

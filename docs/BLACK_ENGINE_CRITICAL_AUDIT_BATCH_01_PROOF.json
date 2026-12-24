@@ -1,0 +1,88 @@
+[
+  {
+    "label": "lifetime-nvidia",
+    "gpu": "nvidia",
+    "debug": false,
+    "exit": 0,
+    "verified": true,
+    "seconds": 3.312,
+    "tail": "eeded; cache hits 2\r\nCycle 4/12 teardown succeeded; cache hits 3\r\nCycle 5/12 teardown succeeded; cache hits 4\r\nCycle 6/12 teardown succeeded; cache hits 5\r\nCycle 7/12 teardown succeeded; cache hits 6\r\nCycle 8/12 teardown succeeded; cache hits 7\r\nCycle 9/12 teardown succeeded; cache hits 8\r\nCycle 10/12 teardown succeeded; cache hits 9\r\nCycle 11/12 teardown succeeded; cache hits 10\r\nCycle 12/12 teardown succeeded; cache hits 11\r\nBE-001 cache-lifetime PASS; 12 device lifetimes, 11 warm cache hits\r\n"
+  },
+  {
+    "label": "lifetime-nvidia-debug",
+    "gpu": "nvidia",
+    "debug": true,
+    "exit": 0,
+    "verified": true,
+    "seconds": 4.063,
+    "tail": "eeded; cache hits 2\r\nCycle 4/12 teardown succeeded; cache hits 3\r\nCycle 5/12 teardown succeeded; cache hits 4\r\nCycle 6/12 teardown succeeded; cache hits 5\r\nCycle 7/12 teardown succeeded; cache hits 6\r\nCycle 8/12 teardown succeeded; cache hits 7\r\nCycle 9/12 teardown succeeded; cache hits 8\r\nCycle 10/12 teardown succeeded; cache hits 9\r\nCycle 11/12 teardown succeeded; cache hits 10\r\nCycle 12/12 teardown succeeded; cache hits 11\r\nBE-001 cache-lifetime PASS; 12 device lifetimes, 11 warm cache hits\r\n"
+  },
+  {
+    "label": "lifetime-igpu",
+    "gpu": "igpu",
+    "debug": false,
+    "exit": 0,
+    "verified": true,
+    "seconds": 0.875,
+    "tail": "eeded; cache hits 2\r\nCycle 4/12 teardown succeeded; cache hits 3\r\nCycle 5/12 teardown succeeded; cache hits 4\r\nCycle 6/12 teardown succeeded; cache hits 5\r\nCycle 7/12 teardown succeeded; cache hits 6\r\nCycle 8/12 teardown succeeded; cache hits 7\r\nCycle 9/12 teardown succeeded; cache hits 8\r\nCycle 10/12 teardown succeeded; cache hits 9\r\nCycle 11/12 teardown succeeded; cache hits 10\r\nCycle 12/12 teardown succeeded; cache hits 11\r\nBE-001 cache-lifetime PASS; 12 device lifetimes, 11 warm cache hits\r\n"
+  },
+  {
+    "label": "lifetime-igpu-debug",
+    "gpu": "igpu",
+    "debug": true,
+    "exit": 0,
+    "verified": true,
+    "seconds": 1.406,
+    "tail": "eeded; cache hits 2\r\nCycle 4/12 teardown succeeded; cache hits 3\r\nCycle 5/12 teardown succeeded; cache hits 4\r\nCycle 6/12 teardown succeeded; cache hits 5\r\nCycle 7/12 teardown succeeded; cache hits 6\r\nCycle 8/12 teardown succeeded; cache hits 7\r\nCycle 9/12 teardown succeeded; cache hits 8\r\nCycle 10/12 teardown succeeded; cache hits 9\r\nCycle 11/12 teardown succeeded; cache hits 10\r\nCycle 12/12 teardown succeeded; cache hits 11\r\nBE-001 cache-lifetime PASS; 12 device lifetimes, 11 warm cache hits\r\n"
+  },
+  {
+    "label": "monolithic-nvidia",
+    "gpu": "nvidia",
+    "debug": false,
+    "exit": 0,
+    "verified": true,
+    "seconds": 71.969,
+    "tail": "rendered through D3D12: 30\r\nD3D12 native GPU timestamp verification: PASS | 102400 ns at submission serial 242\r\nD3D12 multi-pipeline compute readback: PASS | actual=12,15,18,21\r\nD3D12 compact-leaf pipeline readback: PASS | actual=3/1/7/5 | drawCount=1\r\nD3D12 structured indirect-args writer: PASS | actual=3/1/7/5\r\nD3D12 GPU-generated indirect-dispatch readback: PASS | groups=2 | values=0xc0ffee/0xc0ffef\r\nbenchmark: 200 signal+wait cycles in 192.7 us (0.9635 us/cycle)\r\nD3D12 backend tests passed\r\n"
+  },
+  {
+    "label": "monolithic-igpu",
+    "gpu": "igpu",
+    "debug": false,
+    "exit": 3221225477,
+    "verified": false,
+    "seconds": 77.671,
+    "tail": "ication: PASS | rowPitch=2560 written=41390 clear=233794\r\nD3D12 transient allocator verification: PASS | 3 slots; 1179648 bytes/slot; fence-protected wrap; resize; failed-init cleanup PASS\r\nD3D12 physical texture alias verification: PASS | pixel(312,235)=110,119,119 corner=5,8,13\r\ndevice-local (staging) render pixel verification: PASS | pixel(312,235)=110,119,119 corner=5,8,13\r\nframes rendered through D3D12: 30\r\nD3D12 native GPU timestamp verification: PASS | 170572 ns at submission serial 242\r\n"
+  },
+  {
+    "label": "baseline-cache-nvidia",
+    "verified": true,
+    "device_lifetimes": 12,
+    "warm_hits": 11
+  },
+  {
+    "label": "baseline-cache-igpu",
+    "verified": true,
+    "device_lifetimes": 12,
+    "warm_hits": 11
+  },
+  {
+    "label": "baseline-monolithic-nvidia",
+    "verified": true,
+    "exit": 0
+  },
+  {
+    "label": "integrated-linux-math",
+    "verified": true,
+    "ctest": "2/2"
+  },
+  {
+    "label": "integrated-windows-math",
+    "verified": true,
+    "ctest": "2/2"
+  },
+  {
+    "label": "emsdk-4.0.9",
+    "verified": false,
+    "reason": "official prerequisite download unavailable in this location HTTP 403; CI compatibility pending"
+  }
+]

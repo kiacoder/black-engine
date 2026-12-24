@@ -1,0 +1,290 @@
+{
+  "report_id": "BE-002",
+  "date": "2026-12-23",
+  "source_head": "149008ec57f0c5cb817a0540076ffe704e9177c3",
+  "source_scope": "working-tree startup fix, current WEB and Mat4 changes; before separate BE-001 RHI change",
+  "current_release_binary_sha256": "808839e1af19febbfd91dae1cff41b827fee3cc3ff65789d8c7a0a081a1d566b",
+  "historical": {
+    "historical_executable_date": "2026-12-20",
+    "historical_executable_sha256": "cac48e97ec8c2b6c9416e8eeedfede8c938bea610691903fe6c585bc2af9a9ab",
+    "source_tree_from_cmake_cache": "black-engine-ahura-review",
+    "scene": "project_horizon v63, cumulus cloud atlas, capture seconds=0",
+    "gpu": "RTX 4060 Laptop GPU (nvidia requested)",
+    "baseline_offline0": {
+      "exit": 0,
+      "elapsed_seconds": 131.94153379999625,
+      "capture_sha256": "16985efa72deff4a21d795807725f840ac56dabf99009abb019c2087e1d579ec"
+    },
+    "control_offline1": {
+      "exit": 0,
+      "elapsed_seconds": 14.04955599999812,
+      "process_load_complete_seconds": 4.769,
+      "process_renderer_init_complete_seconds": 6.274,
+      "process_first_render_seconds": 11.544,
+      "capture_sha256": "16985efa72deff4a21d795807725f840ac56dabf99009abb019c2087e1d579ec"
+    },
+    "comparison_notes": "Same executable and scene; offline path off followed by on; shader and GPU driver cache warmth and concurrent CPU builds were not independently controlled. Captures are byte-identical. Subsequent current instrumented build qualification is necessary for acceptance."
+  },
+  "current": {
+    "default-cumulus": {
+      "elapsed_seconds": 42.0,
+      "load_ms": 4549.25,
+      "renderer_init_ms": 30346.0,
+      "offline_hits": 8,
+      "online_compiles": 4,
+      "online_compile_ms": 394.685,
+      "capture_sha256": "16985efa72deff4a21d795807725f840ac56dabf99009abb019c2087e1d579ec",
+      "capture_size": 2764816,
+      "clear_sky": false,
+      "requested_offline": null,
+      "renderer_init": {
+        "offline_hits": 8,
+        "online_compiles": 4,
+        "online_ms": 394.685,
+        "lookup_ms": 0.1567,
+        "graphics_pso_ms": 29417.8,
+        "compute_pso_ms": 0
+      },
+      "first_render": {
+        "offline_hits": 16,
+        "online_compiles": 5,
+        "online_ms": 405.665,
+        "lookup_ms": 0.927,
+        "graphics_pso_ms": 29418,
+        "compute_pso_ms": 15.3546
+      },
+      "capture": {
+        "offline_hits": 16,
+        "online_compiles": 5,
+        "online_ms": 405.665,
+        "lookup_ms": 0.927,
+        "graphics_pso_ms": 29418,
+        "compute_pso_ms": 15.3546
+      }
+    },
+    "explicit-fast-cumulus": {
+      "elapsed_seconds": 12.203000000001339,
+      "load_ms": 4502.1,
+      "renderer_init_ms": 1002.37,
+      "offline_hits": 8,
+      "online_compiles": 4,
+      "online_compile_ms": 365.388,
+      "capture_sha256": "16985efa72deff4a21d795807725f840ac56dabf99009abb019c2087e1d579ec",
+      "capture_size": 2764816,
+      "clear_sky": false,
+      "requested_offline": "1",
+      "renderer_init": {
+        "offline_hits": 8,
+        "online_compiles": 4,
+        "online_ms": 365.388,
+        "lookup_ms": 0.1171,
+        "graphics_pso_ms": 260.676,
+        "compute_pso_ms": 0
+      },
+      "first_render": {
+        "offline_hits": 16,
+        "online_compiles": 5,
+        "online_ms": 374.884,
+        "lookup_ms": 0.6306,
+        "graphics_pso_ms": 260.94,
+        "compute_pso_ms": 0.5459
+      },
+      "capture": {
+        "offline_hits": 16,
+        "online_compiles": 5,
+        "online_ms": 374.884,
+        "lookup_ms": 0.6306,
+        "graphics_pso_ms": 260.94,
+        "compute_pso_ms": 0.5459
+      }
+    },
+    "default-clear": {
+      "elapsed_seconds": 11.671999999998661,
+      "load_ms": 4020.81,
+      "renderer_init_ms": 941.404,
+      "offline_hits": 8,
+      "online_compiles": 4,
+      "online_compile_ms": 358.925,
+      "capture_sha256": "faeb116c0cc46d220bc13a9218ea44cb42d5ae1d0b6cb0ca37a5210d414aec2b",
+      "capture_size": 2764816,
+      "clear_sky": true,
+      "requested_offline": null,
+      "renderer_init": {
+        "offline_hits": 8,
+        "online_compiles": 4,
+        "online_ms": 358.925,
+        "lookup_ms": 0.0986,
+        "graphics_pso_ms": 240.89,
+        "compute_pso_ms": 0
+      },
+      "first_render": {
+        "offline_hits": 16,
+        "online_compiles": 4,
+        "online_ms": 358.925,
+        "lookup_ms": 0.3074,
+        "graphics_pso_ms": 241.141,
+        "compute_pso_ms": 1.3133
+      },
+      "capture": {
+        "offline_hits": 16,
+        "online_compiles": 4,
+        "online_ms": 358.925,
+        "lookup_ms": 0.3074,
+        "graphics_pso_ms": 241.141,
+        "compute_pso_ms": 1.3133
+      }
+    },
+    "explicit-online-cumulus": {
+      "elapsed_seconds": 117.26600000000326,
+      "load_ms": 4620.7,
+      "renderer_init_ms": 28452.2,
+      "offline_hits": 0,
+      "online_compiles": 12,
+      "online_compile_ms": 27811.7,
+      "capture_sha256": "16985efa72deff4a21d795807725f840ac56dabf99009abb019c2087e1d579ec",
+      "capture_size": 2764816,
+      "clear_sky": false,
+      "requested_offline": "0",
+      "renderer_init": {
+        "offline_hits": 0,
+        "online_compiles": 12,
+        "online_ms": 27811.7,
+        "lookup_ms": 0,
+        "graphics_pso_ms": 258.43,
+        "compute_pso_ms": 0
+      },
+      "first_render": {
+        "offline_hits": 0,
+        "online_compiles": 21,
+        "online_ms": 100219,
+        "lookup_ms": 0,
+        "graphics_pso_ms": 258.962,
+        "compute_pso_ms": 0.6539
+      },
+      "capture": {
+        "offline_hits": 0,
+        "online_compiles": 21,
+        "online_ms": 100219,
+        "lookup_ms": 0,
+        "graphics_pso_ms": 258.962,
+        "compute_pso_ms": 0.6539
+      }
+    }
+  },
+  "integrated_release": {
+    "scope": "Critical four-finding batch, static CRT Release, BE-001 RHI revision included; BE-001 overall iGPU qualification remains separate",
+    "binary_sha256": "f176a62c7957f83d75d1af3bc946a80c5387e686bdc4a4b96cef84e588790a43",
+    "deadline_seconds": 55,
+    "passed": 3,
+    "cases": {
+      "default-cumulus": {
+        "elapsed_seconds": 39.375,
+        "load_ms": 3328.08,
+        "renderer_init_ms": 29764.3,
+        "offline_hits": 8,
+        "online_compiles": 4,
+        "online_compile_ms": 337.031,
+        "capture_sha256": "16985efa72deff4a21d795807725f840ac56dabf99009abb019c2087e1d579ec",
+        "capture_size": 2764816,
+        "clear_sky": false,
+        "requested_offline": null,
+        "renderer_init": {
+          "offline_hits": 8,
+          "online_compiles": 4,
+          "online_ms": 337.031,
+          "lookup_ms": 0.1385,
+          "graphics_pso_ms": 28969.3,
+          "compute_pso_ms": 0
+        },
+        "first_render": {
+          "offline_hits": 16,
+          "online_compiles": 5,
+          "online_ms": 346.95,
+          "lookup_ms": 0.9515,
+          "graphics_pso_ms": 28969.7,
+          "compute_pso_ms": 15.7435
+        },
+        "capture": {
+          "offline_hits": 16,
+          "online_compiles": 5,
+          "online_ms": 346.95,
+          "lookup_ms": 0.9515,
+          "graphics_pso_ms": 28969.7,
+          "compute_pso_ms": 15.7435
+        }
+      },
+      "explicit-fast-cumulus": {
+        "elapsed_seconds": 11.328999999997905,
+        "load_ms": 4050.48,
+        "renderer_init_ms": 1074.17,
+        "offline_hits": 8,
+        "online_compiles": 4,
+        "online_compile_ms": 387.808,
+        "capture_sha256": "16985efa72deff4a21d795807725f840ac56dabf99009abb019c2087e1d579ec",
+        "capture_size": 2764816,
+        "clear_sky": false,
+        "requested_offline": "1",
+        "renderer_init": {
+          "offline_hits": 8,
+          "online_compiles": 4,
+          "online_ms": 387.808,
+          "lookup_ms": 0.104,
+          "graphics_pso_ms": 270.414,
+          "compute_pso_ms": 0
+        },
+        "first_render": {
+          "offline_hits": 16,
+          "online_compiles": 5,
+          "online_ms": 405.5,
+          "lookup_ms": 0.3063,
+          "graphics_pso_ms": 270.721,
+          "compute_pso_ms": 0.5832
+        },
+        "capture": {
+          "offline_hits": 16,
+          "online_compiles": 5,
+          "online_ms": 405.5,
+          "lookup_ms": 0.3063,
+          "graphics_pso_ms": 270.721,
+          "compute_pso_ms": 0.5832
+        }
+      },
+      "default-clear": {
+        "elapsed_seconds": 10.531000000002678,
+        "load_ms": 3447.3,
+        "renderer_init_ms": 1038.66,
+        "offline_hits": 8,
+        "online_compiles": 4,
+        "online_compile_ms": 393.618,
+        "capture_sha256": "faeb116c0cc46d220bc13a9218ea44cb42d5ae1d0b6cb0ca37a5210d414aec2b",
+        "capture_size": 2764816,
+        "clear_sky": true,
+        "requested_offline": null,
+        "renderer_init": {
+          "offline_hits": 8,
+          "online_compiles": 4,
+          "online_ms": 393.618,
+          "lookup_ms": 0.0904,
+          "graphics_pso_ms": 251.505,
+          "compute_pso_ms": 0
+        },
+        "first_render": {
+          "offline_hits": 16,
+          "online_compiles": 4,
+          "online_ms": 393.618,
+          "lookup_ms": 0.3066,
+          "graphics_pso_ms": 251.783,
+          "compute_pso_ms": 0.5172
+        },
+        "capture": {
+          "offline_hits": 16,
+          "online_compiles": 4,
+          "online_ms": 393.618,
+          "lookup_ms": 0.3066,
+          "graphics_pso_ms": 251.783,
+          "compute_pso_ms": 0.5172
+        }
+      }
+    }
+  }
+}

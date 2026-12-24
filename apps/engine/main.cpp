@@ -396,6 +396,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     LARGE_INTEGER qpcFreq{}, qpcStart{}, qpcWindowShown{}, qpcFirstFrame{};
     QueryPerformanceFrequency(&qpcFreq);
     QueryPerformanceCounter(&qpcStart);
+    const auto processStart = std::chrono::steady_clock::now();
     SetProcessDPIAware();
     gProjectHorizonDemo = black::EnvAnsi("BLACK_ENGINE_DEMO") == "project_horizon";
     const auto proofPath=gProjectHorizonDemo?black::EnvAnsi("BLACK_HORIZON_CLOUDS_CAPTURE"):std::string{};
@@ -467,10 +468,42 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
            !black::LoadProjectHorizonBakedSky(gScene,std::filesystem::path(BLACK_ENGINE_SOURCE_DIR)/"assets/horizon",loadError)){
             bootLog<<"BAKED SKY: "<<loadError<<"; continuing with the clear atmosphere\n"<<std::flush;
         }
-        bootLog<<"LOAD ok entities="<<gScene.Enumerate().size()<<" cluster_triangles="<<gProjectHorizon.ClusterTriangles()<<"\n"<<std::flush;
+        bootLog<<"LOAD ok entities="<<gScene.Enumerate().size()<<" cluster_triangles="<<gProjectHorizon.ClusterTriangles()
+               <<" elapsed_ms="<<std::chrono::duration<double,std::milli>(
+                   std::chrono::steady_clock::now()-processStart).count()<<"\n"<<std::flush;
         SetWindowTextW(hwnd,L"Project Horizon | Initializing native renderer...");
     }
     RECT client{}; GetClientRect(hwnd, &client);
+    // Horizon's native D3D12 startup compiles a large built-in shader set.
+    // The existing offline DXBC path matches source bytes, entry and target
+    // exactly, and still compiles unknown/edited shaders. Prefer it on the
+    // Horizon entry points without overriding an explicit diagnostic opt-out.
+    const bool horizonStartup = gProjectHorizonDemo ||
+        black::EnvAnsi("BLACK_ENGINE_DEMO") == "horizon";
+    const bool horizonD3D12 = horizonStartup && backend == black::rhi::Api::Direct3D &&
+        d3dGeneration.major == 12;
+    if (horizonD3D12 &&
+        !black::EnvAnsiSet("BLACK_ENGINE_D3D12_OFFLINE_SHADERS")) {
+        if (!SetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_OFFLINE_SHADERS", L"1"))
+            bootLog << "OFFLINE_SHADER default failed win32=" << GetLastError() << "\n" << std::flush;
+    }
+    const auto rendererInitStart = std::chrono::steady_clock::now();
+    if (horizonStartup)
+        bootLog << "RENDERER init begin offline="
+                << black::EnvAnsi("BLACK_ENGINE_D3D12_OFFLINE_SHADERS") << "\n" << std::flush;
+    const auto logShaderStartup = [&](const char* phase) {
+        if (!horizonStartup) return;
+        const auto d = renderer.Diagnostics();
+        const auto& stats = d.shaderStartup;
+        bootLog << "SHADER_STARTUP phase=" << phase
+                << " offline_hits=" << stats.offlineShaderHits
+                << " online_compiles=" << stats.onlineCompileCalls
+                << " online_ms=" << stats.onlineCompileNs / 1000000.0
+                << " lookup_ms=" << stats.offlineLookupNs / 1000000.0
+                << " graphics_pso_ms=" << stats.graphicsPsoCreateNs / 1000000.0
+                << " compute_pso_ms=" << stats.computePsoCreateNs / 1000000.0
+                << " backend=" << d.backendName << "\n" << std::flush;
+    };
     bool rendererReady=false;
     if (gProjectHorizonDemo) {
         const auto options=gProjectHorizon.RendererOptions();
@@ -483,7 +516,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         MessageBoxW(hwnd,L"The native Project Horizon renderer could not initialize. See project_horizon_boot.log.",L"Project Horizon renderer",MB_OK | MB_ICONERROR);
         return 2;
     }
-    bootLog<<"RENDERER init ok\n"<<std::flush;
+    bootLog<<"RENDERER init ok elapsed_ms="
+           <<std::chrono::duration<double,std::milli>(
+                 std::chrono::steady_clock::now()-rendererInitStart).count()
+           <<"\n"<<std::flush;
+    logShaderStartup("renderer_init");
     if(!proofPath.empty())renderer.SetVerificationReadbackEnabled(true);
     // Native Horizon owns its clustered local-light path. Do not switch to the
     // legacy LocalLightPolicy preview, which intentionally rejects Black-Mesh scenes.
@@ -718,13 +755,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 out<<"P6\n"<<client.right<<" "<<client.bottom<<"\n255\n";
                 for(std::size_t i=0;i<pixels.size();i+=4)
                     out.write(reinterpret_cast<const char*>(pixels.data()+i),3);
-                out.close();return out?0:6;
+                out.close();
+                bootLog<<"CLOUD PROOF complete elapsed_ms="
+                       <<std::chrono::duration<double,std::milli>(
+                           std::chrono::steady_clock::now()-processStart).count()
+                       <<"\n"<<std::flush;
+                logShaderStartup("capture");
+                return out?0:6;
             }
             static bool horizonFirstRenderLogged=false;
             if(gProjectHorizonDemo && !horizonFirstRenderLogged) {
                 bootLog<<"FIRST_RENDER "<<(rendered?"ok":"failed")<<"\n";
                 if(!rendered) bootLog<<"RENDER_ERROR "<<gRenderer->LastError()<<"\n";
                 bootLog<<std::flush;
+                logShaderStartup("first_render");
                 horizonFirstRenderLogged=true;
             }
             if (rendered) ++gFramesSinceSample;

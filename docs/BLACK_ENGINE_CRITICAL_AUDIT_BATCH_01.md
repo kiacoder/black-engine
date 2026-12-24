@@ -1,0 +1,42 @@
+# Black Engine critical audit batch 01 — WEB-01 and BE-001–003
+
+Date: 2026-12-23. Audited baseline: 149008ec57f0c5cb817a0540076ffe704e9177c3. Scope: the four critical report entries, necessary browser link closure (WEB-02), and their focused regression gates. Do not equate reported severity with demonstrated reproducibility.
+
+## WEB-01 / WEB-02 — browser compile/link recovery
+
+The 33 renderer compiler failures were reproduced with Emscripten 7.0.0. Shared code included a Windows-only environment helper and types, plus incompatible size deduction on 32-bit WASM. The correction uses the portable environment helper and explicit sizes; the missing chrono include in weather code is present. One shared Python build driver replaces divergent PowerShell source manifests and includes full mesh/Horizon/skin dependency closure. The three historical Windows wrappers remain supported.
+
+| Target | Actual full compile/link and WebAssembly module validation | WASM bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| WebGL 2 | PASS | 3452459 | c6a85fcb39796a1eea2f0cfef0d7500305cb42d1e29930adffc76ce600b76fa8 |
+| WebGL 1 | PASS | 3451989 | a6079478a0a761546ecf11e23ce80e5c066a5795594d9ac7001b1a7cbd889dc1 |
+| WebGPU | PASS | 3450415 | 1cc692d6329fac91d12537d554b75e59249bd09528e04b53c4d7582a14164b96 |
+
+Evidence is limited to this toolchain, compile/link and WASM validity, not interactive rendering or individually reported web runtime issues. Emscripten 4.0.9 was separately requested: pinned official SDK metadata was obtained but the official prerequisite download returned HTTP 403 (service not available in the location). Do not report 4.0.9 as locally tested. Browser CI provides a regular hosted compilation gate.
+
+## BE-001 — confirmed PSO library lifetime violation
+
+The engine passes a vector's memory to ID3D12Device1::CreatePipelineLibrary. Microsoft documents that the memory is borrowed until the returned library is released, not copied. The old declarations placed the vector after the COM pointer, so reverse member destruction freed the input before the library. It is now declared ahead of native device state, so it survives all native objects. See [Microsoft API contract](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary).
+
+A new test uses unique temporary LOCALAPPDATA, creates a graphics PSO, fences retired resources, destroys the device, and repeats using a persisted library (11 proven warm hits across 12 cycles). It never alters the existing user cache. Both adapters passed 12 baseline lifetimes (24 total); the old intermittent access violation was not reproduced in this window. On the fixed build both adapters completed normal and debug/GPU-validation/DRED-requested runs (48 lifetimes, 44 warm hits). Do not confuse a confirmed API contract fix with a proven sole cause of the historical intermittent crash. Keep the prior failure history and do not swallow process exit codes. Full integrated monolithic NVIDIA RHI passed (71.969 s, 30 frames). Intel iGPU failed with Windows access violation 0xC0000005 (77.671 s; last flushed checkpoint was GPU timestamp verification). Windows Application log: fault module ucrtbase.dll, offset 0xeebf1. Buffered output means this does not establish exact crash phase. BE-001 remains open despite the demonstrated cache lifetime correction. The test target is included in Windows CI compilation; actual physical GPU runs are explicit local qualification, not hosted CI evidence.
+
+## BE-002 — D3D12 Horizon startup
+
+See [detailed startup qualification](BLACK_ENGINE_BE002_STARTUP_QUALIFICATION.md) and [proof](BLACK_ENGINE_BE002_STARTUP_PROOF.json). Historical online 131.94 s versus offline 14.05 s. Rebuilt default cold 42.00 s, warm 12.203 s, cloud-off 11.672 s and online control 117.266 s. All three cumulus PPM hashes identical; no deadline extension. Original 55 s gate passed for the three intended fast cases. Final integrated executable again passed 3/3: 39.375 s default, 11.329 s fast, 10.531 s clear, exactly matching previous image hashes. Cold PSO compilation remains hardware dependent.
+
+## BE-003 — Mat4 bounds
+
+Mat4::at originally flattened indices before validation: (0,4) and (1,-1) aliased valid adjacent cells. Both mutable and const overloads now independently check row/column before multiplication and fail fast with a diagnostic; valid row-major layout and noexcept ABI retained. Matrix math fixed-index optimized loops retain vectorization. 140 refusal probes across Windows Debug/Release, Ubuntu Release, ASan/UBSan, and no-exceptions configurations passed. Valid 16-cell test and prior matrix tests passed. Windows and Linux test registration now includes bounds probes. Integrated MSVC and Ubuntu WSL GCC CTest black_math and black_math_bounds: 2/2 pass on each. PortableResearch.cmake explicitly registers and builds both tests so Linux CI can exercise them.
+
+## Remaining scope
+
+New report GPU-12 (infinite staging wait on device removal), GPU-11 (SPIR-V/header mismatch), TEST-03 (uncovered CI scripts), runtime web defects, and RGBE old-format policy are separate findings. No false claim of production readiness. The earlier GLSL 239-pass count is withdrawn pending re-verification. Preserve original audit evidence in the local unified dashboard rather than publishing raw vulnerability findings.
+
+[Machine-readable proof](BLACK_ENGINE_CRITICAL_AUDIT_BATCH_01_PROOF.json)
+
+
+## Local-main requalification — 2026-12-24
+
+The existing main branch was fast-forwarded to the already-current baseline `149008e` and checked out in the existing engine-only worktree; the historical dirty checkout remains detached with all edits intact. No new folder, branch, checkout or source copy was made. The pending critical-audit repair sources are present on local main; no commit or push was performed.
+
+Rebuilt the existing Release `rhi_d3d12_tests` and `black_math_tests` targets using the existing native build tree. Native Windows CTest `black_math` and `black_math_bounds` both passed (2/2). On Intel UHD Graphics, the full D3D12 suite exited 0 twice: normal 78.86 s, and debug/DRED requested 88.30 s. Both emitted the explicit device teardown completion marker. This is a useful non-reproduction, not proof that the historical intermittent access violation is eliminated. BE-001 remains open. Browser SDK compatibility/hosted CI and broad runtime browser checks remain unverified; the prior three locally verified browser compile/link results and the Horizon 3/3 startup results are unchanged. No fresh browser or Horizon capture run is claimed.
