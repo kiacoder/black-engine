@@ -12,13 +12,16 @@
   html, body { margin: 0; background: #050609; color: #e8e8e8; font-family: monospace; }
   canvas { display: block; width: 100vw; height: 100vh; }
   #status { position: fixed; top: 8px; left: 8px; font-size: 12px; opacity: .9; }
+  #controls { position: fixed; top: 26px; left: 8px; font-size: 11px; opacity: .8; pointer-events: none; }
   #verify { position: fixed; bottom: 8px; left: 8px; font-size: 12px; }
 </style>
 </head>
 <body>
 <div id="status">Black Engine — initializing…</div>
+<div id="controls">WASD move | Space ascend | Q descend</div>
 <div id="verify">BE_VERIFY: pending</div>
 <canvas id="be-canvas"></canvas>
+<script src="browser_input.js"></script>
 <script>
 "use strict";
 (() => {
@@ -35,14 +38,6 @@
   window.addEventListener("unhandledrejection", e => {
     verify.textContent = "BE_VERIFY: FAIL promise: " + (e.reason && e.reason.stack ? e.reason.stack.substring(0, 400) : e.reason);
   });
-
-  function keyCode(e) {
-    if (e.code === "Space") return 32;
-    if (e.code === "ControlLeft" || e.code === "ControlRight") return 17;
-    if (e.code.startsWith("Key") && e.code.length === 4) return e.code.charCodeAt(3);
-    if (e.code.startsWith("Digit") && e.code.length === 6) return e.code.charCodeAt(5);
-    return 0;
-  }
 
   function resize() {
     const dpr = 1; // deterministic verification size
@@ -85,15 +80,7 @@
     requestAnimationFrame(frame);
   }
 
-  window.addEventListener("keydown", e => {
-    if (module && module._BE_Key) module._BE_Key(keyCode(e), 1);
-  });
-  window.addEventListener("keyup", e => {
-    if (module && module._BE_Key) module._BE_Key(keyCode(e), 0);
-  });
-  canvas.addEventListener("mousemove", e => {
-    if (module && module._BE_Look) module._BE_Look(e.movementX, e.movementY);
-  });
+  window.installBlackEngineInput(canvas, () => window.__beInitialized ? module : null);
   window.addEventListener("resize", resize);
 
   const script = document.createElement("script");
@@ -113,6 +100,8 @@
         verify.textContent = "BE_VERIFY: FAIL (" + reason + ") — WebGL1 unavailable in this host";
         return;
       }
+      window.__be = m;
+      window.__beInitialized = true;
       requestAnimationFrame(frame);
     }).catch(err => { verify.textContent = "BE_VERIFY: FAIL (" + err + ")"; });
   };

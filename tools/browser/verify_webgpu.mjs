@@ -135,6 +135,63 @@ try {
   })) {
     throw new Error("draw page marker or draw-count proof missing");
   }
+  if (process.env.BLACK_ENGINE_BROWSER_VERIFY_INPUT === "1") {
+    // Use synthetic page events: never send a real browser-close shortcut.
+    // Read the engine's own camera coordinates before and after each step.
+    const input = await send("Runtime.evaluate", {
+      expression: `(() => {
+        const m = window.__be;
+        if (!m || !m._BE_CameraCoordinate) throw new Error("camera diagnostic unavailable");
+        const pos = () => [0,1,2].map(axis => m._BE_CameraCoordinate(axis));
+        const key = (type, code, extra = {}) => !window.dispatchEvent(
+          new KeyboardEvent(type, {code, bubbles:true, cancelable:true, ...extra}));
+        const step = () => { for (let i=0;i<4;i++) m._BE_Frame(0.05); };
+        const before = pos();
+        const qHandled = key("keydown","KeyQ");
+        const wHandled = key("keydown","KeyW");
+        step();
+        const flying = pos();
+        window.dispatchEvent(new Event("blur"));
+        step();
+        const blurred = pos();
+        const shortcutHandled = key("keydown","KeyW",{ctrlKey:true});
+        step();
+        const shortcut = pos();
+        key("keyup","KeyW",{ctrlKey:true});
+        const spaceHandled = key("keydown","Space");
+        step();
+        const ascending = pos();
+        key("keyup","Space");
+        step();
+        const released = pos();
+        return {before,flying,blurred,shortcut,ascending,released,
+          qHandled,wHandled,shortcutHandled,spaceHandled};
+      })()`,
+      returnByValue: true
+    });
+    if (input.exceptionDetails) throw new Error("browser input regression threw an exception");
+    const v = input.result?.value;
+    const near = (a,b) => Math.abs(a-b) < 0.01;
+    const same = (a,b) => a.every((value,i) => near(value,b[i]));
+    const diagonal = 0.6 / Math.sqrt(2);
+    if (!v || !v.qHandled || !v.wHandled || !v.spaceHandled || v.shortcutHandled ||
+        !near(v.flying[0],v.before[0]) ||
+        !near(v.before[1]-v.flying[1],diagonal) ||
+        !near(v.before[2]-v.flying[2],diagonal) ||
+        !same(v.flying,v.blurred) || !same(v.blurred,v.shortcut) ||
+        !near(v.ascending[1]-v.shortcut[1],0.6) ||
+        !near(v.ascending[0],v.shortcut[0]) || !near(v.ascending[2],v.shortcut[2]) ||
+        !same(v.ascending,v.released)) {
+      throw new Error("movement/release assertion failed: " + JSON.stringify(v));
+    }
+    await delay(200);
+    const errors = await send("Runtime.evaluate", {
+      expression: "(window.__be._BE_DeviceError || window.__be._BE_GlError)()",
+      returnByValue: true
+    });
+    if (errors.result?.value !== 0) throw new Error("input movement produced a graphics error");
+    results.push("BE_VERIFY: PASS | Q+W diagonal movement, Space ascent, zero drift after blur/keyup, modified browser shortcut not intercepted");
+  }
   if (process.env.BLACK_ENGINE_BROWSER_VERIFY_SHADER_DIAGNOSTICS === "1") {
     const start = await send("Runtime.evaluate", {
       expression: "({ before: window.__be._BE_WGPU_ShaderDiagnosticCount(), started: window.__be._BE_VerifyShaderDiagnostics() })",

@@ -70,7 +70,7 @@ TARGETS = {
     "webgl1": ("BLACK_RHI_WEBGL1_ONLY", "rhi_webgl1.cpp", "wasm-webgl1", "black_engine_webgl1.js", "harness_webgl1.html", 1),
     "webgpu": ("BLACK_RHI_WEBGPU_ONLY", "rhi_webgpu.cpp", "wasm-webgpu", "black_engine_webgpu.js", "harness_webgpu.html", None),
 }
-BASE_EXPORTS = ["BE_Init", "BE_Frame", "BE_Resize", "BE_Key", "BE_Look", "BE_Status", "BE_BackendName", "BE_ReadPixel"]
+BASE_EXPORTS = ["BE_Init", "BE_Frame", "BE_Resize", "BE_Key", "BE_Look", "BE_Status", "BE_BackendName", "BE_ReadPixel", "BE_CameraCoordinate"]
 
 
 def compiler(emsdk: Path | None) -> str:
@@ -112,6 +112,7 @@ def main() -> None:
     command.extend((str(ROOT / "engine/rhi" / backend), "-o", str(out / artifact)))
     subprocess.run(command, cwd=ROOT, check=True)
     shutil.copyfile(ROOT / "tools/browser" / harness, out / "index.html")
+    shutil.copyfile(ROOT / "tools/browser/browser_input.js", out / "browser_input.js")
     print(f"{args.target} WASM build complete: {out}")
 
 

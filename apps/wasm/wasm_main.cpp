@@ -175,6 +175,17 @@ EMSCRIPTEN_KEEPALIVE void BE_Key(int code, int down) {
     if (code >= 0 && code < 256) gKeys[code] = down != 0;
 }
 
+// Used by the isolated browser input regression to verify actual movement
+// and zero drift after key release, independently of pixel rounding.
+EMSCRIPTEN_KEEPALIVE float BE_CameraCoordinate(int axis) {
+    switch (axis) {
+    case 0: return gCamera.position.x;
+    case 1: return gCamera.position.y;
+    case 2: return gCamera.position.z;
+    default: return 0.0f;
+    }
+}
+
 EMSCRIPTEN_KEEPALIVE void BE_Look(int dx, int dy) {
     if (!gRenderer) return;
     gCamera.LookRaw(dx, dy);
@@ -185,7 +196,10 @@ EMSCRIPTEN_KEEPALIVE void BE_Frame(double dtSeconds) {
     if (!gRenderer) return;
     const float dt = static_cast<float>((std::min)(dtSeconds, 0.05));
     const float strafe = static_cast<float>(gKeys['D']) - static_cast<float>(gKeys['A']);
-    const float vertical = static_cast<float>(gKeys[' ']) - static_cast<float>(gKeys[17]);
+    // Browser input uses Q for descend; retain the legacy flat-ABI
+    // control action for programmatic callers without binding browser Ctrl.
+    const float vertical = static_cast<float>(gKeys[' ']) -
+                           static_cast<float>(gKeys['Q'] || gKeys[17]);
     const float forward = static_cast<float>(gKeys['W']) - static_cast<float>(gKeys['S']);
     if (strafe || vertical || forward) {
         gCamera.Move(strafe, vertical, forward, dt);

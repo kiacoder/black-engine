@@ -53,6 +53,8 @@ jobs:
           source .ci-emsdk/emsdk_env.sh
           em++ --version | tee "$RUNNER_TEMP/emscripten-version.txt"
           python3 -c 'from pathlib import Path; import os,re,sys; line=Path(sys.argv[1]).read_text().splitlines()[0]; assert re.search(r"(?<![\d.])" + re.escape(os.environ["SDK_VERSION"]) + r"(?![\d.])", line), line' "$RUNNER_TEMP/emscripten-version.txt"
+      - name: Verify shared browser input
+        run: node tools/browser/verify_browser_input.mjs
       - name: Verify WebGPU shim lifetime and readback contracts
         if: matrix.target == 'webgpu'
         run: node tools/browser/verify_webgpu_shim.mjs
@@ -61,6 +63,7 @@ jobs:
           source .ci-emsdk/emsdk_env.sh
           python3 tools/browser/build_wasm.py "${{ matrix.target }}" --emsdk .ci-emsdk --out "$RUNNER_TEMP/black-wasm"
           test -s "$RUNNER_TEMP/black-wasm/index.html"
+          test -s "$RUNNER_TEMP/black-wasm/browser_input.js"
           test -s "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.js"
           python3 -c 'from pathlib import Path; import sys; p=Path(sys.argv[1]); assert p.stat().st_size>8 and p.read_bytes()[:8]==b"\x00asm\x01\x00\x00\x00"' "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.wasm"
           node -e 'const bytes = require("node:fs").readFileSync(process.argv[1]); if (!WebAssembly.validate(bytes)) throw new Error("WASM validation failed"); const mod = new WebAssembly.Module(bytes); console.log("WASM module valid; exports:", WebAssembly.Module.exports(mod).length)' "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.wasm"
