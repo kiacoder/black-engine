@@ -46,6 +46,8 @@ char gStatus[256]{};
 char gLastError[512]{};
 #if defined(BLACK_RHI_WEBGPU_ONLY)
 bool gReadbackRequested = false;
+int gReadbackX = 0;
+int gReadbackY = 0;
 #endif
 
 constexpr const char* kBackendName =
@@ -157,13 +159,15 @@ EMSCRIPTEN_KEEPALIVE int BE_Init(int width, int height) {
 }
 
 EMSCRIPTEN_KEEPALIVE void BE_Resize(int width, int height) {
-    gWidth = static_cast<std::uint32_t>(width);
-    gHeight = static_cast<std::uint32_t>(height);
-    if (!gRenderer) return;
-    if (!gRenderer->Resize(gWidth, gHeight)) {
+    if (width <= 0 || height <= 0 || !gRenderer) return;
+    const auto nextWidth = static_cast<std::uint32_t>(width);
+    const auto nextHeight = static_cast<std::uint32_t>(height);
+    if (!gRenderer->Resize(nextWidth, nextHeight)) {
         std::snprintf(gStatus, sizeof(gStatus), "resize failed");
         return;
     }
+    gWidth = nextWidth;
+    gHeight = nextHeight;
     UpdateProjection();
 }
 
@@ -219,13 +223,33 @@ EMSCRIPTEN_KEEPALIVE const char* BE_BackendName() { return kBackendName; }
 // poll — -1 = pending, -2 = failed, otherwise 0xRRGGBBAA.
 EMSCRIPTEN_KEEPALIVE int BE_DeviceError() { return BE_WGPU_DeviceErrorCount(); }
 
-EMSCRIPTEN_KEEPALIVE int BE_ReadPixel(int x, int y) {
+EMSCRIPTEN_KEEPALIVE double BE_ReadPixel(int x, int y) {
     if (!gReadbackRequested) {
-        gReadbackRequested = true;
         if (!BE_WGPU_RequestReadback(x, y)) return -2;
+        gReadbackRequested = true;
+        gReadbackX = x;
+        gReadbackY = y;
         return -1;
     }
-    return BE_WGPU_ReadbackResult();
+    if (x != gReadbackX || y != gReadbackY) return -2;
+    const double value = BE_WGPU_ReadbackResult();
+    if (value != -1) gReadbackRequested = false;
+    return value;
+}
+
+// Browser regression hook: a real GPUShaderModule has no destroy method.
+// Exercise the production retirement operation (including a repeated release)
+// without disturbing the renderer-owned pipeline or creating another device.
+EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderRetirement() {
+    constexpr char source[] =
+        "@vertex fn main() -> @builtin(position) vec4<f32> {"
+        " return vec4<f32>(0.0, 0.0, 0.0, 1.0); }";
+    const int module = BE_WGPU_CreateShaderModule(
+        static_cast<int>(reinterpret_cast<std::uintptr_t>(source)));
+    if (!module) return 0;
+    BE_WGPU_DestroyShaderModule(module);
+    BE_WGPU_DestroyShaderModule(module);
+    return 1;
 }
 
 #else

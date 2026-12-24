@@ -53,6 +53,9 @@ jobs:
           source .ci-emsdk/emsdk_env.sh
           em++ --version | tee "$RUNNER_TEMP/emscripten-version.txt"
           python3 -c 'from pathlib import Path; import os,re,sys; line=Path(sys.argv[1]).read_text().splitlines()[0]; assert re.search(r"(?<![\d.])" + re.escape(os.environ["SDK_VERSION"]) + r"(?![\d.])", line), line' "$RUNNER_TEMP/emscripten-version.txt"
+      - name: Verify WebGPU shim lifetime and readback contracts
+        if: matrix.target == 'webgpu'
+        run: node tools/browser/verify_webgpu_shim.mjs
       - name: Compile/link full browser renderer
         run: |
           source .ci-emsdk/emsdk_env.sh

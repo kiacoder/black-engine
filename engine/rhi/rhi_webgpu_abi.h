@@ -47,6 +47,8 @@ int BE_WGPU_Ready();
 // Configures the #be-canvas WebGPU context ('rgba8unorm', RENDER_ATTACHMENT |
 // COPY_SRC so the verification readback can copy from it). Returns 1/0.
 int BE_WGPU_Configure(int width, int height);
+// Resizes the configured surface and its readback snapshot together.
+int BE_WGPU_Resize(int width, int height);
 
 // Copies the shim's last error (JS exception / device error) into out.
 // Returns the number of bytes written (0 = no error recorded).
@@ -86,7 +88,7 @@ void BE_WGPU_DestroyPipeline(int pipelineId);
 // --- Frame ------------------------------------------------------------------
 // Begins a command encoder + render pass on the canvas texture with the given
 // clear color (4 floats at ptr) and the depth texture created earlier.
-void BE_WGPU_BeginFrame(int clearColorPtr, int depthId, int width, int height);
+int BE_WGPU_BeginFrame(int clearColorPtr, int depthId, int width, int height);
 
 // Binds the pipeline and the vertex/index buffers for the current pass.
 void BE_WGPU_SetPipeline(int pipelineId);
@@ -115,9 +117,9 @@ int BE_WGPU_CompletedFrames();
 // (x, y). Returns 1 when started, 0 on failure (LastError has the reason).
 int BE_WGPU_RequestReadback(int x, int y);
 
-// Returns -1 while the readback promise is pending, otherwise the pixel as
-// 0xRRGGBBAA (or -2 if the readback failed — see LastError).
-int BE_WGPU_ReadbackResult();
+// Returns -1 pending, -2 failed, or the exact unsigned 0xRRGGBBAA word
+// as a double (all 32-bit words are exactly representable, including white).
+double BE_WGPU_ReadbackResult();
 
 // --- Internal (device-created depth texture) --------------------------------
 // Creates the frame's depth attachment ('depth32float', RENDER_ATTACHMENT).

@@ -104,7 +104,7 @@ def main() -> None:
         exports.append("BE_GlError")
     else:
         command.extend(("--js-library", str(ROOT / "tools/browser/webgpu_shim.js")))
-        exports.extend(("BE_LastError", "BE_DeviceError", "BE_WGPU_Startup", "BE_WGPU_GetLastError"))
+        exports.extend(("BE_LastError", "BE_DeviceError", "BE_WGPU_Startup", "BE_WGPU_GetLastError", "BE_VerifyShaderRetirement"))
     command.extend(("-sWASM=1", "-sMODULARIZE=1", "-sEXPORT_NAME=createBlackEngine", "-sEXPORTED_FUNCTIONS=[" + ",".join("_" + x for x in exports) + "]", "-sEXPORTED_RUNTIME_METHODS=[UTF8ToString]", "-sALLOW_MEMORY_GROWTH=1", "-sENVIRONMENT=web"))
     command.extend(str(ROOT / p) for p in COMMON_SOURCES)
     command.extend((str(ROOT / "engine/rhi" / backend), "-o", str(out / artifact)))

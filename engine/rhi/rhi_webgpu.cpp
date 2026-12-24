@@ -179,9 +179,14 @@ public:
     }
 
     bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
+        if (!initialized_ || encoderOpen_ || !width || !height)
+            return FailText("ResizeSwapChain: invalid extent or open encoder");
+        if (!BE_WGPU_Resize(static_cast<int>(width), static_cast<int>(height))) {
+            CopyShimError();
+            return false;
+        }
         width_ = width;
         height_ = height;
-        // Canvas size is owned by the harness; the context auto-resizes.
         return true;
     }
 
@@ -313,8 +318,11 @@ public:
         const TextureEntry* depthEntry = textures_.Get(depth);
         if (!depthEntry) return FailText("BeginRenderPass: invalid depth texture");
         const int depthId = static_cast<int>(depthEntry->shimId);
-        BE_WGPU_BeginFrame(reinterpret_cast<int>(clearColor), depthId,
-                           static_cast<int>(width_), static_cast<int>(height_));
+        if (!BE_WGPU_BeginFrame(reinterpret_cast<int>(clearColor), depthId,
+                               static_cast<int>(width_), static_cast<int>(height_))) {
+            CopyShimError();
+            return false;
+        }
         return true;
     }
 

@@ -31,6 +31,8 @@
   let lastTime = 0;
   let frameCount = 0;
   let verified = false;
+  let readback = null;
+  let sample = null;
   window.addEventListener("error", e => {
     verify.textContent = "BE_VERIFY: FAIL " + e.message + " @ " + (e.filename || "") + ":" + (e.lineno || 0);
   });
@@ -51,28 +53,50 @@
     const dpr = 1; // deterministic verification size
     const w = Math.floor(canvas.clientWidth * dpr);
     const h = Math.floor(canvas.clientHeight * dpr);
-    if (canvas.width === w && canvas.height === h) return;
-    canvas.width = w;
-    canvas.height = h;
-    if (module && module._BE_Resize) module._BE_Resize(w, h);
+    if (w <= 0 || h <= 0 || (canvas.width === w && canvas.height === h)) return;
+    if (window.__beInitialized && module && module._BE_Resize) {
+      // The engine atomically updates its canvas and snapshot extent.
+      module._BE_Resize(w, h);
+      if (canvas.width !== w || canvas.height !== h) return;
+    } else {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    verified = false;
+    sample = null;
+    verify.textContent = "BE_VERIFY: pending";
   }
 
   // Async pixel readback: the first BE_ReadPixel call starts the
   // copyTextureToBuffer + mapAsync chain inside the engine; subsequent calls
   // poll until the promise resolves (-1 pending, -2 failed, else 0xRRGGBBAA).
   function finishVerification(x, y) {
-    const result = module._BE_ReadPixel(x, y);
-    if (result === -1) return false; // still pending; poll again next frame
+    if (!readback) {
+      readback = { x: sample ? 0 : x, y: sample ? 0 : y,
+        width: canvas.width, height: canvas.height, clear: !!sample };
+    }
+    const result = module._BE_ReadPixel(readback.x, readback.y);
+    if (result === -1) return false;
+    const done = readback;
+    readback = null;
+    // A resize can complete while the previous extent's copy is pending.
+    // Drain that request, but never treat its pixel as a new-extent result.
+    if (done.width !== canvas.width || done.height !== canvas.height) return false;
     const rgba = result >>> 0;
     const r = (rgba >>> 24) & 255, g = (rgba >>> 16) & 255, b = (rgba >>> 8) & 255;
-    // A drawn triangle must differ strongly from the dark blue clear color.
-    const clearR = 6, clearG = 9, clearB = 14;
-    const delta = (result === -2) ? -1 : Math.abs(r - clearR) + Math.abs(g - clearG) + Math.abs(b - clearB);
+    const delta = result === -2 ? -1 : Math.abs(r - 6) + Math.abs(g - 9) + Math.abs(b - 14);
     const devErr = module._BE_DeviceError ? module._BE_DeviceError() : -1;
-    const ok = delta > 60 && devErr === 0;
+    if (!done.clear && result !== -2 && delta > 60 && devErr === 0) {
+      sample = { x: done.x, y: done.y, r, g, b, delta };
+      return false; // verify a distinct pixel using a second actual GPU copy
+    }
+    const ok = done.clear && sample && delta >= 0 && delta <= 12 && devErr === 0;
     verify.textContent = "BE_VERIFY: " + (ok ? "PASS" : "FAIL") +
-      " | pixel(" + x + "," + y + ")=" + r + "," + g + "," + b +
-      " | delta=" + delta + " | deviceErrors=" + devErr + " | frames=" + frameCount;
+      (sample ? " | pixel(" + sample.x + "," + sample.y + ")=" +
+        sample.r + "," + sample.g + "," + sample.b + " | delta=" + sample.delta : "") +
+      " | secondPixel=" + r + "," + g + "," + b +
+      " | extent=" + canvas.width + "x" + canvas.height +
+      " | deviceErrors=" + devErr + " | frames=" + frameCount;
     verified = true;
     return true;
   }
@@ -142,6 +166,10 @@
         const reason = (m._BE_Status && m.UTF8ToString) ? m.UTF8ToString(m._BE_Status()) : "BE_Init failed";
         status.textContent = reason;
         verify.textContent = "BE_VERIFY: FAIL (" + reason + ")";
+        return;
+      }
+      if (!m._BE_VerifyShaderRetirement || m._BE_VerifyShaderRetirement() !== 1) {
+        verify.textContent = "BE_VERIFY: FAIL (shader module retirement)";
         return;
       }
       window.__beInitialized = true;

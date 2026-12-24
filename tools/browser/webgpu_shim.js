@@ -44,6 +44,8 @@ mergeInto(LibraryManager.library, {
     snapshot: null, // persistent copy of the last submitted frame (readback source)
     snapshotW: 0,
     snapshotH: 0,
+    snapshotReady: false,
+    frameTexture: null,
   },
 
   // JS-side async startup, awaited by the harness BEFORE BE_Init. Exported.
@@ -90,9 +92,14 @@ mergeInto(LibraryManager.library, {
     return BE_WGPU.ready;
   },
 
+  BE_WGPU_Configure__deps: ['BE_WGPU_Resize'],
   BE_WGPU_Configure: function(width, height) {
     var s = BE_WGPU;
-    if (s.ready !== 1) { s.lastError = 'BE_WGPU_Configure: device not ready'; return 0; }
+    if (s.ready !== 1 || width <= 0 || height <= 0 ||
+        width > s.device.limits.maxTextureDimension2D ||
+        height > s.device.limits.maxTextureDimension2D) {
+      s.lastError = 'BE_WGPU_Configure: device or extent invalid'; return 0;
+    }
     s.canvas = document.getElementById('be-canvas');
     if (!s.canvas) { s.lastError = 'BE_WGPU_Configure: #be-canvas not found'; return 0; }
     s.canvas.width = width;
@@ -111,14 +118,46 @@ mergeInto(LibraryManager.library, {
       s.lastError = 'context.configure failed: ' + String(error && error.message ? error.message : error);
       return 0;
     }
-    s.snapshotW = width;
-    s.snapshotH = height;
-    s.snapshot = s.device.createTexture({
-      size: [width, height],
-      format: s.format,
-      usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-    });
-    return 1;
+    return _BE_WGPU_Resize(width, height);
+  },
+
+  BE_WGPU_Resize: function(width, height) {
+    var s = BE_WGPU;
+    if (s.ready !== 1 || !s.context || !s.canvas || s.encoder ||
+        width <= 0 || height <= 0 ||
+        width > s.device.limits.maxTextureDimension2D ||
+        height > s.device.limits.maxTextureDimension2D) {
+      s.lastError = 'BE_WGPU_Resize: invalid extent, context or open encoder';
+      return 0;
+    }
+    if (s.snapshot && s.snapshotW === width && s.snapshotH === height &&
+        s.canvas.width === width && s.canvas.height === height) return 1;
+    try {
+      var replacement = s.device.createTexture({
+        size: [width, height], format: s.format,
+        usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+      });
+      var old = s.snapshot;
+      if (s.canvas.width !== width) s.canvas.width = width;
+      if (s.canvas.height !== height) s.canvas.height = height;
+      s.snapshot = replacement;
+      s.snapshotW = width;
+      s.snapshotH = height;
+      s.snapshotReady = false;
+      if (old) {
+        // Keep the old snapshot alive through all previously submitted
+        // frame copies and pending readback copies.
+        s.device.queue.onSubmittedWorkDone().then(function() {
+          old.destroy();
+        }).catch(function(error) {
+          s.lastError = 'snapshot retirement failed: ' + String(error);
+        });
+      }
+      return 1;
+    } catch (error) {
+      s.lastError = 'snapshot resize failed: ' + String(error);
+      return 0;
+    }
   },
 
   BE_WGPU_CopyLastError: function(out, capacity) {
@@ -260,8 +299,9 @@ mergeInto(LibraryManager.library, {
   },
 
   BE_WGPU_DestroyShaderModule: function(shaderModuleId) {
-    var module = BE_WGPU.shaders[shaderModuleId];
-    if (module) { module.destroy(); delete BE_WGPU.shaders[shaderModuleId]; }
+    // GPUShaderModule has no destroy() method. Dropping the shim's strong
+    // reference is the WebGPU lifetime operation; pipelines retain what they need.
+    delete BE_WGPU.shaders[shaderModuleId];
   },
 
   BE_WGPU_DestroyPipeline: function(pipelineId) {
@@ -306,17 +346,24 @@ mergeInto(LibraryManager.library, {
 
   BE_WGPU_BeginFrame: function(clearColorPtr, depthId, width, height) {
     var s = BE_WGPU;
-    if (s.ready !== 1) { s.lastError = 'BE_WGPU_BeginFrame: device not ready'; return; }
+    if (s.ready !== 1 || !s.context || !s.snapshot || s.encoder ||
+        s.snapshotW !== width || s.snapshotH !== height ||
+        s.canvas.width !== width || s.canvas.height !== height) {
+      s.lastError = 'BE_WGPU_BeginFrame: surface extent or state mismatch'; return 0;
+    }
     var depth = s.depths[depthId];
-    if (!depth) { s.lastError = 'BE_WGPU_BeginFrame: invalid depth texture'; return; }
+    if (!depth || depth.width !== width || depth.height !== height) {
+      s.lastError = 'BE_WGPU_BeginFrame: depth extent mismatch'; return 0;
+    }
     var r = HEAPF32[clearColorPtr >> 2];
     var g = HEAPF32[(clearColorPtr >> 2) + 1];
     var b = HEAPF32[(clearColorPtr >> 2) + 2];
     var a = HEAPF32[(clearColorPtr >> 2) + 3];
+    s.frameTexture = s.context.getCurrentTexture();
     s.encoder = s.device.createCommandEncoder();
     s.pass = s.encoder.beginRenderPass({
       colorAttachments: [{
-        view: s.context.getCurrentTexture().createView(),
+        view: s.frameTexture.createView(),
         clearValue: { r: r, g: g, b: b, a: a },
         loadOp: 'clear',
         storeOp: 'store',
@@ -329,6 +376,7 @@ mergeInto(LibraryManager.library, {
       },
     });
     s.drawIndex = 0;
+    return 1;
   },
 
   BE_WGPU_SetPipeline: function(pipelineId) {
@@ -375,20 +423,32 @@ mergeInto(LibraryManager.library, {
 
   BE_WGPU_Submit: function() {
     var s = BE_WGPU;
-    if (!s.encoder) { s.lastError = 'BE_WGPU_Submit: no command encoder'; return 0; }
-    if (s.snapshot) {
+    if (!s.encoder || s.pass || !s.frameTexture || !s.snapshot) {
+      s.lastError = 'BE_WGPU_Submit: invalid frame state'; return 0;
+    }
+    try {
       s.encoder.copyTextureToTexture(
-        { texture: s.context.getCurrentTexture() },
+        { texture: s.frameTexture },
         { texture: s.snapshot },
         [s.snapshotW, s.snapshotH, 1]);
+      s.device.queue.submit([s.encoder.finish()]);
+      s.snapshotReady = true;
+    } catch (error) {
+      s.lastError = 'frame submit failed: ' + String(error);
+      s.snapshotReady = false;
+      return 0;
+    } finally {
+      s.encoder = null;
+      s.frameTexture = null;
     }
-    s.device.queue.submit([s.encoder.finish()]);
-    s.encoder = null;
     s.submits++;
     // Real async completion: resolved count drives fence semantics and the
     // device-side deferred-destroy policy (no glFinish-style host stall).
+    var ordinal = s.submits;
     s.device.queue.onSubmittedWorkDone().then(function() {
-      s.completed++;
+      s.completed = Math.max(s.completed, ordinal);
+    }).catch(function(error) {
+      s.lastError = 'queue completion failed: ' + String(error);
     });
     return s.submits;
   },
@@ -399,7 +459,11 @@ mergeInto(LibraryManager.library, {
 
   BE_WGPU_RequestReadback: function(x, y) {
     var s = BE_WGPU;
-    if (s.ready !== 1 || !s.context) { s.lastError = 'BE_WGPU_RequestReadback: context not configured'; return 0; }
+    if (s.ready !== 1 || !s.context || !s.snapshotReady || !s.snapshot ||
+        x < 0 || y < 0 || x >= s.snapshotW || y >= s.snapshotH) {
+      s.lastError = 'BE_WGPU_RequestReadback: no completed frame snapshot or coordinates outside extent';
+      return 0;
+    }
     if (s.readPending) { s.lastError = 'BE_WGPU_RequestReadback: readback already pending'; return 0; }
     try {
       if (!s.readBuf) {
@@ -418,7 +482,9 @@ mergeInto(LibraryManager.library, {
       s.readResult = -1;
       s.readBuf.mapAsync(GPUMapMode.READ).then(function() {
         var data = new Uint8Array(s.readBuf.getMappedRange());
-        s.readResult = (data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3];
+        // Keep all RGBA words unsigned; negative values are reserved for
+        // pending and failed states in the double-valued C ABI.
+        s.readResult = ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]) >>> 0;
         s.readBuf.unmap();
         s.readPending = false;
       }).catch(function(error) {

@@ -94,28 +94,42 @@ try {
     deviceScaleFactor: 1, mobile: false
   });
   await send("Page.navigate", { url: harness });
-  for (let attempt = 0; attempt < 100; ++attempt) {
-    await delay(200);
-    const evaluation = await send("Runtime.evaluate", {
-      expression: "({ verification: document.getElementById('verify')?.textContent, status: document.getElementById('status')?.textContent })",
-      returnByValue: true
-    });
-    const current = evaluation.result?.value;
-    if (!current?.verification || current.verification === "BE_VERIFY: pending") continue;
-    if (current.verification.startsWith("BE_VERIFY: PASS") ||
-        current.verification.startsWith("BE_VERIFY: FAIL")) {
-      result = current.verification + " | status=" + (current.status ?? "unavailable");
-      passed = current.verification.startsWith("BE_VERIFY: PASS") &&
-        /\d+ frames rendered/.test(current.status ?? "");
-      break;
+  async function waitForVerification(expected) {
+    for (let attempt = 0; attempt < 100; ++attempt) {
+      await delay(200);
+      const evaluation = await send("Runtime.evaluate", {
+        expression: "({ verification: document.getElementById('verify')?.textContent, status: document.getElementById('status')?.textContent })",
+        returnByValue: true
+      });
+      const current = evaluation.result?.value;
+      if (!current?.verification || current.verification === "BE_VERIFY: pending") continue;
+      const message = current.verification + " | status=" + (current.status ?? "unavailable");
+      if (current.verification.startsWith("BE_VERIFY: FAIL")) throw new Error(message);
+      if (current.verification.startsWith("BE_VERIFY: PASS") &&
+          current.status?.includes(" | " + expected + " | ") &&
+          /\d+ frames rendered/.test(current.status)) return message;
+    }
+    throw new Error("harness verification timed out at " + expected);
+  }
+  const results = [await waitForVerification(viewport)];
+  if (process.env.BLACK_ENGINE_BROWSER_VERIFY_RESIZE === "1") {
+    // Verify a shrink and a grow on the SAME harness/device, not page reloads.
+    for (const [width, height] of [[160, 120], [Number(sizes[1]), Number(sizes[2])]]) {
+      const expected = width + "x" + height;
+      await send("Emulation.setDeviceMetricsOverride", {
+        width, height, deviceScaleFactor: 1, mobile: false
+      });
+      const check = await waitForVerification(expected);
+      if (!check.includes("extent=" + expected) || !check.includes("secondPixel=")) {
+        throw new Error("resize did not produce distinct fresh readbacks");
+      }
+      results.push(check);
     }
   }
-  if (result === "BE_VERIFY: FAIL (verification did not run)") {
-    result = "BE_VERIFY: FAIL (harness verification timed out)";
-  } else if (!passed && result.startsWith("BE_VERIFY: PASS")) {
-    result = "BE_VERIFY: FAIL (render status missing) | " + result;
-  }
+  passed = true;
+  result = results.join("\n");
 } catch (error) {
+  passed = false;
   result = "BE_VERIFY: FAIL (" + error.message + ")";
 } finally {
   if (ws) { try { ws.close(); } catch {} }
