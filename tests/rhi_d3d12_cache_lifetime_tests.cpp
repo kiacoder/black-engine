@@ -1,6 +1,7 @@
 // BE-001: repeatedly load a serialized PSO library and destroy its device.
 // A warm cache must actually hit; merely creating empty devices is not proof.
-#include "rhi/rhi_device.h"
+#include "rhi/rhi_d3d12.h"
+#include <array>
 #include <windows.h>
 #include <chrono>
 #include <cstdlib>
@@ -14,6 +15,30 @@
 
 using namespace black::rhi;
 namespace fs = std::filesystem;
+
+// GPU-12: the production ring policy is exercised at compile time with a
+// tiny synthetic ring. No hardware reset, real workload or timing race is
+// necessary to prove the completion predicate.
+namespace {
+using d3d12_detail::ChooseStaging;
+using d3d12_detail::StagingChoice;
+struct Span { std::uint64_t fence; };
+constexpr std::array<Span, 0> kEmpty{};
+constexpr std::array<Span, 2> kCompleted{{{4}, {5}}};
+constexpr std::array<Span, 2> kQueued{{{4}, {0}}};
+constexpr std::array<Span, 2> kInFlight{{{4}, {6}}};
+static_assert(ChooseStaging(64, 32, 32, 5, kInFlight) == StagingChoice::Tail);
+static_assert(ChooseStaging(64, 64, 16, 5, kEmpty) == StagingChoice::Wrap);
+static_assert(ChooseStaging(64, 64, 16, 5, kCompleted) == StagingChoice::Wrap);
+static_assert(ChooseStaging(64, 64, 16, 5, kQueued) == StagingChoice::Spill);
+static_assert(ChooseStaging(64, 64, 16, 5, kInFlight) == StagingChoice::Spill);
+static_assert(ChooseStaging(64, 0, 80, 5, kEmpty) == StagingChoice::Spill);
+static_assert(ChooseStaging(64, 0, 16, UINT64_MAX, kEmpty) == StagingChoice::Refuse);
+static_assert(ChooseStaging(64, 64, 16, UINT64_MAX, kCompleted) == StagingChoice::Refuse);
+static_assert(ChooseStaging(64, 0, 0, 5, kEmpty) == StagingChoice::Refuse);
+static_assert(ChooseStaging(64, 80, 16, 5, kEmpty) == StagingChoice::Refuse);
+}
+
 constexpr char kVertex[] = R"(
 struct Input { float3 p : POSITION; float3 c : COLOR; };
 struct Output { float4 p : SV_POSITION; float3 c : COLOR; };
@@ -24,6 +49,65 @@ constexpr char kPixel[] = R"(
 struct Input { float4 p : SV_POSITION; float3 c : COLOR; };
 float4 PSMain(Input v) : SV_TARGET { return float4(v.c,1); }
 )";
+
+// One ordinary ring-sized upload, two tiny records, and exact readback on
+// each adapter. Queued work forces a spill; a proven fence permits reuse.
+static bool VerifyStaging(IDevice& device) {
+    constexpr std::size_t ringWords = (64u << 20) / sizeof(std::uint32_t);
+    std::vector<std::uint32_t> payload(ringWords, 0x12345678u);
+    payload.back() = 0x87654321u;
+    const auto source = [&](const void* data, std::size_t bytes) {
+        BufferDesc d{};
+        d.sizeBytes = bytes;
+        d.usage = static_cast<std::uint16_t>(BufferUsage::StorageReadOnly) |
+                  static_cast<std::uint16_t>(BufferUsage::CopySource);
+        d.residency = MemoryResidency::DeviceLocal;
+        d.initialData = data;
+        return device.CreateBuffer(d);
+    };
+    constexpr std::uint32_t spillWord = 0x11223344u, wrapWord = 0x55667788u;
+    auto big = source(payload.data(), payload.size() * sizeof(payload[0]));
+    auto spill = source(&spillWord, sizeof(spillWord));
+    BufferDesc r{};
+    r.sizeBytes = 3 * sizeof(std::uint32_t);
+    r.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    r.residency = MemoryResidency::Readback;
+    auto readback = device.CreateBuffer(r);
+    if (!big || !spill || !readback) return false;
+    auto cmd = device.BeginCommandList();
+    if (!cmd || !device.TransitionBuffer(cmd, big, BufferState::CopySource) ||
+        !device.TransitionBuffer(cmd, spill, BufferState::CopySource) ||
+        !device.TransitionBuffer(cmd, readback, BufferState::CopyDestination) ||
+        !device.CopyBuffer(cmd, big, 0, readback, 0, 4) ||
+        !device.CopyBuffer(cmd, big, (ringWords - 1) * 4, readback, 4, 4) ||
+        !device.CopyBuffer(cmd, spill, 0, readback, 8, 4) ||
+        !device.TransitionBuffer(cmd, readback, BufferState::HostRead)) return false;
+    device.EndCommandList(cmd);
+    const auto fence = device.Submit(cmd);
+    std::uint32_t result[3]{};
+    if (!fence || !device.WaitForValue(fence) ||
+        !device.ReadBuffer(readback, 0, result, sizeof(result)) ||
+        result[0] != payload.front() || result[1] != payload.back() ||
+        result[2] != spillWord) return false;
+
+    auto wrapped = source(&wrapWord, sizeof(wrapWord));
+    auto secondReadback = device.CreateBuffer(r);
+    cmd = device.BeginCommandList();
+    if (!wrapped || !secondReadback || !cmd ||
+        !device.TransitionBuffer(cmd, wrapped, BufferState::CopySource) ||
+        !device.TransitionBuffer(cmd, secondReadback, BufferState::CopyDestination) ||
+        !device.CopyBuffer(cmd, wrapped, 0, secondReadback, 0, 4) ||
+        !device.TransitionBuffer(cmd, secondReadback, BufferState::HostRead)) return false;
+    device.EndCommandList(cmd);
+    const auto secondFence = device.Submit(cmd);
+    std::uint32_t actual = 0;
+    if (!secondFence || !device.WaitForValue(secondFence) ||
+        !device.ReadBuffer(secondReadback, 0, &actual, sizeof(actual)) ||
+        actual != wrapWord) return false;
+    device.Destroy(big); device.Destroy(spill); device.Destroy(readback);
+    device.Destroy(wrapped); device.Destroy(secondReadback);
+    return true;
+}
 
 int main() {
     std::cout << std::unitbuf;
@@ -47,7 +131,14 @@ int main() {
             std::cerr << "D3D12 unavailable: " << error << '\n';
             return i == 0 ? 77 : 1;
         }
-        if (!i) std::cout << "Adapter: " << device->AdapterName() << '\n';
+        if (!i) {
+            std::cout << "Adapter: " << device->AdapterName() << '\n';
+            if (!VerifyStaging(*device)) {
+                std::cerr << "D3D12 staging readback failed: " << device->LastError() << '\n';
+                return 1;
+            }
+            std::cout << "Staging ring fill, queued spill, completed wrap readback PASS\n";
+        }
         const auto vs=device->CreateShader(ShaderStage::Vertex,kVertex,sizeof(kVertex)-1,"VSMain","vs_5_0");
         const auto ps=device->CreateShader(ShaderStage::Pixel,kPixel,sizeof(kPixel)-1,"PSMain","ps_5_0");
         PipelineDesc pd{};

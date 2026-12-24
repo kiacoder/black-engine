@@ -9,7 +9,7 @@
 // single depth-stencil texture, single command encoder, one swap chain.
 // Article Zero: platform APIs only.
 
-#include "rhi_device.h"
+#include "rhi_d3d12.h"
 
 #include "deferred_retirement.h"
 #include "rhi_capabilities.h"
@@ -540,32 +540,28 @@ public:
     }
 
     // --- staging ring helpers (open tasks §4.1) ------------------------------
-    // Returns a staging offset for `bytes`, or kStagingInvalid on honest
-    // exhaustion: wrapping is only allowed once every outstanding span has
-    // been provably consumed by the GPU. A queued (fence 0) span blocks the
-    // wrap — refusing here beats faking progress.
-    std::uint64_t AllocStaging(std::uint64_t bytes) {
-        if (bytes == 0u || bytes > kStagingBytes)
+    // Never block a CPU upload on a ring wrap. If even one span is queued
+    // or in flight, use the existing overflow slab path instead. Only an
+    // observed completed fence permits earlier bytes to be reused.
+    std::uint64_t AllocStaging(std::uint64_t alignedBytes,
+                              std::uint64_t completed) {
+        using d3d12_detail::StagingChoice;
+        const auto choice = d3d12_detail::ChooseStaging(
+            kStagingBytes, stagingHead_, alignedBytes, completed, stagingSpans_);
+        if (choice == StagingChoice::Refuse || choice == StagingChoice::Spill)
             return kStagingInvalid;
-        const std::uint64_t completed = CompletedValue();
-        while (!stagingSpans_.empty() && stagingSpans_.front().fence &&
-               stagingSpans_.front().fence <= completed) {
-            stagingSpans_.erase(stagingSpans_.begin());
-        }
-        if (stagingHead_ + bytes > kStagingBytes) {
-            for (const StagingSpan& span : stagingSpans_) {
-                if (span.fence == 0) return kStagingInvalid;
-                if (span.fence > completed) {
-                    if (FAILED(fence_->SetEventOnCompletion(span.fence, fenceEvent_)))
-                        return kStagingInvalid;
-                    WaitForSingleObject(fenceEvent_, INFINITE);
-                }
-            }
+        if (choice == StagingChoice::Wrap) {
             stagingSpans_.clear();
             stagingHead_ = 0;
+        } else {
+            auto firstLive = std::find_if(stagingSpans_.begin(), stagingSpans_.end(),
+                [completed](const StagingSpan& span) {
+                    return !span.fence || span.fence > completed;
+                });
+            stagingSpans_.erase(stagingSpans_.begin(), firstLive);
         }
         const std::uint64_t offset = stagingHead_;
-        stagingHead_ += (bytes + 15ull) & ~15ull; // 16-byte alignment
+        stagingHead_ += alignedBytes;
         stagingSpans_.push_back({offset, stagingHead_, 0});
         return offset;
     }
@@ -575,10 +571,17 @@ public:
         std::uint64_t destinationOffset,
         const void* data,
         std::uint64_t bytes) {
-        if (!destination || !data || bytes == 0u)
+        if (!destination || !data || bytes == 0u || bytes > UINT64_MAX - 15ull ||
+            bytes > (std::numeric_limits<std::size_t>::max)())
             return FailText("QueueStagedCopy: invalid arguments");
-
-        const std::uint64_t ringOffset = AllocStaging(bytes);
+        // Preserve the removed-device sentinel instead of mapping it to 0.
+        // Do not write to mapped upload memory or allocate spill slabs after
+        // removal has been observed.
+        const std::uint64_t completed = fence_->GetCompletedValue();
+        if (completed == UINT64_MAX)
+            return Fail("QueueStagedCopy: device removed", device_->GetDeviceRemovedReason());
+        const std::uint64_t alignedBytes = (bytes + 15ull) & ~15ull;
+        const std::uint64_t ringOffset = AllocStaging(alignedBytes, completed);
         if (ringOffset != kStagingInvalid) {
             std::memcpy(
                 stagingMapped_ + ringOffset, data,
@@ -595,10 +598,9 @@ public:
         // number of persistently mapped upload slabs rather than allocating one
         // committed resource per logical copy. Large cold-start scenes can
         // otherwise create thousands of upload resources in a single frame.
-        const std::uint64_t alignedBytes = (bytes + 15ull) & ~15ull;
         if (pendingOverflowUploads_.empty() ||
-            pendingOverflowUploads_.back().head + alignedBytes >
-                pendingOverflowUploads_.back().capacity) {
+            alignedBytes > pendingOverflowUploads_.back().capacity -
+                pendingOverflowUploads_.back().head) {
             const std::uint64_t capacity =
                 (std::max)(kOverflowUploadSlabBytes, alignedBytes);
             D3D12_HEAP_PROPERTIES uploadHeap{D3D12_HEAP_TYPE_UPLOAD};
