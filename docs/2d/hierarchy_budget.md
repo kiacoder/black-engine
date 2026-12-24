@@ -1,0 +1,7 @@
+# BC-005: hierarchy traversal and independent acceptance
+
+SceneCollectBudget2D now also bounds aggregate transform visits, defaulting to 1,048,576. A visit includes the sprite entity and every ancestor used to compose its world transform. Shared ancestors are counted again for each traversal; culled entries count because their transforms must be evaluated. Disabled and stale entries cost no transform visits. A collection exceeding the budget fails without publishing a partial draw list or mutating the scene/store.
+
+Scene2D::world_bounded accepts a caller-owned remaining visit count, updates it only on successful computation and preserves the previous multiplication order. Scene2D::world retains its existing interface and effectively unlimited visit count. This bounds collection traversal rather than scene construction, parent assignment or all frame work. Hierarchy caching and spatial indexing remain separate optimizations.
+
+Agent C's independent BC-002 full-tick CCD fixture and BC-003 merge/raster fixture are promoted into standalone CTest as ccd_full_tick and merge_raster. Their source is unchanged apart from provenance comments. They check analytic impact timing across 1/2/4 substeps and all-or-nothing budget rejection across merge/raster layers. No changes to the physics solver, replay contract, existing packages, or shared root build. The candidate must still undergo coordinated integration review.

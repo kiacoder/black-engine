@@ -128,9 +128,9 @@ struct ReferenceRenderBudget2D {
     // Number of candidate pixel positions examined, including overdraw.
     std::uint64_t max_pixel_tests=64ull*1024*1024;
 };
-inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepared,
-                                const TextureStore2D* textures=nullptr,
-                                ReferenceRenderBudget2D budget={}) {
+inline void validate_reference_frame_2d(const ReferenceImage2D& image,const Prepared2D& prepared,
+                                        const TextureStore2D* textures=nullptr,
+                                        ReferenceRenderBudget2D budget={}) {
     if(!image.valid()) throw std::invalid_argument("invalid reference image");
     if (prepared.draws.size()>budget.max_draws || prepared.batches.size()>budget.max_draws)
         throw std::length_error("reference draw budget exceeded");
@@ -146,7 +146,7 @@ inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepar
     std::size_t next=0;
     for (const auto& batch:prepared.batches) {
         if (batch.first!=next ||
-            (batch.material.texture!=0 && (!textures || !textures->find(batch.material.texture))) ||
+            (batch.material.texture!=0 && (!textures || !textures->find(batch.material.texture) || !textures->find(batch.material.texture)->valid())) ||
             !batch.material.valid())
             throw std::invalid_argument("unsupported reference batch");
         validate_batch_2d(prepared,batch);
@@ -161,6 +161,11 @@ inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepar
         next+=batch.count;
     }
     if (next!=prepared.draws.size()) throw std::invalid_argument("incomplete reference batches");
+}
+inline void render_reference_2d(ReferenceImage2D& image,const Prepared2D& prepared,
+                                const TextureStore2D* textures=nullptr,
+                                ReferenceRenderBudget2D budget={}) {
+    validate_reference_frame_2d(image,prepared,textures,budget);
     for (const auto& draw:prepared.draws) {
         const auto& v=draw.vertices;
         const auto* texture=draw.material.texture?textures->find(draw.material.texture):nullptr;
