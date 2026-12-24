@@ -1213,12 +1213,21 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     set_tests_properties(rhi_d3d12_cache_lifetime PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
     add_executable(rhi_d3d12_tests tests/rhi_d3d12_tests.cpp)
     target_link_libraries(rhi_d3d12_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)
-    # CTest's direct Windows process wrapper intermittently reports a late
-    # access violation after this D3D12 suite has completed all GPU assertions,
-    # while the same executable exits 0 directly on both dGPU and iGPU.
-    # Keep CTest attached to a CMake script and let that script launch/wait for
-    # the GPU binary, preserving the child's real exit code while avoiding the
-    # CTest/D3D12 teardown path.
+    # Retain symbols for the optimized D3D12 regression executables. A Release
+    # crash dump without a matching engine image/debug record cannot identify
+    # the originating RHI call. Keep Release optimization and link folding.
+    if(MSVC)
+        target_compile_options(black_rhi PRIVATE "$<$<CONFIG:Release>:/Z7>")
+        foreach(d3d12_test IN ITEMS rhi_d3d12_tests rhi_d3d12_cache_lifetime_tests)
+            target_compile_options(${d3d12_test} PRIVATE "$<$<CONFIG:Release>:/Z7>")
+            target_link_options(${d3d12_test} PRIVATE
+                "$<$<CONFIG:Release>:/DEBUG:FULL;/OPT:REF;/OPT:ICF>")
+        endforeach()
+    endif()
+    # Keep the CTest launch wrapper to preserve the GPU child process's
+    # actual exit code. Earlier failures were intermittent, including a
+    # recorded access violation; the wrapper itself is not proof of cause
+    # or recovery. Never convert a failed child process into a pass.
     set(BLACK_ENGINE_D3D12_CTEST_WRAPPER
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_d3d12_ctest.cmake")
     add_test(NAME rhi_d3d12
