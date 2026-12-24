@@ -86,7 +86,11 @@
       if (module._BE_Status) status.textContent = module.UTF8ToString(module._BE_Status());
       ++frameCount;
       if (!verified && frameCount >= 2 && module._BE_ReadPixel) {
-        const x = Math.floor(canvas.width * 0.39);
+        // Project the left cube's center from the sample scene (x=-0.8,
+        // camera distance=4, vertical FOV=60 degrees). A fixed fraction
+        // of width misses the cube in ultrawide viewports.
+        const x = Math.max(0, Math.min(canvas.width - 1,
+          Math.floor(canvas.width / 2 - canvas.height * 0.17320508075688773)));
         const y = Math.floor(canvas.height * 0.5);
         finishVerification(x, y);
       }

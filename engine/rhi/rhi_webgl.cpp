@@ -16,6 +16,7 @@
 
 #include <GLES3/gl3.h>
 #include <emscripten.h>
+#include <emscripten/html5_webgl.h>
 
 #include <cstring>
 #include <string>
@@ -111,15 +112,14 @@ public:
     bool Initialize(const DeviceDesc& desc) {
         width_ = desc.surfaceWidth;
         height_ = desc.surfaceHeight;
-        // Verify the browser actually handed us a WebGL2-class context.
-        const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-        if (!version || std::strstr(version, "WebGL 2.0") == nullptr) {
-            // Some browsers report "OpenGL ES 3.0 (WebGL 2.0)" — accept either.
-            if (!version || (std::strstr(version, "WebGL") == nullptr &&
-                             std::strstr(version, "OpenGL ES 3.0") == nullptr)) {
-                lastError_ = "WebGL 2.0 context unavailable (v1 targets WebGL2 only)";
-                return false;
-            }
+        // The toolchain exposes the registered context's actual WebGL
+        // version. Do not accept a generic GL_VERSION substring.
+        const auto context = emscripten_webgl_get_current_context();
+        EmscriptenWebGLContextAttributes attributes{};
+        if (!context || emscripten_webgl_get_context_attributes(context, &attributes) !=
+                            EMSCRIPTEN_RESULT_SUCCESS || attributes.majorVersion != 2) {
+            lastError_ = "WebGL 2.0 context unavailable (v1 targets WebGL2 only)";
+            return false;
         }
         glGenVertexArrays(1, &vao_);
         glBindVertexArray(vao_);

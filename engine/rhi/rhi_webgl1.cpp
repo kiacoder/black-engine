@@ -14,6 +14,7 @@
 
 #include <GLES2/gl2.h>
 #include <emscripten.h>
+#include <emscripten/html5_webgl.h>
 
 #include <cstring>
 #include <string>
@@ -101,17 +102,14 @@ public:
     bool Initialize(const DeviceDesc& initDesc) {
         width_ = initDesc.surfaceWidth;
         height_ = initDesc.surfaceHeight;
-        // Verify the browser actually handed us a WebGL1-class context.
-        const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-        if (!version || (std::strstr(version, "WebGL 1.0") == nullptr &&
-                         std::strstr(version, "WebGL") != nullptr &&
-                         std::strstr(version, "WebGL 2.0") != nullptr)) {
-            // Accept "WebGL 1.0 ..." only — a WebGL2 context is a different
-            // backend's surface (honest tier reporting).
-            if (!version || std::strstr(version, "WebGL 1.0") == nullptr) {
-                lastError_ = "WebGL 1.0 context unavailable (v1 targets WebGL1 only)";
-                return false;
-            }
+        // The toolchain exposes the registered context's actual WebGL
+        // version. Do not accept a generic GL_VERSION substring.
+        const auto context = emscripten_webgl_get_current_context();
+        EmscriptenWebGLContextAttributes attributes{};
+        if (!context || emscripten_webgl_get_context_attributes(context, &attributes) !=
+                            EMSCRIPTEN_RESULT_SUCCESS || attributes.majorVersion != 1) {
+            lastError_ = "WebGL 1.0 context unavailable (v1 targets WebGL1 only)";
+            return false;
         }
         initialized_ = true;
         return true;

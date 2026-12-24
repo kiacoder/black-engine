@@ -24,7 +24,6 @@
 #include <emscripten.h>
 
 #include <algorithm>
-#include <string>
 #include <cstdio>
 #include <cstdint>
 #include <memory>
@@ -116,24 +115,29 @@ EMSCRIPTEN_KEEPALIVE int BE_Init(int width, int height) {
         return 0;
     }
 #else
-    // Emscripten 7 no longer creates a GL context automatically. Create the
-    // WebGL2 context first-party; preserveDrawingBuffer allows the harness's
-    // pixel readback assertion to run in a later frame.
+    // Create the exact requested WebGL version explicitly on both SDK
+    // profiles. Preserve the drawing buffer for verification readback.
     EmscriptenWebGLContextAttributes attributes;
     emscripten_webgl_init_context_attributes(&attributes);
+#if defined(BLACK_RHI_WEBGL1_ONLY)
+    attributes.majorVersion = 1;
+#else
     attributes.majorVersion = 2;
+#endif
     attributes.minorVersion = 0;
     attributes.depth = true;
     attributes.stencil = false;
     attributes.antialias = false;
     attributes.preserveDrawingBuffer = true;
     gContext = emscripten_webgl_create_context("#be-canvas", &attributes);
-    if (!gContext) {
-        std::snprintf(gStatus, sizeof(gStatus), "WebGL2 context creation failed");
+    if (gContext <= 0) {
+        std::snprintf(gStatus, sizeof(gStatus), "%s context creation failed", kBackendName);
         return 0;
     }
     if (emscripten_webgl_make_context_current(gContext) != EMSCRIPTEN_RESULT_SUCCESS) {
-        std::snprintf(gStatus, sizeof(gStatus), "WebGL2 make-current failed");
+        std::snprintf(gStatus, sizeof(gStatus), "%s make-current failed", kBackendName);
+        emscripten_webgl_destroy_context(gContext);
+        gContext = 0;
         return 0;
     }
     gRenderer = std::make_unique<black::Renderer>();
