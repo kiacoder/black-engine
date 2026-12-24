@@ -49,7 +49,7 @@ float4 PSMain(PixelInput input) : SV_TARGET { return float4(input.color, 1.0); }
 )";
 } // namespace
 
-int main() {
+static int RunD3D12Tests(HWND& hiddenWindow) {
     // Emit each checkpoint immediately so a late crash cannot hide the actual last phase.
     std::cout << std::unitbuf;
     int failures = 0;
@@ -166,7 +166,8 @@ int main() {
     check(pipeline.operator bool(), "pipeline created");
 
     // --- hidden-window swap chain + 30-frame render loop (v1.4) ---------------
-    HWND hwnd = rhi_test::CreateHiddenWindow(L"BlackEngineRhiD3D12Test");
+    hiddenWindow = rhi_test::CreateHiddenWindow(L"BlackEngineRhiD3D12Test");
+    const HWND hwnd = hiddenWindow;
     check(hwnd != nullptr, "hidden window created");
     RECT clientRect{};
     GetClientRect(hwnd, &clientRect);
@@ -2084,6 +2085,45 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
     std::cout << "benchmark: " << kCycles << " signal+wait cycles in " << elapsed.count() << " us ("
               << elapsed.count() / kCycles << " us/cycle)\n";
 
+    // Verify that a failed queue wait cannot retire the existing resize state.
+    // The test seam reports failure only after real fence completion, so this
+    // check does not intentionally submit GPU work against released resources.
+    if (GetEnvironmentVariableW(L"BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", nullptr, 0) == 0 &&
+        GetLastError() == ERROR_ENVVAR_NOT_FOUND) {
+        const bool armed = SetEnvironmentVariableW(L"BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", L"1") != 0;
+        check(armed, "resize wait-failure seam armed");
+        if (armed) {
+            const bool resized = device->ResizeSwapChain(surfaceW, surfaceH);
+            const std::string reason = device->LastError();
+            check(SetEnvironmentVariableW(L"BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", nullptr) != 0,
+                  "resize wait-failure seam cleared");
+            const bool rejected = !resized && reason.find("injected D3D12 device loss") != std::string::npos;
+            check(rejected, "failed queue wait refuses resize before releasing the surface");
+            const bool recovered = device->ResizeSwapChain(surfaceW, surfaceH);
+            check(recovered, "resize succeeds after a fresh completed queue wait");
+            std::cout << "D3D12 resize wait-failure/recovery: " << (rejected && recovered ? "PASS" : "FAIL") << '\n';
+        }
+    }
+
     std::cout << (failures ? "D3D12 backend tests FAILED\n" : "D3D12 backend tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
+int main() {
+    HWND hiddenWindow = nullptr;
+    // RunD3D12Tests owns the device (including its swap chain). Its complete
+    // destruction precedes window/class cleanup on this same thread.
+    const int result = RunD3D12Tests(hiddenWindow);
+    if (!hiddenWindow) return result;
+    std::cout << "D3D12 hidden window cleanup begin" << std::endl;
+    if (!DestroyWindow(hiddenWindow)) {
+        std::cerr << "FAIL: D3D12 hidden window cleanup failed\n";
+        return EXIT_FAILURE;
+    }
+    if (!UnregisterClassW(L"BlackEngineRhiD3D12Test", GetModuleHandleW(nullptr))) {
+        std::cerr << "FAIL: D3D12 hidden window class cleanup failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "D3D12 hidden window cleanup complete" << std::endl;
+    return result;
 }

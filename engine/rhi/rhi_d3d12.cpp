@@ -198,10 +198,23 @@ class D3D12Device final : public IDevice {
 public:
     D3D12Device() = default;
     ~D3D12Device() override {
-        if (initialized_) WaitAll();
-        SavePipelineLibraryToDisk();
+        const bool trace = GetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_LIFETIME_TRACE", nullptr, 0) != 0;
+        const auto checkpoint = [trace](const char* phase) noexcept {
+            if (trace) { std::fprintf(stderr, "D3D12 teardown: %s\n", phase); std::fflush(stderr); }
+        };
+        checkpoint("queue wait begin");
+        const bool idle = !initialized_ || WaitAll();
+        checkpoint(idle ? "queue wait complete" : "queue idle not verified");
+        checkpoint("pipeline cache save begin");
+        if (idle) {
+            checkpoint(SavePipelineLibraryToDisk() ? "pipeline cache save complete" : "pipeline cache save failed; previous cache retained");
+        } else {
+            checkpoint("pipeline cache save skipped after failed wait");
+        }
+        checkpoint("retired resource release begin");
         retired_.Sweep(fence_ ? CompletedValue() : 0);
         retired_.Clear();
+        checkpoint("retired resource release complete");
         if (fenceEvent_) CloseHandle(fenceEvent_);
         if (staging_ && stagingMapped_) staging_->Unmap(0, nullptr);
         stagingMapped_ = nullptr;
@@ -212,6 +225,7 @@ public:
         }
         if (timestampReadback_ && timestampReadbackMapped_) timestampReadback_->Unmap(0, nullptr);
         timestampReadbackMapped_ = nullptr;
+        checkpoint("mapped resource cleanup complete; member release follows");
     }
 
     bool Initialize(const DeviceDesc& initDesc) {
@@ -501,7 +515,9 @@ public:
         if (!width || !height) return true;
         SwapChainEntry* entry = swapChains_.Get(swapChainHandle_);
         if (!entry) return FailText("ResizeSwapChain: no swap chain");
-        WaitAll();
+        // A failed wait cannot authorize releasing swap-chain buffers or
+        // resetting frame fences. Leave the existing surface untouched.
+        if (!WaitAll()) return false;
         for (auto& value : frameFenceValues_) value = 0;
         for (auto& target : entry->targets) target.Reset();
         HRESULT hr = entry->swapChain->ResizeBuffers(kSwapChainBufferCount, width, height,
@@ -3318,13 +3334,15 @@ private:
         return true;
     }
 
-    void WaitAll() {
-        if (!queue_ || !fence_) return;
+    bool WaitAll() {
+        if (!queue_ || !fence_) return true; // no queue work exists before partial initialization
         const std::uint64_t value = fenceValue_ + 1;
-        if (FAILED(queue_->Signal(fence_.Get(), value))) return;
+        const HRESULT hr = queue_->Signal(fence_.Get(), value);
+        if (FAILED(hr)) return Fail("WaitAll queue signal", hr);
         fenceValue_ = value;
-        WaitForValue(value);
+        if (!WaitForValue(value)) return false;
         retired_.Sweep(CompletedValue());
+        return true;
     }
 
     // ID3D12Device1::CreatePipelineLibrary borrows the input memory rather
@@ -3533,20 +3551,36 @@ private:
         }
     }
 
-    void SavePipelineLibraryToDisk() {
-        if (!pipelineLibrary_ || !pipelineLibraryDirty_ || pipelineCachePath_.empty()) return;
-        const SIZE_T bytes = pipelineLibrary_->GetSerializedSize();
-        if (bytes == 0 || bytes > (32ull << 20)) return;
-        std::vector<std::uint8_t> serialized(bytes);
-        if (FAILED(pipelineLibrary_->Serialize(serialized.data(), bytes))) return;
-        HANDLE file = CreateFileW(pipelineCachePath_.c_str(), GENERIC_WRITE, 0, nullptr,
-                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE) {
+    bool SavePipelineLibraryToDisk() noexcept {
+        if (!pipelineLibrary_ || !pipelineLibraryDirty_ || pipelineCachePath_.empty()) return true;
+        try {
+            const SIZE_T bytes = pipelineLibrary_->GetSerializedSize();
+            if (bytes == 0 || bytes > (32ull << 20)) return false;
+            std::vector<std::uint8_t> serialized(bytes);
+            if (FAILED(pipelineLibrary_->Serialize(serialized.data(), bytes))) return false;
+            // Publish only a complete, flushed file. A short write or another
+            // process holding the cache must not truncate the previous library.
+            const auto temp = pipelineCachePath_ + L".tmp-" +
+                std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+            HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr,
+                                      CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE) return false;
             DWORD written = 0;
-            WriteFile(file, serialized.data(), static_cast<DWORD>(bytes), &written, nullptr);
-            CloseHandle(file);
+            const DWORD expected = static_cast<DWORD>(bytes);
+            const bool complete = WriteFile(file, serialized.data(), expected, &written, nullptr) &&
+                                  written == expected && FlushFileBuffers(file);
+            const bool closed = CloseHandle(file) != 0;
+            if (!complete || !closed || !MoveFileExW(temp.c_str(), pipelineCachePath_.c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                DeleteFileW(temp.c_str());
+                return false;
+            }
+            pipelineLibraryDirty_ = false;
+            return true;
+        } catch (...) {
+            // An optional disk cache must not terminate device destruction.
+            return false;
         }
-        pipelineLibraryDirty_ = false;
     }
 };
 
