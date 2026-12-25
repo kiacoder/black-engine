@@ -88,17 +88,17 @@ def verify(target: str, build: Path, chrome: str) -> None:
             # Explicitly reset optional gates so an ambient environment cannot
             # accidentally skip or change what these qualification checks mean.
             base = dict(os.environ, BLACK_ENGINE_BROWSER_VERIFY_BACKEND=expected)
-            for key in ("INPUT", "DRAWS", "RESIZE", "SHADER_DIAGNOSTICS", "COLLAPSE"):
+            for key in ("INPUT", "DRAWS", "RESIZE", "SHADER_DIAGNOSTICS", "COLLAPSE", "PENDING_INPUT"):
                 base["BLACK_ENGINE_BROWSER_VERIFY_" + key] = "0"
             scenarios = [
-                ("standard + movement" if target == "webgpu" else "standard + collapse + live resize + movement",
-                 "320x200", {"INPUT": "1"} if target == "webgpu"
-                 else {"INPUT": "1", "RESIZE": "1", "COLLAPSE": "1"}),
+                ("standard + collapse + live resize + movement", "320x200",
+                 {"INPUT": "1", "RESIZE": "1", "COLLAPSE": "1"}),
                 ("ultrawide", "518x101", {}),
             ]
             if target == "webgpu":
                 scenarios.append(("draw pages + live resize + shader diagnostics", "320x200",
                                   {"DRAWS": "1", "RESIZE": "1", "SHADER_DIAGNOSTICS": "1"}))
+                scenarios.append(("interactive input during pending copy", "320x200", {"PENDING_INPUT": "1"}))
             for label, viewport, flags in scenarios:
                 env = dict(base, BLACK_ENGINE_BROWSER_VERIFY_VIEWPORT=viewport)
                 env.update({"BLACK_ENGINE_BROWSER_VERIFY_" + key: value for key, value in flags.items()})

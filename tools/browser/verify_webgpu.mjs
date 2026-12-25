@@ -43,6 +43,8 @@ try {
   const harness = new URL(harnessUrl(url));
   const drawProbe = process.env.BLACK_ENGINE_BROWSER_VERIFY_DRAWS === "1";
   if (drawProbe) harness.searchParams.set("drawPages", "1");
+  const pendingInputProbe = process.env.BLACK_ENGINE_BROWSER_VERIFY_PENDING_INPUT === "1";
+  if (pendingInputProbe) harness.searchParams.set("pendingInput", "1");
   profile = mkdtempSync(join(tmpdir(), "be-verify-"));
   chrome = spawn(chromePath, [
     "--headless=new", "--remote-debugging-port=0",
@@ -120,7 +122,39 @@ try {
     }
     return check;
   }
-  const results = [await checkBackend(await waitForVerification(viewport))];
+  async function checkPendingInput() {
+    // The test page dispatches synthetic input precisely on the initial
+    // pending copy. Wait for the real production drain, then prove a second
+    // request can be started and completed through the same ABI.
+    let status;
+    for (let attempt=0;attempt<100;++attempt) {
+      await delay(100);
+      const probe = await send("Runtime.evaluate", {
+        expression: '({verification:document.getElementById("verify")?.textContent,drained:document.getElementById("verify")?.dataset.pendingReadbackDrained,status:document.getElementById("status")?.textContent})',
+        returnByValue:true
+      });
+      const value = probe.result?.value;
+      if (value?.verification?.startsWith("BE_VERIFY: FAIL")) throw new Error(value.verification);
+      if (value?.drained === "1" && value.verification.startsWith("BE_VERIFY: SKIP") &&
+          value.status?.includes(" | " + viewport + " | ")) { status=value.status;break; }
+    }
+    if (!status) throw new Error("interactive pending readback did not drain");
+    const pixel = async () => (await send("Runtime.evaluate", {
+      expression: "window.__be._BE_ReadPixel(0,0)",returnByValue:true
+    })).result?.value;
+    if (await pixel() !== -1) throw new Error("fresh clear pixel copy did not begin");
+    let rgba = -1;
+    for (let attempt=0;attempt<100;++attempt) {
+      await delay(50); rgba=await pixel();
+      if (rgba !== -1) break;
+    }
+    const error = (await send("Runtime.evaluate", {
+      expression: "window.__be._BE_DeviceError()",returnByValue:true
+    })).result?.value;
+    if (rgba !== 0x06090eff || error !== 0) throw new Error("fresh clear readback after input failed");
+    return "BE_VERIFY: PASS | input during pending copy drained it; fresh clear pixel=6,9,14,255 | deviceErrors=0 | status=" + status;
+  }
+  const results = [await checkBackend(pendingInputProbe ? await checkPendingInput() : await waitForVerification(viewport))];
   if (process.env.BLACK_ENGINE_BROWSER_VERIFY_COLLAPSE === "1") {
     // Collapse the isolated page canvas without resizing the browser or
     // destroying its context. Retain the last valid buffer and pause frames.
@@ -236,7 +270,7 @@ try {
       for (let attempt=0;attempt<50;++attempt) {
         await delay(100);
         const probe = await send("Runtime.evaluate", {
-          expression: '({status:document.getElementById("status").textContent,verification:document.getElementById("verify").textContent,err:window.__be._BE_GlError()})',
+          expression: '({status:document.getElementById("status").textContent,verification:document.getElementById("verify").textContent,err:(window.__be._BE_DeviceError || window.__be._BE_GlError)()})',
           returnByValue:true
         });
         const value = probe.result?.value;

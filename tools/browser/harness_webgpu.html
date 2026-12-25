@@ -34,10 +34,16 @@
   let lastTime = 0;
   let frameCount = 0;
   let verified = false;
+  let interactiveCamera = false;
+  const sampleSkipped = "BE_VERIFY: SKIP (interactive camera changed; live rendering continues)";
   let readback = null;
   let sample = null;
   let clearSample = null;
   const drawPageProbe = new URLSearchParams(location.search).get("drawPages") === "1";
+  // Explicit isolated verifier scenario: exercise input at the exact moment
+  // a real asynchronous readback is outstanding, instead of racing a poll.
+  const pendingInputProbe = new URLSearchParams(location.search).get("pendingInput") === "1";
+  let pendingInputTriggered = false;
   window.addEventListener("error", e => {
     verify.textContent = "BE_VERIFY: FAIL " + e.message + " @ " + (e.filename || "") + ":" + (e.lineno || 0);
   });
@@ -49,19 +55,21 @@
     const dpr = 1; // deterministic verification size
     const w = Math.floor(canvas.clientWidth * dpr);
     const h = Math.floor(canvas.clientHeight * dpr);
-    if (w <= 0 || h <= 0 || (canvas.width === w && canvas.height === h)) return;
+    if (w <= 0 || h <= 0) return false;
+    if (canvas.width === w && canvas.height === h) return true;
     if (window.__beInitialized && module && module._BE_Resize) {
       // The engine atomically updates its canvas and snapshot extent.
       module._BE_Resize(w, h);
-      if (canvas.width !== w || canvas.height !== h) return;
+      if (canvas.width !== w || canvas.height !== h) return false;
     } else {
       canvas.width = w;
       canvas.height = h;
     }
-    verified = false;
+    verified = interactiveCamera;
     sample = null;
     clearSample = null;
-    verify.textContent = "BE_VERIFY: pending";
+    verify.textContent = interactiveCamera ? sampleSkipped : "BE_VERIFY: pending";
+    return true;
   }
 
   // Async pixel readback: the first BE_ReadPixel call starts the
@@ -79,7 +87,14 @@
       };
     }
     const result = module._BE_ReadPixel(readback.x, readback.y);
-    if (result === -1) return false;
+    if (result === -1) {
+      if (pendingInputProbe && !pendingInputTriggered) {
+        pendingInputTriggered = true;
+        window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyW",bubbles:true,cancelable:true}));
+        window.dispatchEvent(new KeyboardEvent("keyup",{code:"KeyW",bubbles:true,cancelable:true}));
+      }
+      return false;
+    }
     const done = readback;
     readback = null;
     // A resize can complete while the previous extent's copy is pending.
@@ -112,15 +127,35 @@
     return true;
   }
 
+  function drainReadback() {
+    // When interactive flight invalidates the fixed-camera sample, consume
+    // any in-flight result without starting another copy. Pending resources
+    // are still owned by the production shim until it reports a terminal result.
+    if (!readback) return;
+    if (module._BE_ReadPixel(readback.x, readback.y) !== -1) {
+      readback = null;
+      if (pendingInputTriggered) verify.dataset.pendingReadbackDrained = "1";
+    }
+  }
+
   function frame(now) {
     const dt = lastTime ? (now - lastTime) / 1000 : 0;
     lastTime = now;
-    resize();
+    if (!resize()) {
+      // Preserve the last valid buffer and avoid submitting work at zero
+      // layout size (or before a requested resize actually succeeds).
+      lastTime = 0;
+      if (interactiveCamera) drainReadback();
+      requestAnimationFrame(frame);
+      return;
+    }
     if (module && module._BE_Frame) {
       module._BE_Frame(dt);
       if (module._BE_Status) status.textContent = module.UTF8ToString(module._BE_Status());
       ++frameCount;
-      if (!verified && frameCount >= 2 && module._BE_ReadPixel) {
+      if (interactiveCamera) {
+        drainReadback();
+      } else if (!verified && frameCount >= 2 && module._BE_ReadPixel) {
         // Project the left cube's center from the sample scene (x=-0.8,
         // camera distance=4, vertical FOV=60 degrees). A fixed fraction
         // of width misses the cube in ultrawide viewports.
@@ -133,7 +168,11 @@
     requestAnimationFrame(frame);
   }
 
-  window.installBlackEngineInput(canvas, () => window.__beInitialized ? module : null);
+  window.installBlackEngineInput(canvas, () => window.__beInitialized ? module : null, () => {
+    interactiveCamera = true;
+    verified = true;
+    verify.textContent = sampleSkipped;
+  });
   window.addEventListener("resize", resize);
 
   const script = document.createElement("script");
