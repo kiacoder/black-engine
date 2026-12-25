@@ -3,6 +3,7 @@
 // context/device, virtual-time WebGPU race, or fixed remote debugging port.
 // Usage: node verify_webgpu.mjs <chromePath> <localHarnessUrl> [outFile]
 import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,21 +25,85 @@ function harnessUrl(text) {
   return parsed.href;
 }
 
+// CDP can send unsolicited notifications as well as command responses.
+// Only settle a locally created request, and only for its exact numeric ID.
+// Iterate the internal records rather than using a wire-provided value to
+// select a callable. The settlement methods below are fixed, not dispatched
+// by a name supplied in the browser response.
+function dispatchResponse(data, requests) {
+  if (typeof data !== "string") return false;
+  let message;
+  try { message = JSON.parse(data); }
+  catch { return false; }
+  if (!message || typeof message !== "object" || Array.isArray(message) ||
+      !Object.hasOwn(message, "id") || !Number.isSafeInteger(message.id) ||
+      message.id <= 0) return false;
+
+  for (const [id, request] of requests) {
+    if (id !== message.id) continue;
+    requests.delete(id);
+    clearTimeout(request.timer);
+    if (Object.hasOwn(message, "error") && message.error != null) {
+      const detail = message.error;
+      request.reject(new Error(typeof detail?.message === "string"
+        ? detail.message : "Malformed browser error response"));
+    } else if (Object.hasOwn(message, "result")) {
+      request.resolve(message.result);
+    } else {
+      request.reject(new Error("Malformed browser response"));
+    }
+    return true;
+  }
+  return false;
+}
+
 function send(method, params = {}) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     const timer = setTimeout(() => {
       pending.delete(id); reject(new Error("Browser response timed out: " + method));
     }, 5000);
-    pending.set(id, message => {
+    pending.set(id, { resolve, reject, timer });
+    try { ws.send(JSON.stringify({ id, method, params })); }
+    catch (error) {
+      pending.delete(id);
       clearTimeout(timer);
-      if (message.error) reject(new Error(message.error.message));
-      else resolve(message.result);
-    });
-    ws.send(JSON.stringify({ id, method, params }));
+      reject(error);
+    }
   });
 }
 
+async function selfTestDispatch() {
+  const requests = new Map();
+  function track(id) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Test timed out")), 1000);
+      requests.set(id, { resolve, reject, timer });
+    });
+  }
+  const first = track(1);
+  const second = track(2);
+  const secondRejected = assert.rejects(second, /Command failed/);
+  assert.equal(dispatchResponse("not JSON", requests), false);
+  assert.equal(dispatchResponse(JSON.stringify({ method: "Page.loadEventFired" }), requests), false);
+  assert.equal(dispatchResponse(JSON.stringify({ id: "1", result: {} }), requests), false);
+  assert.equal(dispatchResponse(JSON.stringify({ id: 3, result: {} }), requests), false);
+  assert.equal(requests.size, 2);
+  assert.equal(dispatchResponse(JSON.stringify({ id: 2, error: { message: "Command failed" } }), requests), true);
+  await secondRejected;
+  assert.equal(dispatchResponse(JSON.stringify({ id: 1, result: { value: 42 } }), requests), true);
+  assert.deepEqual(await first, { value: 42 });
+  assert.equal(dispatchResponse(JSON.stringify({ id: 1, result: {} }), requests), false);
+  const malformed = assert.rejects(track(4), /Malformed browser response/);
+  assert.equal(dispatchResponse(JSON.stringify({ id: 4 }), requests), true);
+  await malformed;
+  assert.equal(requests.size, 0);
+  console.log("Browser response dispatch self-test passed");
+}
+
+if (chromePath === "--self-test-dispatch" && !url) {
+  await selfTestDispatch();
+} else {
 try {
   if (!chromePath || !url) throw new Error("usage: node verify_webgpu.mjs <chromePath> <localHarnessUrl> [outFile]");
   const harness = new URL(harnessUrl(url));
@@ -85,9 +150,7 @@ try {
     delay(5000).then(() => { throw new Error("Browser connection timed out"); })
   ]);
   ws.addEventListener("message", event => {
-    const message = JSON.parse(event.data);
-    const callback = pending.get(message.id);
-    if (callback) { pending.delete(message.id); callback(message); }
+    dispatchResponse(event.data, pending);
   });
   if (process.env.BLACK_ENGINE_BROWSER_PROBE_WEBGPU === "1") {
     await send("Page.navigate", { url: harness.href });
@@ -360,3 +423,4 @@ try {
 console.log(result);
 if (outFile) writeFileSync(outFile, result + "\n");
 process.exitCode = unavailable ? 77 : (passed ? 0 : 1);
+}

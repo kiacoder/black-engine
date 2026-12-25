@@ -22,10 +22,6 @@ jobs:
         sdk: ['4.0.9', '7.0.0']
         target: [webgl2, webgl1, webgpu]
         include:
-          - sdk: '4.0.9'
-            sdk_ref: 3bcf1dcd01f040f370e10fe673a092d9ed79ebb5
-          - sdk: '7.0.0'
-            sdk_ref: 708dcbcc9ee23bc7d2dad44fc90db377e38b771c
           - target: webgl2
             artifact: black_engine
           - target: webgl1
@@ -37,11 +33,22 @@ jobs:
         with:
           persist-credentials: false
       # Official SDK at immutable source revisions for both compatibility
-      # profiles. No Dawn-derived runtime is installed.
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      # profiles. Each conditional checkout uses a fixed commit, never a
+      # context-derived ref. No Dawn-derived runtime is installed.
+      - name: Checkout pinned Emscripten 4.0.9 SDK
+        if: matrix.sdk == '4.0.9'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           repository: emscripten-core/emsdk
-          ref: ${{ matrix.sdk_ref }}
+          ref: 3bcf1dcd01f040f370e10fe673a092d9ed79ebb5
+          path: .ci-emsdk
+          persist-credentials: false
+      - name: Checkout pinned Emscripten 7.0.0 SDK
+        if: matrix.sdk == '7.0.0'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: emscripten-core/emsdk
+          ref: 708dcbcc9ee23bc7d2dad44fc90db377e38b771c
           path: .ci-emsdk
           persist-credentials: false
       - name: Install and verify pinned Emscripten
@@ -57,6 +64,8 @@ jobs:
         run: python3 tools/browser/verify_build_wasm.py
       - name: Verify shared browser input
         run: node tools/browser/verify_browser_input.mjs
+      - name: Verify browser response dispatch
+        run: node tools/browser/verify_webgpu.mjs --self-test-dispatch
       - name: Verify WebGPU shim lifetime and readback contracts
         if: matrix.target == 'webgpu'
         run: node tools/browser/verify_webgpu_shim.mjs
@@ -145,6 +154,8 @@ jobs:
           python tools/browser/verify_build_wasm.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/browser/verify_webgpu_shim.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/browser/verify_webgpu.mjs --self-test-dispatch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile/link experimental WebGPU preview
         shell: pwsh
