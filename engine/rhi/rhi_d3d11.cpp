@@ -116,7 +116,10 @@ private:
 class D3D11Device final : public IDevice {
 public:
     ~D3D11Device() override {
-        if (context_) context_->Flush();
+        if (context_) {
+            ReleaseBackBufferViews();
+            context_->Flush();
+        }
     }
 
     bool Initialize(const DeviceDesc& initDesc) {
@@ -275,14 +278,26 @@ public:
 
     bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
         if (!width || !height) return true;
-        backBuffers_.fill(nullptr);
-        HRESULT hr = swapChain_->ResizeBuffers(kBackBufferCount, width, height,
-                                               DXGI_FORMAT_R8G8B8A8_UNORM, 0);
-        if (FAILED(hr)) return Fail("ResizeBuffers", hr);
+        if (!initialized_ || !swapChain_) return FailText("ResizeSwapChain: device not initialized");
+        if (renderingActive_) return FailText("ResizeSwapChain: active render pass");
+        // DXGI requires all references to the old back buffer to be released,
+        // including the immediate context's OM binding and cached RTVs.
+        ReleaseBackBufferViews();
+        context_->Flush();
+        const HRESULT hr = swapChain_->ResizeBuffers(kBackBufferCount, width, height,
+                                                      DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+        if (FAILED(hr)) {
+            Fail("ResizeBuffers", hr);
+            const auto resizeError = lastError_;
+            // A refused resize leaves the previous buffers in place. Recover
+            // their views when possible without publishing a new extent.
+            if (!CreateBackBufferViews()) lastError_ = resizeError + "; restore views: " + lastError_;
+            else lastError_ = resizeError;
+            return false;
+        }
         width_ = width;
         height_ = height;
-        if (!CreateBackBufferViews()) return false;
-        return true;
+        return CreateBackBufferViews();
     }
 
     // --- IDevice: resources --------------------------------------------------
@@ -481,18 +496,22 @@ public:
                          const float clearColor[4]) override {
         if (!ValidCommandList(handle) || target != SwapChainHandle(Handle{1, 1}))
             return FailText("BeginRenderPass: invalid command list or target");
+        if (renderingActive_) return FailText("BeginRenderPass: render pass already active");
         TextureEntry* depthEntry = textures_.Get(depth);
         if (!depthEntry) return FailText("BeginRenderPass: invalid depth target");
 
-        ID3D11RenderTargetView* rtv = nullptr;
-        HRESULT hr = swapChain_->GetBuffer(0, IID_PPV_ARGS(&backBuffer_));
-        if (FAILED(hr)) return FailText("GetBuffer (back buffer)");
+        ComPtr<ID3D11Texture2D> backBuffer;
+        ComPtr<ID3D11RenderTargetView> view;
+        HRESULT hr = swapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf()));
+        if (FAILED(hr)) return Fail("GetBuffer (back buffer)", hr);
         D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
         rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-        hr = device_->CreateRenderTargetView(backBuffer_.Get(), &rtvDesc, &renderTargetView_);
-        if (FAILED(hr)) return FailText("CreateRenderTargetView (back buffer)");
-        rtv = renderTargetView_.Get();
+        hr = device_->CreateRenderTargetView(backBuffer.Get(), &rtvDesc, view.GetAddressOf());
+        if (FAILED(hr)) return Fail("CreateRenderTargetView (back buffer)", hr);
+        backBuffer_ = std::move(backBuffer);
+        renderTargetView_ = std::move(view);
+        ID3D11RenderTargetView* rtv = renderTargetView_.Get();
 
         context_->OMSetRenderTargets(1, &rtv, depthEntry->view.Get());
         const float clear[4] = {clearColor[0], clearColor[1], clearColor[2], clearColor[3]};
@@ -582,9 +601,7 @@ public:
 
     void EndRenderPass(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
-        renderTargetView_.Reset();
-        backBuffer_.Reset();
-        renderingActive_ = false;
+        ReleaseRenderPassTargets();
     }
 
     void EndCommandList(CommandListHandle handle) override {
@@ -693,8 +710,24 @@ private:
         return true;
     }
 
-    bool CreateBackBufferViews() {
+    void ReleaseRenderPassTargets() {
+        if (context_) context_->OMSetRenderTargets(0, nullptr, nullptr);
+        renderTargetView_.Reset();
+        backBuffer_.Reset();
+        renderingActive_ = false;
+    }
+
+    void ReleaseBackBufferViews() {
+        ReleaseRenderPassTargets();
+        renderTargetViews_.fill(nullptr);
         backBuffers_.fill(nullptr);
+    }
+
+    bool CreateBackBufferViews() {
+        // Construct the complete cache first so a failed view creation does
+        // not publish a partially initialized set of back-buffer references.
+        std::array<ComPtr<ID3D11Texture2D>, kBackBufferCount> buffers;
+        std::array<ComPtr<ID3D11RenderTargetView>, kBackBufferCount> views;
         DXGI_SWAP_CHAIN_DESC scDesc{};
         if (FAILED(swapChain_->GetDesc(&scDesc))) return Fail("GetDesc (swap chain)", E_FAIL);
         char dump[128]{};
@@ -704,10 +737,13 @@ private:
         rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
         for (UINT i = 0; i < kBackBufferCount; ++i) {
-            HRESULT hr = swapChain_->GetBuffer(i, IID_PPV_ARGS(&backBuffers_[i]));
+            HRESULT hr = swapChain_->GetBuffer(i, IID_PPV_ARGS(buffers[i].GetAddressOf()));
             if (FAILED(hr)) return Fail((std::string(dump) + "GetBuffer (back buffer)").c_str(), hr);
-            device_->CreateRenderTargetView(backBuffers_[i].Get(), &rtvDesc, &renderTargetViews_[i]);
+            hr = device_->CreateRenderTargetView(buffers[i].Get(), &rtvDesc, views[i].GetAddressOf());
+            if (FAILED(hr)) return Fail("CreateRenderTargetView (back buffer cache)", hr);
         }
+        backBuffers_ = std::move(buffers);
+        renderTargetViews_ = std::move(views);
         return true;
     }
 

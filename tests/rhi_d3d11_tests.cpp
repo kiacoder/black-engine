@@ -59,7 +59,9 @@ int main() {
     if (!device) {
         std::cout << "note: D3D11 backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";
-        return EXIT_SUCCESS;
+        DestroyWindow(hwnd);
+        UnregisterClassW(L"BlackEngineRhiD3D11Test", GetModuleHandleW(nullptr));
+        return std::getenv("BLACK_ENGINE_REQUIRE_GPU") ? EXIT_FAILURE : EXIT_SUCCESS;
     }
 
     check(device->Api() == Api::Direct3D, "device reports its family");
@@ -74,7 +76,7 @@ int main() {
     check(device->CapabilityTier() != Tier::Crown, "fallback tier never claims Crown");
 
     const SwapChainHandle swapChain = device->CreateSwapChain(desc);
-    if (!swapChain.operator bool()) std::cerr << "swap chain error: " << device->LastError() << '\\n';
+    if (!swapChain.operator bool()) std::cerr << "swap chain error: " << device->LastError() << '\n';
     check(swapChain.operator bool(), "swap chain created");
 
     const ShaderHandle vertex = device->CreateShader(ShaderStage::Vertex, kVertexShader,
@@ -137,7 +139,7 @@ int main() {
     depthDesc.height = surfaceH;
     depthDesc.format = TextureFormat::Depth32_Float;
     depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil);
-    const TextureHandle depth = device->CreateTexture(depthDesc);
+    TextureHandle depth = device->CreateTexture(depthDesc);
     check(depth.operator bool(), "depth texture created");
 
     PipelineDesc pipelineDesc;
@@ -154,8 +156,26 @@ int main() {
     const float identity[16] = {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
-    bool pixelCheckDone = false;
+    int pixelChecks = 0;
+    std::uint32_t frameW = surfaceW, frameH = surfaceH;
     for (int frame = 0; frame < 30; ++frame) {
+        if (frame == 1 || frame == 10 || frame == 20) {
+            const auto nextW = frame == 10 ? surfaceW : (frame == 1 ? 320u : 400u);
+            const auto nextH = frame == 10 ? surfaceH : (frame == 1 ? 240u : 280u);
+            if (!device->ResizeSwapChain(nextW, nextH)) {
+                check(false, (std::string("ResizeSwapChain after present: ") + device->LastError()).c_str());
+                break;
+            }
+            device->Destroy(depth);
+            depthDesc.width = nextW;
+            depthDesc.height = nextH;
+            depth = device->CreateTexture(depthDesc);
+            if (!depth) { check(false, "resized depth target created"); break; }
+            frameW = nextW;
+            frameH = nextH;
+            check(device->ResizeSwapChain(0, 0), "collapsed extent preserves live swap chain");
+            std::cout << "resize: " << frameW << "x" << frameH << "\n";
+        }
         const CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) {
             check(false, (std::string("BeginCommandList: ") + device->LastError()).c_str());
@@ -166,7 +186,12 @@ int main() {
             check(false, device->LastError().c_str());
             break;
         }
-        device->SetViewport(commandList, surfaceW, surfaceH);
+        if (frame == 0) {
+            check(!device->ResizeSwapChain(320, 240) &&
+                  device->LastError().find("active render pass") != std::string::npos,
+                  "resize rejected during active render pass without changing current draw");
+        }
+        device->SetViewport(commandList, frameW, frameH);
         device->SetPipeline(commandList, pipeline);
         device->SetPushConstants(commandList, identity, 64);
         device->BindVertexBuffer(commandList, vertexBuffer, sizeof(rhi_test::ReferenceTriangle::Vertex));
@@ -176,22 +201,22 @@ int main() {
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) { check(false, device->LastError().c_str()); break; }
-        if (frame == 15 && !pixelCheckDone) {
+        if (frame == 0 || frame == 1 || frame == 10 || frame == 20 || frame == 29) {
             check(!device->SupportsCompletionWait(), "D3D11 does not advertise a host completion wait");
             check(device->CompletedValue() < fence, "D3D11 does not equate submission with completion");
             check(!device->WaitForValue(fence), "D3D11 refuses to treat Flush as GPU completion");
             std::string report;
-            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH,
+            const bool pixels = rhi_test::CheckRenderedPixels(*device, swapChain, frameW, frameH,
                                                               /*flipY=*/true, report);
             std::cout << "pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
             check(pixels, "rendered pixels match the reference triangle");
-            pixelCheckDone = true;
+            ++pixelChecks;
         }
         if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
         ++renderedFrames;
     }
     check(renderedFrames == 30, "30 frames rendered through the D3D11 backend");
-    check(pixelCheckDone, "pixel verification ran");
+    check(pixelChecks == 5, "five pixel checks cover initial extent, resize and survivor frames");
     std::cout << "frames rendered through D3D11: " << renderedFrames << "\n";
 
     device->Destroy(vertexBuffer);
@@ -201,6 +226,9 @@ int main() {
     device->Destroy(vertex);
     device->Destroy(pixel);
 
+    device.reset();
+    check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+    check(UnregisterClassW(L"BlackEngineRhiD3D11Test", GetModuleHandleW(nullptr)) != FALSE, "window class unregistered");
     std::cout << (failures ? "D3D11 backend tests FAILED\n" : "D3D11 backend tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
