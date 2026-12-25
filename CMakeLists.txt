@@ -1305,6 +1305,8 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     add_executable(rhi_vulkan_tests tests/rhi_vulkan_tests.cpp)
     target_link_libraries(rhi_vulkan_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)
     add_test(NAME rhi_vulkan COMMAND rhi_vulkan_tests)
+    add_test(NAME rhi_vulkan_begin_recovery COMMAND rhi_vulkan_tests --begin-recovery-phase-only)
+    set_tests_properties(rhi_vulkan_begin_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
 
     add_executable(rhi_opengl_tests tests/rhi_opengl_tests.cpp)
     target_link_libraries(rhi_opengl_tests PRIVATE black_rhi)

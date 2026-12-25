@@ -113,8 +113,11 @@ struct Vertex {
 };
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     std::cout << std::unitbuf; // unbuffered: survive crashes with full context
+    const bool phaseOnly = argc == 2 && std::strcmp(argv[1], "--begin-recovery-phase-only") == 0;
+    const bool beginRecoveryOnly = phaseOnly ||
+        (argc == 2 && std::strcmp(argv[1], "--begin-recovery-only") == 0);
     int failures = 0;
     auto check = [&](bool v, const char* m) {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
@@ -148,7 +151,9 @@ int main() {
     if (!device) {
         std::cout << "note: Vulkan backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";
-        return EXIT_SUCCESS;
+        DestroyWindow(hwnd);
+        UnregisterClassW(wc.lpszClassName, wc.hInstance);
+        return beginRecoveryOnly ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
     }
     std::cout << "adapter: " << device->AdapterName() << "\n" << std::flush;
     check(device->Api() == Api::Vulkan, "device reports its family");
@@ -157,6 +162,38 @@ int main() {
     check(device->SupportsCompletionWait(), "Vulkan exposes fence-backed completion waits");
     check(device->CapabilityTier() == Tier::Crown, "Vulkan 1.3 backend delivers Crown tier");
     check(device->ShaderLanguage() == "glsl", "Vulkan ingests GLSL");
+
+    if (beginRecoveryOnly) {
+        // Small bounded regression: no heavy GPU workload. Inject a
+        // safe pre-recording refusal and verify the same slot can retry.
+        check(SetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_BEGIN_REFUSAL_ONCE", "1") != FALSE,
+              "pre-recording refusal enabled");
+        auto refused = device->BeginCommandList();
+        check(!refused && device->LastError().find("injected pre-recording refusal") != std::string::npos,
+              "pre-recording refusal observed");
+        SetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_BEGIN_REFUSAL_ONCE", nullptr);
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            const auto retry = device->BeginCommandList();
+            check(static_cast<bool>(retry), "same encoder slot retried");
+            if (!retry) break;
+            check(!device->Submit(retry), "open-list submit refused");
+            device->EndCommandList(retry);
+            check(!device->BeginCommandList(), "closed unsubmitted list is not overwritten");
+            const auto fence = device->Submit(retry);
+            check(fence != 0 && device->WaitForValue(fence), "closed list submitted and completed");
+            if (!fence) break;
+            check(!device->Submit(retry), "duplicate submission refused");
+        }
+        if (phaseOnly || failures) {
+            device.reset();
+            check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+            check(UnregisterClassW(wc.lpszClassName, wc.hInstance) != FALSE, "class unregistered");
+            std::cout << (failures ? "Vulkan begin recovery FAILED\n" : "Vulkan begin recovery phase PASS\n");
+            return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+        }
+        // Continue through the existing reference-triangle setup to prove
+        // actual swapchain submission, readback and Present after retry.
+    }
 
     const SwapChainHandle swapChain = device->CreateSwapChain(desc);
     check(swapChain.operator bool(), "swap chain created");
@@ -264,7 +301,8 @@ int main() {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
     auto runTrianglePass = [&](BufferHandle vertexBuffer, BufferHandle indexBuffer, const char* label) {
-        for (int frame = 0; frame < 30; ++frame) {
+        const int frameLimit = beginRecoveryOnly ? 3 : 30;
+        for (int frame = 0; frame < frameLimit; ++frame) {
             const CommandListHandle commandList = device->BeginCommandList();
             if (!commandList) { check(false, (std::string("BeginCommandList: ") + device->LastError()).c_str()); break; }
             const float clearColor[4] = {0.02f, 0.03f, 0.05f, 1.0f};
@@ -282,7 +320,7 @@ int main() {
             device->EndCommandList(commandList);
             const std::uint64_t fence = device->Submit(commandList);
             if (!fence) { check(false, device->LastError().c_str()); break; }
-            if (frame == 15) {
+            if (beginRecoveryOnly || frame == 15) {
                 // Pixel truth (v1.4): read back between the fence completing and
                 // Present — the swap chain image is ours until vkQueuePresentKHR.
                 check(device->WaitForValue(fence), "frame fence completes for readback");
@@ -295,11 +333,24 @@ int main() {
             if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
             ++renderedFrames;
         }
-        check(renderedFrames == 30, label);
+        check(renderedFrames == frameLimit, label);
         renderedFrames = 0;
     };
 
     runTrianglePass(vertexBuffer, indexBuffer, "host-visible render");
+    if (beginRecoveryOnly) {
+        device->Destroy(pipeline);
+        device->Destroy(vertex);
+        device->Destroy(pixel);
+        device->Destroy(depth);
+        device->Destroy(indexBuffer);
+        device->Destroy(vertexBuffer);
+        device.reset();
+        check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+        check(UnregisterClassW(wc.lpszClassName, wc.hInstance) != FALSE, "class unregistered");
+        std::cout << (failures ? "Vulkan begin recovery FAILED\n" : "Vulkan begin recovery and three reference frames PASS\n");
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
 
     // BH-001C: actual shader consumption + GPU pixel response, not just layout creation.
     const ShaderHandle bhPixel = device->CreateShader(

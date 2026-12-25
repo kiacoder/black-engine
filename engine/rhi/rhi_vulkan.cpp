@@ -4873,12 +4873,14 @@ public:
 
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
+        if (!initialized_) return FailHandle("Device not initialized");
+        if (submissionFailed_) return FailHandle("BeginCommandList: queue submission failed; device recovery required");
+        if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
+        if (encoderReadyForSubmit_) return FailHandle("BeginCommandList: recorded list awaits submission");
         materialSnapshotCache_.Clear();
         char snapshotFlag[2]{};
         materialSnapshotReuse_=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2)==1&&(snapshotFlag[0]=='1'||snapshotFlag[0]=='2');
         materialSnapshotMulti_=materialSnapshotReuse_&&snapshotFlag[0]=='2';
-        if (!initialized_) return FailHandle("Device not initialized");
-        if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
         const std::uint32_t slot = currentFrame_;
         activeComputePipeline_ = {};
         if (vkWaitForFences_(device_, 1, &inFlight_[slot], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
@@ -4887,7 +4889,15 @@ public:
         timestampSlot_ = slot;
         timestampRecorded_[slot].fill(false);
         timestampRecording_[slot].fill(false);
-        vkResetFences_(device_, 1, &inFlight_[slot]);
+        // Do not reset the completed fence during Begin. If recording cannot
+        // start, its retry must still observe the previous signaled fence.
+        char refusal[2]{};
+        if (!injectedBeginRefusalConsumed_ &&
+            GetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_BEGIN_REFUSAL_ONCE", refusal, 2) == 1 &&
+            refusal[0] == '1') {
+            injectedBeginRefusalConsumed_ = true;
+            return FailHandle("BeginCommandList: injected pre-recording refusal");
+        }
         // Everything retired with a tag up to this slot's last submitted frame
         // is provably complete now — same policy as the D3D12 backend.
         completedValue_ = (std::max)(completedValue_, lastSubmitted_[slot]);
@@ -5614,15 +5624,21 @@ public:
     }
 
     void EndCommandList(CommandListHandle handle) override {
-        if (!ValidCommandList(handle)) return;
+        if (!ValidCommandList(handle) || !encoderOpen_) return;
         if (vkEndCommandBuffer_(commandBuffers_[encoderSlot_]) != VK_SUCCESS)
             lastError_ = "vkEndCommandBuffer failed";
-        else encoderOpen_ = false;
+        else {
+            encoderOpen_ = false;
+            encoderReadyForSubmit_ = true;
+        }
     }
 
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
-        if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
+        if (!ValidCommandList(handle) || encoderOpen_ || !encoderReadyForSubmit_ || submissionFailed_) {
+            lastError_ = "Submit: no closed, unsubmitted command list";
+            return 0;
+        }
         const std::uint64_t fenceValue = submittedFrames_ + 1;
         VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -5638,8 +5654,18 @@ public:
         // until Present consumes it; preserve resource transitions and copies.
         info.commandBufferCount = 1;
         info.pCommandBuffers = &commandBuffers_[encoderSlot_];
+        // Only reset a fence when a closed, previously unsubmitted command
+        // buffer is ready to be submitted. A failed reset or queue submit
+        // cannot be treated as a reusable slot or a proven completion.
+        encoderReadyForSubmit_ = false;
+        if (vkResetFences_(device_, 1, &inFlight_[encoderSlot_]) != VK_SUCCESS) {
+            submissionFailed_ = true;
+            lastError_ = "vkResetFences before submit failed; device recovery required";
+            return 0;
+        }
         if (vkQueueSubmit_(queue_, 1, &info, inFlight_[encoderSlot_]) != VK_SUCCESS) {
-            lastError_ = "vkQueueSubmit failed";
+            submissionFailed_ = true;
+            lastError_ = "vkQueueSubmit failed; device recovery required";
             return 0;
         }
 
@@ -6739,6 +6765,9 @@ private:
     std::array<std::uint64_t, kFramesInFlight> descriptorFrameEpoch_{};
     std::uint32_t acquiredImage_ = 0;
     bool encoderOpen_ = false;
+    bool encoderReadyForSubmit_ = false;
+    bool submissionFailed_ = false;
+    bool injectedBeginRefusalConsumed_ = false;
     bool renderingActive_ = false;
     bool mrtActive_=false;
     unsigned mrtCount_=0;
