@@ -369,5 +369,72 @@ class HdrPixelTests(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["status"],"PASS")
 
 
+class ArchivedReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder=Path(self.tmp.name)
+
+    def archive(self,name,mode="race",seed=12345,changed=False):
+        folder=self.folder/name
+        folder.mkdir()
+        images=[]
+        for i in range(2):
+            path=folder/f"capture-{i}.bmp"
+            Image.new("RGB",(4,4),(30,70,120) if not changed or i==0 else (6,9,14)).save(path)
+            images.append(lab.sha256(path))
+        data={"ok":True,"returncode":0,"frames":2,"backend":"d3d12","mode":mode,
+              "seed":seed,"count":12,"reverse":False,"sha256":images,
+              "records":[{"frame":i,"renderer_frame_serial":i+1,"image":f"capture-{i}.bmp",
+                          "backend":"d3d12","mode":mode,"scene_entities":14-i} for i in range(2)]}
+        manifest=folder/"manifest.json"
+        manifest.write_text(json.dumps(data),encoding="utf-8")
+        return manifest
+
+    def test_exact_and_divergent_replay(self):
+        a,b=self.archive("a"),self.archive("b")
+        self.assertEqual(lab.review_replay_archives(a,b)["frames_verified"],4)
+        self.assertEqual(lab.review_replay_archives(a,b)["status"],"PASS")
+        c=self.archive("c",changed=True)
+        result=lab.review_replay_archives(a,c)
+        self.assertEqual(result["status"],"FAIL")
+        self.assertEqual(result["different_frames"],[1])
+
+    def test_archive_membership_hash_serial_and_parameter_guard(self):
+        a,b=self.archive("a"),self.archive("b",seed=1)
+        with self.assertRaisesRegex(lab.LabError,"parameters"):
+            lab.review_replay_archives(a,b)
+        data=json.loads(a.read_text(encoding="utf-8"))
+        data["records"][1]["renderer_frame_serial"]=1
+        a.write_text(json.dumps(data),encoding="utf-8")
+        with self.assertRaisesRegex(lab.LabError,"serial"):
+            lab.review_capture_archive(a)
+        a=self.archive("tampered")
+        Image.new("RGB",(4,4),(0,0,0)).save(a.parent/"capture-1.bmp")
+        with self.assertRaisesRegex(lab.LabError,"hash"):
+            lab.review_capture_archive(a)
+        a=self.archive("extra")
+        Image.new("RGB",(4,4)).save(a.parent/"capture-2.bmp")
+        with self.assertRaisesRegex(lab.LabError,"membership"):
+            lab.review_capture_archive(a)
+
+    def test_causal_fixture_pixel(self):
+        a=self.archive("ablation",mode="pixel_family",changed=True)
+        result=lab.review_ablation_pixel(a,1,1)
+        self.assertEqual(result["status"],"PASS")
+        self.assertTrue(result["selected_pixel_changed"])
+        self.assertEqual(result["scene_entities"],[14,13])
+        self.assertEqual(result["before"],[30,70,120])
+        self.assertEqual(result["after"],[6,9,14])
+
+    def test_cli_no_native_execution(self):
+        a,b=self.archive("a"),self.archive("b")
+        with patch.object(sys,"argv",["black_lab.py","review-replay",str(a),str(b)]),patch.object(
+                lab.subprocess,"run") as child,redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(lab.main(),0)
+        child.assert_not_called()
+        self.assertEqual(json.loads(out.getvalue())["status"],"PASS")
+
+
 if __name__=="__main__":
     unittest.main()

@@ -633,6 +633,85 @@ def inspect_hdr_pixel(hdr: Path, rgba: Path, width: int, height: int,
             "unavailable":["object_id","primitive_id","pass_contributions"]}
 
 
+def review_capture_archive(manifest: Path) -> dict[str, Any]:
+    """Validate retained real frame evidence without ever replaying a command."""
+    if not manifest.is_file() or manifest.is_symlink() or manifest.stat().st_size>4*1024*1024:
+        raise LabError("Missing or oversized native manifest")
+    def unique(pairs):
+        obj={}
+        for key,value in pairs:
+            if key in obj:
+                raise LabError("Duplicate archive JSON key")
+            obj[key]=value
+        return obj
+    def reject_constant(value):
+        raise LabError("Nonfinite archive JSON value")
+    data=json.loads(manifest.read_text(encoding="utf-8"),object_pairs_hook=unique,
+                    parse_constant=reject_constant)
+    if not isinstance(data,dict):
+        raise LabError("Native archive is not a manifest object")
+    frames=data.get("frames")
+    if (data.get("ok") is not True or type(data.get("returncode")) is not int or
+            data["returncode"]!=0 or type(frames) is not int or not 1<=frames<=120 or
+            type(data.get("seed")) is not int or not 1<=data["seed"]<=0xffffffff or
+            type(data.get("count")) is not int or not 0<=data["count"]<=300 or
+            type(data.get("reverse")) is not bool or
+            data.get("backend") not in ("d3d12","vulkan") or
+            not isinstance(data.get("mode"),str)):
+        raise LabError("Incomplete native manifest identity")
+    records=data.get("records")
+    hashes=data.get("sha256")
+    if (not isinstance(records,list) or len(records)!=frames or
+            not all(isinstance(record,dict) and "frame" in record for record in records) or
+            not isinstance(hashes,list) or len(hashes)!=frames):
+        raise LabError("Incomplete frame records or hashes")
+    # Use the same strict frame identity and serial oracle as native_run.
+    coded="\n".join(json.dumps({"frame":r["frame"],**r},allow_nan=False) for r in records)
+    parsed,issues,serials=_native_records(coded,data["mode"],data["backend"],frames)
+    if issues or not serials or len(parsed)!=frames:
+        raise LabError("Native archive frame protocol or serials invalid")
+    expected={f"capture-{i}.bmp" for i in range(frames)}
+    if {p.name for p in manifest.parent.glob("capture-*.bmp")}!=expected:
+        raise LabError("Native archive capture membership mismatch")
+    for i,expected_hash in enumerate(hashes):
+        path=manifest.parent/f"capture-{i}.bmp"
+        if not _capture_is_complete(path) or sha256(path)!=expected_hash:
+            raise LabError(f"Native archive capture {i} does not match recorded hash")
+    identity={k:data[k] for k in ("mode","backend","seed","count","frames","reverse")}
+    return {"identity":identity,"records":parsed,"sha256":hashes,"frames_verified":frames}
+
+
+def review_replay_archives(first: Path, second: Path) -> dict[str, Any]:
+    a,b=review_capture_archive(first),review_capture_archive(second)
+    if a["identity"]!=b["identity"]:
+        raise LabError("Different capture parameters; replay comparison is invalid")
+    differences=[i for i,(x,y) in enumerate(zip(a["sha256"],b["sha256"])) if x!=y]
+    return {"status":"FAIL" if differences else "PASS","identity":a["identity"],
+            "frames_verified":a["frames_verified"]+b["frames_verified"],
+            "different_frames":differences,
+            "scope":"archived same-parameter replay evidence, not hardware race injection"}
+
+
+def review_ablation_pixel(manifest: Path, x: int, y: int) -> dict[str, Any]:
+    data=review_capture_archive(manifest)
+    a=data["records"]
+    if (data["identity"]["mode"]!="pixel_family" or len(a)!=2 or
+            type(a[0].get("scene_entities")) is not int or
+            type(a[1].get("scene_entities")) is not int or
+            a[0]["scene_entities"]!=a[1]["scene_entities"]+1):
+        raise LabError("Archive is not the two-frame primary entity removal fixture")
+    first,second=(manifest.parent/"capture-0.bmp",manifest.parent/"capture-1.bmp")
+    before,after=inspect_pixel(first,x,y),inspect_pixel(second,x,y)
+    metrics=image_metrics(first,second)
+    changed=before["rgb"]!=after["rgb"]
+    return {"status":"PASS" if metrics["changed_pixel_fraction"]>=.001 and
+            metrics["max_channel_diff"]>=5 else "FAIL",
+            "coordinate":[x,y],"before":before["rgb"],"after":after["rgb"],
+            "selected_pixel_changed":changed,"scene_entities":[a[0]["scene_entities"],a[1]["scene_entities"]],
+            "frames_verified":2,"image_metrics":metrics,
+            "scope":"archived primary entity removal fixture; not a per-draw object-ID buffer"}
+
+
 def main() -> int:
     parser=argparse.ArgumentParser(description="Black-Lab native rendering quality experiments")
     commands=parser.add_subparsers(dest="command",required=True)
@@ -668,6 +747,13 @@ def main() -> int:
     hdr.add_argument("rgba",type=Path)
     for name in ("width","height","x","y"):
         hdr.add_argument("--"+name,type=int,required=True)
+    archive=commands.add_parser("review-replay",help="Verify two retained same-parameter frame archives without GPU execution")
+    archive.add_argument("first",type=Path)
+    archive.add_argument("second",type=Path)
+    ablation=commands.add_parser("ablation-pixel",help="Inspect a retained primary entity removal fixture")
+    ablation.add_argument("manifest",type=Path)
+    ablation.add_argument("--x",type=int,required=True)
+    ablation.add_argument("--y",type=int,required=True)
     args=parse_cli(parser,"black-lab")
     if args.command=="suite":
         return run_suite(args)
@@ -678,6 +764,11 @@ def main() -> int:
                                       Path(args.difference) if args.difference else None),indent=2))
     if args.command=="pixel":
         print(json.dumps(inspect_pixel(Path(args.image),args.x,args.y),indent=2))
+    if args.command in ("review-replay","ablation-pixel"):
+        result=(review_replay_archives(args.first,args.second) if args.command=="review-replay"
+                else review_ablation_pixel(args.manifest,args.x,args.y))
+        print(json.dumps(result,indent=2,allow_nan=False))
+        return 0 if result["status"]=="PASS" else 1
     if args.command=="hdr-pixel":
         result=inspect_hdr_pixel(args.hdr,args.rgba,args.width,args.height,args.x,args.y)
         print(json.dumps(result,indent=2,allow_nan=False))

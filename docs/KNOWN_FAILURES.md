@@ -323,3 +323,21 @@ Fresh, manifest-verified ZIP release candidates cover 30 native cooked assets, r
 ## Scene interchange Batches 28–29 (2026-12-23)
 
 Real native cache and character latency profiling adds bounded 100–2000 iteration modes, 30 warmup frames, measured CPU stage/pose/render/deform wall times and serial-matched renderer GPU Frame-scope p50/p99/max. Fixed missed GPU samples by draining every completed timestamp, requiring exact sample coverage; separates retained static playback from explicitly forced restaging. 31/31 Windows and 11/11 WSL functional qualification, 20 total 180-frame Windows native Vulkan/D3D12 timing runs with complete 3,600 GPU observations, plus 4 post-hardening native 100-frame checks and 42/42 matching prior capture images. Warehouse Blender resident GPU skin CPU-wall p50 0.779 ms Vulkan / 0.572 ms D3D12 versus CPU skin 10.592 / 10.556 ms. G-05 gains bounded real timing evidence, not displayed FPS, peak process memory or broad target budgets. Batch 26–27 exact hosted CI all green; BAP-F004/F005/F006 remain open for broader semantics, real isolation, independent clean machine and physical Linux graphics. [Batch 28](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_28.md) | [Batch 29](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_29.md).
+
+## BE-026 Native RHI shard qualification
+
+On 2026-12-25, all 18 individually gated Release phases completed on THINKCOCO under the existing split test configuration (unchanged D3D12 source and corrected Vulkan source at a6e351b). Seconds per CTest:
+
+| Adapter / API | Surface | Sampling | Environment | Material | Compute | Lifecycle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NVIDIA RTX 4060 / D3D12 | 1.41 | 73.30 | 31.01 | 1.32 | 0.56 | 0.41 |
+| NVIDIA RTX 4060 / Vulkan | 1.28 | 1.12 | 24.22 | 1.04 | 0.96 | 1.22 |
+| Intel UHD / D3D12 | 1.26 | 80.13 | 28.52 | 1.28 | 0.39 | 0.48 |
+
+Both invalid shard CLI checks also passed. Vulkan compute initially failed in 2.13s because it was harvesting a timestamp created only by the surface alias fixture. After moving the same timestamp assertion into the producer phase, compute passed independently in 0.96s and surface passed in 1.28s including a real 22,048 ns timestamp at serial 52. This is a reported repair/retest, not a silently retried pass. The final Intel sampling case passed the actual sampled-depth, HDR/fog and pixel oracles and orderly device and hidden-window teardown. The slowest observed phases are D3D12 sampling (73.30/80.13s) and environment (31.01/28.52s); the independent phases localize these costs. Summed shard times are not an end-to-end benchmark or a speedup claim.
+
+For a failed phase, preserve its original CTest output and exit status; after a reviewed fix, invoke that exact named CTest separately with verbose output, recording both attempts. Do not retry until pass, suppress failures, or count skipped tests as passed. Whole-suite no-argument mode remains available.
+
+### Tracked disabled Intel Vulkan graphics case
+
+The registered full `rhi_vulkan_igpu` test is deliberately disabled in CMake. Historical driver-internal first-acquire/render failure remains an explicit separate adapter qualification issue; do not enable or reproduce it without a documented driver change and separately authorized safe hardware qualification. The intermittent D3D12 teardown issue BE-001 remains open. These exclusions are not counted in the 18 verified phases. The sharding/reporting remedy for BE-026 is verified; historical driver and teardown risks are not claimed solved.
