@@ -74,14 +74,17 @@ BASE_EXPORTS = ["BE_Init", "BE_Frame", "BE_Resize", "BE_Key", "BE_Look", "BE_Sta
 
 
 def compiler(emsdk: Path | None) -> str:
+    # Older emsdk archives ship Windows launchers on POSIX too. Never
+    # select a .bat/.exe on Unix merely because the file exists.
+    names = ("em++.exe", "em++.bat") if os.name == "nt" else ("em++",)
     if emsdk is not None:
         base = emsdk.expanduser().resolve() / "upstream" / "emscripten"
-        for name in ("em++.exe", "em++.bat", "em++"):
+        for name in names:
             candidate = base / name
-            if candidate.is_file():
+            if candidate.is_file() and (os.name == "nt" or os.access(candidate, os.X_OK)):
                 return str(candidate)
         raise SystemExit(f"em++ not found under {base}")
-    for name in ("em++", "em++.exe", "em++.bat"):
+    for name in names:
         found = shutil.which(name)
         if found:
             return found

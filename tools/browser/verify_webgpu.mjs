@@ -12,6 +12,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let profile, chrome, ws;
 let result = "BE_VERIFY: FAIL (verification did not run)";
 let passed = false;
+let unavailable = false;
 let nextId = 1;
 const pending = new Map();
 
@@ -85,6 +86,38 @@ try {
     const callback = pending.get(message.id);
     if (callback) { pending.delete(message.id); callback(message); }
   });
+  if (process.env.BLACK_ENGINE_BROWSER_PROBE_WEBGPU === "1") {
+    await send("Page.navigate", { url: harness.href });
+    let capability;
+    for (let attempt = 0; attempt < 50; ++attempt) {
+      await delay(100);
+      const response = await send("Runtime.evaluate", {
+        expression: 'location.href === ' + JSON.stringify(harness.href) +
+          ' && document.readyState === "complete" ? ({ secure: isSecureContext, api: !!navigator.gpu }) : null',
+        returnByValue: true
+      });
+      if (response.exceptionDetails) throw new Error("WebGPU capability probe threw");
+      capability = response.result?.value;
+      if (capability) break;
+    }
+    if (!capability?.secure) throw new Error("WebGPU capability probe did not reach secure loopback");
+    if (capability.api) {
+      const adapter = await send("Runtime.evaluate", {
+        expression: "navigator.gpu.requestAdapter().then(adapter => !!adapter)",
+        awaitPromise: true, returnByValue: true
+      });
+      if (adapter.exceptionDetails || typeof adapter.result?.value !== "boolean") {
+        throw new Error("WebGPU adapter capability probe failed");
+      }
+      unavailable = !adapter.result.value;
+    } else {
+      unavailable = true;
+    }
+    passed = !unavailable;
+    result = unavailable
+      ? "BE_CAPABILITY: UNAVAILABLE (" + (capability.api ? "no adapter" : "navigator.gpu absent") + ")"
+      : "BE_CAPABILITY: AVAILABLE (adapter found; rendering not yet tested)";
+  } else {
   // Explicit metrics avoid host-window minimum sizes and allow the wide
   // viewport regression to be exercised without virtual-time scheduling.
   const viewport = process.env.BLACK_ENGINE_BROWSER_VERIFY_VIEWPORT ?? "320x200";
@@ -304,8 +337,10 @@ try {
   }
   passed = true;
   result = results.join("\n");
+  }
 } catch (error) {
   passed = false;
+  unavailable = false;
   result = "BE_VERIFY: FAIL (" + error.message + ")";
 } finally {
   if (ws) { try { ws.close(); } catch {} }
@@ -321,4 +356,4 @@ try {
 }
 console.log(result);
 if (outFile) writeFileSync(outFile, result + "\n");
-process.exitCode = passed ? 0 : 1;
+process.exitCode = unavailable ? 77 : (passed ? 0 : 1);

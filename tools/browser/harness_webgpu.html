@@ -198,8 +198,8 @@
       const startup = await m._BE_WGPU_Startup();
       window.__beStartup = startup;
       if (startup !== "ready") {
-        const reason = (m._BE_Status && m.UTF8ToString) ? m.UTF8ToString(m._BE_Status()) : "WebGPU startup failed";
-        verify.textContent = "BE_VERIFY: FAIL (navigator.gpu unavailable: " + reason + ") — open in a WebGPU-capable Chrome/Edge";
+        const reason = (m._BE_WGPU_GetLastError && m._BE_WGPU_GetLastError()) || "WebGPU startup failed";
+        verify.textContent = "BE_VERIFY: FAIL (WebGPU startup: " + reason + ") — open in a WebGPU-capable Chrome/Edge";
         status.textContent = reason;
         return;
       }

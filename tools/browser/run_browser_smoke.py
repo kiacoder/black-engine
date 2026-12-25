@@ -43,7 +43,7 @@ def find_chrome(explicit: str | None) -> str:
     raise RuntimeError("No installed Chrome/Chromium found; pass --chrome")
 
 
-def verify(target: str, build: Path, chrome: str) -> None:
+def verify(target: str, build: Path, chrome: str, *, probe_webgpu: bool = False) -> int:
     stem, expected = TARGETS[target]
     artifacts = {
         "/index.html": ("text/html; charset=utf-8", build / "index.html"),
@@ -61,6 +61,14 @@ def verify(target: str, build: Path, chrome: str) -> None:
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if probe_webgpu and urlsplit(self.path).path == "/capability.html":
+                body = b"<!doctype html><title>Black Engine WebGPU availability</title>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             item = artifacts.get(urlsplit(self.path).path)
             if item is None:
                 self.send_error(404)
@@ -87,7 +95,17 @@ def verify(target: str, build: Path, chrome: str) -> None:
         try:
             # Explicitly reset optional gates so an ambient environment cannot
             # accidentally skip or change what these qualification checks mean.
-            base = dict(os.environ, BLACK_ENGINE_BROWSER_VERIFY_BACKEND=expected)
+            base = dict(os.environ, BLACK_ENGINE_BROWSER_VERIFY_BACKEND=expected,
+                        BLACK_ENGINE_BROWSER_PROBE_WEBGPU="0")
+            if probe_webgpu:
+                base["BLACK_ENGINE_BROWSER_PROBE_WEBGPU"] = "1"
+                probe = subprocess.run(
+                    ["node", str(TOOLS / "verify_webgpu.mjs"), chrome,
+                     f"http://127.0.0.1:{server.server_port}/capability.html"],
+                    timeout=100, env=base)
+                if probe.returncode not in (0, 77):
+                    probe.check_returncode()
+                return probe.returncode
             for key in ("INPUT", "DRAWS", "RESIZE", "SHADER_DIAGNOSTICS", "COLLAPSE", "PENDING_INPUT"):
                 base["BLACK_ENGINE_BROWSER_VERIFY_" + key] = "0"
             scenarios = [
@@ -109,6 +127,7 @@ def verify(target: str, build: Path, chrome: str) -> None:
             server.shutdown()
             thread.join(timeout=5)
     print(f"PASS: {target} experimental browser preview smoke gates", flush=True)
+    return 0
 
 
 def main() -> None:
@@ -116,8 +135,13 @@ def main() -> None:
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--out", type=Path, required=True, help="Existing generated WASM output")
     parser.add_argument("--chrome", help="Installed Chrome/Chromium executable")
+    parser.add_argument("--probe-webgpu", action="store_true",
+                        help="Probe normal browser WebGPU adapter availability only; exit 77 if unavailable")
     args = parser.parse_args()
-    verify(args.target, args.out.resolve(), find_chrome(args.chrome))
+    if args.probe_webgpu and args.target != "webgpu":
+        parser.error("--probe-webgpu requires the webgpu target")
+    raise SystemExit(verify(args.target, args.out.resolve(), find_chrome(args.chrome),
+                            probe_webgpu=args.probe_webgpu))
 
 
 if __name__ == "__main__":
