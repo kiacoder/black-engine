@@ -436,5 +436,118 @@ class ArchivedReplayTests(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["status"],"PASS")
 
 
+class LossRecoveryProtocolTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder=Path(self.tmp.name)
+
+    def simulate(self,name,markers=True,changed=False,serial=3):
+        def child(cmd,**kwargs):
+            prefix=Path(cmd[3])
+            for i in range(2):
+                Image.new("RGB",(2,2),(10,20,30) if not changed or i==0 else (1,2,3)).save(
+                    prefix.with_name(f"{prefix.name}-{i}.bmp"))
+            records=[{"frame":i,"mode":"loss_recovery","backend":"vulkan","image":f"capture-{i}.bmp",
+                      "renderer_frame_serial":1 if i==0 else serial} for i in range(2)]
+            log=json.dumps(records[0],separators=(",",":"))+"\n"
+            if markers:
+                log+="BLACK_LAB_LOSS completed_fence_failure_observed\nBLACK_LAB_LOSS recovered_same_renderer\n"
+            log+=json.dumps(records[1],separators=(",",":"))+"\n"
+            return subprocess.CompletedProcess(cmd,0,log)
+        dest=self.folder/name
+        with patch.object(lab.subprocess,"run",side_effect=child):
+            try:
+                return lab.native_run(Path("fake.exe"),dest,mode="loss_recovery",backend="vulkan",frames=2)
+            except lab.NativeRunError as exc:
+                return json.loads(exc.manifest.read_text(encoding="utf-8"))
+
+    def test_completed_fence_loss_and_exact_recovery(self):
+        self.assertTrue(self.simulate("pass")["ok"])
+
+    def test_missing_markers_mismatch_and_stale_serial_fail(self):
+        for name,options,issue in (
+                ("missing",{"markers":False},"loss_recovery_protocol"),
+                ("changed",{"changed":True},"loss_recovery_visual_mismatch"),
+                ("stale",{"serial":1},"loss_recovery_protocol")):
+            with self.subTest(name=name):
+                result=self.simulate(name,**options)
+                self.assertFalse(result["ok"])
+                self.assertIn(issue,result["protocol_issues"])
+
+
+class LineageFixtureTests(unittest.TestCase):
+    def setUp(self):
+        import struct
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prefix=Path(self.tmp.name)/"lineage"
+        # Independent horizontal triangle span oracle for the same two known
+        # vertices. Stored data uses the native 256-byte pitch contract.
+        w,h=257,145
+        formats=("<4B","<4e","<f","<4B","<4B","<4e","<f")
+        pitches=[(w*struct.calcsize(fmt)+255)&~255 for fmt in formats]
+        planes=[bytearray(p*h) for p in pitches]
+        for y in range(h):
+            ny=(y+.5)*2/h-1
+            for x in range(w):
+                nx=(x+.5)*2/w-1
+                t=(ny+.8)/1.6
+                red=0<=t<=1 and -.8*(1-t)<=nx<=.8*(1-t)
+                green=0<=t<=1 and -.1+t<=nx<=.95-.05*t
+                obj=1 if red else 2 if green else 0
+                rgb=(255,0,0) if obj==1 else (0,255,0) if obj==2 else (0,0,0)
+                z=(1.,.25,.5)[obj]
+                values=(rgb+(255,),(.5,.5,1.,.25) if obj else (0,0,0,0),(z,),
+                        tuple(round(v*(1-z)) for v in rgb)+(255,),rgb+(255 if obj else 0,),
+                        (4,1,.25,1) if obj else (0,0,0,0),(z,))
+                for i,(fmt,pitch,vals) in enumerate(zip(formats,pitches,values)):
+                    struct.pack_into(fmt,planes[i],y*pitch+x*struct.calcsize(fmt),*vals)
+        for i,raw in enumerate(planes):
+            self.prefix.with_name(f"lineage_{i}.raw").write_bytes(raw)
+
+    def test_full_fixture_and_corrupt_nonselected_pixel(self):
+        result=lab.review_lineage_fixture(self.prefix,128,72)
+        self.assertEqual(result["pixels_verified"],257*145)
+        self.assertEqual(result["pixel"]["object_id"],1)
+        self.assertEqual(result["pixel"]["linear_hdr"],[4,1,.25,1])
+        self.assertGreater(result["cpu_spatial_pixels"],34000)
+        p=self.prefix.with_name("lineage_4.raw")
+        raw=bytearray(p.read_bytes());raw[0]=1;p.write_bytes(raw)
+        with self.assertRaisesRegex(lab.LabError,"object ID"):
+            lab.review_lineage_fixture(self.prefix,128,72)
+
+    def test_missing_plane_and_outside_coordinate(self):
+        with self.assertRaisesRegex(lab.LabError,"coordinate"):
+            lab.review_lineage_fixture(self.prefix,257,0)
+        p=self.prefix.with_name("lineage_5.raw")
+        p.write_bytes(p.read_bytes()[:-1])
+        with self.assertRaisesRegex(lab.LabError,"incomplete"):
+            lab.review_lineage_fixture(self.prefix,0,0)
+
+
+class QueueHazardReceiptTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder=Path(self.tmp.name)
+
+    def check_probe(self,name,code,log):
+        with patch.object(lab.subprocess,"run",return_value=subprocess.CompletedProcess([],code,log)) as run:
+            result=lab.queue_hazard_probe("abort",Path("fake.exe"),self.folder/name)
+            self.assertEqual(run.call_args.args[0][-1],"--abort-recovery-only")
+        self.assertEqual(json.loads((self.folder/name/"manifest.json").read_text()),result)
+        return result
+
+    def test_native_marker_and_failure_classification(self):
+        marker=lab.QUEUE_HAZARD_CASES["abort"][1]
+        cases=(("pass",0,marker,"PASS"),("skip",77,marker,"INCOMPLETE"),("error",1,marker,"FAIL"),
+               ("no-marker",0,"","FAIL"),("duplicate",0,marker+"\n"+marker,"FAIL"),
+               ("assert",0,marker+"\nFAIL: stale slot","FAIL"))
+        for name,code,log,expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(self.check_probe(name,code,log)["status"],expected)
+
+
 if __name__=="__main__":
     unittest.main()

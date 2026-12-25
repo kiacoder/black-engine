@@ -199,6 +199,17 @@ def native_run(exe: Path, destination: Path, *, mode: str = "showcase",
             captures.append(str(capture))
         except OSError:
             issues.append(f"capture_io_{pos}")
+    if mode=="loss_recovery":
+        markers=("BLACK_LAB_LOSS completed_fence_failure_observed",
+                 "BLACK_LAB_LOSS recovered_same_renderer")
+        lines=log.splitlines()
+        positions=[[i for i,line in enumerate(lines) if line==marker] for marker in markers]
+        if (frames!=2 or len(hashes)!=2 or not serials_checked or
+                any(len(p)!=1 for p in positions) or
+                (all(len(p)==1 for p in positions) and positions[0][0]>=positions[1][0])):
+            issues.append("loss_recovery_protocol")
+        elif hashes[0]!=hashes[1]:
+            issues.append("loss_recovery_visual_mismatch")
     if failure is None and issues:
         failure = "capture_protocol"
     evidence = {"ok":failure is None, "returncode":code, "command":cmd,
@@ -712,6 +723,123 @@ def review_ablation_pixel(manifest: Path, x: int, y: int) -> dict[str, Any]:
             "scope":"archived primary entity removal fixture; not a per-draw object-ID buffer"}
 
 
+def review_lineage_fixture(prefix: Path, x: int, y: int) -> dict[str, Any]:
+    """Full seven-plane, two-overlapping-object native fixture oracle."""
+    w,h=257,145
+    if not (0<=x<w and 0<=y<h):
+        raise LabError("Lineage coordinate outside fixed fixture")
+    formats=("<4B","<4e","<f","<4B","<4B","<4e","<f")
+    planes=[]
+    identities=[]
+    for i,fmt in enumerate(formats):
+        stride=struct.calcsize(fmt)
+        pitch=(w*stride+255)&~255
+        path=prefix.with_name(prefix.name+f"_{i}.raw")
+        if not path.is_file() or path.is_symlink() or path.stat().st_size!=pitch*h:
+            raise LabError(f"Missing or incomplete lineage plane {i}")
+        data=path.read_bytes()
+        if len(data)!=pitch*h:
+            raise LabError(f"Incomplete lineage plane {i}")
+        planes.append((fmt,stride,pitch,data))
+        identities.append({"size":len(data),"row_pitch":pitch,"sha256":hashlib.sha256(data).hexdigest()})
+    def at(px,py):
+        return [struct.unpack_from(fmt,data,py*pitch+px*stride) for fmt,stride,pitch,data in planes]
+    # Independent CPU point-in-triangle oracle. Ignore pixels within one
+    # pixel of an edge to avoid differences in hardware top-left convention.
+    triangles=(((-.8,-.8),(.8,-.8),(0,.8)),((-.1,-.8),(.95,-.8),(.9,.8)))
+    def side(a,b,p):
+        return (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])
+    def cpu_id(px,py):
+        pos=((px+.5)*2/w-1,(py+.5)*2/h-1)
+        memberships=[]
+        for tri in triangles:
+            distances=[]
+            for a,b in zip(tri,tri[1:]+tri[:1]):
+                distances.append(side(a,b,pos)/math.hypot(b[0]-a[0],b[1]-a[1]))
+            if any(abs(v)<2.0/min(w,h) for v in distances):
+                return None
+            memberships.append(all(v>0 for v in distances) or all(v<0 for v in distances))
+        return 1 if memberships[0] else 2 if memberships[1] else 0
+    colors=((0,0,0,0),(255,0,0,255),(0,255,0,255))
+    counts=[0,0,0]
+    spatial=0
+    selected=None
+    for py in range(h):
+        for px in range(w):
+            a,n,z,resolve,raw_id,hdr,id_depth=at(px,py)
+            if raw_id not in colors:
+                raise LabError(f"Invalid object ID at ({px},{py})")
+            obj=colors.index(raw_id)
+            counts[obj]+=1
+            expected_depth=(1.,.25,.5)[obj]
+            expected_albedo=colors[obj][:3]+(255,)
+            expected_normal=(.5,.5,1.,.25) if obj else (0.,0.,0.,0.)
+            expected_hdr=(4.,1.,.25,1.) if obj else (0.,0.,0.,0.)
+            expected_resolve=tuple(round(c*(1-expected_depth)) for c in expected_albedo[:3])+(255,)
+            if (a!=expected_albedo or n!=expected_normal or z!=(expected_depth,) or
+                    id_depth!=z or hdr!=expected_hdr or
+                    any(abs(a-b)>1 for a,b in zip(resolve,expected_resolve))):
+                raise LabError(f"Material/HDR/depth lineage mismatch at ({px},{py})")
+            expected_id=cpu_id(px,py)
+            if expected_id is not None:
+                spatial+=1
+                if expected_id!=obj:
+                    raise LabError(f"CPU raster identity mismatch at ({px},{py})")
+            if (px,py)==(x,y):
+                selected={"object_id":obj,"material_rgba":list(a),"normal_roughness_encoded":list(n),
+                          "depth":z[0],"linear_hdr":list(hdr),"resolved_rgba":list(resolve),
+                          "producing_passes":["geometry","diagnostic resolve","object-ID/HDR replay"]}
+    if not all(counts) or spatial<w*h*.8:
+        raise LabError("Lineage fixture did not cover both objects and background")
+    return {"status":"PASS","dimensions":[w,h],"coordinate":[x,y],"pixel":selected,
+            "object_pixel_counts":counts,"pixels_verified":w*h,"cpu_spatial_pixels":spatial,
+            "plane_identities":identities,
+            "scope":"two-object opaque Vulkan diagnostic fixture with CPU raster/material oracle; not arbitrary production draw lineage"}
+
+
+# Fixed first-party bounded native probes; never execute commands stored
+# in manifests or accept arbitrary fault/driver configuration.
+QUEUE_HAZARD_CASES={
+    "abort":("--abort-recovery-only","Vulkan offscreen abort recovery PASS"),
+    "failed-submit":("--failed-submit-only","Vulkan failed-submit regression PASS"),
+    "wsi-abort":("--wsi-abort-recovery-only","Vulkan WSI abort recovery PASS"),
+    "begin":("--begin-recovery-phase-only","Vulkan begin recovery phase PASS"),
+}
+
+
+def queue_hazard_probe(case: str, exe: Path, destination: Path) -> dict[str, Any]:
+    flag,marker=QUEUE_HAZARD_CASES[case]
+    destination=destination.resolve()
+    destination.mkdir(parents=True,exist_ok=True)
+    log_path=destination/"native.log"
+    receipt=destination/"manifest.json"
+    if log_path.exists() or receipt.exists():
+        raise LabError("Queue hazard destination already contains evidence")
+    start=time.monotonic()
+    try:
+        # The existing native test selects a safe seam, before submission or
+        # on completed fences. Only one small case, never concurrent stress.
+        child=subprocess.run([str(exe.resolve()),flag],cwd=destination,
+                stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=45,check=False,
+                env={**os.environ,"BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS":"1"})
+        code,log=child.returncode,_text_from_child(child.stdout)
+    except subprocess.TimeoutExpired as exc:
+        code,log=124,_text_from_child(exc.output)
+    except OSError:
+        code,log=None,"Native probe launch failed"
+    log_path.write_text(log,encoding="utf-8",errors="replace")
+    lines=[line.strip() for line in log.splitlines()]
+    status=("INCOMPLETE" if code in (None,77,124) else
+            "PASS" if code==0 and lines.count(marker)==1 and
+            not any(line.startswith("FAIL:") for line in lines) else "FAIL")
+    result={"status":status,"case":case,"returncode":code,
+            "marker_count":lines.count(marker),"duration_s":round(time.monotonic()-start,3),
+            "log_sha256":sha256(log_path),
+            "scope":"native queue/encoder ordering and recovery diagnostic; no physical device fault or concurrent stress"}
+    save_json(receipt,result)
+    return result
+
+
 def main() -> int:
     parser=argparse.ArgumentParser(description="Black-Lab native rendering quality experiments")
     commands=parser.add_subparsers(dest="command",required=True)
@@ -754,7 +882,35 @@ def main() -> int:
     ablation.add_argument("manifest",type=Path)
     ablation.add_argument("--x",type=int,required=True)
     ablation.add_argument("--y",type=int,required=True)
+    loss=commands.add_parser("loss-recovery",help="Run two small frames with one completion-proven simulated device-loss report")
+    loss.add_argument("--backend",choices=("d3d12","vulkan"),required=True)
+    loss.add_argument("--exe")
+    loss.add_argument("--output",type=Path,required=True)
+    lineage=commands.add_parser("lineage-pixel",help="Verify all seven saved native fixture planes and inspect an object pixel")
+    lineage.add_argument("prefix",type=Path)
+    lineage.add_argument("--x",type=int,required=True)
+    lineage.add_argument("--y",type=int,required=True)
+    hazard=commands.add_parser("queue-hazard",help="Run one bounded native Vulkan ordering/recovery diagnostic")
+    hazard.add_argument("--case",choices=tuple(QUEUE_HAZARD_CASES),required=True)
+    hazard.add_argument("--exe",type=Path,required=True)
+    hazard.add_argument("--output",type=Path,required=True)
     args=parse_cli(parser,"black-lab")
+    if args.command=="queue-hazard":
+        result=queue_hazard_probe(args.case,verify_executable("rhi_vulkan_tests",args.exe),args.output)
+        print(json.dumps(result,indent=2))
+        return {"PASS":0,"FAIL":1,"INCOMPLETE":2}[result["status"]]
+    if args.command=="lineage-pixel":
+        result=review_lineage_fixture(args.prefix,args.x,args.y)
+        print(json.dumps(result,indent=2,allow_nan=False))
+        return 0
+    if args.command=="loss-recovery":
+        result=native_run(native_path(args.exe),args.output,mode="loss_recovery",
+                          backend=args.backend,frames=2,timeout=45)
+        print(json.dumps({"status":"PASS","backend":args.backend,"frames":result["frames"],
+                          "same_pixels":result["sha256"][0]==result["sha256"][1],
+                          "scope":"simulated loss report after native completion and same-renderer recovery",
+                          "manifest":str(args.output/"manifest.json")},indent=2))
+        return 0
     if args.command=="suite":
         return run_suite(args)
     if args.command=="replay":

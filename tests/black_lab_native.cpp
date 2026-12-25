@@ -65,6 +65,14 @@ int main(int argc, char** argv) {
     } catch (...) { return fail("invalid numeric argument")?0:2; }
     if(seed==0 || count<0 || count>300 || frames<1 || frames>120 || (reverse!=0&&reverse!=1))
         return fail("arguments out of bounds")?0:2;
+    // Explicit, bounded loss-recovery mode: the existing RHI seam reports
+    // a one-shot failure only AFTER native fence completion. Never remove
+    // the adapter or inject an actual driver fault.
+    const bool lossRecovery=mode=="loss_recovery";
+    if(lossRecovery && (frames!=2 || count!=0 || reverse!=0))
+        return fail("loss recovery requires two fixed-scene frames")?0:2;
+    if(lossRecovery && _putenv_s("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE","")!=0)
+        return fail("clear inherited loss injection")?0:2;
     _putenv_s("BLACK_ENGINE_BLACK_HORIZON","1");
     _putenv_s("BLACK_ENGINE_GPU_CULLING","0");
     _putenv_s("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS","1");
@@ -257,8 +265,24 @@ int main(int argc, char** argv) {
         renderer.SetView(black::math::LookAtRH(
             {std::sin(angle)*distance,cameraY,std::cos(angle)*distance},
             {0.0f,0.03f,0.0f},{0,1,0}));
+        if(lossRecovery && frame==1) {
+            // The baseline has already rendered successfully; arm the
+            // existing completion-proven seam for this single attempt.
+            if(_putenv_s("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE","1")!=0)
+                return fail("arm loss injection")?0:1;
+            const bool failedRender=renderer.Render(scene);
+            const auto reason=renderer.LastError();
+            if(_putenv_s("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE","")!=0)
+                return fail("clear loss injection")?0:1;
+            if(failedRender || reason.find("injected")==std::string::npos ||
+                reason.find("device loss after fence completion")==std::string::npos)
+                return fail("expected completed-fence loss report: "+reason)?0:1;
+            std::cout<<"BLACK_LAB_LOSS completed_fence_failure_observed\n";
+        }
         const auto begin=std::chrono::steady_clock::now();
         if(!renderer.Render(scene))return fail("render: "+renderer.LastError())?0:1;
+        if(lossRecovery && frame==1)
+            std::cout<<"BLACK_LAB_LOSS recovered_same_renderer\n";
         const auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now()-begin).count();
         const auto diag=renderer.Diagnostics();
