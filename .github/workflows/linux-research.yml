@@ -54,7 +54,7 @@ jobs:
           python3 tools/check_repository_text.py
           python3 tests/vendor_inventory_tests.py
           python3 tests/gi_historical_migration_tests.py
-          python3 tests/verify_alpine_release_tests.py
+          python3 tests/verify_horizon_package_tests.py
           python3 tests/d3d12_bytecode_archive_tests.py
           python3 tools/compile_d3d12_builtin_bytecode.py --check-archive
           python3 tools/shaders/check_spirv_repository.py

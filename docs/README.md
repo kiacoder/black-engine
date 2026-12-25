@@ -1,6 +1,6 @@
 # Black Engine — documentation map
 
-Black Engine is a **development preview**. Declared project version 0.1.0, distinct from demo and research checkpoints: [version policy](VERSION_POLICY.md). The [public README](../README.md) is the runnable front door.
+Black Engine is a **development preview**. Declared project version 0.1.0, distinct from demo and research checkpoints: [version policy](VERSION_POLICY.md). The [public README](../README.md) is the showcase, build and preview entry point.
 
 ## Current source of truth
 
@@ -11,7 +11,7 @@ Black Engine is a **development preview**. Declared project version 0.1.0, disti
 | Build and qualify platforms | [Platform build guide](PLATFORM_BUILD.md), [Linux capability status](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md), [RHI hosting contract](RHI_HOSTING_CONTRACT.md) |
 | Rules and architecture | [Master plan / Article Zero](MASTER_PLAN.md), [RHI](RHI_CONTRACT.md), [FrameGraph](FRAME_GRAPH_CONTRACT.md) |
 | Unresolved risks and claims | [Known failures](KNOWN_FAILURES.md), [v1 release gates](BLACK_ENGINE_V1_RELEASE_GATES.md), [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md) |
-| Download / play preview | [Alpine Pass](ALPINE_PASS.md), [public preview](PUBLIC_PREVIEW.md), [Project Horizon gallery](PROJECT_HORIZON_GALLERY.md) |
+| Explore / play Project Horizon | [Mountain-base run guide](PROJECT_HORIZON_CUMULUS_SKY.md), [public preview and availability](PUBLIC_PREVIEW.md), [Project Horizon gallery](PROJECT_HORIZON_GALLERY.md) |
 | Learn graphics and physics | [Graphics workshop](../wiki/Learn.md), [2D physics](2d/physics2d.md), [3D Crate Lab](3d/crate_lab.md) |
 | Research systems and demos | [Research index](../research/README.md), [research to practice](RESEARCH_TO_PRACTICE.md), [case studies](../wiki/Black-Engine-Case-Studies.md) |
 

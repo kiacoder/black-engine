@@ -1,49 +1,37 @@
 ---
 layout: default
 title: "Black Engine — Experimental Real-Time Engine"
-description: "Public development preview of an independent C++23 game engine and renderer with Black-Mesh static virtual geometry, D3D12/Vulkan and experimental Black-Horizon lighting."
+description: "Project Horizon mountain-base showcase, rendered in the experimental Black Engine C++23 renderer with Windows Vulkan/D3D12 graphics."
 ---
 
 # Black Engine
 
-## Current local graphics demo (2026-12-20)
+## Project Horizon: mountain-base preview
 
-The playable Project Horizon mountain demo uses the approved cumulus sky. This engine integration is not a new binary release. This landing page is not a new download or deployment announcement.
+[![A mountain outpost beneath the cumulus sky, backed by a steep pine-studded ridge.](media/project-horizon/ridgeline.jpg)](PROJECT_HORIZON_GALLERY.md)
 
-[Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
+Black Engine is an independent C++23 real-time engine and renderer. The featured Project Horizon scene is a playable mountain outpost, with exterior terrain, pines, rooftop equipment, and furnished interiors. The images below are actual 1080p in-engine captures of the v63 mountain base from December 20, 2026 (Windows Vulkan), not a newly published binary release.
 
-The repository is public. Read the [public preview guide](PUBLIC_PREVIEW.md) or view the [project and screenshots](https://github.com/kiacoder/black-engine). This file is a landing-page draft; it is not evidence that GitHub Pages is live.
-## Current BVG checkpoint (2026-12-08)
+[Explore the gallery](PROJECT_HORIZON_GALLERY.md) · [Run the local preview](PROJECT_HORIZON_CUMULUS_SKY.md) · [Build the engine](PLATFORM_BUILD.md) · [Public preview availability](PUBLIC_PREVIEW.md)
 
-**Current-scene diagnostic: 60/68 original, 61/71 expanded.** This landing page is a draft. The linked report is engineering evidence, not a public performance claim. [Current evidence and gate ledger](BVG_CURRENT_EVIDENCE.md).
+| Wide mountain valley | Operations room |
+| --- | --- |
+| [![Station at the bottom of the mountain valley.](media/project-horizon/valley.jpg)](media/project-horizon/valley.jpg) | [![Furnished operations room and workstations.](media/project-horizon/operations.jpg)](media/project-horizon/operations.jpg) |
 
+### Mountain-base gallery montage
 
-## Current reconciliation — 2026-11-29
+<video controls preload="metadata" poster="media/project-horizon/ridgeline.jpg" style="max-width:100%;height:auto" width="640">
+  <source src="media/project-horizon/mountain-base-gallery.mp4" type="video/mp4">
+</video>
 
-Unpublished landing draft. Project Horizon v0.23 demonstrates native 1080p Vulkan/D3D12 rendering, textured landscape, PBR architecture, persistent clipmap shadows and authored foliage. Experimental engine, no release or performance superiority claim. [Current status](CURRENT_STATUS.md) · [Demo findings](PROJECT_HORIZON_FINDINGS.md).
+[Watch/download the 27-second silent montage (720p MP4)](media/project-horizon/mountain-base-gallery.mp4). It presents the 12 actual rendered stills in sequence, not live gameplay footage.
 
----
+**Availability:** a source build needs the complete local mountain-base world bundle. The public source includes the engine, documents and baked sky preset; a self-contained Project Horizon binary download has not been published. The landing page is a draft, not evidence that GitHub Pages is live.
 
-## Historical material (retained; not current status)
+## Engine and engineering
 
-**Historical landing-page draft — reconciled 2026-11-23.** This is not evidence of a public release, open-source license, or finished engine.
+Black-Mesh provides researched static virtual geometry facilities (cluster LOD, streaming and GPU-driven culling/draws). Black-Horizon develops lighting, atmosphere, HDR and PBR. The [cumulus backdrop](PROJECT_HORIZON_CUMULUS_SKY.md) is a configurable baked sky, not a live volumetric weather system. Windows Vulkan and D3D12 are the primary native targets; other platform and browser targets have explicitly narrower scope.
 
-Black Engine builds first-party real-time rendering and geometry systems. The accepted **Black-Mesh v1/1.x static-geometry milestone** includes source clustering, LOD hierarchy, BSX v2 persistence, bounded CPU/GPU page residency, D3D12/Vulkan streamed indirect drawing and conservative HZB occlusion. Its internal shared-static fixture represents **10,485,760 effective triangles**, not 10M unique triangles or an equivalent-quality Nanite comparison.
+[Project repository](https://github.com/kiacoder/black-engine) · [Current implementation status](CURRENT_STATUS.md) · [Known limitations](KNOWN_FAILURES.md) · [Documentation](README.md) · [Research](../research/README.md) · [License scope](LICENSING.md)
 
-## Active lighting research: Black-Horizon
-
-Native HDR sky/Sun H3.4 and H3.5A surface Sun attenuation are tested; H3.5B.1 provides a bounded opt-in aerial preview. **H3.6A.1** adds experimental sky-background fog and procedural clouds. **The user rejected the current cloud/fog appearance**; this is not physically realistic scene-wide fog, cloud self-shadowing, modular weather or finished GI.
-
-A layered, interchangeable fog/cloud system is an **approved architecture goal**: versioned Scene weather, FogModel, CloudDensityProvider, CloudLightingProvider, physical HDR depth composition and cross-API capability tiers. The provider architecture itself **has not been implemented**. [Modular weather ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md).
-
-## QA and honesty boundary
-
-Black-Lab contains 12 core and 10 research **bounded first-slice** modules. Current CTest registry has **81 entries (80 enabled, one disabled)**. The Release main 78 enabled and isolated NVIDIA D3D12 tests passed; the Intel D3D12 test failed at teardown on first attempt and passed on retry. This is **not a clean first-attempt full pass**. [Current status](CURRENT_STATUS.md) / [Known failures](KNOWN_FAILURES.md).
-
-No public performance/superiority claim or uncalibrated high-resolution FPS claim is made.
-
-## Engineering navigation
-
-[Current implementation](CURRENT_STATUS.md) · [Open issues](KNOWN_FAILURES.md) · [Modular weather design](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) · [Horizon roadmap](BLACK_HORIZON_V1_ROADMAP.md) · [Active priorities](NEXT.md) · [Project README](../README.md).
-
-**Publishing, licensing, pushing and GitHub Pages activation require separate approval.**
+Earlier landing drafts, historical BVG/race-test numbers and older renderer experiments are preserved in the [dated source snapshot](https://github.com/kiacoder/black-engine/blob/a2af25b79cce34372d7e154c6d7e79774d31fb46/docs/index.md). For current claims follow the status and evidence documents. There is no public performance/superiority claim or broad production-readiness claim.

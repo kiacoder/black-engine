@@ -30,6 +30,26 @@
 
 namespace {
 
+std::filesystem::path HorizonRoot(bool& packaged) {
+    packaged=false;
+    std::array<wchar_t,32768> executable{};
+    const DWORD n=GetModuleFileNameW(nullptr,executable.data(),static_cast<DWORD>(executable.size()));
+    if(n && n<executable.size()) {
+        const auto adjacent=std::filesystem::path(executable.data()).parent_path();
+        std::error_code ec;
+        if(std::filesystem::is_regular_file(adjacent/"HORIZON-PACKAGE.json",ec) && !ec) {
+            packaged=true;
+            return adjacent;
+        }
+    }
+    const auto overrideRoot=black::EnvWide(L"BLACK_ENGINE_HORIZON_ROOT");
+    if(!overrideRoot.empty()) {
+        const std::filesystem::path chosen(overrideRoot);
+        return chosen.is_absolute()?chosen:std::filesystem::path{};
+    }
+    return std::filesystem::path(BLACK_ENGINE_SOURCE_DIR);
+}
+
 black::Renderer* gRenderer = nullptr;
 black::Scene gScene;
 black::EntityHandle gMovableCube;
@@ -391,7 +411,14 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 }
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
+    bool packagedHorizon=false;
+    const auto horizonRoot=HorizonRoot(packagedHorizon);
+    const bool horizonRemaster=!packagedHorizon && black::EnvAnsi("BLACK_HORIZON_PLAYABLE_REMASTER")=="1";
+    if(command && std::wstring_view(command)==L"--verify-horizon-assets") {
+        return !horizonRoot.empty() && black::horizon_assets::Verify(horizonRoot,horizonRemaster)?0:2;
+    }
+    if(packagedHorizon && !SetCurrentDirectoryW(horizonRoot.c_str())) return 2;
     black::CrashDiagnosticsScope crashDiagnostics;
     std::ofstream bootLog("project_horizon_boot.log",std::ios::app);
     bootLog<<"\nSTART process\n"<<std::flush;
@@ -400,7 +427,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     QueryPerformanceCounter(&qpcStart);
     const auto processStart = std::chrono::steady_clock::now();
     SetProcessDPIAware();
-    gProjectHorizonDemo = black::EnvAnsi("BLACK_ENGINE_DEMO") == "project_horizon";
+    gProjectHorizonDemo = packagedHorizon || black::EnvAnsi("BLACK_ENGINE_DEMO") == "project_horizon";
     const auto proofPath=gProjectHorizonDemo?black::EnvAnsi("BLACK_HORIZON_CLOUDS_CAPTURE"):std::string{};
     const wchar_t* cls = L"BlackEngineFoundationWindow";
     WNDCLASSEXW wc{sizeof(wc)};
@@ -431,7 +458,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // Backend selection: Direct3D is the founding default; set
     // BLACK_ENGINE_BACKEND=vulkan or =opengl to run the demo through the
     // other migrated backends.
-    black::rhi::Api backend = black::rhi::Api::Direct3D;
+    black::rhi::Api backend = packagedHorizon ? black::rhi::Api::Vulkan : black::rhi::Api::Direct3D;
     black::rhi::ApiVersion d3dGeneration{12, 0};
     const std::wstring backendEnv = black::EnvWide(L"BLACK_ENGINE_BACKEND");
     if (!backendEnv.empty()) {
@@ -461,13 +488,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         SetWindowTextW(hwnd,L"Project Horizon | Loading world assets...");
         bootLog<<"LOAD begin\n"<<std::flush;
         std::string loadError;
-        if (!gProjectHorizon.Load(gScene, std::filesystem::path(BLACK_ENGINE_SOURCE_DIR), loadError, black::EnvAnsi("BLACK_HORIZON_PLAYABLE_REMASTER")=="1")) {
+        if (!gProjectHorizon.Load(gScene, horizonRoot, loadError, horizonRemaster)) {
             bootLog<<"LOAD failed: "<<loadError<<"\n"<<std::flush;
             MessageBoxA(hwnd, loadError.c_str(), "Project Horizon load failed", MB_OK | MB_ICONERROR);
             return 2;
         }
         if(black::EnvAnsi("BLACK_HORIZON_CLOUDS_OFF")!="1" &&
-           !black::LoadProjectHorizonBakedSky(gScene,std::filesystem::path(BLACK_ENGINE_SOURCE_DIR)/"assets/horizon",loadError)){
+           !black::LoadProjectHorizonBakedSky(gScene,horizonRoot/"assets/horizon",loadError)){
             bootLog<<"BAKED SKY: "<<loadError<<"; continuing with the clear atmosphere\n"<<std::flush;
         }
         bootLog<<"LOAD ok entities="<<gScene.Enumerate().size()<<" cluster_triangles="<<gProjectHorizon.ClusterTriangles()

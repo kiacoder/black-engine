@@ -9,7 +9,7 @@
 ## Before the next broader release
 
 - Re-run full Debug and Release builds/tests from a clean checkout.
-- Verify exact Alpine Pass ZIP against its checksum and expected source commit; require successful signed build provenance for new candidates. See [verification instructions](ALPINE_PASS.md). Do not advertise Windows code signing until a trusted publisher signature is present.
+- Verify the exact Project Horizon candidate, including the complete required world/sky asset inventory, executable/build identity, ZIP checksum, and expected source commit; require successful signed build provenance before publication. Review the [Project Horizon launch guide](PROJECT_HORIZON_CUMULUS_SKY.md) and [public preview](PUBLIC_PREVIEW.md). Do not advertise Windows code signing until a trusted publisher signature is present. The [historical release verification record](ALPINE_PASS.md) remains evidence for its own prior tag only.
 - Include the native source inventory and third-party notices; verify license and binary dependency scope for the exact release. No automatic release publication.
 - Re-run direct D3D12 and Vulkan Black-Mesh atlas acceptance tests.
 - Run `git diff --check` and confirm the worktree is clean.

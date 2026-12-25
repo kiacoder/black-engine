@@ -1884,6 +1884,17 @@
       "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
       "role": "release-protocol"
     },
+    "package_horizon_preview.py": {
+      "current_references": [
+        ".github/workflows/repository-integrity.yml",
+        ".github/workflows/windows-build.yml"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 verified; 1 operational or validation failure; 2 argparse usage.",
+      "reason": "Strict owner-authorized local/public-candidate Horizon package manifest and hash protocol; never uploads, starts GPU or claims an engine-only artifact is playable.",
+      "role": "release-protocol",
+      "stdout": "One JSON result for inspect, package, or verify."
+    },
     "package_scene_interchange_demo.py": {
       "current_references": [],
       "entrypoint": "argparse",
@@ -2462,15 +2473,13 @@
     "verify_alpine_frames.py": {
       "current_references": [],
       "entrypoint": "argparse",
-      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "reason": "Historical retired Alpine Pass framebuffer verification fixture; no active showcase or runtime dependency.",
       "role": "verification-fixture"
     },
     "verify_alpine_release.py": {
-      "current_references": [
-        ".github/workflows/windows-build.yml"
-      ],
+      "current_references": [],
       "entrypoint": "argparse",
-      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "reason": "Historical retired Alpine Pass package verification only; keep exact checksum/provenance protocol without active demo packaging.",
       "role": "release-protocol"
     },
     "verify_bvg_boundary_gi.py": {

@@ -1,5 +1,5 @@
 title: "Black Engine"
-description: "C++23 real-time engine research featuring Black-Mesh GPU-driven virtualized geometry for dense static meshes on D3D12 and Vulkan."
+description: "Black Engine C++23 real-time rendering research and Project Horizon mountain-base showcase on Vulkan and Direct3D 12."
 theme: minima
 markdown: kramdown
 # Set url/baseurl only when the public launch URL is known.

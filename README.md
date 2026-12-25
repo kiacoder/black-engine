@@ -1,5 +1,29 @@
 # Black Engine
 
+<img src="design/logos/logo-1-black-cube.png" alt="Black Engine cube logo" width="100">
+
+An independent **C++23 game engine and real-time renderer** for experimenting with GPU-driven geometry, physically based lighting, and game physics. The native renderer targets **Vulkan and Direct3D 12 on Windows x64**. Black Engine is a development preview, not a production-ready engine. The declared engine project version is **0.1.0**; preview tags and Project Horizon demo revisions are separate identifiers. [Version policy](docs/VERSION_POLICY.md).
+
+[Project Horizon preview](#try-the-demo) · [Mountain-base gallery](docs/PROJECT_HORIZON_GALLERY.md) · [Build from source](#build-from-source) · [Documentation](docs/README.md) · [Graphics wiki](wiki/README.md) · [0BSD](LICENSE)
+
+![Black Engine coding time on Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0CSVH31RRS/repo/kiacoder/black-engine)
+
+[![The station under the authored cumulus sky, backed by a steep mountain ridge.](docs/media/project-horizon/ridgeline.jpg)](docs/media/project-horizon/ridgeline.jpg)
+
+*Project Horizon mountain base, rendered in Black Engine on Windows Vulkan. Actual v63 in-engine captures from December 20, 2026. [Explore the 12-image gallery](docs/PROJECT_HORIZON_GALLERY.md).*
+
+## Try the demo
+
+**Project Horizon: mountain-base preview** is the featured Black Engine scene: a playable outpost set among steep mountain ridges and pines, with exterior and interior locations, PBR lighting, and the authored cumulus backdrop.
+
+[View the 12-image gallery](docs/PROJECT_HORIZON_GALLERY.md) · [Watch the 27-second silent gallery montage](docs/media/project-horizon/mountain-base-gallery.mp4) · [Project Horizon run and sky guide](docs/PROJECT_HORIZON_CUMULUS_SKY.md) · [Windows build instructions](docs/PLATFORM_BUILD.md#project-horizon-mountain-base-preview-on-windows-2026-12-20)
+
+The montage presents the same dated in-engine stills as a slideshow; it is not a live gameplay recording.
+
+The local Windows build uses **black_engine.exe** with the Project Horizon scene selected by the [source launcher](run-project-horizon-cumulus.cmd). Build the Release target and have the complete local mountain-base asset bundle available; the sky atlas alone does not include that geometry. Vulkan is the default renderer; the launcher accepts d3d12 for the alternative native backend. Controls: **WASD** move, **Shift** sprint, **Space** jump, hold the right mouse button to look, and **R** reset. Actual prior captures are documented in the gallery, not a claim about a newly built executable.
+
+**Download status:** a public, self-contained Project Horizon binary release has not yet been published. The gallery is real engine imagery, and the local scene can be launched with its complete asset bundle, but a source-only checkout does not contain the full world. No new release or hardware qualification is implied.
+
 ## Native interchange lessons and reusable qualification (2026-12-22)
 
 GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer milestone. Ten batches established the validated CPU reference, native GPU residency and ordinary Scene PBR shadow parity, .bchar v2 native glTF curves / FBX event-aware sampling, versioned storage, real Win32 bone-key/weight editability and a verified source-free package. Batch 10 passed 58/58 Windows archive entry checks, 18/18 native tests, 33/33 CPU cases on each OS, and both hosted CI workflows. Full-spec semantics, independent clean retail GUI and physical Linux graphics remain open.
@@ -11,27 +35,6 @@ GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer m
 **Asset interchange:** [Batch 8](docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md) integrates GPU-resident eight-influence skeletal/morph geometry into native Scene PBR lighting and shadows, adds FBX textured rigs and blendshapes, scoped glTF mesh quantization, and OBJ/MTL normal maps/mirrored tangents. [Batch 7](docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md) supplies animation states and root motion. [Batch 9 acceptance plan](docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) | [98-entry asset roadmap](docs/BLACK_ASSET_PIPELINE_ROADMAP.md). Complete cooked/editor/runtime, unsupported render modes, format coverage and physical Linux GPU remain open.
 
 **Research spotlight:** [AI Creator research](wiki/AI-Creator-Research.md) · [Five benchmark cases](docs/research/AI_CREATOR_BENCHMARK_PROTOCOL.md) · [Implementation status](docs/CURRENT_STATUS.md).
-
-<img src="design/logos/logo-1-black-cube.png" alt="Black Engine cube logo" width="100">
-
-An independent **C++23 game engine and real-time renderer** for experimenting with GPU-driven geometry, physically based lighting, and game physics. The native renderer targets **Vulkan and Direct3D 12 on Windows x64**. Black Engine is a development preview, not a production-ready engine. The declared engine project version is **0.1.0**; preview tags and Project Horizon demo revisions are separate identifiers. [Version policy](docs/VERSION_POLICY.md).
-
-[Try the demo](#try-the-demo) · [Build from source](#build-from-source) · [Documentation](docs/README.md) · [Graphics wiki](wiki/README.md) · [0BSD](LICENSE)
-
-![Black Engine coding time on Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0CSVH31RRS/repo/kiacoder/black-engine)
-
-[![The station under the latest cumulus sky, backed by a steep mountain ridge.](docs/media/project-horizon/ridgeline.jpg)](docs/media/project-horizon/ridgeline.jpg)
-
-*Project Horizon mountain base, freshly captured in Black Engine on Vulkan. [See the 12-image gallery](docs/PROJECT_HORIZON_GALLERY.md).*
-
-## Try the demo
-
-**[Download Alpine Pass for Windows x64](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/black-engine-alpine-pass-windows-x64.zip)** · [Video capture](https://github.com/kiacoder/black-engine/releases/download/alpine-pass-dev2-20261208/alpine-pass-demo.mp4) · [Release notes and checksum](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208)
-
-Extract the ZIP and open **Black-Engine-Alpine-Pass.exe**. Press **Space** to pause or resume the camera tour and **Esc** to exit. You need Windows 10 or 11 x64 and a Direct3D 12-capable GPU. The preview is unsigned. No editor or separate asset pack is required. See the [Alpine Pass guide](docs/ALPINE_PASS.md) for troubleshooting.
-
-[See a screenshot from the Alpine Pass download](docs/media/alpine-pass-preview.jpg).
-
 
 **V1 research:** [engine lessons from Unreal 5.9](docs/research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) · [video workflow review](docs/research/UNREAL_SENSEI_VIDEO_REVIEW_2026-12-21.md) · [proposed release gates](docs/BLACK_ENGINE_V1_RELEASE_GATES.md).
 
@@ -78,7 +81,7 @@ cmake --build build --config Release --target black_engine horizon_baked_sky_con
 ctest --test-dir build -C Release -R "^horizon_baked_sky_contract$" --output-on-failure --no-tests=error
 ```
 
-The command assumes a Visual Studio multi-config generator. If Vulkan headers aren't found, rerun configuration with `-DBLACK_ENGINE_VULKAN_HEADERS=C:/path/to/include`. See the [platform guide](docs/PLATFORM_BUILD.md) for Linux CPU builds and alternative setup. The full Project Horizon mountain-base scene needs a [separate world asset bundle](docs/PROJECT_HORIZON_CUMULUS_SKY.md); the packaged Alpine Pass demo is the fastest first run.
+The command assumes a Visual Studio multi-config generator. If Vulkan headers aren't found, rerun configuration with `-DBLACK_ENGINE_VULKAN_HEADERS=C:/path/to/include`. See the [platform guide](docs/PLATFORM_BUILD.md) for Linux CPU builds and alternative setup. The full Project Horizon mountain-base scene needs its [complete world asset bundle](docs/PROJECT_HORIZON_CUMULUS_SKY.md). Use the Project Horizon source launcher after building and supplying these assets; the build/test commands alone do not install the mountain-base world.
 
 ## Documentation
 

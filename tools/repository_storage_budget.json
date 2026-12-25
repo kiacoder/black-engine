@@ -22,6 +22,12 @@
       "reason": "Existing tracked reproducible geometry benchmark input."
     },
     {
+      "path": "docs/media/project-horizon/mountain-base-gallery.mp4",
+      "oid": "5adc3236ade0c8da0077b9667e6fcb3afa59bbe0",
+      "bytes": 1557158,
+      "reason": "Owner-authorized silent 27s gallery montage from 12 already public v63 Vulkan framebuffer stills; no live-play footage or music claim."
+    },
+    {
       "path": "docs/media/project-horizon/ridgeline.jpg",
       "oid": "f31a1ccb53935e5d2ce0d339f4a2d0d451aa748c",
       "bytes": 614550,
@@ -134,7 +140,6 @@
     "docs/benchmarks/2026-11-15-black-mesh-spike-b.txt": ["903811a1a310c362d509f25fdcb700c49507c88c", 3604],
     "docs/benchmarks/2026-11-15-black-mesh-spike-c-cpu.txt": ["4ee4b33f0842aa66fca4ed06862eec62c2fec529", 3460],
     "docs/media/alembic-instance-batch25.png": ["144d36b7ba5c855e5fe7be141b307ff162f2045b", 49930],
-    "docs/media/alpine-pass-preview.jpg": ["49874059da6d35aaf9e74bac29d189830f5ef404", 41545],
     "docs/media/animation-batch10-package-proof.jpg": ["ecc10cd08d976d9e26f634d85ca07e94377cf3a6", 117587],
     "docs/media/animation-batch7-native-proof.png": ["a122a10e4dd7c769afff4fac41f0596e582ff105", 104663],
     "docs/media/animation-batch8-pbr-proof.png": ["0aff11490437efd5bd60e13998c0b9cd56c2cfbc", 78585],
@@ -147,6 +152,7 @@
     "docs/media/project-horizon/cumulus.jpg": ["2ace6f83625af99d404c9b4351f2fd38ab763800", 438974],
     "docs/media/project-horizon/equipment.jpg": ["0d6c4e8f2a1d90732dc97fb22a4d2d5eeb39b068", 245555],
     "docs/media/project-horizon/lookout-desk.jpg": ["10f30943779a052fb283438ef38650cc6aba3f74", 223483],
+    "docs/media/project-horizon/mountain-base-gallery.mp4": ["5adc3236ade0c8da0077b9667e6fcb3afa59bbe0", 1557158],
     "docs/media/project-horizon/operations.jpg": ["ef3afbc3dbc4b22a3a3a73436492356dc09ddfbc", 281001],
     "docs/media/project-horizon/ridgeline.jpg": ["f31a1ccb53935e5d2ce0d339f4a2d0d451aa748c", 614550],
     "docs/media/project-horizon/roof.jpg": ["c69137f3b84d60b0e1a8e3cdbf3b76cc644680f9", 552308],

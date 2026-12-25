@@ -503,9 +503,14 @@
       "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
     },
     "tests/verify_alpine_release_tests.py": {
+      "kind": "manual",
+      "reason": "Historical Alpine Pass package verifier regression for retired scene; keep exact provenance tools but no current package workflow depends on it.",
+      "entry": "python tests/verify_alpine_release_tests.py"
+    },
+    "tests/verify_horizon_package_tests.py": {
       "kind": "workflow",
       "workflow": ".github/workflows/repository-integrity.yml",
-      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+      "reason": "CPU-only synthetic Project Horizon package, manifest and path-closure regression; Windows native executable resolver checked separately without GPU."
     }
   }
 }

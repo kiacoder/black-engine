@@ -12,4 +12,4 @@ You can make and monetize games, animations, videos, and other work with the eng
 
 For the current scoped import integrations and their individual license files, see the dependency table and approval boundary in [Article Zero](MASTER_PLAN.md). Distribution obligations depend on the actual package contents; this link is not a new binary-package legal audit.
 
-See the [public preview guide](PUBLIC_PREVIEW.md) for what the Windows prerelease contains. Licensing the source does not make the current preview production-ready.
+See the [public preview guide](PUBLIC_PREVIEW.md) for the Project Horizon showcase and the distinction between source, world assets, and binary availability. Licensing the source does not make the current preview production-ready or license every asset in a local bundle.

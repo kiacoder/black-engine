@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gltf_import.h"
+#include "project_horizon_assets.h"
 #include "renderer.h"
 
 #include <algorithm>
@@ -126,10 +127,12 @@ public:
     bool Load(Scene& scene,const fs::path& repoRoot,std::string& error,bool remaster=false) {
         std::ofstream loadLog("project_horizon_load.log",std::ios::app);
         loadLog<<"\nLOAD START\n"<<std::flush;
-        const auto root=fs::canonical(repoRoot/"artifacts/project-horizon");
+        fs::path root, manifest;
+        if(!horizon_assets::ResolveWorld(repoRoot,root) ||
+           !horizon_assets::ResolveFile(root,remaster?horizon_assets::kRemaster:horizon_assets::kScene,65536,manifest)) {
+            error="Project Horizon scene manifest is missing, outside its bundle, or oversized."; return false;
+        }
         loadLog<<"ROOT "<<root.string()<<"\n"<<std::flush;
-        const auto manifest=fs::canonical(root/(remaster?"scenes/blender_remaster_v1/scene.txt":"scenes/v63_operations_repaired/scene.txt"));
-        if(!fs::is_regular_file(manifest)||fs::file_size(manifest)>65536) { error="Project Horizon v63 scene manifest is missing or oversized."; return false; }
         std::ifstream in(manifest);
         std::string magic,weather; unsigned count=0;
         math::Vec3 eye{},target{}; float fov=70,nearPlane=.12f,azimuth=105,elevation=28,lux=20;
@@ -145,7 +148,7 @@ public:
         std::vector<Item> items(count);
         for(auto& item:items) {
             if(!(in>>item.path>>item.x>>item.y>>item.z>>item.scale>>item.normal) ||
-               item.path.empty()||item.path.size()>240||!std::isfinite(item.x)||!std::isfinite(item.y)||!std::isfinite(item.z)||
+               !horizon_assets::AssetName(item.path)||!std::isfinite(item.x)||!std::isfinite(item.y)||!std::isfinite(item.z)||
                !std::isfinite(item.scale)||item.scale<.01f||item.scale>100||!std::isfinite(item.normal)||item.normal<0||item.normal>2) {
                 error="Invalid Project Horizon asset record."; return false;
             }
@@ -172,9 +175,8 @@ public:
             const auto key=std::make_pair(item.path,item.normal);
             auto& mesh=cache[key];
             if(!mesh) {
-                const auto path=fs::canonical(root/fs::path(item.path));
-                if(path.native().compare(0,root.native().size(),root.native())!=0 ||
-                   !fs::is_regular_file(path)||fs::file_size(path)>64ull*1024*1024) {
+                fs::path path;
+                if(!horizon_assets::ResolveFile(root,fs::path(item.path),horizon_assets::kMaxGlb,path)) {
                     error="Project Horizon asset path escaped its asset root or exceeded the size limit."; return false;
                 }
                 mesh=std::make_shared<MeshData>(); std::string importError;

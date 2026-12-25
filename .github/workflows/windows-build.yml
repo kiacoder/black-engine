@@ -45,9 +45,9 @@ jobs:
           if errorlevel 1 exit /b 1
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           if errorlevel 1 exit /b 1
-          cmake --build build --parallel 3 --target black_math_tests rhi_d3d12_cache_lifetime_tests rhi_d3d12_tests rhi_vulkan_tests black_horizon_weather_foundation_tests crash_diagnostics_tests black_engine black_horizon_gi_reference_tests asset_parser_negative_tests black_engine_mountain black_skin_preview black_geometry_cache_preview black_geometry_cache_cli geometry_cache_tests black_character_cook black_character_player character_cook_tests character_editor_session_tests skin_gpu_tests skin_gpu_resident_tests skin_gpu_scale_benchmark skin_scene_gpu_tests obj_pbr_fidelity_tests frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests gltf_import_tests gltf_motion_import_tests gltf_skin_import_tests gltf_skin8_import_tests gltf_morph_import_tests animation_runtime_tests skin_scale_benchmark skin_playback_tests jpeg_image_tests mesh_obj_import_tests obj_mtl_import_tests fbx_import_tests fbx_motion_import_tests fbx_skin_import_tests fbx_skin_fidelity_tests interchange_corpus_tests asset_import_tests black_mesh_clusters_tests black_mesh_simplification_tests bsx_asset_tests asset_scene_acceptance_tests black_asset_inspect
+          cmake --build build --parallel 3 --target black_math_tests rhi_d3d12_cache_lifetime_tests rhi_d3d12_tests rhi_vulkan_tests black_horizon_weather_foundation_tests crash_diagnostics_tests black_engine black_horizon_gi_reference_tests asset_parser_negative_tests black_skin_preview black_geometry_cache_preview black_geometry_cache_cli geometry_cache_tests black_character_cook black_character_player character_cook_tests character_editor_session_tests skin_gpu_tests skin_gpu_resident_tests skin_gpu_scale_benchmark skin_scene_gpu_tests obj_pbr_fidelity_tests frame_graph_tests black_mesh_lod_selection_tests black_horizon_shadow_pages_tests gltf_import_tests gltf_motion_import_tests gltf_skin_import_tests gltf_skin8_import_tests gltf_morph_import_tests animation_runtime_tests skin_scale_benchmark skin_playback_tests jpeg_image_tests mesh_obj_import_tests obj_mtl_import_tests fbx_import_tests fbx_motion_import_tests fbx_skin_import_tests fbx_skin_fidelity_tests interchange_corpus_tests asset_import_tests black_mesh_clusters_tests black_mesh_simplification_tests bsx_asset_tests asset_scene_acceptance_tests black_asset_inspect
           if errorlevel 1 exit /b 1
-          ctest --test-dir build -R "^(black_math|black_math_bounds|geometry_cache|character_cook|character_editor_session|black_engine_mountain_terrain|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages|black_horizon_weather_foundation|rhi_d3d12_shard_invalid|rhi_vulkan_shard_invalid|crash_diagnostics|black_horizon_gi_reference|asset_parser_negative|gltf_import|gltf_motion_import|gltf_skin_import|gltf_skin8_import|gltf_morph_import|animation_runtime|skin_scale_benchmark_smoke|asset_inspect_locomotion|skin_playback|jpeg_image|mesh_obj_import|obj_mtl_import|fbx_import|fbx_motion_import|fbx_skin_import|fbx_skin_fidelity|interchange_corpus|asset_inspect_skin8|asset_inspect_fbx_fidelity|black_mesh_clusters|black_mesh_simplification|bsx_asset|asset_import_interchange|asset_scene_acceptance|asset_inspect_obj|asset_inspect_parts|asset_inspect_materials|asset_inspect_motion|asset_inspect_gltf_motion|asset_inspect_gltf_skin|asset_inspect_fbx_skin|asset_inspect_gltf_skin_frame|asset_inspect_unsupported)$" --output-on-failure --timeout 90 --no-tests=error
+          ctest --test-dir build -R "^(black_math|black_math_bounds|geometry_cache|character_cook|character_editor_session|frame_graph|black_mesh_lod_selection|black_horizon_shadow_pages|black_horizon_weather_foundation|rhi_d3d12_shard_invalid|rhi_vulkan_shard_invalid|crash_diagnostics|black_horizon_gi_reference|asset_parser_negative|gltf_import|gltf_motion_import|gltf_skin_import|gltf_skin8_import|gltf_morph_import|animation_runtime|skin_scale_benchmark_smoke|asset_inspect_locomotion|skin_playback|jpeg_image|mesh_obj_import|obj_mtl_import|fbx_import|fbx_motion_import|fbx_skin_import|fbx_skin_fidelity|interchange_corpus|asset_inspect_skin8|asset_inspect_fbx_fidelity|black_mesh_clusters|black_mesh_simplification|bsx_asset|asset_import_interchange|asset_scene_acceptance|asset_inspect_obj|asset_inspect_parts|asset_inspect_materials|asset_inspect_motion|asset_inspect_gltf_motion|asset_inspect_gltf_skin|asset_inspect_fbx_skin|asset_inspect_gltf_skin_frame|asset_inspect_unsupported)$" --output-on-failure --timeout 90 --no-tests=error
           exit /b %ERRORLEVEL%
           "@
           $file = Join-Path $env:RUNNER_TEMP 'black-engine-windows-build.cmd'
@@ -61,7 +61,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tests/interchange_corpus_manifest_tests.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          python tests/verify_alpine_release_tests.py
+          $env:BLACK_HORIZON_TEST_EXE = (Resolve-Path build/black_engine.exe).Path
+          python tests/verify_horizon_package_tests.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tests/archive_character_package_tests.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -70,28 +71,30 @@ jobs:
           python tools/verify_headless_release.py --player build/black_character_player.exe --cook build/black_character_cook.exe
           exit $LASTEXITCODE
 
-      - name: Package verified Alpine Pass CI candidate
+      - name: Record Horizon engine executable only (world bundle is NOT included)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kiacoder/black-engine'
         shell: pwsh
         run: |
-          $out = Join-Path $env:RUNNER_TEMP 'alpine-pass-candidate'
+          $out = Join-Path $env:RUNNER_TEMP 'horizon-engine-binary-only'
           New-Item -ItemType Directory -Path $out | Out-Null
-          & ./tools/package_mountain_preview.ps1 -Executable build/black_engine_mountain.exe -OutputDirectory $out -Commit $env:GITHUB_SHA
-          python tools/verify_alpine_release.py "$out/black-engine-alpine-pass-windows-x64.zip" "$out/SHA256SUMS.txt" --candidate --commit $env:GITHUB_SHA
-          exit $LASTEXITCODE
-      - name: Upload exact CI candidate for provenance
+          Copy-Item -LiteralPath build/black_engine.exe -Destination $out
+          $digest = (Get-FileHash -LiteralPath "$out/black_engine.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$out/SHA256SUMS.txt" -Value "$digest  black_engine.exe" -Encoding ascii
+          Set-Content -LiteralPath "$out/NOT-PLAYABLE-WITHOUT-WORLD.txt" -Value "Engine executable only; exact Project Horizon world asset package not included. Source: $env:GITHUB_SHA" -Encoding ascii
+      - name: Upload exact engine-only output for provenance
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kiacoder/black-engine'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: alpine-pass-candidate
+          name: project-horizon-engine-binary-only
           path: |
-            ${{ runner.temp }}/alpine-pass-candidate/black-engine-alpine-pass-windows-x64.zip
-            ${{ runner.temp }}/alpine-pass-candidate/SHA256SUMS.txt
+            ${{ runner.temp }}/horizon-engine-binary-only/black_engine.exe
+            ${{ runner.temp }}/horizon-engine-binary-only/SHA256SUMS.txt
+            ${{ runner.temp }}/horizon-engine-binary-only/NOT-PLAYABLE-WITHOUT-WORLD.txt
           if-no-files-found: error
           retention-days: 7
 
-  attest-alpine:
-    name: Attest and verify Alpine Pass CI candidate
+  attest-horizon-engine:
+    name: Attest and verify Horizon engine executable only
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kiacoder/black-engine'
     needs: build
     runs-on: ubuntu-24.04
@@ -102,22 +105,22 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Download candidate from this workflow only
+      - name: Download engine-only artifact from this workflow only
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: alpine-pass-candidate
+          name: project-horizon-engine-binary-only
           path: candidate
-      - name: Check candidate checksum
+      - name: Check executable checksum
         working-directory: candidate
         run: sha256sum --check --strict SHA256SUMS.txt
-      - name: Sign SLSA build provenance (not executable Authenticode)
+      - name: Sign SLSA build provenance (engine executable only, not Authenticode or package signature)
         id: provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: candidate/black-engine-alpine-pass-windows-x64.zip
+          subject-path: candidate/black_engine.exe
       - name: Verify the signed statement against this commit
         env:
           GH_TOKEN: ${{ github.token }}
           ATTESTATION_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
         run: |
-          gh attestation verify candidate/black-engine-alpine-pass-windows-x64.zip --bundle "$ATTESTATION_BUNDLE" --repo kiacoder/black-engine --signer-workflow kiacoder/black-engine/.github/workflows/windows-build.yml --source-digest "$GITHUB_SHA" --source-ref refs/heads/main
+          gh attestation verify candidate/black_engine.exe --bundle "$ATTESTATION_BUNDLE" --repo kiacoder/black-engine --signer-workflow kiacoder/black-engine/.github/workflows/windows-build.yml --source-digest "$GITHUB_SHA" --source-ref refs/heads/main

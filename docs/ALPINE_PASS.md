@@ -1,4 +1,6 @@
-# Alpine Pass: Windows development preview
+# Alpine Pass: Windows development preview (historical)
+
+**Historical release record:** the featured Black Engine demo is now [Project Horizon](PROJECT_HORIZON_GALLERY.md). The instructions, release tags, checksum and attestation details below are retained for verifying the prior published preview only; they are not the current showcase or a new download announcement.
 
 Alpine Pass is a short, automatic camera pass through procedural terrain. The preview uses the existing Black Engine renderer, a generated heightfield, pine geometry, a daylight sky, and terrain shadows baked at scene generation. The scene data and shaders travel inside the executable. It is separate from the older Renderer Foundations v4 preview and from the larger research galleries.
 

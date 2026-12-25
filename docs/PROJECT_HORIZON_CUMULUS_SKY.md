@@ -11,10 +11,11 @@ For common tuning choices and a fixed-camera A/B checklist, see the [shared sky 
 
 ## Run the preview
 
-- On THINKCOCO, use **Play Project Horizon - Cumulus**. It launches the tested Windows Vulkan build. The source launcher also accepts `run-project-horizon-cumulus.cmd d3d12` to opt into the corrected Direct3D 12 path.
+- For the local scene, use the Windows source launcher with Vulkan (default). The source launcher also accepts `run-project-horizon-cumulus.cmd d3d12` to opt into the corrected Direct3D 12 path.
 - In the engine checkout, build the Release **black_engine** target, then run [run-project-horizon-cumulus.cmd](../run-project-horizon-cumulus.cmd). See [platform build](PLATFORM_BUILD.md) for SDK requirements.
-- The scene geometry uses the existing Project Horizon artifact bundle. A source-only checkout has the sky preset and shader but cannot launch the complete demo without the mountain-base assets.
+- The scene geometry uses the complete Project Horizon artifact bundle at artifacts/project-horizon, including scenes/v63_operations_repaired/scene.txt and the scene GLBs in their original relative layout. A source-only checkout has the sky preset and shader but cannot launch the complete demo without those mountain-base assets. The local bundle is not a public release or a redistribution-rights audit.
 - The scene defaults to this preset. Set **enabled** to 0 in the profile, or set the **BLACK_HORIZON_CLOUDS_OFF** environment variable to 1 with the normal launcher, to compare the original physical atmosphere. The dedicated cumulus launcher clears that override by design.
+- Controls shown by the Project Horizon window: WASD move, Shift sprint, Space jump, hold the right mouse button to look, and R reset. Close the window to exit.
 
 ## Scene settings and future editor
 
