@@ -264,5 +264,66 @@ class RhiReceiptTests(unittest.TestCase):
             self.assertIn("DEBUG black-lab",err.getvalue())
 
 
+class GBufferPixelTests(unittest.TestCase):
+    def setUp(self):
+        import struct
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        # 2x2 rows aligned to 256 bytes; pixel (1,1) uses second row,
+        # not contiguous offsets. Known material/resolve from the native fixture.
+        values = [("<4B",(194,196,176,0)),("<4e",(-.99951171875,0,0,.90966796875)),
+                  ("<f",(.978902280330658,)),("<4B",(79,80,71,255)),
+                  ("<4B",(79,80,71,255))]
+        for i,(fmt,pixel) in enumerate(values):
+            raw = bytearray(512)
+            struct.pack_into(fmt,raw,256+struct.calcsize(fmt),*pixel)
+            if i==2:
+                struct.pack_into("<f",raw,0,1.0)
+            (self.folder/f"plane{i}.raw").write_bytes(raw)
+
+    def test_exact_row_pitch_and_cpu_oracle(self):
+        result=lab.inspect_gbuffer_pixel(self.folder,2,2,1,1)
+        self.assertEqual(result["status"],"PASS")
+        self.assertEqual(result["cpu_resolve_rgb"],[79,80,71])
+        self.assertEqual(result["cpu_max_error"],0)
+        self.assertEqual(result["forward_max_error"],0)
+        self.assertTrue(result["covered"])
+        self.assertEqual(result["plane_identities"]["material"]["row_pitch"],256)
+        self.assertEqual(len(result["plane_identities"]["normal_roughness"]["sha256"]),64)
+        self.assertIn("object_id",result["unavailable"])
+
+    def test_background_and_forward_divergence(self):
+        self.assertFalse(lab.inspect_gbuffer_pixel(self.folder,2,2,0,0)["covered"])
+        p=self.folder/"plane4.raw"
+        raw=bytearray(p.read_bytes())
+        raw[260]=0
+        p.write_bytes(raw)
+        self.assertEqual(lab.inspect_gbuffer_pixel(self.folder,2,2,1,1)["status"],"FAIL")
+
+    def test_invalid_dimension_incomplete_and_nonfinite(self):
+        import struct
+        with self.assertRaisesRegex(lab.LabError,"coordinate"):
+            lab.inspect_gbuffer_pixel(self.folder,2,2,2,0)
+        p=self.folder/"plane2.raw"
+        old=p.read_bytes()
+        p.write_bytes(old[:-1])
+        with self.assertRaisesRegex(lab.LabError,"incomplete"):
+            lab.inspect_gbuffer_pixel(self.folder,2,2,1,1)
+        raw=bytearray(old)
+        struct.pack_into("<f",raw,260,float("nan"))
+        p.write_bytes(raw)
+        with self.assertRaisesRegex(lab.LabError,"Nonfinite"):
+            lab.inspect_gbuffer_pixel(self.folder,2,2,1,1)
+
+    def test_cli_is_read_only(self):
+        with patch.object(sys,"argv",["black_lab.py","gbuffer-pixel",str(self.folder),
+            "--width","2","--height","2","--x","1","--y","1"]),patch.object(
+                lab.subprocess,"run") as child,redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(lab.main(),0)
+        child.assert_not_called()
+        self.assertEqual(json.loads(out.getvalue())["status"],"PASS")
+
+
 if __name__=="__main__":
     unittest.main()

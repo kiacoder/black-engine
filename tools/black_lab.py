@@ -509,6 +509,77 @@ def replay_manifest(args: argparse.Namespace) -> int:
                      indent=2))
     return 0 if match else 1
 
+def inspect_gbuffer_pixel(directory: Path, width: int, height: int,
+                          x: int, y: int) -> dict[str, Any]:
+    """Read five real aligned planes from the standalone scene G-buffer capture.
+
+    Coordinates use the stored row order; no inference of object, primitive,
+    shader invocation or production HDR provenance is attempted.
+    """
+    if not (1 <= width <= 4096 and 1 <= height <= 4096 and
+            0 <= x < width and 0 <= y < height):
+        raise LabError("Invalid G-buffer dimensions or pixel coordinate")
+    planes = (("material", "<4B"), ("normal_roughness", "<4e"),
+              ("depth", "<f"), ("deferred", "<4B"), ("forward", "<4B"))
+    samples, identities = {}, {}
+    for i, (name, fmt) in enumerate(planes):
+        path = directory / f"plane{i}.raw"
+        stride = struct.calcsize(fmt)
+        pitch = (width * stride + 255) & ~255
+        size = pitch * height
+        if not path.is_file() or path.is_symlink() or path.stat().st_size != size:
+            raise LabError(f"Missing or incomplete G-buffer plane {i} (expected {size} bytes)")
+        with path.open("rb") as stream:
+            stream.seek(y * pitch + x * stride)
+            data = stream.read(stride)
+            if len(data) != stride:
+                raise LabError(f"Incomplete G-buffer pixel in plane {i}")
+        values = struct.unpack(fmt, data)
+        if not all(math.isfinite(v) for v in values):
+            raise LabError(f"Nonfinite G-buffer pixel in plane {i}")
+        samples[name] = list(values)
+        identities[name] = {"size": size, "row_pitch": pitch, "sha256": sha256(path)}
+    depth = samples["depth"][0]
+    normal = samples["normal_roughness"][:3]
+    roughness = samples["normal_roughness"][3]
+    if not 0 <= depth <= 1:
+        raise LabError("G-buffer depth outside [0,1]")
+    coverage = depth < 1
+    norm = math.sqrt(sum(v*v for v in normal))
+    if coverage and (abs(norm-1) >= .002 or not .0449 <= roughness <= 1):
+        raise LabError("Covered G-buffer pixel has invalid normal or roughness")
+    # Same simple standalone resolve used by inspect_scene_gbuffer.py, not
+    # the production renderer lighting chain. Work from stored quantized data.
+    def unit(v):
+        length = math.sqrt(sum(a*a for a in v))
+        return [a/length for a in v]
+    if coverage:
+        n = unit(normal)
+        light, view = unit([-.4,.8,-.5]), unit([-.8,.2,-.3])
+        half = unit([a+b for a,b in zip(light,view)])
+        nl = max(0., sum(a*b for a,b in zip(n,light)))
+        nh = max(0., sum(a*b for a,b in zip(n,half)))
+        spec = nh ** (64*(1-roughness)+4*roughness) * nl
+        metallic = samples["material"][3]/255
+        base = [v/255 for v in samples["material"][:3]]
+        cpu = [round(255*min(1.,max(0.,b*(.14+.68*nl)*(1-.65*metallic)
+                       +(.04*(1-metallic)+b*metallic)*spec*.24))) for b in base]
+    else:
+        cpu = [0,0,0]
+    deferred, forward = samples["deferred"][:3], samples["forward"][:3]
+    cpu_error = max(abs(a-b) for a,b in zip(cpu,deferred))
+    cross_error = max(abs(a-b) for a,b in zip(deferred,forward))
+    equivalent = cpu_error <= 1 and cross_error <= 5 and (
+        coverage or (deferred == [0,0,0] and forward == [0,0,0]))
+    return {"status": "PASS" if equivalent else "FAIL",
+            "scope": "standalone captured material/depth/resolve pixel, not production draw lineage",
+            "coordinate": [x,y], "dimensions": [width,height], "covered": coverage,
+            "samples": samples, "plane_identities": identities,
+            "cpu_resolve_rgb": cpu, "cpu_max_error": cpu_error,
+            "forward_max_error": cross_error,
+            "unavailable": ["object_id","primitive_id","hdr_color","shader_invocation"]}
+
+
 def main() -> int:
     parser=argparse.ArgumentParser(description="Black-Lab native rendering quality experiments")
     commands=parser.add_subparsers(dest="command",required=True)
@@ -535,6 +606,10 @@ def main() -> int:
     review=commands.add_parser("review-rhi-log",help="Review a saved D3D12 wait-failure/teardown test receipt; never run it")
     review.add_argument("log",type=Path)
     review.add_argument("--return-code",type=int,required=True,help="Observed native process exit code")
+    gbuffer=commands.add_parser("gbuffer-pixel",help="Inspect a saved standalone G-buffer pixel without GPU execution")
+    gbuffer.add_argument("directory",type=Path)
+    for name in ("width","height","x","y"):
+        gbuffer.add_argument("--"+name,type=int,required=True)
     args=parse_cli(parser,"black-lab")
     if args.command=="suite":
         return run_suite(args)
@@ -545,6 +620,10 @@ def main() -> int:
                                       Path(args.difference) if args.difference else None),indent=2))
     if args.command=="pixel":
         print(json.dumps(inspect_pixel(Path(args.image),args.x,args.y),indent=2))
+    if args.command=="gbuffer-pixel":
+        result=inspect_gbuffer_pixel(args.directory,args.width,args.height,args.x,args.y)
+        print(json.dumps(result,indent=2,allow_nan=False))
+        return 0 if result["status"]=="PASS" else 1
     if args.command=="review-rhi-log":
         result=review_rhi_log(args.log,args.return_code)
         print(json.dumps(result,indent=2))

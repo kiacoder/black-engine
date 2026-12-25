@@ -4,8 +4,8 @@
 
 - [CPU parser tests](CPU_PARSER_TESTING.md) cover bounded ordinary invalid-format refusals and ASan/UBSan CPU regressions. This is not exhaustive fuzz coverage or an isolation guarantee for untrusted files.
 - [Windows crash diagnostics](CRASH_DIAGNOSTICS.md) are opt-in local evidence only. A dedicated noncrashing CPU snapshot verified the bounded dump writer; a real exception-context capture and the exact historic teardown cause remain unqualified. BE-001 is still open.
-- RHI full-suite mode is retained and independently selectable phases expose failed phase and runtime. All native test binaries compile and invalid-argument failures propagate; do not infer fresh GPU runtime/driver qualification from CPU-only tests.
-- [Black-Lab](BLACK_LAB.md) rejects stale or incomplete capture evidence and records structured process/failure receipts; comprehensive GPU races, hardware device-loss injection and full buffer/pixel ancestry remain unqualified.
+- RHI full-suite mode is retained and independently selectable phases expose failed phase and runtime. All native test binaries compile and invalid-argument failures propagate; do not infer fresh GPU runtime/driver qualification from CPU-only tests. On 2026-12-25, six individual native shard runs passed: NVIDIA D3D12 surface 1.41s, sampling 73.30s, lifecycle 0.41s; NVIDIA Vulkan surface 2.56s, lifecycle 1.22s; Intel D3D12 surface 1.26s. Sampling remains the slowest observed phase; remaining 12 shards are not yet qualified. GPU active-use gate prevented further runs.
+- [Black-Lab](BLACK_LAB.md) rejects stale or incomplete capture evidence and records structured process/failure receipts; saved standalone material/depth/normal/resolve planes now support a read-only pixel oracle. Comprehensive GPU races, hardware device-loss injection, production HDR/object-ID and full buffer/pixel ancestry remain unqualified.
 - Linux production native GPU rendering is explicitly unsupported in this preview; [platform scope](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md) distinguishes standalone software WSI from native physical hardware qualification.
 
 ## Native GPU allocator and scene observers (2026-12-25)

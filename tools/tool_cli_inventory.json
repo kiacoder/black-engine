@@ -280,8 +280,8 @@
       "exit_status": "0 success; 1 gate mismatch; 2 incomplete/usage; offline RHI receipt 0 pass/1 fail/2 incomplete",
       "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
       "role": "supported-cli",
-      "stdout": "JSON compare/pixel/replay/offline RHI receipt; suite summary or --json",
-      "stdout_print_sites": 6
+      "stdout": "JSON compare/pixel/gbuffer-pixel/replay/offline RHI receipt; suite summary or --json",
+      "stdout_print_sites": 7
     },
     "black_lab_research.py": {
       "current_references": [],

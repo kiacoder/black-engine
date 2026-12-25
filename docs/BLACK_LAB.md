@@ -116,3 +116,13 @@ These are proposals, not implemented or already passing checks. Prioritize groun
 ## Ten new executable research first slices (2026-11-23)
 
 **Newer than the historical section above:** Ten more research probes have now been implemented, integrated into `black_lab.py` and initially verified 10/10 PASS. Run `--modules research` for the new ten, `--modules core` for the original twelve, or `--modules all` for all 22. The new [Black-Lab Research Pack](BLACK_LAB_RESEARCH.md) contains precise proven scope, limitations, run commands, and evidence. Full dedicated GPU memory accounting, GPU queue-race fault injection, and HDR/depth/normal/object-ID export remain future work—not implemented. A new native executable tests production FrameGraph, residency and photometry logic. Nine new/current Black-Lab CTest entries passed 9/9 in Release. The CTest registry now has 77 entries in the current worktree.
+
+## Offline material-buffer pixel inspection (2026-12-25)
+
+Use the existing standalone scene G-buffer native captures from Renderer Foundations v2:
+
+    python tools/black_lab.py gbuffer-pixel artifacts/renderer_foundations_v2/720p_paired --width 1280 --height 720 --x 640 --y 360
+
+The read-only command verifies all five aligned plane lengths and reports their SHA-256 identities, stored material, signed normal/roughness, perspective depth, deferred and independent forward pixel values. It evaluates a scalar CPU reference from the stored pixel and reports the two independent differences; failure returns 1, missing/invalid evidence returns 2. It never starts a GPU test. Coordinates follow the stored row order. This is diagnostic pixel-level evidence for the standalone material pass only, not production object/primitive ancestry, HDR output, race detection or hardware device-loss injection.
+
+Local verification: 24 Black-Lab Python tests and 7 research tests pass. Five retained native 720p/1080p captures checked at three coordinates each: 15/15 pixels passed, independent CPU and forward differences no greater than one 8-bit channel level. No new GPU capture was necessary.
