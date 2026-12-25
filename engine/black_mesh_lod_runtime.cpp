@@ -240,6 +240,20 @@ BlackMeshLodRuntimeResult BlackMeshLodRuntime::Update(
         result.error = BlackMeshLodRuntimeError::invalidCamera;
         return result;
     }
+    // The conservative linear scale and sphere bound require affine world
+    // transforms. Reject a projective/invalid world instead of publishing a
+    // frontier selected from undefined homogeneous points.
+    for (float value : world.values) {
+        if (!std::isfinite(value)) {
+            result.error = BlackMeshLodRuntimeError::invalidCamera;
+            return result;
+        }
+    }
+    if (world.at(0,3)!=0.0f || world.at(1,3)!=0.0f ||
+        world.at(2,3)!=0.0f || world.at(3,3)!=1.0f) {
+        result.error = BlackMeshLodRuntimeError::invalidCamera;
+        return result;
+    }
     double maximumRowSum = 0.0;
     double maximumColumnSum = 0.0;
     for (int row = 0; row < 3; ++row) {
@@ -263,8 +277,16 @@ BlackMeshLodRuntimeResult BlackMeshLodRuntime::Update(
     for (std::size_t level = 0; level < groupBounds_.size(); ++level) {
         for (std::size_t group = 0; group < groupBounds_[level].size(); ++group) {
             const auto& bounds = groupBounds_[level][group];
-            const auto worldCenter = math::TransformPoint(bounds.center, world);
+            math::Vec3 worldCenter{};
+            if (!math::TryTransformPoint(bounds.center, world, worldCenter)) {
+                result.error = BlackMeshLodRuntimeError::invalidCamera;
+                return result;
+            }
             const double distance = Distance(worldCenter, cameraPosition);
+            if (!std::isfinite(distance)) {
+                result.error = BlackMeshLodRuntimeError::invalidCamera;
+                return result;
+            }
             auto& input = views_[level][group];
             input.worldSpaceErrorScale = worldScale;
             input.cameraDistanceToBoundsCenter = distance;

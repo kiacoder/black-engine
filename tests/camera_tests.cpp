@@ -37,6 +37,21 @@ int main() {
     turned.Look(1.5707963268f, 0.0f);
     forward = turned.Forward();
     check(near(forward.x, 1.0f) && near(forward.z, 0.0f), "yaw rotates forward");
+    black::Camera far;
+    far.position={1073741824.0f,1073741824.0f,1073741824.0f};
+    far.yaw=1.5707963268f;
+    const auto farView=far.View();
+    check(near(farView.at(0,2),-1.0f), "direction-based camera view preserves rotation at large world coordinates");
+    const auto farEye=black::math::TransformPoint(far.position,farView);
+    check(near(farEye.x,0)&&near(farEye.y,0)&&near(farEye.z,0), "large-coordinate eye maps to view origin");
+    far.pitch=1.5707963268f; // explicit pole even if an external caller bypasses Look clamping
+    const auto pole=far.View();
+    bool rigid=true;
+    for(int i=0;i<3;++i)for(int j=0;j<3;++j) {
+        float dot=0;for(int k=0;k<3;++k)dot+=pole.at(k,i)*pole.at(k,j);
+        rigid = rigid && near(dot,i==j?1.0f:0.0f);
+    }
+    check(rigid && near(pole.at(1,2),-1.0f), "direct pole view retains a valid camera basis");
     if (failures) return EXIT_FAILURE;
     std::cout << "All camera checks passed\n";
     return EXIT_SUCCESS;

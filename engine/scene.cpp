@@ -44,8 +44,8 @@ bool Scene::PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32
     std::vector<std::uint32_t> words;words.reserve(localLights_.size()*16);
     const auto put=[&](float f){words.push_back(std::bit_cast<std::uint32_t>(f));};
     for(auto l:localLights_){
-        const auto p=math::TransformPoint({l.position[0],l.position[1],l.position[2]},view);
-        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return false;
+        math::Vec3 p{};
+        if(!math::TryTransformPoint({l.position[0],l.position[1],l.position[2]},view,p))return false;
         put(p.x);put(p.y);put(-p.z);put(l.radius);
         for(float c:l.color)put(c);put(l.intensityCandela);
         float axis[3]{};

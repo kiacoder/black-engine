@@ -4104,7 +4104,9 @@ void main() {
             }
             if(!casterAny)for(const auto& v:batch.sourceMesh->vertices){
                 ++sunShadowBoundsVertices_;
-                const auto p=math::TransformPoint({v.position[0],v.position[1],v.position[2]},batch.world);
+                math::Vec3 p{};
+                if(!math::TryTransformPoint({v.position[0],v.position[1],v.position[2]},batch.world,p))
+                    return Fail("Shadow caster has invalid homogeneous world position");
                 const float a[]={p.x,p.y,p.z};
                 for(unsigned j=0;j<3;++j){
                     if(!std::isfinite(a[j])||std::abs(a[j])>1.e5f)return Fail("Shadow world outside preview range");
@@ -4330,7 +4332,9 @@ void main() {
                 any=true;
             }
             if(!any)for(const auto& v:b.sourceMesh->vertices){
-                const auto p=math::TransformPoint({v.position[0],v.position[1],v.position[2]},b.world);
+                math::Vec3 p{};
+                if(!math::TryTransformPoint({v.position[0],v.position[1],v.position[2]},b.world,p))
+                    return Fail("Point shadow caster has invalid homogeneous world position");
                 const float a[]={p.x,p.y,p.z};
                 for(unsigned j=0;j<3;++j){if(!std::isfinite(a[j]))return Fail("Point shadow nonfinite caster");bounds.min[j]=any?(std::min)(bounds.min[j],a[j]):a[j];bounds.max[j]=any?(std::max)(bounds.max[j],a[j]):a[j];}
                 any=true;
@@ -4618,7 +4622,9 @@ void main() {
                 double x=std::bit_cast<float>(p[0]),y=std::bit_cast<float>(p[1]),z=std::bit_cast<float>(p[2]);
                 const double r=std::bit_cast<float>(p[3]);
                 if(localLightGpuTransform_){
-                    const auto pos=math::TransformPoint({float(x),float(y),float(-z)},view);
+                    math::Vec3 pos{};
+                    if(!math::TryTransformPoint({float(x),float(y),float(-z)},view,pos))
+                        return Fail("Local light has invalid homogeneous view position");
                     x=pos.x;y=pos.y;z=-pos.z;
                 }
                 if(std::bit_cast<float>(p[7])<=0||(std::bit_cast<float>(p[4])==0&&std::bit_cast<float>(p[5])==0&&std::bit_cast<float>(p[6])==0))continue;
@@ -6002,8 +6008,12 @@ void main() {
         return std::sqrt(maximumRowSum * maximumColumnSum);
     }
 
-    static void WorldAabb(const float localMin[3], const float localMax[3],
+    static bool WorldAabb(const float localMin[3], const float localMax[3],
                           const math::Mat4& world, float outMin[3], float outMax[3]) {
+        // GPU LOD/culling scale bounds require an affine world; projective
+        // boxes can cross w=0 between corners and are not conservative.
+        if (world.at(0,3)!=0.0f || world.at(1,3)!=0.0f ||
+            world.at(2,3)!=0.0f || world.at(3,3)!=1.0f) return false;
         float minX = (std::numeric_limits<float>::max)();
         float minY = minX, minZ = minX;
         float maxX = -minX, maxY = -minX, maxZ = -minX;
@@ -6012,8 +6022,9 @@ void main() {
                 (corner & 1u) ? localMax[0] : localMin[0],
                 (corner & 2u) ? localMax[1] : localMin[1],
                 (corner & 4u) ? localMax[2] : localMin[2]};
-            const math::Vec3 transformed =
-                math::TransformPoint({local[0], local[1], local[2]}, world);
+            math::Vec3 transformed{};
+            if (!math::TryTransformPoint({local[0], local[1], local[2]}, world, transformed))
+                return false;
             minX = (std::min)(minX, transformed.x);
             minY = (std::min)(minY, transformed.y);
             minZ = (std::min)(minZ, transformed.z);
@@ -6023,6 +6034,7 @@ void main() {
         }
         outMin[0] = minX; outMin[1] = minY; outMin[2] = minZ;
         outMax[0] = maxX; outMax[1] = maxY; outMax[2] = maxZ;
+        return true;
     }
 
     static bool TransformLodNodeInput(const GpuLodNodeInput& local,
@@ -6030,9 +6042,10 @@ void main() {
                                       GpuLodNodeInput& output) {
         output = local;
         float worldMin[3], worldMax[3];
-        WorldAabb(local.boundsMin, local.boundsMax, world, worldMin, worldMax);
-        const math::Vec3 center = math::TransformPoint(
-            {local.boundsMin[3], local.boundsMax[3], local.misc[0]}, world);
+        if (!WorldAabb(local.boundsMin, local.boundsMax, world, worldMin, worldMax)) return false;
+        math::Vec3 center{};
+        if (!math::TryTransformPoint({local.boundsMin[3], local.boundsMax[3], local.misc[0]}, world, center))
+            return false;
         const float radius = static_cast<float>(static_cast<double>(local.misc[1]) * worldScale);
         const float error = static_cast<float>(static_cast<double>(local.misc[2]) * worldScale);
         if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
@@ -6057,8 +6070,8 @@ void main() {
                                        const math::Mat4& world,
                                        GpuClusterCullInput& output) {
         output = local;
-        WorldAabb(local.boundsMin, local.boundsMax, world,
-                  output.boundsMin, output.boundsMax);
+        if (!WorldAabb(local.boundsMin, local.boundsMax, world,
+                       output.boundsMin, output.boundsMax)) return false;
         for (int axis = 0; axis < 3; ++axis) {
             if (!std::isfinite(output.boundsMin[axis]) ||
                 !std::isfinite(output.boundsMax[axis]))

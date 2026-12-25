@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <cstring>
+#include <limits>
 #include <type_traits>
 #include <utility>
 
@@ -78,6 +79,64 @@ int main(int argc, char** argv) {
     translate.at(3, 0) = 5.0f; translate.at(3, 1) = 6.0f; translate.at(3, 2) = 7.0f;
     const Vec3 composed = TransformPoint(point, Multiply(scale, translate));
     Check(Near(composed.x, 7.0f) && Near(composed.y, 0.0f) && Near(composed.z, 19.0f), "row-vector matrix composition");
+
+    // BE-004: checked homogeneous transform distinguishes invalid w
+    // from an ordinary affine point; it never mutates output on failure.
+    Vec3 checked{9,8,7};
+    auto rejectedW = [&](float w) {
+        Mat4 m = Identity();m.at(3,3)=w;
+        Check(!TryTransformPoint(point,m,checked), "zero/near-zero/nonfinite w rejected");
+        Check(checked.x==9 && checked.y==8 && checked.z==7, "failed projection leaves output unchanged");
+        const auto invalid=TransformPoint(point,m);
+        Check(std::isnan(invalid.x)&&std::isnan(invalid.y)&&std::isnan(invalid.z), "legacy transform emits invalid sentinel");
+    };
+    rejectedW(0.0f);
+    rejectedW(-0.0f);
+    rejectedW(kMinHomogeneousW * 0.5f);
+    rejectedW(-kMinHomogeneousW);
+    rejectedW(std::numeric_limits<float>::infinity());
+    rejectedW(std::numeric_limits<float>::quiet_NaN());
+    Mat4 negativeW=Identity();negativeW.at(3,3)=-2.0f;
+    Check(TryTransformPoint(point,negativeW,checked) &&
+          Near(checked.x,-0.5f)&&Near(checked.y,1.0f)&&Near(checked.z,-1.5f),
+          "negative finite homogeneous w still divides correctly");
+    Mat4 overflow=Identity();overflow.at(3,3)=2*kMinHomogeneousW;
+    checked={9,8,7};
+    Check(!TryTransformPoint({std::numeric_limits<float>::max(),0,0},overflow,checked) &&
+          checked.x==9&&checked.y==8&&checked.z==7, "nonfinite divided coordinate rejected");
+    Mat4 nonfinite=Identity();nonfinite.at(0,0)=std::numeric_limits<float>::infinity();
+    Check(!TryTransformPoint(point,nonfinite,checked), "nonfinite transformed numerator rejected");
+
+    // BE-005: every accepted degenerate-up view remains orthonormal and
+    // right-handed. Coincident or nonfinite directions fail transactionally.
+    auto rigidRH = [](const Mat4& m) {
+        for(int i=0;i<3;++i)for(int j=0;j<3;++j) {
+            double dot=0;for(int k=0;k<3;++k)dot+=double(m.at(k,i))*m.at(k,j);
+            if(!std::isfinite(dot)||std::abs(dot-(i==j?1.0:0.0))>1.e-4)return false;
+        }
+        const double determinant =
+            double(m.at(0,0))*(m.at(1,1)*m.at(2,2)-m.at(1,2)*m.at(2,1))-
+            double(m.at(0,1))*(m.at(1,0)*m.at(2,2)-m.at(1,2)*m.at(2,0))+
+            double(m.at(0,2))*(m.at(1,0)*m.at(2,1)-m.at(1,1)*m.at(2,0));
+        return std::abs(determinant-1.0)<1.e-4;
+    };
+    for(const Vec3 up : {Vec3{0,1,0},Vec3{0,-1,0},Vec3{0,0,0},Vec3{1.e-9f,1,0}}) {
+        Mat4 pole{};
+        Check(TryLookAtRH({0,5,0},{0,0,0},up,pole) && rigidRH(pole), "parallel/zero/near-parallel up finds rigid alternate basis");
+        const auto eye=TransformPoint({0,5,0},pole),target=TransformPoint({0,0,0},pole);
+        Check(Near(eye.x,0)&&Near(eye.y,0)&&Near(eye.z,0)&&Near(target.z,-5), "pole view maps eye to origin and target forward");
+    }
+    Mat4 kept=translate;
+    Check(!TryLookAtRH({3,4,5},{3,4,5},{0,1,0},kept) && kept.values==translate.values,
+          "coincident camera target refused transactionally");
+    Check(LookAtRH({3,4,5},{3,4,5},{0,1,0}).values==Identity().values, "legacy invalid look-at returns identity");
+    Check(!TryLookAtRH({0,0,0},{0,0,-1},{0,std::numeric_limits<float>::quiet_NaN(),0},kept),
+          "nonfinite camera up rejected");
+    Check(TryLookAtRH({1.e30f,0,0},{-1.e30f,0,0},{0,1,0},kept) && rigidRH(kept),
+          "large finite direction normalizes without squared-length overflow");
+    Check(TryLookToRH({0,0,0},{1.e-30f,0,0},{0,1,0},kept) && rigidRH(kept),
+          "small finite direction normalizes without squared-length underflow");
+    Check(!TryLookToRH({0,0,0},{0,0,0},{0,1,0},kept), "zero look direction refused");
 
     const Mat4 view = LookAtRH({0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
     const Vec3 originInView = TransformPoint({0.0f, 0.0f, 0.0f}, view);

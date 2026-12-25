@@ -40,8 +40,22 @@ private:
 
 Mat4 Identity() noexcept;
 Mat4 Multiply(const Mat4& left, const Mat4& right) noexcept;
+// Checked projective transform. Invalid/nonfinite or near-zero homogeneous
+// w (|w| <= kMinHomogeneousW) is rejected without changing output. Negative
+// finite w is accepted: clip visibility is a separate caller policy.
+inline constexpr float kMinHomogeneousW = 1.0e-6f;
+bool TryTransformPoint(Vec3 point, const Mat4& matrix, Vec3& output) noexcept;
+// Compatibility API returns a nonfinite sentinel (three quiet NaNs) on failure.
 Vec3 TransformPoint(Vec3 point, const Mat4& matrix) noexcept;
+
+// A valid direction and eye yield a right-handed orthonormal view; zero or
+// near-parallel up uses the least-aligned cardinal axis deterministically.
+// Invalid/coincident directions or nonfinite inputs leave output unchanged.
+bool TryLookAtRH(Vec3 eye, Vec3 target, Vec3 up, Mat4& output) noexcept;
+bool TryLookToRH(Vec3 eye, Vec3 direction, Vec3 up, Mat4& output) noexcept;
+// Compatibility wrappers return identity for an invalid camera request.
 Mat4 LookAtRH(Vec3 eye, Vec3 target, Vec3 up) noexcept;
+Mat4 LookToRH(Vec3 eye, Vec3 direction, Vec3 up) noexcept;
 Mat4 PerspectiveFovRH(float verticalFovRadians, float aspect, float nearPlane, float farPlane) noexcept;
 
 } // namespace black::math

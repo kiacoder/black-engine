@@ -122,6 +122,20 @@ int main() {
     Check(scaled.triangleCount >= far.triangleCount,
           "larger object scale does not select less detail", failures);
 
+    const auto selectedBeforeInvalid = runtime.SelectedMesh();
+    auto invalidWorld = black::math::Identity();
+    invalidWorld.at(3,3)=0.0f;
+    const auto badWorld=runtime.Update(invalidWorld,farView,projection,720);
+    Check(!badWorld && badWorld.error==black::mesh::BlackMeshLodRuntimeError::invalidCamera &&
+          runtime.SelectedMesh()==selectedBeforeInvalid, "invalid homogeneous world rejects without replacing selected mesh", failures);
+    invalidWorld=black::math::Identity();
+    invalidWorld.at(0,3)=0.1f;
+    const auto projectiveWorld=runtime.Update(invalidWorld,farView,projection,720);
+    Check(!projectiveWorld && runtime.SelectedMesh()==selectedBeforeInvalid, "non-affine bounds refused transactionally", failures);
+    const auto recovered=runtime.Update(scaledWorld,farView,projection,720);
+    Check(static_cast<bool>(recovered) && runtime.SelectedMesh()==selectedBeforeInvalid,
+          "valid affine update recovers after refusal", failures);
+
     auto invalidProjection = projection;
     invalidProjection.at(1,1) = 0.0f;
     const auto beforeInvalid = runtime.SelectedMesh();

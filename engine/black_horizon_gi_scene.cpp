@@ -34,7 +34,7 @@ bool ExtractEntity(const SceneEntity& entity,const GiSceneExtractDescV1& d,GiSce
             if(w.at(0,3)!=0||w.at(1,3)!=0||w.at(2,3)!=0||w.at(3,3)!=1)return false;
             std::vector<V> vertices;vertices.reserve(m.vertices.size());
             for(const auto& v:m.vertices){
-                auto p=math::TransformPoint({v.position[0],v.position[1],v.position[2]},w);
+                math::Vec3 p{};if(!math::TryTransformPoint({v.position[0],v.position[1],v.position[2]},w,p))return false;
                 V q{p.x,p.y,p.z};if(!bounded(q))return false;vertices.push_back(q);
             }
             bool retained=false;

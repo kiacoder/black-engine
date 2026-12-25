@@ -12,8 +12,9 @@ math::Vec3 Camera::Forward() const noexcept {
 
 math::Mat4 Camera::View() const noexcept {
     const auto direction = Forward();
-    return math::LookAtRH(position, {position.x + direction.x, position.y + direction.y, position.z + direction.z},
-                          {0.0f, 1.0f, 0.0f});
+    // Direction-based view avoids eye + direction rounding back to eye at
+    // large world coordinates.
+    return math::LookToRH(position, direction, {0.0f, 1.0f, 0.0f});
 }
 
 void Camera::Look(float yawDelta, float pitchDelta) noexcept {
