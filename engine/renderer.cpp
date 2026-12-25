@@ -11866,8 +11866,11 @@ void main() {
             }
         } submittedFramePresentGuard{device.get(), swapChain, true, offscreenReplay_, fence};
         if (offscreenFrameGraphEnabled) {
-            transientTextures.MarkSubmitted(frameColor, fence);
+            // Submitted work cannot be cancelled by the pre-submit lease
+            // guard. A bookkeeping error must keep the slot protected.
             transientLeaseActive = false;
+            if (!transientTextures.MarkSubmitted(frameColor, fence))
+                return Fail("Transient texture submission lease rejected");
         }
         if(gpuSkinFrame_)gpuSkinLastFence_=fence;
         if(giPager_.Ready()&&!giPager_.Submitted(fence))return Fail("GI pager submission fence");

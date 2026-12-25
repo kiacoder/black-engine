@@ -287,35 +287,50 @@ inline bool CheckTransientTextureAllocator(
         allocator.Reset();
         return false;
     }
+    // A caller can recover a known unsubmitted lease explicitly. Rejected
+    // submissions and mismatched cancellation never release a live lease.
+    TextureHandle attempted{};
+    if (allocator.MarkSubmitted(first, 0) || allocator.MarkSubmitted({}, 1) ||
+        allocator.CancelAcquire({}) || allocator.Acquire(attempted, error) ||
+        !allocator.CancelAcquire(first) || !allocator.Acquire(first, error)) {
+        report = "unsubmitted lease rejection/cancellation recovery failed";
+        allocator.Reset();
+        return false;
+    }
     const std::uint64_t firstFence = device.Signal();
-    allocator.MarkSubmitted(first, firstFence);
-    if (!firstFence || !allocator.Acquire(second, error) || second == first) {
+    if (!allocator.MarkSubmitted(first, firstFence) ||
+        !allocator.Acquire(second, error) || second == first) {
         report = "second slot acquire failed: " + error;
         allocator.Reset();
         return false;
     }
     const std::uint64_t secondFence = device.Signal();
-    allocator.MarkSubmitted(second, secondFence);
-    if (!secondFence || !allocator.Acquire(third, error) || third == first || third == second) {
+    if (!allocator.MarkSubmitted(second, secondFence) ||
+        !allocator.Acquire(third, error) || third == first || third == second) {
         report = "third slot acquire failed: " + error;
         allocator.Reset();
         return false;
     }
     const std::uint64_t thirdFence = device.Signal();
-    allocator.MarkSubmitted(third, thirdFence);
-    if (!thirdFence || !allocator.Acquire(wrapped, error) || wrapped != first ||
+    if (!allocator.MarkSubmitted(third, thirdFence) ||
+        !allocator.Acquire(wrapped, error) || wrapped != first ||
         device.CompletedValue() < firstFence) {
         report = "ring wrap did not wait for the first slot fence: " + error;
         allocator.Reset();
         return false;
     }
-    allocator.CancelAcquire(wrapped);
+    if (allocator.MarkSubmitted(wrapped, firstFence) || !allocator.CancelAcquire(wrapped)) {
+        report = "stale submission fence must not release a lease";
+        allocator.Reset();
+        return false;
+    }
     allocator.Reset();
     if (allocator.SlotCount() != 0 || allocator.AllocatedBytes() != 0) {
         report = "allocator Reset did not clear all slots/accounting";
         return false;
     }
 
+    error.clear();
     desc.width = width * 2;
     desc.height = height * 2;
     if (!allocator.Initialize(device, desc, 3, error) ||
@@ -333,7 +348,7 @@ inline bool CheckTransientTextureAllocator(
         return false;
     }
     report = "3 slots; " + std::to_string(requirements.sizeBytes) +
-             " bytes/slot; fence-protected wrap; resize; failed-init cleanup PASS";
+             " bytes/slot; lease rejection/recovery; fence-protected wrap; resize; failed-init cleanup PASS";
     return true;
 }
 

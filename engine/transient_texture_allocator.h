@@ -93,20 +93,26 @@ public:
         return true;
     }
 
-    void MarkSubmitted(rhi::TextureHandle texture, std::uint64_t fence) noexcept {
-        if (!fence) return;
-        for (std::size_t i = 0; i < slots_.size(); ++i) {
-            if (slots_[i].texture == texture && activeSlot_==i && fence>=slots_[i].lastFence) {
-                slots_[i].lastFence = fence;
-                if (activeSlot_ == i) activeSlot_ = kNoActiveSlot;
-                return;
-            }
-        }
+    // Validate without mutation so a composite lease can commit all planes
+    // together. A rejection is visible and does not make uncertain GPU work
+    // reusable; the caller must explicitly cancel only known unsubmitted work.
+    bool CanMarkSubmitted(rhi::TextureHandle texture, std::uint64_t fence) const noexcept {
+        return activeSlot_ < slots_.size() && slots_[activeSlot_].texture == texture &&
+               fence > slots_[activeSlot_].lastFence;
     }
 
-    void CancelAcquire(rhi::TextureHandle texture) noexcept {
-        if (activeSlot_ < slots_.size() && slots_[activeSlot_].texture == texture)
-            activeSlot_ = kNoActiveSlot;
+    [[nodiscard]] bool MarkSubmitted(rhi::TextureHandle texture, std::uint64_t fence) noexcept {
+        if (!CanMarkSubmitted(texture, fence)) return false;
+        slots_[activeSlot_].lastFence = fence;
+        activeSlot_ = kNoActiveSlot;
+        return true;
+    }
+
+    bool CancelAcquire(rhi::TextureHandle texture) noexcept {
+        if (activeSlot_ >= slots_.size() || slots_[activeSlot_].texture != texture)
+            return false;
+        activeSlot_ = kNoActiveSlot;
+        return true;
     }
 
     void Reset() noexcept {

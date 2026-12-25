@@ -41,7 +41,8 @@ public:
     }
     bool MarkSubmitted(const Handles& h,std::uint64_t fence){
         if(!active_||h!=lease_||!fence)return false;
-        for(unsigned i=0;i<3;++i)planes_[i].MarkSubmitted(h[i],fence);
+        for(unsigned i=0;i<3;++i)if(!planes_[i].CanMarkSubmitted(h[i],fence))return false;
+        for(unsigned i=0;i<3;++i)if(!planes_[i].MarkSubmitted(h[i],fence))return false;
         active_=false;lease_={};return true;
     }
     bool Cancel(const Handles& h){

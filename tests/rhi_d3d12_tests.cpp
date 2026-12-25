@@ -2109,7 +2109,24 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--transient-only") == 0) {
+        DeviceDesc desc{};
+        desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+        std::string error;
+        auto device = CreateDevice(Api::Direct3D, desc, error);
+        if (!device) {
+            std::cerr << error << '\n';
+            return 77;
+        }
+        std::cout << "Adapter: " << device->AdapterName() << '\n';
+        std::string report;
+        const bool ok = rhi_test::CheckTransientTextureAllocator(*device, 257, 145, report);
+        std::cout << "D3D12 transient allocator: " << (ok ? "PASS" : "FAIL") << " | " << report << '\n';
+        device.reset();
+        return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (argc != 1) return EXIT_FAILURE;
     HWND hiddenWindow = nullptr;
     // RunD3D12Tests owns the device (including its swap chain). Its complete
     // destruction precedes window/class cleanup on this same thread.

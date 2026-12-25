@@ -551,6 +551,17 @@ int main(int argc, char** argv) {
                                                      sizeof(kVertexShader) - 1, "VSMain", "vs_5_0");
     if (!vertex) std::cerr << "vertex shader error: " << device->LastError() << '\n';
     check(vertex.operator bool(), "canonical vertex shader ingested");
+    // The supported source contract accepts both explicit text bytes and a
+    // conventional trailing NUL. No runtime custom shader compiler is needed.
+    const std::vector<char> canonicalBytes(kVertexShader, kVertexShader + sizeof(kVertexShader) - 1);
+    const auto spanShader = device->CreateShader(ShaderStage::Vertex, canonicalBytes.data(),
+                                                  canonicalBytes.size(), "main", "vert");
+    check(static_cast<bool>(spanShader), "exact canonical byte span ingested");
+    if (spanShader) device->Destroy(spanShader);
+    const auto terminatedShader = device->CreateShader(ShaderStage::Vertex, kVertexShader,
+                                                        sizeof(kVertexShader), "main", "vert");
+    check(static_cast<bool>(terminatedShader), "canonical source with final NUL ingested");
+    if (terminatedShader) device->Destroy(terminatedShader);
     const ShaderHandle pixel = device->CreateShader(ShaderStage::Pixel, kPixelShader,
                                                     sizeof(kPixelShader) - 1, "PSMain", "ps_5_0");
     check(pixel.operator bool(), "canonical pixel shader ingested");

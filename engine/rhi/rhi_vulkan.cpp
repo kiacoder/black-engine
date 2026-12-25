@@ -2718,10 +2718,18 @@ public:
         (void)entryPoint; // SPIR-V entry point is fixed at build time ("main").
         (void)stageTarget;
         if (!source || !sourceSize) return FailHandle("CreateShader: missing source");
+        if (sourceSize > (std::numeric_limits<std::size_t>::max)())
+            return FailHandle("CreateShader: source size exceeds addressable span");
+        // Source is an explicit byte span. A single optional final NUL is
+        // accepted for existing callers; embedded NULs are not source text.
+        // Match only the supported build-time-compiled shader set.
         const char* text = static_cast<const char*>(source);
-        const std::uint64_t length = std::strlen(text);
-        if (length != sourceSize && length + 1 != sourceSize)
-            return FailHandle("CreateShader: source size does not match the NUL-terminated source");
+        const auto size = static_cast<std::size_t>(sourceSize);
+        const auto* terminator = static_cast<const char*>(std::memchr(text, 0, size));
+        if (terminator && terminator != text + size - 1)
+            return FailHandle("CreateShader: embedded NUL in source span");
+        const std::size_t length = size - (terminator ? 1u : 0u);
+        if (!length) return FailHandle("CreateShader: empty source span");
         const std::uint32_t* spirv = nullptr;
         std::uint64_t spirvWords = 0;
         if (stage == ShaderStage::Vertex && length == std::strlen(kCanonicalVertex) &&
