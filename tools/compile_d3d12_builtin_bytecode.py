@@ -3,7 +3,8 @@
 Windows only, uses the same D3DCompiler_47 API and strictness flags as RHI.
 Generated source snapshots are intentional: runtime memcmp rejects stale
 bytecode after any source edit. No external shader compiler dependency.
---check validates manifest/source snapshots without invoking D3DCompile.
+--check validates archive integrity and current source snapshots without D3DCompile.
+--check-archive validates the published table even if current source has evolved.
 --write compiles and atomically publishes the full table only on success.
 --reuse-existing reuses bytecode only for exact verified prior source identities.
 """
@@ -11,6 +12,8 @@ from __future__ import annotations
 import argparse
 import ctypes as C
 import hashlib
+import io
+import zipfile
 import pathlib
 import re
 import time
@@ -18,7 +21,51 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 SHADERS=ROOT/"engine"/"shaders"
-OUT=SHADERS/"generated"/"black_d3d12_builtin_bytecode.h"
+HEADER_NAME="black_d3d12_builtin_bytecode.h"
+OUT=SHADERS/"generated"/"black_d3d12_builtin_bytecode.zip"
+MAX_HEADER_BYTES=128*1024*1024
+
+def archive_bytes(raw: bytes) -> bytes:
+    """Create the two-member reproducible distribution without source copies."""
+    if not raw or len(raw)>MAX_HEADER_BYTES:
+        raise ValueError("Offline DXBC header size invalid")
+    digest=(hashlib.sha256(raw).hexdigest()+"\n").encode("ascii")
+    stream=io.BytesIO()
+    with zipfile.ZipFile(stream,"w") as archive:
+        for name,data in ((HEADER_NAME,raw),(HEADER_NAME+".sha256",digest)):
+            info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
+            info.create_system=3
+            info.external_attr=0o100644<<16
+            archive.writestr(info,data,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+    return stream.getvalue()
+
+def read_header(path: pathlib.Path = OUT) -> str:
+    """Read only the exact expected archive members and verify the digest."""
+    with zipfile.ZipFile(path) as archive:
+        members=archive.infolist()
+        if [m.filename for m in members]!=[HEADER_NAME,HEADER_NAME+".sha256"]:
+            raise ValueError("Invalid offline DXBC archive inventory")
+        if not 0<members[0].file_size<=MAX_HEADER_BYTES or members[1].file_size!=65:
+            raise ValueError("Invalid offline DXBC archive sizes")
+        raw=archive.read(members[0])
+        digest=archive.read(members[1])
+    if digest!=(hashlib.sha256(raw).hexdigest()+"\n").encode("ascii"):
+        raise ValueError("Offline DXBC header SHA-256 mismatch")
+    return raw.decode("utf-8")
+
+def write_header(text: str, path: pathlib.Path = OUT) -> None:
+    raw=text.encode("utf-8")
+    compressed=archive_bytes(raw)
+    tmp=path.with_suffix(".tmp")
+    try:
+        tmp.write_bytes(compressed)
+        if read_header(tmp)!=text:
+            raise ValueError("Offline DXBC archive round trip failed")
+        tmp.replace(path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
 FLAGS=1<<11  # D3DCOMPILE_ENABLE_STRICTNESS
 PATTERN=re.compile(r'inline constexpr char (k\w+Hlsl)\[\]\s*=\s*R"(\w*)\((.*?)\)\2"',re.S)
 def sources():
@@ -79,7 +126,7 @@ def previous_bytecode():
     """Trust only a complete prior generated table with a valid manifest."""
     if not OUT.exists():
         return {}
-    text=OUT.read_text(encoding="utf-8")
+    text=read_header(OUT)
     source=re.findall(r'inline constexpr char (k\w+Hlsl)Source\[\]=R"BEPDXBC\((.*?)\)BEPDXBC";',text,re.S)
     entries=re.findall(r'\{(k\w+Hlsl)Source,sizeof\(\1Source\)-1,"([^"]+)","([^"]+)",\1Bytes,sizeof\(\1Bytes\)\}',text)
     lookup=dict(source)
@@ -135,25 +182,35 @@ def render(items,reuse=False,jobs=1):
 
 def main():
     ap=argparse.ArgumentParser()
-    g=ap.add_mutually_exclusive_group(required=True);g.add_argument("--write",action="store_true");g.add_argument("--check",action="store_true")
+    g=ap.add_mutually_exclusive_group(required=True);g.add_argument("--write",action="store_true");g.add_argument("--check",action="store_true");g.add_argument("--check-archive",action="store_true")
     ap.add_argument("--reuse-existing",action="store_true")
     ap.add_argument("--jobs",type=int,default=1)
     args=ap.parse_args();items=sources()
     if args.jobs<1 or args.jobs>4:ap.error("--jobs must be between 1 and 4")
-    if args.check and (args.reuse_existing or args.jobs!=1):ap.error("compile options require --write")
+    if not args.write and (args.reuse_existing or args.jobs!=1):ap.error("compile options require --write")
+    if args.check_archive:
+        if not OUT.exists():raise SystemExit("Missing offline DXBC archive")
+        prior=previous_bytecode()
+        if not prior:raise SystemExit("Offline DXBC table empty")
+        print(f"Offline DXBC archive integrity verified: {len(prior)} shader containers")
+        return 0
     if args.check:
         if not OUT.exists():raise SystemExit("Missing offline DXBC table")
-        text=OUT.read_text(encoding="utf-8")
+        text=read_header(OUT)
         if "// Source manifest SHA256: "+manifest(items) not in text:raise SystemExit("Offline DXBC source manifest stale; run --write")
         for name,src,entry,target in items:
             if 'inline constexpr char '+name+'Source[]=R"BEPDXBC('+src+')BEPDXBC";' not in text:
                 raise SystemExit("Stale shader source snapshot: "+name)
             if f'{{{name}Source,sizeof({name}Source)-1,"{entry}","{target}",{name}Bytes,sizeof({name}Bytes)}}' not in text:
                 raise SystemExit("Missing shader identity: "+name)
-        print(f"Offline DXBC source identities synchronized: {len(items)} shaders")
+        # Also validate every DXBC container and exactly accounted source tuple.
+        prior=previous_bytecode()
+        if set(prior)!=set(items):
+            raise SystemExit("Offline DXBC bytecode table inventory mismatch")
+        print(f"Offline DXBC source identities and archive synchronized: {len(items)} shaders")
     else:
-        text=render(items,args.reuse_existing,args.jobs);tmp=OUT.with_suffix(".tmp")
-        tmp.write_text(text,encoding="utf-8",newline="\n");tmp.replace(OUT)
+        text=render(items,args.reuse_existing,args.jobs)
+        write_header(text,OUT)
         print(f"Published {len(items)} built-in shaders: {OUT.name}")
     return 0
 if __name__=="__main__":raise SystemExit(main())

@@ -74,7 +74,7 @@ feature parity.
 Close older Black Engine processes and run:
 
 ```powershell
-cd C:\Users\kiacoder\black-engine
+# Run these commands from your Black Engine repository root.
 .\run-black-horizon.cmd                     # Physical sky + fog + clouds
 .\run-black-horizon.cmd nofog               # Clouds only, black ground below
 .\run-black-horizon.cmd noclouds            # Fog only

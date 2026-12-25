@@ -4,7 +4,7 @@
 
 ## Repository and closeout
 
-- Repository: `C:\Users\kiacoder\black-engine`
+- Repository: `<historical-repo-root>`
 - Branch at audit: `main`; initial HEAD: `43a8499`.
 - No Git remote was configured at audit. A local commit is possible; a GitHub push is not possible until a remote is configured.
 - Existing working-tree work was preserved. No reset, clean, stash, or destructive checkout was used.

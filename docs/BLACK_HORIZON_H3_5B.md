@@ -50,7 +50,7 @@ The ordinary `run-black-horizon.cmd` remains the original H3.5A showcase.
 The new opt-in mode adds *local aerial preview*:
 
 ```powershell
-cd C:\Users\kiacoder\black-engine
+# Run these commands from your Black Engine repository root.
 .\run-black-horizon.cmd aerial
 .\run-black-horizon.cmd vulkan aerial
 ```

@@ -1,9 +1,12 @@
-import asyncio, json, os, sys, time, subprocess, socket, statistics, hashlib, base64, traceback
+import asyncio, json, os, sys, time, subprocess, socket, statistics, hashlib, base64, traceback, shutil
 from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 ROOT=Path(__file__).parent.resolve()
-B=Path(os.environ.get("BLENDER_MCP_BENCH_EXE",r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"))
+blender_exe=os.environ.get("BLENDER_MCP_BENCH_EXE") or shutil.which("blender")
+if not blender_exe: raise SystemExit("Set BLENDER_MCP_BENCH_EXE or add Blender to PATH.")
+B=Path(blender_exe).expanduser().resolve()
+if not B.is_file(): raise SystemExit("Blender executable not found: "+str(B))
 PY=sys.executable
 def sha(x):return hashlib.sha256(Path(x).read_bytes()).hexdigest()
 def pct(a,p):return sorted(a)[min(len(a)-1,int((len(a)-1)*p+.999))]

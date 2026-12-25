@@ -1,6 +1,6 @@
 # Handoff — 2026-11-15 Wave 8: Black-Mesh GPU Spike D
 
-**Repository:** C:\Users\kiacoder\black-engine
+**Repository:** `<historical-repo-root>`
 **Branch / HEAD:** main / 43a8499e1496066aaeccb18a9d4183acc12d31f7
 **Status:** Initial GPU-driven cluster culling + fixed-count indexed-indirect rendering implemented and verified on D3D12/Vulkan.
 **Working-tree policy:** No reset, clean, checkout, stash, commit, or push was performed. All pre-existing modified/untracked work remains in place.

@@ -8,7 +8,7 @@ Continued the Black-Mesh campaign after Spike B. Implemented a conservative CPU 
 
 ## Machine and backend facts
 
-- Authorized Windows development machine accessible at C:\Users\kiacoder\black-engine.
+- Authorized Windows development machine accessible at `<historical-repo-root>`.
 - Hardware inventory: NVIDIA GeForce RTX 4060 Laptop GPU and Intel RaptorLake-S UHD integrated graphics visible in Vulkan enumeration.
 - Existing D3D12 and Vulkan native graphics integration CTests passed in Debug and Release. Existing Intel Vulkan iGPU test remains disabled due its documented driver crash.
 - These are existing graphics tests only. No Black-Mesh culling/compute/indirect operation was executed on GPU.

@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from cli_diagnostics import Exit, add_verbose, configure
 import numpy as np
 from bvg_oracle import scene,save
 from bvg_lab import experiment,fuzz
@@ -28,10 +29,12 @@ def emit(data,output=None):
         p=Path(output);p.parent.mkdir(parents=True,exist_ok=True)
         with p.open("x",encoding="utf-8") as f:f.write(raw+"\n")
     print(raw)
-    return 0 if data.get("passed",True) else 1
+    return Exit.OK if data.get("passed",True) else Exit.FAILED
 
-def main():
+def main(argv=None):
+    args=list(sys.argv[1:] if argv is None else argv)
     p=argparse.ArgumentParser(description=__doc__)
+    add_verbose(p)
     p.add_argument("--version",action="version",version="Black Visual Guardian 4.0 experimental")
     sub=p.add_subparsers(dest="cmd",required=True)
     for name in ("check","capture","selftest"):
@@ -147,28 +150,54 @@ def main():
     q.add_argument("--repo",type=Path,required=True);q.add_argument("--good",required=True);q.add_argument("--bad",required=True);q.add_argument("--command-json",type=Path,required=True);q.add_argument("--timeout",type=int,default=120);q.add_argument("--output",type=Path,required=True)
     q=sub.add_parser("frontier",help="Pareto rank explicit measured candidate costs")
     q.add_argument("candidates",type=Path);q.add_argument("--output",type=Path)
-    if len(sys.argv)>1 and sys.argv[1] in ("check","capture","selftest"):
-        script={"check":"black_visual_guardian.py","capture":"run_visual_guardian.py","selftest":"test_visual_guardian.py"}[sys.argv[1]]
-        rc=subprocess.run([sys.executable,str(TOOLS/script),*sys.argv[2:]]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_standalone.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_lighting.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_far_receiver_audit.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_sun_tap_oracle.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_raster_plane_audit.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_contact_attribution.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_local_tap_oracle.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_chart_refinement.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_chart_delta_audit.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_oriented_charts.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_expanded_oriented.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_oriented_grid.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_triangle_gi.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_triangle_warp.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_holdout_view.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_fallback_refinement.py")]).returncode
-        if sys.argv[1]=="selftest" and rc==0:rc=subprocess.run([sys.executable,str(TOOLS/"test_bvg_traversal_telemetry.py")]).returncode
+    # Delegates retain their existing argument parsing and return codes.
+    verbose=bool(args and args[0]=="--verbose")
+    delegated=args[1:] if verbose else args
+    if delegated and delegated[0] in ("check","capture","selftest"):
+        command=delegated[0]
+        log=configure("BVG",verbose)
+        log.debug("delegate=%s",command)
+        script={"check":"black_visual_guardian.py","capture":"run_visual_guardian.py","selftest":"test_visual_guardian.py"}[command]
+        try:
+            rc=subprocess.run([sys.executable,str(TOOLS/script),*delegated[1:]]).returncode
+        except OSError as exc:
+            log.error("incomplete: %s",exc)
+            log.debug("delegate details",exc_info=True)
+            return Exit.INVALID
+        if command=="selftest":
+            tests=(
+                "test_bvg_standalone.py",
+                "test_bvg_lighting.py",
+                "test_bvg_far_receiver_audit.py",
+                "test_bvg_sun_tap_oracle.py",
+                "test_bvg_raster_plane_audit.py",
+                "test_bvg_contact_attribution.py",
+                "test_bvg_local_tap_oracle.py",
+                "test_bvg_chart_refinement.py",
+                "test_bvg_chart_delta_audit.py",
+                "test_bvg_oriented_charts.py",
+                "test_bvg_expanded_oriented.py",
+                "test_bvg_oriented_grid.py",
+                "test_bvg_triangle_gi.py",
+                "test_bvg_triangle_warp.py",
+                "test_bvg_holdout_view.py",
+                "test_bvg_fallback_refinement.py",
+                "test_bvg_traversal_telemetry.py",
+            )
+            for test in tests:
+                if rc!=0:
+                    break
+                log.debug("selftest=%s",test)
+                try:
+                    rc=subprocess.run([sys.executable,str(TOOLS/test)]).returncode
+                except OSError as exc:
+                    log.error("incomplete: %s",exc)
+                    log.debug("selftest details",exc_info=True)
+                    return Exit.INVALID
         return rc
-    a=p.parse_args()
+    a=p.parse_args(args)
+    log=configure("BVG",a.verbose)
+    log.debug("command=%s",a.cmd)
     try:
         if a.cmd=="oracle":
             s=json.loads(a.scene.read_text()) if a.scene else scene()
@@ -278,17 +307,19 @@ def main():
         if a.cmd=="native-lab":
             result=native_lab(a.engine_root,a.output,a.seed,a.contact)
             rc=emit(result)
-            return 2 if result["incomplete"] else rc
+            return Exit.INVALID if result["incomplete"] else rc
         if a.cmd=="native-oracle":return emit(native_oracle(a.capture,a.resolution,a.samples,a.view),a.output)
         if a.cmd=="reference":return emit(compare_reference(a.expected,a.candidate),a.output)
         if a.cmd=="locate":return emit(locate(a.reports,a.check),a.output)
         if a.cmd=="bisect":
             result=bisect(a.repo,a.good,a.bad,json.loads(a.command_json.read_text()),a.output,a.timeout)
             emit(result)
-            return 0 if result["passed"] else 2
+            return Exit.OK if result["passed"] else Exit.INVALID
         if a.cmd=="frontier":return emit(frontier(json.loads(a.candidates.read_text())),a.output)
     except (OSError,ValueError,TypeError,KeyError,IndexError,subprocess.SubprocessError) as e:
-        print("BVG incomplete:",e,file=sys.stderr);return 2
-    return 2
+        log.error("incomplete: %s",e)
+        log.debug("failure details",exc_info=True)
+        return Exit.INVALID
+    return Exit.INVALID
 
 if __name__=="__main__":sys.exit(main())

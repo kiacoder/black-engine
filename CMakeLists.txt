@@ -180,6 +180,22 @@ target_compile_definitions(black_diagnostics PRIVATE UNICODE _UNICODE WIN32_LEAN
 target_compile_options(black_diagnostics PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
 target_link_libraries(black_diagnostics PUBLIC black_math PRIVATE pdh dxgi)
 
+# The exact precompiled DXBC header is stored as a deterministic ZIP instead of
+# 17 MB of duplicated textual byte values. No runtime extraction or compiler
+# installation is needed; both native consumers use the verified build output.
+set(BLACK_D3D12_DXBC_ARCHIVE "${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders/generated/black_d3d12_builtin_bytecode.zip")
+set(BLACK_D3D12_DXBC_HEADER "${CMAKE_CURRENT_BINARY_DIR}/black_d3d12_builtin_bytecode.h")
+add_custom_command(
+    OUTPUT "${BLACK_D3D12_DXBC_HEADER}"
+    BYPRODUCTS "${BLACK_D3D12_DXBC_HEADER}.sha256"
+    COMMAND "${CMAKE_COMMAND}" "-DARCHIVE=${BLACK_D3D12_DXBC_ARCHIVE}"
+            "-DDESTINATION=${CMAKE_CURRENT_BINARY_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ExtractBlackD3D12Bytecode.cmake"
+    DEPENDS "${BLACK_D3D12_DXBC_ARCHIVE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ExtractBlackD3D12Bytecode.cmake"
+    VERBATIM
+    COMMENT "Materialize and verify offline D3D12 shader bytecode")
+add_custom_target(black_d3d12_bytecode_extract DEPENDS "${BLACK_D3D12_DXBC_HEADER}")
+
 add_library(black_rhi STATIC
     engine/rhi/rhi_capabilities.cpp
     engine/rhi/rhi_device.cpp
@@ -194,6 +210,8 @@ add_library(black_rhi STATIC
 )
 target_compile_features(black_rhi PUBLIC cxx_std_23)
 target_include_directories(black_rhi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+target_include_directories(black_rhi PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+add_dependencies(black_rhi black_d3d12_bytecode_extract)
 set_target_properties(black_rhi PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(black_rhi PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(black_rhi PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
@@ -1224,6 +1242,8 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     add_test(NAME rhi_capabilities COMMAND rhi_capabilities_tests)
 
     add_executable(rhi_d3d12_shader_startup_tests tests/rhi_d3d12_shader_startup_tests.cpp)
+    target_include_directories(rhi_d3d12_shader_startup_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    add_dependencies(rhi_d3d12_shader_startup_tests black_d3d12_bytecode_extract)
     target_link_libraries(rhi_d3d12_shader_startup_tests PRIVATE black_rhi)
     add_test(NAME rhi_d3d12_shader_startup COMMAND rhi_d3d12_shader_startup_tests)
     add_executable(rhi_d3d12_cache_lifetime_tests tests/rhi_d3d12_cache_lifetime_tests.cpp)

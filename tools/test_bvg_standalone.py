@@ -1,6 +1,9 @@
 """Self-contained tests for BVG standalone modules. No engine assets or GPU."""
 import copy
 import json
+import io
+from contextlib import redirect_stdout, redirect_stderr
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import sys
@@ -179,5 +182,34 @@ class Standalone(unittest.TestCase):
             r=bisect(repo,commits[0],commits[-1],[sys.executable,"-c","from pathlib import Path;raise SystemExit(int(int(Path('state.txt').read_text())>=3))"],Path(d)/"result")
             self.assertEqual(r["first_bad"],commits[3]);self.assertEqual(git("rev-parse","HEAD"),before);self.assertEqual(git("status","--porcelain"),"")
             self.assertEqual(git("worktree","list","--porcelain").count("worktree "),1)
+
+class CliProtocol(unittest.TestCase):
+    def test_emit_json_codes(self):
+        import bvg
+        for passed,expected in ((True,0),(False,1)):
+            with redirect_stdout(io.StringIO()) as stdout:
+                rc=bvg.emit({"passed":passed})
+            self.assertEqual(rc,expected)
+            self.assertEqual(json.loads(stdout.getvalue()),{"passed":passed})
+
+    def test_incomplete_and_verbose_stderr(self):
+        import bvg
+        args=["--verbose","frontier","unused"]
+        with patch("pathlib.Path.read_text",side_effect=OSError("fixture failure")):
+            with redirect_stdout(io.StringIO()) as stdout,redirect_stderr(io.StringIO()) as stderr:
+                rc=bvg.main(args)
+        self.assertEqual(rc,2)
+        self.assertEqual(stdout.getvalue(),"")
+        self.assertIn("DEBUG BVG: command=frontier",stderr.getvalue())
+        self.assertIn("ERROR BVG: incomplete:",stderr.getvalue())
+
+    def test_delegate_keeps_exit_protocol(self):
+        import bvg
+        with patch("bvg.subprocess.run",return_value=subprocess.CompletedProcess([],1)) as run:
+            with redirect_stderr(io.StringIO()) as stderr:
+                rc=bvg.main(["--verbose","check","fixture","--help"])
+        self.assertEqual(rc,1)
+        self.assertEqual(run.call_args.args[0][-2:],["fixture","--help"])
+        self.assertIn("DEBUG BVG: delegate=check",stderr.getvalue())
 
 if __name__=="__main__":unittest.main(verbosity=2)

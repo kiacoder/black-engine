@@ -11,6 +11,18 @@ body:
     validations:
       required: true
   - type: input
+    id: revision
+    attributes:
+      label: Build or commit
+      description: Exact version, release tag, or commit SHA.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, driver and resolution
+      placeholder: Windows or Linux; driver version; viewport size
+  - type: input
     id: backend
     attributes:
       label: Backend / GPU
@@ -26,4 +38,4 @@ body:
     id: evidence
     attributes:
       label: Evidence
-      description: Logs, test output, screenshots, or benchmark evidence. Remove secrets/private data first.
+      description: Logs, test output, screenshots, or benchmark evidence. Remove secrets, personal paths and private assets first. Do not report security-sensitive details in a public issue; use Security > Report a vulnerability.

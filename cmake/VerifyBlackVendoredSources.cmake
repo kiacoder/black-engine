@@ -1,0 +1,23 @@
+# Verify vendored dependencies before compiling source/extracting archives.
+# Also callable directly: cmake -P cmake/VerifyBlackVendoredSources.cmake
+# Exact direct-source pins supplement the existing ExternalProject URL_HASH checks.
+get_filename_component(_black_vendor_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+function(black_verify_vendor file expected)
+  if(NOT EXISTS "${file}")
+    message(FATAL_ERROR "Missing pinned vendor file: ${file}")
+  endif()
+  file(SHA256 "${file}" actual)
+  if(NOT actual STREQUAL expected)
+    message(FATAL_ERROR "Vendor SHA256 mismatch: ${file}\nExpected ${expected}\nActual ${actual}")
+  endif()
+  if(NOT CMAKE_SCRIPT_MODE_FILE)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+  endif()
+endfunction()
+black_verify_vendor("${_black_vendor_root}/engine/third_party/ufbx/ufbx.c" 4a956c26a708e40d82ecb0aeaee54da709d5ba7c144c9642174970059bda7e1d)
+black_verify_vendor("${_black_vendor_root}/engine/third_party/ufbx/ufbx.h" f787be529af577efc04f3e3e735844a08556718dbb613d1211c2b313d72895dc)
+black_verify_vendor("${_black_vendor_root}/engine/third_party/ufbx/LICENSE" 0dd48ebadf52273c736256325c8f078c03c8bb4facee22a4122de0ad3f615391)
+black_verify_vendor("${_black_vendor_root}/engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz" 6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a)
+black_verify_vendor("${_black_vendor_root}/engine/alembic_vendor/alembic-1.8.13.tar.gz" cbef011ec3db5f5a003bde073660a34f245178a235d2c459d1bc302c1553eea7)
+black_verify_vendor("${_black_vendor_root}/engine/alembic_vendor/imath-3.1.12.tar.gz" 8a1bc258f3149b5729c2f4f8ffd337c0e57f09096e4ba9784329f40c4a9035da)
+message(STATUS "Verified all six pinned native vendor source files")

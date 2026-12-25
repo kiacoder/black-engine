@@ -90,7 +90,7 @@ This contract is not executable yet: the current compute RHI exposes storage-buf
 
 ## Worktree status
 
-Repository: `C:\Users\kiacoder\black-engine`; branch `main`; HEAD remains `441d20135a35c2d4bc8b49ee4769976cc4416a35`. The working tree contains broad uncommitted Black-Mesh, RHI, shader, hierarchy, and CPU LOD changes; they were preserved. This audit did not reset, clean, checkout over changes, commit, or push. Build/test logs are under the ignored `build/` directory. The benchmark logs and handoff remain untracked until reviewed.
+Repository: `<historical-repo-root>`; branch `main`; HEAD remains `441d20135a35c2d4bc8b49ee4769976cc4416a35`. The working tree contains broad uncommitted Black-Mesh, RHI, shader, hierarchy, and CPU LOD changes; they were preserved. This audit did not reset, clean, checkout over changes, commit, or push. Build/test logs are under the ignored `build/` directory. The benchmark logs and handoff remain untracked until reviewed.
 
 ## 2026-11-16 independent audit addendum
 

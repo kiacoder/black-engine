@@ -3,7 +3,7 @@
 > This milestone advances Black-Mesh from one spatial parent-generation layer to a recursively merged multi-level CPU spatial hierarchy. It is still offline CPU geometry preprocessing, not runtime renderer LOD or Nanite parity.
 
 ## Repository and preservation
-- Repository: `C:\\Users\\kiacoder\\black-engine`; branch `main`.
+- Repository: `<historical-repo-root>`; branch `main`.
 - No commit, push, reset, clean, stash, or checkout.
 - Existing user/prior-agent working-tree changes preserved.
 - All changes remain uncommitted.

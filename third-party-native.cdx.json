@@ -1,0 +1,188 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "black-engine-native-source",
+      "name": "Black Engine native source inventory",
+      "version": "0.1.0"
+    },
+    "properties": [
+      {
+        "name": "black-engine:inventory-scope",
+        "value": "vendored native source; optional components do not imply binary linkage"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "ufbx",
+      "name": "ufbx",
+      "version": "0.23.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/ufbx/ufbx/tree/26a482ae66871d7de36eb722aa060bce95bce274"
+        }
+      ],
+      "properties": [
+        {
+          "name": "black-engine:modifications",
+          "value": "none; unmodified upstream source"
+        },
+        {
+          "name": "black-engine:sha256:engine/third_party/ufbx/ufbx.c",
+          "value": "4a956c26a708e40d82ecb0aeaee54da709d5ba7c144c9642174970059bda7e1d"
+        },
+        {
+          "name": "black-engine:sha256:engine/third_party/ufbx/ufbx.h",
+          "value": "f787be529af577efc04f3e3e735844a08556718dbb613d1211c2b313d72895dc"
+        },
+        {
+          "name": "black-engine:sha256:engine/third_party/ufbx/LICENSE",
+          "value": "0dd48ebadf52273c736256325c8f078c03c8bb4facee22a4122de0ad3f615391"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "libjpeg-turbo",
+      "name": "libjpeg-turbo",
+      "version": "3.2.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "IJG AND BSD-3-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.2.2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "black-engine:modifications",
+          "value": "none; unmodified upstream source"
+        },
+        {
+          "name": "black-engine:sha256:engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz",
+          "value": "6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "Alembic",
+      "name": "Alembic",
+      "version": "1.8.13",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/alembic/alembic/releases/tag/1.8.13"
+        }
+      ],
+      "properties": [
+        {
+          "name": "black-engine:modifications",
+          "value": "none; unmodified upstream source"
+        },
+        {
+          "name": "black-engine:sha256:engine/alembic_vendor/alembic-1.8.13.tar.gz",
+          "value": "cbef011ec3db5f5a003bde073660a34f245178a235d2c459d1bc302c1553eea7"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cbef011ec3db5f5a003bde073660a34f245178a235d2c459d1bc302c1553eea7"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "Imath",
+      "name": "Imath",
+      "version": "3.1.12",
+      "scope": "optional",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/AcademySoftwareFoundation/Imath/tree/v3.1.12"
+        }
+      ],
+      "properties": [
+        {
+          "name": "black-engine:modifications",
+          "value": "none; unmodified upstream source"
+        },
+        {
+          "name": "black-engine:sha256:engine/alembic_vendor/imath-3.1.12.tar.gz",
+          "value": "8a1bc258f3149b5729c2f4f8ffd337c0e57f09096e4ba9784329f40c4a9035da"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8a1bc258f3149b5729c2f4f8ffd337c0e57f09096e4ba9784329f40c4a9035da"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "black-engine-native-source",
+      "dependsOn": [
+        "ufbx",
+        "libjpeg-turbo",
+        "Alembic",
+        "Imath"
+      ]
+    },
+    {
+      "ref": "Alembic",
+      "dependsOn": [
+        "Imath"
+      ]
+    },
+    {
+      "ref": "ufbx",
+      "dependsOn": []
+    },
+    {
+      "ref": "libjpeg-turbo",
+      "dependsOn": []
+    },
+    {
+      "ref": "Imath",
+      "dependsOn": []
+    }
+  ]
+}

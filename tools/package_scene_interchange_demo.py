@@ -28,6 +28,8 @@ def build(runtime,output,platform,inputs):
                   'Imath-LICENSE.md':ROOT/'engine/alembic_vendor/IMATH-LICENSE.md',
                   'Alembic-source-provenance.md':ROOT/'engine/alembic_vendor/README.md'}
         for name,src in licenses.items():shutil.copy2(src,stage/'licenses'/name)
+        shutil.copy2(ROOT/'THIRD_PARTY_NOTICES.md',stage/'licenses'/'THIRD_PARTY_NOTICES.md')
+        shutil.copy2(ROOT/'third-party-native.cdx.json',stage/'third-party-native.cdx.json')
         (stage/'licenses'/'libjpeg-turbo').mkdir()
         for name in ('LICENSE.md','README.ijg'):
             shutil.copy2(ROOT/'engine/third_party/libjpeg-turbo'/name,stage/'licenses'/'libjpeg-turbo'/name)

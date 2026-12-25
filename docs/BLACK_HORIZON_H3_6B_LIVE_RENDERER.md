@@ -4,7 +4,7 @@
 
 ## Launch and controls
 
-From `C:\Users\kiacoder\black-engine`, double-click `run-black-horizon-h36b.cmd` for D3D12, or run `run-black-horizon-h36b.cmd vulkan` for Vulkan. This launcher sets `BLACK_ENGINE_DEMO=horizon`, `BLACK_ENGINE_HDR_SCENE=1`, `BLACK_ENGINE_FRAME_GRAPH=1`, `BLACK_ENGINE_BLACK_HORIZON=1` and `BLACK_ENGINE_H36B_FOG=1`. It disables the earlier independent `BLACK_ENGINE_HEIGHT_FOG` / `BLACK_ENGINE_VOLUMETRIC_CLOUDS` prototype effects, preventing unintentional double fog. The original `run-black-horizon.cmd` is untouched.
+From your Black Engine repository root, double-click `run-black-horizon-h36b.cmd` for D3D12, or run `run-black-horizon-h36b.cmd vulkan` for Vulkan. This launcher sets `BLACK_ENGINE_DEMO=horizon`, `BLACK_ENGINE_HDR_SCENE=1`, `BLACK_ENGINE_FRAME_GRAPH=1`, `BLACK_ENGINE_BLACK_HORIZON=1` and `BLACK_ENGINE_H36B_FOG=1`. It disables the earlier independent `BLACK_ENGINE_HEIGHT_FOG` / `BLACK_ENGINE_VOLUMETRIC_CLOUDS` prototype effects, preventing unintentional double fog. The original `run-black-horizon.cmd` is untouched.
 
 When `BLACK_ENGINE_H36B_FOG` is unset, the prior renderer and tone-map path remain unchanged. The opt-in refuses initialization without HDR Scene and hardware sampled-D32 support.
 

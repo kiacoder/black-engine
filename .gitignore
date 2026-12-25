@@ -1,6 +1,9 @@
 # Local build products
 /build/
 /build_*/
+/build-*/
+/scene-build/
+/.ci-deps/
 /out/
 *.user
 *.suo

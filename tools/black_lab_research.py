@@ -10,6 +10,7 @@ import concurrent.futures
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import random
 import re
@@ -115,10 +116,20 @@ def run(name: str, lab: Any, exe: Path, dest: Path, *, backend: str, seed: int) 
                 "same_seed_replay_exact":matched,"frame_serials_monotonic":frame_monotonic,
                 "page_stress":page,"scope":"seeded CPU page interleavings + concurrent real GPU scene churn; not GPU queue fault injection"}
     if name=="shader_tournament":
-        kits_root=Path(r"C:\Program Files (x86)\Windows Kits\10\bin")
-        candidates=sorted(kits_root.glob("*/x64/fxc.exe"),reverse=True)
-        onpath=shutil.which("fxc")
-        if onpath:candidates.insert(0,Path(onpath))
+        candidates=[]
+        explicit=os.environ.get("BLACK_ENGINE_FXC")
+        if explicit:
+            candidates.append(Path(explicit))
+        else:
+            onpath=shutil.which("fxc")
+            if onpath:candidates.append(Path(onpath))
+            sdk=os.environ.get("WindowsSdkDir")
+            program=os.environ.get("ProgramFiles(x86)")
+            if sdk:
+                candidates.extend(sorted((Path(sdk)/"bin").glob("*/x64/fxc.exe"),reverse=True))
+            if program:
+                kits_root=Path(program)/"Windows Kits"/"10"/"bin"
+                candidates.extend(sorted(kits_root.glob("*/x64/fxc.exe"),reverse=True))
         fxc=next((p for p in candidates if p.is_file()),None)
         if not fxc:raise lab.LabError("FXC not available; cannot execute shader compiler tournament")
         src=lab.ROOT/"engine"/"shaders"/"black_horizon_matrix_sources.h"

@@ -78,7 +78,7 @@ background radiance.
 
 ## Developer commands
 
-From `C:\Users\kiacoder\black-engine`:
+From your Black Engine repository root:
 
 ```powershell
 cmake --build build --config Release --target ALL_BUILD

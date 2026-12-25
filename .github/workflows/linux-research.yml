@@ -50,6 +50,14 @@ jobs:
           python3 tools/shaders/verify_black_horizon_pbr_spirv.py --check
           python3 tests/check_documentation_tests.py
           python3 tools/check_documentation.py
+          python3 tests/check_repository_text_tests.py
+          python3 tools/check_repository_text.py
+          python3 tests/vendor_inventory_tests.py
+          python3 tests/gi_historical_migration_tests.py
+          python3 tests/verify_alpine_release_tests.py
+          python3 tests/d3d12_bytecode_archive_tests.py
+          python3 tools/compile_d3d12_builtin_bytecode.py --check-archive
+          python3 tools/shaders/check_spirv_repository.py
           python3 tests/audit_windows_pe_dependencies_tests.py
           python3 tests/interchange_corpus_manifest_tests.py
           python3 tests/archive_character_package_tests.py

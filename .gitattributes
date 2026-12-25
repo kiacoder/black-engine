@@ -1,42 +1,84 @@
+# Canonical source text in Git; shell and source checkout LF, batch checkout CRLF.
+# Exact-byte vendor and evidence exceptions below take precedence.
+*.md text eol=lf
+*.txt text eol=lf
+*.py text eol=lf
+*.ps1 text eol=lf
+*.sh text eol=lf
+*.cpp text eol=lf
+*.c text eol=lf
+*.cc text eol=lf
+*.cxx text eol=lf
+*.h text eol=lf
+*.hpp text eol=lf
+*.hxx text eol=lf
+*.cmake text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.glsl text eol=lf
+*.vert text eol=lf
+*.frag text eol=lf
+*.comp text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+CMakeLists.txt text eol=lf
+
+# Preserve archived UTF-16 PowerShell benchmark logs unchanged.
+docs/benchmarks/2026-11-15-black-mesh-spike-a.txt -text !eol
+docs/benchmarks/2026-11-15-black-mesh-spike-b.txt -text !eol
+docs/benchmarks/2026-11-15-black-mesh-spike-c-cpu.txt -text !eol
+
+# Repository metadata itself is also canonical LF.
+.editorconfig text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
 
 # Preserve exact upstream ufbx bytes and recorded hashes across platforms.
-engine/third_party/ufbx/ufbx.c -text
-engine/third_party/ufbx/ufbx.h -text
-engine/third_party/ufbx/LICENSE -text
+engine/third_party/ufbx/ufbx.c -text !eol
+engine/third_party/ufbx/ufbx.h -text !eol
+engine/third_party/ufbx/LICENSE -text !eol
 
 # Preserve official JPEG source archive checksum.
-engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz -text
+engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz -text !eol
 
 # Preserve independent upstream glTF corpus exact source bytes.
-tests/assets/interchange_corpus/khronos/Box/** -text
-tests/assets/interchange_corpus/khronos/TextureTransformTest/** -text
-tests/assets/interchange_corpus/khronos/Fox/** -text
+tests/assets/interchange_corpus/khronos/Box/** -text !eol
+tests/assets/interchange_corpus/khronos/TextureTransformTest/** -text !eol
+tests/assets/interchange_corpus/khronos/Fox/** -text !eol
 
 # Preserve pinned SDK archives and original cross-format fixture bytes.
-engine/alembic_vendor/alembic-1.8.13.tar.gz -text
-engine/alembic_vendor/imath-3.1.12.tar.gz -text
-tests/assets/interchange_usd/*.usd -text
-tests/assets/interchange_usd/*.usda -text
-tests/assets/interchange_usd/*.usdc -text
-tests/assets/interchange_usd/*.usdz -text
-tests/assets/interchange_alembic/*.abc -text
+engine/alembic_vendor/alembic-1.8.13.tar.gz -text !eol
+engine/alembic_vendor/imath-3.1.12.tar.gz -text !eol
+tests/assets/interchange_usd/*.usd -text !eol
+tests/assets/interchange_usd/*.usda -text !eol
+tests/assets/interchange_usd/*.usdc -text !eol
+tests/assets/interchange_usd/*.usdz -text !eol
+tests/assets/interchange_alembic/*.abc -text !eol
 
 # Preserve upstream license and generated USDA fixture formatting exactly.
-engine/alembic_vendor/ALEMBIC-LICENSE.txt -text -whitespace
+engine/alembic_vendor/ALEMBIC-LICENSE.txt -text !eol -whitespace
 tests/assets/interchange_usd/*.usda -whitespace
 
 # Preserve SDK-authored layered USD fixtures and USDZ member bytes.
-tests/assets/interchange_usd/composition/**/*.usda -text -whitespace
-tests/assets/interchange_usd/composition/*.usdz -text
+tests/assets/interchange_usd/composition/**/*.usda -text !eol -whitespace
+tests/assets/interchange_usd/composition/*.usdz -text !eol
 
 # Preserve SDK-authored textured fixtures and independent licensed USDZ corpus bytes.
-tests/assets/interchange_usd/textures/**/*.usda -text -whitespace
-tests/assets/interchange_usd/textures/**/*.usdz -text
-tests/assets/interchange_usd_public/*.usdz -text
-tests/assets/interchange_usd_public/*-README.md -text -whitespace
-tests/assets/interchange_usd_dcc/original/**/*.usda -text -whitespace
-tests/assets/interchange_usd_dcc/original/**/oracle.json -text -whitespace
-engine/third_party/libjpeg-turbo/README.ijg -text -whitespace
+tests/assets/interchange_usd/textures/**/*.usda -text !eol -whitespace
+tests/assets/interchange_usd/textures/**/*.usdz -text !eol
+tests/assets/interchange_usd_public/*.usdz -text !eol
+tests/assets/interchange_usd_public/*-README.md -text !eol -whitespace
+tests/assets/interchange_usd_dcc/original/**/*.usda -text !eol -whitespace
+tests/assets/interchange_usd_dcc/original/**/oracle.json -text !eol -whitespace
+engine/third_party/libjpeg-turbo/README.ijg -text !eol -whitespace
 
 # Preserve independent DCC release archives and original USDA text bytes.
-tests/assets/scene_interchange_release/warehouse.* -text -whitespace
+tests/assets/scene_interchange_release/warehouse.* -text !eol -whitespace
+
+# Preserve archived external research HTML bytes, not first-party source.
+research/untrusted/pssr-2026/index.html -text !eol

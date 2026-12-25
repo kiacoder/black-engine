@@ -110,8 +110,11 @@ def build(runtime,cook,output,hz,require_static_crt=False):
                   'Khronos-source-MANIFEST.json':ROOT/'tests/assets/interchange_corpus/khronos/MANIFEST.json',
                   'Fox-UPSTREAM-README.md':ROOT/'tests/assets/interchange_corpus/khronos/Fox/UPSTREAM-README.md',
                   'ufbx-LICENSE.txt':ROOT/'engine/third_party/ufbx/LICENSE',
-                  'libjpeg-turbo-LICENSE.md':ROOT/'engine/third_party/libjpeg-turbo/LICENSE.md'}
+                  'libjpeg-turbo-LICENSE.md':ROOT/'engine/third_party/libjpeg-turbo/LICENSE.md',
+                  'README.ijg':ROOT/'engine/third_party/libjpeg-turbo/README.ijg',
+                  'THIRD_PARTY_NOTICES.md':ROOT/'THIRD_PARTY_NOTICES.md'}
         for name,src in licenses.items():shutil.copy2(src,temp/'licenses'/name)
+        shutil.copy2(ROOT/'third-party-native.cdx.json',temp/'third-party-native.cdx.json')
         launchers={
             'Play PBR Character.cmd':'--packaged --vulkan --gpu-skin --pbr --locomotion',
             'Play CPU Character.cmd':'--packaged --vulkan --cpu-skin --pbr --locomotion',

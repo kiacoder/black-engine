@@ -4,7 +4,7 @@
 
 ## Repository and preservation
 
-- Repository: C:\Users\kiacoder\black-engine
+- Repository: `<historical-repo-root>`
 - Branch: main
 - HEAD remains 441d201 Complete Black-Mesh GPU hierarchy and RHI campaign.
 - The authorized Windows workstation was online and the repository was accessible.

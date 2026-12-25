@@ -4,7 +4,7 @@
 
 ## Repository and preservation
 
-- Repository: `C:\\Users\\kiacoder\\black-engine`
+- Repository: `<historical-repo-root>`
 - Branch: `main`; HEAD remains `441d201 Complete Black-Mesh GPU hierarchy and RHI campaign`.
 - All changes remain uncommitted. No commit, push, reset, clean, stash, or checkout.
 - Existing modified/untracked files were preserved; this milestone adds only its own source/test/CMake/docs and updates the current status/research.

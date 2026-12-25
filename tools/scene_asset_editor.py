@@ -21,6 +21,7 @@ import sys
 import tempfile
 import uuid
 import warnings
+from cli_diagnostics import Exit, add_verbose, configure
 
 TOOLS = Path(__file__).resolve().parent
 SCHEMA = "black.scene-editor.v1"
@@ -586,8 +587,9 @@ class Registry:
                 atomic_json(self.record,record)
             return {"status":"rolled-back",**self.resolution(record,selected)}
 
-def main():
+def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
+    add_verbose(parser)
     parser.add_argument("--store",type=Path,required=True,help="trusted editor registry outside project")
     sub=parser.add_subparsers(dest="command",required=True)
     for command in ("import","reimport","status","resolve","history","rollback","cancel"):
@@ -611,7 +613,9 @@ def main():
             g=p.add_mutually_exclusive_group()
             g.add_argument("--time",type=float);g.add_argument("--all-samples",action="store_true")
         if command=="rollback":p.add_argument("revision")
-    a=parser.parse_args()
+    a=parser.parse_args(argv)
+    log=configure("scene-asset-editor",a.verbose)
+    log.debug("command=%s",a.command)
     try:
         if hasattr(a,"project_root"):
             root=ordinary(a.project_root,True)
@@ -652,11 +656,16 @@ def main():
         elif a.command=="rollback":result=registry.rollback(a.revision)
         else:result=cancel(registry.base)
         print(canonical(result).decode("ascii").strip())
-        return 0
+        return Exit.OK
     except Cancelled as exc:
-        print(canonical({"status":"cancelled","message":str(exc)}).decode().strip());return 3
+        log.info("cancelled: %s",exc)
+        print(canonical({"status":"cancelled","message":str(exc)}).decode().strip())
+        return Exit.CANCELLED
     except (Refused,OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as exc:
-        print(canonical({"status":"refused","message":str(exc)}).decode().strip());return 2
+        log.error("refused: %s",exc)
+        log.debug("refusal details",exc_info=True)
+        print(canonical({"status":"refused","message":str(exc)}).decode().strip())
+        return Exit.INVALID
 
 if __name__=="__main__":
     raise SystemExit(main())

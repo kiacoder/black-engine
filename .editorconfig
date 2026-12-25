@@ -1,5 +1,42 @@
 root = true
 
-[*.md]
+[*.{md,txt,py,ps1,sh,cpp,c,cc,cxx,h,hpp,hxx,cmake,yml,yaml,json,js,mjs,html,css,glsl,vert,frag,comp}]
 charset = utf-8
+end_of_line = lf
 insert_final_newline = true
+
+[CMakeLists.txt]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[*.{cmd,bat}]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+
+# Do not alter the bytes of pinned upstream material or evidence.
+[engine/third_party/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+
+[engine/alembic_vendor/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+
+[tests/assets/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+
+[docs/benchmarks/2026-11-15-black-mesh-spike-*.txt]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+
+[research/untrusted/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset

@@ -1,6 +1,6 @@
 // BEP-01: actual offline/online bytecode identity and fallback on D3D12.
 #include "rhi/rhi_device.h"
-#include "../engine/shaders/generated/black_d3d12_builtin_bytecode.h"
+#include "black_d3d12_builtin_bytecode.h"
 #include "../engine/shaders/black_mesh_topdown_sources.h"
 #include "../engine/shaders/black_horizon_normal_mapped_pbr_sources.h"
 #include "../engine/shaders/black_horizon_planetary_clean_sources.h"

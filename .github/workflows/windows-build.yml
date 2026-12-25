@@ -67,3 +67,55 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tools/verify_headless_release.py --player build/black_character_player.exe --cook build/black_character_cook.exe
           exit $LASTEXITCODE
+
+      - name: Package verified Alpine Pass CI candidate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kiacoder/black-engine'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'alpine-pass-candidate'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          & ./tools/package_mountain_preview.ps1 -Executable build/black_engine_mountain.exe -OutputDirectory $out -Commit $env:GITHUB_SHA
+          python tools/verify_alpine_release.py "$out/black-engine-alpine-pass-windows-x64.zip" "$out/SHA256SUMS.txt" --commit $env:GITHUB_SHA
+          exit $LASTEXITCODE
+      - name: Upload exact CI candidate for provenance
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kiacoder/black-engine'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: alpine-pass-candidate
+          path: |
+            ${{ runner.temp }}/alpine-pass-candidate/black-engine-alpine-pass-windows-x64.zip
+            ${{ runner.temp }}/alpine-pass-candidate/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  attest-alpine:
+    name: Attest and verify Alpine Pass CI candidate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kiacoder/black-engine'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download candidate from this workflow only
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alpine-pass-candidate
+          path: candidate
+      - name: Check candidate checksum
+        working-directory: candidate
+        run: sha256sum --check --strict SHA256SUMS.txt
+      - name: Sign SLSA build provenance (not executable Authenticode)
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: candidate/black-engine-alpine-pass-windows-x64.zip
+      - name: Verify the signed statement against this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          gh attestation verify candidate/black-engine-alpine-pass-windows-x64.zip --bundle "$ATTESTATION_BUNDLE" --repo kiacoder/black-engine --signer-workflow kiacoder/black-engine/.github/workflows/windows-build.yml --source-digest "$GITHUB_SHA" --source-ref refs/heads/main

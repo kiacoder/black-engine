@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-$root='C:\Users\kiacoder\black-engine';$exe=Join-Path $root 'build\Release\black_scene_pbr_capture.exe';$sceneRoot=Join-Path $root 'artifacts\project-horizon';$manifest=Join-Path $sceneRoot 'scenes\v63_operations_repaired\scene.txt'
+$root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path;$exe=Join-Path $root 'build\Release\black_scene_pbr_capture.exe';$sceneRoot=Join-Path $root 'artifacts\project-horizon';$manifest=Join-Path $sceneRoot 'scenes\v63_operations_repaired\scene.txt'
 $base=Join-Path $root 'artifacts\visual_guardian\v56_perf_candidate_current_r1';$cap=Join-Path $base 'capture';$log=Join-Path $base 'capture.stdout.log';$err=Join-Path $base 'capture.stderr.log'
 $expected='284269290584579357805c2a36b3fe4c7e10de09a732bf4fb965d1e43638b767';$exeHash=(Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower();if($exeHash -ne $expected){throw "Executable hash changed: $exeHash"}
 $manifestHash=(Get-FileHash -Algorithm SHA256 $manifest).Hash.ToLower();if($manifestHash -ne '00069ed93183a55a4efad7dfa9e5d2805e12bc23ace47967b87adef1f8b7d339'){throw 'Scene manifest hash changed'}
@@ -10,7 +10,7 @@ $flags=@('--mips','--gpu-axis','--repair-winding','--sun-pcf','--receiver-bias',
 $args=@($sceneRoot,$manifest,$cap,'1080p')+$flags
 $command=@($exe)+$args
 $before=@();$nvsmi=Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue;if($nvsmi){try{$before=@(& $nvsmi.Source --query-gpu=temperature.gpu --format=csv,noheader 2>$null)}catch{}}
-$proc=Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory $root -RedirectStandardOutput $log -RedirectStandardError $err -WindowStyle Hidden -PassThru -Wait
+$proc=Start-Process -FilePath $exe -ArgumentList (($args | ForEach-Object { [char]34 + [string]$_ + [char]34 }) -join " ") -WorkingDirectory $root -RedirectStandardOutput $log -RedirectStandardError $err -WindowStyle Hidden -PassThru -Wait
 if($proc.ExitCode -ne 0){throw "Capture failed with exit code $($proc.ExitCode); inspect $err"}
 $after=@();if($nvsmi){try{$after=@(& $nvsmi.Source --query-gpu=temperature.gpu --format=csv,noheader 2>$null)}catch{}}
 $temps=@();foreach($v in @($before)+@($after)){if("$v" -match '^\s*(\d+)'){ $temps += [int]$Matches[1] }}

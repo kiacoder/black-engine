@@ -36,6 +36,8 @@ def main():
         "licenses/Alembic-source-provenance.md","licenses/libjpeg-turbo/LICENSE.md","licenses/libjpeg-turbo/README.ijg",
         "licenses/ufbx-LICENSE.txt","licenses/warehouse-attribution.txt"}
     assert required<={x["path"] for x in licenses}
+    assert {"licenses/THIRD_PARTY_NOTICES.md", "third-party-native.cdx.json"} <= {x["path"] for x in meta["files"]}
+    assert (fresh/"third-party-native.cdx.json").read_bytes() == (ROOT/"third-party-native.cdx.json").read_bytes()
 
     receipt={"archive_sha256":sha(archive),"bytes":archive.stat().st_size,"checks":len(tests),"assets":meta["assets"],
              "manifest_entries":len(meta["files"]),"license_entries":len(licenses)}

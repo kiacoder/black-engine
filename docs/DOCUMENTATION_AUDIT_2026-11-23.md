@@ -1,7 +1,7 @@
 # Black Engine — documentation reconciliation audit
 
 **Date:** November 23, 2026  
-**Device/repository:** THINKCOCO / C:\Users\kiacoder\black-engine  
+**Device/repository:** THINKCOCO / `<historical-repo-root>`
 **Scope:** documentation reconciliation of the live **uncommitted** worktree; no implementation, build, test, Git commit, push, reset, publication, or version change was performed.
 
 ## Source inventory and review

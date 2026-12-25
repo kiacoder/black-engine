@@ -4,7 +4,7 @@
 
 ## Snapshot
 
-- Repository: `C:\Users\kiacoder\black-engine`
+- Repository: `<historical-repo-root>`
 - Branch/HEAD at start of this work: `main` / `43a8499`; no commit or push was made.
 - Existing uncommitted work was preserved. Do not reset, clean, stash, or rewrite it.
 - Production Black-Mesh renderer remains the Wave 9 per-leaf ancestor-chain implementation. The 66-object scene, GPU indirect path, CPU flat/hierarchy oracles, and existing shader sources were not changed.

@@ -4,7 +4,7 @@
 
 ## Recovery audit verdict
 
-- Repository: C:\Users\kiacoder\black-engine, branch main, HEAD 43a8499.
+- Repository: `<historical-repo-root>`, branch main, HEAD 43a8499.
 - Git reflog shows no reset, checkout, or revert operation after the current HEAD. Git history has no new revert/undo commit that would indicate the previous agent rolled back the Wave 1–6 work.
 - The substantial 2026-11-15 work remains present in the working tree: DeviceLocal D3D12/Vulkan placement/staging, Frame Graph v0.3 and native aliasing, renderer integration, Spike A cluster builder, Spike B hierarchy, Spike C CPU culler, tests, benchmarks, research reports, and handoffs.
 - These changes are still uncommitted: 38 modified tracked files plus untracked deliverables (the exact total changes as new handoffs are added). HEAD was not moved.

@@ -2,10 +2,11 @@
 # Pure Pillow + stdlib: threshold, label components, convex hull, corner reduction.
 import io
 from collections import deque
+from pathlib import Path
 from PIL import Image
 
-SRC = r"C:\Users\kiacoder\black-engine\design\logos\logo-1-black-cube.png"
-OUT = r"C:\Users\kiacoder\black-engine\design\logos\black-engine-logo.svg"
+SRC = Path(__file__).resolve().with_name("logo-1-black-cube.png")
+OUT = Path(__file__).resolve().with_name("black-engine-logo.svg")
 
 img = Image.open(SRC).convert("RGB")
 W, H = img.size

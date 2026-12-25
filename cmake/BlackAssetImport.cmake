@@ -1,6 +1,7 @@
 # Portable CPU asset ingress. No platform graphics API dependency.
 enable_language(C)
 include(cmake/BlackJpegImage.cmake)
+include(cmake/VerifyBlackVendoredSources.cmake)
 add_library(black_ufbx STATIC engine/third_party/ufbx/ufbx.c)
 target_include_directories(black_ufbx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine/third_party/ufbx)
 set_target_properties(black_ufbx PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)

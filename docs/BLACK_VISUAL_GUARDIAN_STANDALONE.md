@@ -17,7 +17,20 @@ From the extracted package or repository root:
 .\bvg.cmd fuzz --count 32 --output runs/fuzz
 .\bvg.cmd motion --output runs/motion
 ```
-For a fresh Python environment install dependencies with python -m pip install -r requirements.txt (requires package availability). All CPU commands work offline after dependencies are installed. On other platforms use python tools/bvg.py directly. Output paths must be new unless a command explicitly uses a preexisting input.
+The repository and portable package share the same optional developer-tool requirements. From a repository root the profile is tools/requirements.txt; from an extracted package it is requirements.txt. The optional GI profile (tools/requirements-gi.txt in the repository, requirements-gi.txt in the package) adds Numba and llvmlite. These exact-version compatibility baselines were checked on Python 3.12.10; they are not a security lock or engine runtime requirements. OpenUSD and Blender keep their own isolated requirements.
+
+**Security limitation:** Pillow 12.3.0 is a tested compatibility baseline, not a vulnerability fix. The open Pillow advisory must be resolved before claiming an untrusted-image decoding workflow is safe. Use only trusted local images; do not install this profile merely to resolve the advisory. Review security and package availability before installing:
+```powershell
+# repository root, in an existing isolated developer Python environment
+python -m pip install -r tools/requirements.txt
+# or extracted standalone package root
+python -m pip install -r requirements.txt
+```
+After dependencies are installed, CPU commands work offline. On other platforms use python tools/bvg.py directly. Output paths must be new unless a command explicitly uses a preexisting input.
+
+## CLI data and diagnostics contract
+
+For the supported BVG unified CLI and scene asset editor, pass --verbose before the subcommand to include debug diagnostics on stderr. JSON-producing commands keep stdout reserved for their existing machine-readable result data and preserve report-file formats. BVG check/capture/selftest delegate to existing tools and retain their output and status protocols. Exit 0 = success, 1 = completed BVG gate failure, 2 = usage/refusal/incomplete operation; scene asset editor retains its existing exit 3 for cancellation (JSON status cancelled), 2 for refusal and 0 for successful commands including status reports that may describe a stale asset. This is a scoped CLI migration, not a claim that every historical research/benchmark script has been converted.
 
 ## Native usage
 ```powershell

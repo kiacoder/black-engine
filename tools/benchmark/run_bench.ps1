@@ -4,23 +4,37 @@
 # the committed baseline the measured optimization rewrite measures against.
 
 param(
-    [string]$OutDir = "C:\Users\kiacoder\black-engine\docs\benchmarks",
+    [string]$OutDir,
+    [string]$BuildDir,
+    [string]$CMake = $env:BLACK_ENGINE_CMAKE,
     [string[]]$Backends = @("d3d12", "vulkan", "opengl"),
-    [switch]$IgpuOnly
+    [switch]$IgpuOnly,
+    [switch]$ValidatePathsOnly
 )
 
 $ErrorActionPreference = "Stop"
-$root = "C:\Users\kiacoder\black-engine"
-$cmake = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..")).Path
+if (-not $OutDir) { $OutDir = Join-Path $root "docs\benchmarks" }
+if (-not $BuildDir) { $BuildDir = Join-Path $root "build" }
+if (-not $CMake) {
+    $cmd = Get-Command cmake -CommandType Application -ErrorAction SilentlyContinue
+    if ($cmd) { $CMake = $cmd.Source }
+}
+if (-not $CMake) { throw "CMake not found on PATH; set BLACK_ENGINE_CMAKE or pass -CMake." }
+$CMake = (Get-Command $CMake -CommandType Application -ErrorAction Stop).Source
+if ($ValidatePathsOnly) {
+    [PSCustomObject]@{ root = $root; buildDir = $BuildDir; outDir = $OutDir; cmake = $CMake } | ConvertTo-Json -Compress
+    return
+}
 $date = Get-Date -Format "yyyy-MM-dd"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $outFile = Join-Path $OutDir "$date.jsonl"
 
 $buildStart = Get-Date
-& $cmake --build "$root\build" --config Release | Out-Null
+& $CMake --build $BuildDir --config Release | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
 $buildSeconds = [math]::Round(((Get-Date) - $buildStart).TotalSeconds, 1)
-$exe = "$root\build\Release\black_bench.exe"
+$exe = Join-Path $BuildDir "Release\black_bench.exe"
 $exeMiB = [math]::Round((Get-Item $exe).Length / 1MB, 2)
 Write-Host "Release build: ${buildSeconds}s, black_bench.exe ${exeMiB} MiB"
 

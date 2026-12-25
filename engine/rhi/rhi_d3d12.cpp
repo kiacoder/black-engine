@@ -15,7 +15,7 @@
 #include "rhi_capabilities.h"
 #include "material_snapshot_cache.h"
 #include "rhi_arena_allocator.h"
-#include "../shaders/generated/black_d3d12_builtin_bytecode.h"
+#include "black_d3d12_builtin_bytecode.h"
 #include <chrono>
 
 #include <windows.h>

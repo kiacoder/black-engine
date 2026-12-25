@@ -15,6 +15,13 @@ $bundle=Join-Path $out.FullName 'Black-Engine-Alpine-Pass'
 New-Item -ItemType Directory -Path $bundle | Out-Null
 Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $bundle 'Black-Engine-Alpine-Pass.exe')
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $root 'third-party-native.cdx.json') -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $root 'engine/third_party/ufbx/LICENSE') -Destination (Join-Path $bundle 'ufbx-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $root 'engine/third_party/libjpeg-turbo/LICENSE.md') -Destination (Join-Path $bundle 'libjpeg-turbo-LICENSE.md')
+Copy-Item -LiteralPath (Join-Path $root 'engine/third_party/libjpeg-turbo/README.ijg') -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $root 'engine/alembic_vendor/ALEMBIC-LICENSE.txt') -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $root 'engine/alembic_vendor/IMATH-LICENSE.md') -Destination $bundle
 $readme=@'
 Black Engine: Alpine Pass | Windows x64 development preview
 
@@ -24,12 +31,13 @@ Black Engine: Alpine Pass | Windows x64 development preview
 
 Requires Windows 10 or 11 x64 and a Direct3D 12-capable GPU and driver.
 No installation, SDK, asset download or network connection is required by the demo.
-If Windows warns about an unsigned binary, verify the SHA-256 from the official release.
+Verify SHA-256 before extraction and a GitHub build attestation when supplied.
 The binary is not code-signed. Organizational policies may prevent launch.
 
 Alpine Pass is a small procedural scene with a fixed camera tour. It is not
 a game, editor, benchmark, or the full gallery scene. The ZIP contains only
-the executable, this readme, build provenance and the project's license.
+the executable, this readme, build provenance, licenses and native source inventory.
+The inventory is not a comprehensive resolved binary dependency list.
 
 Source and issues: https://github.com/kiacoder/black-engine
 '@

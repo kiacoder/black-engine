@@ -2,7 +2,7 @@
 
 ## Mission and working rules
 
-Continue the existing Black Engine repository at `C:\Users\kiacoder\black-engine` on the already-authorized Windows development machine. The main objective is Black-Mesh: Black Engine's virtualized geometry system, with Nanite as a research reference, not a demonstrated equivalent. Do not restart, replace, or simplify the existing implementation. First inspect the live worktree and this handoff.
+Continue the existing Black Engine repository at `<historical-repo-root>` on the already-authorized Windows development machine. The main objective is Black-Mesh: Black Engine's virtualized geometry system, with Nanite as a research reference, not a demonstrated equivalent. Do not restart, replace, or simplify the existing implementation. First inspect the live worktree and this handoff.
 
 Owner's engineering rule: do not leave stranded partial capabilities. Complete each subsystem end-to-end to a defensible quality bar before moving on. Be autonomous but not careless: preserve existing user changes, inspect before editing, use serialized builds (`/m:1`) to protect the laptop, capture logs, test Debug and Release, verify actual GPU behavior, update docs/research, and never claim unmeasured speedups. Avoid long simultaneous GPU stress workloads. At the end, stop only processes you started and verify no such processes remain. Do not publish or push without explicit instruction. Meaningful commits are expected when a coherent milestone is fully verified; inspect repository visibility and secrets before any remote publication.
 

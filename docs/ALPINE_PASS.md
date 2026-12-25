@@ -4,11 +4,34 @@ Alpine Pass is a short, automatic camera pass through procedural terrain. The pr
 
 ## Run it
 
-1. Download the [Alpine Pass Windows x64 ZIP and SHA-256 checksum](https://github.com/kiacoder/black-engine/releases), then extract the entire ZIP.
+1. Download the [Alpine Pass Windows x64 ZIP and SHA-256 checksum](https://github.com/kiacoder/black-engine/releases), verify the checksum, then extract the entire ZIP.
 2. Open **Black-Engine-Alpine-Pass.exe**. The camera moves automatically. Windows 10 or 11 x64 and a Direct3D 12-capable GPU and driver are required. No editor, graphics SDK or separate asset download is needed at runtime.
 3. Press **Space** to pause or resume and **Esc** to close.
 
 The executable is unsigned. Use the repository’s release page and compare the published SHA-256 with your ZIP before opening it. If an organization blocks unsigned preview software, use its approved process rather than disabling the protection.
+
+## Verify before launch
+
+Download the ZIP and SHA256SUMS.txt from the same official release. In PowerShell, compare the SHA-256 printed by:
+
+~~~powershell
+Get-FileHash .\black-engine-alpine-pass-windows-x64.zip -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+~~~
+
+From the source checkout, the companion verifier checks the hash, bounded ZIP membership and embedded source claim without executing the demo:
+
+~~~powershell
+python tools/verify_alpine_release.py black-engine-alpine-pass-windows-x64.zip SHA256SUMS.txt
+~~~
+
+For the older published v2 ZIP, checksum verification does not establish a signed link to its source; the historical executable is unsigned. The current main-only Windows workflow packages a CI candidate and a separate, restricted job generates and verifies GitHub-signed build provenance for that exact ZIP. A successful candidate is a workflow artifact, **not an automatic public release**. To verify a candidate with GitHub CLI using its expected commit:
+
+~~~powershell
+gh attestation verify black-engine-alpine-pass-windows-x64.zip --repo kiacoder/black-engine --signer-workflow kiacoder/black-engine/.github/workflows/windows-build.yml --source-digest EXPECTED_COMMIT --source-ref refs/heads/main
+~~~
+
+The provenance signature is not Windows Authenticode. Do not disable operating-system protections. For trusted Windows publisher identity, a separately authorized signing identity and signed binary are still required.
 
 ## What this preview is not
 

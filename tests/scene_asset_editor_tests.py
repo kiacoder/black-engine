@@ -3,6 +3,8 @@
 from pathlib import Path
 import copy
 import hashlib
+import io
+from contextlib import redirect_stdout, redirect_stderr
 import json
 import os
 import subprocess
@@ -227,6 +229,40 @@ class Transactions(unittest.TestCase):
         allowed=subprocess.run([sys.executable,"-c",code,str(tools),str(self.registry.writer)],
                                capture_output=True,text=True,timeout=10)
         self.assertEqual(allowed.returncode,0,allowed.stderr)
+
+class CliProtocol(unittest.TestCase):
+    def invoke(self, error=None, verbose=False):
+        stdout,stderr=io.StringIO(),io.StringIO()
+        argv=(["--verbose"] if verbose else [])+["--store","unused","history","scene"]
+        with patch.object(editor,"Registry") as registry:
+            registry.return_value.read.return_value={"status":"ok","asset":"scene"}
+            if error is not None:
+                registry.return_value.read.side_effect=error
+            with redirect_stdout(stdout),redirect_stderr(stderr):
+                rc=editor.main(argv)
+        return rc,json.loads(stdout.getvalue()),stderr.getvalue()
+
+    def test_json_and_success(self):
+        rc,result,diagnostics=self.invoke()
+        self.assertEqual(rc,0)
+        self.assertEqual(result,{"status":"ok","asset":"scene"})
+        self.assertEqual(diagnostics,"")
+        rc,result,diagnostics=self.invoke(verbose=True)
+        self.assertEqual(rc,0)
+        self.assertIn("DEBUG scene-asset-editor: command=history",diagnostics)
+
+    def test_refusal_and_cancel_protocol(self):
+        rc,result,diagnostics=self.invoke(editor.Refused("fixture refusal"))
+        self.assertEqual((rc,result),(2,{"status":"refused","message":"fixture refusal"}))
+        self.assertIn("ERROR scene-asset-editor",diagnostics)
+        rc,result,diagnostics=self.invoke(editor.Cancelled("fixture cancellation"))
+        self.assertEqual((rc,result),(3,{"status":"cancelled","message":"fixture cancellation"}))
+        self.assertIn("INFO scene-asset-editor",diagnostics)
+
+    def test_usage_error(self):
+        with redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as exc:
+            editor.main([])
+        self.assertEqual(exc.exception.code,2)
 
 if __name__=="__main__":
     unittest.main(verbosity=2)

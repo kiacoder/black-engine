@@ -1,6 +1,6 @@
 # Handoff — 2026-11-15 Wave 9: GPU hierarchy ancestor traversal
 
-**Repository:** C:\Users\kiacoder\black-engine
+**Repository:** `<historical-repo-root>`
 **Branch / HEAD:** main / 43a8499e1496066aaeccb18a9d4183acc12d31f7
 **Status:** GPU culling now uploads and traverses the Spike-B hierarchy's conservative node bounds and parent links on D3D12/Vulkan. Full Debug and Release builds and tests pass.
 **Working-tree policy:** All existing changes preserved. No reset, clean, checkout, stash, commit, or push was performed.

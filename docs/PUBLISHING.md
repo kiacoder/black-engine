@@ -9,6 +9,8 @@
 ## Before the next broader release
 
 - Re-run full Debug and Release builds/tests from a clean checkout.
+- Verify exact Alpine Pass ZIP against its checksum and expected source commit; require successful signed build provenance for new candidates. See [verification instructions](ALPINE_PASS.md). Do not advertise Windows code signing until a trusted publisher signature is present.
+- Include the native source inventory and third-party notices; verify license and binary dependency scope for the exact release. No automatic release publication.
 - Re-run direct D3D12 and Vulkan Black-Mesh atlas acceptance tests.
 - Run `git diff --check` and confirm the worktree is clean.
 - Re-scan the repository for credentials, private keys, tokens, machine-only files and private datasets.

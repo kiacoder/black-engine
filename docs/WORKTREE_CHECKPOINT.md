@@ -14,7 +14,7 @@ This remains a historical checkpoint, not current Git state. Current HEAD d85b69
 **2026-11-21 subsequent checkpoint:** This document describes an earlier private snapshot, not the current uncommitted work. The new accumulated Black-Mesh and Black-Horizon checkpoint is documented in [REPOSITORY_CHECKPOINT_2026-11-21.md](REPOSITORY_CHECKPOINT_2026-11-21.md). Use live `git status` and `git log` for actual committed state.
 
 **Date:** 2026-11-17
-**Repository:** `C:\Users\kiacoder\black-engine`
+**Repository:** `<historical-repo-root>`
 **Branch:** `main`
 
 This file replaces the old live “uncommitted work” inventory. The implementation checkpoint commit `41ec3021a214deb61d02eea2856e939dd35e95f7` has been pushed to the private `kiacoder/black-engine` GitHub repository. **`git status` is the canonical source for worktree state**; do not maintain a duplicated path-by-path dirty-file ledger here.
