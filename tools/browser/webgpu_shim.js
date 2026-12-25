@@ -67,6 +67,7 @@ mergeInto(LibraryManager.library, {
 
   // JS-side async startup, awaited by the harness BEFORE BE_Init. Exported.
   BE_WGPU_Startup__async: true,
+  BE_WGPU_Startup__deps: ['$BE_WGPU'],
   BE_WGPU_Startup: function() {
     var s = BE_WGPU;
     return new Promise(function(resolve) {
@@ -105,11 +106,12 @@ mergeInto(LibraryManager.library, {
     });
   },
 
+  BE_WGPU_Ready__deps: ['$BE_WGPU'],
   BE_WGPU_Ready: function() {
     return BE_WGPU.ready;
   },
 
-  BE_WGPU_Configure__deps: ['BE_WGPU_Resize'],
+  BE_WGPU_Configure__deps: ['$BE_WGPU', 'BE_WGPU_Resize'],
   BE_WGPU_Configure: function(width, height) {
     var s = BE_WGPU;
     if (s.ready !== 1 || width <= 0 || height <= 0 ||
@@ -138,6 +140,7 @@ mergeInto(LibraryManager.library, {
     return _BE_WGPU_Resize(width, height);
   },
 
+  BE_WGPU_Resize__deps: ['$BE_WGPU'],
   BE_WGPU_Resize: function(width, height) {
     var s = BE_WGPU;
     if (s.ready !== 1 || !s.context || !s.canvas || s.encoder ||
@@ -177,6 +180,7 @@ mergeInto(LibraryManager.library, {
     }
   },
 
+  BE_WGPU_CopyLastError__deps: ['$BE_WGPU'],
   BE_WGPU_CopyLastError: function(out, capacity) {
     var s = BE_WGPU;
     if (!s.lastError || capacity <= 0) return 0;
@@ -187,15 +191,18 @@ mergeInto(LibraryManager.library, {
     return encoded.written + 1;
   },
 
+  BE_WGPU_DeviceErrorCount__deps: ['$BE_WGPU'],
   BE_WGPU_DeviceErrorCount: function() {
     return BE_WGPU.deviceErrors;
   },
 
   // Verification/debug export: returns the shim's last error as a JS string.
+  BE_WGPU_GetLastError__deps: ['$BE_WGPU'],
   BE_WGPU_GetLastError: function() {
     return BE_WGPU.lastError;
   },
 
+  BE_WGPU_CreateBuffer__deps: ['$BE_WGPU'],
   BE_WGPU_CreateBuffer: function(sizeBytes, usageFlags) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateBuffer: device not ready'; return 0; }
@@ -221,6 +228,7 @@ mergeInto(LibraryManager.library, {
     return id;
   },
 
+  BE_WGPU_WriteBuffer__deps: ['$BE_WGPU'],
   BE_WGPU_WriteBuffer: function(bufferId, ptr, sizeBytes) {
     var s = BE_WGPU;
     var buffer = s.buffers[bufferId];
@@ -239,6 +247,7 @@ mergeInto(LibraryManager.library, {
     }
   },
 
+  BE_WGPU_CreateShaderModule__deps: ['$BE_WGPU'],
   BE_WGPU_CreateShaderModule: function(codePtr, codeBytes) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateShaderModule: device not ready'; return 0; }
@@ -295,9 +304,12 @@ mergeInto(LibraryManager.library, {
     return module ? id : 0;
   },
 
+  BE_WGPU_ShaderDiagnosticCount__deps: ['$BE_WGPU'],
   BE_WGPU_ShaderDiagnosticCount: function() { return BE_WGPU.shaderDiagnosticCount; },
+  BE_WGPU_GetLastShaderDiagnostic__deps: ['$BE_WGPU'],
   BE_WGPU_GetLastShaderDiagnostic: function() { return BE_WGPU.lastShaderDiagnostic; },
 
+  BE_WGPU_CreatePipeline__deps: ['$BE_WGPU'],
   BE_WGPU_CreatePipeline: function(shaderModuleId) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreatePipeline: device not ready'; return 0; }
@@ -359,28 +371,33 @@ mergeInto(LibraryManager.library, {
     return s.pipelines[id] ? id : 0;
   },
 
+  BE_WGPU_DestroyDepth__deps: ['$BE_WGPU'],
   BE_WGPU_DestroyDepth: function(depthId) {
     var depth = BE_WGPU.depths[depthId];
     if (depth) { depth.destroy(); delete BE_WGPU.depths[depthId]; }
   },
 
+  BE_WGPU_DestroyBuffer__deps: ['$BE_WGPU'],
   BE_WGPU_DestroyBuffer: function(bufferId) {
     var buffer = BE_WGPU.buffers[bufferId];
     if (buffer) { buffer.destroy(); delete BE_WGPU.buffers[bufferId]; }
     delete BE_WGPU.uniformBindGroups[bufferId];
   },
 
+  BE_WGPU_DestroyShaderModule__deps: ['$BE_WGPU'],
   BE_WGPU_DestroyShaderModule: function(shaderModuleId) {
     // GPUShaderModule has no destroy() method. Dropping the shim's strong
     // reference is the WebGPU lifetime operation; pipelines retain what they need.
     delete BE_WGPU.shaders[shaderModuleId];
   },
 
+  BE_WGPU_DestroyPipeline__deps: ['$BE_WGPU'],
   BE_WGPU_DestroyPipeline: function(pipelineId) {
     var pipeline = BE_WGPU.pipelines[pipelineId];
     if (pipeline) { delete BE_WGPU.pipelines[pipelineId]; }
   },
 
+  BE_WGPU_CreateDepth__deps: ['$BE_WGPU'],
   BE_WGPU_CreateDepth: function(width, height) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateDepth: device not ready'; return 0; }
@@ -398,7 +415,7 @@ mergeInto(LibraryManager.library, {
     return id;
   },
 
-  BE_WGPU_RetireUniformPage__deps: ['BE_WGPU_DestroyBuffer'],
+  BE_WGPU_RetireUniformPage__deps: ['$BE_WGPU', 'BE_WGPU_DestroyBuffer'],
   BE_WGPU_RetireUniformPage: function(bufferId) {
     var s = BE_WGPU;
     if (!s.buffers[bufferId] || !s.device) return;
@@ -409,6 +426,7 @@ mergeInto(LibraryManager.library, {
     });
   },
 
+  BE_WGPU_BeginFrame__deps: ['$BE_WGPU'],
   BE_WGPU_BeginFrame: function(clearColorPtr, depthId, width, height) {
     var s = BE_WGPU;
     if (s.ready !== 1 || !s.context || !s.snapshot || s.encoder ||
@@ -448,6 +466,7 @@ mergeInto(LibraryManager.library, {
     return 1;
   },
 
+  BE_WGPU_SetPipeline__deps: ['$BE_WGPU'],
   BE_WGPU_SetPipeline: function(pipelineId) {
     var s = BE_WGPU;
     var pipeline = s.pipelines[pipelineId];
@@ -456,6 +475,7 @@ mergeInto(LibraryManager.library, {
     s.currentPipeline = pipeline;
   },
 
+  BE_WGPU_SetVertexBuffer__deps: ['$BE_WGPU'],
   BE_WGPU_SetVertexBuffer: function(bufferId) {
     var s = BE_WGPU;
     var buffer = s.buffers[bufferId];
@@ -463,6 +483,7 @@ mergeInto(LibraryManager.library, {
     s.pass.setVertexBuffer(0, buffer);
   },
 
+  BE_WGPU_SetIndexBuffer__deps: ['$BE_WGPU'],
   BE_WGPU_SetIndexBuffer: function(bufferId) {
     var s = BE_WGPU;
     var buffer = s.buffers[bufferId];
@@ -470,6 +491,7 @@ mergeInto(LibraryManager.library, {
     s.pass.setIndexBuffer(buffer, 'uint32');
   },
 
+  BE_WGPU_DrawIndexed__deps: ['$BE_WGPU'],
   BE_WGPU_DrawIndexed: function(indexCount, bufferId, offset) {
     var s = BE_WGPU;
     var buffer = s.buffers[bufferId];
@@ -497,6 +519,7 @@ mergeInto(LibraryManager.library, {
     }
   },
 
+  BE_WGPU_AbortFrame__deps: ['$BE_WGPU'],
   BE_WGPU_AbortFrame: function() {
     var s = BE_WGPU;
     if (s.pass) {
@@ -508,8 +531,10 @@ mergeInto(LibraryManager.library, {
     s.currentPipeline = null;
   },
 
+  BE_WGPU_LastDrawCount__deps: ['$BE_WGPU'],
   BE_WGPU_LastDrawCount: function() { return BE_WGPU.lastDrawCount; },
 
+  BE_WGPU_EndFrame__deps: ['$BE_WGPU'],
   BE_WGPU_EndFrame: function() {
     var s = BE_WGPU;
     if (!s.pass) { s.lastError = 'BE_WGPU_EndFrame: no render pass'; return; }
@@ -517,6 +542,7 @@ mergeInto(LibraryManager.library, {
     s.pass = null;
   },
 
+  BE_WGPU_Submit__deps: ['$BE_WGPU'],
   BE_WGPU_Submit: function() {
     var s = BE_WGPU;
     if (!s.encoder || s.pass || !s.frameTexture || !s.snapshot) {
@@ -550,10 +576,12 @@ mergeInto(LibraryManager.library, {
     return s.submits;
   },
 
+  BE_WGPU_CompletedFrames__deps: ['$BE_WGPU'],
   BE_WGPU_CompletedFrames: function() {
     return BE_WGPU.completed;
   },
 
+  BE_WGPU_RequestReadback__deps: ['$BE_WGPU'],
   BE_WGPU_RequestReadback: function(x, y) {
     var s = BE_WGPU;
     if (s.ready !== 1 || !s.context || !s.snapshotReady || !s.snapshot ||
@@ -597,6 +625,7 @@ mergeInto(LibraryManager.library, {
     }
   },
 
+  BE_WGPU_ReadbackResult__deps: ['$BE_WGPU'],
   BE_WGPU_ReadbackResult: function() {
     var s = BE_WGPU;
     if (s.readPending) return -1;

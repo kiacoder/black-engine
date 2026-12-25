@@ -16,6 +16,11 @@ const host = {
 };
 vm.createContext(host);
 vm.runInContext(readFileSync(new URL("./webgpu_shim.js", import.meta.url), "utf8"), host);
+// Emscripten 4.0.9 needs explicit library dependencies to emit the state
+// shared by these functions. Do not rely on newer toolchain auto-discovery.
+for (const name of Object.keys(lib).filter(key => key.startsWith("BE_WGPU_") && typeof lib[key] === "function")) {
+  assert.ok(lib[name + "__deps"]?.includes("$BE_WGPU"), name + " requires explicit shim state dependency");
+}
 const state = lib.$BE_WGPU;
 host.BE_WGPU = state;
 // Pure numeric span-policy tests: no large heap allocation. Wasm32 JS i32
