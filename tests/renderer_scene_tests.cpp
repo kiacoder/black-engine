@@ -163,11 +163,226 @@ int RunEncoderAbortValidation() {
     std::cout<<(ok?"Renderer encoder abort/recreation PASS\n":"Renderer encoder abort/recreation FAILED\n");
     return ok?EXIT_SUCCESS:EXIT_FAILURE;
 }
+
+int RunMultiRendererTransformValidation() {
+    int failures=0;
+    const auto check=[&](bool ok,const char* label) {
+        if(!ok){ std::cerr<<"FAIL: "<<label<<'\n'; ++failures; }
+        return ok;
+    };
+    SetEnvironmentVariableA("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS","1");
+    // The culling switch is read through the CRT environment; updating only
+    // Win32's environment leaves _dupenv_s with the original inherited value.
+    if(_putenv_s("BLACK_ENGINE_GPU_CULLING","0")!=0||
+       _putenv_s("BLACK_ENGINE_BLACK_HORIZON","0")!=0||
+       !SetEnvironmentVariableA("BLACK_ENGINE_GPU_CULLING","0")||
+       !SetEnvironmentVariableA("BLACK_ENGINE_BLACK_HORIZON","0")) {
+        std::cerr<<"Could not configure isolated legacy renderer fixture\n";
+        return EXIT_FAILURE;
+    }
+    const auto backend=EnvironmentVariable("BLACK_ENGINE_BACKEND");
+    const auto hint=EnvironmentVariable("BLACK_ENGINE_GPU");
+    const auto api=backend=="vulkan"?black::rhi::Api::Vulkan:black::rhi::Api::Direct3D;
+    if(!backend.empty()&&backend!="d3d11"&&backend!="d3d12"&&backend!="vulkan") {
+        std::cerr<<"Multi-renderer test requires d3d11, d3d12 or vulkan\n";
+        return EXIT_FAILURE;
+    }
+    const bool useD3D11=backend.empty()||backend=="d3d11";
+    const wchar_t* classA=L"BlackEngineMultiRendererTransformA";
+    const wchar_t* classB=L"BlackEngineMultiRendererTransformB";
+    HWND hwndA=rhi_test::CreateHiddenWindow(classA);
+    HWND hwndB=rhi_test::CreateHiddenWindow(classB);
+    constexpr std::uint32_t width=160,height=120;
+    // Keep real separate swap chains and exact equal small view extents.
+    const auto sizeWindow=[&](HWND window){
+        RECT rect{0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
+        if(!window || !AdjustWindowRectEx(&rect,WS_OVERLAPPEDWINDOW,FALSE,0) ||
+           !SetWindowPos(window,nullptr,0,0,rect.right-rect.left,rect.bottom-rect.top,
+                         SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE))return false;
+        RECT client{};
+        return GetClientRect(window,&client)&&client.right==static_cast<LONG>(width)&&
+               client.bottom==static_cast<LONG>(height);
+    };
+    if(check(sizeWindow(hwndA)&&sizeWindow(hwndB),"two equal small hidden renderer windows")) {
+        const auto run=[&]() {
+            black::Camera camera;
+            const auto view=camera.View();
+            const auto projection=black::math::PerspectiveFovRH(
+                1.0471975512f,float(width)/height,0.1f,100.f);
+            const auto create=[&](HWND window)->std::unique_ptr<black::Renderer> {
+                auto renderer=std::make_unique<black::Renderer>();
+                renderer->SetVsync(false);
+                renderer->SetVerificationReadbackEnabled(true);
+                if(useD3D11)renderer->SetDirect3DGeneration({11,0});
+                if(!hint.empty())renderer->SetGpuHint(hint.c_str());
+                if(!renderer->Initialize(window,width,height,api)) {
+                    std::cerr<<"Renderer initialization: "<<renderer->LastError()<<'\n';
+                    return {};
+                }
+                renderer->SetView(view);
+                renderer->SetProjection(projection);
+                return renderer;
+            };
+            auto a=create(hwndA),b=create(hwndB);
+            if(!check(bool(a)&&bool(b),"both independent renderers initialize"))return false;
+            const auto render=[&](black::Renderer& renderer,const black::Scene& scene,
+                                  std::vector<std::uint8_t>& pixels){
+                if(!renderer.Render(scene)) {
+                    std::cerr<<"Renderer frame: "<<renderer.LastError()<<'\n';return false;
+                }
+                const auto diag=renderer.Diagnostics();
+                const bool readback=renderer.LastVerificationFramePixels(pixels);
+                const auto expectedBytes=std::size_t(width)*height*4u;
+                const bool drawCounts=diag.instancesSubmitted==scene.Size()&&
+                    diag.gpuIndirectDrawCalls==0u&&
+                    (useD3D11?(diag.directDrawCalls==2u&&diag.instancedDrawCalls==0u):
+                               (diag.instancedDrawCalls==1u&&diag.directDrawCalls==0u));
+                if(!readback||pixels.size()!=expectedBytes||!drawCounts) {
+                    std::cerr<<"Frame validation: backend="<<(backend.empty()?"d3d11":backend)
+                        <<" readback="<<readback<<" bytes="<<pixels.size()<<"/"<<expectedBytes
+                        <<" submitted="<<diag.instancesSubmitted<<"/"<<scene.Size()
+                        <<" direct="<<diag.directDrawCalls<<" instanced="<<diag.instancedDrawCalls
+                        <<" indirect="<<diag.gpuIndirectDrawCalls
+                        <<" horizon="<<diag.blackHorizonClassicEnabled
+                        <<" sceneReconciliations="<<diag.sceneReconciliations
+                        <<" transformRefreshes="<<diag.transformRefreshes<<'\n';
+                }
+                return readback&&pixels.size()==expectedBytes&&drawCounts;
+            };
+            const auto compare=[](const std::vector<std::uint8_t>& lhs,
+                                  const std::vector<std::uint8_t>& rhs,bool expectSame) {
+                if(lhs.size()!=rhs.size()||lhs.size()%4u!=0u||lhs.empty()) {
+                    std::cerr<<"Incomplete pixel comparison: "<<lhs.size()<<" vs "<<rhs.size()<<" bytes\n";
+                    return false;
+                }
+                std::size_t changed=0;
+                int maxDifference=0;
+                for(std::size_t i=0;i<lhs.size();i+=4u) {
+                    bool any=false;
+                    for(std::size_t c=0;c<4u;++c) {
+                        const int delta=std::abs(int(lhs[i+c])-int(rhs[i+c]));
+                        if(delta>maxDifference)maxDifference=delta;
+                        any|=delta!=0;
+                    }
+                    if(any)++changed;
+                }
+                const bool ok=expectSame?changed==0:changed!=0;
+                if(!ok||!expectSame) {
+                    std::cerr<<"Pixel comparison: expected "<<(expectSame?"identical":"changed")
+                             <<", differing pixels="<<changed<<"/"<<lhs.size()/4u
+                             <<", max channel difference="<<maxDifference<<'\n';
+                }
+                return ok;
+            };
+            black::Scene scene;
+            const auto mesh=Triangle();
+            auto left=black::math::Identity();left.at(3,0)=-0.65f;
+            auto right=black::math::Identity();right.at(3,0)=0.65f;
+            const auto x=scene.Add({mesh,left}),y=scene.Add({mesh,right});
+            if(!check(bool(x)&&bool(y),"two shared-mesh transform entities"))return false;
+            std::vector<std::uint8_t> firstA,firstB,nextA,nextB,priorA,priorB;
+            if(!check(render(*a,scene,firstA)&&render(*b,scene,firstB)&&compare(firstA,firstB,true),
+                    "both observers render identical initial pixels"))return false;
+            const auto initialA=a->Diagnostics(),initialB=b->Diagnostics();
+            left.at(3,0)=-0.85f;
+            if(!check(scene.UpdateTransform(x,left),"first slot modified"))return false;
+            left.at(3,0)=-1.05f;
+            if(!check(scene.UpdateTransform(x,left),"first slot modified twice"))return false;
+            const auto firstEditRevision=scene.Revision();
+            std::vector<std::uint32_t> dirtyBefore,dirtyAfter;
+            scene.GetDirtyTransforms(dirtyBefore);
+            if(!check(dirtyBefore==std::vector<std::uint32_t>{x.index}&&
+                     render(*a,scene,nextA),"first observer renders transform mutation"))return false;
+            scene.GetDirtyTransforms(dirtyAfter);
+            if(!check(dirtyBefore==dirtyAfter&&scene.Revision()==firstEditRevision,
+                      "first observer never changes legacy dirtiness or scene revision"))return false;
+            if(!check(render(*b,scene,nextB)&&compare(nextA,nextB,true)&&compare(nextA,firstA,false),
+                      "second observer independently receives updated, changed pixels"))return false;
+            const auto updatedA=a->Diagnostics(),updatedB=b->Diagnostics();
+            if(!check(updatedA.sceneReconciliations==initialA.sceneReconciliations&&
+                      updatedB.sceneReconciliations==initialB.sceneReconciliations&&
+                      updatedA.transformRefreshes==initialA.transformRefreshes+1u&&
+                      updatedB.transformRefreshes==initialB.transformRefreshes+1u,
+                      "both renderers take transform-only fast path"))return false;
+            priorA=nextA;
+            // Deliberately consume the separate public legacy bitset before
+            // either renderer sees the next update.
+            scene.ConsumeDirtyTransforms(dirtyAfter);
+            right.at(3,0)=0.95f;
+            if(!check(scene.UpdateTransform(y,right),"second slot modified"))return false;
+            scene.ConsumeDirtyTransforms(dirtyAfter);
+            if(!check(dirtyAfter==std::vector<std::uint32_t>{y.index}&&
+                      render(*b,scene,nextB)&&render(*a,scene,nextA)&&
+                      compare(nextA,nextB,true)&&compare(nextA,priorA,false),
+                      "legacy consume cannot steal either observer's revision updates"))return false;
+            priorA=nextA;
+            const auto unchangedA=a->Diagnostics(),unchangedB=b->Diagnostics();
+            if(!check(render(*a,scene,nextA)&&render(*b,scene,nextB)&&compare(nextA,priorA,true)&&compare(nextB,priorA,true)&&
+                      a->Diagnostics().transformRefreshes==unchangedA.transformRefreshes&&
+                      b->Diagnostics().transformRefreshes==unchangedB.transformRefreshes,
+                      "unchanged revision neither refreshes nor changes pixels"))return false;
+            // Observer B lags a whole edit while A consumes it. Both must
+            // still produce the same final state after another slot changes.
+            left.at(3,1)=0.35f;
+            if(!check(scene.UpdateTransform(x,left)&&render(*a,scene,nextA)&&compare(nextA,priorA,false),
+                      "first renderer advances while second lags"))return false;
+            right.at(3,1)=-0.35f;
+            if(!check(scene.UpdateTransform(y,right)&&render(*a,scene,nextA)&&
+                      render(*b,scene,nextB)&&compare(nextA,nextB,true),
+                      "lagging renderer catches up both slots"))return false;
+            // A genuinely const scene copy still has an outstanding dirty
+            // list. Rendering it must neither mutate the list nor revisions.
+            const black::Scene immutable=scene;
+            const auto immutableRevision=immutable.Revision();
+            immutable.GetDirtyTransforms(dirtyBefore);
+            if(!check(!dirtyBefore.empty()&&render(*a,immutable,nextA)&&render(*b,immutable,nextB)&&
+                      compare(nextA,nextB,true),"both renderers reconcile genuinely const scene"))return false;
+            immutable.GetDirtyTransforms(dirtyAfter);
+            if(!check(dirtyAfter==dirtyBefore&&immutable.Revision()==immutableRevision,
+                      "const scene reconciliation leaves all observable dirty state intact"))return false;
+
+            // Re-establish the mutable identity, then fail A before submit
+            // on a transform-only frame. B must receive that same update.
+            if(!check(render(*a,scene,priorA)&&render(*b,scene,priorB)&&compare(priorA,priorB,true),
+                      "both observers restore mutable identity"))return false;
+            left.at(3,1)=-0.25f;
+            if(!check(scene.UpdateTransform(x,left),"mutation before injected encoder abort"))return false;
+            scene.GetDirtyTransforms(dirtyBefore);
+            const auto beforeAbort=a->Diagnostics().lastSubmittedSerial;
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_ABORT_ENCODER_ONCE","1");
+            const bool failed=!a->Render(scene)&&
+                a->LastError().find("Injected pre-submit encoder failure")!=std::string::npos;
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_ABORT_ENCODER_ONCE",nullptr);
+            if(!check(failed&&a->Diagnostics().lastSubmittedSerial==beforeAbort&&
+                      !a->Render(scene)&&a->LastError().find("recreation required")!=std::string::npos,
+                      "aborted renderer cannot continue or claim a submitted frame"))return false;
+            scene.GetDirtyTransforms(dirtyAfter);
+            if(!check(dirtyAfter==dirtyBefore&&render(*b,scene,nextB)&&compare(nextB,priorB,false),
+                      "other renderer receives mutation despite abandoned encoder"))return false;
+            a.reset();
+            a=create(hwndA);
+            if(!check(bool(a)&&render(*a,scene,nextA)&&compare(nextA,nextB,true),
+                      "recreated renderer reconciles latest transform and matches surviving view"))return false;
+            std::cout<<"Both views produced matching changed pixels, final "
+                     <<width<<'x'<<height<<", "<<(useD3D11?"direct draws":"instanced draws")<<"\n";
+            return true;
+        };
+        (void)run();
+    }
+    if(hwndA)check(DestroyWindow(hwndA)!=FALSE,"first hidden window destroyed");
+    if(hwndB)check(DestroyWindow(hwndB)!=FALSE,"second hidden window destroyed");
+    if(hwndA)check(UnregisterClassW(classA,GetModuleHandleW(nullptr))!=FALSE,"first class unregistered");
+    if(hwndB)check(UnregisterClassW(classB,GetModuleHandleW(nullptr))!=FALSE,"second class unregistered");
+    std::cout<<(failures?"Multi-renderer transform regression FAILED\n":"Multi-renderer transform regression PASS\n");
+    return failures?EXIT_FAILURE:EXIT_SUCCESS;
+}
+
 } // namespace
 
 int main(int argc,char** argv) {
     if(argc==2&&std::strcmp(argv[1],"--encoder-abort-only")==0)return RunEncoderAbortValidation();
     if(argc==2&&std::strcmp(argv[1],"--extent-only")==0)return RunExtentValidation();
+    if(argc==2&&std::strcmp(argv[1],"--multi-renderer-transforms-only")==0)return RunMultiRendererTransformValidation();
     int failures = 0;
     auto check = [&](bool value, const char* message) {
         if (!value) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
@@ -211,7 +426,7 @@ int main(int argc,char** argv) {
     const bool initialized = renderer.Initialize(hwnd, width, height, api);
     check(initialized, "renderer initializes");
     if (!initialized) {
-        std::cerr << "renderer init error: " << renderer.LastError() << '\\n';
+        std::cerr << "renderer init error: " << renderer.LastError() << '\n';
         DestroyWindow(hwnd);
         return EXIT_FAILURE;
     }

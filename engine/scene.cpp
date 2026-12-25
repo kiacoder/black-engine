@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <new>
 
 namespace black {
 namespace {
@@ -90,9 +91,66 @@ void Scene::MarkTransformDirty(std::uint32_t index) {
         dirtyBits_.resize(wordIndex + 1, 0ull);
     }
     if ((dirtyBits_[wordIndex] & bit) == 0ull) {
-        dirtyBits_[wordIndex] |= bit;
+        // Publish the bit only after the index allocation succeeds.
         dirtyIndices_.push_back(index);
+        dirtyBits_[wordIndex] |= bit;
     }
+}
+
+void Scene::RecordTransformChange(std::uint32_t index) noexcept {
+    transformRevisionsBySlot_[index] = transformRevision_;
+    // Stamps remain authoritative if optional journal storage cannot grow.
+    // Drop the incomplete journal so every older consumer safely scans.
+    try {
+        const TransformChange change{transformRevision_,index};
+        if (transformJournal_.size() < kTransformJournalCapacityV1) {
+            const auto count=transformJournal_.size();
+            if(count==transformJournal_.capacity())
+                transformJournal_.reserve((std::min)(kTransformJournalCapacityV1,count+count/2u+1u));
+            transformJournal_.push_back(change);
+            transformJournalNext_=transformJournal_.size()%kTransformJournalCapacityV1;
+        } else {
+            transformJournal_[transformJournalNext_]=change;
+            transformJournalNext_=(transformJournalNext_+1u)%kTransformJournalCapacityV1;
+        }
+    } catch (const std::bad_alloc&) {
+        transformJournal_.clear();
+        transformJournalNext_=0;
+    }
+}
+
+bool Scene::GetTransformChangesSince(std::uint64_t identity,std::uint64_t since,
+                                     std::vector<std::uint32_t>& outIndices) const {
+    if (identity != IdentityV1() || since > transformRevision_) return false;
+    outIndices.clear();
+    if (since == transformRevision_) return true;
+
+    const auto count=transformJournal_.size();
+    const auto oldest=count==kTransformJournalCapacityV1 ? transformJournalNext_ : 0u;
+    const auto newest=oldest ? oldest-1u : count ? count-1u : 0u;
+    if (count && transformJournal_[newest].revision == transformRevision_ &&
+        since >= transformJournal_[oldest].revision - 1u) {
+        // All mutations after this cursor are available. Only the latest
+        // event for each live slot survives, even if it was edited repeatedly.
+        auto pos=newest;
+        for (std::size_t i=0;i<count;++i) {
+            const auto& change=transformJournal_[pos];
+            if (change.revision <= since) break;
+            const auto idx=change.index;
+            if (idx<occupied_.size() && occupied_[idx] &&
+                transformRevisionsBySlot_[idx]==change.revision)
+                outIndices.push_back(idx);
+            pos=pos ? pos-1u : count-1u;
+        }
+    } else {
+        // A slow observer may have missed journal entries. The latest stamps
+        // are enough to recover every affected currently live slot once.
+        for (std::size_t idx=0;idx<occupied_.size();++idx) {
+            if (occupied_[idx] && transformRevisionsBySlot_[idx]>since)
+                outIndices.push_back(static_cast<std::uint32_t>(idx));
+        }
+    }
+    return true;
 }
 
 void Scene::ConsumeDirtyTransforms(std::vector<std::uint32_t>& outIndices) {
@@ -135,11 +193,20 @@ EntityHandle Scene::Add(MeshInstance instance) {
     if (free_.empty()) {
         if (generations_.size() >= UINT32_MAX) return {};
         index = static_cast<std::uint32_t>(generations_.size());
+        // Reserve the new per-slot array before growing the existing SoA
+        // storage; keep amortized geometric capacity growth.
+        if (transformRevisionsBySlot_.size() == transformRevisionsBySlot_.capacity()) {
+            const auto count=transformRevisionsBySlot_.size();
+            constexpr std::size_t limit=UINT32_MAX;
+            const auto growth=(std::min)(count/2u+1u,limit-count);
+            transformRevisionsBySlot_.reserve(count+growth);
+        }
         worlds_.emplace_back();
         meshes_.emplace_back();
         generations_.push_back(1u);
         occupied_.push_back(0u);
         blackMeshLodEnabled_.push_back(0u);
+        transformRevisionsBySlot_.push_back(0);
     } else {
         index = free_.back();
         free_.pop_back();
@@ -147,6 +214,7 @@ EntityHandle Scene::Add(MeshInstance instance) {
     worlds_[index] = instance.world;
     meshes_[index] = std::move(instance.mesh);
     occupied_[index] = 1u;
+    transformRevisionsBySlot_[index] = 0;
     ++liveCount_;
     ++revision_;
     ++structureRevision_;
@@ -159,15 +227,14 @@ bool Scene::Update(EntityHandle h, MeshInstance instance) {
     for (float value : instance.world.values) if (!std::isfinite(value)) return false;
     if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;
     const bool meshChanged = !same_owner(meshes_[h.index], instance.mesh);
+    // Complete optional legacy dirty-list allocation before changing state.
+    if (!meshChanged) MarkTransformDirty(h.index);
     worlds_[h.index] = instance.world;
     meshes_[h.index] = std::move(instance.mesh);
     ++revision_;
     ++transformRevision_;
-    if (meshChanged) {
-        ++meshRevision_;
-    } else {
-        MarkTransformDirty(h.index);
-    }
+    RecordTransformChange(h.index);
+    if (meshChanged) ++meshRevision_;
     return true;
 }
 
@@ -175,10 +242,11 @@ bool Scene::UpdateTransform(EntityHandle h, const math::Mat4& world) {
     for (float value : world.values) if (!std::isfinite(value)) return false;
     if (h.index >= generations_.size()) return false;
     if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;
-    worlds_[h.index] = world;
     MarkTransformDirty(h.index);
+    worlds_[h.index] = world;
     ++revision_;
     ++transformRevision_;
+    RecordTransformChange(h.index);
     return true;
 }
 
@@ -245,6 +313,16 @@ bool Scene::Remove(EntityHandle h) {
     meshes_[h.index].reset();
     occupied_[h.index] = 0u;
     blackMeshLodEnabled_[h.index] = 0u;
+    transformRevisionsBySlot_[h.index] = 0;
+    // Legacy dirty entries are about the removed generation, never a later
+    // entity reusing this slot. Drop the entry before making reuse visible.
+    const std::size_t wordIndex=h.index>>6;
+    const std::uint64_t bit=1ull<<(h.index&63u);
+    if (wordIndex<dirtyBits_.size() && (dirtyBits_[wordIndex]&bit)) {
+        dirtyBits_[wordIndex]&=~bit;
+        dirtyIndices_.erase(std::remove(dirtyIndices_.begin(),dirtyIndices_.end(),h.index),
+                            dirtyIndices_.end());
+    }
     --liveCount_;
     if (++generations_[h.index] == 0) ++generations_[h.index];
     ++revision_;

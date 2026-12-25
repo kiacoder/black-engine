@@ -72,10 +72,20 @@ public:
     // Copies the deduplicated list of entity indices whose transforms changed
     // since the last ConsumeDirtyTransforms call (O(dirty) fast path §4.16).
     void ConsumeDirtyTransforms(std::vector<std::uint32_t>& outIndices);
-    // Non-consuming view of the current deduplicated dirty set. Each update
-    // ring slot clears its own mask only after applying these transforms.
+    // Non-consuming view of the legacy deduplicated dirty set. Consuming
+    // or clearing it does not affect the per-observer change inventory.
     void GetDirtyTransforms(std::vector<std::uint32_t>& outIndices) const;
     void ClearDirtyTransforms() noexcept;
+
+    // Immutable per-observer transform query. identity and since belong to
+    // the same scene revision domain; invalid cursors leave output unchanged.
+    // Includes each currently live slot changed after since once, in no
+    // specified order. Structural/mesh/LOD changes still require reconciliation.
+    // Recent consumers walk only the bounded journal of mutations since their
+    // cursor; older consumers scan latest per-slot revisions instead.
+    static constexpr std::size_t kTransformJournalCapacityV1 = 4096;
+    bool GetTransformChangesSince(std::uint64_t identity,std::uint64_t since,
+                                  std::vector<std::uint32_t>& outIndices) const;
 
     std::uint64_t IdentityV1() const noexcept { return identity_.value; }
     std::uint64_t Revision() const noexcept { return revision_; }
@@ -106,6 +116,7 @@ private:
         void renew() noexcept {value=next.fetch_add(1,std::memory_order_relaxed);}
     } identity_;
     void MarkTransformDirty(std::uint32_t index);
+    void RecordTransformChange(std::uint32_t index) noexcept;
 
     // Data-Oriented SoA storage (§4.15): hot transform matrices live in a
     // contiguous array completely separated from shared_ptr mesh owners.
@@ -116,9 +127,21 @@ private:
     std::vector<std::uint8_t> blackMeshLodEnabled_;
     std::vector<std::uint32_t> free_;
 
-    // Dirty-bitset + deduplicated index list for O(dirty) transform refresh (§4.16).
+    // Legacy dirty-bitset + deduplicated index list. Kept for explicit
+    // callers; renderers do not consume or clear this state.
     std::vector<std::uint64_t> dirtyBits_;
     std::vector<std::uint32_t> dirtyIndices_;
+
+    struct TransformChange {
+        std::uint64_t revision;
+        std::uint32_t index;
+    };
+    // Authoritative latest transform revision by slot, plus a bounded
+    // history for incremental observers. A removed/recycled slot has no
+    // transform-change stamp until updated in its new generation.
+    std::vector<std::uint64_t> transformRevisionsBySlot_;
+    std::vector<TransformChange> transformJournal_;
+    std::size_t transformJournalNext_=0;
 
     std::uint64_t revision_ = 0;
     std::uint64_t structureRevision_ = 0;

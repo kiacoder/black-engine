@@ -1,4 +1,5 @@
 #include "scene.h"
+#include <algorithm>
 #include <cmath>
 #include <bit>
 #include <cstdlib>
@@ -28,6 +29,89 @@ int main() {
  check(dirty.size()==1 && dirty[0]==a.index,"dirty-bitset deduplicates repeated updates to same entity");
  scene.ConsumeDirtyTransforms(dirty);
  check(dirty.empty(),"ConsumeDirtyTransforms clears dirty state");
+
+ // Independent revision observers must not depend on the mutable legacy bitset.
+ {
+    black::Scene journal;
+    const auto x=journal.Add({mesh}),y=journal.Add({mesh}),z=journal.Add({mesh});
+    const auto id=journal.IdentityV1();
+    auto transform=black::math::Identity();transform.at(3,0)=1.f;
+    check(journal.UpdateTransform(x,transform),"journal first mutation");
+    const auto firstCursor=journal.TransformRevision();
+    transform.at(3,0)=2.f;
+    check(journal.UpdateTransform(y,transform),"journal second slot mutation");
+    const auto secondCursor=journal.TransformRevision();
+    transform.at(3,0)=3.f;
+    check(journal.UpdateTransform(x,transform),"journal repeated slot mutation");
+    std::vector<std::uint32_t> fast,other,legacy;
+    const auto matches=[](std::vector<std::uint32_t> indices,std::vector<std::uint32_t> expected){
+        std::sort(indices.begin(),indices.end());std::sort(expected.begin(),expected.end());
+        return indices==expected;
+    };
+    check(journal.GetTransformChangesSince(id,firstCursor,fast)&&matches(fast,{x.index,y.index}),
+          "observer A sees changed slots once");
+    check(journal.GetTransformChangesSince(id,secondCursor,other)&&matches(other,{x.index}),
+          "observer B independently sees its newer revision range");
+    journal.ConsumeDirtyTransforms(legacy);
+    check(matches(legacy,{x.index,y.index})&&
+          journal.GetTransformChangesSince(id,firstCursor,fast)&&matches(fast,{x.index,y.index}),
+          "legacy consume leaves independent history intact");
+    journal.ClearDirtyTransforms();
+    check(journal.GetTransformChangesSince(id,journal.TransformRevision(),fast)&&fast.empty(),
+          "unchanged revision fast path returns no changes");
+    // Make a distinct slot dirty just before more edits than the journal can
+    // retain. An older observer must recover the evicted change via stamps.
+    const auto lagCursor=journal.TransformRevision();
+    check(journal.UpdateTransform(y,transform),"lagged observer distant change");
+    const auto journalBoundary=journal.TransformRevision();
+    bool burst=true;
+    for(std::size_t i=0;i<black::Scene::kTransformJournalCapacityV1;++i){
+        transform.at(3,0)=static_cast<float>(i%7u);
+        if(!journal.UpdateTransform(x,transform)){burst=false;break;}
+    }
+    check(burst&&journal.GetTransformChangesSince(id,lagCursor,fast)&&matches(fast,{x.index,y.index}),
+          "journal rollover fallback preserves evicted distinct slot revision");
+    check(journal.GetTransformChangesSince(id,journalBoundary,fast)&&matches(fast,{x.index}),
+          "journal boundary cursor deduplicates all retained repeated edits");
+    const auto beforeRemove=journal.TransformRevision();
+    check(journal.UpdateTransform(z,transform)&&journal.Remove(z),"dirty generation removed");
+    const auto recycled=journal.Add({mesh});
+    check(recycled.index==z.index&&recycled.generation!=z.generation&&
+          journal.GetTransformChangesSince(id,beforeRemove,other)&&other.empty(),
+          "recycled slot cannot inherit old generation transform revision");
+    journal.GetDirtyTransforms(legacy);
+    check(std::find(legacy.begin(),legacy.end(),recycled.index)==legacy.end(),
+          "legacy dirty set cannot report a removed generation's recycled slot");
+    check(journal.UpdateTransform(recycled,transform)&&
+          journal.GetTransformChangesSince(id,beforeRemove,other)&&matches(other,{recycled.index}),
+          "new generation obtains its own revision");
+    const auto replaceCursor=journal.TransformRevision();
+    const auto distinctMesh=std::make_shared<black::MeshData>(*mesh);
+    check(journal.Update(y,{distinctMesh,transform})&&
+          journal.GetTransformChangesSince(id,replaceCursor,other)&&matches(other,{y.index}),
+          "mesh replacement also records current transform revision");
+
+    const black::Scene immutable=journal;
+    check(immutable.IdentityV1()!=id&&immutable.TransformRevision()==journal.TransformRevision(),
+          "copied nonempty scene has independent revision domain");
+    other={123u};
+    check(!immutable.GetTransformChangesSince(id,0,other)&&other==std::vector<std::uint32_t>{123u},
+          "foreign identity leaves output unchanged");
+    check(!immutable.GetTransformChangesSince(immutable.IdentityV1(),immutable.TransformRevision()+1u,other)&&
+          other==std::vector<std::uint32_t>{123u},"future cursor leaves output unchanged");
+    check(immutable.GetTransformChangesSince(immutable.IdentityV1(),replaceCursor,other)&&matches(other,{y.index}),
+          "truly const copy reads its own immutable journal");
+    black::Scene copied=journal;
+    const auto copiedId=copied.IdentityV1();
+    black::Scene movedJournal=std::move(copied);
+    check(movedJournal.IdentityV1()!=copiedId&&copied.IdentityV1()!=copiedId&&
+          movedJournal.GetTransformChangesSince(movedJournal.IdentityV1(),replaceCursor,other)&&matches(other,{y.index}),
+          "moved nonempty scene retains stamps under new revision domain");
+    const auto assignedId=copied.IdentityV1();
+    copied=journal;
+    check(copied.IdentityV1()!=assignedId&&copied.GetTransformChangesSince(copied.IdentityV1(),replaceCursor,other)&&matches(other,{y.index}),
+          "copy assignment renews identity and preserves journal data");
+ }
 
  check(scene.Remove(a) && !scene.IsAlive(a) && !scene.Remove(a) && scene.Revision()==5,"remove increments revision; stale removal does not");
  check(scene.StructureRevision()==3 && scene.MeshRevision()==3 && scene.TransformRevision()==2,"remove classification");

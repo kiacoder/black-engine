@@ -8089,7 +8089,8 @@ void main() {
             const std::uint32_t idx = geometryBatches[b].entity.index;
             if (idx < entityToBatch_.size()) entityToBatch_[idx] = b;
         }
-        const_cast<Scene&>(scene).ClearDirtyTransforms();
+        // This reconcile is a complete snapshot for this renderer only.
+        // Leave the Scene and other observers' transform histories untouched.
         instanceRingInitialized_.fill(false);
         for (auto& dirtyMask : instanceRingDirtyMasks_) dirtyMask.assign(scene.SlotCapacity(), 0);
         instanceRingStructureRevisions_.fill(0);
@@ -8116,30 +8117,34 @@ void main() {
 
     bool RefreshTransforms(const Scene& scene) {
         ++transformRefreshes_;
-        if (scene.StructureRevision() != renderedStructureRevision ||
+        if (scene.IdentityV1() != renderedSceneIdentity_ ||
+            scene.StructureRevision() != renderedStructureRevision ||
             scene.MeshRevision() != renderedMeshRevision ||
             scene.LodRevision() != renderedLodRevision ||
             scene.Size() != geometryBatches.size())
             return Fail("Transform-only refresh invalidated by scene structure or mesh change");
-        // O(dirty) transform refresh (§4.16): touch ONLY mutated entity indices.
-        // Keep the scene's dirty set intact until every affected cached
-        // transform has been refreshed successfully. If validation fails
-        // halfway through, the next render can retry without losing indices.
-        scene.GetDirtyTransforms(dirtyEntityScratch_);
+        // Every renderer advances its own revision cursor. A recent observer
+        // touches only mutated slot indices; a lagging observer gets a complete
+        // per-slot catch-up. Do not clear the Scene's legacy dirty list.
+        // Failure leaves this cursor unchanged so the exact changes can retry.
+        if (!scene.GetTransformChangesSince(renderedSceneIdentity_,
+                                             renderedTransformRevision,dirtyEntityScratch_))
+            return Fail("Transform-only refresh has an invalid scene revision cursor");
         if (!dirtyEntityScratch_.empty()) instanceBufferDirty_ = true;
         for (const std::uint32_t entityIdx : dirtyEntityScratch_) {
-            if (entityIdx >= entityToBatch_.size() || entityToBatch_[entityIdx] == UINT32_MAX) continue;
+            if (entityIdx >= entityToBatch_.size() || entityToBatch_[entityIdx] == UINT32_MAX)
+                return Fail("Transform-only refresh found an unmapped live slot");
             for (auto& dirtyMask : instanceRingDirtyMasks_) {
                 if (entityIdx < dirtyMask.size()) dirtyMask[entityIdx] = 1;
             }
             const std::uint32_t batchIdx = entityToBatch_[entityIdx];
-            if (batchIdx >= geometryBatches.size()) continue;
+            if (batchIdx >= geometryBatches.size())
+                return Fail("Transform-only refresh found an invalid batch mapping");
             auto& batch = geometryBatches[batchIdx];
-            if (!scene.GetTransform(batch.entity, batch.world))
+            if (batch.entity.index != entityIdx || !scene.GetTransform(batch.entity, batch.world))
                 return Fail("Transform-only refresh found a stale entity handle");
         }
         const bool geometryTransformChanged=!dirtyEntityScratch_.empty();
-        const_cast<Scene&>(scene).ClearDirtyTransforms();
         renderedSceneRevision = scene.Revision();
         renderedTransformRevision = scene.TransformRevision();
         if (geometryTransformChanged) ++renderGeometryRevision_;
