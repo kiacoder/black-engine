@@ -361,6 +361,22 @@ convert RGBA, tobytes only). Its open dependency alert remains reported;
 this reachability finding is not a claim that Pillow or the worker is
 universally vulnerability-free.
 
+2026-12-25: The latest official PyPI release remains Pillow 13.0.0, with
+no released patched version listed by the advisory. The exact requirement
+and hashes remain unchanged; alert #44 is not dismissed or resolved.
+The texture decoder now independently preflights the exact receipt bytes
+at the material boundary, before Pillow opens them. The 4M individual and
+remaining 8M aggregate pixel budgets apply before PNG inflate, with
+non-material PNG color modes and color-key transparency refused before the
+decoder runs. Its format and dimensions must match that preflight and its
+RGBA byte count must match the validated dimensions. Tests assert allowed
+PNG/JPEG decoding and that ordinary unsupported-mode/metadata, wrong format,
+receipt mismatch and exceeded budgets never invoke Pillow at this boundary.
+These tighten the reachable decode surface, not the affected ImageMath
+dependency itself. Replacing Pillow with a native helper would require
+verified in-process cross-platform linkage (strict Linux workers prohibit
+child process creation); that release qualification is not claimed here.
+
 Strict isolation and dependency controls are mitigation evidence, not a
 general security certification. Adversarial fuzzing, platform policy
 coverage and ongoing dependency vigilance remain release gates.

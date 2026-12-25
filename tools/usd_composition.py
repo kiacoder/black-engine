@@ -69,12 +69,12 @@ def aligned_member(archive,info,require):
     name,extra=struct.unpack_from("<HH",header,26)
     require((info.header_offset+30+name+extra)%64==0,"USDZ member alignment invalid")
 
-def image_dimension(width,height,require):
+def image_dimension(width,height,require,max_pixels=MAX_IMAGE_PIXELS):
     require(0<width<=MAX_IMAGE_DIMENSION and 0<height<=MAX_IMAGE_DIMENSION and
-            width*height<=MAX_IMAGE_PIXELS,"texture dimensions/pixel budget exceeded")
+            width*height<=max_pixels,"texture dimensions/pixel budget exceeded")
     return width,height
 
-def png_dimensions(data,require):
+def png_dimensions(data,require,*,max_pixels=MAX_IMAGE_PIXELS,material=False):
     require(data.startswith(b"\x89PNG\r\n\x1a\n"),"texture PNG signature mismatch")
     cursor=8
     dimensions=None
@@ -100,9 +100,11 @@ def png_dimensions(data,require):
         if dimensions is None:
             require(kind==b"IHDR" and length==13,"PNG IHDR must be first")
             w,h,depth,color,compression,filtering,interlace=struct.unpack(">IIBBBBB",payload)
-            dimensions=image_dimension(w,h,require)
+            dimensions=image_dimension(w,h,require,max_pixels)
             require(depth==8 and color in (0,2,3,4,6) and compression==filtering==interlace==0,
                     "only noninterlaced 8-bit PNG textures supported")
+            if material:
+                require(color in (0,2,6),"unsupported image precision/mode/dimensions")
         elif kind==b"IHDR":
             require(False,"duplicate PNG IHDR")
         elif kind==b"PLTE":
@@ -110,6 +112,7 @@ def png_dimensions(data,require):
                     "invalid PNG palette")
             palette=length//3
         elif kind==b"tRNS":
+            require(not material,"PNG tRNS color-key transparency unsupported; use explicit RGBA")
             require(not transparency and not idat and
                     ((color==0 and length==2) or (color==2 and length==6) or
                      (color==3 and 0<length<=palette)),"invalid PNG transparency")
@@ -159,7 +162,7 @@ def png_dimensions(data,require):
         cursor=end+4
     require(False,"PNG missing IEND")
 
-def jpeg_dimensions(data,require):
+def jpeg_dimensions(data,require,*,max_pixels=MAX_IMAGE_PIXELS):
     require(data.startswith(b"\xff\xd8"),"texture JPEG signature mismatch")
     # Walk marker segments and entropy-coded scans (escaped FF00 and restart
     # markers), without full pixel decompression, including progressive scans.
@@ -208,7 +211,7 @@ def jpeg_dimensions(data,require):
             precision,h,w,components=struct.unpack_from(">BHHB",data,first)
             require(precision==8 and components in (1,3) and length==8+3*components,
                     "unsupported JPEG frame encoding/components")
-            dimensions=image_dimension(w,h,require)
+            dimensions=image_dimension(w,h,require,max_pixels)
         elif 0xc0<=marker<=0xcf and marker!=0xc4:
             require(False,"unsupported JPEG frame encoding")
         elif marker==0xda:
@@ -218,9 +221,13 @@ def jpeg_dimensions(data,require):
         cursor+=length
     require(False,"JPEG missing EOI")
 
-def validate_image(data,suffix,require):
+def validate_image(data,suffix,require,*,max_pixels=MAX_IMAGE_PIXELS,material=False):
+    require(suffix in {".png",".jpg",".jpeg"},"unsupported image payload")
     require(0<len(data)<=MAX_IMAGE_BYTES,"texture compressed byte budget exceeded")
-    return png_dimensions(data,require) if suffix==".png" else jpeg_dimensions(data,require)
+    require(0<=max_pixels<=MAX_IMAGE_PIXELS,"invalid texture pixel budget")
+    if suffix==".png":
+        return png_dimensions(data,require,max_pixels=max_pixels,material=material)
+    return jpeg_dimensions(data,require,max_pixels=max_pixels)
 
 def validate_offset(offset, require):
     require(math.isfinite(offset.offset) and abs(offset.offset)<=1e9 and

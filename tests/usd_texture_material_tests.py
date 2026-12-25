@@ -10,12 +10,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from PIL.PngImagePlugin import PngInfo
 from PIL import Image
 from pxr import Sdf
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tools"))
 import usd_import_bridge as bridge
+from usd_texture_material import TextureBank, MAX_TOTAL_PIXELS
 FIX=ROOT/"tests/assets/interchange_usd/textures"
 INSPECTOR=None
 BASE=[(32,64,96,12),(128,160,192,34),(224,96,32,56),(10,240,100,78)]
@@ -84,6 +87,74 @@ class TextureTests(unittest.TestCase):
             self.assertEqual(n,(0.,1.,0.))
             self.assertEqual(t,(1.,0.,0.,-1.))
         self.inspect(path)
+    def test_decoder_boundary_preflight_before_pillow(self):
+        # A standalone TextureBank still requires validated receipt bytes and
+        # material profile validation, independent of the snapshot producer.
+        path=self.root/"boundary.png"
+        def make_bank(blob, filename=path):
+            filename.write_bytes(blob)
+            receipt={"file":filename.name,"bytes":len(blob),
+                     "sha256":hashlib.sha256(blob).hexdigest()}
+            return TextureBank(self.root,[receipt],bridge.require)
+        valid=(self.fixture/"lib/images/base.png").read_bytes()
+        bank=make_bank(valid)
+        with patch.object(Image,"open",wraps=Image.open) as open_image:
+            width,height,rgba=bank.image(path)
+            self.assertEqual((width,height),(2,2))
+            self.assertEqual(list(zip(*[iter(rgba)]*4)),BASE)
+            self.assertEqual(open_image.call_args.kwargs["formats"],["PNG"])
+            self.assertEqual(bank.image(path),(width,height,rgba))
+            open_image.assert_called_once()
+        jpg=self.root/"boundary.jpg"
+        with Image.open(io.BytesIO(valid)) as image:
+            encoded=io.BytesIO()
+            image.convert("RGB").save(encoded,format="JPEG",quality=95,subsampling=0)
+        jpeg=encoded.getvalue()
+        with Image.open(io.BytesIO(jpeg)) as image:expected=image.convert("RGBA").tobytes()
+        bank=make_bank(jpeg,jpg)
+        with patch.object(Image,"open",wraps=Image.open) as open_image:
+            self.assertEqual(bank.image(jpg),(2,2,expected))
+            self.assertEqual(open_image.call_args.kwargs["formats"],["JPEG"])
+        invalid=[]
+        for mode in ("P","LA"):
+            encoded=io.BytesIO()
+            image=Image.new(mode,(2,2))
+            if mode=="P":image.putpalette([x for x in range(256) for _ in range(3)])
+            image.save(encoded,format="PNG",bits=8)
+            self.assertEqual(encoded.getvalue()[24],8)
+            invalid.append((encoded.getvalue(),"precision/mode"))
+        encoded=io.BytesIO()
+        Image.new("RGB",(2,2)).save(encoded,format="PNG",transparency=(0,0,0))
+        invalid.append((encoded.getvalue(),"tRNS"))
+        encoded=io.BytesIO()
+        metadata=PngInfo();metadata.add_text("comment","ordinary text")
+        Image.new("RGB",(2,2)).save(encoded,format="PNG",pnginfo=metadata)
+        invalid.append((encoded.getvalue(),"metadata"))
+        invalid.append((jpeg,"signature"))
+        for blob,error in invalid:
+            with self.subTest(error=error):
+                bank=make_bank(blob)
+                with patch.object(Image,"open") as open_image:
+                    with self.assertRaisesRegex(bridge.BridgeError,error):bank.image(path)
+                    open_image.assert_not_called()
+                self.assertEqual(bank.total_pixels,0)
+                self.assertFalse(bank.decoded)
+        bank=make_bank(valid)
+        with patch("usd_texture_material.MAX_PIXELS",3),patch.object(Image,"open") as open_image:
+            with self.assertRaisesRegex(bridge.BridgeError,"pixel budget"):bank.image(path)
+            open_image.assert_not_called()
+        self.assertEqual(bank.total_pixels,0)
+        bank=make_bank(valid)
+        bank.total_pixels=MAX_TOTAL_PIXELS-3
+        with patch.object(Image,"open") as open_image:
+            with self.assertRaisesRegex(bridge.BridgeError,"pixel budget"):bank.image(path)
+            open_image.assert_not_called()
+        self.assertEqual(bank.total_pixels,MAX_TOTAL_PIXELS-3)
+        bank=make_bank(valid)
+        path.write_bytes(valid+b"x")
+        with patch.object(Image,"open") as open_image:
+            with self.assertRaisesRegex(bridge.BridgeError,"snapshot identity"):bank.image(path)
+            open_image.assert_not_called()
     def test_four_containers_and_dependency_identity(self):
         layer=Sdf.Layer.FindOrOpen(str(self.fixture/"stage_textured.usda"))
         for ext in (".usd",".usdc"):

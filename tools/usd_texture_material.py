@@ -13,6 +13,7 @@ import math
 import struct
 import zlib
 import re
+from usd_composition import validate_image
 
 MAX_PIXELS=4*1024*1024
 MAX_TOTAL_PIXELS=8*1024*1024
@@ -58,11 +59,22 @@ class TextureBank:
         r(receipt is not None,"USD texture resolves outside verified snapshot")
         if key in self.decoded:
             return self.decoded[key]
-        r(target.suffix.lower() in {".png",".jpg",".jpeg"} and receipt["bytes"]<=MAX_IMAGE_BYTES,
+        r(target.suffix.lower() in {".png",".jpg",".jpeg"} and 0<receipt["bytes"]<=MAX_IMAGE_BYTES,
           "unsupported image payload")
-        blob=target.read_bytes()
+        # A changed staged file may be larger than its receipt. Never read an
+        # unbounded replacement before discovering the identity mismatch.
+        with target.open("rb") as stream:
+            blob=stream.read(receipt["bytes"]+1)
         r(len(blob)==receipt["bytes"] and hashlib.sha256(blob).hexdigest()==receipt["sha256"],
           "image snapshot identity changed")
+        # Independently validate the exact receipt bytes at the decoder boundary.
+        # Apply the tighter material and remaining aggregate pixel limits before
+        # any Pillow parser or PNG inflate, not just after Image.open. Refuse
+        # unsupported PNG modes and color-key transparency at the same boundary.
+        suffix=target.suffix.lower()
+        dimensions=validate_image(blob,suffix,r,
+                                  max_pixels=min(MAX_PIXELS,MAX_TOTAL_PIXELS-self.total_pixels),
+                                  material=True)
         try:
             from PIL import Image, __version__
         except ImportError as e:
@@ -71,16 +83,17 @@ class TextureBank:
         expected="PNG" if target.suffix.lower()==".png" else "JPEG"
         with Image.open(io.BytesIO(blob),formats=[expected]) as img:
             width,height=img.size
-            r(img.format==expected and img.mode in {"L","RGB","RGBA"} and
+            r((width,height)==dimensions and img.format==expected and
+              img.mode in ({"L","RGB","RGBA"} if expected=="PNG" else {"L","RGB"}) and
               getattr(img,"n_frames",1)==1 and 0<width*height<=MAX_PIXELS and max(width,height)<=4096,
               "unsupported image precision/mode/dimensions")
             r(not img.info.get("icc_profile") and not img.getexif(),"embedded ICC/EXIF image transforms unsupported")
             if expected=="PNG":
                 r(blob[24]==8,"non-8-bit PNG unsupported")
                 r("transparency" not in img.info,"PNG tRNS color-key transparency unsupported; use explicit RGBA")
-            self.total_pixels+=width*height
-            r(self.total_pixels<=MAX_TOTAL_PIXELS,"decoded texture aggregate budget exceeded")
             raw=img.convert("RGBA").tobytes()
+            r(len(raw)==width*height*4,"decoded texture byte count mismatch")
+        self.total_pixels+=width*height
         result=(width,height,raw)
         self.decoded[key]=result
         return result
