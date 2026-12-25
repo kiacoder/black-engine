@@ -57,7 +57,10 @@ try {
   chrome.once("error", error => { launchError = error; });
 
   let socketUrl;
-  for (let attempt = 0; attempt < 60; ++attempt) {
+  // Busy hosted runners may take longer than the old ~12-second endpoint
+  // window. Bound startup separately; real render checks remain strict.
+  const startupDeadline = Date.now() + 30000;
+  while (Date.now() < startupDeadline) {
     if (launchError) throw launchError;
     if (chrome.exitCode !== null) throw new Error("Browser exited during startup");
     try {

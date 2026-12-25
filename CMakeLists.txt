@@ -383,6 +383,10 @@ add_executable(scene_tests tests/scene_tests.cpp)
     target_link_libraries(bsx_asset_tests PRIVATE black_math black_geometry_validation)
     add_test(NAME bsx_asset COMMAND bsx_asset_tests)
 
+    add_executable(black_mesh_page_reader_tests tests/black_mesh_page_reader_tests.cpp)
+    target_link_libraries(black_mesh_page_reader_tests PRIVATE black_mesh_streaming_runtime)
+    add_test(NAME black_mesh_page_reader COMMAND black_mesh_page_reader_tests)
+
     add_executable(black_mesh_asset_tests tests/black_mesh_asset_tests.cpp)
     target_link_libraries(black_mesh_asset_tests PRIVATE black_mesh_gpu_lod black_mesh_page_residency black_mesh_page_reader black_mesh_streaming_runtime black_mesh_gpu_page_cache black_mesh_virtual_geometry_runtime black_rhi)
     add_test(NAME black_mesh_asset COMMAND black_mesh_asset_tests)

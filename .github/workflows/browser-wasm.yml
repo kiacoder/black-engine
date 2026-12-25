@@ -3,9 +3,9 @@ name: Browser WASM builds
 'on':
   push:
     branches: [main]
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', '.github/workflows/browser-wasm.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', 'tests/black_mesh_page_reader_tests.cpp', '.github/workflows/browser-wasm.yml']
   pull_request:
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', '.github/workflows/browser-wasm.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', 'tests/black_mesh_page_reader_tests.cpp', '.github/workflows/browser-wasm.yml']
   workflow_dispatch:
 
 permissions:
@@ -69,6 +69,12 @@ jobs:
           test -s "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.js"
           python3 -c 'from pathlib import Path; import sys; p=Path(sys.argv[1]); assert p.stat().st_size>8 and p.read_bytes()[:8]==b"\x00asm\x01\x00\x00\x00"' "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.wasm"
           node -e 'const bytes = require("node:fs").readFileSync(process.argv[1]); if (!WebAssembly.validate(bytes)) throw new Error("WASM validation failed"); const mod = new WebAssembly.Module(bytes); console.log("WASM module valid; exports:", WebAssembly.Module.exports(mod).length)' "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.wasm"
+
+      - name: Verify cooperative BSX page reader in WASM
+        if: matrix.target == 'webgl1'
+        run: |
+          source .ci-emsdk/emsdk_env.sh
+          python3 tools/browser/verify_page_reader.py --emsdk .ci-emsdk --out "$RUNNER_TEMP/black-wasm"
 
       - name: Probe hosted WebGPU graphics capability
         if: matrix.target == 'webgpu'

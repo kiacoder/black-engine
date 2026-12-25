@@ -1,22 +1,30 @@
 #pragma once
 #include "black_mesh_asset.h"
 #include "black_mesh_page_residency.h"
+#if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
 #include <condition_variable>
+#include <thread>
+#endif
 #include <cstdint>
 #include <deque>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <unordered_set>
 #include <vector>
 
 namespace black::mesh {
 
-// CPU-only asynchronous BSX page reader. Completions must be applied by the
-// owning runtime thread; this class never commits residency or touches GPU.
+// CPU-only BSX page reader. Native builds use an asynchronous worker; the
+// single-threaded browser loads one budgeted pending page per owner Poll.
+// This class never commits residency or touches GPU.
 class BlackMeshPageReader {
 public:
+#if defined(BLACK_PLATFORM_WASM) || defined(__EMSCRIPTEN__)
+    static constexpr bool kCooperative = true;
+#else
+    static constexpr bool kCooperative = false;
+#endif
     struct Limits {
         std::uint32_t maxPending = 32;
         std::uint64_t maxBufferedBytes = 16ull * 1024 * 1024;
@@ -36,7 +44,7 @@ public:
     BlackMeshPageReader& operator=(const BlackMeshPageReader&) = delete;
 
     // Caller supplies file ranges obtained from validated BSX directory.
-    // Start replaces any prior generation after its worker is joined.
+    // Start replaces any prior generation after its native worker is joined.
     bool Start(std::wstring path, BlackMeshPageLayout layout,
                std::vector<BlackMeshPageFileRange> ranges,
                Limits limits, std::string& error);
@@ -47,10 +55,14 @@ public:
     void Stop();
     std::uint64_t Generation() const;
 private:
-    void Run(std::stop_token stop);
+    Completion ReadPage(std::uint32_t id, std::uint64_t generation,
+                        const BlackMeshPageFileRange& range) const;
     mutable std::mutex mutex_;
+#if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
+    void Run(std::stop_token stop);
     std::condition_variable cv_;
     std::jthread worker_;
+#endif
     std::wstring path_;
     BlackMeshPageLayout layout_;
     std::vector<BlackMeshPageFileRange> ranges_;

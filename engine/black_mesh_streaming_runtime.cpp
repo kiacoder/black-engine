@@ -140,7 +140,10 @@ std::uint32_t BlackMeshStreamingRuntime::Pump(std::uint64_t frameSerial) {
     if (!initialized_) return 0;
     std::uint32_t consumed = 0;
     BlackMeshPageReader::Completion completion;
-    while (reader_.Poll(completion)) {
+    // A cooperative browser poll performs actual I/O/decode. Bound each
+    // frame to one page; the native worker still drains all ready completions.
+    while ((!BlackMeshPageReader::kCooperative || consumed < 1u) &&
+           reader_.Poll(completion)) {
         ++consumed;
         const auto page = completion.pageId;
         if (page >= payloads_.size()) {
