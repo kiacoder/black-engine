@@ -1,5 +1,9 @@
 # Black Engine: the development history
 
+## 24–25 December 2026: audit remediation and consolidation
+
+The project consolidated seven worktrees into one active main, integrated earlier 2D and compatibility work, qualified browser/runtime, native RHI, test, repository and application fixes, published Project Horizon as the current preview replacing Alpine, and added a minimal visible Windows Scene Editor. At [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8), 406 commits were reachable; 100/179 scoped reports verified and 79 carried over. Actual NVDA, active high contrast and focused Windows native rendering tests are dated evidence. [Complete retrospective, mistakes, lessons and 58-commit first-parent repair timeline](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md). The pre-existing 22 December history below remains a dated snapshot.
+
 **Historical snapshot: 22 December 2026, 14:43 Tehran (UTC+03:30).** Source checkpoint [`b567acb`](https://github.com/kiacoder/black-engine/commit/b567acb12bee3a9f402e4a1d333dbc8cbb3ca37a), before this history document. Project directed by Kiacoder; work includes human direction, AI-assisted development, research, implementation, testing and documentation.
 
 ## When did Black Engine begin?

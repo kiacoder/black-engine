@@ -1,5 +1,9 @@
 # Repository research atlas
 
+## December 2026 audit lesson
+
+The December audit retired verified duplicate generated shader representations without removing features, kept provenance and exact path/object budget checks, and reconciled current docs with dated history. Distinguish current tree size, historical pack size and measured transfer. [Retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 ## 2026-12-21: Unreal Engine and the Black Engine v1 loop
 
 [Research playbook](Unreal-59-Research-Playbook.md) traces the separate evidence for renderer lifetime, pipeline warmup, asset cooking and editor transactions.

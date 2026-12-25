@@ -1,5 +1,9 @@
 # Development History
 
+## 24–25 December 2026: audit and engineering lessons
+
+100/179 scoped audit remedies verified at [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8); GPU 35 and Core 44 carry over. A real Windows F2 Scene Editor, native framebuffer verification, 26/26 NVDA labels and active high contrast were qualified, and Project Horizon replaced Alpine as the current public preview. Read the [detailed retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) or [wiki summary](Audit-Repair-Retrospective-2026-12-25.md).
+
 Black Engine began with the inaugural constitution on **November 7, 2026**. A working local D3D12 prototype was already documented November 10; the first tracked code was committed November 13. The GitHub repository was created November 17 at 17:48:04 UTC. The public preview is recorded on December 8.
 
 The [complete development history](../docs/BLACK_ENGINE_HISTORY.md) traces the research foundation, Win32/D3D12 cube and multi-backend RHI, Black-Mesh, Black-Horizon, Project Horizon, renderer/BVG evidence, public prereleases, Linux platform integration, 2D and physics, AI authoring research, and the four essential asset interchange batches.

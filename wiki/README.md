@@ -1,5 +1,9 @@
 # Kiacoder Graphics & Rendering Wiki
 
+## 24–25 December 2026: audit and engineering lessons
+
+100/179 scoped audit remedies verified at [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8); GPU 35 and Core 44 carry over. A real Windows F2 Scene Editor, native framebuffer verification, 26/26 NVDA labels and active high contrast were qualified, and Project Horizon replaced Alpine as the current public preview. Read the [detailed retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) or [wiki summary](Audit-Repair-Retrospective-2026-12-25.md).
+
 ## Native interchange lessons and reusable qualification (2026-12-22)
 
 GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer milestone. Ten batches established the validated CPU reference, native GPU residency and ordinary Scene PBR shadow parity, .bchar v2 native glTF curves / FBX event-aware sampling, versioned storage, real Win32 bone-key/weight editability and a verified source-free package. Batch 10 passed 58/58 Windows archive entry checks, 18/18 native tests, 33/33 CPU cases on each OS, and both hosted CI workflows. Full-spec semantics, independent clean retail GUI and physical Linux graphics remain open.

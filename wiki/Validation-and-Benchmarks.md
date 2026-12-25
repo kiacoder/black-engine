@@ -1,5 +1,9 @@
 # Renderer validation and reproducible benchmarks
 
+## December 2026 audit lesson
+
+The audit corrected the ineffective unique-geometry interpretation: 32,768 shared triangles × 320 instances is effective geometry, not 10 million unique triangles. The controlled Black-Lab seven-plane lineage, independent CPU oracle and 18 native phases demonstrate scoped correctness, not generalized performance. [Retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 **Reference article.** Treat a renderer test as an experiment: declare what changes, what stays fixed, what observation would falsify the hypothesis, and how the failure will be recorded. A build passing, a correct image, a fast pass, and a playable frame are four different evidence claims.
 
 ## Evidence ladder

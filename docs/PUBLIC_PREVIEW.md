@@ -1,5 +1,9 @@
 # Black Engine public development preview
 
+## Current source versus released preview (2026-12-25)
+
+The final source repair checkpoint [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8) now includes a minimal native Windows Scene Editor (F2) and verified native accessibility. The published package on this page is still the earlier d234696 development release, with its own immutable hash and CPU-only extracted preflight; it does not contain later editor changes. [Full engineering retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 ## Featured scene: Project Horizon mountain base
 
 [![Project Horizon station under the cumulus sky and mountain ridge.](media/project-horizon/ridgeline.jpg)](PROJECT_HORIZON_GALLERY.md)

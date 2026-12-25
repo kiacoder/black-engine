@@ -1,5 +1,9 @@
 # Shared sky playbook: Project Horizon
 
+## December 2026 audit lesson
+
+Current native F2 Scene Editor exposes the existing validated atmosphere and baked-sky controls and undo/redo. Live edits are in-memory and atlas enable requires valid assets. The published earlier Horizon preview has its original controls; broad profile persistence remains open. [Retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 **Worked example.** Keep one authored look across two renderers without tying gameplay, geometry lighting or the future editor to the background pass. Start with the [native scene guide](../docs/PROJECT_HORIZON_CUMULUS_SKY.md) for executable, profile values and capture flags.
 
 ## Tune the thing you actually want to change

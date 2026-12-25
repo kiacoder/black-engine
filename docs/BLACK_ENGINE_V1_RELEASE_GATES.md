@@ -1,5 +1,9 @@
 # Black Engine v1: proposed release gates
 
+## Audit checkpoint (2026-12-25)
+
+100/179 scoped audit findings are verified at [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8); 79 GPU/Core records carry over. Native Windows minimal visible Scene Editor and actual assistive-technology qualification now exist, but persistent asset/project authoring, nested scene editing, arbitrary tool accessibility, broader backend and production gates below are not closed by this narrow milestone. [Retrospective and exact evidence](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 **Essential interchange Batch 8:** [Native Scene PBR animation and format fidelity](BLACK_ASSET_INTERCHANGE_BATCH_08.md) closes ordinary GPU-resident PBR/shadow rendering, 8-influence GLB/glTF/FBX skinning, FBX texture and blendshape support, quantization subset and OBJ/MTL normal maps. [Batch 9 production acceptance plan](BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) covers versioned cook/editor/runtime, broad asset coverage and platform qualification; remaining unsupported render modes are explicit.
 
 **Essential interchange Batch 7:** [GPU-resident animation, state transitions, root motion and morphs](BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native D3D12/Vulkan flat preview consumes GPU-deformed vertices directly; CPU fallback, 32-character checks and larger rigs are verified. Dedicated flat preview history; ordinary native PBR superseded by Batch 8 above.

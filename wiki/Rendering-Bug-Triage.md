@@ -1,5 +1,9 @@
 # Rendering bug triage: from symptom to evidence
 
+## December 2026 audit lesson
+
+The December audit demonstrated why viewport-relative sampling, repeated readback, collapsed canvas and actual native teardown must be tested separately. Record the exact SDK, backend, source and observed output; a passing compile or nonreproduced intermittent crash is not a proof of the historical cause. [Retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 A single screenshot rarely establishes a cause. First collect a small reproduction, then prove which stage first turns a good signal into a bad one. Report the first bad observable even if the implementation defect is still unknown.
 
 ## Decision tree

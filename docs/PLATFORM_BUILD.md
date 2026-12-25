@@ -1,5 +1,9 @@
 # Building Black Engine on different operating systems
 
+## Current source qualification (2026-12-25)
+
+Native source [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8) passed all five applicable hosted workflows (10/10 jobs), with the preceding 73c9780 browser build workflow 7/7. Actual F2 editor, D3D12/Vulkan framebuffer, normal/high-contrast Windows UIA and NVDA results are documented in the [audit retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md). For current source build use the existing native build tree; package instructions below refer to their earlier declared release identities. Skipped hardware steps remain unqualified.
+
 ## Native interchange lessons and reusable qualification (2026-12-22)
 
 Use the same bounded CPU adapter and test fixtures on MSVC, GCC and Clang. Batch 10 Windows MSVC /MT PE audit confirms direct VC/UCRT runtime imports absent, still needs OS graphics components/Vulkan loader. Linux WSL CPU and separate software surface probes are not physical graphics qualification. Fresh extracted/headless independent CI and the real native GPU matrix are separate proof types.

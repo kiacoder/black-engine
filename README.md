@@ -26,9 +26,17 @@ Verify the downloaded ZIP against the published checksum, extract the entire fol
 
 **Development prerelease, December 25, 2026:** the exact ZIP was verified against its published SHA-256, extracted, and passed the executable's CPU-only asset preflight. The [Windows build and engine provenance](https://github.com/kiacoder/black-engine/actions/runs/51809414715) passed for source d234696 (attestation covers the executable, not the assembled ZIP or Windows Authenticode). The packaged executable was not freshly run on the GPU; the gallery and silent montage are actual December 20 Vulkan captures, not live gameplay footage of this package. [Detailed scope](docs/PUBLIC_PREVIEW.md#availability-and-verification).
 
+## 24–25 December 2026 audit repair milestone
+
+The verified source checkpoint [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8) closes **100 of 179** scoped audit findings; 79 records remain for the next audit (GPU 35, Core 44). Web 15/15, application 18/18, tests 11/11, documentation 14/14 and repository 15/15 were verified at their recorded scope. Final native source hosted CI **10/10** applicable jobs; the preceding editor-source browser CI passed 7/7. Historical D3D12 teardown attribution, broader GPU/Core correctness and production release gates remain open.
+
+New **source-build** Windows Scene Editor: press F2 or launch with --editor, then edit live entities, transforms, materials and sky. Real Vulkan/D3D12 changed framebuffer 2/2; portable official NVDA announced 26/26 controls, with normal/active high-contrast keyboard and UI Automation checks. This is a minimal in-memory workflow, not persistent general project authoring. The earlier Horizon download above predates this editor.
+
+[Full engineering retrospective: 58 dated repair/integration commits, precise verification, all 100 closure IDs, mistakes, lessons and future audit checklist](docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) · [Current implementation](docs/CURRENT_STATUS.md) · [Accessibility](ACCESSIBILITY.md) · [Public GitHub wiki](https://github.com/kiacoder/black-engine/wiki)
+
 ## Native interchange lessons and reusable qualification (2026-12-22)
 
-GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer milestone. Ten batches established the validated CPU reference, native GPU residency and ordinary Scene PBR shadow parity, .bchar v2 native glTF curves / FBX event-aware sampling, versioned storage, real Win32 bone-key/weight editability and a verified source-free package. Batch 10 passed 58/58 Windows archive entry checks, 18/18 native tests, 33/33 CPU cases on each OS, and both hosted CI workflows. Full-spec semantics, independent clean retail GUI and physical Linux graphics remain open.
+GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer milestone. Ten batches established the validated CPU reference, native GPU residency and ordinary Scene PBR shadow parity, .bchar v2 native glTF curves / FBX event-aware sampling, versioned storage, real Win32 bone-key/weight editability and a verified source-free package. Batch 10 passed 58/58 Windows archive entry checks, 18/18 native tests, 33/33 CPU cases on each OS, and both hosted CI workflows. Full-spec semantics, general persistent retail authoring and physical Linux graphics remain open; the later minimal visible editor is described above.
 
 [Engineering retrospective](docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)
 

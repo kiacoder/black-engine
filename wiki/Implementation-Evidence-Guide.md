@@ -1,5 +1,9 @@
 # Implementation evidence: from code to a defensible claim
 
+## December 2026 audit lesson
+
+The December repair cycle distinguished 10/10 exact-source hosted jobs, browser jobs on their actual source revision, real physical framebuffer changes, CPU fixtures, and separate NVDA/high-contrast accessibility. A successful job with a skipped hardware step is not a GPU pass. [Retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 A feature name in a roadmap, an algorithm in C++, a passing CPU fixture, a native readback and a reproducible interactive capture are different things. Start at the smallest claim that can fail. The examples below refer to the public source tree. Historical GPU evidence is identified as such; it was not inferred from a CPU test.
 
 | Topic | What to read first | Where evidence stops |

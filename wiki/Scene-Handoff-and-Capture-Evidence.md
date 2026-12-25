@@ -1,5 +1,9 @@
 # Scene handoff and capture evidence
 
+## December 2026 audit lesson
+
+Project Horizon release d234696, package SHA, 151 entities/104 GLB models and 12 earlier Vulkan captures are distinct from later editor source f8fb86a. A gallery montage is stills, not gameplay footage. Verify package preflight and provenance separately from fresh physical rendering. [Retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 Use this page to review an authored environment and cinematic shot without mistaking a research demonstration for supported engine functionality. The [full reference](../docs/research/SCENE_HANDOFF_AND_CAPTURE_EVIDENCE.md) contains the checked harness limits, import preflight, clock math, ffprobe commands and evidence template.
 
 | First question | Go here |

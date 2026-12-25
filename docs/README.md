@@ -7,6 +7,7 @@ Black Engine is a **development preview**. Declared project version 0.1.0, disti
 | Goal | Start here |
 | --- | --- |
 | Understand implementation and verified scope | [CURRENT_STATUS](CURRENT_STATUS.md) |
+| December 24–25 audit, exact repair IDs, CI, mistakes/lessons | [Engineering retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) |
 | Continue active engineering | [NEXT](NEXT.md), [AI handoff](AI_HANDOFF.md), [backend backlog](BACKEND_OPEN_TASKS.md) |
 | Build and qualify platforms | [Platform build guide](PLATFORM_BUILD.md), [Linux capability status](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md), [RHI hosting contract](RHI_HOSTING_CONTRACT.md) |
 | Rules and architecture | [Master plan / Article Zero](MASTER_PLAN.md), [RHI](RHI_CONTRACT.md), [FrameGraph](FRAME_GRAPH_CONTRACT.md) |

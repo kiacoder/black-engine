@@ -1,5 +1,9 @@
 # Black Engine — Master Development Roadmap
 
+## Current audit boundary (2026-12-25)
+
+The 24–25 December repair cycle closed 100/179 scoped reported findings; 79 remain (GPU 35, Core 44). This is an audit reconciliation, not completion of the independent feature roadmap. Minimal native Windows editor, verified accessibility, developer tools, browser preview, repository and test scopes have concrete evidence. [Current status](CURRENT_STATUS.md) · [audit retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) · [next checkpoint](NEXT.md).
+
 **Essential interchange Batch 8:** [Native Scene PBR animation and format fidelity](BLACK_ASSET_INTERCHANGE_BATCH_08.md) closes ordinary GPU-resident PBR/shadow rendering, 8-influence GLB/glTF/FBX skinning, FBX texture and blendshape support, quantization subset and OBJ/MTL normal maps. [Batch 9 production acceptance plan](BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) covers versioned cook/editor/runtime, broad asset coverage and platform qualification; remaining unsupported render modes are explicit.
 
 **Essential interchange Batch 7:** [GPU-resident animation, state transitions, root motion and morphs](BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native D3D12/Vulkan flat preview consumes GPU-deformed vertices directly; CPU fallback, 32-character checks and larger rigs are verified. Dedicated flat preview history; ordinary native PBR superseded by Batch 8 above.

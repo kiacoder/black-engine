@@ -1,5 +1,9 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Current audit reconciliation (2026-12-25)
+
+At [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8), 100/179 scoped findings were verified and retired from the active view. The 79 carry-over records are GPU/Core only. BE-001 historical D3D12 cause, physical Linux native graphics, broader renderer and interchange gates remain open. BE-029 minimal native editor and BE-030 Windows accessibility were verified; nested/persistent authoring, formal whole-product accessibility compliance, and physical controller are not claimed. Older dated notes below retain their original scope. [Full audit retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 ## Test and diagnostic qualification boundary (2026-12-25)
 
 - [CPU parser tests](CPU_PARSER_TESTING.md) cover bounded ordinary invalid-format refusals and ASan/UBSan CPU regressions. This is not exhaustive fuzz coverage or an isolation guarantee for untrusted files.

@@ -1,5 +1,9 @@
 # GPU synchronization and frame graphs
 
+## December 2026 audit lesson
+
+The audit hardened bounded native encoder recovery, completion-owned staging and resize, explicit retirement states and transient leases; never reclaim uncertain submissions before completion, or claim a bounded test establishes arbitrary physical device-loss recovery. [Retrospective](../docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 A frame graph describes passes and the resources they read or write. The graph provides enough information to determine ordering, lifetimes, and candidate barriers. It is an engine design pattern, not a graphics API or a guarantee of higher frame rate.
 
 | Pass | Reads | Writes |

@@ -1,6 +1,6 @@
 # Project Horizon sky: tunable cumulus
 
-**V1 planning:** the [release-gate fixture](BLACK_ENGINE_V1_RELEASE_GATES.md) is the intended first UI consumer of the headless sky controls. The authored sky remains unchanged.
+**Current source UI (2026-12-25):** the native F2 Scene Editor now exposes validated atmosphere and baked-sky controls plus undo/redo; enabling the baked layer requires its atlas. It is an in-memory editor, not full persistent sky-profile authoring. The authored sky remains unchanged. The public d234696 Horizon package predates the editor; [retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
 
 
 The playable Project Horizon mountain-base demo uses one cumulus family with wide banks, tall billows and detached puffs. The 3,072 × 4,096 RGBA atlas retains the deliberately enlarged visible sun. The mountain, buildings, scene sun, indoor lighting and terrain shadows are unchanged.

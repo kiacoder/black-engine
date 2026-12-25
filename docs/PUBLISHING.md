@@ -1,5 +1,9 @@
 # Black Engine / Black-Mesh — publishing checklist
 
+## 25 December release and source identity
+
+Project Horizon replaced the Alpine downloadable releases after owner-approved redistribution and exact package/engine provenance checks. Keep release tag, exact build SHA, executable attestation, ZIP checksum, asset preflight and original captured-media dates separate. The later f8fb86a source fixes do not alter the published package. [Public preview](PUBLIC_PREVIEW.md) · [retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).
+
 **2026-12-25:** The [Project Horizon mountain-base development prerelease](https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225) is published; its exact package hashes, executable-only signed provenance, asset preflight and remaining hardware qualification are documented in the [public preview guide](PUBLIC_PREVIEW.md#availability-and-verification). Earlier Renderer Foundations and Alpine Pass release/tag references are historical, no longer live public downloads. GitHub Pages activation remains separate.
 
 **2026-12-08 status:** [Black Engine](https://github.com/kiacoder/black-engine) is public as a development preview. The [public preview guide](PUBLIC_PREVIEW.md) describes the scope. Original software is now [0BSD-licensed](../LICENSE); GitHub Pages activation remains a separate decision. The November visibility instructions below are historical.
