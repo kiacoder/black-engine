@@ -31,7 +31,10 @@
   let module = null;
   let lastTime = 0;
   let frameCount = 0;
+  let extentFrames = 0;
   let verified = false;
+  let interactiveCamera = false;
+  const sampleSkipped = "BE_VERIFY: SKIP (interactive camera changed; live rendering continues)";
   window.addEventListener("error", e => {
     verify.textContent = "BE_VERIFY: FAIL " + e.message + " @ " + (e.filename || "") + ":" + (e.lineno || 0);
   });
@@ -40,25 +43,39 @@
   });
 
   function resize() {
-    const dpr = 1; // deterministic verification size
-    const w = Math.floor(canvas.clientWidth * dpr);
-    const h = Math.floor(canvas.clientHeight * dpr);
-    if (canvas.width === w && canvas.height === h) return;
+    // A hidden/collapsed canvas must not discard its last valid drawing
+    // buffer or ask the engine to render at zero extent.
+    const w = Math.floor(canvas.clientWidth);
+    const h = Math.floor(canvas.clientHeight);
+    if (w <= 0 || h <= 0) return false;
+    if (canvas.width === w && canvas.height === h) return true;
     canvas.width = w;
     canvas.height = h;
-    if (module && module._BE_Resize) module._BE_Resize(w, h);
+    if (window.__beInitialized && module && module._BE_Resize) module._BE_Resize(w, h);
+    // Previous pixels belong to the previous drawing buffer. Require two
+    // fresh frames and a second independent clear pixel for every extent.
+    verified = interactiveCamera;
+    extentFrames = 0;
+    verify.textContent = interactiveCamera ? sampleSkipped : "BE_VERIFY: pending";
+    return true;
   }
 
   function frame(now) {
     const dt = lastTime ? (now - lastTime) / 1000 : 0;
     lastTime = now;
-    resize();
+    if (!resize()) {
+      // Reset the clock so a hidden canvas cannot accumulate movement.
+      lastTime = 0;
+      requestAnimationFrame(frame);
+      return;
+    }
     if (module && module._BE_Frame) {
       module._BE_Frame(dt);
       if (module._BE_Status) status.textContent = module.UTF8ToString(module._BE_Status());
       ++frameCount;
+      ++extentFrames;
       // Pixel readback in the SAME task as the draw, before compositing.
-      if (!verified && frameCount === 2 && module._BE_ReadPixel) {
+      if (!verified && extentFrames >= 2 && module._BE_ReadPixel) {
         // Project the left cube's center from the sample scene (x=-0.8,
         // camera distance=4, vertical FOV=60 degrees). A fixed fraction
         // of width misses the cube in ultrawide viewports.
@@ -69,18 +86,31 @@
         const r = (rgba >>> 24) & 255, g = (rgba >>> 16) & 255, b = (rgba >>> 8) & 255;
         const clearR = 6, clearG = 9, clearB = 14;
         const delta = Math.abs(r - clearR) + Math.abs(g - clearG) + Math.abs(b - clearB);
+        const clear = module._BE_ReadPixel(0, 0) >>> 0;
+        const cr = (clear >>> 24) & 255, cg = (clear >>> 16) & 255, cb = (clear >>> 8) & 255;
+        const clearDelta = Math.abs(cr - clearR) + Math.abs(cg - clearG) + Math.abs(cb - clearB);
         const glErr = module._BE_GlError ? module._BE_GlError() : -1;
-        const ok = delta > 60 && glErr === 0;
+        const extent = canvas.width + "x" + canvas.height;
+        const freshFrame = status.textContent.includes(" | " + extent + " | ") &&
+                           /\d+ frames rendered/.test(status.textContent);
+        const ok = delta > 60 && clearDelta <= 12 && glErr === 0 && freshFrame;
         verify.textContent = "BE_VERIFY: " + (ok ? "PASS" : "FAIL") +
           " | pixel(" + x + "," + y + ")=" + r + "," + g + "," + b +
-          " | delta=" + delta + " | glError=" + glErr + " | frames=" + frameCount;
+          " | delta=" + delta + " | secondPixel=" + cr + "," + cg + "," + cb +
+          " | extent=" + extent + " | glError=" + glErr + " | frames=" + frameCount;
         verified = true;
       }
     }
     requestAnimationFrame(frame);
   }
 
-  window.installBlackEngineInput(canvas, () => window.__beInitialized ? module : null);
+  window.installBlackEngineInput(canvas, () => window.__beInitialized ? module : null, () => {
+    // The sample pixel positions assume the initial camera. Real play must
+    // not be mislabeled as a graphics failure after the user flies away.
+    interactiveCamera = true;
+    verified = true;
+    verify.textContent = sampleSkipped;
+  });
   window.addEventListener("resize", resize);
 
   const script = document.createElement("script");

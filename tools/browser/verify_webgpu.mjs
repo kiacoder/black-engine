@@ -121,6 +121,34 @@ try {
     return check;
   }
   const results = [await checkBackend(await waitForVerification(viewport))];
+  if (process.env.BLACK_ENGINE_BROWSER_VERIFY_COLLAPSE === "1") {
+    // Collapse the isolated page canvas without resizing the browser or
+    // destroying its context. Retain the last valid buffer and pause frames.
+    const collapsed = await send("Runtime.evaluate", {
+      expression: '(() => {const c=document.getElementById("be-canvas");const old={width:c.width,height:c.height,display:c.style.display};c.style.display="none";return old;})()',
+      returnByValue: true
+    });
+    const old = collapsed.result?.value;
+    if (!old || !old.width || !old.height) throw new Error("collapse probe missing canvas");
+    const inspect = async () => (await send("Runtime.evaluate", {
+      expression: '(() => {const c=document.getElementById("be-canvas");return {width:c.width,height:c.height,clientWidth:c.clientWidth,clientHeight:c.clientHeight,status:document.getElementById("status").textContent};})()', returnByValue:true
+    })).result?.value;
+    await delay(150);
+    const before = await inspect();
+    await delay(250);
+    const after = await inspect();
+    if (!before || !after || before.clientWidth || before.clientHeight ||
+        after.width !== old.width || after.height !== old.height ||
+        before.width !== old.width || before.height !== old.height ||
+        before.status !== after.status) {
+      throw new Error("collapsed canvas lost its valid extent or kept rendering");
+    }
+    await send("Runtime.evaluate", {
+      expression: "document.getElementById('be-canvas').style.display = " + JSON.stringify(old.display),
+      returnByValue: true
+    });
+    results.push("BE_VERIFY: PASS | collapsed canvas retained valid extent and paused frames");
+  }
   if (process.env.BLACK_ENGINE_BROWSER_VERIFY_RESIZE === "1") {
     // Verify a shrink and a grow on the SAME harness/device, not page reloads.
     for (const [width, height] of [[160, 120], [Number(sizes[1]), Number(sizes[2])]]) {
@@ -198,6 +226,25 @@ try {
     });
     if (errors.result?.value !== 0) throw new Error("input movement produced a graphics error");
     results.push("BE_VERIFY: PASS | Q+W diagonal movement, Space ascent, zero drift after blur/keyup, modified browser shortcut not intercepted");
+    if (process.env.BLACK_ENGINE_BROWSER_VERIFY_COLLAPSE === "1") {
+      // The renderer must still run after camera movement; the fixed sample
+      // diagnostic is no longer applicable and must not report a false fail.
+      await send("Emulation.setDeviceMetricsOverride", {
+        width:300,height:190,deviceScaleFactor:1,mobile:false
+      });
+      let ok = false;
+      for (let attempt=0;attempt<50;++attempt) {
+        await delay(100);
+        const probe = await send("Runtime.evaluate", {
+          expression: '({status:document.getElementById("status").textContent,verification:document.getElementById("verify").textContent,err:window.__be._BE_GlError()})',
+          returnByValue:true
+        });
+        const value = probe.result?.value;
+        if (value?.status.includes(" | 300x190 | ") && value.verification.startsWith("BE_VERIFY: SKIP") && value.err === 0) { ok=true;break; }
+      }
+      if (!ok) throw new Error("interactive camera resize did not render or incorrectly verified fixed sample pixels");
+      results.push("BE_VERIFY: PASS | interactive camera resize rendered without false sample failure");
+    }
   }
   if (process.env.BLACK_ENGINE_BROWSER_VERIFY_SHADER_DIAGNOSTICS === "1") {
     const start = await send("Runtime.evaluate", {

@@ -33,7 +33,7 @@ Build with an installed Emscripten SDK, then test with installed Chrome/Chromium
     python tools/browser/build_wasm.py webgl2 --emsdk <existing-sdk> --out <existing-output>
     python tools/browser/run_browser_smoke.py webgl2 --out <existing-output>
 
-Select webgl1 or webgpu for the other targets. The smoke runner serves only the generated artifacts on an ephemeral loopback port and verifies ordinary and ultrawide sample pixels plus camera movement. WebGPU also checks draw paging, same-device shrink/grow, repeated readback and compiler diagnostics. The expected backend is asserted. The CI matrix includes both SDK versions and the same smoke command; hosted capability and 4.0.9 are not yet qualified. A missing graphics API is a failed gate, not evidence of renderer support.
+Select webgl1 or webgpu for the other targets. The smoke runner serves only the generated artifacts on an ephemeral loopback port and verifies ordinary and ultrawide sample pixels plus camera movement. WebGL 1/2 additionally checks zero-size canvas suspension, same-context shrink/grow with fresh sample and clear pixels, and real render extent after interactive camera movement (the fixed-camera diagnostic is skipped). WebGPU checks draw paging, same-device shrink/grow, repeated readback and compiler diagnostics. The expected backend is asserted. The CI matrix includes both SDK versions and the same smoke command; hosted capability and 4.0.9 are not yet qualified. A missing graphics API is a failed gate, not evidence of renderer support.
 
 ## Project Horizon mountain-base preview on Windows (2026-12-20)
 

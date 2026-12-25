@@ -18,7 +18,7 @@
       (typeof target.closest === "function" && target.closest("input, textarea, select, [contenteditable=true]"))));
   }
 
-  root.installBlackEngineInput = function (canvas, getModule) {
+  root.installBlackEngineInput = function (canvas, getModule, onCameraInput) {
     // Track the module that received each down event so focus loss releases
     // exactly those keys, including if initialization is replaced later.
     const pressed = new Map();
@@ -46,6 +46,7 @@
       release(code);
       pressed.set(code, module);
       module._BE_Key(code, 1);
+      if (movement.has(code) && onCameraInput) onCameraInput();
     }
     function onKeyUp(event) {
       const code = keyCode(event);
@@ -60,6 +61,7 @@
       const module = getModule();
       if (!doc.hidden && module && typeof module._BE_Look === "function") {
         module._BE_Look(event.movementX, event.movementY);
+        if ((event.movementX || event.movementY) && onCameraInput) onCameraInput();
       }
     }
 
