@@ -3,9 +3,9 @@ name: Browser WASM builds
 'on':
   push:
     branches: [main]
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', 'tests/black_mesh_page_reader_tests.cpp', '.github/workflows/browser-wasm.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', 'tests/black_mesh_page_reader_tests.cpp', 'tests/black_horizon_rgbe_tests.cpp', 'tests/black_horizon_rgbe_fixture.h', '.github/workflows/browser-wasm.yml']
   pull_request:
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', 'tests/black_mesh_page_reader_tests.cpp', '.github/workflows/browser-wasm.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/wasm/**', 'tools/browser/**', 'tests/black_mesh_page_reader_tests.cpp', 'tests/black_horizon_rgbe_tests.cpp', 'tests/black_horizon_rgbe_fixture.h', '.github/workflows/browser-wasm.yml']
   workflow_dispatch:
 
 permissions:
@@ -63,7 +63,9 @@ jobs:
       - name: Compile/link experimental browser preview
         run: |
           source .ci-emsdk/emsdk_env.sh
-          python3 tools/browser/build_wasm.py "${{ matrix.target }}" --emsdk .ci-emsdk --out "$RUNNER_TEMP/black-wasm"
+          diagnostic=()
+          if [ "${{ matrix.sdk }}" = "4.0.9" ]; then diagnostic+=(--diagnose-compile); fi
+          python3 tools/browser/build_wasm.py "${{ matrix.target }}" --emsdk .ci-emsdk --out "$RUNNER_TEMP/black-wasm" "${diagnostic[@]}"
           test -s "$RUNNER_TEMP/black-wasm/index.html"
           test -s "$RUNNER_TEMP/black-wasm/browser_input.js"
           test -s "$RUNNER_TEMP/black-wasm/${{ matrix.artifact }}.js"
@@ -75,6 +77,13 @@ jobs:
         run: |
           source .ci-emsdk/emsdk_env.sh
           python3 tools/browser/verify_page_reader.py --emsdk .ci-emsdk --out "$RUNNER_TEMP/black-wasm"
+
+      - name: Verify HDR exposure and RGBE decoding in WASM
+        if: matrix.target == 'webgl1'
+        run: |
+          source .ci-emsdk/emsdk_env.sh
+          em++ -std=c++23 -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections -DBLACK_PLATFORM_WASM -I engine -I tests -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 engine/black_horizon_rgbe.cpp engine/black_horizon_environment_asset.cpp tests/black_horizon_rgbe_tests.cpp -o "$RUNNER_TEMP/black-wasm/black_rgbe_test.js"
+          node "$RUNNER_TEMP/black-wasm/black_rgbe_test.js"
 
       - name: Probe hosted WebGPU graphics capability
         if: matrix.target == 'webgpu'

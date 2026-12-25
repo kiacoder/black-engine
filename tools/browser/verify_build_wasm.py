@@ -3,9 +3,10 @@
 import os
 from pathlib import Path
 import unittest
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
-from build_wasm import compiler
+from build_wasm import ROOT, compiler, syntax_failures
 
 
 class CompilerSelectionTests(unittest.TestCase):
@@ -39,6 +40,20 @@ class CompilerSelectionTests(unittest.TestCase):
         with patch("shutil.which", return_value=str(self.base / expected)) as which:
             self.assertEqual(Path(compiler(None)).name, expected)
             which.assert_called_once_with(expected)
+
+
+    def test_syntax_diagnostic_checks_every_source(self):
+        names = ["engine/first.cpp", "engine/second.cpp", "engine/third.cpp"]
+        paths = [str(ROOT / name) for name in names]
+        with patch("subprocess.run", side_effect=[
+            CompletedProcess([], 1), CompletedProcess([], 0), CompletedProcess([], 2)
+        ]) as run:
+            failures = syntax_failures(["em++", "-std=c++23"], paths)
+            self.assertEqual([Path(f).as_posix() for f in failures], [names[0], names[2]])
+            self.assertEqual(run.call_count, 3)
+            for path, call in zip(paths, run.call_args_list):
+                self.assertEqual(call.args[0], ["em++", "-std=c++23", "-fsyntax-only", path])
+                self.assertFalse(call.kwargs["check"])
 
 
 if __name__ == "__main__":

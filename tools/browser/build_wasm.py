@@ -91,17 +91,32 @@ def compiler(emsdk: Path | None) -> str:
     raise SystemExit("em++ not on PATH; activate emsdk or pass --emsdk")
 
 
+def syntax_failures(command: list[str], sources: list[str]) -> list[str]:
+    """Collect all failed translation units after an actual build failure."""
+    failures = []
+    for source in sources:
+        result = subprocess.run(command + ["-fsyntax-only", source],
+                                cwd=ROOT, check=False)
+        if result.returncode:
+            failures.append(str(Path(source).relative_to(ROOT)))
+    return failures
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--emsdk", type=Path, default=Path(os.environ["EMSDK"]) if os.environ.get("EMSDK") else None)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--diagnose-compile", action="store_true",
+                        help="After a failed build, check every translation unit to collect compatibility diagnostics")
     args = parser.parse_args()
     define, backend, folder, artifact, harness, version = TARGETS[args.target]
     out = args.out.resolve() if args.out else ROOT / "build" / folder
     out.mkdir(parents=True, exist_ok=True)
     exports = list(BASE_EXPORTS)
     command = [compiler(args.emsdk), "-std=c++23", "-O2", "-DBLACK_PLATFORM_WASM", f"-D{define}", "-I", str(ROOT / "engine")]
+    syntax_command = list(command)
+    sources = [str(ROOT / p) for p in COMMON_SOURCES] + [str(ROOT / "engine/rhi" / backend)]
     if version is not None:
         command.extend((f"-sMIN_WEBGL_VERSION={version}", f"-sMAX_WEBGL_VERSION={version}"))
         exports.append("BE_GlError")
@@ -111,9 +126,17 @@ def main() -> None:
                         "BE_VerifyShaderRetirement", "BE_DrawCount", "BE_VerifyDrawPages",
                         "BE_VerifyShaderDiagnostics", "BE_WGPU_ShaderDiagnosticCount", "BE_WGPU_GetLastShaderDiagnostic"))
     command.extend(("-sWASM=1", "-sMODULARIZE=1", "-sEXPORT_NAME=createBlackEngine", "-sEXPORTED_FUNCTIONS=[" + ",".join("_" + x for x in exports) + "]", "-sEXPORTED_RUNTIME_METHODS=[UTF8ToString]", "-sALLOW_MEMORY_GROWTH=1", "-sENVIRONMENT=web"))
-    command.extend(str(ROOT / p) for p in COMMON_SOURCES)
-    command.extend((str(ROOT / "engine/rhi" / backend), "-o", str(out / artifact)))
-    subprocess.run(command, cwd=ROOT, check=True)
+    command.extend(sources)
+    command.extend(("-o", str(out / artifact)))
+    try:
+        subprocess.run(command, cwd=ROOT, check=True)
+    except subprocess.CalledProcessError:
+        if args.diagnose_compile:
+            # One compile/link attempt can stop at the first incompatible
+            # source. Report every failing source without weakening the build.
+            failures = syntax_failures(syntax_command, sources)
+            print("Additional syntax failures:", ", ".join(failures) or "none", flush=True)
+        raise
     shutil.copyfile(ROOT / "tools/browser" / harness, out / "index.html")
     shutil.copyfile(ROOT / "tools/browser/browser_input.js", out / "browser_input.js")
     print(f"{args.target} WASM build complete: {out}")

@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <locale>
 #include <span>
 #include <string>
 #include <vector>
@@ -47,6 +48,28 @@ int main() {
     check(decoded.cumulativeExposure==8.0 &&
           std::abs(decoded.rgb32f[0] - 4.015625f/8.0f)<0.00001f,
           "cumulative exposure is divided, gamma metadata ignored");
+
+    // Floating exposure parsing must be strict and independent of locale,
+    // including on older WASM libc++ without floating from_chars.
+    struct CommaDecimal : std::numpunct<char> {
+        char do_decimal_point() const override { return ','; }
+        char do_thousands_sep() const override { return '.'; }
+        std::string do_grouping() const override { return "\3"; }
+    };
+    const std::locale previous = std::locale::global(
+        std::locale(std::locale::classic(), new CommaDecimal));
+    for (const auto& pair : std::array<std::pair<const char*,double>,5>{{
+        {"1.25e+1",12.5},{".5",0.5},{"2.",2.0},{"5E-1",0.5},{"001.5",1.5}
+    }}) {
+        const auto header = std::string("EXPOSURE=") + pair.first + "\n";
+        const bool ok = DecodeRadianceHdr(rhi_test::MakeRadianceRleFixture(16,8,header),
+                                          decoded,error);
+        check(ok && decoded.cumulativeExposure == pair.second &&
+            decoded.rgb32f.size()==16*8*3u &&
+            std::abs(decoded.rgb32f[0]-4.015625f/pair.second)<0.00001,
+            "positive decimal/scientific exposure is locale-independent");
+    }
+    std::locale::global(previous);
 
     // All eight valid orientation combinations: 2 choices for primary
     // axis, 2 for that axis sign and 2 for other axis sign.
@@ -132,6 +155,14 @@ int main() {
             "negative exposure rejected");
     rejects(rhi_test::MakeRadianceRleFixture(16,8,"EXPOSURE=NaN\n"),
             "NaN exposure rejected");
+    for (const char* token : {"+2"," 2","2 ","2e","2e+","1,5","0x1p0",
+                               "1e309","1e-9999","2junk",".","inf"}) {
+        const auto header = std::string("EXPOSURE=") + token + "\n";
+        rejects(rhi_test::MakeRadianceRleFixture(16,8,header),
+                "malformed or out-of-range exposure rejected");
+    }
+    rejects(rhi_test::MakeRadianceRleFixture(16,8,"EXPOSURE=1e200\nEXPOSURE=1e200\n"),
+            "cumulative exposure overflow rejected");
     rejects(rhi_test::MakeRadianceRleFixture(16,8,"PRIMARIES=bad\n"),
             "unsupported color primaries rejected");
     rejects(rhi_test::MakeRadianceRleFixture(16,8,"COLORCORR=1 2 3\n"),

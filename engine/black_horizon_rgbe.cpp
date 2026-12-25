@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <fstream>
 #include <limits>
+#include <locale>
+#include <sstream>
 #include <string_view>
 #include <utility>
 
@@ -56,12 +58,38 @@ bool ReadPositiveSize(std::string_view token, std::uint32_t& out) {
 }
 
 bool ReadPositiveDouble(std::string_view token, double& out) {
+    // Single-threaded older libc++ has integer from_chars but no floating
+    // overload. Keep the same strict positive decimal grammar on every host:
+    // no leading sign/whitespace, locale separator, hex, NaN or suffix.
+    std::size_t cursor = 0;
+    const auto digits = [&] {
+        const auto start = cursor;
+        while (cursor < token.size() &&
+               token[cursor] >= '0' && token[cursor] <= '9') ++cursor;
+        return cursor != start;
+    };
+    bool hasDigits = digits();
+    if (cursor < token.size() && token[cursor] == '.') {
+        ++cursor;
+        hasDigits = digits() || hasDigits;
+    }
+    if (!hasDigits) return false;
+    if (cursor < token.size() && (token[cursor] == 'e' || token[cursor] == 'E')) {
+        ++cursor;
+        if (cursor < token.size() && (token[cursor] == '+' || token[cursor] == '-'))
+            ++cursor;
+        if (!digits()) return false;
+    }
+    if (cursor != token.size()) return false;
+
+    // Header lines are already bounded to 16 KiB. A per-stream classic
+    // locale avoids process-wide locale changes and retains decimal rounding.
+    std::istringstream input{std::string(token)};
+    input.imbue(std::locale::classic());
     double value = 0.0;
-    if (token.empty()) return false;
-    const auto result = std::from_chars(token.data(),token.data()+token.size(),value);
-    if (result.ec != std::errc{} ||
-        result.ptr != token.data()+token.size() ||
-        !std::isfinite(value) || value <= 0.0) return false;
+    input >> std::noskipws >> value;
+    if (!input || !input.eof() || !std::isfinite(value) || value <= 0.0)
+        return false;
     out = value;
     return true;
 }
