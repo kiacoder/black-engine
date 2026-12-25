@@ -44,13 +44,26 @@ struct Vertex {
     float color[3];
 };
 
-std::string WideToUtf8(const wchar_t* text) {
-    if (!text) return {};
-    const int length = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+template <std::size_t N>
+std::string AdapterDescriptionUtf8(const wchar_t (&text)[N]) {
+    std::size_t count = 0;
+    while (count < N && text[count] != L'\0') ++count;
+    if (count == 0 || count == N) return {};
+    const int chars = static_cast<int>(count);
+    const int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                                           text, chars, nullptr, 0, nullptr, nullptr);
     if (length <= 0) return {};
-    std::string result(static_cast<size_t>(length - 1), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), length, nullptr, nullptr);
+    std::string result(static_cast<std::size_t>(length), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                            text, chars, result.data(), length, nullptr, nullptr) != length)
+        return {};
     return result;
+}
+
+std::string ReadAdapterName(IDXGIAdapter* adapter) {
+    DXGI_ADAPTER_DESC desc{};
+    if (!adapter || FAILED(adapter->GetDesc(&desc))) return {};
+    return AdapterDescriptionUtf8(desc.Description);
 }
 
 DXGI_FORMAT ToDxgiFormat(TextureFormat format) {
@@ -137,16 +150,21 @@ public:
             constexpr UINT kIntelVendorId = 0x8086;
             constexpr UINT kNvidiaVendorId = 0x10DE;
             constexpr UINT kAmdVendorId = 0x1002;
-            for (UINT i = 0; factory_->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+            for (UINT i = 0; ; ++i) {
+                ComPtr<IDXGIAdapter1> candidate;
+                hr = factory_->EnumAdapters1(i, candidate.ReleaseAndGetAddressOf());
+                if (hr == DXGI_ERROR_NOT_FOUND) break;
+                if (FAILED(hr)) return Fail("EnumAdapters1", hr);
+                if (!candidate) return FailText("EnumAdapters1 returned no adapter");
                 DXGI_ADAPTER_DESC1 desc{};
-                adapter->GetDesc1(&desc);
-                if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) { adapter.Reset(); continue; }
+                hr = candidate->GetDesc1(&desc);
+                if (FAILED(hr)) return Fail("GetDesc1 (adapter selection)", hr);
+                if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
                 const UINT vendor = desc.VendorId;
                 const bool match = (wantIntel && vendor == kIntelVendorId) ||
                                    (wantNvidia && vendor == kNvidiaVendorId) ||
                                    (wantAmd && vendor == kAmdVendorId);
-                if (match) break;
-                adapter.Reset();
+                if (match) { adapter = std::move(candidate); break; }
             }
             if (!adapter) {
                 return FailText(("No D3D11 adapter matches gpuHint \"" + gpuHint_ + "\"").c_str());
@@ -209,20 +227,21 @@ public:
                                         : featureLevel_ >= D3D_FEATURE_LEVEL_11_0 ? 11.0f
                                         : featureLevel_ >= D3D_FEATURE_LEVEL_10_1 ? 10.1f : 10.0f);
 
-        DXGI_ADAPTER_DESC adapterDesc{};
-        if (adapter) {
-            adapter->GetDesc(&adapterDesc);
-        } else {
-            ComPtr<IDXGIDevice> dxgiDevice;
-            ComPtr<IDXGIAdapter> resolved;
-            if (SUCCEEDED(context_.As(&dxgiDevice)) &&
-                SUCCEEDED(dxgiDevice->GetAdapter(&resolved)) && resolved) {
-                resolved.As(&adapter);
-                adapter->GetDesc(&adapterDesc);
-            }
+        // The created ID3D11Device, not its immediate context, exposes
+        // IDXGIDevice. Ask that actual device even for a hinted adapter.
+        // GetAdapter returns IDXGIAdapter, whose GetDesc is sufficient.
+        ComPtr<IDXGIDevice> dxgiDevice;
+        ComPtr<IDXGIAdapter> resolved;
+        if (SUCCEEDED(device_.As(&dxgiDevice)) && dxgiDevice &&
+            SUCCEEDED(dxgiDevice->GetAdapter(&resolved)) && resolved) {
+            adapterName_ = ReadAdapterName(resolved.Get());
         }
-        adapterName_ = WideToUtf8(adapterDesc.Description);
-        if (adapterName_.empty()) adapterName_ = "Direct3D 11 adapter";
+        // An explicitly selected adapter is known: creation used that
+        // pointer with D3D_DRIVER_TYPE_UNKNOWN, never a fallback driver.
+        // If name retrieval fails with no hint, do not guess an enumerated
+        // adapter's identity.
+        if (adapterName_.empty() && adapter) adapterName_ = ReadAdapterName(adapter.Get());
+        if (adapterName_.empty()) adapterName_ = "Direct3D 11 adapter (name unavailable)";
 
         // Depth stencil for the fixed depth format.
         D3D11_TEXTURE2D_DESC depthDesc{};

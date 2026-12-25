@@ -6,14 +6,75 @@
 
 #include "rhi_test_common.h"
 
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <wrl/client.h>
+
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <string_view>
 
 using namespace black::rhi;
 
 namespace {
+// Independent OS oracle: the default hardware selection is queried on an
+// independently created bare D3D11 device; a hinted selection must match the
+// first actual hardware DXGI adapter for that vendor. No graphics submission.
+std::string DescriptorUtf8(const wchar_t* text) {
+    const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                                         text, -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) return {};
+    std::string result(static_cast<std::size_t>(size), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                            text, -1, result.data(), size, nullptr, nullptr) != size)
+        return {};
+    result.pop_back();
+    return result;
+}
+
+std::string ExpectedAdapterName(const char* gpuHint) {
+    using Microsoft::WRL::ComPtr;
+    if (gpuHint && *gpuHint) {
+        const std::string_view hint(gpuHint);
+        const UINT vendor = hint == "intel" || hint == "igpu" ? 0x8086u :
+                            hint == "nvidia" ? 0x10DEu : hint == "amd" ? 0x1002u : 0u;
+        if (!vendor) return {};
+        ComPtr<IDXGIFactory1> factory;
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.ReleaseAndGetAddressOf()))))
+            return {};
+        for (UINT i = 0; ; ++i) {
+            ComPtr<IDXGIAdapter1> adapter;
+            const HRESULT result = factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf());
+            if (FAILED(result) || !adapter) return {};
+            DXGI_ADAPTER_DESC1 desc{};
+            if (FAILED(adapter->GetDesc1(&desc))) return {};
+            if (!(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && desc.VendorId == vendor)
+                return DescriptorUtf8(desc.Description);
+        }
+    }
+
+    constexpr D3D_FEATURE_LEVEL levels[] = {
+        D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
+        D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0
+    };
+    ComPtr<ID3D11Device> reference;
+    for (const auto level : levels) {
+        const HRESULT result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE,
+            nullptr, 0, &level, 1, D3D11_SDK_VERSION,
+            reference.ReleaseAndGetAddressOf(), nullptr, nullptr);
+        if (SUCCEEDED(result) && reference) break;
+    }
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC desc{};
+    if (!reference || FAILED(reference.As(&dxgi)) || !dxgi ||
+        FAILED(dxgi->GetAdapter(adapter.ReleaseAndGetAddressOf())) || !adapter ||
+        FAILED(adapter->GetDesc(&desc))) return {};
+    return DescriptorUtf8(desc.Description);
+}
+
 constexpr char kVertexShader[] = R"(
 struct VertexInput { float3 position : POSITION; float3 color : COLOR; };
 struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
@@ -31,7 +92,12 @@ float4 PSMain(PixelInput input) : SV_TARGET { return float4(input.color, 1.0); }
 )";
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool identityOnly = argc == 2 && std::strcmp(argv[1], "--adapter-identity-only") == 0;
+    if (argc != 1 && !identityOnly) {
+        std::cerr << "usage: rhi_d3d11_tests [--adapter-identity-only]\n";
+        return EXIT_FAILURE;
+    }
     int failures = 0;
     auto check = [&](bool v, const char* m) {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
@@ -55,6 +121,14 @@ int main() {
     // BLACK_ENGINE_GPU=igpu runs the integrated GPU on purpose.
     desc.direct3DGeneration = {11, 0};
     desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+    const auto expectedAdapter = ExpectedAdapterName(desc.gpuHint);
+    // An unsupported explicit hint must never silently become default hardware.
+    DeviceDesc invalidHint = desc;
+    invalidHint.gpuHint = "not-a-supported-vendor";
+    auto rejected = CreateDevice(Api::Direct3D, invalidHint, error);
+    const bool unsupportedHintRefused = !rejected &&
+        error.find("No D3D11 adapter matches gpuHint") != std::string::npos;
+    rejected.reset();
     auto device = CreateDevice(Api::Direct3D, desc, error);
     if (!device) {
         std::cout << "note: D3D11 backend unavailable in this environment (" << error
@@ -64,16 +138,28 @@ int main() {
         return std::getenv("BLACK_ENGINE_REQUIRE_GPU") ? EXIT_FAILURE : EXIT_SUCCESS;
     }
 
+    check(unsupportedHintRefused, "unsupported explicit hint refused");
     check(device->Api() == Api::Direct3D, "device reports its family");
     check(device->SupportsBufferUpdates(), "D3D11 advertises dynamic update support");
     check(device->SupportsInstanceStream(), "D3D11 binds the instance stream");
     check(!device->SupportsCompletionWait(), "D3D11 does not claim a completion fence wait");
-    check(!device->AdapterName().empty(), "adapter name is reported");
+    check(!expectedAdapter.empty(), "independent OS adapter description available");
+    check(!expectedAdapter.empty() && device->AdapterName() == expectedAdapter,
+          "D3D11 reports exact selected hardware adapter description");
     std::cout << "adapter: " << device->AdapterName() << "\n";
+    std::cout << "DXGI reference name: " << expectedAdapter << "\n";
     std::cout << "backend: " << device->BackendName() << " (tier "
               << static_cast<int>(device->CapabilityTier()) << ")\n";
     // Tier honesty: the fallback tier never claims Crown (that is D3D12's).
     check(device->CapabilityTier() != Tier::Crown, "fallback tier never claims Crown");
+
+    if (identityOnly) {
+        device.reset();
+        check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+        check(UnregisterClassW(L"BlackEngineRhiD3D11Test", GetModuleHandleW(nullptr)) != FALSE, "window class unregistered");
+        std::cout << (failures ? "D3D11 adapter identity FAILED\n" : "D3D11 adapter identity PASS\n");
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
 
     const SwapChainHandle swapChain = device->CreateSwapChain(desc);
     if (!swapChain.operator bool()) std::cerr << "swap chain error: " << device->LastError() << '\n';
