@@ -1,5 +1,5 @@
 // Direct3D 9 backend tests (the ancient Minimal tier, contract v1.5). Environment-
-// gated: requires a D3D11 adapter. The suite renders 30 frames through a
+// gated: requires a D3D9 adapter. The suite renders 30 frames through a
 // hidden-window swap chain and asserts rendered pixels via
 // ReadSwapChainPixels — execution alone was never pixel truth.
 #include "rhi/rhi_device.h"
@@ -57,9 +57,11 @@ int main() {
     desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
     auto device = CreateDevice(Api::Direct3D, desc, error);
     if (!device) {
-        std::cout << "note: D3D11 backend unavailable in this environment (" << error
+        std::cout << "note: D3D9 backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";
-        return EXIT_SUCCESS;
+        DestroyWindow(hwnd);
+        UnregisterClassW(L"BlackEngineRhiD3D9Test", GetModuleHandleW(nullptr));
+        return std::getenv("BLACK_ENGINE_REQUIRE_GPU") ? EXIT_FAILURE : EXIT_SUCCESS;
     }
 
     check(device->Api() == Api::Direct3D, "device reports its family");
@@ -75,7 +77,7 @@ int main() {
     check(device->CapabilityTier() == Tier::Minimal, "D3D9 delivers Minimal tier");
 
     const SwapChainHandle swapChain = device->CreateSwapChain(desc);
-    if (!swapChain.operator bool()) std::cerr << "swap chain error: " << device->LastError() << '\\n';
+    if (!swapChain.operator bool()) std::cerr << "swap chain error: " << device->LastError() << '\n';
     check(swapChain.operator bool(), "swap chain created");
 
     const ShaderHandle vertex = device->CreateShader(ShaderStage::Vertex, kVertexShader,
@@ -134,12 +136,29 @@ int main() {
     pipelineDesc.depthWrite = true;
     const PipelineHandle pipeline = device->CreatePipeline(pipelineDesc);
     check(pipeline.operator bool(), "pipeline created");
+    const auto peer = device->CreatePipeline(pipelineDesc);
+    check(peer && peer != pipeline, "two distinct owning pipelines created");
+    device->Destroy(peer);
+    device->Destroy(peer); // stale repeated retirement must be a no-op
+    const auto replacement = device->CreatePipeline(pipelineDesc);
+    check(replacement && replacement != peer, "reused pipeline slot has new generation");
+    PipelineDesc invalid = pipelineDesc;
+    invalid.vertexShader = pixel;
+    invalid.pixelShader = vertex;
+    check(!device->CreatePipeline(invalid), "wrong shader stages rejected transactionally");
+    // Created native pipeline objects must outlive the compiled blob handles.
+    device->Destroy(vertex);
+    device->Destroy(pixel);
 
     const float identity[16] = {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
-    bool pixelCheckDone = false;
+    int pixelChecks = 0;
     for (int frame = 0; frame < 30; ++frame) {
+        if (frame == 6) {
+            device->Destroy(replacement); // it was the previously active pipeline
+            device->Destroy(peer); // old generation cannot touch any surviving entry
+        }
         const CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) {
             check(false, (std::string("BeginCommandList: ") + device->LastError()).c_str());
@@ -151,7 +170,7 @@ int main() {
             break;
         }
         device->SetViewport(commandList, surfaceW, surfaceH);
-        device->SetPipeline(commandList, pipeline);
+        device->SetPipeline(commandList, frame < 6 && (frame % 2) ? replacement : pipeline);
         device->SetPushConstants(commandList, identity, 64);
         device->BindVertexBuffer(commandList, vertexBuffer, sizeof(rhi_test::ReferenceTriangle::Vertex));
         device->BindIndexBuffer(commandList, indexBuffer);
@@ -160,7 +179,7 @@ int main() {
         device->EndCommandList(commandList);
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) { check(false, device->LastError().c_str()); break; }
-        if (frame == 15 && !pixelCheckDone) {
+        if (frame == 0 || frame == 5 || frame == 6 || frame == 15 || frame == 29) {
             check(!device->SupportsCompletionWait(), "D3D9 does not advertise a host completion wait");
             check(device->CompletedValue() < fence, "D3D9 does not equate submission with completion");
             check(!device->WaitForValue(fence), "D3D9 refuses to fake a GPU-completion fence");
@@ -169,22 +188,24 @@ int main() {
                                                               /*flipY=*/true, report);
             std::cout << "pixel verification: " << (pixels ? "PASS" : "FAIL") << " | " << report << "\n";
             check(pixels, "rendered pixels match the reference triangle");
-            pixelCheckDone = true;
+            ++pixelChecks;
         }
         if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
         ++renderedFrames;
     }
     check(renderedFrames == 30, "30 frames rendered through the D3D9 backend");
-    check(pixelCheckDone, "pixel verification ran");
+    check(pixelChecks == 5, "five pixel checks cover both pipelines and survivor after retirement");
     std::cout << "frames rendered through D3D9: " << renderedFrames << "\n";
 
     device->Destroy(vertexBuffer);
     device->Destroy(indexBuffer);
     device->Destroy(depth);
     device->Destroy(pipeline);
-    device->Destroy(vertex);
-    device->Destroy(pixel);
-
-    std::cout << (failures ? "D3D11 backend tests FAILED\n" : "D3D11 backend tests passed\n");
+    device->Destroy(replacement); // repeated retirement is safe
+    device->Destroy(pipeline);    // repeated retirement is safe
+    device.reset();
+    check(DestroyWindow(hwnd) != FALSE, "hidden window destroyed after device");
+    check(UnregisterClassW(L"BlackEngineRhiD3D9Test", GetModuleHandleW(nullptr)) != FALSE, "window class unregistered");
+    std::cout << (failures ? "D3D9 backend tests FAILED\n" : "D3D9 backend tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

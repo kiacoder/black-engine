@@ -220,6 +220,7 @@ public:
         height_ = height;
         presentParams_.BackBufferWidth = width;
         presentParams_.BackBufferHeight = height;
+        activePipeline_ = {}; // Reset clears device binding state.
         if (FAILED(device_->Reset(&presentParams_))) return FailText("Reset failed");
         return true;
     }
@@ -339,12 +340,17 @@ public:
             return FailHandle("CreatePipeline: graphics resource layout V1 unsupported on this backend");
         const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
-        if (!vertex || !pixel) return FailHandle("CreatePipeline: invalid shader handles");
+        if (!vertex || !pixel || vertex->stage != ShaderStage::Vertex ||
+            pixel->stage != ShaderStage::Pixel)
+            return FailHandle("CreatePipeline: invalid shader handles or stages");
+        // Build into a local owning entry. A failed creation cannot replace
+        // another pipeline's objects or publish a partially built handle.
+        PipelineEntry entry;
         if (FAILED(device_->CreateVertexShader(
-                reinterpret_cast<const DWORD*>(vertex->blob->GetBufferPointer()), &vertexShader_)))
+                reinterpret_cast<const DWORD*>(vertex->blob->GetBufferPointer()), entry.vertex.GetAddressOf())))
             return FailHandle("CreateVertexShader", E_FAIL);
         if (FAILED(device_->CreatePixelShader(
-                reinterpret_cast<const DWORD*>(pixel->blob->GetBufferPointer()), &pixelShader_)))
+                reinterpret_cast<const DWORD*>(pixel->blob->GetBufferPointer()), entry.pixel.GetAddressOf())))
             return FailHandle("CreatePixelShader", E_FAIL);
         // Vertex declaration: D3D9 routes stream data to shader inputs through
         // a declaration (no FVF shortcut for shader pipelines) — without it the
@@ -355,10 +361,9 @@ public:
             {0, 12, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0},
             D3DDECL_END(),
         };
-        if (FAILED(device_->CreateVertexDeclaration(elements, &vertexDeclaration_)))
+        if (FAILED(device_->CreateVertexDeclaration(elements, entry.declaration.GetAddressOf())))
             return FailHandle("CreateVertexDeclaration", E_FAIL);
-        device_->SetVertexDeclaration(vertexDeclaration_.Get());
-        return pipelines_.Add(PipelineEntry{});
+        return pipelines_.Add(std::move(entry));
     }
 
     void Destroy(BufferHandle handle) override {
@@ -372,14 +377,11 @@ public:
     }
     void Destroy(PipelineHandle handle) override {
         PipelineEntry entry;
-        if (pipelines_.Take(handle, entry)) {
-            if (vertexShader_) vertexShader_->Release();
-            if (pixelShader_) pixelShader_->Release();
-            if (vertexDeclaration_) vertexDeclaration_->Release();
-            vertexShader_ = nullptr;
-            pixelShader_ = nullptr;
-            vertexDeclaration_ = nullptr;
-        }
+        if (!pipelines_.Take(handle, entry)) return;
+        // The entry's ComPtrs own exactly one reference each. Destruction
+        // releases those references once; D3D9 separately owns bound state.
+        if (activePipeline_ == handle) activePipeline_ = {};
+        // Do not touch the objects owned by any surviving pipeline.
     }
 
     // --- IDevice: command encoding (immediate-mode emulation, contract §7) ---
@@ -412,13 +414,16 @@ public:
 
     void SetPipeline(CommandListHandle handle, PipelineHandle pipelineHandle) override {
         if (!ValidCommandList(handle)) return;
+        activePipeline_ = {};
         const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
         if (!entry) { lastError_ = "SetPipeline: invalid pipeline"; return; }
-        if (FAILED(device_->SetVertexShader(vertexShader_.Get())) ||
-            FAILED(device_->SetPixelShader(pixelShader_.Get())) ||
-            FAILED(device_->SetVertexDeclaration(vertexDeclaration_.Get()))) {
+        if (FAILED(device_->SetVertexShader(entry->vertex.Get())) ||
+            FAILED(device_->SetPixelShader(entry->pixel.Get())) ||
+            FAILED(device_->SetVertexDeclaration(entry->declaration.Get()))) {
             lastError_ = "SetPipeline: shader/declaration state failed";
+            return;
         }
+        activePipeline_ = pipelineHandle;
     }
 
     void SetPushConstants(CommandListHandle handle, const void* data, std::uint32_t byteSize) override {
@@ -447,6 +452,7 @@ public:
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle)) return;
+        if (!pipelines_.Get(activePipeline_)) { lastError_ = "DrawIndexed: no valid pipeline bound"; return; }
         if (!indexData_ || !vertexData_) { lastError_ = "DrawIndexed: missing bindings"; return; }
         if (indexCount > indexCount_) { lastError_ = "DrawIndexed: count exceeds bound index data"; return; }
         if (FAILED(device_->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0,
@@ -553,7 +559,11 @@ private:
     };
     struct TextureEntry {};
     struct ShaderEntry { ComPtr<ID3DBlob> blob; ShaderStage stage; };
-    struct PipelineEntry {};
+    struct PipelineEntry {
+        ComPtr<IDirect3DVertexShader9> vertex;
+        ComPtr<IDirect3DPixelShader9> pixel;
+        ComPtr<IDirect3DVertexDeclaration9> declaration;
+    };
 
     bool ValidCommandList(CommandListHandle handle) const {
         return initialized_ && handle == CommandListHandle(Handle{1, 1});
@@ -575,9 +585,7 @@ private:
     ComPtr<IDirect3D9> d3d9_;
     ComPtr<IDirect3DDevice9> device_;
     D3DPRESENT_PARAMETERS presentParams_{};
-    ComPtr<IDirect3DVertexShader9> vertexShader_;
-    ComPtr<IDirect3DVertexDeclaration9> vertexDeclaration_;
-    ComPtr<IDirect3DPixelShader9> pixelShader_;
+    PipelineHandle activePipeline_{};
 
     SlotTable<BufferEntry> buffers_;
     SlotTable<TextureEntry> textures_;
