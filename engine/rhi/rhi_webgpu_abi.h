@@ -60,18 +60,18 @@ int BE_WGPU_DeviceErrorCount();
 // --- Resources ---------------------------------------------------------------
 // Creates a GPUBuffer for the given usage bitmask. Returns buffer id (>0) or 0.
 // The shim translates usage flags and refuses Modern-tier-impossible ones.
-int BE_WGPU_CreateBuffer(int sizeBytes, int usageFlags);
+int BE_WGPU_CreateBuffer(std::uint32_t sizeBytes, int usageFlags);
 
 // queue.writeBuffer(buffer, 0, HEAPU8[ptr .. ptr+sizeBytes)). Ordered before
 // the next submit; the engine calls this for initialData and push constants.
-void BE_WGPU_WriteBuffer(int bufferId, int ptr, int sizeBytes);
+int BE_WGPU_WriteBuffer(int bufferId, std::uint32_t ptr, std::uint32_t sizeBytes);
 
-// Creates a WGSL GPUShaderModule from the NUL-terminated source at ptr.
+// Creates a WGSL GPUShaderModule from the exact UTF-8 byte span at ptr.
 // Returns module id (>0) or 0. WGSL compilation is asynchronous in WebGPU:
 // compile errors are captured asynchronously and surface through
 // BE_WGPU_DeviceErrorCount / CopyLastError / the harness verification —
 // the source is a DRAFT until the browser compile check passes (contract §9).
-int BE_WGPU_CreateShaderModule(int codePtr);
+int BE_WGPU_CreateShaderModule(std::uint32_t codePtr, std::uint32_t codeBytes);
 
 // Builds the fixed v1 render pipeline from one WGSL module (VSMain + FSMain
 // entry points): stride-24 {float3 pos, float3 color} vertex layout,
@@ -88,7 +88,7 @@ void BE_WGPU_DestroyPipeline(int pipelineId);
 // --- Frame ------------------------------------------------------------------
 // Begins a command encoder + render pass on the canvas texture with the given
 // clear color (4 floats at ptr) and the depth texture created earlier.
-int BE_WGPU_BeginFrame(int clearColorPtr, int depthId, int width, int height);
+int BE_WGPU_BeginFrame(std::uint32_t clearColorPtr, int depthId, int width, int height);
 
 // Binds the pipeline and the vertex/index buffers for the current pass.
 void BE_WGPU_SetPipeline(int pipelineId);

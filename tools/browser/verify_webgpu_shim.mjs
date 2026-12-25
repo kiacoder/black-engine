@@ -11,12 +11,25 @@ const host = {
   GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2 },
   GPUBufferUsage: { COPY_DST: 1, MAP_READ: 2 },
   GPUMapMode: { READ: 1 },
-  Uint8Array, Promise, Math,
+  Uint8Array, Promise, Math, TextEncoder, TextDecoder,
+  HEAPU8: new Uint8Array(64), HEAPF32: new Float32Array(16),
 };
 vm.createContext(host);
 vm.runInContext(readFileSync(new URL("./webgpu_shim.js", import.meta.url), "utf8"), host);
 const state = lib.$BE_WGPU;
 host.BE_WGPU = state;
+// Pure numeric span-policy tests: no large heap allocation. Wasm32 JS i32
+// values and the same unsigned values must represent identical byte indices.
+const signedBoundary = state.checkedRange(-2147483648, 16, 4294967296, 4);
+const unsignedBoundary = state.checkedRange(2147483648, 16, 4294967296, 4);
+assert.equal(signedBoundary.start, unsignedBoundary.start);
+assert.equal(signedBoundary.end, 2147483664);
+assert.equal(state.checkedRange(-16, 16, 4294967296, 4).end, 4294967296);
+assert.equal(state.checkedRange(8, 16, 24, 4).end, 24);
+assert.equal(state.checkedRange(9, 4, 24, 4), null);
+assert.equal(state.checkedRange(8, 20, 24, 4), null);
+assert.equal(state.checkedRange(8, 4, 4, 4), null);
+assert.equal(state.checkedRange(0, 4, 24, 4), null);
 let bytes = new Uint8Array(4), oldDestroyed = false, completeQueue;
 const old = { destroy() { oldDestroyed = true; } };
 state.ready = 1;
@@ -110,7 +123,20 @@ assert.equal(state.encoder, null);
 
 // Exercise the real diagnostics flow with API-shaped compiler messages.
 // Correct API spelling, message type, and balanced validation scopes matter.
-host.UTF8ToString = () => "test WGSL";
+const sourceBytes = new TextEncoder().encode("test WGSL");
+host.HEAPU8.set(sourceBytes, 8);
+assert.equal(lib.BE_WGPU_CreateShaderModule(60, sourceBytes.length), 0);
+state.buffers[25] = { size: 16 };
+let upload;
+state.device.queue.writeBuffer = (buffer, offset, data) => { upload = Array.from(data); };
+assert.equal(lib.BE_WGPU_WriteBuffer(25, 8, 4), 1);
+assert.deepEqual(upload, Array.from(sourceBytes.subarray(0, 4)));
+assert.equal(lib.BE_WGPU_WriteBuffer(25, 60, 8), 0);
+assert.deepEqual(upload, Array.from(sourceBytes.subarray(0, 4)));
+state.lastError = "wide error";
+assert.equal(lib.BE_WGPU_CopyLastError(48, 5), 5);
+assert.deepEqual(Array.from(host.HEAPU8.subarray(48, 53)), [119, 105, 100, 101, 0]);
+assert.equal(lib.BE_WGPU_CopyLastError(62, 5), 0);
 let scopes = 0;
 state.device.pushErrorScope = () => { ++scopes; };
 state.device.popErrorScope = () => { --scopes; return Promise.resolve(null); };
@@ -121,10 +147,10 @@ state.device.createShaderModule = () => ({
   ] }),
 });
 const before = state.shaderDiagnosticCount;
-assert.ok(lib.BE_WGPU_CreateShaderModule(1));
+assert.ok(lib.BE_WGPU_CreateShaderModule(8, sourceBytes.length));
 await new Promise(setImmediate);
 assert.equal(scopes, 0);
 assert.equal(state.shaderDiagnosticCount, before + 1);
 assert.match(state.lastShaderDiagnostic, /expected test diagnostic.*line 3, column 2/);
 
-console.log("PASS: shader retirement, unsigned readback, deferred resize, 33 paged draws, and shader diagnostics");
+console.log("PASS: checked unsigned wasm32 spans, buffer/error-copy bounds, shader retirement, unsigned readback, deferred resize, 33 paged draws, and shader diagnostics");

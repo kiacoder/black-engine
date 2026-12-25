@@ -184,15 +184,20 @@ public:
         if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
         if (desc.persistentMap)
             return FailHandle("CreateBuffer: WebGPU UpdateBuffer path is not implemented");
+        if (desc.sizeBytes > (std::numeric_limits<std::uint32_t>::max)())
+            return FailHandle("CreateBuffer: size exceeds wasm32 ABI");
         const int flags = static_cast<int>(desc.usage);
-        const int id = BE_WGPU_CreateBuffer(static_cast<int>(desc.sizeBytes), flags);
+        const int id = BE_WGPU_CreateBuffer(static_cast<std::uint32_t>(desc.sizeBytes), flags);
         if (!id) {
             CopyShimError();
             return Handle{};
         }
-        if (desc.initialData) {
-            BE_WGPU_WriteBuffer(id, static_cast<int>(reinterpret_cast<std::uintptr_t>(desc.initialData)),
-                                static_cast<int>(desc.sizeBytes));
+        if (desc.initialData &&
+            !BE_WGPU_WriteBuffer(id, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(desc.initialData)),
+                                 static_cast<std::uint32_t>(desc.sizeBytes))) {
+            CopyShimError();
+            BE_WGPU_DestroyBuffer(id);
+            return Handle{};
         }
         return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id)});
     }
@@ -225,14 +230,17 @@ public:
         (void)entryPoint; (void)stageTarget; (void)stage;
         if (!source || !sourceSize) return FailHandle("CreateShader: missing source");
         const char* text = static_cast<const char*>(source);
-        const std::uint64_t length = std::strlen(text);
-        if (length != sourceSize && length + 1 != sourceSize)
+        constexpr auto length = sizeof(kCanonicalWgsl) - 1;
+        if (sourceSize != length && sourceSize != length + 1)
             return FailHandle("CreateShader: source size mismatch");
-        if (length != std::strlen(kCanonicalWgsl) || std::memcmp(text, kCanonicalWgsl, length) != 0) {
+        if ((sourceSize == length + 1 && text[length] != '\0') ||
+            std::memcmp(text, kCanonicalWgsl, length) != 0) {
             lastError_ = "CreateShader: source is not the canonical WebGPU WGSL v1 module";
             return Handle{};
         }
-        const int id = BE_WGPU_CreateShaderModule(static_cast<int>(reinterpret_cast<std::uintptr_t>(text)));
+        const int id = BE_WGPU_CreateShaderModule(
+            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(text)),
+            static_cast<std::uint32_t>(length));
         if (!id) {
             CopyShimError();
             return Handle{};
@@ -315,7 +323,7 @@ public:
         const TextureEntry* depthEntry = textures_.Get(depth);
         if (!depthEntry) return FailText("BeginRenderPass: invalid depth texture");
         const int depthId = static_cast<int>(depthEntry->shimId);
-        if (!BE_WGPU_BeginFrame(reinterpret_cast<int>(clearColor), depthId,
+        if (!BE_WGPU_BeginFrame(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(clearColor)), depthId,
                                static_cast<int>(width_), static_cast<int>(height_))) {
             CopyShimError();
             return false;
@@ -426,9 +434,13 @@ public:
         for (std::size_t offset = 0, page = 0; offset < pushStaging_.size();
              offset += kUniformPageBytes, ++page) {
             const std::size_t bytes = (std::min)(kUniformPageBytes, pushStaging_.size() - offset);
-            BE_WGPU_WriteBuffer(uniformPages_[page],
-                static_cast<int>(reinterpret_cast<std::uintptr_t>(pushStaging_.data() + offset)),
-                static_cast<int>(bytes));
+            if (!BE_WGPU_WriteBuffer(uniformPages_[page],
+                static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(pushStaging_.data() + offset)),
+                static_cast<std::uint32_t>(bytes))) {
+                CopyShimError();
+                BE_WGPU_AbortFrame();
+                return 0;
+            }
         }
         const int ordinal = BE_WGPU_Submit();
         if (!ordinal) {

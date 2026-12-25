@@ -94,6 +94,31 @@ jobs:
           em++ -std=c++23 -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections -DBLACK_PLATFORM_WASM -I engine -I tests -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 engine/black_horizon_rgbe.cpp engine/black_horizon_environment_asset.cpp tests/black_horizon_rgbe_tests.cpp -o "$RUNNER_TEMP/black-wasm/black_rgbe_test.js"
           node "$RUNNER_TEMP/black-wasm/black_rgbe_test.js"
 
+      # Publish only the four generated preview files and their exact hashes
+      # from the owner's main push. This allows real hardware proof on an
+      # authorized computer without a self-hosted public-repository runner.
+      - name: Prepare WebGPU hardware qualification artifact
+        if: matrix.target == 'webgpu' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SDK_VERSION: ${{ matrix.sdk }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          python3 tools/browser/webgpu_artifact_manifest.py --out "$RUNNER_TEMP/black-wasm" --sdk "$SDK_VERSION" --commit "$SOURCE_SHA"
+
+      - name: Upload exact WebGPU preview for hardware qualification
+        if: matrix.target == 'webgpu' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: webgpu-linux-${{ matrix.sdk }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/black-wasm/index.html
+            ${{ runner.temp }}/black-wasm/browser_input.js
+            ${{ runner.temp }}/black-wasm/black_engine_webgpu.js
+            ${{ runner.temp }}/black-wasm/black_engine_webgpu.wasm
+            ${{ runner.temp }}/black-wasm/qualification.json
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Probe hosted WebGPU graphics capability
         if: matrix.target == 'webgpu'
         id: webgpu-capability

@@ -49,6 +49,20 @@ mergeInto(LibraryManager.library, {
     snapshotH: 0,
     snapshotReady: false,
     frameTexture: null,
+    // WASM i32 arguments arrive as signed JS numbers. Normalize only
+    // representable wasm32 values and prove the entire byte span before any
+    // typed-array indexing; arithmetic is ordinary JS Number, never signed shifts.
+    u32: function(value) {
+      if (!Number.isInteger(value) || value < -2147483648 || value > 4294967295) return null;
+      return value >>> 0;
+    },
+    checkedRange: function(ptr, byteCount, heapBytes, alignment) {
+      var start = BE_WGPU.u32(ptr), size = BE_WGPU.u32(byteCount);
+      if (start === null || size === null || !start || !size ||
+          !Number.isSafeInteger(heapBytes) || heapBytes < 0 || heapBytes > 4294967296 ||
+          start % alignment !== 0 || start > heapBytes || size > heapBytes - start) return null;
+      return { start: start, end: start + size, size: size };
+    },
   },
 
   // JS-side async startup, awaited by the harness BEFORE BE_Init. Exported.
@@ -165,9 +179,12 @@ mergeInto(LibraryManager.library, {
 
   BE_WGPU_CopyLastError: function(out, capacity) {
     var s = BE_WGPU;
-    if (!s.lastError || !out || capacity <= 0) return 0;
-    stringToUTF8(s.lastError, out, capacity);
-    return Math.min(lengthBytesUTF8(s.lastError) + 1, capacity);
+    if (!s.lastError || capacity <= 0) return 0;
+    var span = s.checkedRange(out, capacity, HEAPU8.byteLength, 1);
+    if (!span) return 0;
+    var encoded = new TextEncoder().encodeInto(s.lastError, HEAPU8.subarray(span.start, span.end - 1));
+    HEAPU8[span.start + encoded.written] = 0;
+    return encoded.written + 1;
   },
 
   BE_WGPU_DeviceErrorCount: function() {
@@ -182,6 +199,10 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_CreateBuffer: function(sizeBytes, usageFlags) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateBuffer: device not ready'; return 0; }
+    sizeBytes = s.u32(sizeBytes);
+    if (!sizeBytes || sizeBytes > s.device.limits.maxBufferSize) {
+      s.lastError = 'BE_WGPU_CreateBuffer: size outside device limits'; return 0;
+    }
     if (usageFlags & 16 /* IndirectArgs */) { s.lastError = 'BE_WGPU_CreateBuffer: IndirectArgs exceeds the Modern tier'; return 0; }
     var usage = GPUBufferUsage.COPY_DST;
     if (usageFlags & 1) usage |= GPUBufferUsage.VERTEX;
@@ -203,16 +224,32 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_WriteBuffer: function(bufferId, ptr, sizeBytes) {
     var s = BE_WGPU;
     var buffer = s.buffers[bufferId];
-    if (!buffer || !s.device) { s.lastError = 'BE_WGPU_WriteBuffer: invalid buffer'; return; }
-    // queue.writeBuffer is enqueued before the next submit, which is exactly
-    // when the device writes its push-constant staging (contract ordering).
-    s.device.queue.writeBuffer(buffer, 0, HEAPU8.subarray(ptr, ptr + sizeBytes));
+    if (!buffer || !s.device) { s.lastError = 'BE_WGPU_WriteBuffer: invalid buffer'; return 0; }
+    var span = s.checkedRange(ptr, sizeBytes, HEAPU8.byteLength, 1);
+    if (!span || span.size > buffer.size || span.size % 4 !== 0) {
+      s.lastError = 'BE_WGPU_WriteBuffer: invalid source span or destination size'; return 0;
+    }
+    // queue.writeBuffer is enqueued before the next submit (contract ordering).
+    try {
+      s.device.queue.writeBuffer(buffer, 0, HEAPU8.subarray(span.start, span.end));
+      return 1;
+    } catch (error) {
+      s.lastError = 'BE_WGPU_WriteBuffer: ' + String(error && error.message ? error.message : error);
+      return 0;
+    }
   },
 
-  BE_WGPU_CreateShaderModule: function(codePtr) {
+  BE_WGPU_CreateShaderModule: function(codePtr, codeBytes) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateShaderModule: device not ready'; return 0; }
-    var code = UTF8ToString(codePtr);
+    var span = s.checkedRange(codePtr, codeBytes, HEAPU8.byteLength, 1);
+    if (!span) { s.lastError = 'BE_WGPU_CreateShaderModule: invalid source span'; return 0; }
+    var code;
+    try {
+      code = new TextDecoder('utf-8', { fatal: true }).decode(HEAPU8.subarray(span.start, span.end));
+    } catch (error) {
+      s.lastError = 'BE_WGPU_CreateShaderModule: invalid UTF-8 source'; return 0;
+    }
     var id = s.nextId++;
     var module = null;
     var scope;
@@ -383,10 +420,13 @@ mergeInto(LibraryManager.library, {
     if (!depth || depth.width !== width || depth.height !== height) {
       s.lastError = 'BE_WGPU_BeginFrame: depth extent mismatch'; return 0;
     }
-    var r = HEAPF32[clearColorPtr >> 2];
-    var g = HEAPF32[(clearColorPtr >> 2) + 1];
-    var b = HEAPF32[(clearColorPtr >> 2) + 2];
-    var a = HEAPF32[(clearColorPtr >> 2) + 3];
+    var span = s.checkedRange(clearColorPtr, 16, HEAPF32.byteLength, 4);
+    if (!span) { s.lastError = 'BE_WGPU_BeginFrame: invalid clear color span'; return 0; }
+    var word = span.start / 4;
+    var r = HEAPF32[word];
+    var g = HEAPF32[word + 1];
+    var b = HEAPF32[word + 2];
+    var a = HEAPF32[word + 3];
     s.frameTexture = s.context.getCurrentTexture();
     s.encoder = s.device.createCommandEncoder();
     s.pass = s.encoder.beginRenderPass({
@@ -565,5 +605,5 @@ mergeInto(LibraryManager.library, {
 
 });
 
-// Dependency note for emcc: the library uses HEAPU8/HEAPF32/UTF8ToString/
-// stringToUTF8/lengthBytesUTF8 and needs the canvas element from the DOM.
+// Dependency note for emcc: the library uses HEAPU8/HEAPF32 and standard
+// TextEncoder/TextDecoder; the canvas element is supplied by the DOM.

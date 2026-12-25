@@ -259,7 +259,7 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderRetirement() {
         "@vertex fn main() -> @builtin(position) vec4<f32> {"
         " return vec4<f32>(0.0, 0.0, 0.0, 1.0); }";
     const int module = BE_WGPU_CreateShaderModule(
-        static_cast<int>(reinterpret_cast<std::uintptr_t>(source)));
+        static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(source)), sizeof(source) - 1);
     if (!module) return 0;
     BE_WGPU_DestroyShaderModule(module);
     BE_WGPU_DestroyShaderModule(module);
@@ -309,7 +309,7 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderDiagnostics() {
     constexpr char invalid[] =
         "@vertex fn broken() -> @builtin(position) vec4<f32> { return; }";
     const int module = BE_WGPU_CreateShaderModule(
-        static_cast<int>(reinterpret_cast<std::uintptr_t>(invalid)));
+        static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(invalid)), sizeof(invalid) - 1);
     if (module) BE_WGPU_DestroyShaderModule(module);
     return 1;
 }
