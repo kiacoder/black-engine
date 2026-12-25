@@ -14,6 +14,18 @@
 #include <string_view>
 
 namespace {
+void printImportWarnings(const std::vector<black::AssetImportWarningV1>& warnings) {
+    for(const auto& warning:warnings) {
+        if(warning.code!=black::AssetImportWarningCodeV1::IgnoredOptionalGltfExtension) continue;
+        std::cerr << "Warning: optional glTF extension ignored; supported fallback imported: ";
+        // Extension declarations are source data. Keep diagnostics one line.
+        for(unsigned char c:warning.extension) {
+            if(c>=32u && c<=126u) std::cerr << static_cast<char>(c);
+            else { constexpr char hex[]="0123456789ABCDEF"; std::cerr << "\\x" << hex[c>>4u] << hex[c&15u]; }
+        }
+        std::cerr << '\n';
+    }
+}
 int inspectRoute(const std::wstring& path) {
     const auto route=black::DiscoverAssetRouteV1(path);
     std::cout<<"Family: "<<route.family<<"\nEntry point: "<<route.entryPoint<<"\n"
@@ -28,6 +40,7 @@ int inspect(const std::wstring& path) {
         std::cerr << "Import failed: " << diagnostic << '\n';
         return 1;
     }
+    printImportWarnings(result.warnings);
     std::cout << "Format: " << black::StaticAssetFormatName(result.format)
               << "\nVertices: " << mesh.vertices.size()
               << "\nTriangles: " << mesh.indices.size()/3
@@ -45,10 +58,12 @@ int inspect(const std::wstring& path) {
 int inspectParts(const std::wstring& path) {
     std::vector<black::ImportedStaticPart> parts;
     std::string diagnostic;
-    if (!black::ImportStaticAssetParts(path,parts,diagnostic)) {
+    std::vector<black::AssetImportWarningV1> warnings;
+    if (!black::ImportStaticAssetParts(path,parts,diagnostic,&warnings)) {
         std::cerr << "Import failed: " << diagnostic << '\n';
         return 1;
     }
+    printImportWarnings(warnings);
     std::cout << "Parts: " << parts.size() << '\n';
     std::size_t vertices=0,triangles=0,materials=0;
     for (std::size_t i=0;i<parts.size();++i) {
@@ -97,6 +112,7 @@ int inspectMotionSource(const std::wstring& path) {
     if(!motion.Load(path,diagnostic)) {
         std::cerr << "Motion load failed: " << diagnostic << '\n'; return 1;
     }
+    if constexpr(requires { motion.Warnings(); }) printImportWarnings(motion.Warnings());
     std::cout << "Nodes: " << motion.RestPose().size() << "\nClips: "
               << motion.Clips().size() << '\n';
     for(std::size_t i=0;i<motion.Clips().size();++i) {
@@ -144,6 +160,7 @@ int inspectSkinFrameSource(const std::wstring& path,std::basic_string_view<Char>
     if(!skin.Load(path,diagnostic)||!skin.SampleDeformed(clip,seconds,frame,diagnostic)) {
         std::cerr<<diagnostic<<'\n';return 1;
     }
+    if constexpr(requires { skin.Warnings(); }) printImportWarnings(skin.Warnings());
     // Diagnostic OBJ snapshot only, no material library or animation export.
     std::cout.imbue(std::locale::classic());
     std::cout<<std::setprecision(std::numeric_limits<float>::max_digits10);
@@ -178,6 +195,7 @@ int inspectSkinSource(const std::wstring& path) {
     Source skin;
     std::string diagnostic;
     if(!skin.Load(path,diagnostic)) {std::cerr<<"Skin import failed: "<<diagnostic<<'\n';return 1;}
+    if constexpr(requires { skin.Warnings(); }) printImportWarnings(skin.Warnings());
     std::cout<<"Skins: "<<skin.Skins().size()<<"\nSkinned parts: "<<skin.Parts().size()<<"\nClips: "<<skin.Clips().size()<<'\n';
     for(std::size_t i=0;i<skin.Skins().size();++i)
         std::cout<<"Skin "<<i<<": "<<skin.Skins()[i].name<<", joints="<<skin.Skins()[i].joints.size()<<'\n';

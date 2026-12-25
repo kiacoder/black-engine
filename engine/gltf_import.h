@@ -36,6 +36,7 @@ struct GlbImportResult {
     GlbEmbeddedImageV1 metallicRoughnessImage;
     GlbEmbeddedImageV1 normalImage;
     GlbEmbeddedImageV1 emissiveImage;
+    std::vector<AssetImportWarningV1> warnings;
     explicit operator bool() const noexcept {
         return error == GlbImportError::none;
     }
@@ -93,7 +94,8 @@ GlbImportResult ImportGltfMeshV1(
 // for non-indexed triangle primitives. The PBR subset still applies. A failed
 // scene never changes output.
 bool ImportGltfStaticParts(const std::wstring& path,
-    std::vector<ImportedStaticPart>& output,std::string& error);
+    std::vector<ImportedStaticPart>& output,std::string& error,
+    std::vector<AssetImportWarningV1>* warnings=nullptr);
 
 const char* GlbImportErrorMessage(GlbImportError error) noexcept;
 

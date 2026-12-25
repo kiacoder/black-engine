@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -20,6 +24,34 @@ int main() {
     namespace fs=std::filesystem;
     const auto root=fs::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_skin8";
     std::string error;
+
+    // The pinned fixture is self-contained; inject only an optional root
+    // declaration into a disposable test file so the decoded rig stays exact.
+    {
+        const auto path=fs::temp_directory_path()/("black-skin-warning-"+
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".gltf");
+        std::ifstream input(root/"eight_float.gltf",std::ios::binary);
+        std::string json((std::istreambuf_iterator<char>(input)),{});
+        check(!json.empty(),"skin warning test fixture");
+        if(!json.empty()) {
+            json.insert(json.find('{')+1,R"JSON("extensionsUsed":["VENDOR_test_optional"],"extensions":{"VENDOR_test_optional":{}},)JSON");
+            const auto write=[&](const std::string& value){
+                std::ofstream out(path,std::ios::binary|std::ios::trunc);
+                out<<value;return bool(out);
+            };
+            black::GltfSkinSourceV1 src;
+            check(write(json)&&src.Load(path.wstring(),error)&&src.Warnings().size()==1u&&
+                  src.Warnings()[0].extension=="VENDOR_test_optional"&&src.Parts().size()==1u,
+                  "skin optional fallback publishes warning with rig");
+            auto invalid=json;
+            invalid.insert(invalid.find('{')+1,R"JSON("extensionsRequired":["VENDOR_test_optional"],)JSON");
+            check(write(invalid)&&!src.Load(path.wstring(),error)&&src.Warnings().size()==1u&&
+                  src.Parts().size()==1u,"skin required extension fails without replacing rig/warnings");
+            check(src.Load((root/"eight_float.gltf").wstring(),error)&&src.Warnings().empty(),
+                  "clean skin reload clears old warnings");
+        }
+        std::error_code ec;fs::remove(path,ec);
+    }
     // Independent weighted translation oracle. Joint7 alone moves by 7 m.
     const std::array<float,5> rests{3.5f,965.f/255.f,7.f,0.f,3.5f};
     const std::array<float,5> sums7{.125f,55.f/255.f,1.f,0.f,.125f};

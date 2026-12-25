@@ -167,8 +167,14 @@ StaticAssetImportResult ImportStaticAsset(const std::wstring& path, MeshData& ou
         bool ok = false;
         result.format = StaticAssetFormatFromPath(path);
         switch (result.format) {
-        case StaticAssetFormat::glb: ok = static_cast<bool>(ImportGlbMeshV1(path, candidate, error)); break;
-        case StaticAssetFormat::gltf: ok = static_cast<bool>(ImportGltfMeshV1(path, candidate, error)); break;
+        case StaticAssetFormat::glb:
+        case StaticAssetFormat::gltf: {
+            auto imported=result.format==StaticAssetFormat::glb ? ImportGlbMeshV1(path,candidate,error)
+                                                                : ImportGltfMeshV1(path,candidate,error);
+            ok=bool(imported);
+            if(ok) result.warnings=std::move(imported.warnings);
+            break;
+        }
         case StaticAssetFormat::obj: {
             auto imported = ImportObjMesh(path, candidate, error);
             ok = static_cast<bool>(imported);
@@ -196,13 +202,14 @@ StaticAssetImportResult ImportStaticAsset(const std::wstring& path, MeshData& ou
 }
 
 bool ImportStaticAssetParts(const std::wstring& path, std::vector<ImportedStaticPart>& output,
-                            std::string& error) {
+                            std::string& error,std::vector<AssetImportWarningV1>* warnings) {
     try {
         std::vector<ImportedStaticPart> candidate;
+        std::vector<AssetImportWarningV1> candidateWarnings;
         bool ok=false;
         switch (StaticAssetFormatFromPath(path)) {
         case StaticAssetFormat::glb:
-        case StaticAssetFormat::gltf: ok=ImportGltfStaticParts(path,candidate,error); break;
+        case StaticAssetFormat::gltf: ok=ImportGltfStaticParts(path,candidate,error,&candidateWarnings); break;
         case StaticAssetFormat::obj: ok=ImportObjParts(path,candidate,error); break;
         case StaticAssetFormat::fbx: ok=ImportFbxStaticParts(path,candidate,error); break;
         default: error="Unsupported static asset extension; MTL is loaded through OBJ"; return false;
@@ -223,6 +230,7 @@ bool ImportStaticAssetParts(const std::wstring& path, std::vector<ImportedStatic
             indices+=part.mesh.indices.size();
         }
         output=std::move(candidate);
+        if(warnings) *warnings=std::move(candidateWarnings);
         error.clear();
         return true;
     } catch (const std::exception&) {

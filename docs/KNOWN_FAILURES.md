@@ -73,26 +73,21 @@ A post-1.0 high-resolution fix removes the failing first dispatch from normal ti
 
 Padded-row widths still use the generic copied-depth-buffer reduction path, which remains covered by the odd-size hardware oracle test. Future work may replace that fallback with a direct texture-SRV path or another driver-independent row-compaction path and may then re-evaluate whether the compatibility reserve is still necessary.
 
-## Importer limits
+## Importer supported profiles and limits
 
-The accepted first-party importer is Wavefront OBJ for static geometry:
+The essential native interoperability milestone is complete for the declared profile, not full specification conformance. The old one-primitive/no-transforms GLB description referred to the raw single-mesh API; it no longer describes the scene import path. See [Batch 10 acceptance and evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md), [qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md), and [asset roadmap](BLACK_ASSET_PIPELINE_ROADMAP.md).
 
-- supported: v, vt, vn, f, usemtl;
-- polygon faces are fan-triangulated;
-- positive and relative negative OBJ indices are accepted;
-- material names map deterministically to per-triangle material IDs.
+| Format and route | Supported, qualified native profile | Explicitly outside the profile |
+| --- | --- | --- |
+| GLB 2.0 / glTF 2.0, scene parts and skin/motion lanes | Multiple meshes and indexed/non-indexed TRIANGLES primitives, selected scene and baked node/world transforms including mirrored winding, normals/tangents, bounded sparse/quantized attributes, one effective UV chart from TEXCOORD_0/1, common PBR maps, PNG/JPEG via bufferView, relative local or data URI, bounded native skinning (up to 8 influences), morph targets and native LINEAR/STEP/CUBICSPLINE curves. | Points/lines/non-triangle primitives, Draco/meshopt, independent per-map UV streams, mirrored repeat, unsupported material extensions and broader shading/anisotropic filtering. The raw `ImportGlbMeshV1`/`ImportGltfMeshV1` API deliberately remains a single primitive without scene transform baking; use `ImportGltfStaticParts` or the explicit animated lane instead. |
+| FBX (native binary/ASCII supported profile) | Bounded rigid and skinned polygon geometry, material partitions, supported maps, morphs, geometry transforms and source event-aware animation. | Unsupported NURBS/line geometry, deformers, DQ/cache and arbitrary layered/cubic semantics are not universal native conformance. |
+| OBJ/MTL | Polygon meshes, positive/relative-negative indices, normals/UVs/tangents, object/group/material partitions, supported MTL maps and shared planar UV transforms. | Freeform geometry, divergent per-map transforms and unsupported shading properties. |
 
-Current first-party GLB support is deliberately bounded: one indexed TRIANGLES primitive, POSITION plus optional NORMAL/TEXCOORD_0, embedded PNG base color and packed metallic/roughness, and Repeat/Clamp sampler metadata. Unsupported features fail closed.
+Use `black_asset_inspect --parts` for static scenes, `--skin` or `--motion` for animated lanes, and `--materials` for standalone MTL. Unsupported required glTF extensions and unsupported features that cannot be represented still fail closed. When a declared unknown optional glTF extension is ignored and the supported lane validates its fallback, the importer now returns a structured warning (extension name); `black_asset_inspect` reports it on standard error in raw/parts/motion/skin modes. Warnings are not a claim that the ignored semantics were decoded.
 
-Not yet provided:
+Existing independent Khronos Box/Fox/TextureTransformTest and Blender-authored panel/rig fixtures already exercise supported import paths (see [corpus provenance](../tests/assets/interchange_corpus/README.md)); the small OBJ representative fixture is not a photogrammetry corpus. Prioritize future expansion from observed artist/corpus failures: first measure unsupported primitive, compression, per-map UV and material/rig requests, then promote bounded features with independent oracles. No representative frequency data justifies ranking unsupported vendor extensions yet.
 
-- broader glTF/GLB primitives, node transforms, external/data-URI images, JPEG, compression/extensions or TEXCOORD_1;
-- anisotropic texture-quality policy and broader texture-quality tuning;
-- FBX;
-- MTL shading-parameter ingestion;
-- skeletal animation import.
-
-The checked-in OBJ fixture verifies a real external-file path with normals, UVs and three material regions. It is a format/path acceptance fixture, not a large photogrammetry corpus.
+Physical Linux GPU, diverse-driver/clean retail GUI execution, broader format conformance, source isolation and additional authoring features remain separate release gates. Successful portable CPU/headless CI does not qualify those gates.
 
 ## Material and deformation limits
 

@@ -2479,9 +2479,9 @@ bool BlendMorphWeightsV1(const MorphWeightsV1& a,const MorphWeightsV1& b,float a
     } catch(const std::exception&) {return fail("Morph blend allocation failed");}
 }
 
-struct GltfSkinSourceV1::Impl : SkinData {};
+struct GltfSkinSourceV1::Impl : SkinData { std::vector<AssetImportWarningV1> warnings; };
 struct GltfCurveSamplerV1::Impl : MotionData {};
-struct GltfMotionSourceV1::Impl : MotionData {};
+struct GltfMotionSourceV1::Impl : MotionData { std::vector<AssetImportWarningV1> warnings; };
 
 static GlbImportResult ImportGltfInternal(
     const std::wstring& path,
@@ -2579,6 +2579,20 @@ static GlbImportResult ImportGltfInternal(
            std::find(required.begin(),required.end(),"KHR_mesh_quantization")==required.end())
             return Fail(GlbImportError::invalidReference,0,"KHR_mesh_quantization must be required",error);
 
+        // Only publish warnings after a lane successfully validates its core
+        // representation. Existing feature checks still reject incompatible
+        // payloads. Declaration count/name length are bounded above.
+        std::vector<AssetImportWarningV1> warnings;
+        for(const auto name:used) {
+            if(name!="KHR_mesh_quantization"&&name!="KHR_texture_transform"&&
+               std::find(required.begin(),required.end(),name)==required.end())
+                warnings.push_back({AssetImportWarningCodeV1::IgnoredOptionalGltfExtension,std::string(name)});
+        }
+        auto withWarnings=[&](GlbImportResult result) {
+            if(result) result.warnings=std::move(warnings);
+            return result;
+        };
+
         const auto* asset=root.Find("asset");
         std::string_view version;
         if(!asset || asset->type!=JsonValue::Type::Object ||
@@ -2647,12 +2661,12 @@ static GlbImportResult ImportGltfInternal(
            !ParseAccessors(root,views,accessors))
             return Fail(GlbImportError::invalidReference,0,"ImportGlbMeshV1: invalid bufferView/accessor table",error);
 
-        if(skin) return DecodeSkin(root,views,accessors,bin,directory,*skin,error);
-        if(motion) return DecodeMotion(root,views,accessors,bin,*motion,error);
+        if(skin) return withWarnings(DecodeSkin(root,views,accessors,bin,directory,*skin,error));
+        if(motion) return withWarnings(DecodeMotion(root,views,accessors,bin,*motion,error));
         const auto* meshes=root.Find("meshes");
         if(!meshes || meshes->type!=JsonValue::Type::Array || meshes->array.empty())
             return Fail(GlbImportError::invalidReference,0,"glTF mesh table is missing",error);
-        if(parts) return DecodeStaticScene(root,*meshes,views,accessors,bin,directory,*parts,error);
+        if(parts) return withWarnings(DecodeStaticScene(root,*meshes,views,accessors,bin,directory,*parts,error));
         if(meshes->array.size()!=1u || meshes->array[0].type!=JsonValue::Type::Object)
             return Fail(GlbImportError::unsupportedFeature,0,"ImportGlbMeshV1: H1.0C.1 requires exactly one mesh",error);
         const auto* primitives=meshes->array[0].Find("primitives");
@@ -2679,9 +2693,9 @@ static GlbImportResult ImportGltfInternal(
                 }
             }
         }
-        return DecodePrimitive(root,primitive,views,accessors,bin,directory,false,
+        return withWarnings(DecodePrimitive(root,primitive,views,accessors,bin,directory,false,
                                (std::numeric_limits<std::size_t>::max)(),
-                               (std::numeric_limits<std::size_t>::max)(),*single,error);
+                               (std::numeric_limits<std::size_t>::max)(),*single,error));
     } catch(const std::filesystem::filesystem_error&) {
         return Fail(GlbImportError::ioFailed,0,"Invalid glTF/GLB filesystem path",error);
     } catch(const std::bad_alloc&) {
@@ -2698,7 +2712,7 @@ GlbImportResult ImportGltfMeshV1(const std::wstring& path,MeshData& output,std::
 }
 
 bool ImportGltfStaticParts(const std::wstring& path,std::vector<ImportedStaticPart>& output,
-                           std::string& error) {
+                           std::string& error,std::vector<AssetImportWarningV1>* warnings) {
     try {
         auto ext=std::filesystem::path(path).extension().wstring();
         for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
@@ -2706,7 +2720,9 @@ bool ImportGltfStaticParts(const std::wstring& path,std::vector<ImportedStaticPa
             error="Static glTF import requires .glb or .gltf";
             return false;
         }
-        return bool(ImportGltfInternal(path,ext==L".gltf",nullptr,&output,error));
+        auto result=ImportGltfInternal(path,ext==L".gltf",nullptr,&output,error);
+        if(result && warnings) *warnings=std::move(result.warnings);
+        return bool(result);
     } catch(const std::filesystem::filesystem_error&) {
         error="Invalid glTF/GLB filesystem path";
         return false;
@@ -2722,9 +2738,15 @@ bool GltfMotionSourceV1::Load(const std::wstring& path,std::string& error) {
         for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
         if(ext!=L".gltf"&&ext!=L".glb") {error="Motion requires .gltf or .glb";return false;}
         auto next=std::make_shared<Impl>();
-        if(!ImportGltfInternal(path,ext==L".gltf",nullptr,nullptr,error,next.get())) return false;
+        auto imported=ImportGltfInternal(path,ext==L".gltf",nullptr,nullptr,error,next.get());
+        if(!imported) return false;
+        next->warnings=std::move(imported.warnings);
         impl_=std::move(next); error.clear(); return true;
     } catch(const std::exception&) {error="glTF motion load failed";return false;}
+}
+const std::vector<AssetImportWarningV1>& GltfMotionSourceV1::Warnings() const noexcept {
+    static const std::vector<AssetImportWarningV1> empty;
+    return impl_?impl_->warnings:empty;
 }
 const std::vector<ImportedMotionNodeV1>& GltfMotionSourceV1::RestPose() const noexcept {
     static const std::vector<ImportedMotionNodeV1> empty;
@@ -2748,9 +2770,15 @@ bool GltfSkinSourceV1::Load(const std::wstring& path,std::string& error) {
         for(auto& c:ext) if(c>=L'A'&&c<=L'Z') c=static_cast<wchar_t>(c-L'A'+L'a');
         if(ext!=L".gltf"&&ext!=L".glb") {error="Skin requires .gltf or .glb";return false;}
         auto next=std::make_shared<Impl>();
-        if(!ImportGltfInternal(path,ext==L".gltf",nullptr,nullptr,error,nullptr,next.get())) return false;
+        auto imported=ImportGltfInternal(path,ext==L".gltf",nullptr,nullptr,error,nullptr,next.get());
+        if(!imported) return false;
+        next->warnings=std::move(imported.warnings);
         impl_=std::move(next);error.clear();return true;
     } catch(const std::exception&) {error="glTF skin load failed";return false;}
+}
+const std::vector<AssetImportWarningV1>& GltfSkinSourceV1::Warnings() const noexcept {
+    static const std::vector<AssetImportWarningV1> empty;
+    return impl_?impl_->warnings:empty;
 }
 const std::vector<ImportedMotionNodeV1>& GltfSkinSourceV1::RestPose() const noexcept {
     static const std::vector<ImportedMotionNodeV1> empty;

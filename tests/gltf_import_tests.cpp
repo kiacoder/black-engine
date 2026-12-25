@@ -867,6 +867,47 @@ int main() {
     check(writeJson(nestedGltf)&&
           bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
           textualMesh.indices.size()==3,"nested object/array glTF parses");
+
+    // An unsupported optional declaration is not a silent full-fidelity
+    // success; a valid core fallback imports with a bounded warning.
+    const std::string optional=R"JSON("extensionsUsed":["VENDOR_test_optional"],"extensions":{"VENDOR_test_optional":{}},)JSON";
+    const std::string required=R"JSON("extensionsUsed":["VENDOR_test_optional"],"extensionsRequired":["VENDOR_test_optional"],"extensions":{"VENDOR_test_optional":{}},)JSON";
+    const auto warningGlb=temp/"warning-fallback.glb";
+    const auto requiredGlb=temp/"required-unsupported.glb";
+    check(WriteFixture(warningGlb,MakeGlb(addRootMember(MakeJson(),optional)))&&
+          WriteFixture(requiredGlb,MakeGlb(addRootMember(MakeJson(),required))),
+          "optional and required extension fixtures written");
+    black::MeshData fallback;
+    const auto clean=black::ImportGlbMeshV1(nestedGlbPath.wstring(),fallback,error);
+    const auto cleanIndices=fallback.indices;
+    const auto warned=black::ImportGlbMeshV1(warningGlb.wstring(),fallback,error);
+    const auto warningMatches=[](const std::vector<black::AssetImportWarningV1>& warnings){
+        return warnings.size()==1u&&
+               warnings[0].code==black::AssetImportWarningCodeV1::IgnoredOptionalGltfExtension&&
+               warnings[0].extension=="VENDOR_test_optional";
+    };
+    check(clean&&clean.warnings.empty()&&warned&&warningMatches(warned.warnings)&&
+          fallback.indices==cleanIndices&&error.empty(),
+          "GLB optional fallback returns structured warning and retained geometry");
+    check(writeJson(addRootMember(textualJson,optional)),"optional textual fixture written");
+    const auto warnedText=black::ImportGltfMeshV1(textualPath.wstring(),fallback,error);
+    check(warnedText&&warningMatches(warnedText.warnings)&&fallback.indices==cleanIndices,
+          "text glTF optional fallback returns same warning");
+    const auto requiredResult=black::ImportGlbMeshV1(requiredGlb.wstring(),sentinel,error);
+    check(!requiredResult&&requiredResult.error==black::GlbImportError::unsupportedFeature&&
+          requiredResult.warnings.empty()&&sentinel.vertices[0].position[0]==42.f,
+          "unknown required extension still fails transactionally, without fallback warning");
+    auto badFallback=addRootMember(MakeJson(),optional);
+    const auto badAttr=badFallback.find("\"POSITION\":0");
+    check(badAttr!=std::string::npos,"fallback fixture position attribute found");
+    if(badAttr!=std::string::npos) {
+        badFallback.replace(badAttr,std::string("\"POSITION\":0").size(),"\"POSITION\":99");
+        check(WriteFixture(warningGlb,MakeGlb(badFallback)),"invalid optional fallback fixture");
+        const auto invalidFallback=black::ImportGlbMeshV1(warningGlb.wstring(),sentinel,error);
+        check(!invalidFallback&&invalidFallback.warnings.empty()&&sentinel.vertices[0].position[0]==42.f,
+              "optional declaration cannot bypass invalid fallback or publish a warning on failure");
+    }
+
     const std::string duplicate=R"JSON("extras":{"deep":[{"same":1,"same":2}]},)JSON";
     const auto duplicateGlb=temp/"duplicate-key.glb";
     check(WriteFixture(duplicateGlb,MakeGlb(addRootMember(MakeJson(),duplicate))),
@@ -926,6 +967,19 @@ int main() {
     check(writeJson(staticText)&&
           black::ImportGltfStaticParts(textualPath.wstring(),parts,error)&&parts.size()==4,
           "same multi-part fixture imports through textual glTF");
+
+    std::vector<black::AssetImportWarningV1> partsWarnings;
+    check(writeJson(addRootMember(staticText,optional))&&
+          black::ImportGltfStaticParts(textualPath.wstring(),parts,error,&partsWarnings)&&
+          parts.size()==4&&warningMatches(partsWarnings),
+          "multi-part scene forwards optional fallback warning");
+    check(writeJson(addRootMember(staticText,required))&&
+          !black::ImportGltfStaticParts(textualPath.wstring(),parts,error,&partsWarnings)&&
+          parts.size()==4&&warningMatches(partsWarnings),
+          "failed scene keeps existing parts and diagnostic inventory");
+    check(writeJson(staticText)&&
+          black::ImportGltfStaticParts(textualPath.wstring(),parts,error,&partsWarnings)&&
+          partsWarnings.empty(),"successful clean scene clears stale warnings");
     const std::string rootChildren="\"children\":[1]";
     auto cycle=staticText;
     cycle.replace(cycle.find(rootChildren),rootChildren.size(),"\"children\":[0,1]");

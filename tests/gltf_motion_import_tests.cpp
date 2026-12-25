@@ -1,6 +1,10 @@
 #include "gltf_motion_import.h"
 #include "gltf_import.h"
 #include <cmath>
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -53,6 +57,42 @@ int main() {
         }
         std::vector<black::ImportedStaticPart> parts;
         check(!black::ImportGltfStaticParts((root/file).wstring(),parts,error),"static bake rejects animation");
+    }
+
+    // Reuse the qualified independent motion fixture, preserving its exact
+    // external buffer bytes in a disposable, uniquely named test fixture.
+    {
+        namespace fs=std::filesystem;
+        const auto token=std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+        const auto path=fs::temp_directory_path()/("black-motion-warning-"+token+".gltf");
+        const auto bin=fs::temp_directory_path()/("black-motion-warning-"+token+".bin");
+        std::error_code ec;
+        fs::copy_file(root/"motion.bin",bin,ec);
+        std::ifstream source(root/"motion.gltf",std::ios::binary);
+        std::string json((std::istreambuf_iterator<char>(source)),{});
+        const auto marker=json.find("motion.bin");
+        check(!ec&&marker!=std::string::npos,"motion warning test fixture dependencies");
+        if(!ec&&marker!=std::string::npos) {
+            json.replace(marker,std::string("motion.bin").size(),bin.filename().string());
+            const std::string warning=R"JSON("extensionsUsed":["VENDOR_test_optional"],"extensions":{"VENDOR_test_optional":{}},)JSON";
+            json.insert(json.find('{')+1,warning);
+            const auto write=[&](const std::string& value){
+                std::ofstream out(path,std::ios::binary|std::ios::trunc);
+                out<<value;return bool(out);
+            };
+            black::GltfMotionSourceV1 motion;
+            std::string error;
+            check(write(json)&&motion.Load(path.wstring(),error)&&motion.Warnings().size()==1u&&
+                  motion.Warnings()[0].extension=="VENDOR_test_optional"&&motion.Clips().size()==3u,
+                  "motion optional fallback publishes warning with clips");
+            auto invalid=json;
+            invalid.insert(invalid.find('{')+1,R"JSON("extensionsRequired":["VENDOR_test_optional"],)JSON");
+            check(write(invalid)&&!motion.Load(path.wstring(),error)&&motion.Warnings().size()==1u&&
+                  motion.Clips().size()==3u,"motion failed reload preserves warnings and authored clips");
+            check(motion.Load((root/"motion.gltf").wstring(),error)&&motion.Warnings().empty(),
+                  "clean motion reload clears old warnings");
+        }
+        fs::remove(path,ec);fs::remove(bin,ec);
     }
     // Genuine Blender 5.2 GLB export: separate action clips, same two nodes.
     black::GltfMotionSourceV1 blender;

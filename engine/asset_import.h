@@ -29,11 +29,13 @@ struct StaticAssetImportResult {
     std::vector<std::string> objObjectNames;
     std::vector<std::vector<std::string>> objGroupSets;
     std::vector<ObjFaceSpanV1> objFaceSpans;
+    std::vector<AssetImportWarningV1> warnings;
     explicit operator bool() const noexcept { return success; }
 };
 StaticAssetImportResult ImportStaticAsset(const std::wstring& path, MeshData& output, std::string& error);
 // Multi-part static ingress. Every successfully imported part is one
 // independently renderable indexed mesh with its own immutable material.
 // Output is transactional across the whole file, not just individual parts.
-bool ImportStaticAssetParts(const std::wstring& path, std::vector<ImportedStaticPart>& output, std::string& error);
+bool ImportStaticAssetParts(const std::wstring& path, std::vector<ImportedStaticPart>& output, std::string& error,
+                            std::vector<AssetImportWarningV1>* warnings=nullptr);
 }

@@ -109,6 +109,7 @@ public:
     bool Load(const std::wstring& path,std::string& error);
     const std::vector<ImportedMotionNodeV1>& RestPose() const noexcept;
     const std::vector<ImportedMotionClipV1>& Clips() const noexcept;
+    const std::vector<AssetImportWarningV1>& Warnings() const noexcept;
     const std::vector<ImportedSkinV1>& Skins() const noexcept;
     const std::vector<ImportedSkinnedPartV1>& Parts() const noexcept;
     const MorphWeightsV1& RestMorphWeights() const noexcept;
