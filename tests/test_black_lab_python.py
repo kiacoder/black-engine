@@ -1,5 +1,9 @@
 """Hermetic Black-Lab tests. No GPU, CMake or golden images required."""
 import importlib.util
+import io
+from contextlib import redirect_stdout, redirect_stderr
+import subprocess
+import sys
 import json
 from pathlib import Path
 import tempfile
@@ -91,6 +95,174 @@ class ImageAnalysisTests(unittest.TestCase):
         self.assertEqual("FAIL",result["status"])
         self.assertTrue(result["suspected_vertical_orientation_mismatch"])
         self.assertTrue(result["vertical_flip_diagnostic"]["exact_match"])
+
+class NativeEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name).resolve()
+
+    def records(self):
+        return [{"frame":i,"mode":"showcase","backend":"d3d12",
+                 "image":f"capture-{i}.bmp","renderer_frame_serial":i+1}
+                for i in range(2)]
+
+    def fake_run(self, records, *, code=0, capture_count=2, truncate=False, extra=""):
+        def child(cmd, **kwargs):
+            prefix = Path(cmd[3])
+            for i in range(capture_count):
+                capture = prefix.with_name(f"{prefix.name}-{i}.bmp")
+                Image.new("RGB",(2,2),(10,20,30)).save(capture)
+                if truncate and i == 1:
+                    capture.write_bytes(capture.read_bytes()[:-1])
+            text = "\n".join(json.dumps(record,separators=(",",":")) for record in records)
+            return subprocess.CompletedProcess(cmd,code,text+"\n"+extra)
+        return child
+
+    def execute(self, name, child):
+        destination=self.folder/name
+        with patch.object(lab.subprocess,"run",side_effect=child) as fake:
+            try:
+                result=lab.native_run(Path("mock.exe"),destination,frames=2)
+            except lab.NativeRunError as exc:
+                result=json.loads(exc.manifest.read_text())
+                self.assertEqual(exc.failure_kind,result["failure_kind"])
+            fake.assert_called_once()
+        return result,destination
+
+    def test_complete_ordered_capture(self):
+        result,_=self.execute("complete",self.fake_run(self.records()))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["frame_serials_checked"])
+        self.assertIsNone(result["failure_kind"])
+        self.assertEqual(len(result["sha256"]),2)
+
+    def test_native_error_cannot_pass_with_complete_captures(self):
+        result,_=self.execute("exit",self.fake_run(self.records(),code=1))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["failure_kind"],"native_exit")
+
+    def test_zero_exit_with_false_or_duplicate_telemetry(self):
+        for name,edit,issue in (
+            ("duplicate",lambda r:r[1].update(frame=0),"frame_sequence"),
+            ("backend",lambda r:r[1].update(backend="vulkan"),"frame_identity"),
+            ("image",lambda r:r[1].update(image="capture-0.bmp"),"frame_identity"),
+            ("serial",lambda r:r[1].update(renderer_frame_serial=1),"frame_serial_sequence"),
+        ):
+            with self.subTest(name=name):
+                records=self.records()
+                edit(records)
+                result,_=self.execute(name,self.fake_run(records))
+                self.assertFalse(result["ok"])
+                self.assertIn(issue,result["protocol_issues"])
+
+    def test_malformed_record_and_explicit_failure_marker(self):
+        result,_=self.execute("malformed",self.fake_run(
+            self.records(),extra='{"frame":bad json}\nBLACK_LAB_FAIL simulated failure\n'))
+        self.assertFalse(result["ok"])
+        self.assertIn("malformed_frame_record",result["protocol_issues"])
+        self.assertIn("native_failure_marker",result["protocol_issues"])
+
+    def test_duplicate_json_key_and_nonfinite_record(self):
+        for name,extra in (("duplicate-key",'{"frame":1,"frame":1}'),
+                           ("nonfinite",'{"frame":1,"metric":1e309}')):
+            result,_=self.execute(name,self.fake_run(self.records(),extra=extra))
+            self.assertFalse(result["ok"])
+            self.assertIn("malformed_frame_record",result["protocol_issues"])
+
+    def test_missing_and_truncated_bmp(self):
+        for name,kw in (("missing",{"capture_count":1}),("truncated",{"truncate":True})):
+            with self.subTest(name=name):
+                result,_=self.execute(name,self.fake_run(self.records(),**kw))
+                self.assertFalse(result["ok"])
+                self.assertIn("capture_incomplete_1",result["protocol_issues"])
+                self.assertEqual(len(result["sha256"]),1)
+
+    def test_timeout_keeps_partial_log_and_never_accepts_capture(self):
+        partial=json.dumps(self.records()[0],separators=(",",":")).encode()
+        result,dest=self.execute("timeout",subprocess.TimeoutExpired("mock",1,output=partial))
+        self.assertEqual(result["returncode"],124)
+        self.assertEqual(result["failure_kind"],"timeout")
+        self.assertFalse(result["ok"])
+        log=(dest/"native.log").read_text()
+        self.assertIn(partial.decode(),log)
+        self.assertIn("\nTimed out",log)
+
+    def test_launch_failure_and_stale_capture_refusal(self):
+        result,_=self.execute("launch",FileNotFoundError("mock"))
+        self.assertIsNone(result["returncode"])
+        self.assertEqual(result["failure_kind"],"launch_failed")
+        stale=self.folder/"stale"
+        stale.mkdir()
+        original=stale/"capture-0.bmp"
+        original.write_bytes(b"old evidence")
+        with patch.object(lab.subprocess,"run") as child:
+            with self.assertRaisesRegex(lab.LabError,"already contains"):
+                lab.native_run(Path("mock.exe"),stale)
+            child.assert_not_called()
+        self.assertEqual(original.read_bytes(),b"old evidence")
+
+
+class SuiteEvidenceTests(unittest.TestCase):
+    def test_suite_retains_native_failure_receipt(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"suite"
+            manifest=out/"pixel"/"manifest.json"
+            args=SimpleNamespace(output=str(out),modules="pixel",backend="d3d12",
+                                 seed=1,exe="mock.exe",physics_exe=None,json=True)
+            with patch.object(lab,"native_path",return_value=Path("mock.exe")),patch.object(
+                    lab,"module_run",side_effect=lab.NativeRunError("showcase","d3d12","timeout",124,manifest)):
+                with redirect_stdout(io.StringIO()) as stdout,redirect_stderr(io.StringIO()):
+                    self.assertEqual(lab.run_suite(args),1)
+                result=json.loads(stdout.getvalue())
+                self.assertEqual(result["modules"]["pixel"]["failure_kind"],"timeout")
+                self.assertEqual(result["modules"]["pixel"]["manifest"],str(manifest))
+                self.assertEqual(result["modules"]["pixel"]["status"],"ERROR")
+                self.assertEqual(json.loads((out/"summary.json").read_text())["modules"],result["modules"])
+                with self.assertRaisesRegex(lab.LabError,"already contains"):
+                    lab.run_suite(args)
+
+
+class RhiReceiptTests(unittest.TestCase):
+    def setUp(self):
+        self.markers=list(lab.RHI_RECOVERY_MARKERS)
+
+    def review(self, lines, code=0):
+        return lab.review_rhi_log_text("\n".join(lines),code)
+
+    def test_exact_wait_recovery_and_teardown_receipt(self):
+        result=self.review(self.markers)
+        self.assertEqual(result["status"],"PASS")
+        self.assertTrue(result["ordered"])
+
+    def test_skip_timeout_failure_and_incomplete_retirement(self):
+        for lines,code,status in (
+            (["note: D3D12 backend unavailable in this environment (fixture); backend suite skipped"],0,"INCOMPLETE"),
+            (self.markers,124,"INCOMPLETE"),
+            (self.markers,77,"INCOMPLETE"),
+            (self.markers,1,"FAIL"),
+            (self.markers+["FAIL: teardown fixture"],0,"FAIL"),
+            (self.markers[:-1],0,"INCOMPLETE"),
+            (self.markers[::-1],0,"INCOMPLETE"),
+            (self.markers+self.markers[:1],0,"INCOMPLETE"),
+        ):
+            with self.subTest(code=code,status=status,lines=len(lines)):
+                self.assertEqual(self.review(lines,code)["status"],status)
+
+    def test_cli_is_read_only_json_without_native_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log=Path(tmp)/"receipt.log"
+            log.write_text("\n".join(self.markers+["private unrelated diagnostic"]),encoding="utf-8")
+            with patch.object(sys,"argv",["black_lab.py","--verbose","review-rhi-log",
+                                         str(log),"--return-code","0"]):
+                with patch.object(lab.subprocess,"run") as child,redirect_stdout(io.StringIO()) as out,redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(lab.main(),0)
+                child.assert_not_called()
+            self.assertEqual(json.loads(out.getvalue())["status"],"PASS")
+            self.assertNotIn("private unrelated diagnostic",out.getvalue())
+            self.assertIn("DEBUG black-lab",err.getvalue())
+
 
 if __name__=="__main__":
     unittest.main()

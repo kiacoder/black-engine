@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.25)
 project(BlackEngine VERSION 0.1.0 LANGUAGES CXX)
 include(cmake/BlackPhysics2D.cmake)
 option(BLACK_ENGINE_CPU_ONLY "Build the portable CPU research subset" OFF)
+option(BLACK_ENGINE_REQUIRE_NATIVE_GRAPHICS "Fail rather than silently selecting CPU-only research when native graphics is requested" OFF)
+include(cmake/BlackPlatformQualification.cmake)
+black_validate_native_graphics("${WIN32}" "${BLACK_ENGINE_CPU_ONLY}" "${BLACK_ENGINE_REQUIRE_NATIVE_GRAPHICS}")
 option(BLACK_ENGINE_CHECK_VULKAN_HEADERS "Check Vulkan SDK headers in the CPU research build" OFF)
 option(BLACK_ENGINE_FAST_VULKAN_DEV_BUILD "Use /O1 for the large MSVC Vulkan backend during local iteration" OFF)
 # MSVC's compiler PDB server can otherwise reject independent target builds
@@ -180,6 +183,13 @@ target_compile_definitions(black_diagnostics PRIVATE UNICODE _UNICODE WIN32_LEAN
 target_compile_options(black_diagnostics PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
 target_link_libraries(black_diagnostics PUBLIC black_math PRIVATE pdh dxgi)
 
+add_library(black_crash_diagnostics STATIC engine/crash_diagnostics.cpp)
+target_compile_features(black_crash_diagnostics PUBLIC cxx_std_23)
+target_include_directories(black_crash_diagnostics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+set_target_properties(black_crash_diagnostics PROPERTIES CXX_EXTENSIONS OFF)
+target_compile_definitions(black_crash_diagnostics PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(black_crash_diagnostics PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
+
 # The exact precompiled DXBC header is stored as a deterministic ZIP instead of
 # 17 MB of duplicated textual byte values. No runtime extraction or compiler
 # installation is needed; both native consumers use the verified build output.
@@ -239,7 +249,7 @@ add_dependencies(black_rhi black_d3d12_bytecode_extract black_spirv_headers)
 set_target_properties(black_rhi PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(black_rhi PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(black_rhi PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
-target_link_libraries(black_rhi PRIVATE d3d12 d3d11 d3d9 dxgi dxguid d3dcompiler opengl32)
+target_link_libraries(black_rhi PRIVATE d3d12 d3d11 d3d9 dxgi dxguid d3dcompiler opengl32 black_crash_diagnostics)
 
 # Discover Vulkan through CMake or a user-supplied header-only SDK.
 # Native RHI loads the Vulkan loader dynamically; no import library is required.
@@ -1261,6 +1271,14 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     target_link_libraries(process_diagnostics_tests PRIVATE black_diagnostics)
     add_test(NAME process_diagnostics COMMAND process_diagnostics_tests)
 
+    # The explicit nonfatal self-snapshot hook is compiled only into this dedicated test executable.
+    add_executable(crash_diagnostics_tests tests/crash_diagnostics_tests.cpp engine/crash_diagnostics.cpp)
+    target_compile_features(crash_diagnostics_tests PRIVATE cxx_std_23)
+    target_include_directories(crash_diagnostics_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+    target_compile_definitions(crash_diagnostics_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX BLACK_ENGINE_CRASH_TEST_HOOK)
+    add_test(NAME crash_diagnostics COMMAND crash_diagnostics_tests)
+    set_tests_properties(crash_diagnostics PROPERTIES TIMEOUT 20)
+
     add_executable(rhi_capabilities_tests tests/rhi_capabilities_tests.cpp)
     target_link_libraries(rhi_capabilities_tests PRIVATE black_rhi)
     add_test(NAME rhi_capabilities COMMAND rhi_capabilities_tests)
@@ -1299,10 +1317,31 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     # or recovery. Never convert a failed child process into a pass.
     set(BLACK_ENGINE_D3D12_CTEST_WRAPPER
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_d3d12_ctest.cmake")
-    add_test(NAME rhi_d3d12
-        COMMAND ${CMAKE_COMMAND}
-                "-DTEST_EXE=$<TARGET_FILE:rhi_d3d12_tests>"
-                -P "${BLACK_ENGINE_D3D12_CTEST_WRAPPER}")
+    # BE-026: each phase retains its original assertions. No-argument
+    # rhi_d3d12_tests/rhi_vulkan_tests still run the full ordered suite.
+    set(_rhi_shards surface sampling environment material compute lifecycle)
+    function(black_add_d3d12_shards suffix gpu)
+        foreach(phase IN LISTS _rhi_shards)
+            if(phase STREQUAL "surface")
+                set(test_name "rhi_d3d12${suffix}")
+            else()
+                set(test_name "rhi_d3d12${suffix}_${phase}")
+            endif()
+            add_test(NAME "${test_name}"
+                COMMAND ${CMAKE_COMMAND}
+                    "-DTEST_EXE=$<TARGET_FILE:rhi_d3d12_tests>"
+                    "-DTEST_GPU=${gpu}"
+                    "-DTEST_SHARD=${phase}"
+                    -P "${BLACK_ENGINE_D3D12_CTEST_WRAPPER}")
+            set_tests_properties("${test_name}" PROPERTIES
+                TIMEOUT 150 RUN_SERIAL TRUE LABELS "rhi-shard;gpu;d3d12"
+                SKIP_REGULAR_EXPRESSION "BLACK_RHI_NO_ADAPTER")
+        endforeach()
+    endfunction()
+    black_add_d3d12_shards("" "")
+    add_test(NAME rhi_d3d12_shard_invalid COMMAND rhi_d3d12_tests --shard=invalid)
+    set_tests_properties(rhi_d3d12_shard_invalid PROPERTIES
+        WILL_FAIL TRUE TIMEOUT 5 LABELS "rhi-shard-cli")
 
     add_executable(black_horizon_temporal_resolve_gpu_tests tests/black_horizon_temporal_resolve_gpu_tests.cpp)
     target_link_libraries(black_horizon_temporal_resolve_gpu_tests PRIVATE black_rhi black_horizon)
@@ -1373,7 +1412,20 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
 
     add_executable(rhi_vulkan_tests tests/rhi_vulkan_tests.cpp)
     target_link_libraries(rhi_vulkan_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)
-    add_test(NAME rhi_vulkan COMMAND rhi_vulkan_tests)
+    foreach(phase IN LISTS _rhi_shards)
+        if(phase STREQUAL "surface")
+            set(test_name rhi_vulkan)
+        else()
+            set(test_name "rhi_vulkan_${phase}")
+        endif()
+        add_test(NAME "${test_name}" COMMAND rhi_vulkan_tests "--shard=${phase}")
+        set_tests_properties("${test_name}" PROPERTIES
+            TIMEOUT 150 RUN_SERIAL TRUE LABELS "rhi-shard;gpu;vulkan"
+            SKIP_RETURN_CODE 77)
+    endforeach()
+    add_test(NAME rhi_vulkan_shard_invalid COMMAND rhi_vulkan_tests --shard=invalid)
+    set_tests_properties(rhi_vulkan_shard_invalid PROPERTIES
+        WILL_FAIL TRUE TIMEOUT 5 LABELS "rhi-shard-cli")
     add_test(NAME rhi_vulkan_begin_recovery COMMAND rhi_vulkan_tests --begin-recovery-phase-only)
     set_tests_properties(rhi_vulkan_begin_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
     add_test(NAME rhi_vulkan_abort_recovery COMMAND rhi_vulkan_tests --abort-recovery-only)
@@ -1402,15 +1454,13 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     add_test(NAME rhi_d3d11_igpu COMMAND rhi_d3d11_tests)
     set_tests_properties(rhi_d3d11_igpu PROPERTIES ENVIRONMENT "BLACK_ENGINE_GPU=igpu")
 
-    add_test(NAME rhi_d3d12_igpu
-        COMMAND ${CMAKE_COMMAND}
-                "-DTEST_EXE=$<TARGET_FILE:rhi_d3d12_tests>"
-                -DTEST_GPU=igpu
-                -P "${BLACK_ENGINE_D3D12_CTEST_WRAPPER}")
+    black_add_d3d12_shards("_igpu" "igpu")
     # DISABLED with evidence: the Intel UHD (RaptorLake-S) Vulkan driver
     # segfaults at first acquire/render on this host (device creation, swap
     # chain and pipeline all succeed; the crash is driver-internal, exit 139,
-    # frame 0, before any draw). Re-enable when Intel drivers are updated.
+    # frame 0, before any draw). Track BE-026 and docs/KNOWN_FAILURES.md;
+    # keep the full qualification explicitly disabled until a documented
+    # Intel driver update and separately authorized hardware check pass.
     add_test(NAME rhi_vulkan_igpu COMMAND rhi_vulkan_tests)
     set_tests_properties(rhi_vulkan_igpu PROPERTIES
         ENVIRONMENT "BLACK_ENGINE_GPU=igpu"

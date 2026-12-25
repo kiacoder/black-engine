@@ -3,6 +3,7 @@
 // frames through a hidden-window swap chain and asserts rendered pixels via
 // ReadSwapChainPixels — execution + sync alone was never pixel truth.
 #include "rhi/rhi_device.h"
+#include "crash_diagnostics.h"
 #include "../engine/shaders/black_mesh_topdown_sources.h"
 
 #include "rhi_test_common.h"
@@ -49,10 +50,12 @@ float4 PSMain(PixelInput input) : SV_TARGET { return float4(input.color, 1.0); }
 )";
 } // namespace
 
-static int RunD3D12Tests(HWND& hiddenWindow) {
+static int RunD3D12Tests(HWND& hiddenWindow, std::string_view shard) {
     // Emit each checkpoint immediately so a late crash cannot hide the actual last phase.
     std::cout << std::unitbuf;
     int failures = 0;
+    const auto selected = [shard](std::string_view phase) { return shard == "all" || shard == phase; };
+    std::cout << "[rhi-shard] " << shard << std::endl;
     auto check = [&](bool v, const char* m) {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
     };
@@ -253,8 +256,13 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
         check(pixelCheckDone, "pixel verification ran");
     };
 
+    if (selected("surface")) {
+        const rhi_test::PhaseTimer phaseTimer("surface-reference", failures);
     runTrianglePass(vertexBuffer, indexBuffer, 30, 15, "host-visible render");
+    }
 
+    if (selected("surface")) {
+    const rhi_test::PhaseTimer phaseTimer("surface-lighting", failures);
     // BH-001C: actual shader consumption + GPU pixel response, not just layout creation.
     const ShaderHandle bhPixel = device->CreateShader(
         ShaderStage::Pixel, black::horizon::shaders::kLitPixelHlsl,
@@ -433,6 +441,11 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
         check(device->Present(swapChain),
               "D3D12 indirect arena verification presents");
     }
+    }
+
+    TextureHandle offscreen{};
+    if (selected("surface") || selected("sampling")) {
+    const rhi_test::PhaseTimer phaseTimer("offscreen-fixture", failures);
     // Offscreen frame-graph execution: render into a color image, transition
     // COLOR_ATTACHMENT -> COPY_SOURCE, copy into the swap chain, and verify pixels.
     TextureDesc offscreenDesc;
@@ -445,7 +458,7 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
     check(device->GetTextureMemoryRequirements(offscreenDesc, offscreenRequirements) &&
           offscreenRequirements.sizeBytes > 0 && offscreenRequirements.alignmentBytes > 0,
           "native offscreen texture allocation requirements reported");
-    const TextureHandle offscreen = device->CreateTexture(offscreenDesc);
+    offscreen = device->CreateTexture(offscreenDesc);
     check(static_cast<bool>(offscreen), "offscreen color target created");
     for (int frame = 0; frame < 3; ++frame) {
         const CommandListHandle commandList = device->BeginCommandList();
@@ -483,6 +496,10 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
         check(device->Present(swapChain), "present offscreen composite");
     }
 
+    }
+
+    if (selected("sampling")) {
+    const rhi_test::PhaseTimer phaseTimer("sampling", failures);
     // Horizon One H0.1A: render-to-texture -> shader-read -> sample to swap.
     // Red and green clears must produce distinct actual GPU pixel readbacks.
     // The shader does not use vertex colors, so a passing comparison proves
@@ -965,6 +982,10 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
     }
 
 
+    }
+
+    if (selected("environment")) {
+    const rhi_test::PhaseTimer phaseTimer("environment", failures);
     // Horizon One H0.2A: GPU-written linear HDR >1.0, raw half-float
     // readback BEFORE tone mapping, then sample HDR and display-map to RGBA8.
     {
@@ -1269,6 +1290,10 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
             std::cout<<"H0.2C.3B.2 D3D12 shuffled GPU: "<<shuffledReport<<"\n";
     }
 
+    }
+
+    if (selected("material")) {
+    const rhi_test::PhaseTimer phaseTimer("material", failures);
     // H1.0A: sampled linear material texture + world-space normal
     // + descriptor UBO -> Cook-Torrance GGX HDR target -> tone-map pass.
     {
@@ -1393,6 +1418,13 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
             std::cout<<"H1.0B.4 D3D12 sRGB upload: "<<uploadReport<<"\n";
     }
 
+    }
+
+    if (selected("sampling") && !selected("surface")) device->Destroy(offscreen);
+    BufferHandle deviceLocalVertexBuffer{};
+    BufferHandle deviceLocalIndexBuffer{};
+    if (selected("surface")) {
+    const rhi_test::PhaseTimer phaseTimer("surface-transfer", failures);
     std::string depthCopyReport;
     const bool depthCopyOk = rhi_test::CheckDepthTextureCopyToBuffer(
         *device, offscreen, depth, pipeline, vertexBuffer, indexBuffer,
@@ -1426,7 +1458,7 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
     // contents ride the batched staging ring into default-heap resources.
     // Identical pixels prove the copies actually landed before the draws.
     static constexpr std::uint32_t deviceLocalIndices[3] = {0, 1, 2};
-    const BufferHandle deviceLocalVertexBuffer = device->CreateBuffer([] {
+    deviceLocalVertexBuffer = device->CreateBuffer([] {
         BufferDesc d;
         d.sizeBytes = sizeof(rhi_test::ReferenceTriangle::vertices);
         d.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
@@ -1435,7 +1467,7 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
         return d;
     }());
     check(deviceLocalVertexBuffer.operator bool(), "device-local vertex buffer created via staging ring");
-    const BufferHandle deviceLocalIndexBuffer = device->CreateBuffer([] {
+    deviceLocalIndexBuffer = device->CreateBuffer([] {
         BufferDesc d;
         d.sizeBytes = sizeof(deviceLocalIndices);
         d.usage = static_cast<std::uint16_t>(BufferUsage::Index);
@@ -1454,6 +1486,10 @@ static int RunD3D12Tests(HWND& hiddenWindow) {
               << (timestampOk ? "PASS" : "FAIL") << " | " << timestampReport << std::endl;
     check(timestampOk, "D3D12 native GPU timestamps produce completed nonzero measurements");
 
+    }
+
+    if (selected("compute")) {
+    const rhi_test::PhaseTimer phaseTimer("compute", failures);
     // --- isolated multi-pipeline compute handoff -----------------------------
     // Pipeline A writes a storage buffer. Pipeline B switches root signature,
     // reads A's output through an SRV, and writes a second UAV. A fenced copy
@@ -2056,15 +2092,21 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
     device->Destroy(leafCullPipeline);
     device->Destroy(leafCullShader);
 
+    }
+
     device->Destroy(vertexBuffer);
     device->Destroy(indexBuffer);
-    device->Destroy(deviceLocalVertexBuffer);
-    device->Destroy(deviceLocalIndexBuffer);
+    if (selected("surface")) {
+        device->Destroy(deviceLocalVertexBuffer);
+        device->Destroy(deviceLocalIndexBuffer);
+    }
     device->Destroy(depth);
     device->Destroy(pipeline);
     device->Destroy(vertex);
     device->Destroy(pixel);
 
+    if (selected("compute")) {
+    const rhi_test::PhaseTimer phaseTimer("compute-fences", failures);
     // --- fence semantics -------------------------------------------------------
     const std::uint64_t signaled = device->Signal();
     check(signaled > 0, "signal returns a nonzero fence value");
@@ -2085,6 +2127,10 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
     std::cout << "benchmark: " << kCycles << " signal+wait cycles in " << elapsed.count() << " us ("
               << elapsed.count() / kCycles << " us/cycle)\n";
 
+    }
+
+    if (selected("lifecycle")) {
+    const rhi_test::PhaseTimer phaseTimer("lifecycle", failures);
     // Verify that a failed queue wait cannot retire the existing resize state.
     // The test seam reports failure only after real fence completion, so this
     // check does not intentionally submit GPU work against released resources.
@@ -2105,11 +2151,14 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
         }
     }
 
+    }
+
     std::cout << (failures ? "D3D12 backend tests FAILED\n" : "D3D12 backend tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
 int main(int argc, char** argv) {
+    black::CrashDiagnosticsScope crashDiagnostics;
     if (argc == 2 && std::strcmp(argv[1], "--transient-only") == 0) {
         DeviceDesc desc{};
         desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
@@ -2126,11 +2175,16 @@ int main(int argc, char** argv) {
         device.reset();
         return ok ? EXIT_SUCCESS : EXIT_FAILURE;
     }
-    if (argc != 1) return EXIT_FAILURE;
+    const std::string_view shard = argc == 1 ? "all" :
+        argc == 2 ? rhi_test::ParseShard(argv[1]) : std::string_view{};
+    if (shard.empty()) {
+        std::cerr << "invalid RHI shard; expected --shard=surface|sampling|environment|material|compute|lifecycle\n";
+        return EXIT_FAILURE;
+    }
     HWND hiddenWindow = nullptr;
     // RunD3D12Tests owns the device (including its swap chain). Its complete
     // destruction precedes window/class cleanup on this same thread.
-    const int result = RunD3D12Tests(hiddenWindow);
+    const int result = RunD3D12Tests(hiddenWindow, shard);
     if (!hiddenWindow) return result;
     std::cout << "D3D12 hidden window cleanup begin" << std::endl;
     if (!DestroyWindow(hiddenWindow)) {

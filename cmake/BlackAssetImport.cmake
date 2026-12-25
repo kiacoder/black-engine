@@ -165,6 +165,11 @@ if(BUILD_TESTING)
     target_link_libraries(jpeg_image_tests PRIVATE black_jpeg_image black_asset_import)
     add_test(NAME jpeg_image COMMAND jpeg_image_tests)
 
+    add_executable(asset_parser_negative_tests tests/asset_parser_negative_tests.cpp)
+    target_link_libraries(asset_parser_negative_tests PRIVATE black_asset_import)
+    add_test(NAME asset_parser_negative COMMAND asset_parser_negative_tests)
+    set_tests_properties(asset_parser_negative PROPERTIES TIMEOUT 20)
+
 
     add_executable(fbx_import_tests tests/fbx_import_tests.cpp)
     target_compile_definitions(fbx_import_tests PRIVATE BLACK_ENGINE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

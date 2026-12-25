@@ -48,7 +48,7 @@ Extract the ZIP and open **Black-Engine-Alpine-Pass.exe**. Press **Space** to pa
 | **Black-Mesh** | Clustered static virtual geometry, streamed geometry pages, GPU-driven culling and indirect drawing. [Scope and measurements](docs/BLACK_ENGINE_BEP003_GEOMETRY_BENCHMARK.md) |
 | **Black-Horizon** | Sun and sky atmosphere, HDR rendering, clustered lighting and shadows. The [Project Horizon sky preset](docs/PROJECT_HORIZON_CUMULUS_SKY.md) is a configurable baked backdrop, not a live volumetric weather system. |
 | **2D and physics** | CPU sprite and tile rendering, fixed-step simulation, replays and experimental box collision. The independent [3D Crate Lab](docs/3d/crate_lab.md) compares Jolt and Bullet on small fixtures. |
-| **Platforms** | Windows is the native graphics target. Linux has CPU tests and separate Vulkan platform probes, not a qualified full renderer. Browser (WebGL 1/2, WebGPU) is an **experimental RHI sample preview**, not a qualified native renderer; legacy backends also have narrower scope. [Platform guide](docs/PLATFORM_BUILD.md) · [Known limitations](docs/KNOWN_FAILURES.md) |
+| **Platforms** | Windows is the native graphics target. Linux supports CPU/headless tests and separate software Vulkan platform probes; the production native Linux GPU renderer is unsupported in this preview. Browser (WebGL 1/2, WebGPU) is an **experimental RHI sample preview**, not a qualified native renderer; legacy backends also have narrower scope. [Platform guide](docs/PLATFORM_BUILD.md) · [Known limitations](docs/KNOWN_FAILURES.md) |
 
 ## Project Horizon gallery
 

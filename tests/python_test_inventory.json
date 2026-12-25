@@ -1,0 +1,511 @@
+{
+  "schemaVersion": 1,
+  "scripts": {
+    "tests/2d/demo_export_failure_test.py": {
+      "kind": "ctest",
+      "workflow": ".github/workflows/physics-cpu.yml",
+      "cmake": "tests/2d/CMakeLists.txt",
+      "test": "black_2d_demo_export_failure",
+      "sourceDir": "tests/2d",
+      "buildDir": "build-2d",
+      "reason": "Linux RLIMIT_FSIZE buffered-output failure using disposable output fixture."
+    },
+    "tests/2d/export_portable_test.py": {
+      "kind": "ctest",
+      "workflow": ".github/workflows/physics-cpu.yml",
+      "cmake": "tests/2d/CMakeLists.txt",
+      "test": "black_2d_export_portable",
+      "sourceDir": "tests/2d",
+      "buildDir": "build-2d",
+      "reason": "Portable golden PPM and alias regression with built standalone CPU export CLIs; Linux CI exercises all alias branches."
+    },
+    "tests/2d/offline_package_test.py": {
+      "kind": "manual",
+      "reason": "Windows optional Win32 sample/workbench release ZIP verification; needs two deliberately generated install archives and Release binaries.",
+      "entry": "Follow docs/2d/offline_package.md; run script with ghost.zip physics.zip Release-directory."
+    },
+    "tests/2d/replay_export_failure_test.py": {
+      "kind": "ctest",
+      "workflow": ".github/workflows/physics-cpu.yml",
+      "cmake": "tests/2d/CMakeLists.txt",
+      "test": "black_2d_replay_export_failure",
+      "sourceDir": "tests/2d",
+      "buildDir": "build-2d",
+      "reason": "Linux replay CLI RLIMIT_FSIZE and absent-output failure using disposable fixture."
+    },
+    "tests/2d/replay_input_alias_test.py": {
+      "kind": "ctest",
+      "workflow": ".github/workflows/physics-cpu.yml",
+      "cmake": "tests/2d/CMakeLists.txt",
+      "test": "black_2d_replay_input_alias",
+      "sourceDir": "tests/2d",
+      "buildDir": "build-2d",
+      "reason": "Linux hardlink and symlink protection; no Windows privilege assumption."
+    },
+    "tests/alembic_cli_malformed.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/alembic_instance_cache_test.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/alembic_isolated_integration.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/alembic_upstream_boundary_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/archive_character_package_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/linux-research.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/assets/interchange_alembic/blender53_visibility/archive_oracle.py": {
+      "kind": "manual",
+      "reason": "Independent actual-archive geometry oracle requiring exact real Blender 5.3.0 build; CI compares committed oracle data instead of rerunning the DCC host.",
+      "entry": "Use verified Blender host and validator documented fixture workflow with explicit input/output."
+    },
+    "tests/assets/interchange_alembic/blender53_visibility/generate.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_alembic/blender53_visibility/validate.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/assets/interchange_alembic/generate_blender_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_alembic/generate_blender_partition_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_blend_bridge/generate_fixtures.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_blend_bridge/generate_multirig.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_blend_bridge/generate_shapes.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_cook_curves/generate_fixtures.py": {
+      "kind": "fixture-generator",
+      "reason": "fixture-specific offline authoring source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Manual source-fixture regeneration; inspect script inputs and intended output, never regenerate tracked fixtures automatically during CI."
+    },
+    "tests/assets/interchange_fbx_skin/export_blender_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_fbx_skin_fidelity/export_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_morph/export_blender_face.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_morph/generate_fixtures.py": {
+      "kind": "fixture-generator",
+      "reason": "fixture-specific offline authoring source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Manual source-fixture regeneration; inspect script inputs and intended output, never regenerate tracked fixtures automatically during CI."
+    },
+    "tests/assets/interchange_motion/create_gltf_motion.py": {
+      "kind": "fixture-generator",
+      "reason": "fixture-specific offline authoring source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Manual source-fixture regeneration; inspect script inputs and intended output, never regenerate tracked fixtures automatically during CI."
+    },
+    "tests/assets/interchange_motion/export_gltf_motion.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_motion/export_motion.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_obj_mtl/make_opaque_variant.py": {
+      "kind": "fixture-generator",
+      "reason": "Pillow source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed fixture image decoder/encoder profile; inspect intended output before manual regeneration."
+    },
+    "tests/assets/interchange_parts/export_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_parts/fidelity_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_parts/mirror_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_parts/texture_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_quad/export_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_quantization/generate_fixtures.py": {
+      "kind": "fixture-generator",
+      "reason": "fixture-specific offline authoring source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Manual source-fixture regeneration; inspect script inputs and intended output, never regenerate tracked fixtures automatically during CI."
+    },
+    "tests/assets/interchange_skin/create_skin_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "fixture-specific offline authoring source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Manual source-fixture regeneration; inspect script inputs and intended output, never regenerate tracked fixtures automatically during CI."
+    },
+    "tests/assets/interchange_skin/export_blender_character.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_skin/export_blender_skin.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_skin/make_locomotion_fixture.py": {
+      "kind": "fixture-generator",
+      "reason": "fixture-specific offline authoring source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Manual source-fixture regeneration; inspect script inputs and intended output, never regenerate tracked fixtures automatically during CI."
+    },
+    "tests/assets/interchange_skin8/generate_fixtures.py": {
+      "kind": "fixture-generator",
+      "reason": "fixture-specific offline authoring source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Manual source-fixture regeneration; inspect script inputs and intended output, never regenerate tracked fixtures automatically during CI."
+    },
+    "tests/assets/interchange_usd/generate_usd_composition.py": {
+      "kind": "fixture-generator",
+      "reason": "OpenUSD SDK source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use the pinned OpenUSD fixture-generation environment with explicit reviewed output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_usd/generate_usd_fixtures.py": {
+      "kind": "fixture-generator",
+      "reason": "OpenUSD SDK source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use the pinned OpenUSD fixture-generation environment with explicit reviewed output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_usd/generate_usd_textures.py": {
+      "kind": "fixture-generator",
+      "reason": "OpenUSD SDK source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use the pinned OpenUSD fixture-generation environment with explicit reviewed output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_usd_dcc/generate_blender_usd.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/assets/interchange_usd_dcc/validate_blender_usd.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/assets/jpeg/export_jpeg.py": {
+      "kind": "fixture-generator",
+      "reason": "Blender DCC source fixture authoring, not a regression assertion; generation itself is not executed during hosted regression.",
+      "entry": "Use reviewed Blender --background --factory-startup --disable-autoexec --python with intentional fixture output; inspect script arguments before generation."
+    },
+    "tests/audit_windows_pe_dependencies_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/linux-research.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/blender_asset_bridge_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/blender_bridge_integration.py": {
+      "kind": "manual",
+      "reason": "Requires verified real Blender executable and native cook/player binaries; fixture bridge unit and native CPU tests run separately in scene CI.",
+      "entry": "Inspect script --help and use pinned Blender host and verified native binaries."
+    },
+    "tests/blender_host_matrix_integration.py": {
+      "kind": "manual",
+      "reason": "Requires two verified Blender host versions and real DCC export; hosted scene runner deliberately does not install Blender.",
+      "entry": "Inspect --help; supply LTS/stable hosts, cook/player and new report path."
+    },
+    "tests/blender_shape_integration.py": {
+      "kind": "manual",
+      "reason": "Requires real Blender relative shape-key export and native cook/player; not a mock host CI claim.",
+      "entry": "Inspect --help; supply verified Blender, cook/player and disposable output."
+    },
+    "tests/character_inspect_world_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/check_documentation_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/check_python_test_inventory_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct CPU regression using the named workflow and its declared fixture/dependency setup."
+    },
+    "tests/check_repository_text_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/d3d12_bytecode_archive_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/geometry_cache_bridge_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/geometry_cache_material_oracle.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/geometry_cache_numeric_oracle.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct CPU regression using the named workflow and its declared fixture/dependency setup."
+    },
+    "tests/geometry_cache_preview_stream_oracle.py": {
+      "kind": "manual",
+      "reason": "Requires actual native Windows Vulkan and D3D12 raster replay, visibility-v2 and v1 caches. This is real hardware qualification.",
+      "entry": "Inspect --help; supply native preview executable, v1/v2 caches and new output."
+    },
+    "tests/geometry_cache_process_boundary_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/gi_historical_migration_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/linux-research.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/import_worker_isolation_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/interchange_corpus_manifest_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/repository_storage_budget_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/scene_asset_editor_integration.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/scene_asset_editor_native_preview.py": {
+      "kind": "manual",
+      "reason": "Requires actual Blender host and native graphics renderer; editor CPU integration runs separately in scene CI.",
+      "entry": "Inspect --help; supply verified Blender, source fixtures, native cook/player/preview and disposable output."
+    },
+    "tests/scene_asset_editor_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/scene_interchange_release_generate.py": {
+      "kind": "fixture-generator",
+      "reason": "Real Blender DCC workload generation; not a regression runner.",
+      "entry": "Use verified Blender with --background --factory-startup --disable-autoexec --python and explicit new output and public fixture arguments."
+    },
+    "tests/scene_interchange_release_package.py": {
+      "kind": "manual",
+      "reason": "Release-specific independent previous archive, real stress inputs and runtime package validation; not a generic clean-CPU smoke test.",
+      "entry": "Follow docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_08.md; inspect --help for explicit reviewed release inputs and fresh output."
+    },
+    "tests/scene_interchange_release_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/scene_latency_contract_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/shader_sync_inventory_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct compiler synchronization inventory regression; fixture-only checks run in repository-integrity without a graphics host."
+    },
+    "tests/skin_gpu_compile.py": {
+      "kind": "manual",
+      "reason": "Requires pinned glslc and spirv-val compiler identities; source-only generated skin header byte comparison.",
+      "entry": "Use --check with verified compiler/validator paths; do not run --write in CI."
+    },
+    "tests/skin_scene_gpu_compile.py": {
+      "kind": "manual",
+      "reason": "Requires pinned glslc and spirv-val compiler identities; source-only generated scene skin header byte comparison.",
+      "entry": "Use --check with verified compiler/validator paths; do not run --write in CI."
+    },
+    "tests/spirv_materialization_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/test_black_lab_python.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct CPU regression using the named workflow and its declared fixture/dependency setup."
+    },
+    "tests/test_black_lab_research_python.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct CPU regression using the named workflow and its declared fixture/dependency setup."
+    },
+    "tests/test_bvg_volume_probe_audit.py": {
+      "kind": "manual",
+      "reason": "Optional BVG developer NumPy profile; independent CPU probe/math test, separate from base scene SDK requirements.",
+      "entry": "Install reviewed tools/requirements.txt optional developer profile; run python tests/test_bvg_volume_probe_audit.py."
+    },
+    "tests/tool_cli_contract_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_composition_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_dual_quaternion_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_import_bridge_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_indexed_influences_morph_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_inherited_normals_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_inherited_skin_attributes_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_mixed_native_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_moving_skeleton_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_native_rig_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_native_transform_stack_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_partitioned_morph_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_public_corpus_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_skeletal_bake_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_texture_dependency_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_texture_material_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_uv_transform_gpu_tests.py": {
+      "kind": "manual",
+      "reason": "Requires actual Vulkan and D3D12 render comparison and pre-generated GLB controls; CPU UV transform suite runs in scene CI.",
+      "entry": "Run CPU UV transform script with output and then supply GLBs, native cache/preview and new output."
+    },
+    "tests/usd_uv_transform_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/usd_worker_supervisor_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/vendor_inventory_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    },
+    "tests/verify_alpine_release_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
+    }
+  }
+}

@@ -24,6 +24,14 @@ Use the same bounded CPU adapter and test fixtures on MSVC, GCC and Clang. Batch
 
 **Asset compatibility:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) requires equivalent semantic/CPU fixtures in Windows and Linux CI; optional SDK bridges and physical GPU capabilities are qualified separately.
 
+## Linux native graphics support boundary
+
+**Unsupported in this development preview:** the production Linux GPU renderer and graphical Linux release. Linux supports the portable CPU/headless tools and separately built Vulkan X11/Wayland research probes using a software ICD in CI. A Vulkan API enumerated device may be software; that is not physical GPU qualification. The existing native graphics application remains Windows-only. No feature or CPU path is removed.
+
+Use BLACK_ENGINE_REQUIRE_NATIVE_GRAPHICS=ON when a build explicitly requires the native graphics application. CMake rejects that request on non-Windows platforms or with BLACK_ENGINE_CPU_ONLY=ON, rather than silently producing a CPU research build. Default and explicit CPU configurations continue to work.
+
+The actual hardware gate stays open: qualify native production Linux X11 and Wayland presentation, resize/recovery, rendering/readback and assets with physical NVIDIA, AMD and Intel adapters and recorded driver versions on authorized hardware. No self-hosted runner or public Linux graphics release is enabled. See [Linux capability evidence](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md).
+
 ## Experimental browser preview
 
 The browser target is a first-party RHI sample scene, not the native desktop renderer or Project Horizon. WebGL 1/2 and WebGPU build independently; the same controls and sample pixels are checked without substituting a backend. Black-Mesh streaming, Horizon/PBR scene parity, importer/editor integration and CPU/GPU parity are separate, unqualified release gates. The generated page explicitly identifies the preview scope.
@@ -114,6 +122,8 @@ For Wayland, start an existing native session or a **temporary headless Weston s
 Use Visual Studio with Desktop development with C++, a Windows SDK, CMake 3.25+
 and Vulkan headers. See README and the Windows workflow for the exact commands.
 The Windows executable cannot run natively on Linux or macOS.
+
+The [local opt-in crash diagnostics](CRASH_DIAGNOSTICS.md) are disabled by default, do not upload, and must use an existing private local evidence directory. A dump is sensitive; diagnostics do not establish the cause of the historical D3D12 teardown failure.
 
 ## Porting work
 

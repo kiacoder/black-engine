@@ -1,0 +1,53 @@
+name: CPU parser sanitizers
+
+on:
+  push:
+    branches: [main]
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/cpu-sanitizers.yml']
+  pull_request:
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/cpu-sanitizers.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sanitize-cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      CC: gcc
+      CXX: g++
+    steps:
+      - name: Check out source with no credentials
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Configure CPU parser build with ASan and UBSan
+        run: |
+          flags='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all'
+          cmake -S . -B build-cpu-sanitize -DCMAKE_BUILD_TYPE=Debug \
+            -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON \
+            -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_JPEG_BUILD_PARALLEL_LEVEL=2 \
+            "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" \
+            "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all"
+      - name: Build bounded CPU parser regressions
+        run: |
+          cmake --build build-cpu-sanitize --parallel 2 --target \
+            asset_parser_negative_tests png_image_tests jpeg_image_tests \
+            gltf_import_tests fbx_import_tests obj_mtl_import_tests \
+            black_math_tests geometry_validation_tests bsx_asset_tests
+      - name: Require actual instrumented regressions to pass
+        run: |
+          pattern='^(asset_parser_negative|png_image|jpeg_image|gltf_import|fbx_import|obj_mtl_import|black_math|geometry_validation|bsx_asset)$'
+          ctest --test-dir build-cpu-sanitize -R "$pattern" --show-only=json-v1 | python3 -c 'import json,sys; tests=json.load(sys.stdin)["tests"]; assert len(tests)==9, len(tests)'
+          ctest --test-dir build-cpu-sanitize -R "$pattern" \
+            --output-on-failure --timeout 90 --no-tests=error
+          # Never treat a sanitizer report as a successful test.
+          test -s build-cpu-sanitize/Testing/Temporary/LastTest.log
+          if grep -Eq 'ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:|SUMMARY: (AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer)|AddressSanitizer:DEADLYSIGNAL' build-cpu-sanitize/Testing/Temporary/LastTest.log; then
+            echo 'Sanitizer diagnostics detected'
+            exit 1
+          fi

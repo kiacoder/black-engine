@@ -26,6 +26,10 @@
 
 - **[Windows CI 49776430287](https://github.com/kiacoder/black-engine/actions/runs/49776430287), commit `46d99b0`**: MSVC linked `black_engine_mountain.exe`; terrain, frame graph, mesh LOD and horizon shadow pages passed 4/4. No GPU runtime qualification.
 
+## Current release boundary (2026-12-25)
+
+The production native Linux GPU renderer and graphical Linux release are **unsupported in the current development preview**. Standalone software-ICD WSI probes and CPU/headless acceptance remain valid and separate; a successful Vulkan device enumeration is not hardware evidence. The configure option BLACK_ENGINE_REQUIRE_NATIVE_GRAPHICS=ON rejects unsupported native graphics requests instead of substituting CPU research. Physical adapter and production renderer qualification remain open; the engine's Linux roadmap is unchanged.
+
 ## Gaps and interpretation
 
 A 1x1 successful transfer verifies a **particular** output pixel in the acquired swapchain image, not screenshot-wide rendering, presentation visibility to the user, a sustained frame loop, or hardware GPU correctness. Headless Weston and Xvfb are CI environments, not a qualification matrix for desktop compositors. The user-facing production Linux renderer is not ready, and no Linux package or public release is authorized. Do not mark the entire LNX-021–034 roadmap range complete based only on standalone probes.

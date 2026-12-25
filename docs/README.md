@@ -31,3 +31,5 @@ Current pages are concise maintained checkpoints: CURRENT_STATUS is the implemen
 For document changes follow [editorial guide](DOCUMENTATION_STYLE.md). Tracked relative file links must resolve in a clean clone. Local raw capture paths are identified as local-only text, never misleading public links. [Licensing](LICENSING.md) and [third-party dependency notices](MASTER_PLAN.md) describe scope.
 
 [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/README.md) retains the previous extensive documentation navigation and dated notes.
+
+**Test and diagnostic contracts:** [Python test inventory](PYTHON_TEST_INVENTORY.md) | [CPU parser testing](CPU_PARSER_TESTING.md) | [Windows crash diagnostics](CRASH_DIAGNOSTICS.md).

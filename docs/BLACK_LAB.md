@@ -24,6 +24,22 @@ In PowerShell from the repository root:
 
 If cmake is not on PATH, use the CMake executable recorded in build/CMakeCache.txt.
 
+## Current diagnostic evidence contract (2026-12-25)
+
+The 22 native/research first-slice modules remain intact; a diagnostic receipt is not a new native renderer module or a new GPU pass. Native capture invocations now require fresh output evidence paths (old captures/manifests/logs are refused, never reused or deleted). A successful process exit alone is insufficient: each frame's ordered index, requested mode/backend and expected capture filename must match; present renderer frame serials must increase, and each capture must have a complete native 24-bit BMP header and payload size before hashing. Older archived probes without frame serials explicitly report that this check was not available. Malformed or duplicate frame data, explicit native failure markers, missing/truncated captures, unsuccessful launch, process timeout and nonzero native exits never yield a successful manifest. The failure receipt records a classification and protocol issues, while preserving the original local log and partial completed capture evidence. The suite summary includes the structured failure classification and manifest path. Timeout retains available partial child output; no failure is diagnosed as a GPU race or hardware device loss solely from a process return code.
+
+The additional offline command reviews a saved, explicitly selected local D3D12 RHI test log without starting any process:
+
+    python tools/black_lab.py review-rhi-log path/to/existing-test.log --return-code 0
+
+Use the actual observed process return code from that run, not an assumed zero. The receipt checks the exact simulated resize-wait-failure/recovery PASS marker, native suite success, device teardown begin/complete and hidden-window cleanup begin/complete in order, exactly once. Failure markers, nonzero exits, skipped adapters, ambiguous/repeated/missing or out-of-order checkpoints, and timeouts cannot pass. It returns JSON and a SHA-256 identity of the supplied text (0 pass, 1 fail, 2 incomplete/usage), not raw log contents. This checks evidence completeness, not authenticity or root-cause attribution. The existing RHI C++ seam reports failure after real fence completion and tests refusal/recovery; Black-Lab does not introduce or trigger actual driver loss.
+
+Hermetic regression command:
+
+    python -B tests/test_black_lab_python.py -v
+
+The new tests use synthetic image fixtures, mocked process results and scripted marker receipts only. They exercise success, launch/timeout/native exit, stale/truncated/missing evidence, malformed and duplicate records, wrong backend/image identity, nonmonotonic frame serials, skipped and failed RHI receipts and incomplete teardown. Existing native/visual probes are unchanged. Full queue-race detection, forced real device-loss qualification, comprehensive HDR/depth/normal/object-ID exports and shader-to-pixel ancestry remain separate outstanding renderer/instrumentation work. No new GPU stress or device-loss injection is performed here.
+
 ## Current scope: precise breakdown
 
 | Module | Implemented first slice | Production scope still missing |

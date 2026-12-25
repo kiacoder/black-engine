@@ -12,6 +12,7 @@
 #include "rhi_d3d12.h"
 
 #include "deferred_retirement.h"
+#include "crash_diagnostics.h"
 #include "rhi_capabilities.h"
 #include "material_snapshot_cache.h"
 #include "rhi_arena_allocator.h"
@@ -221,6 +222,7 @@ public:
         const auto checkpoint = [trace](const char* phase) noexcept {
             if (trace) { std::fprintf(stderr, "D3D12 teardown: %s\n", phase); std::fflush(stderr); }
         };
+        black::RecordCrashPhase(black::CrashPhase::D3D12TeardownBegin);
         checkpoint("queue wait begin");
         const auto beforeWait = fenceValue_;
         bool idle = !initialized_ || WaitAll();
@@ -232,6 +234,7 @@ public:
             idle = true;
             checkpoint("wait reported error; new fence independently proven complete");
         }
+        black::RecordCrashPhase(idle ? black::CrashPhase::D3D12QueueWaitComplete : black::CrashPhase::D3D12QueueWaitUnproven);
         checkpoint(idle ? "queue wait complete" : "queue idle not verified");
         if (!idle && device_ && SUCCEEDED(device_->GetDeviceRemovedReason())) {
             // A live queue with unproven completion may still reference every
@@ -256,6 +259,7 @@ public:
 
         // A failed/abandoned encoder must never be submitted by teardown.
         // Release the command list first; it can retain recorded references.
+        black::RecordCrashPhase(black::CrashPhase::D3D12CommandListRelease);
         checkpoint("command list release begin");
         commandList_.Reset();
         pendingCopies_.clear();
@@ -264,6 +268,7 @@ public:
         materialSnapshotCache_.Clear();
         checkpoint("command list release complete");
 
+        black::RecordCrashPhase(black::CrashPhase::D3D12MappedResources);
         checkpoint("mapped resource cleanup begin");
         buffers_.ForEachLive([](BufferEntry& entry) noexcept {
             if (entry.resource && entry.persistentMapped) entry.resource->Unmap(0, nullptr);
@@ -284,16 +289,19 @@ public:
         // Explicit release checkpoints isolate native ownership failures and
         // keep allocators, heaps, PSO backing bytes and fence event alive
         // through their dependents. Do not rely on reverse member order.
+        black::RecordCrashPhase(black::CrashPhase::D3D12RetiredResources);
         checkpoint("retired resource release begin");
         retired_.Sweep(fence_ ? CompletedValue() : 0);
         retired_.Clear();
         checkpoint("retired resource release complete");
+        black::RecordCrashPhase(black::CrashPhase::D3D12LivePipelines);
         checkpoint("live swap chain and pipeline release begin");
         swapChains_.Clear();
         computePipelines_.Clear();
         pipelines_.Clear();
         shaders_.Clear();
         checkpoint("live swap chain and pipeline release complete");
+        black::RecordCrashPhase(black::CrashPhase::D3D12Resources);
         checkpoint("resource and descriptor release begin");
         for (auto& pages : graphicsSampledDescriptorPages_) pages.clear();
         textures_.Clear();
@@ -307,6 +315,7 @@ public:
         timestampReadback_.Reset();
         timestampQueryHeap_.Reset();
         checkpoint("resource and descriptor release complete");
+        black::RecordCrashPhase(black::CrashPhase::D3D12Allocators);
         checkpoint("allocator and library release begin");
         drawIndexedSignature_.Reset();
         dispatchSignature_.Reset();
@@ -315,16 +324,19 @@ public:
         // Its borrowed backing storage outlives every native object, even
         // in the event of a future driver-specific deferred release.
         checkpoint("allocator and library release complete");
+        black::RecordCrashPhase(black::CrashPhase::D3D12QueueRelease);
         checkpoint("queue, fence and event release begin");
         queue_.Reset();
         fence_.Reset();
         checkpoint("queue, fence and event release complete");
+        black::RecordCrashPhase(black::CrashPhase::D3D12DeviceRelease);
         checkpoint("device and adapter release begin");
         infoQueue_.Reset();
         device_.Reset();
         adapter_.Reset();
         factory_.Reset();
         checkpoint("device and adapter release complete");
+        black::RecordCrashPhase(black::CrashPhase::D3D12TeardownComplete);
     }
 
     bool Initialize(const DeviceDesc& initDesc) {
@@ -377,6 +389,14 @@ public:
             }
             usedLuids_.push_back(desc.AdapterLuid);
             adapterName_ = WideToUtf8(desc.Description);
+            if (black::CrashDiagnosticsEnabled()) {
+                black::RecordCrashPhase(black::CrashPhase::D3D12Adapter, desc.VendorId, desc.DeviceId);
+                LARGE_INTEGER driver{};
+                const HRESULT versionStatus = adapter_->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);
+                black::RecordCrashPhase(black::CrashPhase::D3D12DriverVersion,
+                    SUCCEEDED(versionStatus) ? static_cast<std::uint64_t>(driver.QuadPart) : 0,
+                    static_cast<std::uint32_t>(versionStatus));
+            }
             adapterFound = true;
             break;
         }

@@ -62,7 +62,7 @@ jobs:
           python3 tests/interchange_corpus_manifest_tests.py
           python3 tests/archive_character_package_tests.py
           python3 tools/verify_headless_release.py --player build-cpu/black_character_player --cook build-cpu/black_character_cook
-      - name: Require Vulkan instance and physical device (software driver allowed)
+      - name: Require Vulkan instance and enumerated device (Lavapipe software ICD)
         run: ./build-cpu/black_linux_probe --require-vulkan
       - name: Validate native X11 three-frame Vulkan presentation
         env:

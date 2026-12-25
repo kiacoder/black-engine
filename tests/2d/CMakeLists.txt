@@ -47,6 +47,33 @@ if(MSVC)
 else()
     target_compile_options(black_2d_replay PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
+# Python exporter regressions use only disposable local fixtures. The Linux
+# file-size-limit and symlink tests are intentionally not registered on Windows.
+option(BLACK_2D_REQUIRE_PYTHON_TESTS "Require Python for exporter regression tests" OFF)
+if(BLACK_2D_REQUIRE_PYTHON_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+else()
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+endif()
+if(Python3_Interpreter_FOUND)
+    add_test(NAME black_2d_export_portable
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/export_portable_test.py"
+            $<TARGET_FILE:black_2d_demo> $<TARGET_FILE:black_2d_replay>)
+    set_tests_properties(black_2d_export_portable PROPERTIES TIMEOUT 60)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME black_2d_demo_export_failure
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/demo_export_failure_test.py"
+                $<TARGET_FILE:black_2d_demo>)
+        add_test(NAME black_2d_replay_export_failure
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/replay_export_failure_test.py"
+                $<TARGET_FILE:black_2d_replay>)
+        add_test(NAME black_2d_replay_input_alias
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/replay_input_alias_test.py"
+                $<TARGET_FILE:black_2d_replay>)
+        set_tests_properties(black_2d_demo_export_failure black_2d_replay_export_failure
+            black_2d_replay_input_alias PROPERTIES TIMEOUT 60)
+    endif()
+endif()
 option(BLACK_2D_WIN32_SAMPLE "Build optional CPU-only Win32 sample" OFF)
 if(BLACK_2D_WIN32_SAMPLE)
     if(NOT WIN32)

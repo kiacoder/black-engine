@@ -28,6 +28,9 @@ jobs:
           python3 tools/check_documentation.py
           python3 -B tests/tool_cli_contract_tests.py
           python3 -B tools/check_tool_cli_contract.py
+          cmake -P tests/platform_qualification_tests.cmake
+          python3 tests/check_python_test_inventory_tests.py
+          python3 tools/check_python_test_inventory.py
       - name: Validate provenance and shader payload invariants
         run: |
           python3 tests/vendor_inventory_tests.py
@@ -39,3 +42,22 @@ jobs:
           python3 tools/shaders/check_spirv_repository.py
           cmake "-DSHADERS=$GITHUB_WORKSPACE/engine/shaders" "-DOUTPUT_DIR=$RUNNER_TEMP/black-spirv" -P cmake/MaterializeBlackSpirvHeaders.cmake
           python3 tools/shaders/check_spirv_repository.py --materialized-dir "$RUNNER_TEMP/black-spirv"
+          python3 tests/shader_sync_inventory_tests.py
+          python3 tools/shaders/check_shader_sync.py
+
+
+  gcc12-gi-reference:
+    name: GCC 12 GI reference compiler and CPU oracle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source with no credentials
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Select preinstalled GCC 12
+        run: g++-12 --version
+      - name: Compile and run the bounded GI reference
+        run: |
+          g++-12 -std=c++23 -O2 -Wall -Wextra -Wpedantic -Werror -Iengine tests/black_horizon_gi_reference_tests.cpp engine/black_horizon_gi_reference.cpp -o "$RUNNER_TEMP/black-gi-reference-gcc12"
+          timeout 90s "$RUNNER_TEMP/black-gi-reference-gcc12"

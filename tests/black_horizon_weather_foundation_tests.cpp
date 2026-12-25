@@ -134,9 +134,11 @@ int main(){
             }
         }
     }
-    PlanetaryWeatherCellBoundsV1 invalidCellBounds{};invalidCellBounds.parentUpper=123;
-    check(!BuildPlanetaryWeatherCellBoundsV1({std::numeric_limits<int>::max(),0,0},invalidCellBounds)&&
-          invalidCellBounds.parentUpper==123,"Black-Cloud invalid coordinate transactional");
+    {
+        PlanetaryWeatherCellBoundsV1 invalidCellBounds{};invalidCellBounds.parentUpper=123;
+        check(!BuildPlanetaryWeatherCellBoundsV1({std::numeric_limits<int>::max(),0,0},invalidCellBounds)&&
+              invalidCellBounds.parentUpper==123,"Black-Cloud invalid coordinate transactional");
+    }
     check(emptySparse>0&&emptySparse<childCount,"Black-Cloud nontrivial sparse coverage occupancy");
     std::cout<<"BC001 child_cells="<<childCount<<" empty_sparse="<<emptySparse
              <<" empty_normal="<<emptyNormal<<" parent_empty_sparse="<<parentEmpty<<"\n";
@@ -1096,9 +1098,11 @@ int main(){
     auto wrongVersion=weather;
     wrongVersion.cloudLayers[0].densityVersion=1;
     check(!ValidateWeatherV1(wrongVersion,registry),"provider version checked");
-    auto invalidBounds=weather;
-    invalidBounds.fogLayers[0].placement.localMaxMeters[0]=-101;
-    check(!ValidateWeatherV1(invalidBounds,registry),"inverted bounds rejected");
+    {
+        auto invalidBounds=weather;
+        invalidBounds.fogLayers[0].placement.localMaxMeters[0]=-101;
+        check(!ValidateWeatherV1(invalidBounds,registry),"inverted bounds rejected");
+    }
     auto nonfinite=weather;
     nonfinite.cloudLayers[0].densityParameters[0]=std::numeric_limits<float>::quiet_NaN();
     check(!ValidateWeatherV1(nonfinite,registry),"NaN parameters rejected");

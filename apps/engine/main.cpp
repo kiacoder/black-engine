@@ -3,6 +3,7 @@
 #include "env.h"
 #include "mesh.h"
 #include "process_diagnostics.h"
+#include "crash_diagnostics.h"
 #include "renderer.h"
 #include "scene.h"
 #include "black_horizon_showcase.h"
@@ -391,6 +392,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    black::CrashDiagnosticsScope crashDiagnostics;
     std::ofstream bootLog("project_horizon_boot.log",std::ios::app);
     bootLog<<"\nSTART process\n"<<std::flush;
     LARGE_INTEGER qpcFreq{}, qpcStart{}, qpcWindowShown{}, qpcFirstFrame{};
@@ -504,6 +506,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 << " compute_pso_ms=" << stats.computePsoCreateNs / 1000000.0
                 << " backend=" << d.backendName << "\n" << std::flush;
     };
+    black::RecordCrashPhase(black::CrashPhase::RendererInitBegin);
     bool rendererReady=false;
     if (gProjectHorizonDemo) {
         const auto options=gProjectHorizon.RendererOptions();
@@ -512,10 +515,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         rendererReady=renderer.Initialize(hwnd, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), backend);
     }
     if (!rendererReady) {
+        black::RecordCrashPhase(black::CrashPhase::RendererInitFailure);
         bootLog<<"RENDERER init failed: "<<renderer.LastError()<<"\n"<<std::flush;
         MessageBoxW(hwnd,L"The native Project Horizon renderer could not initialize. See project_horizon_boot.log.",L"Project Horizon renderer",MB_OK | MB_ICONERROR);
         return 2;
     }
+    black::RecordCrashPhase(black::CrashPhase::RendererInitSuccess);
     bootLog<<"RENDERER init ok elapsed_ms="
            <<std::chrono::duration<double,std::milli>(
                  std::chrono::steady_clock::now()-rendererInitStart).count()
@@ -746,6 +751,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 renderer.SetView(black::math::LookAtRH({-10,39,-24},{-.2f,40,4},{0,1,0}));
             }
             const bool rendered=gRenderer->Render(gScene);
+            static bool firstFrameRecorded=false;
+            if (!firstFrameRecorded) {
+                black::RecordCrashPhase(rendered ? black::CrashPhase::FirstFrameSuccess : black::CrashPhase::FirstFrameFailure);
+                firstFrameRecorded=true;
+            }
             if(!proofPath.empty() && (!rendered || ++proofFrames>=3)){
                 if(!rendered){bootLog<<"CLOUD PROOF "<<renderer.LastError()<<"\n";return 4;}
                 std::vector<std::uint8_t> pixels;

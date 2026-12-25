@@ -16,9 +16,44 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <string_view>
+#include <chrono>
+#include <iostream>
 #include <vector>
 
 namespace rhi_test {
+
+// Select one independently timed phase without skipping assertions within it.
+// The no-argument executable remains the complete ordered compatibility suite.
+inline std::string_view ParseShard(std::string_view arg) {
+    constexpr std::string_view prefix = "--shard=";
+    if (!arg.starts_with(prefix)) return {};
+    arg.remove_prefix(prefix.size());
+    for (const auto name : {"surface", "sampling", "environment", "material", "compute", "lifecycle"})
+        if (arg == name) return arg;
+    return {};
+}
+
+class PhaseTimer {
+public:
+    PhaseTimer(const char* name, const int& failures)
+        : name_(name), failures_(failures), before_(failures), start_(std::chrono::steady_clock::now()) {
+        std::cout << "[rhi-phase] begin " << name_ << std::endl;
+    }
+    ~PhaseTimer() {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start_).count();
+        std::cout << "[rhi-phase] end " << name_ << " duration_ms=" << ms
+                  << " failures=" << failures_ - before_ << std::endl;
+    }
+    PhaseTimer(const PhaseTimer&) = delete;
+    PhaseTimer& operator=(const PhaseTimer&) = delete;
+private:
+    const char* name_;
+    const int& failures_;
+    int before_;
+    std::chrono::steady_clock::time_point start_;
+};
 
 // The reference triangle: NDC coordinates, top-left-origin pixel mapping
 // shared by D3D12/Vulkan viewports and by the GL readback (rows flipped to

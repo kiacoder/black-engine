@@ -1,0 +1,62 @@
+name: Standalone CPU physics qualification
+
+on:
+  push:
+    branches: [main]
+    paths: ['engine/**', 'cmake/**', 'tests/2d/**', 'tests/3d/**', 'docs/2d/**', 'research/physics-rigid-body-roadmap-2026-12-17.md', '.github/workflows/physics-cpu.yml']
+  pull_request:
+    paths: ['engine/**', 'cmake/**', 'tests/2d/**', 'tests/3d/**', 'docs/2d/**', 'research/physics-rigid-body-roadmap-2026-12-17.md', '.github/workflows/physics-cpu.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  physics-2d:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Configure standalone CPU 2D tests and exporter regressions
+        run: cmake -S tests/2d -B build-2d -DCMAKE_BUILD_TYPE=Release -DBLACK_2D_REQUIRE_PYTHON_TESTS=ON
+      - name: Build standalone CPU suite
+        run: cmake --build build-2d --parallel 2
+      - name: Run standalone 2D physics and Python exporter tests
+        run: ctest --test-dir build-2d --output-on-failure --timeout 90 --no-tests=error
+
+  physics-3d-reference:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      # Existing explicitly pinned isolated reference backends; never part of
+      # the normal engine runtime. CMake independently verifies exact clean HEAD.
+      - name: Check out pinned Jolt reference backend
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: jrouwe/JoltPhysics
+          ref: 0373ec0dd762e4bc2f6acdb08371ee84fa23c6db
+          path: build-crate-deps/jolt
+          persist-credentials: false
+      - name: Check out pinned Bullet reference backend
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: bulletphysics/bullet3
+          ref: 2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5
+          path: build-crate-deps/bullet
+          persist-credentials: false
+      - name: Build only headless isolated 3D CPU reference checks
+        shell: pwsh
+        run: |
+          $jolt = Join-Path $env:GITHUB_WORKSPACE 'build-crate-deps/jolt'
+          $bullet = Join-Path $env:GITHUB_WORKSPACE 'build-crate-deps/bullet'
+          cmake -S tests/3d -B build-crate "-DBLACK_JOLT_SOURCE=$jolt" "-DBLACK_BULLET_SOURCE=$bullet" -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-crate --config Release --target black_crate_lab_check black_crate_walk_check --parallel 2
+          exit $LASTEXITCODE
+      - name: Run headless 3D crate and walking references
+        run: ctest --test-dir build-crate -C Release -R '^(black_crate_lab_check|black_crate_walk_check)$' --output-on-failure --timeout 120 --no-tests=error

@@ -1,4 +1,5 @@
 #include "black_horizon_gi_reference.h"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <numbers>
@@ -205,7 +206,8 @@ static unsigned multiBounceOracle(){
     check(!EvaluateGiReferenceV1(d,tris,{},accelerated)&&accelerated.additionalIrradiance==saved.additionalIrradiance,"multi budget transactional");
     d.maxTriangleTests=1000000;d.diffuseBounces=5;
     check(!EvaluateGiReferenceV1(d,tris,{},accelerated),"multi invalid depth");
-    for(auto& t:tris)t.albedo={};d.diffuseBounces=4;
+    for(auto& t:tris){t.albedo={};}
+    d.diffuseBounces=4;
     check(EvaluateGiReferenceV1(d,tris,{},accelerated)&&accelerated.additionalIrradiance==decltype(accelerated.additionalIrradiance){},"black surfaces stop propagation");
     std::cout<<"GI multi-bounce orders=4 paths="<<multi.additionalHits[0]+multi.additionalHits[1]+multi.additionalHits[2]<<" errors="<<errors<<std::endl;
     return errors;

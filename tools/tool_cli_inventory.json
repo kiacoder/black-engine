@@ -1,6 +1,10 @@
 {
   "schema": 1,
   "shader_tools": {
+    "check_shader_sync.py": {
+      "reason": "Single source/tool/binary/header inventory and bounded compiler-check runner; explicit read-only verification and status contract.",
+      "role": "verification-fixture"
+    },
     "check_spirv_repository.py": {
       "reason": "Compiler-free canonical SPIR-V inventory/materialization parity gate; own result and status protocol.",
       "role": "verification-fixture"
@@ -273,11 +277,11 @@
         "CMakeLists.txt"
       ],
       "entrypoint": "argparse",
-      "exit_status": "0 success; 1 gate mismatch; 2 incomplete/usage",
+      "exit_status": "0 success; 1 gate mismatch; 2 incomplete/usage; offline RHI receipt 0 pass/1 fail/2 incomplete",
       "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
       "role": "supported-cli",
-      "stdout": "JSON compare/pixel/replay, suite summary or --json",
-      "stdout_print_sites": 5
+      "stdout": "JSON compare/pixel/replay/offline RHI receipt; suite summary or --json",
+      "stdout_print_sites": 6
     },
     "black_lab_research.py": {
       "current_references": [],
@@ -941,6 +945,16 @@
       "role": "supported-cli",
       "stdout": "summary or --json counts/issues",
       "stdout_print_sites": 2
+    },
+    "check_python_test_inventory.py": {
+      "current_references": [
+        ".github/workflows/repository-integrity.yml"
+      ],
+      "entrypoint": "main",
+      "exit_status": "0 complete valid inventory; 1 missing/stale/invalid coverage entries; 2 inventory or Git failure",
+      "reason": "Explicit CI and manual regression inventory verification protocol; does not execute test scripts.",
+      "role": "release-protocol",
+      "stdout": "Tracked script count and classification summary; diagnostics stderr."
     },
     "check_repository_storage.py": {
       "current_references": [

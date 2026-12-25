@@ -110,6 +110,9 @@ jobs:
           python tests/character_inspect_world_tests.py --cook "scene-build/black_character_cook$suffix"
           python tests/scene_interchange_release_tests.py --sdk-only --repeats 1 --input tests/assets/scene_interchange_release --output scene-release-proof --cache "scene-build/black_geometry_cache$suffix" --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix"
           python tests/geometry_cache_bridge_tests.py --cache-exe "scene-build/black_geometry_cache$suffix"
+          python tests/geometry_cache_numeric_oracle.py --cache-exe "scene-build/black_geometry_cache$suffix"
+          python tests/test_black_lab_python.py
+          python tests/test_black_lab_research_python.py
           python tests/geometry_cache_process_boundary_tests.py --cache-exe "scene-build/black_geometry_cache$suffix"
           python tests/scene_latency_contract_tests.py --cache "scene-build/black_geometry_cache$suffix" --cook "scene-build/black_character_cook$suffix" --player "scene-build/black_character_player$suffix"
           python tests/assets/interchange_alembic/blender53_visibility/validate.py --cache "scene-build/black_geometry_cache$suffix" --streaming

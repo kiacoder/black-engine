@@ -13,23 +13,28 @@ else()
   unset(ENV{BLACK_ENGINE_GPU})
 endif()
 
+set(test_args)
+if(DEFINED TEST_SHARD AND NOT TEST_SHARD STREQUAL "")
+  list(APPEND test_args "--shard=${TEST_SHARD}")
+endif()
+# Echo the child's phase progress while retaining a copy to distinguish a
+# successfully reported unavailable adapter from a crashed or failed process.
 execute_process(
-  COMMAND "${TEST_EXE}"
+  COMMAND "${TEST_EXE}" ${test_args}
   RESULT_VARIABLE test_result
   OUTPUT_VARIABLE test_stdout
   ERROR_VARIABLE test_stderr
+  ECHO_OUTPUT_VARIABLE
+  ECHO_ERROR_VARIABLE
 )
-
-if(NOT test_stdout STREQUAL "")
-  message("${test_stdout}")
-endif()
-if(NOT test_stderr STREQUAL "")
-  message("${test_stderr}")
-endif()
 
 if(NOT test_result MATCHES "^-?[0-9]+$")
   message(FATAL_ERROR "D3D12 test terminated abnormally: ${test_result}")
 endif()
 if(NOT test_result EQUAL 0)
   message(FATAL_ERROR "D3D12 test failed with exit code ${test_result}")
+endif()
+if(test_stdout MATCHES "backend suite skipped")
+  # CTest recognizes this marker only after successful child completion.
+  message("BLACK_RHI_NO_ADAPTER")
 endif()

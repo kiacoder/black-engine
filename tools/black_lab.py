@@ -5,13 +5,14 @@ All artifacts are written to an isolated output directory, never into golden bas
 """
 from __future__ import annotations
 import argparse
-from cli_diagnostics import parse_cli, report_error, get_logger
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import statistics
+import struct
 import subprocess
 import sys
 import time
@@ -28,11 +29,91 @@ CORE_MODULES = ("chaos", "bug_hunter", "ghost", "twin", "pixel", "performance",
                 "disaster", "physics", "metamorphic", "replay", "mutation", "author")
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0,str(Path(__file__).resolve().parent))
+from cli_diagnostics import parse_cli, report_error, get_logger
 from black_lab_research import MODULES as RESEARCH_MODULES, run as run_research
 MODULES = CORE_MODULES + RESEARCH_MODULES
 
 class LabError(RuntimeError):
     pass
+
+
+class NativeRunError(LabError):
+    """Structured process/protocol failure with evidence kept on the local disk."""
+    def __init__(self, mode, backend, kind, code, manifest):
+        super().__init__(f"Native {mode}/{backend} failed ({kind}, exit={code}); see {manifest}")
+        self.failure_kind = kind
+        self.manifest = manifest
+
+
+def _capture_is_complete(path: Path) -> bool:
+    """Check the exact 24-bit BMP format written by black_lab_native.cpp."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    with path.open("rb") as f:
+        header = f.read(54)
+    if len(header) != 54 or header[:2] != b"BM":
+        return False
+    size, offset = struct.unpack_from("<IxxxxI", header, 2)
+    dib, width, height, planes, bits, compression, image_size = struct.unpack_from(
+        "<IiiHHII", header, 14)
+    if (offset, dib, planes, bits, compression) != (54, 40, 1, 24, 0) or width <= 0 or height <= 0:
+        return False
+    expected = ((width * 3 + 3) & ~3) * height
+    return image_size == expected and size == 54 + expected == path.stat().st_size
+
+
+def _native_records(log: str, mode: str, backend: str, frames: int):
+    records, issues = [], []
+    def invalid_constant(value):
+        raise ValueError(f"nonfinite JSON value: {value}")
+    def unique_object(pairs):
+        obj={}
+        for key,value in pairs:
+            if key in obj:
+                raise ValueError("duplicate JSON key")
+            obj[key]=value
+        return obj
+    def finite_float(value):
+        number=float(value)
+        if not math.isfinite(number):
+            raise ValueError("nonfinite JSON value")
+        return number
+    for line in log.splitlines():
+        # This is the machine-readable native frame protocol, not arbitrary
+        # JSON in a third-party diagnostic log.
+        if line.lstrip().startswith('{"frame"'):
+            try:
+                record = json.loads(line, parse_constant=invalid_constant,
+                                    parse_float=finite_float, object_pairs_hook=unique_object)
+                if not isinstance(record, dict):
+                    raise ValueError("not a frame object")
+                records.append(record)
+            except (ValueError, TypeError):
+                issues.append("malformed_frame_record")
+    if len(records) != frames:
+        issues.append("frame_count")
+    for pos, record in enumerate(records):
+        if type(record.get("frame")) is not int or record["frame"] != pos:
+            issues.append("frame_sequence")
+        if (record.get("mode"), record.get("backend"), record.get("image")) != (
+                mode, backend, f"capture-{pos}.bmp"):
+            issues.append("frame_identity")
+    serials = [record["renderer_frame_serial"] for record in records
+               if "renderer_frame_serial" in record]
+    if serials and (len(serials) != len(records) or
+                    any(type(value) is not int or value < 0 for value in serials) or
+                    any(a >= b for a,b in zip(serials,serials[1:]))):
+        issues.append("frame_serial_sequence")
+    if any(line.startswith("BLACK_LAB_FAIL ") for line in log.splitlines()):
+        issues.append("native_failure_marker")
+    return records, sorted(set(issues)), len(serials) == frames and not issues
+
+
+def _text_from_child(value) -> str:
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value or ""
+
 
 def utc_stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -75,38 +156,113 @@ def native_run(exe: Path, destination: Path, *, mode: str = "showcase",
                backend: str = "d3d12", seed: int = 12345,
                count: int = 0, frames: int = 1, reverse: bool = False,
                timeout: int = 90) -> dict[str, Any]:
+    if type(frames) is not int or not 1 <= frames <= 120:
+        raise LabError("Native frame count must be 1..120")
+    destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
+    # A previous run's frames cannot prove this invocation rendered anything.
+    # Refuse stale results rather than deleting or silently reusing artifacts.
+    if any(destination.glob("capture-*.bmp")) or any(
+            (destination / name).exists() for name in ("manifest.json", "native.log")):
+        raise LabError("Native destination already contains capture evidence; use a fresh path")
     prefix = destination / "capture"
-    cmd = [str(exe), mode, backend, str(prefix), str(seed), str(count),
+    cmd = [str(exe.resolve()), mode, backend, str(prefix), str(seed), str(count),
            str(frames), "1" if reverse else "0"]
     start = time.monotonic()
+    failure = None
     try:
         result = subprocess.run(cmd, cwd=destination, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 timeout=timeout, check=False,
                                 env={**os.environ, "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS":"1"})
-        code, log = result.returncode, result.stdout
+        code, log = result.returncode, _text_from_child(result.stdout)
+        if code != 0:
+            failure = "native_exit"
     except subprocess.TimeoutExpired as exc:
-        code, log = 124, f"Timed out after {timeout}s: {exc}"
+        code = 124
+        log = _text_from_child(exc.output) + f"\nTimed out after {timeout}s\n"
+        failure = "timeout"
+    except OSError as exc:
+        code = None
+        log = f"Native launch failed ({type(exc).__name__})\n"
+        failure = "launch_failed"
     (destination / "native.log").write_text(log, encoding="utf-8", errors="replace")
-    records = []
-    for line in log.splitlines():
-        if line.startswith('{"frame":'):
-            try:
-                records.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
-    captures = [destination / f"capture-{i}.bmp" for i in range(frames)]
-    ok = code == 0 and len(records) == frames and all(p.is_file() for p in captures)
-    evidence = {"ok":ok, "returncode":code, "command":cmd,
+    records, issues, serials_checked = _native_records(log, mode, backend, frames)
+    captures, hashes = [], []
+    for pos in range(frames):
+        capture = destination / f"capture-{pos}.bmp"
+        try:
+            if not _capture_is_complete(capture):
+                issues.append(f"capture_incomplete_{pos}")
+                continue
+            hashes.append(sha256(capture))
+            captures.append(str(capture))
+        except OSError:
+            issues.append(f"capture_io_{pos}")
+    if failure is None and issues:
+        failure = "capture_protocol"
+    evidence = {"ok":failure is None, "returncode":code, "command":cmd,
                 "mode":mode,"backend":backend,"seed":seed,"count":count,
                 "frames":frames,"reverse":reverse,"duration_s":round(time.monotonic()-start,3),
-                "records":records,"captures":[str(p) for p in captures if p.is_file()]}
-    evidence["sha256"] = [sha256(p) for p in captures if p.is_file()]
-    save_json(destination / "manifest.json", evidence)
-    if not ok:
-        raise LabError(f"Native {mode}/{backend} failed ({code}); see {destination / 'native.log'}")
+                "records":records,"captures":captures,"sha256":hashes,
+                "failure_kind":failure,"protocol_issues":sorted(set(issues)),
+                "frame_serials_checked":serials_checked}
+    manifest = destination / "manifest.json"
+    save_json(manifest, evidence)
+    if failure:
+        raise NativeRunError(mode, backend, failure, code, manifest)
     return evidence
+
+
+# Exact existing test markers from tests/rhi_d3d12_tests.cpp. This parser never
+# runs the native test or pretends to validate an actual device-loss injection.
+RHI_RECOVERY_MARKERS = (
+    "D3D12 resize wait-failure/recovery: PASS",
+    "D3D12 backend tests passed",
+    "D3D12 device teardown begin",
+    "D3D12 device teardown complete",
+    "D3D12 hidden window cleanup begin",
+    "D3D12 hidden window cleanup complete",
+)
+
+
+def review_rhi_log_text(log: str, returncode: int) -> dict[str, Any]:
+    lines = [line.strip() for line in log.splitlines()]
+    positions = {marker: [i + 1 for i, line in enumerate(lines) if line == marker]
+                 for marker in RHI_RECOVERY_MARKERS}
+    missing = [marker for marker, indexes in positions.items() if not indexes]
+    duplicate = [marker for marker, indexes in positions.items() if len(indexes) > 1]
+    ordered = not missing and not duplicate and list(
+        x[0] for x in positions.values()) == sorted(x[0] for x in positions.values())
+    failure_count = sum(line.startswith("FAIL:") or
+                        line in ("D3D12 resize wait-failure/recovery: FAIL","D3D12 backend tests FAILED")
+                        for line in lines)
+    skipped = returncode == 77 or any(line.startswith("note: D3D12 backend unavailable")
+                                     and line.endswith("backend suite skipped") for line in lines)
+    if returncode == 124 or skipped:
+        status = "INCOMPLETE"
+    elif returncode != 0 or failure_count:
+        status = "FAIL"
+    elif not ordered:
+        status = "INCOMPLETE"
+    else:
+        status = "PASS"
+    return {"status":status,"reported_returncode":returncode,"markers":positions,
+            "missing":missing,"duplicate":duplicate,"ordered":ordered,
+            "failure_count":failure_count,"skipped":skipped,
+            "scope":"offline text receipt for existing D3D12 simulated wait-failure/teardown test; not proof of log provenance, real device loss or GPU race coverage"}
+
+
+def review_rhi_log(path: Path, returncode: int) -> dict[str, Any]:
+    # Only a caller-selected local log; do not dump its contents to stdout.
+    with path.open("rb") as f:
+        contents = f.read(2*1024*1024 + 1)
+    if len(contents) > 2*1024*1024:
+        raise LabError("RHI log exceeds the 2 MiB receipt limit")
+    report = review_rhi_log_text(contents.decode("utf-8", errors="replace"), returncode)
+    report["log_sha256"] = hashlib.sha256(contents).hexdigest()
+    return report
+
 
 def image_metrics(first: Path, second: Path, difference: Path | None = None) -> dict[str, float | int]:
     if Image is None:
@@ -303,6 +459,8 @@ def module_run(module: str, exe: Path, dest: Path, *, backend: str,
 def run_suite(args: argparse.Namespace) -> int:
     destination=Path(args.output or DEFAULT_OUTPUT/utc_stamp()).resolve()
     destination.mkdir(parents=True,exist_ok=True)
+    if (destination/"summary.json").exists():
+        raise LabError("Suite destination already contains a summary; use a fresh path")
     selection=(MODULES if args.modules=="all" else
                RESEARCH_MODULES if args.modules=="research" else
                CORE_MODULES if args.modules=="core" else
@@ -319,6 +477,9 @@ def run_suite(args: argparse.Namespace) -> int:
             payload=module_run(name,exe,destination/name,backend=args.backend,seed=args.seed,
                                physics_exe=Path(args.physics_exe) if args.physics_exe else None)
             status=payload.pop("status")
+        except NativeRunError as exc:
+            status="ERROR";payload={"error":str(exc),"failure_kind":exc.failure_kind,
+                                    "manifest":str(exc.manifest)}
         except Exception as exc:
             status="ERROR";payload={"error":str(exc)}
         results[name]={"status":status,"duration_s":round(time.monotonic()-begin,3),**payload}
@@ -371,6 +532,9 @@ def main() -> int:
     pixel.add_argument("image")
     pixel.add_argument("--x",type=int)
     pixel.add_argument("--y",type=int)
+    review=commands.add_parser("review-rhi-log",help="Review a saved D3D12 wait-failure/teardown test receipt; never run it")
+    review.add_argument("log",type=Path)
+    review.add_argument("--return-code",type=int,required=True,help="Observed native process exit code")
     args=parse_cli(parser,"black-lab")
     if args.command=="suite":
         return run_suite(args)
@@ -381,6 +545,10 @@ def main() -> int:
                                       Path(args.difference) if args.difference else None),indent=2))
     if args.command=="pixel":
         print(json.dumps(inspect_pixel(Path(args.image),args.x,args.y),indent=2))
+    if args.command=="review-rhi-log":
+        result=review_rhi_log(args.log,args.return_code)
+        print(json.dumps(result,indent=2))
+        return {"PASS":0,"FAIL":1,"INCOMPLETE":2}[result["status"]]
     return 0
 
 if __name__=="__main__":

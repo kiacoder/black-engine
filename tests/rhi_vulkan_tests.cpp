@@ -124,7 +124,16 @@ int main(int argc, char** argv) {
     const bool wsiAbortOnly = argc == 2 && std::strcmp(argv[1], "--wsi-abort-recovery-only") == 0;
     const bool beginRecoveryOnly = phaseOnly ||
         (argc == 2 && std::strcmp(argv[1], "--begin-recovery-only") == 0);
+    const bool legacyMode = beginRecoveryOnly || abortOnly || wsiAbortOnly || failedSubmitOnly || arenaOnly;
+    const std::string_view shard = argc == 1 || legacyMode ? "all" :
+        argc == 2 ? rhi_test::ParseShard(argv[1]) : std::string_view{};
+    if (shard.empty()) {
+        std::cerr << "invalid RHI shard; expected --shard=surface|sampling|environment|material|compute|lifecycle\n";
+        return EXIT_FAILURE;
+    }
     int failures = 0;
+    const auto selected = [shard](std::string_view phase) { return shard == "all" || shard == phase; };
+    std::cout << "[rhi-shard] " << shard << std::endl;
     auto check = [&](bool v, const char* m) {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
     };
@@ -160,7 +169,7 @@ int main(int argc, char** argv) {
                   << "); backend suite skipped\n";
         DestroyWindow(hwnd);
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
-        return (beginRecoveryOnly || abortOnly || wsiAbortOnly || failedSubmitOnly || arenaOnly) ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
+        return (legacyMode || shard != "all") ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
     }
     std::cout << "adapter: " << device->AdapterName() << "\n" << std::flush;
     check(device->Api() == Api::Vulkan, "device reports its family");
@@ -696,7 +705,10 @@ int main(int argc, char** argv) {
         renderedFrames = 0;
     };
 
+    if (selected("surface") || beginRecoveryOnly) {
+        const rhi_test::PhaseTimer phaseTimer("surface-reference", failures);
     runTrianglePass(vertexBuffer, indexBuffer, "host-visible render");
+    }
     if (beginRecoveryOnly) {
         device->Destroy(pipeline);
         device->Destroy(vertex);
@@ -711,6 +723,8 @@ int main(int argc, char** argv) {
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }
 
+    if (selected("surface")) {
+    const rhi_test::PhaseTimer phaseTimer("surface-lighting", failures);
     // BH-001C: actual shader consumption + GPU pixel response, not just layout creation.
     const ShaderHandle bhPixel = device->CreateShader(
         ShaderStage::Pixel, black::horizon::shaders::kLitPixelGlsl,
@@ -824,6 +838,11 @@ int main(int argc, char** argv) {
     if (normalPs) device->Destroy(normalPs);
 
 
+    }
+
+    TextureHandle offscreen{};
+    if (selected("surface") || selected("sampling")) {
+    const rhi_test::PhaseTimer phaseTimer("offscreen-fixture", failures);
     // Offscreen frame-graph execution: render into a color image, transition
     // COLOR_ATTACHMENT -> COPY_SOURCE, copy into the swap chain, and verify pixels.
     TextureDesc offscreenDesc;
@@ -836,7 +855,7 @@ int main(int argc, char** argv) {
     check(device->GetTextureMemoryRequirements(offscreenDesc, offscreenRequirements) &&
           offscreenRequirements.sizeBytes > 0 && offscreenRequirements.alignmentBytes > 0,
           "native offscreen texture allocation requirements reported");
-    const TextureHandle offscreen = device->CreateTexture(offscreenDesc);
+    offscreen = device->CreateTexture(offscreenDesc);
     check(static_cast<bool>(offscreen), "offscreen color target created");
     for (int frame = 0; frame < 3; ++frame) {
         const CommandListHandle commandList = device->BeginCommandList();
@@ -874,6 +893,10 @@ int main(int argc, char** argv) {
         }
         check(device->Present(swapChain), "present offscreen composite");
     }
+    }
+
+    if (selected("sampling")) {
+    const rhi_test::PhaseTimer phaseTimer("sampling", failures);
     // Horizon One H0.1B: render-to-texture -> shader-read -> sample to swap.
     // Red and green clears must produce distinct actual GPU pixel readbacks.
     // The shader does not use vertex colors, so a passing comparison proves
@@ -1360,6 +1383,10 @@ int main(int argc, char** argv) {
     }
 
 
+    }
+
+    if (selected("environment")) {
+    const rhi_test::PhaseTimer phaseTimer("environment", failures);
     // Horizon One H0.2A: GPU-written linear HDR >1.0, raw half-float
     // readback BEFORE tone mapping, then sample HDR and display-map to RGBA8.
     {
@@ -1664,6 +1691,10 @@ int main(int argc, char** argv) {
             std::cout<<"H0.2C.3B.2 Vulkan shuffled GPU: "<<shuffledReport<<"\n";
     }
 
+    }
+
+    if (selected("material")) {
+    const rhi_test::PhaseTimer phaseTimer("material", failures);
     // H1.0A: sampled linear material texture + world-space normal
     // + descriptor UBO -> Cook-Torrance GGX HDR target -> tone-map pass.
     {
@@ -1788,6 +1819,13 @@ int main(int argc, char** argv) {
             std::cout<<"H1.0B.4 Vulkan sRGB upload: "<<uploadReport<<"\n";
     }
 
+    }
+
+    if (selected("sampling") && !selected("surface")) device->Destroy(offscreen);
+    BufferHandle vertexBufferDL{};
+    BufferHandle indexBufferDL{};
+    if (selected("surface")) {
+    const rhi_test::PhaseTimer phaseTimer("surface-transfer", failures);
     std::string depthCopyReport;
     const bool depthCopyOk = rhi_test::CheckDepthTextureCopyToBuffer(
         *device, offscreen, depth, pipeline, vertexBuffer, indexBuffer,
@@ -1819,18 +1857,22 @@ int main(int argc, char** argv) {
     vertexDescDL.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
     vertexDescDL.residency = MemoryResidency::DeviceLocal;
     vertexDescDL.initialData = vertices;
-    const BufferHandle vertexBufferDL = device->CreateBuffer(vertexDescDL);
+    vertexBufferDL = device->CreateBuffer(vertexDescDL);
     check(vertexBufferDL.operator bool(), "vertex buffer DL created");
     BufferDesc indexDescDL;
     indexDescDL.sizeBytes = sizeof(indices);
     indexDescDL.usage = static_cast<std::uint16_t>(BufferUsage::Index);
     indexDescDL.residency = MemoryResidency::DeviceLocal;
     indexDescDL.initialData = indices;
-    const BufferHandle indexBufferDL = device->CreateBuffer(indexDescDL);
+    indexBufferDL = device->CreateBuffer(indexDescDL);
     check(indexBufferDL.operator bool(), "index buffer DL created");
 
     runTrianglePass(vertexBufferDL, indexBufferDL, "device-local render");
 
+    }
+
+    if (selected("compute")) {
+    const rhi_test::PhaseTimer phaseTimer("compute", failures);
     // Fence semantics + benchmark (reported, not gated).
     const std::uint64_t signaled = device->Signal();
     check(signaled > 0, "signal returns a nonzero fence value");
@@ -2091,6 +2133,10 @@ int main(int argc, char** argv) {
     device->Destroy(testComputePipeline);
     device->Destroy(testComputeShader);
 
+    }
+
+    if (selected("lifecycle")) {
+    const rhi_test::PhaseTimer phaseTimer("lifecycle", failures);
     // WSI lifecycle: actual client resize, image-indexed present semaphore
     // reuse over many frames, pixel readback, then rejection after Present.
     bool resizeOk = true;
@@ -2142,15 +2188,22 @@ int main(int argc, char** argv) {
     std::cout << "WSI resize/present frames: " << resizeFrames << "/27\n";
     check(resizeOk && resizeFrames == 27, "Vulkan resize, semaphore reuse and readback lifecycle");
 
+    }
+
     device->Destroy(vertexBuffer);
     device->Destroy(indexBuffer);
-    device->Destroy(vertexBufferDL);
-    device->Destroy(indexBufferDL);
+    if (selected("surface")) {
+        device->Destroy(vertexBufferDL);
+        device->Destroy(indexBufferDL);
+    }
     device->Destroy(depth);
     device->Destroy(vertex);
     device->Destroy(pixel);
     device->Destroy(pipeline);
 
+    device.reset();
+    check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+    check(UnregisterClassW(wc.lpszClassName, wc.hInstance) != FALSE, "class unregistered");
     std::cout << (failures ? "Vulkan backend tests FAILED\n" : "Vulkan backend tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -1,5 +1,13 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Test and diagnostic qualification boundary (2026-12-25)
+
+- [CPU parser tests](CPU_PARSER_TESTING.md) cover bounded ordinary invalid-format refusals and ASan/UBSan CPU regressions. This is not exhaustive fuzz coverage or an isolation guarantee for untrusted files.
+- [Windows crash diagnostics](CRASH_DIAGNOSTICS.md) are opt-in local evidence only. A dedicated noncrashing CPU snapshot verified the bounded dump writer; a real exception-context capture and the exact historic teardown cause remain unqualified. BE-001 is still open.
+- RHI full-suite mode is retained and independently selectable phases expose failed phase and runtime. All native test binaries compile and invalid-argument failures propagate; do not infer fresh GPU runtime/driver qualification from CPU-only tests.
+- [Black-Lab](BLACK_LAB.md) rejects stale or incomplete capture evidence and records structured process/failure receipts; comprehensive GPU races, hardware device-loss injection and full buffer/pixel ancestry remain unqualified.
+- Linux production native GPU rendering is explicitly unsupported in this preview; [platform scope](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md) distinguishes standalone software WSI from native physical hardware qualification.
+
 ## Native GPU allocator and scene observers (2026-12-25)
 
 - **A6-F-26:** Device-local arenas now preserve split remainders, coalesce only adjacent completion-proven ranges, and roll back known unsubmitted reservations. Vulkan protects queued upload destinations through earlier submissions and aborts; both backends retain uncertain native ownership. The D3D12 copy path now translates logical subresource offsets into native arena offsets on both sides, a defect exposed by the new real readback regression. Oversized single-slab requests are explicitly refused rather than silently exceeding their physical backing. A fixed-size logical test arena (one 4 KiB logical region in an ordinary native backing) verifies bounded allocation, rollback, queued-copy lifetime, nonzero source and destination readback and neighboring allocation preservation. Native focused tests passed on NVIDIA Vulkan and Intel/NVIDIA D3D12 (debug, DRED and GPU validation enabled). No VRAM exhaustion or physical device-loss stress test. Full native RHI regression passed on NVIDIA Vulkan (27.56s, 27/27 WSI frames), Intel D3D12 (104.91s) and NVIDIA D3D12 (89.95s), including actual pixels, HDR and ordered teardown; D3D12 debug/DRED enabled, no retry.

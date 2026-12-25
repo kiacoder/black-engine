@@ -92,6 +92,64 @@ def cache_glb_parity(path,meta,folder,glb_arrays):
     assert max(maximum)<5e-5,maximum
     return {"corner_count":corners,"max":maximum}
 
-if __name__=="__main__":
+def test_native_repeat(cache_exe):
+    """Exercise the standalone numeric oracle on independently cooked fixtures."""
+    import hashlib
     import sys
-    print(json.dumps(compare_cache_bytes(sys.argv[1],sys.argv[2]),indent=2))
+    import tempfile
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root / "tools"))
+    from cook_geometry_cache import cook
+    fixture = root / "tests/assets/interchange_corpus/khronos/Box/Box.glb"
+    data = fixture.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="black-cache-numeric-") as work:
+        work = Path(work)
+        frames = []
+        for i, t in enumerate((-0.25, 1.0)):
+            name = f"frame-{i:06}.glb"
+            (work / name).write_bytes(data)
+            frames.append({"seconds": t, "file": name, "bytes": len(data), "sha256": digest})
+        source = work / "manifest.json"
+        manifest = {"schema": "black.usd-bridge.v1", "source_sha256": digest, "frames": frames}
+        source.write_text(json.dumps(manifest), encoding="utf-8")
+        first, second = work / "first.bgcache", work / "second.bgcache"
+        cook(source, cache_exe, first)
+        cook(source, cache_exe, second)
+        report = compare_cache_bytes(first, second)
+        assert report["frames"] == 2 and report["numerically_changed_frames"] == 0, report
+        assert all(value == 0. for value in report["max"].values()), report
+        assert [seconds for seconds, _ in read_cache(first)] == [-0.25, 1.]
+        # A separate valid cache with a different authored clock must not be
+        # accepted as numerically equivalent. No corrupt input or huge allocation.
+        frames[1]["seconds"] = 1.125
+        source.write_text(json.dumps(manifest), encoding="utf-8")
+        changed = work / "changed-clock.bgcache"
+        cook(source, cache_exe, changed)
+        try:
+            compare_cache_bytes(first, changed)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("numeric oracle accepted a changed frame clock")
+        return {"repeat": report, "changed_clock_rejected": True}
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("caches", nargs="*", type=Path)
+    parser.add_argument("--cache-exe", type=Path,
+                        help="cook two independent fixture caches and a changed-clock control")
+    args = parser.parse_args()
+    if args.cache_exe is not None and not args.caches:
+        report = test_native_repeat(args.cache_exe.resolve(strict=True))
+    elif args.cache_exe is None and len(args.caches) == 2:
+        report = compare_cache_bytes(*args.caches)
+    else:
+        parser.error("provide two cache files or --cache-exe")
+    print(json.dumps(report, indent=2))
+
+
+if __name__=="__main__":
+    main()
