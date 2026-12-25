@@ -1186,6 +1186,12 @@ public:
         return true;
     }
 
+    template <typename F>
+    void ForEachOccupied(F&& visit) {
+        for (auto& slot : slots_)
+            if (slot.occupied) visit(slot.value);
+    }
+
 private:
     struct Slot {
         T value{};
@@ -1243,8 +1249,11 @@ class VulkanDevice final : public IDevice {
 public:
     ~VulkanDevice() override {
         if (device_) {
-            vkDeviceWaitIdle_(device_);
-            SavePipelineCacheToDisk();
+            // The logical device can exist before initialization has loaded
+            // all device entry points. No children are created before the
+            // required cleanup procs have been validated.
+            const VkResult idle = vkDeviceWaitIdle_ ? vkDeviceWaitIdle_(device_) : VK_ERROR_INITIALIZATION_FAILED;
+            if (idle == VK_SUCCESS) SavePipelineCacheToDisk();
             ReleaseSwapChainObjects(swapChainObjects_);
             for (const auto& object : pendingOverflowUploads_)
                 ReleaseObject(object);
@@ -1256,7 +1265,24 @@ public:
             // can be released safely during shutdown.
             retired_.TagPendingWith(0u);
             SweepRetired(UINT64_MAX);
+            // Destroy any active persistent mappings before their backing
+            // memory and any still-live shared heap after its placed images.
+            if (vkUnmapMemory_)
+                buffers_.ForEachOccupied([&](auto& entry) {
+                    if (entry.persistentMapped && entry.memory) {
+                        vkUnmapMemory_(device_, entry.memory);
+                        entry.persistentMapped = nullptr;
+                    }
+                });
             for (auto& object : liveObjects_) ReleaseObject(object);
+            liveObjects_.clear();
+            if (vkFreeMemory_)
+                textureHeaps_.ForEachOccupied([&](auto& heap) {
+                    if (heap.memory) {
+                        vkFreeMemory_(device_, heap.memory, nullptr);
+                        heap.memory = VK_NULL_HANDLE;
+                    }
+                });
         }
         if (timestampQueryPool_ && vkDestroyQueryPool_)
             vkDestroyQueryPool_(device_, timestampQueryPool_, nullptr);
@@ -1282,8 +1308,14 @@ public:
             if (inFlight_[i]) vkDestroyFence_(device_, inFlight_[i], nullptr);
         }
         if (commandPool_) vkDestroyCommandPool_(device_, commandPool_, nullptr);
-        if (surface_) vkDestroySurfaceKHR_(instance_, surface_, nullptr);
-        if (instance_) vkDestroyInstance_(instance_, nullptr);
+        // All device children and allocations are gone before the logical
+        // device, and the logical device must be gone before its instance.
+        if (device_ && vkDestroyDevice_) {
+            vkDestroyDevice_(device_, nullptr);
+            device_ = VK_NULL_HANDLE;
+        }
+        if (surface_ && vkDestroySurfaceKHR_) vkDestroySurfaceKHR_(instance_, surface_, nullptr);
+        if (instance_ && vkDestroyInstance_) vkDestroyInstance_(instance_, nullptr);
         vulkanLibrary_.Close();
     }
 
@@ -1424,7 +1456,10 @@ public:
     }
 
     bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
+        if (submissionFailed_) return FailText("ResizeSwapChain: device recovery required");
         if (!width || !height) return true;
+        if (encoderOpen_ || encoderReadyForSubmit_ || swapImageAcquired_ || acquireWaitPending_ || skipFrame_)
+            return FailText("ResizeSwapChain: finish or abort the current frame first");
         if (!DestroySwapChainObjects()) return false;
         width_ = width;
         height_ = height;
@@ -2176,6 +2211,7 @@ public:
         if (!before || !after || !before->heap || before->heap != after->heap ||
             beforeHandle == afterHandle)
             return FailText("AliasingBarrier: textures must be distinct occupants of the same shared allocation");
+        if (!RememberTextureState(afterHandle, *after)) return false;
         VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
@@ -2199,6 +2235,7 @@ public:
             (after == TextureState::ColorAttachment || after == TextureState::DepthAttachment ||
              after == TextureState::Storage || after == TextureState::CopyDestination);
         if (before == after && !sameStateWrite) return true;
+        if (!RememberTextureState(texture, *entry)) return false;
         struct StateInfo { VkImageLayout layout; VkAccessFlags access; VkPipelineStageFlags stage; };
         const auto stateInfo = [](TextureState state, bool depth) -> StateInfo {
             switch (state) {
@@ -2431,8 +2468,9 @@ public:
 
     bool CopyTextureToSwapChain(CommandListHandle handle, TextureHandle source,
                                 SwapChainHandle target) override {
-        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_ || !ValidSwap(target))
-            return FailText("CopyTextureToSwapChain: invalid command list/frame/pass or swap chain");
+        if (!ValidCommandList(handle) || skipFrame_ || renderingActive_ ||
+            swapImageAcquired_ || acquireWaitPending_ || !ValidSwap(target))
+            return FailText("CopyTextureToSwapChain: invalid command list/frame/pass, duplicate acquire, or swap chain");
         TextureEntry* src = textures_.Get(source);
         if (!src || src->cube || src->depthStencil ||
             src->state != TextureState::CopySource ||
@@ -2449,6 +2487,7 @@ public:
         }
         if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) return FailText("CopyTextureToSwapChain: acquire failed");
         swapImageAcquired_ = true;
+        acquireWaitPending_ = true;
         VkImageMemoryBarrier toCopy{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         toCopy.srcAccessMask = 0;
         toCopy.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -4681,6 +4720,7 @@ public:
         const StateInfo src = info(entry->state), dst = info(after);
         if (entry->state == after && after != BufferState::StorageWrite && after != BufferState::StorageReadWrite)
             return true;
+        if (!RememberBufferState(buffer, *entry)) return false;
         VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
         barrier.srcAccessMask = src.access;
         barrier.dstAccessMask = dst.access;
@@ -4874,9 +4914,11 @@ public:
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (submissionFailed_) return FailHandle("BeginCommandList: queue submission failed; device recovery required");
+        if (submissionFailed_) return FailHandle("BeginCommandList: device recovery required after encoder/queue failure");
         if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
         if (encoderReadyForSubmit_) return FailHandle("BeginCommandList: recorded list awaits submission");
+        if (swapImageAcquired_ || acquireWaitPending_ || skipFrame_)
+            return FailHandle("BeginCommandList: submitted frame awaits Present");
         materialSnapshotCache_.Clear();
         char snapshotFlag[2]{};
         materialSnapshotReuse_=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2)==1&&(snapshotFlag[0]=='1'||snapshotFlag[0]=='2');
@@ -4919,11 +4961,14 @@ public:
 
     bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
                          const float clearColor[4]) override {
-        if (!ValidCommandList(handle)) return FailText("BeginRenderPass: invalid command list");
+        if (!ValidCommandList(handle) || renderingActive_ || skipFrame_ ||
+            swapImageAcquired_ || acquireWaitPending_)
+            return FailText("BeginRenderPass: invalid list/pass or duplicate acquire");
         if (target != swapChainHandle_ || !swapChainPopulated_)
             return FailText("BeginRenderPass: invalid swap chain");
         TextureEntry* depthEntry = textures_.Get(depth);
         if (!depthEntry) return FailText("BeginRenderPass: invalid depth target");
+        if (!RememberTextureState(depth, *depthEntry)) return false;
         SwapChainEntry& swap = swapChainObjects_;
 
         std::uint32_t imageIndex = 0;
@@ -4940,6 +4985,7 @@ public:
         if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) return FailText("vkAcquireNextImageKHR failed");
         acquiredImage_ = imageIndex;
         swapImageAcquired_ = true;
+        acquireWaitPending_ = true;
 
         VkImageMemoryBarrier toColor{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         toColor.srcAccessMask = 0;
@@ -5633,10 +5679,122 @@ public:
         }
     }
 
+    bool AbortCommandList(CommandListHandle handle) override {
+        // Only a never-submitted list can be discarded. The frame fence was
+        // proven complete at Begin and has not been reset yet.
+        if (!ValidCommandListToken(handle) || submissionFailed_ ||
+            (!encoderOpen_ && !encoderReadyForSubmit_))
+            return FailText("AbortCommandList: no unsubmitted command list or device recovery required");
+
+        // A WSI acquire owns a swapchain image and an outstanding binary
+        // semaphore signal. Only a known unconsumed acquire can be drained;
+        // never guess whether a failed or already submitted wait executed.
+        const bool acquiredWsi = swapImageAcquired_;
+        if (acquiredWsi != acquireWaitPending_ ||
+            (acquiredWsi && (!swapChainPopulated_ || !imageAvailable_[encoderSlot_]))) {
+            submissionFailed_ = true;
+            return FailText("AbortCommandList: inconsistent WSI acquire state; device recovery required");
+        }
+
+        // Preserve the queued upload order: copies recorded at Begin must be
+        // replayed *before* copies queued while the abandoned list was open.
+        // Reserve before resetting so allocation failure cannot lose ownership
+        // of a queued staging span or overflow upload.
+        if (recordedCopies_.size() > pendingCopies_.max_size() - pendingCopies_.size() ||
+            recordedOverflowUploads_.size() > pendingOverflowUploads_.max_size() - pendingOverflowUploads_.size()) {
+            submissionFailed_ = true;
+            return FailText("AbortCommandList: upload requeue overflow; device recovery required");
+        }
+        try {
+            pendingCopies_.reserve(pendingCopies_.size() + recordedCopies_.size());
+            pendingOverflowUploads_.reserve(pendingOverflowUploads_.size() + recordedOverflowUploads_.size());
+        } catch (...) {
+            submissionFailed_ = true;
+            return FailText("AbortCommandList: upload requeue allocation failed; device recovery required");
+        }
+        if (vkResetCommandBuffer_(commandBuffers_[encoderSlot_], 0) != VK_SUCCESS) {
+            submissionFailed_ = true;
+            return FailText("AbortCommandList: vkResetCommandBuffer failed; device recovery required");
+        }
+
+        // Generation-checked handles avoid restoring stale state into a
+        // destroyed/reused texture or buffer slot. Repeated transitions are
+        // undone in reverse order.
+        for (auto it = textureStateUndo_.rbegin(); it != textureStateUndo_.rend(); ++it)
+            if (auto* entry = textures_.Get(it->handle)) {
+                entry->state = it->state;
+                entry->laidOut = it->laidOut;
+            }
+        for (auto it = bufferStateUndo_.rbegin(); it != bufferStateUndo_.rend(); ++it)
+            if (auto* entry = buffers_.Get(it->handle)) entry->state = it->state;
+        textureStateUndo_.clear();
+        bufferStateUndo_.clear();
+        pendingCopies_.insert(pendingCopies_.begin(), recordedCopies_.begin(), recordedCopies_.end());
+        recordedCopies_.clear();
+        pendingOverflowUploads_.insert(pendingOverflowUploads_.begin(),
+            recordedOverflowUploads_.begin(), recordedOverflowUploads_.end());
+        recordedOverflowUploads_.clear();
+        // No abandoned work submitted: do not advance serials, reset fences,
+        // tag staging or retired ranges, or publish writes/timestamp queries.
+        pendingBufferWrites_.clear();
+        timestampRecorded_[encoderSlot_].fill(false);
+        timestampRecording_[encoderSlot_].fill(false);
+
+        encoderOpen_ = false;
+        encoderReadyForSubmit_ = false;
+        renderingActive_ = false;
+        renderingOffscreen_ = false;
+        mrtActive_ = false;
+        mrtCount_ = 0;
+        boundPipeline_ = {};
+        activeComputePipeline_ = {};
+        graphicsTexcoordReady_ = false;
+        graphicsTangentReady_ = false;
+        graphicsMultiTextures_ = {};
+        graphicsMultiUniforms_ = {};
+        materialSnapshotCache_.Clear();
+        skipFrame_ = false;
+        if (acquiredWsi) {
+            // The abandoned commands never executed. Consume only the
+            // acquire semaphore with a zero-command wait, then prove device
+            // idle and replace the old swapchain (which owns the acquired
+            // image). No partial render/present, frame serial, staging or
+            // retirement fence is associated with this wait.
+            const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+            VkSubmitInfo drain{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            drain.waitSemaphoreCount = 1;
+            drain.pWaitSemaphores = &imageAvailable_[encoderSlot_];
+            drain.pWaitDstStageMask = &stage;
+            // Once attempted, consumption is no longer known until idle.
+            // On failure poison the device; never retry the semaphore wait.
+            acquireWaitPending_ = false;
+            if (vkQueueSubmit_(queue_, 1, &drain, VK_NULL_HANDLE) != VK_SUCCESS) {
+                submissionFailed_ = true;
+                return FailText("AbortCommandList: WSI acquire drain failed; device recovery required");
+            }
+            try {
+                if (!DestroySwapChainObjects() || !CreateSwapChainObjects(width_, height_)) {
+                    submissionFailed_ = true;
+                    lastError_ = "AbortCommandList: WSI recovery failed: " + lastError_;
+                    return false;
+                }
+            } catch (...) {
+                submissionFailed_ = true;
+                return FailText("AbortCommandList: WSI recreation failed; device recovery required");
+            }
+        }
+        return true;
+    }
+
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
-        if (!ValidCommandList(handle) || encoderOpen_ || !encoderReadyForSubmit_ || submissionFailed_) {
+        if (!ValidCommandListToken(handle) || encoderOpen_ || !encoderReadyForSubmit_ || submissionFailed_) {
             lastError_ = "Submit: no closed, unsubmitted command list";
+            return 0;
+        }
+        if (swapImageAcquired_ != acquireWaitPending_) {
+            submissionFailed_ = true;
+            lastError_ = "Submit: inconsistent WSI acquire; device recovery required";
             return 0;
         }
         const std::uint64_t fenceValue = submittedFrames_ + 1;
@@ -5663,6 +5821,10 @@ public:
             lastError_ = "vkResetFences before submit failed; device recovery required";
             return 0;
         }
+        // A failed native submission does not prove whether an attempted
+        // semaphore wait executed. Only the successful path may present;
+        // neither Abort nor a later Begin may repeat this wait on failure.
+        acquireWaitPending_ = false;
         if (vkQueueSubmit_(queue_, 1, &info, inFlight_[encoderSlot_]) != VK_SUCCESS) {
             submissionFailed_ = true;
             lastError_ = "vkQueueSubmit failed; device recovery required";
@@ -5691,10 +5853,16 @@ public:
         recordedOverflowUploads_.clear();
         retired_.TagPendingWith(fenceValue);
         recordedCopies_.clear();
+        textureStateUndo_.clear();
+        bufferStateUndo_.clear();
         return fenceValue;
     }
 
     std::uint64_t Signal() override {
+        if (submissionFailed_) {
+            lastError_ = "Signal: device recovery required";
+            return 0;
+        }
         if (!device_ || !queue_ || !vkCreateFence_ || !vkQueueSubmit_) {
             lastError_ = "Signal: Vulkan device/queue unavailable";
             return 0;
@@ -5790,8 +5958,8 @@ public:
     bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t x, std::uint32_t y,
                              std::uint32_t width, std::uint32_t height,
                              std::vector<std::uint8_t>& outRgba) override {
-        if (!initialized_ || handle != swapChainHandle_)
-            return FailText("ReadSwapChainPixels: invalid swap chain");
+        if (!initialized_ || submissionFailed_ || handle != swapChainHandle_)
+            return FailText("ReadSwapChainPixels: invalid swap chain or device recovery required");
         if (!swapChainPopulated_ || !swapImageAcquired_ || skipFrame_ ||
             acquiredImage_ >= swapChainObjects_.imageCount)
             return FailText("ReadSwapChainPixels: requires an acquired image before Present");
@@ -5800,8 +5968,8 @@ public:
         if (!width || !height || x > width_ || y > height_ ||
             width > width_-x || height > height_-y)
             return FailText("ReadSwapChainPixels: invalid region");
-        if (encoderOpen_ || !lastSubmitted_[encoderSlot_] ||
-            CompletedValue() < lastSubmitted_[encoderSlot_])
+        if (encoderOpen_ || encoderReadyForSubmit_ || acquireWaitPending_ ||
+            !lastSubmitted_[encoderSlot_] || CompletedValue() < lastSubmitted_[encoderSlot_])
             return FailText("ReadSwapChainPixels: requires completed frame submission");
         if (vkCmdCopyImageToBuffer_ == nullptr)
             return FailText("ReadSwapChainPixels: vkCmdCopyImageToBuffer unavailable");
@@ -5947,7 +6115,8 @@ public:
 
     // --- IDevice: presentation ----------------------------------------------
     bool FinishOffscreenReplayFrameV1(std::uint64_t serial) override {
-        if (!initialized_ || encoderOpen_ || swapImageAcquired_ || skipFrame_ ||
+        if (!initialized_ || submissionFailed_ || encoderOpen_ || encoderReadyForSubmit_ ||
+            swapImageAcquired_ || acquireWaitPending_ || skipFrame_ ||
             !serial || serial != submittedFrames_ || serial != lastSubmitted_[encoderSlot_] ||
             CompletedValue() < serial || currentFrame_ != encoderSlot_)
             return FailText("FinishOffscreenReplayFrameV1: requires completed offscreen frame");
@@ -5956,7 +6125,10 @@ public:
     }
 
     bool Present(SwapChainHandle handle) override {
+        if (submissionFailed_) return FailText("Present: device recovery required");
         if (!ValidSwap(handle)) return FailText("Present: invalid swap chain");
+        if (encoderOpen_ || encoderReadyForSubmit_ || acquireWaitPending_)
+            return FailText("Present: requires submitted frame");
         if (skipFrame_) {
             skipFrame_ = false; // acquisition skipped: no swapchain image to present
             AdvanceFrame();
@@ -5973,13 +6145,19 @@ public:
         const VkResult presented = vkQueuePresentKHR_(queue_, &info);
         if (presented == VK_ERROR_OUT_OF_DATE_KHR) {
             swapImageAcquired_ = false;
-            if (!DestroySwapChainObjects() || !CreateSwapChainObjects(width_, height_))
+            if (!DestroySwapChainObjects() || !CreateSwapChainObjects(width_, height_)) {
+                submissionFailed_ = true;
                 return false;
+            }
             AdvanceFrame();
             return true;
         }
-        if (presented != VK_SUCCESS && presented != VK_SUBOPTIMAL_KHR)
-            return FailText("vkQueuePresentKHR failed");
+        if (presented != VK_SUCCESS && presented != VK_SUBOPTIMAL_KHR) {
+            // The wait may have been consumed. Never retry a failed present
+            // against an image/semaphore with uncertain ownership.
+            submissionFailed_ = true;
+            return FailText("vkQueuePresentKHR failed; device recovery required");
+        }
         swapImageAcquired_ = false;
         AdvanceFrame();
         return true;
@@ -6092,7 +6270,6 @@ private:
         std::uint32_t imageCount = 0;
     };
 
-    static constexpr std::uint32_t kMaxLiveObjects = 4096;
 
     bool LoadLibraryProcs() {
         if (!vulkanLibrary_.Open()) return FailText("vulkan-1.dll (Vulkan loader) not found");
@@ -6159,7 +6336,9 @@ private:
         vkGetDeviceProcAddr_ = InstanceProc<PFN_vkGetDeviceProcAddr>("vkGetDeviceProcAddr");
         vkDestroySurfaceKHR_ = InstanceProc<PFN_vkDestroySurfaceKHR>("vkDestroySurfaceKHR");
         vkCreateWin32SurfaceKHR_ = InstanceProc<PFN_vkCreateWin32SurfaceKHR>("vkCreateWin32SurfaceKHR");
-        if (!vkDestroyInstance_ || !vkEnumeratePhysicalDevices_ || !vkCreateDevice_ || !vkGetDeviceProcAddr_)
+        if (!vkDestroyInstance_ || !vkEnumeratePhysicalDevices_ || !vkCreateDevice_ ||
+            !vkDestroyDevice_ || !vkGetDeviceProcAddr_ ||
+            !vkDestroySurfaceKHR_ || !vkCreateWin32SurfaceKHR_)
             return FailText("Vulkan loader missing instance entry points");
         return true;
     }
@@ -6253,7 +6432,12 @@ private:
             return FailText("vkCreateDevice failed");
         gdpa_ = vkGetDeviceProcAddr_;
 
+        // Load wait-idle immediately: even a partially initialized logical
+        // device must be destroyed before destroying the instance.
+        vkDeviceWaitIdle_ = DeviceProc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle");
         vkGetDeviceQueue_ = DeviceProc<PFN_vkGetDeviceQueue>("vkGetDeviceQueue");
+        if (!vkDeviceWaitIdle_ || !vkGetDeviceQueue_)
+            return FailText("Vulkan loader missing device lifetime entry points");
         vkGetDeviceQueue_(device_, queueFamily_, 0, &queue_);
         vkDestroySemaphore_ = DeviceProc<PFN_vkDestroySemaphore>("vkDestroySemaphore");
         vkDestroyFence_ = DeviceProc<PFN_vkDestroyFence>("vkDestroyFence");
@@ -6335,9 +6519,20 @@ private:
         vkCmdCopyImage_ = DeviceProc<PFN_vkCmdCopyImage>("vkCmdCopyImage");
         vkCmdDrawIndexed_ = DeviceProc<PFN_vkCmdDrawIndexed>("vkCmdDrawIndexed");
         vkCmdPipelineBarrier_ = DeviceProc<PFN_vkCmdPipelineBarrier>("vkCmdPipelineBarrier");
-        vkDeviceWaitIdle_ = DeviceProc<PFN_vkDeviceWaitIdle>("vkDeviceWaitIdle");
-        if (!vkQueueSubmit_ || !vkQueuePresentKHR_ || !vkAcquireNextImageKHR_ || !vkCmdBeginRendering_ || !vkCmdCopyImage_)
+        if (!vkQueueSubmit_ || !vkQueuePresentKHR_ || !vkAcquireNextImageKHR_ ||
+            !vkCmdBeginRendering_ || !vkCmdCopyImage_)
             return FailText("Vulkan loader missing device entry points");
+        // Validate creation/cleanup functions needed by partial initialization
+        // and mandatory child cleanup before any device children are allocated.
+        if (!vkCreateCommandPool_ || !vkDestroyCommandPool_ || !vkAllocateCommandBuffers_ ||
+            !vkCreateSemaphore_ || !vkDestroySemaphore_ || !vkCreateFence_ || !vkDestroyFence_ ||
+            !vkCreateBuffer_ || !vkDestroyBuffer_ || !vkGetBufferMemoryRequirements_ ||
+            !vkAllocateMemory_ || !vkFreeMemory_ || !vkBindBufferMemory_ || !vkMapMemory_ ||
+            !vkUnmapMemory_ || !vkDestroyImage_ || !vkDestroyImageView_ ||
+            !vkDestroyShaderModule_ || !vkDestroyPipeline_ || !vkDestroyPipelineLayout_ ||
+            !vkDestroyDescriptorPool_ || !vkDestroyDescriptorSetLayout_ || !vkDestroySampler_ ||
+            !vkDestroySwapchainKHR_)
+            return FailText("Vulkan loader missing required resource lifetime entry points");
         return true;
     }
 
@@ -6522,6 +6717,7 @@ private:
             ReleaseSwapChainObjects(entry);
             return FailText(message);
         };
+        try {
         if (vkGetSwapchainImagesKHR_(device_, entry.swapChain, &imageCount, nullptr) != VK_SUCCESS || !imageCount)
             return failCreate("vkGetSwapchainImagesKHR failed");
         entry.images.resize(imageCount);
@@ -6544,6 +6740,9 @@ private:
             if (vkCreateSemaphore_(device_, &semaphoreInfo, nullptr, &entry.renderDone[i]) != VK_SUCCESS)
                 return failCreate("vkCreateSemaphore (swapchain image) failed");
         }
+        } catch (...) {
+            return failCreate("CreateSwapChainObjects: child allocation failed");
+        }
         swapChainObjects_ = std::move(entry);
         swapChainPopulated_ = true;
         if(replayWsiLength){
@@ -6565,6 +6764,8 @@ private:
     }
 
     bool DestroySwapChainObjects() {
+        if (acquireWaitPending_)
+            return FailText("DestroySwapChainObjects: acquired image wait still pending");
         if (!swapChainPopulated_) return true;
         if (vkDeviceWaitIdle_(device_) != VK_SUCCESS) return FailText("vkDeviceWaitIdle failed");
         ReleaseSwapChainObjects(swapChainObjects_);
@@ -6590,7 +6791,10 @@ private:
     }
 
     GpuObject Track(GpuObject&& object) {
-        if (liveObjects_.size() < kMaxLiveObjects) liveObjects_.push_back(object);
+        // Never silently stop owning live native children. RetireObject
+        // removes entries (without reordering the remaining dependency
+        // sequence), so storage scales with currently live objects.
+        liveObjects_.push_back(object);
         return object;
     }
 
@@ -6608,29 +6812,7 @@ private:
     }
 
     void Retire(const GpuObject& object) {
-        GpuObject copy = object;
-        copy.buffer = object.buffer;
-        copy.image = object.image;
-        copy.memory = object.memory;
-        copy.view = object.view;
-        copy.shaderModule = object.shaderModule;
-        copy.pipeline = object.pipeline;
-        copy.layout = object.layout;
-        copy.descriptorSetLayout = object.descriptorSetLayout;
-        copy.descriptorPool = object.descriptorPool;
-        copy.sampler = object.sampler;
-        retired_.Retire(copy);
-        // Drop it from the live table so shutdown does not double-destroy.
-        for (auto& live : liveObjects_) {
-            if (live.buffer == copy.buffer && live.memory == copy.memory &&
-                live.view == copy.view && live.shaderModule == copy.shaderModule &&
-                live.pipeline == copy.pipeline && live.layout == copy.layout &&
-                live.descriptorSetLayout == copy.descriptorSetLayout && live.descriptorPool == copy.descriptorPool &&
-                live.sampler == copy.sampler) {
-                live = GpuObject{};
-                break;
-            }
-        }
+        RetireObject(object);
     }
 
     void Retire(const BufferEntry& entry) {
@@ -6682,24 +6864,46 @@ private:
     void RetireObject(const GpuObject& object) {
         retired_.Retire(object);
         // Drop it from the live table so shutdown does not double-destroy.
-        for (auto& live : liveObjects_) {
-            if (live.buffer == object.buffer && live.memory == object.memory &&
-                live.view == object.view && live.shaderModule == object.shaderModule &&
-                live.pipeline == object.pipeline && live.layout == object.layout &&
-                live.descriptorSetLayout == object.descriptorSetLayout && live.descriptorPool == object.descriptorPool &&
-                live.sampler == object.sampler) {
-                live = GpuObject{};
-                break;
-            }
-        }
+        const auto found = std::find_if(liveObjects_.begin(), liveObjects_.end(),
+            [&](const GpuObject& live) {
+                return live.buffer == object.buffer && live.memory == object.memory &&
+                    live.image == object.image && live.view == object.view &&
+                    live.shaderModule == object.shaderModule &&
+                    live.pipeline == object.pipeline && live.layout == object.layout &&
+                    live.descriptorSetLayout == object.descriptorSetLayout &&
+                    live.descriptorPool == object.descriptorPool && live.sampler == object.sampler;
+            });
+        if (found != liveObjects_.end()) liveObjects_.erase(found);
     }
 
     void SweepRetired(std::uint64_t completedTag) {
         retired_.Sweep(completedTag, [this](const GpuObject& object) { ReleaseObject(object); });
     }
 
-    bool ValidCommandList(CommandListHandle handle) const {
+    bool ValidCommandListToken(CommandListHandle handle) const {
         return initialized_ && handle == CommandListHandle(Handle{1, 1});
+    }
+
+    bool ValidCommandList(CommandListHandle handle) const {
+        return ValidCommandListToken(handle) && encoderOpen_ && !submissionFailed_;
+    }
+
+    bool RememberTextureState(TextureHandle handle, const TextureEntry& entry) {
+        try {
+            textureStateUndo_.push_back({handle, entry.state, entry.laidOut});
+        } catch (...) {
+            return FailText("Texture transition: rollback journal allocation failed");
+        }
+        return true;
+    }
+
+    bool RememberBufferState(BufferHandle handle, const BufferEntry& entry) {
+        try {
+            bufferStateUndo_.push_back({handle, entry.state});
+        } catch (...) {
+            return FailText("Buffer transition: rollback journal allocation failed");
+        }
+        return true;
     }
 
     bool ValidSwap(SwapChainHandle handle) const {
@@ -6774,6 +6978,9 @@ private:
     VkFormat mrtFormats_[4]{};
     bool renderingOffscreen_ = false;
     bool swapImageAcquired_ = false;
+    // True only from a successful acquire until its wait submission is
+    // attempted. A failed submit poisons ownership rather than guessing.
+    bool acquireWaitPending_ = false;
     bool skipFrame_ = false;
     bool injectedDeviceLossConsumed_ = false;
 
@@ -6821,6 +7028,10 @@ private:
     SlotTable<ComputePipelineEntry> computePipelines_;
     ComputePipelineHandle activeComputePipeline_{};
     std::vector<BufferHandle> pendingBufferWrites_;
+    struct TextureStateUndo { TextureHandle handle; TextureState state; bool laidOut; };
+    struct BufferStateUndo { BufferHandle handle; BufferState state; };
+    std::vector<TextureStateUndo> textureStateUndo_;
+    std::vector<BufferStateUndo> bufferStateUndo_;
     SwapChainEntry swapChainObjects_;
     bool swapChainPopulated_ = false;
     SwapChainHandle swapChainHandle_;
@@ -6897,7 +7108,7 @@ private:
     bool pipelineCacheDirty_ = false;
 
     void LoadPipelineCacheFromDisk() {
-        if (!vkCreatePipelineCache_) return;
+        if (!vkCreatePipelineCache_ || !vkDestroyPipelineCache_) return;
         // Diagnostic isolation only: never erase or overwrite the user's disk cache.
         wchar_t mode[16]{};
         if(GetEnvironmentVariableW(L"BLACK_VK_PIPELINE_CACHE_MODE",mode,16)){

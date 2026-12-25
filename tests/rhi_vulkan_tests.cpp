@@ -116,6 +116,8 @@ struct Vertex {
 int main(int argc, char** argv) {
     std::cout << std::unitbuf; // unbuffered: survive crashes with full context
     const bool phaseOnly = argc == 2 && std::strcmp(argv[1], "--begin-recovery-phase-only") == 0;
+    const bool abortOnly = argc == 2 && std::strcmp(argv[1], "--abort-recovery-only") == 0;
+    const bool wsiAbortOnly = argc == 2 && std::strcmp(argv[1], "--wsi-abort-recovery-only") == 0;
     const bool beginRecoveryOnly = phaseOnly ||
         (argc == 2 && std::strcmp(argv[1], "--begin-recovery-only") == 0);
     int failures = 0;
@@ -130,7 +132,8 @@ int main(int argc, char** argv) {
     wc.lpszClassName = L"BlackEngineRhiVulkanTest";
     check(RegisterClassExW(&wc) != 0, "window class registered");
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Black Engine Vulkan Test", WS_OVERLAPPEDWINDOW,
-                                0, 0, 640, 480, nullptr, nullptr, wc.hInstance, nullptr);
+                                0, 0, wsiAbortOnly ? 320 : 640, wsiAbortOnly ? 200 : 480,
+                                nullptr, nullptr, wc.hInstance, nullptr);
     check(hwnd != nullptr, "hidden window created");
     RECT clientRect{};
     GetClientRect(hwnd, &clientRect);
@@ -153,7 +156,7 @@ int main(int argc, char** argv) {
                   << "); backend suite skipped\n";
         DestroyWindow(hwnd);
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
-        return beginRecoveryOnly ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
+        return (beginRecoveryOnly || abortOnly || wsiAbortOnly) ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
     }
     std::cout << "adapter: " << device->AdapterName() << "\n" << std::flush;
     check(device->Api() == Api::Vulkan, "device reports its family");
@@ -162,6 +165,291 @@ int main(int argc, char** argv) {
     check(device->SupportsCompletionWait(), "Vulkan exposes fence-backed completion waits");
     check(device->CapabilityTier() == Tier::Crown, "Vulkan 1.3 backend delivers Crown tier");
     check(device->ShaderLanguage() == "glsl", "Vulkan ingests GLSL");
+
+    if (wsiAbortOnly) {
+        // Two small hidden-window clear-only frames; no shaders or draws.
+        // Prove both native acquire paths, open and closed-list discard,
+        // same-device swapchain recreation and real subsequent presentation.
+        const auto verify = [&](bool ok, const char* message) {
+            check(ok, message);
+            if (!ok) std::cerr << "  backend: " << device->LastError() << '\n';
+            return ok;
+        };
+        const auto run = [&]() {
+            const auto swap = device->CreateSwapChain(desc);
+            TextureDesc depthDesc{};
+            depthDesc.width = surfaceW; depthDesc.height = surfaceH;
+            depthDesc.format = TextureFormat::Depth32_Float;
+            depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+            const auto depth = device->CreateTexture(depthDesc);
+            TextureDesc colorDesc{};
+            colorDesc.width = surfaceW; colorDesc.height = surfaceH;
+            colorDesc.format = TextureFormat::RGBA8_Unorm;
+            colorDesc.usage = static_cast<std::uint16_t>(TextureUsage::RenderTarget) |
+                              static_cast<std::uint16_t>(TextureUsage::CopySource);
+            const auto offscreen = device->CreateTexture(colorDesc);
+            const std::uint32_t expected = 0x1234abcdu;
+            BufferDesc upload{};
+            upload.sizeBytes = sizeof(expected);
+            upload.usage = static_cast<std::uint16_t>(BufferUsage::CopySource) |
+                           static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+            upload.residency = MemoryResidency::DeviceLocal;
+            upload.initialData = &expected;
+            const auto source = device->CreateBuffer(upload);
+            BufferDesc readDesc{};
+            readDesc.sizeBytes = sizeof(expected);
+            readDesc.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+            readDesc.residency = MemoryResidency::Readback;
+            const auto readback = device->CreateBuffer(readDesc);
+            if (!verify(swap && depth && offscreen && source && readback,
+                        "WSI abort fixtures created")) return false;
+            const auto baseline = device->Signal();
+            if (!verify(baseline && device->WaitForValue(baseline), "baseline completed")) return false;
+            const float red[4] = {1,0,0,1};
+            const float green[4] = {0,1,0,1};
+            const float blue[4] = {0,0,1,1};
+
+            // ReadSwapChainPixels distinguishes a genuine acquired image from
+            // an out-of-date/empty frame, but rejects unsubmitted commands.
+            std::vector<std::uint8_t> pixels;
+            const auto actualAcquirePending = [&]() {
+                return !device->ReadSwapChainPixels(swap, 0, 0, 2, 2, pixels) &&
+                    device->LastError().find("requires completed frame submission") != std::string::npos;
+            };
+            const auto pixelColor = [&](unsigned char r, unsigned char g, unsigned char b) {
+                if (!device->ReadSwapChainPixels(swap, 0, 0, 2, 2, pixels) || pixels.size() != 16)
+                    return false;
+                for (std::size_t i = 0; i < pixels.size(); i += 4)
+                    if (pixels[i] != r || pixels[i+1] != g || pixels[i+2] != b || pixels[i+3] != 255)
+                        return false;
+                return true;
+            };
+            const auto first = device->BeginCommandList();
+            if (!verify(first && device->BeginRenderPass(first, swap, depth, red) &&
+                        actualAcquirePending(), "direct WSI image really acquired; pass unsubmitted")) return false;
+            if (!verify(!device->CopyTextureToSwapChain(first, offscreen, swap) &&
+                        !device->Present(swap),
+                        "duplicate acquire and premature Present refused")) return false;
+            if (!verify(device->AbortCommandList(first) && !device->Submit(first) &&
+                        !device->Present(swap) && device->CompletedValue() == baseline,
+                        "active WSI abort drains acquire, recreates, and publishes no serial")) return false;
+
+            const auto second = device->BeginCommandList();
+            if (!verify(second &&
+                        device->TransitionBuffer(second, source, BufferState::CopySource) &&
+                        device->TransitionBuffer(second, readback, BufferState::CopyDestination) &&
+                        device->CopyBuffer(second, source, 0, readback, 0, sizeof(expected)) &&
+                        device->TransitionBuffer(second, readback, BufferState::HostRead) &&
+                        device->BeginRenderPass(second, swap, depth, green),
+                        "recreated swapchain and preserved upload record")) return false;
+            device->EndRenderPass(second);
+            device->EndCommandList(second);
+            const auto good = device->Submit(second);
+            if (!verify(good == baseline + 1 && device->WaitForValue(good),
+                        "only the replacement real submission advances serial")) return false;
+            std::uint32_t actual = 0;
+            if (!verify(!device->BeginCommandList() && !device->AbortCommandList(second),
+                        "submitted image remains owned until Present")) return false;
+            if (!verify(device->ReadBuffer(readback, 0, &actual, sizeof(actual)) &&
+                        actual == expected && pixelColor(0,255,0) && device->Present(swap),
+                        "staged upload, real green pixels and present after direct abort")) return false;
+
+            const auto third = device->BeginCommandList();
+            if (!verify(third && device->TransitionTexture(third, offscreen, TextureState::ColorAttachment) &&
+                        device->TransitionTexture(third, depth, TextureState::DepthAttachment) &&
+                        device->BeginTextureRenderPass(third, offscreen, depth, red),
+                        "offscreen composite fixture records clear")) return false;
+            device->EndRenderPass(third);
+            if (!verify(device->TransitionTexture(third, offscreen, TextureState::CopySource) &&
+                        device->CopyTextureToSwapChain(third, offscreen, swap),
+                        "offscreen composite acquires WSI image")) return false;
+            device->EndCommandList(third);
+            if (!verify(actualAcquirePending() && device->AbortCommandList(third) &&
+                        !device->Submit(third) && !device->Present(swap) &&
+                        device->CompletedValue() == good,
+                        "closed-unsubmitted composite WSI abort drains and recreates")) return false;
+
+            const auto fourth = device->BeginCommandList();
+            if (!verify(fourth && device->BeginRenderPass(fourth, swap, depth, blue),
+                        "second recreated swapchain records")) return false;
+            device->EndRenderPass(fourth);
+            device->EndCommandList(fourth);
+            const auto last = device->Submit(fourth);
+            if (!verify(last == good + 1 && device->WaitForValue(last) &&
+                        pixelColor(0,0,255) && device->Present(swap),
+                        "real blue pixels and present after closed composite abort")) return false;
+            if (!verify(!device->Present(swap), "duplicate Present refused")) return false;
+            device->Destroy(depth); device->Destroy(offscreen);
+            device->Destroy(source); device->Destroy(readback);
+            return failures == 0;
+        };
+        const bool ok = run();
+        device.reset();
+        check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+        check(UnregisterClassW(wc.lpszClassName, wc.hInstance) != FALSE, "class unregistered");
+        std::cout << (ok && !failures ? "Vulkan WSI abort recovery PASS\n" :
+                                      "Vulkan WSI abort recovery FAILED\n");
+        return ok && !failures ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+
+    if (abortOnly) {
+        // Offscreen-only, bounded actual GPU proof: two tiny uploads, a 2x2
+        // clear and readback. No shaders, draw, swapchain acquire or present.
+        const auto verify = [&](bool ok, const char* message) {
+            check(ok, message);
+            if (!ok) std::cerr << "  backend: " << device->LastError() << '\n';
+            return ok;
+        };
+        const auto run = [&]() {
+            const std::uint32_t a = 0x11223344u, b = 0x55667788u;
+            BufferDesc upload{};
+            upload.sizeBytes = sizeof(a);
+            upload.usage = static_cast<std::uint16_t>(BufferUsage::CopySource) |
+                           static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+            upload.residency = MemoryResidency::DeviceLocal;
+            upload.initialData = &a;
+            const auto sourceA = device->CreateBuffer(upload);
+            BufferDesc readDesc{};
+            readDesc.sizeBytes = 1024;
+            readDesc.usage = static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+            readDesc.residency = MemoryResidency::Readback;
+            const auto readback = device->CreateBuffer(readDesc);
+            TextureDesc colorDesc{};
+            colorDesc.width = 2; colorDesc.height = 2;
+            colorDesc.format = TextureFormat::RGBA8_Unorm;
+            colorDesc.usage = static_cast<std::uint16_t>(TextureUsage::RenderTarget) |
+                              static_cast<std::uint16_t>(TextureUsage::CopySource);
+            const auto color = device->CreateTexture(colorDesc);
+            TextureDesc depthDesc{};
+            depthDesc.width = 2; depthDesc.height = 2;
+            depthDesc.format = TextureFormat::Depth32_Float;
+            depthDesc.usage = static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+            const auto depth = device->CreateTexture(depthDesc);
+            if (!verify(sourceA && readback && color && depth, "abort fixtures created")) return false;
+            const auto baseline = device->Signal();
+            if (!verify(baseline != 0 && device->WaitForValue(baseline),
+                        "baseline serial completed")) return false;
+
+            const auto abandoned = device->BeginCommandList();
+            if (!verify(static_cast<bool>(abandoned), "open aborted list")) return false;
+            // Another staged upload is queued after Begin; abort must prepend
+            // the already recorded first upload before the newly queued one.
+            upload.initialData = &b;
+            const auto sourceB = device->CreateBuffer(upload);
+            if (!verify(static_cast<bool>(sourceB), "upload queued while encoder open")) return false;
+            if (device->SupportsGpuTimestamps() &&
+                !verify(device->BeginGpuTimestamp(abandoned) && device->EndGpuTimestamp(abandoned),
+                        "discarded timestamp recorded")) return false;
+            if (!verify(device->TransitionBuffer(abandoned, sourceA, BufferState::CopySource) &&
+                        device->TransitionBuffer(abandoned, readback, BufferState::CopyDestination) &&
+                        device->CopyBuffer(abandoned, sourceA, 0, readback, 0, sizeof(a)) &&
+                        device->TransitionBuffer(abandoned, readback, BufferState::HostRead),
+                        "write and repeated buffer transitions recorded")) return false;
+            const float red[4] = {1, 0, 0, 1};
+            const float green[4] = {0, 1, 0, 1};
+            if (!verify(device->TransitionTexture(abandoned, color, TextureState::ColorAttachment) &&
+                        device->TransitionTexture(abandoned, depth, TextureState::DepthAttachment) &&
+                        device->BeginTextureRenderPass(abandoned, color, depth, red),
+                        "active offscreen pass recorded")) return false;
+            if (!verify(device->AbortCommandList(abandoned), "abort discards active offscreen pass")) return false;
+            if (!verify(!device->AbortCommandList(abandoned) && !device->Submit(abandoned),
+                        "duplicate abort and abandoned submission refused")) return false;
+            std::uint32_t discarded = 0;
+            if (!verify(!device->ReadBuffer(readback, 0, &discarded, sizeof(discarded)) &&
+                        device->CompletedValue() == baseline,
+                        "discarded write and serial are not published")) return false;
+
+            const auto retry = device->BeginCommandList();
+            if (!verify(static_cast<bool>(retry), "same slot reopens after abort")) return false;
+            // Old texture state must not pretend the discarded attachment
+            // transition executed; native render pass needs fresh transitions.
+            if (!verify(!device->BeginTextureRenderPass(retry, color, depth, green),
+                        "discarded texture transitions rolled back")) return false;
+            if (!verify(!device->CopyBuffer(retry, sourceA, 0, readback, 0, sizeof(a)),
+                        "discarded buffer transitions rolled back")) return false;
+            if (!verify(device->TransitionBuffer(retry, sourceA, BufferState::CopySource) &&
+                        device->TransitionBuffer(retry, sourceB, BufferState::CopySource) &&
+                        device->TransitionBuffer(retry, readback, BufferState::CopyDestination) &&
+                        device->CopyBuffer(retry, sourceA, 0, readback, 0, sizeof(a)) &&
+                        device->CopyBuffer(retry, sourceB, 0, readback, sizeof(a), sizeof(b)) &&
+                        device->TransitionTexture(retry, color, TextureState::ColorAttachment) &&
+                        device->TransitionTexture(retry, depth, TextureState::DepthAttachment) &&
+                        device->BeginTextureRenderPass(retry, color, depth, green),
+                        "retry records preserved uploads and replacement clear")) return false;
+            device->EndRenderPass(retry);
+            if (!verify(device->TransitionTexture(retry, color, TextureState::CopySource) &&
+                        device->CopyTextureToBuffer(retry, color, readback, 512, 256) &&
+                        device->TransitionBuffer(retry, readback, BufferState::HostRead),
+                        "replacement clear copied for readback")) return false;
+            device->EndCommandList(retry);
+            const auto fence = device->Submit(retry);
+            if (!verify(fence == baseline + 1 && device->WaitForValue(fence),
+                        "replacement submission alone advances the serial")) return false;
+            std::uint32_t values[2]{};
+            unsigned char pixel[4]{};
+            if (!verify(device->ReadBuffer(readback, 0, values, sizeof(values)) &&
+                        values[0] == a && values[1] == b &&
+                        device->ReadBuffer(readback, 512, pixel, sizeof(pixel)) &&
+                        pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0 && pixel[3] == 255,
+                        "both requeued uploads and actual green clear verified")) return false;
+
+            const auto closed = device->BeginCommandList();
+            if (!verify(static_cast<bool>(closed) &&
+                        device->TransitionBuffer(closed, readback, BufferState::CopyDestination) &&
+                        device->CopyBuffer(closed, sourceB, 0, readback, 0, sizeof(b)),
+                        "second overwrite recorded for closed-list abort")) return false;
+            device->EndCommandList(closed);
+            if (!verify(device->AbortCommandList(closed) && !device->Submit(closed),
+                        "closed-unsubmitted list discarded")) return false;
+            std::uint32_t preserved = 0;
+            if (!verify(device->ReadBuffer(readback, 0, &preserved, sizeof(preserved)) && preserved == a,
+                        "prior completed bytes and HostRead state survive abort")) return false;
+            const auto empty = device->BeginCommandList();
+            if (!verify(static_cast<bool>(empty), "slot reopens after closed-list abort")) return false;
+            device->EndCommandList(empty);
+            const auto finalFence = device->Submit(empty);
+            if (!verify(finalFence == fence + 1 && device->WaitForValue(finalFence),
+                        "next valid serial completes after closed-list abort")) return false;
+            if (device->SupportsGpuTimestamps())
+                verify(device->LastGpuTimestampSerial() != baseline + 1,
+                       "discarded timestamp not published under replacement serial");
+            device->Destroy(sourceA); device->Destroy(sourceB); device->Destroy(readback);
+            device->Destroy(color); device->Destroy(depth);
+            // Exercise logical-device teardown ownership without additional
+            // GPU work: leave one persistent mapping and a placed image/heap
+            // live so teardown must release children before backing memory.
+            BufferDesc mappedDesc{};
+            mappedDesc.sizeBytes = sizeof(a);
+            mappedDesc.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
+            mappedDesc.residency = MemoryResidency::HostVisible;
+            mappedDesc.persistentMap = true;
+            mappedDesc.initialData = &a;
+            if (!verify(static_cast<bool>(device->CreateBuffer(mappedDesc)),
+                        "live mapped buffer left for teardown")) return false;
+            TextureMemoryRequirements req{};
+            if (!verify(device->GetTextureMemoryRequirements(colorDesc, req),
+                        "placed teardown fixture requirements")) return false;
+            if (!req.dedicatedAllocationRequired) {
+                TextureHeapDesc heapDesc{};
+                heapDesc.sizeBytes = req.sizeBytes;
+                heapDesc.alignmentBytes = req.alignmentBytes;
+                heapDesc.memoryTypeBits = req.memoryTypeBits;
+                const auto heap = device->CreateTextureHeap(heapDesc);
+                if (!verify(heap && device->CreatePlacedTexture(colorDesc, heap, 0),
+                            "live placed image and heap left for teardown")) return false;
+            } else {
+                std::cout << "note: dedicated-only texture; placed teardown fixture not supported\n";
+            }
+            return failures == 0;
+        };
+        const bool ok = run();
+        device.reset();
+        check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+        check(UnregisterClassW(wc.lpszClassName, wc.hInstance) != FALSE, "class unregistered");
+        std::cout << (ok && !failures ? "Vulkan offscreen abort recovery PASS\n" :
+                                      "Vulkan offscreen abort recovery FAILED\n");
+        return ok && !failures ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
 
     if (beginRecoveryOnly) {
         // Small bounded regression: no heavy GPU workload. Inject a

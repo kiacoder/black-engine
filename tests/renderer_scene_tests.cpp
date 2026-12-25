@@ -117,9 +117,56 @@ int RunExtentValidation() {
     std::cout<<(failures?"Renderer extent regression FAILED\n":"Renderer extent regression PASS\n");
     return failures?EXIT_FAILURE:EXIT_SUCCESS;
 }
+int RunEncoderAbortValidation() {
+    SetEnvironmentVariableA("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS","1");
+    const wchar_t* className=L"BlackEngineEncoderAbortTest";
+    HWND hwnd=rhi_test::CreateHiddenWindow(className);
+    if (!hwnd) return EXIT_FAILURE;
+    RECT rect{};
+    GetClientRect(hwnd,&rect);
+    const auto w=static_cast<std::uint32_t>(rect.right),h=static_cast<std::uint32_t>(rect.bottom);
+    const auto hint=EnvironmentVariable("BLACK_ENGINE_GPU");
+    const auto api=EnvironmentVariable("BLACK_ENGINE_BACKEND")=="vulkan"
+        ? black::rhi::Api::Vulkan : black::rhi::Api::Direct3D;
+    black::Scene scene;
+    scene.Add(black::MeshInstance{Triangle()});
+    black::Camera camera;
+    auto setup=[&](black::Renderer& renderer) {
+        renderer.SetVsync(false);
+        if (!hint.empty()) renderer.SetGpuHint(hint.c_str());
+        if (!renderer.Initialize(hwnd,w,h,api)) return false;
+        renderer.SetView(camera.View());
+        renderer.SetProjection(black::math::PerspectiveFovRH(1.0471975512f,float(w)/h,0.1f,100.f));
+        return true;
+    };
+    bool ok=false;
+    {
+        black::Renderer renderer;
+        if (setup(renderer) && renderer.Render(scene)) {
+            const auto serial=renderer.Diagnostics().lastSubmittedSerial;
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_ABORT_ENCODER_ONCE","1");
+            ok=serial!=0 && !renderer.Render(scene) &&
+               renderer.LastError().find("Injected pre-submit encoder failure")!=std::string::npos &&
+               renderer.Diagnostics().lastSubmittedSerial==serial &&
+               !renderer.Render(scene) &&
+               renderer.LastError().find("recreation required")!=std::string::npos;
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_ABORT_ENCODER_ONCE",nullptr);
+        } else std::cerr<<renderer.LastError()<<'\n';
+    }
+    if (ok) {
+        black::Renderer fresh;
+        ok=setup(fresh) && fresh.Render(scene) && fresh.Diagnostics().instancesSubmitted==1;
+        if(!ok)std::cerr<<fresh.LastError()<<'\n';
+    }
+    ok=DestroyWindow(hwnd)!=FALSE && ok;
+    ok=UnregisterClassW(className,GetModuleHandleW(nullptr))!=FALSE && ok;
+    std::cout<<(ok?"Renderer encoder abort/recreation PASS\n":"Renderer encoder abort/recreation FAILED\n");
+    return ok?EXIT_SUCCESS:EXIT_FAILURE;
+}
 } // namespace
 
 int main(int argc,char** argv) {
+    if(argc==2&&std::strcmp(argv[1],"--encoder-abort-only")==0)return RunEncoderAbortValidation();
     if(argc==2&&std::strcmp(argv[1],"--extent-only")==0)return RunExtentValidation();
     int failures = 0;
     auto check = [&](bool value, const char* message) {

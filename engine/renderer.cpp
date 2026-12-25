@@ -111,6 +111,30 @@ namespace black {
 // the revision check are renderer policy; resource lifetime and GPU sync are
 // device contract (fence-safe deferred destruction).
 struct Renderer::Impl {
+    // Every successful Begin owns an unsubmitted encoder until its queue
+    // serial is proven. Early exits discard, never execute partial commands.
+    // Main-render CPU caches may have been mutated, so conservatively require
+    // renderer recreation on an aborted main frame, even when RHI recovered.
+    struct RecordingGuard {
+        rhi::IDevice* device;
+        rhi::CommandListHandle command;
+        bool& recoveryRequired;
+        bool fullFrame = false;
+        void Submitted(std::uint64_t serial) noexcept {
+            if (serial != 0) command = {};
+        }
+        bool AbortNow() noexcept {
+            if (!command) return true;
+            const auto abandoned = command;
+            command = {};
+            bool recovered = false;
+            try { recovered = device && device->AbortCommandList(abandoned); }
+            catch (...) { recovered = false; }
+            if (!recovered || fullFrame) recoveryRequired = true;
+            return recovered;
+        }
+        ~RecordingGuard() { (void)AbortNow(); }
+    };
     struct MeshGpu {
         rhi::BufferHandle vertices{};
         rhi::BufferHandle indices{};
@@ -1111,6 +1135,7 @@ struct Renderer::Impl {
     std::string adapterName = "Unknown adapter";
     mutable std::string lastError; // written by const Fail (errors are data)
     bool initialized = false;
+    bool encoderRecoveryRequired_ = false;
 
     // Canonical engine shading sources, one per backend-ingested language
     // (IDevice::ShaderLanguage). Same transform semantics on every backend:
@@ -3091,6 +3116,7 @@ void main() {
                     return Fail("Black-Horizon fallback environment allocation: " + device->LastError());
                 const float diffuseEnvironment[4] = {nativeDiffuseEnvironmentV1_[0],nativeDiffuseEnvironmentV1_[1],nativeDiffuseEnvironmentV1_[2],1};
                 auto prepareEnvironment = device->BeginCommandList();
+                RecordingGuard environmentGuard{device.get(), prepareEnvironment, encoderRecoveryRequired_};
                 bool environmentReady = prepareEnvironment &&
                     device->TransitionTexture(prepareEnvironment,cubeDepth,
                                               rhi::TextureState::DepthAttachment) &&
@@ -3106,9 +3132,11 @@ void main() {
                 environmentReady = environmentReady &&
                     device->TransitionTexture(prepareEnvironment,
                         blackHorizonFallbackEnvironment,rhi::TextureState::ShaderRead);
-                if (prepareEnvironment) device->EndCommandList(prepareEnvironment);
+                if (environmentReady) device->EndCommandList(prepareEnvironment);
                 const auto environmentFence = environmentReady
                     ? device->Submit(prepareEnvironment) : 0u;
+                environmentGuard.Submitted(environmentFence);
+                if (!environmentFence) (void)environmentGuard.AbortNow();
                 device->Destroy(cubeDepth);
                 if (!environmentReady || !environmentFence)
                     return Fail("Black-Horizon fallback environment preparation: " +
@@ -3533,6 +3561,7 @@ void main() {
         }
 
         auto copy = device->BeginCommandList();
+        RecordingGuard copyGuard{device.get(), copy, encoderRecoveryRequired_};
         bool copied = copy &&
             device->TransitionTexture(copy, texture, rhi::TextureState::CopyDestination);
         for (std::uint32_t mip=0;copied && mip<mipOffsets.size();++mip)
@@ -3540,10 +3569,12 @@ void main() {
                 copy,upload,mipOffsets[mip],mipRowPitches[mip],texture,mip);
         copied=copied &&
             device->TransitionTexture(copy, texture, rhi::TextureState::ShaderRead);
-        if (copy) device->EndCommandList(copy);
+        if (copied) device->EndCommandList(copy);
         const std::uint64_t fence = copied ? device->Submit(copy) : 0u;
+        copyGuard.Submitted(fence);
         if (!copied || !fence) {
             const std::string uploadError = device->LastError();
+            (void)copyGuard.AbortNow();
             device->Destroy(upload);
             device->Destroy(texture);
             return Fail("Black-Horizon material GPU upload: " + uploadError);
@@ -4915,12 +4946,15 @@ void main() {
             const auto upload=device->CreateBuffer(uploadDesc);
             if(!upload){device->Destroy(texture);return Fail(device->LastError());}
             const auto cmd=device->BeginCommandList();
+            RecordingGuard cubeGuard{device.get(), cmd, encoderRecoveryRequired_};
             bool ok=cmd&&device->TransitionTexture(cmd,texture,rhi::TextureState::CopyDestination);
             for(const auto& slice:cube.slices)if(ok)
                 ok=device->CopyBufferToCubeFaceMipV1(cmd,upload,slice.bufferOffset,slice.rowPitchBytes,texture,slice.face,slice.mip);
             ok=ok&&device->TransitionTexture(cmd,texture,rhi::TextureState::ShaderRead);
-            if(cmd)device->EndCommandList(cmd);
+            if(ok)device->EndCommandList(cmd);
             const auto fence=ok?device->Submit(cmd):0u;
+            cubeGuard.Submitted(fence);
+            if(!fence)(void)cubeGuard.AbortNow();
             if(fence)ok=device->WaitForValue(fence);
             device->Destroy(upload);
             if(!ok||!fence){device->Destroy(texture);return Fail("Atmosphere reflection upload: "+device->LastError());}
@@ -4945,6 +4979,7 @@ void main() {
         const auto depth=device->CreateTexture(desc);
         if(!depth)return Fail(device->LastError());
         const auto cmd=device->BeginCommandList();
+        RecordingGuard diffuseGuard{device.get(), cmd, encoderRecoveryRequired_};
         bool ok=cmd&&device->TransitionTexture(cmd,depth,rhi::TextureState::DepthAttachment)&&
             device->TransitionTexture(cmd,blackHorizonFallbackEnvironment,rhi::TextureState::ColorAttachment);
         for(unsigned i=0;i<6&&ok;++i){
@@ -4953,8 +4988,10 @@ void main() {
             if(ok)device->EndRenderPass(cmd);
         }
         ok=ok&&device->TransitionTexture(cmd,blackHorizonFallbackEnvironment,rhi::TextureState::ShaderRead);
-        if(cmd)device->EndCommandList(cmd);
+        if(ok)device->EndCommandList(cmd);
         const auto fence=ok?device->Submit(cmd):0u;
+        diffuseGuard.Submitted(fence);
+        if(!fence)(void)diffuseGuard.AbortNow();
         if(fence)ok=device->WaitForValue(fence);
         device->Destroy(depth);
         if(!ok||!fence)return Fail("Atmosphere diffuse cube preparation: "+device->LastError());
@@ -9082,6 +9119,8 @@ void main() {
     }
     bool Render(const Scene& scene) {
         if (!initialized) return Fail("Renderer not initialized");
+        if (encoderRecoveryRequired_)
+            return Fail("Renderer/device recreation required after abandoned encoder");
         if (!render::IsValidExtent({width,height})) {
             lastError = "Renderer frame has no valid surface extent";
             return false;
@@ -10086,6 +10125,7 @@ void main() {
         if (blackMeshHzb_ && !hzbQueriesThisFrame.empty()) {
             const rhi::CommandListHandle hzbQueryCommands =
                 device->BeginCommandList();
+            RecordingGuard queryGuard{device.get(), hzbQueryCommands, encoderRecoveryRequired_};
             bool queryRecorded =
                 static_cast<bool>(hzbQueryCommands);
             std::string hzbError;
@@ -10095,12 +10135,15 @@ void main() {
                         hzbQueryCommands,
                         hzbQueriesThisFrame,
                         true, hzbError);
-            if (hzbQueryCommands)
+            if (queryRecorded)
                 device->EndCommandList(hzbQueryCommands);
             const std::uint64_t querySerial =
                 queryRecorded
                     ? device->Submit(hzbQueryCommands)
                     : 0u;
+            queryGuard.Submitted(querySerial);
+            if (!querySerial && !queryGuard.AbortNow())
+                return Fail("HZB query abort requires renderer/device recreation");
             if (querySerial != 0u) {
                 pendingHzbQueryRefs_ =
                     std::move(hzbQueryRefsThisFrame);
@@ -10124,6 +10167,15 @@ void main() {
         const auto cpuMainCommandStart = cpuProfileNow();
         const rhi::CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) return Fail(device->LastError());
+        RecordingGuard frameGuard{device.get(), commandList, encoderRecoveryRequired_, true};
+#if !defined(BLACK_PLATFORM_WASM)
+        // Bounded test seam: abandon the newly opened encoder before touching
+        // the swap chain. No GPU fault, queue submission or present is induced.
+        if (EnvAnsi("BLACK_ENGINE_TEST_ABORT_ENCODER_ONCE") == "1") {
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_ABORT_ENCODER_ONCE", nullptr);
+            return Fail("Injected pre-submit encoder failure");
+        }
+#endif
         const bool gpuTimingActive = device->SupportsGpuTimestamps() &&
             EnvAnsi("BLACK_ENGINE_DISABLE_GPU_TIMESTAMPS") != "1";
         const bool indirectDispatchEnabled =
@@ -10133,7 +10185,7 @@ void main() {
             return Fail(device->LastError());
         if(gpuSkinFrame_)for(auto& b:gpuSkinBindings_)
             if(!b->Record(commandList,gpuSkinPipeline_->pipe,gpuSkinVerify_,lastError)){
-                device->EndCommandList(commandList);return false;
+                return false;
             }
         if(!RecordLocalLightFrame(commandList))return false;
         const bool shadowTiming=gpuTimingActive&&sunShadowMode_&&EnvAnsi("BLACK_ENGINE_GPU_SHADOW_TIMING")=="1";
@@ -11749,6 +11801,7 @@ void main() {
         device->EndCommandList(commandList);
         const auto cpuMainSubmitStart=cpuProfileNow();
         const std::uint64_t fence = device->Submit(commandList);
+        frameGuard.Submitted(fence);
         const auto cpuMainSubmitNs=cpuProfileNsSince(cpuMainSubmitStart);
         if(fence){
             if(temporalActive){
@@ -11786,6 +11839,31 @@ void main() {
             }
         }
         if (!fence) return Fail(device->LastError());
+        // A successful submission owns an acquired swapchain image until
+        // Present. Post-submit validation/readback can still fail; never strand
+        // that image on an early return (Vulkan would poison the next acquire).
+        // The guard intentionally ignores cleanup-Present errors because the
+        // original validation/backend error is the diagnostic that caused the
+        // frame to abort.
+        struct SubmittedFramePresentGuard {
+            rhi::IDevice* device = nullptr;
+            rhi::SwapChainHandle swapChain{};
+            bool active = true;
+            bool offscreen = false;
+            std::uint64_t serial = 0;
+            ~SubmittedFramePresentGuard() {
+                if (active && device) {
+                    if (offscreen) {
+                        if (device->WaitForValue(serial))
+                            (void)device->FinishOffscreenReplayFrameV1(serial);
+                    } else (void)device->Present(swapChain);
+                }
+            }
+        } submittedFramePresentGuard{device.get(), swapChain, true, offscreenReplay_, fence};
+        if (offscreenFrameGraphEnabled) {
+            transientTextures.MarkSubmitted(frameColor, fence);
+            transientLeaseActive = false;
+        }
         if(gpuSkinFrame_)gpuSkinLastFence_=fence;
         if(giPager_.Ready()&&!giPager_.Submitted(fence))return Fail("GI pager submission fence");
         if(giAtlas_.Ready()&&!giAtlas_.Submitted(fence))return Fail("GI atlas submission fence");
@@ -11869,31 +11947,6 @@ void main() {
             binding.pageRequestDispatchedThisFrame = false;
         }
 
-        // A successful submission owns an acquired swapchain image until
-        // Present. Post-submit validation/readback can still fail; never strand
-        // that image on an early return (Vulkan would poison the next acquire).
-        // The guard intentionally ignores cleanup-Present errors because the
-        // original validation/backend error is the diagnostic that caused the
-        // frame to abort.
-        struct SubmittedFramePresentGuard {
-            rhi::IDevice* device = nullptr;
-            rhi::SwapChainHandle swapChain{};
-            bool active = true;
-            bool offscreen = false;
-            std::uint64_t serial = 0;
-            ~SubmittedFramePresentGuard() {
-                if (active && device) {
-                    if (offscreen) {
-                        if (device->WaitForValue(serial))
-                            (void)device->FinishOffscreenReplayFrameV1(serial);
-                    } else (void)device->Present(swapChain);
-                }
-            }
-        } submittedFramePresentGuard{device.get(), swapChain, true, offscreenReplay_, fence};
-        if (offscreenFrameGraphEnabled) {
-            transientTextures.MarkSubmitted(frameColor, fence);
-            transientLeaseActive = false;
-        }
         if (!gpuDrivenReady && canHardwareInstance && cachedValidInstanceCount_ > 0) {
             instanceRingFenceValues_[instanceRingCursor_] = fence;
             instanceRingCursor_ = (instanceRingCursor_ + 1) % kInstanceRingSlots;
@@ -12153,12 +12206,14 @@ void main() {
             if(!device->WaitForValue(fence))return Fail(device->LastError());
             const auto presentCommands=device->BeginCommandList();
             if(!presentCommands)return Fail("Replay split begin: "+device->LastError());
+            RecordingGuard presentEncoderGuard{device.get(), presentCommands, encoderRecoveryRequired_, true};
             submittedFramePresentGuard.active=false;
             if(!device->TransitionTexture(presentCommands,replayToneTarget_,rhi::TextureState::CopySource)||
                !device->CopyTextureToSwapChain(presentCommands,replayToneTarget_,swapChain))
                 return Fail("Replay split copy: "+device->LastError());
             device->EndCommandList(presentCommands);
             const auto presentFence=device->Submit(presentCommands);
+            presentEncoderGuard.Submitted(presentFence);
             if(!presentFence)return Fail("Replay split submit: "+device->LastError());
             presented=device->Present(swapChain);
             // A single diagnostic RGBA8 target is reused next frame. Complete
@@ -12196,18 +12251,22 @@ void main() {
             !activeAtlases.empty() && !streamingBindings_.empty()) {
             const rhi::CommandListHandle hzbBuildCommands =
                 device->BeginCommandList();
+            RecordingGuard hzbGuard{device.get(), hzbBuildCommands, encoderRecoveryRequired_};
             bool hzbBuildRecorded =
                 static_cast<bool>(hzbBuildCommands);
             std::string hzbError;
             if (hzbBuildRecorded)
                 hzbBuildRecorded = blackMeshHzb_->RecordBuild(
                     hzbBuildCommands, depth, false, hzbError);
-            if (hzbBuildCommands)
+            if (hzbBuildRecorded)
                 device->EndCommandList(hzbBuildCommands);
             const std::uint64_t hzbSerial =
                 hzbBuildRecorded
                     ? device->Submit(hzbBuildCommands)
                     : 0u;
+            hzbGuard.Submitted(hzbSerial);
+            if (!hzbSerial && !hzbGuard.AbortNow())
+                return Fail("HZB build abort requires renderer/device recreation");
             if (hzbSerial != 0u) {
                 blackMeshHzbHistoryValid_ = true;
                 blackMeshHzbHistoryEpoch_ =

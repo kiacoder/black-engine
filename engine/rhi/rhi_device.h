@@ -344,6 +344,12 @@ public:
     virtual void EndRenderPass(CommandListHandle handle) = 0;
     virtual void EndCommandList(CommandListHandle handle) = 0;
 
+    // Discard an open or closed-but-unsubmitted encoder without executing it.
+    // True means the backend restored its pre-recording state and may record
+    // again. False means unsupported or recovery/device recreation required;
+    // never submit the abandoned command list as a fallback.
+    virtual bool AbortCommandList(CommandListHandle) { return false; }
+
     // --- submission & synchronization ---------------------------------------
     // Submit returns a monotonically increasing submission value. On
     // fence-backed backends it is associated with native completion; on

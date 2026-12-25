@@ -109,3 +109,74 @@ jobs:
         # rendering pass. Available backends remain strict, with no unsafe flags
         # or fallback to another API. This is preview smoke, not renderer parity.
         run: python3 tools/browser/run_browser_smoke.py "${{ matrix.target }}" --out "$RUNNER_TEMP/black-wasm"
+
+  # Linux hosted runners have no WebGPU adapter under normal Chrome. Try
+  # the independently hosted Windows browser without unsafe flags or a
+  # self-hosted runner. An unavailable adapter remains explicitly NOT RUN.
+  windows-webgpu-runtime:
+    name: Windows / Emscripten 7.0.0 WebGPU capability and preview smoke
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: emscripten-core/emsdk
+          ref: 708dcbcc9ee23bc7d2dad44fc90db377e38b771c
+          path: .ci-emsdk
+          persist-credentials: false
+      - name: Install and verify pinned Windows Emscripten
+        shell: pwsh
+        run: |
+          & .\.ci-emsdk\emsdk.bat install 7.0.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\.ci-emsdk\emsdk.bat activate 7.0.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = & cmd.exe /d /c 'call .ci-emsdk\emsdk_env.bat && em++ --version'
+          if ($LASTEXITCODE -ne 0 -or !($version -match '(?<![\d.])7\.0\.0(?![\d.])')) {
+            throw "Pinned Emscripten 7.0.0 verification failed"
+          }
+          $version
+      - name: Verify host-specific SDK launcher and shim contracts
+        shell: pwsh
+        run: |
+          python tools/browser/verify_build_wasm.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/browser/verify_webgpu_shim.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile/link experimental WebGPU preview
+        shell: pwsh
+        run: |
+          & cmd.exe /d /c 'call .ci-emsdk\emsdk_env.bat && python tools\browser\build_wasm.py webgpu --emsdk .ci-emsdk --out "%RUNNER_TEMP%\black-wasm-windows"'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @'
+          const bytes = require("node:fs").readFileSync(process.argv[2]);
+          if (!WebAssembly.validate(bytes)) throw new Error("WASM validation failed");
+          console.log("WASM module valid");
+          '@ | node - "$env:RUNNER_TEMP/black-wasm-windows/black_engine_webgpu.wasm"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Probe hosted Windows WebGPU graphics capability
+        id: windows-webgpu-capability
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          python tools/browser/run_browser_smoke.py webgpu --out "$env:RUNNER_TEMP/black-wasm-windows" --probe-webgpu
+          $status = $LASTEXITCODE
+          if ($status -eq 0) {
+            "available=true" >> $env:GITHUB_OUTPUT
+          } elseif ($status -eq 77) {
+            "available=false" >> $env:GITHUB_OUTPUT
+            Write-Output "::warning::Windows WebGPU runtime NOT RUN: no adapter under normal Chrome"
+            "### Windows WebGPU runtime: NOT RUN (no adapter)" >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            exit $status
+          }
+          exit 0
+      - name: Run real Windows WebGPU preview smoke gates
+        if: steps.windows-webgpu-capability.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          python tools/browser/run_browser_smoke.py webgpu --out "$env:RUNNER_TEMP/black-wasm-windows"
+          exit $LASTEXITCODE

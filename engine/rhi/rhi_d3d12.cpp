@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -93,6 +94,17 @@ public:
         ++slot.generation;
         freeList_.push_back(handle.index - 1);
         return true;
+    }
+
+    template<class Visitor>
+    void ForEachLive(Visitor&& visit) noexcept {
+        for (auto& slot : slots_)
+            if (slot.occupied) visit(slot.value);
+    }
+
+    void Clear() noexcept {
+        slots_.clear();
+        freeList_.clear();
     }
 
 private:
@@ -203,7 +215,16 @@ public:
             if (trace) { std::fprintf(stderr, "D3D12 teardown: %s\n", phase); std::fflush(stderr); }
         };
         checkpoint("queue wait begin");
-        const bool idle = !initialized_ || WaitAll();
+        const auto beforeWait = fenceValue_;
+        bool idle = !initialized_ || WaitAll();
+        // WaitForValue may report a test-injected error after completion.
+        // Rechecking a NEW successfully signaled serial proves idle without
+        // treating an older fence or a device-removed sentinel as completion.
+        if (!idle && fence_ && fenceValue_ > beforeWait &&
+            CompletedValue() >= fenceValue_) {
+            idle = true;
+            checkpoint("wait reported error; new fence independently proven complete");
+        }
         checkpoint(idle ? "queue wait complete" : "queue idle not verified");
         checkpoint("pipeline cache save begin");
         if (idle) {
@@ -211,21 +232,79 @@ public:
         } else {
             checkpoint("pipeline cache save skipped after failed wait");
         }
+
+        // A failed/abandoned encoder must never be submitted by teardown.
+        // Release the command list first; it can retain recorded references.
+        checkpoint("command list release begin");
+        commandList_.Reset();
+        pendingCopies_.clear();
+        recordedCopies_.clear();
+        pendingBufferWrites_.clear();
+        materialSnapshotCache_.Clear();
+        checkpoint("command list release complete");
+
+        checkpoint("mapped resource cleanup begin");
+        buffers_.ForEachLive([](BufferEntry& entry) noexcept {
+            if (entry.resource && entry.persistentMapped) entry.resource->Unmap(0, nullptr);
+            entry.persistentMapped = nullptr;
+        });
+        if (staging_ && stagingMapped_) staging_->Unmap(0, nullptr);
+        stagingMapped_ = nullptr;
+        for (auto* slabs : {&pendingOverflowUploads_, &recordedOverflowUploads_}) {
+            for (auto& slab : *slabs) {
+                if (slab.resource && slab.mapped) slab.resource->Unmap(0, nullptr);
+                slab.mapped = nullptr;
+            }
+        }
+        if (timestampReadback_ && timestampReadbackMapped_) timestampReadback_->Unmap(0, nullptr);
+        timestampReadbackMapped_ = nullptr;
+        checkpoint("mapped resource cleanup complete");
+
+        // Explicit release checkpoints isolate native ownership failures and
+        // keep allocators, heaps, PSO backing bytes and fence event alive
+        // through their dependents. Do not rely on reverse member order.
         checkpoint("retired resource release begin");
         retired_.Sweep(fence_ ? CompletedValue() : 0);
         retired_.Clear();
         checkpoint("retired resource release complete");
+        checkpoint("live swap chain and pipeline release begin");
+        swapChains_.Clear();
+        computePipelines_.Clear();
+        pipelines_.Clear();
+        shaders_.Clear();
+        checkpoint("live swap chain and pipeline release complete");
+        checkpoint("resource and descriptor release begin");
+        for (auto& pages : graphicsSampledDescriptorPages_) pages.clear();
+        textures_.Clear();
+        textureHeaps_.Clear();
+        buffers_.Clear();
+        arenaSlabs_.clear();
+        pendingOverflowUploads_.clear();
+        recordedOverflowUploads_.clear();
+        staging_.Reset();
+        timestampReadback_.Reset();
+        timestampQueryHeap_.Reset();
+        checkpoint("resource and descriptor release complete");
+        checkpoint("allocator and library release begin");
+        drawIndexedSignature_.Reset();
+        dispatchSignature_.Reset();
+        for (auto& allocator : allocators_) allocator.Reset();
+        pipelineLibrary_.Reset();
+        // Its borrowed backing storage outlives every native object, even
+        // in the event of a future driver-specific deferred release.
+        checkpoint("allocator and library release complete");
+        checkpoint("queue, fence and event release begin");
+        queue_.Reset();
+        fence_.Reset();
         if (fenceEvent_) CloseHandle(fenceEvent_);
-        if (staging_ && stagingMapped_) staging_->Unmap(0, nullptr);
-        stagingMapped_ = nullptr;
-        for (auto& slab : pendingOverflowUploads_) {
-            if (slab.resource && slab.mapped)
-                slab.resource->Unmap(0, nullptr);
-            slab.mapped = nullptr;
-        }
-        if (timestampReadback_ && timestampReadbackMapped_) timestampReadback_->Unmap(0, nullptr);
-        timestampReadbackMapped_ = nullptr;
-        checkpoint("mapped resource cleanup complete; member release follows");
+        fenceEvent_ = nullptr;
+        checkpoint("queue, fence and event release complete");
+        checkpoint("device and adapter release begin");
+        infoQueue_.Reset();
+        device_.Reset();
+        adapter_.Reset();
+        factory_.Reset();
+        checkpoint("device and adapter release complete");
     }
 
     bool Initialize(const DeviceDesc& initDesc) {
@@ -287,6 +366,7 @@ public:
             const std::string hintError = "No D3D12 adapter matches gpuHint \"" + gpuHint_ + "\"";
             return FailText(hintError.c_str());
         }
+        bool dredEnabled = false, debugEnabled = false, gpuValidationEnabled = false;
         // Optional DRED diagnostics for GPU hangs/removals. Must be enabled
         // before device creation; keep it opt-in because breadcrumbs add
         // measurable command-stream overhead on production workloads.
@@ -298,6 +378,7 @@ public:
                     D3D12_DRED_ENABLEMENT_FORCED_ON);
                 dredSettings->SetPageFaultEnablement(
                     D3D12_DRED_ENABLEMENT_FORCED_ON);
+                dredEnabled = true;
             }
         }
         // Optional debug layer (BLACK_ENGINE_D3D12_DEBUG=1): device-level
@@ -306,12 +387,15 @@ public:
             ComPtr<ID3D12Debug> debug;
             if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
                 debug->EnableDebugLayer();
+                debugEnabled = true;
                 if (::GetEnvironmentVariableW(
                         L"BLACK_ENGINE_D3D12_GPU_VALIDATION", nullptr, 0) != 0 ||
                     GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
                     ComPtr<ID3D12Debug1> debug1;
-                    if (SUCCEEDED(debug.As(&debug1)) && debug1)
+                    if (SUCCEEDED(debug.As(&debug1)) && debug1) {
                         debug1->SetEnableGPUBasedValidation(TRUE);
+                        gpuValidationEnabled = true;
+                    }
                 }
             }
         }
@@ -319,6 +403,14 @@ public:
             return Fail("D3D12CreateDevice", hr);
         if (FAILED(device_.As(&infoQueue_))) infoQueue_.Reset(); // diagnostics optional
         if (!infoQueue_) lastError_ += " | note: D3D12 debug layer unavailable (install the Graphics Tools optional feature)";
+        if (GetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_LIFETIME_TRACE", nullptr, 0) != 0) {
+            std::fprintf(stderr, "D3D12 diagnostic configuration: DRED=%s debug=%s GPU-validation=%s info-queue=%s\n",
+                         dredEnabled ? "enabled" : "not enabled",
+                         debugEnabled ? "enabled" : "not enabled",
+                         gpuValidationEnabled ? "enabled" : "not enabled",
+                         infoQueue_ ? "available" : "unavailable");
+            std::fflush(stderr);
+        }
 
         D3D12_COMMAND_QUEUE_DESC queueDesc{};
         queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -512,6 +604,8 @@ public:
     }
 
     bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
+        if (commandListOpen_ || closedUnsubmitted_ || encoderRecoveryRequired_)
+            return FailText("ResizeSwapChain: active, abandoned or recovery-required encoder");
         if (!width || !height) return true;
         SwapChainEntry* entry = swapChains_.Get(swapChainHandle_);
         if (!entry) return FailText("ResizeSwapChain: no swap chain");
@@ -650,19 +744,24 @@ public:
     // barrier back. Same-list ordering puts the copies before any draw;
     // buffers implicitly promote from COMMON for VB/IB use afterwards.
     void RecordPendingCopies() {
-        if (pendingCopies_.empty()) return;
+        recordedCopies_.swap(pendingCopies_);
+        recordedOverflowUploads_.swap(pendingOverflowUploads_);
+        // Pending staging ranges at Begin belong to this list; ranges queued
+        // while recording belong to a future list and must not be tagged.
+        for (auto& span : stagingSpans_) if (!span.fence) span.recorded = true;
+        if (recordedCopies_.empty()) return;
         if (std::getenv("BLACK_ENGINE_TRACE_STAGING")) {
             std::uint64_t totalBytes = 0u;
-            for (const PendingCopy& copy : pendingCopies_)
+            for (const PendingCopy& copy : recordedCopies_)
                 totalBytes += copy.bytes;
             std::fprintf(stderr,
                 "D3D12 staging copies=%zu overflowSlabs=%zu bytes=%llu\n",
-                pendingCopies_.size(), pendingOverflowUploads_.size(),
+                recordedCopies_.size(), recordedOverflowUploads_.size(),
                 static_cast<unsigned long long>(totalBytes));
             std::fflush(stderr);
         }
         std::vector<ID3D12Resource*> touched;
-        for (const PendingCopy& copy : pendingCopies_) {
+        for (const PendingCopy& copy : recordedCopies_) {
             if (std::find(touched.begin(), touched.end(), copy.dst) == touched.end())
                 touched.push_back(copy.dst);
         }
@@ -676,7 +775,7 @@ public:
             commandList_->ResourceBarrier(1, &barrier);
         }
         bool copied=false;
-        for (const PendingCopy& copy : pendingCopies_) {
+        for (const PendingCopy& copy : recordedCopies_) {
             if(copy.orderedBatchStart&&copied){
                 for(auto* slab:touched){
                     barrier.Transition.pResource=slab;
@@ -699,16 +798,8 @@ public:
             barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
             commandList_->ResourceBarrier(1, &barrier);
         }
-        pendingCopies_.clear();
-        for (auto& slab : pendingOverflowUploads_) {
-            if (slab.resource && slab.mapped)
-                slab.resource->Unmap(0, nullptr);
-            slab.mapped = nullptr;
-            ComPtr<ID3D12DeviceChild> child;
-            if (slab.resource && SUCCEEDED(slab.resource.As(&child)))
-                retired_.Retire(std::move(child));
-        }
-        pendingOverflowUploads_.clear();
+        // Ownership stays with the recording transaction until either
+        // successful queue submission or explicit abort.
     }
 
     // --- device-local arena helpers (open tasks §4.1) ------------------------
@@ -870,7 +961,7 @@ public:
 
     bool SupportsOrderedBufferUpdatesV1() const noexcept override {return true;}
     bool QueueOrderedBufferUpdatesV1(const OrderedBufferUpdateV1* updates,std::size_t count) override {
-        if(!initialized_||commandListOpen_||!updates||!count||count>65536)
+        if(!initialized_||commandListOpen_||closedUnsubmitted_||encoderRecoveryRequired_||!updates||!count||count>65536)
             return FailText("OrderedBufferUpdates: invalid batch or encoder open");
         for(std::size_t i=0;i<count;++i){
             const auto& u=updates[i];const auto* e=buffers_.Get(u.buffer);
@@ -1152,6 +1243,7 @@ public:
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
         barrier.Aliasing.pResourceBefore = before->resource.Get();
         barrier.Aliasing.pResourceAfter = after->resource.Get();
+        if (!RememberTextureState(afterHandle, after->state)) return false;
         commandList_->ResourceBarrier(1, &barrier);
         after->state = TextureState::Undefined;
         return true;
@@ -1221,6 +1313,7 @@ public:
         barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         barrier.Transition.StateBefore = nativeState(before);
         barrier.Transition.StateAfter = nativeState(after);
+        if (!RememberTextureState(texture, before)) return false;
         commandList_->ResourceBarrier(1, &barrier);
         entry->state = after;
         return true;
@@ -2078,8 +2171,10 @@ public:
         if(entry->residency==MemoryResidency::HostVisible&&after==BufferState::CopySource){
             if(!(entry->usage&static_cast<std::uint16_t>(BufferUsage::CopySource)))
                 return FailText("TransitionBuffer: upload heap lacks CopySource usage");
+            if (!RememberBufferState(buffer, entry->state)) return false;
             entry->state=after;return true;
         }
+        if (!RememberBufferState(buffer, entry->state)) return false;
         const D3D12_RESOURCE_STATES beforeNative = nativeState(entry->state);
         const D3D12_RESOURCE_STATES afterNative = nativeState(after);
         if (entry->state == after || beforeNative == afterNative) {
@@ -2269,7 +2364,9 @@ public:
         materialSnapshotReuse_=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2)==1&&(snapshotFlag[0]=='1'||snapshotFlag[0]=='2');
         materialSnapshotMulti_=materialSnapshotReuse_&&snapshotFlag[0]=='2';
         if (!initialized_) return FailHandle("Device not initialized");
-        if (commandListOpen_) return FailHandle("BeginCommandList: encoder already open");
+        if (encoderRecoveryRequired_) return FailHandle("BeginCommandList: backend recovery required");
+        if (commandListOpen_ || closedUnsubmitted_)
+            return FailHandle("BeginCommandList: encoder open or closed-unsubmitted");
         // Wait for this ring slot's previous submission before resetting its
         // allocator. The allocator ring is independent from the swapchain and
         // sized for the renderer's current three-submission frame.
@@ -2285,8 +2382,11 @@ public:
         if (FAILED(hr = commandList_->Reset(allocators_[allocatorFrame_].Get(), nullptr)))
             return FailHandle("Reset command list", hr);
         // 4.1: batched staging copies ride this frame's list, ahead of any draw.
-        RecordPendingCopies();
         commandListOpen_ = true;
+        if (++commandGeneration_ == 0) ++commandGeneration_;
+        recordedTextureStates_.clear();
+        recordedBufferStates_.clear();
+        RecordPendingCopies();
         graphicsLightingV1Bound_ = false;
         graphicsNormalStreamV1Bound_ = false;
         graphicsNormalMatrixV1Bound_ = false;
@@ -2308,7 +2408,7 @@ public:
         graphicsActiveSampledDescriptorHeap_ = nullptr;
         renderPassActive_ = false;
         activeComputePipeline_ = {};
-        return CommandListHandle(Handle{1, 1});
+        return CommandListHandle(Handle{1, commandGeneration_});
     }
 
     bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
@@ -2325,6 +2425,7 @@ public:
             depthBarrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
             depthBarrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
             depthBarrier.Transition.StateAfter = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+            if (!RememberTextureState(depth, depthEntry->state)) return false;
             commandList_->ResourceBarrier(1, &depthBarrier);
             const_cast<TextureEntry*>(depthEntry)->state = TextureState::DepthAttachment;
         }
@@ -2735,33 +2836,107 @@ public:
 
     void EndCommandList(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
-        if (FAILED(commandList_->Close())) lastError_ = "Close command list failed";
-        else commandListOpen_ = false;
+        if (renderPassActive_ || offscreenPassActive_) {
+            lastError_ = "EndCommandList: render pass still active"; return;
+        }
+        if (FAILED(commandList_->Close())) {
+            lastError_ = "Close command list failed; recovery required";
+            commandListOpen_ = false;
+            encoderRecoveryRequired_ = true;
+            return;
+        }
+        commandListOpen_ = false;
+        closedUnsubmitted_ = true;
+    }
+
+    bool AbortCommandList(CommandListHandle handle) override {
+        if (!CurrentCommandList(handle) || (!commandListOpen_ && !closedUnsubmitted_))
+            return FailText("AbortCommandList: no matching unsubmitted encoder");
+        if (commandListOpen_ && FAILED(commandList_->Close())) {
+            commandListOpen_ = false;
+            encoderRecoveryRequired_ = true;
+            return FailText("AbortCommandList: native close failed; recovery required");
+        }
+        commandListOpen_ = false;
+        closedUnsubmitted_ = false;
+        try {
+            // Reserve both before transferring ownership. Recorded copies
+            // precede updates queued during recording; none were executed.
+            recordedCopies_.reserve(recordedCopies_.size() + pendingCopies_.size());
+            recordedOverflowUploads_.reserve(recordedOverflowUploads_.size() +
+                                             pendingOverflowUploads_.size());
+            recordedCopies_.insert(recordedCopies_.end(), pendingCopies_.begin(), pendingCopies_.end());
+            pendingCopies_.swap(recordedCopies_);
+            recordedCopies_.clear();
+            recordedOverflowUploads_.insert(recordedOverflowUploads_.end(),
+                std::make_move_iterator(pendingOverflowUploads_.begin()),
+                std::make_move_iterator(pendingOverflowUploads_.end()));
+            pendingOverflowUploads_.swap(recordedOverflowUploads_);
+            recordedOverflowUploads_.clear();
+        } catch (...) {
+            encoderRecoveryRequired_ = true;
+            return FailText("AbortCommandList: upload rollback failed; recovery required");
+        }
+        for (auto& span : stagingSpans_) span.recorded = false;
+        for (auto it = recordedTextureStates_.rbegin(); it != recordedTextureStates_.rend(); ++it)
+            if (auto* entry = textures_.Get(it->first)) entry->state = it->second;
+        for (auto it = recordedBufferStates_.rbegin(); it != recordedBufferStates_.rend(); ++it)
+            if (auto* entry = buffers_.Get(it->first)) entry->state = it->second;
+        recordedTextureStates_.clear();
+        recordedBufferStates_.clear();
+        pendingBufferWrites_.clear();
+        timestampRecorded_[timestampSlot_].fill(false);
+        timestampRecording_[timestampSlot_].fill(false);
+        renderPassActive_ = false;
+        offscreenPassActive_ = false;
+        activeOffscreenTexture_ = {};
+        activeComputePipeline_ = {};
+        materialSnapshotCache_.Clear();
+        graphicsActiveSampledDescriptorHeap_ = nullptr;
+        return true;
     }
 
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
-        if (!ValidCommandList(handle) || commandListOpen_) {
-            lastError_ = "Submit: command list not closed or invalid";
+        if (!CurrentCommandList(handle) || !closedUnsubmitted_ || commandListOpen_) {
+            lastError_ = "Submit: no matching closed-unsubmitted command list";
             return 0;
         }
+        closedUnsubmitted_ = false; // never resubmit even if signaling fails
         ID3D12CommandList* lists[] = {commandList_.Get()};
         queue_->ExecuteCommandLists(1, lists);
         const std::uint64_t submittedFence = fenceValue_ + 1;
         if (FAILED(queue_->Signal(fence_.Get(), submittedFence))) {
-            lastError_ = "Signal frame fence failed";
+            encoderRecoveryRequired_ = true;
+            lastError_ = "Signal frame fence failed after execute; recovery required";
             return 0;
         }
         fenceValue_ = submittedFence;
         // Only publish the serial and tag reusable/retired ranges after the
         // native queue signal succeeds. A failed signal must never become a
         // known-but-unsignaled value that a future host wait could hang on.
-        for (StagingSpan& span : stagingSpans_)
-            if (!span.fence) span.fence = submittedFence;
-        for (ArenaSlab& slab : arenaSlabs_)
-            for (ArenaSlab::Block& block : slab.freeBlocks)
-                if (!block.fenceFree) block.fenceFree = submittedFence;
-        retired_.TagPendingWith(submittedFence);
+        for (StagingSpan& span : stagingSpans_) {
+            if (span.recorded && !span.fence) span.fence = submittedFence;
+            span.recorded = false;
+        }
+        for (auto& slab : recordedOverflowUploads_) {
+            if (slab.resource && slab.mapped) slab.resource->Unmap(0, nullptr);
+            slab.mapped = nullptr;
+            if (slab.resource) retired_.Retire(ComPtr<ID3D12DeviceChild>(slab.resource.Get()));
+        }
+        recordedOverflowUploads_.clear();
+        recordedCopies_.clear();
+        recordedTextureStates_.clear();
+        recordedBufferStates_.clear();
+        // A later queued copy may still reference an otherwise retired
+        // destination. Conservatively hold pending ranges/resources until
+        // the next successful submission drains that queue.
+        if (pendingCopies_.empty()) {
+            for (ArenaSlab& slab : arenaSlabs_)
+                for (ArenaSlab::Block& block : slab.freeBlocks)
+                    if (!block.fenceFree) block.fenceFree = submittedFence;
+            retired_.TagPendingWith(submittedFence);
+        }
         frameFenceValues_[allocatorFrame_] = submittedFence;
         for (BufferHandle written : pendingBufferWrites_)
             if (BufferEntry* buffer = buffers_.Get(written)) buffer->lastWriteFence = submittedFence;
@@ -2900,6 +3075,8 @@ public:
     bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t x, std::uint32_t y,
                              std::uint32_t width, std::uint32_t height,
                              std::vector<std::uint8_t>& outRgba) override {
+        if (commandListOpen_ || closedUnsubmitted_ || encoderRecoveryRequired_)
+            return FailText("ReadSwapChainPixels: encoder not ready");
         SwapChainEntry* swap = swapChains_.Get(handle);
         if (!swap) return FailText("ReadSwapChainPixels: invalid swap chain");
         if (!width || !height) return FailText("ReadSwapChainPixels: empty region");
@@ -2989,6 +3166,8 @@ public:
 
     // --- IDevice: presentation ----------------------------------------------
     bool Present(SwapChainHandle handle) override {
+        if (commandListOpen_ || closedUnsubmitted_ || encoderRecoveryRequired_)
+            return FailText("Present: encoder not ready");
         SwapChainEntry* entry = swapChains_.Get(handle);
         if (!entry) return FailText("Present: invalid swap chain");
         if (FAILED(entry->swapChain->Present(vsync_ ? 1 : 0, 0))) return FailText("Present failed");
@@ -3207,8 +3386,23 @@ private:
         return buffer;
     }
 
-    bool ValidCommandList(CommandListHandle handle) const {
-        return initialized_ && handle == CommandListHandle(Handle{1, 1});
+    bool CurrentCommandList(CommandListHandle handle) const noexcept {
+        return initialized_ && !encoderRecoveryRequired_ &&
+               handle == CommandListHandle(Handle{1, commandGeneration_});
+    }
+
+    bool ValidCommandList(CommandListHandle handle) const noexcept {
+        return CurrentCommandList(handle) && commandListOpen_;
+    }
+
+    bool RememberTextureState(TextureHandle handle, TextureState state) {
+        try { recordedTextureStates_.emplace_back(handle, state); return true; }
+        catch (...) { return FailText("D3D12 texture state journal allocation failed"); }
+    }
+
+    bool RememberBufferState(BufferHandle handle, BufferState state) {
+        try { recordedBufferStates_.emplace_back(handle, state); return true; }
+        catch (...) { return FailText("D3D12 buffer state journal allocation failed"); }
     }
 
     bool Fail(const char* what, HRESULT hr) {
@@ -3415,6 +3609,11 @@ private:
     std::array<UINT, kCommandAllocatorCount> graphicsSampledPageCursor_{};
     ID3D12DescriptorHeap* graphicsActiveSampledDescriptorHeap_ = nullptr;
     bool commandListOpen_ = false;
+    bool closedUnsubmitted_ = false;
+    bool encoderRecoveryRequired_ = false;
+    std::uint32_t commandGeneration_ = 0;
+    std::vector<std::pair<TextureHandle, TextureState>> recordedTextureStates_;
+    std::vector<std::pair<BufferHandle, BufferState>> recordedBufferStates_;
     // 4.1 batched staging ring (open tasks §4.1): one upload-heap buffer
     // sub-allocated linearly; spans are fence-tagged at Submit and reused only
     // after the fence proves the GPU consumed them. Copies ride the frame's
@@ -3424,7 +3623,7 @@ private:
     ComPtr<ID3D12Resource> staging_;
     std::uint8_t* stagingMapped_ = nullptr;
     std::uint64_t stagingHead_ = 0;
-    struct StagingSpan { std::uint64_t begin = 0, end = 0, fence = 0; }; // fence 0 = queued, not yet submitted
+    struct StagingSpan { std::uint64_t begin = 0, end = 0, fence = 0; bool recorded = false; }; // fence 0 = queued, not yet submitted
     std::vector<StagingSpan> stagingSpans_;
     struct PendingCopy {
         ID3D12Resource* dst = nullptr;
@@ -3435,6 +3634,7 @@ private:
         bool orderedBatchStart=false;
     };
     std::vector<PendingCopy> pendingCopies_;
+    std::vector<PendingCopy> recordedCopies_;
     static constexpr std::uint64_t kOverflowUploadSlabBytes = 16ull << 20;
     struct PendingOverflowUpload {
         ComPtr<ID3D12Resource> resource;
@@ -3443,6 +3643,7 @@ private:
         std::uint64_t head = 0;
     };
     std::vector<PendingOverflowUpload> pendingOverflowUploads_;
+    std::vector<PendingOverflowUpload> recordedOverflowUploads_;
     // 4.1 iteration 4: device-local arena as SUB-ALLOCATED SLABS. One placed
     // 64 MiB buffer per slab backs many logical buffers at 256-byte
     // granularity — a VB/IB only needs a GPU virtual address range, so there
