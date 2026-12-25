@@ -1,6 +1,7 @@
 #include "camera.h"
 #include "mesh.h"
 #include "renderer.h"
+#include "render_extent.h"
 #include "scene.h"
 #include "rhi_test_common.h"
 #include "rhi/rhi_device.h"
@@ -8,6 +9,7 @@
 #include <windows.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -66,9 +68,59 @@ std::shared_ptr<black::MeshData> Grid() {
     return mesh;
 }
 
+int RunExtentValidation() {
+    int failures=0;
+    auto check=[&](bool v,const char* name){if(!v){std::cerr<<"FAIL: "<<name<<'\n';++failures;}};
+    SetEnvironmentVariableW(L"BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS",L"1");
+    const wchar_t* className=L"BlackEngineRendererExtentTest";
+    HWND hwnd=rhi_test::CreateHiddenWindow(className);
+    if(!hwnd)return EXIT_FAILURE;
+    RECT rect{};GetClientRect(hwnd,&rect);
+    const auto w=static_cast<std::uint32_t>(rect.right),h=static_cast<std::uint32_t>(rect.bottom);
+    {
+        black::Renderer renderer;
+        renderer.SetDirect3DGeneration({11,0});
+        renderer.SetVsync(false);
+        const auto hint=EnvironmentVariable("BLACK_ENGINE_GPU");
+        if(!hint.empty())renderer.SetGpuHint(hint.c_str());
+        // Do not run allocation attempts at extreme sizes. The renderer must
+        // reject them before touching a native window or device.
+        check(!renderer.Initialize(nullptr,0,240,black::rhi::Api::Direct3D)&&
+              renderer.LastError().find("extent")!=std::string::npos,"zero startup extent rejected");
+        check(!renderer.Initialize(nullptr,320,0,black::rhi::Api::Direct3D)&&
+              renderer.LastError().find("extent")!=std::string::npos,"zero startup height rejected");
+        check(!renderer.Initialize(nullptr,black::render::kMaxSurfaceDimension+1,240,black::rhi::Api::Direct3D)&&
+              renderer.LastError().find("extent")!=std::string::npos,"oversized startup refused before device creation");
+        const bool ready=renderer.Initialize(hwnd,w,h,black::rhi::Api::Direct3D);
+        check(ready,"valid renderer initializes after input refusal");
+        if(ready){
+            black::Scene scene;
+            check(bool(scene.Add(black::MeshInstance{Triangle()})),"reference triangle added");
+            black::Camera camera;
+            renderer.SetView(camera.View());
+            const auto renderAt=[&](std::uint32_t width,std::uint32_t height){
+                renderer.SetProjection(black::math::PerspectiveFovRH(1.0471975512f,float(width)/height,0.1f,100.f));
+                if(!renderer.Render(scene)){std::cerr<<renderer.LastError()<<'\n';return false;}
+                const auto diag=renderer.Diagnostics();
+                return diag.width==width&&diag.height==height&&diag.instancesSubmitted==1;
+            };
+            check(renderAt(w,h),"initial reference frame");
+            check(renderer.Resize(0,0)&&renderAt(w,h),"zero resize retains live surface and draws");
+            check(!renderer.Resize(black::render::kMaxSurfaceDimension+1,h)&&
+                  renderer.LastError().find("extent")!=std::string::npos,"oversized resize safely refused");
+            check(renderAt(w,h),"original surface still renders after refusal");
+            check(renderer.Resize(320,240)&&renderAt(320,240),"valid smaller surface recovers");
+        }
+    }
+    check(DestroyWindow(hwnd)!=FALSE,"hidden window destroyed after renderer");
+    check(UnregisterClassW(className,GetModuleHandleW(nullptr))!=FALSE,"window class unregistered");
+    std::cout<<(failures?"Renderer extent regression FAILED\n":"Renderer extent regression PASS\n");
+    return failures?EXIT_FAILURE:EXIT_SUCCESS;
+}
 } // namespace
 
-int main() {
+int main(int argc,char** argv) {
+    if(argc==2&&std::strcmp(argv[1],"--extent-only")==0)return RunExtentValidation();
     int failures = 0;
     auto check = [&](bool value, const char* message) {
         if (!value) { std::cerr << "FAIL: " << message << '\n'; ++failures; }

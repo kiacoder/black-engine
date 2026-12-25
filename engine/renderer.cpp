@@ -2,6 +2,7 @@
 #include "shaders/skin_preview_graphics_sources.h"
 #include "shaders/generated/horizon_baked_sky.h"
 #include "renderer.h"
+#include "render_extent.h"
 #include "frame_graph.h"
 #include "transient_texture_allocator.h"
 #include "black_mesh_clusters.h"
@@ -531,6 +532,7 @@ struct Renderer::Impl {
     rhi::ShaderHandle aerialCacheBuildPixel_{},aerialCachePixel_{};
     rhi::PipelineHandle aerialCacheBuildPipeline_{},aerialCachePipeline_{};
     rhi::TextureHandle aerialCacheColor_{},aerialCacheDepth_{};
+    render::Extent aerialCacheExtent_{};
     std::array<float,15> aerialCacheCameraKey_{};
     horizon::SceneAtmosphereV1 aerialCacheAtmosphere_{};
     horizon::Float3 aerialCacheSunDirection_{};
@@ -1775,7 +1777,7 @@ void main() {
     // Build on the render thread before command recording. Retain successful
     // pipelines for device lifetime, never substitute a lower-quality shader.
     bool EnsureAerialCacheResources(){
-        if(aerialCacheUnavailable_)return false;
+        if(aerialCacheUnavailable_||!render::IsValidExtent(aerialCacheExtent_))return false;
         const auto make=[&](bool build){
             auto& pipelineHandle=build?aerialCacheBuildPipeline_:aerialCachePipeline_;
             auto& shaderHandle=build?aerialCacheBuildPixel_:aerialCachePixel_;
@@ -1798,7 +1800,7 @@ void main() {
             pipelineHandle=device->CreatePipeline(desc);return bool(pipelineHandle);
         };
         if(!aerialCacheColor_){
-            rhi::TextureDesc td{};td.width=width*2;td.height=height;td.format=rhi::TextureFormat::RGBA32_Float;
+            rhi::TextureDesc td{};td.width=aerialCacheExtent_.width;td.height=aerialCacheExtent_.height;td.format=rhi::TextureFormat::RGBA32_Float;
             td.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
             auto color=device->CreateTexture(td);
             td.format=rhi::TextureFormat::Depth32_Float;td.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
@@ -1820,10 +1822,11 @@ void main() {
     }
     void PrepareAerialCache(const Scene& scene){
         aerialCacheBuild_=aerialCacheHit_=aerialRefreshBuild_=false;
-        // Cap payload at native1080p (80 MiB including build depth).
-        // Larger extents or unsupported hardware retain the exact reference.
-        aerialCacheEligible_=aerialPerspectiveActive_&&!aerialFogActive_&&!aerialPlanetaryActive_&&aerialCacheEnabled_&&width<=4096&&
-            std::uint64_t(width)*height<=1920ull*1080ull&&!aerialCacheUnavailable_;
+        aerialCacheExtent_={};
+        // One checked transport extent is shared by allocation, graph and
+        // viewport. Larger extents or unsupported hardware retain the exact reference.
+        aerialCacheEligible_=aerialPerspectiveActive_&&!aerialFogActive_&&!aerialPlanetaryActive_&&aerialCacheEnabled_&&
+            !aerialCacheUnavailable_&&render::TryAerialCacheExtent({width,height},aerialCacheExtent_);
         if(!aerialCacheEligible_){aerialCacheCandidate_=aerialCacheValid_=false;aerialDepthStable_=aerialDepthAge_=0;return;}
         aerialDepthPending_={{scene.IdentityV1(),scene.StructureRevision(),scene.TransformRevision(),scene.MeshRevision(),scene.LodRevision()},view};
         const auto& sun=scene.LightingV1().sun;
@@ -2325,6 +2328,11 @@ void main() {
 
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api,
               const RendererOptionsV1& options={}) {
+        // Reject bad input before profile mutation or native device/allocation calls.
+        if (!render::IsValidExtent({w,h})) {
+            lastError = "Renderer extent outside supported nonzero surface range";
+            return false;
+        }
         if(options.profile!=RendererProfileV1::Legacy&&options.profile!=RendererProfileV1::NativeHorizonV1)
             return Fail("Unknown renderer profile");
         const bool native=options.profile==RendererProfileV1::NativeHorizonV1;
@@ -4179,6 +4187,15 @@ void main() {
         for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j)inv.at(i,j)=view.at(j,i);
         for(unsigned j=0;j<3;++j)for(unsigned k=0;k<3;++k)inv.at(3,j)-=view.at(3,k)*inv.at(k,j);
         const auto viewToShadow=math::Multiply(inv,sunShadowMatrix_);
+        std::array<float,2> viewportFactors{};
+        if(!render::TryViewportFactors({width,height},viewportFactors))
+            return Fail("Shadow parameters require a valid viewport");
+        const float px=projection.at(0,0),py=projection.at(1,1);
+        if(!std::isfinite(px)||!std::isfinite(py)||px==0.f||py==0.f)
+            return Fail("Shadow parameters require a valid projection");
+        const float inversePx=1.f/px,inversePy=1.f/py;
+        if(!std::isfinite(inversePx)||!std::isfinite(inversePy))
+            return Fail("Shadow inverse projection is nonfinite");
         std::array<float,128> params{};
         if(sunClipmap_){
 
@@ -4192,14 +4209,14 @@ void main() {
             std::memcpy(params.data(),&table,sizeof(table));
             // Table ABI: 5 float4 header, 4 level records, 16 slot records,
             // then camera projection/viewport and inverse view columns.
-            params[100]=1/projection.at(0,0);params[101]=1/projection.at(1,1);
+            params[100]=inversePx;params[101]=inversePy;
             params[102]=projection.at(2,2);params[103]=projection.at(3,2);
-            params[104]=2.f/width;params[105]=2.f/height;
+            params[104]=viewportFactors[0];params[105]=viewportFactors[1];
             for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[108+4*j+i]=inv.at(i,j);
         }else{
-        params[0]=1/projection.at(0,0);params[1]=1/projection.at(1,1);
+        params[0]=inversePx;params[1]=inversePy;
         params[2]=projection.at(2,2);params[3]=projection.at(3,2);
-        params[4]=2.f/width;params[5]=2.f/height;params[6]=sunShadowActive_?float(sunShadowMode_):0;
+        params[4]=viewportFactors[0];params[5]=viewportFactors[1];params[6]=sunShadowActive_?float(sunShadowMode_):0;
         params[7]=float(kSunShadowSize);
         for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[8+4*j+i]=viewToShadow.at(i,j);
         for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[20+4*j+i]=sunShadowMatrix_.at(i,j);
@@ -4641,7 +4658,10 @@ void main() {
         grid[0]=camera;grid[1]=count;grid[6]=clustered?1:0;
         grid.resize(totalWords);
         auto put=[&](float f){grid.push_back(std::bit_cast<std::uint32_t>(f));};
-        put(width?2.f/width:0);put(height?2.f/height:0);
+        std::array<float,2> viewportFactors{};
+        if(!render::TryViewportFactors({width,height},viewportFactors))
+            return Fail("Local light parameters require a valid viewport");
+        put(viewportFactors[0]);put(viewportFactors[1]);
         put(desc.tanHalfX);put(desc.tanHalfY);
         for(int j=0;j<3;++j)for(int i=0;i<3;++i)put(view.at(i,j)*(j==2?-1.f:1.f));
         put(projection.at(2,2));put(projection.at(3,2));
@@ -9062,6 +9082,10 @@ void main() {
     }
     bool Render(const Scene& scene) {
         if (!initialized) return Fail("Renderer not initialized");
+        if (!render::IsValidExtent({width,height})) {
+            lastError = "Renderer frame has no valid surface extent";
+            return false;
+        }
         if(!gpuSkinBindings_.empty()&&!gpuSkinFrame_)return Fail("RenderGpuSkinV1 required while GPU skin bindings exist");
         bool gpuSkinStatusInvalid=false;
         std::string gpuSkinStatusError;
@@ -9946,7 +9970,7 @@ void main() {
                     weatherUses.push_back({atmosphereMultipleResource,FrameGraphUsage::ShaderRead});
                 }
                 if(aerialCacheBuild_||aerialCacheHit_){
-                    FrameGraphResourceDesc cd{};cd.texture.width=width*2;cd.texture.height=height;
+                    FrameGraphResourceDesc cd{};cd.texture.width=aerialCacheExtent_.width;cd.texture.height=aerialCacheExtent_.height;
                     cd.texture.format=rhi::TextureFormat::RGBA32_Float;
                     cd.texture.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
                     cd.transient=false;
@@ -11411,7 +11435,7 @@ void main() {
                     if(!graphExecution->BeginPass(aerialCachePass,graphError))return Fail(graphError);
                     const float invalid[4]={0,0,0,-1};
                     if(!device->BeginTextureRenderPass(commandList,aerialCacheColor_,aerialCacheDepth_,invalid))return Fail(device->LastError());
-                    device->SetViewport(commandList,width*2,height);
+                    device->SetViewport(commandList,aerialCacheExtent_.width,aerialCacheExtent_.height);
                     device->SetPipeline(commandList,aerialCacheBuildPipeline_);
                     const auto identity=math::Identity();device->SetPushConstants(commandList,identity.values.data(),64);
                     if(!device->BindGraphicsTexture2DV1(commandList,3,frameColor)||
@@ -12593,14 +12617,22 @@ void main() {
     }
 
     bool Resize(std::uint32_t w, std::uint32_t h) {
-        if (!w || !h) return true;
+        if (!w || !h) return true; // minimized: preserve the last valid surface
+        if (!render::IsValidExtent({w,h})) {
+            lastError = "Renderer resize extent outside supported surface range";
+            return false;
+        }
+        if (!initialized || !device) {
+            lastError = "Renderer resize requires an initialized device";
+            return false;
+        }
         for(auto& t:temporalHistory_){if(t)device->Destroy(t);t={};}
         if(temporalDepth_)device->Destroy(temporalDepth_);temporalDepth_={};
         temporalReady_={};temporalHasPrevious_=false;temporalIndex_=0;
         if(aerialCacheFence_&&!device->WaitForValue(aerialCacheFence_))return Fail(device->LastError());
         if(aerialCacheColor_)device->Destroy(aerialCacheColor_);
         if(aerialCacheDepth_)device->Destroy(aerialCacheDepth_);
-        aerialCacheColor_={};aerialCacheDepth_={};aerialCacheFence_=0;
+        aerialCacheColor_={};aerialCacheDepth_={};aerialCacheFence_=0;aerialCacheExtent_={};
         aerialCacheCandidate_=aerialCacheValid_=aerialCacheUnavailable_=false;
         aerialDepthStable_=aerialDepthAge_=0;
         if (blackMeshHzb_) {

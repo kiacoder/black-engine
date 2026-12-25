@@ -1,4 +1,5 @@
 #include "black_math.h"
+#include "render_extent.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -153,6 +154,40 @@ int main(int argc, char** argv) {
 
     const Mat4 wide = PerspectiveFovRH(pi / 2.0f, 2.0f, 1.0f, 10.0f);
     Check(Near(wide.at(0, 0), projection.at(0, 0) * 0.5f), "aspect ratio changes horizontal field mapping");
+
+    // BE-007/008: the same pure extent policy drives allocation, graph,
+    // viewport and packed shadow/lighting factors on all platforms.
+    using namespace black::render;
+    static_assert(IsValidExtent({7680,4320}));
+    static_assert(IsValidExtent({16384,16384}));
+    static_assert(!IsValidExtent({0,480}));
+    static_assert(!IsValidExtent({640,0}));
+    static_assert(!IsValidExtent({kMaxSurfaceDimension+1,720}));
+    Extent transport{7,9};
+    Check(TryAerialCacheExtent({1920,1080},transport) &&
+          transport.width==3840&&transport.height==1080, "1080p aerial cache checked double width");
+    Check(TryAerialCacheExtent({4096,500},transport) &&
+          transport.width==8192&&transport.height==500, "wide aerial cache within original pixel budget");
+    for (Extent invalid : {Extent{0,100},Extent{100,0},Extent{4097,1},
+                           Extent{1920,1081},Extent{3840,2160},
+                           Extent{(std::numeric_limits<std::uint32_t>::max)(),1}}) {
+        const auto previous=transport;
+        Check(!TryAerialCacheExtent(invalid,transport)&&
+              transport.width==previous.width&&transport.height==previous.height,
+              "invalid/ineligible aerial extent refused without mutating output");
+    }
+    std::array<float,2> factors{7.0f,9.0f};
+    Check(!TryViewportFactors({0,100},factors)&&factors[0]==7&&factors[1]==9,
+          "zero-width viewport refused before division");
+    Check(!TryViewportFactors({100,0},factors)&&factors[0]==7&&factors[1]==9,
+          "zero-height viewport refused before division");
+    Check(!TryViewportFactors({kMaxSurfaceDimension+1,100},factors)&&factors[0]==7&&factors[1]==9,
+          "oversized viewport refused before division");
+    Check(TryViewportFactors({1920,1080},factors)&&Near(factors[0],2.0f/1920)&&
+          Near(factors[1],2.0f/1080)&&std::isfinite(factors[0])&&std::isfinite(factors[1]),
+          "validated viewport factors match original ABI");
+    Check(TryViewportFactors({1,1},factors)&&factors[0]==2&&factors[1]==2,
+          "smallest live viewport is finite");
 
     if (failures) { std::cerr << failures << " BlackMath check(s) failed\n"; return EXIT_FAILURE; }
     std::cout << "All BlackMath checks passed\n";
