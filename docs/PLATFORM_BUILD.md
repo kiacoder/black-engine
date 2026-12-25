@@ -292,3 +292,9 @@ Offline image-authoring tools use the portable font helper, preserving Segoe UI 
 Press F2 in the Windows app or launch black_engine.exe --editor to open the modeless scene editor. It lists the existing flat Scene entities, edits translation while preserving rotation/scale, edits color/metallic/roughness with validated independent material ownership, duplicates an entity, edits atmosphere, and exposes baked-sky parameters with bounded undo/redo. Apply changes to the live scene; invalid values and stale entity snapshots are refused. This is a minimal in-memory editor, not a nested hierarchy, asset-authoring or project-persistence system. Material cloning is bounded; existing meshes are shared until material edits need a copy. Baked-sky enable requires a valid atlas.
 
 Use --verify-editor for a bounded CPU-only native control probe; --editor-audit opens a CPU-only audit dialog for up to 30 seconds; --verify-editor-render performs one bounded native framebuffer comparison in the foundation scene. The latter was verified on D3D12 and Vulkan. The editor uses regular Windows controls and system colors, with named MSAA/UI Automation metadata, Value/Invoke/Toggle patterns and keyboard traversal.
+
+Run the repeatable independent Windows UI Automation regression against an existing Release build:
+
+    powershell -NoProfile -File tools/verify_scene_editor_accessibility.ps1 -Executable <existing black_engine.exe>
+
+It verifies all 26 focusable names, selected entity list value, edit/invoke/toggle patterns, accessible success/error status, preservation after rejected edits, keyboard traversal and MSAA metadata. Add -RequireHighContrast when Windows high contrast is already active. The script does not change Windows settings or install any screen reader. Actual Windows high-contrast verification and official NVDA 2026.3.3 speech qualification passed on 2026-12-25; no native macOS editor exists, so VoiceOver is outside this supported native scope.

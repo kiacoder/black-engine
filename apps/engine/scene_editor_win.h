@@ -164,7 +164,7 @@ private:
     };
     void Annotate(){
         if(!annotations_)return;
-        uiaReady_=true;
+        uiaReady_=AnnotateEditorAutomation(GetDlgItem(dialog_,IDC_EDITOR_STATUS),L"Editor status",ROLE_SYSTEM_STATICTEXT);
         for(const auto& item:accessible_){
             const auto child=GetDlgItem(dialog_,item.id);
             annotations_->SetHwndPropStr(child,static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,kAccName,item.name);
@@ -182,6 +182,7 @@ private:
     void Status(const wchar_t* text){
         SetDlgItemTextW(dialog_,IDC_EDITOR_STATUS,text);
         NotifyWinEvent(EVENT_OBJECT_NAMECHANGE,GetDlgItem(dialog_,IDC_EDITOR_STATUS),OBJID_CLIENT,CHILDID_SELF);
+        NotifyEditorStatusAutomation(GetDlgItem(dialog_,IDC_EDITOR_STATUS));
     }
     void Changed(){
         dirty_=true;

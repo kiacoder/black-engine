@@ -54,7 +54,17 @@ public:
         const HWND hwnd=context_->hwnd;
         auto boolean=[&](bool v){out->vt=VT_BOOL;out->boolVal=v?VARIANT_TRUE:VARIANT_FALSE;};
         auto string=[&](const std::wstring& v)->HRESULT{out->vt=VT_BSTR;out->bstrVal=SysAllocString(v.c_str());return out->bstrVal?S_OK:E_OUTOFMEMORY;};
-        if(id==UIA_NamePropertyId)return string(context_->name);
+        if(id==UIA_NamePropertyId){
+            if(IsStatus()){
+                wchar_t buffer[256]{};
+                DWORD_PTR ignored=0;
+                if(!SendMessageTimeoutW(hwnd,WM_GETTEXT,256,reinterpret_cast<LPARAM>(buffer),
+                                        SMTO_ABORTIFHUNG,1000,&ignored))return E_FAIL;
+                return string(buffer);
+            }
+            return string(context_->name);
+        }
+        if(id==UIA_LiveSettingPropertyId&&IsStatus()){out->vt=VT_I4;out->lVal=Polite;return S_OK;}
         if(id==UIA_AutomationIdPropertyId)return string(std::to_wstring(GetDlgCtrlID(hwnd)));
         if(id==UIA_ControlTypePropertyId){out->vt=VT_I4;out->lVal=context_->type;}
         else if(id==UIA_IsControlElementPropertyId||id==UIA_IsContentElementPropertyId)boolean(true);
@@ -112,6 +122,7 @@ private:
     std::atomic<ULONG> refs_{1};
     std::shared_ptr<EditorAutomationContext> context_;
     bool Alive()const{return context_->alive.load()&&IsWindow(context_->hwnd);}
+    bool IsStatus()const{return context_->type==UIA_TextControlTypeId;}
     bool IsList()const{return context_->type==UIA_ListControlTypeId;}
     bool IsValue()const{return IsList()||context_->type==UIA_EditControlTypeId;}
     bool IsButton()const{return context_->type==UIA_ButtonControlTypeId;}
@@ -131,6 +142,11 @@ inline LRESULT CALLBACK EditorAutomationSubclass(HWND hwnd,UINT msg,WPARAM wp,LP
         const auto result=UiaReturnRawElementProvider(hwnd,wp,lp,provider);
         provider->Release();return result;
     }
+    if(msg==WM_SETFOCUS&&UiaClientsAreListening()){
+        // Send the focus event using the same HWND provider exposed to clients.
+        auto* provider=new(std::nothrow) EditorAutomationProvider(*context);
+        if(provider){UiaRaiseAutomationEvent(provider,UIA_AutomationFocusChangedEventId);provider->Release();}
+    }
     if(msg==WM_NCDESTROY){
         (*context)->alive.store(false);
         RemoveWindowSubclass(hwnd,EditorAutomationSubclass,id);
@@ -141,6 +157,7 @@ inline LRESULT CALLBACK EditorAutomationSubclass(HWND hwnd,UINT msg,WPARAM wp,LP
 inline bool AnnotateEditorAutomation(HWND hwnd,const wchar_t* name,long msaaRole){
     int type=0;
     switch(msaaRole){
+    case ROLE_SYSTEM_STATICTEXT:type=UIA_TextControlTypeId;break;
     case ROLE_SYSTEM_LIST:type=UIA_ListControlTypeId;break;
     case ROLE_SYSTEM_TEXT:type=UIA_EditControlTypeId;break;
     case ROLE_SYSTEM_PUSHBUTTON:type=UIA_ButtonControlTypeId;break;
@@ -155,5 +172,12 @@ inline bool AnnotateEditorAutomation(HWND hwnd,const wchar_t* name,long msaaRole
                              reinterpret_cast<DWORD_PTR>(owned))){delete owned;return false;}
         return true;
     }catch(const std::bad_alloc&){return false;}
+}
+inline void NotifyEditorStatusAutomation(HWND hwnd){
+    DWORD_PTR data=0;
+    if(!UiaClientsAreListening()||!GetWindowSubclass(hwnd,EditorAutomationSubclass,kEditorAutomationSubclass,&data))return;
+    auto* context=reinterpret_cast<std::shared_ptr<EditorAutomationContext>*>(data);
+    auto* provider=new(std::nothrow) EditorAutomationProvider(*context);
+    if(provider){UiaRaiseAutomationEvent(provider,UIA_LiveRegionChangedEventId);provider->Release();}
 }
 } // namespace black::app
