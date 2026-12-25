@@ -344,10 +344,6 @@ public:
         glUseProgram_(program);
         glUniformBlockBinding_(program, glGetUniformBlockIndex_(program, "Transform"), 0);
         glUseProgram_(0);
-        glGenBuffers_(1, &ubo_);
-        glBindBuffer_(kGlUniformBuffer, ubo_);
-        glBufferData_(kGlUniformBuffer, 64, nullptr, kGlDynamicDraw);
-        glBindBuffer_(kGlUniformBuffer, 0);
         return pipelines_.Add(PipelineEntry{program});
     }
 
@@ -692,6 +688,15 @@ private:
         if (glVertexAttrib4f_) {
             for (GLuint loc = 2; loc <= 5; ++loc) glVertexAttrib4f_(loc, 0.0f, 0.0f, 0.0f, 0.0f);
         }
+        // Push constants belong to the context, not to an individual
+        // program. All pipeline switches reuse this one 64-byte buffer.
+        glGenBuffers_(1, &ubo_);
+        if (!ubo_) return FailText("OpenGL uniform buffer allocation failed");
+        glBindBuffer_(kGlUniformBuffer, ubo_);
+        glBufferData_(kGlUniformBuffer, 64, nullptr, kGlDynamicDraw);
+        glBindBuffer_(kGlUniformBuffer, 0);
+        if (glGetError() != GL_NO_ERROR)
+            return FailText("OpenGL context uniform buffer initialization failed");
         glEnable_(kGlDepthTest);
         glDepthFunc_(kGlLess);
         return true;

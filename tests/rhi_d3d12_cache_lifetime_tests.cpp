@@ -17,7 +17,7 @@
 using namespace black::rhi;
 namespace fs = std::filesystem;
 
-// GPU-12: the production ring policy is exercised at compile time with a
+// GPU-07/GPU-12: the production ring policy is exercised at compile time with a
 // tiny synthetic ring. No hardware reset, real workload or timing race is
 // necessary to prove the completion predicate.
 namespace {
@@ -33,6 +33,7 @@ static_assert(ChooseStaging(64, 64, 16, 5, kEmpty) == StagingChoice::Wrap);
 static_assert(ChooseStaging(64, 64, 16, 5, kCompleted) == StagingChoice::Wrap);
 static_assert(ChooseStaging(64, 64, 16, 5, kQueued) == StagingChoice::Spill);
 static_assert(ChooseStaging(64, 64, 16, 5, kInFlight) == StagingChoice::Spill);
+static_assert(ChooseStaging(64, 64, 16, 6, kInFlight) == StagingChoice::Wrap);
 static_assert(ChooseStaging(64, 0, 80, 5, kEmpty) == StagingChoice::Spill);
 static_assert(ChooseStaging(64, 0, 16, UINT64_MAX, kEmpty) == StagingChoice::Refuse);
 static_assert(ChooseStaging(64, 64, 16, UINT64_MAX, kCompleted) == StagingChoice::Refuse);
@@ -209,8 +210,23 @@ static bool VerifyMixedTeardown(IDevice& device, bool abandonEncoder) {
 int main(int argc, char** argv) {
     const bool orderedOnly = argc == 2 && std::string(argv[1]) == "--ordered-teardown-only";
     const bool arenaOnly = argc == 2 && std::string(argv[1]) == "--arena-recovery-only";
-    if (argc != 1 && !orderedOnly && !arenaOnly) return 1;
+    const bool stagingOnly = argc == 2 && std::string(argv[1]) == "--staging-only";
+    if (argc != 1 && !orderedOnly && !arenaOnly && !stagingOnly) return 1;
     std::cout << std::unitbuf;
+    if (stagingOnly) {
+        DeviceDesc desc{};
+        desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+        std::string error;
+        auto device = CreateDevice(Api::Direct3D, desc, error);
+        if (!device) { std::cerr << error << '\n'; return 77; }
+        std::cout << "Adapter: " << device->AdapterName() << '\n';
+        const bool ok = VerifyStaging(*device);
+        if (!ok) std::cerr << device->LastError() << '\n';
+        device.reset();
+        std::cout << (ok ? "Staging ring fill, queued spill, completed wrap readback PASS\n" :
+                           "Staging readback FAIL\n");
+        return ok ? 0 : 1;
+    }
     if (arenaOnly) {
         if (!rhi_arena_test::VerifyPolicy()) { std::cerr << "Arena CPU policy FAIL\n"; return 1; }
         DeviceDesc desc{};

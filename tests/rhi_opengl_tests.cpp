@@ -6,6 +6,7 @@
 #include "rhi_test_common.h"
 
 #include <windows.h>
+#include <GL/gl.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -205,9 +206,26 @@ int main() {
     // found by the pixel-readback verification, v1.4).
     const float identity[16] = {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
+    using GetIntegerIndexed = void (APIENTRY*)(GLenum, GLuint, GLint*);
+    const auto indexedAddress = wglGetProcAddress("glGetIntegeri_v");
+    const auto getIntegerIndexed = detail::IsUsableWglAddress(
+        reinterpret_cast<std::uintptr_t>(indexedAddress))
+        ? reinterpret_cast<GetIntegerIndexed>(indexedAddress) : nullptr;
+    check(getIntegerIndexed != nullptr, "indexed GL binding query available");
+    constexpr GLenum uniformBufferBinding = 0x8A28;
+    GLint sharedUniformBuffer = 0;
+    PipelineHandle alternate{};
     int renderedFrames = 0;
     std::uint64_t lastSubmittedFence = 0;
     for (int frame = 0; frame < 30; ++frame) {
+        if (frame == 1 || frame == 10) {
+            alternate = device->CreatePipeline(pipelineDesc);
+            check(static_cast<bool>(alternate), "additional pipeline created");
+        }
+        if (frame == 9 || frame == 20) {
+            device->Destroy(alternate);
+            alternate = {};
+        }
         const CommandListHandle commandList = device->BeginCommandList();
         if (!commandList) { check(false, "BeginCommandList"); break; }
         const float clearColor[4] = {0.02f, 0.03f, 0.05f, 1.0f};
@@ -216,8 +234,15 @@ int main() {
             break;
         }
         device->SetViewport(commandList, surfaceW, surfaceH);
-        device->SetPipeline(commandList, pipeline);
+        device->SetPipeline(commandList, alternate && frame % 2 ? alternate : pipeline);
         device->SetPushConstants(commandList, identity, 64);
+        if (getIntegerIndexed) {
+            GLint binding = 0;
+            getIntegerIndexed(uniformBufferBinding, 0, &binding);
+            if (frame == 0) sharedUniformBuffer = binding;
+            check(binding != 0 && binding == sharedUniformBuffer,
+                  "all pipelines use the same live context uniform buffer");
+        }
         device->BindVertexBuffer(commandList, vertexBuffer, sizeof(Vertex));
         device->BindIndexBuffer(commandList, indexBuffer);
         device->DrawIndexed(commandList, 3);
@@ -226,7 +251,7 @@ int main() {
         const std::uint64_t fence = device->Submit(commandList);
         if (!fence) { check(false, device->LastError().c_str()); break; }
         lastSubmittedFence = fence;
-        if (frame == 15) {
+        if (frame == 0 || frame == 15 || frame == 21) {
             // Pixel truth (v1.4): the back buffer is valid between Submit and
             // Present (double-buffer swap invalidates it afterwards).
             std::string report;
@@ -250,6 +275,7 @@ int main() {
     device->Destroy(depth);
     device->Destroy(vertex);
     device->Destroy(pixel);
+    if (alternate) device->Destroy(alternate);
     device->Destroy(pipeline);
 
     device.reset();
