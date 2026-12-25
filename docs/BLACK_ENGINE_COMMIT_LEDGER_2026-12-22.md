@@ -2,6 +2,8 @@
 
 Snapshot: [`b567acb`](https://github.com/kiacoder/black-engine/commit/b567acb12bee3a9f402e4a1d333dbc8cbb3ca37a), before this documentation change. Exactly **288 distinct reachable commits**, across **19 author-date calendar days**, including merged branches. This is every commit reachable from this snapshot, not only the first-parent branch. It does not include uncommitted experiments or unreachable branches. Dates below are author timestamps in Tehran (UTC+03:30); the full commit page also records committer time. Commit descriptions are source records, not independent proof of a claim.
 
+**Scope verification (25 Dec 2026):** `git rev-list --count b567acb12bee3a9f402e4a1d333dbc8cbb3ca37a` returns exactly 288. This commit is an ancestor of the later source checkpoint `e1d3afd`, which has 390 reachable commits. The dated ledger is intentionally frozen, not presented as today's complete history. For a live count use `git rev-list --count HEAD` and for records use `git log --format=%H%x09%aI%x09%s HEAD`; commit counts include merges and parallel work and do not imply an uninterrupted development timeline or measure productivity. The Dec 2026 dates are project Git timestamps, not forecasts.
+
 For significance and pre-commit milestones see [Development history](BLACK_ENGINE_HISTORY.md).
 
 ## Calendar counts

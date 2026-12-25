@@ -53,4 +53,4 @@ Thirteen existing native rig, mixed and transform-stack fixtures per Windows and
 
 The bounded animated skeletal ancestry gate is now closed. Inherited skin binding relationships and face-varying authored normals are still important source semantics to qualify next; mesh-only animated transforms, DQS, more general USD composition/material networks, corpus, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification remain pending. Blender and Alembic production scopes are unchanged. BAP-F004/F005/F006 remain unchecked. Hosted CI for this exact batch is pending at publication.
 
-**Follow-up:** [Batch 19](Scene-Interchange-Batch-19) qualifies bounded inherited bindings and hard-edge normals.
+**Follow-up:** [Batch 19](Scene-Interchange-Batch-19.md) qualifies bounded inherited bindings and hard-edge normals.

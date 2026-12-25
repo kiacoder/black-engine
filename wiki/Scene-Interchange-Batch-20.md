@@ -39,4 +39,4 @@ Eight actual Windows RTX 4060 native runs: two fixtures x Vulkan/D3D12 x residen
 
 This closes the tested inherited static skin-attribute lane. Indexed skin influences, additional source deformation methods (DQS), morph-only inherited-animation combinations, animated source normals in editable rigs, broader USD composition/material networks, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification still require independent tests. Blender and Alembic production scopes are unchanged. BAP-F004/F005/F006 remain unchecked. Exact-batch hosted CI pending at publication.
 
-**Follow-up:** [Batch 21](Scene-Interchange-Batch-21) qualifies bounded indexed influences and inherited morph-only animation.
+**Follow-up:** [Batch 21](Scene-Interchange-Batch-21.md) qualifies bounded indexed influences and inherited morph-only animation.

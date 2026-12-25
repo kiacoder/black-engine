@@ -1,6 +1,6 @@
 # Black Engine crossed 240,000 lines
 
-**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) ? [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) · [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 Measured on 2026-12-19 against the tracked `main` tree at [`7f8f424`](https://github.com/kiacoder/black-engine/tree/7f8f424), not the evolving working directory. This is a snapshot of repository size, not an authorship count or a release feature list.
 

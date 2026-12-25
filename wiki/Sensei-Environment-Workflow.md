@@ -5,7 +5,7 @@ Research date: 2026-12-23. Status: **source research, not a feature-completion o
 ## Provenance and boundaries
 
 - Upstream: [UnrealSensei/sensei-environment-workflow](https://github.com/UnrealSensei/sensei-environment-workflow), [pinned source tree](https://github.com/UnrealSensei/sensei-environment-workflow/tree/612009b5d1af768343bd15bdbdbe33f24f23d8ce), commit `612009b5d1af768343bd15bdbdbe33f24f23d8ce`.
-- Local read-only source snapshot on THINKCOCO: 128 tracked files, 27 Markdown and 55 Python files. Inventoried Python definitions via AST, reviewed pipeline/settings/lessons and selected gate implementation bodies. This supplements the 1,766 video captions and [measured MCP/Marso benchmark](Blender-MCP-Dual-Benchmark).
+- Local read-only source snapshot on THINKCOCO: 128 tracked files, 27 Markdown and 55 Python files. Inventoried Python definitions via AST, reviewed pipeline/settings/lessons and selected gate implementation bodies. This supplements the 1,766 video captions and [measured MCP/Marso benchmark](Blender-MCP-Dual-Benchmark.md).
 - Upstream is MIT-licensed; dependencies, models, providers and generated assets have their own licensing and trust boundaries. No installer, external provider, add-on bootstrap, Unreal export or end-to-end scene build was executed in this audit. No user files or existing instructions were overwritten. Upstream claims about results/cost are author-reported, not Black Engine measurements.
 - The important distinction: Blender Lab MCP and Ahuja MCP are control interfaces; Sensei is an agent-driven production workflow; Marso is a set of specialist skills plus optional external services. They are complementary, not three equivalent transports.
 

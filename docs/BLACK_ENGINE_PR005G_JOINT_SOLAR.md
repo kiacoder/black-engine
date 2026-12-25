@@ -1,4 +1,4 @@
-# PR005-G ? GPU solar transport cache for joint atmospheric/cloud rendering
+# PR005-G — GPU solar transport cache for joint atmospheric/cloud rendering
 
 PR-ATM-04A derives the joint solar HLSL/GLSL from PR005-F combined shader and replaces only the cloud solar function with existing BC017 compact GPU volume receiver (129x129 columns, depth257). New explicit 9-binding graphics layout: previous aerial 7 bindings plus read-only storage14/15. Renderer reuses BC017 compute builder/resource lifetime/fence/barriers and procedural fallback outside supported volume or low solar elevation. Existing SetWeatherPlanetarySolarCacheV1 opt-in selects joint variant when aerialPlanetaryActive; other experimental solar modes and motion certificates not combined. Joint full-frame history bypasses cached solar mode conservatively. Same 64 view samples/shell, atmosphere/fog integration, opaque and sky coverage rules. Solar interpolation is approximate; no universally exact claim. Full procedural low-sun fallback.
 

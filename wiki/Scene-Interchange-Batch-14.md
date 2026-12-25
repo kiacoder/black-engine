@@ -38,4 +38,4 @@ Next batch: independent baked/native oracle parity for mapped rigs with shapes, 
 
 Primary references: [UsdSkel schemas](https://openusd.org/release/api/_usd_skel__schemas.html), [UsdSkel blend shape query](https://openusd.org/release/api/class_usd_skel_blend_shape_query.html), [USD introduction](https://openusd.org/release/api/_usd_skel__intro.html).
 
-**Follow-up:** [Batch 15](Scene-Interchange-Batch-15) closes bounded mapped baked/native parity; cross-partition logical editing remains open. Batch 14 hosted CI passed.
+**Follow-up:** [Batch 15](Scene-Interchange-Batch-15.md) closes bounded mapped baked/native parity; cross-partition logical editing remains open. Batch 14 hosted CI passed.

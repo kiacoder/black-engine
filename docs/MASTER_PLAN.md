@@ -1,6 +1,6 @@
 # Black Engine — product constitution and master plan
 
-**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) ? [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) · [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 ## Current playable sky decision (2026-12-20)
 
@@ -30,7 +30,7 @@ Build an original engine foundation whose most important subsystems are designed
 
 The defining systems are:
 
-- **Black-Mesh (BM):** the complete virtualized-geometry system and the engine's Nanite-equivalent crown subsystem.
+- **Black-Mesh (BM):** the engine's virtualized-geometry crown subsystem, targeting feature breadth comparable to Nanite as a research goal, not a claim of equivalent production capabilities.
 - **Black-Horizon (BH):** the dynamic global-illumination system.
 - **Black-Upscale (BU):** the engine's own temporal upscaling technology and shared temporal substrate.
 
@@ -40,7 +40,17 @@ A codename describes a goal, not proof that the goal is already shipped. Current
 
 ### Article Zero — original runtime
 
-No third-party runtime code or middleware is shipped as part of the engine. Build-time tools, operating-system APIs, graphics APIs/drivers, public research, and independently authored implementations are permitted within their respective licenses and boundaries. We study other engines to understand architecture; we do not copy their source.
+The core engine systems (RHI, rendering, simulation and engine-owned asset contracts) are independently authored. General-purpose third-party runtime middleware is not permitted by default; build-time tools, operating-system APIs, graphics APIs/drivers, public research and independently authored implementations remain permitted within their respective licenses and boundaries. We study other engines to understand architecture; we do not copy their source.
+
+The current, deliberately narrow asset-ingress dependency scope is:
+
+| Dependency and scope | License / provenance |
+| --- | --- |
+| ufbx 0.23.1: default FBX parsing (static) | MIT option; [pinned source and license](../engine/third_party/ufbx/README.md) |
+| libjpeg-turbo 3.2.2: default JPEG decoding (static TurboJPEG) | IJG and Modified BSD-3-Clause; [license](../engine/third_party/libjpeg-turbo/LICENSE.md), [IJG notice](../engine/third_party/libjpeg-turbo/README.ijg), [pinned source](../engine/third_party/libjpeg-turbo/README.md) |
+| Alembic 1.8.13 and Imath 3.1.12: optional bounded Ogawa mesh-cache import (off by default) | BSD-3-Clause for both; [Alembic notice](../engine/alembic_vendor/ALEMBIC-LICENSE.txt), [Imath notice](../engine/alembic_vendor/IMATH-LICENSE.md), [pinned source](../engine/alembic_vendor/README.md) |
+
+These are recorded existing integrations, not a blanket approval of new runtime dependencies. See [asset build configuration](../cmake/BlackAssetImport.cmake), [JPEG build configuration](../cmake/BlackJpegImage.cmake), and [Alembic build configuration](../engine/alembic_vendor/BlackAlembicDependency.cmake). Engine-owned adapters define supported subsets, validation and native formats. The original engine code remains 0BSD; upstream code retains its own terms. Source and binary distributions must retain all applicable upstream notices and satisfy the corresponding license terms. The isolated [3D Crate Lab](3d/crate_lab.md) uses Jolt/Bullet as experimental reference backends and does not change the default engine runtime. Any addition or widening of the dependency scope requires an explicit owner decision, documented license/provenance, integration boundaries and reproducible qualification; it must not bypass the renderer's first-party runtime restrictions.
 
 ### Refuse rather than fake
 

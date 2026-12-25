@@ -8,7 +8,7 @@
 
 **Essential interchange Batch 5:** [GLB/glTF native skeletal CPU skinning](BLACK_ASSET_INTERCHANGE_BATCH_05.md) verifies four-influence vertex deformation, joint matrices and native Scene pose replacement against original Blender data. FBX skinning, morphs, runtime/GPU playback and full acceptance remain open.
 
-**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) ? [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) · [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 **Essential interchange Batch 3:** [Sparse accessors, normals/colors, material maps, FBX motion and JPEG](BLACK_ASSET_INTERCHANGE_BATCH_03.md). Full rigged animation, editable scene hierarchy, visual/cook qualification and remaining semantic features are still required.
 
@@ -71,7 +71,7 @@ Performance: matched same-build no-chart50/chart50 captures (executable SHA-256 
 
 ## BVG-driven renderer repair V55 - 2026-12-06
 
-Independent deferred-shader volume/probe replay: **74/74** sampled volume receivers match the GI-on minus matched GI-zero capture (max scaled error 2.723056e-6; p95 1.112675e-6; median 5.878051e-9). Full contact inventory: 56 chart + 2 triangle + 74 volume = 132 unique pixels; no oriented selections. Zero budget exhaustion/unresolved weight. Initial 11/74 replay was an audit-only BVH walker bug (internal-node children skipped); fixed to shader preorder/escape semantics and guarded by 2/2 unit tests. No production shader/default changes. Evidence: [V55 report](BLACK_ENGINE_BVG_REPAIR_V55.md), [machine report](../artifacts/visual_guardian/v55_volume_probe_audit_verified.json). Next work is tracked in V56 above.
+Independent deferred-shader volume/probe replay: **74/74** sampled volume receivers match the GI-on minus matched GI-zero capture (max scaled error 2.723056e-6; p95 1.112675e-6; median 5.878051e-9). Full contact inventory: 56 chart + 2 triangle + 74 volume = 132 unique pixels; no oriented selections. Zero budget exhaustion/unresolved weight. Initial 11/74 replay was an audit-only BVH walker bug (internal-node children skipped); fixed to shader preorder/escape semantics and guarded by 2/2 unit tests. No production shader/default changes. Evidence: [V55 report](BLACK_ENGINE_BVG_REPAIR_V55.md), machine report (local-only evidence: `artifacts/visual_guardian/v55_volume_probe_audit_verified.json`). Next work is tracked in V56 above.
 
 ## BVG-driven renderer repair V54 - 2026-12-06
 

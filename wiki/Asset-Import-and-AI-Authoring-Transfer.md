@@ -133,7 +133,7 @@ The controlled Windows benchmark ran four real MCP sessions using identical Blen
 
 ### Sensei environment workflow: implementation research (2026-12-23)
 
-[Source audit and Black Engine transfer plan](Sensei-Environment-Workflow) records the pinned workflow, reference/camera/object-mask comparisons, scoped transactions, geometry and material gates, bounded review loops, editable kit contracts and future benchmark acceptance criteria. These are research targets, not shipped features; scene-interchange qualification remains independent. No external generation was run.
+[Source audit and Black Engine transfer plan](Sensei-Environment-Workflow.md) records the pinned workflow, reference/camera/object-mask comparisons, scoped transactions, geometry and material gates, bounded review loops, editable kit contracts and future benchmark acceptance criteria. These are research targets, not shipped features; scene-interchange qualification remains independent. No external generation was run.
 
 ## Scene interchange Batch 14 (2026-12-23)
 

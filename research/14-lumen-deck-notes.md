@@ -50,7 +50,7 @@
 
 ## 4. BH DESIGN NOTES (what we adopt / where we differ)
 
-- Adopt: two-level probe resolutions as starting constants (screen 1/16+8×8, world 1/256+32×2?32), plane-aware interpolation, probe-space filtering, priority-queue fixed-cost updates, lost-energy-not-leak asymmetry (graveyard post)
+- Adopt: two-level probe resolutions as starting constants (screen 1/16+8×8, world 1/256 + 32×2[unresolved original notation]32 (not a verified design constant)), plane-aware interpolation, probe-space filtering, priority-queue fixed-cost updates, lost-energy-not-leak asymmetry (graveyard post)
 - Differ (our G3): world probes traced against **our own SDF without HWRT**; card generation from **BM clusters directly** (we already have clustered geometry with bounds — Lumen re-derives surfels from triangles; our clusters ARE surfel-like already — a real cost advantage: skip Lumen's 64-ray voxelization step)
 - The virtual-surface-cache feedback loop is structurally identical to BM's cluster streaming — reinforces G-MAT-1 (one feedback/residency system for both)
 

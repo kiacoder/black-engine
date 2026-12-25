@@ -48,6 +48,8 @@ jobs:
       - name: Verify archive, dependency parser, corpus and independent headless package
         run: |
           python3 tools/shaders/verify_black_horizon_pbr_spirv.py --check
+          python3 tests/check_documentation_tests.py
+          python3 tools/check_documentation.py
           python3 tests/audit_windows_pe_dependencies_tests.py
           python3 tests/interchange_corpus_manifest_tests.py
           python3 tests/archive_character_package_tests.py

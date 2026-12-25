@@ -1,6 +1,6 @@
 # How big is Black Engine?
 
-**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) ? [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+**Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) · [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 Snapshot: **2026-12-20**, engine-only tree [`f69dedf`](https://github.com/kiacoder/black-engine/tree/f69dedfc5eb9b18802ad62dcfd4ae639737825ee), before this README refresh. The tree contains **2,315 tracked files**. **2,057** are text and account for **1,137,621 physical lines** (**1,120,908 nonblank**). The remaining **258** are binary or non-text files, such as compiled shaders and images. They are counted as files, not assigned a line count.
 

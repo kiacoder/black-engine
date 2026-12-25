@@ -6,7 +6,7 @@ GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer m
 
 [Engineering retrospective](docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)
 
-**Founded November 7, 2026** ? First functioning prototype documented November 10 ? GitHub repository created November 17. [Development history and milestones](docs/BLACK_ENGINE_HISTORY.md) ? [Complete 288-commit ledger (Dec 22 snapshot)](docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+**Founded November 7, 2026** · First functioning prototype documented November 10 · GitHub repository created November 17. [Development history and milestones](docs/BLACK_ENGINE_HISTORY.md) · [Historical 288-commit ledger (pinned Dec 22 snapshot)](docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 **Asset interchange:** [Batch 8](docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md) integrates GPU-resident eight-influence skeletal/morph geometry into native Scene PBR lighting and shadows, adds FBX textured rigs and blendshapes, scoped glTF mesh quantization, and OBJ/MTL normal maps/mirrored tangents. [Batch 7](docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md) supplies animation states and root motion. [Batch 9 acceptance plan](docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) | [98-entry asset roadmap](docs/BLACK_ASSET_PIPELINE_ROADMAP.md). Complete cooked/editor/runtime, unsupported render modes, format coverage and physical Linux GPU remain open.
 
@@ -14,7 +14,7 @@ GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer m
 
 <img src="design/logos/logo-1-black-cube.png" alt="Black Engine cube logo" width="100">
 
-An independent **C++23 game engine and real-time renderer** for experimenting with GPU-driven geometry, physically based lighting, and game physics. The native renderer targets **Vulkan and Direct3D 12 on Windows x64**. Black Engine is a development preview, not a production-ready engine.
+An independent **C++23 game engine and real-time renderer** for experimenting with GPU-driven geometry, physically based lighting, and game physics. The native renderer targets **Vulkan and Direct3D 12 on Windows x64**. Black Engine is a development preview, not a production-ready engine. The declared engine project version is **0.1.0**; preview tags and Project Horizon demo revisions are separate identifiers. [Version policy](docs/VERSION_POLICY.md).
 
 [Try the demo](#try-the-demo) · [Build from source](#build-from-source) · [Documentation](docs/README.md) · [Graphics wiki](wiki/README.md) · [0BSD](LICENSE)
 

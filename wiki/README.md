@@ -10,7 +10,7 @@ GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer m
 
 **Batch 5:** [Skeletal Animation and Skinning](Skeletal-Animation-and-Skinning.md) adds native CPU GLB/glTF joint-driven deformation validated against Blender. GPU/FBX skeletal playback and morphs remain open.
 
-**Project history:** [Development History](Development-History.md) ? [Full 288-commit ledger](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+**Project history:** [Development History](Development-History.md) · [Full 288-commit ledger](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 **Batch 3:** [Native expanded importer evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) adds sparse GLB/glTF, OBJ shading/object groups, FBX tangent/material/motion and JPEG; full animation and rendering still unqualified.
 
@@ -186,7 +186,7 @@ The controlled Windows benchmark ran four real MCP sessions using identical Blen
 
 ### Sensei environment workflow: implementation research (2026-12-23)
 
-[Source audit and Black Engine transfer plan](Sensei-Environment-Workflow) records the pinned workflow, reference/camera/object-mask comparisons, scoped transactions, geometry and material gates, bounded review loops, editable kit contracts and future benchmark acceptance criteria. These are research targets, not shipped features; scene-interchange qualification remains independent. No external generation was run.
+[Source audit and Black Engine transfer plan](Sensei-Environment-Workflow.md) records the pinned workflow, reference/camera/object-mask comparisons, scoped transactions, geometry and material gates, bounded review loops, editable kit contracts and future benchmark acceptance criteria. These are research targets, not shipped features; scene-interchange qualification remains independent. No external generation was run.
 
 ## Scene interchange Batch 14 (2026-12-23)
 

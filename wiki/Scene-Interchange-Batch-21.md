@@ -41,7 +41,7 @@ Sixteen actual Windows RTX 4060 native runs: four fixtures x Vulkan/D3D12 x resi
 
 This closes the tested indexed static influence and inherited morph-only animation lane. Additional skinning methods (DQS), morph-only geometry with inherited skeletons, animated source normals in editable rigs, broader USD composition/material networks, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification still require independent tests. Blender and Alembic production scopes are unchanged. BAP-F004/F005/F006 remain unchecked. Exact-batch hosted CI pending at publication.
 
-**Follow-up:** [Batch 22](Scene-Interchange-Batch-22) qualifies the bounded DQS lanes.
+**Follow-up:** [Batch 22](Scene-Interchange-Batch-22.md) qualifies the bounded DQS lanes.
 
 
 ## Scene interchange Batch 23 (2026-12-23)

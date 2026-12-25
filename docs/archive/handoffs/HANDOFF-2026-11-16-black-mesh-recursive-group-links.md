@@ -1,4 +1,4 @@
-# BLACK ENGINE ? HANDOFF 2026-11-16 ? RECURSIVE SPATIAL GROUP LINKS
+# BLACK ENGINE — HANDOFF 2026-11-16 — RECURSIVE SPATIAL GROUP LINKS
 
 > Recursive spatial LOD now exposes an explicit cross-level parent/child group graph derived from exact original-triangle ancestry. This is a CPU hierarchy contract; camera selection and renderer consumption remain open.
 
@@ -12,9 +12,9 @@
   - A child group split across multiple coarser parents is rejected as nonNestedGroups.
   - Every coarser group must receive at least one child group.
   - Link output is transactional.
-  - The algorithm keeps only two per-triangle owner arrays at a time and derives child?parent mapping in one pass over source triangles.
+  - The algorithm keeps only two per-triangle owner arrays at a time and derives child→parent mapping in one pass over source triangles.
 - tests/black_mesh_recursive_spatial_lod_tests.cpp
-  - The 256 ? 144 ? 86 fixture builds eight LOD1 groups and one LOD2 root.
+  - The 256 → 144 → 86 fixture builds eight LOD1 groups and one LOD2 root.
   - All eight fine groups map to the single coarse root.
   - A synthetic corrupted hierarchy splits one fine group's ancestry across two coarse groups; the builder rejects it and preserves the previous output.
 
@@ -23,7 +23,7 @@
 - Debug: black_mesh_recursive_spatial_lod passed.
 - Release: black_mesh_recursive_spatial_lod passed.
 - Target builds serialized with MSBuild /m:1.
-- Fixture remains 256 ? 144 ? 86 triangles; 8 groups ? 1 root; cumulative conservative error 2.90139 mesh units.
+- Fixture remains 256 → 144 → 86 triangles; 8 groups → 1 root; cumulative conservative error 2.90139 mesh units.
 - No full-project build/full CTest, GPU workload, or production-asset test was run in this milestone.
 
 ## Limits / next gate

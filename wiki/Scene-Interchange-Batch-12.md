@@ -1,6 +1,6 @@
 # Black Asset Pipeline: Scene interchange Batch 12 - mapped USD rigs, corrective inbetweens and quantized scale interpolation
 
-2026-12-23 | Engine-only continuation of [Batch 11](Scene-Interchange-Batch-11). All three Batch 11 hosted workflows passed. Batch 12 advances the explicit native editable classicLinear route; no broader format certification.
+2026-12-23 | Engine-only continuation of [Batch 11](Scene-Interchange-Batch-11.md). All three Batch 11 hosted workflows passed. Batch 12 advances the explicit native editable classicLinear route; no broader format certification.
 
 ## Mesh and animation joint mapping
 

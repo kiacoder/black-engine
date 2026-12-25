@@ -35,6 +35,6 @@ Eight actual Windows RTX 4060 native runs: two fixtures x Vulkan/D3D12 x residen
 
 This closes the tested inherited relationship and authored hard-edge normal gate, not all USD feature combinations. Broader inherited influence/method/geomBind semantics, arbitrary ancestral overrides, morph-only inherited-animation combinations, animated source normals in editable rigs, dual-quaternion skinning, unrestricted USD composition/material networks, strict Windows isolation, physical Linux hardware GPU and clean release-machine qualification require independent tests. Blender and Alembic production scopes are unchanged. BAP-F004/F005/F006 remain unchecked. Exact-batch hosted CI pending at publication.
 
-**Follow-up:** [Batch 20](Scene-Interchange-Batch-20) qualifies bounded inherited skin attributes.
+**Follow-up:** [Batch 20](Scene-Interchange-Batch-20.md) qualifies bounded inherited skin attributes.
 
 Hosted CI for exact Batch 19 commit 17cec00 is now green: [Windows](https://github.com/kiacoder/black-engine/actions/runs/51330315065), [Linux](https://github.com/kiacoder/black-engine/actions/runs/51330315030), [scene SDK](https://github.com/kiacoder/black-engine/actions/runs/51330315016).

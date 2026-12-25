@@ -6,7 +6,7 @@ The v4 preview is public, but backend support remains scoped by the capability c
 
 ## Current reconciliation — 2026-11-29
 
-**Latest v0.32:** Horizon 2,226,166 triangles, 1,310,304 actual Black Mesh source triangles/20,474 clusters across high-density mountains, valley and rocks. Native full-source clustered path exact to ordinary raster in both APIs; optional prepared shadow envelope 61,240,791->23,844,421 submitted triangles, exact HDR/LDR in close fixture. Not streamed LOD; timings pending. [Findings](PROJECT_HORIZON_FINDINGS.md).
+**Historical Project Horizon demo checkpoint v0.32:** Horizon 2,226,166 triangles, 1,310,304 actual Black Mesh source triangles/20,474 clusters across high-density mountains, valley and rocks. Native full-source clustered path exact to ordinary raster in both APIs; optional prepared shadow envelope 61,240,791->23,844,421 submitted triangles, exact HDR/LDR in close fixture. Not streamed LOD; timings pending. [Findings](PROJECT_HORIZON_FINDINGS.md).
 
 Black Mesh next: S38 lossless native PBR cluster adapter is verified but full-source. S39 cluster-order representation, conservative camera/light selection, then native persistent PBR page streams and GPU frontier. Ordinary shadow envelope is a separate opt-in optimization, not streamed Black Mesh LOD. [S38](BLACK_ENGINE_PR005S38_NATIVE_CLUSTER_RASTER.md) · [Current status](CURRENT_STATUS.md) · [Next](NEXT.md).
 

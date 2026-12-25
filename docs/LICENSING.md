@@ -10,4 +10,6 @@ You can make and monetize games, animations, videos, and other work with the eng
 - Third-party materials keep their own terms, including papers, presentation slides, screenshots from those presentations, assets, fonts, and dependencies. Their presence here does not put them under 0BSD.
 - Project branding and logos are not included in the software license. This notice does not grant trademark rights.
 
+For the current scoped import integrations and their individual license files, see the dependency table and approval boundary in [Article Zero](MASTER_PLAN.md). Distribution obligations depend on the actual package contents; this link is not a new binary-package legal audit.
+
 See the [public preview guide](PUBLIC_PREVIEW.md) for what the Windows prerelease contains. Licensing the source does not make the current preview production-ready.

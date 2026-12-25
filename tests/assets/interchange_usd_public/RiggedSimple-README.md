@@ -1,7 +1,9 @@
 # Rigged Simple
+
+> Vendoring note: original upstream screenshots/catalog pages are not included in this minimal fixture; attribution and substantive upstream documentation remain below.
 ## Screenshot
 
-![screenshot](screenshot/screenshot.gif)
+_Upstream image intentionally not vendored: `screenshot/screenshot.gif`._
 
 ## License Information
 

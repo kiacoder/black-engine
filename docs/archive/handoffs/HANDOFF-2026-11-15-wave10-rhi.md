@@ -1,6 +1,6 @@
 # BLACK ENGINE — HANDOFF 2026-11-15 — WAVE 10 RHI MULTI-DISPATCH HARDENING
 
-> Historical initial Wave 10 RHI handoff. Its renderer and shader-ingestion status below is superseded by the [November 15 closeout](HANDOFF-2026-11-15-closeout.md), which records the verified level-synchronous top-down hierarchy path. Black-Mesh's product objective remains the complete Nanite-equivalent virtualized geometry crown system; the canonical scope and completion gates are in [`BLACK_MESH_VISION.md`](../../../research/BLACK_MESH_VISION.md).
+> Historical initial Wave 10 RHI handoff. Its renderer and shader-ingestion status below is superseded by the [November 15 closeout](HANDOFF-2026-11-15-closeout.md), which records the verified level-synchronous top-down hierarchy path. Black-Mesh's product objective remains the complete virtualized geometry crown subsystem (Nanite is a research reference, not demonstrated parity); the canonical scope and completion gates are in [`BLACK_MESH_VISION.md`](../../../research/BLACK_MESH_VISION.md).
 
 ## Snapshot
 

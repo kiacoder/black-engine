@@ -1,4 +1,4 @@
-# BLACK ENGINE ? HANDOFF 2026-11-16 ? SPATIAL LOD NEIGHBOR GRAPH
+# BLACK ENGINE — HANDOFF 2026-11-16 — SPATIAL LOD NEIGHBOR GRAPH
 
 > This milestone connects spatial parent groups to their real source-topology neighbors and verifies a mixed-resolution seam using actual generated hierarchy payloads. It is still a CPU preprocessing/validation capability, not runtime camera-driven LOD.
 

@@ -1,6 +1,6 @@
 ﻿# Independent ASWF USD Working Group test assets
 
-Immutable original files from [USD Working Group assets](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88), commit 091bb5c6f8eb665ad4cf9d6c10025cecc07eda88. Downloaded 2026-12-22, no model/art/texture modifications. Preserve source-specific attribution and license; repository-wide license is not assumed to override asset-specific terms. Each original README is included as provenance; screenshot links refer to upstream files not redistributed here.
+Immutable original files from [USD Working Group assets](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88), commit 091bb5c6f8eb665ad4cf9d6c10025cecc07eda88. Downloaded 2026-12-22, no model/art/texture modifications. Preserve source-specific attribution and license; repository-wide license is not assumed to override asset-specific terms. Vendored README copies retain source attribution and licensing; unbundled upstream screenshot links are explicitly annotated as omitted. The original source documents remain available through the pinned upstream tree.
 
 | Asset | License/attribution | Original asset |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ RoughnessTest is a real-world boundary asset, not a demonstration that this enti
 ## Batch 8 independent boundary assets
 
 - [InterpolationTest](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/InterpolationTest), public domain CC0. Actual JPEG contains EXIF, Ducky and XMP APP metadata; current bounded image route refuses instead of stripping unknown color/orientation semantics.
-- [RiggedSimple](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/RiggedSimple) and [RiggedFigure](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/RiggedFigure): Cesium donation for glTF testing, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original bytes and README attribution are unmodified. Both expose USD skeletal animation relationships which the bridge refuses explicitly; no unskinned approximation or false successful import.
+- [RiggedSimple](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/RiggedSimple) and [RiggedFigure](https://github.com/usd-wg/assets/tree/091bb5c6f8eb665ad4cf9d6c10025cecc07eda88/test_assets/USDZ/RiggedFigure): Cesium donation for glTF testing, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original asset bytes and README attribution are unmodified; local README screenshot references are annotated as omitted. Both expose USD skeletal animation relationships which the bridge refuses explicitly; no unskinned approximation or false successful import.
 
 These are new independent negative tests, not accepted model support. All runs must preserve the input digest and publish nothing on refusal.
 

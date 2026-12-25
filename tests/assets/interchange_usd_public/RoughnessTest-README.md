@@ -1,8 +1,10 @@
 # Roughness Material Constant vs Texture Test
 
+> Vendoring note: original upstream screenshots/catalog pages are not included in this minimal fixture; attribution and substantive upstream documentation remain below.
+
 ## Screenshot
 
-![screenshot](screenshots/usdview-25.08.png)  
+_Upstream image intentionally not vendored: `screenshots/usdview-25.08.png`._  
 
 ## Description
 
@@ -15,9 +17,9 @@ The meshes are aligned intentionally to make it easy to compare lighting between
 use for debugging is to catch a light highlight directly on the split between meshes to enable easy visual inspection of the 
 lighting response (see below).
 
-![screenshot](screenshots/usdview-split000-25.08.png)  
-![screenshot](screenshots/usdview-split033-25.08.png)  
-![screenshot](screenshots/usdview-split066-25.08.png)  
+_Upstream image intentionally not vendored: `screenshots/usdview-split000-25.08.png`._  
+_Upstream image intentionally not vendored: `screenshots/usdview-split033-25.08.png`._  
+_Upstream image intentionally not vendored: `screenshots/usdview-split066-25.08.png`._  
 
 The roughness values are packed into a single texture, with the red channel set to 0.00, the green channel set to 0.33, and the
 blue channel is set to 0.66.

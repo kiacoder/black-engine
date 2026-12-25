@@ -10,7 +10,7 @@ GLB, glTF, FBX, OBJ and MTL are complete at the owner-approved native importer m
 
 **Skinning evidence:** [Batch 5 GLB/glTF CPU deformation](../docs/BLACK_ASSET_INTERCHANGE_BATCH_05.md) compares a genuine Blender rig with native posed mesh vertices. GPU and editor remain open.
 
-**Research history:** [Black Engine development timeline](../docs/BLACK_ENGINE_HISTORY.md) ? [Complete commit ledger](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+**Research history:** [Black Engine development timeline](../docs/BLACK_ENGINE_HISTORY.md) · [Complete commit ledger](../docs/BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 **Batch 3 implementation evidence and limits:** [Essential 3D interchange](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md).
 

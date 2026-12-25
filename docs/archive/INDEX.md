@@ -1,6 +1,6 @@
 # Documentation archive index
 
-**History navigator:** [Development history](../BLACK_ENGINE_HISTORY.md) ? [Complete commit ledger](../BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
+**History navigator:** [Development history](../BLACK_ENGINE_HISTORY.md) · [Complete commit ledger](../BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 **Archived:** 2026-11-16
 **Purpose:** preserve all historical handoffs and snapshots while removing them from the active project-navigation path. Nothing in this archive is deleted or silently rewritten.
@@ -51,3 +51,7 @@ It contains useful historical measurements and task history. Its duplicate headi
 3. Do not treat old checkboxes or benchmark snapshots as current. Reconcile them against current source, tests and raw logs.
 4. If a historical claim is still useful, carry it into a current document only after checking the evidence and its scope.
 5. Raw benchmark captures remain in docs/benchmarks and are not part of this archival move.
+
+## 25 December 2026: active-doc consolidation
+
+The active status, next, handoff and documentation-map pages are now maintained as concise checkpoints. Their full former text remains available at immutable [CURRENT_STATUS](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/CURRENT_STATUS.md), [NEXT](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/NEXT.md), [AI_HANDOFF](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/AI_HANDOFF.md) and [documentation map](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/README.md) snapshots. Existing report files remain in place; no duplicate repository or historical document copies are needed. Editorial repairs to archived links, corrupted punctuation and unsupported capability wording retain the original commit history and clearly mark historical scope. Do not repeat dated milestone prose in the live pages; link the canonical report. Target fewer than 200 lines in each active checkpoint.

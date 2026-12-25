@@ -1,4 +1,4 @@
-# BLACK ENGINE ? HANDOFF 2026-11-16 ? CPU MIXED-LOD FRONTIER
+# BLACK ENGINE — HANDOFF 2026-11-16 — CPU MIXED-LOD FRONTIER
 
 > The CPU reference path now builds nested spatial regions, selects a view-dependent mixed-LOD frontier with hysteresis, enforces 2:1 neighbor balance, identifies mixed-level seams, and applies the seam stitcher transactionally. This is not yet the GPU/runtime renderer path.
 
@@ -12,7 +12,7 @@
 
 ### 2. Cross-level region links
 
-- BuildRecursiveSpatialLodGroupLinks derives child?parent group links from original source ancestry.
+- BuildRecursiveSpatialLodGroupLinks derives child→parent group links from original source ancestry.
 - It validates exact one-time source coverage at each level and rejects a child region split across multiple coarser parents.
 - The implementation uses the union of parentTriangleSourceIds, not representedSourceTriangleIds, because the latter changes index space at coarser levels.
 
@@ -44,7 +44,7 @@
 
 ## Verification
 
-- Real generated 256 ? 144 ? 86 hierarchy:
+- Real generated 256 → 144 → 86 hierarchy:
   - eight LOD1 groups map to one LOD2 root;
   - high projected error selects all eight fine groups;
   - low projected error plus children-current state coarsens to the root.
@@ -54,12 +54,12 @@
   - final maximum neighbor level delta is 1;
   - one mixed-level seam is reported and stitched.
 - Invalid/non-nested links and invalid seam references reject transactionally.
-- Focused Debug tests: black_mesh_clusters, black_mesh_recursive_spatial_lod, black_mesh_spatial_lod, renderer_gpu_culling_d3d12 ? 4/4 passed.
-- Focused Release tests: same four tests ? 4/4 passed.
+- Focused Debug tests: black_mesh_clusters, black_mesh_recursive_spatial_lod, black_mesh_spatial_lod, renderer_gpu_culling_d3d12 → 4/4 passed.
+- Focused Release tests: same four tests — 4/4 passed.
 - Builds serialized with MSBuild /m:1.
 - The merged frontier mesh passes BuildClusters and BuildClusterHierarchy and was rendered through D3D12 GPU culling in Debug and Release. Full-project Debug/Release builds passed; full CTest was not rerun after this wave. No large GPU stress or production-asset test was run.
 
-## Limits ? do not overclaim
+## Limits — do not overclaim
 
 - This is a CPU reference selector/stitcher. It currently scans source-triangle coverage and adjacency for frontier validation/balancing; it is not a production 10M-triangle per-frame traversal.
 - The renderer does not yet choose this frontier itself or consume selector state directly; CPU selection still happens before Scene submission. The exact selected payload has been rendered through D3D12 GPU culling/indirect draw, but Vulkan/other backend validation and GPU-driven hierarchy traversal, visible-frontier compaction, and frame-to-frame GPU state remain open.

@@ -1,4 +1,4 @@
-# BLACK ENGINE ? HANDOFF 2026-11-16 ? CONNECTED CLUSTER CONSTRUCTION
+# BLACK ENGINE — HANDOFF 2026-11-16 — CONNECTED CLUSTER CONSTRUCTION
 
 > A deterministic topology-aware cluster builder is implemented and integrated into recursive merged LOD levels. It reduces the one-triangle cluster explosion at higher levels. Source/base clustering still uses the existing Morton builder; full ingestion integration remains open.
 
@@ -38,8 +38,8 @@ This is a meaningful improvement, but not yet the final scalable asset clusterer
 
 ## Verification
 
-- Debug focused tests: black_mesh_clusters, black_mesh_recursive_spatial_lod, black_mesh_spatial_lod ? 3/3 passed.
-- Release focused tests: same three tests ? 3/3 passed.
+- Debug focused tests: black_mesh_clusters, black_mesh_recursive_spatial_lod, black_mesh_spatial_lod — 3/3 passed.
+- Release focused tests: same three tests — 3/3 passed.
 - Target builds serialized with MSBuild /m:1.
 - No full-project build/full CTest, GPU stress, or production-asset test was run in this milestone.
 

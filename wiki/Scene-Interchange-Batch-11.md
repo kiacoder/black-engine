@@ -1,6 +1,6 @@
 # Black Asset Pipeline: Scene interchange Batch 11 - USD normal fidelity and native blend shapes
 
-2026-12-23 | Engine-only continuation of [Batch 10](Scene-Interchange-Batch-10). All three Batch 10 hosted workflows passed. Batch 11 closes the measured source-normal convention gap for the bounded editable USD classicLinear rig lane, and adds real native dense/sparse UsdSkel blend shape tracks. BAP-F004/F005/F006 remain open.
+2026-12-23 | Engine-only continuation of [Batch 10](Scene-Interchange-Batch-10.md). All three Batch 10 hosted workflows passed. Batch 11 closes the measured source-normal convention gap for the bounded editable USD classicLinear rig lane, and adds real native dense/sparse UsdSkel blend shape tracks. BAP-F004/F005/F006 remain open.
 
 ## Deformation mathematics and native representation
 

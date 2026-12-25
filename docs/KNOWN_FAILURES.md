@@ -3,7 +3,7 @@
 ## Native GPU allocator and scene observers (2026-12-25)
 
 - **A6-F-26:** Device-local arenas now preserve split remainders, coalesce only adjacent completion-proven ranges, and roll back known unsubmitted reservations. Vulkan protects queued upload destinations through earlier submissions and aborts; both backends retain uncertain native ownership. The D3D12 copy path now translates logical subresource offsets into native arena offsets on both sides, a defect exposed by the new real readback regression. Oversized single-slab requests are explicitly refused rather than silently exceeding their physical backing. A fixed-size logical test arena (one 4 KiB logical region in an ordinary native backing) verifies bounded allocation, rollback, queued-copy lifetime, nonzero source and destination readback and neighboring allocation preservation. Native focused tests passed on NVIDIA Vulkan and Intel/NVIDIA D3D12 (debug, DRED and GPU validation enabled). No VRAM exhaustion or physical device-loss stress test. Full native RHI regression passed on NVIDIA Vulkan (27.56s, 27/27 WSI frames), Intel D3D12 (104.91s) and NVIDIA D3D12 (89.95s), including actual pixels, HDR and ordered teardown; D3D12 debug/DRED enabled, no retry.
-- **A6-F-27:** Scene transform revisions are now non-consuming per-renderer observations. A bounded 4096-entry revision journal supports incremental observers; latest per-slot stamps recover lagging observers, and legacy dirty-list consumers do not steal other views' updates. Structure, mesh, LOD and revision domain changes still require reconciliation. Native Scene CPU tests passed. Actual two-renderer 160x120 pixel tests passed D3D11, NVIDIA D3D12 and NVIDIA Vulkan (direct/instanced paths), including changed/transformed pixels, no-change fast path, lagging observer, independent legacy consumption, const Scene, abandoned encoder and fresh renderer recovery. All three local Emscripten 7.0.0 previews rebuilt, validated as WASM and passed eight real Chrome smoke scenarios (WebGL1/2 normal/ultrawide, WebGPU normal/ultrawide, 34-draw pages and pending-copy input), resize/movement and expected shader diagnostic. Both pinned SDK versions (4.0.9 and 7.0.0) later compiled/linked all three previews in hosted CI; actual hosted WebGL previews passed. Hosted WebGPU runtime remains unqualified (BE-053); the local 7.0.0 runtime evidence is separate.
+- **A6-F-27:** Scene transform revisions are now non-consuming per-renderer observations. A bounded 4096-entry revision journal supports incremental observers; latest per-slot stamps recover lagging observers, and legacy dirty-list consumers do not steal other views' updates. Structure, mesh, LOD and revision domain changes still require reconciliation. Native Scene CPU tests passed. Actual two-renderer 160x120 pixel tests passed D3D11, NVIDIA D3D12 and NVIDIA Vulkan (direct/instanced paths), including changed/transformed pixels, no-change fast path, lagging observer, independent legacy consumption, const Scene, abandoned encoder and fresh renderer recovery. All three local Emscripten 7.0.0 previews rebuilt, validated as WASM and passed eight real Chrome smoke scenarios (WebGL1/2 normal/ultrawide, WebGPU normal/ultrawide, 34-draw pages and pending-copy input), resize/movement and expected shader diagnostic. Both pinned SDK versions (4.0.9 and 7.0.0) later compiled/linked all three previews in hosted CI; actual hosted WebGL previews passed. Hosted WebGPU graphics remains unqualified because the hosted runners lack an adapter, but the original BE-053 experimental-preview finding was subsequently verified with actual local replay of both exact CI-built SDK artifacts (see below).
 
 ## Native GPU reliability repair batch (2026-12-25)
 
@@ -14,7 +14,7 @@
 
 ## Critical audit repair batch (2026-12-23)
 
-- **WEB-01/WEB-02:** all three browser compile/link targets passed with Emscripten 7.0.0 after portable renderer changes and a shared source manifest. Emscripten 4.0.9 is not locally qualified (official download service unavailable in this location). All nine reported browser runtime defects (WEB-03 through WEB-11) now have local Chrome regression evidence. Browser support is experimental: sample scene, not native renderer parity. Hosted browser CI on fb0ad72 (run 51778110196) passed 7/7 lanes: both pinned SDKs 4.0.9 and 7.0.0 compiled/linked all three previews, four actual hosted WebGL previews passed, and WebGPU shim contracts plus the Windows 7.0.0 compile/qualification checks passed. All three hosted WebGPU graphics steps were explicitly skipped after capability probes (BE-053 remains pending). Local 4.0.9 installation/runtime remains unqualified; the hosted build gate is verified.
+- **WEB-01/WEB-02:** all three browser compile/link targets passed with Emscripten 7.0.0 after portable renderer changes and a shared source manifest. At the initial checkpoint, Emscripten 4.0.9 was not installed locally (official download service unavailable in this location); hosted builds and actual local replay of CI artifacts later qualified both SDK preview profiles. All nine reported browser runtime defects (WEB-03 through WEB-11) now have local Chrome regression evidence. Browser support is experimental: sample scene, not native renderer parity. Hosted browser CI on fb0ad72 (run 51778110196) passed 7/7 lanes: both pinned SDKs 4.0.9 and 7.0.0 compiled/linked all three previews, four actual hosted WebGL previews passed, and WebGPU shim contracts plus the Windows 7.0.0 compile/qualification checks passed. All three hosted WebGPU graphics steps were explicitly skipped after capability probes. Later [e1d3afd browser CI](https://github.com/kiacoder/black-engine/actions/runs/51797577059) passed 7/7 lanes; exact artifact IDs 17853381274 (4.0.9) and 17853226533 (7.0.0) were hash-verified and passed all eight real local Chrome WebGPU scenarios with zero uncaptured device errors. BE-053's explicitly experimental preview plus CI acceptance is verified. Full native renderer parity and hosted WebGPU hardware availability are not claimed. A6-F-44 checked unsigned wasm32 heap spans and deterministic boundary fixtures are also verified without allocating a massive test heap.
 - **BE-001:** corrected a D3D12 PSO library backing-store lifetime violation: the library borrows the serialized blob, and the previous declaration order destroyed that backing storage before its COM library. A focused cold/warm-cache lifetime regression now exercises real adapters. The historical intermittent crash did not reproduce during baseline cache tests, but the integrated monolithic Intel iGPU run reproduced an access violation (0xC0000005) after the last flushed GPU timestamp checkpoint; NVIDIA passed. BE-001 remains open; the confirmed cache lifetime repair does not close the crash class.
 - **BE-002:** exact-matched offline DXBC is now default for Horizon on D3D12, preserving opt-out and identical captures. See the startup qualification below.
 - **BE-003:** both Mat4::at overloads check row and column before indexing, including Release and exception-disabled builds, with fail-fast diagnostics on invalid coordinates. Valid matrix layout and noexcept contract remain unchanged.
@@ -87,7 +87,7 @@ Padded-row widths still use the generic copied-depth-buffer reduction path, whic
 
 ## Importer supported profiles and limits
 
-The essential native interoperability milestone is complete for the declared profile, not full specification conformance. The old one-primitive/no-transforms GLB description referred to the raw single-mesh API; it no longer describes the scene import path. See [Batch 10 acceptance and evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md), [qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md), and [asset roadmap](BLACK_ASSET_PIPELINE_ROADMAP.md).
+The essential native interoperability milestone (GLB, glTF, FBX, OBJ and MTL) is complete for the declared profile, not full specification conformance. Native JPEG image decoding and bounded skeletal/morph animation are implemented; FBX and MTL are not missing importers. The old one-primitive/no-transforms GLB description referred to the raw single-mesh API; it no longer describes the scene import path. See [Batch 10 acceptance and evidence](BLACK_ASSET_INTERCHANGE_BATCH_10.md), [qualification playbook](BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md), and [asset roadmap](BLACK_ASSET_PIPELINE_ROADMAP.md).
 
 | Format and route | Supported, qualified native profile | Explicitly outside the profile |
 | --- | --- | --- |
@@ -97,6 +97,8 @@ The essential native interoperability milestone is complete for the declared pro
 
 Use `black_asset_inspect --parts` for static scenes, `--skin` or `--motion` for animated lanes, and `--materials` for standalone MTL. Unsupported required glTF extensions and unsupported features that cannot be represented still fail closed. When a declared unknown optional glTF extension is ignored and the supported lane validates its fallback, the importer now returns a structured warning (extension name); `black_asset_inspect` reports it on standard error in raw/parts/motion/skin modes. Warnings are not a claim that the ignored semantics were decoded.
 
+Batch 10 recorded 58/58 fresh-package entry checks, 18/18 native tests, 33/33 CPU cases on each of Windows and Linux, and green Windows/Linux hosted CI at commit 65197e3. Windows ordinary Scene PBR playback was verified on Vulkan and D3D12 with CPU/GPU paths; this is not physical Linux GPU qualification. The later BE-061 repair (commit b32e0bb) added optional-glTF-extension fallback warnings and regression coverage. These are bounded qualification results, not full-format conformance.
+
 Existing independent Khronos Box/Fox/TextureTransformTest and Blender-authored panel/rig fixtures already exercise supported import paths (see [corpus provenance](../tests/assets/interchange_corpus/README.md)); the small OBJ representative fixture is not a photogrammetry corpus. Prioritize future expansion from observed artist/corpus failures: first measure unsupported primitive, compression, per-map UV and material/rig requests, then promote bounded features with independent oracles. No representative frequency data justifies ranking unsupported vendor extensions yet.
 
 Physical Linux GPU, diverse-driver/clean retail GUI execution, broader format conformance, source isolation and additional authoring features remain separate release gates. Successful portable CPU/headless CI does not qualify those gates.
@@ -105,7 +107,7 @@ Physical Linux GPU, diverse-driver/clean retail GUI execution, broader format co
 
 Black-Mesh now preserves and GPU-resides normals, tangents, UV0, four-influence joint indices/weights and per-triangle material IDs with virtual pages. These streams are exposed with streamed draw batches.
 
-The broader renderer still does not claim a complete production material/shading system or skeletal deformation renderer as part of Black-Mesh 1.0. The 1.0 milestone is static virtualized geometry; animated deformation execution is post-1.0 work.
+Black-Mesh 1.0 is a static virtualized-geometry milestone: streamed deformation within that subsystem is not qualified. Separate native character import, CPU deformation and D3D12/Vulkan GPU skinning and ordinary Scene PBR playback are already implemented and verified for bounded assets (see Batch 10 above); those results do not establish animated virtualized geometry or a complete production material/shading system.
 
 ## Geometry and image-quality limits
 
@@ -121,19 +123,19 @@ These are broader robustness or later-scope goals, not blockers for the accepted
 
 ## Scale evidence limits
 
-The accepted 10M+ workload is:
+The accepted internal shared-static instancing workload is:
 
 - one 32,768-triangle asset;
 - 320 instances;
 - 10,485,760 **effective** source triangles.
 
-It is **not** 10M unique geometry. It does not establish photogrammetry-scale unique-data behavior.
+The effective source count is 32,768 x 320 = 10,485,760, before runtime visibility and LOD selection. It is **not** 10M distinct source triangles or 10M triangles necessarily rasterized in a frame. Shared geometry storage is not replicated 320 times merely because there are 320 instances. This fixture does not establish photogrammetry-scale unique-data behavior; acceptance of a separate large unique-geometry corpus remains an open qualification gate. No speed or memory claim for that untested corpus follows from the instanced measurement.
 
 The benchmark reports GPU timing for the accepted machine/workload, but CPU frame time is substantial at 320 entities and should not be generalized as a production performance claim. Reported dedicated-GPU telemetry may also be incomplete on the current diagnostics path and is not evidence of a VRAM-saving claim.
 
 ## Comparative claims
 
-No fair equivalent-workload Unreal Nanite comparison has been completed.
+No fair equivalent-workload Unreal Nanite comparison has been completed. Nanite is a research reference for the virtualized-geometry product vision, not a measured equivalence, performance target already met, or marketing claim.
 
 Therefore the project must not claim:
 
@@ -143,7 +145,7 @@ Therefore the project must not claim:
 - universal memory advantage;
 - production readiness across arbitrary hardware/assets.
 
-A comparison requires equivalent imported assets, camera paths, output resolution/quality, hardware, memory accounting and reproducible capture methodology.
+A defensible comparison requires equivalent imported assets and instance/unique geometry counts, camera paths, output resolution and matched image quality, hardware/driver configuration, preprocessing and streaming conditions, CPU/GPU frame-time distributions, memory accounting, and reproducible capture methodology. Until such evidence exists, comparative parity, superiority and memory-saving claims remain unqualified.
 
 ## Backend caveats
 

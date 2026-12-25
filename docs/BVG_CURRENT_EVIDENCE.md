@@ -16,9 +16,9 @@ V46 remains the accepted **experimental** baseline. The current median passes th
 
 The current scene was not reverted. The archived and current GPU GI snapshots are byte-identical (16,612,496 bytes), and the runtime GI geometry block matches the snapshot. The rebind updated the manifest fingerprints and dependent field fingerprints for this matching data. It did not rebake GI or change radiance, chart sample payloads, geometry or shaders. Native validation stayed enabled. Both current-scene captures completed 80 frames at 1920 x 1080. The scoped rebind is not a reusable justification for scenes whose exports differ.
 
-- [Provenance proof](../artifacts/visual_guardian/v58_gi_manifest_equivalence/manifest_rebind_proof.json)
-- [GI-on capture log](../artifacts/visual_guardian/v58_manifest_rebound_current/capture.log) and [matched GI-zero capture log](../artifacts/visual_guardian/v58_manifest_rebound_gi_zero_matched/capture.log)
-- [Original 68-check report](../artifacts/visual_guardian/v58_manifest_rebound_original68/report.json) and [expanded 71-check report](../artifacts/visual_guardian/v58_manifest_rebound_expanded71/report.json)
+- Provenance proof (local-only evidence: `artifacts/visual_guardian/v58_gi_manifest_equivalence/manifest_rebind_proof.json`)
+- GI-on capture log (local-only evidence: `artifacts/visual_guardian/v58_manifest_rebound_current/capture.log`) and matched GI-zero capture log (local-only evidence: `artifacts/visual_guardian/v58_manifest_rebound_gi_zero_matched/capture.log`)
+- Original 68-check report (local-only evidence: `artifacts/visual_guardian/v58_manifest_rebound_original68/report.json`) and expanded 71-check report (local-only evidence: `artifacts/visual_guardian/v58_manifest_rebound_expanded71/report.json`)
 - [Initial V58 evidence and archived experiments](BLACK_ENGINE_BVG_REPAIR_V58.md)
 
 The capture paths above refer to local evidence on THINKCOCO and may not exist in a clean clone. The report totals and failure counts below are recorded here so the evidence can still be understood without the capture files.
