@@ -325,5 +325,49 @@ class GBufferPixelTests(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["status"],"PASS")
 
 
+class HdrPixelTests(unittest.TestCase):
+    def setUp(self):
+        import struct
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder=Path(self.tmp.name)
+        self.hdr=self.folder/"frame.hdr"
+        self.rgba=self.folder/"frame.rgba"
+        self.hdr.write_bytes(struct.pack("<16e",0,0,0,0,.25,.5,1,1,
+                                         3,2,1,1,4,8,2,1))
+        self.rgba.write_bytes(bytes(range(16)))
+
+    def test_paired_native_layout_and_whole_frame_range(self):
+        result=lab.inspect_hdr_pixel(self.hdr,self.rgba,2,2,1,1)
+        self.assertEqual(result["samples"]["linear_hdr"],[4,8,2,1])
+        self.assertEqual(result["samples"]["display_rgba"],[12,13,14,15])
+        self.assertEqual(result["hdr_bounds"]["max"],[4,8,2,1])
+        self.assertEqual(result["hdr_bounds"]["finite_pixels"],4)
+        self.assertEqual(result["frame_identities"]["linear_hdr"]["sha256"],lab.sha256(self.hdr))
+
+    def test_invalid_nonfinite_outside_selected_pixel(self):
+        import struct
+        raw=bytearray(self.hdr.read_bytes())
+        struct.pack_into("<e",raw,0,float("inf"))
+        self.hdr.write_bytes(raw)
+        with self.assertRaisesRegex(lab.LabError,"Nonfinite"):
+            lab.inspect_hdr_pixel(self.hdr,self.rgba,2,2,1,1)
+
+    def test_mismatched_size_and_bounds(self):
+        with self.assertRaisesRegex(lab.LabError,"coordinate"):
+            lab.inspect_hdr_pixel(self.hdr,self.rgba,2,2,3,0)
+        self.rgba.write_bytes(self.rgba.read_bytes()+b"0")
+        with self.assertRaisesRegex(lab.LabError,"incomplete"):
+            lab.inspect_hdr_pixel(self.hdr,self.rgba,2,2,1,1)
+
+    def test_cli_no_native_execution(self):
+        with patch.object(sys,"argv",["black_lab.py","hdr-pixel",str(self.hdr),str(self.rgba),
+            "--width","2","--height","2","--x","1","--y","1"]),patch.object(
+                lab.subprocess,"run") as child,redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(lab.main(),0)
+        child.assert_not_called()
+        self.assertEqual(json.loads(out.getvalue())["status"],"PASS")
+
+
 if __name__=="__main__":
     unittest.main()

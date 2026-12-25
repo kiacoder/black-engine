@@ -126,3 +126,9 @@ Use the existing standalone scene G-buffer native captures from Renderer Foundat
 The read-only command verifies all five aligned plane lengths and reports their SHA-256 identities, stored material, signed normal/roughness, perspective depth, deferred and independent forward pixel values. It evaluates a scalar CPU reference from the stored pixel and reports the two independent differences; failure returns 1, missing/invalid evidence returns 2. It never starts a GPU test. Coordinates follow the stored row order. This is diagnostic pixel-level evidence for the standalone material pass only, not production object/primitive ancestry, HDR output, race detection or hardware device-loss injection.
 
 Local verification: 24 Black-Lab Python tests and 7 research tests pass. Five retained native 720p/1080p captures checked at three coordinates each: 15/15 pixels passed, independent CPU and forward differences no greater than one 8-bit channel level. No new GPU capture was necessary.
+
+### Offline linear HDR capture inspection
+
+    python tools/black_lab.py hdr-pixel artifacts/project-horizon/captures/v32_close_cluster_vk/frame.rgba.hdr artifacts/project-horizon/captures/v32_close_cluster_vk/frame.rgba --width 1920 --height 1080 --x 960 --y 540
+
+The caller supplies the corresponding raw pre-weather RGBA16F and displayed RGBA8 files. The read-only command verifies exact byte lengths, hashes the inspected bytes, reports full-frame finite HDR bounds and selected pixel values. It cannot prove the two files were captured at the same time or attribute differences to a specific tone-map/weather pass. Four retained native 1080p Project Horizon source/cluster captures on Vulkan/D3D12 each contain 2,073,600 finite HDR pixels (8,294,400 total); center pixel HDR and final RGBA values agree across all four, but backend HDR hashes differ. This is not a full cross-API equality claim. Local tests: 28/28 Black-Lab Python + 7/7 research.

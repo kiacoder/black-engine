@@ -1852,6 +1852,14 @@ int main(int argc, char** argv) {
               << (aliasPixels ? "PASS" : "FAIL") << " | " << aliasReport << std::endl;
     check(aliasPixels, "Vulkan distinct placed textures safely alias one native allocation");
 
+    // The alias fixture records the timestamp pair. Keep the harvest in
+    // its producer shard so compute-only runs never depend on surface work.
+    std::string timestampReport;
+    const bool timestampOk = rhi_test::CheckGpuTimestamps(*device, timestampReport);
+    std::cout << "Vulkan native GPU timestamp verification: "
+              << (timestampOk ? "PASS" : "FAIL") << " | " << timestampReport << std::endl;
+    check(timestampOk, "Vulkan native GPU timestamps produce completed nonzero measurements");
+
     BufferDesc vertexDescDL;
     vertexDescDL.sizeBytes = sizeof(vertices);
     vertexDescDL.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
@@ -1887,12 +1895,6 @@ int main(int argc, char** argv) {
     const auto elapsed = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start);
     std::cout << "benchmark: " << kCycles << " signal calls in " << elapsed.count() << " us ("
               << elapsed.count() / kCycles << " us/call)" << std::endl;
-
-    std::string timestampReport;
-    const bool timestampOk = rhi_test::CheckGpuTimestamps(*device, timestampReport);
-    std::cout << "Vulkan native GPU timestamp verification: "
-              << (timestampOk ? "PASS" : "FAIL") << " | " << timestampReport << std::endl;
-    check(timestampOk, "Vulkan native GPU timestamps produce completed nonzero measurements");
 
     // --- immutable descriptor snapshot regression ----------------------------
     // Record two dispatches through the SAME pipeline with different output

@@ -580,6 +580,59 @@ def inspect_gbuffer_pixel(directory: Path, width: int, height: int,
             "unavailable": ["object_id","primitive_id","hdr_color","shader_invocation"]}
 
 
+def inspect_hdr_pixel(hdr: Path, rgba: Path, width: int, height: int,
+                      x: int, y: int) -> dict[str, Any]:
+    """Review one paired native RGBA16F (pre-weather/tone map) / RGBA8 frame.
+
+    Explicit sizes avoid relying on filename resolution or implicit padding.
+    No tone-map equality is asserted: later passes can modify final color.
+    """
+    if not (1 <= width <= 4096 and 1 <= height <= 4096 and
+            0 <= x < width and 0 <= y < height):
+        raise LabError("Invalid HDR dimensions or pixel coordinate")
+    pixels=width*height
+    values={}
+    identities={}
+    for name,path,fmt in (("linear_hdr",hdr,"<4e"),("display_rgba",rgba,"<4B")):
+        stride=struct.calcsize(fmt)
+        size=pixels*stride
+        if not path.is_file() or path.is_symlink() or path.stat().st_size != size:
+            raise LabError(f"Missing or incomplete {name} frame (expected {size} bytes)")
+        lo=[math.inf]*4
+        hi=[-math.inf]*4
+        selected=None
+        digest=hashlib.sha256()
+        i=0
+        with path.open("rb") as stream:
+            # One row at a time; hash and validate the same bytes used for stats.
+            for row in range(height):
+                data=stream.read(width*stride)
+                if len(data)!=width*stride:
+                    raise LabError(f"Incomplete {name} row")
+                digest.update(data)
+                if row==y:
+                    selected=list(struct.unpack_from(fmt,data,x*stride))
+                if name=="linear_hdr":
+                    for sample in struct.iter_unpack(fmt,data):
+                        if not all(math.isfinite(v) for v in sample):
+                            raise LabError("Nonfinite linear HDR frame value")
+                        for c,v in enumerate(sample):
+                            lo[c]=min(lo[c],v)
+                            hi[c]=max(hi[c],v)
+                        i+=1
+            if stream.read(1):
+                raise LabError(f"Unexpected appended {name} frame data")
+        values[name]=selected
+        identities[name]={"size":size,"sha256":digest.hexdigest()}
+        if name=="linear_hdr":
+            assert i==pixels
+            bounds={"min":lo,"max":hi,"finite_pixels":i}
+    return {"status":"PASS","scope":"caller-paired saved pre-weather linear HDR and final RGBA8, not individual shader or draw lineage",
+            "coordinate":[x,y],"dimensions":[width,height],"samples":values,
+            "frame_identities":identities,"hdr_bounds":bounds,
+            "unavailable":["object_id","primitive_id","pass_contributions"]}
+
+
 def main() -> int:
     parser=argparse.ArgumentParser(description="Black-Lab native rendering quality experiments")
     commands=parser.add_subparsers(dest="command",required=True)
@@ -610,6 +663,11 @@ def main() -> int:
     gbuffer.add_argument("directory",type=Path)
     for name in ("width","height","x","y"):
         gbuffer.add_argument("--"+name,type=int,required=True)
+    hdr=commands.add_parser("hdr-pixel",help="Review a saved native linear HDR and display color frame without GPU execution")
+    hdr.add_argument("hdr",type=Path)
+    hdr.add_argument("rgba",type=Path)
+    for name in ("width","height","x","y"):
+        hdr.add_argument("--"+name,type=int,required=True)
     args=parse_cli(parser,"black-lab")
     if args.command=="suite":
         return run_suite(args)
@@ -620,6 +678,10 @@ def main() -> int:
                                       Path(args.difference) if args.difference else None),indent=2))
     if args.command=="pixel":
         print(json.dumps(inspect_pixel(Path(args.image),args.x,args.y),indent=2))
+    if args.command=="hdr-pixel":
+        result=inspect_hdr_pixel(args.hdr,args.rgba,args.width,args.height,args.x,args.y)
+        print(json.dumps(result,indent=2,allow_nan=False))
+        return 0
     if args.command=="gbuffer-pixel":
         result=inspect_gbuffer_pixel(args.directory,args.width,args.height,args.x,args.y)
         print(json.dumps(result,indent=2,allow_nan=False))
