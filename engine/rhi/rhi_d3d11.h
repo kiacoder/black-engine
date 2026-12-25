@@ -13,6 +13,11 @@
 
 namespace black::rhi {
 
+// Internal cache allocation diagnostic, used by native regression tests.
+namespace detail {
+std::uint64_t D3D11BackBufferViewCreationCount(const IDevice& device) noexcept;
+}
+
 // Creates and initializes a Direct3D 11 device. gpuHint flows through
 // DeviceDesc (v1.4); the Direct3D generation comes from
 // DeviceDesc::direct3DGeneration (v1.5). outError carries the backend's own

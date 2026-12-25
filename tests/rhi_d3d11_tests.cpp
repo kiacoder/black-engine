@@ -3,6 +3,7 @@
 // hidden-window swap chain and asserts rendered pixels via
 // ReadSwapChainPixels — execution alone was never pixel truth.
 #include "rhi/rhi_device.h"
+#include "rhi/rhi_d3d11.h"
 
 #include "rhi_test_common.h"
 
@@ -243,6 +244,9 @@ int main(int argc, char** argv) {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
     int renderedFrames = 0;
     int pixelChecks = 0;
+    std::uint64_t expectedViewCreations = 1;
+    check(detail::D3D11BackBufferViewCreationCount(*device) == expectedViewCreations,
+          "one initial swap-chain view created");
     std::uint32_t frameW = surfaceW, frameH = surfaceH;
     for (int frame = 0; frame < 30; ++frame) {
         if (frame == 1 || frame == 10 || frame == 20) {
@@ -252,6 +256,7 @@ int main(int argc, char** argv) {
                 check(false, (std::string("ResizeSwapChain after present: ") + device->LastError()).c_str());
                 break;
             }
+            ++expectedViewCreations;
             device->Destroy(depth);
             depthDesc.width = nextW;
             depthDesc.height = nextH;
@@ -299,10 +304,15 @@ int main(int argc, char** argv) {
             ++pixelChecks;
         }
         if (!device->Present(swapChain)) { check(false, device->LastError().c_str()); break; }
+        check(detail::D3D11BackBufferViewCreationCount(*device) == expectedViewCreations,
+              "render and present reuse cached swap-chain view until resize");
         ++renderedFrames;
     }
     check(renderedFrames == 30, "30 frames rendered through the D3D11 backend");
     check(pixelChecks == 5, "five pixel checks cover initial extent, resize and survivor frames");
+    check(expectedViewCreations == 4 && detail::D3D11BackBufferViewCreationCount(*device) == 4,
+          "30 frames and three resizes require exactly four swap-chain views");
+    std::cout << "swap-chain views created: " << detail::D3D11BackBufferViewCreationCount(*device) << '\n';
     std::cout << "frames rendered through D3D11: " << renderedFrames << "\n";
 
     device->Destroy(vertexBuffer);

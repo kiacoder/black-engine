@@ -31,13 +31,16 @@ template <typename T>
 class DeferredRetirement {
 public:
     // Takes ownership of an item that submitted GPU work may still reference.
-    void Retire(T item) { entries_.push_back(Entry{std::move(item), kPendingFence}); }
+    void Retire(T item) { entries_.push_back(Entry{std::move(item), 0, false}); }
 
     // Tags every not-yet-tagged item with `fenceValue`. After the GPU fence
     // reaches this value, the tagged items are safe to release on Sweep.
     void TagPendingWith(std::uint64_t fenceValue) {
         for (auto& entry : entries_) {
-            if (entry.fenceValue == kPendingFence) entry.fenceValue = fenceValue;
+            if (!entry.tagged) {
+                entry.fenceValue = fenceValue;
+                entry.tagged = true;
+            }
         }
     }
 
@@ -48,7 +51,7 @@ public:
         std::vector<Entry> kept;
         kept.reserve(entries_.size());
         for (auto& entry : entries_) {
-            if (entry.fenceValue != kPendingFence && entry.fenceValue <= completedFenceValue) {
+            if (entry.tagged && entry.fenceValue <= completedFenceValue) {
                 ++released;
             } else {
                 kept.push_back(std::move(entry));
@@ -66,7 +69,7 @@ public:
         std::vector<Entry> kept;
         kept.reserve(entries_.size());
         for (auto& entry : entries_) {
-            if (entry.fenceValue != kPendingFence && entry.fenceValue <= completedFenceValue) {
+            if (entry.tagged && entry.fenceValue <= completedFenceValue) {
                 release(std::move(entry.item));
                 ++released;
             } else {
@@ -87,13 +90,12 @@ public:
     void Clear() { entries_.clear(); }
 
 private:
-    // Sentinel: a real fence value of UINT64_MAX is treated as pending, which
-    // is acceptable because D3D12 fence values in this engine stay far below
-    // the sentinel for the lifetime of any session.
-    static constexpr std::uint64_t kPendingFence = UINT64_MAX;
+    // Pending state is independent of the fence's numerical value. Backends
+    // remain responsible for supplying only confirmed GPU completion values.
     struct Entry {
         T item;
-        std::uint64_t fenceValue = kPendingFence;
+        std::uint64_t fenceValue = 0;
+        bool tagged = false;
     };
     std::vector<Entry> entries_;
 };

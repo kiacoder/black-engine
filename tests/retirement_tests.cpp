@@ -65,6 +65,23 @@ int main() {
         check(retirement.Empty() && Probe::live == 0, "clear releases remaining items");
     }
 
+    // Fence values occupy the full numeric domain; pending state is separate.
+    // These are CPU policy tests, not actual GPU submission values.
+    {
+        black::DeferredRetirement<Probe> retirement;
+        retirement.Retire(Probe{});
+        retirement.TagPendingWith(UINT64_MAX);
+        retirement.Retire(Probe{});
+        check(retirement.Sweep(UINT64_MAX - 1) == 0, "upper-bound tag waits for completion");
+        int callbackCount = 0;
+        check(retirement.Sweep(UINT64_MAX, [&](Probe&&) { ++callbackCount; }) == 1 &&
+              callbackCount == 1 && retirement.Size() == 1,
+              "callback sweep releases tagged item but preserves pending item");
+        retirement.TagPendingWith(0);
+        check(retirement.Sweep(0) == 1 && retirement.Empty(),
+              "explicit zero tag is distinct from pending state");
+    }
+
     // Shared ownership: two held copies of one item keep it alive until both release.
     {
         black::DeferredRetirement<std::shared_ptr<int>> retirement;

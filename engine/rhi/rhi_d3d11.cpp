@@ -282,6 +282,7 @@ public:
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return false; }
+    std::uint64_t BackBufferViewCreationCount() const noexcept { return backBufferViewCreations_; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -519,18 +520,10 @@ public:
         TextureEntry* depthEntry = textures_.Get(depth);
         if (!depthEntry) return FailText("BeginRenderPass: invalid depth target");
 
-        ComPtr<ID3D11Texture2D> backBuffer;
-        ComPtr<ID3D11RenderTargetView> view;
-        HRESULT hr = swapChain_->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf()));
-        if (FAILED(hr)) return Fail("GetBuffer (back buffer)", hr);
-        D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
-        rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-        hr = device_->CreateRenderTargetView(backBuffer.Get(), &rtvDesc, view.GetAddressOf());
-        if (FAILED(hr)) return Fail("CreateRenderTargetView (back buffer)", hr);
-        backBuffer_ = std::move(backBuffer);
-        renderTargetView_ = std::move(view);
-        ID3D11RenderTargetView* rtv = renderTargetView_.Get();
+        // DISCARD uses buffer zero for the lifetime of this swap-chain extent.
+        // The cached view is recreated only when DXGI buffers are replaced.
+        ID3D11RenderTargetView* rtv = renderTargetViews_[0].Get();
+        if (!rtv) return FailText("BeginRenderPass: back buffer view unavailable");
 
         context_->OMSetRenderTargets(1, &rtv, depthEntry->view.Get());
         const float clear[4] = {clearColor[0], clearColor[1], clearColor[2], clearColor[3]};
@@ -731,8 +724,6 @@ private:
 
     void ReleaseRenderPassTargets() {
         if (context_) context_->OMSetRenderTargets(0, nullptr, nullptr);
-        renderTargetView_.Reset();
-        backBuffer_.Reset();
         renderingActive_ = false;
     }
 
@@ -760,6 +751,7 @@ private:
             if (FAILED(hr)) return Fail((std::string(dump) + "GetBuffer (back buffer)").c_str(), hr);
             hr = device_->CreateRenderTargetView(buffers[i].Get(), &rtvDesc, views[i].GetAddressOf());
             if (FAILED(hr)) return Fail("CreateRenderTargetView (back buffer cache)", hr);
+            ++backBufferViewCreations_;
         }
         backBuffers_ = std::move(buffers);
         renderTargetViews_ = std::move(views);
@@ -787,8 +779,7 @@ private:
     ComPtr<ID3D11Buffer> constantBuffer_;
     std::array<ComPtr<ID3D11Texture2D>, kBackBufferCount> backBuffers_;
     std::array<ComPtr<ID3D11RenderTargetView>, kBackBufferCount> renderTargetViews_;
-    ComPtr<ID3D11Texture2D> backBuffer_;
-    ComPtr<ID3D11RenderTargetView> renderTargetView_;
+    std::uint64_t backBufferViewCreations_ = 0;
 
     SlotTable<BufferEntry> buffers_;
     SlotTable<TextureEntry> textures_;
@@ -797,6 +788,11 @@ private:
 };
 
 } // namespace
+
+std::uint64_t detail::D3D11BackBufferViewCreationCount(const IDevice& device) noexcept {
+    const auto* native = dynamic_cast<const D3D11Device*>(&device);
+    return native ? native->BackBufferViewCreationCount() : 0;
+}
 
 std::unique_ptr<IDevice> CreateD3D11Device(const DeviceDesc& desc, std::string& outError) {
     auto device = std::make_unique<D3D11Device>();
