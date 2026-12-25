@@ -5,6 +5,7 @@ or dynamic cascade correctness. Raw center-ray visibility is compared as
 diagnostic context, not equated to filtered coverage.
 """
 import argparse,json
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -89,6 +90,7 @@ def run(reference,capture,root,manifest,resolution,output,samples=32):
     print(json.dumps({k:v for k,v in report.items() if k not in ("rows","texels")},indent=2),flush=True)
     return 0 if not outside.any() and not unambiguous.any() and good and report["tap_errors_over_2cm"]==0 else 1
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("reference");p.add_argument("capture");p.add_argument("root");p.add_argument("manifest");p.add_argument("output")
-    p.add_argument("--resolution",choices=("720p","1080p"),default="720p");p.add_argument("--samples",type=int,default=32)
-    a=p.parse_args();raise SystemExit(run(a.reference,a.capture,a.root,a.manifest,a.resolution,a.output,a.samples))
+    with cli_failures("verify_bvg_sun_atlas"):
+        p=argparse.ArgumentParser(description=__doc__);p.add_argument("reference");p.add_argument("capture");p.add_argument("root");p.add_argument("manifest");p.add_argument("output")
+        p.add_argument("--resolution",choices=("720p","1080p"),default="720p");p.add_argument("--samples",type=int,default=32)
+        a=parse_cli(p,"verify_bvg_sun_atlas");raise SystemExit(run(a.reference,a.capture,a.root,a.manifest,a.resolution,a.output,a.samples))

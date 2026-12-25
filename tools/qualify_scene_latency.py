@@ -5,6 +5,7 @@ from asynchronous GPU timestamps. This is not a displayed FPS benchmark.
 """
 from pathlib import Path
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import hashlib
 import json
 import math
@@ -44,7 +45,7 @@ def main():
     parser.add_argument("assets",type=Path)
     parser.add_argument("output",type=Path)
     parser.add_argument("--frames",type=int,default=180)
-    a=parser.parse_args()
+    a=parse_cli(parser,"scene-latency")
     if not 100<=a.frames<=2000:parser.error("frames must be 100..2000")
     runtime=a.runtime.resolve(strict=True);assets=a.assets.resolve(strict=True)
     a.output=a.output.resolve()
@@ -62,7 +63,7 @@ def main():
         if proc.returncode!=expected:raise RuntimeError(f"{case}: exit {proc.returncode}, expected {expected}\n{proc.stdout}")
         data=validate_log(proc.stdout,marker,metrics,a.frames,gpu) if metrics else {}
         cases.append({"case":case,"exit":proc.returncode,"metrics":data})
-        print(case, data, flush=True)
+        get_logger("scene-latency").debug("%s %s",case,data)
     for n in cache_names:
         for stream in (False,True):
             invoke("cpu-cache-"+n+("-stream" if stream else "-eager"),"black_geometry_cache",
@@ -93,4 +94,9 @@ def main():
              "asset_sha256":before,"cases":cases}
     (a.output/"results.json").write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8")
     print(f"{len(cases)}/{len(cases)} PASS")
-if __name__=="__main__":main()
+if __name__=="__main__":
+    try:
+        main()
+    except (OSError,RuntimeError,ValueError,KeyError,subprocess.SubprocessError) as exc:
+        report_error("scene-latency","qualification failed",exc)
+        raise SystemExit(1)

@@ -1,5 +1,6 @@
 """Explicit, trusted-local .blend -> GLB -> native Black Engine .bchar bridge."""
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import hashlib
 import json
 import math
@@ -858,12 +859,13 @@ def main():
     p.add_argument("--strict-isolation",action="store_true",help="Strict Linux worker containment; fail closed if unavailable. Raw Blend only.")
     p.add_argument("--trusted-local-project", action="store_true", required=True,
         help="Required: this is not a hostile-file or OS sandbox")
-    a = p.parse_args()
+    a=parse_cli(p,"blender-bridge")
     try:
         if not 1 <= a.timeout <= 180:
             fail("INVALID_TIMEOUT","Timeout must be 1..180 seconds per process")
         print(json.dumps(bridge(a.source,a.project_root,a.output,a.blender,a.cook,a.player,a.mode,a.timeout,a.allow_compressed,a.strict_isolation),sort_keys=True))
     except (BridgeError, OSError, ValueError, KeyError) as e:
+        report_error("blender-bridge","refused",e)
         print(json.dumps({"status":"error","code":getattr(e,"code","BRIDGE_FAILURE"),"message":str(e)}))
         return 2
     return 0

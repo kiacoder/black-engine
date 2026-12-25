@@ -1,4 +1,5 @@
 """V53: actual reflected-camera GI traversal telemetry, isolated to mirror output."""
+from shaders.spirv_artifacts import output_matches
 import argparse,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -47,5 +48,5 @@ uint traceEmpty=0u,traceBounded=0u,traceFullCalls=0u,traceNarrow=0u,traceExhaust
              SHADERS/("generated/"+name+"_source.h"):('R"BH('+src+')BH"\n').encode()}
     for path,content in outputs.items():
         if args.write:path.write_bytes(content)
-        elif not path.exists() or path.read_bytes()!=content:raise SystemExit("stale "+str(path))
+        elif not output_matches(path,content):raise SystemExit("stale "+str(path))
     print(name,len(data),"bytes validated")

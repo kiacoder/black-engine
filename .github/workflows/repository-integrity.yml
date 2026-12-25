@@ -1,0 +1,41 @@
+name: Repository integrity and growth budget
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repository-integrity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source with no credentials
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Validate tracked storage, canonical text and documentation
+        run: |
+          python3 tests/repository_storage_budget_tests.py
+          python3 tools/check_repository_storage.py
+          python3 tests/check_repository_text_tests.py
+          python3 tools/check_repository_text.py
+          python3 tests/check_documentation_tests.py
+          python3 tools/check_documentation.py
+          python3 -B tests/tool_cli_contract_tests.py
+          python3 -B tools/check_tool_cli_contract.py
+      - name: Validate provenance and shader payload invariants
+        run: |
+          python3 tests/vendor_inventory_tests.py
+          python3 tests/interchange_corpus_manifest_tests.py
+          python3 tests/verify_alpine_release_tests.py
+          python3 tests/d3d12_bytecode_archive_tests.py
+          python3 tools/compile_d3d12_builtin_bytecode.py --check-archive
+          python3 tests/spirv_materialization_tests.py
+          python3 tools/shaders/check_spirv_repository.py
+          cmake "-DSHADERS=$GITHUB_WORKSPACE/engine/shaders" "-DOUTPUT_DIR=$RUNNER_TEMP/black-spirv" -P cmake/MaterializeBlackSpirvHeaders.cmake
+          python3 tools/shaders/check_spirv_repository.py --materialized-dir "$RUNNER_TEMP/black-spirv"

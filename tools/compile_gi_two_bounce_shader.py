@@ -1,4 +1,5 @@
 """Generate two-bounce transport and a compact world-only variant."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -80,5 +81,5 @@ outputs={
 }
 for k,v in outputs.items():
     if args.write:k.write_bytes(v)
-    elif not k.exists() or k.read_bytes()!=v:raise SystemExit("GI two-bounce stale: "+str(k))
+    elif not output_matches(k,v):raise SystemExit("GI two-bounce stale: "+str(k))
 print(name,len(compiled["normal"]),"bytes; world compact",len(compiled["world"]),"bytes")

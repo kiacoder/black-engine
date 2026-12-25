@@ -1,4 +1,5 @@
 """Generate isolated compute replay from the existing fine-cache traversal functions."""
+from shaders.spirv_artifacts import output_matches
 import argparse,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -57,5 +58,5 @@ outputs={SHADERS/(name+".comp"):src.encode(),SHADERS/(name+"_comp.spv"):data,
  SHADERS/(name+"_sources.h"):('#pragma once\nnamespace black::horizon::shaders {\ninline constexpr char kBvgQueueReplayGlsl[]=R"BH('+src+')BH";\n}\n').encode()}
 for f,v in outputs.items():
     if a.write:f.write_bytes(v)
-    elif not f.exists() or f.read_bytes()!=v:raise SystemExit("stale "+str(f))
+    elif not output_matches(f,v):raise SystemExit("stale "+str(f))
 print(name,len(data),"bytes validated")

@@ -1,3 +1,4 @@
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -15,5 +16,5 @@ with tempfile.TemporaryDirectory() as tmp:
 outputs={SHADERS/(name+".frag"):src.encode(),SHADERS/(name+"_frag.spv"):data,SHADERS/("generated/"+name+"_frag.h"):generated_header(data).encode()}
 for k,v in outputs.items():
     if args.write:k.write_bytes(v)
-    elif not k.exists() or k.read_bytes()!=v:raise SystemExit("adaptive surface stale: "+str(k))
+    elif not output_matches(k,v):raise SystemExit("adaptive surface stale: "+str(k))
 print(name,len(data),"bytes")

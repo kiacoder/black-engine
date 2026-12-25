@@ -1,5 +1,6 @@
 ﻿"""Select entire BFS1 cells using independent sampled node-work measurements."""
 import argparse,json
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path
 import numpy as np
 from visual_guardian_report import digest
@@ -21,5 +22,6 @@ def select(source,audit,target):
     report={"cells":len(chosen),"rays":len(rows),"bytes":out.nbytes,"selection_seed":r["seed"],"old_node_visits":sum(q["old_nodes"] for q in r["cells"] if q["cell"] in chosen),"new_node_visits":sum(q["new_nodes"] for q in r["cells"] if q["cell"] in chosen),"output_sha256":digest(target)}
     Path(target).with_suffix(".json").write_text(json.dumps(report,indent=2));return report
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("source");p.add_argument("audit");p.add_argument("target");a=p.parse_args()
-    print(select(a.source,a.audit,a.target))
+    with cli_failures("bvg_select_sentinel_cache"):
+        p=argparse.ArgumentParser(description=__doc__);p.add_argument("source");p.add_argument("audit");p.add_argument("target");a=parse_cli(p,"bvg_select_sentinel_cache")
+        print(select(a.source,a.audit,a.target))

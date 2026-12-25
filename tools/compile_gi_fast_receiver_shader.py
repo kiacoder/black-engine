@@ -1,3 +1,4 @@
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -14,5 +15,5 @@ for kind,name in (("Visibility","black_horizon_gi_visibility"),("FastReceiver","
         data=b.read_bytes()
     for k,v in {SHADERS/(name+".comp"):src.encode(),SHADERS/(name+"_comp.spv"):data,SHADERS/("generated/"+name+"_comp.h"):generated_header(data).encode()}.items():
         if args.write:k.write_bytes(v)
-        elif not k.exists() or k.read_bytes()!=v:raise SystemExit("GI fast receiver stale: "+str(k))
+        elif not output_matches(k,v):raise SystemExit("GI fast receiver stale: "+str(k))
     print(name,len(data),"bytes")

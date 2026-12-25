@@ -31,6 +31,14 @@ For the older published v2 ZIP, checksum verification does not establish a signe
 gh attestation verify black-engine-alpine-pass-windows-x64.zip --repo kiacoder/black-engine --signer-workflow kiacoder/black-engine/.github/workflows/windows-build.yml --source-digest EXPECTED_COMMIT --source-ref refs/heads/main
 ~~~
 
+For a CI candidate, use strict candidate verification against the locally available expected Git commit (replace EXPECTED_COMMIT with the full SHA). This verifies ZIP membership, source claim, and the inventory and license notices against the referenced Git objects; it does not replace cryptographic attestation verification.
+
+~~~powershell
+python tools/verify_alpine_release.py black-engine-alpine-pass-windows-x64.zip SHA256SUMS.txt --candidate --commit EXPECTED_COMMIT
+~~~
+
+**Verified provenance evidence (2026-12-25):** [Workflow 51802660409](https://github.com/kiacoder/black-engine/actions/runs/51802660409) successfully built, packaged, checksum-verified, and signed the exact CI candidate ZIP for commit c5610d5b0f45aaef9d63290413db2a49137855a6. Its SHA-256 is c97e579f58d0cb2d5c44733fad22c1d217c6add62edcddee2cd50c15ef90792b. The [public Sigstore attestation](https://github.com/kiacoder/black-engine/attestations/86796895) was independently checked by the workflow's GitHub CLI verification step against the expected repository, workflow, source commit, and main ref. Rekor transparency log index: 4584276506. The downloadable CI workflow artifact has a limited retention period; this is not a new public release and does not attest or replace the historical Alpine Pass v2 asset.
+
 The provenance signature is not Windows Authenticode. Do not disable operating-system protections. For trusted Windows publisher identity, a separately authorized signing identity and signed binary are still required.
 
 ## What this preview is not

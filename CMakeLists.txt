@@ -196,6 +196,30 @@ add_custom_command(
     COMMENT "Materialize and verify offline D3D12 shader bytecode")
 add_custom_target(black_d3d12_bytecode_extract DEPENDS "${BLACK_D3D12_DXBC_HEADER}")
 
+# Canonical Vulkan binaries are the single tracked bytecode representation.
+# Materialize the C++ word arrays only in the build tree. Existing source-only
+# generated headers still resolve through the engine/shaders include path.
+set(BLACK_SPIRV_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders")
+set(BLACK_SPIRV_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(GLOB BLACK_SPIRV_MODULES CONFIGURE_DEPENDS "${BLACK_SPIRV_SOURCE_DIR}/*.spv")
+set(BLACK_SPIRV_HEADERS)
+foreach(_module IN LISTS BLACK_SPIRV_MODULES)
+    get_filename_component(_stem "${_module}" NAME_WE)
+    if(_stem STREQUAL "black_horizon_lit")
+        set(_stem black_horizon_lit_frag)
+    endif()
+    list(APPEND BLACK_SPIRV_HEADERS "${BLACK_SPIRV_BUILD_DIR}/${_stem}.h")
+endforeach()
+add_custom_command(
+    OUTPUT ${BLACK_SPIRV_HEADERS}
+    COMMAND "${CMAKE_COMMAND}" "-DSHADERS=${BLACK_SPIRV_SOURCE_DIR}"
+            "-DOUTPUT_DIR=${BLACK_SPIRV_BUILD_DIR}" -DTOUCH_OUTPUTS=ON
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MaterializeBlackSpirvHeaders.cmake"
+    DEPENDS ${BLACK_SPIRV_MODULES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MaterializeBlackSpirvHeaders.cmake"
+    VERBATIM
+    COMMENT "Materialize canonical offline Vulkan shader words")
+add_custom_target(black_spirv_headers DEPENDS ${BLACK_SPIRV_HEADERS})
+
 add_library(black_rhi STATIC
     engine/rhi/rhi_capabilities.cpp
     engine/rhi/rhi_device.cpp
@@ -211,7 +235,7 @@ add_library(black_rhi STATIC
 target_compile_features(black_rhi PUBLIC cxx_std_23)
 target_include_directories(black_rhi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 target_include_directories(black_rhi PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-add_dependencies(black_rhi black_d3d12_bytecode_extract)
+add_dependencies(black_rhi black_d3d12_bytecode_extract black_spirv_headers)
 set_target_properties(black_rhi PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(black_rhi PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(black_rhi PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)

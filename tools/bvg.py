@@ -159,7 +159,8 @@ def main(argv=None):
         log.debug("delegate=%s",command)
         script={"check":"black_visual_guardian.py","capture":"run_visual_guardian.py","selftest":"test_visual_guardian.py"}[command]
         try:
-            rc=subprocess.run([sys.executable,str(TOOLS/script),*delegated[1:]]).returncode
+            child_args=(["--verbose"] if verbose and command in ("check","capture") else [])+delegated[1:]
+            rc=subprocess.run([sys.executable,str(TOOLS/script),*child_args]).returncode
         except OSError as exc:
             log.error("incomplete: %s",exc)
             log.debug("delegate details",exc_info=True)

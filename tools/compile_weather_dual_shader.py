@@ -4,6 +4,7 @@ Run --write after editing the canonical GLSL; run --check for CI.
 Requires Android NDK glslc and spirv-val (no runtime shader compiler).
 """
 from __future__ import annotations
+from shaders.spirv_artifacts import output_matches
 import argparse
 import pathlib
 import re
@@ -75,7 +76,7 @@ def main() -> int:
             return 0
         ok = (FRAG.read_text(encoding="utf-8")==source and
               SPV.read_bytes()==spv and
-              HEADER.read_text(encoding="ascii")==header)
+              output_matches(HEADER,header))
         print("Weather dual sampled SPIR-V:", "SYNCED" if ok else "STALE")
         return 0 if ok else 1
 

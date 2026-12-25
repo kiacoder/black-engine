@@ -4,6 +4,7 @@ Exit 0: all required checks pass; 1: detected failures; 2: invalid invocation.
 No AI, network, automatic baseline acceptance, or renderer modification.
 """
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import csv
 import json
 import statistics
@@ -386,7 +387,8 @@ def main():
     p.add_argument("--lighting-control",type=Path,help="matched GI-zero capture for lighting attribution")
     p.add_argument("--previous-report",type=Path)
     p.add_argument("--output",type=Path,required=True)
-    args=p.parse_args()
+    args=parse_cli(p,"BVG-check")
+    log=get_logger("BVG-check")
     args.output.mkdir(parents=True,exist_ok=False)
     profile=json.loads(args.profile.read_text(encoding="utf-8-sig"))
     w,h=(1280,720) if args.resolution=="720p" else (1920,1080)
@@ -413,9 +415,14 @@ def main():
         report["ledger"]=ledger(report,json.loads(args.previous_report.read_text(encoding="utf-8")))
     (args.output/"report.json").write_text(json.dumps(report,indent=2,allow_nan=False),encoding="utf-8")
     write_report(args.output,report)
-    for x in failures: print(x["id"],x["stage"],x["measured"],"required",x["requirement"])
+    for x in failures:
+        log.error("%s %s %s required %s",x["id"],x["stage"],x["measured"],x["requirement"])
     print(f"BVG {report['status']}: {report['passed']} passed, {report['failed']} failed")
     return int(bool(failures))
 
 if __name__=="__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (OSError,ValueError,TypeError,KeyError) as exc:
+        report_error("BVG-check","incomplete",exc)
+        sys.exit(2)

@@ -1,6 +1,9 @@
 """Validate UTF-8 repository text without rewriting archived exact-byte inputs."""
 from pathlib import Path
 import subprocess
+import argparse
+import json
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 import sys
 
 
@@ -40,13 +43,21 @@ def check(root):
 
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json",action="store_true",help="emit one JSON result")
+    args=parse_cli(parser,"repository-text")
+    log=get_logger("repository-text")
     root = Path(__file__).resolve().parents[1]
     count, issues = check(root)
     for name, issue in issues:
-        print(f"{name}: {issue}", file=sys.stderr)
-    print(f"Checked {count} canonical UTF-8 text files: {len(issues)} issues")
+        log.error("%s: %s",name,issue)
+    if args.json:
+        print(json.dumps({"files":count,"issues":[{"path":name,"message":issue} for name,issue in issues]}))
+    else:
+        print(f"Checked {count} canonical UTF-8 text files: {len(issues)} issues")
     return int(bool(issues))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_failures("repository-text"):
+        raise SystemExit(main())

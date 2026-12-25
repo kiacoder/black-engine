@@ -1,4 +1,5 @@
 """Compile and validate GI004 phase B probe transport."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -15,5 +16,5 @@ with tempfile.TemporaryDirectory() as tmp:
 outputs={SHADERS/"black_horizon_gi_transport.comp":src.encode(),SHADERS/"black_horizon_gi_transport_comp.spv":data,SHADERS/"generated/black_horizon_gi_transport_comp.h":generated_header(data).encode()}
 for k,v in outputs.items():
     if args.write:k.write_bytes(v)
-    elif not k.exists() or k.read_bytes()!=v:raise SystemExit("GI transport stale: "+str(k))
+    elif not output_matches(k,v):raise SystemExit("GI transport stale: "+str(k))
 print("GI transport SPIR-V synchronized",len(data),"bytes")

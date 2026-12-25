@@ -7,6 +7,7 @@ arrays and generation manifest without requiring compiler installation.
 """
 from __future__ import annotations
 
+from spirv_artifacts import output_matches
 import argparse
 import hashlib
 import json
@@ -109,8 +110,7 @@ def main() -> int:
         raise RuntimeError("Compiler differs from recorded toolchain; use the recorded version")
     for stem, src in pairs:
         binary = (SHADERS / (stem + "_frag.spv")).read_bytes()
-        embedded = (SHADERS / "generated" / (stem + "_frag.h")).read_text(encoding="ascii")
-        if embedded != header_bytes(binary):
+        if not output_matches(SHADERS / "generated" / (stem + "_frag.h"), header_bytes(binary)):
             raise RuntimeError(f"SPIR-V/header mismatch: {stem}")
         if recorded["pairs"][stem] != {"sourceSha256": digest(src), "spirvSha256": digest(binary)}:
             raise RuntimeError(f"Regeneration required: {stem}")

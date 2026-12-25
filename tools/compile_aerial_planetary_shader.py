@@ -1,4 +1,5 @@
 """PR-ATM-03B: joint opaque planetary cloud, height fog and atmosphere transport."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_aerial_fog_shader import variant as fog_variant
@@ -202,6 +203,6 @@ def main():
     outputs={SHADERS/(stem+"_sources.h"):cpp.encode(),SHADERS/(stem+".frag"):g.encode(),SHADERS/(stem+"_frag.spv"):data,SHADERS/"generated"/(stem+"_frag.h"):generated_header(data).encode()}
     for path,data in outputs.items():
         if args.write:path.write_bytes(data)
-        elif not path.exists() or path.read_bytes()!=data:raise SystemExit("Stale aerial planetary shader "+str(path))
+        elif not output_matches(path,data):raise SystemExit("Stale aerial planetary shader "+str(path))
     print("Joint aerial planetary shader synchronized")
 if __name__=="__main__":main()

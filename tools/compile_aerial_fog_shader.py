@@ -1,4 +1,5 @@
 """PR-ATM-03A: joint RGB atmospheric and authored height-fog transport."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_aerial_perspective_shader import generate
@@ -124,6 +125,6 @@ def main():
     outputs={SHADERS/(stem+"_sources.h"):cpp.encode(),SHADERS/(stem+".frag"):g.encode(),SHADERS/(stem+"_frag.spv"):data,SHADERS/"generated"/(stem+"_frag.h"):generated_header(data).encode()}
     for path,data in outputs.items():
         if args.write:path.write_bytes(data)
-        elif not path.exists() or path.read_bytes()!=data:raise SystemExit("Stale aerial fog shader "+str(path))
+        elif not output_matches(path,data):raise SystemExit("Stale aerial fog shader "+str(path))
     print("Joint aerial fog shader synchronized")
 if __name__=="__main__":main()

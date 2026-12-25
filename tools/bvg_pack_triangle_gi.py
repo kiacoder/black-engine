@@ -1,5 +1,6 @@
 ﻿"""Bake bounded arbitrary source triangles into a barycentric six-lobe lattice."""
 import argparse,json,math
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path
 import numpy as np
 from bvg_xray import mesh,instances
@@ -66,7 +67,8 @@ def bake(field,charts,oriented,root,manifest,asset,ids,output,samples=256):
     print(report,flush=True)
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__)
-    for k in ("field","charts","oriented","root","manifest","asset","output"):p.add_argument(k)
-    p.add_argument("--triangle",type=int,action="append",required=True);a=p.parse_args()
-    bake(a.field,a.charts,a.oriented,a.root,a.manifest,a.asset,a.triangle,a.output)
+    with cli_failures("bvg_pack_triangle_gi"):
+        p=argparse.ArgumentParser(description=__doc__)
+        for k in ("field","charts","oriented","root","manifest","asset","output"):p.add_argument(k)
+        p.add_argument("--triangle",type=int,action="append",required=True);a=parse_cli(p,"bvg_pack_triangle_gi")
+        bake(a.field,a.charts,a.oriented,a.root,a.manifest,a.asset,a.triangle,a.output)

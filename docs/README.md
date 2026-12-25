@@ -24,7 +24,7 @@ Black Engine is a **development preview**. Declared project version 0.1.0, disti
 
 ## Project history and maintenance
 
-[Development history](BLACK_ENGINE_HISTORY.md) — [288-commit historical ledger, pinned Dec 22 snapshot](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md) — [archive index](archive/INDEX.md) — [repository size methodology](REPOSITORY_SIZE.md).
+[Development history](BLACK_ENGINE_HISTORY.md) — [288-commit historical ledger, pinned Dec 22 snapshot](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md) — [archive index](archive/INDEX.md) — [repository size methodology](REPOSITORY_SIZE.md) — [repository storage and clone policy](REPOSITORY_STORAGE_POLICY.md).
 
 Current pages are concise maintained checkpoints: CURRENT_STATUS is the implementation snapshot, NEXT the continuation, AI_HANDOFF the engineering workflow. Keep detailed evidence in one canonical report. Older snapshots are available via immutable Git links, not copied into every live page. Existing dated material remains historical and must not be reinterpreted as current qualification.
 

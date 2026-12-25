@@ -4,6 +4,7 @@ Exit 0 = all checks pass; 1 = graphics failure; 2 = invalid/incomplete run.
 No automatic reference updates, no GPU work after a thermal stop.
 """
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import json
 import subprocess
 import sys
@@ -92,7 +93,7 @@ def main():
     p.add_argument("--lighting-control",type=Path,help="matched GI-zero capture for lighting attribution")
     p.add_argument("--cross-resolution",type=Path)
     p.add_argument("--previous-report",type=Path)
-    args=p.parse_args()
+    args=parse_cli(p,"BVG-capture")
     if args.sentinel_cache and (not args.warped_triangle or args.control or args.fallback_fine or args.fallback_shell or args.traversal_telemetry or args.profile_toggle or args.profile_no_fallback or (args.sentinel_cache=="reference" and not args.capture_only)):p.error("sentinel cache requires warped GI-on; reference requires capture-only")
     if sum((args.live_queue,args.live_queue_inline,args.live_queue_overflow_test,args.live_queue_direct,args.live_queue_fused,args.live_queue_compact,args.live_queue_compact_overflow,args.live_queue_weighted,args.live_queue_vector,args.local_bias_cap))>1:p.error("choose one queue/bias experiment")
     if args.reflection_telemetry and (not args.capture_only or args.fallback_fine!="on" or args.full_planar or args.legacy or args.planar_empty or args.planar_zero or args.planar_vector or args.traversal_telemetry or args.control):p.error("reflection telemetry requires capture-only fine-on fast-planar baseline, without other reflection or traversal telemetry variants")
@@ -117,6 +118,8 @@ def main():
     def finish(code,reason):
         state["reason"]=reason
         (out/"run.json").write_text(json.dumps(state,indent=2),encoding="utf-8")
+        if code:
+            get_logger("BVG-capture").error("%s",reason)
         print(reason,flush=True)
         return code
     try:
@@ -292,4 +295,8 @@ def main():
         return finish(2,str(e))
 
 if __name__=="__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
+        report_error("BVG-capture","incomplete",exc)
+        sys.exit(2)

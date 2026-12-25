@@ -1,3 +1,4 @@
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -16,5 +17,5 @@ for kind in ("Bake","Sample"):
     outputs={SHADERS/(name+".comp"):src.encode(),SHADERS/(name+"_comp.spv"):data,SHADERS/("generated/"+name+"_comp.h"):generated_header(data).encode()}
     for k,v in outputs.items():
         if args.write:k.write_bytes(v)
-        elif not k.exists() or k.read_bytes()!=v:raise SystemExit("GI visibility stale: "+str(k))
+        elif not output_matches(k,v):raise SystemExit("GI visibility stale: "+str(k))
     print(name,len(data),"bytes")

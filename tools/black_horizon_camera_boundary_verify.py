@@ -6,6 +6,7 @@ Atmosphere sampling may clamp; camera geometry and captured output may not.
 """
 from __future__ import annotations
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import json
 from pathlib import Path
 import sys
@@ -19,7 +20,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--exe",required=True)
     parser.add_argument("--output",required=True)
-    args=parser.parse_args()
+    args=parse_cli(parser,"black_horizon_camera_boundary_verify")
     out=Path(args.output).resolve()
     out.mkdir(parents=True,exist_ok=True)
     per_api={}
@@ -68,5 +69,5 @@ if __name__=="__main__":
     try:
         sys.exit(main())
     except (lab.LabError,OSError,ValueError,KeyError) as exc:
-        print(f"CAMERA FLIGHT FAIL: {exc}",file=sys.stderr)
+        report_error("black_horizon_camera_boundary_verify","CAMERA FLIGHT FAIL",exc)
         sys.exit(1)

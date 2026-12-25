@@ -1,4 +1,5 @@
 ﻿"""Canonical material GBuffer and independent forward/resolve shader variants."""
+from shaders.spirv_artifacts import output_matches
 import argparse,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -79,5 +80,5 @@ for name,source in sources.items():
         data=b.read_bytes()
     for path,content in {SHADERS/(name+".frag"):source.encode(),SHADERS/(name+"_frag.spv"):data,SHADERS/("generated/"+name+"_frag.h"):generated_header(data).encode(),SHADERS/("generated/"+name+"_source.h"):('R"BH('+source+')BH"\n').encode()}.items():
         if args.write:path.write_bytes(content)
-        elif not path.exists() or path.read_bytes()!=content:raise SystemExit("stale shader: "+str(path))
+        elif not output_matches(path,content):raise SystemExit("stale shader: "+str(path))
     print(name,len(data),"bytes validated")

@@ -7,6 +7,7 @@ approximation maps each engine world unit to a configurable number of metres.
 """
 from __future__ import annotations
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import json
 from pathlib import Path
 import subprocess
@@ -25,7 +26,7 @@ def main()->int:
     parser=argparse.ArgumentParser()
     parser.add_argument("--exe",required=True)
     parser.add_argument("--output",required=True)
-    args=parser.parse_args()
+    args=parse_cli(parser,"black_horizon_aerial_verify")
     exe=Path(args.exe).resolve()
     dest=Path(args.output).resolve()
     dest.mkdir(parents=True,exist_ok=True)
@@ -80,5 +81,5 @@ def main()->int:
 if __name__=="__main__":
     try:sys.exit(main())
     except (lab.LabError,OSError,ValueError,KeyError,subprocess.SubprocessError) as exc:
-        print(f"BLACK_HORIZON_H35B_FAIL: {exc}",file=sys.stderr)
+        report_error("black_horizon_aerial_verify","BLACK_HORIZON_H35B_FAIL",exc)
         sys.exit(1)

@@ -1,5 +1,6 @@
 """Count physical and nonblank lines in a committed Black Engine Git tree."""
 import argparse
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from collections import defaultdict
 import json
 from pathlib import PurePosixPath
@@ -93,7 +94,8 @@ def count(revision):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("revision", nargs="?", default="HEAD")
-    args = parser.parse_args()
-    print(json.dumps(count(args.revision), indent=2))
+    with cli_failures("repository-lines"):
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("revision", nargs="?", default="HEAD")
+        args=parse_cli(parser,"repository-lines")
+        print(json.dumps(count(args.revision), indent=2))

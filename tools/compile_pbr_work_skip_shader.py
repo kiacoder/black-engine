@@ -1,4 +1,5 @@
 """Generate BEP011 normal/emissive PBR work-elimination variant."""
+from shaders.spirv_artifacts import output_matches
 from pathlib import Path
 import argparse
 import re
@@ -52,7 +53,7 @@ def main():
     outputs={OUT:header.encode(),FRAG:g.encode(),SPV:data,ARRAY:generated_header(data).encode()}
     if args.write:
         for p,d in outputs.items():p.write_bytes(d)
-    elif any(not p.exists() or p.read_bytes()!=d for p,d in outputs.items()):
+    elif any(not output_matches(p,d) for p,d in outputs.items()):
         raise SystemExit("PBR work-skip shader stale")
     print("BEP011 PBR work-skip shader synchronized",len(data),"SPIR-V bytes")
 if __name__=="__main__":main()

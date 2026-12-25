@@ -9,6 +9,8 @@ included. No network access or optional dependencies are required.
 from __future__ import annotations
 
 import argparse
+import json
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
@@ -102,13 +104,19 @@ def check(root: Path) -> tuple[list[str], int, int]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    args = parser.parse_args()
+    parser.add_argument("--json",action="store_true",help="emit one JSON result")
+    args=parse_cli(parser,"documentation-check")
     errors, files, links = check(args.root.resolve())
+    log=get_logger("documentation-check")
     for issue in errors:
-        print(issue)
-    print(f"Checked {files} tracked Markdown files and {links} local file references; {len(errors)} issues")
+        log.error("%s",issue)
+    if args.json:
+        print(json.dumps({"files":files,"links":links,"issues":errors}))
+    else:
+        print(f"Checked {files} tracked Markdown files and {links} local file references; {len(errors)} issues")
     return int(bool(errors))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_failures("documentation-check"):
+        raise SystemExit(main())

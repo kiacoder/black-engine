@@ -1,4 +1,5 @@
 """Compile and validate the native directional shadow page reference."""
+from shaders.spirv_artifacts import output_matches
 import argparse
 import re
 import subprocess
@@ -44,6 +45,6 @@ for symbol,stem in (("kShadowPageVertexGlsl","black_horizon_shadow_page_vertex")
         SHADERS/("generated/"+stem+"_"+stage+".h"):generated_header(data).encode()}
     if args.write:
         for k,v in outputs.items():k.write_bytes(v)
-    elif any(not k.exists() or k.read_bytes()!=v for k,v in outputs.items()):
+    elif any(not output_matches(k,v) for k,v in outputs.items()):
         raise SystemExit("Shadow page shader stale: "+stem)
     print(stem,"SPIR-V synchronized",len(data),"bytes")

@@ -5,6 +5,7 @@ All artifacts are written to an isolated output directory, never into golden bas
 """
 from __future__ import annotations
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -310,8 +311,9 @@ def run_suite(args: argparse.Namespace) -> int:
         raise LabError("Invalid module selection; choose: "+", ".join(MODULES))
     exe=native_path(args.exe)
     results={}
+    log=get_logger("black-lab")
     for name in selection:
-        print(f"[BLACK-LAB] {name}: starting",flush=True)
+        log.info("%s: starting",name)
         begin=time.monotonic()
         try:
             payload=module_run(name,exe,destination/name,backend=args.backend,seed=args.seed,
@@ -322,8 +324,11 @@ def run_suite(args: argparse.Namespace) -> int:
         results[name]={"status":status,"duration_s":round(time.monotonic()-begin,3),**payload}
         save_json(destination/"summary.json",{"run_dir":str(destination),"modules":results,
             "generated_utc":datetime.now(timezone.utc).isoformat()})
-        print(f"[BLACK-LAB] {name}: {status}",flush=True)
-    print(f"[BLACK-LAB] report: {destination/'summary.json'}")
+        (log.info if status=="PASS" else log.error)("%s: %s",name,status)
+    if getattr(args,"json",False):
+        print(json.dumps({"report":str(destination/"summary.json"),"modules":results},indent=2))
+    else:
+        print(f"[BLACK-LAB] report: {destination/'summary.json'}")
     return 1 if any(x["status"]!="PASS" for x in results.values()) else 0
 
 def replay_manifest(args: argparse.Namespace) -> int:
@@ -353,6 +358,7 @@ def main() -> int:
     suite.add_argument("--exe")
     suite.add_argument("--physics-exe")
     suite.add_argument("--output")
+    suite.add_argument("--json",action="store_true",help="emit suite result JSON on stdout")
     replay=commands.add_parser("replay",help="Replay native capture manifest and check SHA-256")
     replay.add_argument("manifest")
     replay.add_argument("--exe")
@@ -365,7 +371,7 @@ def main() -> int:
     pixel.add_argument("image")
     pixel.add_argument("--x",type=int)
     pixel.add_argument("--y",type=int)
-    args=parser.parse_args()
+    args=parse_cli(parser,"black-lab")
     if args.command=="suite":
         return run_suite(args)
     if args.command=="replay":
@@ -381,5 +387,5 @@ if __name__=="__main__":
     try:
         sys.exit(main())
     except (LabError,OSError,ValueError,KeyError) as exc:
-        print(f"BLACK-LAB ERROR: {exc}",file=sys.stderr)
+        report_error("black-lab","command failed",exc)
         sys.exit(2)

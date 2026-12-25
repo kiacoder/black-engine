@@ -61,6 +61,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tests/interchange_corpus_manifest_tests.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests/verify_alpine_release_tests.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           python tests/archive_character_package_tests.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tools/audit_windows_pe_dependencies.py build/black_skin_preview.exe --vulkan --require-static-crt
@@ -75,7 +77,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'alpine-pass-candidate'
           New-Item -ItemType Directory -Path $out | Out-Null
           & ./tools/package_mountain_preview.ps1 -Executable build/black_engine_mountain.exe -OutputDirectory $out -Commit $env:GITHUB_SHA
-          python tools/verify_alpine_release.py "$out/black-engine-alpine-pass-windows-x64.zip" "$out/SHA256SUMS.txt" --commit $env:GITHUB_SHA
+          python tools/verify_alpine_release.py "$out/black-engine-alpine-pass-windows-x64.zip" "$out/SHA256SUMS.txt" --candidate --commit $env:GITHUB_SHA
           exit $LASTEXITCODE
       - name: Upload exact CI candidate for provenance
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kiacoder/black-engine'

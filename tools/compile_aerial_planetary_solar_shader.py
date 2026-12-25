@@ -1,4 +1,5 @@
 """PR-ATM-04A: joint transport with the existing compact GPU solar volume."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_aerial_planetary_shader import variant
@@ -394,6 +395,6 @@ def main():
     outputs.update({SHADERS/(replay_probe_stem+"_sources.h"):replay_probe_cpp.encode(),SHADERS/(replay_probe_stem+".frag"):replay_probe.encode(),SHADERS/(replay_probe_stem+"_frag.spv"):data,SHADERS/"generated"/(replay_probe_stem+"_frag.h"):generated_header(data).encode()})
     for path,data in outputs.items():
         if args.write:path.write_bytes(data)
-        elif not path.exists() or path.read_bytes()!=data:raise SystemExit("Stale joint solar shader "+str(path))
+        elif not output_matches(path,data):raise SystemExit("Stale joint solar shader "+str(path))
     print("Joint solar shader synchronized")
 if __name__=="__main__":main()

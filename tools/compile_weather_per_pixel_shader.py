@@ -1,5 +1,6 @@
 """H3.6B-006 canonical perspective weather GLSL -> checked-in validated SPIR-V."""
 from __future__ import annotations
+from shaders.spirv_artifacts import output_matches
 import argparse
 import pathlib
 import re
@@ -63,7 +64,7 @@ def main() -> int:
             ARRAY.write_text(generated,encoding="ascii",newline="\n")
             print(f"Per-pixel shader synchronized: {len(data)} SPIR-V bytes")
             return 0
-        valid=FRAG.read_text(encoding="utf-8")==text and SPV.read_bytes()==data and ARRAY.read_text(encoding="ascii")==generated
+        valid=FRAG.read_text(encoding="utf-8")==text and SPV.read_bytes()==data and output_matches(ARRAY,generated)
         print("Per-pixel shader:", "SYNCED" if valid else "STALE")
         return 0 if valid else 1
 

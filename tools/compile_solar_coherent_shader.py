@@ -1,4 +1,5 @@
 """Generate and verify BC017 live cache receiver from the clean reference."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -87,5 +88,5 @@ with tempfile.TemporaryDirectory() as temp:
 outputs={SHADERS/(stem+"_sources.h"):header.encode(),SHADERS/(stem+".frag"):sources["Glsl"].encode(),SHADERS/(stem+"_frag.spv"):data,SHADERS/("generated/"+stem+"_frag.h"):generated_header(data).encode()}
 for path,data in outputs.items():
     if args.write:path.write_bytes(data)
-    elif not path.exists() or path.read_bytes()!=data:raise SystemExit("Stale shader "+str(path))
+    elif not output_matches(path,data):raise SystemExit("Stale shader "+str(path))
 print(stem,"synchronized")

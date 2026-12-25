@@ -1,5 +1,6 @@
 """Trace changed shadow decisions to receiver plane, raster depth and source mesh."""
 import argparse,json
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -64,7 +65,8 @@ def audit(capture,mask,root,manifest):
                                  "exact_gap_m":None if exact is None else exact-storedz})
     return {"scope":"changed V9-lit V10-shadowed taps on flagged pixels; CPU mesh candidates, not raster IDs","receivers":receivers,"changed_taps":rows}
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("capture");p.add_argument("mask");p.add_argument("root");p.add_argument("manifest");p.add_argument("output",type=Path);a=p.parse_args()
-    r=audit(a.capture,a.mask,a.root,a.manifest);a.output.write_text(json.dumps(r,indent=2,default=lambda v:v.item()));print("receivers",len(r["receivers"]),"changed taps",len(r["changed_taps"]))
-    for v in r["receivers"]:print(v["pixel"],v["hit"]["asset"],v["normal_dot"])
-    for v in r["changed_taps"][:20]:print(v["pixel"],v["light"],v["sample"],"same",v["same_instance"],"plane error",v["plane_error_m"],"gap",v["exact_gap_m"])
+    with cli_failures("bvg_shadow_bias_audit"):
+        p=argparse.ArgumentParser();p.add_argument("capture");p.add_argument("mask");p.add_argument("root");p.add_argument("manifest");p.add_argument("output",type=Path);a=parse_cli(p,"bvg_shadow_bias_audit")
+        r=audit(a.capture,a.mask,a.root,a.manifest);a.output.write_text(json.dumps(r,indent=2,default=lambda v:v.item()));print("receivers",len(r["receivers"]),"changed taps",len(r["changed_taps"]))
+        for v in r["receivers"]:get_logger("bvg_shadow_bias_audit").debug("%s %s %s",v["pixel"],v["hit"]["asset"],v["normal_dot"])
+        for v in r["changed_taps"][:20]:get_logger("bvg_shadow_bias_audit").debug("%s %s %s same %s plane error %s gap %s",v["pixel"],v["light"],v["sample"],v["same_instance"],v["plane_error_m"],v["exact_gap_m"])

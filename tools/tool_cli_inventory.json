@@ -1,0 +1,2803 @@
+{
+  "schema": 1,
+  "shader_tools": {
+    "check_spirv_repository.py": {
+      "reason": "Compiler-free canonical SPIR-V inventory/materialization parity gate; own result and status protocol.",
+      "role": "verification-fixture"
+    },
+    "spirv_artifacts.py": {
+      "reason": "Compiler-free shared SPIR-V conversion and legacy output comparison; imported helper, not a CLI.",
+      "role": "library"
+    },
+    "verify_black_horizon_pbr_spirv.py": {
+      "reason": "Canonical Horizon material SPIR-V parity/check/regenerate interface; preserve its explicit write/check and compiler status protocol.",
+      "role": "verification-fixture"
+    }
+  },
+  "tools": {
+    "alembic_import_isolated.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 1 refusal; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "text success marker",
+      "stdout_print_sites": 1
+    },
+    "analyze_gi_adaptive_surface.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "analyze_gi_hybrid.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "analyze_gi_surface.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "analyze_gi_update_light.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "analyze_gi_visibility.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "apply_v57_area16_experiment.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "archive_character_package.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "audit_windows_pe_dependencies.py": {
+      "current_references": [
+        ".github/workflows/windows-build.yml"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "bench_gi_fast_live.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "bench_gi_live_update.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_candidates.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_candidates_reflections.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_certified.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_extended.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_extended_reflections.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_quality_ablation.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_specialization.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_tight.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_tight_reflections.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_world.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_world_fast.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_world_paired.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_world_v10.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_world_v11.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_world_v8.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_gi_world_v9.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_horizon_operations.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_horizon_operations_detail.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_horizon_repaired.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_local_reflections.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_point_penumbra.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_renderer_foundations.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "benchmark_temporal_resolve.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "black_horizon_aerial_verify.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 gate failure; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON report",
+      "stdout_print_sites": 1
+    },
+    "black_horizon_camera_boundary_verify.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 gate failure; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON report",
+      "stdout_print_sites": 1
+    },
+    "black_horizon_h35_verify.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 gate failure; 2 incomplete/usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON report",
+      "stdout_print_sites": 1
+    },
+    "black_horizon_weather_verify.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 gate failure; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON report",
+      "stdout_print_sites": 1
+    },
+    "black_lab.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 1 gate mismatch; 2 incomplete/usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON compare/pixel/replay, suite summary or --json",
+      "stdout_print_sites": 5
+    },
+    "black_lab_research.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "black_visual_guardian.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 gate failure; 2 incomplete/usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "human summary; report.json evidence",
+      "stdout_print_sites": 1
+    },
+    "blender_asset_bridge.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 2 refusal/usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON success/refusal result",
+      "stdout_print_sites": 2
+    },
+    "blender_bridge_worker.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "build_bvg_lfx_contact_input.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "build_v54_chart50_inventory.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "bvg.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 gate failure; 2 incomplete/usage; delegates retain protocol",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON results; check/capture/selftest delegate stdout",
+      "stdout_print_sites": 1
+    },
+    "bvg_adaptive_triangle_gi.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_area_emitter_reference.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_asset_audit.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_bake_filtered_probes.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_bake_surface_transport.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_bias_cap_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_bisect.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_chart_delta_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_chart_energy_pixel_audit.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "bvg_chart_usage_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_clock_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_compact_queue_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_contact_attribution.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_contact_path_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_dark_ridge_witness.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_diagnose.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_direct_queue_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_expand_oriented_charts.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON or existing human result summary; companion JSON report/artifact",
+      "stdout_print_sites": 1
+    },
+    "bvg_expanded_oriented_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_experiments.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_fallback_refinement_oracle.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_fallback_shell_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_far_receiver_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_forward_cadence_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_frame_budget_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_frame_tail_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_fused_queue_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_geometry_vector_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_gi_contact_chart_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_gi_transition_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_holdout_surface_rank.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_holdout_view.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_lab.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_lfx004_chroma_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_lfx008_underlit_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_lfx_attribution.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_lfx_path_join.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_lfx_surface_mode_compare.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_lfx_volume_path_join.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_lighting.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_live_queue_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_local_contact_replay.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_local_tap_oracle.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_native_lab.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_native_motion.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_native_oracle.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_oracle.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_oriented_chart_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_oriented_gi.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_oriented_grid_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_pack_fallback_refinement.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON or existing human result summary; companion JSON report/artifact",
+      "stdout_print_sites": 1
+    },
+    "bvg_pack_oriented_charts.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON or existing human result summary; companion JSON report/artifact",
+      "stdout_print_sites": 1
+    },
+    "bvg_pack_sentinel_cache.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON or existing human result summary; companion JSON report/artifact",
+      "stdout_print_sites": 1
+    },
+    "bvg_pack_triangle_gi.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON or existing human result summary; companion JSON report/artifact",
+      "stdout_print_sites": 1
+    },
+    "bvg_pack_warped_triangle_gi.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_planar_empty_field_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_planar_vector_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_planar_zero_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_queue_classify.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_queue_order_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_queue_qualification.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_queue_replay_fixture.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_queue_stage_profile.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_queue_workload.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_raster_plane_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_refine_surface_charts.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON or existing human result summary; companion JSON report/artifact",
+      "stdout_print_sites": 1
+    },
+    "bvg_reflection_workload.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_repeatability_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_select_sentinel_cache.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON or existing human result summary; companion JSON report/artifact",
+      "stdout_print_sites": 1
+    },
+    "bvg_sentinel_cache_oracle.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_shadow_bias_audit.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON or existing human result summary; companion JSON report/artifact",
+      "stdout_print_sites": 1
+    },
+    "bvg_shadow_geometry.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "bvg_shadow_subpixel_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_sharp_boundary_reference.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_sharp_boundary_witness.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_sun_tap_oracle.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_surface_chart_search_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_traversal_telemetry.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_triangle_gi_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_triangle_warp_experiment.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_underlit_reference.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_vector_queue_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_volume_probe_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_warped_triangle_preview.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_weighted_queue_audit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "bvg_xray.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "capture_gi_floor_live.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "capture_gi_furniture_live.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "capture_gi_live_update.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "capture_gi_publication_replay.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "capture_gi_quality_reference.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "capture_gi_room_live.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "capture_horizon_repaired_tour.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "check_documentation.py": {
+      "current_references": [
+        ".github/workflows/linux-research.yml",
+        ".github/workflows/repository-integrity.yml"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 issue; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "summary or --json counts/issues",
+      "stdout_print_sites": 2
+    },
+    "check_repository_storage.py": {
+      "current_references": [
+        ".github/workflows/repository-integrity.yml"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 within budget; 1 budget/identity violations; 2 invalid/incomplete check",
+      "reason": "Explicit repository storage verification protocol, not a generic experiment CLI.",
+      "role": "release-protocol",
+      "stdout": "Summary or structured --json/--review-plan result; diagnostics stderr."
+    },
+    "check_repository_text.py": {
+      "current_references": [
+        ".github/workflows/linux-research.yml",
+        ".github/workflows/repository-integrity.yml"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 issue; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "summary or --json counts/issues",
+      "stdout_print_sites": 2
+    },
+    "check_tool_cli_contract.py": {
+      "current_references": [
+        ".github/workflows/repository-integrity.yml"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 issue; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "summary or --json inventory result",
+      "stdout_print_sites": 2
+    },
+    "cli_diagnostics.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "compare_gi_world_captures.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "compare_horizon_gi_footprint.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "compare_v56_capture_buffers.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "compare_v56_shadow.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "compile_aerial_fog_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_aerial_perspective_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_aerial_planetary_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_aerial_planetary_solar_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_aerial_transport_cache_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_atmosphere_background_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_atmosphere_skyview_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_bvg_area16_shaders.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_bvg_live_queue_shaders.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_bvg_queue_replay_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_cloud_history_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_clustered_lighting_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_d3d12_builtin_bytecode.py": {
+      "current_references": [
+        ".github/workflows/linux-research.yml",
+        ".github/workflows/repository-integrity.yml",
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_fp32_replay_probe.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_geometry_buffer_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_geometry_resolve_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_adaptive_surface_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_blend_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_fast_receiver_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_floor_live_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_hybrid_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_moving_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_pack_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_publication_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_receiver_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_room_live_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_surface_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_trace_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_transport_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_two_bounce_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_update_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_visibility_range_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_visibility_selective_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_visibility_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_gi_world_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_hdr_bloom_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_hdr_filmic_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_hdr_spatial_aa_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_pbr_work_skip_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_planetary_history_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_planetary_reference_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_preview_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_axis_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_clustered_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_compact_plane_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_emissive_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_fallback_fine_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_fallback_shell_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_fused_mrt_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_gbuffer_shaders.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_gi_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_glass_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_lit_planar_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_lit_planar_workload_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_local_metric_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_local_shadow_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_oriented_gi_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_oriented_grid_early_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_oriented_grid_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_pbr_shaders.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_planar_glass_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_profile_no_fallback_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_profile_toggle_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_raster_plane_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_sentinel_cache_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_shadow_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_traversal_telemetry_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_triangle_gi_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_scene_warped_triangle_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_shadow_page_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_solar_batched_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_solar_coherent_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_solar_column_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_solar_empty_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_solar_fragment_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_solar_shared_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_solar_terminate_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_stayborough_sky.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_temporal_resolve_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_weather_dual_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "compile_weather_per_pixel_shader.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "cook_geometry_cache.py": {
+      "current_references": [
+        ".github/workflows/scene-interchange.yml"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 1 cook failure; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON cook result",
+      "stdout_print_sites": 1
+    },
+    "count_repository_lines.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 1 operational failure; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON line-count result",
+      "stdout_print_sites": 1
+    },
+    "create_gi_adaptive_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "create_gi_adaptive_raster_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "create_gi_hybrid_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "create_gi_pack_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "create_gi_publication_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "create_gi_room_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "create_gi_surface_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "create_gi_update_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "create_gi_visibility_fixture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "finish_gi_live_fast.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "flatten_vulkan_shader_lookup.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "generate_gi_adaptive_surface_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_fast_receiver_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_floor_live_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_hybrid_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_receiver_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_room_live_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_transport_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_update_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_visibility_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_gi_world_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_local_shadow_live_sources.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
+    "generate_v56_lfx010_011_contacts.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "import_worker_isolation.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "inspect_gi_architecture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "inspect_gi_furniture.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "inspect_scene_gbuffer.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "inspect_scene_pbr.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "inspect_scene_visual_repair.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "inspect_v56_lfx010_011_volume.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "inspect_weather_gallery.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "pack_bvg_boundary_gi.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "pack_gi_adaptive_surface.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "pack_gi_certified_candidates.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "pack_gi_floor_chart.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "pack_gi_furniture_charts.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "pack_gi_room_charts.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "pack_gi_world_candidates.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "pack_gi_world_reflections.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "package_bvg.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 1 incomplete; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "package summary or --json",
+      "stdout_print_sites": 2
+    },
+    "package_character_demo.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "package_character_headless.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "package_scene_interchange_demo.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "plan_gi_surface_refinement.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_gi_coherent_dataset.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_gi_floor_chart.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_gi_furniture_charts.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_gi_region_pages.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_gi_room_charts.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_gi_surface_dataset.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_horizon_operations.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_horizon_operations_detail.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_horizon_operations_repaired.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "prepare_horizon_reflection_lab.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "preview_scene_sun_filter.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "qualify_scene_latency.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 failure; 2 usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "summary; results.json evidence",
+      "stdout_print_sites": 1
+    },
+    "qualify_scene_release_batch27.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "rebind_bvg_surface_manifest.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Scoped experimental report/generator component; stdout or output artifact is measured result; use the supported unified entry point where available.",
+      "role": "report-data-producer"
+    },
+    "render_alembic_visibility_evidence.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "render_animation_batch7_evidence.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "render_animation_batch8_evidence.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "render_batch10_evidence.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "render_scene_interchange_evidence.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "render_skin_deformation_reference.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "render_skin_live_comparison.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "run_bvg_chart50_qualification.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "run_bvg_gi_zero_control.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "run_bvg_reflection_workload.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "run_bvg_repeatability.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "run_bvg_surface_gi_controls.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "run_v56_shadow_geometry.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "run_visual_guardian.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 pass; 1 gate failure; 2 incomplete/usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "human result; run.json/diagnostic report",
+      "stdout_print_sites": 1
+    },
+    "scene_asset_editor.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 2 refusal/usage; 3 cancellation",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "JSON result/refusal/cancellation",
+      "stdout_print_sites": 3
+    },
+    "summarize_v56_chroma.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "summarize_v56_lfx_masks.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "summarize_v56_perf.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "summarize_v56_queue_quality.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "summarize_v56_shadow.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "test_bvg_chart_delta_audit.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_chart_refinement.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_contact_attribution.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_expanded_oriented.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_fallback_refinement.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_far_receiver_audit.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_frame_budget.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_geometry_vector.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_holdout_view.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_lfx_attribution.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_lighting.py": {
+      "current_references": [
+        "CMakeLists.txt",
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_local_tap_oracle.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_oriented_charts.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_oriented_gi.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_oriented_grid.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_planar_empty.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_queue_classify.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_queue_workload.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_raster_plane_audit.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_reflection_workload.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_shadow_subpixel.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_standalone.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_sun_tap_oracle.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_traversal_telemetry.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_triangle_gi.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_bvg_triangle_warp.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_gi_tight_candidates.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_gi_world_candidates.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_gi_world_continuity.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_point_penumbra.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_reflection_nearest_hit.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_reflection_slab.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_render_quality_v18.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_scene_sun_filter.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "test_visual_guardian.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "upgrade_gi_fast_transport.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "upgrade_gi_live_fast.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "upgrade_horizon_cables.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "upgrade_horizon_furniture.py": {
+      "current_references": [],
+      "entrypoint": "main",
+      "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
+      "role": "research-fixture"
+    },
+    "usd_composition.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "usd_import_bridge.py": {
+      "current_references": [
+        ".github/workflows/scene-interchange.yml"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 2 refusal/usage",
+      "reason": "Reviewed public command; shared verbosity/logging and explicit stdout/status contract.",
+      "role": "supported-cli",
+      "stdout": "text success marker; manifest file",
+      "stdout_print_sites": 1
+    },
+    "usd_morph_source.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "usd_rigid_stack.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "usd_skeleton_bake.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "usd_skeleton_native.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "usd_texture_material.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "usd_worker_supervisor.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "verify_adaptive_lighting.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_alpine_frames.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_alpine_release.py": {
+      "current_references": [
+        ".github/workflows/windows-build.yml"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "verify_bvg_boundary_gi.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_bvg_mesh_chart.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_bvg_readback_pair.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_bvg_sun_atlas.py": {
+      "current_references": [
+        "docs/BLACK_VISUAL_GUARDIAN_STANDALONE.md"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 complete; 1 failed gate/operation; 2 usage",
+      "reason": "Directly documented standalone BVG command with shared diagnostics and preserved report/summary protocol.",
+      "role": "supported-cli",
+      "stdout": "JSON result; report.json evidence",
+      "stdout_print_sites": 1
+    },
+    "verify_character_package.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "verify_geometry_refit.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_atlas.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_camera.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_fast_live.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_geometry.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_moving.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_pages.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_two_bounce.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_two_bounce_combined.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_world.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_world_fast.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_world_live_edit.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_gi_world_live_geometry.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_headless_release.py": {
+      "current_references": [
+        ".github/workflows/linux-research.yml",
+        ".github/workflows/windows-build.yml"
+      ],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "verify_local_light_ordered.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_local_light_pbr.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_local_light_transform.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_mixed_local_lights.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_pbr_work_skip.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_scene_axis.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_scene_clustered.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_scene_emissive.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_scene_gi_visual.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_scene_glass.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_scene_interchange_package.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Release/package/repository gate; preserve its explicitly owned output and status protocol, not the generic experiment CLI.",
+      "role": "release-protocol"
+    },
+    "verify_scene_pbr_tiles.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_scene_sun_visibility.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_shared_instance_geometry.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_solar_coherent_captures.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_adaptive_atlas.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_depth_only.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_empty_alias.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_fast_plan.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_gpu_timing.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_hierarchy_demand.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_pan_plan.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_persistent.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_clipmap_populated_pan.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_shadow_cache.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_shadow_uniform_ring.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_sun_shadows.py": {
+      "current_references": [
+        "CMakeLists.txt"
+      ],
+      "entrypoint": "module-or-script",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "verify_temporal_motion.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Verification or regression fixture; standalone test runner output/status is evidence rather than generic CLI diagnostics.",
+      "role": "verification-fixture"
+    },
+    "visual_guardian_advanced.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    },
+    "visual_guardian_report.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "No direct main/argparse or imperative top-level driver; imported helper/data definition.",
+      "role": "library"
+    }
+  }
+}

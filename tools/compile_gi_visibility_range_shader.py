@@ -1,4 +1,5 @@
 """Generate bounded visibility batches from the exact original kernel."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -30,5 +31,5 @@ with tempfile.TemporaryDirectory() as tmp:
     data=b.read_bytes()
 for k,v in {SHADERS/(name+"_sources.h"):header.encode(),SHADERS/(name+".comp"):src.encode(),SHADERS/(name+"_comp.spv"):data,SHADERS/("generated/"+name+"_comp.h"):generated_header(data).encode()}.items():
     if args.write:k.write_bytes(v)
-    elif not k.exists() or k.read_bytes()!=v:raise SystemExit("GI visibility range stale: "+str(k))
+    elif not output_matches(k,v):raise SystemExit("GI visibility range stale: "+str(k))
 print(name,len(data),"bytes")

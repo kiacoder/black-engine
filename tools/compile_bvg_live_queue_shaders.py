@@ -1,4 +1,5 @@
 """V31/V32: generate live queue shaders from the exact fine-cache resolve source."""
+from shaders.spirv_artifacts import output_matches
 import argparse,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -275,5 +276,5 @@ for name,stage,src in stages:
       SHADERS/("generated/"+name+"_source.h"):('R"BH('+src+')BH"\n').encode()}
     for f,v in outputs.items():
         if a.write:f.write_bytes(v)
-        elif not f.exists() or f.read_bytes()!=v:raise SystemExit("stale "+str(f))
+        elif not output_matches(f,v):raise SystemExit("stale "+str(f))
     print(name,len(data),"bytes validated")

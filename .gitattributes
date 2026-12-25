@@ -33,6 +33,34 @@ docs/benchmarks/2026-11-15-black-mesh-spike-a.txt -text !eol
 docs/benchmarks/2026-11-15-black-mesh-spike-b.txt -text !eol
 docs/benchmarks/2026-11-15-black-mesh-spike-c-cpu.txt -text !eol
 
+# Binary and opaque payloads stay exact bytes; storage guard reviews identity.
+# Intentionally no external LFS filter or history rewrite for offline builds.
+*.spv -text !eol
+*.png -text !eol
+*.jpg -text !eol
+*.jpeg -text !eol
+*.gif -text !eol
+*.bmp -text !eol
+*.webp -text !eol
+*.pdf -text !eol
+*.fbx -text !eol
+*.glb -text !eol
+*.usdc -text !eol
+*.usdz -text !eol
+*.abc -text !eol
+*.bin -text !eol
+*.zip -text !eol
+*.gz -text !eol
+*.7z -text !eol
+*.mp4 -text !eol
+*.wav -text !eol
+*.ogg -text !eol
+*.ttf -text !eol
+*.otf -text !eol
+*.dll -text !eol
+*.exe -text !eol
+*.lib -text !eol
+
 # Repository metadata itself is also canonical LF.
 .editorconfig text eol=lf
 .gitattributes text eol=lf

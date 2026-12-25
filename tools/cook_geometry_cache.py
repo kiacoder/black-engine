@@ -7,6 +7,7 @@ sample/hold, not Alembic/USD live composition, interpolation, or GPU deformation
 '''
 from pathlib import Path
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import hashlib
 import json
 import math
@@ -121,6 +122,11 @@ def main():
     parser.add_argument('manifest',type=Path)
     parser.add_argument('--cache-exe',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
-    args=parser.parse_args()
+    args=parse_cli(parser,"geometry-cache")
     cook(args.manifest,args.cache_exe,args.output)
-if __name__=='__main__':main()
+if __name__=='__main__':
+    try:
+        main()
+    except (OSError,ValueError,RuntimeError,KeyError,subprocess.SubprocessError) as exc:
+        report_error('geometry-cache','cook failed',exc)
+        raise SystemExit(1)

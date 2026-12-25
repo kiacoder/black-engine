@@ -6,6 +6,7 @@ bounds are <= the existing shared budgets. This preserves exhaustion
 semantics, rather than assuming observed absence of exhaustion is a proof.
 """
 import argparse,json
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path
 import numpy as np
 from bvg_pack_fallback_refinement import unpack
@@ -64,4 +65,5 @@ def bake(source,output):
     with Path(output).with_suffix(".json").open("x",encoding="utf-8") as file:json.dump(report,file,indent=2)
     print({k:v for k,v in report.items() if k not in ("selected","rejected")},flush=True)
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("source");p.add_argument("output");a=p.parse_args();bake(a.source,a.output)
+    with cli_failures("bvg_pack_sentinel_cache"):
+        p=argparse.ArgumentParser(description=__doc__);p.add_argument("source");p.add_argument("output");a=parse_cli(p,"bvg_pack_sentinel_cache");bake(a.source,a.output)

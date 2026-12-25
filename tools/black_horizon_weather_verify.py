@@ -8,6 +8,7 @@ only, not full froxel/terrain fog/cloud shadows.
 """
 from __future__ import annotations
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import json
 from pathlib import Path
 import subprocess
@@ -57,7 +58,7 @@ def main()->int:
     parser=argparse.ArgumentParser()
     parser.add_argument("--exe",required=True)
     parser.add_argument("--output",required=True)
-    args=parser.parse_args()
+    args=parse_cli(parser,"black_horizon_weather_verify")
     out=Path(args.output).resolve()
     out.mkdir(parents=True,exist_ok=True)
     cmd=[sys.executable,str(Path(__file__).with_name(
@@ -152,5 +153,5 @@ def main()->int:
 if __name__=="__main__":
     try:sys.exit(main())
     except (lab.LabError,OSError,ValueError,KeyError,subprocess.SubprocessError) as exc:
-        print("BLACK_HORIZON_WEATHER_FAIL:",exc,file=sys.stderr)
+        report_error("black_horizon_weather_verify","BLACK_HORIZON_WEATHER_FAIL",exc)
         sys.exit(1)

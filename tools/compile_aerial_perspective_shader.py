@@ -1,4 +1,5 @@
 """PR-ATM-02 finite opaque-depth atmospheric transport, derived from sky LUT physics."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_atmosphere_background_shader import find_tool,generated_header,SHADERS
@@ -105,6 +106,6 @@ def main():
     outputs={SHADERS/(STEM+"_sources.h"):cpp.encode(),SHADERS/(STEM+".frag"):g.encode(),SHADERS/(STEM+"_frag.spv"):data,SHADERS/"generated"/(STEM+"_frag.h"):generated_header(data).encode()}
     for path,data in outputs.items():
         if args.write:path.write_bytes(data)
-        elif not path.exists() or path.read_bytes()!=data:raise SystemExit("Stale aerial shader "+str(path))
+        elif not output_matches(path,data):raise SystemExit("Stale aerial shader "+str(path))
     print("Atmospheric aerial perspective shader synchronized")
 if __name__=="__main__":main()

@@ -1,4 +1,5 @@
 """Compile and validate the native cloud history compute shaders."""
+from shaders.spirv_artifacts import output_matches
 import argparse
 import re
 import subprocess
@@ -24,6 +25,6 @@ for symbol,stem in (("kCloudHistoryBuildGlsl","black_cloud_history_build"),("kCl
         SHADERS/("generated/"+stem+"_"+stage+".h"):generated_header(data).encode()}
     if args.write:
         for k,v in outputs.items():k.write_bytes(v)
-    elif any(not k.exists() or k.read_bytes()!=v for k,v in outputs.items()):
+    elif any(not output_matches(k,v) for k,v in outputs.items()):
         raise SystemExit("Cloud history shader stale: "+stem)
     print(stem,"SPIR-V synchronized",len(data),"bytes")

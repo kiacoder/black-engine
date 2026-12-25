@@ -1,4 +1,5 @@
 """Compile and validate the optional HDR filmic shader."""
+from shaders.spirv_artifacts import output_matches
 import argparse,re,subprocess,tempfile
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -11,5 +12,5 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([str(find_tool("spirv-val")),"--target-env","vulkan1.0",str(b)],check=True);data=b.read_bytes()
 for k,v in {SHADERS/(name+".frag"):src.encode(),SHADERS/(name+"_frag.spv"):data,SHADERS/("generated/"+name+"_frag.h"):generated_header(data).encode()}.items():
     if args.write:k.write_bytes(v)
-    elif not k.exists() or k.read_bytes()!=v:raise SystemExit("stale AA shader: "+str(k))
+    elif not output_matches(k,v):raise SystemExit("stale AA shader: "+str(k))
 print("HDR filmic validated",len(data),"bytes")

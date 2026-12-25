@@ -1,5 +1,6 @@
 """Generate a full-quality planetary-only shader from the canonical weather source."""
 from __future__ import annotations
+from shaders.spirv_artifacts import output_matches
 import argparse
 import pathlib
 import re
@@ -164,7 +165,7 @@ def main():
         sizes.append(f"{symbol}={len(data)} bytes")
     if args.write:
         for path,content in outputs.items():path.write_bytes(content)
-    elif any(not path.exists() or path.read_bytes()!=content for path,content in outputs.items()):
+    elif any(not output_matches(path,content) for path,content in outputs.items()):
         print("Planetary shader variants STALE");return 1
     print("Planetary shaders synchronized:",", ".join(sizes))
     return 0

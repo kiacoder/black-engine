@@ -1,4 +1,5 @@
 """Compile the standalone FP32 replay diagnostic; no production shader changes."""
+from shaders.spirv_artifacts import output_matches
 import argparse,subprocess,tempfile
 from pathlib import Path
 from compile_atmosphere_background_shader import SHADERS,find_tool,generated_header
@@ -141,5 +142,5 @@ for suffix,stage,source,symbol in (("comp","comp",src,"kFp32ReplayProbeGlsl"),("
 outputs[SHADERS/(stem+"_sources.h")]=(header+'}\n').encode()
 for path,value in outputs.items():
     if args.write:path.write_bytes(value)
-    elif not path.exists() or path.read_bytes()!=value:raise SystemExit("Stale FP32 replay probe: "+str(path))
+    elif not output_matches(path,value):raise SystemExit("Stale FP32 replay probe: "+str(path))
 print("FP32 compute and fragment replay probes synchronized")

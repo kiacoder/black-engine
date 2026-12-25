@@ -92,9 +92,9 @@ The command assumes a Visual Studio multi-config generator. If Vulkan headers ar
 
 ## Repository size
 
-**1,137,621 physical lines of tracked text** in **2,057 text files**, including **249,863 nonblank lines of source** and **27,006 lines of Markdown documentation**. Source includes tests, samples and tooling and counts comments; it excludes the tracked generated shader headers. Those headers alone account for **786,134 physical lines**, so the million-line figure is **repository size**, not a million lines of handwritten code.
+The historical engine-only snapshot `f69dedf` contained **1,137,621 physical lines of tracked text** in **2,057 text files**, including **249,863 nonblank lines of source** and **27,006 lines of Markdown documentation**. Source includes tests, samples, tooling and comments. The then-tracked generated shader headers accounted for **786,134 physical lines**, so this was a **historical repository size**, not a million lines of handwritten code.
 
-Measured on the engine-only source snapshot `f69dedf`. [Full breakdown and reproducible counting command](docs/REPOSITORY_SIZE.md).
+The native shader storage now avoids tracking the 226 duplicate Vulkan word-array headers and compacts offline D3D12 bytecode. The underlying binary modules and shader features remain intact; current line counts are lower because build artifacts are materialized as needed. [Full breakdown and reproducible counting command](docs/REPOSITORY_SIZE.md) and [repository storage policy](docs/REPOSITORY_STORAGE_POLICY.md).
 
 ## Help, contributing and license
 

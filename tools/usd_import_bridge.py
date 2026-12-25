@@ -8,6 +8,7 @@ native static importer/cache cooker. SDK 26.11 is pinned separately.
 from __future__ import annotations
 
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import hashlib
 import json
 import math
@@ -909,7 +910,7 @@ def main():
     parser.add_argument("--strict-isolation",action="store_true",help="strict Linux OS isolation; never falls back")
     parser.add_argument("--internal-worker",action="store_true",help=argparse.SUPPRESS)
     parser.add_argument("--worker-gate",action="store_true",help=argparse.SUPPRESS)
-    args=parser.parse_args()
+    args=parse_cli(parser,"usd-bridge")
     try:
         if args.internal_worker:
             # Trust-bound worker script sets deterministic thread budget before
@@ -927,7 +928,7 @@ def main():
         kind="editable rig" if args.native_skeleton else "snapshot(s)"
         print(f"OpenUSD SDK bridge: {len(meta['frames'])} verified {kind}, {args.output/'manifest.json'}")
     except Exception as e:
-        print(f"OpenUSD bridge rejected: {e}",file=__import__("sys").stderr)
+        report_error("usd-bridge","OpenUSD bridge rejected",e)
         return 2
     return 0
 

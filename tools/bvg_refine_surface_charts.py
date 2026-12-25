@@ -5,6 +5,7 @@ unselected irradiance records exactly intact. Reintegrate selected charts
 with a higher spatial density and deterministic 256-sample finite support.
 """
 import argparse,json,math,time
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path
 import numpy as np
 from visual_guardian_report import digest
@@ -52,7 +53,7 @@ def refine(field,source,output,scales,samples):
             if not np.isfinite(e).all() or np.any(e<0):raise ValueError("invalid refined energy")
             v=np.ones((len(pts),4),"<f4");v[:,:3]=e;data=v.view("<u4").ravel()
             changes.append({"chart":i,"old_size":[w,h],"new_size":[nw,nh],"new_texels":nw*nh-w*h})
-            print("refined",i,w,h,"->",nw,nh,flush=True)
+            get_logger("bvg_refine_surface_charts").debug("refined %s %sx%s -> %sx%s",i,w,h,nw,nh)
         payload.append(data);cursor+=len(data)
     result=np.concatenate((newhead,*payload,table[meta:]))
     if len(result)!=int(result[1]):raise ValueError("result size")
@@ -64,11 +65,12 @@ def refine(field,source,output,scales,samples):
     print(json.dumps(report,indent=2),flush=True)
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("field");p.add_argument("source");p.add_argument("output")
-    p.add_argument("--chart",action="append",required=True);p.add_argument("--samples",type=int,default=256)
-    a=p.parse_args();scales={}
-    for s in a.chart:
-        i,v=s.split(":");i=int(i)
-        if i in scales:raise ValueError("duplicate chart")
-        scales[i]=float(v)
-    refine(a.field,a.source,a.output,scales,a.samples)
+    with cli_failures("bvg_refine_surface_charts"):
+        p=argparse.ArgumentParser(description=__doc__);p.add_argument("field");p.add_argument("source");p.add_argument("output")
+        p.add_argument("--chart",action="append",required=True);p.add_argument("--samples",type=int,default=256)
+        a=parse_cli(p,"bvg_refine_surface_charts");scales={}
+        for s in a.chart:
+            i,v=s.split(":");i=int(i)
+            if i in scales:raise ValueError("duplicate chart")
+            scales[i]=float(v)
+        refine(a.field,a.source,a.output,scales,a.samples)

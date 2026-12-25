@@ -4,6 +4,7 @@ Only original sorted leaf subsets are retained, with conservative swept
 triangle bounds. No source geometry, lighting, or chart bytes change.
 """
 import argparse,json
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path
 import numpy as np
 from visual_guardian_report import digest
@@ -66,5 +67,6 @@ def bake(source,ranking,output,limit=512):
     print({k:v for k,v in report.items() if k!="rows"},flush=True)
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("source");p.add_argument("ranking");p.add_argument("output");p.add_argument("--limit",type=int,default=512);a=p.parse_args()
-    bake(a.source,a.ranking,a.output,a.limit)
+    with cli_failures("bvg_pack_fallback_refinement"):
+        p=argparse.ArgumentParser(description=__doc__);p.add_argument("source");p.add_argument("ranking");p.add_argument("output");p.add_argument("--limit",type=int,default=512);a=parse_cli(p,"bvg_pack_fallback_refinement")
+        bake(a.source,a.ranking,a.output,a.limit)

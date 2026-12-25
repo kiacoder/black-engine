@@ -6,6 +6,7 @@ Run --write to update GLSL .frag, .spv and generated uint32 header together;
 run --check to validate they are synchronized without modifying files.
 """
 from __future__ import annotations
+from shaders.spirv_artifacts import output_matches
 import argparse
 import pathlib
 import re
@@ -74,7 +75,7 @@ def main()->int:
             return 0
         valid=(FRAG.read_text(encoding="utf-8")==raw and
                SPV.read_bytes()==bytesout and
-               ARRAY.read_text(encoding="ascii")==header)
+               output_matches(ARRAY,header))
         print("Canonical Vulkan preview SPIR-V:", "SYNCED" if valid else "STALE")
         return 0 if valid else 1
 

@@ -4,6 +4,7 @@ The V20 table is copied exactly, except for relocated payload offsets and
 expanded bounds. Only new surfaces are integrated. No screen-space selection.
 """
 import argparse,json,math
+from cli_diagnostics import parse_cli, cli_failures, get_logger
 from pathlib import Path
 import numpy as np
 from bvg_pack_oriented_charts import rectangles,MAGIC,HEADER,RECORD,STRIDE,MAX_PATCHES,MAX_TEXELS
@@ -84,7 +85,8 @@ def expand(field,charts,root,manifest,prior,inventory,output,samples=256):
     print({k:v for k,v in report.items() if k!="sources"},flush=True)
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__)
-    for k in ("field","charts","root","manifest","prior","inventory","output"):p.add_argument(k)
-    p.add_argument("--samples",type=int,default=256);a=p.parse_args()
-    expand(a.field,a.charts,a.root,a.manifest,a.prior,a.inventory,a.output,a.samples)
+    with cli_failures("bvg_expand_oriented_charts"):
+        p=argparse.ArgumentParser(description=__doc__)
+        for k in ("field","charts","root","manifest","prior","inventory","output"):p.add_argument(k)
+        p.add_argument("--samples",type=int,default=256);a=parse_cli(p,"bvg_expand_oriented_charts")
+        expand(a.field,a.charts,a.root,a.manifest,a.prior,a.inventory,a.output,a.samples)

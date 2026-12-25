@@ -17,14 +17,26 @@ The exact 17,674,079-byte header was replaced by a 1,363,377-byte archive
 (16,310,702 fewer checkout bytes), verified byte-for-byte against the prior
 Git object. This reduces current checkout weight, not existing history size.
 
-The 226 standalone Vulkan SPIR-V files and matching generated headers still
-represent intentional offline build inputs plus duplicate maintenance
-artifacts; `python tools/shaders/check_spirv_repository.py` verifies every pair
-(9,748,052 binary bytes; 27,420,035 header bytes). Their storage migration
-requires preserving independent native/maintenance entry points. Do not
-remove an artifact merely to reduce a line count. Existing research PDFs
-and fixtures retain their historical provenance; moving them to external
-storage or rewriting public history requires a separate maintenance decision.
+The 226 standalone Vulkan SPIR-V files (9,748,052 bytes) are now the single
+tracked bytecode representation for those modules. A compiler-free CMake
+build step generates the corresponding C++ word arrays in the build tree
+only, replacing 27,417,366 tracked bytes of redundant header data. All 226
+modules retain exactly the same bytes; 207 former header Git blobs are
+reproduced exactly, and the remaining 19 differ only by a canonical final
+LF. Source-only headers without matching SPIR-V binaries are retained.
+Normal native builds still need no shader compiler or Python.
+
+Existing shader maintainer commands retain their `--check` and `--write`
+entry points. Check mode compares the independently compiled candidate
+against the canonical binary-derived header in memory and does not recreate
+source files. Write mode updates the existing binary/source outputs and may
+leave an explicitly ignored, equivalent generated cache header. The native
+build always uses its own generated headers. Run
+`python tests/spirv_materialization_tests.py` and
+`python tools/shaders/check_spirv_repository.py` for compiler-free checks.
+Use `--materialized-dir` with the latter to validate actual CMake outputs.
+The historical research PDFs and fixtures are preserved; their relocation
+or Git history rewriting requires a separate maintenance decision.
 
 
 

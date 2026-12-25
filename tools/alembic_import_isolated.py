@@ -8,6 +8,7 @@ The published cache is created exclusively after an isolated validation pass.
 from __future__ import annotations
 
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import hashlib
 import os
 from pathlib import Path
@@ -120,12 +121,12 @@ def main() -> int:
     parser.add_argument("--cli", type=Path, required=True, help="trusted native SDK-enabled CLI")
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
-    args = parser.parse_args()
+    args=parse_cli(parser,"alembic-import")
     try:
         cook(args.source, args.output, args.cli)
         return 0
     except Exception as exc:
-        print(f"Strict Alembic cook refused: {exc}", file=sys.stderr)
+        report_error("alembic-import","Strict Alembic cook refused",exc)
         return 1
 
 

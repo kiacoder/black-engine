@@ -6,6 +6,7 @@ this runner adds full-frame, non-flipped image parity across both APIs.
 """
 from __future__ import annotations
 import argparse
+from cli_diagnostics import parse_cli, report_error, get_logger
 import json
 from pathlib import Path
 import sys
@@ -17,7 +18,7 @@ def main() -> int:
     parser=argparse.ArgumentParser()
     parser.add_argument("--exe",required=True)
     parser.add_argument("--output",required=True)
-    args=parser.parse_args()
+    args=parse_cli(parser,"black_horizon_h35_verify")
     root=Path(args.output).resolve()
     root.mkdir(parents=True,exist_ok=True)
     exe=Path(args.exe).resolve()
@@ -54,5 +55,5 @@ if __name__=="__main__":
     try:
         sys.exit(main())
     except (lab.LabError,OSError,ValueError) as exc:
-        print(f"H3.5A verification failed: {exc}",file=sys.stderr)
+        report_error("black_horizon_h35_verify","H3.5A verification failed",exc)
         sys.exit(2)

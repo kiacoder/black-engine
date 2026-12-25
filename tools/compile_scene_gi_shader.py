@@ -1,4 +1,5 @@
 """Reuse the validated Black Horizon static probe visibility consumer in deferred PBR."""
+from shaders.spirv_artifacts import output_matches
 import argparse,subprocess,tempfile,re
 from pathlib import Path
 from compile_preview_shader import find_tool,generated_header,SHADERS
@@ -317,5 +318,5 @@ for path,content in {SHADERS/(name+".frag"):src.encode(),SHADERS/(name+"_frag.sp
     SHADERS/("generated/"+name+"_frag.h"):generated_header(data).encode(),
     SHADERS/("generated/"+name+"_source.h"):('R"BH('+src+')BH"\n').encode()}.items():
     if args.write:path.write_bytes(content)
-    elif not path.exists() or path.read_bytes()!=content:raise SystemExit("stale "+str(path))
+    elif not output_matches(path,content):raise SystemExit("stale "+str(path))
 print(name,len(data),"bytes validated")
