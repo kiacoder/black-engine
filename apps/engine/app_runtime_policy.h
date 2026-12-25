@@ -11,6 +11,7 @@ struct Arguments {
     bool noDialogs=false;
     bool verifyHorizon=false;
     bool verifyRenderRetry=false;
+    bool verifyInput=false;
     bool valid=true;
 };
 inline Arguments ParseArguments(std::wstring_view raw) {
@@ -24,6 +25,7 @@ inline Arguments ParseArguments(std::wstring_view raw) {
         if(token==L"--no-dialog")result.noDialogs=true;
         else if(token==L"--verify-horizon-assets")result.verifyHorizon=true;
         else if(token==L"--verify-render-retry")result.verifyRenderRetry=true;
+        else if(token==L"--verify-input")result.verifyInput=true;
         else result.valid=false;
         if(end==std::wstring_view::npos)break;
         raw.remove_prefix(end);

@@ -283,6 +283,30 @@
       "stdout": "JSON visual/pixel/gbuffer/HDR/replay/ablation/lineage/simulated loss/queue hazard/offline RHI receipt; suite summary or --json",
       "stdout_print_sites": 12
     },
+    "environment_inventory.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 inventory verified or written; 2 validation error",
+      "reason": "Supported native/preview environment inventory guard.",
+      "role": "supported-cli",
+      "stdout": "inventory count and validation status",
+      "stdout_print_sites": 1
+    },
+    "launch_preview.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 2 validation error; native/browser child exit code",
+      "reason": "Supported portable preview profile entry point.",
+      "role": "supported-cli",
+      "stdout": "profile listing or dry-run JSON; child output",
+      "stdout_print_sites": 3
+    },
+    "portable_font.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Imported image-font selection helper; no direct driver.",
+      "role": "library"
+    },
     "black_lab_research.py": {
       "current_references": [],
       "entrypoint": "module-or-script",

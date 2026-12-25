@@ -31,6 +31,8 @@ jobs:
           cmake -P tests/platform_qualification_tests.cmake
           python3 tests/check_python_test_inventory_tests.py
           python3 tools/check_python_test_inventory.py
+          python3 tests/test_launch_preview.py
+          python3 tools/environment_inventory.py --check
       - name: Validate provenance and shader payload invariants
         run: |
           python3 tests/vendor_inventory_tests.py

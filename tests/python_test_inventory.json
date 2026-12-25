@@ -387,6 +387,16 @@
       "workflow": ".github/workflows/repository-integrity.yml",
       "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
     },
+    "tests/test_launch_preview.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Portable launcher profile, legacy equivalence, platform refusal and dry-run checks."
+    },
+    "tests/test_portable_font.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/scene-interchange.yml",
+      "reason": "Cross-platform real Pillow font rendering and deterministic fallback/override checks."
+    },
     "tests/test_black_lab_python.py": {
       "kind": "workflow",
       "workflow": ".github/workflows/scene-interchange.yml",

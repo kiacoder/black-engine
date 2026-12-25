@@ -15,11 +15,13 @@ namespace black::rhi {
 
 // ---------------------------------------------------------------------------
 // API families. Priority is the Director's deployment ordering (lower is
-// earlier): Direct3D first (Windows founding backend), then Vulkan (Windows,
-// Linux, Android), OpenGL (older desktop), OpenGL ES (older mobile), WebGPU
-// (browser), WebGL (browser, legacy). Metal was dropped by Director directive
-// on 2026-11-13. The ordering is deployment priority only — it does not rank
-// capability.
+// earlier): Direct3D first (Windows founding backend), then Vulkan (Windows
+// native preview; Linux graphics unqualified; Android planned), OpenGL
+// (older desktop), OpenGL ES (planned native mobile), WebGPU and WebGL
+// (browser previews). Metal was dropped by Director directive on 2026-11-13.
+// No native Android or iOS build is implemented or qualified. The ordering
+// expresses deployment priority only; API contract tiers are not platform
+// qualification claims.
 // ---------------------------------------------------------------------------
 enum class Api : std::uint8_t {
     Direct3D = 1,

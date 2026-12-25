@@ -1,7 +1,8 @@
 ﻿"""Capture corrected camera tour and check asset placement against geometric bounds."""
 from pathlib import Path
 import os,subprocess,json
-from PIL import Image,ImageDraw,ImageFont
+from PIL import Image,ImageDraw
+from portable_font import portable_font
 import numpy as np
 from upgrade_horizon_furniture import ROOT,load,read
 out=ROOT/"cinematics/v63_station_repaired_tour";out.mkdir(exist_ok=False)
@@ -60,7 +61,7 @@ f=np.memmap(raw,mode="r",dtype=np.uint8,shape=(len(poses)*2,1080,1920,4))
 for i,(name,_) in enumerate(poses):Image.fromarray(np.array(f[i*2+1,:,:,:3])).save(out/(name+".png"))
 del f;raw.unlink()
 for page in range(4):
- sheet=Image.new("RGB",(1920,1144),(18,24,31));d=ImageDraw.Draw(sheet);font=ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf",22)
+ sheet=Image.new("RGB",(1920,1144),(18,24,31));d=ImageDraw.Draw(sheet);font=portable_font(22)
  for i,(name,_) in enumerate(poses[page*4:(page+1)*4]):
   x=i%2*960;y=i//2*572
   sheet.paste(Image.open(out/(name+".png")).resize((960,540),Image.Resampling.LANCZOS),(x,y+32));d.text((x+12,y+2),name.replace("_"," "),fill="white",font=font)

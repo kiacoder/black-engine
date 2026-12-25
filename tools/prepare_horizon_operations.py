@@ -2,7 +2,8 @@
 from pathlib import Path
 import math, json, io
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
+from portable_font import portable_font
 from upgrade_horizon_furniture import ROOT, Mesh, install, save, append
 OUT=ROOT/"architecture/v61_operations"
 SCENE=ROOT/"scenes/v61_operations"
@@ -82,7 +83,7 @@ def board():
     # Mount flush to the solid wall between the windows, facing the room.
     box("graphite",[9.345,2.38,-1.71],[9.405,3.54,.48],.012)
     im=Image.new("RGB",(1536,800),(19,34,41));d=ImageDraw.Draw(im)
-    def font(n,b=False):return ImageFont.truetype("C:/Windows/Fonts/"+("segoeuib.ttf" if b else "segoeui.ttf"),n)
+    def font(n,b=False):return portable_font(n,b)
     teal=(111,221,204);white=(228,238,238);gray=(148,175,181);orange=(245,174,77)
     d.rectangle((0,0,1536,13),fill=teal);d.text((55,38),"HORIZON  /  FIELD OPERATIONS",font=font(54,True),fill=white)
     d.text((58,114),"STATION 04     •     ALPINE RESEARCH OUTPOST",font=font(29),fill=gray)

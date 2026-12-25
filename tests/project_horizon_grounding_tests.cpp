@@ -1,5 +1,7 @@
 #include "../apps/engine/project_horizon_game.h"
 #include "../apps/engine/app_runtime_policy.h"
+#include "../apps/engine/app_input_policy.h"
+#include "env.h"
 #include <iostream>
 #include <cstdlib>
 #include "rhi_test_common.h"
@@ -67,6 +69,34 @@ struct ProjectHorizonGroundingTest {
         return 0;
     }
     static int Run() {
+        if(black::ParseEnvFlag("1")!=true||black::ParseEnvFlag("0")!=false||
+           black::ParseEnvFlag("yes")||black::ParseEnvFloat("nan",0,10)||
+           black::ParseEnvFloat("3junk",0,10)||black::ParseEnvFloat("11",0,10)||
+           black::ParseEnvFloat("4.25",0,10)!=4.25f)return 52;
+        app::InputState input;
+        using app::Action;
+        if(input.Handle('W',true)||input.Down(Action::Forward))return 41;
+        input.Focus(true);
+        if(!input.Handle('W',true)||!input.Down(Action::Forward))return 42;
+        input.Focus(false);
+        if(input.Down(Action::Forward)||input.Handle('W',true))return 43;
+        input.Focus(true);
+        if(input.Down(Action::Forward))return 44;
+        input.Handle('W',true);input.Compose(true);
+        if(input.Down(Action::Forward)||input.Handle('W',true))return 45;
+        input.Compose(false);
+        if(input.Down(Action::Forward))return 46;
+        if(!input.Configure("forward=UP;look_up=W")||input.Configure("forward=R")||
+           input.Configure("forward=LEFT"))return 47;
+        if(!input.Handle(0x26,true)||!input.Down(Action::Forward)||input.Down(Action::LookUp))return 48;
+        input.Handle(0x26,false);
+        if(input.Any())return 49;
+        input.Pad({true,9000,10000,-10000,10000,true,false,true});
+        if(!input.Down(Action::Forward)||!input.Down(Action::Right)||!input.Down(Action::LookUp)||
+           !input.Down(Action::LookLeft)||!input.Down(Action::Rise)||!input.Down(Action::Sprint))return 50;
+        input.Pad({});
+        if(input.Any())return 51;
+        std::cout<<"Message-owned remapped input, focus/IME release and gamepad mapping checks passed\n";
         const auto args=app::ParseArguments(L"  --verify-horizon-assets --no-dialog  \t");
         if(!args.valid||!args.verifyHorizon||!args.noDialogs||app::ParseArguments(L"--typo").valid||
            !app::ParseArguments(L"--verify-render-retry ").verifyRenderRetry)return 39;

@@ -37,9 +37,9 @@ FeatureSet TierFeaturesImpl(Tier tier) {
 const std::vector<BackendInfo>& BackendTable() {
     static const std::vector<BackendInfo> table = {
         {Api::Direct3D,  "Direct3D",  "Windows (founding backend)",              1},
-        {Api::Vulkan,    "Vulkan",    "Windows, Linux, Android",                 2},
+        {Api::Vulkan,    "Vulkan",    "Windows preview; Linux graphics unqualified; Android planned (not implemented)",                 2},
         {Api::OpenGL,    "OpenGL",    "Older desktop hardware",                  3},
-        {Api::OpenGL_ES, "OpenGL ES", "Older mobile hardware",                   4},
+        {Api::OpenGL_ES, "OpenGL ES", "Native mobile planned (not implemented; Android/iOS unqualified)",                   4},
         {Api::WebGPU,    "WebGPU",    "Browser deployment",                      5},
         {Api::WebGL,     "WebGL",     "Browser deployment (legacy)",             6},
     };

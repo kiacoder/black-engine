@@ -75,6 +75,13 @@ int main() {
     check(AllBackends().size() == 6, "exactly six families registered");
     for (const auto& backend : AllBackends()) {
         check(backend.name.size() > 0 && backend.purpose.size() > 0, "every family has name and purpose");
+        if(backend.api==Api::Vulkan)
+            check(backend.purpose.find("Android planned (not implemented)")!=std::string_view::npos&&
+                  backend.purpose.find("Linux graphics unqualified")!=std::string_view::npos,"Vulkan target label is not a mobile or Linux qualification claim");
+        if(backend.api==Api::OpenGL_ES)
+            check(backend.purpose.find("not implemented")!=std::string_view::npos&&
+                  backend.purpose.find("iOS unqualified")!=std::string_view::npos,"GLES target label declares native mobile unimplemented");
+
     }
 
     // --- tier table honesty -------------------------------------------------

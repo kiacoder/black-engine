@@ -2,7 +2,8 @@
 from pathlib import Path
 import math, json, io
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
+from portable_font import portable_font
 from upgrade_horizon_furniture import ROOT, Mesh, install, save, append
 OUT=ROOT/"architecture/v62_operations_detail"
 SCENE=ROOT/"scenes/v62_operations_detail"
@@ -94,7 +95,7 @@ def texture(j,b,im):
     j["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]={"index":0}
 def labels():
     im=Image.new("RGB",(1024,1024),(25,33,40));d=ImageDraw.Draw(im)
-    def font(n,b=False):return ImageFont.truetype("C:/Windows/Fonts/"+("segoeuib.ttf" if b else "segoeui.ttf"),n)
+    def font(n,b=False):return portable_font(n,b)
     for i,(tag,sub) in enumerate([("WX-04","SENSOR KIT"),("PV-02","SOLAR TEST"),("NET-06","RELAY SPARES"),("CAL-01","CALIBRATION")]):
         y=i*128;d.rectangle((0,y,1023,y+125),fill=(219,226,223));d.rectangle((0,y,17,y+125),fill=(31,101,103))
         d.text((40,y+12),tag,font=font(43,True),fill=(22,36,43));d.text((350,y+24),sub,font=font(36),fill=(22,36,43))
@@ -116,7 +117,7 @@ def board():
     # Mount flush to the solid wall between the windows, facing the room.
     box("graphite",[9.345,2.38,-1.71],[9.405,3.54,.48],.012)
     im=Image.new("RGB",(1536,800),(19,34,41));d=ImageDraw.Draw(im)
-    def font(n,b=False):return ImageFont.truetype("C:/Windows/Fonts/"+("segoeuib.ttf" if b else "segoeui.ttf"),n)
+    def font(n,b=False):return portable_font(n,b)
     teal=(111,221,204);white=(228,238,238);gray=(148,175,181);orange=(245,174,77)
     d.rectangle((0,0,1536,13),fill=teal);d.text((55,38),"HORIZON  /  FIELD OPERATIONS",font=font(54,True),fill=white)
     d.text((58,114),"STATION 04     •     ALPINE RESEARCH OUTPOST",font=font(29),fill=gray)

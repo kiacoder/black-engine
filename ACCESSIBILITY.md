@@ -6,7 +6,9 @@ Black Engine is an experimental engine and renderer. We want its documentation, 
 
 - The [README gallery](README.md) includes text descriptions for the logo and screenshots.
 - The [public preview guide](docs/PUBLIC_PREVIEW.md) describes the Windows download and its scope in text, without requiring the images.
-- Support for screen readers, keyboard-only navigation, remappable inputs, reduced motion, and other assistive features has not been verified across the engine's demos or tools.
+- Desktop gameplay now supports keyboard-only look with the arrow keys, configurable movement/look bindings, focus/IME-safe key state and an optional XInput path. The message-owned input and remap/gamepad mapping contracts have bounded CPU/native message tests; an attached physical gamepad is not yet qualified.
+- Press V or set BLACK_ENGINE_REDUCED_MOTION=1 to reduce idle/weather animation; movement and necessary feedback remain available. This is not a universal reduced-motion guarantee.
+- Screen reader behavior, high-contrast user interfaces and complete keyboard navigation across future editor and tools have not been independently audited. We do not claim formal conformance. See [desktop controls and configuration](docs/PLATFORM_BUILD.md#portable-preview-profiles-input-and-configuration-2026-12-25).
 
 ## Reporting an accessibility barrier
 
