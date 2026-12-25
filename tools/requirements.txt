@@ -1,6 +1,6 @@
 # Optional BVG / image-analysis developer tools; not Black Engine runtime.
-# Tested local Python 3.12.10 baseline, not a security certification.
+# Python 3.12.10 compatibility baseline; Pillow updated for advisory remediation.
 numpy==2.4.6
-# Pillow security advisory is open. See BLACK_VISUAL_GUARDIAN_STANDALONE.md.
-# Use only for trusted local images; do not treat this pin as remediation.
-Pillow==12.3.0
+# Pillow 13.0.0 excludes advisory ranges fixed in that release.
+# GHSA-rr9w-vmjp-9cg9 remains open; trusted local images only.
+Pillow==13.0.0

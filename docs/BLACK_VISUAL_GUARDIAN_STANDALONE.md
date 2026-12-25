@@ -17,9 +17,9 @@ From the extracted package or repository root:
 .\bvg.cmd fuzz --count 32 --output runs/fuzz
 .\bvg.cmd motion --output runs/motion
 ```
-The repository and portable package share the same optional developer-tool requirements. From a repository root the profile is tools/requirements.txt; from an extracted package it is requirements.txt. The optional GI profile (tools/requirements-gi.txt in the repository, requirements-gi.txt in the package) adds Numba and llvmlite. These exact-version compatibility baselines were checked on Python 3.12.10; they are not a security lock or engine runtime requirements. OpenUSD and Blender keep their own isolated requirements.
+The repository and portable package share the same optional developer-tool requirements. From a repository root the profile is tools/requirements.txt; from an extracted package it is requirements.txt. The optional GI profile (tools/requirements-gi.txt in the repository, requirements-gi.txt in the package) adds Numba and llvmlite. The earlier exact-version compatibility baselines were checked on Python 3.12.10; the optional Pillow pin has since been updated for dependency security. These are not a security lock or engine runtime requirements. OpenUSD and Blender keep their own isolated requirements.
 
-**Security limitation:** Pillow 12.3.0 is a tested compatibility baseline, not a vulnerability fix. The open Pillow advisory must be resolved before claiming an untrusted-image decoding workflow is safe. Use only trusted local images; do not install this profile merely to resolve the advisory. Review security and package availability before installing:
+**Security limitation:** Pillow is pinned to 13.0.0, matching the isolated OpenUSD bridge version and excluding advisory ranges with a first patched release of 13.0.0. The remaining [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) has no released fix as of this review and still affects this version. Use only trusted local images; the pin is not a certification of untrusted-image handling. The optional GI profile inherits the same Pillow pin. Review current security and package availability before installing:
 ```powershell
 # repository root, in an existing isolated developer Python environment
 python -m pip install -r tools/requirements.txt
