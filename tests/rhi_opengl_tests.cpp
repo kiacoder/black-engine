@@ -1,6 +1,7 @@
 // OpenGL backend tests. Environment-gated: requires a GL driver context
 // (hidden window; every Windows machine with a GPU driver has one).
 #include "rhi/rhi_device.h"
+#include "rhi/rhi_opengl.h"
 
 #include "rhi_test_common.h"
 
@@ -76,12 +77,36 @@ int main() {
     // honestly, so the iGPU variant of this suite is expected to report that
     // limitation (documented, not hidden).
     desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+    static_assert(!detail::IsUsableWglAddress(0));
+    static_assert(!detail::IsUsableWglAddress(1));
+    static_assert(!detail::IsUsableWglAddress(2));
+    static_assert(!detail::IsUsableWglAddress(3));
+    static_assert(!detail::IsUsableWglAddress((std::numeric_limits<std::uintptr_t>::max)()));
+    static_assert(detail::IsUsableWglAddress(4096));
+    if (!desc.gpuHint || !*desc.gpuHint) {
+        auto legacy = detail::CreateOpenGLDeviceForBootstrapTest(desc, error, detail::WglBootstrapProbe::LegacyOnly);
+        check(!legacy && error.find("modern core context") != std::string::npos,
+              "legacy-only bootstrap refused without publishing device");
+        auto missing = detail::CreateOpenGLDeviceForBootstrapTest(desc, error, detail::WglBootstrapProbe::MissingRequiredProc);
+        check(!missing && error.find("glBlackEngineMissingBootstrapRegression") != std::string::npos,
+              "missing required entry point refused and reported");
+    }
     auto device = CreateDevice(Api::OpenGL, desc, error);
     if (!device) {
         std::cout << "note: OpenGL backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";
-        return EXIT_SUCCESS;
+        DestroyWindow(hwnd);
+        UnregisterClassW(wc.lpszClassName, wc.hInstance);
+        return (failures || std::getenv("BLACK_ENGINE_REQUIRE_GPU")) ? EXIT_FAILURE : EXIT_SUCCESS;
     }
+    HDC dc = GetDC(hwnd);
+    PIXELFORMATDESCRIPTOR actual{};
+    const int format = dc ? GetPixelFormat(dc) : 0;
+    constexpr DWORD required = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    check(format != 0 && DescribePixelFormat(dc, format, sizeof(actual), &actual) &&
+          (actual.dwFlags & required) == required && !(actual.dwFlags & PFD_STEREO),
+          "actual window pixel format supports mono double-buffer OpenGL");
+    if (dc) ReleaseDC(hwnd, dc);
     std::cout << "adapter: " << device->AdapterName() << " (" << device->BackendName() << ")\n";
     check(device->Api() == Api::OpenGL, "device reports its family");
     check(device->SupportsBufferUpdates(), "OpenGL supports buffer subrange updates");
@@ -227,6 +252,9 @@ int main() {
     device->Destroy(pixel);
     device->Destroy(pipeline);
 
+    device.reset();
+    check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+    check(UnregisterClassW(wc.lpszClassName, wc.hInstance) != FALSE, "class unregistered");
     std::cout << (failures ? "OpenGL backend tests FAILED\n" : "OpenGL backend tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

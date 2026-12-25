@@ -12,7 +12,7 @@
 // contract compliance but v1 renders with the window depth buffer. Swap chain
 // = the window surface; Present = SwapBuffers.
 
-#include "rhi_device.h"
+#include "rhi_opengl.h"
 
 #include "rhi_capabilities.h"
 
@@ -143,17 +143,21 @@ void main() {
 class OpenGLDevice final : public IDevice {
 public:
     ~OpenGLDevice() override {
-        if (context_) {
-            wglMakeCurrent_(dc_, context_);
-            if (glDeleteVertexArrays_) glDeleteVertexArrays_(1, &vao_);
-            glDeleteBuffers_(1, &ubo_);
-            wglMakeCurrent_(dc_, nullptr);
+        // Partial bootstrap must be safe too: extension functions and
+        // GL objects may not exist yet, and making a context current can fail.
+        if (context_ && wglDeleteContext_) {
+            if (dc_ && wglMakeCurrent_ && wglMakeCurrent_(dc_, context_)) {
+                if (vao_ && glDeleteVertexArrays_) glDeleteVertexArrays_(1, &vao_);
+                if (ubo_ && glDeleteBuffers_) glDeleteBuffers_(1, &ubo_);
+                wglMakeCurrent_(nullptr, nullptr);
+            }
             wglDeleteContext_(context_);
         }
         if (dc_) ReleaseDC(hwnd_, dc_);
+        if (opengl32_) FreeLibrary(opengl32_);
     }
 
-    bool Initialize(const DeviceDesc& desc) {
+    bool Initialize(const DeviceDesc& desc, detail::WglBootstrapProbe probe = detail::WglBootstrapProbe::None) {
         // Context bootstrap requires the target window up front (GL's swap
         // chain IS the window surface); CreateSwapChain re-enters with the
         // same description and only validates.
@@ -161,7 +165,7 @@ public:
         width_ = desc.surfaceWidth;
         height_ = desc.surfaceHeight;
         if (!hwnd_) return FailText("OpenGL backend requires a native window");
-        if (!CreateContext()) return false;
+        if (!CreateContext(probe)) return false;
         // v1.4: the driver identifies the GPU that actually renders — the
         // honest diagnostic WGL itself does not provide (potato-tier checks).
         if (const char* rendererString = reinterpret_cast<const char*>(glGetString(GL_RENDERER)))
@@ -591,15 +595,21 @@ private:
         // Modern GL entry points come from the driver via wglGetProcAddress;
         // GL 1.x-era exports live in opengl32.dll itself.
         const PROC address = wglGetProcAddress_(name);
-        if (address) {
+        if (detail::IsUsableWglAddress(reinterpret_cast<std::uintptr_t>(address))) {
             target = reinterpret_cast<T>(address);
             return true;
         }
-        target = reinterpret_cast<T>(GetProcAddress(opengl32_, name));
-        return target != nullptr;
+        const auto fallback = GetProcAddress(opengl32_, name);
+        if (detail::IsUsableWglAddress(reinterpret_cast<std::uintptr_t>(fallback))) {
+            target = reinterpret_cast<T>(fallback);
+            return true;
+        }
+        target = nullptr;
+        lastError_ = std::string("Required GL/WGL entry point unavailable: ") + name;
+        return false;
     }
 
-    bool CreateContext() {
+    bool CreateContext(detail::WglBootstrapProbe probe) {
         opengl32_ = LoadLibraryW(L"opengl32.dll");
         if (!opengl32_) return FailText("opengl32.dll not found");
         wglCreateContext_ = reinterpret_cast<PFN_wglCreateContext>(
@@ -618,29 +628,33 @@ private:
         PIXELFORMATDESCRIPTOR pfd{};
         pfd.nSize = sizeof(pfd);
         pfd.nVersion = 1;
-        pfd.dwFlags = 0x00000022 /*PFD_DRAW_TO_WINDOW*/ | 0x00000020 /*PFD_SUPPORT_OPENGL*/ |
-                      0x00000001 /*PFD_DOUBLEBUFFER*/;
-        pfd.iPixelType = 0 /*PFD_TYPE_RGBA*/;
+        constexpr DWORD requiredFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+        pfd.dwFlags = requiredFlags; // ordinary mono window, never request stereo
+        pfd.iPixelType = PFD_TYPE_RGBA;
         pfd.cColorBits = 32;
         pfd.cDepthBits = 32;
-        pfd.iLayerType = 0 /*PFD_MAIN_PLANE*/;
-        const int pixelFormat = ChoosePixelFormat(dc_, &pfd);
+        pfd.iLayerType = PFD_MAIN_PLANE;
+        // A window's format can only be set once. Validate an existing
+        // format on retries, otherwise inspect the actual chosen format.
+        const int existing = GetPixelFormat(dc_);
+        const int pixelFormat = existing ? existing : ChoosePixelFormat(dc_, &pfd);
         if (!pixelFormat) return FailText("ChoosePixelFormat failed");
-        if (!SetPixelFormat(dc_, pixelFormat, &pfd)) return FailText("SetPixelFormat failed");
+        PIXELFORMATDESCRIPTOR actual{};
+        if (!DescribePixelFormat(dc_, pixelFormat, sizeof(actual), &actual) ||
+            (actual.dwFlags & requiredFlags) != requiredFlags ||
+            actual.iPixelType != PFD_TYPE_RGBA || actual.cDepthBits == 0)
+            return FailText("OpenGL pixel format lacks required window/color/depth/double-buffer support");
+        if (!existing && !SetPixelFormat(dc_, pixelFormat, &actual)) return FailText("SetPixelFormat failed");
 
-        const HGLRC legacy = wglCreateContext_(dc_);
-        if (!legacy) return FailText("wglCreateContext failed");
-        if (!wglMakeCurrent_(dc_, legacy)) return FailText("wglMakeCurrent (legacy) failed");
-        const auto createContextAttribs =
-            reinterpret_cast<PFN_wglCreateContextAttribsARB>(wglGetProcAddress_("wglCreateContextAttribsARB"));
-        if (!createContextAttribs) {
-            // Legacy path: keep the legacy context and cap the tier honestly.
-            context_ = legacy;
-            capabilityTier_ = Tier::Minimal;
-            contextMajor_ = 1;
-            contextMinor_ = 1;
-            lastError_ = "note: WGL_ARB_create_context unavailable; using legacy context";
-            return true;
+        context_ = wglCreateContext_(dc_);
+        if (!context_) return FailText("wglCreateContext failed");
+        if (!wglMakeCurrent_(dc_, context_)) return FailText("wglMakeCurrent (legacy) failed");
+        PFN_wglCreateContextAttribsARB createContextAttribs = nullptr;
+        if (probe == detail::WglBootstrapProbe::LegacyOnly ||
+            !LoadProc(createContextAttribs, "wglCreateContextAttribsARB")) {
+            // The implemented renderer uses modern shaders, buffers and
+            // VAOs. A bootstrap 1.1 context is not a usable RHI device.
+            return FailText("OpenGL requires a modern core context; WGL_ARB_create_context unavailable");
         }
         int attribs[] = {kWglContextMajorVersionArb, 4, kWglContextMinorVersionArb, 6,
                          kWglContextProfileMaskArb, kWglContextCoreProfileBitArb, 0};
@@ -653,23 +667,25 @@ private:
             attribs[1] = 3;
             attribs[3] = 3;
             modern = createContextAttribs(dc_, nullptr, attribs);
-            if (!modern) {
-                context_ = legacy;
-                capabilityTier_ = Tier::Minimal;
-                contextMajor_ = 1;
-                contextMinor_ = 1;
-                lastError_ = "note: modern GL context unavailable; using legacy context";
-                return true;
-            }
+            if (!modern) return FailText("OpenGL requires a 3.3 or newer core context");
             contextMajor_ = 3;
             contextMinor_ = 3;
             capabilityTier_ = Tier::Modern;
         }
-        wglMakeCurrent_(dc_, nullptr);
-        wglDeleteContext_(legacy);
+        if (!wglMakeCurrent_(dc_, modern)) {
+            wglDeleteContext_(modern);
+            return FailText("wglMakeCurrent failed");
+        }
+        wglDeleteContext_(context_);
         context_ = modern;
-        if (!wglMakeCurrent_(dc_, context_)) return FailText("wglMakeCurrent failed");
 
+        if (probe == detail::WglBootstrapProbe::MissingRequiredProc) {
+            // Exercise the real resolver and partial-context cleanup with a
+            // nonexistent symbol, without calling any invalid address.
+            PFN_glGenBuffers unused = nullptr;
+            if (!LoadProc(unused, "glBlackEngineMissingBootstrapRegression")) return false;
+            return FailText("Bootstrap regression unexpectedly resolved a nonexistent function");
+        }
         if (!LoadGlProcs()) return false;
         glGenVertexArrays_(1, &vao_);
         glBindVertexArray_(vao_);
@@ -709,8 +725,7 @@ private:
             LoadProc(glDepthFunc_, "glDepthFunc") && LoadProc(glViewport_, "glViewport") &&
             LoadProc(glClear_, "glClear") && LoadProc(glClearColor_, "glClearColor") &&
             LoadProc(glDrawElements_, "glDrawElements") && LoadProc(glFlush_, "glFlush");
-        if (!ok) return FailText("One or more GL entry points could not be loaded");
-        return true;
+        return ok; // LoadProc retained the exact missing entry-point diagnostic.
     }
 
     HMODULE opengl32_ = nullptr;
@@ -835,6 +850,17 @@ private:
 };
 
 } // namespace
+
+std::unique_ptr<IDevice> detail::CreateOpenGLDeviceForBootstrapTest(
+    const DeviceDesc& desc, std::string& outError, detail::WglBootstrapProbe probe) {
+    auto device = std::make_unique<OpenGLDevice>();
+    if (!device->Initialize(desc, probe)) {
+        outError = device->LastError();
+        return nullptr;
+    }
+    outError.clear();
+    return device;
+}
 
 std::unique_ptr<IDevice> CreateOpenGLDevice(const DeviceDesc& desc, std::string& outError) {
     auto device = std::make_unique<OpenGLDevice>();
