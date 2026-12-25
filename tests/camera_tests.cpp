@@ -1,5 +1,6 @@
 #include "camera.h"
 #include <cmath>
+#include <limits>
 #include <cstdlib>
 #include <iostream>
 
@@ -33,6 +34,18 @@ int main() {
     rawSplit.LookRaw(4, 2, 0.01f);
     rawSplit.LookRaw(6, 3, 0.01f);
     check(near(rawSplit.yaw, raw.yaw) && near(rawSplit.pitch, raw.pitch), "raw relative deltas accumulate");
+    const auto previousYaw=raw.yaw,previousPitch=raw.pitch;
+    for(float sensitivity:{0.f,-.01f,.1f,1e20f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()}) {
+        raw.LookRaw(100,50,sensitivity);
+        check(raw.yaw==previousYaw&&raw.pitch==previousPitch,"invalid sensitivity ignored");
+    }
+    raw.Look(std::numeric_limits<float>::infinity(),0);
+    check(raw.yaw==previousYaw,"nonfinite direct look ignored");
+    black::Camera huge;
+    huge.LookRaw(std::numeric_limits<int>::max(),std::numeric_limits<int>::min(),.003f);
+    check(std::isfinite(huge.yaw)&&std::abs(std::abs(huge.yaw)-3.14159265f)<1e-4f,
+        "extreme raw count bounded without integer overflow");
+    check(std::isfinite(huge.pitch)&&huge.pitch>1.5f&&huge.pitch<1.57f,"extreme pitch remains clamped");
     black::Camera turned;
     turned.Look(1.5707963268f, 0.0f);
     forward = turned.Forward();
@@ -52,6 +65,14 @@ int main() {
         rigid = rigid && near(dot,i==j?1.0f:0.0f);
     }
     check(rigid && near(pole.at(1,2),-1.0f), "direct pole view retains a valid camera basis");
+    far.pitch=-1.5707963268f;
+    const auto south=far.View();
+    rigid=true;
+    for(int i=0;i<3;++i)for(int j=0;j<3;++j) {
+        float dot=0;for(int k=0;k<3;++k)dot+=south.at(k,i)*south.at(k,j);
+        rigid=rigid&&near(dot,i==j?1.0f:0.0f);
+    }
+    check(rigid&&near(south.at(1,2),1.0f),"direct negative pole view retains a valid camera basis");
     if (failures) return EXIT_FAILURE;
     std::cout << "All camera checks passed\n";
     return EXIT_SUCCESS;

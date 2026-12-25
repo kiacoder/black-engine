@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "a94c883f0bc424d884de1d714495e3faca2ccb7b",
-      "bytes": 803447,
-      "reason": "Existing large handwritten renderer translation unit; any growth or content change requires explicit review."
+      "oid": "ccb612362b5fa7c15d6683bbb35cae33e6870e31",
+      "bytes": 802746,
+      "reason": "Existing large handwritten renderer translation unit; reviewed APP-032 removal of modal library errors, source shrank; future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",
@@ -131,609 +131,2421 @@
     }
   ],
   "reviewedPayloads": {
-    "apps/engine/black_engine.ico": ["951978fef25e4f82b9ba3e0f248386cf1192f520", 12608],
-    "assets/horizon/project-horizon-cumulus.png": ["1f3b12993e8de998742befbf01dbbd3763f51a56", 597664],
-    "benchmarks/nanite_compare/black_mesh_32768_terrain.obj": ["b7c35d7d9f360194bf86b3eebdfccce23854c5e0", 1039818],
-    "design/logos/black-engine-logo.svg": ["24b3a4a7b6c9f22132e99028bcf9b7e81d6cf2b7", 331],
-    "design/logos/logo-1-black-cube.png": ["96b1c4523a993974b04e21f46b8239e2bb515933", 157616],
-    "docs/benchmarks/2026-11-15-black-mesh-spike-a.txt": ["53c82717334bb1f8fffd198b5266c9f03ea213a0", 1814],
-    "docs/benchmarks/2026-11-15-black-mesh-spike-b.txt": ["903811a1a310c362d509f25fdcb700c49507c88c", 3604],
-    "docs/benchmarks/2026-11-15-black-mesh-spike-c-cpu.txt": ["4ee4b33f0842aa66fca4ed06862eec62c2fec529", 3460],
-    "docs/media/alembic-instance-batch25.png": ["144d36b7ba5c855e5fe7be141b307ff162f2045b", 49930],
-    "docs/media/animation-batch10-package-proof.jpg": ["ecc10cd08d976d9e26f634d85ca07e94377cf3a6", 117587],
-    "docs/media/animation-batch7-native-proof.png": ["a122a10e4dd7c769afff4fac41f0596e582ff105", 104663],
-    "docs/media/animation-batch8-pbr-proof.png": ["0aff11490437efd5bd60e13998c0b9cd56c2cfbc", 78585],
-    "docs/media/animation-batch9-package-proof.jpg": ["57d1f2620789fe439499c46645bf3a3db1272a9d", 118825],
-    "docs/media/blender-mcp-dual-render-comparison.jpg": ["470820bac3d34c2aef55441ae6ce24eac97b9913", 109598],
-    "docs/media/obj-batch8-normal-proof.png": ["8cc67e98f433d8b6923e201eed9198d4a169d6e6", 22916],
-    "docs/media/project-horizon-exterior.jpg": ["ba58f9dae2b05d310a9418918f7fcb3bb0b28e71", 385214],
-    "docs/media/project-horizon/approach.jpg": ["fb604869f52de71dc4ce336b12422ba61d6d7d2b", 445385],
-    "docs/media/project-horizon/crew.jpg": ["e15ef2b253be5e96f01f502e4fdfcb6cad6c4a82", 262096],
-    "docs/media/project-horizon/cumulus.jpg": ["2ace6f83625af99d404c9b4351f2fd38ab763800", 438974],
-    "docs/media/project-horizon/equipment.jpg": ["0d6c4e8f2a1d90732dc97fb22a4d2d5eeb39b068", 245555],
-    "docs/media/project-horizon/lookout-desk.jpg": ["10f30943779a052fb283438ef38650cc6aba3f74", 223483],
-    "docs/media/project-horizon/mountain-base-gallery.mp4": ["5adc3236ade0c8da0077b9667e6fcb3afa59bbe0", 1557158],
-    "docs/media/project-horizon/operations.jpg": ["ef3afbc3dbc4b22a3a3a73436492356dc09ddfbc", 281001],
-    "docs/media/project-horizon/ridgeline.jpg": ["f31a1ccb53935e5d2ce0d339f4a2d0d451aa748c", 614550],
-    "docs/media/project-horizon/roof.jpg": ["c69137f3b84d60b0e1a8e3cdbf3b76cc644680f9", 552308],
-    "docs/media/project-horizon/service.jpg": ["775f48efa679c25b5f6607bd2e8cd71360fb5f53", 339674],
-    "docs/media/project-horizon/storage.jpg": ["fa1f7ea5a50cb989b8741ee46a3e6e71ea5841da", 228856],
-    "docs/media/project-horizon/valley.jpg": ["88627819f1ce903af668f19c3e83e0e0307749f6", 522564],
-    "docs/media/project-horizon/workstations.jpg": ["db879c2c369c36e9c8aaa0b9acf59ec26f42ef1c", 209230],
-    "docs/media/scene-interchange-batch1-proof.jpg": ["61e15b609759698d2c9f620d943bc819e794398d", 63935],
-    "docs/media/scene-interchange-batch10-native-rigs.jpg": ["a1885923546fa7ad59fc0cf29b13598e474483c7", 107461],
-    "docs/media/scene-interchange-batch11-native-shapes.jpg": ["42e5bb54a4a51d657f256f01aa41d165664aeec1", 98157],
-    "docs/media/scene-interchange-batch12-native-inbetweens.jpg": ["10a4214ff7ae04df88b8b40765c7b7e33d88274b", 100537],
-    "docs/media/scene-interchange-batch13-native-mixed.jpg": ["84533e11a360785313d2b8b08db44ccf092e205b", 158983],
-    "docs/media/scene-interchange-batch14-logical-driver.jpg": ["fbae9cd1c6efb86e6fb1cd0290b749a08defe2ad", 175459],
-    "docs/media/scene-interchange-batch15-baked-cache.jpg": ["77e45f01ca70253283eeba3b09a87fbb519b961a", 55456],
-    "docs/media/scene-interchange-batch16-material-linked-close.jpg": ["9dd3afb406cb966b204eff8adfd2f77ef6ac10fb", 128835],
-    "docs/media/scene-interchange-batch16-material-linked.jpg": ["3c182885a58fc13d185cfffd115e8844422ee64c", 65892],
-    "docs/media/scene-interchange-batch17-transform-editor.jpg": ["d197cedff2533702fb5622bccf9372bc5d916cc5", 47927],
-    "docs/media/scene-interchange-batch17-transform-playback.jpg": ["f6d71a1834c52b694b707eeb66441f4067f6d38b", 61565],
-    "docs/media/scene-interchange-batch18-moving-skeleton-editor.jpg": ["13fc3d458c09c247cd0eeec438f6cacb883870d4", 70010],
-    "docs/media/scene-interchange-batch18-moving-skeleton-playback.jpg": ["c0b5f2d944a9872d959ea3aa111fb5fc5fabe538", 90309],
-    "docs/media/scene-interchange-batch19-hard-edge-close.jpg": ["5adebee3ae6ef76a85295a42d1b36f367501064e", 179775],
-    "docs/media/scene-interchange-batch19-hard-edge-playback.jpg": ["f9bfbef6992c23b6381e243f6b0c79c0007524ee", 60049],
-    "docs/media/scene-interchange-batch2-proof.jpg": ["d7185211c8ff23b8dd7b64da484bc0e78131b5a7", 135460],
-    "docs/media/scene-interchange-batch20-inherited-skin-close.jpg": ["f7ae8346d582f8f9202d58067ef2eafb82f5049e", 182246],
-    "docs/media/scene-interchange-batch20-inherited-skin-playback.jpg": ["df89fa149690eb6a43ea99485b05e3f1408887c8", 61339],
-    "docs/media/scene-interchange-batch21-indexed-morph-close.jpg": ["f7d37eedfbc575fe9681eb150894f4cbc90b4f48", 259704],
-    "docs/media/scene-interchange-batch21-indexed-morph-playback.jpg": ["8056c73d9ddb629739fb8e79c224ae247f3a0b9e", 122355],
-    "docs/media/scene-interchange-batch22-dqs-playback.jpg": ["89e4d499f48145bacb4705878f0e4b46f2783936", 89287],
-    "docs/media/scene-interchange-batch23-uv-render-comparison.jpg": ["9e580072d1eb82935bad64d418f64c427ac5d09e", 87537],
-    "docs/media/scene-interchange-batch24-morph-render-comparison.jpg": ["d2eb10b4d351a048fa0b36c074ba2db3edda1f20", 93649],
-    "docs/media/scene-interchange-batch3-proof.jpg": ["cb9012870fad8717a669fbfc3b7ba6aefd40f625", 103350],
-    "docs/media/scene-interchange-batch4-proof.jpg": ["9410fa9e734e3088f8aa356fa7a91fe85efd5ea5", 103999],
-    "docs/media/scene-interchange-batch5-proof.jpg": ["43891f1a2bc0e8bb60090ddb4805d55c73e12649", 75943],
-    "docs/media/scene-interchange-batch6-proof.jpg": ["43891f1a2bc0e8bb60090ddb4805d55c73e12649", 75943],
-    "docs/media/scene-interchange-batch7-editor-rollback.jpg": ["ad3bc8a9f421947912ab25197d3a86f2c1afec38", 69273],
-    "docs/media/scene-interchange-batch8-native-comparison.jpg": ["073a06e4f28b0eba0131916cf795c7f0812769df", 64612],
-    "docs/media/scene-interchange-batch9-skeletal-poses.jpg": ["5fe2dac189c059208c39369b3dc0e2bdfcb4d07c", 65037],
-    "docs/media/scene-interchange-blender53-proof.jpg": ["9410fa9e734e3088f8aa356fa7a91fe85efd5ea5", 103999],
-    "docs/media/skin-deformation-comparison.png": ["5ed472165f3a20b6f8f43e3caff1db0189c03bb4", 35128],
-    "docs/media/skin-live-gpu-comparison.png": ["12d4eee16855a5c22dcc72bd822be382d2fd0692", 71320],
-    "docs/media/station-04-interior.jpg": ["a477dc8962921a5bfcd09ccbfa12b866700be15a", 217800],
-    "docs/media/station-04-workstations.jpg": ["4063f5f8bcdab36470d61d323552f077e83475e9", 68893],
-    "docs/research/fixtures/Cabinet-Before-After.png": ["54f3138bf75c8e8a1d24f2a542cfe98d083ed2b4", 596000],
-    "engine/alembic_vendor/alembic-1.8.13.tar.gz": ["8193a127e17d53b98d056e20be8c338c5df933c0", 936570],
-    "engine/alembic_vendor/imath-3.1.12.tar.gz": ["7242e580640871acd1f9bfe2fff7b3311bfa0059", 604232],
-    "engine/shaders/black_bvg_live_queue_bias_cap_frag.spv": ["5c1c3035e42bdaf68fe42b6d1ed6a4c69c65871e", 122496],
-    "engine/shaders/black_bvg_live_queue_classify_comp.spv": ["e315ab744a5c590dcfdc0010240d12aef3b3a3fe", 15328],
-    "engine/shaders/black_bvg_live_queue_compact_classify_comp.spv": ["481b8c6285868dd91951b2789d51286612401d5e", 61772],
-    "engine/shaders/black_bvg_live_queue_compact_scatter_comp.spv": ["e01c19cf4a0e63d65c83b5475f686acac5415afb", 2628],
-    "engine/shaders/black_bvg_live_queue_direct_classify_comp.spv": ["5d1620cc173da08d7d74ff0d06ade70e5fa1fa3d", 15924],
-    "engine/shaders/black_bvg_live_queue_direct_trace_comp.spv": ["db6a75ef5a8c3ac6eabb7ecf008f9c272e1c906b", 33036],
-    "engine/shaders/black_bvg_live_queue_fused_classify_comp.spv": ["8dc86342accfa4abf7eccb7b5e15a40d363148dc", 61988],
-    "engine/shaders/black_bvg_live_queue_fused_trace_comp.spv": ["712bf052dfbbe2d209ecdfb6c0266372b3b930f5", 42108],
-    "engine/shaders/black_bvg_live_queue_parallel_prefix_comp.spv": ["e425f2134792162fc9d21f2eb48c4aae0d56686b", 4072],
-    "engine/shaders/black_bvg_live_queue_prefix_comp.spv": ["1c9d559e19f0423aefae2d764e24b5bb70c4b151", 2048],
-    "engine/shaders/black_bvg_live_queue_receiver_frag.spv": ["e0e754a7fa99be0fa710a7691d748c6b7df6e43f", 59688],
-    "engine/shaders/black_bvg_live_queue_reset_comp.spv": ["421cd4aa17a764fd5bcda3e46f32dcd4a206b3f6", 1012],
-    "engine/shaders/black_bvg_live_queue_resolve_area16_frag.spv": ["e4b54c3ee19d007082ba8547e1fd1b706d3fe6be", 124272],
-    "engine/shaders/black_bvg_live_queue_resolve_frag.spv": ["bef07b8cb80e1fb519bd98b9374110ef637c4179", 124160],
-    "engine/shaders/black_bvg_live_queue_scatter_comp.spv": ["37ee3177de40e7c57187e17594ac9bf05ec2dd32", 2252],
-    "engine/shaders/black_bvg_live_queue_trace_comp.spv": ["914796b39d88709fb69519c3ae2f68f7dc358fa6", 32232],
-    "engine/shaders/black_bvg_live_queue_vector_trace_comp.spv": ["9e1979a592275d643dd1ee984039c300db60b2f0", 42440],
-    "engine/shaders/black_bvg_live_queue_weighted_classify_comp.spv": ["62f5b5951ca00832893d1324dc9d5535e9eb35f4", 61804],
-    "engine/shaders/black_bvg_queue_replay_comp.spv": ["dde345adc7e3522a997175b700ea5078130991e8", 24724],
-    "engine/shaders/black_cloud_history_build_comp.spv": ["25995847ad16ef312f3165150db842b05d523034", 12048],
-    "engine/shaders/black_cloud_history_validate_comp.spv": ["ff5290365f96759600a2cef6ec76392b4df1f7c2", 5696],
-    "engine/shaders/black_cloud_planetary_batched_frag.spv": ["bc298b354e5001ad74c7839f96894e6c6bbf8822", 54104],
-    "engine/shaders/black_cloud_planetary_cached_frag.spv": ["7f138c30fa6dfc8d2faba01c6ab24e8df35243b7", 52520],
-    "engine/shaders/black_cloud_planetary_coherent_frag.spv": ["5b1975c549c554caf1b497e696b9fabfd5d3210f", 62568],
-    "engine/shaders/black_cloud_planetary_empty_frag.spv": ["2519c1b7ae9896fb434c934161e45e7e927df4d2", 56504],
-    "engine/shaders/black_cloud_planetary_history_comp.spv": ["4481d270a1472dc0752b0a69c5be7ed7bc2ad1fe", 16828],
-    "engine/shaders/black_cloud_planetary_history_frag.spv": ["9bd62652d00ca377613a3e70a3f8ba4897031013", 61120],
-    "engine/shaders/black_cloud_planetary_shared_frag.spv": ["de4ab5cecfdec96fe80ddd8d56272f733f2cafe1", 54916],
-    "engine/shaders/black_cloud_planetary_terminate_frag.spv": ["678001d4cf1dec44d777a571ae581e1a85c681cf", 52744],
-    "engine/shaders/black_cloud_solar_compute_comp.spv": ["6eca87be07d42c7848d2d4e793cdc001448c0188", 13416],
-    "engine/shaders/black_cloud_solar_lookup_comp.spv": ["9ef013876346dae4719828416794e60b8ea7c2b7", 7072],
-    "engine/shaders/black_fp32_replay_probe_comp.spv": ["ad1d2d7d471efdb559ef85cfc1ec36026aa3e217", 7684],
-    "engine/shaders/black_fp32_replay_probe_dependency_frag.spv": ["68fde06f8f100cb0239c983aa9f9cf5d0441afb1", 15844],
-    "engine/shaders/black_fp32_replay_probe_frag.spv": ["8aa091aa7c0c99070ab6ad2538445e6f6573bef1", 9880],
-    "engine/shaders/black_fp32_replay_probe_multi_frag.spv": ["843ca2e1845bb5c7ecc4f288540149549abc4692", 14836],
-    "engine/shaders/black_fp32_replay_probe_nested_frag.spv": ["adacd3b9672babd6afe4d0f2f006569d77d06f6b", 13480],
-    "engine/shaders/black_fp32_replay_probe_producer_comp.spv": ["5b695fff791efcb5c8e597bcc349207baf622be5", 1640],
-    "engine/shaders/black_fp32_replay_probe_ubo_frag.spv": ["f580b4386abdbc3c48d4887c902e0ff1f8c767d6", 10776],
-    "engine/shaders/black_geometry_buffer_frag.spv": ["315d7a9def325a51eac0afaedfd2f202af273305", 700],
-    "engine/shaders/black_geometry_resolve_frag.spv": ["30f4be57840baad916779988f4f2e0e01dd58b4a", 1616],
-    "engine/shaders/black_horizon_address_probe_frag.spv": ["a4226db0f770b2ca785754f4bd54befc023bad45", 700],
-    "engine/shaders/black_horizon_atmosphere_aerial_build_frag.spv": ["32754860dafac3735b79222b6bc47d220832850e", 20512],
-    "engine/shaders/black_horizon_atmosphere_aerial_cached_frag.spv": ["57adfb7c1bb7fe135cc2c6607a5c47d8c620bad5", 22912],
-    "engine/shaders/black_horizon_atmosphere_aerial_fog_frag.spv": ["0a2d40abe6a6db660661a1a63a490b2dda290016", 37140],
-    "engine/shaders/black_horizon_atmosphere_aerial_frag.spv": ["4607df6cafe5bd2aa76efaea9d56f4a99cc1d7de", 20836],
-    "engine/shaders/black_horizon_atmosphere_aerial_planetary_frag.spv": ["9af652c2d6050a2182de3b10e95725834e8e9c91", 89636],
-    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_coherent_frag.spv": ["145244bfe26c02d3658c493681f6ed0f83f28138", 102456],
-    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_empty_frag.spv": ["f916548da722ecfcb9a9053337218461f883509b", 105152],
-    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_frag.spv": ["9d23da6095dff5843216648ce5400a10ccb20886", 98708],
-    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_gradient_frag.spv": ["ad18cba94c7f30e98c284909c5a4d9035f739a82", 101164],
-    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_opaque_frag.spv": ["9407412efd267c7d8377957b15227202c6aecfe7", 99108],
-    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_replay_probe_frag.spv": ["9f989b43e9378333cba1e959bd3d018da31ccdcf", 129768],
-    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_sparse_frag.spv": ["f3260730f78ba3bb4b9f808f59b83523365e1e69", 98736],
-    "engine/shaders/black_horizon_atmosphere_background_frag.spv": ["c58d75fc8a1ce16eb0b482e80489f13dfb9339de", 32004],
-    "engine/shaders/black_horizon_atmosphere_skyview_frag.spv": ["cd714e29a78f893d53d0b40a747b0699eac1cf45", 26104],
-    "engine/shaders/black_horizon_cluster_axis_assign_comp.spv": ["eee472e63a991b550c24aee4786a9e31b8bc42f9", 6424],
-    "engine/shaders/black_horizon_cluster_axis_evaluate_comp.spv": ["f8d0c6dab7d5ecd0dd5b9df18fca7e556c8cfc6b", 17240],
-    "engine/shaders/black_horizon_cluster_axis_raster_frag.spv": ["5145ae666a4033af20400304bba1cf6a8c37fae6", 14920],
-    "engine/shaders/black_horizon_clustered_lighting_comp.spv": ["f17b46739521a7bc6ea6abea810cd981e5106ca3", 13144],
-    "engine/shaders/black_horizon_cube_lod0_frag.spv": ["9acb24106baf91b8f60af0e6a6815717d09e1782", 972],
-    "engine/shaders/black_horizon_cube_lod1_frag.spv": ["d6892f77c3c119d26ec6ee2ce0f564f307903cc3", 956],
-    "engine/shaders/black_horizon_environment_material_frag.spv": ["4b9541da9b7245290b0e50b82e62e1a02b99f279", 1764],
-    "engine/shaders/black_horizon_gi_adaptive_surface_frag.spv": ["0a2efa3d56c436f9a2f3c5d1f556f71bea0e9e3a", 9036],
-    "engine/shaders/black_horizon_gi_blend_comp.spv": ["e190f03192bd92d5157cdcc8d3ba59896300ac31", 3272],
-    "engine/shaders/black_horizon_gi_fast_receiver_comp.spv": ["e1cb8b05fe34d96cffa6fedb6cd79c97331e1018", 12352],
-    "engine/shaders/black_horizon_gi_fast_transport_comp.spv": ["b76b7c8291f81b12083caba9860c66f610e4476b", 27568],
-    "engine/shaders/black_horizon_gi_floor_normal_frag.spv": ["0d320ea43a2493f7f0d34b00207ea06042de5b2a", 80788],
-    "engine/shaders/black_horizon_gi_floor_pbr_frag.spv": ["7192f7068db31ad7d1f0e0f323cce0b8d3d76448", 71620],
-    "engine/shaders/black_horizon_gi_hybrid_comp.spv": ["992221f101c9f6e0df7139eaee2b34e3c3ecf190", 29048],
-    "engine/shaders/black_horizon_gi_moving_transport_comp.spv": ["fb0306bcce609ebb4397b17540d39a4742102319", 27688],
-    "engine/shaders/black_horizon_gi_pack_comp.spv": ["95a7ae27e509e741c70dd2c978ea19a26b2b8e77", 5512],
-    "engine/shaders/black_horizon_gi_publication_frag.spv": ["372bd416f5405939bbd38e803de72661b5a15b71", 2424],
-    "engine/shaders/black_horizon_gi_receiver_comp.spv": ["553fda3acadb8baad4a6021cb2623ccc4bfb98b0", 21716],
-    "engine/shaders/black_horizon_gi_room_emissive_frag.spv": ["f4dbbf65233b370c2b8d4914b11054e0a85101a9", 72924],
-    "engine/shaders/black_horizon_gi_room_normal_frag.spv": ["72273002bf35ebf8716882e13f79ed179032cd4b", 83800],
-    "engine/shaders/black_horizon_gi_room_pbr_frag.spv": ["fc5b9b3f4b45f1cf07e941a6e8c716a8853bef56", 74600],
-    "engine/shaders/black_horizon_gi_room_textured_frag.spv": ["e9da11187404ec274ec111d5ad4ec33dde51e563", 74048],
-    "engine/shaders/black_horizon_gi_surface_frag.spv": ["f35376bd96aef231700a54dda54a49b5b7b952a0", 8820],
-    "engine/shaders/black_horizon_gi_trace_comp.spv": ["0e335a5fc5a7c06325d03fe0258be3b0775156d4", 12112],
-    "engine/shaders/black_horizon_gi_transport_comp.spv": ["9d546ee46bdd56c00cdcda4609d83dccd7bdf9c8", 26704],
-    "engine/shaders/black_horizon_gi_two_bounce_comp.spv": ["81e1e10262d2fe3f7adf7c274e9cba2a541999af", 36564],
-    "engine/shaders/black_horizon_gi_update_receiver_comp.spv": ["f093502014e84de8eae8a4c87d3f0d63a46ead9b", 22132],
-    "engine/shaders/black_horizon_gi_update_status_comp.spv": ["5283a75f12539a9d694a7445a494fadd93eb5edd", 3416],
-    "engine/shaders/black_horizon_gi_update_transport_comp.spv": ["7b8cc063af9174ca98979c79314da9b79310f963", 27120],
-    "engine/shaders/black_horizon_gi_visibility_bake_comp.spv": ["49ee896eb101aa10a28b7cf2d49114566858f965", 15524],
-    "engine/shaders/black_horizon_gi_visibility_comp.spv": ["6ff964d02a6ff074831fd7a418014dd1c72d8955", 16584],
-    "engine/shaders/black_horizon_gi_visibility_range_comp.spv": ["2fbd851bd028d2ff242db1e8df403f191c40b2f8", 17000],
-    "engine/shaders/black_horizon_gi_visibility_sample_comp.spv": ["d302675a0cbfe22f9e193f75344607a2cd635513", 17420],
-    "engine/shaders/black_horizon_gi_visibility_selective_comp.spv": ["711358015e8773dae931a4774f5420ff87b33ea2", 18564],
-    "engine/shaders/black_horizon_gi_world_emissive_candidates_frag.spv": ["5054d13b4f45f54a57c96356ab31bf0a29584208", 86836],
-    "engine/shaders/black_horizon_gi_world_emissive_candidates_reflection_frag.spv": ["acf04d89dde233aceea99cad644324658c8bc398", 105648],
-    "engine/shaders/black_horizon_gi_world_emissive_frag.spv": ["471378a67147177eead1a6b83f95f1978f482551", 100832],
-    "engine/shaders/black_horizon_gi_world_emissive_no_reflection_frag.spv": ["c368d8752fa9d6d03f93bfff9482749673da13e3", 82020],
-    "engine/shaders/black_horizon_gi_world_emissive_penumbra_frag.spv": ["cb79e15f9116d9f3aaf30ac18823adbf68c66463", 109136],
-    "engine/shaders/black_horizon_gi_world_emissive_penumbra_no_reflection_frag.spv": ["75d12185308db1e7867bd8cf209a12f1a9ee1bc3", 90324],
-    "engine/shaders/black_horizon_gi_world_normal_candidates_frag.spv": ["890917603bbe7854dd1f32716c5a13c54021ea93", 97696],
-    "engine/shaders/black_horizon_gi_world_normal_candidates_reflection_frag.spv": ["613e1edc02d716e39a8e4fe5de2dd7cfd6402699", 116476],
-    "engine/shaders/black_horizon_gi_world_normal_frag.spv": ["d3d6e448262bb18e1f387bcfa67d938fd0ca8353", 111660],
-    "engine/shaders/black_horizon_gi_world_normal_no_reflection_frag.spv": ["cc0c8e1ef412d9b08da696b0828a598ac75d83cf", 92880],
-    "engine/shaders/black_horizon_gi_world_normal_penumbra_frag.spv": ["63e28744103011befd8092ef7507e86ff1342c00", 119948],
-    "engine/shaders/black_horizon_gi_world_normal_penumbra_no_reflection_frag.spv": ["56266fd6f8b541281b291a168db0526ede29d75c", 101168],
-    "engine/shaders/black_horizon_gi_world_pbr_candidates_frag.spv": ["dc3615b65b5cf965040b4769fa3b0ed5a7416570", 88512],
-    "engine/shaders/black_horizon_gi_world_pbr_candidates_reflection_frag.spv": ["d99f486e1abd780d5119a9d4da3f15ff3ba31051", 107324],
-    "engine/shaders/black_horizon_gi_world_pbr_frag.spv": ["51ff4a8296b5f7a832757839a2cb3c1b8d8b9919", 102508],
-    "engine/shaders/black_horizon_gi_world_pbr_no_reflection_frag.spv": ["5a94f714b6a4f38a2fde279310558cfff4114f31", 83696],
-    "engine/shaders/black_horizon_gi_world_pbr_penumbra_frag.spv": ["4fa7e8dc0f843f8994a9fa8553dbb9c97a1cfc2d", 110812],
-    "engine/shaders/black_horizon_gi_world_pbr_penumbra_no_reflection_frag.spv": ["b3b28431743cd64e2e043e767b40a4847a9fa874", 92000],
-    "engine/shaders/black_horizon_gi_world_textured_candidates_frag.spv": ["a70143c459b32282b62c190ed0f46b492ce83e63", 87960],
-    "engine/shaders/black_horizon_gi_world_textured_candidates_reflection_frag.spv": ["6e9d5c2ef848468deb9d22d20c891ffafa5b0bf1", 107372],
-    "engine/shaders/black_horizon_gi_world_textured_frag.spv": ["8d762687226301a596762fab2386bdbe83dd1507", 102556],
-    "engine/shaders/black_horizon_gi_world_textured_no_reflection_frag.spv": ["8ead6d621cb598cc3d071803eaa5c4cf3409e169", 83144],
-    "engine/shaders/black_horizon_gi_world_textured_penumbra_frag.spv": ["be4ec9142328169e2568f2be0d152117356f2b26", 110860],
-    "engine/shaders/black_horizon_gi_world_textured_penumbra_no_reflection_frag.spv": ["b6cff5d16279694ba76191ba7afb5d59881e99c2", 91448],
-    "engine/shaders/black_horizon_gi_world_two_bounce_comp.spv": ["8199bb643d21d5566e3405114a6c0c8dcf9df705", 36532],
-    "engine/shaders/black_horizon_hdr_radiance_frag.spv": ["c94990226a37af3550f123b5e2fe48ef9a02f267", 528],
-    "engine/shaders/black_horizon_hdr_scene_bloom_frag.spv": ["57060aebd353c7970216bab8277575089a93169e", 19204],
-    "engine/shaders/black_horizon_hdr_scene_composite_frag.spv": ["a46a79531ad51926e104bd75f030639ef579e922", 1624],
-    "engine/shaders/black_horizon_hdr_scene_filmic_frag.spv": ["a316493c955d4725a1eda2d7d41fe5ce53a177f7", 10776],
-    "engine/shaders/black_horizon_hdr_scene_spatial_aa_frag.spv": ["0c01b8257ce2f77f175dab533373d5ebcd3ae477", 9012],
-    "engine/shaders/black_horizon_hdr_tone_frag.spv": ["0d14e23e2d65950a539f8629a14702581a26cc27", 992],
-    "engine/shaders/black_horizon_lit.spv": ["6a99d6afaa6de56ce7022147dbaf7d3827e80585", 2048],
-    "engine/shaders/black_horizon_local_light_emissive_frag.spv": ["f5b66202b83fb7aab2fba930b8a2245dc117043b", 25612],
-    "engine/shaders/black_horizon_local_light_normal_frag.spv": ["131c904cdfa00f1e363aa82afcca529ac879f815", 26868],
-    "engine/shaders/black_horizon_local_light_pbr_frag.spv": ["1eed7f78d371e41b9d34b4d6847bbc8d1b04bc84", 27052],
-    "engine/shaders/black_horizon_local_light_textured_frag.spv": ["99134833a39b97636665678f7d21009e4222945a", 25428],
-    "engine/shaders/black_horizon_local_light_transform_comp.spv": ["6086d9fe8e6f93d47090921fbca0436188fe8029", 4000],
-    "engine/shaders/black_horizon_local_shadow_emissive_frag.spv": ["cdaa6e1cb09c9b20856a5c1b8919547790a19b9b", 62312],
-    "engine/shaders/black_horizon_local_shadow_normal_frag.spv": ["fb3e77584c307844900198d125a6092969c60726", 73676],
-    "engine/shaders/black_horizon_local_shadow_pbr_frag.spv": ["a994558dec480ff6d9f35bc47881bd4f6d0d9ea2", 64476],
-    "engine/shaders/black_horizon_local_shadow_textured_frag.spv": ["ac8061ac268cf3789b32d00093e2c361a5b23c73", 63436],
-    "engine/shaders/black_horizon_material_frag.spv": ["08ea000e980f4308302960b453b99ddc8e68b933", 5408],
-    "engine/shaders/black_horizon_matrix_vert.spv": ["c83fb19f18ffd464e0c048c9698a6473be30bb51", 3704],
-    "engine/shaders/black_horizon_mip_probe_frag.spv": ["9fb11fa23f726d8c6ab7dd0bf90b2a465738e804", 700],
-    "engine/shaders/black_horizon_normal_emissive_pbr_frag.spv": ["97ea69b600ab21dbc83c87383c5f2f0b3fcd3042", 10116],
-    "engine/shaders/black_horizon_normal_frag.spv": ["55ea649943ecec975a592a90985488851e64ec8b", 2108],
-    "engine/shaders/black_horizon_normal_mapped_pbr_frag.spv": ["2958f1d9f47e6c3e3498990c1ee247448bd4200d", 9932],
-    "engine/shaders/black_horizon_normal_mapped_pbr_vert.spv": ["1f3b34bdb3402fe6534fa479161083d8b2a43e1c", 4812],
-    "engine/shaders/black_horizon_normal_vert.spv": ["df1c6e9630716ef7baedf3213b8283b3ee25a93d", 3100],
-    "engine/shaders/black_horizon_pbr_work_skip_frag.spv": ["ab2a6e1d810c58ad855dbb5f3dc27522dd86c84d", 10984],
-    "engine/shaders/black_horizon_planetary_clean_frag.spv": ["705e40129fd0f006788e4ee0f78c9141ac3cbac5", 43448],
-    "engine/shaders/black_horizon_planetary_reference_frag.spv": ["ec4fda04d2ad53ad20ca0e369b40ec80b3b8baed", 47928],
-    "engine/shaders/black_horizon_point_shadow_receiver_pixel_frag.spv": ["80aeed90b39cdd8a75e76d05048ed5b80afa7887", 8972],
-    "engine/shaders/black_horizon_preview_frag.spv": ["e5c95e799f9af973b10b2039094a39c3d1a5ac61", 8844],
-    "engine/shaders/black_horizon_sampled_frag.spv": ["eaacae4fc80850a55605ed83dfaab55ea5dab24e", 700],
-    "engine/shaders/black_horizon_sampled_layout_frag.spv": ["104b79461f58471ff43d1ec73005d25dad550779", 700],
-    "engine/shaders/black_horizon_shadow_atlas_receiver_pixel_frag.spv": ["e0e16b7262cb04fc2b518dd90f9cf0143b22a5ee", 4428],
-    "engine/shaders/black_horizon_shadow_clipmap_pixel_frag.spv": ["eccd4d1c3c0e144cca79c475b31e3c4786062877", 7404],
-    "engine/shaders/black_horizon_shadow_clipmap_vertex_vert.spv": ["754bd3c7252f22f348e19854c7f7a8c43dff01cd", 1376],
-    "engine/shaders/black_horizon_shadow_mask_pixel_frag.spv": ["37a3b6ec2d3eb9ee661ada85299ad9f081281314", 1500],
-    "engine/shaders/black_horizon_shadow_mask_vertex_vert.spv": ["b10c481b4e5e22ab1da18aac0bf8cba31226859c", 1456],
-    "engine/shaders/black_horizon_shadow_page_pixel_frag.spv": ["95c9f2b9a183edc9e93ac8ccf8fe2014977ce088", 424],
-    "engine/shaders/black_horizon_shadow_page_vertex_vert.spv": ["e5fca3e141b2d4e42fe885d9142e43b119e5b5bf", 1280],
-    "engine/shaders/black_horizon_shadow_receiver_pixel_frag.spv": ["7b67a98c4e235eb8ff21f4f5a9879475ce3563a9", 3044],
-    "engine/shaders/black_horizon_sun_clipmap_emissive_frag.spv": ["121d30d99eb9f88d79a409a34c36de8e4a809332", 47096],
-    "engine/shaders/black_horizon_sun_clipmap_normal_frag.spv": ["f102ad3d7a2c8b064521e56c110e6a067245a881", 58460],
-    "engine/shaders/black_horizon_sun_clipmap_pbr_frag.spv": ["8564cf41b5b95947860e1da46d04b27819f6e074", 49260],
-    "engine/shaders/black_horizon_sun_clipmap_textured_frag.spv": ["8f4ca5fd44ea94093d429d94d68a140c9c89faa5", 48220],
-    "engine/shaders/black_horizon_sun_shadow_emissive_frag.spv": ["0e5ba91617456c2cb7f2cee67143d13b1eab20f1", 33604],
-    "engine/shaders/black_horizon_sun_shadow_normal_frag.spv": ["bb80a570c408e81bab1f785cb42d1aff1c89fd29", 34860],
-    "engine/shaders/black_horizon_sun_shadow_pbr_frag.spv": ["6d3d4315538ae5ea97ed8110f6a8a92119bd4510", 35044],
-    "engine/shaders/black_horizon_sun_shadow_textured_frag.spv": ["f03e7ba8b5b0b703e841ad3d1c7ecb67b3423dc7", 33420],
-    "engine/shaders/black_horizon_temporal_resolve_frag.spv": ["d2a24eb7903b97cf938684024ff431f1776f7bf1", 14936],
-    "engine/shaders/black_horizon_texture_light_frag.spv": ["0bb875b4db802f42e5bcfabfb2e5ef6972c541fb", 1508],
-    "engine/shaders/black_horizon_textured_pbr_frag.spv": ["5ee283330ed24c1882772598757c45632f9957b7", 6104],
-    "engine/shaders/black_horizon_uv_emissive_pbr_frag.spv": ["e9255b9250b27e03eead5383044dda35815539df", 8644],
-    "engine/shaders/black_horizon_uv_normal_vert.spv": ["45a98c9cfa29315b9aaed2481c94b48db8199416", 3888],
-    "engine/shaders/black_horizon_uv_textured_pbr_frag.spv": ["84199ef32c58b23342549e7d7de30c6a75ed55f6", 8460],
-    "engine/shaders/black_horizon_weather_dual_frag.spv": ["357301b73ed09919a1b12a2a57e046e4420707e5", 2640],
-    "engine/shaders/black_horizon_weather_per_pixel_frag.spv": ["77f74819574aae4b626fce5993749f6dd0466cfa", 119812],
-    "engine/shaders/black_scene_deferred_resolve_frag.spv": ["23c59500437e83b15a78c1eebb738898b4a240a1", 3472],
-    "engine/shaders/black_scene_emissive_raster_frag.spv": ["78069088612a5b79b4b7605a3306311576c59943", 2508],
-    "engine/shaders/black_scene_forward_geometric_frag.spv": ["ae7f96e03c0349ff93b4df8feefaaa710f188511", 4500],
-    "engine/shaders/black_scene_forward_mapped_frag.spv": ["e031d5bc892f92ad457cfe282c6b71fb7e27ff93", 6048],
-    "engine/shaders/black_scene_gbuffer_geometric_frag.spv": ["ef81b0962b65548c191068a81c1048894adcd535", 3080],
-    "engine/shaders/black_scene_gbuffer_geometric_fused_compact_plane_frag.spv": ["93a59679ef9917e92aeb57d7a149ea39956e4547", 4648],
-    "engine/shaders/black_scene_gbuffer_geometric_fused_frag.spv": ["1e5eae623b6b40b37e7ae5a8ee9b06ca99fdd42f", 4192],
-    "engine/shaders/black_scene_gbuffer_geometric_fused_raster_plane_frag.spv": ["76dcf939a097f3e725b3a8d9fc79fc01f1c2d395", 4612],
-    "engine/shaders/black_scene_gbuffer_mapped_frag.spv": ["ce9c381527995b19fb1ab27b7b4dd0f264496f7b", 4628],
-    "engine/shaders/black_scene_gbuffer_mapped_fused_compact_plane_frag.spv": ["3a3e6a4d51247ab340cf2c4274e3051656f6a691", 6180],
-    "engine/shaders/black_scene_gbuffer_mapped_fused_frag.spv": ["005823e391ab65c3604695e0a8f813de6427da0b", 5724],
-    "engine/shaders/black_scene_gbuffer_mapped_fused_raster_plane_frag.spv": ["183e7717212d290800e2d30340cac6981e4c17ea", 6144],
-    "engine/shaders/black_scene_glass_planar_resolve_frag.spv": ["b5c83229ddc251fb01b63be392d883d005cd76e3", 15488],
-    "engine/shaders/black_scene_glass_raster_frag.spv": ["2c354afd98d1c29b2c191da9d96a47ce26cacb4c", 2092],
-    "engine/shaders/black_scene_glass_resolve_frag.spv": ["adbe0b0c274603cb518305a02134cf472fe31b95", 11852],
-    "engine/shaders/black_scene_lit_planar_geometric_depth_frag.spv": ["47414b7b06ad331a1bfeb845a274840c84f5ddbd", 4872],
-    "engine/shaders/black_scene_lit_planar_geometric_empty_equal_frag.spv": ["f2bb7cc6e86a921b57ad74a5a5cb9cf0f4222090", 87740],
-    "engine/shaders/black_scene_lit_planar_geometric_equal_area16_frag.spv": ["68b456a750a58bf940147ac42197a86eb5a4ebd3", 87420],
-    "engine/shaders/black_scene_lit_planar_geometric_equal_frag.spv": ["2f90afba252ca36d49ac3e6d5eb301025d7864a3", 87308],
-    "engine/shaders/black_scene_lit_planar_geometric_frag.spv": ["5326b4176640b7e9992b82743125eb280607e84b", 87296],
-    "engine/shaders/black_scene_lit_planar_geometric_vector_equal_frag.spv": ["6009d14d376f78e264232ffaca736d4eee7c369c", 87644],
-    "engine/shaders/black_scene_lit_planar_geometric_workload_frag.spv": ["46a2d8ad1c30f68bf657b8744f4584080d2adde9", 58448],
-    "engine/shaders/black_scene_lit_planar_geometric_zero_equal_frag.spv": ["b5681daa99921ee3d48e5bfe04a5f5a4da2b423b", 87580],
-    "engine/shaders/black_scene_lit_planar_mapped_depth_frag.spv": ["8a818dfdf620705923621196821b16a7f6e2173f", 5060],
-    "engine/shaders/black_scene_lit_planar_mapped_empty_equal_frag.spv": ["cdf2dedbec3a70b9b35a791a87f51f77b3242bdd", 89240],
-    "engine/shaders/black_scene_lit_planar_mapped_equal_area16_frag.spv": ["e56102cabe4f30a61ae6ef153e7b7cb6e23b8f94", 88920],
-    "engine/shaders/black_scene_lit_planar_mapped_equal_frag.spv": ["f5c241520b39fffe7c32e71051fdb3d3f0eb47c2", 88808],
-    "engine/shaders/black_scene_lit_planar_mapped_frag.spv": ["137033442c248165b77a14c0b2b120e8953fd5bb", 88796],
-    "engine/shaders/black_scene_lit_planar_mapped_vector_equal_frag.spv": ["8d92bc1db1635ff02cfb43212370932f453c1637", 89144],
-    "engine/shaders/black_scene_lit_planar_mapped_workload_frag.spv": ["dae580c50fe32f8aeadb4e1c8f3d486a38e05f26", 59964],
-    "engine/shaders/black_scene_lit_planar_mapped_zero_equal_frag.spv": ["c7d65bb380dbd1464669e376a378619035222fbc", 89080],
-    "engine/shaders/black_scene_pbr_axis_resolve_frag.spv": ["b5aa789b3fcc3e770d4112eed267f1be5a96459e", 18800],
-    "engine/shaders/black_scene_pbr_clustered_resolve_frag.spv": ["fa5f408ef8122cb80fcd1e8bcaed2f382349e6bc", 19756],
-    "engine/shaders/black_scene_pbr_emissive_resolve_frag.spv": ["c6ed37cd168d02ad17a880647da17b355505b192", 28556],
-    "engine/shaders/black_scene_pbr_forward_geometric_frag.spv": ["a6e8ba1712eb08b413c711bf73c42ad33e4ae1d1", 11284],
-    "engine/shaders/black_scene_pbr_forward_mapped_frag.spv": ["16cc709379b4ec529cd02a2e7273d0939a53e767", 12784],
-    "engine/shaders/black_scene_pbr_gi_fallback_fine_resolve_frag.spv": ["f6fa330406b708471358be73d8e5d7eb7a7948f9", 121292],
-    "engine/shaders/black_scene_pbr_gi_fallback_shell_resolve_frag.spv": ["e9c244613850c371871f1c545a7022bda055fd8c", 120000],
-    "engine/shaders/black_scene_pbr_gi_local_metric_resolve_frag.spv": ["33fdeeb38cd1599820c769389a58b48e50bfe438", 95196],
-    "engine/shaders/black_scene_pbr_gi_oriented_grid_early_resolve_frag.spv": ["8ea59f6eef21e7912a9cada87bb0fad3f244e19a", 107224],
-    "engine/shaders/black_scene_pbr_gi_oriented_grid_resolve_frag.spv": ["c2bbe561daad64551a8158efa39ef5d2396894e6", 106492],
-    "engine/shaders/black_scene_pbr_gi_oriented_resolve_frag.spv": ["b15c24988260589d763f3d335f2c8f3a3cdcf296", 103664],
-    "engine/shaders/black_scene_pbr_gi_profile_no_fallback_resolve_frag.spv": ["7f050c78b75bdc4170b0b8cea6961687df51b65b", 83144],
-    "engine/shaders/black_scene_pbr_gi_profile_toggle_resolve_frag.spv": ["ed713fdf8ebf3a83b7859018bc3d3e7bf206a9ed", 119596],
-    "engine/shaders/black_scene_pbr_gi_resolve_frag.spv": ["37dc0d49eb951c6c287e7a5201fb8d0244814ed5", 93444],
-    "engine/shaders/black_scene_pbr_gi_sentinel_cache_resolve_frag.spv": ["5e76e139f815ab90f090f882db3b50acc2f6d91b", 121060],
-    "engine/shaders/black_scene_pbr_gi_traversal_telemetry_resolve_frag.spv": ["e14c5009ed7e9119488f68ae72847b010b3ad5db", 91348],
-    "engine/shaders/black_scene_pbr_gi_triangle_resolve_frag.spv": ["3ce16075ba23c286a45afb3c3133103b06512b00", 118484],
-    "engine/shaders/black_scene_pbr_gi_warped_triangle_resolve_area16_frag.spv": ["a1f53918278bac61602402b81612f305f0457a99", 119596],
-    "engine/shaders/black_scene_pbr_gi_warped_triangle_resolve_frag.spv": ["aa46a4508cc0cb23dd7be5aeccb3f55398642f7b", 119484],
-    "engine/shaders/black_scene_pbr_local_shadow_resolve_frag.spv": ["2549b39c57c2d501425515216b3937a1a8d7a720", 28360],
-    "engine/shaders/black_scene_pbr_resolve_frag.spv": ["7de6e0afb1d104044ccac2088e6e9835cada9c0b", 10340],
-    "engine/shaders/black_scene_pbr_shadow_resolve_frag.spv": ["cb2e187526477de2d0d692b428902276e80bdb9d", 19032],
-    "engine/shaders/black_scene_pbr_tiled_resolve_frag.spv": ["740d3461c9208b43f3e379ce7b848ec36080b137", 11304],
-    "engine/shaders/black_scene_planar_geometric_frag.spv": ["10281268609e8b11cf0134af6eb0ead1acd23abc", 11752],
-    "engine/shaders/black_scene_planar_mapped_frag.spv": ["a4ed7c9125dbb9469cfcc2c3a5b331964acbda1a", 13252],
-    "engine/shaders/black_scene_sun_visibility_frag.spv": ["b5d228ae79237109355c8a44d96aa58c7a16d515", 26916],
-    "engine/shaders/generated/.gitignore": ["3790094fc7acc0a44d95074f8d2500fedc35062c", 9736],
-    "engine/shaders/generated/black_bvg_live_queue_bias_cap_source.h": ["fae1dad1966ad08fe8c12c9684a05fea2d4a9c89", 29224],
-    "engine/shaders/generated/black_bvg_live_queue_classify_source.h": ["3a761a3757e1dae64189a192efa77435996b870c", 6994],
-    "engine/shaders/generated/black_bvg_live_queue_compact_classify_source.h": ["28497c1eca00699c18511ba04791d94c18405be5", 18529],
-    "engine/shaders/generated/black_bvg_live_queue_compact_scatter_source.h": ["3bef55278deb69335066a51e2df894c53cb93443", 508],
-    "engine/shaders/generated/black_bvg_live_queue_direct_classify_source.h": ["a9c2719d3dc880ceadaced9b637f93e3ebe2d7a3", 7304],
-    "engine/shaders/generated/black_bvg_live_queue_direct_trace_source.h": ["f0d20d7f0610734338d950d15b5f85add4c96e11", 7661],
-    "engine/shaders/generated/black_bvg_live_queue_fused_classify_source.h": ["8c84ce2078324b1e1644be36546f7e1d6848c1f5", 18596],
-    "engine/shaders/generated/black_bvg_live_queue_fused_trace_source.h": ["529376eb0e67b12f0e68756745f24c8a2440891d", 10186],
-    "engine/shaders/generated/black_bvg_live_queue_parallel_prefix_source.h": ["4d2cab223c77283c5eb0e050df365ffe851435f8", 796],
-    "engine/shaders/generated/black_bvg_live_queue_prefix_source.h": ["c276887943cf2d8e82affbe2e31ebb9853d45307", 414],
-    "engine/shaders/generated/black_bvg_live_queue_receiver_source.h": ["b741041cb0fa7df1ca7a576f8e37c30f0c846102", 26798],
-    "engine/shaders/generated/black_bvg_live_queue_reset_source.h": ["81cdacfd308201165a65d481b1cc7f7d0fd3f41c", 183],
-    "engine/shaders/generated/black_bvg_live_queue_resolve_area16_source.h": ["7cd248688fececc530d320df6288c869154d4a43", 29739],
-    "engine/shaders/generated/black_bvg_live_queue_resolve_source.h": ["cc139daf25b21c6e41b8df904eaea017627e07f4", 29620],
-    "engine/shaders/generated/black_bvg_live_queue_scatter_source.h": ["f3812538ddb0ac84c9223c8e8588cfaa8f8cf4c8", 425],
-    "engine/shaders/generated/black_bvg_live_queue_trace_source.h": ["8903c47076992adf98fdd5bb979fe07a272cbf6a", 7269],
-    "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": ["849fc86670ce39f39c446c35e89cf16c508b9461", 10390],
-    "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": ["fa919dc028cd9fefd2ea4b9fcdbe4b1cb3cb3e68", 18532],
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["1e4652b6d6be4e0d7d64b184fb917ba9d92d0a3b", 1363377],
-    "engine/shaders/generated/black_geometry_buffer_source.h": ["e2137fe266f69edfca18ddc36572f085cc4e071c", 233],
-    "engine/shaders/generated/black_geometry_resolve_source.h": ["9609fef08e31aede345a7b0417d27e5a143db0c0", 485],
-    "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": ["2d8a9927ed1291e6a418351cee0b7cbc5f3a9692", 44858],
-    "engine/shaders/generated/black_horizon_atmosphere_transmittance_frag.h": ["a9abdffa440feb18f0762d5bab60579966238402", 16542],
-    "engine/shaders/generated/black_horizon_material_spirv_manifest.json": ["cb786386ec9560406d9bd964f659ecc29ddbbcc7", 1123],
-    "engine/shaders/generated/black_horizon_temporal_resolve_source.h": ["d6754ee58c73f72d460e04b8e131d423e60a0c86", 4290],
-    "engine/shaders/generated/black_mesh_cull_comp.h": ["bb922b7c2811c4ab16d3a3accab2bc7b367b66b6", 18897],
-    "engine/shaders/generated/black_mesh_hierarchy_cull_comp.h": ["175edadad2bf93f106ab62ab75522527f15aa26b", 22057],
-    "engine/shaders/generated/black_mesh_hierarchy_cull_vulkan_hlsl_spv.h": ["5a2622a535dd1914969f98fca350263d0804100d", 15104],
-    "engine/shaders/generated/black_mesh_hzb_query_comp.h": ["24f1b30ef12af61c60c4683a886afbb116f1e945", 20110],
-    "engine/shaders/generated/black_mesh_hzb_reduce_comp.h": ["f9082e66736071a12730e95101c37bc8c6bd1dfd", 11855],
-    "engine/shaders/generated/black_mesh_leaf_cull_comp.h": ["b3ac13d39113cb8c408d8762de0aaf48a5b2145d", 23336],
-    "engine/shaders/generated/black_mesh_leaf_cull_vulkan_hlsl_spv.h": ["160cec916ac876a27f92986e172357212e45d92e", 13001],
-    "engine/shaders/generated/black_mesh_lod_select_comp.h": ["89dd710714099283687506b0c5036d3c88d2ee02", 28632],
-    "engine/shaders/generated/black_mesh_page_requests_comp.h": ["5b42f7f98fd3c3b2abada81fb0ea930d3655cc2b", 12100],
-    "engine/shaders/generated/black_scene_deferred_resolve_source.h": ["5fa323d5c8b5f17adfa544b54959a85d7f5db480", 968],
-    "engine/shaders/generated/black_scene_emissive_raster_source.h": ["e0b84aa09b597be6c2ff75889a83f616e6c6879b", 602],
-    "engine/shaders/generated/black_scene_forward_geometric_source.h": ["6e87d0027c18faddf9cd47d511e674f127b33761", 1406],
-    "engine/shaders/generated/black_scene_forward_mapped_source.h": ["b4e6d7773d67ec2a841cfe15add8bd15aaba036d", 1850],
-    "engine/shaders/generated/black_scene_gbuffer_geometric_fused_compact_plane_source.h": ["5fc523230c9b055efd149a2aeacb10f817e783bc", 1440],
-    "engine/shaders/generated/black_scene_gbuffer_geometric_fused_raster_plane_source.h": ["4993ae35e9fb151b0d2a1b536922d6d7fa20a303", 1433],
-    "engine/shaders/generated/black_scene_gbuffer_geometric_fused_source.h": ["c57ab204e3628bf95d081c35c6159fee90d93b55", 1287],
-    "engine/shaders/generated/black_scene_gbuffer_geometric_source.h": ["c1863576800572ae9ca3e467ea3ce2dc8f83c55b", 991],
-    "engine/shaders/generated/black_scene_gbuffer_mapped_fused_compact_plane_source.h": ["d7665553e1c548fa7a0345be7fb7d948817b1c59", 1884],
-    "engine/shaders/generated/black_scene_gbuffer_mapped_fused_raster_plane_source.h": ["9c1ec061ab4b1ca7bcbdc36c8d02b2212aa89a39", 1877],
-    "engine/shaders/generated/black_scene_gbuffer_mapped_fused_source.h": ["eeda2e234b643a91b91472180c3a4f2b380af0a4", 1731],
-    "engine/shaders/generated/black_scene_gbuffer_mapped_source.h": ["c13eaf113861264545b721787c1c31896ea74d8f", 1435],
-    "engine/shaders/generated/black_scene_glass_planar_resolve_source.h": ["99d25195bae31cdc79d9ccf2c2103c25cff9a7b0", 4056],
-    "engine/shaders/generated/black_scene_glass_raster_source.h": ["ad12c860578acfdc226d5f2f2294296be75e747c", 653],
-    "engine/shaders/generated/black_scene_glass_resolve_source.h": ["ae0d5cf282168e10980d7f6eb3f6d2221abf7021", 3149],
-    "engine/shaders/generated/black_scene_lit_planar_geometric_depth_source.h": ["023c7871bbeb7cc4bf4c074950f795f0544103c0", 20022],
-    "engine/shaders/generated/black_scene_lit_planar_geometric_empty_equal_source.h": ["fbb428fb90abe4f861f2b67d3e05429b05747f5c", 20869],
-    "engine/shaders/generated/black_scene_lit_planar_geometric_equal_area16_source.h": ["0076970d40b1cc30cb071c58ab1c44af8fa0d0c6", 20891],
-    "engine/shaders/generated/black_scene_lit_planar_geometric_equal_source.h": ["7d35828cc89ef404cd12035fb696b6857581cfe2", 20772],
-    "engine/shaders/generated/black_scene_lit_planar_geometric_source.h": ["c25f9cf072fcc89412b467a6d9cf93c59291dc2c", 20739],
-    "engine/shaders/generated/black_scene_lit_planar_geometric_vector_equal_source.h": ["bddc9b6d320de913809326252d8f8d744b410b8e", 20955],
-    "engine/shaders/generated/black_scene_lit_planar_geometric_workload_source.h": ["e3ec143de24be5ed3417b31844f678cc2f51c32a", 21267],
-    "engine/shaders/generated/black_scene_lit_planar_geometric_zero_equal_source.h": ["61d3d027797333492da676ec37d8e894958b9c01", 20845],
-    "engine/shaders/generated/black_scene_lit_planar_mapped_depth_source.h": ["254443e8779dac00293bdde0b63239a6faefb682", 20164],
-    "engine/shaders/generated/black_scene_lit_planar_mapped_empty_equal_source.h": ["c27ff9db4d742ad150d41947d68c0aa9d95c691e", 21313],
-    "engine/shaders/generated/black_scene_lit_planar_mapped_equal_area16_source.h": ["951127ed485e508972e3edbd14b837196ec544c1", 21335],
-    "engine/shaders/generated/black_scene_lit_planar_mapped_equal_source.h": ["ce84446079741b3a2e82f4478d25567849a9ee4f", 21216],
-    "engine/shaders/generated/black_scene_lit_planar_mapped_source.h": ["6e0a704c0e2ec73711db50c524e85c6ed39d1ff0", 21183],
-    "engine/shaders/generated/black_scene_lit_planar_mapped_vector_equal_source.h": ["1c0c234bbc141ad6b6cedc6c2611b145bdef88ae", 21399],
-    "engine/shaders/generated/black_scene_lit_planar_mapped_workload_source.h": ["83df35ebd2a4d27782e71682447f15602342bc46", 21711],
-    "engine/shaders/generated/black_scene_lit_planar_mapped_zero_equal_source.h": ["6ffd74c37a1eb7e290c0dcc014d9d773ee30f645", 21289],
-    "engine/shaders/generated/black_scene_pbr_axis_resolve_source.h": ["3df376f814ef6c8400afa1ebacd978bbad253e6d", 4062],
-    "engine/shaders/generated/black_scene_pbr_clustered_resolve_source.h": ["9f3de2ebe3cc0cfa39dc5e3ff7a06996a61a36e2", 4202],
-    "engine/shaders/generated/black_scene_pbr_emissive_resolve_source.h": ["6a10d11eceffe6d2a90ba0086c530d57645d47ab", 6232],
-    "engine/shaders/generated/black_scene_pbr_forward_geometric_source.h": ["bdeebfcec252c638d772c576ec00e15bcd05c898", 2795],
-    "engine/shaders/generated/black_scene_pbr_forward_mapped_source.h": ["374b559f4f06364c80549657668e2c8b8e7e87a7", 3239],
-    "engine/shaders/generated/black_scene_pbr_gi_fallback_fine_resolve_source.h": ["b38aff07d96f433f1668cb0ed22e3e18c0cb5b17", 28867],
-    "engine/shaders/generated/black_scene_pbr_gi_fallback_shell_resolve_source.h": ["a78d694dde75ad39e637abcfdfcab17edf5991e2", 28756],
-    "engine/shaders/generated/black_scene_pbr_gi_local_metric_resolve_source.h": ["7e2507c1d504b8b1d6a4c2343e1697f3363cb971", 22735],
-    "engine/shaders/generated/black_scene_pbr_gi_oriented_grid_early_resolve_source.h": ["38751fd8852044be192de6be1a63057bcd668013", 25581],
-    "engine/shaders/generated/black_scene_pbr_gi_oriented_grid_resolve_source.h": ["c9c3ab3071697b44c5900fa3fe8b84dd8e23421b", 25330],
-    "engine/shaders/generated/black_scene_pbr_gi_oriented_resolve_source.h": ["d95236fb06b679089414f97153f03cf10da42032", 24666],
-    "engine/shaders/generated/black_scene_pbr_gi_profile_no_fallback_resolve_source.h": ["4a058830e0c549e73ff4bb90a50ebdb39414bc83", 24246],
-    "engine/shaders/generated/black_scene_pbr_gi_profile_toggle_resolve_source.h": ["325ad4ce3f0edf6a878cf414356ff6ff69be7619", 28424],
-    "engine/shaders/generated/black_scene_pbr_gi_resolve_source.h": ["d9c398ae921e630467ed9449ba3739785f1bb10a", 22096],
-    "engine/shaders/generated/black_scene_pbr_gi_sentinel_cache_resolve_source.h": ["9bd32d9f2d6b7a78324204f81d5dde627f2e12dd", 28697],
-    "engine/shaders/generated/black_scene_pbr_gi_traversal_telemetry_resolve_source.h": ["a42e7ec0684214c61c3e23720d0fbbbdd688c37a", 29406],
-    "engine/shaders/generated/black_scene_pbr_gi_triangle_resolve_source.h": ["ea112142e622f7ada222038bf49393f1ef56377f", 28138],
-    "engine/shaders/generated/black_scene_pbr_gi_warped_triangle_resolve_area16_source.h": ["b9ec748355da5659257e134d60673ab3cd7aeee5", 28480],
-    "engine/shaders/generated/black_scene_pbr_gi_warped_triangle_resolve_source.h": ["daea9f10e35774f65c917911f10951c61a0d309f", 28361],
-    "engine/shaders/generated/black_scene_pbr_local_shadow_resolve_source.h": ["c03929e28ac7974b3e11a25608158422ba7edf00", 6146],
-    "engine/shaders/generated/black_scene_pbr_resolve_source.h": ["ce17369ee2a22c7b99ab98d0bcd848fa154e6988", 2374],
-    "engine/shaders/generated/black_scene_pbr_shadow_resolve_source.h": ["bdb463d8d5f4b759b42479904268ecdf7dbd3b85", 4167],
-    "engine/shaders/generated/black_scene_pbr_tiled_resolve_source.h": ["d9148ff727285ecd0e753a808f03acfb8ff3de31", 2637],
-    "engine/shaders/generated/black_scene_planar_geometric_source.h": ["1b1f008513c2ec2f422fa69bb404ea331e694c2a", 2957],
-    "engine/shaders/generated/black_scene_planar_mapped_source.h": ["a7822240d36c01a39b246b0bc719e72065f792ba", 3401],
-    "engine/shaders/generated/black_scene_sun_visibility_source.h": ["17e17a2a199273aeb2f6d97f732cda3202d6285e", 6919],
-    "engine/shaders/generated/demo_frag.h": ["6c0af227cebfb368ef7e814e554b76fcf3b849e3", 1599],
-    "engine/shaders/generated/demo_vert.h": ["7151c14194330f9c1764445957c2ff86fa825282", 8338],
-    "engine/shaders/generated/horizon_baked_sky.h": ["594e0491905cc17b2221682fe5b5874a39dd4a6d", 24532],
-    "engine/shaders/generated/skin_gpu_comp.h": ["ba898efc1bd77b5a05e322fd83cc2bd092bbad35", 78797],
-    "engine/shaders/generated/skin_scene_gpu_comp.h": ["c88b031d32e1bb3b274e08b5b6366325b1837357", 78130],
-    "engine/shaders/generated/stayborough_horizon_sky.h": ["368c9daa0f84b260e056f65a36d152916a72b80e", 25097],
-    "engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz": ["4f725cf6357a0b3466d4887578e689c2c03e07f5", 2559172],
-    "research/pdfs/gigavoxels-dp-2024.pdf": ["b00a42adf898d9a2d4b791e86a644bafd2bf6cfe", 19917306],
-    "research/pdfs/hardware-vt-sad-state-2025.pdf": ["20912199d4abec7f517b29f9aae531ac3efef263", 5188393],
-    "research/pdfs/lumen-siggraph2022-wright.pdf": ["525625fb09b5bf600d1b2e45b43bbda86dc3b2fc", 27055680],
-    "research/untrusted/pssr-2026/index.html": ["bb702e588c027331f7381fb81be15bf9ec8ff6d6", 110150],
-    "research/untrusted/pssr-2026/page-02.png": ["1e213a6370712260ef9e5dc3c709bbfa30c30eb9", 367694],
-    "research/untrusted/pssr-2026/page-04.png": ["afba518940345998eeb93af4bfd2efa043c47b62", 108737],
-    "research/untrusted/pssr-2026/page-09.png": ["898853b27d6ba5424d7801b26865ffe29f975d04", 335380],
-    "research/untrusted/pssr-2026/page-10.png": ["b5b9bde7f42f35fb14a1aeb051e7afa396b5afd5", 553906],
-    "research/untrusted/pssr-2026/page-27.png": ["06d49039ff742d96ba4c9d7663395af3dc3684b1", 86444],
-    "research/untrusted/pssr-2026/page-28.png": ["6e497c3a2886132c712d7f8f14e77d5a4a23228f", 125730],
-    "research/untrusted/pssr-2026/page-31.png": ["96bf97841f787c1a45efcba15a1395b874d80080", 363535],
-    "research/untrusted/pssr-2026/page-54.png": ["ca0713912a3f6178c190db96118a17322bc3fe91", 106702],
-    "research/untrusted/pssr-2026/page-57.png": ["b47fbb3d2eb4968b61cad9deeec8e8a24d796b94", 126447],
-    "research/untrusted/pssr-2026/page-58.png": ["75366dc51b053048ddd2356a3e57f4f20767fc0c", 141183],
-    "research/untrusted/pssr-2026/page-59.png": ["c2b9317ea293fdb834106f31844f6aa11be5c186", 158735],
-    "research/untrusted/pssr-2026/page-62.png": ["7732bad62b51623b232be2839af6528765ca8475", 86501],
-    "research/untrusted/pssr-2026/page-64.png": ["a37353cef3effb0a701fdf8a697ba9822aaaa210", 89563],
-    "research/untrusted/pssr-2026/page-65.png": ["ba59c665be72fb1e5918399737da6dbe2fc7fd7a", 96436],
-    "research/untrusted/pssr-2026/page-66.png": ["c35b79c54b39f086145389ea95a9ec321882ad76", 102814],
-    "research/untrusted/pssr-2026/page-68.png": ["460ed5d92cd713beb944afe1047da299ad8c0abf", 104015],
-    "research/untrusted/pssr-2026/page-69.png": ["07ad808f9b1390903d0fbb37c56d48c64cc265d8", 143490],
-    "research/untrusted/pssr-2026/page-71.png": ["d496c9de14c004bc0fd36ca215ba87c8e292edce", 141290],
-    "research/untrusted/pssr-2026/page-72.png": ["cc36524f5daf96d9743620ec09363f7f131c4007", 123097],
-    "research/untrusted/pssr-2026/page-79.png": ["9c5c4a703e03944d8b38c0c740c4182cb5e78c1b", 84683],
-    "research/untrusted/pssr-2026/pssr.pdf": ["d61a268ed6decf5b2b90d98e0c7bf0a5b4d348d6", 5465830],
-    "tests/assets/black_mesh_representative.obj": ["bdd89e55d2bbfc79d762cb1e323ec9a1251dd61a", 87499],
-    "tests/assets/interchange_alembic/blender53_visibility/original/blender53_deform_affine.abc": ["24d39464edf06c77d9384f1a1987c6914c0d59d8", 7913],
-    "tests/assets/interchange_alembic/blender53_visibility/original/blender53_deform_empty_visibility.abc": ["d2fd8bfda462550cf2e859391eca2883c22118ec", 7967],
-    "tests/assets/interchange_alembic/blender53_visibility/original/blender53_deform_visibility.abc": ["8e29cf17d70cf75dbdb96abf1ccb26396aa88dba", 7949],
-    "tests/assets/interchange_alembic/blender_animated_quad.abc": ["1d71e699090452236038b93e2be56c31ac434df6", 3390],
-    "tests/assets/interchange_alembic/blender_concave_facesets.abc": ["d2f966b6b09b3cf27d1c2aaf8774087a257e6926", 4463],
-    "tests/assets/interchange_alembic/instance_sdk.abc": ["97a90cff2a9011882322e6b751f8834215f7100c", 4226],
-    "tests/assets/interchange_alembic/visibility_sdk.abc": ["7d65e84b428719fa7bc23d08be009fd18fecd1f3", 4862],
-    "tests/assets/interchange_cook_curves/legacy_static_v1.bchar": ["23d8fd17df6785a675019659c50eb5e27f0c010d", 837],
-    "tests/assets/interchange_cook_curves/step_rig.gltf": ["fa00b723f8314877f12fbcf8364a1758db114ae3", 4644],
-    "tests/assets/interchange_corpus/khronos/Box/Box.glb": ["95ec886b6b92b134291fd41d34ac9d5349306e0a", 1664],
-    "tests/assets/interchange_corpus/khronos/Box/Box.gltf": ["7f603f07fcca2aa7992d0f831519e7c2791c5506", 2898],
-    "tests/assets/interchange_corpus/khronos/Box/Box0.bin": ["d7798abb5161eca17ac8a6883a1f53c6786b484d", 648],
-    "tests/assets/interchange_corpus/khronos/Fox/Fox.glb": ["1ef5c0d05658caea339680fe581aa2c8302b3365", 162852],
-    "tests/assets/interchange_corpus/khronos/TextureTransformTest/Arrow.png": ["fe3405b3f6b14ffdc920bc0f4f30560cabcbab39", 867],
-    "tests/assets/interchange_corpus/khronos/TextureTransformTest/Correct.png": ["e332824fbc00f15ed290ac891bf18dedf74415e5", 2457],
-    "tests/assets/interchange_corpus/khronos/TextureTransformTest/Error.png": ["35acf6e946e36b5755794d97ae7ae83588f89f55", 2273],
-    "tests/assets/interchange_corpus/khronos/TextureTransformTest/NotSupported.png": ["721e7fd765079c7f2111254145c49e1dbec124d3", 3291],
-    "tests/assets/interchange_corpus/khronos/TextureTransformTest/TextureTransformTest.bin": ["6765a13008a0b763d65a217da7fd651a66c2f056", 136],
-    "tests/assets/interchange_corpus/khronos/TextureTransformTest/TextureTransformTest.gltf": ["6dde51d9a2347fa247f2b163a47680a671170a57", 9179],
-    "tests/assets/interchange_corpus/khronos/TextureTransformTest/UV.png": ["c1a6d4d370c48c7e42ea7337dc5acb4376e5c92f", 12345],
-    "tests/assets/interchange_fbx_skin/ribbon.fbx": ["d4563a76a30c152974f44b8888309c80e636536b", 38652],
-    "tests/assets/interchange_fbx_skin/unweighted.fbx": ["5780842aefab131c491f4e5195a5f06cc93ca79f", 38636],
-    "tests/assets/interchange_fbx_skin_fidelity/base.png": ["26cde9bd161b05d92cf908a4cf5c86d176e352cf", 70],
-    "tests/assets/interchange_fbx_skin_fidelity/emissive.png": ["4169696c1353301f1162fc9d9615c578065ed66f", 70],
-    "tests/assets/interchange_fbx_skin_fidelity/morph_only.fbx": ["5fe089b55428cc234844e9c34f7fddfbac0cc6ee", 35132],
-    "tests/assets/interchange_fbx_skin_fidelity/normal.png": ["6823805ffa34342d76cabd73a5a6b868c3555264", 70],
-    "tests/assets/interchange_fbx_skin_fidelity/rig_bad_basis.fbx": ["e68694ca318145716fad92cc5cb6a71f3675f193", 84220],
-    "tests/assets/interchange_fbx_skin_fidelity/rig_bad_path.fbx": ["38e242da6d56545e4582afb29f7d88122e34b87e", 84652],
-    "tests/assets/interchange_fbx_skin_fidelity/rig_embedded.fbx": ["939a53f866f414f1f99e1a08b4ca73fd7e3742bd", 84940],
-    "tests/assets/interchange_fbx_skin_fidelity/rig_external.fbm/base.png": ["26cde9bd161b05d92cf908a4cf5c86d176e352cf", 70],
-    "tests/assets/interchange_fbx_skin_fidelity/rig_external.fbm/emissive.png": ["4169696c1353301f1162fc9d9615c578065ed66f", 70],
-    "tests/assets/interchange_fbx_skin_fidelity/rig_external.fbm/normal.png": ["6823805ffa34342d76cabd73a5a6b868c3555264", 70],
-    "tests/assets/interchange_fbx_skin_fidelity/rig_external.fbx": ["f0722c4299a11cc69dd0d97d83b030601482f65c", 84652],
-    "tests/assets/interchange_fbx_skin_fidelity/rig_mixed.fbx": ["0ea9480e0d3685048bf65ee13aa03f05c944de14", 92204],
-    "tests/assets/interchange_morph/bad_defaults.gltf": ["c851d549633f471f1c9b736d9c6faf768cbc933b", 2789],
-    "tests/assets/interchange_morph/bad_delta_count.gltf": ["2c2c68c9cbb66af32a761fb940c6c31e03488bc2", 2795],
-    "tests/assets/interchange_morph/bad_semantic.gltf": ["23d5a3b00bc088bb84bbf2d54bdaca1bc975745a", 2810],
-    "tests/assets/interchange_morph/bad_target_counts.gltf": ["e67c883db68e913de79c87992a31835f6975c433", 2910],
-    "tests/assets/interchange_morph/bad_weight_count.gltf": ["9cb50e23634a1c84127d0e05dc5ec49633bfc97b", 2795],
-    "tests/assets/interchange_morph/blender_face.glb": ["f4d7237bb92dc71cecf0e3514bca5207eb1afdbf", 29412],
-    "tests/assets/interchange_morph/duplicate_weight_channel.gltf": ["480edf413bf5d0629abe45ca02d901bc6b12689d", 2846],
-    "tests/assets/interchange_morph/face.gltf": ["76f1fc39cf918b4c6e91a90ad0aaebd2d8e2d25b", 2795],
-    "tests/assets/interchange_morph/face_static.gltf": ["681eed0677a5ece519ae1536685230501330ec2a", 2350],
-    "tests/assets/interchange_motion/animated_nodes.fbx": ["701f64b0badeecbfa677e7891b360d3eceb13fe9", 29260],
-    "tests/assets/interchange_motion/animated_nodes.glb": ["4f957155d3579ee27ea4aae122689c601e245256", 3316],
-    "tests/assets/interchange_motion/curve_cubic_ascii.fbx": ["3c5404e8d3cb925d68108f06f992df00c3369349", 1728],
-    "tests/assets/interchange_motion/curve_schedule_ascii.fbx": ["350b9ad46ff8bab42605e82f1c2f8ae624484487", 1750],
-    "tests/assets/interchange_motion/curve_vertex_alpha_ascii.fbx": ["2abb00db8d0247ca820e230127585197efc5b8ec", 2054],
-    "tests/assets/interchange_motion/motion.bin": ["b6f1206fac8466b0150435c32dda904b85bf7413", 332],
-    "tests/assets/interchange_motion/motion.glb": ["107b559c6ae73af926ef5c73cba5cd7525188fc7", 2512],
-    "tests/assets/interchange_motion/motion.gltf": ["f8dd129d3d61d0ba3da3f14c884cc31c22b71b19", 4491],
-    "tests/assets/interchange_motion/motion_bad_time.bin": ["a9c58b87ef52337c43052b9e29fb1cb922277880", 332],
-    "tests/assets/interchange_motion/motion_bad_time.gltf": ["1802f67490e0a861e41e52bd20a009f18bf00151", 4500],
-    "tests/assets/interchange_motion/motion_cycle.gltf": ["2acddc26e164ae80af9b81cbe4ce36cbdb9ef5e1", 4530],
-    "tests/assets/interchange_motion/motion_duplicate.gltf": ["087161cd673b9d03169942737c6cfb8441cec186", 4627],
-    "tests/assets/interchange_motion/motion_matrix_target.gltf": ["3b35025de5d4ba09818644b309d12b331bd1d2b1", 4491],
-    "tests/assets/interchange_motion/motion_weights.gltf": ["4b6fb599cfc4f4b808cb81486f53de7e79aace25", 4487],
-    "tests/assets/interchange_motion/motion_wrong_type.gltf": ["9f668ce534e9892336673d13f4cd7dee1fdf59be", 4491],
-    "tests/assets/interchange_obj_mtl/albedo.png": ["3a5c2d12c5e190330ce1bb9dafa62c4d7c106c07", 86],
-    "tests/assets/interchange_obj_mtl/albedo_opaque.png": ["4aaad94084b84f89e599e74ad1c2142a47894fe7", 84],
-    "tests/assets/interchange_obj_mtl/mirrored_normals.mtl": ["096f16e80bc3979c1806cd82b5228559c91305d1", 159],
-    "tests/assets/interchange_obj_mtl/mirrored_normals.obj": ["b35ce1d096aa04d550b571bf3a6b94ac4d1aa253", 218],
-    "tests/assets/interchange_obj_mtl/mirrored_opaque.mtl": ["4bc79b9db1668cbb0cb000a0b8b17a5316814632", 166],
-    "tests/assets/interchange_obj_mtl/mirrored_opaque.obj": ["6fdd8047c623a62934df9870639445d5332df250", 217],
-    "tests/assets/interchange_obj_mtl/normal.png": ["0b49fb44d6f1f3ca14cf723152209fff82a9e5cc", 80],
-    "tests/assets/interchange_parts/extra_uv.fbx": ["fc97302e8aab4c877a83f85a4dc25272c98660ce", 24140],
-    "tests/assets/interchange_parts/fidelity.fbx": ["534d4268236b715dd9a9e52c2932f9afb4fe7d55", 22732],
-    "tests/assets/interchange_parts/mirrored_instances.fbx": ["c75cad0d2563edb3194d6b6d512e07284da50b7e", 12332],
-    "tests/assets/interchange_parts/normal_missing_tangents.fbx": ["838917694bd844e089897998583704fd15add086", 22076],
-    "tests/assets/interchange_parts/object_groups.obj": ["6813f71fe57ca1bbc706f23cf37b235cba3cd64e", 215],
-    "tests/assets/interchange_parts/panels.bin": ["eca1cba5fe10a281b29511d5aa0b94a245e222e9", 340],
-    "tests/assets/interchange_parts/panels.fbx": ["488589c5f40e37761660ac9980d6d4a4104876af", 19580],
-    "tests/assets/interchange_parts/panels.glb": ["3146d0f9ce5f3ce9d84e161c34cb54f2caeef4ff", 3152],
-    "tests/assets/interchange_parts/panels.gltf": ["76204dc0f3290e1ea9711e4812f38ceb61cfdd7b", 4009],
-    "tests/assets/interchange_parts/panels.mtl": ["ca9594c4674d55cfd0aed0a38640646a4626c339", 593],
-    "tests/assets/interchange_parts/panels.obj": ["8bef45075aa467eef56470888d9e5027e4bf0dab", 675],
-    "tests/assets/interchange_parts/texture_embedded.fbx": ["46766f0b9b4528345c76aea390c6582a11d8433b", 18444],
-    "tests/assets/interchange_parts/texture_local.fbm/pixels.png": ["8d79cc731a6bbfd43247473d7ef6d2c0e9519994", 71],
-    "tests/assets/interchange_parts/texture_local.fbx": ["635d87b2d9ee9af968763b985854d9dba47209a9", 18332],
-    "tests/assets/interchange_quad/quad.bin": ["2a550a54035136e8fadf47767c9d3b08602e7b5d", 140],
-    "tests/assets/interchange_quad/quad.fbx": ["b5d23ceaec3f022eab3850a83a5b845d3833b9ba", 15004],
-    "tests/assets/interchange_quad/quad.glb": ["36d134ffe97cd581e371d5d12505e7ec6581a1c2", 1284],
-    "tests/assets/interchange_quad/quad.gltf": ["a29faf795556b66db476ee3351f7907c871f466f", 1585],
-    "tests/assets/interchange_quad/quad.mtl": ["5e72eda78adcfeacdbd370443fe54da98b1867aa", 234],
-    "tests/assets/interchange_quad/quad.obj": ["b674aae4489ea8568ca341cc4db84c6ad4913eb3", 357],
-    "tests/assets/interchange_quad/triangle_ascii.fbx": ["76214e6eb7d5665dcdf0407395a0c94aac1f8f08", 1129],
-    "tests/assets/interchange_quantization/bad_no_declaration.gltf": ["5ea658dfb4aaecc96bf738d8f8f9af4e6e95095a", 3232],
-    "tests/assets/interchange_quantization/bad_normal_normalized.gltf": ["caab55a64fc0febd2b5373a59b47a9206ff16bf7", 3304],
-    "tests/assets/interchange_quantization/bad_normal_type.gltf": ["969ef37b3e15eb4a9720947a80ec431e8239e530", 3322],
-    "tests/assets/interchange_quantization/bad_offset.gltf": ["e1c1c7df81d8019b2b64f158a04f4988091c5ebb", 3337],
-    "tests/assets/interchange_quantization/bad_optional_quantization.gltf": ["bd17e345104e09c9372a6ec108edf36706acc39d", 3275],
-    "tests/assets/interchange_quantization/bad_stride.gltf": ["415961443f120c160dacbee742923ff3e4005d8f", 3307],
-    "tests/assets/interchange_quantization/bad_tangent_sign.gltf": ["cd267fdcd9901166c4127fada3092af52fd0099f", 3322],
-    "tests/assets/interchange_quantization/bad_undeclared_required.gltf": ["9386e47464e08ba397cea98174347115c777c59d", 3279],
-    "tests/assets/interchange_quantization/bad_unknown_required.gltf": ["d5dd71be10575b381d1b25c43c097f049351c296", 3386],
-    "tests/assets/interchange_quantization/bad_zero_normal.gltf": ["08580a9a5611526f27622c82f416bb65b7753a9a", 3322],
-    "tests/assets/interchange_quantization/quantized_raw.gltf": ["46e77f1335a55f9f3ffa0fb4fd5dbb5966916c75", 3258],
-    "tests/assets/interchange_quantization/quantized_scene.gltf": ["d04f9644e240538bab752a688aca085f8ab1406c", 3322],
-    "tests/assets/interchange_quantization/quantized_skin_morph.gltf": ["e8fc5c4d0e982c018aeb78dd82a84045fb669f9b", 3628],
-    "tests/assets/interchange_skin/bad_bind.gltf": ["248b9ba5f2011d2da803524414e823c6931e4968", 4777],
-    "tests/assets/interchange_skin/bad_joints.gltf": ["b4fcd8486644ff70bfefdb67fc22cf5eedef7a7c", 4778],
-    "tests/assets/interchange_skin/bad_mixed_rigid.gltf": ["11d93515dc4150cf3695c00485c018db1a4a0e99", 5426],
-    "tests/assets/interchange_skin/bad_multi_armature_palette.gltf": ["81eae35953e67b2ae32d6abeebe7a453527b71da", 7566],
-    "tests/assets/interchange_skin/bad_multi_armature_scene.gltf": ["2550aa658270ec383d43ce43f8a392adf37ace98", 7555],
-    "tests/assets/interchange_skin/bad_multi_armature_skeleton.gltf": ["d6f3e1fe1aae63c677a3e4e5184d6be498282cef", 7566],
-    "tests/assets/interchange_skin/bad_skeleton.gltf": ["85e827548f086f3cf30f2e56ed918ce1cc5a99a4", 4777],
-    "tests/assets/interchange_skin/bad_weights.gltf": ["d185bb921731cb3868fc908bdea4c7044ba74c9a", 4778],
-    "tests/assets/interchange_skin/blender_locomotion.glb": ["ca066b23ecab4477adede1c65c41030e7d6c830e", 130948],
-    "tests/assets/interchange_skin/blender_sleeve.glb": ["5558c7aa24a7dc2fe87dbc6c48e867f52f81c9a5", 8312],
-    "tests/assets/interchange_skin/blender_walker.glb": ["d399cda9223094c1a2685b45bb8b2d4e79d4cb32", 69888],
-    "tests/assets/interchange_skin/duplicate_joints.gltf": ["7a9adbbad24a7212b46cdd70f4e927c285101ca3", 4777],
-    "tests/assets/interchange_skin/extra_influences.gltf": ["611f56dbb5a34c3ac8cb9913e3c7cc7d10675eae", 4805],
-    "tests/assets/interchange_skin/identity_bind.gltf": ["761a85a8116b0dfaa6c13db65bcc29d65df173e5", 4745],
-    "tests/assets/interchange_skin/instances.gltf": ["8c228e881cba76b0cbfe99d08a884cbda67788e8", 4933],
-    "tests/assets/interchange_skin/missing_joint_scene.gltf": ["f7f7fb970bfe23ab22524dd3ebe8b87d2efa66ab", 4766],
-    "tests/assets/interchange_skin/mixed_rigid.gltf": ["81ffd91f314e83f47a020941afefb2b6ee25bb2c", 5405],
-    "tests/assets/interchange_skin/multi_armature.bin": ["40958d98152d65b3b1f3b4239d2f6014483f1d51", 924],
-    "tests/assets/interchange_skin/multi_armature.gltf": ["faa5dbcea1664f6412f3a13623f791ba5bf70a32", 7566],
-    "tests/assets/interchange_skin/quantized.gltf": ["25c168002cfad185487ae5b6ae3c3769e5e58caa", 4779],
-    "tests/assets/interchange_skin/rest_only.gltf": ["b0e0ecfd8172062a9173baab23c630b286d9b528", 4251],
-    "tests/assets/interchange_skin/ribbon.bin": ["2896652dbd3a2a858967d231f23681a418060399", 604],
-    "tests/assets/interchange_skin/ribbon.glb": ["dcfeaec29a620517fc3e55f2a285ecc3652955ba", 3188],
-    "tests/assets/interchange_skin/ribbon.gltf": ["118e70c21c2fa3396f2cc16a918cdf52fd3f4937", 4777],
-    "tests/assets/interchange_skin8/bad_duplicate.gltf": ["366640366f67002b11d5f061a6421076ab242bc8", 4465],
-    "tests/assets/interchange_skin8/bad_joint.gltf": ["bad6f835d83555d6dd0419ed06070c6e63b75fdc", 4466],
-    "tests/assets/interchange_skin8/bad_joint_zero.gltf": ["fff0315189816a5f87b2207b69ccd8f1a6fa40c9", 4468],
-    "tests/assets/interchange_skin8/bad_missing.gltf": ["e74747b34e58ea2d61a520480a98261ce351e197", 4451],
-    "tests/assets/interchange_skin8/bad_negative.gltf": ["f163f00be12ddcc30e8651b1bc9720903f28701b", 4466],
-    "tests/assets/interchange_skin8/bad_sum.gltf": ["e1e092319d7ba26014df373ef1d3c65747e113bd", 4466],
-    "tests/assets/interchange_skin8/bad_third_set.gltf": ["784a98898968b9188c9cc3516e56c7d89f521d2f", 4492],
-    "tests/assets/interchange_skin8/eight_float.gltf": ["f7a2056ed716a9df94e875453c133ec323be005f", 4465],
-    "tests/assets/interchange_skin8/eight_morph.gltf": ["eaf5b5985918b4b05554f48edf8f56e1d861c969", 4621],
-    "tests/assets/interchange_skin8/eight_quantized.gltf": ["4534aa2de03328e43bb4ba84168d895f56554f88", 4466],
-    "tests/assets/interchange_skin8/zero_primary.gltf": ["38ff50e2e1dfbebbf079be535d3f56059e24bb43", 4467],
-    "tests/assets/interchange_skin8/zero_secondary.gltf": ["5850d3586f3ba21b07d99095e53c73016037721d", 4467],
-    "tests/assets/interchange_usd/composition/base.usda": ["b8b8fd2bd025d8899c4cb2dc6e1047c022c13880", 742],
-    "tests/assets/interchange_usd/composition/composed.usda": ["59e660036634cdaeb319a6b8ea3ab9a6bfbbfeee", 217],
-    "tests/assets/interchange_usd/composition/composed.usdz": ["aed4a9fa1417f46b46e2472338980a7be609d04b", 1623],
-    "tests/assets/interchange_usd/composition/models/triangle.usda": ["7a58c39d0b278f1baefa5515ef4eb09d44c844d8", 208],
-    "tests/assets/interchange_usd/stage_animated.usd": ["a722c3cce4aa8487807132bf6856109a38c2dd80", 2995],
-    "tests/assets/interchange_usd/stage_animated.usda": ["7ef4685ebaa7b92b38218b3abcf84c044449633b", 3089],
-    "tests/assets/interchange_usd/stage_animated.usdc": ["a722c3cce4aa8487807132bf6856109a38c2dd80", 2995],
-    "tests/assets/interchange_usd/stage_animated.usdz": ["6f4f5e413646c29bf1f9dbce377504cac7318366", 3255],
-    "tests/assets/interchange_usd/stage_static.usd": ["d94a3ce095681b1ffb5ed334d13badb7efd24ff3", 2669],
-    "tests/assets/interchange_usd/stage_static.usda": ["a6149dace42f9c21ddfa447386037a135c5fca2d", 2713],
-    "tests/assets/interchange_usd/stage_static.usdc": ["d94a3ce095681b1ffb5ed334d13badb7efd24ff3", 2669],
-    "tests/assets/interchange_usd/stage_static.usdz": ["edae155928a9595db14fb0e91cb791e9d94e5dd4", 2879],
-    "tests/assets/interchange_usd/textures/lib/images/base.png": ["0b884fb2bce08f0e3a320fea7d6d734ec26c3583", 83],
-    "tests/assets/interchange_usd/textures/lib/images/mr.png": ["203c456c5df8a0af46b849a505408fa7ca750b78", 80],
-    "tests/assets/interchange_usd/textures/lib/images/normal.png": ["885d188aa6759f9f8ddce9b00df392bba3b6cc56", 84],
-    "tests/assets/interchange_usd/textures/lib/look.usda": ["6c1597a5857ec43bdfd571edfe98f1f32103b784", 2229],
-    "tests/assets/interchange_usd/textures/stage_textured.usda": ["b7210841990379e8eeab0b38f10ca9d0462fcebc", 514],
-    "tests/assets/interchange_usd/textures/stage_textured.usdz": ["6d56954ab62adc05813777c6ff12a66bc3c9c004", 3934],
-    "tests/assets/interchange_usd_dcc/original/asymmetric.png": ["8e0dc94163fecdeac6ffefe6631f9fde8978c8af", 79],
-    "tests/assets/interchange_usd_dcc/original/normal/normal.png": ["2dcd33a18eded67d20dcb93fd2ff69a01e43973b", 80],
-    "tests/assets/interchange_usd_dcc/original/normal/usda/asymmetric.usda": ["651462d13a2473f792f579fb4c060e511b1c6c7b", 4113],
-    "tests/assets/interchange_usd_dcc/original/normal/usda/textures/asymmetric.png": ["8e0dc94163fecdeac6ffefe6631f9fde8978c8af", 79],
-    "tests/assets/interchange_usd_dcc/original/normal/usda/textures/normal.png": ["2dcd33a18eded67d20dcb93fd2ff69a01e43973b", 80],
-    "tests/assets/interchange_usd_dcc/original/normal/usdz/asymmetric.usdz": ["ec27e4467cdcb42b3968b7222d67c4c67604fae5", 3945],
-    "tests/assets/interchange_usd_dcc/original/usd/asymmetric.usd": ["60143e7d49e6859fb4ceb317b802aeb80b16c45b", 2918],
-    "tests/assets/interchange_usd_dcc/original/usd/textures/asymmetric.png": ["8e0dc94163fecdeac6ffefe6631f9fde8978c8af", 79],
-    "tests/assets/interchange_usd_dcc/original/usda/asymmetric.usda": ["88f68061b6158a16a5d10acc76069105a163c453", 3304],
-    "tests/assets/interchange_usd_dcc/original/usda/textures/asymmetric.png": ["8e0dc94163fecdeac6ffefe6631f9fde8978c8af", 79],
-    "tests/assets/interchange_usd_dcc/original/usdc/asymmetric.usdc": ["60143e7d49e6859fb4ceb317b802aeb80b16c45b", 2918],
-    "tests/assets/interchange_usd_dcc/original/usdc/textures/asymmetric.png": ["8e0dc94163fecdeac6ffefe6631f9fde8978c8af", 79],
-    "tests/assets/interchange_usd_dcc/original/usdz/asymmetric.usdz": ["493b1e4dcd35690e854f1ad32afbf49a566e9bf0", 3359],
-    "tests/assets/interchange_usd_public/AnimatedTriangle.usdz": ["e3a95e39045405aad3530cbb620575b6913bcb16", 2330],
-    "tests/assets/interchange_usd_public/BoxAnimated.usdz": ["c4483fc838d6fe9c4f328f67302f2f3aa3a834bb", 11002],
-    "tests/assets/interchange_usd_public/InterpolationTest.usdz": ["cc8670e6f25f0aa79d2a3b2f4eda02bb65fff8fd", 23296],
-    "tests/assets/interchange_usd_public/RiggedFigure.usdz": ["e54a7eaaf4f485bc3290afefe0bbfd1b3e877591", 23092],
-    "tests/assets/interchange_usd_public/RiggedSimple.usdz": ["b38944dd18e084ca6833efbebc0b612ee62b4b3b", 13777],
-    "tests/assets/interchange_usd_public/RoughnessTest.usdz": ["838bf34dae8adefa82794beeaa306a3ec3c2e9d6", 61906],
-    "tests/assets/jpeg/baseline.jpg": ["82194efa91f39a770ae3ff700436ae79f1fac055", 641],
-    "tests/assets/jpeg/gray.jpg": ["29581a7d076a0a30256673757beb699443e1ed3e", 331],
-    "tests/assets/jpeg/progressive.jpg": ["5ff434ebf9a9c5524d5d4344d884b106a0b39d34", 528],
-    "tests/assets/jpeg/quad.bin": ["2a550a54035136e8fadf47767c9d3b08602e7b5d", 140],
-    "tests/assets/jpeg/textured.fbx": ["2b982f8d798a890bfeaf5df9039fac141bed53a4", 19036],
-    "tests/assets/jpeg/textured.glb": ["dd91978be6da86a7f0b5ea41ed02ef6aa2f2856b", 1968],
-    "tests/assets/jpeg/textured.gltf": ["dac90a28c3b9e0b1d7bc91535474cef3a312e4ef", 2155],
-    "tests/assets/jpeg/textured.mtl": ["c3cbc21f99de2d3092c03b00026265496ca5a61e", 50],
-    "tests/assets/jpeg/textured.obj": ["7fa3360522b5c482fd68e683f1578ce2638882dd", 100],
-    "tests/assets/scene_interchange_release/warehouse.abc": ["2a2e0657d8892cf03853637254d8869522918838", 514472],
-    "tests/assets/scene_interchange_release/warehouse.usd": ["2e27c0f1a0f281b70195e7a65e99f42df81505d2", 155423],
-    "tests/assets/scene_interchange_release/warehouse.usda": ["afdcdb5c23d7880f979693db2a079d6a9fa6478a", 2518698],
-    "tests/assets/scene_interchange_release/warehouse.usdc": ["8134c7106c79b4e488eeca36ba6619da68988082", 155422],
-    "tests/assets/scene_interchange_release/warehouse.usdz": ["50f4d75e32cb23652ef66846ea9d305dc0fa121f", 155589]
+    "apps/engine/black_engine.ico": [
+      "951978fef25e4f82b9ba3e0f248386cf1192f520",
+      12608
+    ],
+    "assets/horizon/project-horizon-cumulus.png": [
+      "1f3b12993e8de998742befbf01dbbd3763f51a56",
+      597664
+    ],
+    "benchmarks/nanite_compare/black_mesh_32768_terrain.obj": [
+      "b7c35d7d9f360194bf86b3eebdfccce23854c5e0",
+      1039818
+    ],
+    "design/logos/black-engine-logo.svg": [
+      "24b3a4a7b6c9f22132e99028bcf9b7e81d6cf2b7",
+      331
+    ],
+    "design/logos/logo-1-black-cube.png": [
+      "96b1c4523a993974b04e21f46b8239e2bb515933",
+      157616
+    ],
+    "docs/benchmarks/2026-11-15-black-mesh-spike-a.txt": [
+      "53c82717334bb1f8fffd198b5266c9f03ea213a0",
+      1814
+    ],
+    "docs/benchmarks/2026-11-15-black-mesh-spike-b.txt": [
+      "903811a1a310c362d509f25fdcb700c49507c88c",
+      3604
+    ],
+    "docs/benchmarks/2026-11-15-black-mesh-spike-c-cpu.txt": [
+      "4ee4b33f0842aa66fca4ed06862eec62c2fec529",
+      3460
+    ],
+    "docs/media/alembic-instance-batch25.png": [
+      "144d36b7ba5c855e5fe7be141b307ff162f2045b",
+      49930
+    ],
+    "docs/media/animation-batch10-package-proof.jpg": [
+      "ecc10cd08d976d9e26f634d85ca07e94377cf3a6",
+      117587
+    ],
+    "docs/media/animation-batch7-native-proof.png": [
+      "a122a10e4dd7c769afff4fac41f0596e582ff105",
+      104663
+    ],
+    "docs/media/animation-batch8-pbr-proof.png": [
+      "0aff11490437efd5bd60e13998c0b9cd56c2cfbc",
+      78585
+    ],
+    "docs/media/animation-batch9-package-proof.jpg": [
+      "57d1f2620789fe439499c46645bf3a3db1272a9d",
+      118825
+    ],
+    "docs/media/blender-mcp-dual-render-comparison.jpg": [
+      "470820bac3d34c2aef55441ae6ce24eac97b9913",
+      109598
+    ],
+    "docs/media/obj-batch8-normal-proof.png": [
+      "8cc67e98f433d8b6923e201eed9198d4a169d6e6",
+      22916
+    ],
+    "docs/media/project-horizon-exterior.jpg": [
+      "ba58f9dae2b05d310a9418918f7fcb3bb0b28e71",
+      385214
+    ],
+    "docs/media/project-horizon/approach.jpg": [
+      "fb604869f52de71dc4ce336b12422ba61d6d7d2b",
+      445385
+    ],
+    "docs/media/project-horizon/crew.jpg": [
+      "e15ef2b253be5e96f01f502e4fdfcb6cad6c4a82",
+      262096
+    ],
+    "docs/media/project-horizon/cumulus.jpg": [
+      "2ace6f83625af99d404c9b4351f2fd38ab763800",
+      438974
+    ],
+    "docs/media/project-horizon/equipment.jpg": [
+      "0d6c4e8f2a1d90732dc97fb22a4d2d5eeb39b068",
+      245555
+    ],
+    "docs/media/project-horizon/lookout-desk.jpg": [
+      "10f30943779a052fb283438ef38650cc6aba3f74",
+      223483
+    ],
+    "docs/media/project-horizon/mountain-base-gallery.mp4": [
+      "5adc3236ade0c8da0077b9667e6fcb3afa59bbe0",
+      1557158
+    ],
+    "docs/media/project-horizon/operations.jpg": [
+      "ef3afbc3dbc4b22a3a3a73436492356dc09ddfbc",
+      281001
+    ],
+    "docs/media/project-horizon/ridgeline.jpg": [
+      "f31a1ccb53935e5d2ce0d339f4a2d0d451aa748c",
+      614550
+    ],
+    "docs/media/project-horizon/roof.jpg": [
+      "c69137f3b84d60b0e1a8e3cdbf3b76cc644680f9",
+      552308
+    ],
+    "docs/media/project-horizon/service.jpg": [
+      "775f48efa679c25b5f6607bd2e8cd71360fb5f53",
+      339674
+    ],
+    "docs/media/project-horizon/storage.jpg": [
+      "fa1f7ea5a50cb989b8741ee46a3e6e71ea5841da",
+      228856
+    ],
+    "docs/media/project-horizon/valley.jpg": [
+      "88627819f1ce903af668f19c3e83e0e0307749f6",
+      522564
+    ],
+    "docs/media/project-horizon/workstations.jpg": [
+      "db879c2c369c36e9c8aaa0b9acf59ec26f42ef1c",
+      209230
+    ],
+    "docs/media/scene-interchange-batch1-proof.jpg": [
+      "61e15b609759698d2c9f620d943bc819e794398d",
+      63935
+    ],
+    "docs/media/scene-interchange-batch10-native-rigs.jpg": [
+      "a1885923546fa7ad59fc0cf29b13598e474483c7",
+      107461
+    ],
+    "docs/media/scene-interchange-batch11-native-shapes.jpg": [
+      "42e5bb54a4a51d657f256f01aa41d165664aeec1",
+      98157
+    ],
+    "docs/media/scene-interchange-batch12-native-inbetweens.jpg": [
+      "10a4214ff7ae04df88b8b40765c7b7e33d88274b",
+      100537
+    ],
+    "docs/media/scene-interchange-batch13-native-mixed.jpg": [
+      "84533e11a360785313d2b8b08db44ccf092e205b",
+      158983
+    ],
+    "docs/media/scene-interchange-batch14-logical-driver.jpg": [
+      "fbae9cd1c6efb86e6fb1cd0290b749a08defe2ad",
+      175459
+    ],
+    "docs/media/scene-interchange-batch15-baked-cache.jpg": [
+      "77e45f01ca70253283eeba3b09a87fbb519b961a",
+      55456
+    ],
+    "docs/media/scene-interchange-batch16-material-linked-close.jpg": [
+      "9dd3afb406cb966b204eff8adfd2f77ef6ac10fb",
+      128835
+    ],
+    "docs/media/scene-interchange-batch16-material-linked.jpg": [
+      "3c182885a58fc13d185cfffd115e8844422ee64c",
+      65892
+    ],
+    "docs/media/scene-interchange-batch17-transform-editor.jpg": [
+      "d197cedff2533702fb5622bccf9372bc5d916cc5",
+      47927
+    ],
+    "docs/media/scene-interchange-batch17-transform-playback.jpg": [
+      "f6d71a1834c52b694b707eeb66441f4067f6d38b",
+      61565
+    ],
+    "docs/media/scene-interchange-batch18-moving-skeleton-editor.jpg": [
+      "13fc3d458c09c247cd0eeec438f6cacb883870d4",
+      70010
+    ],
+    "docs/media/scene-interchange-batch18-moving-skeleton-playback.jpg": [
+      "c0b5f2d944a9872d959ea3aa111fb5fc5fabe538",
+      90309
+    ],
+    "docs/media/scene-interchange-batch19-hard-edge-close.jpg": [
+      "5adebee3ae6ef76a85295a42d1b36f367501064e",
+      179775
+    ],
+    "docs/media/scene-interchange-batch19-hard-edge-playback.jpg": [
+      "f9bfbef6992c23b6381e243f6b0c79c0007524ee",
+      60049
+    ],
+    "docs/media/scene-interchange-batch2-proof.jpg": [
+      "d7185211c8ff23b8dd7b64da484bc0e78131b5a7",
+      135460
+    ],
+    "docs/media/scene-interchange-batch20-inherited-skin-close.jpg": [
+      "f7ae8346d582f8f9202d58067ef2eafb82f5049e",
+      182246
+    ],
+    "docs/media/scene-interchange-batch20-inherited-skin-playback.jpg": [
+      "df89fa149690eb6a43ea99485b05e3f1408887c8",
+      61339
+    ],
+    "docs/media/scene-interchange-batch21-indexed-morph-close.jpg": [
+      "f7d37eedfbc575fe9681eb150894f4cbc90b4f48",
+      259704
+    ],
+    "docs/media/scene-interchange-batch21-indexed-morph-playback.jpg": [
+      "8056c73d9ddb629739fb8e79c224ae247f3a0b9e",
+      122355
+    ],
+    "docs/media/scene-interchange-batch22-dqs-playback.jpg": [
+      "89e4d499f48145bacb4705878f0e4b46f2783936",
+      89287
+    ],
+    "docs/media/scene-interchange-batch23-uv-render-comparison.jpg": [
+      "9e580072d1eb82935bad64d418f64c427ac5d09e",
+      87537
+    ],
+    "docs/media/scene-interchange-batch24-morph-render-comparison.jpg": [
+      "d2eb10b4d351a048fa0b36c074ba2db3edda1f20",
+      93649
+    ],
+    "docs/media/scene-interchange-batch3-proof.jpg": [
+      "cb9012870fad8717a669fbfc3b7ba6aefd40f625",
+      103350
+    ],
+    "docs/media/scene-interchange-batch4-proof.jpg": [
+      "9410fa9e734e3088f8aa356fa7a91fe85efd5ea5",
+      103999
+    ],
+    "docs/media/scene-interchange-batch5-proof.jpg": [
+      "43891f1a2bc0e8bb60090ddb4805d55c73e12649",
+      75943
+    ],
+    "docs/media/scene-interchange-batch6-proof.jpg": [
+      "43891f1a2bc0e8bb60090ddb4805d55c73e12649",
+      75943
+    ],
+    "docs/media/scene-interchange-batch7-editor-rollback.jpg": [
+      "ad3bc8a9f421947912ab25197d3a86f2c1afec38",
+      69273
+    ],
+    "docs/media/scene-interchange-batch8-native-comparison.jpg": [
+      "073a06e4f28b0eba0131916cf795c7f0812769df",
+      64612
+    ],
+    "docs/media/scene-interchange-batch9-skeletal-poses.jpg": [
+      "5fe2dac189c059208c39369b3dc0e2bdfcb4d07c",
+      65037
+    ],
+    "docs/media/scene-interchange-blender53-proof.jpg": [
+      "9410fa9e734e3088f8aa356fa7a91fe85efd5ea5",
+      103999
+    ],
+    "docs/media/skin-deformation-comparison.png": [
+      "5ed472165f3a20b6f8f43e3caff1db0189c03bb4",
+      35128
+    ],
+    "docs/media/skin-live-gpu-comparison.png": [
+      "12d4eee16855a5c22dcc72bd822be382d2fd0692",
+      71320
+    ],
+    "docs/media/station-04-interior.jpg": [
+      "a477dc8962921a5bfcd09ccbfa12b866700be15a",
+      217800
+    ],
+    "docs/media/station-04-workstations.jpg": [
+      "4063f5f8bcdab36470d61d323552f077e83475e9",
+      68893
+    ],
+    "docs/research/fixtures/Cabinet-Before-After.png": [
+      "54f3138bf75c8e8a1d24f2a542cfe98d083ed2b4",
+      596000
+    ],
+    "engine/alembic_vendor/alembic-1.8.13.tar.gz": [
+      "8193a127e17d53b98d056e20be8c338c5df933c0",
+      936570
+    ],
+    "engine/alembic_vendor/imath-3.1.12.tar.gz": [
+      "7242e580640871acd1f9bfe2fff7b3311bfa0059",
+      604232
+    ],
+    "engine/shaders/black_bvg_live_queue_bias_cap_frag.spv": [
+      "5c1c3035e42bdaf68fe42b6d1ed6a4c69c65871e",
+      122496
+    ],
+    "engine/shaders/black_bvg_live_queue_classify_comp.spv": [
+      "e315ab744a5c590dcfdc0010240d12aef3b3a3fe",
+      15328
+    ],
+    "engine/shaders/black_bvg_live_queue_compact_classify_comp.spv": [
+      "481b8c6285868dd91951b2789d51286612401d5e",
+      61772
+    ],
+    "engine/shaders/black_bvg_live_queue_compact_scatter_comp.spv": [
+      "e01c19cf4a0e63d65c83b5475f686acac5415afb",
+      2628
+    ],
+    "engine/shaders/black_bvg_live_queue_direct_classify_comp.spv": [
+      "5d1620cc173da08d7d74ff0d06ade70e5fa1fa3d",
+      15924
+    ],
+    "engine/shaders/black_bvg_live_queue_direct_trace_comp.spv": [
+      "db6a75ef5a8c3ac6eabb7ecf008f9c272e1c906b",
+      33036
+    ],
+    "engine/shaders/black_bvg_live_queue_fused_classify_comp.spv": [
+      "8dc86342accfa4abf7eccb7b5e15a40d363148dc",
+      61988
+    ],
+    "engine/shaders/black_bvg_live_queue_fused_trace_comp.spv": [
+      "712bf052dfbbe2d209ecdfb6c0266372b3b930f5",
+      42108
+    ],
+    "engine/shaders/black_bvg_live_queue_parallel_prefix_comp.spv": [
+      "e425f2134792162fc9d21f2eb48c4aae0d56686b",
+      4072
+    ],
+    "engine/shaders/black_bvg_live_queue_prefix_comp.spv": [
+      "1c9d559e19f0423aefae2d764e24b5bb70c4b151",
+      2048
+    ],
+    "engine/shaders/black_bvg_live_queue_receiver_frag.spv": [
+      "e0e754a7fa99be0fa710a7691d748c6b7df6e43f",
+      59688
+    ],
+    "engine/shaders/black_bvg_live_queue_reset_comp.spv": [
+      "421cd4aa17a764fd5bcda3e46f32dcd4a206b3f6",
+      1012
+    ],
+    "engine/shaders/black_bvg_live_queue_resolve_area16_frag.spv": [
+      "e4b54c3ee19d007082ba8547e1fd1b706d3fe6be",
+      124272
+    ],
+    "engine/shaders/black_bvg_live_queue_resolve_frag.spv": [
+      "bef07b8cb80e1fb519bd98b9374110ef637c4179",
+      124160
+    ],
+    "engine/shaders/black_bvg_live_queue_scatter_comp.spv": [
+      "37ee3177de40e7c57187e17594ac9bf05ec2dd32",
+      2252
+    ],
+    "engine/shaders/black_bvg_live_queue_trace_comp.spv": [
+      "914796b39d88709fb69519c3ae2f68f7dc358fa6",
+      32232
+    ],
+    "engine/shaders/black_bvg_live_queue_vector_trace_comp.spv": [
+      "9e1979a592275d643dd1ee984039c300db60b2f0",
+      42440
+    ],
+    "engine/shaders/black_bvg_live_queue_weighted_classify_comp.spv": [
+      "62f5b5951ca00832893d1324dc9d5535e9eb35f4",
+      61804
+    ],
+    "engine/shaders/black_bvg_queue_replay_comp.spv": [
+      "dde345adc7e3522a997175b700ea5078130991e8",
+      24724
+    ],
+    "engine/shaders/black_cloud_history_build_comp.spv": [
+      "25995847ad16ef312f3165150db842b05d523034",
+      12048
+    ],
+    "engine/shaders/black_cloud_history_validate_comp.spv": [
+      "ff5290365f96759600a2cef6ec76392b4df1f7c2",
+      5696
+    ],
+    "engine/shaders/black_cloud_planetary_batched_frag.spv": [
+      "bc298b354e5001ad74c7839f96894e6c6bbf8822",
+      54104
+    ],
+    "engine/shaders/black_cloud_planetary_cached_frag.spv": [
+      "7f138c30fa6dfc8d2faba01c6ab24e8df35243b7",
+      52520
+    ],
+    "engine/shaders/black_cloud_planetary_coherent_frag.spv": [
+      "5b1975c549c554caf1b497e696b9fabfd5d3210f",
+      62568
+    ],
+    "engine/shaders/black_cloud_planetary_empty_frag.spv": [
+      "2519c1b7ae9896fb434c934161e45e7e927df4d2",
+      56504
+    ],
+    "engine/shaders/black_cloud_planetary_history_comp.spv": [
+      "4481d270a1472dc0752b0a69c5be7ed7bc2ad1fe",
+      16828
+    ],
+    "engine/shaders/black_cloud_planetary_history_frag.spv": [
+      "9bd62652d00ca377613a3e70a3f8ba4897031013",
+      61120
+    ],
+    "engine/shaders/black_cloud_planetary_shared_frag.spv": [
+      "de4ab5cecfdec96fe80ddd8d56272f733f2cafe1",
+      54916
+    ],
+    "engine/shaders/black_cloud_planetary_terminate_frag.spv": [
+      "678001d4cf1dec44d777a571ae581e1a85c681cf",
+      52744
+    ],
+    "engine/shaders/black_cloud_solar_compute_comp.spv": [
+      "6eca87be07d42c7848d2d4e793cdc001448c0188",
+      13416
+    ],
+    "engine/shaders/black_cloud_solar_lookup_comp.spv": [
+      "9ef013876346dae4719828416794e60b8ea7c2b7",
+      7072
+    ],
+    "engine/shaders/black_fp32_replay_probe_comp.spv": [
+      "ad1d2d7d471efdb559ef85cfc1ec36026aa3e217",
+      7684
+    ],
+    "engine/shaders/black_fp32_replay_probe_dependency_frag.spv": [
+      "68fde06f8f100cb0239c983aa9f9cf5d0441afb1",
+      15844
+    ],
+    "engine/shaders/black_fp32_replay_probe_frag.spv": [
+      "8aa091aa7c0c99070ab6ad2538445e6f6573bef1",
+      9880
+    ],
+    "engine/shaders/black_fp32_replay_probe_multi_frag.spv": [
+      "843ca2e1845bb5c7ecc4f288540149549abc4692",
+      14836
+    ],
+    "engine/shaders/black_fp32_replay_probe_nested_frag.spv": [
+      "adacd3b9672babd6afe4d0f2f006569d77d06f6b",
+      13480
+    ],
+    "engine/shaders/black_fp32_replay_probe_producer_comp.spv": [
+      "5b695fff791efcb5c8e597bcc349207baf622be5",
+      1640
+    ],
+    "engine/shaders/black_fp32_replay_probe_ubo_frag.spv": [
+      "f580b4386abdbc3c48d4887c902e0ff1f8c767d6",
+      10776
+    ],
+    "engine/shaders/black_geometry_buffer_frag.spv": [
+      "315d7a9def325a51eac0afaedfd2f202af273305",
+      700
+    ],
+    "engine/shaders/black_geometry_resolve_frag.spv": [
+      "30f4be57840baad916779988f4f2e0e01dd58b4a",
+      1616
+    ],
+    "engine/shaders/black_horizon_address_probe_frag.spv": [
+      "a4226db0f770b2ca785754f4bd54befc023bad45",
+      700
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_build_frag.spv": [
+      "32754860dafac3735b79222b6bc47d220832850e",
+      20512
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_cached_frag.spv": [
+      "57adfb7c1bb7fe135cc2c6607a5c47d8c620bad5",
+      22912
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_fog_frag.spv": [
+      "0a2d40abe6a6db660661a1a63a490b2dda290016",
+      37140
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_frag.spv": [
+      "4607df6cafe5bd2aa76efaea9d56f4a99cc1d7de",
+      20836
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_planetary_frag.spv": [
+      "9af652c2d6050a2182de3b10e95725834e8e9c91",
+      89636
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_coherent_frag.spv": [
+      "145244bfe26c02d3658c493681f6ed0f83f28138",
+      102456
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_empty_frag.spv": [
+      "f916548da722ecfcb9a9053337218461f883509b",
+      105152
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_frag.spv": [
+      "9d23da6095dff5843216648ce5400a10ccb20886",
+      98708
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_gradient_frag.spv": [
+      "ad18cba94c7f30e98c284909c5a4d9035f739a82",
+      101164
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_opaque_frag.spv": [
+      "9407412efd267c7d8377957b15227202c6aecfe7",
+      99108
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_replay_probe_frag.spv": [
+      "9f989b43e9378333cba1e959bd3d018da31ccdcf",
+      129768
+    ],
+    "engine/shaders/black_horizon_atmosphere_aerial_planetary_solar_sparse_frag.spv": [
+      "f3260730f78ba3bb4b9f808f59b83523365e1e69",
+      98736
+    ],
+    "engine/shaders/black_horizon_atmosphere_background_frag.spv": [
+      "c58d75fc8a1ce16eb0b482e80489f13dfb9339de",
+      32004
+    ],
+    "engine/shaders/black_horizon_atmosphere_skyview_frag.spv": [
+      "cd714e29a78f893d53d0b40a747b0699eac1cf45",
+      26104
+    ],
+    "engine/shaders/black_horizon_cluster_axis_assign_comp.spv": [
+      "eee472e63a991b550c24aee4786a9e31b8bc42f9",
+      6424
+    ],
+    "engine/shaders/black_horizon_cluster_axis_evaluate_comp.spv": [
+      "f8d0c6dab7d5ecd0dd5b9df18fca7e556c8cfc6b",
+      17240
+    ],
+    "engine/shaders/black_horizon_cluster_axis_raster_frag.spv": [
+      "5145ae666a4033af20400304bba1cf6a8c37fae6",
+      14920
+    ],
+    "engine/shaders/black_horizon_clustered_lighting_comp.spv": [
+      "f17b46739521a7bc6ea6abea810cd981e5106ca3",
+      13144
+    ],
+    "engine/shaders/black_horizon_cube_lod0_frag.spv": [
+      "9acb24106baf91b8f60af0e6a6815717d09e1782",
+      972
+    ],
+    "engine/shaders/black_horizon_cube_lod1_frag.spv": [
+      "d6892f77c3c119d26ec6ee2ce0f564f307903cc3",
+      956
+    ],
+    "engine/shaders/black_horizon_environment_material_frag.spv": [
+      "4b9541da9b7245290b0e50b82e62e1a02b99f279",
+      1764
+    ],
+    "engine/shaders/black_horizon_gi_adaptive_surface_frag.spv": [
+      "0a2efa3d56c436f9a2f3c5d1f556f71bea0e9e3a",
+      9036
+    ],
+    "engine/shaders/black_horizon_gi_blend_comp.spv": [
+      "e190f03192bd92d5157cdcc8d3ba59896300ac31",
+      3272
+    ],
+    "engine/shaders/black_horizon_gi_fast_receiver_comp.spv": [
+      "e1cb8b05fe34d96cffa6fedb6cd79c97331e1018",
+      12352
+    ],
+    "engine/shaders/black_horizon_gi_fast_transport_comp.spv": [
+      "b76b7c8291f81b12083caba9860c66f610e4476b",
+      27568
+    ],
+    "engine/shaders/black_horizon_gi_floor_normal_frag.spv": [
+      "0d320ea43a2493f7f0d34b00207ea06042de5b2a",
+      80788
+    ],
+    "engine/shaders/black_horizon_gi_floor_pbr_frag.spv": [
+      "7192f7068db31ad7d1f0e0f323cce0b8d3d76448",
+      71620
+    ],
+    "engine/shaders/black_horizon_gi_hybrid_comp.spv": [
+      "992221f101c9f6e0df7139eaee2b34e3c3ecf190",
+      29048
+    ],
+    "engine/shaders/black_horizon_gi_moving_transport_comp.spv": [
+      "fb0306bcce609ebb4397b17540d39a4742102319",
+      27688
+    ],
+    "engine/shaders/black_horizon_gi_pack_comp.spv": [
+      "95a7ae27e509e741c70dd2c978ea19a26b2b8e77",
+      5512
+    ],
+    "engine/shaders/black_horizon_gi_publication_frag.spv": [
+      "372bd416f5405939bbd38e803de72661b5a15b71",
+      2424
+    ],
+    "engine/shaders/black_horizon_gi_receiver_comp.spv": [
+      "553fda3acadb8baad4a6021cb2623ccc4bfb98b0",
+      21716
+    ],
+    "engine/shaders/black_horizon_gi_room_emissive_frag.spv": [
+      "f4dbbf65233b370c2b8d4914b11054e0a85101a9",
+      72924
+    ],
+    "engine/shaders/black_horizon_gi_room_normal_frag.spv": [
+      "72273002bf35ebf8716882e13f79ed179032cd4b",
+      83800
+    ],
+    "engine/shaders/black_horizon_gi_room_pbr_frag.spv": [
+      "fc5b9b3f4b45f1cf07e941a6e8c716a8853bef56",
+      74600
+    ],
+    "engine/shaders/black_horizon_gi_room_textured_frag.spv": [
+      "e9da11187404ec274ec111d5ad4ec33dde51e563",
+      74048
+    ],
+    "engine/shaders/black_horizon_gi_surface_frag.spv": [
+      "f35376bd96aef231700a54dda54a49b5b7b952a0",
+      8820
+    ],
+    "engine/shaders/black_horizon_gi_trace_comp.spv": [
+      "0e335a5fc5a7c06325d03fe0258be3b0775156d4",
+      12112
+    ],
+    "engine/shaders/black_horizon_gi_transport_comp.spv": [
+      "9d546ee46bdd56c00cdcda4609d83dccd7bdf9c8",
+      26704
+    ],
+    "engine/shaders/black_horizon_gi_two_bounce_comp.spv": [
+      "81e1e10262d2fe3f7adf7c274e9cba2a541999af",
+      36564
+    ],
+    "engine/shaders/black_horizon_gi_update_receiver_comp.spv": [
+      "f093502014e84de8eae8a4c87d3f0d63a46ead9b",
+      22132
+    ],
+    "engine/shaders/black_horizon_gi_update_status_comp.spv": [
+      "5283a75f12539a9d694a7445a494fadd93eb5edd",
+      3416
+    ],
+    "engine/shaders/black_horizon_gi_update_transport_comp.spv": [
+      "7b8cc063af9174ca98979c79314da9b79310f963",
+      27120
+    ],
+    "engine/shaders/black_horizon_gi_visibility_bake_comp.spv": [
+      "49ee896eb101aa10a28b7cf2d49114566858f965",
+      15524
+    ],
+    "engine/shaders/black_horizon_gi_visibility_comp.spv": [
+      "6ff964d02a6ff074831fd7a418014dd1c72d8955",
+      16584
+    ],
+    "engine/shaders/black_horizon_gi_visibility_range_comp.spv": [
+      "2fbd851bd028d2ff242db1e8df403f191c40b2f8",
+      17000
+    ],
+    "engine/shaders/black_horizon_gi_visibility_sample_comp.spv": [
+      "d302675a0cbfe22f9e193f75344607a2cd635513",
+      17420
+    ],
+    "engine/shaders/black_horizon_gi_visibility_selective_comp.spv": [
+      "711358015e8773dae931a4774f5420ff87b33ea2",
+      18564
+    ],
+    "engine/shaders/black_horizon_gi_world_emissive_candidates_frag.spv": [
+      "5054d13b4f45f54a57c96356ab31bf0a29584208",
+      86836
+    ],
+    "engine/shaders/black_horizon_gi_world_emissive_candidates_reflection_frag.spv": [
+      "acf04d89dde233aceea99cad644324658c8bc398",
+      105648
+    ],
+    "engine/shaders/black_horizon_gi_world_emissive_frag.spv": [
+      "471378a67147177eead1a6b83f95f1978f482551",
+      100832
+    ],
+    "engine/shaders/black_horizon_gi_world_emissive_no_reflection_frag.spv": [
+      "c368d8752fa9d6d03f93bfff9482749673da13e3",
+      82020
+    ],
+    "engine/shaders/black_horizon_gi_world_emissive_penumbra_frag.spv": [
+      "cb79e15f9116d9f3aaf30ac18823adbf68c66463",
+      109136
+    ],
+    "engine/shaders/black_horizon_gi_world_emissive_penumbra_no_reflection_frag.spv": [
+      "75d12185308db1e7867bd8cf209a12f1a9ee1bc3",
+      90324
+    ],
+    "engine/shaders/black_horizon_gi_world_normal_candidates_frag.spv": [
+      "890917603bbe7854dd1f32716c5a13c54021ea93",
+      97696
+    ],
+    "engine/shaders/black_horizon_gi_world_normal_candidates_reflection_frag.spv": [
+      "613e1edc02d716e39a8e4fe5de2dd7cfd6402699",
+      116476
+    ],
+    "engine/shaders/black_horizon_gi_world_normal_frag.spv": [
+      "d3d6e448262bb18e1f387bcfa67d938fd0ca8353",
+      111660
+    ],
+    "engine/shaders/black_horizon_gi_world_normal_no_reflection_frag.spv": [
+      "cc0c8e1ef412d9b08da696b0828a598ac75d83cf",
+      92880
+    ],
+    "engine/shaders/black_horizon_gi_world_normal_penumbra_frag.spv": [
+      "63e28744103011befd8092ef7507e86ff1342c00",
+      119948
+    ],
+    "engine/shaders/black_horizon_gi_world_normal_penumbra_no_reflection_frag.spv": [
+      "56266fd6f8b541281b291a168db0526ede29d75c",
+      101168
+    ],
+    "engine/shaders/black_horizon_gi_world_pbr_candidates_frag.spv": [
+      "dc3615b65b5cf965040b4769fa3b0ed5a7416570",
+      88512
+    ],
+    "engine/shaders/black_horizon_gi_world_pbr_candidates_reflection_frag.spv": [
+      "d99f486e1abd780d5119a9d4da3f15ff3ba31051",
+      107324
+    ],
+    "engine/shaders/black_horizon_gi_world_pbr_frag.spv": [
+      "51ff4a8296b5f7a832757839a2cb3c1b8d8b9919",
+      102508
+    ],
+    "engine/shaders/black_horizon_gi_world_pbr_no_reflection_frag.spv": [
+      "5a94f714b6a4f38a2fde279310558cfff4114f31",
+      83696
+    ],
+    "engine/shaders/black_horizon_gi_world_pbr_penumbra_frag.spv": [
+      "4fa7e8dc0f843f8994a9fa8553dbb9c97a1cfc2d",
+      110812
+    ],
+    "engine/shaders/black_horizon_gi_world_pbr_penumbra_no_reflection_frag.spv": [
+      "b3b28431743cd64e2e043e767b40a4847a9fa874",
+      92000
+    ],
+    "engine/shaders/black_horizon_gi_world_textured_candidates_frag.spv": [
+      "a70143c459b32282b62c190ed0f46b492ce83e63",
+      87960
+    ],
+    "engine/shaders/black_horizon_gi_world_textured_candidates_reflection_frag.spv": [
+      "6e9d5c2ef848468deb9d22d20c891ffafa5b0bf1",
+      107372
+    ],
+    "engine/shaders/black_horizon_gi_world_textured_frag.spv": [
+      "8d762687226301a596762fab2386bdbe83dd1507",
+      102556
+    ],
+    "engine/shaders/black_horizon_gi_world_textured_no_reflection_frag.spv": [
+      "8ead6d621cb598cc3d071803eaa5c4cf3409e169",
+      83144
+    ],
+    "engine/shaders/black_horizon_gi_world_textured_penumbra_frag.spv": [
+      "be4ec9142328169e2568f2be0d152117356f2b26",
+      110860
+    ],
+    "engine/shaders/black_horizon_gi_world_textured_penumbra_no_reflection_frag.spv": [
+      "b6cff5d16279694ba76191ba7afb5d59881e99c2",
+      91448
+    ],
+    "engine/shaders/black_horizon_gi_world_two_bounce_comp.spv": [
+      "8199bb643d21d5566e3405114a6c0c8dcf9df705",
+      36532
+    ],
+    "engine/shaders/black_horizon_hdr_radiance_frag.spv": [
+      "c94990226a37af3550f123b5e2fe48ef9a02f267",
+      528
+    ],
+    "engine/shaders/black_horizon_hdr_scene_bloom_frag.spv": [
+      "57060aebd353c7970216bab8277575089a93169e",
+      19204
+    ],
+    "engine/shaders/black_horizon_hdr_scene_composite_frag.spv": [
+      "a46a79531ad51926e104bd75f030639ef579e922",
+      1624
+    ],
+    "engine/shaders/black_horizon_hdr_scene_filmic_frag.spv": [
+      "a316493c955d4725a1eda2d7d41fe5ce53a177f7",
+      10776
+    ],
+    "engine/shaders/black_horizon_hdr_scene_spatial_aa_frag.spv": [
+      "0c01b8257ce2f77f175dab533373d5ebcd3ae477",
+      9012
+    ],
+    "engine/shaders/black_horizon_hdr_tone_frag.spv": [
+      "0d14e23e2d65950a539f8629a14702581a26cc27",
+      992
+    ],
+    "engine/shaders/black_horizon_lit.spv": [
+      "6a99d6afaa6de56ce7022147dbaf7d3827e80585",
+      2048
+    ],
+    "engine/shaders/black_horizon_local_light_emissive_frag.spv": [
+      "f5b66202b83fb7aab2fba930b8a2245dc117043b",
+      25612
+    ],
+    "engine/shaders/black_horizon_local_light_normal_frag.spv": [
+      "131c904cdfa00f1e363aa82afcca529ac879f815",
+      26868
+    ],
+    "engine/shaders/black_horizon_local_light_pbr_frag.spv": [
+      "1eed7f78d371e41b9d34b4d6847bbc8d1b04bc84",
+      27052
+    ],
+    "engine/shaders/black_horizon_local_light_textured_frag.spv": [
+      "99134833a39b97636665678f7d21009e4222945a",
+      25428
+    ],
+    "engine/shaders/black_horizon_local_light_transform_comp.spv": [
+      "6086d9fe8e6f93d47090921fbca0436188fe8029",
+      4000
+    ],
+    "engine/shaders/black_horizon_local_shadow_emissive_frag.spv": [
+      "cdaa6e1cb09c9b20856a5c1b8919547790a19b9b",
+      62312
+    ],
+    "engine/shaders/black_horizon_local_shadow_normal_frag.spv": [
+      "fb3e77584c307844900198d125a6092969c60726",
+      73676
+    ],
+    "engine/shaders/black_horizon_local_shadow_pbr_frag.spv": [
+      "a994558dec480ff6d9f35bc47881bd4f6d0d9ea2",
+      64476
+    ],
+    "engine/shaders/black_horizon_local_shadow_textured_frag.spv": [
+      "ac8061ac268cf3789b32d00093e2c361a5b23c73",
+      63436
+    ],
+    "engine/shaders/black_horizon_material_frag.spv": [
+      "08ea000e980f4308302960b453b99ddc8e68b933",
+      5408
+    ],
+    "engine/shaders/black_horizon_matrix_vert.spv": [
+      "c83fb19f18ffd464e0c048c9698a6473be30bb51",
+      3704
+    ],
+    "engine/shaders/black_horizon_mip_probe_frag.spv": [
+      "9fb11fa23f726d8c6ab7dd0bf90b2a465738e804",
+      700
+    ],
+    "engine/shaders/black_horizon_normal_emissive_pbr_frag.spv": [
+      "97ea69b600ab21dbc83c87383c5f2f0b3fcd3042",
+      10116
+    ],
+    "engine/shaders/black_horizon_normal_frag.spv": [
+      "55ea649943ecec975a592a90985488851e64ec8b",
+      2108
+    ],
+    "engine/shaders/black_horizon_normal_mapped_pbr_frag.spv": [
+      "2958f1d9f47e6c3e3498990c1ee247448bd4200d",
+      9932
+    ],
+    "engine/shaders/black_horizon_normal_mapped_pbr_vert.spv": [
+      "1f3b34bdb3402fe6534fa479161083d8b2a43e1c",
+      4812
+    ],
+    "engine/shaders/black_horizon_normal_vert.spv": [
+      "df1c6e9630716ef7baedf3213b8283b3ee25a93d",
+      3100
+    ],
+    "engine/shaders/black_horizon_pbr_work_skip_frag.spv": [
+      "ab2a6e1d810c58ad855dbb5f3dc27522dd86c84d",
+      10984
+    ],
+    "engine/shaders/black_horizon_planetary_clean_frag.spv": [
+      "705e40129fd0f006788e4ee0f78c9141ac3cbac5",
+      43448
+    ],
+    "engine/shaders/black_horizon_planetary_reference_frag.spv": [
+      "ec4fda04d2ad53ad20ca0e369b40ec80b3b8baed",
+      47928
+    ],
+    "engine/shaders/black_horizon_point_shadow_receiver_pixel_frag.spv": [
+      "80aeed90b39cdd8a75e76d05048ed5b80afa7887",
+      8972
+    ],
+    "engine/shaders/black_horizon_preview_frag.spv": [
+      "e5c95e799f9af973b10b2039094a39c3d1a5ac61",
+      8844
+    ],
+    "engine/shaders/black_horizon_sampled_frag.spv": [
+      "eaacae4fc80850a55605ed83dfaab55ea5dab24e",
+      700
+    ],
+    "engine/shaders/black_horizon_sampled_layout_frag.spv": [
+      "104b79461f58471ff43d1ec73005d25dad550779",
+      700
+    ],
+    "engine/shaders/black_horizon_shadow_atlas_receiver_pixel_frag.spv": [
+      "e0e16b7262cb04fc2b518dd90f9cf0143b22a5ee",
+      4428
+    ],
+    "engine/shaders/black_horizon_shadow_clipmap_pixel_frag.spv": [
+      "eccd4d1c3c0e144cca79c475b31e3c4786062877",
+      7404
+    ],
+    "engine/shaders/black_horizon_shadow_clipmap_vertex_vert.spv": [
+      "754bd3c7252f22f348e19854c7f7a8c43dff01cd",
+      1376
+    ],
+    "engine/shaders/black_horizon_shadow_mask_pixel_frag.spv": [
+      "37a3b6ec2d3eb9ee661ada85299ad9f081281314",
+      1500
+    ],
+    "engine/shaders/black_horizon_shadow_mask_vertex_vert.spv": [
+      "b10c481b4e5e22ab1da18aac0bf8cba31226859c",
+      1456
+    ],
+    "engine/shaders/black_horizon_shadow_page_pixel_frag.spv": [
+      "95c9f2b9a183edc9e93ac8ccf8fe2014977ce088",
+      424
+    ],
+    "engine/shaders/black_horizon_shadow_page_vertex_vert.spv": [
+      "e5fca3e141b2d4e42fe885d9142e43b119e5b5bf",
+      1280
+    ],
+    "engine/shaders/black_horizon_shadow_receiver_pixel_frag.spv": [
+      "7b67a98c4e235eb8ff21f4f5a9879475ce3563a9",
+      3044
+    ],
+    "engine/shaders/black_horizon_sun_clipmap_emissive_frag.spv": [
+      "121d30d99eb9f88d79a409a34c36de8e4a809332",
+      47096
+    ],
+    "engine/shaders/black_horizon_sun_clipmap_normal_frag.spv": [
+      "f102ad3d7a2c8b064521e56c110e6a067245a881",
+      58460
+    ],
+    "engine/shaders/black_horizon_sun_clipmap_pbr_frag.spv": [
+      "8564cf41b5b95947860e1da46d04b27819f6e074",
+      49260
+    ],
+    "engine/shaders/black_horizon_sun_clipmap_textured_frag.spv": [
+      "8f4ca5fd44ea94093d429d94d68a140c9c89faa5",
+      48220
+    ],
+    "engine/shaders/black_horizon_sun_shadow_emissive_frag.spv": [
+      "0e5ba91617456c2cb7f2cee67143d13b1eab20f1",
+      33604
+    ],
+    "engine/shaders/black_horizon_sun_shadow_normal_frag.spv": [
+      "bb80a570c408e81bab1f785cb42d1aff1c89fd29",
+      34860
+    ],
+    "engine/shaders/black_horizon_sun_shadow_pbr_frag.spv": [
+      "6d3d4315538ae5ea97ed8110f6a8a92119bd4510",
+      35044
+    ],
+    "engine/shaders/black_horizon_sun_shadow_textured_frag.spv": [
+      "f03e7ba8b5b0b703e841ad3d1c7ecb67b3423dc7",
+      33420
+    ],
+    "engine/shaders/black_horizon_temporal_resolve_frag.spv": [
+      "d2a24eb7903b97cf938684024ff431f1776f7bf1",
+      14936
+    ],
+    "engine/shaders/black_horizon_texture_light_frag.spv": [
+      "0bb875b4db802f42e5bcfabfb2e5ef6972c541fb",
+      1508
+    ],
+    "engine/shaders/black_horizon_textured_pbr_frag.spv": [
+      "5ee283330ed24c1882772598757c45632f9957b7",
+      6104
+    ],
+    "engine/shaders/black_horizon_uv_emissive_pbr_frag.spv": [
+      "e9255b9250b27e03eead5383044dda35815539df",
+      8644
+    ],
+    "engine/shaders/black_horizon_uv_normal_vert.spv": [
+      "45a98c9cfa29315b9aaed2481c94b48db8199416",
+      3888
+    ],
+    "engine/shaders/black_horizon_uv_textured_pbr_frag.spv": [
+      "84199ef32c58b23342549e7d7de30c6a75ed55f6",
+      8460
+    ],
+    "engine/shaders/black_horizon_weather_dual_frag.spv": [
+      "357301b73ed09919a1b12a2a57e046e4420707e5",
+      2640
+    ],
+    "engine/shaders/black_horizon_weather_per_pixel_frag.spv": [
+      "77f74819574aae4b626fce5993749f6dd0466cfa",
+      119812
+    ],
+    "engine/shaders/black_scene_deferred_resolve_frag.spv": [
+      "23c59500437e83b15a78c1eebb738898b4a240a1",
+      3472
+    ],
+    "engine/shaders/black_scene_emissive_raster_frag.spv": [
+      "78069088612a5b79b4b7605a3306311576c59943",
+      2508
+    ],
+    "engine/shaders/black_scene_forward_geometric_frag.spv": [
+      "ae7f96e03c0349ff93b4df8feefaaa710f188511",
+      4500
+    ],
+    "engine/shaders/black_scene_forward_mapped_frag.spv": [
+      "e031d5bc892f92ad457cfe282c6b71fb7e27ff93",
+      6048
+    ],
+    "engine/shaders/black_scene_gbuffer_geometric_frag.spv": [
+      "ef81b0962b65548c191068a81c1048894adcd535",
+      3080
+    ],
+    "engine/shaders/black_scene_gbuffer_geometric_fused_compact_plane_frag.spv": [
+      "93a59679ef9917e92aeb57d7a149ea39956e4547",
+      4648
+    ],
+    "engine/shaders/black_scene_gbuffer_geometric_fused_frag.spv": [
+      "1e5eae623b6b40b37e7ae5a8ee9b06ca99fdd42f",
+      4192
+    ],
+    "engine/shaders/black_scene_gbuffer_geometric_fused_raster_plane_frag.spv": [
+      "76dcf939a097f3e725b3a8d9fc79fc01f1c2d395",
+      4612
+    ],
+    "engine/shaders/black_scene_gbuffer_mapped_frag.spv": [
+      "ce9c381527995b19fb1ab27b7b4dd0f264496f7b",
+      4628
+    ],
+    "engine/shaders/black_scene_gbuffer_mapped_fused_compact_plane_frag.spv": [
+      "3a3e6a4d51247ab340cf2c4274e3051656f6a691",
+      6180
+    ],
+    "engine/shaders/black_scene_gbuffer_mapped_fused_frag.spv": [
+      "005823e391ab65c3604695e0a8f813de6427da0b",
+      5724
+    ],
+    "engine/shaders/black_scene_gbuffer_mapped_fused_raster_plane_frag.spv": [
+      "183e7717212d290800e2d30340cac6981e4c17ea",
+      6144
+    ],
+    "engine/shaders/black_scene_glass_planar_resolve_frag.spv": [
+      "b5c83229ddc251fb01b63be392d883d005cd76e3",
+      15488
+    ],
+    "engine/shaders/black_scene_glass_raster_frag.spv": [
+      "2c354afd98d1c29b2c191da9d96a47ce26cacb4c",
+      2092
+    ],
+    "engine/shaders/black_scene_glass_resolve_frag.spv": [
+      "adbe0b0c274603cb518305a02134cf472fe31b95",
+      11852
+    ],
+    "engine/shaders/black_scene_lit_planar_geometric_depth_frag.spv": [
+      "47414b7b06ad331a1bfeb845a274840c84f5ddbd",
+      4872
+    ],
+    "engine/shaders/black_scene_lit_planar_geometric_empty_equal_frag.spv": [
+      "f2bb7cc6e86a921b57ad74a5a5cb9cf0f4222090",
+      87740
+    ],
+    "engine/shaders/black_scene_lit_planar_geometric_equal_area16_frag.spv": [
+      "68b456a750a58bf940147ac42197a86eb5a4ebd3",
+      87420
+    ],
+    "engine/shaders/black_scene_lit_planar_geometric_equal_frag.spv": [
+      "2f90afba252ca36d49ac3e6d5eb301025d7864a3",
+      87308
+    ],
+    "engine/shaders/black_scene_lit_planar_geometric_frag.spv": [
+      "5326b4176640b7e9992b82743125eb280607e84b",
+      87296
+    ],
+    "engine/shaders/black_scene_lit_planar_geometric_vector_equal_frag.spv": [
+      "6009d14d376f78e264232ffaca736d4eee7c369c",
+      87644
+    ],
+    "engine/shaders/black_scene_lit_planar_geometric_workload_frag.spv": [
+      "46a2d8ad1c30f68bf657b8744f4584080d2adde9",
+      58448
+    ],
+    "engine/shaders/black_scene_lit_planar_geometric_zero_equal_frag.spv": [
+      "b5681daa99921ee3d48e5bfe04a5f5a4da2b423b",
+      87580
+    ],
+    "engine/shaders/black_scene_lit_planar_mapped_depth_frag.spv": [
+      "8a818dfdf620705923621196821b16a7f6e2173f",
+      5060
+    ],
+    "engine/shaders/black_scene_lit_planar_mapped_empty_equal_frag.spv": [
+      "cdf2dedbec3a70b9b35a791a87f51f77b3242bdd",
+      89240
+    ],
+    "engine/shaders/black_scene_lit_planar_mapped_equal_area16_frag.spv": [
+      "e56102cabe4f30a61ae6ef153e7b7cb6e23b8f94",
+      88920
+    ],
+    "engine/shaders/black_scene_lit_planar_mapped_equal_frag.spv": [
+      "f5c241520b39fffe7c32e71051fdb3d3f0eb47c2",
+      88808
+    ],
+    "engine/shaders/black_scene_lit_planar_mapped_frag.spv": [
+      "137033442c248165b77a14c0b2b120e8953fd5bb",
+      88796
+    ],
+    "engine/shaders/black_scene_lit_planar_mapped_vector_equal_frag.spv": [
+      "8d92bc1db1635ff02cfb43212370932f453c1637",
+      89144
+    ],
+    "engine/shaders/black_scene_lit_planar_mapped_workload_frag.spv": [
+      "dae580c50fe32f8aeadb4e1c8f3d486a38e05f26",
+      59964
+    ],
+    "engine/shaders/black_scene_lit_planar_mapped_zero_equal_frag.spv": [
+      "c7d65bb380dbd1464669e376a378619035222fbc",
+      89080
+    ],
+    "engine/shaders/black_scene_pbr_axis_resolve_frag.spv": [
+      "b5aa789b3fcc3e770d4112eed267f1be5a96459e",
+      18800
+    ],
+    "engine/shaders/black_scene_pbr_clustered_resolve_frag.spv": [
+      "fa5f408ef8122cb80fcd1e8bcaed2f382349e6bc",
+      19756
+    ],
+    "engine/shaders/black_scene_pbr_emissive_resolve_frag.spv": [
+      "c6ed37cd168d02ad17a880647da17b355505b192",
+      28556
+    ],
+    "engine/shaders/black_scene_pbr_forward_geometric_frag.spv": [
+      "a6e8ba1712eb08b413c711bf73c42ad33e4ae1d1",
+      11284
+    ],
+    "engine/shaders/black_scene_pbr_forward_mapped_frag.spv": [
+      "16cc709379b4ec529cd02a2e7273d0939a53e767",
+      12784
+    ],
+    "engine/shaders/black_scene_pbr_gi_fallback_fine_resolve_frag.spv": [
+      "f6fa330406b708471358be73d8e5d7eb7a7948f9",
+      121292
+    ],
+    "engine/shaders/black_scene_pbr_gi_fallback_shell_resolve_frag.spv": [
+      "e9c244613850c371871f1c545a7022bda055fd8c",
+      120000
+    ],
+    "engine/shaders/black_scene_pbr_gi_local_metric_resolve_frag.spv": [
+      "33fdeeb38cd1599820c769389a58b48e50bfe438",
+      95196
+    ],
+    "engine/shaders/black_scene_pbr_gi_oriented_grid_early_resolve_frag.spv": [
+      "8ea59f6eef21e7912a9cada87bb0fad3f244e19a",
+      107224
+    ],
+    "engine/shaders/black_scene_pbr_gi_oriented_grid_resolve_frag.spv": [
+      "c2bbe561daad64551a8158efa39ef5d2396894e6",
+      106492
+    ],
+    "engine/shaders/black_scene_pbr_gi_oriented_resolve_frag.spv": [
+      "b15c24988260589d763f3d335f2c8f3a3cdcf296",
+      103664
+    ],
+    "engine/shaders/black_scene_pbr_gi_profile_no_fallback_resolve_frag.spv": [
+      "7f050c78b75bdc4170b0b8cea6961687df51b65b",
+      83144
+    ],
+    "engine/shaders/black_scene_pbr_gi_profile_toggle_resolve_frag.spv": [
+      "ed713fdf8ebf3a83b7859018bc3d3e7bf206a9ed",
+      119596
+    ],
+    "engine/shaders/black_scene_pbr_gi_resolve_frag.spv": [
+      "37dc0d49eb951c6c287e7a5201fb8d0244814ed5",
+      93444
+    ],
+    "engine/shaders/black_scene_pbr_gi_sentinel_cache_resolve_frag.spv": [
+      "5e76e139f815ab90f090f882db3b50acc2f6d91b",
+      121060
+    ],
+    "engine/shaders/black_scene_pbr_gi_traversal_telemetry_resolve_frag.spv": [
+      "e14c5009ed7e9119488f68ae72847b010b3ad5db",
+      91348
+    ],
+    "engine/shaders/black_scene_pbr_gi_triangle_resolve_frag.spv": [
+      "3ce16075ba23c286a45afb3c3133103b06512b00",
+      118484
+    ],
+    "engine/shaders/black_scene_pbr_gi_warped_triangle_resolve_area16_frag.spv": [
+      "a1f53918278bac61602402b81612f305f0457a99",
+      119596
+    ],
+    "engine/shaders/black_scene_pbr_gi_warped_triangle_resolve_frag.spv": [
+      "aa46a4508cc0cb23dd7be5aeccb3f55398642f7b",
+      119484
+    ],
+    "engine/shaders/black_scene_pbr_local_shadow_resolve_frag.spv": [
+      "2549b39c57c2d501425515216b3937a1a8d7a720",
+      28360
+    ],
+    "engine/shaders/black_scene_pbr_resolve_frag.spv": [
+      "7de6e0afb1d104044ccac2088e6e9835cada9c0b",
+      10340
+    ],
+    "engine/shaders/black_scene_pbr_shadow_resolve_frag.spv": [
+      "cb2e187526477de2d0d692b428902276e80bdb9d",
+      19032
+    ],
+    "engine/shaders/black_scene_pbr_tiled_resolve_frag.spv": [
+      "740d3461c9208b43f3e379ce7b848ec36080b137",
+      11304
+    ],
+    "engine/shaders/black_scene_planar_geometric_frag.spv": [
+      "10281268609e8b11cf0134af6eb0ead1acd23abc",
+      11752
+    ],
+    "engine/shaders/black_scene_planar_mapped_frag.spv": [
+      "a4ed7c9125dbb9469cfcc2c3a5b331964acbda1a",
+      13252
+    ],
+    "engine/shaders/black_scene_sun_visibility_frag.spv": [
+      "b5d228ae79237109355c8a44d96aa58c7a16d515",
+      26916
+    ],
+    "engine/shaders/generated/.gitignore": [
+      "3790094fc7acc0a44d95074f8d2500fedc35062c",
+      9736
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_bias_cap_source.h": [
+      "fae1dad1966ad08fe8c12c9684a05fea2d4a9c89",
+      29224
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_classify_source.h": [
+      "3a761a3757e1dae64189a192efa77435996b870c",
+      6994
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_compact_classify_source.h": [
+      "28497c1eca00699c18511ba04791d94c18405be5",
+      18529
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_compact_scatter_source.h": [
+      "3bef55278deb69335066a51e2df894c53cb93443",
+      508
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_direct_classify_source.h": [
+      "a9c2719d3dc880ceadaced9b637f93e3ebe2d7a3",
+      7304
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_direct_trace_source.h": [
+      "f0d20d7f0610734338d950d15b5f85add4c96e11",
+      7661
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_fused_classify_source.h": [
+      "8c84ce2078324b1e1644be36546f7e1d6848c1f5",
+      18596
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_fused_trace_source.h": [
+      "529376eb0e67b12f0e68756745f24c8a2440891d",
+      10186
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_parallel_prefix_source.h": [
+      "4d2cab223c77283c5eb0e050df365ffe851435f8",
+      796
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_prefix_source.h": [
+      "c276887943cf2d8e82affbe2e31ebb9853d45307",
+      414
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_receiver_source.h": [
+      "b741041cb0fa7df1ca7a576f8e37c30f0c846102",
+      26798
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_reset_source.h": [
+      "81cdacfd308201165a65d481b1cc7f7d0fd3f41c",
+      183
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_resolve_area16_source.h": [
+      "7cd248688fececc530d320df6288c869154d4a43",
+      29739
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_resolve_source.h": [
+      "cc139daf25b21c6e41b8df904eaea017627e07f4",
+      29620
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_scatter_source.h": [
+      "f3812538ddb0ac84c9223c8e8588cfaa8f8cf4c8",
+      425
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_trace_source.h": [
+      "8903c47076992adf98fdd5bb979fe07a272cbf6a",
+      7269
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": [
+      "849fc86670ce39f39c446c35e89cf16c508b9461",
+      10390
+    ],
+    "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": [
+      "fa919dc028cd9fefd2ea4b9fcdbe4b1cb3cb3e68",
+      18532
+    ],
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": [
+      "1e4652b6d6be4e0d7d64b184fb917ba9d92d0a3b",
+      1363377
+    ],
+    "engine/shaders/generated/black_geometry_buffer_source.h": [
+      "e2137fe266f69edfca18ddc36572f085cc4e071c",
+      233
+    ],
+    "engine/shaders/generated/black_geometry_resolve_source.h": [
+      "9609fef08e31aede345a7b0417d27e5a143db0c0",
+      485
+    ],
+    "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": [
+      "2d8a9927ed1291e6a418351cee0b7cbc5f3a9692",
+      44858
+    ],
+    "engine/shaders/generated/black_horizon_atmosphere_transmittance_frag.h": [
+      "a9abdffa440feb18f0762d5bab60579966238402",
+      16542
+    ],
+    "engine/shaders/generated/black_horizon_material_spirv_manifest.json": [
+      "cb786386ec9560406d9bd964f659ecc29ddbbcc7",
+      1123
+    ],
+    "engine/shaders/generated/black_horizon_temporal_resolve_source.h": [
+      "d6754ee58c73f72d460e04b8e131d423e60a0c86",
+      4290
+    ],
+    "engine/shaders/generated/black_mesh_cull_comp.h": [
+      "bb922b7c2811c4ab16d3a3accab2bc7b367b66b6",
+      18897
+    ],
+    "engine/shaders/generated/black_mesh_hierarchy_cull_comp.h": [
+      "175edadad2bf93f106ab62ab75522527f15aa26b",
+      22057
+    ],
+    "engine/shaders/generated/black_mesh_hierarchy_cull_vulkan_hlsl_spv.h": [
+      "5a2622a535dd1914969f98fca350263d0804100d",
+      15104
+    ],
+    "engine/shaders/generated/black_mesh_hzb_query_comp.h": [
+      "24f1b30ef12af61c60c4683a886afbb116f1e945",
+      20110
+    ],
+    "engine/shaders/generated/black_mesh_hzb_reduce_comp.h": [
+      "f9082e66736071a12730e95101c37bc8c6bd1dfd",
+      11855
+    ],
+    "engine/shaders/generated/black_mesh_leaf_cull_comp.h": [
+      "b3ac13d39113cb8c408d8762de0aaf48a5b2145d",
+      23336
+    ],
+    "engine/shaders/generated/black_mesh_leaf_cull_vulkan_hlsl_spv.h": [
+      "160cec916ac876a27f92986e172357212e45d92e",
+      13001
+    ],
+    "engine/shaders/generated/black_mesh_lod_select_comp.h": [
+      "89dd710714099283687506b0c5036d3c88d2ee02",
+      28632
+    ],
+    "engine/shaders/generated/black_mesh_page_requests_comp.h": [
+      "5b42f7f98fd3c3b2abada81fb0ea930d3655cc2b",
+      12100
+    ],
+    "engine/shaders/generated/black_scene_deferred_resolve_source.h": [
+      "5fa323d5c8b5f17adfa544b54959a85d7f5db480",
+      968
+    ],
+    "engine/shaders/generated/black_scene_emissive_raster_source.h": [
+      "e0b84aa09b597be6c2ff75889a83f616e6c6879b",
+      602
+    ],
+    "engine/shaders/generated/black_scene_forward_geometric_source.h": [
+      "6e87d0027c18faddf9cd47d511e674f127b33761",
+      1406
+    ],
+    "engine/shaders/generated/black_scene_forward_mapped_source.h": [
+      "b4e6d7773d67ec2a841cfe15add8bd15aaba036d",
+      1850
+    ],
+    "engine/shaders/generated/black_scene_gbuffer_geometric_fused_compact_plane_source.h": [
+      "5fc523230c9b055efd149a2aeacb10f817e783bc",
+      1440
+    ],
+    "engine/shaders/generated/black_scene_gbuffer_geometric_fused_raster_plane_source.h": [
+      "4993ae35e9fb151b0d2a1b536922d6d7fa20a303",
+      1433
+    ],
+    "engine/shaders/generated/black_scene_gbuffer_geometric_fused_source.h": [
+      "c57ab204e3628bf95d081c35c6159fee90d93b55",
+      1287
+    ],
+    "engine/shaders/generated/black_scene_gbuffer_geometric_source.h": [
+      "c1863576800572ae9ca3e467ea3ce2dc8f83c55b",
+      991
+    ],
+    "engine/shaders/generated/black_scene_gbuffer_mapped_fused_compact_plane_source.h": [
+      "d7665553e1c548fa7a0345be7fb7d948817b1c59",
+      1884
+    ],
+    "engine/shaders/generated/black_scene_gbuffer_mapped_fused_raster_plane_source.h": [
+      "9c1ec061ab4b1ca7bcbdc36c8d02b2212aa89a39",
+      1877
+    ],
+    "engine/shaders/generated/black_scene_gbuffer_mapped_fused_source.h": [
+      "eeda2e234b643a91b91472180c3a4f2b380af0a4",
+      1731
+    ],
+    "engine/shaders/generated/black_scene_gbuffer_mapped_source.h": [
+      "c13eaf113861264545b721787c1c31896ea74d8f",
+      1435
+    ],
+    "engine/shaders/generated/black_scene_glass_planar_resolve_source.h": [
+      "99d25195bae31cdc79d9ccf2c2103c25cff9a7b0",
+      4056
+    ],
+    "engine/shaders/generated/black_scene_glass_raster_source.h": [
+      "ad12c860578acfdc226d5f2f2294296be75e747c",
+      653
+    ],
+    "engine/shaders/generated/black_scene_glass_resolve_source.h": [
+      "ae0d5cf282168e10980d7f6eb3f6d2221abf7021",
+      3149
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_geometric_depth_source.h": [
+      "023c7871bbeb7cc4bf4c074950f795f0544103c0",
+      20022
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_geometric_empty_equal_source.h": [
+      "fbb428fb90abe4f861f2b67d3e05429b05747f5c",
+      20869
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_geometric_equal_area16_source.h": [
+      "0076970d40b1cc30cb071c58ab1c44af8fa0d0c6",
+      20891
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_geometric_equal_source.h": [
+      "7d35828cc89ef404cd12035fb696b6857581cfe2",
+      20772
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_geometric_source.h": [
+      "c25f9cf072fcc89412b467a6d9cf93c59291dc2c",
+      20739
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_geometric_vector_equal_source.h": [
+      "bddc9b6d320de913809326252d8f8d744b410b8e",
+      20955
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_geometric_workload_source.h": [
+      "e3ec143de24be5ed3417b31844f678cc2f51c32a",
+      21267
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_geometric_zero_equal_source.h": [
+      "61d3d027797333492da676ec37d8e894958b9c01",
+      20845
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_mapped_depth_source.h": [
+      "254443e8779dac00293bdde0b63239a6faefb682",
+      20164
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_mapped_empty_equal_source.h": [
+      "c27ff9db4d742ad150d41947d68c0aa9d95c691e",
+      21313
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_mapped_equal_area16_source.h": [
+      "951127ed485e508972e3edbd14b837196ec544c1",
+      21335
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_mapped_equal_source.h": [
+      "ce84446079741b3a2e82f4478d25567849a9ee4f",
+      21216
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_mapped_source.h": [
+      "6e0a704c0e2ec73711db50c524e85c6ed39d1ff0",
+      21183
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_mapped_vector_equal_source.h": [
+      "1c0c234bbc141ad6b6cedc6c2611b145bdef88ae",
+      21399
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_mapped_workload_source.h": [
+      "83df35ebd2a4d27782e71682447f15602342bc46",
+      21711
+    ],
+    "engine/shaders/generated/black_scene_lit_planar_mapped_zero_equal_source.h": [
+      "6ffd74c37a1eb7e290c0dcc014d9d773ee30f645",
+      21289
+    ],
+    "engine/shaders/generated/black_scene_pbr_axis_resolve_source.h": [
+      "3df376f814ef6c8400afa1ebacd978bbad253e6d",
+      4062
+    ],
+    "engine/shaders/generated/black_scene_pbr_clustered_resolve_source.h": [
+      "9f3de2ebe3cc0cfa39dc5e3ff7a06996a61a36e2",
+      4202
+    ],
+    "engine/shaders/generated/black_scene_pbr_emissive_resolve_source.h": [
+      "6a10d11eceffe6d2a90ba0086c530d57645d47ab",
+      6232
+    ],
+    "engine/shaders/generated/black_scene_pbr_forward_geometric_source.h": [
+      "bdeebfcec252c638d772c576ec00e15bcd05c898",
+      2795
+    ],
+    "engine/shaders/generated/black_scene_pbr_forward_mapped_source.h": [
+      "374b559f4f06364c80549657668e2c8b8e7e87a7",
+      3239
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_fallback_fine_resolve_source.h": [
+      "b38aff07d96f433f1668cb0ed22e3e18c0cb5b17",
+      28867
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_fallback_shell_resolve_source.h": [
+      "a78d694dde75ad39e637abcfdfcab17edf5991e2",
+      28756
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_local_metric_resolve_source.h": [
+      "7e2507c1d504b8b1d6a4c2343e1697f3363cb971",
+      22735
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_oriented_grid_early_resolve_source.h": [
+      "38751fd8852044be192de6be1a63057bcd668013",
+      25581
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_oriented_grid_resolve_source.h": [
+      "c9c3ab3071697b44c5900fa3fe8b84dd8e23421b",
+      25330
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_oriented_resolve_source.h": [
+      "d95236fb06b679089414f97153f03cf10da42032",
+      24666
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_profile_no_fallback_resolve_source.h": [
+      "4a058830e0c549e73ff4bb90a50ebdb39414bc83",
+      24246
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_profile_toggle_resolve_source.h": [
+      "325ad4ce3f0edf6a878cf414356ff6ff69be7619",
+      28424
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_resolve_source.h": [
+      "d9c398ae921e630467ed9449ba3739785f1bb10a",
+      22096
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_sentinel_cache_resolve_source.h": [
+      "9bd32d9f2d6b7a78324204f81d5dde627f2e12dd",
+      28697
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_traversal_telemetry_resolve_source.h": [
+      "a42e7ec0684214c61c3e23720d0fbbbdd688c37a",
+      29406
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_triangle_resolve_source.h": [
+      "ea112142e622f7ada222038bf49393f1ef56377f",
+      28138
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_warped_triangle_resolve_area16_source.h": [
+      "b9ec748355da5659257e134d60673ab3cd7aeee5",
+      28480
+    ],
+    "engine/shaders/generated/black_scene_pbr_gi_warped_triangle_resolve_source.h": [
+      "daea9f10e35774f65c917911f10951c61a0d309f",
+      28361
+    ],
+    "engine/shaders/generated/black_scene_pbr_local_shadow_resolve_source.h": [
+      "c03929e28ac7974b3e11a25608158422ba7edf00",
+      6146
+    ],
+    "engine/shaders/generated/black_scene_pbr_resolve_source.h": [
+      "ce17369ee2a22c7b99ab98d0bcd848fa154e6988",
+      2374
+    ],
+    "engine/shaders/generated/black_scene_pbr_shadow_resolve_source.h": [
+      "bdb463d8d5f4b759b42479904268ecdf7dbd3b85",
+      4167
+    ],
+    "engine/shaders/generated/black_scene_pbr_tiled_resolve_source.h": [
+      "d9148ff727285ecd0e753a808f03acfb8ff3de31",
+      2637
+    ],
+    "engine/shaders/generated/black_scene_planar_geometric_source.h": [
+      "1b1f008513c2ec2f422fa69bb404ea331e694c2a",
+      2957
+    ],
+    "engine/shaders/generated/black_scene_planar_mapped_source.h": [
+      "a7822240d36c01a39b246b0bc719e72065f792ba",
+      3401
+    ],
+    "engine/shaders/generated/black_scene_sun_visibility_source.h": [
+      "17e17a2a199273aeb2f6d97f732cda3202d6285e",
+      6919
+    ],
+    "engine/shaders/generated/demo_frag.h": [
+      "6c0af227cebfb368ef7e814e554b76fcf3b849e3",
+      1599
+    ],
+    "engine/shaders/generated/demo_vert.h": [
+      "7151c14194330f9c1764445957c2ff86fa825282",
+      8338
+    ],
+    "engine/shaders/generated/horizon_baked_sky.h": [
+      "594e0491905cc17b2221682fe5b5874a39dd4a6d",
+      24532
+    ],
+    "engine/shaders/generated/skin_gpu_comp.h": [
+      "ba898efc1bd77b5a05e322fd83cc2bd092bbad35",
+      78797
+    ],
+    "engine/shaders/generated/skin_scene_gpu_comp.h": [
+      "c88b031d32e1bb3b274e08b5b6366325b1837357",
+      78130
+    ],
+    "engine/shaders/generated/stayborough_horizon_sky.h": [
+      "368c9daa0f84b260e056f65a36d152916a72b80e",
+      25097
+    ],
+    "engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz": [
+      "4f725cf6357a0b3466d4887578e689c2c03e07f5",
+      2559172
+    ],
+    "research/pdfs/gigavoxels-dp-2024.pdf": [
+      "b00a42adf898d9a2d4b791e86a644bafd2bf6cfe",
+      19917306
+    ],
+    "research/pdfs/hardware-vt-sad-state-2025.pdf": [
+      "20912199d4abec7f517b29f9aae531ac3efef263",
+      5188393
+    ],
+    "research/pdfs/lumen-siggraph2022-wright.pdf": [
+      "525625fb09b5bf600d1b2e45b43bbda86dc3b2fc",
+      27055680
+    ],
+    "research/untrusted/pssr-2026/index.html": [
+      "bb702e588c027331f7381fb81be15bf9ec8ff6d6",
+      110150
+    ],
+    "research/untrusted/pssr-2026/page-02.png": [
+      "1e213a6370712260ef9e5dc3c709bbfa30c30eb9",
+      367694
+    ],
+    "research/untrusted/pssr-2026/page-04.png": [
+      "afba518940345998eeb93af4bfd2efa043c47b62",
+      108737
+    ],
+    "research/untrusted/pssr-2026/page-09.png": [
+      "898853b27d6ba5424d7801b26865ffe29f975d04",
+      335380
+    ],
+    "research/untrusted/pssr-2026/page-10.png": [
+      "b5b9bde7f42f35fb14a1aeb051e7afa396b5afd5",
+      553906
+    ],
+    "research/untrusted/pssr-2026/page-27.png": [
+      "06d49039ff742d96ba4c9d7663395af3dc3684b1",
+      86444
+    ],
+    "research/untrusted/pssr-2026/page-28.png": [
+      "6e497c3a2886132c712d7f8f14e77d5a4a23228f",
+      125730
+    ],
+    "research/untrusted/pssr-2026/page-31.png": [
+      "96bf97841f787c1a45efcba15a1395b874d80080",
+      363535
+    ],
+    "research/untrusted/pssr-2026/page-54.png": [
+      "ca0713912a3f6178c190db96118a17322bc3fe91",
+      106702
+    ],
+    "research/untrusted/pssr-2026/page-57.png": [
+      "b47fbb3d2eb4968b61cad9deeec8e8a24d796b94",
+      126447
+    ],
+    "research/untrusted/pssr-2026/page-58.png": [
+      "75366dc51b053048ddd2356a3e57f4f20767fc0c",
+      141183
+    ],
+    "research/untrusted/pssr-2026/page-59.png": [
+      "c2b9317ea293fdb834106f31844f6aa11be5c186",
+      158735
+    ],
+    "research/untrusted/pssr-2026/page-62.png": [
+      "7732bad62b51623b232be2839af6528765ca8475",
+      86501
+    ],
+    "research/untrusted/pssr-2026/page-64.png": [
+      "a37353cef3effb0a701fdf8a697ba9822aaaa210",
+      89563
+    ],
+    "research/untrusted/pssr-2026/page-65.png": [
+      "ba59c665be72fb1e5918399737da6dbe2fc7fd7a",
+      96436
+    ],
+    "research/untrusted/pssr-2026/page-66.png": [
+      "c35b79c54b39f086145389ea95a9ec321882ad76",
+      102814
+    ],
+    "research/untrusted/pssr-2026/page-68.png": [
+      "460ed5d92cd713beb944afe1047da299ad8c0abf",
+      104015
+    ],
+    "research/untrusted/pssr-2026/page-69.png": [
+      "07ad808f9b1390903d0fbb37c56d48c64cc265d8",
+      143490
+    ],
+    "research/untrusted/pssr-2026/page-71.png": [
+      "d496c9de14c004bc0fd36ca215ba87c8e292edce",
+      141290
+    ],
+    "research/untrusted/pssr-2026/page-72.png": [
+      "cc36524f5daf96d9743620ec09363f7f131c4007",
+      123097
+    ],
+    "research/untrusted/pssr-2026/page-79.png": [
+      "9c5c4a703e03944d8b38c0c740c4182cb5e78c1b",
+      84683
+    ],
+    "research/untrusted/pssr-2026/pssr.pdf": [
+      "d61a268ed6decf5b2b90d98e0c7bf0a5b4d348d6",
+      5465830
+    ],
+    "tests/assets/black_mesh_representative.obj": [
+      "bdd89e55d2bbfc79d762cb1e323ec9a1251dd61a",
+      87499
+    ],
+    "tests/assets/interchange_alembic/blender53_visibility/original/blender53_deform_affine.abc": [
+      "24d39464edf06c77d9384f1a1987c6914c0d59d8",
+      7913
+    ],
+    "tests/assets/interchange_alembic/blender53_visibility/original/blender53_deform_empty_visibility.abc": [
+      "d2fd8bfda462550cf2e859391eca2883c22118ec",
+      7967
+    ],
+    "tests/assets/interchange_alembic/blender53_visibility/original/blender53_deform_visibility.abc": [
+      "8e29cf17d70cf75dbdb96abf1ccb26396aa88dba",
+      7949
+    ],
+    "tests/assets/interchange_alembic/blender_animated_quad.abc": [
+      "1d71e699090452236038b93e2be56c31ac434df6",
+      3390
+    ],
+    "tests/assets/interchange_alembic/blender_concave_facesets.abc": [
+      "d2f966b6b09b3cf27d1c2aaf8774087a257e6926",
+      4463
+    ],
+    "tests/assets/interchange_alembic/instance_sdk.abc": [
+      "97a90cff2a9011882322e6b751f8834215f7100c",
+      4226
+    ],
+    "tests/assets/interchange_alembic/visibility_sdk.abc": [
+      "7d65e84b428719fa7bc23d08be009fd18fecd1f3",
+      4862
+    ],
+    "tests/assets/interchange_cook_curves/legacy_static_v1.bchar": [
+      "23d8fd17df6785a675019659c50eb5e27f0c010d",
+      837
+    ],
+    "tests/assets/interchange_cook_curves/step_rig.gltf": [
+      "fa00b723f8314877f12fbcf8364a1758db114ae3",
+      4644
+    ],
+    "tests/assets/interchange_corpus/khronos/Box/Box.glb": [
+      "95ec886b6b92b134291fd41d34ac9d5349306e0a",
+      1664
+    ],
+    "tests/assets/interchange_corpus/khronos/Box/Box.gltf": [
+      "7f603f07fcca2aa7992d0f831519e7c2791c5506",
+      2898
+    ],
+    "tests/assets/interchange_corpus/khronos/Box/Box0.bin": [
+      "d7798abb5161eca17ac8a6883a1f53c6786b484d",
+      648
+    ],
+    "tests/assets/interchange_corpus/khronos/Fox/Fox.glb": [
+      "1ef5c0d05658caea339680fe581aa2c8302b3365",
+      162852
+    ],
+    "tests/assets/interchange_corpus/khronos/TextureTransformTest/Arrow.png": [
+      "fe3405b3f6b14ffdc920bc0f4f30560cabcbab39",
+      867
+    ],
+    "tests/assets/interchange_corpus/khronos/TextureTransformTest/Correct.png": [
+      "e332824fbc00f15ed290ac891bf18dedf74415e5",
+      2457
+    ],
+    "tests/assets/interchange_corpus/khronos/TextureTransformTest/Error.png": [
+      "35acf6e946e36b5755794d97ae7ae83588f89f55",
+      2273
+    ],
+    "tests/assets/interchange_corpus/khronos/TextureTransformTest/NotSupported.png": [
+      "721e7fd765079c7f2111254145c49e1dbec124d3",
+      3291
+    ],
+    "tests/assets/interchange_corpus/khronos/TextureTransformTest/TextureTransformTest.bin": [
+      "6765a13008a0b763d65a217da7fd651a66c2f056",
+      136
+    ],
+    "tests/assets/interchange_corpus/khronos/TextureTransformTest/TextureTransformTest.gltf": [
+      "6dde51d9a2347fa247f2b163a47680a671170a57",
+      9179
+    ],
+    "tests/assets/interchange_corpus/khronos/TextureTransformTest/UV.png": [
+      "c1a6d4d370c48c7e42ea7337dc5acb4376e5c92f",
+      12345
+    ],
+    "tests/assets/interchange_fbx_skin/ribbon.fbx": [
+      "d4563a76a30c152974f44b8888309c80e636536b",
+      38652
+    ],
+    "tests/assets/interchange_fbx_skin/unweighted.fbx": [
+      "5780842aefab131c491f4e5195a5f06cc93ca79f",
+      38636
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/base.png": [
+      "26cde9bd161b05d92cf908a4cf5c86d176e352cf",
+      70
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/emissive.png": [
+      "4169696c1353301f1162fc9d9615c578065ed66f",
+      70
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/morph_only.fbx": [
+      "5fe089b55428cc234844e9c34f7fddfbac0cc6ee",
+      35132
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/normal.png": [
+      "6823805ffa34342d76cabd73a5a6b868c3555264",
+      70
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/rig_bad_basis.fbx": [
+      "e68694ca318145716fad92cc5cb6a71f3675f193",
+      84220
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/rig_bad_path.fbx": [
+      "38e242da6d56545e4582afb29f7d88122e34b87e",
+      84652
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/rig_embedded.fbx": [
+      "939a53f866f414f1f99e1a08b4ca73fd7e3742bd",
+      84940
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/rig_external.fbm/base.png": [
+      "26cde9bd161b05d92cf908a4cf5c86d176e352cf",
+      70
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/rig_external.fbm/emissive.png": [
+      "4169696c1353301f1162fc9d9615c578065ed66f",
+      70
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/rig_external.fbm/normal.png": [
+      "6823805ffa34342d76cabd73a5a6b868c3555264",
+      70
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/rig_external.fbx": [
+      "f0722c4299a11cc69dd0d97d83b030601482f65c",
+      84652
+    ],
+    "tests/assets/interchange_fbx_skin_fidelity/rig_mixed.fbx": [
+      "0ea9480e0d3685048bf65ee13aa03f05c944de14",
+      92204
+    ],
+    "tests/assets/interchange_morph/bad_defaults.gltf": [
+      "c851d549633f471f1c9b736d9c6faf768cbc933b",
+      2789
+    ],
+    "tests/assets/interchange_morph/bad_delta_count.gltf": [
+      "2c2c68c9cbb66af32a761fb940c6c31e03488bc2",
+      2795
+    ],
+    "tests/assets/interchange_morph/bad_semantic.gltf": [
+      "23d5a3b00bc088bb84bbf2d54bdaca1bc975745a",
+      2810
+    ],
+    "tests/assets/interchange_morph/bad_target_counts.gltf": [
+      "e67c883db68e913de79c87992a31835f6975c433",
+      2910
+    ],
+    "tests/assets/interchange_morph/bad_weight_count.gltf": [
+      "9cb50e23634a1c84127d0e05dc5ec49633bfc97b",
+      2795
+    ],
+    "tests/assets/interchange_morph/blender_face.glb": [
+      "f4d7237bb92dc71cecf0e3514bca5207eb1afdbf",
+      29412
+    ],
+    "tests/assets/interchange_morph/duplicate_weight_channel.gltf": [
+      "480edf413bf5d0629abe45ca02d901bc6b12689d",
+      2846
+    ],
+    "tests/assets/interchange_morph/face.gltf": [
+      "76f1fc39cf918b4c6e91a90ad0aaebd2d8e2d25b",
+      2795
+    ],
+    "tests/assets/interchange_morph/face_static.gltf": [
+      "681eed0677a5ece519ae1536685230501330ec2a",
+      2350
+    ],
+    "tests/assets/interchange_motion/animated_nodes.fbx": [
+      "701f64b0badeecbfa677e7891b360d3eceb13fe9",
+      29260
+    ],
+    "tests/assets/interchange_motion/animated_nodes.glb": [
+      "4f957155d3579ee27ea4aae122689c601e245256",
+      3316
+    ],
+    "tests/assets/interchange_motion/curve_cubic_ascii.fbx": [
+      "3c5404e8d3cb925d68108f06f992df00c3369349",
+      1728
+    ],
+    "tests/assets/interchange_motion/curve_schedule_ascii.fbx": [
+      "350b9ad46ff8bab42605e82f1c2f8ae624484487",
+      1750
+    ],
+    "tests/assets/interchange_motion/curve_vertex_alpha_ascii.fbx": [
+      "2abb00db8d0247ca820e230127585197efc5b8ec",
+      2054
+    ],
+    "tests/assets/interchange_motion/motion.bin": [
+      "b6f1206fac8466b0150435c32dda904b85bf7413",
+      332
+    ],
+    "tests/assets/interchange_motion/motion.glb": [
+      "107b559c6ae73af926ef5c73cba5cd7525188fc7",
+      2512
+    ],
+    "tests/assets/interchange_motion/motion.gltf": [
+      "f8dd129d3d61d0ba3da3f14c884cc31c22b71b19",
+      4491
+    ],
+    "tests/assets/interchange_motion/motion_bad_time.bin": [
+      "a9c58b87ef52337c43052b9e29fb1cb922277880",
+      332
+    ],
+    "tests/assets/interchange_motion/motion_bad_time.gltf": [
+      "1802f67490e0a861e41e52bd20a009f18bf00151",
+      4500
+    ],
+    "tests/assets/interchange_motion/motion_cycle.gltf": [
+      "2acddc26e164ae80af9b81cbe4ce36cbdb9ef5e1",
+      4530
+    ],
+    "tests/assets/interchange_motion/motion_duplicate.gltf": [
+      "087161cd673b9d03169942737c6cfb8441cec186",
+      4627
+    ],
+    "tests/assets/interchange_motion/motion_matrix_target.gltf": [
+      "3b35025de5d4ba09818644b309d12b331bd1d2b1",
+      4491
+    ],
+    "tests/assets/interchange_motion/motion_weights.gltf": [
+      "4b6fb599cfc4f4b808cb81486f53de7e79aace25",
+      4487
+    ],
+    "tests/assets/interchange_motion/motion_wrong_type.gltf": [
+      "9f668ce534e9892336673d13f4cd7dee1fdf59be",
+      4491
+    ],
+    "tests/assets/interchange_obj_mtl/albedo.png": [
+      "3a5c2d12c5e190330ce1bb9dafa62c4d7c106c07",
+      86
+    ],
+    "tests/assets/interchange_obj_mtl/albedo_opaque.png": [
+      "4aaad94084b84f89e599e74ad1c2142a47894fe7",
+      84
+    ],
+    "tests/assets/interchange_obj_mtl/mirrored_normals.mtl": [
+      "096f16e80bc3979c1806cd82b5228559c91305d1",
+      159
+    ],
+    "tests/assets/interchange_obj_mtl/mirrored_normals.obj": [
+      "b35ce1d096aa04d550b571bf3a6b94ac4d1aa253",
+      218
+    ],
+    "tests/assets/interchange_obj_mtl/mirrored_opaque.mtl": [
+      "4bc79b9db1668cbb0cb000a0b8b17a5316814632",
+      166
+    ],
+    "tests/assets/interchange_obj_mtl/mirrored_opaque.obj": [
+      "6fdd8047c623a62934df9870639445d5332df250",
+      217
+    ],
+    "tests/assets/interchange_obj_mtl/normal.png": [
+      "0b49fb44d6f1f3ca14cf723152209fff82a9e5cc",
+      80
+    ],
+    "tests/assets/interchange_parts/extra_uv.fbx": [
+      "fc97302e8aab4c877a83f85a4dc25272c98660ce",
+      24140
+    ],
+    "tests/assets/interchange_parts/fidelity.fbx": [
+      "534d4268236b715dd9a9e52c2932f9afb4fe7d55",
+      22732
+    ],
+    "tests/assets/interchange_parts/mirrored_instances.fbx": [
+      "c75cad0d2563edb3194d6b6d512e07284da50b7e",
+      12332
+    ],
+    "tests/assets/interchange_parts/normal_missing_tangents.fbx": [
+      "838917694bd844e089897998583704fd15add086",
+      22076
+    ],
+    "tests/assets/interchange_parts/object_groups.obj": [
+      "6813f71fe57ca1bbc706f23cf37b235cba3cd64e",
+      215
+    ],
+    "tests/assets/interchange_parts/panels.bin": [
+      "eca1cba5fe10a281b29511d5aa0b94a245e222e9",
+      340
+    ],
+    "tests/assets/interchange_parts/panels.fbx": [
+      "488589c5f40e37761660ac9980d6d4a4104876af",
+      19580
+    ],
+    "tests/assets/interchange_parts/panels.glb": [
+      "3146d0f9ce5f3ce9d84e161c34cb54f2caeef4ff",
+      3152
+    ],
+    "tests/assets/interchange_parts/panels.gltf": [
+      "76204dc0f3290e1ea9711e4812f38ceb61cfdd7b",
+      4009
+    ],
+    "tests/assets/interchange_parts/panels.mtl": [
+      "ca9594c4674d55cfd0aed0a38640646a4626c339",
+      593
+    ],
+    "tests/assets/interchange_parts/panels.obj": [
+      "8bef45075aa467eef56470888d9e5027e4bf0dab",
+      675
+    ],
+    "tests/assets/interchange_parts/texture_embedded.fbx": [
+      "46766f0b9b4528345c76aea390c6582a11d8433b",
+      18444
+    ],
+    "tests/assets/interchange_parts/texture_local.fbm/pixels.png": [
+      "8d79cc731a6bbfd43247473d7ef6d2c0e9519994",
+      71
+    ],
+    "tests/assets/interchange_parts/texture_local.fbx": [
+      "635d87b2d9ee9af968763b985854d9dba47209a9",
+      18332
+    ],
+    "tests/assets/interchange_quad/quad.bin": [
+      "2a550a54035136e8fadf47767c9d3b08602e7b5d",
+      140
+    ],
+    "tests/assets/interchange_quad/quad.fbx": [
+      "b5d23ceaec3f022eab3850a83a5b845d3833b9ba",
+      15004
+    ],
+    "tests/assets/interchange_quad/quad.glb": [
+      "36d134ffe97cd581e371d5d12505e7ec6581a1c2",
+      1284
+    ],
+    "tests/assets/interchange_quad/quad.gltf": [
+      "a29faf795556b66db476ee3351f7907c871f466f",
+      1585
+    ],
+    "tests/assets/interchange_quad/quad.mtl": [
+      "5e72eda78adcfeacdbd370443fe54da98b1867aa",
+      234
+    ],
+    "tests/assets/interchange_quad/quad.obj": [
+      "b674aae4489ea8568ca341cc4db84c6ad4913eb3",
+      357
+    ],
+    "tests/assets/interchange_quad/triangle_ascii.fbx": [
+      "76214e6eb7d5665dcdf0407395a0c94aac1f8f08",
+      1129
+    ],
+    "tests/assets/interchange_quantization/bad_no_declaration.gltf": [
+      "5ea658dfb4aaecc96bf738d8f8f9af4e6e95095a",
+      3232
+    ],
+    "tests/assets/interchange_quantization/bad_normal_normalized.gltf": [
+      "caab55a64fc0febd2b5373a59b47a9206ff16bf7",
+      3304
+    ],
+    "tests/assets/interchange_quantization/bad_normal_type.gltf": [
+      "969ef37b3e15eb4a9720947a80ec431e8239e530",
+      3322
+    ],
+    "tests/assets/interchange_quantization/bad_offset.gltf": [
+      "e1c1c7df81d8019b2b64f158a04f4988091c5ebb",
+      3337
+    ],
+    "tests/assets/interchange_quantization/bad_optional_quantization.gltf": [
+      "bd17e345104e09c9372a6ec108edf36706acc39d",
+      3275
+    ],
+    "tests/assets/interchange_quantization/bad_stride.gltf": [
+      "415961443f120c160dacbee742923ff3e4005d8f",
+      3307
+    ],
+    "tests/assets/interchange_quantization/bad_tangent_sign.gltf": [
+      "cd267fdcd9901166c4127fada3092af52fd0099f",
+      3322
+    ],
+    "tests/assets/interchange_quantization/bad_undeclared_required.gltf": [
+      "9386e47464e08ba397cea98174347115c777c59d",
+      3279
+    ],
+    "tests/assets/interchange_quantization/bad_unknown_required.gltf": [
+      "d5dd71be10575b381d1b25c43c097f049351c296",
+      3386
+    ],
+    "tests/assets/interchange_quantization/bad_zero_normal.gltf": [
+      "08580a9a5611526f27622c82f416bb65b7753a9a",
+      3322
+    ],
+    "tests/assets/interchange_quantization/quantized_raw.gltf": [
+      "46e77f1335a55f9f3ffa0fb4fd5dbb5966916c75",
+      3258
+    ],
+    "tests/assets/interchange_quantization/quantized_scene.gltf": [
+      "d04f9644e240538bab752a688aca085f8ab1406c",
+      3322
+    ],
+    "tests/assets/interchange_quantization/quantized_skin_morph.gltf": [
+      "e8fc5c4d0e982c018aeb78dd82a84045fb669f9b",
+      3628
+    ],
+    "tests/assets/interchange_skin/bad_bind.gltf": [
+      "248b9ba5f2011d2da803524414e823c6931e4968",
+      4777
+    ],
+    "tests/assets/interchange_skin/bad_joints.gltf": [
+      "b4fcd8486644ff70bfefdb67fc22cf5eedef7a7c",
+      4778
+    ],
+    "tests/assets/interchange_skin/bad_mixed_rigid.gltf": [
+      "11d93515dc4150cf3695c00485c018db1a4a0e99",
+      5426
+    ],
+    "tests/assets/interchange_skin/bad_multi_armature_palette.gltf": [
+      "81eae35953e67b2ae32d6abeebe7a453527b71da",
+      7566
+    ],
+    "tests/assets/interchange_skin/bad_multi_armature_scene.gltf": [
+      "2550aa658270ec383d43ce43f8a392adf37ace98",
+      7555
+    ],
+    "tests/assets/interchange_skin/bad_multi_armature_skeleton.gltf": [
+      "d6f3e1fe1aae63c677a3e4e5184d6be498282cef",
+      7566
+    ],
+    "tests/assets/interchange_skin/bad_skeleton.gltf": [
+      "85e827548f086f3cf30f2e56ed918ce1cc5a99a4",
+      4777
+    ],
+    "tests/assets/interchange_skin/bad_weights.gltf": [
+      "d185bb921731cb3868fc908bdea4c7044ba74c9a",
+      4778
+    ],
+    "tests/assets/interchange_skin/blender_locomotion.glb": [
+      "ca066b23ecab4477adede1c65c41030e7d6c830e",
+      130948
+    ],
+    "tests/assets/interchange_skin/blender_sleeve.glb": [
+      "5558c7aa24a7dc2fe87dbc6c48e867f52f81c9a5",
+      8312
+    ],
+    "tests/assets/interchange_skin/blender_walker.glb": [
+      "d399cda9223094c1a2685b45bb8b2d4e79d4cb32",
+      69888
+    ],
+    "tests/assets/interchange_skin/duplicate_joints.gltf": [
+      "7a9adbbad24a7212b46cdd70f4e927c285101ca3",
+      4777
+    ],
+    "tests/assets/interchange_skin/extra_influences.gltf": [
+      "611f56dbb5a34c3ac8cb9913e3c7cc7d10675eae",
+      4805
+    ],
+    "tests/assets/interchange_skin/identity_bind.gltf": [
+      "761a85a8116b0dfaa6c13db65bcc29d65df173e5",
+      4745
+    ],
+    "tests/assets/interchange_skin/instances.gltf": [
+      "8c228e881cba76b0cbfe99d08a884cbda67788e8",
+      4933
+    ],
+    "tests/assets/interchange_skin/missing_joint_scene.gltf": [
+      "f7f7fb970bfe23ab22524dd3ebe8b87d2efa66ab",
+      4766
+    ],
+    "tests/assets/interchange_skin/mixed_rigid.gltf": [
+      "81ffd91f314e83f47a020941afefb2b6ee25bb2c",
+      5405
+    ],
+    "tests/assets/interchange_skin/multi_armature.bin": [
+      "40958d98152d65b3b1f3b4239d2f6014483f1d51",
+      924
+    ],
+    "tests/assets/interchange_skin/multi_armature.gltf": [
+      "faa5dbcea1664f6412f3a13623f791ba5bf70a32",
+      7566
+    ],
+    "tests/assets/interchange_skin/quantized.gltf": [
+      "25c168002cfad185487ae5b6ae3c3769e5e58caa",
+      4779
+    ],
+    "tests/assets/interchange_skin/rest_only.gltf": [
+      "b0e0ecfd8172062a9173baab23c630b286d9b528",
+      4251
+    ],
+    "tests/assets/interchange_skin/ribbon.bin": [
+      "2896652dbd3a2a858967d231f23681a418060399",
+      604
+    ],
+    "tests/assets/interchange_skin/ribbon.glb": [
+      "dcfeaec29a620517fc3e55f2a285ecc3652955ba",
+      3188
+    ],
+    "tests/assets/interchange_skin/ribbon.gltf": [
+      "118e70c21c2fa3396f2cc16a918cdf52fd3f4937",
+      4777
+    ],
+    "tests/assets/interchange_skin8/bad_duplicate.gltf": [
+      "366640366f67002b11d5f061a6421076ab242bc8",
+      4465
+    ],
+    "tests/assets/interchange_skin8/bad_joint.gltf": [
+      "bad6f835d83555d6dd0419ed06070c6e63b75fdc",
+      4466
+    ],
+    "tests/assets/interchange_skin8/bad_joint_zero.gltf": [
+      "fff0315189816a5f87b2207b69ccd8f1a6fa40c9",
+      4468
+    ],
+    "tests/assets/interchange_skin8/bad_missing.gltf": [
+      "e74747b34e58ea2d61a520480a98261ce351e197",
+      4451
+    ],
+    "tests/assets/interchange_skin8/bad_negative.gltf": [
+      "f163f00be12ddcc30e8651b1bc9720903f28701b",
+      4466
+    ],
+    "tests/assets/interchange_skin8/bad_sum.gltf": [
+      "e1e092319d7ba26014df373ef1d3c65747e113bd",
+      4466
+    ],
+    "tests/assets/interchange_skin8/bad_third_set.gltf": [
+      "784a98898968b9188c9cc3516e56c7d89f521d2f",
+      4492
+    ],
+    "tests/assets/interchange_skin8/eight_float.gltf": [
+      "f7a2056ed716a9df94e875453c133ec323be005f",
+      4465
+    ],
+    "tests/assets/interchange_skin8/eight_morph.gltf": [
+      "eaf5b5985918b4b05554f48edf8f56e1d861c969",
+      4621
+    ],
+    "tests/assets/interchange_skin8/eight_quantized.gltf": [
+      "4534aa2de03328e43bb4ba84168d895f56554f88",
+      4466
+    ],
+    "tests/assets/interchange_skin8/zero_primary.gltf": [
+      "38ff50e2e1dfbebbf079be535d3f56059e24bb43",
+      4467
+    ],
+    "tests/assets/interchange_skin8/zero_secondary.gltf": [
+      "5850d3586f3ba21b07d99095e53c73016037721d",
+      4467
+    ],
+    "tests/assets/interchange_usd/composition/base.usda": [
+      "b8b8fd2bd025d8899c4cb2dc6e1047c022c13880",
+      742
+    ],
+    "tests/assets/interchange_usd/composition/composed.usda": [
+      "59e660036634cdaeb319a6b8ea3ab9a6bfbbfeee",
+      217
+    ],
+    "tests/assets/interchange_usd/composition/composed.usdz": [
+      "aed4a9fa1417f46b46e2472338980a7be609d04b",
+      1623
+    ],
+    "tests/assets/interchange_usd/composition/models/triangle.usda": [
+      "7a58c39d0b278f1baefa5515ef4eb09d44c844d8",
+      208
+    ],
+    "tests/assets/interchange_usd/stage_animated.usd": [
+      "a722c3cce4aa8487807132bf6856109a38c2dd80",
+      2995
+    ],
+    "tests/assets/interchange_usd/stage_animated.usda": [
+      "7ef4685ebaa7b92b38218b3abcf84c044449633b",
+      3089
+    ],
+    "tests/assets/interchange_usd/stage_animated.usdc": [
+      "a722c3cce4aa8487807132bf6856109a38c2dd80",
+      2995
+    ],
+    "tests/assets/interchange_usd/stage_animated.usdz": [
+      "6f4f5e413646c29bf1f9dbce377504cac7318366",
+      3255
+    ],
+    "tests/assets/interchange_usd/stage_static.usd": [
+      "d94a3ce095681b1ffb5ed334d13badb7efd24ff3",
+      2669
+    ],
+    "tests/assets/interchange_usd/stage_static.usda": [
+      "a6149dace42f9c21ddfa447386037a135c5fca2d",
+      2713
+    ],
+    "tests/assets/interchange_usd/stage_static.usdc": [
+      "d94a3ce095681b1ffb5ed334d13badb7efd24ff3",
+      2669
+    ],
+    "tests/assets/interchange_usd/stage_static.usdz": [
+      "edae155928a9595db14fb0e91cb791e9d94e5dd4",
+      2879
+    ],
+    "tests/assets/interchange_usd/textures/lib/images/base.png": [
+      "0b884fb2bce08f0e3a320fea7d6d734ec26c3583",
+      83
+    ],
+    "tests/assets/interchange_usd/textures/lib/images/mr.png": [
+      "203c456c5df8a0af46b849a505408fa7ca750b78",
+      80
+    ],
+    "tests/assets/interchange_usd/textures/lib/images/normal.png": [
+      "885d188aa6759f9f8ddce9b00df392bba3b6cc56",
+      84
+    ],
+    "tests/assets/interchange_usd/textures/lib/look.usda": [
+      "6c1597a5857ec43bdfd571edfe98f1f32103b784",
+      2229
+    ],
+    "tests/assets/interchange_usd/textures/stage_textured.usda": [
+      "b7210841990379e8eeab0b38f10ca9d0462fcebc",
+      514
+    ],
+    "tests/assets/interchange_usd/textures/stage_textured.usdz": [
+      "6d56954ab62adc05813777c6ff12a66bc3c9c004",
+      3934
+    ],
+    "tests/assets/interchange_usd_dcc/original/asymmetric.png": [
+      "8e0dc94163fecdeac6ffefe6631f9fde8978c8af",
+      79
+    ],
+    "tests/assets/interchange_usd_dcc/original/normal/normal.png": [
+      "2dcd33a18eded67d20dcb93fd2ff69a01e43973b",
+      80
+    ],
+    "tests/assets/interchange_usd_dcc/original/normal/usda/asymmetric.usda": [
+      "651462d13a2473f792f579fb4c060e511b1c6c7b",
+      4113
+    ],
+    "tests/assets/interchange_usd_dcc/original/normal/usda/textures/asymmetric.png": [
+      "8e0dc94163fecdeac6ffefe6631f9fde8978c8af",
+      79
+    ],
+    "tests/assets/interchange_usd_dcc/original/normal/usda/textures/normal.png": [
+      "2dcd33a18eded67d20dcb93fd2ff69a01e43973b",
+      80
+    ],
+    "tests/assets/interchange_usd_dcc/original/normal/usdz/asymmetric.usdz": [
+      "ec27e4467cdcb42b3968b7222d67c4c67604fae5",
+      3945
+    ],
+    "tests/assets/interchange_usd_dcc/original/usd/asymmetric.usd": [
+      "60143e7d49e6859fb4ceb317b802aeb80b16c45b",
+      2918
+    ],
+    "tests/assets/interchange_usd_dcc/original/usd/textures/asymmetric.png": [
+      "8e0dc94163fecdeac6ffefe6631f9fde8978c8af",
+      79
+    ],
+    "tests/assets/interchange_usd_dcc/original/usda/asymmetric.usda": [
+      "88f68061b6158a16a5d10acc76069105a163c453",
+      3304
+    ],
+    "tests/assets/interchange_usd_dcc/original/usda/textures/asymmetric.png": [
+      "8e0dc94163fecdeac6ffefe6631f9fde8978c8af",
+      79
+    ],
+    "tests/assets/interchange_usd_dcc/original/usdc/asymmetric.usdc": [
+      "60143e7d49e6859fb4ceb317b802aeb80b16c45b",
+      2918
+    ],
+    "tests/assets/interchange_usd_dcc/original/usdc/textures/asymmetric.png": [
+      "8e0dc94163fecdeac6ffefe6631f9fde8978c8af",
+      79
+    ],
+    "tests/assets/interchange_usd_dcc/original/usdz/asymmetric.usdz": [
+      "493b1e4dcd35690e854f1ad32afbf49a566e9bf0",
+      3359
+    ],
+    "tests/assets/interchange_usd_public/AnimatedTriangle.usdz": [
+      "e3a95e39045405aad3530cbb620575b6913bcb16",
+      2330
+    ],
+    "tests/assets/interchange_usd_public/BoxAnimated.usdz": [
+      "c4483fc838d6fe9c4f328f67302f2f3aa3a834bb",
+      11002
+    ],
+    "tests/assets/interchange_usd_public/InterpolationTest.usdz": [
+      "cc8670e6f25f0aa79d2a3b2f4eda02bb65fff8fd",
+      23296
+    ],
+    "tests/assets/interchange_usd_public/RiggedFigure.usdz": [
+      "e54a7eaaf4f485bc3290afefe0bbfd1b3e877591",
+      23092
+    ],
+    "tests/assets/interchange_usd_public/RiggedSimple.usdz": [
+      "b38944dd18e084ca6833efbebc0b612ee62b4b3b",
+      13777
+    ],
+    "tests/assets/interchange_usd_public/RoughnessTest.usdz": [
+      "838bf34dae8adefa82794beeaa306a3ec3c2e9d6",
+      61906
+    ],
+    "tests/assets/jpeg/baseline.jpg": [
+      "82194efa91f39a770ae3ff700436ae79f1fac055",
+      641
+    ],
+    "tests/assets/jpeg/gray.jpg": [
+      "29581a7d076a0a30256673757beb699443e1ed3e",
+      331
+    ],
+    "tests/assets/jpeg/progressive.jpg": [
+      "5ff434ebf9a9c5524d5d4344d884b106a0b39d34",
+      528
+    ],
+    "tests/assets/jpeg/quad.bin": [
+      "2a550a54035136e8fadf47767c9d3b08602e7b5d",
+      140
+    ],
+    "tests/assets/jpeg/textured.fbx": [
+      "2b982f8d798a890bfeaf5df9039fac141bed53a4",
+      19036
+    ],
+    "tests/assets/jpeg/textured.glb": [
+      "dd91978be6da86a7f0b5ea41ed02ef6aa2f2856b",
+      1968
+    ],
+    "tests/assets/jpeg/textured.gltf": [
+      "dac90a28c3b9e0b1d7bc91535474cef3a312e4ef",
+      2155
+    ],
+    "tests/assets/jpeg/textured.mtl": [
+      "c3cbc21f99de2d3092c03b00026265496ca5a61e",
+      50
+    ],
+    "tests/assets/jpeg/textured.obj": [
+      "7fa3360522b5c482fd68e683f1578ce2638882dd",
+      100
+    ],
+    "tests/assets/scene_interchange_release/warehouse.abc": [
+      "2a2e0657d8892cf03853637254d8869522918838",
+      514472
+    ],
+    "tests/assets/scene_interchange_release/warehouse.usd": [
+      "2e27c0f1a0f281b70195e7a65e99f42df81505d2",
+      155423
+    ],
+    "tests/assets/scene_interchange_release/warehouse.usda": [
+      "afdcdb5c23d7880f979693db2a079d6a9fa6478a",
+      2518698
+    ],
+    "tests/assets/scene_interchange_release/warehouse.usdc": [
+      "8134c7106c79b4e488eeca36ba6619da68988082",
+      155422
+    ],
+    "tests/assets/scene_interchange_release/warehouse.usdz": [
+      "50f4d75e32cb23652ef66846ea9d305dc0fa121f",
+      155589
+    ]
   }
 }

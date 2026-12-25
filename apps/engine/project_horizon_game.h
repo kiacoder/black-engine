@@ -124,8 +124,11 @@ class ProjectHorizonGame {
     };
 
 public:
-    bool Load(Scene& scene,const fs::path& repoRoot,std::string& error,bool remaster=false) {
-        std::ofstream loadLog("project_horizon_load.log",std::ios::app);
+    bool Load(Scene& scene,const fs::path& repoRoot,std::string& error,bool remaster=false,std::ostream* diagnostics=nullptr) {
+        // The application owns the per-run log. Headless callers can opt
+        // out without generating a file in their working directory.
+        std::ostream discarded(nullptr);
+        std::ostream& loadLog=diagnostics?*diagnostics:discarded;
         loadLog<<"\nLOAD START\n"<<std::flush;
         fs::path root, manifest;
         if(!horizon_assets::ResolveWorld(repoRoot,root) ||
@@ -464,7 +467,11 @@ public:
             nx=(std::clamp)(nx,-115.0f,115.0f); nz=(std::clamp)(nz,-115.0f,115.0f);
             ResolveObstacles(nx,nz,position_.y);
             const float ground=GroundAt(nx,nz);
-            if(ground<=position_.y+.48f || !grounded_) {
+            // Grounded movement can step up; in the air the feet must
+            // actually clear the new surface before lateral entry. Otherwise
+            // the landing clamp teleports the player onto a tall cliff.
+            const float allowedRise=grounded_?.48f:.02f;
+            if(ground<=position_.y+allowedRise) {
                 position_.x=nx; position_.z=nz;
                 if(grounded_) {
                     const float drop=position_.y-ground;

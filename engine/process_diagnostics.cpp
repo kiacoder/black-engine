@@ -3,10 +3,13 @@
 #include <windows.h>
 #include <dxgi1_4.h>
 #include <pdh.h>
+#include <pdhmsg.h>
 #include <psapi.h>
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <mutex>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -79,40 +82,55 @@ struct DxgiVramWatcher {
 // Rate counters (GPU utilization) need two samples over an interval, so the
 // PDH query is kept alive across calls. When the set of GPU engine instances
 // for this process changes (D3D usage appears, moves engines, or goes idle),
-// the query is rebuilt; the first sample after a rebuild reports zero.
+// the query is rebuilt; the first sample remains unavailable until a valid rate is collected.
 struct GpuSampler {
     PDH_HQUERY query = nullptr;
     std::vector<PDH_HCOUNTER> utilization;
     std::vector<PDH_HCOUNTER> dedicated;
     std::vector<PDH_HCOUNTER> shared;
-    std::vector<std::wstring> counterSources; // instance names the counters were built from
+    diagnostics_detail::GpuCounterSignature counterSources;
+    std::uint64_t rebuilds = 0;
+    ~GpuSampler() { if(query) PdhCloseQuery(query); }
     bool hasCounters = false;
 };
 
 bool EnumerateInstanceNames(const wchar_t* object, std::vector<std::wstring>& names) {
-    DWORD listSize = 0;
-    DWORD detailSize = 0;
-    // First call only sizes the buffer; any status is fine as long as a size came back.
-    PdhEnumObjectItemsW(nullptr, nullptr, object, nullptr, &listSize,
-                        nullptr, &detailSize, PERF_DETAIL_WIZARD, 0);
-    if (listSize == 0) return false;
-    std::vector<wchar_t> buffer(listSize);
-    const PDH_STATUS status = PdhEnumObjectItemsW(nullptr, nullptr, object, buffer.data(), &listSize,
-                                                  nullptr, &detailSize, PERF_DETAIL_WIZARD, 0);
-    if (status != ERROR_SUCCESS) return false;
-    names.clear();
-    for (const wchar_t* entry = buffer.data(); *entry != L'\0'; entry += std::wcslen(entry) + 1) {
-        names.emplace_back(entry);
+    // PDH has TWO independent multi-string buffers: counter names and
+    // instance names. Filtering counter names for pid_* always yields none.
+    for(unsigned attempt=0;attempt<3;++attempt) {
+        DWORD counterSize=0,instanceSize=0;
+        const auto initial=PdhEnumObjectItemsW(nullptr,nullptr,object,nullptr,&counterSize,
+            nullptr,&instanceSize,PERF_DETAIL_WIZARD,0);
+        if(initial!=PDH_MORE_DATA&&initial!=ERROR_SUCCESS)return false;
+        if(!instanceSize){names.clear();return true;}
+        if(counterSize>1024*1024||instanceSize>4*1024*1024)return false;
+        std::vector<wchar_t> counters(counterSize),instances(instanceSize);
+        const auto status=PdhEnumObjectItemsW(nullptr,nullptr,object,counters.data(),&counterSize,
+            instances.data(),&instanceSize,PERF_DETAIL_WIZARD,0);
+        if(status==PDH_MORE_DATA)continue;
+        if(status!=ERROR_SUCCESS)return false;
+        names.clear();
+        // Parse bounded multi-string storage, never scan beyond the returned buffer.
+        for(auto it=instances.begin();it!=instances.end()&&*it!=L'\0';) {
+            const auto end=std::find(it,instances.end(),L'\0');
+            if(end==instances.end())return false;
+            names.emplace_back(it,end);
+            it=end+1;
+        }
+        return true;
     }
-    return true;
+    return false;
 }
 
 bool AddEnglishCounter(PDH_HQUERY query, const std::wstring& path, PDH_HCOUNTER& counter) {
     return PdhAddEnglishCounterW(query, path.c_str(), 0, &counter) == ERROR_SUCCESS;
 }
 
-void RebuildCounters(GpuSampler& sampler, const std::vector<std::wstring>& engineInstances,
-                     const std::vector<std::wstring>& memoryInstances) {
+void RebuildCounters(GpuSampler& sampler, const diagnostics_detail::GpuCounterSignature& sources) {
+    ++sampler.rebuilds;
+    sampler.counterSources=sources;
+    const auto& engineInstances=sources.engines;
+    const auto& memoryInstances=sources.memory;
     if (sampler.query) {
         PdhCloseQuery(sampler.query);
         sampler.query = nullptr;
@@ -120,17 +138,15 @@ void RebuildCounters(GpuSampler& sampler, const std::vector<std::wstring>& engin
     sampler.utilization.clear();
     sampler.dedicated.clear();
     sampler.shared.clear();
-    sampler.counterSources.clear();
     sampler.hasCounters = false;
-    if (engineInstances.empty()) return;
+    if (engineInstances.empty() && memoryInstances.empty()) return;
     if (PdhOpenQueryW(nullptr, 0, &sampler.query) != ERROR_SUCCESS) return;
 
     bool added = false;
     for (const auto& instance : engineInstances) {
         PDH_HCOUNTER counter = nullptr;
-        if (AddEnglishCounter(sampler.query, L"\\GPU Engine(" + instance + L")\\UtilizationPercentage", counter)) {
+        if (AddEnglishCounter(sampler.query, L"\\GPU Engine(" + instance + L")\\" + diagnostics_detail::kGpuUtilizationCounter, counter)) {
             sampler.utilization.push_back(counter);
-            sampler.counterSources.push_back(instance);
             added = true;
         }
     }
@@ -146,7 +162,6 @@ void RebuildCounters(GpuSampler& sampler, const std::vector<std::wstring>& engin
             added = true;
         }
     }
-    sampler.counterSources.shrink_to_fit();
     sampler.hasCounters = added;
     if (!added) {
         PdhCloseQuery(sampler.query);
@@ -154,12 +169,16 @@ void RebuildCounters(GpuSampler& sampler, const std::vector<std::wstring>& engin
     }
 }
 
-double SumFormattedDouble(const std::vector<PDH_HCOUNTER>& counters) {
+double SumFormattedDouble(const std::vector<PDH_HCOUNTER>& counters, bool& valid) {
+    valid=false;
     double sum = 0.0;
     PDH_FMT_COUNTERVALUE value{};
     for (const PDH_HCOUNTER counter : counters) {
-        if (PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, nullptr, &value) == ERROR_SUCCESS) {
+        if (PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, nullptr, &value) == ERROR_SUCCESS &&
+            (value.CStatus == PDH_CSTATUS_VALID_DATA || value.CStatus == PDH_CSTATUS_NEW_DATA) &&
+            std::isfinite(value.doubleValue) && value.doubleValue >= 0.0) {
             sum += value.doubleValue;
+            valid=true;
         }
     }
     return sum;
@@ -170,6 +189,7 @@ std::uint64_t SumFormattedLarge(const std::vector<PDH_HCOUNTER>& counters) {
     PDH_FMT_COUNTERVALUE value{};
     for (const PDH_HCOUNTER counter : counters) {
         if (PdhGetFormattedCounterValue(counter, PDH_FMT_LARGE, nullptr, &value) == ERROR_SUCCESS &&
+            (value.CStatus == PDH_CSTATUS_VALID_DATA || value.CStatus == PDH_CSTATUS_NEW_DATA) &&
             value.largeValue > 0) {
             sum += static_cast<std::uint64_t>(value.largeValue);
         }
@@ -192,46 +212,28 @@ ProcessDiagnostics QueryProcessDiagnostics() {
     }
 
     // GPU: PDH counters filtered to this process id.
+    static std::mutex samplingMutex;
+    const std::lock_guard lock(samplingMutex);
     static GpuSampler sampler;
     const std::wstring prefix = L"pid_" + std::to_wstring(GetCurrentProcessId()) + L"_";
 
     std::vector<std::wstring> engineInstances;
     std::vector<std::wstring> memoryInstances;
-    std::vector<std::wstring> processEngineInstances;
-    std::vector<std::wstring> processMemoryInstances;
-    std::vector<std::wstring> signature;
-    if (EnumerateInstanceNames(L"GPU Engine", engineInstances) &&
-        EnumerateInstanceNames(L"GPU Process Memory", memoryInstances)) {
-        const auto matches = [&](const std::wstring& name) {
-            return name.compare(0, prefix.size(), prefix) == 0;
-        };
-        for (const auto& name : engineInstances) {
-            if (matches(name)) {
-                processEngineInstances.push_back(name);
-                signature.push_back(name);
-            }
-        }
-        for (const auto& name : memoryInstances) {
-            if (matches(name)) {
-                processMemoryInstances.push_back(name);
-                signature.push_back(name);
-            }
-        }
-    }
-
-    std::sort(signature.begin(), signature.end());
-    std::vector<std::wstring> previous = sampler.counterSources;
-    std::sort(previous.begin(), previous.end());
-    if (signature != previous) {
-        RebuildCounters(sampler, processEngineInstances, processMemoryInstances);
-    }
+    diagnostics_detail::GpuCounterSignature signature;
+    const bool enginesFound=EnumerateInstanceNames(L"GPU Engine",engineInstances);
+    const bool memoryFound=EnumerateInstanceNames(L"GPU Process Memory",memoryInstances);
+    const auto matches=[&](const std::wstring& name){return name.compare(0,prefix.size(),prefix)==0;};
+    if(enginesFound)for(const auto& name:engineInstances)if(matches(name))signature.engines.push_back(name);
+    if(memoryFound)for(const auto& name:memoryInstances)if(matches(name))signature.memory.push_back(name);
+    signature.Canonicalize();
+    if(signature!=sampler.counterSources)RebuildCounters(sampler,signature);
+    result.gpuCounterQueryRebuilds=sampler.rebuilds;
 
     if (sampler.query && sampler.hasCounters &&
         PdhCollectQueryData(sampler.query) == ERROR_SUCCESS) {
-        result.gpuUtilizationPercent = SumFormattedDouble(sampler.utilization);
+        result.gpuUtilizationPercent = SumFormattedDouble(sampler.utilization,result.gpuCountersAvailable);
         result.gpuDedicatedBytes = SumFormattedLarge(sampler.dedicated);
         result.gpuSharedBytes = SumFormattedLarge(sampler.shared);
-        result.gpuCountersAvailable = true;
     }
 
     static DxgiVramWatcher vramWatcher;

@@ -12804,26 +12804,17 @@ void main() {
         return true;
     }
 
-    // Fatal failures show one dialog (app-facing UX); runtime errors return
-    // false and the app stops rendering, exactly like the verified build.
+    // Renderer is a library: failures are data and never block the message
+    // pump with modal UI. Hosts decide how to log/display LastError().
     bool Fail(const std::string& message) const {
-        lastError = message; // errors are data (LastError), on every platform
-#if defined(BLACK_PLATFORM_WASM)
-        // No dialogs in the browser; the host reads LastError().
-#else
-        const int length = MultiByteToWideChar(CP_UTF8, 0, message.c_str(),
-                                               static_cast<int>(message.size()), nullptr, 0);
-        std::wstring wide;
-        if (length > 0) {
-            wide.resize(static_cast<size_t>(length));
-            MultiByteToWideChar(CP_UTF8, 0, message.c_str(), static_cast<int>(message.size()),
-                                wide.data(), length);
-        }
-        if (!nativeHorizonProfile_ && EnvAnsi("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS") != "1")
-            MessageBoxW(nullptr, wide.c_str(), L"Black Engine — startup/runtime error", MB_OK | MB_ICONERROR);
+        lastError = message;
+#if defined(_WIN32)
+        OutputDebugStringA(message.c_str());
+        OutputDebugStringA("\n");
 #endif
         return false;
     }
+
 };
 
 Renderer::Renderer() : impl_(std::make_unique<Impl>()) {}

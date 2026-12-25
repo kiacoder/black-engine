@@ -12,6 +12,7 @@ struct Camera {
     math::Mat4 View() const noexcept;
     void Look(float yawDelta, float pitchDelta) noexcept;
     // Apply device-independent raw relative mouse counts while look is active.
+    // Sensitivity must be finite and in (0,0.1); each event is bounded to pi radians.
     void LookRaw(int deltaX, int deltaY, float radiansPerCount = 0.003f) noexcept;
     // Inputs are local horizontal strafe/forward and world vertical; diagonal motion is normalized.
     void Move(float strafe, float vertical, float forward, float seconds) noexcept;

@@ -1,4 +1,5 @@
 #include "../apps/engine/project_horizon_game.h"
+#include "../apps/engine/app_runtime_policy.h"
 #include <iostream>
 #include <cstdlib>
 #include "rhi_test_common.h"
@@ -66,6 +67,36 @@ struct ProjectHorizonGroundingTest {
         return 0;
     }
     static int Run() {
+        const auto args=app::ParseArguments(L"  --verify-horizon-assets --no-dialog  \t");
+        if(!args.valid||!args.verifyHorizon||!args.noDialogs||app::ParseArguments(L"--typo").valid||
+           !app::ParseArguments(L"--verify-render-retry ").verifyRenderRetry)return 39;
+        if(app::MouseY((std::numeric_limits<int>::min)(),true)!=(std::numeric_limits<int>::max)()||
+           app::MouseY(25,true)!=-25||app::MouseY(-25,false)!=-25)return 40;
+        using app::SelectBackend;
+        if(!SelectBackend(L"",true).valid||SelectBackend(L"",true).api!=rhi::Api::Vulkan||
+           SelectBackend(L"",false).api!=rhi::Api::Direct3D||
+           SelectBackend(L"D3D11",true).generation.major!=11||
+           SelectBackend(L"d3d9",false).generation.major!=9||
+           SelectBackend(L"opengl",true).api!=rhi::Api::OpenGL||
+           !SelectBackend(L"direct3d",false).valid||
+           SelectBackend(L"vuklan",false).valid)return 32;
+        app::RenderRetry retry;
+        const auto now=app::RenderRetry::Clock::now();
+        if(!retry.Ready(now))return 33;
+        retry.Failure(now);
+        if(retry.Ready(now)||retry.WaitMs(now,1000)!=250||
+           !retry.Ready(now+std::chrono::milliseconds(250)))return 34;
+        retry.Failure(now+std::chrono::milliseconds(250));
+        if(retry.Ready(now+std::chrono::milliseconds(749))||
+           !retry.Ready(now+std::chrono::milliseconds(750)))return 35;
+        retry.Failure(now+std::chrono::milliseconds(750));
+        if(!retry.Exhausted()||retry.Ready(now+std::chrono::seconds(2)))return 36;
+        retry.Reset();
+        if(retry.Failures()||!retry.Ready(now))return 37;
+        const auto path=app::BootLogPath(fs::path(L"C:/Users/Test/AppData/Local"),123);
+        if(path.filename()!=L"project_horizon_boot-123.log"||
+           path.parent_path().filename()!=L"Logs"||!app::BootLogPath(fs::path("relative"),123).empty())return 38;
+        std::cout<<"Backend selection, bounded render retry and private boot log policy passed\n";
         ProjectHorizonGame game;Scene scene;
         ProjectHorizonGame::Item item{};
         if(!game.terrain_.Build(Surface(10,30,0,10),item)||
@@ -110,6 +141,21 @@ struct ProjectHorizonGroundingTest {
         const auto limb=game.LimbMesh(game.Material({1,1,1,1},0,.5f),.4f,.12f,.08f,.01f);
         if(!limb||!ValidateMeshAttributeStreams(*limb))return 14;
         if(limb->normals[4*17][1]>=0||limb->normals[155][1]!=1.f||limb->normals[172][1]!=-1.f)return 15;
+        ProjectHorizonGame cliff;Scene cliffScene;
+        if(!cliff.terrain_.Build(Surface(10,30,0,10),item)||
+           !cliff.cliffTerrain_.Build(Surface(30,60,0,20),item))return 16;
+        cliff.position_={29.9f,10.15f,0};cliff.grounded_=false;cliff.verticalVelocity_=3.f;
+        if(!cliff.CreatePlayer(cliffScene))return 17;
+        cliff.Update(cliffScene,.05f,false,false,false,true,false,false,0);
+        if(cliff.position_.x>=30||cliff.position_.y>=20||cliff.grounded_)return 18;
+        // A genuine jump from above the ledge still crosses and lands on it.
+        cliff.position_={29.9f,20.2f,0};cliff.verticalVelocity_=-1.f;cliff.grounded_=false;
+        cliff.Update(cliffScene,.05f,false,false,false,true,false,false,0);
+        if(cliff.position_.x<=30||cliff.position_.y<20)return 19;
+        for(int i=0;i<120&&!cliff.grounded_;++i)
+            cliff.Update(cliffScene,.016f,false,false,false,false,false,false,0);
+        if(!cliff.grounded_||std::abs(cliff.position_.y-20)>.001f)return 31;
+        std::cout<<"Airborne cliff blocked; cleared ledge crossed and landed\n";
         std::cout<<"Camera collision and limb normal checks passed\n";
         std::cout<<"Grounding checks passed\n";return 0;
     }

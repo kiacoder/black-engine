@@ -9,6 +9,7 @@
 #include "black_horizon_showcase.h"
 #include "project_horizon_game.h"
 #include "project_horizon_baked_sky.h"
+#include "app_runtime_policy.h"
 #include <windowsx.h>
 #include <filesystem>
 #include <fstream>
@@ -60,6 +61,7 @@ black::ProjectHorizonGame gProjectHorizon;
 bool gProjectHorizonDemo = false;
 bool gMinimized = false;
 bool gResizeFailed = false;
+black::app::RenderRetry gRenderRetry;
 bool gLooking = false;
 bool gToggleLook = false;
 bool gLegacyMouse = false;
@@ -68,6 +70,36 @@ bool gRenderDirty = true;
 POINT gLastMouse{};
 std::uint32_t gFramesSinceSample = 0;
 float gFramesPerSecond = 0.0f;
+
+bool gNoDialogs=false;
+std::ostream* gAppLog=nullptr;
+std::filesystem::path gAppLogPath;
+std::wstring ErrorWide(std::string_view value) {
+    if(value.empty())return L"(no diagnostic)";
+    const auto size=static_cast<int>(std::min<std::size_t>(value.size(),16384));
+    const int count=MultiByteToWideChar(CP_UTF8,0,value.data(),size,nullptr,0);
+    if(count<=0)return L"(diagnostic encoding unavailable)";
+    std::wstring out(static_cast<size_t>(count),L'\0');
+    MultiByteToWideChar(CP_UTF8,0,value.data(),size,out.data(),count);
+    return out;
+}
+void AppError(HWND hwnd,std::wstring_view message,std::wstring_view title,bool startup=true) {
+    const std::wstring text(message),heading(title);
+    if(gAppLog) {
+        const int count=WideCharToMultiByte(CP_UTF8,0,text.data(),static_cast<int>(text.size()),nullptr,0,nullptr,nullptr);
+        if(count>0) {
+            std::string utf8(static_cast<size_t>(count),'\0');
+            WideCharToMultiByte(CP_UTF8,0,text.data(),static_cast<int>(text.size()),utf8.data(),count,nullptr,nullptr);
+            *gAppLog<<"APP_ERROR "<<utf8<<"\n"<<std::flush;
+        }
+    }
+    OutputDebugStringW(text.c_str());
+    if(startup&&!gNoDialogs) {
+        const std::wstring detail=text+L"\nLog: "+(gAppLogPath.empty()?std::wstring(L"unavailable"):gAppLogPath.wstring());
+        MessageBoxW(hwnd,detail.c_str(),heading.c_str(),MB_OK|MB_ICONERROR);
+    } else if(hwnd)SetWindowTextW(hwnd,text.c_str());
+}
+
 
 // Movement keys are polled with GetAsyncKeyState rather than tracked from
 // window messages. Space and Control interact with the Windows input method
@@ -264,7 +296,7 @@ void BeginLook(HWND hwnd) {
     if (!RegisterRawInputDevices(&device, 1, sizeof(device))) {
         gLooking = false;
         ReleaseCapture();
-        MessageBoxW(hwnd, L"Raw mouse input could not be enabled. Press L to use compatibility mode.", L"Black Engine input", MB_OK | MB_ICONWARNING);
+        AppError(hwnd,L"Raw mouse input could not be enabled. Press L to use compatibility mode.",L"Black Engine input",false);
     }
 }
 
@@ -287,6 +319,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (gRenderer && !gMinimized && LOWORD(lp) && HIWORD(lp)) {
             gResizeFailed = !gRenderer->Resize(LOWORD(lp), HIWORD(lp));
             if (!gResizeFailed) {
+                gRenderRetry.Reset();
+                gRenderDirty=true;
                 UpdateProjection();
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
@@ -375,7 +409,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 input.header.dwType == RIM_TYPEMOUSE && !(input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) &&
                 (input.data.mouse.lLastX || input.data.mouse.lLastY)) {
                 gCamera.LookRaw(input.data.mouse.lLastX,
-                                gInvertLookY ? -input.data.mouse.lLastY : input.data.mouse.lLastY);
+                                black::app::MouseY(static_cast<int>(input.data.mouse.lLastY),gInvertLookY));
                 UpdateCameraView(hwnd);
             }
         }
@@ -415,13 +449,41 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     bool packagedHorizon=false;
     const auto horizonRoot=HorizonRoot(packagedHorizon);
     const bool horizonRemaster=!packagedHorizon && black::EnvAnsi("BLACK_HORIZON_PLAYABLE_REMASTER")=="1";
-    if(command && std::wstring_view(command)==L"--verify-horizon-assets") {
+    const auto args=black::app::ParseArguments(command?command:L"");
+    if(args.valid&&args.verifyHorizon&&!args.verifyRenderRetry) {
         return !horizonRoot.empty() && black::horizon_assets::Verify(horizonRoot,horizonRemaster)?0:2;
     }
     if(packagedHorizon && !SetCurrentDirectoryW(horizonRoot.c_str())) return 2;
     black::CrashDiagnosticsScope crashDiagnostics;
-    std::ofstream bootLog("project_horizon_boot.log",std::ios::app);
-    bootLog<<"\nSTART process\n"<<std::flush;
+    const auto bootLogPath=black::app::BootLogPath(black::EnvWide(L"LOCALAPPDATA"),GetCurrentProcessId());
+    std::error_code logError;
+    if(!bootLogPath.empty())std::filesystem::create_directories(bootLogPath.parent_path(),logError);
+    std::ofstream bootLog;
+    if(!bootLogPath.empty()&&!logError)bootLog.open(bootLogPath,std::ios::trunc);
+    const bool noDialogs=args.noDialogs||args.verifyRenderRetry||
+        black::EnvAnsi("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS")=="1";
+    if(noDialogs)SetEnvironmentVariableW(L"BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS",L"1");
+    gNoDialogs=noDialogs;
+    gAppLog=&bootLog;
+    gAppLogPath=bootLog?bootLogPath:std::filesystem::path{};
+    struct ResetAppLog { ~ResetAppLog(){gAppLog=nullptr;} } resetAppLog;
+
+    const auto selection=black::app::SelectBackend(black::EnvWide(L"BLACK_ENGINE_BACKEND"),packagedHorizon);
+    gProjectHorizonDemo=packagedHorizon||black::EnvAnsi("BLACK_ENGINE_DEMO")=="project_horizon";
+    const auto demoMode=black::EnvAnsi("BLACK_ENGINE_DEMO");
+    bootLog<<"START mode="<<(gProjectHorizonDemo?"project_horizon":demoMode=="horizon"?"horizon":"foundation")<<"\n"<<std::flush;
+    if(!args.valid||(args.verifyHorizon&&args.verifyRenderRetry)||
+       (args.verifyRenderRetry&&(gProjectHorizonDemo||!demoMode.empty()))) {
+        bootLog<<"ARGUMENT invalid: accepted --no-dialog --verify-horizon-assets --verify-render-retry\n"<<std::flush;
+        AppError(nullptr,L"Unknown command-line argument.",L"Black Engine configuration");
+        return 2;
+    }
+    if(!selection.valid) {
+        bootLog<<"BACKEND invalid: accepted d3d12, d3d11, d3d9, direct3d, vulkan, opengl\n"<<std::flush;
+        OutputDebugStringW(black::app::kBackendHelp);
+        AppError(nullptr,black::app::kBackendHelp,L"Black Engine configuration");
+        return 2;
+    }
     LARGE_INTEGER qpcFreq{}, qpcStart{}, qpcWindowShown{}, qpcFirstFrame{};
     QueryPerformanceFrequency(&qpcFreq);
     QueryPerformanceCounter(&qpcStart);
@@ -443,9 +505,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     HWND hwnd = CreateWindowExW(0, cls, L"Black Engine — Foundation", WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
         nullptr, nullptr, instance, nullptr);
-    if (!hwnd) { MessageBoxW(nullptr, L"CreateWindowExW failed.", L"Black Engine", MB_OK | MB_ICONERROR); return 1; }
+    if (!hwnd) { AppError(nullptr,L"CreateWindowExW failed, Win32 "+std::to_wstring(GetLastError()),L"Black Engine"); return 1; }
     // Show the native window immediately before delay-loaded RHI DLLs initialize (Task 4.10).
-    if(proofPath.empty())ShowWindow(hwnd, gProjectHorizonDemo ? SW_MAXIMIZE : SW_SHOW);
+    if(proofPath.empty()&&!args.verifyRenderRetry)ShowWindow(hwnd, gProjectHorizonDemo ? SW_MAXIMIZE : SW_SHOW);
     UpdateWindow(hwnd);
     QueryPerformanceCounter(&qpcWindowShown);
     // Detach the input method editor from the game window: Ctrl+Space is the
@@ -454,23 +516,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     // disassociate the IME for this reason.
     ImmAssociateContext(hwnd, nullptr);
     black::Renderer renderer;
-    gRenderer = &renderer;
-    // Backend selection: Direct3D is the founding default; set
-    // BLACK_ENGINE_BACKEND=vulkan or =opengl to run the demo through the
-    // other migrated backends.
-    black::rhi::Api backend = packagedHorizon ? black::rhi::Api::Vulkan : black::rhi::Api::Direct3D;
-    black::rhi::ApiVersion d3dGeneration{12, 0};
-    const std::wstring backendEnv = black::EnvWide(L"BLACK_ENGINE_BACKEND");
-    if (!backendEnv.empty()) {
-        const wchar_t* requested = backendEnv.c_str();
-        if (_wcsicmp(requested, L"vulkan") == 0) backend = black::rhi::Api::Vulkan;
-        if (_wcsicmp(requested, L"opengl") == 0) backend = black::rhi::Api::OpenGL;
-        // Direct3D generation selection (v1.5): the fallback and ancient tiers
-        // are explicitly requested, never silent fallbacks.
-        if (_wcsicmp(requested, L"d3d11") == 0) d3dGeneration = {11, 0};
-        if (_wcsicmp(requested, L"d3d9") == 0) d3dGeneration = {9, 0};
-        if (_wcsicmp(requested, L"d3d12") == 0) d3dGeneration = {12, 0};
+    if(args.verifyRenderRetry) {
+        renderer.SetVerificationReadbackEnabled(true);
+        SetEnvironmentVariableA("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE",nullptr);
     }
+    gRenderer = &renderer;
+    const auto backend=selection.api;
+    const auto d3dGeneration=selection.generation;
     renderer.SetDirect3DGeneration(d3dGeneration);
     // GPU selection (v1.4): BLACK_ENGINE_GPU=igpu runs the potato tier on
     // purpose — the title bar's adapter name shows which GPU actually ran.
@@ -488,9 +540,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         SetWindowTextW(hwnd,L"Project Horizon | Loading world assets...");
         bootLog<<"LOAD begin\n"<<std::flush;
         std::string loadError;
-        if (!gProjectHorizon.Load(gScene, horizonRoot, loadError, horizonRemaster)) {
+        if (!gProjectHorizon.Load(gScene, horizonRoot, loadError, horizonRemaster, &bootLog)) {
             bootLog<<"LOAD failed: "<<loadError<<"\n"<<std::flush;
-            MessageBoxA(hwnd, loadError.c_str(), "Project Horizon load failed", MB_OK | MB_ICONERROR);
+            AppError(hwnd,ErrorWide(loadError),L"Project Horizon load failed");
             return 2;
         }
         if(black::EnvAnsi("BLACK_HORIZON_CLOUDS_OFF")!="1" &&
@@ -544,7 +596,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     if (!rendererReady) {
         black::RecordCrashPhase(black::CrashPhase::RendererInitFailure);
         bootLog<<"RENDERER init failed: "<<renderer.LastError()<<"\n"<<std::flush;
-        MessageBoxW(hwnd,L"The native Project Horizon renderer could not initialize. See project_horizon_boot.log.",L"Project Horizon renderer",MB_OK | MB_ICONERROR);
+        AppError(hwnd,L"The native renderer could not initialize: "+ErrorWide(renderer.LastError()),L"Black Engine renderer");
         return 2;
     }
     black::RecordCrashPhase(black::CrashPhase::RendererInitSuccess);
@@ -563,7 +615,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         bootLog<<"PLAYER create begin\n"<<std::flush;
         if (!gProjectHorizon.CreatePlayer(gScene)) {
             bootLog<<"PLAYER create failed\n"<<std::flush;
-            MessageBoxW(hwnd,L"Could not create the Project Horizon player character.",L"Project Horizon",MB_OK | MB_ICONERROR);
+            AppError(hwnd,L"Could not create the Project Horizon player character.",L"Project Horizon");
             return 2;
         }
         bootLog<<"PLAYER create ok parts="<<gProjectHorizon.PlayerPartCount()<<"\n"<<std::flush;
@@ -573,8 +625,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         bootLog<<"READY player at world spawn\n"<<std::flush;
     } else if (lightingShowcase) {
         if (black::EnvAnsi("BLACK_ENGINE_BLACK_HORIZON") != "1") {
-            MessageBoxW(hwnd, L"The Horizon showcase requires BLACK_ENGINE_BLACK_HORIZON=1.",
-                        L"Black-Horizon preview", MB_OK | MB_ICONERROR);
+            AppError(hwnd,L"The Horizon showcase requires BLACK_ENGINE_BLACK_HORIZON=1.",L"Black-Horizon preview");
             return 2;
         }
         gCamera.position={0.0f,1.36f,7.75f};
@@ -601,8 +652,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
             layer.parameters={0.04f,0.30f,0.0f,0.0f,100.0f};
             weather.fogLayers.push_back(std::move(layer));
             if(!gScene.SetWeatherV1(weather,providers)) {
-                MessageBoxW(hwnd,L"Could not author the height fog showcase.",
-                            L"Black-Horizon preview",MB_OK | MB_ICONERROR);
+                AppError(hwnd,L"Could not author the height fog showcase.",L"Black-Horizon preview");
                 return 2;
             }
         }
@@ -614,8 +664,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
             atmosphere.enabled=true;
             if (!gScene.SetAtmosphereV1(atmosphere) ||
                 !gScene.SetSunAnglesV1(0.35f,0.67f)) {
-                MessageBoxW(hwnd,L"Could not initialize interactive physical sky.",
-                            L"Black-Horizon preview",MB_OK | MB_ICONERROR);
+                AppError(hwnd,L"Could not initialize interactive physical sky.",L"Black-Horizon preview");
                 return 2;
             }
         }
@@ -687,11 +736,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
         if (!CreateSampleScene()) return 2;
     }
+    auto reportRenderFailure=[&](black::app::RenderRetry::Clock::time_point now) {
+        gRenderRetry.Failure(now);
+        const auto error=gRenderer->LastError();
+        bootLog<<"RENDER_FAILURE attempt="<<gRenderRetry.Failures()<<" error="<<error<<"\n"<<std::flush;
+        std::wstring title=gRenderRetry.Exhausted()?L"Black Engine | Render stopped: ":L"Black Engine | Render retry: ";
+        const int chars=MultiByteToWideChar(CP_UTF8,0,error.data(),static_cast<int>(error.size()),nullptr,0);
+        if(chars>0&&chars<=4096){
+            std::wstring detail(static_cast<size_t>(chars),L'\0');
+            MultiByteToWideChar(CP_UTF8,0,error.data(),static_cast<int>(error.size()),detail.data(),chars);
+            title+=detail.substr(0,240);
+        }
+        SetWindowTextW(hwnd,title.c_str());
+        gRenderDirty=!gRenderRetry.Exhausted();
+    };
     const bool firstRenderOk=gRenderer->Render(gScene);
     if(firstRenderOk) {
         ++gFramesSinceSample;
         gRenderDirty = false;
-    }
+    } else reportRenderFailure(black::app::RenderRetry::Clock::now());
     if(gProjectHorizonDemo) {
         const auto shadowDiag=gRenderer->Diagnostics();
         bootLog<<"SHADOW_PIPELINE mode="<<shadowDiag.sunShadowMode
@@ -712,10 +775,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         swprintf_s(bootTitle, L"Black Engine [%hs] | Boot %.1f ms (HWND %.1f ms) | %ls",
                    bootDiag.backendName.c_str(), firstFrameBootMs, windowBootMs,
                    bootDiag.adapterName.c_str());
-        SetWindowTextW(hwnd, bootTitle);
+        if(firstRenderOk)SetWindowTextW(hwnd, bootTitle);
+    }
+    std::vector<std::uint8_t> retryBaseline;
+    bool retryProbeArmed=false;
+    if(args.verifyRenderRetry) {
+        if(!firstRenderOk||!renderer.LastVerificationFramePixels(retryBaseline)||retryBaseline.empty())return 9;
+        if(!SetEnvironmentVariableA("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE","1"))return 9;
+        retryProbeArmed=true;gRenderDirty=true;
     }
     using clock = std::chrono::steady_clock;
     auto lastDiagnostics = clock::now();
+    const auto retryProbeStart=lastDiagnostics;
     auto lastUpdate = clock::time_point{};
     const auto weatherStart=clock::now();
     auto lastCloudPaint=weatherStart;
@@ -729,10 +800,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     MSG msg{};
     bool running = true;
     while (running) {
-        const DWORD waitMs = gMinimized ? INFINITE : (Moving(hwnd) ? 16 : animatedCloud ? 33 : 1000);
+        const DWORD waitMs = gMinimized ? INFINITE : gRenderRetry.WaitMs(clock::now(),
+            Moving(hwnd) ? 16u : animatedCloud ? 33u : 1000u);
         const DWORD result = MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
         if (result == WAIT_FAILED) {
-            MessageBoxW(nullptr, L"MsgWaitForMultipleObjects failed.", L"Black Engine", MB_OK | MB_ICONERROR);
+            AppError(hwnd,L"MsgWaitForMultipleObjects failed, Win32 "+std::to_wstring(GetLastError()),L"Black Engine",false);
             break;
         }
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -741,6 +813,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         }
         if (!running) break;
         const auto now = clock::now();
+        if(args.verifyRenderRetry && now-retryProbeStart>std::chrono::seconds(5)) {
+            SetEnvironmentVariableA("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE",nullptr);
+            bootLog<<"RETRY_PROBE timeout\n"<<std::flush;return 9;
+        }
         const float elapsed = lastUpdate == clock::time_point{} ? 0.0f :
             std::chrono::duration<float>(now - lastUpdate).count();
         if (!Moving(hwnd)) lastUpdate = clock::time_point{};
@@ -771,13 +847,28 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
                 gResizeFailed=true;
             else {gRenderDirty=true;lastCloudPaint=now;}
         }
-        if (!gMinimized && !gResizeFailed && (gRenderDirty||!proofPath.empty())) {
+        if (!gMinimized && !gResizeFailed && gRenderRetry.Ready(now) && (gRenderDirty||!proofPath.empty())) {
             if(!proofPath.empty()){
                 const float aspect=float(client.right)/float(client.bottom);
                 renderer.SetProjection(black::math::PerspectiveFovRH(1.05f,aspect,.12f,5000.f));
                 renderer.SetView(black::math::LookAtRH({-10,39,-24},{-.2f,40,4},{0,1,0}));
             }
             const bool rendered=gRenderer->Render(gScene);
+            if(args.verifyRenderRetry&&retryProbeArmed) {
+                SetEnvironmentVariableA("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE",nullptr);
+                retryProbeArmed=false;
+                if(rendered||gRenderer->LastError().find("device loss after fence completion")==std::string::npos) {
+                    bootLog<<"RETRY_PROBE expected completed-fence failure\n"<<std::flush;return 9;
+                }
+            } else if(args.verifyRenderRetry&&rendered) {
+                std::vector<std::uint8_t> after;
+                if(gResizeFailed||gRenderRetry.Failures()!=1||
+                   !renderer.LastVerificationFramePixels(after)||after!=retryBaseline) {
+                    bootLog<<"RETRY_PROBE recovery mismatch\n"<<std::flush;return 9;
+                }
+                bootLog<<"RETRY_PROBE PASS same renderer and identical pixels after one failure\n"<<std::flush;
+                return 0;
+            }
             static bool firstFrameRecorded=false;
             if (!firstFrameRecorded) {
                 black::RecordCrashPhase(rendered ? black::CrashPhase::FirstFrameSuccess : black::CrashPhase::FirstFrameFailure);
@@ -808,11 +899,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
                 logShaderStartup("first_render");
                 horizonFirstRenderLogged=true;
             }
-            if (rendered) ++gFramesSinceSample;
-            else gResizeFailed = true;
-            gRenderDirty = false;
+            if(rendered) {
+                ++gFramesSinceSample;
+                gRenderRetry.Reset();
+                gRenderDirty=false;
+            } else reportRenderFailure(clock::now());
         }
-        if (!gMinimized && !gResizeFailed && now - lastDiagnostics >= std::chrono::seconds(1)) {
+        if (!gMinimized && !gResizeFailed && !gRenderRetry.Failures() && now - lastDiagnostics >= std::chrono::seconds(1)) {
             const float sampleSeconds = std::chrono::duration<float>(now - lastDiagnostics).count();
             const bool idleOnDemand = gFramesSinceSample == 0;
             gFramesPerSecond = sampleSeconds > 0.0f

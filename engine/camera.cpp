@@ -18,14 +18,22 @@ math::Mat4 Camera::View() const noexcept {
 }
 
 void Camera::Look(float yawDelta, float pitchDelta) noexcept {
-    constexpr float pitchLimit = 1.55334306f; // Keep a nonzero horizontal component near the poles.
-    yaw = std::remainder(yaw + yawDelta, 6.283185307f);
-    pitch = std::clamp(pitch + pitchDelta, -pitchLimit, pitchLimit);
+    constexpr double pitchLimit = 1.55334306; // Keep a nonzero horizontal component near the poles.
+    if (!std::isfinite(yawDelta) || !std::isfinite(pitchDelta)) return;
+    const double currentYaw=std::isfinite(yaw)?yaw:0.0;
+    const double currentPitch=std::isfinite(pitch)?pitch:0.0;
+    yaw=static_cast<float>(std::remainder(currentYaw+double(yawDelta),6.283185307179586));
+    pitch=static_cast<float>(std::clamp(currentPitch+double(pitchDelta),-pitchLimit,pitchLimit));
 }
 
 void Camera::LookRaw(int deltaX, int deltaY, float radiansPerCount) noexcept {
-    Look(static_cast<float>(deltaX) * radiansPerCount,
-         -static_cast<float>(deltaY) * radiansPerCount);
+    // Reject invalid sensitivities and bound anomalous event packets before
+    // narrowing. Ordinary raw movement remains exactly additive.
+    if (!std::isfinite(radiansPerCount) || radiansPerCount <= 0.0f || radiansPerCount >= 0.1f) return;
+    constexpr double limit=3.141592653589793;
+    const double x=std::clamp(double(deltaX)*double(radiansPerCount),-limit,limit);
+    const double y=std::clamp(-double(deltaY)*double(radiansPerCount),-limit,limit);
+    Look(static_cast<float>(x),static_cast<float>(y));
 }
 
 void Camera::Move(float strafe, float vertical, float forward, float seconds) noexcept {

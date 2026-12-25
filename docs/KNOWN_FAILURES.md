@@ -341,3 +341,15 @@ For a failed phase, preserve its original CTest output and exit status; after a 
 ### Tracked disabled Intel Vulkan graphics case
 
 The registered full `rhi_vulkan_igpu` test is deliberately disabled in CMake. Historical driver-internal first-acquire/render failure remains an explicit separate adapter qualification issue; do not enable or reproduce it without a documented driver change and separately authorized safe hardware qualification. The intermittent D3D12 teardown issue BE-001 remains open. These exclusions are not counted in the 18 verified phases. The sharding/reporting remedy for BE-026 is verified; historical driver and teardown risks are not claimed solved.
+
+## APP startup, movement and diagnostics repair (2026-12-25)
+
+- APP-01/02: corrected the GPU Engine name to Utilization Percentage, enumerated actual instance names (not counter names), used a sorted distinct combined engine/memory signature and validated PDH status. Actual Windows schema passed; the default NVIDIA D3D12 desktop app produced three consecutive valid title samples with 109 MiB process VRAM and a legitimate 0.0% on-demand idle rate. This does not claim an active-work utilization benchmark.
+- A5-F-40: serialized shared PDH and DXGI samplers, closed PDH query at teardown; four concurrent CPU callers returned valid RAM and stable signature test passed.
+- APP-03: independent bounded failure retry and exact error title/log; real hidden app tests on NVIDIA D3D12/Vulkan passed once each after an explicit safe completion-proven simulated device-loss report, same renderer and pixel-identical before/after. No actual driver fault.
+- APP-04: airborne lateral entry requires feet to clear destination terrain; CPU fixture blocked a tall cliff then crossed and landed from above a reachable ledge.
+- APP-05: existing packaged executable-adjacent root and explicit override/development fallback retained. Current native preflight passed from an unrelated working directory using both explicit root and source fallback; previously published Horizon package was separately verified extracted.
+- APP-06/07/BE-032: actual invalid backend exit 2 with accepted list in fresh private per-run log, no working-directory boot log, no dialog with opt-out. Scene-loader uses caller-owned log. Renderer no longer produces modal error dialogs; startup app dialogs honor opt-out; runtime frame errors use title/log and raw mouse warning is nonmodal. CPU app-policy test covers default/backend selection, invalid values and trailing whitespace, retry timing and terminal/reset behavior.
+- BE-057 and A3-INPUT-01: pole-safe existing direction-based view verified at direct +/- pole and large coordinates; reject nonfinite/invalid sensitivity, bound extreme raw events with double intermediate and saturating inverted signed minimum; camera regressions pass.
+
+Native Release black_engine and focused camera, process diagnostics and Project Horizon grounding CTests built and passed 3/3. Other APP tower requests (editor, full accessibility, remappable/gamepad input, configuration inventory, portable tooling/launchers and mobile support labels) remain separate work.
