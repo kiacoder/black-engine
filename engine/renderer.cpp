@@ -9123,6 +9123,8 @@ void main() {
         }
     }
     bool Render(const Scene& scene) {
+        frameDiagnostics_.replayDiagnosticDelayMsV1 = 0;
+        frameDiagnostics_.replayDiagnosticDelayLimitedV1 = false;
         if (!initialized) return Fail("Renderer not initialized");
         if (encoderRecoveryRequired_)
             return Fail("Renderer/device recreation required after abandoned encoder");
@@ -12196,14 +12198,21 @@ void main() {
                 return Fail(device->LastError());
         }
 #if !defined(BLACK_PLATFORM_WASM)
+        renderer_detail::ReplayDiagnosticDelayBudgetV1 replayDelayBudget;
+        const auto replayDelay = [&](unsigned requested) {
+            const unsigned granted = replayDelayBudget.Take(requested);
+            if (granted) ::Sleep(granted);
+            frameDiagnostics_.replayDiagnosticDelayMsV1 = replayDelayBudget.Applied();
+            frameDiagnostics_.replayDiagnosticDelayLimitedV1 = replayDelayBudget.limited;
+        };
         if(replayReadbackDelayMs_&&verificationReadbackEnabled&&
            replayReadbackMode_==ReplayReadbackModeV1::HdrCopyOnly)
-            ::Sleep(replayReadbackDelayMs_);
+            replayDelay(replayReadbackDelayMs_);
 #endif
         if(replayWarmupWait_&&(!device->SupportsCompletionWait()||!device->WaitForValue(fence)))
             return Fail("Replay warmup completion wait: "+device->LastError());
 #if !defined(BLACK_PLATFORM_WASM)
-        if(replayPrePresentDelayMs_)::Sleep(replayPrePresentDelayMs_);
+        if(replayPrePresentDelayMs_)replayDelay(replayPrePresentDelayMs_);
 #endif
         const auto cpuFrameFinishStart=cpuProfileNow();
         bool presented=false;
@@ -12236,7 +12245,7 @@ void main() {
         const auto cpuFrameFinishNs=cpuProfileNsSince(cpuFrameFinishStart);
         if (!presented) return Fail(device->LastError());
 #if !defined(BLACK_PLATFORM_WASM)
-        if(replayPostPresentDelayMs_)::Sleep(replayPostPresentDelayMs_);
+        if(replayPostPresentDelayMs_)replayDelay(replayPostPresentDelayMs_);
 #endif
         cpuPostSubmitNs = cpuProfileNsSince(cpuPostSubmitStart);
         const auto cpuHzbBuildStart = cpuProfileNow();
@@ -12877,11 +12886,12 @@ bool Renderer::LastAtmosphereSkyViewVerificationV1(std::vector<std::uint8_t>& ou
 }
 void Renderer::SetReplayWarmupDiagnosticsV1(bool wait,bool lutOnly,unsigned prePresentDelayMs,unsigned postPresentDelayMs) noexcept {
     impl_->replayWarmupWait_=wait;impl_->replayWarmupLutOnly_=lutOnly;
-    impl_->replayPrePresentDelayMs_=(std::min)(prePresentDelayMs,1000u);
-    impl_->replayPostPresentDelayMs_=(std::min)(postPresentDelayMs,1000u);
+    constexpr auto maxDelay = renderer_detail::ReplayDiagnosticDelayBudgetV1::MaxMilliseconds;
+    impl_->replayPrePresentDelayMs_=(std::min)(prePresentDelayMs,maxDelay);
+    impl_->replayPostPresentDelayMs_=(std::min)(postPresentDelayMs,maxDelay);
 }
 void Renderer::SetReplayReadbackModeV1(ReplayReadbackModeV1 mode,unsigned delayMs) noexcept {
-    impl_->replayReadbackMode_=mode;impl_->replayReadbackDelayMs_=(std::min)(delayMs,1000u);
+    impl_->replayReadbackMode_=mode;impl_->replayReadbackDelayMs_=(std::min)(delayMs,renderer_detail::ReplayDiagnosticDelayBudgetV1::MaxMilliseconds);
 }
 bool Renderer::SetOffscreenReplayV1(bool enabled) noexcept {
     if(enabled&&(!impl_->device||impl_->device->Api()!=rhi::Api::Vulkan||

@@ -366,6 +366,13 @@ public:
         return pipelines_.Add(std::move(entry));
     }
 
+    using IDevice::Destroy;
+    void Destroy(TextureHeapHandle handle) override {
+        if (handle) lastError_ = "Destroy: texture heaps unsupported by this backend";
+    }
+    void Destroy(ComputePipelineHandle handle) override {
+        if (handle) lastError_ = "Destroy: compute pipelines unsupported by this backend";
+    }
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (buffers_.Take(handle, entry)) entry.indices16.clear();

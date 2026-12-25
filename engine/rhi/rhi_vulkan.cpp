@@ -4902,6 +4902,7 @@ public:
         return true;
     }
 
+    using IDevice::Destroy;
     void Destroy(ComputePipelineHandle handle) override {
         ComputePipelineEntry entry;
         if (computePipelines_.Take(handle, entry)) Retire(entry);

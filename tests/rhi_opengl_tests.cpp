@@ -115,6 +115,19 @@ int main() {
     check(device->SupportsCompletionWait(), "OpenGL glFinish wait drains submitted work");
     check(device->ShaderLanguage() == "glsl-gl", "OpenGL ingests the glsl-gl dialect");
 
+    check(!device->CreateTextureHeap({}) && !device->CreateComputePipeline({}),
+          "unsupported optional resource creation must return null");
+    const auto previousError = device->LastError();
+    device->Destroy(TextureHeapHandle{});
+    device->Destroy(ComputePipelineHandle{});
+    check(device->LastError() == previousError, "null optional destruction is harmless");
+    device->Destroy(TextureHeapHandle(Handle{1, 1}));
+    check(device->LastError().find("texture heaps unsupported") != std::string::npos,
+          "unsupported texture heap destruction is diagnosed");
+    device->Destroy(ComputePipelineHandle(Handle{1, 1}));
+    check(device->LastError().find("compute pipelines unsupported") != std::string::npos,
+          "unsupported compute pipeline destruction is diagnosed");
+
     const SwapChainHandle swapChain = device->CreateSwapChain(desc);
     check(swapChain.operator bool(), "swap chain created");
 

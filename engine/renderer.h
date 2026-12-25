@@ -35,8 +35,27 @@ struct RendererLodView {
     std::uint32_t viewportHeightPixels = 0;
 };
 
+namespace renderer_detail {
+// Explicitly requested replay delays are diagnostic only. All phases share
+// one per-frame budget; real GPU completion uses the RHI fence API.
+struct ReplayDiagnosticDelayBudgetV1 {
+    static constexpr unsigned MaxMilliseconds = 1000;
+    unsigned remaining = MaxMilliseconds;
+    bool limited = false;
+    constexpr unsigned Take(unsigned requested) noexcept {
+        const unsigned granted = requested < remaining ? requested : remaining;
+        limited = limited || granted < requested;
+        remaining -= granted;
+        return granted;
+    }
+    constexpr unsigned Applied() const noexcept { return MaxMilliseconds - remaining; }
+};
+}
+
 // Immutable diagnostics snapshot for the window title and future MCP surfaces.
 struct RendererDiagnostics {
+    unsigned replayDiagnosticDelayMsV1 = 0;
+    bool replayDiagnosticDelayLimitedV1 = false;
     std::uint32_t gpuSkinSceneMeshesV1=0,gpuSkinSceneVerticesV1=0;
     std::uint64_t gpuSkinScenePaletteBytesV1=0,gpuSkinSceneResidentBytesV1=0;
     bool gpuSkinSceneStatusVerifiedV1=false,gpuSkinSceneStatusRejectedV1=false;
@@ -583,6 +602,7 @@ public:
     void SetAtmosphereLutVerificationV1(bool enabled) noexcept;
     bool LastAtmosphereSkyViewVerificationV1(std::vector<std::uint8_t>& output) const;
     // Diagnostic only: independently wait before Present or capture LUTs without HDR/swapchain.
+    // Explicit sleep requests share a 1000 ms per-frame budget; no delay by default.
     void SetReplayWarmupDiagnosticsV1(bool wait, bool lutOnly, unsigned prePresentDelayMs=0, unsigned postPresentDelayMs=0) noexcept;
     // Diagnostic only: isolate frame HDR copy, host read and swapchain transfer.
     enum class ReplayReadbackModeV1 { Both, HdrOnly, SwapchainOnly, HdrCopyOnly, HdrMapOnly, HdrScratchOnly };

@@ -117,6 +117,49 @@ int RunExtentValidation() {
     std::cout<<(failures?"Renderer extent regression FAILED\n":"Renderer extent regression PASS\n");
     return failures?EXIT_FAILURE:EXIT_SUCCESS;
 }
+int RunReplayDelayValidation() {
+    // All three phases consume one budget, including a zero/disabled phase.
+    constexpr auto policy = [] {
+        black::renderer_detail::ReplayDiagnosticDelayBudgetV1 budget;
+        return budget.Take(0) == 0 && budget.Take(300) == 300 &&
+               budget.Take(600) == 600 && budget.Take(600) == 100 &&
+               budget.Take(1) == 0 && budget.Applied() == 1000 && budget.limited;
+    };
+    static_assert(policy());
+    const wchar_t* className=L"BlackEngineReplayDelayTest";
+    HWND hwnd=rhi_test::CreateHiddenWindow(className);
+    if(!hwnd)return EXIT_FAILURE;
+    RECT rect{};
+    GetClientRect(hwnd,&rect);
+    const auto w=static_cast<std::uint32_t>(rect.right),h=static_cast<std::uint32_t>(rect.bottom);
+    bool ok=false;
+    {
+        black::Renderer renderer;
+        renderer.SetVsync(false);
+        renderer.SetDirect3DGeneration({11,0});
+        black::Scene scene;
+        scene.Add(black::MeshInstance{Triangle()});
+        black::Camera camera;
+        if(renderer.Initialize(hwnd,w,h,black::rhi::Api::Direct3D)) {
+            renderer.SetView(camera.View());
+            renderer.SetProjection(black::math::PerspectiveFovRH(1.0471975512f,float(w)/h,0.1f,100.f));
+            ok=renderer.Render(scene) && renderer.Diagnostics().replayDiagnosticDelayMsV1==0 &&
+               !renderer.Diagnostics().replayDiagnosticDelayLimitedV1;
+            renderer.SetReplayWarmupDiagnosticsV1(false,false,600,600);
+            ok=ok && renderer.Render(scene) && renderer.Diagnostics().replayDiagnosticDelayMsV1==1000 &&
+               renderer.Diagnostics().replayDiagnosticDelayLimitedV1;
+            renderer.SetReplayWarmupDiagnosticsV1(false,false);
+            ok=ok && renderer.Render(scene) && renderer.Diagnostics().replayDiagnosticDelayMsV1==0 &&
+               !renderer.Diagnostics().replayDiagnosticDelayLimitedV1;
+        }
+        if(!ok)std::cerr<<"Replay diagnostic validation: "<<renderer.LastError()<<'\n';
+    }
+    ok=DestroyWindow(hwnd)!=FALSE&&ok;
+    ok=UnregisterClassW(className,GetModuleHandleW(nullptr))!=FALSE&&ok;
+    std::cout<<(ok?"Replay diagnostic delay budget PASS\n":"Replay diagnostic delay budget FAIL\n");
+    return ok?EXIT_SUCCESS:EXIT_FAILURE;
+}
+
 int RunEncoderAbortValidation() {
     SetEnvironmentVariableA("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS","1");
     const wchar_t* className=L"BlackEngineEncoderAbortTest";
@@ -380,6 +423,7 @@ int RunMultiRendererTransformValidation() {
 } // namespace
 
 int main(int argc,char** argv) {
+    if(argc==2&&std::strcmp(argv[1],"--replay-delay-only")==0)return RunReplayDelayValidation();
     if(argc==2&&std::strcmp(argv[1],"--encoder-abort-only")==0)return RunEncoderAbortValidation();
     if(argc==2&&std::strcmp(argv[1],"--extent-only")==0)return RunExtentValidation();
     if(argc==2&&std::strcmp(argv[1],"--multi-renderer-transforms-only")==0)return RunMultiRendererTransformValidation();

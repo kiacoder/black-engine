@@ -261,10 +261,12 @@ public:
     // exact policy is backend-specific and documented by each implementation.
     virtual void Destroy(BufferHandle handle) = 0;
     virtual void Destroy(TextureHandle handle) = 0;
-    virtual void Destroy(TextureHeapHandle) {}
+    // Optional resources still require an explicit destruction contract.
+    // Backends that cannot create one must diagnose a non-null handle.
+    virtual void Destroy(TextureHeapHandle handle) = 0;
     virtual void Destroy(ShaderHandle handle) = 0;
     virtual void Destroy(PipelineHandle handle) = 0;
-    virtual void Destroy(ComputePipelineHandle) {}
+    virtual void Destroy(ComputePipelineHandle handle) = 0;
 
     // --- swap chain ---------------------------------------------------------
     // One swap chain per device for now (the engine's current scope); the

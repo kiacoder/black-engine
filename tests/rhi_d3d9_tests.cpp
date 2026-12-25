@@ -76,6 +76,19 @@ int main() {
               << static_cast<int>(device->CapabilityTier()) << ")\n";
     check(device->CapabilityTier() == Tier::Minimal, "D3D9 delivers Minimal tier");
 
+    check(!device->CreateTextureHeap({}) && !device->CreateComputePipeline({}),
+          "unsupported optional resource creation must return null");
+    const auto previousError = device->LastError();
+    device->Destroy(TextureHeapHandle{});
+    device->Destroy(ComputePipelineHandle{});
+    check(device->LastError() == previousError, "null optional destruction is harmless");
+    device->Destroy(TextureHeapHandle(Handle{1, 1}));
+    check(device->LastError().find("texture heaps unsupported") != std::string::npos,
+          "unsupported texture heap destruction is diagnosed");
+    device->Destroy(ComputePipelineHandle(Handle{1, 1}));
+    check(device->LastError().find("compute pipelines unsupported") != std::string::npos,
+          "unsupported compute pipeline destruction is diagnosed");
+
     const SwapChainHandle swapChain = device->CreateSwapChain(desc);
     if (!swapChain.operator bool()) std::cerr << "swap chain error: " << device->LastError() << '\n';
     check(swapChain.operator bool(), "swap chain created");

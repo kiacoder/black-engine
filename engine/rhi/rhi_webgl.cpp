@@ -274,6 +274,13 @@ public:
 
     // Destruction uses a blocking completion drain: WebGL has no native fence,
     // so the host drains submitted GL work before deleting (safe, explicit).
+    using IDevice::Destroy;
+    void Destroy(TextureHeapHandle handle) override {
+        if (handle) lastError_ = "Destroy: texture heaps unsupported by this backend";
+    }
+    void Destroy(ComputePipelineHandle handle) override {
+        if (handle) lastError_ = "Destroy: compute pipelines unsupported by this backend";
+    }
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (buffers_.Take(handle, entry)) { glFinish(); glDeleteBuffers(1, &entry.buffer); }
