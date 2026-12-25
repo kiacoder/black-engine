@@ -41,6 +41,10 @@ Produced `be_wasm_smoke.wasm` (1,204 bytes) + generated JS glue (64,745 bytes) w
 
 ## 4. PER-FAMILY CONTRACT
 
+### Current qualification boundary (2026-12-25)
+
+The browser implementations are experimental RHI sample previews, not native renderer parity. All three preview targets have local real-browser rendering and input evidence on Emscripten 7.0.0; the older SDK and hosted matrix are pending. WebGPU uses the first-party C ABI/JS shim described in section 4.2 (not a third-party WebGPU port). The browser CI now invokes the production smoke runner on the generated artifacts; it must prove the requested API, not substitute a different one. The dated architecture and verification records below remain historical. See [platform guide](PLATFORM_BUILD.md#experimental-browser-preview).
+
 ### 4.0 WASM host architecture (WebGPU + WebGL shared)
 - emcc builds the engine (or a thin host target) to WASM with `-sMODULARIZE -sEXPORT_NAME=createBlackEngine`; the engine's C++ WebGPU backend calls Emscripten's **C WebGPU header** (`<webgpu/webgpu.h>`, toolchain-provided platform ABI) — no JS graphics library, no Dawn/wgpu runtime shipped.
 - The **first-party JS harness** (`tools/browser/harness-draft.html`, DRAFT until emcc builds it) owns the canvas, drives `requestAnimationFrame`, forwards resize/key/mouse events through an explicit flat C ABI (`BE_Init`, `BE_Frame`, `BE_Resize`, `BE_Key`, `BE_Look`), and reports module absence honestly instead of faking a frame.

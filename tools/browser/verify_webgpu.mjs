@@ -113,7 +113,14 @@ try {
     }
     throw new Error("harness verification timed out at " + expected);
   }
-  const results = [await waitForVerification(viewport)];
+  const expectedBackend = process.env.BLACK_ENGINE_BROWSER_VERIFY_BACKEND;
+  async function checkBackend(check) {
+    if (expectedBackend && !check.includes("status=Black Engine [" + expectedBackend + "] |")) {
+      throw new Error("Wrong backend: expected " + expectedBackend + "; " + check);
+    }
+    return check;
+  }
+  const results = [await checkBackend(await waitForVerification(viewport))];
   if (process.env.BLACK_ENGINE_BROWSER_VERIFY_RESIZE === "1") {
     // Verify a shrink and a grow on the SAME harness/device, not page reloads.
     for (const [width, height] of [[160, 120], [Number(sizes[1]), Number(sizes[2])]]) {
@@ -125,7 +132,7 @@ try {
       if (!check.includes("extent=" + expected) || !check.includes("secondPixel=")) {
         throw new Error("resize did not produce distinct fresh readbacks");
       }
-      results.push(check);
+      results.push(await checkBackend(check));
     }
   }
   if (drawProbe && results.some(check => {

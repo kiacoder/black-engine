@@ -24,6 +24,17 @@ Use the same bounded CPU adapter and test fixtures on MSVC, GCC and Clang. Batch
 
 **Asset compatibility:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) requires equivalent semantic/CPU fixtures in Windows and Linux CI; optional SDK bridges and physical GPU capabilities are qualified separately.
 
+## Experimental browser preview
+
+The browser target is a first-party RHI sample scene, not the native desktop renderer or Project Horizon. WebGL 1/2 and WebGPU build independently; the same controls and sample pixels are checked without substituting a backend. Black-Mesh streaming, Horizon/PBR scene parity, importer/editor integration and CPU/GPU parity are separate, unqualified release gates. The generated page explicitly identifies the preview scope.
+
+Build with an installed Emscripten SDK, then test with installed Chrome/Chromium and Node 22 or newer:
+
+    python tools/browser/build_wasm.py webgl2 --emsdk <existing-sdk> --out <existing-output>
+    python tools/browser/run_browser_smoke.py webgl2 --out <existing-output>
+
+Select webgl1 or webgpu for the other targets. The smoke runner serves only the generated artifacts on an ephemeral loopback port and verifies ordinary and ultrawide sample pixels plus camera movement. WebGPU also checks draw paging, same-device shrink/grow, repeated readback and compiler diagnostics. The expected backend is asserted. The CI matrix includes both SDK versions and the same smoke command; hosted capability and 4.0.9 are not yet qualified. A missing graphics API is a failed gate, not evidence of renderer support.
+
 ## Project Horizon mountain-base preview on Windows (2026-12-20)
 
 Configure the Win64 Release build with the Vulkan headers option described below and build target **black_engine**. Run [run-project-horizon-cumulus.cmd](../run-project-horizon-cumulus.cmd) from the checkout. The launcher checks build/Release and supports a user-supplied **BLACK_ENGINE_HORIZON_EXE**. The mountain-base artifact bundle is separately required; the PNG does not include level geometry. Native Windows Vulkan was verified. The D3D12 startup attempt timed out; Linux CPU tests do not imply a native interactive build there.
