@@ -7,7 +7,7 @@ Use separate, explicitly labelled identities:
 | Identity | Examples | Meaning |
 | --- | --- | --- |
 | Engine product version | CMake 0.1.0 | Authoritative declared engine version; change only for an intentional product-version decision. |
-| Published preview / source tag | `renderer-foundations-v4-dev-20261201`, `alpine-pass-dev-20261208`, `alpine-pass-dev2-20261208` | Historical named development previews, not engine semantic versions. Alpine Pass is a separate downloadable demo. |
+| Published preview / source tag | [project-horizon-mountain-base-dev-20261225](https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225) | Current named development prerelease, not an engine semantic version. The previously published renderer-foundations-v4-dev-20261201, alpine-pass-dev-20261208 and alpine-pass-dev2-20261208 records are historical retired releases and are not current downloads. |
 | Demo / research checkpoint | Project Horizon v0.27, v0.32 | Project Horizon scene/demo revisions, not successive Black Engine product releases. |
 | Subsystem / research milestone | BVG V58, H3.6B-010, interchange Batch 10 | Local milestone counters and experiments, not engine versions. |
 | Format / contract version | .bchar v2 | Serialized data or contract revision, not the engine product version. |

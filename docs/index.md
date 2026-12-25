@@ -10,9 +10,11 @@ description: "Project Horizon mountain-base showcase, rendered in the experiment
 
 [![A mountain outpost beneath the cumulus sky, backed by a steep pine-studded ridge.](media/project-horizon/ridgeline.jpg)](PROJECT_HORIZON_GALLERY.md)
 
-Black Engine is an independent C++23 real-time engine and renderer. The featured Project Horizon scene is a playable mountain outpost, with exterior terrain, pines, rooftop equipment, and furnished interiors. The images below are actual 1080p in-engine captures of the v63 mountain base from December 20, 2026 (Windows Vulkan), not a newly published binary release.
+Black Engine is an independent C++23 real-time engine and renderer. The featured Project Horizon scene is a playable mountain outpost, with exterior terrain, pines, rooftop equipment, and furnished interiors. The images below are actual 1080p in-engine captures of the v63 mountain base from December 20, 2026 (Windows Vulkan), separate from the new Windows executable qualification.
 
-[Explore the gallery](PROJECT_HORIZON_GALLERY.md) · [Run the local preview](PROJECT_HORIZON_CUMULUS_SKY.md) · [Build the engine](PLATFORM_BUILD.md) · [Public preview availability](PUBLIC_PREVIEW.md)
+**[Download Project Horizon for Windows x64](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/black-engine-project-horizon-mountain-base-windows-x64.zip)** · [Verify checksum](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/SHA256SUMS-Project-Horizon-20261225.txt) · [Release notes](https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225)
+
+[Explore the gallery](PROJECT_HORIZON_GALLERY.md) · [Download the original renders](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/Project-Horizon-Mountain-Base-Renders-20261225.zip) · [Run the preview](PROJECT_HORIZON_CUMULUS_SKY.md) · [Build the engine](PLATFORM_BUILD.md)
 
 | Wide mountain valley | Operations room |
 | --- | --- |
@@ -26,7 +28,7 @@ Black Engine is an independent C++23 real-time engine and renderer. The featured
 
 [Watch/download the 27-second silent montage (720p MP4)](media/project-horizon/mountain-base-gallery.mp4). It presents the 12 actual rendered stills in sequence, not live gameplay footage.
 
-**Availability:** a source build needs the complete local mountain-base world bundle. The public source includes the engine, documents and baked sky preset; a self-contained Project Horizon binary download has not been published. The landing page is a draft, not evidence that GitHub Pages is live.
+**Available now:** the December 25 Windows development prerelease is a 201 MB complete ZIP with the engine, world and sky. Verify the checksum, extract everything, then open Black-Engine-Project-Horizon.exe or Play Project Horizon.cmd. The package passed exact file/hash verification and CPU-only asset preflight; the latest executable was not freshly GPU-tested. [Verification scope](PUBLIC_PREVIEW.md#availability-and-verification). This source landing page is not evidence that GitHub Pages is live.
 
 ## Engine and engineering
 

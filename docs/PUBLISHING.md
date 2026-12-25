@@ -1,5 +1,7 @@
 # Black Engine / Black-Mesh — publishing checklist
 
+**2026-12-25:** The [Project Horizon mountain-base development prerelease](https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225) is published; its exact package hashes, executable-only signed provenance, asset preflight and remaining hardware qualification are documented in the [public preview guide](PUBLIC_PREVIEW.md#availability-and-verification). Earlier Renderer Foundations and Alpine Pass release/tag references are historical, no longer live public downloads. GitHub Pages activation remains separate.
+
 **2026-12-08 status:** [Black Engine](https://github.com/kiacoder/black-engine) is public as a development preview. The [public preview guide](PUBLIC_PREVIEW.md) describes the scope. Original software is now [0BSD-licensed](../LICENSE); GitHub Pages activation remains a separate decision. The November visibility instructions below are historical.
 
 **2026-11-21 checkpoint:** This Git operation is an explicitly authorized private commit/push only; **do not change GitHub repository visibility or enable Pages**. GitHub CLI confirmed the remote repository was PRIVATE. A future public release still requires licensing, rights audit and explicit approval.
@@ -9,7 +11,7 @@
 ## Before the next broader release
 
 - Re-run full Debug and Release builds/tests from a clean checkout.
-- Verify the exact Project Horizon candidate, including the complete required world/sky asset inventory, executable/build identity, ZIP checksum, and expected source commit; require successful signed build provenance before publication. Review the [Project Horizon launch guide](PROJECT_HORIZON_CUMULUS_SKY.md) and [public preview](PUBLIC_PREVIEW.md). Do not advertise Windows code signing until a trusted publisher signature is present. The [historical release verification record](ALPINE_PASS.md) remains evidence for its own prior tag only.
+- Verify the exact Project Horizon candidate, including the complete required world/sky asset inventory, executable/build identity, ZIP checksum, and expected source commit; require successful signed build provenance with explicit artifact scope before publication. Review the [Project Horizon launch guide](PROJECT_HORIZON_CUMULUS_SKY.md) and [public preview](PUBLIC_PREVIEW.md). Do not advertise Windows code signing until a trusted publisher signature is present. The [historical release verification record](ALPINE_PASS.md) remains evidence for its own prior tag only.
 - Include the native source inventory and third-party notices; verify license and binary dependency scope for the exact release. No automatic release publication.
 - Re-run direct D3D12 and Vulkan Black-Mesh atlas acceptance tests.
 - Run `git diff --check` and confirm the worktree is clean.

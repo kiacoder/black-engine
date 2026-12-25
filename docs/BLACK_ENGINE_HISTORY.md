@@ -12,8 +12,8 @@ There are three distinct birthdays: the project, working software, and the hoste
 | Functioning local prototype, at the latest | **2026-11-10** | [Archived November 10 handoff](archive/handoffs/HANDOFF-2026-11-10.md): Windows D3D12 two-cube demo already ran, 5/5 CPU tests; explicitly no commit yet |
 | First tracked engine implementation | **2026-11-13 16:12:48 +03:30** | [Foundation commit 7ae80af](https://github.com/kiacoder/black-engine/commit/7ae80af22486b6bebe627457023d21b3ac50a435) imports actual C++ source, CMake and tests, including earlier handoff |
 | GitHub repository created (originally private) | **2026-11-17 17:48:04 UTC / 21:18:04 +03:30** | [GitHub REST repository metadata](https://api.github.com/repos/kiacoder/black-engine), repository ID 1461768530; [private checkpoint record f35b89a](https://github.com/kiacoder/black-engine/commit/f35b89a0d60b740b2b35d2d3cfef76ae645c53a7) |
-| First recorded GitHub prerelease | **2026-12-01 19:58:17 UTC** | [Renderer Foundations v4 developer checkpoint](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201); prerelease metadata, not proof it was public that day |
-| Public preview and open-source launch records | **2026-12-08** | [Public preview commit](https://github.com/kiacoder/black-engine/commit/953a7b3440226eb6a0db157a30117307b76ab2a0), [license commit](https://github.com/kiacoder/black-engine/commit/ed5d88f), [Alpine Pass v2 prerelease](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208) |
+| First recorded GitHub prerelease | **2026-12-01 19:58:17 UTC** | [Renderer Foundations v4 developer checkpoint](https://github.com/kiacoder/black-engine/commit/e76aefc); prerelease metadata, not proof it was public that day |
+| Public preview and open-source launch records | **2026-12-08** | [Public preview commit](https://github.com/kiacoder/black-engine/commit/953a7b3440226eb6a0db157a30117307b76ab2a0), [license commit](https://github.com/kiacoder/black-engine/commit/ed5d88f), [Alpine Pass v2 prerelease](https://github.com/kiacoder/black-engine/tree/a144ae6e7593384c29bec54a9c5a4bc8260cbeac) |
 
 At the snapshot, the project was **45 elapsed days and about 1 hour 36 minutes old**, and the hosted GitHub repository was **34 elapsed days and about 17 hours 25 minutes old** (35 calendar days between Nov 17 and Dec 22). The first tracked code was roughly 39 days old. The public-preview record was 14 calendar days old. An earlier undocumented idea or coding session may have existed, but its exact time is not proven. The local November 10 snapshot establishes working software before the November 13 code commit, not the precise first moment of coding.
 
@@ -41,7 +41,7 @@ At the snapshot, the project was **45 elapsed days and about 1 hour 36 minutes o
 
 - **Nov 23:** [Black Horizon H3.4 atmosphere foundations](https://github.com/kiacoder/black-engine/commit/d85b696). The engine shifted toward physically motivated atmosphere/material/lighting experiments and increasingly representative scenes.
 - **Nov 24–29:** Git has no commit in this span, but the dated **Nov 29** reconciliation records extensive local Project Horizon evidence: detailed terrain, trees, grass, rocks, world visibility and shadow-page experiments, physically derived diffuse illumination, HDR environment approximations, cached atmosphere LUT versus direct reference, clustered lights, native raster comparisons, materials, glass, environmental props, offline spatial authoring and route/collision-oracle work. Versions v0.13–v0.49 are scene/demonstration checkpoints, not engine production releases. Exact measurements, failures and limitations are in [Project Horizon findings](PROJECT_HORIZON_FINDINGS.md) and [current status](CURRENT_STATUS.md). Dynamic collision, whole-scene performance, glass parity, full runtime GI and tooling remained incomplete.
-- **Dec 1:** Research expanded into radiance transport, 2D and creative technology; [renderer foundations v4 checkpoint](https://github.com/kiacoder/black-engine/commit/e76aefc) preserved accumulated development. [GitHub prerelease](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) was recorded at 19:58:17 UTC. It was labeled prerelease; the earlier repository was private, and publication timestamp alone does not establish visibility.
+- **Dec 1:** Research expanded into radiance transport, 2D and creative technology; [renderer foundations v4 checkpoint](https://github.com/kiacoder/black-engine/commit/e76aefc) preserved accumulated development. [GitHub prerelease](https://github.com/kiacoder/black-engine/commit/e76aefc) was recorded at 19:58:17 UTC. It was labeled prerelease; the earlier repository was private, and publication timestamp alone does not establish visibility.
 
 ## Phase 5 — visual quality, audits and public preview (December 2–8)
 
@@ -58,7 +58,7 @@ Black Visual Guardian (BVG) became an evidence harness for controlled render com
 
 See the dated [BVG status entries](CURRENT_STATUS.md) and [current evidence](BVG_CURRENT_EVIDENCE.md) for precise measurements and rejected defaults. A later source checkpoint captured accumulated work; a report date is not a commit date.
 
-**Dec 8:** Public preview documentation, community and accessibility guidance, [0BSD license for original software](LICENSING.md), public research wiki, tutorials, primary-source evidence atlas, executable graphics labs and renderer invariant tests entered the history. Alpine Pass provided a self-contained Windows D3D12 preview. The initial prerelease published at 09:56:16 UTC; corrected [v2](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208) published at 10:03:13 UTC after a foreground lighting fix. Both are explicitly prereleases. The original constitution's proposed MIT/zero-third-party policy is historical, not the current license or dependency inventory: the current original software is 0BSD, and isolated references and later importer dependencies have separately documented terms.
+**Dec 8:** Public preview documentation, community and accessibility guidance, [0BSD license for original software](LICENSING.md), public research wiki, tutorials, primary-source evidence atlas, executable graphics labs and renderer invariant tests entered the history. Alpine Pass provided a self-contained Windows D3D12 preview. The initial prerelease published at 09:56:16 UTC; corrected [v2](https://github.com/kiacoder/black-engine/tree/a144ae6e7593384c29bec54a9c5a4bc8260cbeac) published at 10:03:13 UTC after a foreground lighting fix. Both are explicitly prereleases. The original constitution's proposed MIT/zero-third-party policy is historical, not the current license or dependency inventory: the current original software is 0BSD, and isolated references and later importer dependencies have separately documented terms.
 
 ## Phase 6 — renderer checkpoint, platform expansion and teamwork (December 15–16)
 
@@ -93,13 +93,16 @@ Follow [Batch 1](BLACK_ASSET_INTERCHANGE_BATCH_01.md), [Batch 2](BLACK_ASSET_INT
 
 ## Recorded GitHub prereleases
 
+The three historical release records below retain their original publication timestamps; their release pages and remote tags were retired by December 25, 2026. Historical row links now target preserved source checkpoints, not live downloads.
+
 | Tag | Published UTC | Classification |
 | --- | --- | --- |
-| [renderer-foundations-v4-dev-20261201](https://github.com/kiacoder/black-engine/releases/tag/renderer-foundations-v4-dev-20261201) | 2026-12-01 19:58:17 | Prerelease |
-| [alpine-pass-dev-20261208](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev-20261208) | 2026-12-08 09:56:16 | Prerelease |
-| [alpine-pass-dev2-20261208](https://github.com/kiacoder/black-engine/releases/tag/alpine-pass-dev2-20261208) | 2026-12-08 10:03:13 | Corrected prerelease |
+| [renderer-foundations-v4-dev-20261201](https://github.com/kiacoder/black-engine/commit/e76aefc) | 2026-12-01 19:58:17 | Historical prerelease (retired) |
+| [alpine-pass-dev-20261208](https://github.com/kiacoder/black-engine/tree/400b1ac753161bd6d036f64f900f92af991744d0) | 2026-12-08 09:56:16 | Historical prerelease (retired) |
+| [alpine-pass-dev2-20261208](https://github.com/kiacoder/black-engine/tree/a144ae6e7593384c29bec54a9c5a4bc8260cbeac) | 2026-12-08 10:03:13 | Historical corrected prerelease (retired) |
+| [project-horizon-mountain-base-dev-20261225](https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225) | 2026-12-25 16:05:16 | Current Windows mountain-base development prerelease |
 
-Source: [GitHub release metadata](https://api.github.com/repos/kiacoder/black-engine/releases), retrieved for this snapshot. No v1 production release is claimed.
+Source: historical GitHub release metadata recorded in the original snapshot; [current GitHub releases metadata](https://api.github.com/repos/kiacoder/black-engine/releases) now lists the Project Horizon prerelease. Historical timestamps are retained rather than reinterpreted from the current API. No v1 production release is claimed.
 
 ## Full records and how to read them
 

@@ -11,9 +11,15 @@ For common tuning choices and a fixed-camera A/B checklist, see the [shared sky 
 
 ## Run the preview
 
+**[Download Project Horizon for Windows x64](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/black-engine-project-horizon-mountain-base-windows-x64.zip)** · [SHA-256 checksums](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/SHA256SUMS-Project-Horizon-20261225.txt) · [Release notes](https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225)
+
+Verify the ZIP checksum, extract the entire folder, then double-click Black-Engine-Project-Horizon.exe or Play Project Horizon.cmd. The package contains the complete world and sky; no separately downloaded scene assets are needed. Vulkan is the default renderer; launch Play Project Horizon.cmd with d3d12 for the alternative backend. The exact December 25 package passed CPU-only asset validation; no fresh packaged GPU run was performed. [Full verification scope](PUBLIC_PREVIEW.md#availability-and-verification).
+
+For local source builds:
+
 - For the local scene, use the Windows source launcher with Vulkan (default). The source launcher also accepts `run-project-horizon-cumulus.cmd d3d12` to opt into the corrected Direct3D 12 path.
 - In the engine checkout, build the Release **black_engine** target, then run [run-project-horizon-cumulus.cmd](../run-project-horizon-cumulus.cmd). See [platform build](PLATFORM_BUILD.md) for SDK requirements.
-- The scene geometry uses the complete Project Horizon artifact bundle at artifacts/project-horizon, including scenes/v63_operations_repaired/scene.txt and the scene GLBs in their original relative layout. A source-only checkout has the sky preset and shader but cannot launch the complete demo without those mountain-base assets. The local bundle is not a public release or a redistribution-rights audit.
+- The scene geometry uses the complete Project Horizon artifact bundle at artifacts/project-horizon, including scenes/v63_operations_repaired/scene.txt and the scene GLBs in their original relative layout. A source-only checkout has the sky preset and shader but cannot launch the complete demo without those mountain-base assets. The separately published December 25 package includes the authorized exact world asset inventory; a source-only checkout still needs the required world files.
 - The scene defaults to this preset. Set **enabled** to 0 in the profile, or set the **BLACK_HORIZON_CLOUDS_OFF** environment variable to 1 with the normal launcher, to compare the original physical atmosphere. The dedicated cumulus launcher clears that override by design.
 - Controls shown by the Project Horizon window: WASD move, Shift sprint, Space jump, hold the right mouse button to look, and R reset. Close the window to exit.
 
@@ -53,4 +59,4 @@ The texture is retained by asset identity. A replacement waits for the last GPU 
 | Native Direct3D 12 | Original 55 s timeout corrected with built-in offline DXBC default. Integrated default cumulus 39.375 s and clear control 10.531 s; exact cumulus image parity with explicit online reference (117.266 s). [BE-002 proof](BLACK_ENGINE_BE002_STARTUP_QUALIFICATION.md). |
 | Other renderers | Not qualified by this task. |
 
-For a repeatable PPM, launch black_engine.exe with BLACK_ENGINE_DEMO=project_horizon and BLACK_HORIZON_CLOUDS_CAPTURE set to an output file. BLACK_HORIZON_CAPTURE_SECONDS chooses the wind time. Capture mode is for verification and is not a frame-time benchmark. Native evidence, clear baseline and actual asset scope are in [findings](PROJECT_HORIZON_FINDINGS.md). This source integration is not a binary release.
+For a repeatable PPM, launch black_engine.exe with BLACK_ENGINE_DEMO=project_horizon and BLACK_HORIZON_CLOUDS_CAPTURE set to an output file. BLACK_HORIZON_CAPTURE_SECONDS chooses the wind time. Capture mode is for verification and is not a frame-time benchmark. Native evidence, clear baseline and actual asset scope are in [findings](PROJECT_HORIZON_FINDINGS.md). These dated captures are source-integration evidence, not fresh packaged executable qualification. The December 25 binary prerelease is documented above.

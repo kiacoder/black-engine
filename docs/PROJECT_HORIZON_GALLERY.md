@@ -1,12 +1,12 @@
 # Project Horizon gallery
 
-Twelve **1920 × 1080** stills from the playable **v63 mountain base**, rendered in Black Engine's Windows Vulkan backend with the current baked cumulus preset. Captured on 2026-12-20 from the engine source at `7c9e41d` using a local camera-only capture build. The images are JPEG encodes of the engine framebuffer, not Blender or AI renders. They record that dated scene build; they do not establish a new executable release.
+Twelve **1920 × 1080** stills from the playable **v63 mountain base**, rendered in Black Engine's Windows Vulkan backend with the current baked cumulus preset. Captured on 2026-12-20 from the engine source at `7c9e41d` using a local camera-only capture build. The images are JPEG encodes of the engine framebuffer, not Blender or AI renders. They record that dated scene build; they are not fresh GPU qualification of the separately published December 25 executable.
 
-[How to run Project Horizon](PROJECT_HORIZON_CUMULUS_SKY.md) · [Earlier exterior still](media/project-horizon-exterior.jpg) · [Back to the README](../README.md)
+[Download the Windows preview](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/black-engine-project-horizon-mountain-base-windows-x64.zip) · [Download all 12 original JPEG captures](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/Project-Horizon-Mountain-Base-Renders-20261225.zip) · [Cover render](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/ridgeline.jpg) · [How to run Project Horizon](PROJECT_HORIZON_CUMULUS_SKY.md) · [Earlier exterior still](media/project-horizon-exterior.jpg) · [Back to the README](../README.md)
 
 ## Gallery video
 
-[Watch or download the 27-second silent mountain-base montage (720p MP4)](media/project-horizon/mountain-base-gallery.mp4). All 12 stills below are the original December 20 Vulkan framebuffer captures; the video uses those stills in sequence at 24 fps, with no soundtrack. It is not a live gameplay recording or footage from a new executable build.
+[Watch or download the 27-second silent mountain-base montage (720p MP4)](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/mountain-base-gallery.mp4). All 12 stills below are the original December 20 Vulkan framebuffer captures; the video uses those stills in sequence at 24 fps, with no soundtrack. It is not a live gameplay recording or footage from a new executable build.
 
 ## Outside the station
 

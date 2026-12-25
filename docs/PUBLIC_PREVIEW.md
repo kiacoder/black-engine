@@ -9,8 +9,9 @@ Black Engine is an independently developed C++23 game engine and real-time rende
 Project Horizon is the featured playable mountain-base scene. The gallery contains actual Windows Vulkan 1080p captures of the v63 mountain base taken on December 20, 2026, from the documented local preview. The imagery shows the outpost, pine-studded valley, rooftops, operations room and living quarters.
 
 - [Explore the complete 12-image mountain-base gallery](PROJECT_HORIZON_GALLERY.md).
-- [Watch the 27-second silent gallery montage](media/project-horizon/mountain-base-gallery.mp4), assembled from those same rendered stills, not live gameplay footage.
-- [Run Project Horizon with the local Windows engine and complete world assets](PROJECT_HORIZON_CUMULUS_SKY.md).
+- [Watch the 27-second silent gallery montage](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/mountain-base-gallery.mp4), assembled from those same rendered stills, not live gameplay footage; [download all 12 original full-resolution renders](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/Project-Horizon-Mountain-Base-Renders-20261225.zip).
+- **[Download the complete Project Horizon Windows x64 ZIP](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/black-engine-project-horizon-mountain-base-windows-x64.zip)** ([checksums](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/SHA256SUMS-Project-Horizon-20261225.txt), [release notes](https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225)).
+- [Run and customize Project Horizon](PROJECT_HORIZON_CUMULUS_SKY.md).
 - [Build the engine from source](PLATFORM_BUILD.md).
 - Learn with the [Kiacoder Graphics & Rendering Wiki](../wiki/README.md), from computer basics to graphics research.
 - Browse the [implementation status](CURRENT_STATUS.md), [known limitations](KNOWN_FAILURES.md), [roadmap](BLACK_ENGINE_MASTER_ROADMAP.md), [research library](../research/README.md), and [publishing checklist](PUBLISHING.md).
@@ -18,11 +19,27 @@ Project Horizon is the featured playable mountain-base scene. The gallery contai
 
 ## Availability and verification
 
-The public source checkout has the engine, tests, documentation, research and the Project Horizon baked-sky atlas/profile. It does not contain the entire local mountain-base world bundle. A public self-contained Project Horizon download has not yet been published. Historical Windows prereleases are different snapshots and are not the featured mountain-base demo. The [version policy](VERSION_POLICY.md) separates published tag history from engine and scene revisions.
+**Published prerelease:** [Project Horizon - Mountain Base, December 25, 2026](https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225). The full Windows x64 package includes the engine, 151 scene entities, 104 GLB models, sky resources, launcher, file inventory and notices. No separate scene download is needed. The public source checkout alone still does not contain the full world.
 
-Use the Windows CMake project and an appropriate C++23 toolchain to build the local executable. Run the [Project Horizon source launcher](../run-project-horizon-cumulus.cmd) after installing the complete world assets in their expected layout. Vulkan and Direct3D 12 are the primary native targets. Other backends have narrower capabilities; see the [RHI contract](RHI_CONTRACT.md). Black-Mesh's accepted milestone covers static virtualized geometry, not feature parity with Nanite. Black-Horizon atmosphere, weather, shadows and indirect lighting remain under development.
+1. Download the [ZIP](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/black-engine-project-horizon-mountain-base-windows-x64.zip) and [SHA-256 checksum file](https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/SHA256SUMS-Project-Horizon-20261225.txt); run Get-FileHash with SHA256 on the downloaded ZIP and compare the result.
+2. Extract the entire ZIP into a normal folder. Double-click **Black-Engine-Project-Horizon.exe** or **Play Project Horizon.cmd**.
+3. Windows 10/11 x64 and a compatible Vulkan driver (default) or Direct3D 12-capable GPU are required. WASD moves, Shift sprints, Space jumps, hold right mouse button to look, R resets. The launcher accepts d3d12. Close the window to exit.
 
-No new hardware test or benchmark was performed for this presentation update. Prior native visual evidence is build/scene-specific; see [Project Horizon findings](PROJECT_HORIZON_FINDINGS.md). Gallery pictures are engine-rendered captures from development builds, not a claim about every executable, a fresh release build or production performance.
+### Exact release evidence
+
+| Check | Evidence |
+| --- | --- |
+| Source and hosted build | [d234696](https://github.com/kiacoder/black-engine/commit/d2346963df99c9194fd434f176dd6c90cd1e3df3); [Windows build and executable provenance](https://github.com/kiacoder/black-engine/actions/runs/51809414715) succeeded; all 17 hosted CI jobs passed for the source checkpoint. |
+| Engine executable SHA-256 | bdb33e503bff7aef02fc711e7f13a28306390c3982dd0a1da50b340fee8bee2e |
+| Complete ZIP identity | 201,440,726 bytes; SHA-256 eb8b98000feee23718b8a2394f3ad0b02e53be07257825bc9f19f2f2b6359e59; 120 verified members. |
+| Assembled package preflight | Exact ZIP membership/hashes verified; extracted executable completed --verify-horizon-assets with exit 0 without opening a graphics device. |
+| Published asset integrity | GitHub release server digests verified against the package, gallery video, original renders ZIP, cover image and downloaded checksum manifest. |
+
+The cryptographically verified GitHub build attestation covers the native **engine executable only**, not the assembled world ZIP. It is not Windows Authenticode or a trusted publisher code-signing certificate. Use approved security procedures; do not disable OS protections. The ZIP is independently checksummed. The newly packaged executable was not run on the GPU during release preparation; the prior [Project Horizon findings](PROJECT_HORIZON_FINDINGS.md) and gallery depict actual earlier v63 Windows Vulkan captures, not fresh qualification of this executable. This is a development prerelease, not production hardware qualification.
+
+The owner authorized redistribution of the included world assets. Known source attribution and native third-party notices are in the package; the engine's 0BSD license does not automatically apply to all world assets. Historical Windows prereleases are retired and are not the current download. [Version policy](VERSION_POLICY.md).
+
+Use the [Windows CMake build guide](PLATFORM_BUILD.md) for a source build, with the complete world assets available locally for the scene. The primary native graphics targets are Vulkan and Direct3D 12. Other backends have narrower capabilities; see the [RHI contract](RHI_CONTRACT.md).
 
 ## Research and reuse
 
