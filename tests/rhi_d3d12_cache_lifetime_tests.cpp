@@ -1,6 +1,7 @@
 // BE-001: repeatedly load a serialized PSO library and destroy its device.
 // A warm cache must actually hit; merely creating empty devices is not proof.
 #include "rhi/rhi_d3d12.h"
+#include "rhi_arena_regression.h"
 #include <array>
 #include <windows.h>
 #include <chrono>
@@ -207,8 +208,22 @@ static bool VerifyMixedTeardown(IDevice& device, bool abandonEncoder) {
 
 int main(int argc, char** argv) {
     const bool orderedOnly = argc == 2 && std::string(argv[1]) == "--ordered-teardown-only";
-    if (argc != 1 && !orderedOnly) return 1;
+    const bool arenaOnly = argc == 2 && std::string(argv[1]) == "--arena-recovery-only";
+    if (argc != 1 && !orderedOnly && !arenaOnly) return 1;
     std::cout << std::unitbuf;
+    if (arenaOnly) {
+        if (!rhi_arena_test::VerifyPolicy()) { std::cerr << "Arena CPU policy FAIL\n"; return 1; }
+        DeviceDesc desc{};
+        desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+        std::string error;
+        auto device = CreateDevice(Api::Direct3D, desc, error);
+        if (!device) { std::cerr << error << '\n'; return 77; }
+        std::cout << "Adapter: " << device->AdapterName() << '\n';
+        const bool ok = rhi_arena_test::VerifyNative(*device);
+        device.reset();
+        std::cout << (ok ? "D3D12 arena CPU/native regression PASS\n" : "D3D12 arena regression FAIL\n");
+        return ok ? 0 : 1;
+    }
     // Isolate from the user's existing cache, never remove it.
     wchar_t temp[MAX_PATH]{};
     if (!GetTempPathW(MAX_PATH, temp)) return 1;

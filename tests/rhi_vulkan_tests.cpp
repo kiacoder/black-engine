@@ -3,6 +3,7 @@
 // is unavailable, the suite reports the environment limitation instead of
 // claiming success over untested code paths.
 #include "rhi/rhi_device.h"
+#include "rhi_arena_regression.h"
 
 #include "rhi_test_common.h"
 #include "black_horizon_depth_sampled_rhi_test.h"
@@ -118,6 +119,8 @@ int main(int argc, char** argv) {
     const bool phaseOnly = argc == 2 && std::strcmp(argv[1], "--begin-recovery-phase-only") == 0;
     const bool abortOnly = argc == 2 && std::strcmp(argv[1], "--abort-recovery-only") == 0;
     const bool failedSubmitOnly = argc == 2 && std::strcmp(argv[1], "--failed-submit-only") == 0;
+    const bool arenaOnly = argc == 2 && std::strcmp(argv[1], "--arena-recovery-only") == 0;
+    if (arenaOnly && !rhi_arena_test::VerifyPolicy()) { std::cerr << "Arena CPU policy FAIL\n"; return 1; }
     const bool wsiAbortOnly = argc == 2 && std::strcmp(argv[1], "--wsi-abort-recovery-only") == 0;
     const bool beginRecoveryOnly = phaseOnly ||
         (argc == 2 && std::strcmp(argv[1], "--begin-recovery-only") == 0);
@@ -157,7 +160,7 @@ int main(int argc, char** argv) {
                   << "); backend suite skipped\n";
         DestroyWindow(hwnd);
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
-        return (beginRecoveryOnly || abortOnly || wsiAbortOnly || failedSubmitOnly) ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
+        return (beginRecoveryOnly || abortOnly || wsiAbortOnly || failedSubmitOnly || arenaOnly) ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
     }
     std::cout << "adapter: " << device->AdapterName() << "\n" << std::flush;
     check(device->Api() == Api::Vulkan, "device reports its family");
@@ -166,6 +169,15 @@ int main(int argc, char** argv) {
     check(device->SupportsCompletionWait(), "Vulkan exposes fence-backed completion waits");
     check(device->CapabilityTier() == Tier::Crown, "Vulkan 1.3 backend delivers Crown tier");
     check(device->ShaderLanguage() == "glsl", "Vulkan ingests GLSL");
+
+    if (arenaOnly) {
+        const bool ok = rhi_arena_test::VerifyNative(*device);
+        device.reset();
+        check(DestroyWindow(hwnd) != FALSE, "window destroyed after device");
+        check(UnregisterClassW(wc.lpszClassName, wc.hInstance) != FALSE, "class unregistered");
+        std::cout << (ok && !failures ? "Vulkan arena CPU/native regression PASS\n" : "Vulkan arena regression FAIL\n");
+        return ok && !failures ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
 
     if (failedSubmitOnly) {
         // Fresh device, no swapchain or GPU draws. Submit one ordinary empty

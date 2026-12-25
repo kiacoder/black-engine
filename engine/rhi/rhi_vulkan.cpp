@@ -16,6 +16,7 @@
 // chain, two frames in flight, one command encoder.
 
 #include "rhi_vulkan.h"
+#include "rhi_arena_allocator.h"
 #include "rhi_flat_shader_source.h"
 #include "../shaders/generated/stayborough_horizon_sky.h"
 #include "../shaders/generated/horizon_baked_sky.h"
@@ -1152,6 +1153,9 @@ constexpr std::uint32_t kComputeDescriptorPageSets = 256;
 template <typename T>
 class SlotTable {
 public:
+    // Ensure an immediately undone Add can release its slot without allocating.
+    void PrepareRollback() { if (freeList_.empty()) freeList_.reserve(1); }
+
     Handle Add(T&& value) {
         std::uint32_t slotIndex;
         if (!freeList_.empty()) {
@@ -1598,25 +1602,23 @@ public:
     // Sub-allocated range from a device-local slab; grows the arena by one
     // slab when all current slabs are full. Freed ranges are reusable only
     // once their proving tag has completed.
-    struct ArenaRange { int slab = -1; std::uint64_t offset = 0; };
+    struct ArenaRange { int slab = -1; ArenaAllocator::Reservation reservation{}; };
     ArenaRange AllocArena(std::uint64_t aligned) {
+        if (!arenaTestModeRead_) {
+            char smallArenaFlag[2]{};
+            arenaTestSmall_ = GetEnvironmentVariableA("BLACK_ENGINE_TEST_ARENA_SMALL", smallArenaFlag, 2) == 1 && smallArenaFlag[0] == '1';
+            arenaTestModeRead_ = true;
+        }
+        const std::uint64_t capacity = arenaTestSmall_ ? 4096u : kArenaSlabBytes;
+        if (!aligned || aligned > capacity) return {};
         const std::uint64_t completed = CompletedValue();
         for (size_t s = 0; s < arenaSlabs_.size(); ++s) {
-            ArenaSlab& slab = arenaSlabs_[s];
-            for (size_t i = 0; i < slab.freeBlocks.size(); ++i) {
-                if (slab.freeBlocks[i].bytes >= aligned && slab.freeBlocks[i].tag &&
-                    slab.freeBlocks[i].tag <= completed) {
-                    const std::uint64_t offset = slab.freeBlocks[i].offset;
-                    slab.freeBlocks.erase(slab.freeBlocks.begin() + i);
-                    return {static_cast<int>(s), offset};
-                }
-            }
-            if (slab.head + aligned <= kArenaSlabBytes) {
-                const std::uint64_t offset = slab.head;
-                slab.head += aligned;
-                return {static_cast<int>(s), offset};
-            }
+            if (auto reservation = arenaSlabs_[s].ranges.Reserve(aligned, capacity, completed))
+                return {static_cast<int>(s), reservation};
         }
+        // Controlled tests use just one logical 4 KiB arena in the usual
+        // native backing buffer. Production slabs grow normally.
+        if (arenaTestSmall_ && !arenaSlabs_.empty()) return {};
         // Grow: one device-local slab (heap allocation amortized over 64 MiB).
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         info.size = kArenaSlabBytes;
@@ -1641,10 +1643,14 @@ public:
         ArenaSlab slab;
         slab.buffer = buffer;
         slab.memory = memory;
-        const std::uint64_t offset = slab.head; // 0
-        slab.head += aligned;
-        arenaSlabs_.push_back(std::move(slab));
-        return {static_cast<int>(arenaSlabs_.size()) - 1, offset};
+        const auto reservation = slab.ranges.Reserve(aligned, capacity, completed);
+        try { arenaSlabs_.push_back(std::move(slab)); }
+        catch (...) {
+            vkDestroyBuffer_(device_, buffer, nullptr);
+            vkFreeMemory_(device_, memory, nullptr);
+            return {};
+        }
+        return {static_cast<int>(arenaSlabs_.size()) - 1, reservation};
     }
 
     // Records every queued copy into the freshly begun command buffer, grouped
@@ -1726,6 +1732,12 @@ public:
             // device-local slab; initial contents ride the staging ring into
             // the next command buffer before any draw. Same discipline as the
             // D3D12 backend (contract v1.7).
+            if (submissionFailed_) return FailHandle("CreateBuffer: device recovery required");
+            // An arena allocation is a single subrange of one slab. Requests
+            // larger than the backing buffer were never valid (and must not
+            // be allowed to create an out-of-bounds GPU address/range).
+            if (desc.sizeBytes > kArenaSlabBytes)
+                return FailHandle("CreateBuffer: device-local arena request exceeds slab capacity");
             const std::uint64_t aligned =
                 (desc.sizeBytes + kArenaAllocAlign - 1) & ~(kArenaAllocAlign - 1);
             const ArenaRange range = AllocArena(aligned);
@@ -1740,14 +1752,40 @@ public:
             entry.residency = desc.residency;
             entry.state = BufferState::Undefined;
             entry.slab = range.slab;
-            entry.slabOffset = range.offset;
+            entry.slabOffset = range.reservation.offset;
             entry.slabBytes = aligned;
-            if (desc.initialData &&
-                !QueueStagedCopy(
-                    slab.buffer, range.offset,
-                    desc.initialData, desc.sizeBytes))
-                return {};
-            return buffers_.Add(std::move(entry));
+            // Establish tracking before queuing any upload. Reserve vector
+            // capacity so a CPU allocation failure cannot leave a half-queued
+            // copy referencing an arena reservation that is rolled back.
+            BufferHandle handle{};
+            try {
+                buffers_.PrepareRollback();
+                if (desc.initialData) {
+                    if (pendingCopies_.size() == pendingCopies_.capacity())
+                        pendingCopies_.reserve(pendingCopies_.size() * 2 + 1);
+                    if (pendingOverflowUploads_.size() == pendingOverflowUploads_.capacity())
+                        pendingOverflowUploads_.reserve(pendingOverflowUploads_.size() * 2 + 1);
+                    if (stagingSpans_.size() == stagingSpans_.capacity())
+                        stagingSpans_.reserve(stagingSpans_.size() * 2 + 1);
+                }
+                handle = buffers_.Add(std::move(entry));
+                char fail[2]{};
+                const bool simulateFailure = arenaTestSmall_ &&
+                    GetEnvironmentVariableA("BLACK_ENGINE_TEST_ARENA_UPLOAD_FAIL", fail, 2) == 1 && fail[0] == '1';
+                if (!desc.initialData || (!simulateFailure &&
+                    QueueStagedCopy(slab.buffer, range.reservation.offset, desc.initialData, desc.sizeBytes))) {
+                    slab.ranges.Commit(range.reservation);
+                    return handle;
+                }
+                if (simulateFailure) lastError_ = "CreateBuffer: injected arena upload refusal";
+            } catch (...) {
+                lastError_ = "CreateBuffer: arena tracking allocation failed";
+            }
+            // No copy was queued on these failure paths; the exact reservation
+            // is safe to restore, even when it came from an existing free block.
+            if (handle) { BufferEntry unused; buffers_.Take(handle, unused); }
+            slab.ranges.Rollback(range.reservation);
+            return {};
         }
 
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -4872,7 +4910,7 @@ public:
             // Shared slab: free the range (tagged at the next Submit); never
             // retire the slab buffer/memory other buffers are using.
             ArenaSlab& slab = arenaSlabs_[static_cast<size_t>(entry.slab)];
-            slab.freeBlocks.push_back({entry.slabOffset, entry.slabBytes, 0});
+            slab.ranges.Free(entry.slabOffset, entry.slabBytes);
         } else {
             Retire(entry);
         }
@@ -5888,15 +5926,19 @@ public:
         // 4.1: staging spans recorded into this buffer and arena ranges freed
         // since the last submit become reusable once this frame completes
         // (consumed via the conservative CompletedValue() rule).
-        for (StagingSpan& span : stagingSpans_)
-            if (!span.tag) span.tag = fenceValue;
-        for (ArenaSlab& slab : arenaSlabs_)
-            for (ArenaSlab::Block& block : slab.freeBlocks)
-                if (!block.tag) block.tag = fenceValue;
         for (auto& object : recordedOverflowUploads_)
             retired_.Retire(std::move(object));
         recordedOverflowUploads_.clear();
-        retired_.TagPendingWith(fenceValue);
+        // Copies queued after Begin can still reference staging ranges and
+        // retired destinations. Conservatively hold all untagged ranges until
+        // a successful submission has drained pending copies.
+        if (pendingCopies_.empty()) {
+            for (StagingSpan& span : stagingSpans_)
+                if (!span.tag) span.tag = fenceValue;
+            for (ArenaSlab& slab : arenaSlabs_)
+                slab.ranges.TagPending(fenceValue);
+            retired_.TagPendingWith(fenceValue);
+        }
         recordedCopies_.clear();
         textureStateUndo_.clear();
         bufferStateUndo_.clear();
@@ -7064,11 +7106,10 @@ private:
     struct ArenaSlab {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
-        std::uint64_t head = 0;
-        struct Block { std::uint64_t offset = 0, bytes = 0, tag = 0; }; // tag 0 = freed, not yet submitted
-        std::vector<Block> freeBlocks;
+        ArenaAllocator ranges;
     };
     std::vector<ArenaSlab> arenaSlabs_;
+    bool arenaTestModeRead_ = false, arenaTestSmall_ = false;
     VkBuffer stagingBuffer_ = VK_NULL_HANDLE;
     VkDeviceMemory stagingMemory_ = VK_NULL_HANDLE;
     void* stagingMapped_ = nullptr;

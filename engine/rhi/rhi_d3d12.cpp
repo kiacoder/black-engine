@@ -14,6 +14,7 @@
 #include "deferred_retirement.h"
 #include "rhi_capabilities.h"
 #include "material_snapshot_cache.h"
+#include "rhi_arena_allocator.h"
 #include "../shaders/generated/black_d3d12_builtin_bytecode.h"
 #include <chrono>
 
@@ -56,6 +57,9 @@ constexpr UINT kCommandAllocatorCount = 3;
 template <typename T>
 class SlotTable {
 public:
+    // Ensure an immediately undone Add can release its slot without allocating.
+    void PrepareRollback() { if (freeList_.empty()) freeList_.reserve(1); }
+
     Handle Add(T&& value) {
         std::uint32_t slotIndex;
         if (!freeList_.empty()) {
@@ -823,25 +827,23 @@ public:
     // completed; a freed-but-unsubmitted range (fence 0) is never reused.
     // A full slab grows the arena by one placed slab (heap creation is the
     // only expensive step, amortized over 64 MiB).
-    struct ArenaRange { int slab = -1; std::uint64_t offset = 0; };
+    struct ArenaRange { int slab = -1; ArenaAllocator::Reservation reservation{}; };
     ArenaRange AllocArena(std::uint64_t aligned) {
+        if (!arenaTestModeRead_) {
+            char smallArenaFlag[2]{};
+            arenaTestSmall_ = GetEnvironmentVariableA("BLACK_ENGINE_TEST_ARENA_SMALL", smallArenaFlag, 2) == 1 && smallArenaFlag[0] == '1';
+            arenaTestModeRead_ = true;
+        }
+        const std::uint64_t capacity = arenaTestSmall_ ? 4096u : kArenaSlabBytes;
+        if (!aligned || aligned > capacity) return {};
         const std::uint64_t completed = CompletedValue();
         for (size_t s = 0; s < arenaSlabs_.size(); ++s) {
-            ArenaSlab& slab = arenaSlabs_[s];
-            for (size_t i = 0; i < slab.freeBlocks.size(); ++i) {
-                if (slab.freeBlocks[i].bytes >= aligned && slab.freeBlocks[i].fenceFree &&
-                    slab.freeBlocks[i].fenceFree <= completed) {
-                    const std::uint64_t offset = slab.freeBlocks[i].offset;
-                    slab.freeBlocks.erase(slab.freeBlocks.begin() + i);
-                    return {static_cast<int>(s), offset};
-                }
-            }
-            if (slab.head + aligned <= kArenaSlabBytes) {
-                const std::uint64_t offset = slab.head;
-                slab.head += aligned;
-                return {static_cast<int>(s), offset};
-            }
+            if (auto reservation = arenaSlabs_[s].ranges.Reserve(aligned, capacity, completed))
+                return {static_cast<int>(s), reservation};
         }
+        // Controlled tests use just one logical 4 KiB arena in the usual
+        // native backing buffer. Production slabs grow normally.
+        if (arenaTestSmall_ && !arenaSlabs_.empty()) return {};
         // Grow: new slab (heap + one placed 64 KiB-aligned mega-buffer).
         HRESULT hr;
         ArenaSlab slab;
@@ -859,10 +861,12 @@ public:
                                                       IID_PPV_ARGS(&slab.buffer))))
             return {};
         slab.base = slab.buffer->GetGPUVirtualAddress();
-        const std::uint64_t offset = slab.head; // 0
-        slab.head += aligned;
-        arenaSlabs_.push_back(std::move(slab));
-        return {static_cast<int>(arenaSlabs_.size()) - 1, offset};
+        const auto reservation = slab.ranges.Reserve(aligned, capacity, completed);
+        try { arenaSlabs_.push_back(std::move(slab)); }
+        catch (...) {
+            return {};
+        }
+        return {static_cast<int>(arenaSlabs_.size()) - 1, reservation};
     }
 
     // --- IDevice: resources --------------------------------------------------
@@ -929,6 +933,12 @@ public:
             // ring into the next command list before any draw; buffers decay
             // to COMMON after ExecuteCommandLists and implicitly promote for
             // VB/IB use, so no CPU wait is ever taken per buffer.
+            if (encoderRecoveryRequired_) return FailHandle("CreateBuffer: device recovery required");
+            // An arena allocation is a single subrange of one slab. Requests
+            // larger than the backing buffer were never valid (and must not
+            // be allowed to create an out-of-bounds GPU address/range).
+            if (desc.sizeBytes > kArenaSlabBytes)
+                return FailHandle("CreateBuffer: device-local arena request exceeds slab capacity");
             const std::uint64_t aligned =
                 (desc.sizeBytes + kArenaAllocAlign - 1) & ~(kArenaAllocAlign - 1);
             const ArenaRange range = AllocArena(aligned);
@@ -936,15 +946,42 @@ public:
                 return FailHandle("CreateBuffer: device-local arena slab creation failed", E_OUTOFMEMORY);
             ArenaSlab& slab = arenaSlabs_[static_cast<size_t>(range.slab)];
             entry.arenaSlab = range.slab;
-            entry.arenaOffset = range.offset;
+            entry.arenaOffset = range.reservation.offset;
             entry.arenaBytes = aligned;
             entry.resource = slab.buffer; // shared slab; destroy frees the range, not the resource
-            entry.gpuAddress = slab.base + range.offset;
-            if (desc.initialData &&
-                !QueueStagedCopy(slab.buffer.Get(), range.offset,
-                                 desc.initialData, desc.sizeBytes))
-                return {};
-            return buffers_.Add(std::move(entry));
+            entry.gpuAddress = slab.base + range.reservation.offset;
+            // Establish tracking before queuing any upload. Reserve vector
+            // capacity so a CPU allocation failure cannot leave a half-queued
+            // copy referencing an arena reservation that is rolled back.
+            BufferHandle handle{};
+            try {
+                buffers_.PrepareRollback();
+                if (desc.initialData) {
+                    if (pendingCopies_.size() == pendingCopies_.capacity())
+                        pendingCopies_.reserve(pendingCopies_.size() * 2 + 1);
+                    if (pendingOverflowUploads_.size() == pendingOverflowUploads_.capacity())
+                        pendingOverflowUploads_.reserve(pendingOverflowUploads_.size() * 2 + 1);
+                    if (stagingSpans_.size() == stagingSpans_.capacity())
+                        stagingSpans_.reserve(stagingSpans_.size() * 2 + 1);
+                }
+                handle = buffers_.Add(std::move(entry));
+                char fail[2]{};
+                const bool simulateFailure = arenaTestSmall_ &&
+                    GetEnvironmentVariableA("BLACK_ENGINE_TEST_ARENA_UPLOAD_FAIL", fail, 2) == 1 && fail[0] == '1';
+                if (!desc.initialData || (!simulateFailure &&
+                    QueueStagedCopy(slab.buffer.Get(), range.reservation.offset, desc.initialData, desc.sizeBytes))) {
+                    slab.ranges.Commit(range.reservation);
+                    return handle;
+                }
+                if (simulateFailure) lastError_ = "CreateBuffer: injected arena upload refusal";
+            } catch (...) {
+                lastError_ = "CreateBuffer: arena tracking allocation failed";
+            }
+            // No copy was queued on these failure paths; the exact reservation
+            // is safe to restore, even when it came from an existing free block.
+            if (handle) { BufferEntry unused; buffers_.Take(handle, unused); }
+            slab.ranges.Rollback(range.reservation);
+            return {};
         }
         // v1 honesty (HostVisible path): the upload heap exactly like the
         // verified renderer.
@@ -2219,7 +2256,23 @@ public:
             destinationOffset > dst->sizeBytes || bytes > dst->sizeBytes - destinationOffset ||
             src->state != BufferState::CopySource || dst->state != BufferState::CopyDestination)
             return FailText("CopyBuffer: usage, range, or state mismatch");
-        commandList_->CopyBufferRegion(dst->resource.Get(), destinationOffset, src->resource.Get(), sourceOffset, bytes);
+        // The native slab resource is shared by many logical buffers. Native
+        // offsets must include their aligned sub-allocation bases, not just
+        // the caller's validated offsets within each logical buffer.
+        const auto fitsArena = [bytes](const BufferEntry& entry, std::uint64_t logicalOffset) {
+            if (entry.arenaSlab < 0) return true;
+            return entry.arenaOffset <= kArenaSlabBytes &&
+                   logicalOffset <= kArenaSlabBytes - entry.arenaOffset &&
+                   bytes <= kArenaSlabBytes - entry.arenaOffset - logicalOffset;
+        };
+        if (!fitsArena(*src, sourceOffset) || !fitsArena(*dst, destinationOffset))
+            return FailText("CopyBuffer: arena native range exceeds backing slab");
+        const std::uint64_t nativeSourceOffset =
+            (src->arenaSlab >= 0 ? src->arenaOffset : 0u) + sourceOffset;
+        const std::uint64_t nativeDestinationOffset =
+            (dst->arenaSlab >= 0 ? dst->arenaOffset : 0u) + destinationOffset;
+        commandList_->CopyBufferRegion(dst->resource.Get(), nativeDestinationOffset,
+                                       src->resource.Get(), nativeSourceOffset, bytes);
         if (std::find(pendingBufferWrites_.begin(), pendingBufferWrites_.end(), destination) == pendingBufferWrites_.end())
             pendingBufferWrites_.push_back(destination);
         return true;
@@ -2328,7 +2381,7 @@ public:
                 // Shared slab: free the range (fence-tagged at Submit); never
                 // retire the slab resource other buffers are using.
                 ArenaSlab& slab = arenaSlabs_[static_cast<size_t>(entry.arenaSlab)];
-                slab.freeBlocks.push_back({entry.arenaOffset, entry.arenaBytes, 0});
+                slab.ranges.Free(entry.arenaOffset, entry.arenaBytes);
             } else if (entry.resource) {
                 RetireResource(entry.resource);
             }
@@ -2948,8 +3001,7 @@ public:
         // the next successful submission drains that queue.
         if (pendingCopies_.empty()) {
             for (ArenaSlab& slab : arenaSlabs_)
-                for (ArenaSlab::Block& block : slab.freeBlocks)
-                    if (!block.fenceFree) block.fenceFree = submittedFence;
+                slab.ranges.TagPending(submittedFence);
             retired_.TagPendingWith(submittedFence);
         }
         frameFenceValues_[allocatorFrame_] = submittedFence;
@@ -3693,11 +3745,10 @@ private:
         ComPtr<ID3D12Heap> heap;
         ComPtr<ID3D12Resource> buffer; // the placed mega-buffer (shared)
         D3D12_GPU_VIRTUAL_ADDRESS base = 0;
-        std::uint64_t head = 0;
-        struct Block { std::uint64_t offset = 0, bytes = 0, fenceFree = 0; }; // fence 0 = freed, not yet submitted
-        std::vector<Block> freeBlocks;
+        ArenaAllocator ranges;
     };
     std::vector<ArenaSlab> arenaSlabs_;
+    bool arenaTestModeRead_ = false, arenaTestSmall_ = false;
     bool offscreenPassActive_ = false;
     TextureHandle activeOffscreenTexture_{};
     SlotTable<BufferEntry> buffers_;
