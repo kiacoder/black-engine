@@ -1,6 +1,7 @@
 #include "../apps/engine/project_horizon_game.h"
 #include "../apps/engine/app_runtime_policy.h"
 #include "../apps/engine/app_input_policy.h"
+#include "../apps/engine/scene_editor_model.h"
 #include "env.h"
 #include <iostream>
 #include <cstdlib>
@@ -127,6 +128,38 @@ struct ProjectHorizonGroundingTest {
         if(path.filename()!=L"project_horizon_boot-123.log"||
            path.parent_path().filename()!=L"Logs"||!app::BootLogPath(fs::path("relative"),123).empty())return 38;
         std::cout<<"Backend selection, bounded render retry and private boot log policy passed\n";
+        // The editor model manipulates the same validated Scene as the
+        // renderer, preserving shared immutable meshes and generation checks.
+        Scene editable;
+        auto editMesh=std::make_shared<MeshData>();
+        editMesh->vertices={{{0,0,0},{1,0,0}},{{1,0,0},{1,0,0}},{{0,1,0},{1,0,0}}};
+        editMesh->indices={0,1,2};
+        editMesh->material=std::make_shared<horizon::MaterialAssetV1>();
+        const auto ea=editable.Add({editMesh}),eb=editable.Add({editMesh});
+        auto snapshot=app::ReadEntity(editable,ea);
+        if(!ea||!eb||!snapshot)return 53;
+        auto values=app::ReadEdit(*snapshot);values.translation[0]=1;
+        if(app::ApplyEntityEdit(editable,*snapshot,values)!=app::EditorResult::Applied||
+           editable.GetMesh(ea)!=editable.GetMesh(eb))return 54;
+        if(app::ApplyEntityEdit(editable,*snapshot,values)!=app::EditorResult::Stale)return 55;
+        snapshot=app::ReadEntity(editable,ea);values=app::ReadEdit(*snapshot);
+        values.material.roughness=2;
+        const auto revBefore=editable.Revision();
+        if(app::ApplyEntityEdit(editable,*snapshot,values)!=app::EditorResult::Invalid||editable.Revision()!=revBefore)return 56;
+        values.material.roughness=.7f;values.material.color[0]=.2f;
+        if(app::ApplyEntityEdit(editable,*snapshot,values)!=app::EditorResult::Applied||
+           editable.GetMesh(ea)==editable.GetMesh(eb)||editable.GetMesh(eb)->material->baseColorFactor[0]!=1.f)return 57;
+        snapshot=app::ReadEntity(editable,ea);
+        if(!editable.Remove(ea)||!editable.Add({editMesh})||
+           app::ApplyEntityEdit(editable,*snapshot,app::ReadEdit(*snapshot))!=app::EditorResult::Stale)return 58;
+        const auto priorSky=app::ReadSky(editable);
+        auto skyEdit=priorSky;skyEdit.miePhase=2;
+        if(app::ApplySkyEdit(editable,priorSky,skyEdit)!=app::EditorResult::Invalid||
+           app::ReadSky(editable)!=priorSky)return 59;
+        skyEdit.miePhase=.5f;skyEdit.groundY=3;skyEdit.atmosphereEnabled=true;
+        if(app::ApplySkyEdit(editable,priorSky,skyEdit)!=app::EditorResult::Applied||
+           app::ReadSky(editable)!=skyEdit||app::ApplySkyEdit(editable,priorSky,skyEdit)!=app::EditorResult::Stale)return 60;
+        std::cout<<"Editor scene transform/material/sky validation, owner isolation and stale handles passed\n";
         ProjectHorizonGame game;Scene scene;
         ProjectHorizonGame::Item item{};
         if(!game.terrain_.Build(Surface(10,30,0,10),item)||

@@ -8,7 +8,7 @@ Black Engine is an experimental engine and renderer. We want its documentation, 
 - The [public preview guide](docs/PUBLIC_PREVIEW.md) describes the Windows download and its scope in text, without requiring the images.
 - Desktop gameplay now supports keyboard-only look with the arrow keys, configurable movement/look bindings, focus/IME-safe key state and an optional XInput path. The message-owned input and remap/gamepad mapping contracts have bounded CPU/native message tests; an attached physical gamepad is not yet qualified.
 - Press V or set BLACK_ENGINE_REDUCED_MOTION=1 to reduce idle/weather animation; movement and necessary feedback remain available. This is not a universal reduced-motion guarantee.
-- Screen reader behavior, high-contrast user interfaces and complete keyboard navigation across future editor and tools have not been independently audited. We do not claim formal conformance. See [desktop controls and configuration](docs/PLATFORM_BUILD.md#portable-preview-profiles-input-and-configuration-2026-12-25).
+- The visible Windows scene editor (F2 or command-line --editor) uses native system-color controls, explicit MSAA/UI Automation names and roles, and keyboard navigation. A real Windows audit traversed all 26 tab stops in both directions; an independent UI Automation client discovered all 26 named focusable controls and exercised edit, invoke and toggle patterns. Current window text contrast was 21:1. NVDA, VoiceOver, high-contrast mode itself and accessibility across all tools have not been independently qualified. We do not claim formal conformance. See [desktop controls and configuration](docs/PLATFORM_BUILD.md#portable-preview-profiles-input-and-configuration-2026-12-25).
 
 ## Reporting an accessibility barrier
 

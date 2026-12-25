@@ -1485,7 +1485,7 @@ if(WIN32)
     target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX BLACK_ENGINE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_options(black_engine PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc
         $<$<CONFIG:Release>:/GL>)
-    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics black_gltf_import imm32 user32 gdi32 delayimp)
+    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics black_gltf_import imm32 user32 gdi32 delayimp oleacc ole32 oleaut32 uuid uiautomationcore comctl32)
     target_link_options(black_engine PRIVATE
         $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
         "/DELAYLOAD:d3d12.dll"

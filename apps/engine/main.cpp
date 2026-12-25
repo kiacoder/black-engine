@@ -1,3 +1,7 @@
+#include <windows.h>
+#include <objbase.h>
+#include <oleacc.h>
+#include <UIAutomation.h>
 #include "black_math.h"
 #include "camera.h"
 #include "env.h"
@@ -11,6 +15,7 @@
 #include "project_horizon_baked_sky.h"
 #include "app_runtime_policy.h"
 #include "app_input_policy.h"
+#include "scene_editor_win.h"
 #include <Xinput.h>
 #include <windowsx.h>
 #include <filesystem>
@@ -55,6 +60,7 @@ std::filesystem::path HorizonRoot(bool& packaged) {
 
 black::Renderer* gRenderer = nullptr;
 black::Scene gScene;
+black::app::SceneEditorWindow* gEditor=nullptr;
 black::EntityHandle gMovableCube;
 black::EntityHandle gExtraCube;
 bool gExtraCubePresent = false;
@@ -355,6 +361,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if(wp<256&&gInput.Handle(static_cast<int>(wp),true))return 0;
         if(!gInput.AcceptsGameplay())break;
+        if(wp==VK_F2&&(lp&(1LL<<30))==0&&gEditor) {
+            ResetInput(hwnd);
+            if(!gEditor->Open())AppError(hwnd,L"Could not open scene editor.",L"Black Engine editor",false);
+            return 0;
+        }
         if (wp == VK_ESCAPE) { ResetInput(hwnd); return 0; }
         if (gProjectHorizonDemo && wp == 'R' && (lp & (1LL << 30)) == 0) {
             gProjectHorizon.Reset(gScene); UpdateCameraView(hwnd); return 0;
@@ -486,12 +497,94 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 }
 
+// Dedicated CPU-only native editor fixture. It creates real Win32 controls,
+// uses the same handlers as a person, and never initializes a graphics device.
+static bool MakeEditorFixture(black::Scene& scene,black::EntityHandle& first,black::EntityHandle& second) {
+    auto mesh=std::make_shared<black::MeshData>();
+    mesh->vertices={{{-.5f,-.5f,0},{1,0,0}},{{.5f,-.5f,0},{1,0,0}},{{0,.5f,0},{1,0,0}}};
+    mesh->indices={0,1,2};
+    mesh->material=std::make_shared<black::horizon::MaterialAssetV1>();
+    first=scene.Add({mesh});
+    auto world=black::math::Identity();world.at(3,0)=1.f;
+    second=scene.Add({mesh,world});
+    return first&&second;
+}
+static int VerifyEditorControls(HINSTANCE instance,std::ostream& log) {
+    using namespace black;
+    Scene scene;EntityHandle first,second;
+    if(!MakeEditorFixture(scene,first,second))return 2;
+    bool dirty=false;
+    app::SceneEditorWindow editor(instance,nullptr,scene,dirty);
+    if(!editor.Open(false))return 2;
+    HWND panel=editor.Handle();
+    editor.Select(0);
+    SetDlgItemTextW(panel,IDC_EDITOR_X,L"0.75");
+    SetDlgItemTextW(panel,IDC_EDITOR_RED,L"0.2");
+    SetDlgItemTextW(panel,IDC_EDITOR_ROUGHNESS,L"0.8");
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_APPLY,BN_CLICKED),0);
+    const auto edited=app::ReadEntity(scene,first),other=app::ReadEntity(scene,second);
+    if(!dirty||!edited||!other||edited->world.at(3,0)!=.75f||
+       edited->material.color[0]!=.2f||edited->material.roughness!=.8f||
+       other->material.color[0]!=1.f||edited->mesh==other->mesh)return 3;
+    const auto revision=scene.Revision();
+    SetDlgItemTextW(panel,IDC_EDITOR_ROUGHNESS,L"nan");
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_APPLY,BN_CLICKED),0);
+    if(scene.Revision()!=revision)return 4;
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_RELOAD,BN_CLICKED),0);
+    CheckDlgButton(panel,IDC_EDITOR_ATMOSPHERE,BST_CHECKED);
+    SetDlgItemTextW(panel,IDC_EDITOR_GROUND,L"2.5");
+    SetDlgItemTextW(panel,IDC_EDITOR_MIE,L"0.6");
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_APPLY_SKY,BN_CLICKED),0);
+    const auto sky=app::ReadSky(scene);
+    if(!sky.atmosphereEnabled||sky.groundY!=2.5f||sky.miePhase!=.6f)return 5;
+    SetDlgItemTextW(panel,IDC_EDITOR_BAKED_CONTRAST,L"1.5");
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_APPLY_BAKED,BN_CLICKED),0);
+    if(scene.BakedSkyLayerV1().cloudContrast!=1.5f)return 10;
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_UNDO_BAKED,BN_CLICKED),0);
+    if(scene.BakedSkyLayerV1().cloudContrast!=1.f)return 11;
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_REDO_BAKED,BN_CLICKED),0);
+    if(scene.BakedSkyLayerV1().cloudContrast!=1.5f)return 12;
+    const auto skyRevision=scene.Revision();
+    CheckDlgButton(panel,IDC_EDITOR_BAKED_ENABLE,BST_CHECKED);
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_APPLY_BAKED,BN_CLICKED),0);
+    if(scene.Revision()!=skyRevision||scene.BakedSkyLayerV1().enabled)return 13;
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_DUPLICATE,BN_CLICKED),0);
+    if(scene.Size()!=3)return 6;
+    // A real dialog template supplies native keyboard tab order.
+    HWND start=GetNextDlgTabItem(panel,nullptr,FALSE),control=start;
+    unsigned tabs=0;
+    if(start)do{++tabs;control=GetNextDlgTabItem(panel,control,FALSE);}while(control&&control!=start&&tabs<64);
+    if(tabs<14||control!=start)return 7;
+    if(!editor.AuditAccessibility(log))return 8;
+    log<<"EDITOR_PROBE PASS native controls transform/material/sky/baked undo-redo/duplicate invalid-value preservation; tab stops="<<tabs<<"\n"<<std::flush;
+    return 0;
+}
+static int EditorAccessibilityAudit(HINSTANCE instance,std::ostream& log) {
+    black::Scene scene;black::EntityHandle first,second;
+    if(!MakeEditorFixture(scene,first,second))return 2;
+    bool dirty=false;
+    black::app::SceneEditorWindow editor(instance,nullptr,scene,dirty);
+    if(!editor.Open(true))return 2;
+    log<<"EDITOR_AUDIT ready native dialog (CPU only)\n"<<std::flush;
+    if(!editor.AuditAccessibility(log)||!editor.AuditKeyboard(log))return 8;
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+    while(editor.Handle()&&std::chrono::steady_clock::now()<deadline) {
+        MsgWaitForMultipleObjects(0,nullptr,FALSE,100,QS_ALLINPUT);
+        MSG msg{};
+        while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+            if(msg.message==WM_QUIT)return 0;
+            if(!editor.HandleMessage(msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+        }
+    }
+    return 0;
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     bool packagedHorizon=false;
     const auto horizonRoot=HorizonRoot(packagedHorizon);
     const bool horizonRemaster=!packagedHorizon && black::EnvFlag("BLACK_HORIZON_PLAYABLE_REMASTER");
     const auto args=black::app::ParseArguments(command?command:L"");
-    if(args.valid&&args.verifyHorizon&&!args.verifyRenderRetry&&!args.verifyInput) {
+    if(args.valid&&args.verifyHorizon&&!args.verifyRenderRetry&&!args.verifyInput&&!args.verifyEditor&&!args.editorAudit&&!args.verifyEditorRender&&!args.editor) {
         return !horizonRoot.empty() && black::horizon_assets::Verify(horizonRoot,horizonRemaster)?0:2;
     }
     if(packagedHorizon && !SetCurrentDirectoryW(horizonRoot.c_str())) return 2;
@@ -501,7 +594,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     if(!bootLogPath.empty())std::filesystem::create_directories(bootLogPath.parent_path(),logError);
     std::ofstream bootLog;
     if(!bootLogPath.empty()&&!logError)bootLog.open(bootLogPath,std::ios::trunc);
-    const bool noDialogs=args.noDialogs||args.verifyRenderRetry||args.verifyInput||
+    const bool noDialogs=args.noDialogs||args.verifyRenderRetry||args.verifyInput||args.verifyEditor||args.editorAudit||args.verifyEditorRender||
         black::EnvFlag("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS");
     if(noDialogs)SetEnvironmentVariableW(L"BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS",L"1");
     gNoDialogs=noDialogs;
@@ -540,9 +633,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         AppError(nullptr,L"Invalid BLACK_ENGINE_KEYS bindings: see PLATFORM_BUILD.md.",L"Black Engine configuration");
         return 2;
     }
-    if(!args.valid||(unsigned(args.verifyHorizon)+unsigned(args.verifyRenderRetry)+unsigned(args.verifyInput)>1)||
-       (args.verifyRenderRetry&&(gProjectHorizonDemo||!demoMode.empty()))) {
-        bootLog<<"ARGUMENT invalid: accepted --no-dialog --verify-horizon-assets --verify-render-retry --verify-input\n"<<std::flush;
+    if(!args.valid||(unsigned(args.verifyHorizon)+unsigned(args.verifyRenderRetry)+unsigned(args.verifyInput)+
+       unsigned(args.verifyEditor)+unsigned(args.editorAudit)+unsigned(args.verifyEditorRender)+unsigned(args.editor)>1)||
+       ((args.verifyRenderRetry||args.verifyEditorRender)&&(gProjectHorizonDemo||!demoMode.empty()))) {
+        bootLog<<"ARGUMENT invalid: accepted --no-dialog --verify-horizon-assets --verify-render-retry --verify-input --editor --verify-editor --editor-audit --verify-editor-render\n"<<std::flush;
         AppError(nullptr,L"Unknown command-line argument.",L"Black Engine configuration");
         return 2;
     }
@@ -559,6 +653,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     SetProcessDPIAware();
     gProjectHorizonDemo = packagedHorizon || black::EnvAnsi("BLACK_ENGINE_DEMO") == "project_horizon";
     const auto proofPath=gProjectHorizonDemo?black::EnvAnsi("BLACK_HORIZON_CLOUDS_CAPTURE"):std::string{};
+    if(args.verifyEditor)return VerifyEditorControls(instance,bootLog);
+    if(args.editorAudit)return EditorAccessibilityAudit(instance,bootLog);
     if(args.verifyInput) {
         const wchar_t* testClass=L"BlackEngineInputPolicyProbe";
         WNDCLASSW test{};test.lpfnWndProc=WindowProc;test.hInstance=instance;test.lpszClassName=testClass;
@@ -600,13 +696,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         nullptr, nullptr, instance, nullptr);
     if (!hwnd) { AppError(nullptr,L"CreateWindowExW failed, Win32 "+std::to_wstring(GetLastError()),L"Black Engine"); return 1; }
     // Show the native window immediately before delay-loaded RHI DLLs initialize (Task 4.10).
-    if(proofPath.empty()&&!args.verifyRenderRetry)ShowWindow(hwnd, gProjectHorizonDemo ? SW_MAXIMIZE : SW_SHOW);
+    if(proofPath.empty()&&!args.verifyRenderRetry&&!args.verifyEditorRender)ShowWindow(hwnd, gProjectHorizonDemo ? SW_MAXIMIZE : SW_SHOW);
     UpdateWindow(hwnd);
     QueryPerformanceCounter(&qpcWindowShown);
     // Preserve the OS IME. Gameplay actions are released when composition
     // begins and the user may remap keys that conflict with an IME.
     gInput.Focus(GetForegroundWindow()==hwnd);
     black::Renderer renderer;
+    if(args.verifyEditorRender)renderer.SetVerificationReadbackEnabled(true);
     if(args.verifyRenderRetry) {
         renderer.SetVerificationReadbackEnabled(true);
         SetEnvironmentVariableA("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE",nullptr);
@@ -827,6 +924,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         renderer.SetView(black::math::LookAtRH({0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}));
         if (!CreateSampleScene()) return 2;
     }
+    black::app::SceneEditorWindow editor(instance,hwnd,gScene,gRenderDirty);
+    gEditor=&editor;
+    struct ResetEditorPointer { ~ResetEditorPointer(){gEditor=nullptr;} } resetEditorPointer;
     auto reportRenderFailure=[&](black::app::RenderRetry::Clock::time_point now) {
         gRenderRetry.Failure(now);
         const auto error=gRenderer->LastError();
@@ -854,6 +954,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
                <<" draws="<<shadowDiag.sunShadowDraws
                <<" triangles="<<shadowDiag.sunShadowSubmittedTriangles
                <<" render="<<(firstRenderOk?"ok":"failed")<<"\n"<<std::flush;
+    }
+    if(args.verifyEditorRender){
+        std::vector<std::uint8_t> before,after;
+        if(!firstRenderOk||!renderer.LastVerificationFramePixels(before)||before.empty()||!editor.Open(false))return 9;
+        editor.Select(0);
+        const auto entities=gScene.Enumerate();
+        if(entities.empty())return 9;
+        const auto previous=entities.front().instance.world.at(3,0);
+        wchar_t value[32]{};swprintf_s(value,L"%.9g",static_cast<double>(previous+.75f));
+        SetDlgItemTextW(editor.Handle(),IDC_EDITOR_X,value);
+        SendMessageW(editor.Handle(),WM_COMMAND,MAKEWPARAM(IDC_EDITOR_APPLY,BN_CLICKED),0);
+        black::math::Mat4 updated;
+        if(!gRenderDirty||!gScene.GetTransform(entities.front().handle,updated)||updated.at(3,0)!=previous+.75f||
+           !renderer.Render(gScene)||!renderer.LastVerificationFramePixels(after)||after.size()!=before.size()||after==before)return 9;
+        bootLog<<"EDITOR_RENDER_PROBE PASS UI transform edit changed native framebuffer\n"<<std::flush;
+        return 0;
+    }
+    if(args.editor&&!editor.Open()) {
+        AppError(hwnd,L"Could not open scene editor.",L"Black Engine editor",false);
+        return 2;
     }
     QueryPerformanceCounter(&qpcFirstFrame);
     const double windowBootMs = static_cast<double>(qpcWindowShown.QuadPart - qpcStart.QuadPart) * 1000.0 /
@@ -906,7 +1026,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         }
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) { running = false; break; }
-            TranslateMessage(&msg); DispatchMessageW(&msg);
+            if(!editor.HandleMessage(msg)){TranslateMessage(&msg); DispatchMessageW(&msg);}
         }
         if (!running) break;
         PollGamepad(hwnd);

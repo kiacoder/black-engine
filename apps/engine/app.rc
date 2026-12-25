@@ -1,3 +1,58 @@
 // Black Engine application resources.
 // ID 1: application icon (taskbar, title bar, explorer).
 1 ICON "black_engine.ico"
+
+#include <windows.h>
+#include "scene_editor_resource.h"
+
+IDD_SCENE_EDITOR DIALOGEX 0, 0, 328, 331
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Black Engine - Scene Editor"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "&Scene entities (flat root)",-1,8,7,121,10
+    LISTBOX         IDC_EDITOR_ENTITIES,8,19,121,178,LBS_NOTIFY | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "&Refresh",IDC_EDITOR_REFRESH,8,201,57,14
+    PUSHBUTTON      "Du&plicate",IDC_EDITOR_DUPLICATE,69,201,60,14
+    GROUPBOX        "Entity transform and material",-1,136,4,184,124
+    LTEXT           "Position &X",-1,144,17,51,10
+    EDITTEXT        IDC_EDITOR_X,201,15,109,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Position &Y",-1,144,33,51,10
+    EDITTEXT        IDC_EDITOR_Y,201,31,109,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Position &Z",-1,144,49,51,10
+    EDITTEXT        IDC_EDITOR_Z,201,47,109,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Red",-1,144,67,25,10
+    EDITTEXT        IDC_EDITOR_RED,170,65,35,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Green",-1,209,67,25,10
+    EDITTEXT        IDC_EDITOR_GREEN,235,65,35,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Blue",-1,274,67,19,10
+    EDITTEXT        IDC_EDITOR_BLUE,294,65,22,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Metallic",-1,144,84,48,10
+    EDITTEXT        IDC_EDITOR_METALLIC,201,82,35,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Roughness",-1,239,84,44,10
+    EDITTEXT        IDC_EDITOR_ROUGHNESS,284,82,32,14,ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Apply &entity",IDC_EDITOR_APPLY,144,104,75,14
+    PUSHBUTTON      "Re&load values",IDC_EDITOR_RELOAD,223,104,87,14
+    GROUPBOX        "Sky atmosphere profile",-1,136,133,184,82
+    AUTOCHECKBOX    "Atmosphere ena&bled",IDC_EDITOR_ATMOSPHERE,144,145,160,12,WS_TABSTOP
+    LTEXT           "Ground Y",-1,144,163,51,10
+    EDITTEXT        IDC_EDITOR_GROUND,201,161,109,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Mie phase",-1,144,179,51,10
+    EDITTEXT        IDC_EDITOR_MIE,201,177,109,14,ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Apply s&ky",IDC_EDITOR_APPLY_SKY,144,195,166,14
+    GROUPBOX        "Baked cloud sky profile",-1,8,219,312,77
+    AUTOCHECKBOX    "Baked sky enabled (atlas required)",IDC_EDITOR_BAKED_ENABLE,16,230,200,12,WS_TABSTOP
+    LTEXT           "Yaw radians",-1,16,247,56,10
+    EDITTEXT        IDC_EDITOR_BAKED_YAW,76,245,65,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Wind rad/s",-1,151,247,56,10
+    EDITTEXT        IDC_EDITOR_BAKED_WIND,212,245,100,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Cloud contrast",-1,16,264,57,10
+    EDITTEXT        IDC_EDITOR_BAKED_CONTRAST,76,262,65,14,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Shape strength",-1,151,264,59,10
+    EDITTEXT        IDC_EDITOR_BAKED_SHAPE,212,262,100,14,ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Apply &baked sky",IDC_EDITOR_APPLY_BAKED,16,279,105,14
+    PUSHBUTTON      "&Undo sky",IDC_EDITOR_UNDO_BAKED,126,279,88,14
+    PUSHBUTTON      "Re&do sky",IDC_EDITOR_REDO_BAKED,219,279,93,14
+    LTEXT           "Ready. Edits are in memory.",IDC_EDITOR_STATUS,8,302,248,23
+    PUSHBUTTON      "&Close",IDC_EDITOR_CLOSE,260,307,60,15
+END
