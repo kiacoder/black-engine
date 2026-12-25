@@ -117,6 +117,7 @@ int main(int argc, char** argv) {
     std::cout << std::unitbuf; // unbuffered: survive crashes with full context
     const bool phaseOnly = argc == 2 && std::strcmp(argv[1], "--begin-recovery-phase-only") == 0;
     const bool abortOnly = argc == 2 && std::strcmp(argv[1], "--abort-recovery-only") == 0;
+    const bool failedSubmitOnly = argc == 2 && std::strcmp(argv[1], "--failed-submit-only") == 0;
     const bool wsiAbortOnly = argc == 2 && std::strcmp(argv[1], "--wsi-abort-recovery-only") == 0;
     const bool beginRecoveryOnly = phaseOnly ||
         (argc == 2 && std::strcmp(argv[1], "--begin-recovery-only") == 0);
@@ -156,7 +157,7 @@ int main(int argc, char** argv) {
                   << "); backend suite skipped\n";
         DestroyWindow(hwnd);
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
-        return (beginRecoveryOnly || abortOnly || wsiAbortOnly) ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
+        return (beginRecoveryOnly || abortOnly || wsiAbortOnly || failedSubmitOnly) ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
     }
     std::cout << "adapter: " << device->AdapterName() << "\n" << std::flush;
     check(device->Api() == Api::Vulkan, "device reports its family");
@@ -165,6 +166,41 @@ int main(int argc, char** argv) {
     check(device->SupportsCompletionWait(), "Vulkan exposes fence-backed completion waits");
     check(device->CapabilityTier() == Tier::Crown, "Vulkan 1.3 backend delivers Crown tier");
     check(device->ShaderLanguage() == "glsl", "Vulkan ingests GLSL");
+
+    if (failedSubmitOnly) {
+        // Fresh device, no swapchain or GPU draws. Submit one ordinary empty
+        // frame, then fail the next frame after the real fence reset, without
+        // invoking vkQueueSubmit. The failed slot must never be treated as free.
+        const auto first = device->BeginCommandList();
+        check(static_cast<bool>(first), "ordinary frame begins");
+        if (first) device->EndCommandList(first);
+        const auto baseline = first ? device->Submit(first) : 0;
+        check(baseline && device->WaitForValue(baseline), "ordinary frame completes");
+        const auto next = device->BeginCommandList();
+        check(static_cast<bool>(next), "second frame begins");
+        if (next) device->EndCommandList(next);
+        check(SetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_SUBMIT_FAILURE_ONCE", "1") != FALSE,
+              "post-reset failure seam enabled");
+        const bool refused = next && device->Submit(next) == 0 &&
+            device->LastError().find("vkQueueSubmit failed; device recovery required") != std::string::npos;
+        SetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_SUBMIT_FAILURE_ONCE", nullptr);
+        check(refused, "native submit failure classification after fence reset");
+        check(device->CompletedValue() == baseline, "failed submit publishes no completion or serial");
+        check(!device->WaitForValue(baseline + 1) &&
+              device->LastError().find("unknown or future") != std::string::npos,
+              "failed submit value is not a known fence");
+        check(!device->BeginCommandList() &&
+              device->LastError().find("device recovery required") != std::string::npos,
+              "poisoned encoder refuses reuse without waiting on reset fence");
+        check(!device->AbortCommandList(next) && !device->Submit(next) && !device->Signal(),
+              "uncertain submission cannot be aborted, retried or signaled");
+        device.reset(); // ordinary queue idle; no native work was submitted by the seam
+        check(DestroyWindow(hwnd) != FALSE, "window destroyed after poisoned device");
+        check(UnregisterClassW(wc.lpszClassName, wc.hInstance) != FALSE, "class unregistered");
+        std::cout << (failures ? "Vulkan failed-submit regression FAILED\n" :
+                                 "Vulkan failed-submit regression PASS\n");
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
 
     if (wsiAbortOnly) {
         // Two small hidden-window clear-only frames; no shaders or draws.
@@ -224,6 +260,14 @@ int main(int argc, char** argv) {
                         return false;
                 return true;
             };
+            const auto timedOut = device->BeginCommandList();
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_ACQUIRE_TIMEOUT_ONCE", "1");
+            const bool timeout = timedOut && !device->BeginRenderPass(timedOut, swap, depth, red) &&
+                device->LastError().find("acquire timed out") != std::string::npos;
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_ACQUIRE_TIMEOUT_ONCE", nullptr);
+            if (!verify(timeout && device->AbortCommandList(timedOut) &&
+                        device->CompletedValue() == baseline,
+                        "simulated acquire timeout owns no image; abort and retry safe")) return false;
             const auto first = device->BeginCommandList();
             if (!verify(first && device->BeginRenderPass(first, swap, depth, red) &&
                         actualAcquirePending(), "direct WSI image really acquired; pass unsubmitted")) return false;
@@ -327,8 +371,12 @@ int main(int argc, char** argv) {
             const auto depth = device->CreateTexture(depthDesc);
             if (!verify(sourceA && readback && color && depth, "abort fixtures created")) return false;
             const auto baseline = device->Signal();
-            if (!verify(baseline != 0 && device->WaitForValue(baseline),
-                        "baseline serial completed")) return false;
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_GPU_WAIT_TIMEOUT_ONCE", "1");
+            const bool timeout = baseline && !device->WaitForValue(baseline) &&
+                device->LastError().find("GPU fence timeout") != std::string::npos;
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_GPU_WAIT_TIMEOUT_ONCE", nullptr);
+            if (!verify(timeout && device->WaitForValue(baseline),
+                        "simulated timeout leaves actual serial available for successful retry")) return false;
 
             const auto abandoned = device->BeginCommandList();
             if (!verify(static_cast<bool>(abandoned), "open aborted list")) return false;

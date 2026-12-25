@@ -1300,6 +1300,9 @@ public:
         if (stagingMapped_ && stagingMemory_) vkUnmapMemory_(device_, stagingMemory_);
         if (stagingBuffer_) vkDestroyBuffer_(device_, stagingBuffer_, nullptr);
         if (stagingMemory_) vkFreeMemory_(device_, stagingMemory_, nullptr);
+        if (uncertainReadbackFence_) vkDestroyFence_(device_, uncertainReadbackFence_, nullptr);
+        if (uncertainReadbackBuffer_) vkDestroyBuffer_(device_, uncertainReadbackBuffer_, nullptr);
+        if (uncertainReadbackMemory_) vkFreeMemory_(device_, uncertainReadbackMemory_, nullptr);
         for (const SignalFence& signal : signalFences_)
             if (signal.fence) vkDestroyFence_(device_, signal.fence, nullptr);
         signalFences_.clear();
@@ -2478,14 +2481,13 @@ public:
             src->width != width_ || src->height != height_)
             return FailText("CopyTextureToSwapChain: source must be matching RGBA8 CopySource texture");
         SwapChainEntry& swap = swapChainObjects_;
-        const VkResult acquired = vkAcquireNextImageKHR_(device_, swap.swapChain, UINT64_MAX,
-                                                         imageAvailable_[encoderSlot_], VK_NULL_HANDLE, &acquiredImage_);
+        const VkResult acquired = AcquireImage(swap.swapChain, &acquiredImage_);
         if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
             if (!DestroySwapChainObjects() || !CreateSwapChainObjects(width_, height_)) return false;
             skipFrame_ = true;
             return true;
         }
-        if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) return FailText("CopyTextureToSwapChain: acquire failed");
+        if (!CheckAcquire(acquired)) return false;
         swapImageAcquired_ = true;
         acquireWaitPending_ = true;
         VkImageMemoryBarrier toCopy{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -4911,6 +4913,40 @@ public:
         if (pipelines_.Take(handle, entry)) Retire(entry);
     }
 
+    // A finite host budget is independent of the driver's TDR policy.
+    static constexpr std::uint64_t kNativeWaitTimeoutNs = 10'000'000'000ull;
+    bool CheckFenceWait(VkResult result, const char* operation) {
+        if (result == VK_SUCCESS) return true;
+        if (result == VK_TIMEOUT) {
+            lastError_ = std::string(operation) + ": GPU fence timeout; completion not proven";
+            return false;
+        }
+        submissionFailed_ = true;
+        lastError_ = std::string(operation) + ": native fence wait failed; device recovery required";
+        return false;
+    }
+
+    VkResult AcquireImage(VkSwapchainKHR swap, std::uint32_t* index) {
+        char timeoutTest[2]{};
+        if (!injectedAcquireTimeoutConsumed_ &&
+            GetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_ACQUIRE_TIMEOUT_ONCE", timeoutTest, 2) == 1 &&
+            timeoutTest[0] == '1') {
+            injectedAcquireTimeoutConsumed_ = true;
+            return VK_TIMEOUT; // no native acquire, no semaphore/image owned
+        }
+        return vkAcquireNextImageKHR_(device_, swap, kNativeWaitTimeoutNs,
+                                      imageAvailable_[encoderSlot_], VK_NULL_HANDLE, index);
+    }
+
+    bool CheckAcquire(VkResult result) {
+        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) return true;
+        if (result == VK_TIMEOUT || result == VK_NOT_READY) {
+            return FailText("Swap chain acquire timed out; no image acquired");
+        }
+        submissionFailed_ = true;
+        return FailText("Swap chain acquire failed; device recovery required");
+    }
+
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
         if (!initialized_) return FailHandle("Device not initialized");
@@ -4925,8 +4961,9 @@ public:
         materialSnapshotMulti_=materialSnapshotReuse_&&snapshotFlag[0]=='2';
         const std::uint32_t slot = currentFrame_;
         activeComputePipeline_ = {};
-        if (vkWaitForFences_(device_, 1, &inFlight_[slot], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
-            return FailHandle("vkWaitForFences failed");
+        if (!CheckFenceWait(vkWaitForFences_(device_, 1, &inFlight_[slot], VK_TRUE, kNativeWaitTimeoutNs),
+                            "BeginCommandList"))
+            return {};
         LastGpuTimeNanoseconds(); // harvest completed scopes before resetting this slot's queries
         timestampSlot_ = slot;
         timestampRecorded_[slot].fill(false);
@@ -4972,9 +5009,7 @@ public:
         SwapChainEntry& swap = swapChainObjects_;
 
         std::uint32_t imageIndex = 0;
-        const VkResult acquired = vkAcquireNextImageKHR_(device_, swap.swapChain, UINT64_MAX,
-                                                         imageAvailable_[encoderSlot_],
-                                                         VK_NULL_HANDLE, &imageIndex);
+        const VkResult acquired = AcquireImage(swap.swapChain, &imageIndex);
         if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
             // Transient swap-chain state (window moved/resized by the OS):
             // recreate and report an honestly empty frame for this cycle.
@@ -4982,7 +5017,7 @@ public:
             skipFrame_ = true;
             return true;
         }
-        if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) return FailText("vkAcquireNextImageKHR failed");
+        if (!CheckAcquire(acquired)) return false;
         acquiredImage_ = imageIndex;
         swapImageAcquired_ = true;
         acquireWaitPending_ = true;
@@ -5825,7 +5860,17 @@ public:
         // semaphore wait executed. Only the successful path may present;
         // neither Abort nor a later Begin may repeat this wait on failure.
         acquireWaitPending_ = false;
-        if (vkQueueSubmit_(queue_, 1, &info, inFlight_[encoderSlot_]) != VK_SUCCESS) {
+        // Test the exact post-reset failure branch without submitting any work
+        // to the native queue. Limit the seam to offscreen command lists so it
+        // cannot leave an actual acquired semaphore/image outstanding.
+        char failedSubmitTest[2]{};
+        const bool simulateSubmitFailure = !swapImageAcquired_ && !injectedSubmitFailureConsumed_ &&
+            GetEnvironmentVariableA("BLACK_ENGINE_TEST_VK_SUBMIT_FAILURE_ONCE", failedSubmitTest, 2) == 1 &&
+            failedSubmitTest[0] == '1';
+        injectedSubmitFailureConsumed_ |= simulateSubmitFailure;
+        const VkResult submitted = simulateSubmitFailure ? VK_ERROR_INITIALIZATION_FAILED :
+            vkQueueSubmit_(queue_, 1, &info, inFlight_[encoderSlot_]);
+        if (submitted != VK_SUCCESS) {
             submissionFailed_ = true;
             lastError_ = "vkQueueSubmit failed; device recovery required";
             return 0;
@@ -5875,14 +5920,22 @@ public:
         }
         // An empty queue submission is ordered after all earlier work on this queue.
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        if (vkQueueSubmit_(queue_, 1, &submit, fence) != VK_SUCCESS) {
+        // Track the fence before attempting native submission. A failed submit
+        // is not proof that the fence is unused; keep it until teardown.
+        try { signalFences_.push_back({0, fence}); }
+        catch (...) {
             vkDestroyFence_(device_, fence, nullptr);
-            lastError_ = "Signal: empty vkQueueSubmit failed";
+            lastError_ = "Signal: fence tracking allocation failed";
+            return 0;
+        }
+        if (vkQueueSubmit_(queue_, 1, &submit, fence) != VK_SUCCESS) {
+            submissionFailed_ = true;
+            lastError_ = "Signal: empty vkQueueSubmit failed; device recovery required";
             return 0;
         }
         const std::uint64_t value = submittedFrames_ + 1;
         submittedFrames_ = value;
-        signalFences_.push_back({value, fence});
+        signalFences_.back().value = value;
         return value;
     }
 
@@ -5893,7 +5946,7 @@ public:
                 completedValue_ = (std::max)(completedValue_, lastSubmitted_[i]);
         }
         for (auto it = signalFences_.begin(); it != signalFences_.end();) {
-            if (vkGetFenceStatus_(device_, it->fence) == VK_SUCCESS) {
+            if (it->value && vkGetFenceStatus_(device_, it->fence) == VK_SUCCESS) {
                 completedValue_ = (std::max)(completedValue_, it->value);
                 vkDestroyFence_(device_, it->fence, nullptr);
                 it = signalFences_.erase(it);
@@ -5927,19 +5980,26 @@ public:
             }
             return true;
         };
+        char timeoutTest[2]{};
+        if (!injectedWaitTimeoutConsumed_ &&
+            GetEnvironmentVariableA("BLACK_ENGINE_TEST_GPU_WAIT_TIMEOUT_ONCE", timeoutTest, 2) == 1 &&
+            timeoutTest[0] == '1') {
+            injectedWaitTimeoutConsumed_ = true;
+            return CheckFenceWait(VK_TIMEOUT, "WaitForValue");
+        }
         if (CompletedValue() >= fenceValue) return finishCompletedWait();
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             if (lastSubmitted_[i] == fenceValue) {
-                if (vkWaitForFences_(device_, 1, &inFlight_[i], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
-                    return FailText("vkWaitForFences failed");
+                if (!CheckFenceWait(vkWaitForFences_(device_, 1, &inFlight_[i], VK_TRUE, kNativeWaitTimeoutNs),
+                                    "WaitForValue")) return false;
                 completedValue_ = (std::max)(completedValue_, fenceValue);
                 return finishCompletedWait();
             }
         }
         for (auto it = signalFences_.begin(); it != signalFences_.end(); ++it) {
             if (it->value == fenceValue) {
-                if (vkWaitForFences_(device_, 1, &it->fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
-                    return FailText("vkWaitForFences (Signal) failed");
+                if (!CheckFenceWait(vkWaitForFences_(device_, 1, &it->fence, VK_TRUE, kNativeWaitTimeoutNs),
+                                    "WaitForValue (Signal)")) return false;
                 completedValue_ = (std::max)(completedValue_, fenceValue);
                 vkDestroyFence_(device_, it->fence, nullptr);
                 signalFences_.erase(it);
@@ -6079,19 +6139,21 @@ public:
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &readback;
-        if (vkQueueSubmit_(queue_, 1, &submit, fence) != VK_SUCCESS) {
-            vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
-            vkDestroyFence_(device_, fence, nullptr);
-            vkDestroyBuffer_(device_, staging, nullptr);
-            vkFreeMemory_(device_, memory, nullptr);
-            return FailText("ReadSwapChainPixels: vkQueueSubmit failed");
-        }
-        if (vkWaitForFences_(device_, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
-            vkFreeCommandBuffers_(device_, commandPool_, 1, &readback);
-            vkDestroyFence_(device_, fence, nullptr);
-            vkDestroyBuffer_(device_, staging, nullptr);
-            vkFreeMemory_(device_, memory, nullptr);
-            return FailText("ReadSwapChainPixels: vkWaitForFences failed");
+        // Preserve temporary native ownership across uncertain submit/wait.
+        // Recovery must not free a potentially pending command or staging buffer.
+        const VkResult submitted = vkQueueSubmit_(queue_, 1, &submit, fence);
+        if (submitted != VK_SUCCESS ||
+            !CheckFenceWait(vkWaitForFences_(device_, 1, &fence, VK_TRUE, kNativeWaitTimeoutNs),
+                            "ReadSwapChainPixels")) {
+            submissionFailed_ = true;
+            uncertainReadbackFence_ = fence;
+            uncertainReadbackBuffer_ = staging;
+            uncertainReadbackMemory_ = memory;
+            // The command pool retains readback until idle teardown.
+            if (submitted != VK_SUCCESS)
+                return FailText("ReadSwapChainPixels: queue submission failed; device recovery required");
+            lastError_ += "; device recovery required";
+            return false;
         }
 
         void* mapped = nullptr;
@@ -6962,6 +7024,9 @@ private:
     mutable std::uint64_t lastGpuTimestampSerial_ = 0;
     struct SignalFence { std::uint64_t value = 0; VkFence fence = VK_NULL_HANDLE; };
     mutable std::vector<SignalFence> signalFences_;
+    VkFence uncertainReadbackFence_ = VK_NULL_HANDLE;
+    VkBuffer uncertainReadbackBuffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory uncertainReadbackMemory_ = VK_NULL_HANDLE;
     mutable std::uint64_t completedValue_ = 0;
     std::uint64_t submittedFrames_ = 0;
     std::uint32_t currentFrame_ = 0;
@@ -6983,6 +7048,9 @@ private:
     bool acquireWaitPending_ = false;
     bool skipFrame_ = false;
     bool injectedDeviceLossConsumed_ = false;
+    bool injectedWaitTimeoutConsumed_ = false;
+    bool injectedAcquireTimeoutConsumed_ = false;
+    bool injectedSubmitFailureConsumed_ = false;
 
     SlotTable<BufferEntry> buffers_;
     // 4.1 Vulkan parity (open tasks §4.1, contract v1.7): device-local

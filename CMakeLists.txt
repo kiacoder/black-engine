@@ -1319,6 +1319,8 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     set_tests_properties(rhi_vulkan_begin_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
     add_test(NAME rhi_vulkan_abort_recovery COMMAND rhi_vulkan_tests --abort-recovery-only)
     set_tests_properties(rhi_vulkan_abort_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
+    add_test(NAME rhi_vulkan_failed_submit COMMAND rhi_vulkan_tests --failed-submit-only)
+    set_tests_properties(rhi_vulkan_failed_submit PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
     add_test(NAME rhi_vulkan_wsi_abort_recovery COMMAND rhi_vulkan_tests --wsi-abort-recovery-only)
     set_tests_properties(rhi_vulkan_wsi_abort_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
 

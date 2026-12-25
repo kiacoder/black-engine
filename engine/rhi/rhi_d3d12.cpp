@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -209,6 +210,8 @@ std::string WideToUtf8(const wchar_t* text) {
 class D3D12Device final : public IDevice {
 public:
     D3D12Device() = default;
+    D3D12Device(D3D12Device&&) noexcept = default;
+    static bool RestartRequired() noexcept { return quarantinedHead_.load() != nullptr; }
     ~D3D12Device() override {
         const bool trace = GetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_LIFETIME_TRACE", nullptr, 0) != 0;
         const auto checkpoint = [trace](const char* phase) noexcept {
@@ -226,6 +229,20 @@ public:
             checkpoint("wait reported error; new fence independently proven complete");
         }
         checkpoint(idle ? "queue wait complete" : "queue idle not verified");
+        if (!idle && device_ && SUCCEEDED(device_->GetDeviceRemovedReason())) {
+            // A live queue with unproven completion may still reference every
+            // native child, including the borrowed pipeline-library backing blob.
+            // Preserve the entire ownership graph until process exit, and refuse
+            // further D3D12 creation in this process. This is not clean recovery.
+            // If allocation itself fails, noexcept destruction terminates rather
+            // than releasing potentially GPU-owned resource memory.
+            std::fprintf(stderr, "D3D12 teardown: GPU completion unproven; resources quarantined, process restart required\n");
+            auto* held = new D3D12Device(std::move(*this));
+            auto* previous = quarantinedHead_.load();
+            do { held->quarantinedNext_ = previous; }
+            while (!quarantinedHead_.compare_exchange_weak(previous, held));
+            return;
+        }
         checkpoint("pipeline cache save begin");
         if (idle) {
             checkpoint(SavePipelineLibraryToDisk() ? "pipeline cache save complete" : "pipeline cache save failed; previous cache retained");
@@ -282,6 +299,7 @@ public:
         pendingOverflowUploads_.clear();
         recordedOverflowUploads_.clear();
         staging_.Reset();
+        uncertainReadback_.Reset();
         timestampReadback_.Reset();
         timestampQueryHeap_.Reset();
         checkpoint("resource and descriptor release complete");
@@ -296,8 +314,6 @@ public:
         checkpoint("queue, fence and event release begin");
         queue_.Reset();
         fence_.Reset();
-        if (fenceEvent_) CloseHandle(fenceEvent_);
-        fenceEvent_ = nullptr;
         checkpoint("queue, fence and event release complete");
         checkpoint("device and adapter release begin");
         infoQueue_.Reset();
@@ -418,8 +434,7 @@ public:
             return Fail("CreateCommandQueue", hr);
         if (FAILED(hr = device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_))))
             return Fail("CreateFence", hr);
-        fenceEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (!fenceEvent_) return Fail("CreateEvent", HRESULT_FROM_WIN32(GetLastError()));
+        // Fence waits use a bounded monotonic poll, without a pending event.
         for (auto& allocator : allocators_) {
             if (FAILED(hr = device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
                                                             IID_PPV_ARGS(&allocator))))
@@ -2951,9 +2966,14 @@ public:
     }
 
     std::uint64_t Signal() override {
+        if (encoderRecoveryRequired_ || !queue_ || !fence_) {
+            lastError_ = "Signal: device recovery required or queue unavailable";
+            return 0;
+        }
         const std::uint64_t value = fenceValue_ + 1;
         if (FAILED(queue_->Signal(fence_.Get(), value))) {
-            lastError_ = "Signal failed";
+            encoderRecoveryRequired_ = true;
+            lastError_ = "Signal failed; recovery required";
             return 0;
         }
         fenceValue_ = value;
@@ -2993,6 +3013,7 @@ public:
             return true;
         };
         const auto checkDeviceRemoved = [this]() {
+            encoderRecoveryRequired_ = true;
             const HRESULT reason = device_ ? device_->GetDeviceRemovedReason() : E_FAIL;
             lastError_ = "WaitForValue: D3D12 device removed (reason 0x" + Hex(reason) + ")";
             if (device_ &&
@@ -3046,25 +3067,31 @@ public:
             FlushInfoQueue();
             return false;
         };
+        const auto timedOut = [this]() {
+            lastError_ = "WaitForValue: GPU fence timeout; completion not proven";
+            return false;
+        };
+        char timeoutTest[2]{};
+        if (!injectedWaitTimeoutConsumed_ &&
+            GetEnvironmentVariableA("BLACK_ENGINE_TEST_GPU_WAIT_TIMEOUT_ONCE", timeoutTest, 2) == 1 &&
+            timeoutTest[0] == '1') {
+            injectedWaitTimeoutConsumed_ = true;
+            return timedOut();
+        }
         std::uint64_t completed = fence_->GetCompletedValue();
         if (completed == UINT64_MAX) return checkDeviceRemoved();
         if (completed >= fenceValue) return finishCompletedWait();
-        if (FAILED(fence_->SetEventOnCompletion(fenceValue, fenceEvent_))) {
-            lastError_ = "Fence event failed";
-            return false;
-        }
-        for (;;) {
-            // A device-removed fence may never signal its event. Poll with a
-            // bounded wait so loss is reported instead of hanging the caller.
-            const DWORD waitResult = WaitForSingleObject(fenceEvent_, 100);
-            if (waitResult != WAIT_OBJECT_0 && waitResult != WAIT_TIMEOUT) {
-                lastError_ = "WaitForValue: fence event wait failed";
-                return false;
-            }
+        // A finite deadline bounds the entire wait, not just each poll.
+        // Poll without registering an event that could remain pending after a
+        // timeout and signal a subsequent wait for a different fence value.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline) {
+            Sleep(1);
             completed = fence_->GetCompletedValue();
             if (completed == UINT64_MAX) return checkDeviceRemoved();
             if (completed >= fenceValue) return finishCompletedWait();
         }
+        return timedOut();
     }
 
     // Verification readback (v1.4): records PRESENT -> COPY_SOURCE ->
@@ -3140,12 +3167,18 @@ public:
 
         ID3D12CommandList* lists[] = {commandList_.Get()};
         queue_->ExecuteCommandLists(1, lists);
-        const std::uint64_t readbackFence = ++fenceValue_;
+        const std::uint64_t readbackFence = fenceValue_ + 1;
+        if (FAILED(queue_->Signal(fence_.Get(), readbackFence))) {
+            encoderRecoveryRequired_ = true;
+            uncertainReadback_ = std::move(readback);
+            return FailText("Signal readback fence failed after execute; recovery required");
+        }
+        fenceValue_ = readbackFence;
         frameFenceValues_[allocatorFrame_] = readbackFence;
-        if (FAILED(queue_->Signal(fence_.Get(), readbackFence)))
-            return FailText("Signal readback fence");
-        if (CompletedValue() < readbackFence) {
-            if (!WaitForValue(readbackFence)) return FailText(lastError_.c_str());
+        if (CompletedValue() < readbackFence && !WaitForValue(readbackFence)) {
+            encoderRecoveryRequired_ = true;
+            uncertainReadback_ = std::move(readback);
+            return false;
         }
 
         D3D12_RANGE mapRange{0, static_cast<SIZE_T>(rowPitch * height)};
@@ -3546,13 +3579,14 @@ private:
     // this storage must precede every native D3D12 object that may retain it.
     // In particular, keeping it after pipelineLibrary_ made warm-cache
     // device teardown violate the documented lifetime contract (BE-001).
+    static inline std::atomic<D3D12Device*> quarantinedHead_{nullptr};
+    D3D12Device* quarantinedNext_ = nullptr;
     std::vector<std::uint8_t> pipelineLibraryBlob_;
     ComPtr<IDXGIFactory6> factory_;
     ComPtr<IDXGIAdapter1> adapter_;
     ComPtr<ID3D12Device> device_;
     ComPtr<ID3D12CommandQueue> queue_;
     ComPtr<ID3D12Fence> fence_;
-    HANDLE fenceEvent_ = nullptr;
     std::uint64_t fenceValue_ = 0;
     std::array<ComPtr<ID3D12CommandAllocator>, kCommandAllocatorCount> allocators_;
     std::array<UINT64, kCommandAllocatorCount> frameFenceValues_{};
@@ -3611,6 +3645,7 @@ private:
     bool commandListOpen_ = false;
     bool closedUnsubmitted_ = false;
     bool encoderRecoveryRequired_ = false;
+    ComPtr<ID3D12Resource> uncertainReadback_;
     std::uint32_t commandGeneration_ = 0;
     std::vector<std::pair<TextureHandle, TextureState>> recordedTextureStates_;
     std::vector<std::pair<BufferHandle, BufferState>> recordedBufferStates_;
@@ -3675,6 +3710,7 @@ private:
     DeferredRetirement<ComPtr<ID3D12DeviceChild>> retired_;
     SwapChainHandle swapChainHandle_;
     bool injectedDeviceLossConsumed_ = false;
+    bool injectedWaitTimeoutConsumed_ = false;
     std::string lastError_;
     std::string adapterName_ = "Unknown adapter";
     std::string gpuHint_; // v1.4 adapter hint (empty = backend default)
@@ -3790,6 +3826,10 @@ private:
 } // namespace
 
 std::unique_ptr<IDevice> CreateD3D12Device(const DeviceDesc& desc, std::string& outError) {
+    if (D3D12Device::RestartRequired()) {
+        outError = "D3D12 GPU completion unproven during teardown; process restart required";
+        return nullptr;
+    }
     auto device = std::make_unique<D3D12Device>();
     if (!device->Initialize(desc)) {
         outError = device->LastError();

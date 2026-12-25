@@ -257,6 +257,14 @@ int main(int argc, char** argv) {
             device->Destroy(pipeline);device->Destroy(vs);device->Destroy(ps);
         }
         auto serial=device->Signal();
+        if (i == 0) {
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_GPU_WAIT_TIMEOUT_ONCE", "1");
+            const bool timeout = serial && !device->WaitForValue(serial) &&
+                device->LastError().find("GPU fence timeout") != std::string::npos;
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_GPU_WAIT_TIMEOUT_ONCE", nullptr);
+            if (!timeout) return 1;
+            std::cout << "Simulated GPU fence timeout, retrying same serial\n";
+        }
         if(!serial||!device->WaitForValue(serial)||device->CompletedValue()<serial)return 1;
         if (orderedOnly && !VerifyMixedTeardown(*device, i % 2 != 0)) {
             std::cerr << "Mixed teardown fixture failed: " << device->LastError() << '\n';
