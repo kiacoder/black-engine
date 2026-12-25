@@ -1194,6 +1194,12 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         target_compile_definitions(renderer_gpu_lod_atlas_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
         target_compile_options(renderer_gpu_lod_atlas_tests PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
         target_link_libraries(renderer_gpu_lod_atlas_tests PRIVATE black_renderer black_rhi black_mesh_recursive_spatial_lod user32 gdi32)
+        add_test(NAME renderer_gpu_lod_owner_cache_d3d12 COMMAND renderer_gpu_lod_atlas_tests --owner-cache-only)
+        set_tests_properties(renderer_gpu_lod_owner_cache_d3d12 PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+            ENVIRONMENT "BLACK_ENGINE_BACKEND=d3d12;BLACK_ENGINE_GPU=nvidia;BLACK_ENGINE_BLACK_HORIZON=0")
+        add_test(NAME renderer_gpu_lod_owner_cache_vulkan COMMAND renderer_gpu_lod_atlas_tests --owner-cache-only)
+        set_tests_properties(renderer_gpu_lod_owner_cache_vulkan PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+            ENVIRONMENT "BLACK_ENGINE_BACKEND=vulkan;BLACK_ENGINE_GPU=nvidia;BLACK_ENGINE_BLACK_HORIZON=0")
         add_test(NAME renderer_gpu_lod_atlas_d3d12 COMMAND renderer_gpu_lod_atlas_tests)
         add_test(NAME renderer_gpu_lod_atlas_vulkan COMMAND renderer_gpu_lod_atlas_tests)
         set_tests_properties(renderer_gpu_lod_atlas_vulkan PROPERTIES ENVIRONMENT "BLACK_ENGINE_BACKEND=vulkan")

@@ -1,0 +1,25 @@
+{
+  "compiler": "shaderc v2022.3 ndk-r27-beta1\nspirv-tools v2022.4 ndk-r27-beta1\nglslang ndk-r27-beta1\n\nTarget: SPIR-V 1.0",
+  "flags": [
+    "--target-env=vulkan1.0",
+    "-fshader-stage=frag"
+  ],
+  "pairs": {
+    "black_horizon_uv_textured_pbr": {
+      "sourceSha256": "6d7a68ef70ee1657ba8f32041f24f7ab77376c78af9cfde34d9b269a50a72b92",
+      "spirvSha256": "2b0aaa35eded0049b71a0f4f5c1d7d034f66362723b04a59f3956f36bcf61edc"
+    },
+    "black_horizon_normal_mapped_pbr": {
+      "sourceSha256": "2e08e20b98dd9a297692b34f635ee8aa2a99050aad2fb85682e193137c3b0ec2",
+      "spirvSha256": "6d31ca8607b7ba1f0cfce40773c5a653317944cb92e95cb8a21bb2012f8f01b2"
+    },
+    "black_horizon_uv_emissive_pbr": {
+      "sourceSha256": "460868a6aab370c6f7ef1cafcb4a0b03f3506f5e5bc1c5568b619ff0f02a2e99",
+      "spirvSha256": "8b115a195dd26181546e92777680c4f333f076025795b619db7811fc40bba301"
+    },
+    "black_horizon_normal_emissive_pbr": {
+      "sourceSha256": "fd31ed6e47bff13a4578206e6fbbd8cdef8fa4caa6fdc3e508910590458f6b2b",
+      "spirvSha256": "e09d224bd3c9d490257324bd6cd777f18269474ae02ca907729a4da93261f3f1"
+    }
+  }
+}

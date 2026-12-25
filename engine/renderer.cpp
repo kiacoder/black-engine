@@ -912,7 +912,13 @@ struct Renderer::Impl {
         std::owner_less<std::shared_ptr<const MeshData>>>;
     StreamingBindingMap streamingBindings_;
     std::vector<MeshCacheEntry> meshCache;
-    std::vector<std::weak_ptr<SharedLodAtlasGeometry>> sharedLodGeometryCache_;
+    // Index by shared ownership (not raw address), permitting multiple
+    // compatible-topology variants per owner without retaining either owner
+    // or payload beyond its live atlas references.
+    using SharedLodOwner = std::weak_ptr<const MeshData>;
+    std::multimap<SharedLodOwner, std::weak_ptr<SharedLodAtlasGeometry>,
+                  std::owner_less<SharedLodOwner>> sharedLodGeometryCache_;
+    std::uint64_t sharedLodCandidatesExamined_ = 0;
     std::vector<GeometryBatch> geometryBatches;
     // H1.0F.4: reused per-frame draw-order buffers. Opaque/MASK remain in
     // scene order; BLEND classic-material batches are sorted back-to-front.
@@ -5607,6 +5613,18 @@ void main() {
             // Immutable geometry is reference-counted across atlas instances.
             // Only the last live user retires the shared GPU buffers.
             if (atlas.sharedGeometry && atlas.sharedGeometry.use_count() == 1u) {
+                // Remove the exact live payload and stale variants for this
+                // owner before releasing the last native geometry reference.
+                const auto range = sharedLodGeometryCache_.equal_range(
+                    SharedLodOwner(atlas.sharedGeometry->sourceMesh));
+                for (auto it = range.first; it != range.second;) {
+                    const auto& weak = it->second;
+                    if (weak.expired() ||
+                        (!weak.owner_before(atlas.sharedGeometry) &&
+                         !atlas.sharedGeometry.owner_before(weak)))
+                        it = sharedLodGeometryCache_.erase(it);
+                    else ++it;
+                }
                 if (atlas.sharedGeometry->vertices) device->Destroy(atlas.sharedGeometry->vertices);
                 if (atlas.sharedGeometry->indices) device->Destroy(atlas.sharedGeometry->indices);
                 if (atlas.sharedGeometry->childRefBuffer)
@@ -6540,16 +6558,15 @@ void main() {
         // same MeshData owner and deterministic LOD topology. Mutable
         // per-instance node/cluster bounds and traversal state remain private.
         bool reusedSharedPayload = false;
-        for (auto it = sharedLodGeometryCache_.begin(); it != sharedLodGeometryCache_.end();) {
-            auto candidate = it->lock();
+        const auto ownerRange = sharedLodGeometryCache_.equal_range(SharedLodOwner(batch.sourceMesh));
+        for (auto it = ownerRange.first; batch.sourceMesh && it != ownerRange.second;) {
+            auto candidate = it->second.lock();
             if (!candidate) {
                 it = sharedLodGeometryCache_.erase(it);
                 continue;
             }
-            const bool sameOwner = candidate->sourceMesh && batch.sourceMesh &&
-                !candidate->sourceMesh.owner_before(batch.sourceMesh) &&
-                !batch.sourceMesh.owner_before(candidate->sourceMesh);
-            const bool compatible = sameOwner &&
+            ++sharedLodCandidatesExamined_;
+            const bool compatible =
                 candidate->vertexCount == h.geometry.vertices.size() &&
                 candidate->indexCount == atlasIndices.size() &&
                 candidate->childRefCount == atlas->childRefs.size() &&
@@ -6664,8 +6681,15 @@ void main() {
                 atlas->sharedGeometry->immutableBytes;
             blackMeshLodSharedCpuResidentBytes_ +=
                 atlas->sharedGeometry->cpuImmutableBytes;
+            if (batch.sourceMesh) {
+                try {
+                    sharedLodGeometryCache_.emplace(
+                        SharedLodOwner(batch.sourceMesh), atlas->sharedGeometry);
+                } catch (const std::bad_alloc&) {
+                    return failAtlas("Black-Mesh shared atlas cache index allocation failed");
+                }
+            }
             ++blackMeshLodSharedGeometryBuilds_;
-            sharedLodGeometryCache_.push_back(atlas->sharedGeometry);
         }
 
         if (reusedSharedPayload) {
@@ -7783,6 +7807,11 @@ void main() {
     bool ReconcileScene(const Scene& scene) {
         ++sceneReconciliations_;
         PruneMaterialGpuCache();
+        // Normally the last atlas owner erases its exact entry. Sweep any
+        // expired weak records only at scene reconciliation, never per lookup.
+        std::erase_if(sharedLodGeometryCache_, [](const auto& entry) {
+            return entry.first.expired() || entry.second.expired();
+        });
         auto entities = scene.Enumerate();
         // Preflight the full-source fallback before creating any new GPU mesh.
         // This is a deliberate non-virtualized path until native atlas PBR is supported.
@@ -12574,6 +12603,8 @@ void main() {
         frameDiagnostics_.blackMeshLodAtlasBuilds = blackMeshLodAtlasBuilds_;
         frameDiagnostics_.blackMeshLodAtlasTransformUpdates = blackMeshLodAtlasTransformUpdates_;
         frameDiagnostics_.blackMeshLodSharedGeometryBuilds = blackMeshLodSharedGeometryBuilds_;
+        frameDiagnostics_.blackMeshLodSharedGeometryCacheEntries = sharedLodGeometryCache_.size();
+        frameDiagnostics_.blackMeshLodSharedGeometryCandidatesExamined = sharedLodCandidatesExamined_;
         frameDiagnostics_.blackMeshLodSharedGeometryReuseHits =
             blackMeshLodSharedGeometryReuseHits_;
         frameDiagnostics_.blackMeshLodSharedGeometryResidentBytes =

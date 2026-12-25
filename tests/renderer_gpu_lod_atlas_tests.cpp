@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -121,7 +122,9 @@ std::shared_ptr<black::MeshData> MakeGridMesh(std::uint32_t columns, std::uint32
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool ownerCacheOnly = argc == 2 && std::strcmp(argv[1], "--owner-cache-only") == 0;
+    if (argc != 1 && !ownerCacheOnly) return EXIT_FAILURE;
     int failures = 0;
     auto check = [&](bool value, const char* message) {
         if (!value) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
@@ -143,7 +146,7 @@ int main() {
     const std::string originalInjectedDeviceLoss =
         EnvironmentVariable("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE");
     const bool noValidationSmoke =
-        EnvironmentVariable("BLACK_ENGINE_ATLAS_TEST_NO_VALIDATION") == "1";
+        !ownerCacheOnly && EnvironmentVariable("BLACK_ENGINE_ATLAS_TEST_NO_VALIDATION") == "1";
     _putenv_s("BLACK_ENGINE_GPU_CULLING", "");
     _putenv_s("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS", "1");
     _putenv_s("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", "");
@@ -153,6 +156,10 @@ int main() {
     _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", noValidationSmoke ? "" : "1");
     black::Renderer renderer;
     renderer.SetVsync(false);
+    if (ownerCacheOnly) {
+        const auto gpuHint = EnvironmentVariable("BLACK_ENGINE_GPU");
+        if (!gpuHint.empty()) renderer.SetGpuHint(gpuHint.c_str());
+    }
     const std::string backend = EnvironmentVariable("BLACK_ENGINE_BACKEND");
     const black::rhi::Api api = backend == "vulkan" ? black::rhi::Api::Vulkan
                                                      : black::rhi::Api::Direct3D;
@@ -182,6 +189,59 @@ int main() {
     auto source = MakeGridMesh(16, 8);
     const std::uint32_t sourceTriangles =
         static_cast<std::uint32_t>(source->indices.size() / 3);
+
+    if (ownerCacheOnly) {
+        // Identical content but unrelated ownership must not share native
+        // buffers. An aliasing shared pointer with the same owner must share.
+        auto unrelated = MakeGridMesh(16, 8);
+        std::shared_ptr<const black::MeshData> alias(source, source.get());
+        black::Scene scene;
+        const auto a = scene.Add(black::MeshInstance{source});
+        const auto b = scene.Add(black::MeshInstance{unrelated});
+        const auto aliasEntity = scene.Add(black::MeshInstance{alias});
+        check(a && b && aliasEntity && scene.SetBlackMeshLodEnabled(a, true) &&
+              scene.SetBlackMeshLodEnabled(b, true) && scene.SetBlackMeshLodEnabled(aliasEntity, true),
+              "three instances and two owner identities enabled");
+        renderer.SetView(black::math::LookAtRH(
+            {0.0f,0.0f,6.0f},{0.0f,0.0f,0.0f},{0.0f,1.0f,0.0f}));
+        const auto before = renderer.Diagnostics();
+        const auto render = [&] {
+            if (!renderer.Render(scene)) {
+                std::cerr << renderer.LastError() << '\n';
+                return false;
+            }
+            return true;
+        };
+        check(render(), "owner-indexed three-entity atlas renders");
+        auto diag = renderer.Diagnostics();
+        check(diag.gpuCullingOracleValidated && diag.blackMeshLodEntities == 3,
+              "three native atlas instances validate against CPU oracle");
+        check(diag.blackMeshLodSharedGeometryBuilds == before.blackMeshLodSharedGeometryBuilds + 2 &&
+              diag.blackMeshLodSharedGeometryReuseHits == before.blackMeshLodSharedGeometryReuseHits + 1 &&
+              diag.blackMeshLodSharedGeometryCandidatesExamined == before.blackMeshLodSharedGeometryCandidatesExamined + 1 &&
+              diag.blackMeshLodSharedGeometryCacheEntries == 2,
+              "only the same-owner candidate is examined and reused");
+        check(scene.Remove(a) && render(), "remove one same-owner instance");
+        check(renderer.Diagnostics().blackMeshLodSharedGeometryCacheEntries == 2,
+              "live alias retains its owner's cache entry");
+        check(scene.Remove(aliasEntity) && render(), "remove last same-owner instance");
+        check(renderer.Diagnostics().blackMeshLodSharedGeometryCacheEntries == 1,
+              "last owner immediately removes its cache entry");
+        check(scene.Remove(b) && render(), "remove unrelated owner");
+        check(renderer.Diagnostics().blackMeshLodSharedGeometryCacheEntries == 0 &&
+              renderer.Diagnostics().blackMeshLodSharedGeometryResidentBytes == 0,
+              "last live atlas releases entries and immutable GPU residency");
+        const auto fresh = scene.Add(black::MeshInstance{source});
+        check(fresh && scene.SetBlackMeshLodEnabled(fresh, true) && render(),
+              "re-add retired owner and build fresh native geometry");
+        diag = renderer.Diagnostics();
+        check(diag.blackMeshLodSharedGeometryCacheEntries == 1 &&
+              diag.blackMeshLodSharedGeometryBuilds == before.blackMeshLodSharedGeometryBuilds + 3 &&
+              diag.blackMeshLodSharedGeometryCandidatesExamined == before.blackMeshLodSharedGeometryCandidatesExamined + 1,
+              "fresh owner does not scan unrelated or retired payloads");
+        std::cout << (failures ? "Owner-indexed LOD cache FAIL\n" : "Owner-indexed LOD cache PASS\n");
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
 
     if (noValidationSmoke) {
         black::Scene productionScene;

@@ -276,6 +276,8 @@ struct RendererDiagnostics {
     std::uint32_t blackMeshLodAtlasTransformUpdates = 0;
     std::uint32_t blackMeshLodSharedGeometryBuilds = 0;
     std::uint32_t blackMeshLodSharedGeometryReuseHits = 0;
+    std::uint64_t blackMeshLodSharedGeometryCacheEntries = 0;
+    std::uint64_t blackMeshLodSharedGeometryCandidatesExamined = 0;
     std::uint64_t blackMeshLodSharedGeometryResidentBytes = 0;
     std::uint64_t blackMeshLodSharedGeometryUploadBytesAvoided = 0;
     std::uint64_t blackMeshLodSharedCpuResidentBytes = 0;
