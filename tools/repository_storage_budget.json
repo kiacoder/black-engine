@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "cc46dc113a8999920def5e8445925c70568b2d01",
-      "bytes": 803156,
-      "reason": "Existing large handwritten renderer; reviewed bounded multi-actor streamed Scene registrations, complete-frame validation, posed culling and fence-held deformation outputs. Future content changes require explicit review."
+      "oid": "b85d429ec940fe14309d94b7d0793909b1362837",
+      "bytes": 803188,
+      "reason": "Existing large handwritten renderer; reviewed unchanged multi-actor streamed lane plus explicit WGSL fragment entry selection. Future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

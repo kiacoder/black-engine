@@ -107,6 +107,7 @@ if (chromePath === "--self-test-dispatch" && !url) {
 try {
   if (!chromePath || !url) throw new Error("usage: node verify_webgpu.mjs <chromePath> <localHarnessUrl> [outFile]");
   const harness = new URL(harnessUrl(url));
+  if (process.env.BLACK_ENGINE_BROWSER_VERIFY_BACKEND === "WebGPU") harness.searchParams.set("verifyCapture","1");
   const drawProbe = process.env.BLACK_ENGINE_BROWSER_VERIFY_DRAWS === "1";
   if (drawProbe) harness.searchParams.set("drawPages", "1");
   const pendingInputProbe = process.env.BLACK_ENGINE_BROWSER_VERIFY_PENDING_INPUT === "1";
@@ -316,9 +317,33 @@ try {
       if (poll.result?.value === 1) { completed=true; break; }
       if (poll.result?.value !== 0) throw new Error("actual WebGPU Signal completion/retirement failed");
     }
+    let retired=false;
+    for(let attempt=0;attempt<50;++attempt) {
+      await delay(50);
+      const poll=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyQueueSignalRetired()",returnByValue:true});
+      if(poll.result?.value===1){retired=true;break;}
+      if(poll.result?.value!==0)throw new Error("actual WebGPU live resource retirement probe invalid");
+    }
     const error=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
-    if(!completed || error.result?.value!==0) throw new Error("WebGPU Signal did not complete cleanly");
-    results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with queue-ordered upload and retirement");
+    if(!completed || !retired || error.result?.value!==0) throw new Error("WebGPU Signal did not complete cleanly");
+    results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with queue-ordered upload, zero surviving probe resources and validated independent WGSL stage pipeline");
+    const capture = await send("Runtime.evaluate", {
+      expression: '(() => {const m=window.__be, format=m._BE_WGPU_GetCanvasFormat(), preferred=navigator.gpu.getPreferredCanvasFormat();const before=m._BE_VerificationSnapshotCopies();const off=m._BE_SetVerificationCapture(0);m._BE_Frame(0);m._BE_Frame(0);const disabled=m._BE_VerificationSnapshotCopies();const noRead=m._BE_ReadPixel(0,0);const on=m._BE_SetVerificationCapture(1);m._BE_Frame(0);return {format,preferred,before,disabled,after:m._BE_VerificationSnapshotCopies(),off,on,noRead};})()',
+      returnByValue:true
+    });
+    const cv=capture.result?.value;
+    if(!cv||cv.format!==cv.preferred||!["rgba8unorm","bgra8unorm"].includes(cv.format)||
+       cv.off!==1||cv.on!==1||cv.disabled!==cv.before||cv.after!==cv.disabled+1||cv.noRead!==-2)
+      throw new Error("preferred canvas / opt-in snapshot regression: "+JSON.stringify(cv));
+    const read=async()=> (await send("Runtime.evaluate",{expression:"window.__be._BE_ReadPixel(0,0)",returnByValue:true})).result?.value;
+    if(await read()!==-1)throw new Error("re-enabled verification pixel did not start");
+    let clear=-1;
+    for(let attempt=0;attempt<50;++attempt) {
+      await delay(50);clear=await read();if(clear!==-1)break;
+    }
+    if(clear!==0x06090eff)throw new Error("preferred format RGBA readback mismatch: "+clear);
+    results.push("BE_VERIFY: PASS | preferred "+cv.format+", zero snapshots across two play frames, opt-in capture restored exact RGBA clear pixel");
+
   }
   if (process.env.BLACK_ENGINE_BROWSER_VERIFY_INPUT === "1") {
     const hostGuard = await send("Runtime.evaluate", {

@@ -23,6 +23,8 @@ for (const name of Object.keys(lib).filter(key => key.startsWith("BE_WGPU_") && 
 }
 const state = lib.$BE_WGPU;
 host.BE_WGPU = state;
+for (const name of Object.keys(lib).filter(k=>k.startsWith("BE_WGPU_")&&typeof lib[k]==="function"))
+  host["_"+name]=lib[name];
 // Pure numeric span-policy tests: no large heap allocation. Wasm32 JS i32
 // values and the same unsigned values must represent identical byte indices.
 const signedBoundary = state.checkedRange(-2147483648, 16, 4294967296, 4);
@@ -41,6 +43,7 @@ state.ready = 1;
 state.canvas = { width: 320, height: 200 };
 state.context = {};
 state.snapshot = old;
+state.captureEnabled=true;state.surfaceW=320;state.surfaceH=200;
 state.snapshotW = 320;
 state.snapshotH = 200;
 state.snapshotReady = true;
@@ -171,6 +174,39 @@ await new Promise(setImmediate);
 assert.equal(lib.BE_WGPU_ShaderValidationState(validModule),1);
 assert.equal(state.shaderDiagnosticCount,before+1);
 lib.BE_WGPU_DestroyShaderModule(validModule);
+// Independent WGSL stages and entry point names, still the preview layout.
+const vs=lib.BE_WGPU_CreateShaderModule(8,sourceBytes.length);
+const fs=lib.BE_WGPU_CreateShaderModule(8,sourceBytes.length);
+await new Promise(setImmediate);
+const vn=new TextEncoder().encode("customVertex"),fn=new TextEncoder().encode("customFragment");
+host.HEAPU8.set(vn,8);host.HEAPU8.set(fn,32);
+let createdPipeline;
+state.device.createPipelineLayout=()=>({});
+state.device.createRenderPipeline=desc=>{createdPipeline=desc;return {};};
+const customPipeline=lib.BE_WGPU_CreatePipelineStages(vs,fs,8,vn.length,32,fn.length);
+assert.ok(customPipeline);
+assert.equal(createdPipeline.vertex.module,state.shaders[vs]);
+assert.equal(createdPipeline.fragment.module,state.shaders[fs]);
+assert.notEqual(createdPipeline.vertex.module,createdPipeline.fragment.module);
+assert.equal(createdPipeline.vertex.entryPoint,"customVertex");
+assert.equal(createdPipeline.fragment.entryPoint,"customFragment");
+assert.equal(lib.BE_WGPU_LastPipelineId(),customPipeline);
+assert.equal(lib.BE_WGPU_PipelineValidationState(customPipeline),0);
+await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_PipelineValidationState(customPipeline),1);
+host.HEAPU8[8]=33; // '!' is not an accepted entry identifier.
+assert.equal(lib.BE_WGPU_CreatePipelineStages(vs,fs,8,vn.length,32,fn.length),0);
+lib.BE_WGPU_DestroyPipeline(customPipeline);
+assert.equal(lib.BE_WGPU_PipelineValidationState(customPipeline),-2);
+assert.ok(lib.BE_WGPU_LastResourceId()>=customPipeline);
+assert.equal(lib.BE_WGPU_LiveResourcesInRange(customPipeline,customPipeline),0);
+const previousNext=state.nextId;
+state.nextId=2147483648;
+assert.equal(state.allocateResourceId(),0);
+state.nextId=previousNext;
+
+lib.BE_WGPU_DestroyShaderModule(vs);lib.BE_WGPU_DestroyShaderModule(fs);
+
 
 // Actual shim entry points use one queue ordinal for frame submission and
 // signal markers. Promise callbacks must not fabricate completion or regress.
@@ -219,4 +255,66 @@ lib.BE_WGPU_AbortFrame();
 assert.equal(lib.BE_WGPU_SubmittedFrames(),2147483647);
 console.log("PASS: common submit/signal ordinals, async completion monotonicity, failure/no-wrap, per-module validation identity/state");
 
+
+// Queue-tail resource retirement is batched, lifetime-safe, and idempotent.
+state.submits=0;state.completed=0;
+const retirementMarkers=[];
+state.device.queue.onSubmittedWorkDone=()=>new Promise((resolve,reject)=>retirementMarkers.push({resolve,reject}));
+let destroyedBuffer=0,destroyedDepth=0;
+state.buffers[41]={destroy(){++destroyedBuffer;}};
+state.depths[42]={destroy(){++destroyedDepth;}};
+state.shaders[43]={};state.shaderStates[43]=0;state.pipelines[44]={};
+state.uniformBindGroups[41]={};
+for(const [kind,id] of [[0,41],[1,42],[2,43],[3,44],[0,41]])lib.BE_WGPU_RetireResource(kind,id);
+await new Promise(setImmediate);
+assert.equal(retirementMarkers.length,1);
+assert.equal(destroyedBuffer,0);assert.equal(destroyedDepth,0);
+assert.ok(state.buffers[41]&&state.depths[42]&&state.shaders[43]&&state.pipelines[44]);
+retirementMarkers[0].resolve();await new Promise(setImmediate);
+assert.equal(destroyedBuffer,1);assert.equal(destroyedDepth,1);
+assert.equal(state.buffers[41],undefined);assert.equal(state.uniformBindGroups[41],undefined);
+assert.equal(state.depths[42],undefined);assert.equal(state.shaders[43],undefined);
+assert.equal(state.shaderStates[43],undefined);assert.equal(state.pipelines[44],undefined);
+state.buffers[45]={destroy(){throw Error("uncertain resource must not be destroyed");}};
+lib.BE_WGPU_RetireResource(0,45);await new Promise(setImmediate);
+retirementMarkers[1].reject(new Error("uncertain completion"));await new Promise(setImmediate);
+assert.ok(state.buffers[45]);assert.match(state.lastError,/resource retirement failed/);
+
+// Preferred BGRA format and opt-in verification: no snapshot allocations or
+// full copies in play mode; re-enable capture, then translate bytes to RGBA.
+state.device.queue.onSubmittedWorkDone=()=>Promise.resolve();
+state.context=null;state.snapshot=null;state.captureEnabled=false;state.surfaceW=0;state.surfaceH=0;
+let configuration,unconfigured=0,snapshotCreates=0,copies=0;
+const context={configure(desc){configuration=desc;},unconfigure(){++unconfigured;}};
+host.navigator={gpu:{getPreferredCanvasFormat(){return "bgra8unorm";}}};
+host.document={getElementById(){return {width:160,height:120,getContext(){return context;}};}};
+state.device.createTexture=desc=>{++snapshotCreates;return {width:desc.size[0],height:desc.size[1],destroy(){}};};
+assert.equal(lib.BE_WGPU_Configure(160,120),1);
+assert.equal(configuration.format,"bgra8unorm");assert.equal(lib.BE_WGPU_GetCanvasFormat(),"bgra8unorm");
+assert.equal(snapshotCreates,0);assert.equal(state.snapshot,null);
+const beforeCopies=lib.BE_WGPU_SnapshotCopies();
+const play=()=>{state.encoder={copyTextureToTexture(){++copies;},finish(){return {};}};state.pass=null;state.frameTexture={};};
+play();assert.ok(lib.BE_WGPU_Submit());play();assert.ok(lib.BE_WGPU_Submit());
+assert.equal(copies,0);assert.equal(lib.BE_WGPU_SnapshotCopies(),beforeCopies);
+assert.equal(lib.BE_WGPU_RequestReadback(0,0),0);
+assert.equal(lib.BE_WGPU_SetVerificationCapture(1),1);assert.equal(snapshotCreates,1);
+play();assert.ok(lib.BE_WGPU_Submit());
+assert.equal(copies,1);assert.equal(lib.BE_WGPU_SnapshotCopies(),beforeCopies+1);
+bytes=new Uint8Array([14,9,6,255]);assert.equal(lib.BE_WGPU_RequestReadback(0,0),1);
+await new Promise(setImmediate);assert.equal(lib.BE_WGPU_ReadbackResult(),0x06090eff);
+assert.equal(lib.BE_WGPU_SetVerificationCapture(0),1);assert.equal(state.snapshot,null);
+play();assert.ok(lib.BE_WGPU_Submit());assert.equal(copies,1);
+assert.equal(lib.BE_WGPU_Resize(80,60),1);assert.equal(snapshotCreates,1);
+assert.equal(lib.BE_WGPU_SetVerificationCapture(1),1);assert.equal(snapshotCreates,2);
+play();assert.ok(lib.BE_WGPU_Submit());assert.equal(copies,2);
+// Surface teardown releases its snapshot and staging buffer only after
+// queue completion; an active readback may drain before its buffer retires.
+let readDestroyed=0;
+state.readBuf={destroy(){++readDestroyed;},mapAsync(){return Promise.resolve();},getMappedRange(){return bytes.buffer;},unmap(){}};
+assert.equal(lib.BE_WGPU_RequestReadback(0,0),1);
+lib.BE_WGPU_ReleaseSurface();assert.equal(readDestroyed,0);assert.equal(state.readRetireRequested,true);
+await new Promise(setImmediate);await new Promise(setImmediate);
+assert.equal(readDestroyed,1);assert.equal(state.readBuf,null);assert.equal(state.context,null);assert.equal(unconfigured,1);
+assert.equal(state.snapshot,null);
+console.log("PASS: batched queue-tail retirement, all resource kinds, preferred BGRA exact RGBA readback, snapshot-free play frames and safe surface teardown");
 console.log("PASS: checked unsigned wasm32 spans, buffer/error-copy bounds, shader retirement, unsigned readback, deferred resize, 33 paged draws, and shader diagnostics");

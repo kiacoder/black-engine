@@ -18,18 +18,36 @@ mergeInto(LibraryManager.library, {
     adapter: null,
     device: null,
     ready: 0, // -1 permanent failure, 0 pending, 1 ready
+    startupPromise: null,
     lastError: '',
     deviceErrors: 0,
     shaderDiagnosticCount: 0,
     lastShaderDiagnostic: '',
     nextId: 1, // resource ids; 0 means "invalid"
+    allocateResourceId: function() {
+      if (!Number.isInteger(this.nextId) || this.nextId <= 0 || this.nextId > 2147483647) {
+        this.lastError = 'WebGPU resource ID exhausted'; return 0;
+      }
+      return this.nextId++;
+    },
     canvas: null,
     context: null,
-    format: 'rgba8unorm', // matches the v1 pipeline target (RGBA8_Unorm)
+    format: 'rgba8unorm', // selected from the browser's preferred canvas format
+    surfaceW: 0,
+    surfaceH: 0,
+    surfaceEpoch: 0,
+    captureEnabled: false,
+    snapshotCopies: 0,
+    retireQueue: [],
+    retireScheduled: false,
+    unprovenRetirements: [],
+    readRetireRequested: false,
     buffers: {},
     shaders: {},
     shaderStates: {},
     pipelines: {},
+    pipelineStates: {},
+    lastPipelineId: 0,
     depths: {},
     uniformLayout: null,
     uniformBindGroups: {},
@@ -86,6 +104,33 @@ mergeInto(LibraryManager.library, {
     snapshotH: 0,
     snapshotReady: false,
     frameTexture: null,
+    // Detached textures/staging buffers still belong to queued work. Keep
+    // them until the queue tail resolves; quarantine uncertainty, never guess.
+    retireDetached: function(object, label) {
+      if (!object) return;
+      var s = this, device = s.device;
+      if (!device) { s.unprovenRetirements.push(object); return; }
+      try {
+        Promise.resolve(device.queue.onSubmittedWorkDone()).then(function() {
+          object.destroy();
+        }).catch(function(error) {
+          s.unprovenRetirements.push(object);
+          if (s.device === device) { s.deviceErrors++; s.lastError = label + ' retirement failed: ' + String(error); }
+        });
+      } catch (error) {
+        s.unprovenRetirements.push(object);
+        if (s.device === device) { s.deviceErrors++; s.lastError = label + ' retirement registration failed: ' + String(error); }
+      }
+    },
+    finishReadback: function(buffer) {
+      var s = this;
+      s.readPending = false;
+      if (s.readRetireRequested && s.readBuf === buffer) {
+        s.readBuf = null;
+        s.readRetireRequested = false;
+        s.retireDetached(buffer, 'readback buffer');
+      }
+    },
     // WASM i32 arguments arrive as signed JS numbers. Normalize only
     // representable wasm32 values and prove the entire byte span before any
     // typed-array indexing; arithmetic is ordinary JS Number, never signed shifts.
@@ -107,7 +152,10 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_Startup__deps: ['$BE_WGPU'],
   BE_WGPU_Startup: function() {
     var s = BE_WGPU;
-    return new Promise(function(resolve) {
+    // The global shim owns one GPUDevice for this page/module lifetime.
+    if (s.ready === -1) return Promise.resolve('fail');
+    if (s.startupPromise) return s.startupPromise;
+    s.startupPromise = new Promise(function(resolve) {
       if (!navigator.gpu) {
         s.ready = -1;
         s.lastError = 'navigator.gpu unavailable in this browser (WebGPU not enabled)';
@@ -141,6 +189,7 @@ mergeInto(LibraryManager.library, {
         resolve('fail');
       });
     });
+    return s.startupPromise;
   },
 
   BE_WGPU_Ready__deps: ['$BE_WGPU'],
@@ -148,33 +197,39 @@ mergeInto(LibraryManager.library, {
     return BE_WGPU.ready;
   },
 
-  BE_WGPU_Configure__deps: ['$BE_WGPU', 'BE_WGPU_Resize'],
+  BE_WGPU_Configure__deps: ['$BE_WGPU', 'BE_WGPU_Resize', 'BE_WGPU_ReleaseSurface'],
   BE_WGPU_Configure: function(width, height) {
     var s = BE_WGPU;
-    if (s.ready !== 1 || width <= 0 || height <= 0 ||
+    if (s.ready !== 1 || s.context || width <= 0 || height <= 0 ||
         width > s.device.limits.maxTextureDimension2D ||
         height > s.device.limits.maxTextureDimension2D) {
-      s.lastError = 'BE_WGPU_Configure: device or extent invalid'; return 0;
+      s.lastError = 'BE_WGPU_Configure: device, ownership or extent invalid'; return 0;
     }
-    s.canvas = document.getElementById('be-canvas');
-    if (!s.canvas) { s.lastError = 'BE_WGPU_Configure: #be-canvas not found'; return 0; }
-    s.canvas.width = width;
-    s.canvas.height = height;
-    s.context = s.canvas.getContext('webgpu');
-    if (!s.context) { s.lastError = 'canvas.getContext("webgpu") returned null'; return 0; }
+    var canvas = document.getElementById('be-canvas');
+    if (!canvas) { s.lastError = 'BE_WGPU_Configure: #be-canvas not found'; return 0; }
+    var context = canvas.getContext('webgpu');
+    if (!context) { s.lastError = 'canvas.getContext("webgpu") returned null'; return 0; }
     try {
-      // COPY_SRC so the verification readback can copy from the canvas texture.
-      s.context.configure({
+      var preferred = navigator.gpu.getPreferredCanvasFormat();
+      if (preferred !== 'rgba8unorm' && preferred !== 'bgra8unorm') {
+        s.lastError = 'BE_WGPU_Configure: unsupported preferred canvas format ' + preferred;
+        return 0;
+      }
+      context.configure({
         device: s.device,
-        format: s.format,
+        format: preferred,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
         alphaMode: 'opaque',
       });
+      s.canvas = canvas; s.context = context; s.format = preferred;
+      ++s.surfaceEpoch;
     } catch (error) {
       s.lastError = 'context.configure failed: ' + String(error && error.message ? error.message : error);
       return 0;
     }
-    return _BE_WGPU_Resize(width, height);
+    if (_BE_WGPU_Resize(width, height)) return 1;
+    _BE_WGPU_ReleaseSurface();
+    return 0;
   },
 
   BE_WGPU_Resize__deps: ['$BE_WGPU'],
@@ -187,33 +242,90 @@ mergeInto(LibraryManager.library, {
       s.lastError = 'BE_WGPU_Resize: invalid extent, context or open encoder';
       return 0;
     }
-    if (s.snapshot && s.snapshotW === width && s.snapshotH === height &&
-        s.canvas.width === width && s.canvas.height === height) return 1;
+    if (s.surfaceW === width && s.surfaceH === height &&
+        s.canvas.width === width && s.canvas.height === height &&
+        (!s.captureEnabled || (s.snapshot && s.snapshotW === width && s.snapshotH === height))) return 1;
+    var replacement = null;
     try {
-      var replacement = s.device.createTexture({
+      // The play path allocates no full-frame verification snapshot.
+      if (s.captureEnabled) replacement = s.device.createTexture({
         size: [width, height], format: s.format,
         usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
       });
       var old = s.snapshot;
       if (s.canvas.width !== width) s.canvas.width = width;
       if (s.canvas.height !== height) s.canvas.height = height;
+      s.surfaceW = width; s.surfaceH = height;
       s.snapshot = replacement;
-      s.snapshotW = width;
-      s.snapshotH = height;
+      s.snapshotW = replacement ? width : 0;
+      s.snapshotH = replacement ? height : 0;
       s.snapshotReady = false;
-      if (old) {
-        // Keep the old snapshot alive through all previously submitted
-        // frame copies and pending readback copies.
-        s.device.queue.onSubmittedWorkDone().then(function() {
-          old.destroy();
-        }).catch(function(error) {
-          s.lastError = 'snapshot retirement failed: ' + String(error);
-        });
-      }
+      s.retireDetached(old, 'snapshot');
       return 1;
     } catch (error) {
-      s.lastError = 'snapshot resize failed: ' + String(error);
+      if (replacement && replacement !== s.snapshot) s.retireDetached(replacement,'replacement snapshot');
+      s.lastError = 'surface resize failed: ' + String(error);
       return 0;
+    }
+  },
+
+  // Verification is explicit and opt-in. The last captured frame is not
+  // exposed after disabling; an already-started one-pixel copy may drain.
+  BE_WGPU_SetVerificationCapture__deps: ['$BE_WGPU'],
+  BE_WGPU_SetVerificationCapture: function(enabled) {
+    var s = BE_WGPU, want = enabled !== 0;
+    if (s.ready !== 1 || s.encoder || s.pass) {
+      s.lastError = 'verification capture: device not ready or frame open'; return 0;
+    }
+    if (want === s.captureEnabled) return 1;
+    if (!want) {
+      var old = s.snapshot;
+      s.snapshot = null; s.snapshotW = 0; s.snapshotH = 0;
+      s.snapshotReady = false; s.captureEnabled = false;
+      s.retireDetached(old, 'snapshot');
+      return 1;
+    }
+    try {
+      if (s.context && s.surfaceW > 0 && s.surfaceH > 0) {
+        s.snapshot = s.device.createTexture({
+          size: [s.surfaceW, s.surfaceH], format: s.format,
+          usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+        });
+        s.snapshotW = s.surfaceW; s.snapshotH = s.surfaceH;
+      }
+      s.snapshotReady = false; s.captureEnabled = true;
+      return 1;
+    } catch (error) {
+      s.lastError = 'verification snapshot allocation failed: ' + String(error); return 0;
+    }
+  },
+  BE_WGPU_SnapshotCopies__deps: ['$BE_WGPU'],
+  BE_WGPU_SnapshotCopies: function() { return BE_WGPU.snapshotCopies; },
+  BE_WGPU_GetCanvasFormat__deps: ['$BE_WGPU'],
+  BE_WGPU_GetCanvasFormat: function() { return BE_WGPU.format; },
+
+  BE_WGPU_ReleaseSurface__deps: ['$BE_WGPU'],
+  BE_WGPU_ReleaseSurface: function() {
+    var s = BE_WGPU, context = s.context, device = s.device, epoch = ++s.surfaceEpoch;
+    var snapshot = s.snapshot;
+    s.context = null; s.canvas = null; s.surfaceW = 0; s.surfaceH = 0;
+    s.snapshot = null; s.snapshotReady = false; s.snapshotW = 0; s.snapshotH = 0; s.captureEnabled = false;
+    s.retireDetached(snapshot, 'snapshot');
+    if (s.readPending) s.readRetireRequested = true;
+    else {
+      var read = s.readBuf; s.readBuf = null; s.readRetireRequested = false;
+      s.retireDetached(read, 'readback buffer');
+    }
+    if (!context || !device) return;
+    try {
+      Promise.resolve(device.queue.onSubmittedWorkDone()).then(function() {
+        // A newly configured surface may reuse this very same context.
+        if (s.surfaceEpoch === epoch && !s.context) context.unconfigure();
+      }).catch(function(error) {
+        if (s.device === device) { s.deviceErrors++; s.lastError = 'surface retirement failed: ' + String(error); }
+      });
+    } catch (error) {
+      if (s.device === device) { s.deviceErrors++; s.lastError = 'surface retirement registration failed: ' + String(error); }
     }
   },
 
@@ -255,7 +367,8 @@ mergeInto(LibraryManager.library, {
     if (usageFlags & 8) usage |= GPUBufferUsage.STORAGE;
     if (usageFlags & 32) usage |= GPUBufferUsage.COPY_SRC;
     if (usageFlags & 64) usage |= GPUBufferUsage.COPY_DST;
-    var id = s.nextId++;
+    var id = s.allocateResourceId();
+    if (!id) return 0;
     try {
       s.buffers[id] = s.device.createBuffer({ size: sizeBytes, usage: usage });
     } catch (error) {
@@ -296,7 +409,8 @@ mergeInto(LibraryManager.library, {
     } catch (error) {
       s.lastError = 'BE_WGPU_CreateShaderModule: invalid UTF-8 source'; return 0;
     }
-    var id = s.nextId++;
+    var id = s.allocateResourceId();
+    if (!id) return 0;
     var module = null;
     var scope;
     var creationError = '';
@@ -355,16 +469,35 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_GetLastShaderDiagnostic__deps: ['$BE_WGPU'],
   BE_WGPU_GetLastShaderDiagnostic: function() { return BE_WGPU.lastShaderDiagnostic; },
 
-  BE_WGPU_CreatePipeline__deps: ['$BE_WGPU'],
+  // Legacy canonical helper remains for the direct shader diagnostic probe.
+  BE_WGPU_CreatePipeline__deps: ['$BE_WGPU', 'BE_WGPU_CreatePipelineStages'],
   BE_WGPU_CreatePipeline: function(shaderModuleId) {
+    return _BE_WGPU_CreatePipelineStages(shaderModuleId,shaderModuleId,0,0,0,0);
+  },
+
+  BE_WGPU_CreatePipelineStages__deps: ['$BE_WGPU'],
+  BE_WGPU_CreatePipelineStages: function(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreatePipeline: device not ready'; return 0; }
-    var module = s.shaders[shaderModuleId];
-    if (!module) { s.lastError = 'BE_WGPU_CreatePipeline: invalid shader module'; return 0; }
-    if (s.shaderStates[shaderModuleId] === -1) {
-      s.lastError = 'BE_WGPU_CreatePipeline: shader module ' + shaderModuleId + ' failed deferred validation';
+    var vertexModule = s.shaders[vertexId], fragmentModule = s.shaders[fragmentId];
+    if (!vertexModule || !fragmentModule) { s.lastError = 'BE_WGPU_CreatePipeline: invalid shader module'; return 0; }
+    if (s.shaderStates[vertexId] === -1 || s.shaderStates[fragmentId] === -1) {
+      s.lastError = 'BE_WGPU_CreatePipeline: shader module ' +
+        (s.shaderStates[vertexId] === -1 ? vertexId : fragmentId) + ' failed deferred validation';
       return 0;
     }
+    function entry(ptr,bytes,legacyDefault) {
+      if (ptr === 0 && bytes === 0) return legacyDefault;
+      if (bytes <= 0 || bytes > 127) return null;
+      var span = s.checkedRange(ptr,bytes,HEAPU8.byteLength,1);
+      if (!span) return null;
+      try {
+        var name = new TextDecoder('utf-8',{fatal:true}).decode(HEAPU8.subarray(span.start,span.end));
+        return /^[A-Za-z_][A-Za-z0-9_]{0,126}$/.test(name) ? name : null;
+      } catch (_) { return null; }
+    }
+    var vertexEntry=entry(vertexPtr,vertexBytes,'VSMain'),fragmentEntry=entry(fragmentPtr,fragmentBytes,'FSMain');
+    if (!vertexEntry || !fragmentEntry) { s.lastError = 'BE_WGPU_CreatePipeline: invalid WGSL entry name'; return 0; }
     if (!s.uniformLayout) {
       s.uniformLayout = s.device.createBindGroupLayout({
         entries: [{
@@ -375,14 +508,15 @@ mergeInto(LibraryManager.library, {
       });
     }
     var layout = s.uniformLayout;
-    var id = s.nextId++;
+    var id = s.allocateResourceId();
+    if (!id) return 0;
     s.device.pushErrorScope('validation');
     try {
       s.pipelines[id] = s.device.createRenderPipeline({
         layout: s.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
         vertex: {
-          module: module,
-          entryPoint: 'VSMain',
+          module: vertexModule,
+          entryPoint: vertexEntry,
           buffers: [{
             arrayStride: 24,
             attributes: [
@@ -392,8 +526,8 @@ mergeInto(LibraryManager.library, {
           }],
         },
         fragment: {
-          module: module,
-          entryPoint: 'FSMain',
+          module: fragmentModule,
+          entryPoint: fragmentEntry,
           targets: [{ format: s.format }],
         },
         primitive: { topology: 'triangle-list' },
@@ -404,21 +538,33 @@ mergeInto(LibraryManager.library, {
         },
         multisample: { count: 1 },
       });
+      s.pipelineStates[id] = 0;
+      s.lastPipelineId = id;
     } catch (error) {
       s.lastError = 'createRenderPipeline failed: ' + String(error && error.message ? error.message : error);
       delete s.pipelines[id];
     } finally {
       s.device.popErrorScope().then(function(error) {
+        if (s.pipelines[id]) s.pipelineStates[id] = error ? -1 : 1;
         if (error) {
           s.deviceErrors++;
-          s.lastError = 'pipeline validation error: ' + String(error.message);
+          s.lastError = 'pipeline ' + id + ' validation error: ' + String(error.message);
         }
       }).catch(function(error) {
+        if (s.pipelines[id]) s.pipelineStates[id] = -1;
         s.deviceErrors++;
-        s.lastError = 'pipeline validation scope failed: ' + String(error);
+        s.lastError = 'pipeline ' + id + ' validation scope failed: ' + String(error);
       });
     }
     return s.pipelines[id] ? id : 0;
+  },
+
+  BE_WGPU_LastPipelineId__deps: ['$BE_WGPU'],
+  BE_WGPU_LastPipelineId: function() { return BE_WGPU.lastPipelineId; },
+  BE_WGPU_PipelineValidationState__deps: ['$BE_WGPU'],
+  BE_WGPU_PipelineValidationState: function(pipelineId) {
+    var state = BE_WGPU.pipelineStates[pipelineId];
+    return state === undefined ? -2 : state;
   },
 
   BE_WGPU_DestroyDepth__deps: ['$BE_WGPU'],
@@ -446,13 +592,15 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_DestroyPipeline: function(pipelineId) {
     var pipeline = BE_WGPU.pipelines[pipelineId];
     if (pipeline) { delete BE_WGPU.pipelines[pipelineId]; }
+    delete BE_WGPU.pipelineStates[pipelineId];
   },
 
   BE_WGPU_CreateDepth__deps: ['$BE_WGPU'],
   BE_WGPU_CreateDepth: function(width, height) {
     var s = BE_WGPU;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreateDepth: device not ready'; return 0; }
-    var id = s.nextId++;
+    var id = s.allocateResourceId();
+    if (!id) return 0;
     try {
       s.depths[id] = s.device.createTexture({
         size: [width, height],
@@ -466,22 +614,72 @@ mergeInto(LibraryManager.library, {
     return id;
   },
 
-  BE_WGPU_RetireUniformPage__deps: ['$BE_WGPU', 'BE_WGPU_DestroyBuffer'],
-  BE_WGPU_RetireUniformPage: function(bufferId) {
+  BE_WGPU_RetireResource__deps: ['$BE_WGPU', 'BE_WGPU_DestroyBuffer', 'BE_WGPU_DestroyDepth',
+    'BE_WGPU_DestroyShaderModule', 'BE_WGPU_DestroyPipeline'],
+  BE_WGPU_RetireResource: function(kind, resourceId) {
     var s = BE_WGPU;
-    if (!s.buffers[bufferId] || !s.device) return;
-    s.device.queue.onSubmittedWorkDone().then(function() {
-      _BE_WGPU_DestroyBuffer(bufferId);
-    }).catch(function(error) {
-      s.lastError = 'uniform page retirement failed: ' + String(error);
+    var tables = [s.buffers,s.depths,s.shaders,s.pipelines];
+    var table = tables[kind], resource = table && table[resourceId];
+    if (!resource || !s.device) return;
+    s.retireQueue.push({kind:kind,id:resourceId,table:table,resource:resource,device:s.device});
+    if (s.retireScheduled) return;
+    s.retireScheduled = true;
+    Promise.resolve().then(function() {
+      s.retireScheduled = false;
+      var queue = s.retireQueue; s.retireQueue = [];
+      var groups = new Map();
+      for (var item of queue) {
+        if (!groups.has(item.device)) groups.set(item.device, []);
+        groups.get(item.device).push(item);
+      }
+      groups.forEach(function(items, device) {
+        function release() {
+          for (var item of items) {
+            // The object must still be the same. In particular, repeat
+            // retirement requests cannot destroy anything twice.
+            if (item.table[item.id] !== item.resource) continue;
+            if (item.kind === 0) _BE_WGPU_DestroyBuffer(item.id);
+            else if (item.kind === 1) _BE_WGPU_DestroyDepth(item.id);
+            else if (item.kind === 2) _BE_WGPU_DestroyShaderModule(item.id);
+            else if (item.kind === 3) _BE_WGPU_DestroyPipeline(item.id);
+          }
+        }
+        function failed(error) {
+          // The live maps retain uncertain objects; do not destroy them.
+          if (s.device === device) { s.deviceErrors++; s.lastError = 'resource retirement failed: ' + String(error); }
+        }
+        try { Promise.resolve(device.queue.onSubmittedWorkDone()).then(release).catch(failed); }
+        catch(error) { failed(error); }
+      });
     });
+  },
+
+  BE_WGPU_LastResourceId__deps: ['$BE_WGPU'],
+  BE_WGPU_LastResourceId: function() { return BE_WGPU.nextId-1; },
+  BE_WGPU_LiveResourcesInRange__deps: ['$BE_WGPU'],
+  BE_WGPU_LiveResourcesInRange: function(first,last) {
+    var s = BE_WGPU;
+    if (!Number.isInteger(first)||!Number.isInteger(last)||first<=0||last<first||last>=s.nextId) return -1;
+    var count=0;
+    for (var table of [s.buffers,s.depths,s.shaders,s.pipelines])
+      for (var raw of Object.keys(table)) {
+        var id=Number(raw);
+        if (id>=first && id<=last) ++count;
+      }
+    return count;
+  },
+
+  BE_WGPU_RetireUniformPage__deps: ['$BE_WGPU', 'BE_WGPU_RetireResource'],
+  BE_WGPU_RetireUniformPage: function(bufferId) {
+    _BE_WGPU_RetireResource(0, bufferId);
   },
 
   BE_WGPU_BeginFrame__deps: ['$BE_WGPU'],
   BE_WGPU_BeginFrame: function(clearColorPtr, depthId, width, height) {
     var s = BE_WGPU;
-    if (s.ready !== 1 || !s.context || !s.snapshot || s.encoder ||
-        s.snapshotW !== width || s.snapshotH !== height ||
+    if (s.ready !== 1 || !s.context || s.encoder ||
+        s.surfaceW !== width || s.surfaceH !== height ||
+        (s.captureEnabled && (!s.snapshot || s.snapshotW !== width || s.snapshotH !== height)) ||
         s.canvas.width !== width || s.canvas.height !== height) {
       s.lastError = 'BE_WGPU_BeginFrame: surface extent or state mismatch'; return 0;
     }
@@ -596,17 +794,18 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_Submit__deps: ['$BE_WGPU'],
   BE_WGPU_Submit: function() {
     var s = BE_WGPU;
-    if (!s.encoder || s.pass || !s.frameTexture || !s.snapshot) {
+    if (!s.encoder || s.pass || !s.frameTexture || (s.captureEnabled && !s.snapshot)) {
       s.lastError = 'BE_WGPU_Submit: invalid frame state'; return 0;
     }
     if (!s.canIssueOrdinal()) return 0;
     try {
-      s.encoder.copyTextureToTexture(
+      if (s.captureEnabled) s.encoder.copyTextureToTexture(
         { texture: s.frameTexture },
         { texture: s.snapshot },
         [s.snapshotW, s.snapshotH, 1]);
       s.device.queue.submit([s.encoder.finish()]);
-      s.snapshotReady = true;
+      if (s.captureEnabled) ++s.snapshotCopies;
+      s.snapshotReady = s.captureEnabled;
       s.lastDrawCount = s.drawIndex;
     } catch (error) {
       s.lastError = 'frame submit failed: ' + String(error);
@@ -664,18 +863,21 @@ mergeInto(LibraryManager.library, {
       s.device.queue.submit([encoder.finish()]);
       s.readPending = true;
       s.readResult = -1;
-      s.readBuf.mapAsync(GPUMapMode.READ).then(function() {
-        var data = new Uint8Array(s.readBuf.getMappedRange());
-        // Keep all RGBA words unsigned; negative values are reserved for
-        // pending and failed states in the double-valued C ABI.
-        s.readResult = ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]) >>> 0;
-        s.readBuf.unmap();
-        s.readPending = false;
+      var buffer = s.readBuf, format = s.format;
+      buffer.mapAsync(GPUMapMode.READ).then(function() {
+        var data = new Uint8Array(buffer.getMappedRange());
+        // Canvas prefers RGBA or BGRA; the public pixel ABI always returns
+        // RGBA unsigned, including when a resize/reconfigure is in flight.
+        var red = format === 'bgra8unorm' ? data[2] : data[0];
+        var blue = format === 'bgra8unorm' ? data[0] : data[2];
+        s.readResult = ((red << 24) | (data[1] << 16) | (blue << 8) | data[3]) >>> 0;
+        buffer.unmap();
+        s.finishReadback(buffer);
       }).catch(function(error) {
         s.deviceErrors++;
         s.lastError = 'readback mapAsync failed: ' + String(error && error.message ? error.message : error);
         s.readResult = -2;
-        s.readPending = false;
+        s.finishReadback(buffer);
       });
       return 1;
     } catch (error) {

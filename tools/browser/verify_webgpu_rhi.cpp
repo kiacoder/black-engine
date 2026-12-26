@@ -11,9 +11,21 @@
 
 using namespace black::rhi;
 namespace {
-int issued=11,completed=10,nextId=1,aborts=0;
+int issued=11,completed=10,nextId=1,aborts=0,surfaceReleases=0,retireCalls=0,lastVertex=0,lastFragment=0;
+std::uint32_t lastVertexBytes=0,lastFragmentBytes=0;
 bool recording=false,failSignal=false,failSubmit=false;
 std::vector<int> freed;
+struct Retirement {int kind,id,fence;};
+std::vector<Retirement> retirements;
+void flushRetirements() {
+    auto keep=retirements.begin();
+    for(const auto& r:retirements) {
+        if(r.fence>completed)*keep++=r;
+        else if(r.kind==0)freed.push_back(r.id);
+    }
+    retirements.erase(keep,retirements.end());
+}
+
 int error(const char* msg){std::cerr<<"FAIL: "<<msg<<'\n';return 1;}
 }
 extern "C" {
@@ -27,6 +39,10 @@ int BE_WGPU_WriteBuffer(int,std::uint32_t,std::uint32_t){return 1;}
 int BE_WGPU_CreateShaderModule(std::uint32_t,std::uint32_t){return nextId++;}
 int BE_WGPU_ShaderValidationState(int){return 1;}
 int BE_WGPU_CreatePipeline(int){return nextId++;}
+int BE_WGPU_CreatePipelineStages(int vs,int fs,std::uint32_t,std::uint32_t vsBytes,std::uint32_t,std::uint32_t fsBytes){
+    lastVertex=vs;lastFragment=fs;lastVertexBytes=vsBytes;lastFragmentBytes=fsBytes;
+    return nextId++;
+}
 void BE_WGPU_DestroyBuffer(int id){freed.push_back(id);}
 void BE_WGPU_DestroyShaderModule(int){}
 void BE_WGPU_DestroyPipeline(int){}
@@ -41,12 +57,14 @@ void BE_WGPU_EndFrame(){}
 int BE_WGPU_Submit(){if(failSubmit||!recording)return 0;recording=false;return ++issued;}
 int BE_WGPU_Signal(){return failSignal||recording?0:++issued;}
 int BE_WGPU_SubmittedFrames(){return issued;}
-int BE_WGPU_CompletedFrames(){return completed;}
+int BE_WGPU_CompletedFrames(){flushRetirements();return completed;}
 int BE_WGPU_RequestReadback(int,int){return 0;}
 double BE_WGPU_ReadbackResult(){return -2;}
 int BE_WGPU_CreateDepth(int,int){return nextId++;}
 void BE_WGPU_DestroyDepth(int){}
-void BE_WGPU_RetireUniformPage(int){}
+void BE_WGPU_RetireResource(int kind,int id){++retireCalls;retirements.push_back({kind,id,issued});}
+void BE_WGPU_ReleaseSurface(){++surfaceReleases;}
+void BE_WGPU_RetireUniformPage(int id){BE_WGPU_RetireResource(0,id);}
 }
 int main(){
     using namespace black::wasm;
@@ -92,6 +110,44 @@ int main(){
     failSubmit=false;
     if(device->Signal()!=16)return error("queue recovery Signal");
     completed=16;
-    device->Destroy(depth);
-    std::cout<<"PASS: actual C++ backend shared baseline/Signal/Submit, deferred retirement, failed submit recovery; signed extents and four invalid dt values\n";
+    // Removal while recording must wait for successful queue submission,
+    // even after EndCommandList. Abort retires only already queued work.
+    const auto recorded=device->CreateBuffer(bd);
+    cmd=record();
+    const int before=retireCalls;
+    device->Destroy(recorded);
+    if(retireCalls!=before||device->Signal()!=0||device->BeginCommandList())return error("recorded resource retired or replaced too early");
+    if(device->Submit(cmd)!=17||retireCalls!=before+1)return error("submitted recording did not publish retirement");
+    device->CompletedValue();
+    if(freed.size()!=1)return error("recorded resource retired before queue proof");
+    completed=17;device->CompletedValue();
+    if(freed.size()!=2)return error("submitted retirement not completed");
+    const auto abandoned=device->CreateBuffer(bd);
+    cmd=record();device->Destroy(abandoned);
+    if(!device->AbortCommandList(cmd))return error("explicit abort rejected");
+    device->CompletedValue();
+    if(freed.size()!=3)return error("aborted recording did not retire its resource");
+    const char vertexCode[]="@vertex fn customVertex()->@builtin(position) vec4<f32>{return vec4<f32>(0,0,0,1);}";
+    const char fragmentCode[]="@fragment fn customFragment()->@location(0) vec4<f32>{return vec4<f32>(1,0,0,1);}";
+    const auto vs=device->CreateShader(ShaderStage::Vertex,vertexCode,sizeof(vertexCode),"customVertex","wgsl");
+    const auto fs=device->CreateShader(ShaderStage::Pixel,fragmentCode,sizeof(fragmentCode)-1,"customFragment","wgsl");
+    if(!vs||!fs||device->CreateShader(ShaderStage::Compute,vertexCode,sizeof(vertexCode),"bad","wgsl")||
+       device->CreateShader(ShaderStage::Vertex,vertexCode,sizeof(vertexCode),"bad name","wgsl"))
+        return error("independent shader source/stage/entry validation");
+    PipelineDesc pd{};pd.vertexShader=fs;pd.pixelShader=vs;
+    if(device->CreatePipeline(pd))return error("mismatched shader stages accepted");
+    pd.vertexShader=vs;pd.pixelShader=fs;
+    const auto pipe=device->CreatePipeline(pd);
+    if(!pipe||lastVertex==lastFragment||lastVertexBytes!=12||lastFragmentBytes!=14)
+        return error("independent module and entry transport");
+    pd.normalStreamV1=true;
+    if(device->CreatePipeline(pd))return error("unqualified pipeline layout accepted");
+    const auto live=device->CreateBuffer(bd);
+    if(!live)return error("live object fixture");
+    const int finalCalls=retireCalls;
+    device.reset();
+    flushRetirements();
+    if(retireCalls!=finalCalls+5||surfaceReleases!=1||freed.size()!=4)
+        return error("live buffer/depth and surface not retired at device teardown");
+    std::cout<<"PASS: actual C++ backend shared baseline/Signal/Submit, deferred retirement, failed submit recovery, recording/abort live surface teardown and independent shader stages; signed extents and four invalid dt values\n";
 }

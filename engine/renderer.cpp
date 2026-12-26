@@ -2646,7 +2646,7 @@ void main() {
         vertexShader = device->CreateShader(rhi::ShaderStage::Vertex, source->vertex,
                                             std::strlen(source->vertex), "VSMain", "vs_5_0");
         pixelShader = device->CreateShader(rhi::ShaderStage::Pixel, source->pixel,
-                                           std::strlen(source->pixel), "PSMain", "ps_5_0");
+                                           std::strlen(source->pixel), language == "wgsl" ? "FSMain" : "PSMain", "ps_5_0");
         if (!vertexShader || !pixelShader) return Fail(device->LastError());
         rhi::PipelineDesc pipelineDesc;
         pipelineDesc.vertexShader = vertexShader;

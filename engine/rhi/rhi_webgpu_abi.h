@@ -44,11 +44,15 @@ extern "C" {
 // 0 while pending, -1 when acquisition failed permanently (see LastError).
 int BE_WGPU_Ready();
 
-// Configures the #be-canvas WebGPU context ('rgba8unorm', RENDER_ATTACHMENT |
+// Configures #be-canvas in the browser's preferred RGBA/BGRA format (RENDER_ATTACHMENT |
 // COPY_SRC so the verification readback can copy from it). Returns 1/0.
 int BE_WGPU_Configure(int width, int height);
 // Resizes the configured surface and its readback snapshot together.
 int BE_WGPU_Resize(int width, int height);
+// Opt-in full-frame verification snapshot. Normal rendering allocates/copies
+// no snapshot; an already pending readback can still drain after disabling.
+int BE_WGPU_SetVerificationCapture(int enabled);
+int BE_WGPU_SnapshotCopies();
 
 // Copies the shim's last error (JS exception / device error) into out.
 // Returns the number of bytes written (0 = no error recorded).
@@ -78,8 +82,15 @@ int BE_WGPU_ShaderValidationState(int shaderModuleId);
 
 // Builds the fixed v1 render pipeline from one WGSL module (VSMain + FSMain
 // entry points): stride-24 {float3 pos, float3 color} vertex layout,
-// 'rgba8unorm' target, 'depth32float' depth with LESS + write. Returns id or 0.
+// preferred canvas target, depth32float depth with LESS + write. Returns id or 0.
 int BE_WGPU_CreatePipeline(int shaderModuleId);
+// Independent WGSL vertex/fragment modules and bounded ASCII entry names.
+// Retains the fixed preview vertex, uniform, depth and color layout.
+int BE_WGPU_CreatePipelineStages(int vertexModuleId,int fragmentModuleId,
+    std::uint32_t vertexEntryPtr,std::uint32_t vertexEntryBytes,
+    std::uint32_t fragmentEntryPtr,std::uint32_t fragmentEntryBytes);
+int BE_WGPU_LastPipelineId();
+int BE_WGPU_PipelineValidationState(int pipelineId);
 
 // Frees the GPU object. The device calls this only after its fence-tagged
 // deferred-retirement policy proves no submitted work references the object
@@ -87,6 +98,14 @@ int BE_WGPU_CreatePipeline(int shaderModuleId);
 void BE_WGPU_DestroyBuffer(int bufferId);
 void BE_WGPU_DestroyShaderModule(int shaderModuleId);
 void BE_WGPU_DestroyPipeline(int pipelineId);
+// Async queue-tail retirement, batched by the shim. The kind is
+// 0 buffer, 1 depth, 2 shader, 3 pipeline. No synchronous GPU wait.
+void BE_WGPU_RetireResource(int kind, int resourceId);
+// Only the C++ owner of a configured canvas calls this.
+void BE_WGPU_ReleaseSurface();
+// Bounded diagnostic range for actual browser lifetime regression probes.
+int BE_WGPU_LastResourceId();
+int BE_WGPU_LiveResourcesInRange(int first,int last);
 
 // --- Frame ------------------------------------------------------------------
 // Begins a command encoder + render pass on the canvas texture with the given

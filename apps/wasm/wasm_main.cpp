@@ -52,6 +52,8 @@ int gReadbackX = 0;
 int gReadbackY = 0;
 std::unique_ptr<black::rhi::IDevice> gQueueProbeDevice;
 std::uint64_t gQueueProbeFence = 0;
+int gQueueProbePipeline = 0;
+int gQueueProbeFirstId=0,gQueueProbeLastId=0;
 int gShaderProbeModule = 0;
 #endif
 
@@ -251,6 +253,11 @@ EMSCRIPTEN_KEEPALIVE const char* BE_BackendName() { return kBackendName; }
 // + mapAsync): the first BE_ReadPixel call starts the copy, subsequent calls
 // poll — -1 = pending, -2 = failed, otherwise 0xRRGGBBAA.
 EMSCRIPTEN_KEEPALIVE int BE_DeviceError() { return BE_WGPU_DeviceErrorCount(); }
+EMSCRIPTEN_KEEPALIVE int BE_SetVerificationCapture(int enabled) {
+    return BE_WGPU_SetVerificationCapture(enabled);
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerificationSnapshotCopies() { return BE_WGPU_SnapshotCopies(); }
+
 
 EMSCRIPTEN_KEEPALIVE double BE_ReadPixel(int x, int y) {
     if (!gReadbackRequested) {
@@ -285,10 +292,31 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderRetirement() {
 // buffer upload/retirement. The polling owner lives until completion.
 EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalStart() {
     if (!gRenderer || gQueueProbeDevice) return 0;
+    const int priorResource=BE_WGPU_LastResourceId();
+    if(priorResource<0||priorResource==2147483647)return 0;
     black::rhi::DeviceDesc desc{};
     std::string error;
     auto device = black::rhi::CreateWebGPUDevice(desc,error);
     if(!device)return 0;
+    // Distinct non-canonical vertex/fragment modules and custom entry names.
+    // The ordinary sample separately verifies real pixel drawing with the
+    // preferred canvas format. This probe requires actual pipeline validation.
+    constexpr char vertexSource[]=
+        "@vertex fn probeVertex(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32>"
+        "{return vec4<f32>(p,1.0);}";
+    constexpr char fragmentSource[]=
+        "@fragment fn probeFragment() -> @location(0) vec4<f32>"
+        "{return vec4<f32>(0.25,0.5,0.75,1.0);}";
+    const auto vs=device->CreateShader(black::rhi::ShaderStage::Vertex,vertexSource,sizeof(vertexSource)-1,"probeVertex","wgsl");
+    const auto fs=device->CreateShader(black::rhi::ShaderStage::Pixel,fragmentSource,sizeof(fragmentSource)-1,"probeFragment","wgsl");
+    if(!vs||!fs)return 0;
+    black::rhi::PipelineDesc pd{};pd.vertexShader=vs;pd.pixelShader=fs;
+    pd.renderTargetFormats[0]=black::rhi::TextureFormat::RGBA8_Unorm;
+    pd.depthFormat=black::rhi::TextureFormat::Depth32_Float;
+    const auto pipeline=device->CreatePipeline(pd);
+    if(!pipeline)return 0;
+    const int pipelineId=BE_WGPU_LastPipelineId();
+    if(pipelineId<=0)return 0;
     const std::uint32_t words[4]={1,2,3,4};
     black::rhi::BufferDesc bufferDesc{};
     bufferDesc.sizeBytes=sizeof(words);
@@ -302,14 +330,22 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalStart() {
         device->Destroy(buffer);return 0;
     }
     device->Destroy(buffer);
-    gQueueProbeFence=fence;gQueueProbeDevice=std::move(device);
+    gQueueProbeFirstId=priorResource+1;gQueueProbeLastId=BE_WGPU_LastResourceId();
+    gQueueProbePipeline=pipelineId;gQueueProbeFence=fence;gQueueProbeDevice=std::move(device);
     return static_cast<int>(fence);
 }
 EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalPoll() {
-    if(!gQueueProbeDevice||!gQueueProbeFence)return -1;
-    if(gQueueProbeDevice->CompletedValue()<gQueueProbeFence)return 0;
+    if(!gQueueProbeDevice||!gQueueProbeFence||!gQueueProbePipeline)return -1;
+    const int pipelineState=BE_WGPU_PipelineValidationState(gQueueProbePipeline);
+    if(pipelineState<0){gQueueProbeDevice.reset();gQueueProbeFence=0;gQueueProbePipeline=0;return -1;}
+    if(pipelineState==0||gQueueProbeDevice->CompletedValue()<gQueueProbeFence)return 0;
     if(!gQueueProbeDevice->WaitForValue(gQueueProbeFence))return -1;
-    gQueueProbeDevice.reset();gQueueProbeFence=0;return 1;
+    gQueueProbeDevice.reset();gQueueProbeFence=0;gQueueProbePipeline=0;return 1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalRetired() {
+    if(gQueueProbeDevice||gQueueProbeFirstId<=0||gQueueProbeLastId<gQueueProbeFirstId)return -1;
+    const int remaining=BE_WGPU_LiveResourcesInRange(gQueueProbeFirstId,gQueueProbeLastId);
+    return remaining<0?-1:remaining==0?1:0;
 }
 EMSCRIPTEN_KEEPALIVE int BE_DrawCount() { return BE_WGPU_LastDrawCount(); }
 

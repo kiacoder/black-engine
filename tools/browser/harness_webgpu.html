@@ -40,6 +40,21 @@
   let sample = null;
   let clearSample = null;
   const drawPageProbe = new URLSearchParams(location.search).get("drawPages") === "1";
+  // The verifier can explicitly retain snapshots between its independent
+  // readback probes. Ordinary play disables full-frame copies after the
+  // initial evidence has been gathered (and re-enables on sample resize).
+  const keepCapture = new URLSearchParams(location.search).get("verifyCapture") === "1";
+  let captureOn = false;
+  function setCapture(want) {
+    if (want === captureOn) return true;
+    if (!module._BE_SetVerificationCapture || module._BE_SetVerificationCapture(want ? 1 : 0) !== 1) {
+      verify.textContent = "BE_VERIFY: FAIL (verification capture update)";
+      return false;
+    }
+    captureOn = want;
+    return true;
+  }
+
   // Explicit isolated verifier scenario: exercise input at the exact moment
   // a real asynchronous readback is outstanding, instead of racing a poll.
   const pendingInputProbe = new URLSearchParams(location.search).get("pendingInput") === "1";
@@ -150,6 +165,7 @@
       return;
     }
     if (module && module._BE_Frame) {
+      if (!setCapture(keepCapture || (!verified && !interactiveCamera))) return;
       module._BE_Frame(dt);
       if (module._BE_Status) status.textContent = module.UTF8ToString(module._BE_Status());
       ++frameCount;
