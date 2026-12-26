@@ -1,0 +1,173 @@
+name: Portable CPU architecture qualification
+
+on:
+  # Run on introduction/changes to this workflow and on relevant pull requests.
+  # Weekly and manual runs cover main without multiplying every repair push.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/portable-architectures.yml']
+  pull_request:
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'tests/**', 'tools/run_ctest_gate.py', '.github/workflows/portable-architectures.yml']
+  schedule:
+    - cron: '17 3 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: CPU only (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - label: Ubuntu ARM64 GCC
+            runner: ubuntu-24.04-arm
+            expected: ARM64
+            machine: aarch64
+          - label: macOS Apple Silicon
+            runner: macos-26
+            expected: ARM64
+            machine: arm64
+          - label: macOS Intel
+            runner: macos-26-intel
+            expected: X64
+            machine: x86_64
+          - label: Windows ARM64 MSVC
+            runner: windows-11-vs2026-arm
+            expected: ARM64
+            machine: ARM64
+    env:
+      EXPECTED_ARCH: ${{ matrix.expected }}
+      EXPECTED_MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Confirm hosted runner architecture (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          echo "Runner: $RUNNER_OS $RUNNER_ARCH; machine: $(uname -m)"
+          test "$RUNNER_ARCH" = "$EXPECTED_ARCH"
+          test "$(uname -m)" = "$EXPECTED_MACHINE"
+          cmake --version
+          ninja --version
+          python3 --version
+
+      - name: Confirm hosted runner architecture (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Write-Host "Runner: $env:RUNNER_OS $env:RUNNER_ARCH"
+          if ($env:RUNNER_ARCH -ne $env:EXPECTED_ARCH) {
+            throw "Unexpected Windows runner architecture"
+          }
+          cmake --version
+          python --version
+
+      - name: Configure native ARM64 GCC CPU build
+        if: runner.os == 'Linux'
+        run: >-
+          cmake -S . -B build-portable -G Ninja
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+          -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON
+          -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=OFF
+          -DBLACK_ENGINE_X11_PROBE=OFF -DBLACK_ENGINE_WAYLAND_PROBE=OFF
+
+      - name: Configure native AppleClang CPU build
+        if: runner.os == 'macOS'
+        run: >-
+          cmake -S . -B build-portable -G Ninja
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_OSX_ARCHITECTURES="$EXPECTED_MACHINE"
+          -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON
+          -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=OFF
+          -DBLACK_ENGINE_X11_PROBE=OFF -DBLACK_ENGINE_WAYLAND_PROBE=OFF
+
+      - name: Configure native ARM64 MSVC CPU build
+        if: runner.os == 'Windows'
+        run: >-
+          cmake -S . -B build-portable -G "Visual Studio 18 2026" -A ARM64
+          -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON
+          -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=OFF
+          -DBLACK_ENGINE_X11_PROBE=OFF -DBLACK_ENGINE_WAYLAND_PROBE=OFF
+
+      # Build the same 27 executables in the exact portable-core gate, plus
+      # the platform contract. No graphics SDK or optional codec build is required.
+      - name: Build portable CPU contract executables
+        run: >-
+          cmake --build build-portable --config Release --parallel 2 --target
+          black_mesh_hzb_tests frame_arena_tests frame_graph_tests rhi_selection_tests
+          surface_selection_tests camera_tests mesh_tests scene_tests material_asset_tests
+          black_horizon_rgbe_tests black_horizon_normal_tests black_horizon_clustered_lighting_tests
+          black_horizon_textured_pbr_tests black_horizon_gi_scene_tests
+          black_mesh_simplification_tests black_mesh_geometric_error_tests black_mesh_parent_representation_tests
+          black_mesh_lod_hierarchy_tests black_mesh_lod_transition_tests black_mesh_recursive_spatial_lod_tests
+          black_mesh_spatial_lod_tests black_mesh_lod_runtime_tests black_mesh_gpu_lod_tests
+          black_mesh_hierarchy_tests black_mesh_culling_tests black_mesh_page_residency_tests
+          black_mesh_page_reader_tests black_platform_tests
+
+      - name: Verify native ELF target
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          file build-portable/black_platform_tests | tee build-portable/architecture.txt
+          grep -Eq 'ELF 64-bit.*ARM aarch64' build-portable/architecture.txt
+
+      - name: Verify native Mach-O target
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          lipo -archs build-portable/black_platform_tests | tee build-portable/architecture.txt
+          test "$(cat build-portable/architecture.txt)" = "$EXPECTED_MACHINE"
+
+      - name: Verify native PE ARM64 target
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path build-portable/Release/black_platform_tests.exe).Path)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ([BitConverter]::ToUInt32($bytes, $pe) -ne 0x00004550) {
+            throw "Missing PE signature"
+          }
+          $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+          ("PE machine: 0x{0:X4}" -f $machine) | Tee-Object -FilePath build-portable/architecture.txt
+          if ($machine -ne 0xAA64) { throw "PE executable is not ARM64" }
+
+      - name: Require exact portable-core and platform receipts (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          python3 tools/run_ctest_gate.py --build-dir build-portable --config Release --suite portable-core --receipt build-portable/portable-core.xml
+          python3 tools/run_ctest_gate.py --build-dir build-portable --config Release --names platform_contract --receipt build-portable/platform-contract.xml
+
+      - name: Require exact portable-core and platform receipts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python tools/run_ctest_gate.py --build-dir build-portable --config Release --suite portable-core --receipt build-portable/portable-core.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/run_ctest_gate.py --build-dir build-portable --config Release --names platform_contract --receipt build-portable/platform-contract.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Retain architecture and test receipts
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: portable-architecture-${{ matrix.runner }}
+          path: |
+            build-portable/architecture.txt
+            build-portable/portable-core.xml
+            build-portable/platform-contract.xml
+            build-portable/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      # CPU tests only: native graphics, physical GPU workloads and BVG GPU
+      # rendering are deliberately not qualified by this workflow.

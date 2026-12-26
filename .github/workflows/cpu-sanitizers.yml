@@ -43,10 +43,18 @@ jobs:
             black_mesh_lod_selection_tests black_mesh_simplification_tests black_mesh_page_residency_tests black_mesh_page_reader_tests
       - name: Require actual instrumented regressions to pass
         run: |
-          python3 tools/run_ctest_gate.py --build-dir build-cpu-sanitize --suite sanitizer-cpu
+          python3 tools/run_ctest_gate.py --build-dir build-cpu-sanitize --suite sanitizer-cpu --receipt "$RUNNER_TEMP/black-sanitizer.xml"
           # Never treat a sanitizer report as a successful test.
           test -s build-cpu-sanitize/Testing/Temporary/LastTest.log
           if grep -Eq 'ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:|SUMMARY: (AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer)|AddressSanitizer:DEADLYSIGNAL' build-cpu-sanitize/Testing/Temporary/LastTest.log; then
             echo 'Sanitizer diagnostics detected'
             exit 1
           fi
+      - name: Retain sanitizer CPU evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: sanitizer-cpu-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/black-sanitizer.xml
+          if-no-files-found: warn
+          retention-days: 7

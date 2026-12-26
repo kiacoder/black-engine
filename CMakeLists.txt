@@ -47,6 +47,7 @@ set_target_properties(black_math PROPERTIES CXX_EXTENSIONS OFF)
 # scene.cpp validates meshes and now owns Horizon scene-lighting state.
 # Both dependencies are part of black_math's public Scene surface.
 target_link_libraries(black_math PUBLIC black_geometry_validation black_horizon)
+include(cmake/BlackBvgCpuTests.cmake)
 
 include(cmake/BlackMeshCpuTargets.cmake)
 
@@ -226,13 +227,6 @@ if(BUILD_TESTING)
         COMMAND ${CMAKE_COMMAND} -DTEST_EXE=$<TARGET_FILE:black_math_tests>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_mat4_bounds_ctest.cmake)
     set_tests_properties(black_math_bounds PROPERTIES TIMEOUT 30)
-    add_executable(black_bvg_frustum_tests tests/black_bvg_frustum_tests.cpp)
-    target_link_libraries(black_bvg_frustum_tests PRIVATE black_math)
-    add_test(NAME black_bvg_frustum COMMAND black_bvg_frustum_tests)
-    add_executable(black_bvg_surface_transport_tests tests/black_bvg_surface_transport_tests.cpp)
-    target_include_directories(black_bvg_surface_transport_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-    target_compile_features(black_bvg_surface_transport_tests PRIVATE cxx_std_20)
-    add_test(NAME black_bvg_surface_transport COMMAND black_bvg_surface_transport_tests)
 
     add_executable(camera_tests tests/camera_tests.cpp)
     target_link_libraries(camera_tests PRIVATE black_math)
@@ -641,62 +635,10 @@ add_executable(scene_tests tests/scene_tests.cpp)
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_compact_plane_shader.py --check)
             add_test(NAME black_scene_raster_plane_shader_sync
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_scene_raster_plane_shader.py --check)
-            add_test(NAME black_bvg_far_receiver_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_far_receiver_audit.py)
-            add_test(NAME black_bvg_traversal_telemetry_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_traversal_telemetry.py)
-            add_test(NAME black_bvg_reflection_workload_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_reflection_workload.py)
-            add_test(NAME black_bvg_queue_workload_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_queue_workload.py)
-            add_test(NAME black_bvg_queue_classify_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_queue_classify.py)
             add_test(NAME black_bvg_queue_replay_shader_sync
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_bvg_queue_replay_shader.py --check)
             add_test(NAME black_bvg_live_queue_shader_sync
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/compile_bvg_live_queue_shaders.py --check)
-            add_test(NAME black_bvg_fallback_refinement_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_fallback_refinement.py)
-            add_test(NAME black_bvg_holdout_view_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_holdout_view.py)
-            add_test(NAME black_bvg_triangle_warp_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_triangle_warp.py)
-            add_test(NAME black_bvg_triangle_gi_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_triangle_gi.py)
-            add_test(NAME black_bvg_oriented_grid_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_oriented_grid.py)
-            add_test(NAME black_bvg_expanded_oriented_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_expanded_oriented.py)
-            add_test(NAME black_bvg_oriented_charts_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_oriented_charts.py)
-            add_test(NAME black_bvg_chart_delta_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_chart_delta_audit.py)
-            add_test(NAME black_bvg_chart_refinement_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_chart_refinement.py)
-            add_test(NAME black_bvg_local_tap_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_local_tap_oracle.py)
-            add_test(NAME black_bvg_contact_attribution_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_contact_attribution.py)
-            add_test(NAME black_bvg_raster_plane_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_raster_plane_audit.py)
-            add_test(NAME black_bvg_sun_tap_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_sun_tap_oracle.py)
-            add_test(NAME black_visual_guardian_standalone
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_standalone.py)
-            add_test(NAME black_bvg_lighting_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_lighting.py)
-            add_test(NAME black_bvg_lfx_attribution_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_lfx_attribution.py)
-            add_test(NAME black_bvg_shadow_subpixel_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_shadow_subpixel.py)
-            add_test(NAME black_bvg_geometry_vector_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_geometry_vector.py)
-            add_test(NAME black_bvg_frame_budget_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_frame_budget.py)
-            add_test(NAME black_bvg_planar_empty_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bvg_planar_empty.py)
-            add_test(NAME black_visual_guardian_cpu
-                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_visual_guardian.py)
             add_test(NAME black_scene_sun_filter_cpu
                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_scene_sun_filter.py)
             add_test(NAME black_horizon_pbr_work_skip_shader_sync
@@ -1223,6 +1165,10 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     target_link_libraries(rhi_d3d12_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)
     add_test(NAME rhi_d3d12_placed_buffers COMMAND rhi_d3d12_tests --placed-buffers-only)
     set_tests_properties(rhi_d3d12_placed_buffers PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+    add_test(NAME rhi_d3d12_warp_placed_buffers COMMAND rhi_d3d12_tests --warp-placed-buffers-only)
+    set_tests_properties(rhi_d3d12_warp_placed_buffers PROPERTIES
+        TIMEOUT 90 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS "software-graphics"
+        ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
     # Retain symbols for the optimized D3D12 regression executables. A Release
     # crash dump without a matching engine image/debug record cannot identify
     # the originating RHI call. Keep Release optimization and link folding.

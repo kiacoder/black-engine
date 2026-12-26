@@ -297,8 +297,21 @@ public:
         const DXGI_GPU_PREFERENCE preference = gpuHint_ == "igpu"
                                                    ? DXGI_GPU_PREFERENCE_MINIMUM_POWER
                                                    : DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
+        const bool wantWarp = gpuHint_ == "warp";
+        DXGI_ADAPTER_DESC1 selectedDesc{};
         bool adapterFound = false;
-        for (UINT i = 0;
+        if (wantWarp) {
+            // Software Direct3D is deliberately opt-in. Never enumerate or
+            // fall back to a hardware adapter in response to this request.
+            hr = factory_->EnumWarpAdapter(IID_PPV_ARGS(&adapter_));
+            if (FAILED(hr)) return Fail("EnumWarpAdapter", hr);
+            if (!adapter_) return FailText("EnumWarpAdapter returned no adapter");
+            if (FAILED(hr = adapter_->GetDesc1(&selectedDesc)))
+                return Fail("Get WARP adapter description", hr);
+            if (!(selectedDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+                return FailText("EnumWarpAdapter did not identify a software adapter");
+            adapterFound = true;
+        } else for (UINT i = 0;
              factory_->EnumAdapterByGpuPreference(i, preference,
                                                   IID_PPV_ARGS(&adapter_)) != DXGI_ERROR_NOT_FOUND;
              ++i) {
@@ -327,15 +340,7 @@ public:
                 if (ordinal != static_cast<int>(usedLuids_.size())) { adapter_.Reset(); continue; }
             }
             usedLuids_.push_back(desc.AdapterLuid);
-            adapterName_ = WideToUtf8(desc.Description);
-            if (black::CrashDiagnosticsEnabled()) {
-                black::RecordCrashPhase(black::CrashPhase::D3D12Adapter, desc.VendorId, desc.DeviceId);
-                LARGE_INTEGER driver{};
-                const HRESULT versionStatus = adapter_->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);
-                black::RecordCrashPhase(black::CrashPhase::D3D12DriverVersion,
-                    SUCCEEDED(versionStatus) ? static_cast<std::uint64_t>(driver.QuadPart) : 0,
-                    static_cast<std::uint32_t>(versionStatus));
-            }
+            selectedDesc = desc;
             adapterFound = true;
             break;
         }
@@ -345,6 +350,17 @@ public:
             const std::string hintError = "No D3D12 adapter matches gpuHint \"" + gpuHint_ + "\"";
             return FailText(hintError.c_str());
         }
+        adapterName_ = WideToUtf8(selectedDesc.Description);
+        if (black::CrashDiagnosticsEnabled()) {
+            black::RecordCrashPhase(black::CrashPhase::D3D12Adapter,
+                                    selectedDesc.VendorId, selectedDesc.DeviceId);
+            LARGE_INTEGER driver{};
+            const HRESULT versionStatus = adapter_->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);
+            black::RecordCrashPhase(black::CrashPhase::D3D12DriverVersion,
+                SUCCEEDED(versionStatus) ? static_cast<std::uint64_t>(driver.QuadPart) : 0,
+                static_cast<std::uint32_t>(versionStatus));
+        }
+
         bool dredEnabled = false, debugEnabled = false, gpuValidationEnabled = false;
         // Optional DRED diagnostics for GPU hangs/removals. Must be enabled
         // before device creation; keep it opt-in because breadcrumbs add
@@ -380,6 +396,15 @@ public:
         }
         if (FAILED(hr = D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device_))))
             return Fail("D3D12CreateDevice", hr);
+        if (wantWarp) {
+            // Confirm the actual device came from the verified software
+            // adapter, rather than inferring software from its name.
+            const LUID deviceLuid = device_->GetAdapterLuid();
+            if (deviceLuid.LowPart != selectedDesc.AdapterLuid.LowPart ||
+                deviceLuid.HighPart != selectedDesc.AdapterLuid.HighPart)
+                return FailText("D3D12 WARP device LUID does not match software adapter");
+            verifiedSoftwareAdapter_ = true;
+        }
         if (FAILED(device_.As(&infoQueue_))) infoQueue_.Reset(); // diagnostics optional
         if (!infoQueue_) lastError_ += " | note: D3D12 debug layer unavailable (install the Graphics Tools optional feature)";
         if (GetEnvironmentVariableW(L"BLACK_ENGINE_D3D12_LIFETIME_TRACE", nullptr, 0) != 0) {
@@ -449,6 +474,7 @@ public:
     std::string_view BackendName() const noexcept override { return "Direct3D 12"; }
     Tier CapabilityTier() const noexcept override { return Tier::Crown; }
     std::string AdapterName() const override { return adapterName_; }
+    bool IsVerifiedSoftwareAdapterV1() const noexcept override { return verifiedSoftwareAdapter_; }
     std::string_view ShaderLanguage() const noexcept override { return "hlsl"; }
     std::string LastError() const override { return lastError_; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
@@ -3846,6 +3872,7 @@ private:
     bool injectedWaitTimeoutConsumed_ = false;
     std::string lastError_;
     std::string adapterName_ = "Unknown adapter";
+    bool verifiedSoftwareAdapter_ = false;
     std::string gpuHint_; // v1.4 adapter hint (empty = backend default)
     ComPtr<ID3D12InfoQueue> infoQueue_; // debug-layer messages (optional)
     UINT64 infoQueueRead_ = 0;

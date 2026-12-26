@@ -1,0 +1,65 @@
+name: BVG CPU reference and visual diagnostics
+
+on:
+  push:
+    branches: [main]
+    paths: ['CMakeLists.txt', 'cmake/BlackBvgCpuTests.cmake', 'engine/black_horizon_bvg*', 'tests/black_bvg*', 'tools/*bvg*', 'tools/*visual_guardian*', 'tools/requirements.txt', 'tools/run_ctest_gate.py', '.github/workflows/bvg-cpu.yml']
+  pull_request:
+    paths: ['CMakeLists.txt', 'cmake/BlackBvgCpuTests.cmake', 'engine/black_horizon_bvg*', 'tests/black_bvg*', 'tools/*bvg*', 'tools/*visual_guardian*', 'tools/requirements.txt', 'tools/run_ctest_gate.py', '.github/workflows/bvg-cpu.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '43 2 * * 2,5'
+
+permissions:
+  contents: read
+
+jobs:
+  bvg-cpu:
+    name: BVG synthetic CPU contracts / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12.10'
+      - name: Install exact synthetic-fixture tooling dependencies
+        # The existing optional Pillow advisory remains documented; these
+        # jobs use only first-party synthetic test fixtures, not remote images.
+        run: |
+          python -m pip install --only-binary=:all: --disable-pip-version-check -r tools/requirements.txt
+          python -c "import numpy, PIL; assert numpy.__version__ == '2.4.6' and PIL.__version__ == '13.0.0'; print('BVG dependencies:', numpy.__version__, PIL.__version__)"
+      - name: Configure portable strict GCC BVG contracts
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cmake -S . -B build-bvg -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF \
+            -DBLACK_ENGINE_REQUIRE_BVG_CPU_TESTS=ON -DPython3_EXECUTABLE="$(command -v python)" \
+            -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
+      - name: Configure portable MSVC BVG contracts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $python = (Get-Command python).Source
+          cmake -S . -B build-bvg -G "Visual Studio 17 2022" -A x64 -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_REQUIRE_BVG_CPU_TESTS=ON "-DPython3_EXECUTABLE=$python"
+          exit $LASTEXITCODE
+      - name: Build C++ reference checks
+        run: cmake --build build-bvg --config Release --parallel 2 --target black_bvg_frustum_tests black_bvg_surface_transport_tests
+      - name: Require 28 exact CPU contracts, no capture or hardware qualification
+        run: python tools/run_ctest_gate.py --build-dir build-bvg --config Release --suite bvg-cpu --receipt "${{ runner.temp }}/bvg-cpu.xml"
+      - name: Retain fresh BVG CPU test receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: bvg-cpu-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bvg-cpu.xml
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,61 @@
+name: Publish public CI status
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/public-ci-status.yml', 'tools/render_public_ci_status.py']
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: black-engine-public-ci-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out publication helper
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Verify public-only renderer
+        run: python3 -B tools/render_public_ci_status.py --self-test
+
+      - name: Build static public Actions metadata page
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          python3 -B tools/render_public_ci_status.py
+          --output "$RUNNER_TEMP/black-engine-public-ci/index.html"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: ${{ runner.temp }}/black-engine-public-ci
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy exact public Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

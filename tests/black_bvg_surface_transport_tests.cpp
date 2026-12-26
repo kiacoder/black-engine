@@ -18,7 +18,9 @@ int main(){
         }
         for(unsigned i=head;i<meta;i+=4){t[i]=f(.25f);t[i+3]=f(1);}
         t[meta]=7;t[meta+2]=8;unsigned p=meta+4;
-        for(float x:sd)t[p++]=f(x);for(float x:sc)t[p++]=f(x);t[p++]=f(.55f);
+        for(float x:sd)t[p++]=f(x);
+        for(float x:sc)t[p++]=f(x);
+        t[p++]=f(.55f);
         return t;
     };
     auto valid=[&](const std::vector<unsigned>& t){return ValidateBvgSurfaceTransportV1(t,7,8,sd.data(),sc.data(),.55f,lights);};

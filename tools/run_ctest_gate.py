@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,6 +50,19 @@ SUITES = {
         "black_mesh_spatial_lod", "black_mesh_lod_runtime", "black_mesh_gpu_lod",
         "black_mesh_hierarchy", "black_mesh_culling", "black_mesh_page_residency", "black_mesh_page_reader",
     ),
+    "bvg-cpu": (
+        "black_bvg_frustum", "black_bvg_surface_transport",
+        "black_bvg_far_receiver_cpu", "black_bvg_traversal_telemetry_cpu",
+        "black_bvg_reflection_workload_cpu", "black_bvg_queue_workload_cpu",
+        "black_bvg_queue_classify_cpu", "black_bvg_fallback_refinement_cpu",
+        "black_bvg_holdout_view_cpu", "black_bvg_triangle_warp_cpu", "black_bvg_triangle_gi_cpu",
+        "black_bvg_oriented_grid_cpu", "black_bvg_expanded_oriented_cpu", "black_bvg_oriented_charts_cpu",
+        "black_bvg_chart_delta_cpu", "black_bvg_chart_refinement_cpu", "black_bvg_local_tap_cpu",
+        "black_bvg_contact_attribution_cpu", "black_bvg_raster_plane_cpu", "black_bvg_sun_tap_cpu",
+        "black_visual_guardian_standalone", "black_bvg_lighting_cpu", "black_bvg_lfx_attribution_cpu",
+        "black_bvg_shadow_subpixel_cpu", "black_bvg_geometry_vector_cpu", "black_bvg_frame_budget_cpu",
+        "black_bvg_planar_empty_cpu", "black_visual_guardian_cpu",
+    ),
     "sanitizer-cpu": (
         "asset_parser_negative", "png_image", "jpeg_image", "gltf_import",
         "fbx_import", "obj_mtl_import", "black_math", "geometry_validation",
@@ -56,6 +71,26 @@ SUITES = {
         "black_mesh_lod_selection", "black_mesh_simplification", "black_mesh_page_residency", "black_mesh_page_reader",
     ),
 }
+
+# Recorded direct-script unittest counts for the synthetic BVG CPU suite.
+# CTest can report success when an inner unittest script skipped cases; this
+# independently rejects missing or silently skipped Python methods.
+BVG_PYTHON_METHOD_COUNTS = {
+    "black_bvg_far_receiver_cpu": 3, "black_bvg_traversal_telemetry_cpu": 4,
+    "black_bvg_reflection_workload_cpu": 6, "black_bvg_queue_workload_cpu": 4,
+    "black_bvg_queue_classify_cpu": 4, "black_bvg_fallback_refinement_cpu": 2,
+    "black_bvg_holdout_view_cpu": 3, "black_bvg_triangle_warp_cpu": 3,
+    "black_bvg_triangle_gi_cpu": 3, "black_bvg_oriented_grid_cpu": 3,
+    "black_bvg_expanded_oriented_cpu": 2, "black_bvg_oriented_charts_cpu": 2,
+    "black_bvg_chart_delta_cpu": 2, "black_bvg_chart_refinement_cpu": 5,
+    "black_bvg_local_tap_cpu": 4, "black_bvg_contact_attribution_cpu": 2,
+    "black_bvg_raster_plane_cpu": 3, "black_bvg_sun_tap_cpu": 5,
+    "black_visual_guardian_standalone": 22, "black_bvg_lighting_cpu": 11,
+    "black_bvg_lfx_attribution_cpu": 4, "black_bvg_shadow_subpixel_cpu": 4,
+    "black_bvg_geometry_vector_cpu": 8, "black_bvg_frame_budget_cpu": 7,
+    "black_bvg_planar_empty_cpu": 6, "black_visual_guardian_cpu": 18,
+}
+
 
 def names_of(values):
     names = list(values)
@@ -97,6 +132,38 @@ def check_junit(expected, root):
             case.find(tag) is not None for tag in ("failure", "error", "skipped")
         ):
             raise ValueError(f"test did not pass: {case.attrib['name']}")
+        expected_methods = BVG_PYTHON_METHOD_COUNTS.get(case.attrib["name"])
+        if expected_methods is not None:
+            output = (case.findtext("system-out") or "") + "\n" + (case.findtext("system-err") or "")
+            methods = re.findall(r"Ran (\d+) tests? in [0-9.]+s", output)
+            if (methods != [str(expected_methods)] or not re.search(r"(?m)^OK\s*$", output)
+                    or re.search(r"skipped=|expected failures=|unexpected successes=", output)):
+                raise ValueError(f"BVG inner unittest receipt mismatch: {case.attrib['name']} "
+                                 f"required {expected_methods} Python methods, got {methods}")
+
+
+def preserve_receipt(source, destination):
+    """Keep only a fresh receipt, including one from a failing test run."""
+    if destination is None or not source.is_file():
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with source.open("rb") as original, destination.open("xb") as target:
+        shutil.copyfileobj(original, target)
+
+
+def job_summary(suite, count, passed):
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    with Path(path).open("a", encoding="utf-8") as summary:
+        status = "PASS" if passed else "FAIL / NOT VERIFIED"
+        summary.write(f"### CPU gate: {suite}\n\n"
+                      f"Required tests: **{count}**  |  Result: **{status}**\n\n")
+        if passed:
+            summary.write("Exact discovery and fresh CTest receipt verified; no skips, "
+                          "disabled tests or omissions. Not physical GPU qualification.\n\n")
+            if suite == "bvg-cpu":
+                summary.write(f"**{sum(BVG_PYTHON_METHOD_COUNTS.values())} inner BVG Python unittest methods verified.**\n\n")
 
 
 def main(argv=None):
@@ -104,11 +171,16 @@ def main(argv=None):
     parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--config")
     parser.add_argument("--ctest", default="ctest")
+    parser.add_argument("--receipt", type=Path, help="Save a fresh JUnit receipt (including failures) at a new path")
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--suite", choices=sorted(SUITES))
     selection.add_argument("--names", help="Pipe-separated literal names for local checks")
     args = parser.parse_args(argv)
+    names = []
+    summary_name = args.suite or "selected"
     try:
+        if args.receipt is not None and args.receipt.exists():
+            raise ValueError("receipt output already exists; choose a fresh path")
         names = names_of(SUITES[args.suite] if args.suite else args.names.split("|"))
         base = [args.ctest, "--test-dir", str(args.build_dir.resolve())]
         if args.config:
@@ -122,20 +194,36 @@ def main(argv=None):
         print(f"Discovered all {len(names)} required CPU tests.", flush=True)
         with tempfile.TemporaryDirectory(prefix="black-ctest-receipt-") as tmp:
             receipt = Path(tmp) / "results.xml"
-            result = subprocess.run(
-                base + ["--output-on-failure", "--timeout", "90",
-                        "--no-tests=error", "--parallel", "1",
-                        "--output-junit", str(receipt)],
-                timeout=900,
-            )
+            # unittest reports its exact count at the end of the output.
+            # CTest's default passed-output limit can cut off that receipt.
+            # Keep a bounded tail of BVG fixture output; never infer a pass
+            # from an absent report.
+            output_limit = (["--test-output-size-passed", "131072",
+                             "--test-output-size-failed", "131072",
+                             "--test-output-truncation", "head"]
+                            if any(name in BVG_PYTHON_METHOD_COUNTS for name in names) else [])
+            try:
+                result = subprocess.run(
+                    base + ["--output-on-failure", "--timeout", "90",
+                            "--no-tests=error", "--parallel", "1",
+                            "--output-junit", str(receipt)] + output_limit,
+                    timeout=900,
+                )
+            finally:
+                preserve_receipt(receipt, args.receipt)
             if result.returncode:
                 raise ValueError(f"CTest exited {result.returncode}")
             check_junit(names, ET.parse(receipt).getroot())
         print(f"Verified {len(names)}/{len(names)} required tests; no skips or omissions.")
+        python_methods = sum(BVG_PYTHON_METHOD_COUNTS.get(name, 0) for name in names)
+        if python_methods:
+            print(f"Verified {python_methods}/{python_methods} required inner BVG Python unittest methods.")
+        job_summary(summary_name, len(names), True)
         return 0
     except (ValueError, KeyError, TypeError, OSError, ET.ParseError,
             subprocess.SubprocessError) as exc:
         print(f"CPU test gate failed: {exc}", file=sys.stderr)
+        job_summary(summary_name, len(names), False)
         return 1
 
 

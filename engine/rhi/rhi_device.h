@@ -40,7 +40,9 @@ struct DeviceDesc {
     ApiVersion direct3DGeneration = {12, 0};
     // Optional adapter hint (v1.4): null = backend default (discrete-first).
     // Values: "igpu"/"intel"/"nvidia"/"amd" (vendor/type match) or "index:N"
-    // (ordinal in the backend's own enumeration). A backend that cannot honor
+    // (ordinal in the backend's own enumeration). Direct3D 12 additionally
+    // accepts exactly "warp" for explicit software-adapter qualification.
+    // A backend that cannot honor
     // the hint fails with LastError — it never silently uses another GPU
     // (errors-are-data; the potato-tier verification depends on this honesty).
     const char* gpuHint = nullptr;
@@ -411,6 +413,11 @@ public:
     virtual bool ReadSwapChainPixels(SwapChainHandle handle, std::uint32_t x, std::uint32_t y,
                                      std::uint32_t width, std::uint32_t height,
                                      std::vector<std::uint8_t>& outRgba) = 0;
+
+    // True only when the backend has verified software-adapter identity
+    // against platform metadata and the actual created device. False is not
+    // a general proof of hardware execution (an adapter may be unclassified).
+    virtual bool IsVerifiedSoftwareAdapterV1() const noexcept { return false; }
 };
 
 // ---------------------------------------------------------------------------

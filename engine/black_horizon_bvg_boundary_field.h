@@ -135,7 +135,9 @@ inline bool ValidateBvgSentinelCacheV1(std::span<const unsigned> source,std::spa
                 const auto leaf=t[data+cursor+j];
                 if(leaf>=source[16]||(j&&leaf<=previous))return false;
                 const auto c=source[16+4+12ull*leaf+7];
-                if(!c)return false;triCount+=c;previous=leaf;
+                if(!c)return false;
+                triCount+=c;
+                previous=leaf;
             }
             if(triCount!=triBound)return false;
             nb+=nodeBound;tb+=triBound;cursor+=n;

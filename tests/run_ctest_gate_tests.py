@@ -4,6 +4,7 @@ import sys
 import re
 from pathlib import Path
 import unittest
+import tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -24,7 +25,8 @@ class GateTests(unittest.TestCase):
         for suite, count in (("windows-cpu", 80), ("portable-core", 27),
                              ("sanitizer-cpu", 19)):
             self.assertEqual(len(gate.names_of(gate.SUITES[suite])), count)
-        for suite in gate.SUITES.values():
+        for name in ("windows-cpu", "portable-core", "sanitizer-cpu"):
+            suite = gate.SUITES[name]
             self.assertTrue({"black_mesh_hzb", "frame_arena", "camera", "scene",
                              "material_asset", "black_horizon_rgbe", "black_mesh_simplification",
                              "black_mesh_page_residency", "black_mesh_page_reader"}.issubset(suite))
@@ -32,15 +34,48 @@ class GateTests(unittest.TestCase):
                          "material_asset", "black_mesh_page_reader", "scene",
                          "black_horizon_rgbe"}.issubset(gate.SUITES["windows-cpu"]))
 
+    def test_exact_bvg_cpu_scope(self):
+        names = gate.names_of(gate.SUITES["bvg-cpu"])
+        self.assertEqual(len(names), 28)
+        self.assertIn("black_bvg_frustum", names)
+        self.assertIn("black_bvg_surface_transport", names)
+        self.assertIn("black_visual_guardian_cpu", names)
+        self.assertTrue(all(name.endswith("_cpu") or name in {
+            "black_bvg_frustum", "black_bvg_surface_transport",
+            "black_visual_guardian_standalone"} for name in names))
+
+    def test_shared_bvg_registrations(self):
+        root = Path(__file__).resolve().parents[1]
+        module = (root / "cmake" / "BlackBvgCpuTests.cmake").read_text(encoding="utf-8")
+        names = {name for name, script in re.findall(
+            r"(?m)^    black_bvg_cpu_python_test\((\w+) (\w+\.py)\)$", module)}
+        names.update(re.findall(r"(?m)^add_test\(NAME (black_bvg_\w+) COMMAND", module))
+        self.assertEqual(names, set(gate.SUITES["bvg-cpu"]))
+        for file in ("CMakeLists.txt", "cmake/PortableResearch.cmake"):
+            self.assertIn("include(cmake/BlackBvgCpuTests.cmake)",
+                          (root / file).read_text(encoding="utf-8"))
+        self.assertIn("find_package(Python3 REQUIRED COMPONENTS Interpreter)", module)
+
+    def test_software_qualification_wiring(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "software-graphics.yml").read_text(encoding="utf-8")
+        self.assertIn("VK_DRIVER_FILES=$lvp", workflow)
+        self.assertIn("--names black_bvg_software_vulkan_prefix --receipt", workflow)
+        self.assertIn("--names rhi_d3d12_warp_placed_buffers --receipt", workflow)
+        self.assertIn("rhi_d3d12_tests --warp-placed-buffers-only",
+                      (root / "CMakeLists.txt").read_text(encoding="utf-8"))
+
     def test_workflow_wiring(self):
         root = Path(__file__).resolve().parents[1]
         for workflow, command in (
             ("windows-build.yml", "python tools/run_ctest_gate.py --build-dir build --suite windows-cpu"),
             ("linux-research.yml", "run: python3 tools/run_ctest_gate.py --build-dir build-cpu --suite portable-core"),
             ("cpu-sanitizers.yml", "python3 tools/run_ctest_gate.py --build-dir build-cpu-sanitize --suite sanitizer-cpu"),
+            ("bvg-cpu.yml", "run: python tools/run_ctest_gate.py --build-dir build-bvg --config Release --suite bvg-cpu"),
         ):
             lines = (root / ".github" / "workflows" / workflow).read_text(encoding="utf-8").splitlines()
-            self.assertIn(command, [line.strip() for line in lines])
+            self.assertTrue(any(line.strip().startswith(command + " --receipt ")
+                                for line in lines), workflow)
 
     def test_canonical_cpu_source_wiring(self):
         root = Path(__file__).resolve().parents[1]
@@ -71,6 +106,31 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("black_mesh_hzb_gpu.cpp", module)
         for path in paths:
             self.assertTrue((root / path).is_file(), path)
+
+    def test_fresh_receipt_preserved_without_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, destination = root / "junit.xml", root / "evidence" / "receipt.xml"
+            source.write_bytes(b"<testsuite failures='1'/>")
+            gate.preserve_receipt(source, destination)
+            self.assertEqual(source.read_bytes(), destination.read_bytes())
+            source.write_bytes(b"<testsuite failures='0'/>")
+            with self.assertRaises(FileExistsError):
+                gate.preserve_receipt(source, destination)
+            self.assertEqual(destination.read_bytes(), b"<testsuite failures='1'/>")
+
+    def test_bvg_inner_unittest_receipt(self):
+        names = set(gate.SUITES["bvg-cpu"]) - {"black_bvg_frustum", "black_bvg_surface_transport"}
+        self.assertEqual(set(gate.BVG_PYTHON_METHOD_COUNTS), names)
+        self.assertEqual(sum(gate.BVG_PYTHON_METHOD_COUNTS.values()), 140)
+        name = "black_bvg_far_receiver_cpu"
+        root = receipt([(name, "run")])
+        ET.SubElement(root[0], "system-out").text = "Ran 3 tests in 0.123s\n\nOK\n"
+        gate.check_junit([name], root)
+        for report in ("Ran 2 tests in 0.1s\nOK", "Ran 3 tests in 0.1s\nOK (skipped=1)", "OK", ""):
+            with self.subTest(report=report), self.assertRaises(ValueError):
+                root[0].find("system-out").text = report
+                gate.check_junit([name], root)
 
     def test_exact_discovery(self):
         gate.check_discovery(["a", "b"], {"tests": [

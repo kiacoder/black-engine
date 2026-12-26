@@ -1,0 +1,161 @@
+name: CPU diagnostics and coverage
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cpu-diagnostics.yml', 'tools/report_cpu_coverage.py']
+  workflow_dispatch:
+  schedule:
+    - cron: '37 3 * * 2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cpu-diagnostics-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  thread-sanitizer:
+    name: Clang ThreadSanitizer (CPU page reader and materials)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      TSAN_OPTIONS: halt_on_error=1:exitcode=66:symbolize=1:external_symbolizer_path=/usr/bin/llvm-symbolizer-18
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install host LLVM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 llvm-18 libclang-rt-18-dev ninja-build
+          clang++-18 --version
+          llvm-nm-18 --version
+          mkdir -p "$RUNNER_TEMP/cpu-diagnostics/tsan"
+      - name: Configure separate portable CPU TSan build
+        run: |
+          flags='-O1 -g -fsanitize=thread -fno-omit-frame-pointer'
+          cmake -S . -B build-cpu-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON \
+            -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=OFF \
+            -DBLACK_ENGINE_X11_PROBE=OFF -DBLACK_ENGINE_WAYLAND_PROBE=OFF \
+            -DBLACK_JPEG_WITH_SIMD=OFF -DBLACK_JPEG_BUILD_PARALLEL_LEVEL=2 \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" \
+            "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread"
+          cmake --build build-cpu-tsan --parallel 2 --target black_mesh_page_reader_tests material_asset_tests
+      - name: Verify sanitizer instrumentation
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          entries = json.loads(Path("build-cpu-tsan/compile_commands.json").read_text())
+          required = {"black_mesh_page_reader_tests.cpp", "black_mesh_page_reader.cpp",
+                      "material_asset_tests.cpp"}
+          for name in sorted(required):
+              matches = [e for e in entries if Path(e["file"]).name == name]
+              if not matches or any("-fsanitize=thread" not in e["command"].split() for e in matches):
+                  raise SystemExit(f"Missing ThreadSanitizer compile instrumentation: {name}")
+          PY
+          for name in black_mesh_page_reader_tests material_asset_tests; do
+            bin=$(find build-cpu-tsan -type f -name "$name" -print -quit)
+            test -n "$bin"
+            llvm-nm-18 --defined-only "$bin" > "$RUNNER_TEMP/cpu-diagnostics/tsan/$name.symbols"
+            grep -q '__tsan_init$' "$RUNNER_TEMP/cpu-diagnostics/tsan/$name.symbols"
+            grep -Eq '__tsan_read[0-9]+$' "$RUNNER_TEMP/cpu-diagnostics/tsan/$name.symbols"
+          done
+      - name: Run exact instrumented concurrency tests
+        run: |
+          python3 -B tools/run_ctest_gate.py --build-dir build-cpu-tsan \
+            --names 'black_mesh_page_reader|material_asset' \
+            --receipt "$RUNNER_TEMP/cpu-diagnostics/tsan/results.xml"
+          log=build-cpu-tsan/Testing/Temporary/LastTest.log
+          test -s "$log"
+          if grep -E 'WARNING: ThreadSanitizer|FATAL: ThreadSanitizer|SUMMARY: ThreadSanitizer|ThreadSanitizer:DEADLYSIGNAL' "$log"; then
+            echo 'ThreadSanitizer diagnostics detected'
+            exit 1
+          fi
+          printf '### ThreadSanitizer\nBoth required CPU concurrency tests passed with no detected TSan diagnostics. No physical GPU qualification.\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect test log
+        if: always()
+        run: |
+          if [ -f build-cpu-tsan/Testing/Temporary/LastTest.log ]; then
+            cp build-cpu-tsan/Testing/Temporary/LastTest.log "$RUNNER_TEMP/cpu-diagnostics/tsan/"
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: thread-sanitizer-cpu-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cpu-diagnostics/tsan/results.xml
+            ${{ runner.temp }}/cpu-diagnostics/tsan/LastTest.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  cpu-coverage:
+    name: LLVM coverage (portable-core CPU gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install host LLVM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 llvm-18 libclang-rt-18-dev ninja-build
+          clang++-18 --version
+          llvm-cov-18 --version
+          llvm-profdata-18 --version
+          mkdir -p "$RUNNER_TEMP/cpu-diagnostics/coverage" "$RUNNER_TEMP/cpu-diagnostics/raw"
+      - name: Configure separate portable CPU coverage build
+        run: |
+          flags='-O1 -g -fprofile-instr-generate -fcoverage-mapping'
+          cmake -S . -B build-cpu-coverage -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON \
+            -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=OFF \
+            -DBLACK_ENGINE_X11_PROBE=OFF -DBLACK_ENGINE_WAYLAND_PROBE=OFF \
+            -DBLACK_JPEG_WITH_SIMD=OFF -DBLACK_JPEG_BUILD_PARALLEL_LEVEL=2 \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" \
+            "-DCMAKE_EXE_LINKER_FLAGS=-fprofile-instr-generate -Wl,--build-id=sha1"
+          python3 -B tools/report_cpu_coverage.py self-test
+          python3 -B tools/report_cpu_coverage.py targets > "$RUNNER_TEMP/cpu-diagnostics/coverage/targets.txt"
+          mapfile -t targets < "$RUNNER_TEMP/cpu-diagnostics/coverage/targets.txt"
+          test "${#targets[@]}" -gt 0
+          cmake --build build-cpu-coverage --parallel 2 --target "${targets[@]}"
+      - name: Run exact instrumented CPU tests
+        run: |
+          export LLVM_PROFILE_FILE="$RUNNER_TEMP/cpu-diagnostics/raw/%m-%p.profraw"
+          python3 -B tools/run_ctest_gate.py --build-dir build-cpu-coverage \
+            --suite portable-core --receipt "$RUNNER_TEMP/cpu-diagnostics/coverage/results.xml"
+      - name: Verify profile evidence and generate scoped CPU reports
+        run: |
+          python3 -B tools/report_cpu_coverage.py report \
+            --build-dir build-cpu-coverage \
+            --profile-dir "$RUNNER_TEMP/cpu-diagnostics/raw" \
+            --receipt "$RUNNER_TEMP/cpu-diagnostics/coverage/results.xml" \
+            --output-dir "$RUNNER_TEMP/cpu-diagnostics/coverage"
+          printf '### LLVM portable-core CPU coverage\n' >> "$GITHUB_STEP_SUMMARY"
+          head -n 4 "$RUNNER_TEMP/cpu-diagnostics/coverage/cpu-coverage.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect test log
+        if: always()
+        run: |
+          if [ -f build-cpu-coverage/Testing/Temporary/LastTest.log ]; then
+            cp build-cpu-coverage/Testing/Temporary/LastTest.log "$RUNNER_TEMP/cpu-diagnostics/coverage/"
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: portable-core-cpu-coverage-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cpu-diagnostics/coverage/results.xml
+            ${{ runner.temp }}/cpu-diagnostics/coverage/LastTest.log
+            ${{ runner.temp }}/cpu-diagnostics/coverage/targets.txt
+            ${{ runner.temp }}/cpu-diagnostics/coverage/cpu-coverage.json
+            ${{ runner.temp }}/cpu-diagnostics/coverage/cpu-coverage.txt
+            ${{ runner.temp }}/cpu-diagnostics/coverage/profile-binary-ids.txt
+          retention-days: 7
+          if-no-files-found: warn

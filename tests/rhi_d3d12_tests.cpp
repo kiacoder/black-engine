@@ -25,6 +25,9 @@
 #include "../engine/shaders/black_horizon_uv_textured_pbr_sources.h"
 #include "../engine/shaders/black_horizon_sampled_sources.h"
 
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -2159,11 +2162,56 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
 
 int main(int argc, char** argv) {
     black::CrashDiagnosticsScope crashDiagnostics;
-    if(argc==2&&std::strcmp(argv[1],"--placed-buffers-only")==0){
-        DeviceDesc desc{};desc.gpuHint=std::getenv("BLACK_ENGINE_GPU");
+    const bool warpOnly=argc==2&&std::strcmp(argv[1],"--warp-placed-buffers-only")==0;
+    if(warpOnly||(argc==2&&std::strcmp(argv[1],"--placed-buffers-only")==0)){
+        const char* configuredHint=std::getenv("BLACK_ENGINE_GPU");
+        const bool requireWarp=warpOnly||(configuredHint&&std::strcmp(configuredHint,"warp")==0);
+        if(requireWarp){
+            // An independent, explicit WARP capability probe. No hardware
+            // enumeration or null adapter is permitted. Only known platform
+            // capability-absence errors count as NOT RUN; unexpected
+            // errors and any failures after a successful probe are failures.
+            using Microsoft::WRL::ComPtr;
+            auto probeError=[](const char* stage,HRESULT hr){
+                const bool absent=hr==DXGI_ERROR_NOT_FOUND||hr==DXGI_ERROR_UNSUPPORTED||
+                    hr==E_NOINTERFACE||hr==DXGI_ERROR_SDK_COMPONENT_MISSING;
+                std::cerr<<(absent?"NOT RUN: ":"FAIL: ")<<"WARP probe "<<stage
+                         <<" HRESULT=0x"<<std::hex<<static_cast<unsigned long>(hr)<<std::dec<<"\n";
+                return absent?77:EXIT_FAILURE;
+            };
+            ComPtr<IDXGIFactory4> factory;
+            HRESULT hr=CreateDXGIFactory2(0,IID_PPV_ARGS(&factory));
+            if(FAILED(hr))return probeError("DXGI factory",hr);
+            ComPtr<IDXGIAdapter1> adapter;
+            hr=factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter));
+            if(FAILED(hr))return probeError("EnumWarpAdapter",hr);
+            if(!adapter){std::cerr<<"FAIL: WARP probe returned no adapter\n";return EXIT_FAILURE;}
+            DXGI_ADAPTER_DESC1 adapterDesc{};
+            hr=adapter->GetDesc1(&adapterDesc);
+            if(FAILED(hr)||!(adapterDesc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)){
+                std::cerr<<"FAIL: WARP probe did not identify a software adapter\n";return EXIT_FAILURE;
+            }
+            ComPtr<ID3D12Device> probeDevice;
+            hr=D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&probeDevice));
+            if(FAILED(hr))return probeError("D3D12CreateDevice",hr);
+            if(!probeDevice){std::cerr<<"FAIL: WARP probe returned no device\n";return EXIT_FAILURE;}
+            const LUID deviceLuid=probeDevice->GetAdapterLuid();
+            if(deviceLuid.LowPart!=adapterDesc.AdapterLuid.LowPart||
+               deviceLuid.HighPart!=adapterDesc.AdapterLuid.HighPart){
+                std::cerr<<"FAIL: WARP probe device LUID differs from verified software adapter\n";
+                return EXIT_FAILURE;
+            }
+            std::cout<<"WARP probe passed: DXGI software flag and D3D12 device LUID verified\n";
+        } // release independent probe objects before creating the RHI device
+        DeviceDesc desc{};desc.gpuHint=requireWarp?"warp":configuredHint;
         std::string error;auto device=CreateDevice(Api::Direct3D,desc,error);
-        if(!device){std::cerr<<error<<"\n";return 77;}
-        std::cout<<"Adapter: "<<device->AdapterName()<<"\n";
+        if(!device){std::cerr<<error<<"\n";return requireWarp?EXIT_FAILURE:77;}
+        if(requireWarp&&!device->IsVerifiedSoftwareAdapterV1()){
+            std::cerr<<"FAIL: RHI device is not a verified software adapter\n";
+            return EXIT_FAILURE;
+        }
+        std::cout<<"Adapter: "<<device->AdapterName()
+                 <<" (software verified="<<(device->IsVerifiedSoftwareAdapterV1()?"yes":"no")<<")\n";
         unsigned failures=0;
         auto check=[&](bool ok,const char* msg){if(!ok){++failures;std::cerr<<"FAIL: "<<msg<<" | "<<device->LastError()<<"\n";}};
         const auto initial=device->SubmissionStats();
@@ -2217,10 +2265,16 @@ int main(int argc, char** argv) {
         if(sweep)device->EndCommandList(sweep);
         const auto done=sweep?device->Submit(sweep):0;
         check(done&&device->WaitForValue(done),"ordered heap retirement");
+        device.reset();
+        if(failures){
+            std::cerr<<"FAIL: placed-buffer qualification had "<<failures<<" failed assertions\n";
+            return EXIT_FAILURE;
+        }
         std::cout<<"placed resources="<<pooled.placedBufferResources-initial.placedBufferResources
                  <<" heaps="<<pooled.placedBufferHeapCreates-initial.placedBufferHeapCreates<<" exact 4096 bytes\n";
-        device.reset();
-        return failures?EXIT_FAILURE:EXIT_SUCCESS;
+        if(requireWarp)
+            std::cout<<"PASS: WARP software-only D3D12 placed-buffer readback and ordered heap retirement (not physical GPU qualification)\n";
+        return EXIT_SUCCESS;
     }
     if (argc == 2 && std::strcmp(argv[1], "--transient-only") == 0) {
         DeviceDesc desc{};

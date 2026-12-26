@@ -1,0 +1,83 @@
+name: Software graphics qualification (not physical GPU)
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
+  pull_request:
+    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '11 4 * * 2,5'
+
+permissions:
+  contents: read
+
+jobs:
+  lavapipe-bvg:
+    name: CPU Vulkan / BVG shader prefix oracle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install software Vulkan and validation support
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers
+          lvp="$(find /usr/share/vulkan/icd.d -maxdepth 1 -type f -name 'lvp_icd*.json' -print -quit)"
+          test -n "$lvp" && test -f "$lvp"
+          echo "VK_DRIVER_FILES=$lvp" >> "$GITHUB_ENV"
+          echo "Explicit Mesa software Vulkan ICD: $lvp"
+      - name: Build isolated software-only BVG compute proof
+        run: |
+          cmake -S . -B build-software -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF \
+            -DBLACK_ENGINE_SOFTWARE_BVG_PROBE=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
+            -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
+          cmake --build build-software --parallel 2 --target black_linux_bvg_compute_probe
+      - name: Require actual CPU Vulkan dispatch, validation and exact readback
+        run: python3 tools/run_ctest_gate.py --build-dir build-software --names black_bvg_software_vulkan_prefix --receipt "$RUNNER_TEMP/lavapipe-bvg.xml"
+      - name: Retain software Vulkan receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: software-vulkan-bvg-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lavapipe-bvg.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  warp-d3d12:
+    name: CPU Direct3D 12 WARP / placed-buffer readback
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe
+          path: .ci-deps/vulkan-headers
+          persist-credentials: false
+      - name: Build the native D3D12 test executable
+        shell: pwsh
+        run: |
+          cmake -S . -B build-software -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-software --config Release --parallel 2 --target rhi_d3d12_tests
+          exit $LASTEXITCODE
+      - name: Require verified WARP adapter and exact buffer readback
+        # The test explicitly selects the software adapter. Missing support
+        # appears as NOT RUN / skipped and the strict gate rejects it.
+        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names rhi_d3d12_warp_placed_buffers --receipt "${{ runner.temp }}/warp-d3d12.xml"
+      - name: Retain WARP software receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: software-warp-d3d12-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/warp-d3d12.xml
+          if-no-files-found: warn
+          retention-days: 7
