@@ -13,12 +13,14 @@
 #include "rhi_device.h"
 #include "rhi_slot_table.h"
 #include "rhi_gl_completion.h"
+#include "rhi_webgl_buffer_contract.h"
 
 #include "rhi_capabilities.h"
 
 #include <GLES3/gl3.h>
 #include <emscripten.h>
 #include <emscripten/html5_webgl.h>
+#include "rhi_webgl_buffer_probe.h"
 
 #include <cstring>
 #include <string>
@@ -110,7 +112,7 @@ public:
     }
     std::string_view ShaderLanguage() const noexcept override { return "glsl-es"; }
     std::string LastError() const override { return lastError_; }
-    bool SupportsBufferUpdates() const noexcept override { return false; }
+    bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return false; }
     bool SupportsCompletionWait() const noexcept override { return true; }
 
@@ -130,23 +132,49 @@ public:
 
     // --- IDevice: resources --------------------------------------------------
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
-        if (!initialized_) return FailHandle("Device not initialized");
-        if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
-        if (desc.persistentMap)
-            return FailHandle("CreateBuffer: WebGL2 UpdateBuffer path is not implemented");
-        GLuint buffer = 0;
-        glGenBuffers(1, &buffer);
-        const GLenum target = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index))
-                                  ? GL_ELEMENT_ARRAY_BUFFER
-                                  : GL_ARRAY_BUFFER;
-        glBindBuffer(target, buffer);
-        glBufferData(target, static_cast<GLsizeiptr>(desc.sizeBytes), desc.initialData, GL_STATIC_DRAW);
-        glBindBuffer(target, 0);
-        return buffers_.Add(BufferEntry{buffer, target});
+        if (!ContextUsable()) return FailHandle("CreateBuffer: WebGL2 context unavailable or lost");
+        if (!detail::WebGLBufferSizeValid(desc.sizeBytes) || !desc.usage)
+            return FailHandle("CreateBuffer: invalid size or usage");
+        if (desc.residency != MemoryResidency::DeviceLocal && desc.residency != MemoryResidency::HostVisible)
+            return FailHandle("CreateBuffer: WebGL2 sparse/readback residency unsupported");
+        constexpr auto vertex=static_cast<std::uint16_t>(BufferUsage::Vertex);
+        constexpr auto index=static_cast<std::uint16_t>(BufferUsage::Index);
+        constexpr auto uniform=static_cast<std::uint16_t>(BufferUsage::Uniform);
+        if(desc.persistentMap && (desc.residency!=MemoryResidency::HostVisible ||
+           (desc.usage!=vertex && desc.usage!=index && desc.usage!=uniform)))
+            return FailHandle("CreateBuffer: updateable WebGL2 buffers require HostVisible vertex, index or uniform usage");
+        const GLenum target = (desc.usage & index) ? GL_ELEMENT_ARRAY_BUFFER :
+            (desc.usage==uniform ? GL_UNIFORM_BUFFER : GL_ARRAY_BUFFER);
+        const GLenum binding = target==GL_ELEMENT_ARRAY_BUFFER ? GL_ELEMENT_ARRAY_BUFFER_BINDING :
+            (target==GL_UNIFORM_BUFFER ? GL_UNIFORM_BUFFER_BINDING : GL_ARRAY_BUFFER_BINDING);
+        if(glGetError()!=GL_NO_ERROR)return FailHandle("CreateBuffer: prior GL error");
+        GLuint buffer=0; glGenBuffers(1,&buffer);
+        if(!buffer||!WithBufferBinding(target,binding,buffer,[&]{
+            glBufferData(target,static_cast<GLsizeiptr>(desc.sizeBytes),desc.initialData,
+                         desc.persistentMap?GL_DYNAMIC_DRAW:GL_STATIC_DRAW);
+        })) {
+            if(buffer)glDeleteBuffers(1,&buffer);
+            return FailHandle("CreateBuffer: WebGL2 allocation/upload failed");
+        }
+        try {
+            return buffers_.Add(BufferEntry{buffer,target,binding,desc.sizeBytes,desc.persistentMap});
+        } catch(const std::exception&) {
+            glDeleteBuffers(1,&buffer);
+            return FailHandle("CreateBuffer: unable to retain WebGL2 buffer handle");
+        }
     }
 
-    bool UpdateBuffer(BufferHandle, std::uint64_t, const void*, std::uint64_t) override {
-        return FailText("UpdateBuffer: not wired on WebGL 2.0");
+    bool UpdateBuffer(BufferHandle handle, std::uint64_t offset, const void* data,
+                      std::uint64_t bytes) override {
+        if(!ContextUsable())return FailText("UpdateBuffer: WebGL2 context unavailable or lost");
+        const auto* entry=buffers_.Get(handle);
+        if(!entry||!entry->updateable||!detail::WebGLByteRangeValid(entry->logicalBytes,offset,bytes,data))
+            return FailText("UpdateBuffer: invalid handle or byte range");
+        if(!WithBufferBinding(entry->target,entry->binding,entry->buffer,[&]{
+            glBufferSubData(entry->target,static_cast<GLintptr>(offset),
+                            static_cast<GLsizeiptr>(bytes),data);
+        }))return FailText("UpdateBuffer: WebGL2 upload failed");
+        return true;
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -232,8 +260,8 @@ public:
         return pipelines_.Add(PipelineEntry{program});
     }
 
-    // Destruction uses a blocking completion drain: WebGL has no native fence,
-    // so the host drains submitted GL work before deleting (safe, explicit).
+    // GL retains objects referenced by already-issued work. Object deletion
+    // does not require a separate synchronous completion drain.
     using IDevice::Destroy;
     void Destroy(TextureHeapHandle handle) override {
         if (handle) lastError_ = "Destroy: texture heaps unsupported by this backend";
@@ -255,7 +283,10 @@ public:
     }
     void Destroy(PipelineHandle handle) override {
         PipelineEntry entry;
-        if (pipelines_.Take(handle, entry)) glDeleteProgram(entry.program);
+        if (pipelines_.Take(handle, entry)) {
+            if(boundProgram_==entry.program){glUseProgram(0);boundProgram_=0;}
+            glDeleteProgram(entry.program);
+        }
     }
 
     // --- IDevice: command encoding ------------------------------------------
@@ -424,7 +455,25 @@ private:
             return detail::GlFencePoll::Complete;
         return result == GL_TIMEOUT_EXPIRED ? detail::GlFencePoll::Pending : detail::GlFencePoll::Failed;
     }
-    struct BufferEntry { GLuint buffer = 0; GLenum target = 0; };
+    template<class Upload>
+    static bool WithBufferBinding(GLenum target, GLenum binding, GLuint buffer, Upload upload) {
+        GLint previous=0;
+        glGetIntegerv(binding,&previous);
+        if(glGetError()!=GL_NO_ERROR)return false;
+        glBindBuffer(target,buffer);
+        const auto bindError=glGetError();
+        if(bindError==GL_NO_ERROR)upload();
+        const auto uploadError=glGetError();
+        glBindBuffer(target,static_cast<GLuint>(previous));
+        const auto restoreError=glGetError();
+        return bindError==GL_NO_ERROR&&uploadError==GL_NO_ERROR&&restoreError==GL_NO_ERROR;
+    }
+    struct BufferEntry {
+        GLuint buffer=0;
+        GLenum target=0,binding=0;
+        std::uint64_t logicalBytes=0;
+        bool updateable=false;
+    };
     struct TextureEntry { GLuint renderbuffer = 0; };
     struct ShaderEntry { GLuint shader = 0; };
     struct PipelineEntry { GLuint program = 0; };
@@ -461,6 +510,12 @@ std::unique_ptr<IDevice> CreateWebGLDevice(const DeviceDesc& desc, std::string& 
         return nullptr;
     }
     return device;
+}
+
+int VerifyWebGL2BufferUpdates(const DeviceDesc& desc) {
+    std::string error;auto device=CreateWebGLDevice(desc,error);
+    if(!device)return -13;
+    return detail::VerifyWebGLBufferUpdates(*device,desc,kCanonicalVertex,kCanonicalPixel,false);
 }
 
 } // namespace black::rhi

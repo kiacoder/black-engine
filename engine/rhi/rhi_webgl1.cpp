@@ -11,11 +11,13 @@
 
 #include "rhi_webgl1.h"
 #include "rhi_slot_table.h"
+#include "rhi_webgl_buffer_contract.h"
 #include "rhi_capabilities.h"
 
 #include <GLES2/gl2.h>
 #include <emscripten.h>
 #include <emscripten/html5_webgl.h>
+#include "rhi_webgl_buffer_probe.h"
 
 #include <cstring>
 #include <limits>
@@ -54,7 +56,7 @@ using detail::InvalidSlotHandle;
 class WebGL1Device final : public IDevice {
 public:
     ~WebGL1Device() override {
-        if (initialized_) glDeleteProgram(program_);
+        if (initialized_ && program_) glDeleteProgram(program_);
     }
 
     bool Initialize(const DeviceDesc& initDesc) {
@@ -84,7 +86,7 @@ public:
     }
     std::string_view ShaderLanguage() const noexcept override { return "glsl-es-100"; }
     std::string LastError() const override { return lastError_; }
-    bool SupportsBufferUpdates() const noexcept override { return false; }
+    bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return false; }
     bool SupportsCompletionWait() const noexcept override { return true; }
 
@@ -104,54 +106,97 @@ public:
 
     // --- IDevice: resources --------------------------------------------------
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
-        if (!initialized_) return FailHandle("Device not initialized");
-        if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
-        if (desc.persistentMap)
-            return FailHandle("CreateBuffer: WebGL1 does not support updateable buffers");
+        if (!ContextUsable()) return FailHandle("CreateBuffer: WebGL1 context unavailable or lost");
+        if (!detail::WebGLBufferSizeValid(desc.sizeBytes) || !desc.usage)
+            return FailHandle("CreateBuffer: invalid size or usage");
+        if(desc.residency!=MemoryResidency::DeviceLocal&&desc.residency!=MemoryResidency::HostVisible)
+            return FailHandle("CreateBuffer: WebGL1 sparse/readback residency unsupported");
+        constexpr auto vertex=static_cast<std::uint16_t>(BufferUsage::Vertex);
+        constexpr auto index=static_cast<std::uint16_t>(BufferUsage::Index);
+        if(desc.persistentMap&&(desc.residency!=MemoryResidency::HostVisible||
+           (desc.usage!=vertex&&desc.usage!=index)))
+            return FailHandle("CreateBuffer: updateable WebGL1 buffers require HostVisible vertex or index usage");
         BufferEntry entry;
-        if (desc.initialData) {
-            entry.data.assign(static_cast<const std::uint8_t*>(desc.initialData),
-                              static_cast<const std::uint8_t*>(desc.initialData) + desc.sizeBytes);
-        } else {
-            entry.data.assign(desc.sizeBytes, 0);
-        }
-        entry.isIndex = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index)) != 0;
-        if (entry.isIndex) {
-            // 16-bit indices only on WebGL1; convert R32_UINT at creation and
-            // refuse values beyond 65535 honestly (never truncate).
-            const auto count = desc.sizeBytes / sizeof(std::uint32_t);
-            if (desc.initialData) {
-                entry.indices16.reserve(count);
-                for (std::size_t i = 0; i < count; ++i) {
-                    std::uint32_t index = 0;
-                    std::memcpy(&index, static_cast<const std::uint8_t*>(desc.initialData) + i * sizeof(std::uint32_t),
-                                sizeof(std::uint32_t));
-                    if (index > 0xFFFF)
-                        return FailHandle("CreateBuffer: WebGL1 accepts only 16-bit indices "
-                                          "(a vertex index exceeds 65535)");
-                    entry.indices16.push_back(static_cast<std::uint16_t>(index));
+        entry.logicalBytes=desc.sizeBytes;
+        entry.updateable=desc.persistentMap;
+        entry.isIndex=(desc.usage&index)!=0;
+        if(entry.isIndex&&desc.sizeBytes%4)return FailHandle("CreateBuffer: R32_UINT index size must be divisible by 4");
+        if(entry.isIndex&&entry.updateable&&
+           (desc.sizeBytes>64ull*1024*1024||desc.sizeBytes>128ull*1024*1024-indexShadowBytes_))
+            return FailHandle("CreateBuffer: WebGL1 index shadow budget exceeded");
+        std::vector<std::uint16_t> converted;
+        const void* upload=desc.initialData;
+        std::uint64_t uploadBytes=desc.sizeBytes;
+        try {
+            if(entry.isIndex) {
+                const auto count=static_cast<std::size_t>(desc.sizeBytes/4);
+                uploadBytes=count*sizeof(std::uint16_t);
+                if(desc.initialData) {
+                    converted.reserve(count);
+                    const auto* bytes=static_cast<const std::uint8_t*>(desc.initialData);
+                    for(std::size_t i=0;i<count;++i) {
+                        std::uint32_t value=0;std::memcpy(&value,bytes+i*4,4);
+                        if(value>65535)return FailHandle("CreateBuffer: WebGL1 index exceeds 65535");
+                        converted.push_back(static_cast<std::uint16_t>(value));
+                    }
+                    upload=converted.data();
+                }
+                if(entry.updateable) {
+                    entry.indexShadow.resize(static_cast<std::size_t>(desc.sizeBytes),0);
+                    if(desc.initialData)std::memcpy(entry.indexShadow.data(),desc.initialData,
+                                                    entry.indexShadow.size());
                 }
             }
+        } catch(const std::exception&) { return FailHandle("CreateBuffer: index staging allocation failed"); }
+        if(glGetError()!=GL_NO_ERROR)return FailHandle("CreateBuffer: prior GL error");
+        GLuint buffer=0; glGenBuffers(1,&buffer);
+        const GLenum target=entry.isIndex?GL_ELEMENT_ARRAY_BUFFER:GL_ARRAY_BUFFER;
+        const GLenum binding=entry.isIndex?GL_ELEMENT_ARRAY_BUFFER_BINDING:GL_ARRAY_BUFFER_BINDING;
+        if(!buffer||!WithBufferBinding(target,binding,buffer,[&]{
+            glBufferData(target,static_cast<GLsizeiptr>(uploadBytes),upload,
+                         entry.updateable?GL_DYNAMIC_DRAW:GL_STATIC_DRAW);
+        })) {
+            if(buffer)glDeleteBuffers(1,&buffer);
+            return FailHandle("CreateBuffer: WebGL1 allocation/upload failed");
         }
-        GLuint buffer = 0;
-        glGenBuffers(1, &buffer);
-        const GLenum target = entry.isIndex ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER;
-        glBindBuffer(target, buffer);
-        // Index buffers upload the CONVERTED 16-bit data; vertex buffers upload
-        // the source bytes as-is.
-        const std::size_t uploadBytes = entry.isIndex ? entry.indices16.size() * sizeof(std::uint16_t)
-                                                      : entry.data.size();
-        const void* upload = entry.isIndex
-                                 ? static_cast<const void*>(entry.indices16.data())
-                                 : static_cast<const void*>(entry.data.data());
-        glBufferData(target, static_cast<GLsizeiptr>(uploadBytes), upload, GL_STATIC_DRAW);
-        glBindBuffer(target, 0);
-        entry.buffer = buffer;
-        return buffers_.Add(std::move(entry));
+        entry.buffer=buffer;
+        const auto shadowBytes=entry.indexShadow.size();
+        try {
+            const auto handle=buffers_.Add(std::move(entry));
+            indexShadowBytes_+=shadowBytes;
+            return handle;
+        } catch(const std::exception&) {
+            glDeleteBuffers(1,&buffer);
+            return FailHandle("CreateBuffer: unable to retain WebGL1 buffer handle");
+        }
     }
 
-    bool UpdateBuffer(BufferHandle, std::uint64_t, const void*, std::uint64_t) override {
-        return FailText("UpdateBuffer: not supported on Tier 1 Minimal WebGL 1.0");
+    bool UpdateBuffer(BufferHandle handle, std::uint64_t offset, const void* data,
+                      std::uint64_t bytes) override {
+        if(!ContextUsable())return FailText("UpdateBuffer: WebGL1 context unavailable or lost");
+        auto* entry=buffers_.Get(handle);
+        if(!entry||!entry->updateable||!detail::WebGLByteRangeValid(entry->logicalBytes,offset,bytes,data))
+            return FailText("UpdateBuffer: invalid handle or byte range");
+        if(!entry->isIndex) {
+            if(!WithBufferBinding(GL_ARRAY_BUFFER,GL_ARRAY_BUFFER_BINDING,entry->buffer,[&]{
+                glBufferSubData(GL_ARRAY_BUFFER,static_cast<GLintptr>(offset),
+                                static_cast<GLsizeiptr>(bytes),data);
+            }))return FailText("UpdateBuffer: WebGL1 vertex upload failed");
+            return true;
+        }
+        std::size_t first=0;
+        std::vector<std::uint16_t> converted;
+        try {
+            if(!detail::PrepareWebGL1IndexPatch(entry->indexShadow,static_cast<std::size_t>(offset),
+               {static_cast<const std::uint8_t*>(data),static_cast<std::size_t>(bytes)},first,converted))
+                return FailText("UpdateBuffer: resulting WebGL1 index exceeds 65535");
+        } catch(const std::exception&) { return FailText("UpdateBuffer: index patch staging allocation failed"); }
+        if(!WithBufferBinding(GL_ELEMENT_ARRAY_BUFFER,GL_ELEMENT_ARRAY_BUFFER_BINDING,entry->buffer,[&]{
+            glBufferSubData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLintptr>(first*2),
+                            static_cast<GLsizeiptr>(converted.size()*2),converted.data());
+        }))return FailText("UpdateBuffer: WebGL1 index upload failed");
+        std::memcpy(entry->indexShadow.data()+offset,data,static_cast<std::size_t>(bytes));
+        return true;
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -241,6 +286,7 @@ public:
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (buffers_.Take(handle, entry)) {
+            indexShadowBytes_-=entry.indexShadow.size();
             glDeleteBuffers(1, &entry.buffer);
         }
     }
@@ -254,6 +300,7 @@ public:
     void Destroy(PipelineHandle handle) override {
         PipelineEntry entry;
         if (pipelines_.Take(handle, entry)) {
+            if(program_==entry.program){glUseProgram(0);program_=0;}
             glDeleteProgram(entry.program);
         }
     }
@@ -401,11 +448,24 @@ private:
         return initialized_ && emscripten_webgl_get_current_context() == context_ &&
                !emscripten_is_webgl_context_lost(context_);
     }
+    template<class Upload>
+    static bool WithBufferBinding(GLenum target, GLenum binding, GLuint buffer, Upload upload) {
+        GLint previous=0;
+        glGetIntegerv(binding,&previous);
+        if(glGetError()!=GL_NO_ERROR)return false;
+        glBindBuffer(target,buffer);
+        const auto bindError=glGetError();
+        if(bindError==GL_NO_ERROR)upload();
+        const auto uploadError=glGetError();
+        glBindBuffer(target,static_cast<GLuint>(previous));
+        const auto restoreError=glGetError();
+        return bindError==GL_NO_ERROR&&uploadError==GL_NO_ERROR&&restoreError==GL_NO_ERROR;
+    }
     struct BufferEntry {
-        GLuint buffer = 0;
-        bool isIndex = false;
-        std::vector<std::uint8_t> data;
-        std::vector<std::uint16_t> indices16;
+        GLuint buffer=0;
+        bool isIndex=false,updateable=false;
+        std::uint64_t logicalBytes=0;
+        std::vector<std::uint8_t> indexShadow;
     };
     struct TextureEntry {};
     struct ShaderEntry { GLuint shader = 0; };
@@ -421,7 +481,7 @@ private:
     std::uint32_t height_ = 0;
     bool initialized_ = false;
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context_ = 0;
-    std::uint64_t submittedFrames_ = 0, completedFrames_ = 0;
+    std::uint64_t submittedFrames_ = 0, completedFrames_ = 0, indexShadowBytes_ = 0;
     GLuint program_ = 0;
     std::string lastError_;
 
@@ -440,6 +500,12 @@ std::unique_ptr<IDevice> CreateWebGL1Device(const DeviceDesc& desc, std::string&
         return nullptr;
     }
     return device;
+}
+
+int VerifyWebGL1BufferUpdates(const DeviceDesc& desc) {
+    std::string error;auto device=CreateWebGL1Device(desc,error);
+    if(!device)return -13;
+    return detail::VerifyWebGLBufferUpdates(*device,desc,kCanonicalVertex,kCanonicalPixel,true);
 }
 
 } // namespace black::rhi

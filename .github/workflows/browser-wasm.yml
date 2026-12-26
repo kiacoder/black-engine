@@ -71,6 +71,11 @@ jobs:
         run: |
           g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -Iengine tools/browser/verify_gl_completion.cpp -o "$RUNNER_TEMP/gl-completion-contract"
           "$RUNNER_TEMP/gl-completion-contract"
+      - name: Verify WebGL1 transactional index patches
+        if: matrix.target == 'webgl1'
+        run: |
+          g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -Iengine tools/browser/verify_webgl_buffer_contract.cpp -o "$RUNNER_TEMP/webgl-buffer-contract"
+          "$RUNNER_TEMP/webgl-buffer-contract"
       - name: Verify WebGPU shim lifetime and readback contracts
         if: matrix.target == 'webgpu'
         run: node tools/browser/verify_webgpu_shim.mjs

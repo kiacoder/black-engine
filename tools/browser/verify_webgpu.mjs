@@ -318,6 +318,17 @@ try {
         (expectedBackend==="WebGL 1.0" && (checked.counts.fenceSync!==0 || checked.counts.clientWaitSync!==0)))
       throw new Error("GL completion instrumentation failed: "+JSON.stringify(response));
     results.push("BE_VERIFY: PASS | three real GL frames, zero glFinish calls, sync markers="+checked.counts.fenceSync+", nonblocking polls="+checked.counts.clientWaitSync);
+    const updates=await send("Runtime.evaluate",{
+      expression: '(() => {const two='+JSON.stringify(expectedBackend==="WebGL 2.0")+';const m=window.__be,c=document.getElementById("be-canvas"),p=two?WebGL2RenderingContext.prototype:WebGLRenderingContext.prototype;const pixels=()=>[0,.25,.35,.5,.65,.75].map(x=>m._BE_ReadPixel(Math.min(c.width-1,Math.floor(c.width*x)),Math.floor(c.height*.5)));m._BE_Frame(0);const before=pixels();let uniform=null;const own=Object.getOwnPropertyDescriptor(p,"bufferSubData"),original=p.bufferSubData;let probe;try{Object.defineProperty(p,"bufferSubData",{configurable:true,writable:true,value:function(target,offset,...args){const result=original.call(this,target,offset,...args);if(two&&target===this.UNIFORM_BUFFER&&offset===3){const actual=new Uint8Array(15);this.getBufferSubData(target,0,actual);uniform=Array.from(actual);}return result;}});probe=m._BE_VerifyGLBufferUpdates();}finally{if(own)Object.defineProperty(p,"bufferSubData",own);else delete p.bufferSubData;}const probeError=m._BE_GlError();m._BE_Frame(0);const after=pixels();return {probe,probeError,error:m._BE_GlError(),before,after,uniform,status:m.UTF8ToString(m._BE_Status())};})()',
+      returnByValue:true
+    });
+    const u=updates.result?.value;
+    if(!u||u.probe!==1||u.probeError!==0||u.error!==0||!u.status?.includes("frames rendered")||
+       JSON.stringify(u.before)!==JSON.stringify(u.after)||
+       (expectedBackend==="WebGL 2.0" && JSON.stringify(u.uniform)!==JSON.stringify([0,1,2,71,72,73,74,75,8,9,10,11,12,13,14]))||
+       (expectedBackend==="WebGL 1.0" && u.uniform!==null))
+      throw new Error("GL buffer update pixel/binding/readback probe failed: "+JSON.stringify(updates));
+    results.push("BE_VERIFY: PASS | real GL buffer updates: zero-index clear, byte-index red triangle, dynamic-vertex green triangle, rejected invalid update, preserved bindings and recovered original pixels"+(expectedBackend==="WebGL 2.0"?"; exact 15-byte uniform readback":"; rejected R32 index above 65535"));
   }
   if (expectedBackend === "WebGPU") {
     const start = await send("Runtime.evaluate", {

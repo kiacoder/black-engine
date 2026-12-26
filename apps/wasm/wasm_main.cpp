@@ -21,6 +21,11 @@
 #else
 #include <GLES3/gl3.h>
 #include <emscripten/html5_webgl.h>
+#if defined(BLACK_RHI_WEBGL1_ONLY)
+#include "rhi/rhi_webgl1.h"
+#else
+#include "rhi/rhi_webgl.h"
+#endif
 #endif
 
 #include <emscripten.h>
@@ -430,6 +435,15 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderDiagnosticPoll() {
 // WebGL verification hooks (synchronous glReadPixels on the default
 // framebuffer, called by the harness in the SAME JS task as BE_Frame).
 EMSCRIPTEN_KEEPALIVE int BE_GlError() { return static_cast<int>(glGetError()); }
+EMSCRIPTEN_KEEPALIVE int BE_VerifyGLBufferUpdates() {
+    if(!gRenderer||!gContext)return -14;
+    black::rhi::DeviceDesc desc{};desc.surfaceWidth=gWidth;desc.surfaceHeight=gHeight;
+#if defined(BLACK_RHI_WEBGL1_ONLY)
+    return black::rhi::VerifyWebGL1BufferUpdates(desc);
+#else
+    return black::rhi::VerifyWebGL2BufferUpdates(desc);
+#endif
+}
 
 EMSCRIPTEN_KEEPALIVE int BE_ReadPixel(int x, int y) {
     unsigned char pixel[4]{};
