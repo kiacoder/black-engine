@@ -47,6 +47,7 @@
 #include "../shaders/black_fp32_replay_probe_sources.h"
 #include "../shaders/skin_gpu_sources.h"
 #include "../shaders/skin_scene_gpu_sources.h"
+#include "../shaders/black_mesh_page_skin_pack_sources.h"
 #include "../shaders/black_cloud_history_compute_sources.h"
 #include "../shaders/black_horizon_shadow_sources.h"
 #include "../shaders/black_horizon_local_shadow_live_sources.h"
@@ -1059,6 +1060,10 @@ static const std::uint32_t kFp32ReplayFragmentSpirv[] =
 static const std::uint32_t kSkinSceneSpirv[] =
 #include "generated/skin_scene_gpu_comp.h"
 ;
+const std::uint32_t kPageSkinPackSpirv[] =
+#include "generated/black_mesh_page_skin_pack_comp.h"
+;
+
 static const std::uint32_t kSkinGpuSpirv[] =
 #include "generated/skin_gpu_comp.h"
 ;
@@ -3829,6 +3834,12 @@ public:
                    std::memcmp(text,black::skin_scene_gpu::shaders::kSkinSceneGlsl,length)==0) {
             spirv=kSkinSceneSpirv;
             spirvWords=sizeof(kSkinSceneSpirv)/sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::mesh::shaders::kPageSkinPackGlsl) &&
+                   std::memcmp(text,black::mesh::shaders::kPageSkinPackGlsl,length)==0) {
+            spirv=kPageSkinPackSpirv;
+            spirvWords=sizeof(kPageSkinPackSpirv)/sizeof(std::uint32_t);
         }
         if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::skin_gpu::shaders::kSkinGpuGlsl) &&

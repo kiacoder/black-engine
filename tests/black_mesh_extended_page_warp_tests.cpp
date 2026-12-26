@@ -1,6 +1,9 @@
 // Software-only Direct3D12 WARP qualification; never select a physical adapter.
 #include "black_mesh_gpu_page_cache.h"
 #include "black_mesh_virtual_geometry_runtime.h"
+#include "black_mesh_page_skin.h"
+#include "skin_deform.h"
+#include <cmath>
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -106,7 +109,8 @@ bool ExactReadback(IDevice& device,const BlackMeshGpuPageView& view,const BlackM
 // consumer-facing resident draw plan on the same verified WARP device.
 bool ExactBatchSkin(IDevice& device,const BlackMeshResidentDrawBatch& batch,const BlackMeshPagePayload& page) {
     const auto& g=page.geometry;
-    if(!batch.extendedSkinning || !batch.dualQuaternionSkinning || batch.jointInverseTransposeNormals ||
+    if(!batch.extendedSkinning || batch.dualQuaternionSkinning!=g.dualQuaternionSkinning ||
+       batch.jointInverseTransposeNormals!=g.jointInverseTransposeNormals ||
        !batch.jointIndices || !batch.jointWeights || !batch.jointIndices1 || !batch.jointWeights1) return false;
     const std::array<BufferHandle,4> handles{batch.jointIndices,batch.jointWeights,batch.jointIndices1,batch.jointWeights1};
     const std::array<const void*,4> data{g.jointIndices.data(),g.jointWeights.data(),g.jointIndices1.data(),g.jointWeights1.data()};
@@ -146,12 +150,62 @@ bool ExactBatchSkin(IDevice& device,const BlackMeshResidentDrawBatch& batch,cons
     device.Destroy(read);return ok;
 }
 
-bool RunResidentBatches(IDevice& device) {
+bool VerifyPosedBatch(IDevice& device,const BlackMeshDeformedResidentBatch& posed,
+                      const BlackMeshPagePayload& page,std::span<const math::Mat4> palette) {
+    MeshData bind;
+    const auto& g=page.geometry;
+    bind.vertices=g.vertices;bind.normals=g.normals;bind.tangents=g.tangents;bind.texcoords0=g.texcoords0;
+    bind.jointIndices=g.jointIndices;bind.jointWeights=g.jointWeights;
+    bind.jointIndices1=g.jointIndices1;bind.jointWeights1=g.jointWeights1;
+    bind.dualQuaternionSkinning=g.dualQuaternionSkinning;
+    bind.jointInverseTransposeNormals=g.jointInverseTransposeNormals;
+    for(const auto& c:g.clusters)for(std::uint32_t i=0;i<c.indexCount;++i)
+        bind.indices.push_back(c.vertexOffset+g.indices[c.indexOffset+i]);
+    MeshData expected;std::string error;
+    if(!DeformSkinMeshWorldV1(bind,palette,expected,error))return false;
+    const std::uint64_t total=posed.vertexBytes+posed.normalBytes+posed.tangentBytes;
+    BufferDesc d{};d.sizeBytes=total;d.usage=static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    d.residency=MemoryResidency::Readback;
+    const auto read=device.CreateBuffer(d);
+    if(!read)return false;
+    const auto cmd=device.BeginCommandList();
+    bool ok=cmd&&device.TransitionBuffer(cmd,read,BufferState::CopyDestination)&&
+        device.TransitionBuffer(cmd,posed.vertices,BufferState::CopySource)&&
+        device.CopyBuffer(cmd,posed.vertices,0,read,0,posed.vertexBytes)&&
+        device.TransitionBuffer(cmd,posed.normals,BufferState::CopySource)&&
+        device.CopyBuffer(cmd,posed.normals,0,read,posed.vertexBytes,posed.normalBytes)&&
+        device.TransitionBuffer(cmd,posed.tangents,BufferState::CopySource)&&
+        device.CopyBuffer(cmd,posed.tangents,0,read,posed.vertexBytes+posed.normalBytes,posed.tangentBytes)&&
+        device.TransitionBuffer(cmd,read,BufferState::HostRead);
+    if(!ok){if(cmd)device.AbortCommandList(cmd);device.Destroy(read);return false;}
+    device.EndCommandList(cmd);
+    const auto fence=device.Submit(cmd);
+    std::vector<std::uint8_t> actual(static_cast<std::size_t>(total));
+    ok=fence&&device.WaitForValue(fence)&&device.ReadBuffer(read,0,actual.data(),actual.size());
+    const auto close=[](float a,float b){return std::isfinite(a)&&std::abs(a-b)<2.e-4f;};
+    bool moved=false;
+    for(std::size_t i=0;ok&&i<expected.vertices.size();++i) {
+        MeshVertex v{};MeshNormal n{};MeshTangent t{};
+        std::memcpy(&v,actual.data()+i*sizeof(v),sizeof(v));
+        std::memcpy(&n,actual.data()+posed.vertexBytes+i*sizeof(n),sizeof(n));
+        std::memcpy(&t,actual.data()+posed.vertexBytes+posed.normalBytes+i*sizeof(t),sizeof(t));
+        for(std::size_t k=0;k<3;++k) {
+            ok=ok&&close(v.position[k],expected.vertices[i].position[k])&&
+                close(v.color[k],expected.vertices[i].color[k])&&close(n[k],expected.normals[i][k])&&
+                close(t[k],expected.tangents[i][k])&&v.position[k]>=posed.posedMin[k]&&v.position[k]<=posed.posedMax[k];
+            moved|=std::abs(v.position[k]-bind.vertices[i].position[k])>.01f;
+        }
+        ok=ok&&close(t[3],expected.tangents[i][3]);
+    }
+    device.Destroy(read);return ok&&moved;
+}
+
+bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose) {
     MeshData source;
     constexpr std::uint32_t width=8,height=8;
     for(std::uint32_t y=0;y<=height;++y)for(std::uint32_t x=0;x<=width;++x) {
         source.vertices.push_back({{float(x),float(y),0.f},{.3f,.6f,.9f}});
-        source.normals.push_back({0.f,0.f,1.f});
+        source.normals.push_back({0.f,.6f,.8f});
         source.tangents.push_back({1.f,0.f,0.f,1.f});
         source.texcoords0.push_back({float(x)/width,float(y)/height});
         source.jointIndices.push_back({0,1,2,3});
@@ -163,7 +217,7 @@ bool RunResidentBatches(IDevice& device) {
         const auto a=y*(width+1)+x,b=a+1,c=a+width+1,d=c+1;
         source.indices.insert(source.indices.end(),{a,b,d,a,d,c});
     }
-    source.dualQuaternionSkinning=true;
+    source.dualQuaternionSkinning=dqs;source.jointInverseTransposeNormals=inverseTranspose;
     RecursiveSpatialLodOptions options;
     options.maximumLevels=2;options.minimumTriangles=8;
     options.mergedClustering.maxTrianglesPerCluster=16;
@@ -202,7 +256,7 @@ bool RunResidentBatches(IDevice& device) {
     BlackMeshVirtualGeometryRuntime runtime;
     BlackMeshVirtualGeometryRuntime::Options opts;
     opts.cpuBudgetBytes=layout.totalPayloadBytes;opts.gpuBudgetBytes=2u*1024u*1024u;
-    opts.packGpuPageStreams=true;opts.prefetchRadiusPages=0;
+    opts.packGpuPageStreams=dqs;opts.prefetchRadiusPages=0;
     if(runtime.Initialize(device,path.wstring(),*loaded.pageLayout,ranges,opts,error))return false;
     opts.allowExtendedPageUpload=true;
     if(!runtime.Initialize(device,path.wstring(),*loaded.pageLayout,ranges,opts,error))return false;
@@ -245,7 +299,38 @@ bool RunResidentBatches(IDevice& device) {
     if(draws!=fallback.size()+1 || runtime.FailureCount()!=0)return false;
     std::cout<<"WARP streamed batch plan: "<<plan.size()<<" pages, "<<draws<<" unique draws, "
              <<vertices<<" vertices; both joint pairs read back exactly\n";
-    runtime.Stop();mapped.Close();return true;
+    // The four primary joints are identity. Animation comes exclusively
+    // from the second four; truncation would leave the mesh in bind pose.
+    std::vector<math::Mat4> palette(8,math::Identity());
+    for(std::size_t i=4;i<8;++i) {
+        palette[i].at(3,0)=float(i-3)*.2f;
+        palette[i].at(3,1)=float(i-3)*.1f;
+        if(!dqs){palette[i].at(0,0)=1.f+.05f*float(i-3);palette[i].at(1,1)=1.f+.1f*float(i-3);}
+    }
+    BlackMeshPageSkinDeformerV1 deformer(device);
+    std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>> posed;
+    if(!runtime.BuildDeformedResidentDrawPlan(wanted,++frame,palette,deformer,posed,error)){
+        std::cerr<<"DEFORM PLAN: "<<error<<'\n';return false;
+    }
+    std::size_t posedVertices=0;
+    for(const auto& batch:posed) {
+        BlackMeshPagePayload page;
+        if(!LoadBlackMeshPagePayload(mapped,*loaded.pageLayout,batch->source.pageId,page,error) ||
+           !VerifyPosedBatch(device,*batch,page,palette)) {
+            std::cerr<<"DEFORM PARITY FAILED\n";return false;
+        }
+        posedVertices+=page.geometry.vertices.size();
+    }
+    if(posedVertices!=vertices || posed.size()!=plan.size())return false;
+    auto* previous=posed.front().get();
+    const std::array<math::Mat4,1> invalidPalette{math::Identity()};
+    if(runtime.BuildDeformedResidentDrawPlan(wanted,++frame,invalidPalette,deformer,posed,error) ||
+       posed.empty() || posed.front().get()!=previous)return false;
+    std::cout<<"WARP animated batch plan: "<<posed.size()<<" pages, "<<posedVertices
+             <<" vertices; secondary-only "<<(dqs?"DQS":inverseTranspose?"LBS inverse-transpose":"LBS")
+             <<" motion matches CPU, bounds contain posed vertices\n";
+    // Drop owned deformed buffers before retiring source pages.
+    posed.clear();runtime.Stop();mapped.Close();return true;
 }
 }
 
@@ -293,7 +378,9 @@ int main() {
           cache.WaitPageReady(0)&&ExactReadback(*device,cache.PageView(0),p0,false),
           "tight budget uses ten separate buffers, not lossy packed fallback");
     cache.Reset();
-    Check(RunResidentBatches(*device),"actual paged BSX to resident extended batch plan");
+    Check(RunResidentBatches(*device,true,false),"actual paged BSX to animated packed DQS plan");
+    Check(RunResidentBatches(*device,false,true),"actual paged BSX to animated separate LBS inverse-transpose plan");
+    Check(RunResidentBatches(*device,false,false),"actual paged BSX to animated separate LBS plan");
     if(failures)return 1;
     std::cout<<"PASS: WARP eight-influence page upload, 10 streams; separate "<<gpuBytes
              <<" bytes, packed "<<packedBytes<<" bytes; fence, evict/reload, exact readback\n";

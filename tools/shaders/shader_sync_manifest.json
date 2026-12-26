@@ -1,7 +1,7 @@
 {
   "compiler": "shaderc v2022.3 ndk-r27-beta1\nspirv-tools v2022.4 ndk-r27-beta1\nglslang ndk-r27-beta1\n\nTarget: SPIR-V 1.0",
   "d3d12Archive": {
-    "currentEntries": 125,
+    "currentEntries": 126,
     "currentWithoutExactArchiveEntry": [
       "kGiBlendHlsl",
       "kGiMovingTransportHlsl",
@@ -23,7 +23,7 @@
       "kSunClipmapNormalPixelHlsl",
       "kSunClipmapPbrPixelHlsl"
     ],
-    "exactMatches": 106,
+    "exactMatches": 107,
     "fallbackSourceSha256": {
       "kGiBlendHlsl": "ab5845aec8aeb5681271f4744ac4a759fb7382594ecebd4c7c57468774fcc971",
       "kGiMovingTransportHlsl": "2e2341fe793c0c758926e332b2c14e39fa4b3f8eb56312eee9fbd5b56d1e051b",
@@ -45,7 +45,7 @@
       "kSunClipmapNormalPixelHlsl": "d472df99bad35f4cb49dd15544870088ca096d2fa6191e40d7d11a3f412c529d",
       "kSunClipmapPbrPixelHlsl": "a549ce5cf20ebca4595e61dca6e780ea29c4c144f843cbc1c9e728d15c1f895f"
     },
-    "publishedEntries": 110,
+    "publishedEntries": 111,
     "scope": "archive_integrity_only; exact source match gates the existing runtime compiler fallback",
     "supersededArchiveEntries": [
       "kLocalShadowNormalPixelHlsl",
@@ -787,6 +787,7 @@
     "engine/shaders/black_mesh_lod_select_vulkan.hlsl": "9b286f7c78ac8cb4ac2dbec17b010ac3ff0526086d56c2188513e6c09c6a0f64",
     "engine/shaders/black_mesh_page_requests.comp": "ffb340baea89ca049b7582ac8f6e54be20bc9b72a08091a834d6ba0cfe9d2ddf",
     "engine/shaders/black_mesh_page_requests.hlsl": "719513635af62e3ad3761a01a360c6f9b6f6cede1ebe03254c91d8726ed3b447",
+    "engine/shaders/black_mesh_page_skin_pack_sources.h": "856c41908d9cc4620b48f94ccd66b930a8b039ff11de5f33d91faf025e4cee7a",
     "engine/shaders/black_mesh_topdown_sources.h": "e0ec888b5993e1e38cb33d8ac2bec54a50addaf0545b8f8c187e6d907e6cffd0",
     "engine/shaders/black_scene_deferred_resolve.frag": "06d95e898c8a9bbb0e8f0b9b8119747593ec8a5873d9f36214d5d345a7aa8d2b",
     "engine/shaders/black_scene_deferred_resolve_frag.spv": "78ba99afdc8174c43ee6dd76cf22646d6e7be67abe7b83078c7651fc1c602a80",
@@ -924,7 +925,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": "a3bc7305caacfe857c33ed8e2351d49b199f27a5f9d22d26f6796d4f75813c45",
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": "329de7f1656827dd31c7d76eef4ad734bd7b52ea22a10b86a0504b6d91fecb2c",
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": "92417f4a0d4a7f10c13fa163367a442de172d58ca26ed809f905249f17b7541c",
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "e396da8c1e197d3886c65314f62dd3b33daf3b841c9e828d5758507cda55c856",
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "12bb9dffcb13a29a03c5e29582f3736641272590a468f2c11161eb3e8dbedce4",
     "engine/shaders/generated/black_geometry_buffer_source.h": "bd40333369c4e1cbf8fdbb847da45403c04c5676773e6bc620f4495a2499d3f3",
     "engine/shaders/generated/black_geometry_resolve_source.h": "10c6afc3a174b96c5bf5fac4e21f0a4677a4bf415906e52b3e728ea5d763ba0e",
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": "118d462bc4264ad8fd5e0c7bac3ca8d6284234e677821d67607fdaed555d82f2",
@@ -940,6 +941,7 @@
     "engine/shaders/generated/black_mesh_leaf_cull_vulkan_hlsl_spv.h": "456730e430acee539239eab1650c875576e3eaad47f000b38c7d4ee09f37e2f7",
     "engine/shaders/generated/black_mesh_lod_select_comp.h": "b7ba4224188829b525573c3ab415ffd4b4a423a1337f0eeca1204f05c5e20c04",
     "engine/shaders/generated/black_mesh_page_requests_comp.h": "c17ebda804c9426b36894eeea1469aa2140361914c7603318fd2940502af4173",
+    "engine/shaders/generated/black_mesh_page_skin_pack_comp.h": "8e22a479b4f3094454c9d676eae93b9078ca1db438a9333c6ce54f4a2f30c59f",
     "engine/shaders/generated/black_scene_deferred_resolve_source.h": "58accb7704ba5c304a2dfd824bf34b0fb701130be0ba956be9a0b113fb0fa485",
     "engine/shaders/generated/black_scene_emissive_raster_source.h": "a8d9c14040bc42d062889666e1e9fdf3cedfda70ac98fb78b93a7e36a132dfa1",
     "engine/shaders/generated/black_scene_forward_geometric_source.h": "8c488b7976d99af2270c8e6e39cfe76321054698756cf670e85729f5d39ace21",
@@ -1011,7 +1013,7 @@
     "engine/shaders/stayborough_horizon_sky.frag": "e2f634347b1f713d8f8ec9f865b44678741a5a74eb056de055db7485a23cf522",
     "engine/shaders/stayborough_horizon_sky.vert": "2d98dbee88c2f737573250bf1554663dab856211e635486cdcb9dcb90cb92d5e",
     "tests/skin_gpu_compile.py": "f7ff10b4b5c3dd0528aa1621d86c76eca074e4711a69523e18887ffa288738b0",
-    "tests/skin_scene_gpu_compile.py": "f6f2b1bd4e1e475d9ceb21712a81558d1233b1829fa26254eb8c63923e8c64a0",
+    "tests/skin_scene_gpu_compile.py": "8d5d434b11702f7df2cd328d0fd892f734b006e7fee88ee3f67ed55c999830ae",
     "tools/compile_aerial_fog_shader.py": "624e6f2e56b35d7d8af05e6a9e2aa1bad2f6e680b2631fe096f3dce6cceeacde",
     "tools/compile_aerial_perspective_shader.py": "29dd1bdb1a285a7d3d111d1ac2501bfeb3bc921c7079d76844d30f3d408f6514",
     "tools/compile_aerial_planetary_shader.py": "d9bf13c21de2351e537552cddf190020b76bd906978cfd4f0f02027035e610d8",
@@ -1115,6 +1117,8 @@
     "tests/skin_scene_gpu_compile.py": {
       "checked": [],
       "reads": [
+        "engine/shaders/black_mesh_page_skin_pack_sources.h",
+        "engine/shaders/generated/black_mesh_page_skin_pack_comp.h",
         "engine/shaders/generated/skin_scene_gpu_comp.h",
         "engine/shaders/skin_scene_gpu_sources.h"
       ],
@@ -1561,6 +1565,7 @@
         "engine/shaders/black_horizon_uv_normal_sources.h",
         "engine/shaders/black_horizon_uv_textured_pbr_sources.h",
         "engine/shaders/black_horizon_weather_per_pixel_sources.h",
+        "engine/shaders/black_mesh_page_skin_pack_sources.h",
         "engine/shaders/black_mesh_topdown_sources.h",
         "engine/shaders/generated/black_d3d12_builtin_bytecode.zip",
         "engine/shaders/skin_gpu_sources.h",

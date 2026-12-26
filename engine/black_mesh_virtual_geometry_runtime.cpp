@@ -1,4 +1,5 @@
 #include "black_mesh_virtual_geometry_runtime.h"
+#include "black_mesh_page_skin.h"
 
 #include <algorithm>
 #include <limits>
@@ -465,7 +466,7 @@ BlackMeshDrawPlanResult BlackMeshVirtualGeometryRuntime::BuildResidentDrawPlan(
                 batch.jointInverseTransposeNormals=view.jointInverseTransposeNormals;
                 batch.dualQuaternionSkinning=view.dualQuaternionSkinning;
                 batch.packedLayoutV2=view.packedLayoutV2;
-                batch.streamBytes=view.streamBytes;
+                batch.streamBytes=view.streamBytes;batch.bindMin=view.bindMin;batch.bindMax=view.bindMax;
                 output.push_back(std::move(batch));
             }
 
@@ -493,4 +494,34 @@ BlackMeshDrawPlanResult BlackMeshVirtualGeometryRuntime::BuildResidentDrawPlan(
     return BlackMeshDrawPlanResult::ready;
 }
 
+bool BlackMeshVirtualGeometryRuntime::BuildDeformedResidentDrawPlan(
+    std::span<const std::uint32_t> clusterIds,std::uint64_t frameSerial,
+    std::span<const math::Mat4> palette,BlackMeshPageSkinDeformerV1& deformer,
+    std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>>& output,std::string& error) {
+    if(!initialized_||!layout_.extendedSkinning||clusterIds.empty()) {
+        error="Animated resident plan requires extended source pages";return false;
+    }
+    try {
+        std::vector<BlackMeshResidentDrawBatch> source;
+        if(BuildResidentDrawPlan(clusterIds,frameSerial,source,true)!=BlackMeshDrawPlanResult::ready) {
+            error="Animated resident plan missing ready source pages";return false;
+        }
+        // Keep all selected source handles alive after the synchronous
+        // deformation and until the caller replaces the active working set.
+        std::vector<std::uint32_t> pages;
+        pages.reserve(source.size());
+        for(const auto& batch:source)pages.push_back(batch.pageId);
+        std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>> candidate;
+        candidate.reserve(source.size());
+        for(const auto& batch:source) {
+            std::unique_ptr<BlackMeshDeformedResidentBatch> ready;
+            if(!deformer.Deform(batch,palette,ready,error))return false;
+            candidate.push_back(std::move(ready));
+        }
+        if(!SetActivePages(pages,frameSerial)){error="Animated page protection failed";return false;}
+        output=std::move(candidate);error.clear();return true;
+    } catch(const std::bad_alloc&) {
+        error="Animated resident plan allocation failed";return false;
+    }
+}
 } // namespace black::mesh

@@ -186,7 +186,18 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
         result.error = BlackMeshGpuPageError::invalidPayload;
         return result;
     }
+    std::array<float,3> bindMin{},bindMax{};
     if(extended) {
+        bindMin.fill((std::numeric_limits<float>::max)());
+        bindMax.fill(-(std::numeric_limits<float>::max)());
+        for(const auto& v:payload.geometry.vertices) {
+            for(std::size_t k=0;k<3;++k) {
+                if(!std::isfinite(v.position[k]) || !std::isfinite(v.color[k]))
+                    return {BlackMeshGpuPageError::invalidPayload};
+                bindMin[k]=(std::min)(bindMin[k],v.position[k]);
+                bindMax[k]=(std::max)(bindMax[k],v.position[k]);
+            }
+        }
         for(std::size_t i=0;i<vertexCount;++i) {
             double sum=0.0;
             const auto add=[&](const MeshJointWeights& weights) {
@@ -393,6 +404,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
         PendingPage pending;pending.id=pageId;
         auto& e=pending.entry;e.packedBuffer=buffer;e.packedLayout=packedLayout;
         e.packedLayoutV2=packedLayoutV2;e.extendedSkinning=extended;e.streamBytes=streamBytes;
+        e.bindMin=bindMin;e.bindMax=bindMax;
         e.jointInverseTransposeNormals=layout_.jointInverseTransposeNormals;
         e.dualQuaternionSkinning=layout_.dualQuaternionSkinning;
         e.vertices=e.indices=buffer;
@@ -414,7 +426,8 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
     rhi::BufferDesc vertexDesc;
     vertexDesc.sizeBytes = vertexBytes;
     vertexDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
-    if(extended)vertexDesc.usage|=static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
+    if(extended)vertexDesc.usage|=static_cast<std::uint16_t>(rhi::BufferUsage::CopySource)|
+        static_cast<std::uint16_t>(rhi::BufferUsage::StorageReadOnly);
     vertexDesc.residency = rhi::MemoryResidency::DeviceLocal;
     vertexDesc.initialData = payload.geometry.vertices.data();
     vertexDesc.debugName = L"BlackMeshPageVertices";
@@ -509,6 +522,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
     entry.jointIndices=jointIndices;entry.jointWeights=jointWeights;
     entry.jointIndices1=jointIndices1;entry.jointWeights1=jointWeights1;
     entry.extendedSkinning=extended;entry.streamBytes=streamBytes;
+    entry.bindMin=bindMin;entry.bindMax=bindMax;
     entry.jointInverseTransposeNormals=layout_.jointInverseTransposeNormals;
     entry.dualQuaternionSkinning=layout_.dualQuaternionSkinning;
     entry.triangleMaterialIds=triangleMaterialIds;
@@ -650,7 +664,7 @@ BlackMeshGpuPageView BlackMeshGpuPageCache::PageView(
         static_cast<std::uint32_t>(e.draws.size()),
         e.gpuBytes, e.pinned,e.packedBuffer,e.packedLayout,
         e.jointIndices1,e.jointWeights1,e.extendedSkinning,
-        e.jointInverseTransposeNormals,e.dualQuaternionSkinning,e.packedLayoutV2,e.streamBytes
+        e.jointInverseTransposeNormals,e.dualQuaternionSkinning,e.packedLayoutV2,e.streamBytes,e.bindMin,e.bindMax
     };
 }
 

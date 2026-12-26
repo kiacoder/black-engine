@@ -3,11 +3,15 @@
 #include "black_mesh_streaming_runtime.h"
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace black::mesh {
+
+class BlackMeshPageSkinDeformerV1;
+class BlackMeshDeformedResidentBatch;
 
 struct BlackMeshResidentDrawBatch {
     std::uint32_t pageId = 0;
@@ -30,6 +34,7 @@ struct BlackMeshResidentDrawBatch {
     bool dualQuaternionSkinning=false;
     BlackMeshPackedPageLayoutV2 packedLayoutV2{};
     std::array<std::uint64_t,10> streamBytes{};
+    std::array<float,3> bindMin{},bindMax{};
 };
 
 enum class BlackMeshDrawPlanResult : std::uint8_t {
@@ -115,6 +120,16 @@ public:
         std::uint64_t frameSerial,
         std::vector<BlackMeshResidentDrawBatch>& output,
         bool allowExtendedDrawPlan=false);
+
+    // Explicit animated renderer handoff. The source pages must stay active
+    // and protected through the final draw fence. The selected draw plan is
+    // published only when every page's deformation and conservative bounds
+    // are verified; no partially deformed or bind-pose fallback batches.
+    bool BuildDeformedResidentDrawPlan(
+        std::span<const std::uint32_t> clusterIds,std::uint64_t frameSerial,
+        std::span<const math::Mat4> palette,BlackMeshPageSkinDeformerV1& deformer,
+        std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>>& output,
+        std::string& error);
 
     std::uint32_t CpuReadyPages() const noexcept {
         return cpu_.ReadyPageCount();

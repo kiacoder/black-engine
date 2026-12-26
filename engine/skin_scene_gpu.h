@@ -25,6 +25,91 @@ struct Bounds {
     }
 };
 struct Prepared {Words palette;Bounds bounds;};
+// Shared conservative palette/bounds preparation for ordinary meshes and
+// streamed, independently resident pages. The shader receives exactly the
+// outward-rounded interval used by rendering/culling.
+inline bool PrepareSkinPaletteV1(const Bounds& base,std::span<const Bounds> deltas,
+                                bool dualQuaternionSkinning,std::size_t joints,
+                                std::span<const math::Mat4> matrices,std::span<const float> weights,
+                                Prepared& out,std::string& error) {
+        const auto targets=deltas.size();
+        if(matrices.size()!=joints||weights.size()!=targets){error="GPU PBR palette/weight shape mismatch";return false;}
+        Prepared next;next.palette.reserve(joints*12u+targets+6u);
+        Bounds morphed=base;
+        std::array<double,3> sourceAbs{},errorScale{};
+        for(unsigned k=0;k<3;++k)sourceAbs[k]=std::max(std::abs(base.lo[k]),std::abs(base.hi[k]));
+        for(std::size_t i=0;i<weights.size();++i) {
+            const double w=weights[i];
+            if(!bounded(weights[i])){error="Invalid GPU PBR morph weight";return false;}
+            for(unsigned k=0;k<3;++k) {
+                morphed.lo[k]+=w*(w>=0?deltas[i].lo[k]:deltas[i].hi[k]);
+                morphed.hi[k]+=w*(w>=0?deltas[i].hi[k]:deltas[i].lo[k]);
+                sourceAbs[k]+=std::abs(w)*std::max(std::abs(deltas[i].lo[k]),std::abs(deltas[i].hi[k]));
+            }
+        }
+        // Union of all joint-transformed, expanded morph AABBs contains any
+        // normalized nonnegative weighted point. O(joints*8), no vertex walk.
+        double maxTranslation=0;
+        for(const auto& joint:matrices) {
+            if(joint.at(0,3)!=0||joint.at(1,3)!=0||joint.at(2,3)!=0||joint.at(3,3)!=1){
+                error="GPU PBR palette must be affine";return false;
+            }
+            if(dualQuaternionSkinning) {
+                std::array<float,8> q{};
+                if(!RigidDualQuaternionV1(joint,q)){error="GPU PBR DQS requires a proper rigid palette";return false;}
+                for(float x:q){if(!bounded(x)){error="Invalid GPU PBR DQS value";return false;}next.palette.push_back(bits(x));}
+                next.palette.insert(next.palette.end(),4u,0u);
+                maxTranslation=std::max(maxTranslation,std::hypot(double(joint.at(3,0)),double(joint.at(3,1)),double(joint.at(3,2))));
+            } else {
+                for(unsigned row=0;row<4;++row)for(unsigned col=0;col<3;++col){
+                    const auto x=joint.at(row,col);
+                    if(!bounded(x)){error="Invalid GPU PBR palette value";return false;}
+                    next.palette.push_back(bits(x));
+                }
+            }
+            for(unsigned j=0;j<3;++j)errorScale[j]=std::max(errorScale[j],
+                sourceAbs[0]*std::abs(joint.at(0,j))+sourceAbs[1]*std::abs(joint.at(1,j))+
+                sourceAbs[2]*std::abs(joint.at(2,j))+std::abs(joint.at(3,j)));
+            for(unsigned c=0;c<8;++c){
+                std::array<double,3> p{(c&1u)?morphed.hi[0]:morphed.lo[0],
+                    (c&2u)?morphed.hi[1]:morphed.lo[1],(c&4u)?morphed.hi[2]:morphed.lo[2]},q{};
+                for(unsigned j=0;j<3;++j)q[j]=p[0]*joint.at(0,j)+p[1]*joint.at(1,j)+p[2]*joint.at(2,j)+joint.at(3,j);
+                next.bounds.Add(q);
+            }
+        }
+        if(dualQuaternionSkinning) {
+            // With heaviest-joint hemisphere alignment, norm of weighted real
+            // quaternion >= max weight. For <=8 positive influences the
+            // translation bound is <=8*max joint translation; rotation
+            // preserves point radius. Conservative even at screw overshoot.
+            const double radius=std::hypot(sourceAbs[0],sourceAbs[1],sourceAbs[2])+8*maxTranslation;
+            next.bounds.Add({-radius,-radius,-radius});next.bounds.Add({radius,radius,radius});
+            for(auto& x:errorScale)x=std::max(x,radius);
+        }
+        for(float weight:weights)next.palette.push_back(bits(weight));
+        // The shader's invalid-pose fallback uses original bind positions.
+        // Include that box as well so even a diagnostic fallback does not
+        // escape shadow caster bounds.
+        next.bounds.Add(base.lo);next.bounds.Add(base.hi);
+        // Margin covers ordinary FP32 accumulation/roundoff; range is native
+        // shadow-preview bound. Conservative motion bounds, not exact geometry.
+        for(unsigned k=0;k<3;++k) {
+            const auto margin=.001+errorScale[k]*1.e-4;
+            next.bounds.lo[k]-=margin;next.bounds.hi[k]+=margin;
+            // Publish the exact outward-rounded float interval used both by
+            // shadow planning and by the GPU per-vertex containment check.
+            next.bounds.lo[k]=std::nextafter(static_cast<float>(next.bounds.lo[k]),-std::numeric_limits<float>::infinity());
+            next.bounds.hi[k]=std::nextafter(static_cast<float>(next.bounds.hi[k]),std::numeric_limits<float>::infinity());
+            if(!std::isfinite(next.bounds.lo[k])||!std::isfinite(next.bounds.hi[k])||
+               next.bounds.lo[k]<-1.e5||next.bounds.hi[k]>1.e5){
+                error="GPU PBR conservative bound outside native shadow range";return false;
+            }
+        }
+        for(double x:next.bounds.lo)next.palette.push_back(bits(static_cast<float>(x)));
+        for(double x:next.bounds.hi)next.palette.push_back(bits(static_cast<float>(x)));
+        if(dualQuaternionSkinning&&!AppendDqsHemisphereMaskV1(next.palette,joints)){error="GPU PBR DQS hemisphere mask budget exceeded";return false;}
+        out=std::move(next);return true;
+}
 struct Pipeline {
     IDevice& dev;
     ShaderHandle shader{};
@@ -145,82 +230,7 @@ struct Binding {
     }
     bool Prepare(std::span<const math::Mat4> matrices,std::span<const float> weights,
                  Prepared& out,std::string& error) const {
-        if(matrices.size()!=joints||weights.size()!=targets){error="GPU PBR palette/weight shape mismatch";return false;}
-        Prepared next;next.palette.reserve(joints*12u+targets+6u);
-        Bounds morphed=base;
-        std::array<double,3> sourceAbs{},errorScale{};
-        for(unsigned k=0;k<3;++k)sourceAbs[k]=std::max(std::abs(base.lo[k]),std::abs(base.hi[k]));
-        for(std::size_t i=0;i<weights.size();++i) {
-            const double w=weights[i];
-            if(!bounded(weights[i])){error="Invalid GPU PBR morph weight";return false;}
-            for(unsigned k=0;k<3;++k) {
-                morphed.lo[k]+=w*(w>=0?deltas[i].lo[k]:deltas[i].hi[k]);
-                morphed.hi[k]+=w*(w>=0?deltas[i].hi[k]:deltas[i].lo[k]);
-                sourceAbs[k]+=std::abs(w)*std::max(std::abs(deltas[i].lo[k]),std::abs(deltas[i].hi[k]));
-            }
-        }
-        // Union of all joint-transformed, expanded morph AABBs contains any
-        // normalized nonnegative weighted point. O(joints*8), no vertex walk.
-        double maxTranslation=0;
-        for(const auto& joint:matrices) {
-            if(joint.at(0,3)!=0||joint.at(1,3)!=0||joint.at(2,3)!=0||joint.at(3,3)!=1){
-                error="GPU PBR palette must be affine";return false;
-            }
-            if(owner->dualQuaternionSkinning) {
-                std::array<float,8> q{};
-                if(!RigidDualQuaternionV1(joint,q)){error="GPU PBR DQS requires a proper rigid palette";return false;}
-                for(float x:q){if(!bounded(x)){error="Invalid GPU PBR DQS value";return false;}next.palette.push_back(bits(x));}
-                next.palette.insert(next.palette.end(),4u,0u);
-                maxTranslation=std::max(maxTranslation,std::hypot(double(joint.at(3,0)),double(joint.at(3,1)),double(joint.at(3,2))));
-            } else {
-                for(unsigned row=0;row<4;++row)for(unsigned col=0;col<3;++col){
-                    const auto x=joint.at(row,col);
-                    if(!bounded(x)){error="Invalid GPU PBR palette value";return false;}
-                    next.palette.push_back(bits(x));
-                }
-            }
-            for(unsigned j=0;j<3;++j)errorScale[j]=std::max(errorScale[j],
-                sourceAbs[0]*std::abs(joint.at(0,j))+sourceAbs[1]*std::abs(joint.at(1,j))+
-                sourceAbs[2]*std::abs(joint.at(2,j))+std::abs(joint.at(3,j)));
-            for(unsigned c=0;c<8;++c){
-                std::array<double,3> p{(c&1u)?morphed.hi[0]:morphed.lo[0],
-                    (c&2u)?morphed.hi[1]:morphed.lo[1],(c&4u)?morphed.hi[2]:morphed.lo[2]},q{};
-                for(unsigned j=0;j<3;++j)q[j]=p[0]*joint.at(0,j)+p[1]*joint.at(1,j)+p[2]*joint.at(2,j)+joint.at(3,j);
-                next.bounds.Add(q);
-            }
-        }
-        if(owner->dualQuaternionSkinning) {
-            // With heaviest-joint hemisphere alignment, norm of weighted real
-            // quaternion >= max weight. For <=8 positive influences the
-            // translation bound is <=8*max joint translation; rotation
-            // preserves point radius. Conservative even at screw overshoot.
-            const double radius=std::hypot(sourceAbs[0],sourceAbs[1],sourceAbs[2])+8*maxTranslation;
-            next.bounds.Add({-radius,-radius,-radius});next.bounds.Add({radius,radius,radius});
-            for(auto& x:errorScale)x=std::max(x,radius);
-        }
-        for(float weight:weights)next.palette.push_back(bits(weight));
-        // The shader's invalid-pose fallback uses original bind positions.
-        // Include that box as well so even a diagnostic fallback does not
-        // escape shadow caster bounds.
-        next.bounds.Add(base.lo);next.bounds.Add(base.hi);
-        // Margin covers ordinary FP32 accumulation/roundoff; range is native
-        // shadow-preview bound. Conservative motion bounds, not exact geometry.
-        for(unsigned k=0;k<3;++k) {
-            const auto margin=.001+errorScale[k]*1.e-4;
-            next.bounds.lo[k]-=margin;next.bounds.hi[k]+=margin;
-            // Publish the exact outward-rounded float interval used both by
-            // shadow planning and by the GPU per-vertex containment check.
-            next.bounds.lo[k]=std::nextafter(static_cast<float>(next.bounds.lo[k]),-std::numeric_limits<float>::infinity());
-            next.bounds.hi[k]=std::nextafter(static_cast<float>(next.bounds.hi[k]),std::numeric_limits<float>::infinity());
-            if(!std::isfinite(next.bounds.lo[k])||!std::isfinite(next.bounds.hi[k])||
-               next.bounds.lo[k]<-1.e5||next.bounds.hi[k]>1.e5){
-                error="GPU PBR conservative bound outside native shadow range";return false;
-            }
-        }
-        for(double x:next.bounds.lo)next.palette.push_back(bits(static_cast<float>(x)));
-        for(double x:next.bounds.hi)next.palette.push_back(bits(static_cast<float>(x)));
-        if(owner->dualQuaternionSkinning&&!AppendDqsHemisphereMaskV1(next.palette,joints)){error="GPU PBR DQS hemisphere mask budget exceeded";return false;}
-        out=std::move(next);return true;
+        return PrepareSkinPaletteV1(base,deltas,owner->dualQuaternionSkinning,joints,matrices,weights,out,error);
     }
     bool EnsureVerification(std::string& error) {
         if(!statusReadback)statusReadback=Buffer(statusBytes,usage(BufferUsage::CopyDestination),nullptr,MemoryResidency::Readback);

@@ -71,8 +71,8 @@
     },
     {
       "path": "engine/shaders/generated/black_d3d12_builtin_bytecode.zip",
-      "oid": "1e4652b6d6be4e0d7d64b184fb917ba9d92d0a3b",
-      "bytes": 1363377,
+      "oid": "23774ea3be562092812201d7612ff1c963395f26",
+      "bytes": 1364744,
       "reason": "Existing generated shader source or offline binary payload required by supported renderer build paths."
     },
     {
@@ -443,7 +443,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": ["8903c47076992adf98fdd5bb979fe07a272cbf6a", 7269],
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": ["849fc86670ce39f39c446c35e89cf16c508b9461", 10390],
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": ["fa919dc028cd9fefd2ea4b9fcdbe4b1cb3cb3e68", 18532],
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["1e4652b6d6be4e0d7d64b184fb917ba9d92d0a3b", 1363377],
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["23774ea3be562092812201d7612ff1c963395f26", 1364744],
     "engine/shaders/generated/black_geometry_buffer_source.h": ["e2137fe266f69edfca18ddc36572f085cc4e071c", 233],
     "engine/shaders/generated/black_geometry_resolve_source.h": ["9609fef08e31aede345a7b0417d27e5a143db0c0", 485],
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": ["2d8a9927ed1291e6a418351cee0b7cbc5f3a9692", 44858],
@@ -458,6 +458,7 @@
     "engine/shaders/generated/black_mesh_leaf_cull_comp.h": ["b3ac13d39113cb8c408d8762de0aaf48a5b2145d", 23336],
     "engine/shaders/generated/black_mesh_leaf_cull_vulkan_hlsl_spv.h": ["160cec916ac876a27f92986e172357212e45d92e", 13001],
     "engine/shaders/generated/black_mesh_lod_select_comp.h": ["89dd710714099283687506b0c5036d3c88d2ee02", 28632],
+    "engine/shaders/generated/black_mesh_page_skin_pack_comp.h": ["3fa4ca752784a683c711b6c1f3451e4b9f74fc9a", 18818],
     "engine/shaders/generated/black_mesh_page_requests_comp.h": ["5b42f7f98fd3c3b2abada81fb0ea930d3655cc2b", 12100],
     "engine/shaders/generated/black_scene_deferred_resolve_source.h": ["5fa323d5c8b5f17adfa544b54959a85d7f5db480", 968],
     "engine/shaders/generated/black_scene_emissive_raster_source.h": ["e0b84aa09b597be6c2ff75889a83f616e6c6879b", 602],
