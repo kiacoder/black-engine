@@ -28,6 +28,14 @@ struct BlackMeshPackedPageLayoutV1 {
 };
 bool BuildBlackMeshPackedPageLayoutV1(const std::array<std::uint64_t,8>& sizes,
                                     BlackMeshPackedPageLayoutV1& output) noexcept;
+// v2 keeps the original eight stream slots and appends secondary joints and
+// weights. Legacy packed views cannot interpret v2; callers must opt in.
+struct BlackMeshPackedPageLayoutV2 {
+    std::array<BlackMeshPageStreamRangeV1,10> streams{};
+    std::uint64_t bytes=0;
+};
+bool BuildBlackMeshPackedPageLayoutV2(const std::array<std::uint64_t,10>& sizes,
+                                    BlackMeshPackedPageLayoutV2& output) noexcept;
 struct BlackMeshGpuPageView {
     rhi::BufferHandle vertices{};
     rhi::BufferHandle indices{};
@@ -45,6 +53,12 @@ struct BlackMeshGpuPageView {
     // consumers must honor the corresponding logical offset/size.
     rhi::BufferHandle packedBuffer{};
     BlackMeshPackedPageLayoutV1 packedLayout{};
+    rhi::BufferHandle jointIndices1{};
+    rhi::BufferHandle jointWeights1{};
+    bool extendedSkinning=false;
+    bool jointInverseTransposeNormals=false;
+    bool dualQuaternionSkinning=false;
+    BlackMeshPackedPageLayoutV2 packedLayoutV2{};
 };
 
 enum class BlackMeshGpuPageError : std::uint8_t {
@@ -80,7 +94,8 @@ public:
     BlackMeshGpuPageResult Initialize(
         rhi::IDevice& device,
         BlackMeshPageLayout layout,
-        std::uint64_t budgetBytes,bool packStreams=false);
+        std::uint64_t budgetBytes,bool packStreams=false,
+        bool allowExtendedPageUpload=false);
     void Reset();
 
     BlackMeshGpuPageResult UploadPage(
@@ -127,6 +142,12 @@ private:
         rhi::BufferHandle triangleMaterialIds{};
         rhi::BufferHandle packedBuffer{};
         BlackMeshPackedPageLayoutV1 packedLayout{};
+        rhi::BufferHandle jointIndices1{};
+        rhi::BufferHandle jointWeights1{};
+        bool extendedSkinning=false;
+        bool jointInverseTransposeNormals=false;
+        bool dualQuaternionSkinning=false;
+        BlackMeshPackedPageLayoutV2 packedLayoutV2{};
         std::vector<BlackMeshGpuClusterDraw> draws;
         std::uint64_t gpuBytes = 0;
         std::uint64_t lastTouch = 0;
