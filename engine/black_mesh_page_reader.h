@@ -6,7 +6,9 @@
 #include <thread>
 #endif
 #include <cstdint>
+#include <atomic>
 #include <deque>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -54,15 +56,20 @@ public:
     bool Poll(Completion& completion);
     void Stop();
     std::uint64_t Generation() const;
+    std::uint64_t FileOpenCount() const noexcept {return fileOpenCount_.load(std::memory_order_relaxed);}
 private:
     Completion ReadPage(std::uint32_t id, std::uint64_t generation,
-                        const BlackMeshPageFileRange& range) const;
+                        const BlackMeshPageFileRange& range);
     mutable std::mutex mutex_;
 #if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
     void Run(std::stop_token stop);
     std::condition_variable cv_;
     std::jthread worker_;
 #endif
+    // Used only by the native worker or by cooperative Poll under mutex.
+    // Stop joins the worker before closing; a new generation opens afresh.
+    std::ifstream file_;
+    std::atomic<std::uint64_t> fileOpenCount_{0};
     std::wstring path_;
     BlackMeshPageLayout layout_;
     std::vector<BlackMeshPageFileRange> ranges_;

@@ -18,6 +18,31 @@ int main() {
     auto close=[](float a,float b,float tolerance=.00015f) {
         return std::abs(a-b)<tolerance;
     };
+    for(unsigned i=0;i<256;++i){
+        const float s=float(i)/255.0f;
+        const float old=s<=0.04045f?s/12.92f:std::pow((s+0.055f)/1.055f,2.4f);
+        check(SrgbUnormToLinearV1(static_cast<std::uint8_t>(i))==old,"all 256 sRGB entries match original");
+    }
+    // A non-power-of-two input crossing the native worker threshold.
+    MaterialImageRgba8V1 large{};
+    large.width=1031;large.height=1025;
+    large.rgba.resize(std::size_t(large.width)*large.height*4u);
+    std::uint32_t seed=12345678;
+    for(auto& byte:large.rgba){seed=1664525u*seed+1013904223u;byte=static_cast<std::uint8_t>(seed>>24);}
+    auto sameMips=[](const auto& a,const auto& b){
+        if(a.size()!=b.size())return false;
+        for(std::size_t i=0;i<a.size();++i)
+            if(a[i].width!=b[i].width||a[i].height!=b[i].height||a[i].rgba!=b[i].rgba)return false;
+        return true;
+    };
+    std::vector<MaterialMipLevelRgba8V1> serial,parallel;
+    check(BuildMaterialMipChainRgba8V1(large,serial,1) &&
+          BuildMaterialMipChainRgba8V1(large,parallel,4) && sameMips(serial,parallel),
+          "large odd-size sRGB mip chain exact serial/parallel bytes");
+    large.encoding=ColorEncodingV1::Linear;
+    check(BuildNormalMapMipChainRgba8V1(large,serial,1) &&
+          BuildNormalMapMipChainRgba8V1(large,parallel,4) && sameMips(serial,parallel),
+          "large odd-size normal mip chain exact serial/parallel bytes");
     MaterialAssetV1 material{};
     check(ValidateMaterialAssetV1(material),"untextured material defaults valid");
     std::array<float,4> sampled{};

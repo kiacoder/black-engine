@@ -251,6 +251,7 @@ constexpr std::uint32_t kGpuTimestampScopeCount =
 struct MaterialSnapshotStatsV1 {
     std::uint64_t requests=0,builds=0,hits=0,descriptorsWritten=0;
     std::uint64_t descriptorSetOrTableBinds=0; // actual native multi-resource binding calls
+    std::uint64_t samplerCreates=0,samplerCacheHits=0; // Vulkan device-lifetime sampler acquisitions
 };
 struct ShaderStartupStatsV1 {
     std::uint64_t offlineShaderHits=0,onlineCompileCalls=0,offlineVerified=0;

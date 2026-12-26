@@ -39,6 +39,7 @@ bool BlackMeshPageReader::Start(std::wstring path, BlackMeshPageLayout layout,
     }
     {
         std::lock_guard lock(mutex_);
+        fileOpenCount_.store(0,std::memory_order_relaxed);
         path_ = std::move(path);
         layout_ = std::move(layout);
         ranges_ = std::move(ranges);
@@ -133,6 +134,8 @@ void BlackMeshPageReader::Stop() {
     }
 #endif
     std::lock_guard lock(mutex_);
+    file_.close();
+    file_.clear();
     reservedBytes_ = 0;
 }
 
@@ -142,7 +145,7 @@ std::uint64_t BlackMeshPageReader::Generation() const {
 }
 
 BlackMeshPageReader::Completion BlackMeshPageReader::ReadPage(
-    std::uint32_t id, std::uint64_t gen, const BlackMeshPageFileRange& range) const {
+    std::uint32_t id, std::uint64_t gen, const BlackMeshPageFileRange& range) {
     Completion completion;
     completion.pageId = id;
     completion.generation = gen;
@@ -152,14 +155,18 @@ BlackMeshPageReader::Completion BlackMeshPageReader::ReadPage(
             range.offset > static_cast<std::uint64_t>(std::numeric_limits<std::streamoff>::max())) {
             completion.error = "page range exceeds file stream limits";
         } else {
-            std::ifstream file(std::filesystem::path(path_), std::ios::binary);
-            if (!file || !file.seekg(static_cast<std::streamoff>(range.offset))) {
+            file_.clear(); // recover from EOF/short reads before seeking again
+            if (!file_.is_open()) {
+                file_.open(std::filesystem::path(path_), std::ios::binary);
+                if(file_.is_open())fileOpenCount_.fetch_add(1,std::memory_order_relaxed);
+            }
+            if (!file_ || !file_.seekg(static_cast<std::streamoff>(range.offset))) {
                 completion.error = "cannot open or seek BSX file";
             } else {
                 std::vector<std::uint8_t> raw(static_cast<std::size_t>(range.sizeBytes));
-                file.read(reinterpret_cast<char*>(raw.data()),
+                file_.read(reinterpret_cast<char*>(raw.data()),
                           static_cast<std::streamsize>(raw.size()));
-                if (file.gcount() != static_cast<std::streamsize>(raw.size())) {
+                if (file_.gcount() != static_cast<std::streamsize>(raw.size())) {
                     completion.error = "short BSX page read";
                 } else {
                     const auto result = DecodeBlackMeshPagePayload(

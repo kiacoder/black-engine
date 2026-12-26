@@ -114,7 +114,12 @@ bool Run() {
         std::equal(actual.geometry.indices.begin(), actual.geometry.indices.end(), kIndices.begin()) &&
         actual.geometry.vertices.size() == kVertices.size() &&
         std::memcmp(actual.geometry.vertices.data(), kVertices.data(), sizeof(kVertices)) == 0, "exact payload")) return false;
-    if (!Check(reader.Request(1) == Reader::RequestResult::accepted, "released budget")) return false;
+    if (!Check(reader.Request(1) == Reader::RequestResult::accepted, "released budget") ||
+        !Check(Await(reader,result) && result.success && result.pageId==1, "second page") ||
+        !Check(reader.Request(0) == Reader::RequestResult::accepted, "seek backwards") ||
+        !Check(Await(reader,result) && result.success && result.pageId==0, "backwards completion") ||
+        !Check(reader.FileOpenCount()==1,"three successful reads use one file handle") ||
+        !Check(reader.Request(1) == Reader::RequestResult::accepted, "cancel request")) return false;
     const auto generation = reader.Generation();
     reader.Cancel();
     if (!Check(reader.Generation() != generation && !reader.Poll(result), "cancel suppresses stale work")) return false;
@@ -126,6 +131,15 @@ bool Run() {
     if (!Check(reader.Start(path, layout, bad, limits, error), "restart") ||
         !Check(reader.Request(0) == Reader::RequestResult::accepted, "queue bad range") ||
         !Check(Await(reader, result) && !result.success && !result.error.empty(), "safe failed read")) return false;
+    reader.Stop();
+    auto shortRanges=ranges;
+    shortRanges[0].offset=2*kPageSize-1;
+    if (!Check(reader.Start(path,layout,shortRanges,limits,error),"short-read restart") ||
+        !Check(reader.Request(0)==Reader::RequestResult::accepted,"short request") ||
+        !Check(Await(reader,result) && !result.success,"short read rejected") ||
+        !Check(reader.Request(1)==Reader::RequestResult::accepted,"recover request") ||
+        !Check(Await(reader,result) && result.success && result.pageId==1,"EOF recovery on existing stream") ||
+        !Check(reader.FileOpenCount()==1,"recovered without reopening"))return false;
     reader.Stop();
     auto tiny = limits; tiny.maxBufferedBytes = 1;
     if (!Check(!reader.Start(path, layout, ranges, tiny, error), "byte budget refusal")) return false;

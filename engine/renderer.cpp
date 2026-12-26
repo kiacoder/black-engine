@@ -850,6 +850,7 @@ struct Renderer::Impl {
         rhi::BufferHandle parameters{};
     };
     std::vector<MaterialGpuCacheEntry> materialGpuCache_;
+    std::uint64_t materialImagesUploaded_=0,materialUploadBatches_=0;
     // H1.0G: one shared Scene-light UBO per in-flight frame. The material
     // block stays immutable; animated time-of-day updates only the current
     // ring slot after its previous submission fence has completed.
@@ -3261,12 +3262,24 @@ void main() {
         }
     }
 
-    bool UploadMaterialImageGpu(
+    struct PendingMaterialImageUpload {
+        rhi::TextureHandle texture{};
+        rhi::BufferHandle staging{};
+        std::vector<std::uint64_t> offsets;
+        std::vector<std::uint32_t> rowPitches;
+    };
+    void DiscardMaterialImageUploads(std::span<PendingMaterialImageUpload> batch) {
+        for(auto& image:batch){
+            if(image.staging)device->Destroy(image.staging);
+            if(image.texture)device->Destroy(image.texture);
+            image.staging={};image.texture={};
+        }
+    }
+    bool PrepareMaterialImageGpu(
         const horizon::MaterialImageRgba8V1& image,
-        rhi::TextureHandle& output,
+        PendingMaterialImageUpload& pending,
         bool generateColorMips = true,
         bool normalVectorMips = false) {
-        output = {};
         if (!image.width || !horizon::ValidateMaterialImageRgba8V1(image))
             return Fail("Black-Horizon material image upload received invalid image");
 
@@ -3348,27 +3361,48 @@ void main() {
             return Fail("Black-Horizon material staging buffer: " + uploadError);
         }
 
+        pending.texture=texture;
+        pending.staging=upload;
+        pending.offsets=std::move(mipOffsets);
+        pending.rowPitches=std::move(mipRowPitches);
+        return true;
+    }
+
+    bool SubmitMaterialImageUploadsGpu(std::span<PendingMaterialImageUpload> batch) {
         auto copy = device->BeginCommandList();
         RecordingGuard copyGuard{device.get(), copy, encoderRecoveryRequired_};
-        bool copied = copy &&
-            device->TransitionTexture(copy, texture, rhi::TextureState::CopyDestination);
-        for (std::uint32_t mip=0;copied && mip<mipOffsets.size();++mip)
-            copied=device->CopyBufferToTexture2DMipV1(
-                copy,upload,mipOffsets[mip],mipRowPitches[mip],texture,mip);
-        copied=copied &&
-            device->TransitionTexture(copy, texture, rhi::TextureState::ShaderRead);
-        if (copied) device->EndCommandList(copy);
-        const std::uint64_t fence = copied ? device->Submit(copy) : 0u;
-        copyGuard.Submitted(fence);
-        if (!copied || !fence) {
-            const std::string uploadError = device->LastError();
-            (void)copyGuard.AbortNow();
-            device->Destroy(upload);
-            device->Destroy(texture);
-            return Fail("Black-Horizon material GPU upload: " + uploadError);
+        bool copied=static_cast<bool>(copy);
+        for(const auto& image:batch){
+            if(!image.texture)continue;
+            copied=copied && device->TransitionTexture(copy,image.texture,rhi::TextureState::CopyDestination);
+            for(std::uint32_t mip=0;copied && mip<image.offsets.size();++mip)
+                copied=device->CopyBufferToTexture2DMipV1(
+                    copy,image.staging,image.offsets[mip],image.rowPitches[mip],image.texture,mip);
+            copied=copied && device->TransitionTexture(copy,image.texture,rhi::TextureState::ShaderRead);
         }
-        device->Destroy(upload);
-        output=texture;
+        if(copied)device->EndCommandList(copy);
+        const auto fence=copied?device->Submit(copy):0u;
+        copyGuard.Submitted(fence);
+        if(!copied||!fence){
+            const auto error=device->LastError();
+            (void)copyGuard.AbortNow();
+            DiscardMaterialImageUploads(batch);
+            return Fail("Black-Horizon material GPU upload: "+error);
+        }
+        for(auto& image:batch)if(image.staging){
+            device->Destroy(image.staging);image.staging={};
+        }
+        return true;
+    }
+
+    bool UploadMaterialImageGpu(const horizon::MaterialImageRgba8V1& image,
+                                rhi::TextureHandle& output,
+                                bool generateColorMips=true,bool normalVectorMips=false) {
+        output={};
+        PendingMaterialImageUpload pending;
+        if(!PrepareMaterialImageGpu(image,pending,generateColorMips,normalVectorMips) ||
+           !SubmitMaterialImageUploadsGpu(std::span(&pending,1)))return false;
+        output=pending.texture;
         return true;
     }
 
@@ -5290,45 +5324,28 @@ void main() {
             }
         }
 
-        rhi::TextureHandle texture{};
+        // Prepare the complete material before recording. All authored maps
+        // share one submission; cache publication still follows successful GPU
+        // upload and parameter creation. Atlas callers retain the one-image API.
+        std::array<PendingMaterialImageUpload,4> batch{};
         const horizon::MaterialImageRgba8V1 whiteBase{1,1,horizon::ColorEncodingV1::SRGB,{255,255,255,255}};
+        const horizon::MaterialImageRgba8V1 whiteMR{1,1,horizon::ColorEncodingV1::Linear,{255,255,255,255}};
         const auto& baseImage=owner->baseColor.width?owner->baseColor:whiteBase;
-        if (!UploadMaterialImageGpu(baseImage,texture))
-            return false;
-
-        horizon::MaterialImageRgba8V1 fallbackMetallicRoughness{};
-        fallbackMetallicRoughness.width=1;
-        fallbackMetallicRoughness.height=1;
-        fallbackMetallicRoughness.encoding=horizon::ColorEncodingV1::Linear;
-        fallbackMetallicRoughness.rgba={255,255,255,255};
-        const auto& metallicRoughnessImage = owner->metallicRoughness.width
-            ? owner->metallicRoughness : fallbackMetallicRoughness;
-        rhi::TextureHandle metallicRoughnessTexture{};
-        if (!UploadMaterialImageGpu(metallicRoughnessImage,metallicRoughnessTexture)) {
-            device->Destroy(texture);
+        const auto& mrImage=owner->metallicRoughness.width?owner->metallicRoughness:whiteMR;
+        if(!PrepareMaterialImageGpu(baseImage,batch[0]) ||
+           !PrepareMaterialImageGpu(mrImage,batch[1]) ||
+           (owner->normalMap.width && !PrepareMaterialImageGpu(owner->normalMap,batch[2],true,true)) ||
+           (owner->emissive.width && !PrepareMaterialImageGpu(owner->emissive,batch[3]))){
+            DiscardMaterialImageUploads(batch);
             return false;
         }
-
-        // H1.0D.3: normal-map mips use the vector-aware CPU policy rather
-        // than the color/scalar filter, so every generated lower level is
-        // decoded, area-averaged and renormalized deterministically.
-        rhi::TextureHandle normalTexture{};
-        if (owner->normalMap.width &&
-            !UploadMaterialImageGpu(
-                owner->normalMap,normalTexture,true,true)) {
-            device->Destroy(metallicRoughnessTexture);
-            device->Destroy(texture);
-            return false;
-        }
-
-        rhi::TextureHandle emissiveTexture{};
-        if (owner->emissive.width &&
-            !UploadMaterialImageGpu(owner->emissive,emissiveTexture)) {
-            if (normalTexture) device->Destroy(normalTexture);
-            device->Destroy(metallicRoughnessTexture);
-            device->Destroy(texture);
-            return false;
-        }
+        if(!SubmitMaterialImageUploadsGpu(batch))return false;
+        ++materialUploadBatches_;
+        for(const auto& image:batch)if(image.texture)++materialImagesUploaded_;
+        const auto texture=batch[0].texture;
+        const auto metallicRoughnessTexture=batch[1].texture;
+        const auto normalTexture=batch[2].texture;
+        const auto emissiveTexture=batch[3].texture;
 
         horizon::GpuTexturedPbrV1 gpuParams{};
         if (!PackMaterialParametersForLight(
@@ -12876,6 +12893,8 @@ bool Renderer::StageNativeGiRegionPagesV1(std::span<const horizon::GiRegionAsset
 RendererDiagnostics Renderer::Diagnostics() const {
     RendererDiagnostics diagnostics = impl_->frameDiagnostics_;
     diagnostics.materialPipelineVariants=static_cast<std::uint32_t>(impl_->horizonMaterialRasterPipelines_.size());
+    diagnostics.materialImagesUploaded=impl_->materialImagesUploaded_;
+    diagnostics.materialUploadBatches=impl_->materialUploadBatches_;
     if(impl_->device){diagnostics.shaderStartup=impl_->device->ShaderStartupStats();
         diagnostics.materialSnapshots=impl_->device->MaterialSnapshotStats();}
     diagnostics.weatherCacheBuildCount=impl_->weatherCacheBuildCount_;

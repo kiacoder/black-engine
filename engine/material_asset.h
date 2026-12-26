@@ -10,6 +10,10 @@
 #include <limits>
 #include <utility>
 #include <vector>
+#if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
+#include <system_error>
+#include <thread>
+#endif
 
 namespace black::horizon {
 
@@ -166,9 +170,18 @@ inline ShadowMaskCoverageV1 ClassifyShadowMaskCoverageV1(
 }
 
 inline float SrgbUnormToLinearV1(std::uint8_t value) noexcept {
-    const float s=static_cast<float>(value)/255.0f;
-    return s<=0.04045f ? s/12.92f :
-        std::pow((s+0.055f)/1.055f,2.4f);
+    // Evaluate the original float transfer once per byte value, on the
+    // current platform. This keeps its rounding and removes per-texel pow.
+    static const auto decoded=[] {
+        std::array<float,256> values{};
+        for (unsigned i=0;i<values.size();++i) {
+            const float s=static_cast<float>(i)/255.0f;
+            values[i]=s<=0.04045f ? s/12.92f :
+                std::pow((s+0.055f)/1.055f,2.4f);
+        }
+        return values;
+    }();
+    return decoded[value];
 }
 inline float DecodeMaterialChannelV1(std::uint8_t value,
                                      ColorEncodingV1 encoding) noexcept {
@@ -189,13 +202,49 @@ inline std::uint8_t EncodeMaterialChannelV1(
         std::clamp(encoded,0.0f,1.0f)*255.0f));
 }
 
+// Independent rows preserve each pixel's original reduction order. Only
+// large levels use up to four workers; browser builds stay cooperative.
+template<class Row>
+inline bool ForEachMaterialMipRowV1(std::uint32_t width,std::uint32_t height,
+                                    unsigned workerLimit,Row&& row) {
+#if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
+    const unsigned workers=(std::min)({4u,workerLimit,height});
+    if (workers>1 && std::uint64_t(width)*height>=262144u) {
+        std::array<std::jthread,3> threads;
+        std::array<bool,4> good{true,true,true,true};
+        auto run=[&](unsigned i) {
+            const auto first=std::uint64_t(height)*i/workers;
+            const auto last=std::uint64_t(height)*(i+1)/workers;
+            for (auto y=first;y<last;++y)
+                if (!row(static_cast<std::uint32_t>(y))) {good[i]=false;break;}
+        };
+        try {
+            for (unsigned i=1;i<workers;++i)
+                threads[i-1]=std::jthread([&,i]{run(i);});
+        } catch (const std::system_error&) {
+            // Complete existing workers before retrying all rows serially.
+            for (auto& t:threads) if(t.joinable()) t.join();
+            for (std::uint32_t y=0;y<height;++y) if(!row(y))return false;
+            return true;
+        }
+        run(0);
+        for (auto& t:threads) if(t.joinable()) t.join();
+        return std::all_of(good.begin(),good.end(),[](bool ok){return ok;});
+    }
+#else
+    (void)width;(void)workerLimit;
+#endif
+    for (std::uint32_t y=0;y<height;++y) if(!row(y))return false;
+    return true;
+}
+
 // Deterministic authored-base-color mip policy. Every level is generated on
 // the CPU so D3D12/Vulkan receive identical bytes. RGB is filtered in linear
 // light and re-encoded to the source encoding; alpha is always linear. Area
 // filtering covers the complete source footprint, including odd dimensions.
 inline bool BuildMaterialMipChainRgba8V1(
     const MaterialImageRgba8V1& image,
-    std::vector<MaterialMipLevelRgba8V1>& out) {
+    std::vector<MaterialMipLevelRgba8V1>& out,unsigned workerLimit=4) {
     if (!ValidateMaterialImageRgba8V1(image)) return false;
     if (!image.width) {
         std::vector<MaterialMipLevelRgba8V1>{}.swap(out);
@@ -215,7 +264,7 @@ inline bool BuildMaterialMipChainRgba8V1(
         dst.rgba.resize(static_cast<std::size_t>(dst.width)*dst.height*4u);
         const double scaleX=static_cast<double>(src.width)/dst.width;
         const double scaleY=static_cast<double>(src.height)/dst.height;
-        for (std::uint32_t y=0;y<dst.height;++y) {
+        if (!ForEachMaterialMipRowV1(dst.width,dst.height,workerLimit,[&](std::uint32_t y) {
             const double y0=y*scaleY;
             const double y1=(y+1u)*scaleY;
             const std::uint32_t sy0=static_cast<std::uint32_t>(std::floor(y0));
@@ -253,7 +302,8 @@ inline bool BuildMaterialMipChainRgba8V1(
                 dst.rgba[outAt+3]=static_cast<std::uint8_t>(std::lround(
                     std::clamp(sum[3]/totalWeight,0.0,1.0)*255.0));
             }
-        }
+            return true;
+        })) return false;
         levels.push_back(std::move(dst));
     }
     out.swap(levels);
@@ -267,7 +317,7 @@ inline bool BuildMaterialMipChainRgba8V1(
 // footprints fall back to +Z. Alpha remains an ordinary linear scalar.
 inline bool BuildNormalMapMipChainRgba8V1(
     const MaterialImageRgba8V1& image,
-    std::vector<MaterialMipLevelRgba8V1>& out) {
+    std::vector<MaterialMipLevelRgba8V1>& out,unsigned workerLimit=4) {
     if (!ValidateMaterialImageRgba8V1(image) ||
         image.encoding!=ColorEncodingV1::Linear) return false;
     if (!image.width) {
@@ -284,7 +334,7 @@ inline bool BuildNormalMapMipChainRgba8V1(
         dst.rgba.resize(static_cast<std::size_t>(dst.width)*dst.height*4u);
         const double scaleX=static_cast<double>(src.width)/dst.width;
         const double scaleY=static_cast<double>(src.height)/dst.height;
-        for (std::uint32_t y=0;y<dst.height;++y) {
+        if (!ForEachMaterialMipRowV1(dst.width,dst.height,workerLimit,[&](std::uint32_t y) {
             const double y0=y*scaleY,y1=(y+1u)*scaleY;
             const auto sy0=static_cast<std::uint32_t>(std::floor(y0));
             const auto sy1=(std::min)(src.height,
@@ -308,7 +358,7 @@ inline bool BuildNormalMapMipChainRgba8V1(
                         double nx=double(src.rgba[at])/127.5-1.0;
                         double ny=double(src.rgba[at+1])/127.5-1.0;
                         double nz=double(src.rgba[at+2])/127.5-1.0;
-                        const double length=std::hypot(nx,std::hypot(ny,nz));
+                        const double length=std::sqrt(nx*nx+ny*ny+nz*nz); // bounded decoded components
                         if (length>1.0e-12 && std::isfinite(length)) {
                             nx/=length; ny/=length; nz/=length;
                         } else {
@@ -337,7 +387,8 @@ inline bool BuildNormalMapMipChainRgba8V1(
                 dst.rgba[outAt+3]=static_cast<std::uint8_t>(std::lround(
                     std::clamp(sumA/totalWeight,0.0,1.0)*255.0));
             }
-        }
+            return true;
+        })) return false;
         levels.push_back(std::move(dst));
     }
     out.swap(levels);

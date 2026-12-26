@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <new>
+#include <unordered_set>
 #include <utility>
 
 namespace black::mesh {
@@ -215,10 +216,10 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::UploadPage(
             return result;
         }
         if (candidate > budgetBytes_) {
+            const std::unordered_set<std::uint32_t> protectedSet(
+                protectedPages.begin(), protectedPages.end());
             for (std::uint32_t id = 0; id < entries_.size(); ++id) {
-                const bool protectedPage =
-                    std::find(protectedPages.begin(), protectedPages.end(), id) !=
-                    protectedPages.end();
+                const bool protectedPage = protectedSet.contains(id);
                 if (id != pageId && entries_[id].vertices &&
                     entries_[id].ready && !entries_[id].pinned &&
                     !protectedPage)

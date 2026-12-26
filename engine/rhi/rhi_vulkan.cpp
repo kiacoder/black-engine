@@ -1228,6 +1228,9 @@ public:
                 });
             for (auto& object : liveObjects_) ReleaseObject(object);
             liveObjects_.clear();
+            // Cached samplers outlive every pipeline/descriptor and retired child.
+            for (auto sampler : graphicsSamplers_)
+                if (sampler) vkDestroySampler_(device_,sampler,nullptr);
             if (vkFreeMemory_)
                 textureHeaps_.ForEachOccupied([&](auto& heap) {
                     if (heap.memory) {
@@ -4182,21 +4185,21 @@ public:
         VkDescriptorSetLayout sampledLayout = VK_NULL_HANDLE;
         VkSampler sampledSampler = VK_NULL_HANDLE;
         std::array<VkSampler, 16> multiSamplers{};
-        const auto destroyCreatedSamplers = [&] {
-            if (sampledSampler) {
-                vkDestroySampler_(device_, sampledSampler, nullptr);
-                sampledSampler = VK_NULL_HANDLE;
-            }
-            for (auto& sampler : multiSamplers) {
-                if (sampler) vkDestroySampler_(device_, sampler, nullptr);
-                sampler = VK_NULL_HANDLE;
-            }
-        };
         const auto createAddressedSampler =
             [&](GraphicsTextureAddressV1 addressU,
                 GraphicsTextureAddressV1 addressV,
                 float maxLod,VkSampler& out,std::uint32_t anisotropy=1) {
                 if(anisotropy>1&&(!samplerAnisotropyEnabled_||float(anisotropy)>properties.limits.maxSamplerAnisotropy))return false;
+                // All graphics samplers use linear filters, clamp W, and 16 max
+                // LOD. Two address modes per axis and five validated anisotropy
+                // levels bound the cache to twenty distinct native objects.
+                if (maxLod!=16.0f || (anisotropy!=1 && anisotropy!=2 &&
+                    anisotropy!=4 && anisotropy!=8 && anisotropy!=16))return false;
+                const unsigned level=anisotropy==1?0:anisotropy==2?1:anisotropy==4?2:anisotropy==8?3:4;
+                const unsigned address=(addressU==GraphicsTextureAddressV1::Repeat?2u:0u)|
+                                       (addressV==GraphicsTextureAddressV1::Repeat?1u:0u);
+                auto& cached=graphicsSamplers_[address*5u+level];
+                if(cached){out=cached;++materialSnapshotStats_.samplerCacheHits;return true;}
                 VkSamplerCreateInfo samplerDesc{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
                 samplerDesc.magFilter = VK_FILTER_LINEAR;
                 samplerDesc.minFilter = VK_FILTER_LINEAR;
@@ -4211,7 +4214,11 @@ public:
                 samplerDesc.maxLod = maxLod;
                 samplerDesc.anisotropyEnable=anisotropy>1?VK_TRUE:VK_FALSE;
                 samplerDesc.maxAnisotropy = float(anisotropy);
-                return vkCreateSampler_(device_, &samplerDesc, nullptr, &out) == VK_SUCCESS;
+                VkSampler created=VK_NULL_HANDLE;
+                if(vkCreateSampler_(device_, &samplerDesc, nullptr, &created)!=VK_SUCCESS)return false;
+                cached=out=created;
+                ++materialSnapshotStats_.samplerCreates;
+                return true;
             };
         if (sampledTextureEnabled || textureLightLayoutEnabled) {
             std::array<VkDescriptorSetLayoutBinding, 16> bindings{};
@@ -4243,7 +4250,6 @@ public:
                     const float maxLod = 16.0f;
                     if (!createAddressedSampler(
                             binding.addressU,binding.addressV,maxLod,multiSamplers[i],binding.maxAnisotropy)) {
-                        destroyCreatedSamplers();
                         vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
                         return FailHandle("CreatePipeline: multi-resource sampler failed");
                     }
@@ -4252,7 +4258,6 @@ public:
                 const float maxLod = 16.0f;
                 if (!createAddressedSampler(
                         sampledAddressU,sampledAddressV,maxLod,sampledSampler)) {
-                    destroyCreatedSamplers();
                     vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
                     return FailHandle("CreatePipeline: sampled color sampler failed");
                 }
@@ -4267,7 +4272,6 @@ public:
         }
         VkPipelineLayout layout = VK_NULL_HANDLE;
         if (vkCreatePipelineLayout_(device_, &layoutInfo, nullptr, &layout) != VK_SUCCESS) {
-            destroyCreatedSamplers();
             if (sampledLayout) vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
             return FailHandle("vkCreatePipelineLayout failed");
         }
@@ -4410,7 +4414,6 @@ public:
         VkPipeline pipeline = VK_NULL_HANDLE;
         if (vkCreateGraphicsPipelines_(device_, pipelineCache_, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
             vkDestroyPipelineLayout_(device_, layout, nullptr);
-            destroyCreatedSamplers();
             if (sampledLayout) vkDestroyDescriptorSetLayout_(device_, sampledLayout, nullptr);
             return FailHandle("vkCreateGraphicsPipelines failed");
         }
@@ -4419,7 +4422,6 @@ public:
         object.pipeline = pipeline;
         object.layout = layout;
         object.descriptorSetLayout = sampledLayout;
-        object.sampler = sampledSampler;
         PipelineEntry pipelineEntry{};
         pipelineEntry.pipeline = pipeline;
         pipelineEntry.layout = layout;
@@ -4442,8 +4444,6 @@ public:
         pipelineEntry.multiBindings = textureLightBindings;
         const PipelineHandle handle = pipelines_.Add(std::move(pipelineEntry));
         Track(std::move(object));
-        for (const auto sampler : multiSamplers)
-            if (sampler) Track(GpuObject{.sampler = sampler});
         return handle;
     }
 
@@ -6909,10 +6909,7 @@ private:
         object.pipeline = entry.pipeline;
         object.layout = entry.layout;
         object.descriptorSetLayout = entry.sampledLayout;
-        object.sampler = entry.sampledSampler;
         RetireObject(object);
-        for (const auto sampler : entry.multiSamplers)
-            if (sampler) RetireObject(GpuObject{.sampler = sampler});
     }
     void Retire(const ComputePipelineEntry& entry) {
         for (const auto pool : entry.descriptorPools) {
@@ -7115,6 +7112,7 @@ private:
     MaterialSnapshotCacheV1<VkDescriptorSet> materialSnapshotCache_;
     std::array<TextureHandle, 7> graphicsMultiTextures_{};
     std::array<BufferHandle, 16> graphicsMultiUniforms_{};
+    std::array<VkSampler,20> graphicsSamplers_{};
     std::vector<GpuObject> liveObjects_;
     DeferredRetirement<GpuObject> retired_;
 

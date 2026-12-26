@@ -117,8 +117,9 @@ int main(int argc,char** argv){
         for(int mode=0;mode<3;++mode){
             SetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",contract&&mode==1?nullptr:mode==2?"2":mode?"1":"0");
             view(0);r.SetVerificationReadbackEnabled(true);
-            const auto statsBefore=r.Diagnostics().materialSnapshots;
-            const auto variantsBefore=r.Diagnostics().materialPipelineVariants;
+            const auto before=r.Diagnostics();
+            const auto statsBefore=before.materialSnapshots;
+            const auto variantsBefore=before.materialPipelineVariants;
             if(!r.Render(scene)||!r.LastVerificationFramePixels(output)){std::cerr<<r.LastError();return 1;}
             const auto diag=r.Diagnostics();
             if(output.size()!=std::size_t(w)*h*4||diag.blackHorizonLitDrawCalls!=scene.Size())return 1;
@@ -132,9 +133,23 @@ int main(int argc,char** argv){
                    (mode&&diag.materialPipelineVariants!=variantsBefore)){
                     std::cerr<<"Material contract counts failed: "<<requests<<" "<<builds<<" "<<binds<<" "<<diag.materialPipelineVariants<<"\n";return 1;
                 }
+                const auto images=diag.materialImagesUploaded-before.materialImagesUploaded;
+                const auto batches=diag.materialUploadBatches-before.materialUploadBatches;
+                if(images!=batches*4 || (mode&&batches!=0) || (!mode&&batches==0)){
+                    std::cerr<<"Material upload batching contract failed: "<<images<<" images, "<<batches<<" submissions\n";return 1;
+                }
+                std::cout<<"Material upload images="<<images<<" batches="<<batches<<"\n";
+                if(vk && (diag.materialSnapshots.samplerCreates==0 ||
+                    diag.materialSnapshots.samplerCreates>20 ||
+                    diag.materialSnapshots.samplerCacheHits==0 ||
+                    (mode && diag.materialSnapshots.samplerCreates!=statsBefore.samplerCreates))){
+                    std::cerr<<"Vulkan bounded sampler cache contract failed\n";return 1;
+                }
                 std::cout<<"Contract "<<trackName<<" mode="<<(mode==1?"default":mode==0?"off":"multi")
                     <<" requests="<<requests<<" builds="<<builds<<" native_binds="<<binds
-                    <<" material_PSOs="<<diag.materialPipelineVariants<<"\n";
+                    <<" material_PSOs="<<diag.materialPipelineVariants
+                    <<" sampler_creates="<<diag.materialSnapshots.samplerCreates
+                    <<" sampler_hits="<<diag.materialSnapshots.samplerCacheHits<<"\n";
             }
             if(!mode)reference=output;else if(output!=reference){std::cerr<<"BEP009 exact output mismatch\n";return 1;}
         }
