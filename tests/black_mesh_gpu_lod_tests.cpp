@@ -1,4 +1,9 @@
 #include "black_mesh_gpu_lod.h"
+#include "black_mesh_asset.h"
+#include "black_mesh_page_residency.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 
 #include <algorithm>
 #include <cmath>
@@ -109,8 +114,8 @@ int main() {
     Check(static_cast<bool>(result), "persistent GPU LOD cluster atlas builds");
     if (!result) return 1;
     Check(ValidateGpuLodHierarchy(gpu), "GPU LOD hierarchy validator accepts generated tree");
-    // Until the GPU atlas streams are migrated, even a structurally valid
-    // secondary sidecar must not disappear during atlas assembly/validation.
+    // Legacy callers must still refuse extended streams: only explicitly
+    // opted-in CPU atlas assembly supports the full payload.
     {
         auto extended=recursive;
         auto& g=extended.baseGeometry;
@@ -126,6 +131,140 @@ int main() {
         injected.geometry.jointIndices1.assign(injected.geometry.vertices.size(),{8,9,10,11});
         injected.geometry.jointWeights1.assign(injected.geometry.vertices.size(),{0,0,0,0});
         Check(!ValidateGpuLodHierarchy(injected),"GPU atlas validator rejects unsupported secondary sidecars");
+    }
+    auto eight=source;
+    eight.jointIndices.assign(eight.vertices.size(),{0,1,2,3});
+    eight.jointWeights.assign(eight.vertices.size(),{.125f,.125f,.125f,.125f});
+    eight.jointIndices1.assign(eight.vertices.size(),{4,5,6,7});
+    eight.jointWeights1.assign(eight.vertices.size(),{.125f,.125f,.125f,.125f});
+    eight.dualQuaternionSkinning=true;
+    auto eightOptions=options;
+    eightOptions.mergedClustering.preserveSecondarySkinning=true;
+    eightOptions.spatial.parent.parentClustering.preserveSecondarySkinning=true;
+    RecursiveSpatialLodHierarchy eightRecursive;
+    Check(static_cast<bool>(BuildRecursiveSpatialLodHierarchy(eight,eightRecursive,eightOptions)),
+          "build complete extended recursive spatial hierarchy");
+    std::vector<RecursiveSpatialLodGroupLink> eightLinks;
+    Check(static_cast<bool>(BuildRecursiveSpatialLodGroupLinks(eightRecursive,eightLinks)),
+          "build extended group links");
+    GpuLodHierarchy eightAtlas;
+    Check(static_cast<bool>(BuildGpuLodHierarchy(eightRecursive,eightLinks,eightAtlas,true)),
+          "explicit CPU atlas assembly preserves extended data");
+    Check(ValidateGpuLodHierarchy(eightAtlas,true) && !ValidateGpuLodHierarchy(eightAtlas),
+          "extended CPU validator succeeds while legacy GPU validator refuses");
+    if(!eightAtlas.geometry.vertices.empty()) {
+        const auto& g=eightAtlas.geometry;
+        Check(g.dualQuaternionSkinning && g.jointIndices1.size()==g.vertices.size() &&
+              g.jointWeights1.size()==g.vertices.size(),"atlas stores both streams and policy");
+        std::size_t cursor=0;
+        auto exactAppend=[&](const ClusteredMesh& input) {
+            for(std::size_t i=0;i<input.vertices.size();++i,++cursor) {
+                if(cursor>=g.vertices.size() ||
+                   g.jointIndices[cursor]!=input.jointIndices[i] ||
+                   g.jointWeights[cursor]!=input.jointWeights[i] ||
+                   g.jointIndices1[cursor]!=input.jointIndices1[i] ||
+                   g.jointWeights1[cursor]!=input.jointWeights1[i]) return false;
+            }
+            return true;
+        };
+        bool exact=exactAppend(eightRecursive.baseGeometry);
+        for(const auto& level:eightRecursive.levels)
+            for(const auto& group:level.groups)
+                exact=exactAppend(group.representation.parentGeometry) && exact;
+        Check(exact && cursor==g.vertices.size(),"every base and parent atlas vertex matches both streams");
+        auto invalid=eightAtlas;
+        invalid.geometry.jointWeights1[0][0]=.5f;
+        Check(!ValidateGpuLodHierarchy(invalid,true),"validator rejects invalid combined weight total");
+        invalid=eightAtlas;
+        invalid.geometry.jointWeights1.pop_back();
+        Check(!ValidateGpuLodHierarchy(invalid,true),"validator rejects short secondary stream");
+        auto bad=eightRecursive;
+        bad.levels[0].groups[0].representation.parentGeometry.jointIndices1[0][0]=42;
+        const auto prior=eightAtlas.geometry.jointIndices1;
+        Check(!BuildGpuLodHierarchy(bad,eightLinks,eightAtlas,true) &&
+              eightAtlas.geometry.jointIndices1==prior,
+              "bad parent corner is rejected without changing existing atlas");
+        std::cout<<"EIGHT ATLAS "<<g.vertices.size()<<" vertices, "<<g.clusters.size()
+                 <<" clusters, "<<eightAtlas.nodes.size()<<" nodes\n";
+        // Actual disk round-trip, still entirely CPU-only. Keep legacy
+        // readers and page consumers fail-closed and use a unique temp file.
+        const auto token=std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto path=std::filesystem::temp_directory_path()/
+            ("black_mesh_extended_atlas_"+std::to_string(token)+".bsx");
+        struct RemoveTemp {
+            std::filesystem::path path;
+            ~RemoveTemp(){std::error_code ec;std::filesystem::remove(path,ec);}
+        } cleanup{path};
+        std::string error;
+        const auto saved=WriteBlackMeshAsset(path.wstring(),eight,eightAtlas,error);
+        if(!saved) std::cerr<<"EXTENDED BSX WRITE: "<<error<<'\n';
+        Check(static_cast<bool>(saved),"write complete unpaged eight-influence BSX");
+        if(saved) {
+            black::MappedBsxAsset mapped;
+            const auto open=mapped.Open(path.wstring(),error);
+            if(!open) std::cerr<<"EXTENDED BSX MAP: "<<error<<'\n';
+            Check(open,"map extended BSX v3 envelope");
+            if(open) {
+                Check(mapped.Header()->version==black::kBsxVersion3 &&
+                      mapped.JointIndices1() && mapped.JointWeights1() &&
+                      mapped.FindSection(black::BsxSectionType::blackMeshGeometryJointIndices1) &&
+                      mapped.FindSection(black::BsxSectionType::blackMeshGeometryJointWeights1),
+                      "BSX stores both source and atlas secondary streams");
+                GpuLodHierarchy preserved=gpu;
+                Check(!LoadBlackMeshGpuLodHierarchy(mapped,preserved,error) &&
+                      preserved.geometry.indices==gpu.geometry.indices,
+                      "legacy atlas loader rejects v3 and preserves output");
+                BlackMeshRuntimeAsset loaded;
+                Check(!LoadBlackMeshRuntimeAsset(mapped,loaded,error) && !loaded,
+                      "legacy runtime refuses extended asset");
+                const auto loadedOk=LoadBlackMeshRuntimeAsset(mapped,loaded,error,true);
+                if(!loadedOk) std::cerr<<"EXTENDED BSX LOAD: "<<error<<'\n';
+                Check(static_cast<bool>(loadedOk) && loaded && !loaded.pageLayout,
+                      "explicit CPU runtime round-trip reconstructs unpaged asset");
+                if(loadedOk && loaded) {
+                    Check(loaded.sourceMesh->jointIndices==eight.jointIndices &&
+                          loaded.sourceMesh->jointWeights==eight.jointWeights &&
+                          loaded.sourceMesh->jointIndices1==eight.jointIndices1 &&
+                          loaded.sourceMesh->jointWeights1==eight.jointWeights1 &&
+                          loaded.sourceMesh->dualQuaternionSkinning &&
+                          loaded.sourceMesh->indices==eight.indices,
+                          "BSX source restores exact eight influences, topology and policy");
+                    const auto& restored=loaded.hierarchy->geometry;
+                    Check(restored.jointIndices==g.jointIndices && restored.jointWeights==g.jointWeights &&
+                          restored.jointIndices1==g.jointIndices1 && restored.jointWeights1==g.jointWeights1 &&
+                          restored.dualQuaternionSkinning && restored.indices==g.indices &&
+                          loaded.hierarchy->clusterSourceTriangleIds==eightAtlas.clusterSourceTriangleIds &&
+                          loaded.hierarchy->clusterSourceTriangleOffsets==eightAtlas.clusterSourceTriangleOffsets,
+                          "BSX atlas restores all streams and ancestry exactly");
+                }
+                BlackMeshPageLayout noPages;
+                const auto* entry=mapped.FindSection(black::BsxSectionType::blackMeshGeometryJointWeights1);
+                const auto weightOffset=entry?entry->offset:0;
+                mapped.Close();
+                Check(!WriteBlackMeshAsset(path.wstring(),eight,eightAtlas,error,&noPages),
+                      "extended writer refuses unsupported legacy page layout");
+                auto mismatched=eight;
+                mismatched.jointIndices1[0][0]=42;
+                Check(!WriteBlackMeshAsset(path.wstring(),mismatched,eightAtlas,error),
+                      "writer rejects source/atlas mismatch");
+                Check(mapped.Open(path.wstring(),error),"failed writes preserve valid previous disk file");
+                mapped.Close();
+                if(weightOffset) {
+                    std::fstream file(path,std::ios::in|std::ios::out|std::ios::binary);
+                    const float wrong=.5f;
+                    file.seekp(static_cast<std::streamoff>(weightOffset));
+                    file.write(reinterpret_cast<const char*>(&wrong),sizeof(wrong));
+                    file.close();
+                    Check(!file.fail(),"write controlled invalid weight fixture");
+                    if(mapped.Open(path.wstring(),error)) {
+                        const auto prior=loaded.hierarchy;
+                        Check(!LoadBlackMeshRuntimeAsset(mapped,loaded,error,true) && loaded.hierarchy==prior,
+                              "invalid persisted atlas weight fails transactionally");
+                        mapped.Close();
+                    } else Check(false,"generic mapping accepts bounded atlas section for semantic validation");
+                }
+            }
+        }
     }
     Check(gpu.baseClusterCount == recursive.baseGeometry.clusters.size(),
           "base cluster range remains first and contiguous");

@@ -68,6 +68,8 @@ enum class BsxSectionType : std::uint32_t {
     blackMeshGeometryMaterialIds = 0x100A,
     blackMeshClusterAncestryOffsets = 0x100B,
     blackMeshClusterAncestryIds = 0x100C,
+    blackMeshGeometryJointIndices1 = 0x100D, // BlackMesh payload v2
+    blackMeshGeometryJointWeights1 = 0x100E,
     blackMeshNodes = 0x1010,
     blackMeshChildRefs = 0x1011,
     blackMeshCoarseClusterIds = 0x1012,

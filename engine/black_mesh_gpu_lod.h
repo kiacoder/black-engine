@@ -67,9 +67,13 @@ struct GpuLodHierarchyBuildResult {
 GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
     const RecursiveSpatialLodHierarchy& source,
     const std::vector<RecursiveSpatialLodGroupLink>& links,
-    GpuLodHierarchy& output);
+    GpuLodHierarchy& output,
+    bool preserveSecondarySkinning = false);
 
-bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy);
+// Extended atlas validation is CPU-only until page upload/rendering support
+// exists. Legacy consumers must continue to use the default fail-closed mode.
+bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy,
+                             bool preserveSecondarySkinning = false);
 
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept;
 

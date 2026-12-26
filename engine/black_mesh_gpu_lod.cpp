@@ -9,8 +9,8 @@
 namespace black::mesh {
 namespace {
 
-bool ValidClusteredMesh(const ClusteredMesh& mesh) noexcept {
-    if (mesh.RequiresExtendedSkinning() || mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0 ||
+bool ValidClusteredMesh(const ClusteredMesh& mesh,bool preserveExtended) noexcept {
+    if ((!preserveExtended && mesh.RequiresExtendedSkinning()) || mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0 ||
         mesh.clusters.empty() || mesh.sourceTriangleIds.empty()) return false;
     if ((!mesh.normals.empty() && mesh.normals.size()!=mesh.vertices.size()) ||
         (!mesh.tangents.empty() && mesh.tangents.size()!=mesh.vertices.size()) ||
@@ -18,8 +18,29 @@ bool ValidClusteredMesh(const ClusteredMesh& mesh) noexcept {
         (!mesh.jointIndices.empty() && mesh.jointIndices.size()!=mesh.vertices.size()) ||
         (!mesh.jointWeights.empty() && mesh.jointWeights.size()!=mesh.vertices.size()) ||
         (mesh.jointIndices.empty()!=mesh.jointWeights.empty()) ||
+        (!mesh.jointIndices1.empty() && mesh.jointIndices1.size()!=mesh.vertices.size()) ||
+        (!mesh.jointWeights1.empty() && mesh.jointWeights1.size()!=mesh.vertices.size()) ||
+        (mesh.jointIndices1.empty()!=mesh.jointWeights1.empty()) ||
+        (!mesh.jointIndices1.empty() && mesh.jointIndices.empty()) ||
+        (mesh.jointInverseTransposeNormals && (mesh.jointIndices.empty() || mesh.normals.empty())) ||
+        (mesh.dualQuaternionSkinning && (mesh.jointIndices.empty() || mesh.jointInverseTransposeNormals)) ||
         (!mesh.triangleMaterialIds.empty() &&
          mesh.triangleMaterialIds.size()!=mesh.sourceTriangleIds.size())) return false;
+    if(preserveExtended) {
+        for(std::size_t i=0;i<mesh.jointWeights.size();++i) {
+            double sum=0.0;
+            const auto add=[&](const MeshJointWeights& weights) {
+                for(float value:weights) {
+                    if(!std::isfinite(value) || value<0.0f || value>1.0f) return false;
+                    sum+=value;
+                }
+                return true;
+            };
+            if(!add(mesh.jointWeights[i]) ||
+               (!mesh.jointWeights1.empty() && !add(mesh.jointWeights1[i])) ||
+               !std::isfinite(sum) || std::abs(sum-1.0)>1.0e-4) return false;
+        }
+    }
     for (const auto& normal : mesh.normals)
         for(float value:normal) if(!std::isfinite(value)) return false;
     for (const auto& tangent : mesh.tangents)
@@ -51,8 +72,8 @@ bool ValidClusteredMesh(const ClusteredMesh& mesh) noexcept {
 }
 
 bool AppendClusteredMesh(const ClusteredMesh& source, ClusteredMesh& destination,
-                         std::vector<std::uint32_t>& clusterIds) {
-    if (!ValidClusteredMesh(source)) return false;
+                         std::vector<std::uint32_t>& clusterIds,bool preserveExtended) {
+    if (!ValidClusteredMesh(source,preserveExtended)) return false;
     const std::uint64_t vertexBase = destination.vertices.size();
     const std::uint64_t indexBase = destination.indices.size();
     const std::uint64_t triangleBase = destination.sourceTriangleIds.size();
@@ -68,8 +89,16 @@ bool AppendClusteredMesh(const ClusteredMesh& source, ClusteredMesh& destination
         destination.texcoords0.empty()!=source.texcoords0.empty() ||
         destination.jointIndices.empty()!=source.jointIndices.empty() ||
         destination.jointWeights.empty()!=source.jointWeights.empty() ||
+        destination.jointIndices1.empty()!=source.jointIndices1.empty() ||
+        destination.jointWeights1.empty()!=source.jointWeights1.empty() ||
+        destination.jointInverseTransposeNormals!=source.jointInverseTransposeNormals ||
+        destination.dualQuaternionSkinning!=source.dualQuaternionSkinning ||
         destination.triangleMaterialIds.empty()!=source.triangleMaterialIds.empty()))
         return false;
+    if(destination.vertices.empty()) {
+        destination.jointInverseTransposeNormals=source.jointInverseTransposeNormals;
+        destination.dualQuaternionSkinning=source.dualQuaternionSkinning;
+    }
     destination.vertices.insert(destination.vertices.end(), source.vertices.begin(), source.vertices.end());
     if(!source.normals.empty())
         destination.normals.insert(destination.normals.end(),source.normals.begin(),source.normals.end());
@@ -82,6 +111,12 @@ bool AppendClusteredMesh(const ClusteredMesh& source, ClusteredMesh& destination
             source.jointIndices.begin(),source.jointIndices.end());
         destination.jointWeights.insert(destination.jointWeights.end(),
             source.jointWeights.begin(),source.jointWeights.end());
+    }
+    if(!source.jointIndices1.empty()) {
+        destination.jointIndices1.insert(destination.jointIndices1.end(),
+            source.jointIndices1.begin(),source.jointIndices1.end());
+        destination.jointWeights1.insert(destination.jointWeights1.end(),
+            source.jointWeights1.begin(),source.jointWeights1.end());
     }
     destination.indices.insert(destination.indices.end(), source.indices.begin(), source.indices.end());
     destination.sourceTriangleIds.insert(destination.sourceTriangleIds.end(),
@@ -171,12 +206,12 @@ void IncludeBounds(const ClusterBounds& source, double& minX, double& minY, doub
 GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
     const RecursiveSpatialLodHierarchy& source,
     const std::vector<RecursiveSpatialLodGroupLink>& links,
-    GpuLodHierarchy& output) {
+    GpuLodHierarchy& output,bool preserveExtended) {
     GpuLodHierarchyBuildResult result;
     try {
     if (source.baseTriangleCount == 0 || source.levels.empty() ||
         source.baseGeometry.clusters.empty() ||
-        !ValidClusteredMesh(source.baseGeometry)) {
+        !ValidClusteredMesh(source.baseGeometry,preserveExtended)) {
         result.error = GpuLodHierarchyError::invalidHierarchy;
         return result;
     }
@@ -184,7 +219,7 @@ GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
     GpuLodHierarchy candidate;
     candidate.sourceTriangleCount = source.baseTriangleCount;
     std::vector<std::uint32_t> baseClusterIds;
-    if (!AppendClusteredMesh(source.baseGeometry, candidate.geometry, baseClusterIds)) {
+    if (!AppendClusteredMesh(source.baseGeometry, candidate.geometry, baseClusterIds,preserveExtended)) {
         result.error = GpuLodHierarchyError::invalidClusterGeometry;
         return result;
     }
@@ -229,14 +264,16 @@ GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
             if (inputLevel.groups[group].groupId != group ||
                 !std::isfinite(representation.geometricErrorUpperBound) ||
                 representation.geometricErrorUpperBound < 0.0 ||
-                !ValidClusteredMesh(representation.parentGeometry)) {
+                !ValidClusteredMesh(representation.parentGeometry,preserveExtended) ||
+                (preserveExtended && !ValidateClusterSkinningAgainstMesh(
+                    representation.parentMesh,representation.parentGeometry))) {
                 result.error = GpuLodHierarchyError::invalidHierarchy;
                 result.offendingLevel = static_cast<std::uint32_t>(level + 1);
                 result.offendingGroup = group;
                 return result;
             }
             std::vector<std::uint32_t> mappedClusters;
-            if (!AppendClusteredMesh(representation.parentGeometry, candidate.geometry, mappedClusters)) {
+            if (!AppendClusteredMesh(representation.parentGeometry, candidate.geometry, mappedClusters,preserveExtended)) {
                 result.error = GpuLodHierarchyError::invalidClusterGeometry;
                 result.offendingLevel = static_cast<std::uint32_t>(level + 1);
                 result.offendingGroup = group;
@@ -438,7 +475,7 @@ GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
     for (std::uint32_t group = 0; group < nodeIds[topLevel].size(); ++group)
         candidate.rootNodes.push_back(nodeIds[topLevel][group]);
 
-    if (!ValidateGpuLodHierarchy(candidate)) {
+    if (!ValidateGpuLodHierarchy(candidate,preserveExtended)) {
         result.error = GpuLodHierarchyError::invalidHierarchy;
         return result;
     }
@@ -450,7 +487,7 @@ GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
     }
 }
 
-bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy) {
+bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy,bool preserveExtended) {
     if (hierarchy.baseClusterCount == 0 ||
         hierarchy.baseClusterCount > hierarchy.geometry.clusters.size() ||
         hierarchy.nodes.empty() || hierarchy.rootNodes.empty() ||
@@ -461,7 +498,7 @@ bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy) {
         hierarchy.clusterSourceTriangleOffsets.front() != 0u ||
         hierarchy.clusterSourceTriangleOffsets.back() !=
             hierarchy.clusterSourceTriangleIds.size() ||
-        !ValidClusteredMesh(hierarchy.geometry)) return false;
+        !ValidClusteredMesh(hierarchy.geometry,preserveExtended)) return false;
 
     std::vector<std::uint8_t> baseAncestryCoverage(
         hierarchy.sourceTriangleCount, 0u);

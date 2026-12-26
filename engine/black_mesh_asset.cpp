@@ -11,6 +11,34 @@
 namespace black::mesh {
 namespace {
 
+// The serialized source is lossless at the atlas base. Parent clusters
+// refer to their own simplified meshes, so compare only the base range.
+bool ValidExtendedBaseSkinning(const MeshData& source,const GpuLodHierarchy& hierarchy) noexcept {
+    const auto& g=hierarchy.geometry;
+    if(source.jointIndices1.empty() || g.jointIndices1.empty() ||
+       source.jointInverseTransposeNormals!=g.jointInverseTransposeNormals ||
+       source.dualQuaternionSkinning!=g.dualQuaternionSkinning ||
+       hierarchy.baseClusterCount>g.clusters.size() ||
+       source.indices.size()/3!=hierarchy.sourceTriangleCount) return false;
+    for(std::size_t cid=0;cid<hierarchy.baseClusterCount;++cid) {
+        const auto& c=g.clusters[cid];
+        for(std::size_t i=0;i<c.triangleCount;++i) {
+            const auto tid=g.sourceTriangleIds[c.sourceTriangleOffset+i];
+            if(tid>=source.indices.size()/3) return false;
+            for(std::size_t corner=0;corner<3;++corner) {
+                const auto src=source.indices[static_cast<std::size_t>(tid)*3+corner];
+                const auto dst=static_cast<std::size_t>(c.vertexOffset)+
+                    g.indices[static_cast<std::size_t>(c.indexOffset)+3*i+corner];
+                if(g.jointIndices[dst]!=source.jointIndices[src] ||
+                   g.jointWeights[dst]!=source.jointWeights[src] ||
+                   g.jointIndices1[dst]!=source.jointIndices1[src] ||
+                   g.jointWeights1[dst]!=source.jointWeights1[src]) return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool FitsU32(std::size_t value) noexcept {
     return value <= std::numeric_limits<std::uint32_t>::max();
 }
@@ -867,9 +895,13 @@ BlackMeshAssetResult WriteBlackMeshAsset(
     std::string& outError,
     const BlackMeshPageLayout* pageLayout) {
     BlackMeshAssetResult result;
-    if (!sourceMesh.jointIndices1.empty() || !sourceMesh.jointWeights1.empty()) {
+    const bool extended=hierarchy.geometry.RequiresExtendedSkinning() ||
+        !sourceMesh.jointIndices1.empty() || !sourceMesh.jointWeights1.empty() ||
+        sourceMesh.jointInverseTransposeNormals || sourceMesh.dualQuaternionSkinning;
+    if (extended && (pageLayout || sourceMesh.jointIndices1.empty() ||
+                     hierarchy.geometry.jointIndices1.empty())) {
         result.error = BlackMeshAssetError::invalidSourceMesh;
-        outError = "WriteBlackMeshAsset: legacy hierarchy format does not encode secondary joint influences";
+        outError = "WriteBlackMeshAsset: extended CPU hierarchy requires both skinning streams and no page layout";
         return result;
     }
     if (!Scene::ValidateMeshData(sourceMesh)) {
@@ -877,7 +909,8 @@ BlackMeshAssetResult WriteBlackMeshAsset(
         outError = "WriteBlackMeshAsset: source mesh failed validation";
         return result;
     }
-    if (!ValidateGpuLodHierarchy(hierarchy)) {
+    if (!ValidateGpuLodHierarchy(hierarchy,extended) ||
+        (extended && !ValidExtendedBaseSkinning(sourceMesh,hierarchy))) {
         result.error = BlackMeshAssetError::invalidHierarchy;
         outError = "WriteBlackMeshAsset: GPU LOD hierarchy failed validation";
         return result;
@@ -989,7 +1022,11 @@ BlackMeshAssetResult WriteBlackMeshAsset(
 
         BsxBlackMeshHeader header{};
         std::memcpy(header.magic, "BLKMESH1", 8);
-        header.version = kBlackMeshAssetPayloadVersion;
+        header.version = extended?kBlackMeshExtendedAssetPayloadVersion:kBlackMeshAssetPayloadVersion;
+        if(extended) {
+            if(geometry.jointInverseTransposeNormals) header.flags|=kBlackMeshInverseTransposeFlag;
+            if(geometry.dualQuaternionSkinning) header.flags|=kBlackMeshDualQuaternionFlag;
+        }
         header.baseClusterCount = hierarchy.baseClusterCount;
         header.geometryVertexCount =
             static_cast<std::uint32_t>(geometry.vertices.size());
@@ -1095,6 +1132,10 @@ BlackMeshAssetResult WriteBlackMeshAsset(
             sections.push_back(Section(
                 BsxSectionType::blackMeshGeometryJointWeights,
                 geometry.jointWeights));
+        if (!geometry.jointIndices1.empty())
+            sections.push_back(Section(BsxSectionType::blackMeshGeometryJointIndices1,geometry.jointIndices1));
+        if (!geometry.jointWeights1.empty())
+            sections.push_back(Section(BsxSectionType::blackMeshGeometryJointWeights1,geometry.jointWeights1));
         if (!geometry.triangleMaterialIds.empty())
             sections.push_back(Section(
                 BsxSectionType::blackMeshGeometryMaterialIds,
@@ -1165,10 +1206,11 @@ BlackMeshAssetResult WriteBlackMeshAsset(
 BlackMeshAssetResult LoadBlackMeshGpuLodHierarchy(
     const MappedBsxAsset& asset,
     GpuLodHierarchy& output,
-    std::string& outError) {
+    std::string& outError,bool allowExtendedCpuAsset) {
     BlackMeshAssetResult result;
     if (!asset.IsOpen() || !asset.Header() ||
-        asset.Header()->version != kBsxVersion2) {
+        (asset.Header()->version != kBsxVersion2 &&
+         !(allowExtendedCpuAsset && asset.Header()->version==kBsxVersion3))) {
         result.error = BlackMeshAssetError::invalidPayload;
         outError = "LoadBlackMeshGpuLodHierarchy: BSX v2 asset is not open";
         return result;
@@ -1189,12 +1231,17 @@ BlackMeshAssetResult LoadBlackMeshGpuLodHierarchy(
         outError = "LoadBlackMeshGpuLodHierarchy: invalid payload magic";
         return result;
     }
-    if (diskHeader->version != kBlackMeshAssetPayloadVersion) {
+    const bool extended=asset.Header()->version==kBsxVersion3;
+    if (diskHeader->version != (extended?kBlackMeshExtendedAssetPayloadVersion:kBlackMeshAssetPayloadVersion)) {
         result.error = BlackMeshAssetError::unsupportedVersion;
         outError = "LoadBlackMeshGpuLodHierarchy: unsupported payload version";
         return result;
     }
-    if (diskHeader->flags != 0u ||
+    if ((!extended && (diskHeader->flags!=0u ||
+         asset.FindSection(BsxSectionType::blackMeshGeometryJointIndices1) ||
+         asset.FindSection(BsxSectionType::blackMeshGeometryJointWeights1))) ||
+        (extended && ((diskHeader->flags&~kBlackMeshSkinningFlags)!=0u ||
+         diskHeader->flags==kBlackMeshSkinningFlags || HasAnyPageSection(asset))) ||
         diskHeader->baseClusterCount == 0u ||
         diskHeader->geometryVertexCount == 0u ||
         diskHeader->geometryIndexCount == 0u ||
@@ -1324,6 +1371,13 @@ BlackMeshAssetResult LoadBlackMeshGpuLodHierarchy(
                 diskHeader->geometryVertexCount,
                 candidate.geometry.jointWeights) ||
             !OptionalVectorSection(
+                asset,BsxSectionType::blackMeshGeometryJointIndices1,
+                diskHeader->geometryVertexCount,candidate.geometry.jointIndices1) ||
+            !OptionalVectorSection(
+                asset,BsxSectionType::blackMeshGeometryJointWeights1,
+                diskHeader->geometryVertexCount,candidate.geometry.jointWeights1) ||
+            (extended && (candidate.geometry.jointIndices1.empty() || candidate.geometry.jointWeights1.empty())) ||
+            !OptionalVectorSection(
                 asset, BsxSectionType::blackMeshGeometryMaterialIds,
                 diskHeader->sourceTriangleIdCount,
                 candidate.geometry.triangleMaterialIds) ||
@@ -1335,6 +1389,10 @@ BlackMeshAssetResult LoadBlackMeshGpuLodHierarchy(
             return result;
         }
 
+        if(extended) {
+            candidate.geometry.jointInverseTransposeNormals=(diskHeader->flags&kBlackMeshInverseTransposeFlag)!=0u;
+            candidate.geometry.dualQuaternionSkinning=(diskHeader->flags&kBlackMeshDualQuaternionFlag)!=0u;
+        }
         const auto* diskClusters =
             static_cast<const BsxBlackMeshCluster*>(
                 asset.SectionData(clusterSection));
@@ -1424,7 +1482,7 @@ BlackMeshAssetResult LoadBlackMeshGpuLodHierarchy(
             candidate.nodeSourceGroups.emplace_back(
                 sourceGroups[i].level, sourceGroups[i].group);
 
-        if (!ValidateGpuLodHierarchy(candidate)) {
+        if (!ValidateGpuLodHierarchy(candidate,extended)) {
             result.error = BlackMeshAssetError::invalidHierarchy;
             outError =
                 "LoadBlackMeshGpuLodHierarchy: reconstructed hierarchy failed validation";
@@ -2336,7 +2394,7 @@ BlackMeshAssetResult LoadBlackMeshPagePayload(
 BlackMeshAssetResult LoadBlackMeshRuntimeAsset(
     const MappedBsxAsset& asset,
     BlackMeshRuntimeAsset& output,
-    std::string& outError) {
+    std::string& outError,bool allowExtendedCpuAsset) {
     BlackMeshAssetResult result;
     if (!asset.IsOpen() || !asset.Header() ||
         !asset.Vertices() || !asset.Indices()) {
@@ -2345,11 +2403,11 @@ BlackMeshAssetResult LoadBlackMeshRuntimeAsset(
         return result;
     }
 
-    // Current hierarchy/page schema only represents primary four weights.
-    // Reject BSX v3 before reconstructing source vertices or truncating streams.
-    if(asset.Header()->version!=kBsxVersion2||asset.JointIndices1()||asset.JointWeights1()) {
+    const bool extended=asset.Header()->version==kBsxVersion3;
+    if((asset.Header()->version!=kBsxVersion2 && !extended) ||
+       (extended && (!allowExtendedCpuAsset || HasAnyPageSection(asset)))) {
         result.error=BlackMeshAssetError::invalidPayload;
-        outError="LoadBlackMeshRuntimeAsset: legacy BlackMesh hierarchy requires BSX v2";
+        outError="LoadBlackMeshRuntimeAsset: extended CPU assets require opt-in and no page layout";
         return result;
     }
 
@@ -2372,23 +2430,33 @@ BlackMeshAssetResult LoadBlackMeshRuntimeAsset(
             sourceMesh->jointIndices.assign(values, values + vertexCount);
         if (const auto* values = asset.JointWeights())
             sourceMesh->jointWeights.assign(values, values + vertexCount);
+        if(extended) {
+            if(const auto* values=asset.JointIndices1())
+                sourceMesh->jointIndices1.assign(values,values+vertexCount);
+            if(const auto* values=asset.JointWeights1())
+                sourceMesh->jointWeights1.assign(values,values+vertexCount);
+        }
         if (const auto* values = asset.TriangleMaterialIds()) {
             const auto triangleCount = indexCount / 3u;
             sourceMesh->triangleMaterialIds.assign(
                 values, values + triangleCount);
         }
 
-        if (!Scene::ValidateMeshData(*sourceMesh)) {
-            result.error = BlackMeshAssetError::invalidSourceMesh;
-            outError =
-                "LoadBlackMeshRuntimeAsset: reconstructed source mesh failed validation";
-            return result;
-        }
-
         auto hierarchy = std::make_shared<GpuLodHierarchy>();
         const auto hierarchyResult =
-            LoadBlackMeshGpuLodHierarchy(asset, *hierarchy, outError);
+            LoadBlackMeshGpuLodHierarchy(asset, *hierarchy, outError,allowExtendedCpuAsset);
         if (!hierarchyResult) return hierarchyResult;
+        if(extended) {
+            sourceMesh->jointInverseTransposeNormals=hierarchy->geometry.jointInverseTransposeNormals;
+            sourceMesh->dualQuaternionSkinning=hierarchy->geometry.dualQuaternionSkinning;
+        }
+        if (!Scene::ValidateMeshData(*sourceMesh) ||
+            (extended && !ValidExtendedBaseSkinning(*sourceMesh,*hierarchy))) {
+            result.error = BlackMeshAssetError::invalidSourceMesh;
+            outError =
+                "LoadBlackMeshRuntimeAsset: reconstructed source mesh failed validation or does not match atlas";
+            return result;
+        }
 
         const auto sourceTriangleCount =
             static_cast<std::uint32_t>(sourceMesh->indices.size() / 3u);

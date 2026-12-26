@@ -13,6 +13,11 @@ namespace black::mesh {
 struct BlackMeshPageLayout;
 
 inline constexpr std::uint32_t kBlackMeshAssetPayloadVersion = 1u;
+inline constexpr std::uint32_t kBlackMeshExtendedAssetPayloadVersion = 2u;
+inline constexpr std::uint32_t kBlackMeshInverseTransposeFlag = 1u << 0;
+inline constexpr std::uint32_t kBlackMeshDualQuaternionFlag = 1u << 1;
+inline constexpr std::uint32_t kBlackMeshSkinningFlags =
+    kBlackMeshInverseTransposeFlag | kBlackMeshDualQuaternionFlag;
 
 struct alignas(8) BsxBlackMeshHeader {
     char magic[8]; // "BLKMESH1"
@@ -90,6 +95,7 @@ struct BlackMeshAssetResult {
 
 // Persists the original source mesh as the normal BSX base payload plus a
 // flattened, validated GPU-LOD hierarchy in typed BSX v2 extension sections.
+// Extended CPU assets use outer BSX v3 and hierarchy v2, without pages.
 BlackMeshAssetResult WriteBlackMeshAsset(
     const std::wstring& path,
     const MeshData& sourceMesh,
@@ -100,10 +106,12 @@ BlackMeshAssetResult WriteBlackMeshAsset(
 // Reconstructs the preprocessed hierarchy from an already-open mapped BSX.
 // This skips recursive clustering/QEM preprocessing, but currently materializes
 // vector containers; direct zero-copy renderer consumption is a later stage.
+// Extended CPU assets require explicit opt-in; legacy renderer callers refuse.
 BlackMeshAssetResult LoadBlackMeshGpuLodHierarchy(
     const MappedBsxAsset& asset,
     GpuLodHierarchy& output,
-    std::string& outError);
+    std::string& outError,
+    bool allowExtendedCpuAsset = false);
 
 // Reconstructs deterministic virtual-page topology and exact cluster/page byte
 // accounting. The supplied hierarchy must match the stored logical clusters.
@@ -160,7 +168,8 @@ BlackMeshAssetResult LoadBlackMeshPagePayload(
     std::uint32_t pageId,
     BlackMeshPagePayload& output,
     std::string& outError);
-// Runtime-ready immutable pair reconstructed from one mapped BSX asset. The
+// Immutable pair reconstructed from one mapped BSX asset. Extended assets
+// are CPU-only until streaming and GPU deformation are implemented. The
 // source mesh and preprocessed hierarchy are copied out of the file mapping so
 // the mapped file may be closed immediately after this function returns.
 struct BlackMeshRuntimeAsset {
@@ -178,7 +187,8 @@ struct BlackMeshRuntimeAsset {
 BlackMeshAssetResult LoadBlackMeshRuntimeAsset(
     const MappedBsxAsset& asset,
     BlackMeshRuntimeAsset& output,
-    std::string& outError);
+    std::string& outError,
+    bool allowExtendedCpuAsset = false);
 
 const char* BlackMeshAssetErrorMessage(BlackMeshAssetError error) noexcept;
 
