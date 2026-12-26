@@ -60,6 +60,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::Initialize(
     }
     try {
         entries_.resize(layout.pages.size());
+        batchEvictionMask_.resize(layout.pages.size());
     } catch (const std::bad_alloc&) {
         result.error = BlackMeshGpuPageError::allocationFailed;
         return result;
@@ -71,11 +72,14 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::Initialize(
 }
 
 void BlackMeshGpuPageCache::Reset() {
+    CancelUploadBatch();
     if (device_) {
         for (std::uint32_t page = 0; page < entries_.size(); ++page)
             DestroyEntry(page);
     }
     entries_.clear();
+    batchEvictionMask_.clear();
+    uploadSubmissionCount_=0;
     layout_ = {};
     device_ = nullptr;
     budgetBytes_ = 0;
@@ -88,8 +92,28 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::UploadPage(
     const BlackMeshPagePayload& payload,
     std::uint64_t frameSerial,
     std::span<const std::uint32_t> protectedPages) {
+    if(!device_)return {BlackMeshGpuPageError::notInitialized};
+    if(!BeginUploadBatch(1))return {BlackMeshGpuPageError::allocationFailed};
+    const auto queued=QueueUploadPage(payload,frameSerial,protectedPages);
+    if(!queued){CancelUploadBatch();return queued;}
+    return FinishUploadBatch();
+}
+
+bool BlackMeshGpuPageCache::BeginUploadBatch(std::uint32_t maxPages) {
+    if(!device_||batchActive_||!maxPages)return false;
+    try{batchPages_.reserve((std::min)(std::size_t(maxPages),entries_.size()));}
+    catch(const std::bad_alloc&){return false;}
+    batchLimit_=static_cast<std::uint32_t>((std::min)(std::size_t(maxPages),entries_.size()));
+    batchProjectedBytes_=residentBytes_;
+    batchActive_=true;
+    return true;
+}
+
+BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
+    const BlackMeshPagePayload& payload,std::uint64_t frameSerial,
+    std::span<const std::uint32_t> protectedPages) {
     BlackMeshGpuPageResult result;
-    if (!device_) {
+    if (!device_||!batchActive_) {
         result.error = BlackMeshGpuPageError::notInitialized;
         return result;
     }
@@ -146,12 +170,16 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::UploadPage(
     }
 
     auto& existing = entries_[pageId];
+    if(batchEvictionMask_[pageId])return {BlackMeshGpuPageError::budgetExceeded};
+    // A queued page is not globally usable before its submission succeeds.
+    for(const auto& pending:batchPages_)if(pending.id==pageId)return result;
     if (existing.vertices && existing.indices) {
         existing.lastTouch = frameSerial;
         PollCompleted();
         return result;
     }
 
+    if(batchPages_.size()>=batchLimit_)return {BlackMeshGpuPageError::budgetExceeded};
     const std::uint64_t vertexBytes =
         static_cast<std::uint64_t>(payload.geometry.vertices.size()) *
         sizeof(MeshVertex);
@@ -195,6 +223,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::UploadPage(
     std::vector<std::uint32_t> expandedIndices;
     std::vector<BlackMeshGpuClusterDraw> draws;
     std::vector<std::uint32_t> evict;
+    std::uint64_t candidate=0;
     try {
         expandedIndices.reserve(payload.geometry.indices.size());
         for (auto index : payload.geometry.indices)
@@ -210,8 +239,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::UploadPage(
             });
         }
 
-        std::uint64_t candidate = 0;
-        if (!CheckedAdd(residentBytes_, gpuBytes, candidate)) {
+        if (!CheckedAdd(batchProjectedBytes_, gpuBytes, candidate)) {
             result.error = BlackMeshGpuPageError::budgetExceeded;
             return result;
         }
@@ -220,7 +248,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::UploadPage(
                 protectedPages.begin(), protectedPages.end());
             for (std::uint32_t id = 0; id < entries_.size(); ++id) {
                 const bool protectedPage = protectedSet.contains(id);
-                if (id != pageId && entries_[id].vertices &&
+                if (id != pageId && !batchEvictionMask_[id] && entries_[id].vertices &&
                     entries_[id].ready && !entries_[id].pinned &&
                     !protectedPage)
                     evict.push_back(id);
@@ -241,6 +269,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::UploadPage(
             }
             evict.resize(count);
         }
+        batchEvictions_.reserve(batchEvictions_.size()+evict.size());
     } catch (const std::bad_alloc&) {
         result.error = BlackMeshGpuPageError::allocationFailed;
         return result;
@@ -325,46 +354,56 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::UploadPage(
         return result;
     }
 
-    // Every optional sidecar shares the same staged upload submission as the
-    // draw geometry. The page is published only after this fence completes,
-    // making geometry/material/deformation residency atomic.
-    const auto uploadCommands = device_->BeginCommandList();
-    if (!uploadCommands) {
-        destroyCreated();
-        result.error = BlackMeshGpuPageError::submissionFailed;
-        return result;
-    }
-    device_->EndCommandList(uploadCommands);
-    const auto uploadSerial = device_->Submit(uploadCommands);
-    if (!uploadSerial) {
-        destroyCreated();
-        result.error = BlackMeshGpuPageError::submissionFailed;
-        return result;
-    }
-
-    for (const auto id : evict) {
-        DestroyEntry(id);
-        ++evictionCount_;
-    }
-
-    auto& entry = entries_[pageId];
-    entry.vertices = vertices;
-    entry.indices = indices;
-    entry.normals = normals;
-    entry.tangents = tangents;
-    entry.texcoords0 = texcoords0;
-    entry.jointIndices = jointIndices;
-    entry.jointWeights = jointWeights;
-    entry.triangleMaterialIds = triangleMaterialIds;
-    entry.draws = std::move(draws);
-    entry.gpuBytes = gpuBytes;
-    entry.lastTouch = frameSerial;
-    entry.uploadSerial = uploadSerial;
-    entry.pinned = page.pinned;
-    entry.ready = device_->CompletedValue() >= uploadSerial;
-    residentBytes_ += gpuBytes;
-    if (entry.pinned) pinnedBytes_ += gpuBytes;
+    PendingPage pending;
+    pending.id=pageId;
+    auto& entry=pending.entry;
+    entry.vertices=vertices;entry.indices=indices;entry.normals=normals;
+    entry.tangents=tangents;entry.texcoords0=texcoords0;
+    entry.jointIndices=jointIndices;entry.jointWeights=jointWeights;
+    entry.triangleMaterialIds=triangleMaterialIds;
+    entry.draws=std::move(draws);
+    entry.gpuBytes=gpuBytes;entry.lastTouch=frameSerial;entry.pinned=page.pinned;
+    // Both vectors have reserved capacity before any native allocations.
+    batchPages_.push_back(std::move(pending));
+    for(auto id:evict){batchEvictionMask_[id]=true;batchEvictions_.push_back(id);}
+    batchProjectedBytes_=candidate;
     return result;
+}
+
+void BlackMeshGpuPageCache::CancelUploadBatch() {
+    if(device_)for(auto& page:batchPages_)DestroyHandles(page.entry);
+    for(auto id:batchEvictions_)batchEvictionMask_[id]=false;
+    batchPages_.clear();batchEvictions_.clear();batchActive_=false;batchLimit_=0;
+    batchProjectedBytes_=0;
+}
+
+BlackMeshGpuPageResult BlackMeshGpuPageCache::FinishUploadBatch() {
+    if(!device_||!batchActive_)return {BlackMeshGpuPageError::notInitialized};
+    if(batchPages_.empty()){CancelUploadBatch();return {};}
+    // Backend Begin drains staged copies for every prepared page, and one
+    // serial gates publication of all pages. Old entries survive failed submit.
+    const auto commands=device_->BeginCommandList();
+    if(!commands){CancelUploadBatch();return {BlackMeshGpuPageError::submissionFailed};}
+    device_->EndCommandList(commands);
+    const auto serial=device_->Submit(commands);
+    if(!serial){
+        (void)device_->AbortCommandList(commands);
+        CancelUploadBatch();
+        return {BlackMeshGpuPageError::submissionFailed};
+    }
+    ++uploadSubmissionCount_;
+    for(auto id:batchEvictions_){DestroyEntry(id);++evictionCount_;batchEvictionMask_[id]=false;}
+    const auto completed=device_->CompletedValue();
+    for(auto& pending:batchPages_){
+        auto& entry=entries_[pending.id];
+        entry=std::move(pending.entry);
+        entry.uploadSerial=serial;entry.ready=completed>=serial;
+        residentBytes_+=entry.gpuBytes;
+        if(entry.pinned)pinnedBytes_+=entry.gpuBytes;
+    }
+    batchPages_.clear();batchEvictions_.clear();batchActive_=false;batchLimit_=0;
+    batchProjectedBytes_=0;
+    return {};
 }
 
 bool BlackMeshGpuPageCache::TouchPage(
@@ -375,16 +414,14 @@ bool BlackMeshGpuPageCache::TouchPage(
 }
 
 bool BlackMeshGpuPageCache::EvictPage(std::uint32_t pageId) {
-    if (!IsPageResident(pageId) || entries_[pageId].pinned)
+    if (batchActive_ || !IsPageResident(pageId) || entries_[pageId].pinned)
         return false;
     DestroyEntry(pageId);
     ++evictionCount_;
     return true;
 }
 
-void BlackMeshGpuPageCache::DestroyEntry(std::uint32_t pageId) {
-    if (!device_ || pageId >= entries_.size()) return;
-    auto& entry = entries_[pageId];
+void BlackMeshGpuPageCache::DestroyHandles(Entry& entry) {
     if (entry.vertices) device_->Destroy(entry.vertices);
     if (entry.indices) device_->Destroy(entry.indices);
     if (entry.normals) device_->Destroy(entry.normals);
@@ -394,6 +431,12 @@ void BlackMeshGpuPageCache::DestroyEntry(std::uint32_t pageId) {
     if (entry.jointWeights) device_->Destroy(entry.jointWeights);
     if (entry.triangleMaterialIds)
         device_->Destroy(entry.triangleMaterialIds);
+}
+
+void BlackMeshGpuPageCache::DestroyEntry(std::uint32_t pageId) {
+    if (!device_ || pageId >= entries_.size()) return;
+    auto& entry = entries_[pageId];
+    DestroyHandles(entry);
     if (entry.gpuBytes <= residentBytes_)
         residentBytes_ -= entry.gpuBytes;
     else

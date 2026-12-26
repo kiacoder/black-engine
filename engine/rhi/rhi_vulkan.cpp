@@ -127,6 +127,11 @@ static constexpr VkStructureType kVkStructureTypeWin32SurfaceCreateInfoKHR =
 #include <limits>
 #include <string>
 #include <vector>
+#include <atomic>
+#include <functional>
+#include <list>
+#include <mutex>
+#include <unordered_map>
 
 namespace black::rhi {
 namespace {
@@ -1167,6 +1172,19 @@ struct GpuObject {
     VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
+    bool operator==(const GpuObject&) const = default;
+};
+struct GpuObjectHash {
+    std::size_t operator()(const GpuObject& object) const noexcept {
+        std::size_t h=0;
+        const auto add=[&](auto value) {
+            h^=std::hash<decltype(value)>{}(value)+std::size_t(0x9e3779b9u)+(h<<6)+(h>>2);
+        };
+        add(object.buffer);add(object.memory);add(object.image);add(object.view);
+        add(object.shaderModule);add(object.pipeline);add(object.layout);
+        add(object.descriptorSetLayout);add(object.descriptorPool);add(object.sampler);
+        return h;
+    }
 };
 
 struct BufferEntry {
@@ -1207,10 +1225,8 @@ public:
             const VkResult idle = vkDeviceWaitIdle_ ? vkDeviceWaitIdle_(device_) : VK_ERROR_INITIALIZATION_FAILED;
             if (idle == VK_SUCCESS) SavePipelineCacheToDisk();
             ReleaseSwapChainObjects(swapChainObjects_);
-            for (const auto& object : pendingOverflowUploads_)
-                ReleaseObject(object);
-            for (const auto& object : recordedOverflowUploads_)
-                ReleaseObject(object);
+            for (auto& slab : pendingOverflowUploads_) ReleaseOverflowUpload(slab);
+            for (auto& slab : recordedOverflowUploads_) ReleaseOverflowUpload(slab);
             pendingOverflowUploads_.clear();
             recordedOverflowUploads_.clear();
             // The device is idle, so even objects retired before a submission
@@ -1228,6 +1244,7 @@ public:
                 });
             for (auto& object : liveObjects_) ReleaseObject(object);
             liveObjects_.clear();
+            liveObjectIndex_.clear();
             // Cached samplers outlive every pipeline/descriptor and retired child.
             for (auto sampler : graphicsSamplers_)
                 if (sampler) vkDestroySampler_(device_,sampler,nullptr);
@@ -1261,6 +1278,7 @@ public:
         for (const SignalFence& signal : signalFences_)
             if (signal.fence) vkDestroyFence_(device_, signal.fence, nullptr);
         signalFences_.clear();
+        if(submissionTimeline_)vkDestroySemaphore_(device_,submissionTimeline_,nullptr);
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             if (imageAvailable_[i]) vkDestroySemaphore_(device_, imageAvailable_[i], nullptr);
             if (inFlight_[i]) vkDestroyFence_(device_, inFlight_[i], nullptr);
@@ -1454,29 +1472,32 @@ public:
         return true;
     }
 
-    // Returns a staging offset for `bytes`, or kTagInvalid on honest
-    // exhaustion: a queued (tag 0) span blocks the wrap — refusing beats
-    // faking progress. Completed spans are consumed by the same conservative
-    // CompletedValue() rule the backend's retirement already uses.
+    // Reserve only a contiguous gap before the oldest uncompleted span.
+    // Queued spans (tag zero) are never treated as completed. Wrap may use
+    // reclaimed space before the tail, but must not cross that live span.
     std::uint64_t AllocStaging(std::uint64_t bytes) {
-        if (bytes == 0u || bytes > kStagingBytes)
-            return kTagInvalid;
-        const std::uint64_t completed = CompletedValue();
-        while (!stagingSpans_.empty() && stagingSpans_.front().tag &&
-               stagingSpans_.front().tag <= completed) {
+        const auto capacity=arenaTestSmall_?4096ull:kStagingBytes;
+        if(!bytes||bytes>capacity)return kTagInvalid;
+        const auto aligned=(bytes+15ull)&~15ull;
+        if(aligned>capacity)return kTagInvalid;
+        const auto completed=CompletedValue();
+        while(!stagingSpans_.empty()&&stagingSpans_.front().tag&&stagingSpans_.front().tag<=completed)
             stagingSpans_.erase(stagingSpans_.begin());
-        }
-        if (stagingHead_ + bytes > kStagingBytes) {
-            for (const StagingSpan& span : stagingSpans_) {
-                if (span.tag == 0) return kTagInvalid;
-                if (span.tag > completed) return kTagInvalid;
+        if(stagingSpans_.empty())stagingHead_=0;
+        else {
+            const auto tail=stagingSpans_.front().begin;
+            if(stagingHead_==tail)return kTagInvalid;
+            if(stagingHead_<tail){
+                if(aligned>tail-stagingHead_)return kTagInvalid;
+            }else if(aligned>capacity-stagingHead_){
+                if(aligned>tail)return kTagInvalid;
+                stagingHead_=0;
+                ++stagingWraps_;
             }
-            stagingSpans_.clear();
-            stagingHead_ = 0;
         }
-        const std::uint64_t offset = stagingHead_;
-        stagingHead_ += (bytes + 15ull) & ~15ull;
-        stagingSpans_.push_back({offset, stagingHead_, 0});
+        const auto offset=stagingHead_;
+        stagingHead_+=aligned;
+        stagingSpans_.push_back({offset,stagingHead_,0});
         return offset;
     }
 
@@ -1488,6 +1509,11 @@ public:
         if (!destination || !data || bytes == 0u)
             return FailText("QueueStagedCopy: invalid arguments");
 
+        if(bytes>UINT64_MAX-15u||bytes>SIZE_MAX)return FailText("QueueStagedCopy: overflow size");
+        try {
+            if(pendingCopies_.size()==pendingCopies_.capacity())pendingCopies_.reserve(pendingCopies_.size()*2+1);
+            if(stagingSpans_.size()==stagingSpans_.capacity())stagingSpans_.reserve(stagingSpans_.size()*2+1);
+        } catch(...) {return FailText("QueueStagedCopy: tracking allocation failed");}
         const std::uint64_t ringOffset = AllocStaging(bytes);
         if (ringOffset != kTagInvalid) {
             std::memcpy(
@@ -1500,54 +1526,54 @@ public:
             return true;
         }
 
-        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        info.size = bytes;
-        info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-        VkBuffer upload = VK_NULL_HANDLE;
-        if (vkCreateBuffer_(device_, &info, nullptr, &upload) != VK_SUCCESS)
-            return FailText(
-                "QueueStagedCopy: overflow upload buffer creation failed");
-
-        VkMemoryRequirements requirements{};
-        vkGetBufferMemoryRequirements_(device_, upload, &requirements);
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        if (!AllocateMemory(
-                requirements,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                memory)) {
-            vkDestroyBuffer_(device_, upload, nullptr);
-            return FailText(
-                "QueueStagedCopy: no host-visible overflow upload memory");
+        const auto aligned=(bytes+15ull)&~15ull;
+        if(pendingOverflowUploads_.empty()||
+           aligned>pendingOverflowUploads_.back().capacity-pendingOverflowUploads_.back().head){
+            try {
+                if(pendingOverflowUploads_.size()==pendingOverflowUploads_.capacity())
+                    pendingOverflowUploads_.reserve(pendingOverflowUploads_.size()*2+1);
+            } catch(...) {return FailText("QueueStagedCopy: overflow tracking allocation failed");}
+            OverflowUpload slab;
+            slab.capacity=(std::max)(std::uint64_t(16ull<<20),std::uint64_t(aligned));
+            VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+            info.size=slab.capacity;info.usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+            info.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
+            if(vkCreateBuffer_(device_,&info,nullptr,&slab.object.buffer)!=VK_SUCCESS)
+                return FailText("QueueStagedCopy: overflow slab buffer creation failed");
+            VkMemoryRequirements requirements{};
+            vkGetBufferMemoryRequirements_(device_,slab.object.buffer,&requirements);
+            if(!AllocateMemory(requirements,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,slab.object.memory) ||
+               vkBindBufferMemory_(device_,slab.object.buffer,slab.object.memory,0)!=VK_SUCCESS){
+                ReleaseOverflowUpload(slab);
+                return FailText("QueueStagedCopy: overflow slab memory/bind failed");
+            }
+            if(vkMapMemory_(device_,slab.object.memory,0,slab.capacity,0,&slab.mapped)!=VK_SUCCESS){
+                slab.mapped=nullptr;ReleaseOverflowUpload(slab);
+                return FailText("QueueStagedCopy: overflow slab map failed");
+            }
+            if(!slab.mapped){ReleaseOverflowUpload(slab);return FailText("QueueStagedCopy: overflow slab map returned null");}
+            pendingOverflowUploads_.push_back(slab);
+            ++overflowSlabCreates_;
         }
-        if (vkBindBufferMemory_(device_, upload, memory, 0) != VK_SUCCESS) {
-            vkFreeMemory_(device_, memory, nullptr);
-            vkDestroyBuffer_(device_, upload, nullptr);
-            return FailText(
-                "QueueStagedCopy: overflow upload bind failed");
-        }
-
-        void* mapped = nullptr;
-        if (vkMapMemory_(device_, memory, 0, bytes, 0, &mapped) !=
-                VK_SUCCESS ||
-            !mapped) {
-            vkFreeMemory_(device_, memory, nullptr);
-            vkDestroyBuffer_(device_, upload, nullptr);
-            return FailText(
-                "QueueStagedCopy: overflow upload map failed");
-        }
-        std::memcpy(mapped, data, static_cast<std::size_t>(bytes));
-        vkUnmapMemory_(device_, memory);
-
-        pendingCopies_.push_back({
-            destination, destinationOffset,
-            upload, 0u, bytes
-        });
-        pendingOverflowUploads_.push_back(
-            GpuObject{.buffer = upload, .memory = memory});
+        auto& slab=pendingOverflowUploads_.back();
+        const auto offset=slab.head;
+        std::memcpy(static_cast<std::uint8_t*>(slab.mapped)+offset,data,static_cast<std::size_t>(bytes));
+        slab.head+=aligned;
+        pendingCopies_.push_back({destination,destinationOffset,slab.object.buffer,offset,bytes});
+        ++overflowCopies_;
         return true;
+    }
+
+    struct OverflowUpload {
+        GpuObject object{};
+        void* mapped=nullptr;
+        std::uint64_t capacity=0,head=0;
+    };
+    void ReleaseOverflowUpload(OverflowUpload& slab){
+        if(slab.mapped)vkUnmapMemory_(device_,slab.object.memory);
+        slab.mapped=nullptr;
+        ReleaseObject(slab.object);
+        slab.object={};
     }
 
     // Sub-allocated range from a device-local slab; grows the arena by one
@@ -1830,12 +1856,14 @@ public:
         }
         const auto checkpoint=pendingCopies_.size();
         const auto overflowCheckpoint=pendingOverflowUploads_.size();
+        const auto overflowHead=overflowCheckpoint?pendingOverflowUploads_.back().head:0;
 
         const auto rollback=[&](){
             pendingCopies_.resize(checkpoint);
             while(pendingOverflowUploads_.size()>overflowCheckpoint){
-                ReleaseObject(pendingOverflowUploads_.back());pendingOverflowUploads_.pop_back();
+                ReleaseOverflowUpload(pendingOverflowUploads_.back());pendingOverflowUploads_.pop_back();
             }
+            if(overflowCheckpoint)pendingOverflowUploads_.back().head=overflowHead;
             // Unused staging spans retain normal retirement tags.
         };
         char inject[2]{};
@@ -4944,6 +4972,7 @@ public:
 
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
+        std::lock_guard lock(submissionMutex_);
         if (!initialized_) return FailHandle("Device not initialized");
         if (submissionFailed_) return FailHandle("BeginCommandList: device recovery required after encoder/queue failure");
         if (encoderOpen_) return FailHandle("BeginCommandList: encoder already open");
@@ -5337,6 +5366,9 @@ public:
     }
 
     MaterialSnapshotStatsV1 MaterialSnapshotStats() const noexcept override {return materialSnapshotStats_;}
+    SubmissionStatsV1 SubmissionStats() const noexcept override {
+        return {submissionTimeline_!=VK_NULL_HANDLE,timelineSignals_,legacySignalFences_,indexedRetirements_,overflowSlabCreates_,overflowCopies_,stagingWraps_};
+    }
     bool CommitGraphicsMultiResourceSnapshot() {
         PipelineEntry* pipeline=pipelines_.Get(boundPipeline_);
         if (!pipeline || !pipeline->textureLightLayoutV1 ||
@@ -5823,6 +5855,7 @@ public:
 
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
+        std::lock_guard lock(submissionMutex_);
         if (!ValidCommandListToken(handle) || encoderOpen_ || !encoderReadyForSubmit_ || submissionFailed_) {
             lastError_ = "Submit: no closed, unsubmitted command list";
             return 0;
@@ -5832,6 +5865,7 @@ public:
             lastError_ = "Submit: inconsistent WSI acquire; device recovery required";
             return 0;
         }
+        if(submittedFrames_==UINT64_MAX){lastError_="Submit: serial exhausted";return 0;}
         const std::uint64_t fenceValue = submittedFrames_ + 1;
         VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -5841,6 +5875,25 @@ public:
             info.pWaitDstStageMask = &waitStage;
             info.signalSemaphoreCount = 1;
             info.pSignalSemaphores = &swapChainObjects_.renderDone[acquiredImage_];
+        }
+        // Timeline and WSI binary semaphores share one native submission.
+        // Values for binary semaphores are ignored but their array counts
+        // must still match VkSubmitInfo when timeline values are present.
+        VkTimelineSemaphoreSubmitInfo timeline{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+        std::array<VkSemaphore,2> signals{};
+        std::array<std::uint64_t,2> signalValues{};
+        const std::uint64_t binaryWaitValue=0;
+        if(submissionTimeline_){
+            if(info.signalSemaphoreCount)signals[0]=*info.pSignalSemaphores;
+            signals[info.signalSemaphoreCount]=submissionTimeline_;
+            signalValues[info.signalSemaphoreCount]=fenceValue;
+            ++info.signalSemaphoreCount;
+            info.pSignalSemaphores=signals.data();
+            timeline.signalSemaphoreValueCount=info.signalSemaphoreCount;
+            timeline.pSignalSemaphoreValues=signalValues.data();
+            timeline.waitSemaphoreValueCount=info.waitSemaphoreCount;
+            timeline.pWaitSemaphoreValues=info.waitSemaphoreCount?&binaryWaitValue:nullptr;
+            info.pNext=&timeline;
         }
         // Offscreen-only or out-of-date acquisition: submit the recorded
         // work without waiting on an unsignaled WSI semaphore. Keep skipFrame_
@@ -5888,8 +5941,11 @@ public:
         // 4.1: staging spans recorded into this buffer and arena ranges freed
         // since the last submit become reusable once this frame completes
         // (consumed via the conservative CompletedValue() rule).
-        for (auto& object : recordedOverflowUploads_)
-            retired_.Retire(std::move(object));
+        for(auto& slab:recordedOverflowUploads_){
+            if(slab.mapped)vkUnmapMemory_(device_,slab.object.memory);
+            slab.mapped=nullptr;
+            retired_.Retire(std::move(slab.object));
+        }
         recordedOverflowUploads_.clear();
         // Copies queued after Begin can still reference staging ranges and
         // retired destinations. Conservatively hold all untagged ranges until
@@ -5908,6 +5964,7 @@ public:
     }
 
     std::uint64_t Signal() override {
+        std::lock_guard lock(submissionMutex_);
         if (submissionFailed_) {
             lastError_ = "Signal: device recovery required";
             return 0;
@@ -5915,6 +5972,25 @@ public:
         if (!device_ || !queue_ || !vkCreateFence_ || !vkQueueSubmit_) {
             lastError_ = "Signal: Vulkan device/queue unavailable";
             return 0;
+        }
+        if(submittedFrames_==UINT64_MAX){lastError_="Signal: serial exhausted";return 0;}
+        if(submissionTimeline_){
+            const std::uint64_t value=submittedFrames_+1;
+            VkTimelineSemaphoreSubmitInfo timeline{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+            timeline.signalSemaphoreValueCount=1;
+            timeline.pSignalSemaphoreValues=&value;
+            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            submit.pNext=&timeline;
+            submit.signalSemaphoreCount=1;
+            submit.pSignalSemaphores=&submissionTimeline_;
+            if(vkQueueSubmit_(queue_,1,&submit,VK_NULL_HANDLE)!=VK_SUCCESS){
+                submissionFailed_=true;
+                lastError_="Signal: timeline queue submission failed; device recovery required";
+                return 0;
+            }
+            submittedFrames_=value;
+            ++timelineSignals_;
+            return value;
         }
         VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         VkFence fence = VK_NULL_HANDLE;
@@ -5940,10 +6016,18 @@ public:
         const std::uint64_t value = submittedFrames_ + 1;
         submittedFrames_ = value;
         signalFences_.back().value = value;
+        ++legacySignalFences_;
         return value;
     }
 
     std::uint64_t CompletedValue() const override {
+        std::lock_guard lock(submissionMutex_);
+        if(submissionTimeline_){
+            std::uint64_t value=0;
+            if(vkGetSemaphoreCounterValue_(device_,submissionTimeline_,&value)==VK_SUCCESS &&
+               value<=submittedFrames_)completedValue_=(std::max)(completedValue_,value);
+            return completedValue_;
+        }
         if (!vkGetFenceStatus_ || !device_) return completedValue_;
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             if (lastSubmitted_[i] && vkGetFenceStatus_(device_, inFlight_[i]) == VK_SUCCESS)
@@ -5962,6 +6046,7 @@ public:
     }
 
     bool WaitForValue(std::uint64_t fenceValue) override {
+        std::lock_guard lock(submissionMutex_);
         if (fenceValue == 0 || fenceValue > submittedFrames_) {
             lastError_ = "WaitForValue: unknown or future submission value";
             return false;
@@ -5992,6 +6077,15 @@ public:
             return CheckFenceWait(VK_TIMEOUT, "WaitForValue");
         }
         if (CompletedValue() >= fenceValue) return finishCompletedWait();
+        if(submissionTimeline_){
+            VkSemaphoreWaitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
+            wait.semaphoreCount=1;
+            wait.pSemaphores=&submissionTimeline_;
+            wait.pValues=&fenceValue;
+            if(!CheckFenceWait(vkWaitSemaphores_(device_,&wait,kNativeWaitTimeoutNs),"WaitForValue (timeline)"))return false;
+            completedValue_=(std::max)(completedValue_,fenceValue);
+            return finishCompletedWait();
+        }
         for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
             if (lastSubmitted_[i] == fenceValue) {
                 if (!CheckFenceWait(vkWaitForFences_(device_, 1, &inFlight_[i], VK_TRUE, kNativeWaitTimeoutNs),
@@ -6381,6 +6475,7 @@ private:
             InstanceProc<PFN_vkEnumeratePhysicalDevices>("vkEnumeratePhysicalDevices");
         vkGetPhysicalDeviceFeatures_ = InstanceProc<PFN_vkGetPhysicalDeviceFeatures>("vkGetPhysicalDeviceFeatures");
         if(!vkGetPhysicalDeviceFeatures_)return FailText("Vulkan feature query unavailable");
+        vkGetPhysicalDeviceFeatures2_=InstanceProc<PFN_vkGetPhysicalDeviceFeatures2>("vkGetPhysicalDeviceFeatures2");
         vkGetPhysicalDeviceProperties_ =
             InstanceProc<PFN_vkGetPhysicalDeviceProperties>("vkGetPhysicalDeviceProperties");
         vkGetPhysicalDeviceQueueFamilyProperties_ =
@@ -6482,6 +6577,14 @@ private:
         queueInfo.pQueuePriorities = &priority;
         VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         features13.dynamicRendering = VK_TRUE;
+        VkPhysicalDeviceTimelineSemaphoreFeatures timelineFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES};
+        if(vkGetPhysicalDeviceFeatures2_){
+            VkPhysicalDeviceFeatures2 supported2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            supported2.pNext=&timelineFeatures;
+            vkGetPhysicalDeviceFeatures2_(physicalDevice_,&supported2);
+        }
+        timelineEnabled_=timelineFeatures.timelineSemaphore==VK_TRUE;
+        if(timelineEnabled_)features13.pNext=&timelineFeatures;
         VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         VkPhysicalDeviceFeatures supported{}, enabled{};
         vkGetPhysicalDeviceFeatures_(physicalDevice_, &supported);
@@ -6556,6 +6659,8 @@ private:
         vkQueuePresentKHR_ = DeviceProc<PFN_vkQueuePresentKHR>("vkQueuePresentKHR");
         vkQueueSubmit_ = DeviceProc<PFN_vkQueueSubmit>("vkQueueSubmit");
         vkCreateSemaphore_ = DeviceProc<PFN_vkCreateSemaphore>("vkCreateSemaphore");
+        vkGetSemaphoreCounterValue_=DeviceProc<PFN_vkGetSemaphoreCounterValue>("vkGetSemaphoreCounterValue");
+        vkWaitSemaphores_=DeviceProc<PFN_vkWaitSemaphores>("vkWaitSemaphores");
         vkCreateFence_ = DeviceProc<PFN_vkCreateFence>("vkCreateFence");
         vkWaitForFences_ = DeviceProc<PFN_vkWaitForFences>("vkWaitForFences");
         vkGetFenceStatus_ = DeviceProc<PFN_vkGetFenceStatus>("vkGetFenceStatus");
@@ -6676,6 +6781,19 @@ private:
     }
 
     bool CreateFrameResources() {
+        // A feature-capable adapter gets a single timeline. If loader support
+        // is missing or creation fails, retain the established frame/fence
+        // fallback rather than silently losing compatibility.
+        if(timelineEnabled_ && vkGetSemaphoreCounterValue_ && vkWaitSemaphores_){
+            VkSemaphoreTypeCreateInfo type{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
+            type.semaphoreType=VK_SEMAPHORE_TYPE_TIMELINE;
+            type.initialValue=0;
+            VkSemaphoreCreateInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            info.pNext=&type;
+            VkSemaphore timeline=VK_NULL_HANDLE;
+            if(vkCreateSemaphore_(device_,&info,nullptr,&timeline)==VK_SUCCESS)
+                submissionTimeline_=timeline;
+        }
         VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         poolInfo.queueFamilyIndex = queueFamily_;
@@ -6861,6 +6979,13 @@ private:
         // removes entries (without reordering the remaining dependency
         // sequence), so storage scales with currently live objects.
         liveObjects_.push_back(object);
+        const auto node=std::prev(liveObjects_.end());
+        try {
+            if(!liveObjectIndex_.emplace(object,node).second)liveObjects_.pop_back();
+        } catch (...) {
+            liveObjects_.pop_back();
+            throw;
+        }
         return object;
     }
 
@@ -6927,16 +7052,12 @@ private:
     void RetireObject(const GpuObject& object) {
         retired_.Retire(object);
         // Drop it from the live table so shutdown does not double-destroy.
-        const auto found = std::find_if(liveObjects_.begin(), liveObjects_.end(),
-            [&](const GpuObject& live) {
-                return live.buffer == object.buffer && live.memory == object.memory &&
-                    live.image == object.image && live.view == object.view &&
-                    live.shaderModule == object.shaderModule &&
-                    live.pipeline == object.pipeline && live.layout == object.layout &&
-                    live.descriptorSetLayout == object.descriptorSetLayout &&
-                    live.descriptorPool == object.descriptorPool && live.sampler == object.sampler;
-            });
-        if (found != liveObjects_.end()) liveObjects_.erase(found);
+        const auto found=liveObjectIndex_.find(object);
+        if(found!=liveObjectIndex_.end()){
+            liveObjects_.erase(found->second);
+            liveObjectIndex_.erase(found);
+            ++indexedRetirements_;
+        }
     }
 
     void SweepRetired(std::uint64_t completedTag) {
@@ -7025,11 +7146,15 @@ private:
     mutable std::uint64_t lastGpuTimestampSerial_ = 0;
     struct SignalFence { std::uint64_t value = 0; VkFence fence = VK_NULL_HANDLE; };
     mutable std::vector<SignalFence> signalFences_;
+    mutable std::recursive_mutex submissionMutex_;
+    bool timelineEnabled_=false;
+    VkSemaphore submissionTimeline_=VK_NULL_HANDLE;
+    std::uint64_t timelineSignals_=0,legacySignalFences_=0,indexedRetirements_=0;
     VkFence uncertainReadbackFence_ = VK_NULL_HANDLE;
     VkBuffer uncertainReadbackBuffer_ = VK_NULL_HANDLE;
     VkDeviceMemory uncertainReadbackMemory_ = VK_NULL_HANDLE;
     mutable std::uint64_t completedValue_ = 0;
-    std::uint64_t submittedFrames_ = 0;
+    std::atomic<std::uint64_t> submittedFrames_{0};
     std::uint32_t currentFrame_ = 0;
     std::uint32_t encoderSlot_ = 0;
     std::array<std::uint64_t, kFramesInFlight> descriptorFrameEpoch_{};
@@ -7085,8 +7210,9 @@ private:
     };
     std::vector<PendingCopy> pendingCopies_;    // queued, not yet recorded
     std::vector<PendingCopy> recordedCopies_;   // recorded into the open command buffer
-    std::vector<GpuObject> pendingOverflowUploads_;
-    std::vector<GpuObject> recordedOverflowUploads_;
+    std::vector<OverflowUpload> pendingOverflowUploads_;
+    std::vector<OverflowUpload> recordedOverflowUploads_;
+    std::uint64_t overflowSlabCreates_=0,overflowCopies_=0,stagingWraps_=0;
     PFN_vkCmdCopyBuffer vkCmdCopyBuffer_ = nullptr;
     PFN_vkCmdCopyImage vkCmdCopyImage_ = nullptr;
     SlotTable<TextureEntry, TextureHandle> textures_;
@@ -7113,7 +7239,8 @@ private:
     std::array<TextureHandle, 7> graphicsMultiTextures_{};
     std::array<BufferHandle, 16> graphicsMultiUniforms_{};
     std::array<VkSampler,20> graphicsSamplers_{};
-    std::vector<GpuObject> liveObjects_;
+    std::list<GpuObject> liveObjects_;
+    std::unordered_map<GpuObject,std::list<GpuObject>::iterator,GpuObjectHash> liveObjectIndex_;
     DeferredRetirement<GpuObject> retired_;
 
     // Function pointers (loaded via vkGetInstanceProcAddr/vkGetDeviceProcAddr):
@@ -7123,6 +7250,7 @@ private:
     PFN_vkDestroyInstance vkDestroyInstance_ = nullptr;
     PFN_vkEnumeratePhysicalDevices vkEnumeratePhysicalDevices_ = nullptr;
     PFN_vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceFeatures_ = nullptr;
+    PFN_vkGetPhysicalDeviceFeatures2 vkGetPhysicalDeviceFeatures2_=nullptr;
     bool samplerAnisotropyEnabled_=false;
     PFN_vkGetPhysicalDeviceProperties vkGetPhysicalDeviceProperties_ = nullptr;
     PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties_ = nullptr;
@@ -7254,6 +7382,8 @@ private:
     PFN_vkQueuePresentKHR vkQueuePresentKHR_ = nullptr;
     PFN_vkQueueSubmit vkQueueSubmit_ = nullptr;
     PFN_vkCreateSemaphore vkCreateSemaphore_ = nullptr;
+    PFN_vkGetSemaphoreCounterValue vkGetSemaphoreCounterValue_=nullptr;
+    PFN_vkWaitSemaphores vkWaitSemaphores_=nullptr;
     PFN_vkCreateFence vkCreateFence_ = nullptr;
     PFN_vkWaitForFences vkWaitForFences_ = nullptr;
     PFN_vkGetFenceStatus vkGetFenceStatus_ = nullptr;

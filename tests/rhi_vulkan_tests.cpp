@@ -26,7 +26,9 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -116,6 +118,7 @@ struct Vertex {
 
 int main(int argc, char** argv) {
     std::cout << std::unitbuf; // unbuffered: survive crashes with full context
+    const bool timelineOnly=argc==2&&std::strcmp(argv[1],"--submission-timeline-only")==0;
     const bool phaseOnly = argc == 2 && std::strcmp(argv[1], "--begin-recovery-phase-only") == 0;
     const bool abortOnly = argc == 2 && std::strcmp(argv[1], "--abort-recovery-only") == 0;
     const bool failedSubmitOnly = argc == 2 && std::strcmp(argv[1], "--failed-submit-only") == 0;
@@ -124,7 +127,7 @@ int main(int argc, char** argv) {
     const bool wsiAbortOnly = argc == 2 && std::strcmp(argv[1], "--wsi-abort-recovery-only") == 0;
     const bool beginRecoveryOnly = phaseOnly ||
         (argc == 2 && std::strcmp(argv[1], "--begin-recovery-only") == 0);
-    const bool legacyMode = beginRecoveryOnly || abortOnly || wsiAbortOnly || failedSubmitOnly || arenaOnly;
+    const bool legacyMode = beginRecoveryOnly || abortOnly || wsiAbortOnly || failedSubmitOnly || arenaOnly || timelineOnly;
     const std::string_view shard = argc == 1 || legacyMode ? "all" :
         argc == 2 ? rhi_test::ParseShard(argv[1]) : std::string_view{};
     if (shard.empty()) {
@@ -179,6 +182,107 @@ int main(int argc, char** argv) {
     check(device->CapabilityTier() == Tier::Crown, "Vulkan 1.3 backend delivers Crown tier");
     check(device->ShaderLanguage() == "glsl", "Vulkan ingests GLSL");
 
+    if(timelineOnly){
+        const auto initial=device->SubmissionStats();
+        std::uint64_t last=device->LastSubmittedSerial();
+        std::atomic<bool> monotonic{true};
+        std::jthread reader([&]{
+            auto previous=device->CompletedValue();
+            for(unsigned i=0;i<128;++i){
+                const auto now=device->CompletedValue();
+                if(now<previous)monotonic=false;
+                previous=now;
+                std::this_thread::yield();
+            }
+        });
+        for(unsigned i=0;i<32;++i){
+            const auto next=device->Signal();
+            check(next==last+1,"adjacent standalone serial");
+            if(!next)break;
+            last=next;
+        }
+        check(last&&device->WaitForValue(last)&&device->CompletedValue()>=last,"ordered standalone batch completion");
+        reader.join();check(monotonic.load(),"concurrent completion observations never regress");
+        const auto cmd=device->BeginCommandList();
+        if(cmd)device->EndCommandList(cmd);
+        const auto frame=cmd?device->Submit(cmd):0;
+        check(frame==last+1&&device->WaitForValue(frame),"frame in shared serial order");
+        const auto after=device->Signal();
+        check(after==frame+1&&device->WaitForValue(after),"standalone after frame completes");
+        std::array<BufferHandle,32> buffers{};
+        BufferDesc buffer{};
+        buffer.sizeBytes=64;
+        buffer.usage=static_cast<std::uint16_t>(BufferUsage::CopySource);
+        buffer.residency=MemoryResidency::HostVisible;
+        for(auto& h:buffers){h=device->CreateBuffer(buffer);check(bool(h),"live native buffer");}
+        for(unsigned i=0;i<buffers.size();i+=2)if(buffers[i])device->Destroy(buffers[i]);
+        for(unsigned i=1;i<buffers.size();i+=2)if(buffers[i])device->Destroy(buffers[i]);
+        const auto sweep=device->BeginCommandList();
+        if(sweep)device->EndCommandList(sweep);
+        const auto final=sweep?device->Submit(sweep):0;
+        check(final&&device->WaitForValue(final),"retirement ordered submit completes");
+        const auto stats=device->SubmissionStats();
+        check(stats.indexedRetirements-initial.indexedRetirements==32,"32 indexed live-object removals");
+        if(stats.timelineActive)
+            check(stats.timelineSignals-initial.timelineSignals==33 &&
+                  stats.standaloneFenceCreates==initial.standaloneFenceCreates,"no standalone fence creates on timeline path");
+        else
+            check(stats.standaloneFenceCreates-initial.standaloneFenceCreates==33,"legacy fence fallback accounted");
+        std::cout<<"submission timeline="<<stats.timelineActive<<" signals="<<stats.timelineSignals
+                 <<" fallback_fences="<<stats.standaloneFenceCreates<<" indexed_retirements="<<stats.indexedRetirements<<"\n";
+        // Logical 4 KiB staging ring; force many small overflow copies
+        // without allocating a large workload or deliberately hanging hardware.
+        SetEnvironmentVariableA("BLACK_ENGINE_TEST_ARENA_SMALL","1");
+        BufferDesc targetDesc{};
+        targetDesc.sizeBytes=1024;
+        targetDesc.usage=static_cast<std::uint16_t>(BufferUsage::CopySource)|
+                         static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+        targetDesc.residency=MemoryResidency::DeviceLocal;
+        auto target=device->CreateBuffer(targetDesc);
+        SetEnvironmentVariableA("BLACK_ENGINE_TEST_ARENA_SMALL",nullptr);
+        check(bool(target),"small staging target");
+        std::array<std::uint32_t,256> payload{};
+        std::array<IDevice::OrderedBufferUpdateV1,8> updates{};
+        for(unsigned i=0;i<updates.size();++i)updates[i]={target,i*128u,payload.data()+i*32u,128u};
+        const auto beforeOverflow=device->SubmissionStats();
+        for(unsigned batch=0;batch<8;++batch){
+            payload.fill(0x10203040u+batch);
+            check(device->QueueOrderedBufferUpdatesV1(updates.data(),updates.size()),"ordered staging batch");
+            if(batch==4){
+                SetEnvironmentVariableA("BLACK_ENGINE_TEST_ORDERED_UPLOAD_FAIL","1");
+                check(!device->QueueOrderedBufferUpdatesV1(updates.data(),updates.size()),"reject partial overflow batch");
+                SetEnvironmentVariableA("BLACK_ENGINE_TEST_ORDERED_UPLOAD_FAIL",nullptr);
+            }
+        }
+        const auto spill=device->SubmissionStats();
+        check(spill.overflowSlabCreates-beforeOverflow.overflowSlabCreates==1 &&
+              spill.overflowCopies-beforeOverflow.overflowCopies==33,"32 queued overflow copies plus rollback use one slab");
+        const auto abandoned=device->BeginCommandList();
+        check(abandoned&&device->AbortCommandList(abandoned),"overflow abort requeues mapped slab");
+        BufferDesc readDesc{};
+        readDesc.sizeBytes=targetDesc.sizeBytes;
+        readDesc.usage=static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+        readDesc.residency=MemoryResidency::Readback;
+        auto readback=device->CreateBuffer(readDesc);
+        const auto copy=device->BeginCommandList();
+        check(readback&&copy&&device->TransitionBuffer(copy,target,BufferState::CopySource)&&
+              device->TransitionBuffer(copy,readback,BufferState::CopyDestination)&&
+              device->CopyBuffer(copy,target,0,readback,0,readDesc.sizeBytes)&&
+              device->TransitionBuffer(copy,readback,BufferState::HostRead),"overflow readback copy");
+        if(copy)device->EndCommandList(copy);
+        const auto done=copy?device->Submit(copy):0;
+        std::array<std::uint32_t,256> actual{};
+        check(done&&device->WaitForValue(done)&&device->ReadBuffer(readback,0,actual.data(),sizeof(actual))&&
+              actual==payload,"overflow slab rollback/abort/replay exact words");
+        std::cout<<"staging overflow slabs="<<spill.overflowSlabCreates-beforeOverflow.overflowSlabCreates
+                 <<" logical copies="<<spill.overflowCopies-beforeOverflow.overflowCopies<<" exact 1024 bytes\n";
+        if(readback)device->Destroy(readback);
+        if(target)device->Destroy(target);
+        device.reset();
+        check(DestroyWindow(hwnd)!=FALSE,"window destroyed after device");
+        check(UnregisterClassW(wc.lpszClassName,wc.hInstance)!=FALSE,"class unregistered");
+        return failures?EXIT_FAILURE:EXIT_SUCCESS;
+    }
     if (arenaOnly) {
         const bool ok = rhi_arena_test::VerifyNative(*device);
         device.reset();

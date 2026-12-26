@@ -68,6 +68,7 @@ public:
     virtual std::string LastError() const = 0;
     virtual ShaderStartupStatsV1 ShaderStartupStats() const noexcept {return {};}
     virtual MaterialSnapshotStatsV1 MaterialSnapshotStats() const noexcept {return {};}
+    virtual SubmissionStatsV1 SubmissionStats() const noexcept {return {};}
 
     // --- resources ----------------------------------------------------------
     // Creation returns a null handle on failure; LastError() explains. Every

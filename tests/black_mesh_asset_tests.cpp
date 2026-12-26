@@ -714,6 +714,23 @@ int main() {
                         (std::max)(gpuBytesFor(a), gpuBytesFor(b));
 
                     const auto runGpuCache = [&](black::rhi::IDevice& device) {
+                        // Two prepared pages must stay invisible until one
+                        // actual submission. The old one-page API still works.
+                        BlackMeshGpuPageCache batched;
+                        Check(bool(batched.Initialize(device,loadedPageLayout,pinnedGpuBytes+gpuBytesFor(a)+gpuBytesFor(b))),
+                              "batch cache initializes");
+                        const auto beforeBatch=device.LastSubmittedSerial();
+                        Check(batched.BeginUploadBatch(2)&&
+                              bool(batched.QueueUploadPage(gpuPayloads[a],1))&&
+                              bool(batched.QueueUploadPage(gpuPayloads[b],1))&&
+                              !batched.IsPageResident(a)&&!batched.IsPageResident(b)&&
+                              batched.ResidentBytes()==0&&device.LastSubmittedSerial()==beforeBatch,
+                              "two pages prepared without publication or submission");
+                        Check(bool(batched.FinishUploadBatch())&&batched.UploadSubmissionCount()==1&&
+                              device.LastSubmittedSerial()==beforeBatch+1&&batched.WaitPageReady(a)&&batched.WaitPageReady(b)&&
+                              batched.ResidentBytes()==gpuBytesFor(a)+gpuBytesFor(b),
+                              "two ready pages share one submission with exact bytes accounting");
+                        batched.Reset();
                         BlackMeshGpuPageCache cache;
                         const auto cacheInit = cache.Initialize(
                             device, loadedPageLayout, gpuBudget);
@@ -759,6 +776,14 @@ int main() {
                               pageViewA.gpuBytes == gpuBytesFor(a),
                               "rich GPU page exposes fence-resident material/deformation sidecars with exact byte accounting");
 
+                        const auto beforeCancel=device.LastSubmittedSerial();
+                        Check(cache.BeginUploadBatch(1)&&bool(cache.QueueUploadPage(gpuPayloads[b],199u))&&
+                              cache.IsPageResident(a)&&!cache.IsPageResident(b),
+                              "planned eviction remains transactional before submission");
+                        cache.CancelUploadBatch();
+                        Check(cache.IsPageResident(a)&&!cache.IsPageResident(b)&&
+                              device.LastSubmittedSerial()==beforeCancel,
+                              "cancel preserves old resident page and publishes no serial");
                         const auto uploadedB =
                             cache.UploadPage(gpuPayloads[b], 200u);
                         Check(static_cast<bool>(uploadedB) &&

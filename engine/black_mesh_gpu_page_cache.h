@@ -72,6 +72,14 @@ public:
         const BlackMeshPagePayload& payload,
         std::uint64_t frameSerial,
         std::span<const std::uint32_t> protectedPages = {});
+    // Queue at most maxPages without publishing or evicting any resident
+    // entry. Finish commits all prepared pages on one successful submission.
+    bool BeginUploadBatch(std::uint32_t maxPages);
+    BlackMeshGpuPageResult QueueUploadPage(const BlackMeshPagePayload& payload,
+        std::uint64_t frameSerial,std::span<const std::uint32_t> protectedPages={});
+    BlackMeshGpuPageResult FinishUploadBatch();
+    void CancelUploadBatch();
+    std::uint64_t UploadSubmissionCount() const noexcept {return uploadSubmissionCount_;}
     bool TouchPage(std::uint32_t pageId, std::uint64_t frameSerial);
     bool EvictPage(std::uint32_t pageId);
     // Uploads are submitted immediately but become consumable only after the
@@ -110,7 +118,15 @@ private:
         bool ready = false;
     };
 
+    struct PendingPage {std::uint32_t id=0;Entry entry;};
+    void DestroyHandles(Entry& entry);
     void DestroyEntry(std::uint32_t pageId);
+    std::vector<PendingPage> batchPages_;
+    std::vector<std::uint32_t> batchEvictions_;
+    std::vector<bool> batchEvictionMask_;
+    std::uint64_t batchProjectedBytes_=0,uploadSubmissionCount_=0;
+    std::uint32_t batchLimit_=0;
+    bool batchActive_=false;
 
     rhi::IDevice* device_ = nullptr;
     BlackMeshPageLayout layout_;

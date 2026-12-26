@@ -274,7 +274,7 @@ bool BlackMeshVirtualGeometryRuntime::UploadOne(
         return false;
     }
 
-    const auto uploaded = gpu_.UploadPage(
+    const auto uploaded = gpu_.QueueUploadPage(
         *payload, frameSerial, activePages_);
     if (!uploaded) {
         // A transient budget conflict may clear after an older upload fence
@@ -299,6 +299,9 @@ void BlackMeshVirtualGeometryRuntime::Pump(std::uint64_t frameSerial) {
         if (gpu_.IsPageResident(page))
             gpuWanted_[page] = false;
 
+    if(!gpu_.BeginUploadBatch(options_.maxUploadsPerPump)){
+        ++failureCount_;lastError_="virtual-geometry upload batch allocation failed";return;
+    }
     std::uint32_t uploads = 0u;
 
     // Pinned pages first: fallback must become GPU-usable before speculative
@@ -325,6 +328,7 @@ void BlackMeshVirtualGeometryRuntime::Pump(std::uint64_t frameSerial) {
         } catch (const std::bad_alloc&) {
             ++failureCount_;
             lastError_ = "virtual-geometry upload scheduling allocation failed";
+            gpu_.CancelUploadBatch();
             return;
         }
 
@@ -335,6 +339,8 @@ void BlackMeshVirtualGeometryRuntime::Pump(std::uint64_t frameSerial) {
         }
     }
 
+    const auto committed=gpu_.FinishUploadBatch();
+    if(!committed){++failureCount_;lastError_=BlackMeshGpuPageErrorMessage(committed.error);}
     gpu_.PollCompleted();
     for (std::uint32_t page = 0; page < gpuWanted_.size(); ++page)
         if (gpu_.IsPageResident(page))

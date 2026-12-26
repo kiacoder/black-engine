@@ -253,6 +253,11 @@ struct MaterialSnapshotStatsV1 {
     std::uint64_t descriptorSetOrTableBinds=0; // actual native multi-resource binding calls
     std::uint64_t samplerCreates=0,samplerCacheHits=0; // Vulkan device-lifetime sampler acquisitions
 };
+struct SubmissionStatsV1 {
+    bool timelineActive=false;
+    std::uint64_t timelineSignals=0,standaloneFenceCreates=0,indexedRetirements=0;
+    std::uint64_t overflowSlabCreates=0,overflowCopies=0,stagingWraps=0;
+};
 struct ShaderStartupStatsV1 {
     std::uint64_t offlineShaderHits=0,onlineCompileCalls=0,offlineVerified=0;
     std::uint64_t offlineLookupNs=0,onlineCompileNs=0;
