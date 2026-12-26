@@ -614,6 +614,111 @@ int main() {
                   << "; reduced patches=" << reducedPatches << '\n';
     }
 
+    auto eight=source;
+    eight.jointIndices.assign(eight.vertices.size(),{0,1,2,3});
+    eight.jointWeights.assign(eight.vertices.size(),{0.125f,0.125f,0.125f,0.125f});
+    eight.jointIndices1.assign(eight.vertices.size(),{4,5,6,7});
+    eight.jointWeights1.assign(eight.vertices.size(),{0.125f,0.125f,0.125f,0.125f});
+    eight.dualQuaternionSkinning=true;
+    auto eightOptions=options;
+    eightOptions.mergedClustering.preserveSecondarySkinning=true;
+    eightOptions.spatial.parent.parentClustering.preserveSecondarySkinning=true;
+    RecursiveSpatialLodHierarchy skinHierarchy;
+    skinHierarchy.baseTriangleCount=777;
+    Check(!BuildRecursiveSpatialLodHierarchy(eight,skinHierarchy,options) &&
+          skinHierarchy.baseTriangleCount==777,"default spatial hierarchy rejects extended data");
+    auto halfOpt=eightOptions;
+    halfOpt.spatial.parent.parentClustering.preserveSecondarySkinning=false;
+    Check(!BuildRecursiveSpatialLodHierarchy(eight,skinHierarchy,halfOpt) &&
+          skinHierarchy.baseTriangleCount==777,"inconsistent extended options reject transactionally");
+    const auto skinBuilt=BuildRecursiveSpatialLodHierarchy(eight,skinHierarchy,eightOptions);
+    Check(static_cast<bool>(skinBuilt) && skinHierarchy.levels.size()==2,
+          "opt-in eight-influence spatial hierarchy builds two levels");
+    auto exactSkin=[&](const black::MeshData& mesh) {
+        if(!black::ValidateMeshAttributeStreams(mesh) || !mesh.dualQuaternionSkinning ||
+           mesh.jointIndices1.size()!=mesh.vertices.size() ||
+           mesh.jointIndices.size()!=mesh.vertices.size()) return false;
+        for(std::size_t i=0;i<mesh.vertices.size();++i)
+            if(mesh.jointIndices[i]!=eight.jointIndices[0] || mesh.jointWeights[i]!=eight.jointWeights[0] ||
+               mesh.jointIndices1[i]!=eight.jointIndices1[0] || mesh.jointWeights1[i]!=eight.jointWeights1[0])
+                return false;
+        return true;
+    };
+    if(skinBuilt && skinHierarchy.levels.size()==2) {
+        Check(ValidateRecursiveSpatialLodHierarchy(eight,skinHierarchy),
+              "independent spatial validator accepts full extended hierarchy");
+        Check(ValidateClusterSkinningAgainstMesh(eight,skinHierarchy.baseGeometry),
+              "lossless base exact eight-influence corner mapping");
+        for(const auto& level:skinHierarchy.levels) {
+            Check(level.outputTriangleCount<level.inputTriangleCount &&
+                  exactSkin(level.mergedMesh) &&
+                  ValidateClusterSkinningAgainstMesh(level.mergedMesh,level.mergedGeometry),
+                  "welded recursive level reduces triangles and preserves both streams and policy");
+            for(const auto& group:level.groups)
+                Check(exactSkin(group.representation.parentMesh) &&
+                      ValidateClusterSkinningAgainstMesh(group.representation.parentMesh,
+                                                        group.representation.parentGeometry),
+                      "each spatial parent retains exact skinning");
+        }
+        std::vector<SpatialLodNeighbor> skinNeighbors;
+        Check(static_cast<bool>(BuildSpatialLodNeighborGraph(eight,skinHierarchy.baseGeometry,
+              skinHierarchy.levels[0].groups,skinNeighbors)) && !skinNeighbors.empty(),
+              "extended input builds actual spatial neighbor graph");
+        auto tampered=skinHierarchy;
+        tampered.baseGeometry.jointIndices1[0][0]=42;
+        Check(!ValidateRecursiveSpatialLodHierarchy(eight,tampered),
+              "incorrect base secondary corner is rejected");
+        tampered=skinHierarchy;
+        tampered.levels[1].mergedGeometry.jointIndices1[0][0]=42;
+        Check(!ValidateRecursiveSpatialLodHierarchy(eight,tampered),
+              "incorrect merged-level secondary corner is rejected");
+        tampered=skinHierarchy;
+        tampered.levels[0].groups[0].representation.parentMesh.dualQuaternionSkinning=false;
+        Check(!ValidateRecursiveSpatialLodHierarchy(eight,tampered),
+              "changed group deformation policy is rejected");
+        std::vector<RecursiveSpatialLodGroupLink> skinLinks;
+        Check(static_cast<bool>(BuildRecursiveSpatialLodGroupLinks(skinHierarchy,skinLinks)),
+              "extended levels retain nested group ownership");
+        std::vector<std::vector<RecursiveSpatialLodGroupView>> skinViews(skinHierarchy.levels.size());
+        std::vector<std::vector<RepresentationState>> skinStates(skinHierarchy.levels.size());
+        for(std::size_t i=0;i<skinHierarchy.levels.size();++i) {
+            skinViews[i].resize(skinHierarchy.levels[i].groups.size());
+            skinStates[i].assign(skinHierarchy.levels[i].groups.size(),RepresentationState::parent);
+            for(auto& view:skinViews[i]) {
+                view.worldSpaceErrorScale=1.0; view.cameraDistanceToBoundsCenter=1000.0;
+                view.verticalFovRadians=1.0; view.viewportHeightPixels=1080; view.nearPlane=0.1;
+            }
+        }
+        skinViews[1][0].worldSpaceErrorScale=100.0;
+        skinViews[0][0].worldSpaceErrorScale=1000.0;
+        std::vector<RecursiveSpatialLodFrontierGroup> skinFrontier;
+        const auto skinSelection=SelectRecursiveSpatialLodFrontier(
+            skinHierarchy,skinLinks,skinViews,skinStates,{},skinFrontier);
+        Check(static_cast<bool>(skinSelection) && !skinSelection.transitionSeams.empty(),
+              "camera selects extended mixed-level frontier with actual seams");
+        std::vector<black::MeshData> skinPatches;
+        const auto stitched=StitchRecursiveSpatialLodFrontier(
+            skinHierarchy,skinFrontier,skinSelection,skinPatches);
+        Check(static_cast<bool>(stitched) && stitched.tJunctionsAfter==0 && !skinPatches.empty(),
+              "mixed-level extended frontier stitches without remaining T-junctions");
+        for(const auto& patch:skinPatches) Check(exactSkin(patch),"stitched patch keeps eight weights");
+        black::MeshData skinMerged;
+        Check(static_cast<bool>(MergeRecursiveSpatialLodFrontierMeshes(skinFrontier,skinPatches,skinMerged)) &&
+              exactSkin(skinMerged),"frontier assembly preserves complete skinning");
+        if(skinPatches.size()>1) {
+            auto mismatch=skinPatches;
+            mismatch[1].dualQuaternionSkinning=false;
+            const auto prior=skinMerged.indices;
+            Check(!MergeRecursiveSpatialLodFrontierMeshes(skinFrontier,mismatch,skinMerged) &&
+                  skinMerged.indices==prior && exactSkin(skinMerged),
+                  "incompatible patch policy refuses merge and leaves output unchanged");
+        }
+        std::cout<<"EIGHT SPATIAL "<<skinHierarchy.baseTriangleCount<<" -> "
+                 <<skinHierarchy.levels[0].outputTriangleCount<<" -> "
+                 <<skinHierarchy.levels[1].outputTriangleCount<<" triangles; mixed seams="
+                 <<skinSelection.transitionSeams.size()<<'\n';
+    }
+
     RecursiveSpatialLodHierarchy preserved; preserved.baseTriangleCount=42;
     auto invalid=options; invalid.maximumLevels=0;
     const auto rejected=BuildRecursiveSpatialLodHierarchy(source,preserved,invalid);

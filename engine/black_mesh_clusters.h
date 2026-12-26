@@ -67,6 +67,11 @@ struct ClusteredMesh {
     }
 };
 
+// CPU extended-skinning consumers verify the exact per-corner correspondence
+// before accepting a clustered representation. Does not imply GPU support.
+bool ValidateClusterSkinningAgainstMesh(const MeshData& source,
+                                        const ClusteredMesh& geometry) noexcept;
+
 enum class ClusterBuildError {
     none,
     invalidOptions,

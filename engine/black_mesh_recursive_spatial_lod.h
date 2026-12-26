@@ -36,6 +36,9 @@ struct RecursiveSpatialLodOptions {
     SpatialLodOptions spatial{};
     // Connected bounded clusters keep leaves spatially useful and ensure each
     // cluster is one edge-connected component at every recursive level.
+    // Extended CPU skinning requires explicit preserveSecondarySkinning on
+    // both this option and spatial.parent.parentClustering. This does not
+    // enable extended BSX serialization or GPU-streamed deformation.
     ClusterBuildOptions mergedClustering{16, true};
     std::uint32_t maximumLevels = 3;
     std::uint32_t minimumTriangles = 8;

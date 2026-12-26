@@ -30,7 +30,7 @@ struct EdgeUse {
 
 bool ValidSource(const MeshData& source) {
     if (source.indices.empty() || source.indices.size() % 3 != 0 ||
-        !source.jointIndices1.empty() || !source.jointWeights1.empty() ||
+        !ValidateMeshAttributeStreams(source) ||
         source.indices.size() / 3 > std::numeric_limits<std::uint32_t>::max())
         return false;
     for (const auto& vertex : source.vertices) {
@@ -100,7 +100,10 @@ SpatialLodResult BuildSpatialParentGroups(
         result.error = SpatialLodError::invalidOptions;
         return result;
     }
-    if (!ValidSource(source) || leaves.RequiresExtendedSkinning() || leaves.clusters.empty()) {
+    const bool preserveExtended=options.parent.parentClustering.preserveSecondarySkinning;
+    if (!ValidSource(source) || leaves.clusters.empty() ||
+        (!preserveExtended && (leaves.RequiresExtendedSkinning() || !source.jointIndices1.empty())) ||
+        (preserveExtended && !ValidateClusterSkinningAgainstMesh(source,leaves))) {
         result.error = SpatialLodError::invalidSource;
         return result;
     }
@@ -437,7 +440,9 @@ SpatialLodNeighborResult BuildSpatialLodNeighborGraph(
     const std::vector<SpatialParentGroup>& groups,
     std::vector<SpatialLodNeighbor>& output) {
     SpatialLodNeighborResult result;
-    if (!ValidSource(source) || inputGeometry.RequiresExtendedSkinning() || inputGeometry.clusters.empty() || groups.empty()) {
+    const bool extended=inputGeometry.RequiresExtendedSkinning() || !source.jointIndices1.empty();
+    if (!ValidSource(source) || inputGeometry.clusters.empty() || groups.empty() ||
+        (extended && !ValidateClusterSkinningAgainstMesh(source,inputGeometry))) {
         result.error = SpatialLodNeighborError::invalidSource;
         return result;
     }

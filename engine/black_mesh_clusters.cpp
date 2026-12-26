@@ -765,4 +765,44 @@ const char* ClusterBuildErrorMessage(ClusterBuildError error) noexcept {
     return "Unknown cluster build error";
 }
 
+bool ValidateClusterSkinningAgainstMesh(const MeshData& source,
+                                        const ClusteredMesh& geometry) noexcept {
+    if(source.indices.size()%3!=0 || !ValidateMeshAttributeStreams(source)) return false;
+    const auto aligned=[&](std::size_t count,bool present) {
+        return count==(present?geometry.vertices.size():0u);
+    };
+    if(!aligned(geometry.jointIndices.size(),!source.jointIndices.empty()) ||
+       !aligned(geometry.jointWeights.size(),!source.jointWeights.empty()) ||
+       !aligned(geometry.jointIndices1.size(),!source.jointIndices1.empty()) ||
+       !aligned(geometry.jointWeights1.size(),!source.jointWeights1.empty()) ||
+       geometry.jointInverseTransposeNormals!=source.jointInverseTransposeNormals ||
+       geometry.dualQuaternionSkinning!=source.dualQuaternionSkinning) return false;
+    for(const auto& cluster:geometry.clusters) {
+        if(cluster.indexCount!=static_cast<std::size_t>(cluster.triangleCount)*3 ||
+           cluster.vertexOffset>geometry.vertices.size() ||
+           cluster.vertexCount>geometry.vertices.size()-cluster.vertexOffset ||
+           cluster.indexOffset>geometry.indices.size() ||
+           cluster.indexCount>geometry.indices.size()-cluster.indexOffset ||
+           cluster.sourceTriangleOffset>geometry.sourceTriangleIds.size() ||
+           cluster.triangleCount>geometry.sourceTriangleIds.size()-cluster.sourceTriangleOffset) return false;
+        for(std::size_t i=0;i<cluster.triangleCount;++i) {
+            const auto triangle=geometry.sourceTriangleIds[cluster.sourceTriangleOffset+i];
+            if(triangle>=source.indices.size()/3) return false;
+            for(std::size_t corner=0;corner<3;++corner) {
+                const auto src=source.indices[static_cast<std::size_t>(triangle)*3+corner];
+                const auto local=geometry.indices[static_cast<std::size_t>(cluster.indexOffset)+3*i+corner];
+                if(src>=source.vertices.size() || local>=cluster.vertexCount) return false;
+                const auto dst=static_cast<std::size_t>(cluster.vertexOffset)+local;
+                if(!source.jointIndices.empty() &&
+                   (geometry.jointIndices[dst]!=source.jointIndices[src] ||
+                    geometry.jointWeights[dst]!=source.jointWeights[src])) return false;
+                if(!source.jointIndices1.empty() &&
+                   (geometry.jointIndices1[dst]!=source.jointIndices1[src] ||
+                    geometry.jointWeights1[dst]!=source.jointWeights1[src])) return false;
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace black::mesh
