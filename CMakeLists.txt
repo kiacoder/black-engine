@@ -1077,6 +1077,9 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_material_contract_d3d12 COMMAND renderer_material_benchmark d3d12 contract)
         add_test(NAME renderer_material_contract_vulkan COMMAND renderer_material_benchmark vulkan contract)
         set_tests_properties(renderer_material_contract_d3d12 renderer_material_contract_vulkan PROPERTIES TIMEOUT 60 LABELS "gpu;material;contract")
+        add_test(NAME renderer_material_coverage_d3d12 COMMAND renderer_material_benchmark d3d12 coverage)
+        add_test(NAME renderer_material_coverage_vulkan COMMAND renderer_material_benchmark vulkan coverage)
+        set_tests_properties(renderer_material_coverage_d3d12 renderer_material_coverage_vulkan PROPERTIES TIMEOUT 45 LABELS "gpu;material;contract")
         add_executable(project_horizon_grounding_tests tests/project_horizon_grounding_tests.cpp)
         target_compile_features(project_horizon_grounding_tests PRIVATE cxx_std_23)
         target_compile_definitions(project_horizon_grounding_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -1304,6 +1307,8 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     set_tests_properties(rhi_d3d12_arena_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
     add_executable(rhi_d3d12_tests tests/rhi_d3d12_tests.cpp)
     target_link_libraries(rhi_d3d12_tests PRIVATE black_rhi black_frame_graph black_horizon black_math)
+    add_test(NAME rhi_d3d12_placed_buffers COMMAND rhi_d3d12_tests --placed-buffers-only)
+    set_tests_properties(rhi_d3d12_placed_buffers PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
     # Retain symbols for the optimized D3D12 regression executables. A Release
     # crash dump without a matching engine image/debug record cannot identify
     # the originating RHI call. Keep Release optimization and link folding.

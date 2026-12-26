@@ -21,6 +21,41 @@ enum class ColorEncodingV1 : std::uint8_t { Linear = 0, SRGB = 1 };
 enum class TextureAddressV1 : std::uint8_t { Clamp = 0, Repeat = 1 };
 enum class AlphaModeV1 : std::uint8_t { Opaque = 0, Mask = 1, Blend = 2 };
 
+// Independent opaque coverage (HDR alpha) is not material opacity. The
+// supported lanes deliberately distinguish a cutout from blended radiance.
+// Particle is reserved and never silently treated as a supported mesh pass.
+enum class SceneCoverageV1 : std::uint8_t { Sky, Opaque, Cutout, Translucent, Particle, Unsupported };
+inline constexpr SceneCoverageV1 MaterialCoverageV1(AlphaModeV1 mode) noexcept {
+    switch(mode){
+        case AlphaModeV1::Opaque:return SceneCoverageV1::Opaque;
+        case AlphaModeV1::Mask:return SceneCoverageV1::Cutout;
+        case AlphaModeV1::Blend:return SceneCoverageV1::Translucent;
+    }
+    return SceneCoverageV1::Unsupported;
+}
+struct MaterialRasterCoverageV1 {
+    bool supported=false,blend=false,depthTest=false,depthWrite=false;
+    std::uint8_t colorWriteMask=0;
+};
+inline constexpr MaterialRasterCoverageV1 CoverageRasterPolicyV1(
+    SceneCoverageV1 coverage,bool independentOpaqueCoverage) noexcept {
+    switch(coverage){
+        case SceneCoverageV1::Sky:return {true,false,false,false,std::uint8_t(independentOpaqueCoverage?7:15)};
+        case SceneCoverageV1::Opaque:
+        case SceneCoverageV1::Cutout:return {true,false,true,true,15};
+        case SceneCoverageV1::Translucent:return {true,true,true,false,std::uint8_t(independentOpaqueCoverage?7:15)};
+        default:return {};
+    }
+}
+struct TransparentDrawKeyV1 {std::size_t index=0;float viewZ=0;};
+inline bool TransparentBackToFrontV1(const TransparentDrawKeyV1& a,const TransparentDrawKeyV1& b) noexcept {
+    const bool af=std::isfinite(a.viewZ),bf=std::isfinite(b.viewZ);
+    if(af!=bf)return af;
+    if(af&&a.viewZ!=b.viewZ)return a.viewZ<b.viewZ;
+    return a.index<b.index;
+}
+
+
 struct MaterialImageRgba8V1 {
     std::uint32_t width = 0;
     std::uint32_t height = 0;

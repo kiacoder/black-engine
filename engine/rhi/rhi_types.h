@@ -257,6 +257,7 @@ struct SubmissionStatsV1 {
     bool timelineActive=false;
     std::uint64_t timelineSignals=0,standaloneFenceCreates=0,indexedRetirements=0;
     std::uint64_t overflowSlabCreates=0,overflowCopies=0,stagingWraps=0;
+    std::uint64_t placedBufferHeapCreates=0,placedBufferResources=0,independentCommittedBuffers=0;
 };
 struct ShaderStartupStatsV1 {
     std::uint64_t offlineShaderHits=0,onlineCompileCalls=0,offlineVerified=0;

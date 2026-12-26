@@ -2159,6 +2159,69 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
 
 int main(int argc, char** argv) {
     black::CrashDiagnosticsScope crashDiagnostics;
+    if(argc==2&&std::strcmp(argv[1],"--placed-buffers-only")==0){
+        DeviceDesc desc{};desc.gpuHint=std::getenv("BLACK_ENGINE_GPU");
+        std::string error;auto device=CreateDevice(Api::Direct3D,desc,error);
+        if(!device){std::cerr<<error<<"\n";return 77;}
+        std::cout<<"Adapter: "<<device->AdapterName()<<"\n";
+        unsigned failures=0;
+        auto check=[&](bool ok,const char* msg){if(!ok){++failures;std::cerr<<"FAIL: "<<msg<<" | "<<device->LastError()<<"\n";}};
+        const auto initial=device->SubmissionStats();
+        std::array<BufferHandle,8> storage{},upload{};
+        std::array<std::array<std::uint32_t,64>,8> data{};
+        for(unsigned i=0;i<storage.size();++i){
+            data[i].fill(0x10203040u+i);
+            BufferDesc b{};b.sizeBytes=sizeof(data[i]);
+            b.usage=static_cast<std::uint16_t>(i%2?BufferUsage::Storage:BufferUsage::StorageReadOnly)|
+                    static_cast<std::uint16_t>(BufferUsage::CopySource);
+            b.residency=MemoryResidency::DeviceLocal;b.initialData=data[i].data();
+            storage[i]=device->CreateBuffer(b);
+            b.usage=static_cast<std::uint16_t>(BufferUsage::CopySource)|static_cast<std::uint16_t>(BufferUsage::Vertex);
+            b.residency=MemoryResidency::HostVisible;b.persistentMap=true;b.initialData=nullptr;
+            upload[i]=device->CreateBuffer(b);
+            check(storage[i]&&upload[i]&&device->UpdateBuffer(upload[i],0,data[i].data(),sizeof(data[i])),"placed storage/upload initialized");
+        }
+        const auto pooled=device->SubmissionStats();
+        check(pooled.placedBufferHeapCreates-initial.placedBufferHeapCreates==2&&
+              pooled.placedBufferResources-initial.placedBufferResources==16&&
+              pooled.independentCommittedBuffers==initial.independentCommittedBuffers,
+              "16 independent buffers share two heaps");
+        BufferDesc rb{};rb.sizeBytes=16*sizeof(data[0]);rb.usage=static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+        rb.residency=MemoryResidency::Readback;const auto readback=device->CreateBuffer(rb);
+        const auto cmd=device->BeginCommandList();
+        bool copied=readback&&cmd&&device->TransitionBuffer(cmd,readback,BufferState::CopyDestination);
+        for(unsigned i=0;copied&&i<storage.size();++i){
+            copied=device->TransitionBuffer(cmd,storage[i],BufferState::CopySource)&&
+                   device->TransitionBuffer(cmd,upload[i],BufferState::CopySource)&&
+                   device->CopyBuffer(cmd,storage[i],0,readback,i*sizeof(data[i]),sizeof(data[i]))&&
+                   device->CopyBuffer(cmd,upload[i],0,readback,(i+8)*sizeof(data[i]),sizeof(data[i]));
+        }
+        copied=copied&&device->TransitionBuffer(cmd,readback,BufferState::HostRead);
+        if(copied)device->EndCommandList(cmd);
+        const auto serial=copied?device->Submit(cmd):0;
+        std::array<std::array<std::uint32_t,64>,16> actual{};
+        check(serial&&device->WaitForValue(serial)&&device->ReadBuffer(readback,0,actual.data(),sizeof(actual)),"native readback");
+        for(unsigned i=0;i<storage.size();++i)check(actual[i]==data[i]&&actual[i+8]==data[i],"exact nonaliasing readback");
+        for(auto h:storage)if(h)device->Destroy(h);
+        for(auto h:upload)if(h)device->Destroy(h);
+        if(readback)device->Destroy(readback);
+        // Retiring the last child must not recycle a physical heap while
+        // earlier references remain pending. A fresh heap serves new buffers.
+        BufferDesc again{};again.sizeBytes=256;again.usage=static_cast<std::uint16_t>(BufferUsage::CopySource);
+        again.residency=MemoryResidency::HostVisible;again.initialData=data[0].data();
+        auto newBuffer=device->CreateBuffer(again);
+        check(newBuffer&&device->SubmissionStats().placedBufferHeapCreates==pooled.placedBufferHeapCreates+1,
+              "empty old heap retired; fresh physical heap for new buffer");
+        if(newBuffer)device->Destroy(newBuffer);
+        const auto sweep=device->BeginCommandList();
+        if(sweep)device->EndCommandList(sweep);
+        const auto done=sweep?device->Submit(sweep):0;
+        check(done&&device->WaitForValue(done),"ordered heap retirement");
+        std::cout<<"placed resources="<<pooled.placedBufferResources-initial.placedBufferResources
+                 <<" heaps="<<pooled.placedBufferHeapCreates-initial.placedBufferHeapCreates<<" exact 4096 bytes\n";
+        device.reset();
+        return failures?EXIT_FAILURE:EXIT_SUCCESS;
+    }
     if (argc == 2 && std::strcmp(argv[1], "--transient-only") == 0) {
         DeviceDesc desc{};
         desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");

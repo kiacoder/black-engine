@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -56,12 +57,14 @@ int main(int argc,char** argv){
     }
     const bool vk=argc>1&&std::string(argv[1])=="vulkan";
     const bool contract=argc>2&&std::string(argv[2])=="contract";
-    const bool smoke=contract||(argc>2&&std::string(argv[2])=="smoke");
+    const bool coverage=argc>2&&std::string(argv[2])=="coverage";
+    const bool smoke=coverage||contract||(argc>2&&std::string(argv[2])=="smoke");
     const unsigned w=smoke?640:1920,h=smoke?360:1080,side=contract?2:(smoke?8:32);
     for(auto name:{"BLACK_ENGINE_BLACK_HORIZON","BLACK_ENGINE_HDR_SCENE","BLACK_ENGINE_FRAME_GRAPH","BLACK_ENGINE_CPU_PROFILE","BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS","BLACK_ENGINE_D3D12_OFFLINE_SHADERS"})
         _putenv_s(name,"1");
     for(auto name:{"BLACK_ENGINE_GPU_CULLING","BLACK_ENGINE_H36B_WEATHER_HDR","BLACK_ENGINE_H36B_FOG"})
         _putenv_s(name,"0");
+    if(coverage){_putenv_s("BLACK_ENGINE_H36B_FOG","1");SetEnvironmentVariableA("BLACK_ENGINE_H36B_FOG","1");}
     if(contract){
         SetEnvironmentVariableA("BLACK_ENGINE_LOCAL_LIGHTS","1");
         SetEnvironmentVariableA("BLACK_ENGINE_LOCAL_LIGHT_ORDERED_UPLOAD","1");
@@ -71,12 +74,85 @@ int main(int argc,char** argv){
     struct Guard{HWND h;~Guard(){DestroyWindow(h);}} guard{hwnd};
     Renderer r;r.SetGpuHint("nvidia");r.SetVsync(false);
     auto initStart=Clock::now();
-    if(!r.Initialize(hwnd,w,h,vk?rhi::Api::Vulkan:rhi::Api::Direct3D)){std::cerr<<r.LastError();return 1;}
+    RendererOptionsV1 options{};options.verifyLinearHdr=coverage;
+    if(!r.Initialize(hwnd,w,h,vk?rhi::Api::Vulkan:rhi::Api::Direct3D,options)){std::cerr<<r.LastError();return 1;}
     if(r.Diagnostics().materialPipelineVariants!=0){std::cerr<<"Material PSOs unexpectedly eager\n";return 1;}
     if(contract)std::cout<<"Initialization material PSOs=0 init_ms="
         <<std::chrono::duration<double,std::milli>(Clock::now()-initStart).count()<<"\n";
     r.SetProjection(math::PerspectiveFovRH(.78f,float(w)/h,.1f,200.f));
     auto view=[&](int f){const float x=.15f*std::sin(float(f)*.1f);r.SetView(math::LookAtRH({x,0,float(side)*1.4f},{x,0,0},{0,1,0}));};
+    if(coverage){
+        r.SetView(math::LookAtRH({0,0,3},{0,0,0},{0,1,0}));
+        r.SetVerificationReadbackEnabled(true);
+        const auto make=[&](unsigned family,horizon::AlphaModeV1 mode,float opacity,std::array<float,3> tint){
+            auto mesh=Tile(false);
+            auto m=std::make_shared<horizon::MaterialAssetV1>(*mesh->material);
+            m->alphaMode=mode;m->baseColorFactor={tint[0],tint[1],tint[2],opacity};
+            if(!(family&1))m->normalMap={};
+            if(!(family&2)){m->emissive={};m->emissiveFactor={0,0,0};}
+            mesh->material=m;return mesh;
+        };
+        auto capture=[&](Scene& scene,std::vector<std::uint8_t>& raw){
+            if(!r.Render(scene)||!r.LastVerificationLinearHdrV1(raw)||raw.size()!=std::size_t(w)*h*8){
+                std::cerr<<"Coverage capture failed: "<<r.LastError()<<"\n";return false;
+            }
+            return true;
+        };
+        auto alpha=[&](const std::vector<std::uint8_t>& raw,unsigned x,unsigned y){
+            std::uint16_t bits=0;std::memcpy(&bits,raw.data()+(std::size_t(y)*w+x)*8+6,2);return bits;
+        };
+        const auto center=(std::size_t(h/2)*w+w/2)*8;
+        std::vector<std::uint8_t> raw,reference;
+        for(unsigned family=0;family<4;++family){
+            Scene scene;
+            if(!scene.Add(MeshInstance{make(family,horizon::AlphaModeV1::Blend,.5f,{1,.5f,.2f})})||
+                !capture(scene,raw)||alpha(raw,w/2,h/2)!=0||alpha(raw,4,4)!=0||
+                std::equal(raw.begin()+center,raw.begin()+center+6,raw.begin()+(std::size_t(4)*w+4)*8)){
+                std::cerr<<"Independent alpha coverage family "<<family<<" failed\n";return 1;
+            }
+        }
+        for(unsigned masked=0;masked<2;++masked){
+            Scene scene;
+            if(!scene.Add(MeshInstance{make(0,horizon::AlphaModeV1::Mask,float(masked),{1,1,1})})||
+                !capture(scene,raw)||alpha(raw,w/2,h/2)!=(masked?0x3c00:0))return 1;
+        }
+        auto back=make(3,horizon::AlphaModeV1::Opaque,1,{.2f,.2f,1});
+        auto farOwner=make(3,horizon::AlphaModeV1::Blend,.5f,{1,.1f,.1f});
+        auto nearOwner=make(3,horizon::AlphaModeV1::Blend,.5f,{.1f,1,.1f});
+        for(unsigned order=0;order<2;++order){
+            Scene scene;
+            auto add=[&](const auto& owner,float z){MeshInstance inst{owner};inst.world=math::Identity();inst.world.at(3,2)=z;return bool(scene.Add(inst));};
+            if(!add(back,-.5f))return 1;
+            if(order){if(!add(farOwner,0)||!add(nearOwner,.25f))return 1;}
+            else if(!add(nearOwner,.25f)||!add(farOwner,0))return 1;
+            if(!capture(scene,raw)||alpha(raw,w/2,h/2)!=0x3c00)return 1;
+            if(!order)reference=raw;else if(raw!=reference){std::cerr<<"sorted insertion order HDR mismatch\n";return 1;}
+        }
+        // AABB-center order intentionally differs from actual center-fragment
+        // depth. A physically nearer green triangle is sorted first; the
+        // physically farther red one must still contribute because BLEND
+        // cannot write depth. Compare raw linear HDR center to each solo draw.
+        auto triangle=[&](bool nearer){
+            auto mesh=make(2,horizon::AlphaModeV1::Blend,.5f,nearer?std::array<float,3>{.1f,1,.1f}:std::array<float,3>{1,.1f,.1f});
+            mesh->vertices={{{-.5f,-.4f,nearer?-1.f:1.f},{1,1,1}},{{.5f,-.4f,nearer?.2f:-.2f},{1,1,1}},{{0,.6f,nearer?.8f:-.8f},{1,1,1}}};
+            mesh->indices={0,1,2};mesh->normals.resize(3);mesh->tangents.resize(3);mesh->texcoords0.resize(3);
+            return mesh;
+        };
+        auto green=triangle(true),red=triangle(false);
+        std::array<std::array<std::uint8_t,6>,3> centerColors{};
+        for(unsigned pass=0;pass<3;++pass){
+            Scene scene;
+            if(pass!=1&&!scene.Add(MeshInstance{green}))return 1;
+            if(pass!=0&&!scene.Add(MeshInstance{red}))return 1;
+            if(!capture(scene,raw)||alpha(raw,w/2,h/2)!=0)return 1;
+            std::copy_n(raw.begin()+center,6,centerColors[pass].begin());
+        }
+        if(centerColors[2]==centerColors[0]||centerColors[2]==centerColors[1]){
+            std::cerr<<"overlapping blended depth-write oracle failed\n";return 1;
+        }
+        std::cout<<"Four blended families preserve sky coverage; two mask cases, sorted HDR and overlapping depth writes exact PASS\n";
+        return 0;
+    }
     auto a=Tile(false),b=Tile(true);
     if(contract){
         auto alternate=std::make_shared<horizon::MaterialAssetV1>(*b->material);

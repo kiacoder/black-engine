@@ -73,6 +73,7 @@ struct BufferEntry {
     int arenaSlab = -1;
     std::uint64_t arenaOffset = 0;
     std::uint64_t arenaBytes = 0;
+    int placedBufferHeap=-1;
 };
 
 struct TextureEntry {
@@ -229,6 +230,7 @@ public:
         checkpoint("retired resource release begin");
         retired_.Sweep(fence_ ? CompletedValue() : 0);
         retired_.Clear();
+        retiredPlacedHeaps_.Clear(); // placed resources must be released first
         checkpoint("retired resource release complete");
         black::RecordCrashPhase(black::CrashPhase::D3D12LivePipelines);
         checkpoint("live swap chain and pipeline release begin");
@@ -244,6 +246,7 @@ public:
         textureHeaps_.Clear();
         buffers_.Clear();
         arenaSlabs_.clear();
+        placedBufferHeaps_.clear();
         pendingOverflowUploads_.clear();
         recordedOverflowUploads_.clear();
         staging_.Reset();
@@ -825,6 +828,84 @@ public:
         return {static_cast<int>(arenaSlabs_.size()) - 1, reservation};
     }
 
+    struct PlacedBufferHeap {
+        ComPtr<ID3D12Heap> heap;
+        D3D12_HEAP_TYPE type=D3D12_HEAP_TYPE_DEFAULT;
+        std::uint64_t head=0;
+        std::uint32_t live=0;
+    };
+    static constexpr std::uint64_t kPlacedBufferHeapBytes=16ull<<20;
+
+    // Distinct placed resources retain independent state/descriptor ranges.
+    // Never alias two resources in a heap: bump monotonically, retire the
+    // entire heap once its last logical resource dies, and allocate a new
+    // physical heap on the next use. This trades bounded tail/holes for a
+    // simple fence-safe lifetime (no alias barrier or inherited resource state).
+    HRESULT AllocateIndependentBuffer(BufferEntry& entry,const D3D12_RESOURCE_DESC& desc,
+                                      D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state) {
+        const auto info=device_->GetResourceAllocationInfo(0,1,&desc);
+        if(info.SizeInBytes!=UINT64_MAX&&info.SizeInBytes&&info.Alignment&&
+           info.SizeInBytes<=kPlacedBufferHeapBytes/2&&info.Alignment<=kPlacedBufferHeapBytes){
+            std::size_t empty=placedBufferHeaps_.size();
+            for(std::size_t i=0;i<placedBufferHeaps_.size();++i){
+                auto& slab=placedBufferHeaps_[i];
+                if(!slab.heap){if(empty==placedBufferHeaps_.size())empty=i;continue;}
+                if(slab.type!=type)continue;
+                const auto offset=(slab.head+info.Alignment-1)&~(info.Alignment-1);
+                if(offset>kPlacedBufferHeapBytes||info.SizeInBytes>kPlacedBufferHeapBytes-offset)continue;
+                const auto hr=device_->CreatePlacedResource(slab.heap.Get(),offset,&desc,state,nullptr,IID_PPV_ARGS(&entry.resource));
+                if(FAILED(hr))return hr;
+                slab.head=offset+info.SizeInBytes;++slab.live;
+                entry.placedBufferHeap=static_cast<int>(i);
+                ++placedBufferResources_;
+                return S_OK;
+            }
+            if(empty>static_cast<std::size_t>(INT_MAX))return E_OUTOFMEMORY;
+            try {
+                if(empty==placedBufferHeaps_.size())placedBufferHeaps_.emplace_back();
+            } catch(...) {return E_OUTOFMEMORY;}
+            auto& slab=placedBufferHeaps_[empty];
+            D3D12_HEAP_DESC heapDesc{};
+            heapDesc.SizeInBytes=kPlacedBufferHeapBytes;
+            heapDesc.Properties.Type=type;
+            heapDesc.Flags=D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+            auto hr=device_->CreateHeap(&heapDesc,IID_PPV_ARGS(&slab.heap));
+            if(FAILED(hr))return hr;
+            ++placedBufferHeapCreates_;
+            slab.type=type;
+            hr=device_->CreatePlacedResource(slab.heap.Get(),0,&desc,state,nullptr,IID_PPV_ARGS(&entry.resource));
+            if(FAILED(hr)){slab={};return hr;}
+            slab.head=info.SizeInBytes;slab.live=1;
+            entry.placedBufferHeap=static_cast<int>(empty);
+            ++placedBufferResources_;
+            return S_OK;
+        }
+        // Large resources remain independent committed allocations; do not
+        // inflate a shared heap or force a new placement alignment on them.
+        D3D12_HEAP_PROPERTIES heap{type};
+        const auto hr=device_->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,state,nullptr,IID_PPV_ARGS(&entry.resource));
+        if(SUCCEEDED(hr))++independentCommittedBuffers_;
+        return hr;
+    }
+    void ReleaseIndependentHeap(BufferEntry& entry) {
+        if(entry.placedBufferHeap<0)return;
+        auto& slab=placedBufferHeaps_[static_cast<std::size_t>(entry.placedBufferHeap)];
+        entry.placedBufferHeap=-1;
+        if(slab.live&&--slab.live==0){
+            if(slab.heap)retiredPlacedHeaps_.Retire(slab.heap);
+            slab={};
+        }
+    }
+    BufferHandle PublishIndependentBuffer(BufferEntry&& entry) {
+        try {return buffers_.Add(std::move(entry));}
+        catch(...) {
+            if(entry.resource&&entry.persistentMapped)entry.resource->Unmap(0,nullptr);
+            entry.persistentMapped=nullptr;
+            entry.resource.Reset();ReleaseIndependentHeap(entry);
+            return FailHandle("CreateBuffer: independent buffer tracking failed");
+        }
+    }
+
     // --- IDevice: resources --------------------------------------------------
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
@@ -870,17 +951,25 @@ public:
         }
         if (desc.residency == MemoryResidency::DeviceLocal &&
             (desc.usage & anyStorage)) {
-            D3D12_HEAP_PROPERTIES defaultHeap{D3D12_HEAP_TYPE_DEFAULT};
-            hr = device_->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &resourceDesc,
-                D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&entry.resource));
-            if (FAILED(hr)) return FailHandle("CreateBuffer storage resource", hr);
-            entry.gpuAddress = entry.resource->GetGPUVirtualAddress();
-            entry.state = BufferState::Undefined;
-            if (desc.initialData &&
-                !QueueStagedCopy(entry.resource.Get(), 0u,
-                                 desc.initialData, desc.sizeBytes))
-                return {};
-            return buffers_.Add(std::move(entry));
+            if(encoderRecoveryRequired_)return FailHandle("CreateBuffer: device recovery required");
+            hr=AllocateIndependentBuffer(entry,resourceDesc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON);
+            if(FAILED(hr))return FailHandle("CreateBuffer storage resource",hr);
+            entry.gpuAddress=entry.resource->GetGPUVirtualAddress();
+            entry.state=BufferState::Undefined;
+            try {
+                buffers_.PrepareRollback();
+                if(desc.initialData){
+                    if(pendingCopies_.size()==pendingCopies_.capacity())pendingCopies_.reserve(pendingCopies_.size()*2+1);
+                    if(pendingOverflowUploads_.size()==pendingOverflowUploads_.capacity())pendingOverflowUploads_.reserve(pendingOverflowUploads_.size()*2+1);
+                    if(stagingSpans_.size()==stagingSpans_.capacity())stagingSpans_.reserve(stagingSpans_.size()*2+1);
+                }
+            }catch(...){entry.resource.Reset();ReleaseIndependentHeap(entry);return FailHandle("CreateBuffer: storage upload tracking failed");}
+            const auto handle=PublishIndependentBuffer(std::move(entry));
+            if(!handle)return {};
+            if(desc.initialData&&!QueueStagedCopy(buffers_.Get(handle)->resource.Get(),0,desc.initialData,desc.sizeBytes)){
+                Destroy(handle);return {};
+            }
+            return handle;
         }
         if (desc.residency == MemoryResidency::DeviceLocal) {
             // 4.1 iteration 4 (open tasks §4.1): a sub-allocated range of one
@@ -941,16 +1030,16 @@ public:
         }
         // v1 honesty (HostVisible path): the upload heap exactly like the
         // verified renderer.
-        D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_UPLOAD};
-        hr = device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &resourceDesc,
-                                              D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                              IID_PPV_ARGS(&entry.resource));
-        if (FAILED(hr)) return FailHandle("CreateBuffer resource", hr);
+        if(encoderRecoveryRequired_)return FailHandle("CreateBuffer: device recovery required");
+        hr=AllocateIndependentBuffer(entry,resourceDesc,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        if(FAILED(hr))return FailHandle("CreateBuffer resource",hr);
         if (desc.persistentMap) {
             void* mapped = nullptr;
             const D3D12_RANGE readRange{0, 0};
-            if (FAILED(hr = entry.resource->Map(0, &readRange, &mapped)))
-                return FailHandle("Map persistent buffer", hr);
+            if (FAILED(hr = entry.resource->Map(0, &readRange, &mapped))){
+                entry.resource.Reset();ReleaseIndependentHeap(entry);
+                return FailHandle("Map persistent buffer",hr);
+            }
             entry.persistentMapped = static_cast<std::uint8_t*>(mapped);
             if (desc.initialData) {
                 std::memcpy(entry.persistentMapped, desc.initialData, static_cast<size_t>(desc.sizeBytes));
@@ -958,13 +1047,15 @@ public:
         } else if (desc.initialData) {
             void* mapped = nullptr;
             const D3D12_RANGE readRange{0, 0};
-            if (FAILED(hr = entry.resource->Map(0, &readRange, &mapped)))
-                return FailHandle("Map buffer", hr);
+            if (FAILED(hr = entry.resource->Map(0, &readRange, &mapped))){
+                entry.resource.Reset();ReleaseIndependentHeap(entry);
+                return FailHandle("Map buffer",hr);
+            }
             std::memcpy(mapped, desc.initialData, static_cast<size_t>(desc.sizeBytes));
             entry.resource->Unmap(0, nullptr);
         }
         entry.gpuAddress = entry.resource->GetGPUVirtualAddress();
-        return buffers_.Add(std::move(entry));
+        return PublishIndependentBuffer(std::move(entry));
     }
 
     bool SupportsOrderedBufferUpdatesV1() const noexcept override {return true;}
@@ -2343,6 +2434,7 @@ public:
                 slab.ranges.Free(entry.arenaOffset, entry.arenaBytes);
             } else if (entry.resource) {
                 RetireResource(entry.resource);
+                ReleaseIndependentHeap(entry);
             }
         }
     }
@@ -2965,6 +3057,7 @@ public:
             for (ArenaSlab& slab : arenaSlabs_)
                 slab.ranges.TagPending(submittedFence);
             retired_.TagPendingWith(submittedFence);
+            retiredPlacedHeaps_.TagPendingWith(submittedFence);
         }
         frameFenceValues_[allocatorFrame_] = submittedFence;
         for (BufferHandle written : pendingBufferWrites_)
@@ -2974,7 +3067,9 @@ public:
             timestampRecorded_[allocatorFrame_].begin(),
             timestampRecorded_[allocatorFrame_].end(), [](bool recorded) { return recorded; });
         if (hasTimestamps) gpuTimestampFenceValues_[allocatorFrame_] = submittedFence;
-        retired_.Sweep(CompletedValue());
+        const auto retirementCompleted=CompletedValue();
+        retired_.Sweep(retirementCompleted);
+        retiredPlacedHeaps_.Sweep(retirementCompleted);
         allocatorFrame_ = (allocatorFrame_ + 1) % kCommandAllocatorCount;
         return submittedFence;
     }
@@ -3284,6 +3379,13 @@ private:
     }
 
     MaterialSnapshotStatsV1 MaterialSnapshotStats() const noexcept override {return materialSnapshotStats_;}
+    SubmissionStatsV1 SubmissionStats() const noexcept override {
+        SubmissionStatsV1 stats;
+        stats.placedBufferHeapCreates=placedBufferHeapCreates_;
+        stats.placedBufferResources=placedBufferResources_;
+        stats.independentCommittedBuffers=independentCommittedBuffers_;
+        return stats;
+    }
     bool CommitGraphicsMultiResourceSnapshot() {
         if (!graphicsMultiLayoutActive_ || graphicsMultiRootStart_ == UINT32_MAX)
             return FailText("H0.1C.3: no multi-resource graphics pipeline");
@@ -3577,7 +3679,9 @@ private:
         if (FAILED(hr)) return Fail("WaitAll queue signal", hr);
         fenceValue_ = value;
         if (!WaitForValue(value)) return false;
-        retired_.Sweep(CompletedValue());
+        const auto retirementCompleted=CompletedValue();
+        retired_.Sweep(retirementCompleted);
+        retiredPlacedHeaps_.Sweep(retirementCompleted);
         return true;
     }
 
@@ -3703,6 +3807,8 @@ private:
         ArenaAllocator ranges;
     };
     std::vector<ArenaSlab> arenaSlabs_;
+    std::vector<PlacedBufferHeap> placedBufferHeaps_;
+    std::uint64_t placedBufferHeapCreates_=0,placedBufferResources_=0,independentCommittedBuffers_=0;
     bool arenaTestModeRead_ = false, arenaTestSmall_ = false;
     bool offscreenPassActive_ = false;
     TextureHandle activeOffscreenTexture_{};
@@ -3714,6 +3820,7 @@ private:
     SlotTable<ComputePipelineEntry, ComputePipelineHandle> computePipelines_;
     SlotTable<SwapChainEntry, SwapChainHandle> swapChains_;
     DeferredRetirement<ComPtr<ID3D12DeviceChild>> retired_;
+    DeferredRetirement<ComPtr<ID3D12Heap>> retiredPlacedHeaps_;
     SwapChainHandle swapChainHandle_;
     bool injectedDeviceLossConsumed_ = false;
     bool injectedWaitTimeoutConsumed_ = false;

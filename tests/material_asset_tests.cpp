@@ -43,6 +43,20 @@ int main() {
     check(BuildNormalMapMipChainRgba8V1(large,serial,1) &&
           BuildNormalMapMipChainRgba8V1(large,parallel,4) && sameMips(serial,parallel),
           "large odd-size normal mip chain exact serial/parallel bytes");
+    using SceneCoverage=SceneCoverageV1;
+    check(MaterialCoverageV1(AlphaModeV1::Opaque)==SceneCoverage::Opaque&&
+          MaterialCoverageV1(AlphaModeV1::Mask)==SceneCoverage::Cutout&&
+          MaterialCoverageV1(AlphaModeV1::Blend)==SceneCoverage::Translucent&&
+          MaterialCoverageV1(static_cast<AlphaModeV1>(255))==SceneCoverage::Unsupported,"explicit material coverage");
+    const auto blend=CoverageRasterPolicyV1(SceneCoverage::Translucent,true);
+    const auto mask=CoverageRasterPolicyV1(SceneCoverage::Cutout,true);
+    check(blend.supported&&blend.blend&&blend.depthTest&&!blend.depthWrite&&blend.colorWriteMask==7&&
+          mask.supported&&!mask.blend&&mask.depthWrite&&mask.colorWriteMask==15&&
+          !CoverageRasterPolicyV1(SceneCoverage::Particle,true).supported,"coverage independent of blend opacity");
+    std::array<TransparentDrawKeyV1,5> order{{{3,-1},{1,-5},{2,-5},{0,std::numeric_limits<float>::quiet_NaN()},{4,-2}}};
+    std::sort(order.begin(),order.end(),TransparentBackToFrontV1);
+    check(order[0].index==1&&order[1].index==2&&order[2].index==4&&order[3].index==3&&order[4].index==0,
+          "transparent sorting finite far-to-near, deterministic ties and nonfinite last");
     MaterialAssetV1 material{};
     check(ValidateMaterialAssetV1(material),"untextured material defaults valid");
     std::array<float,4> sampled{};

@@ -921,7 +921,7 @@ struct Renderer::Impl {
     // H1.0F.4: reused per-frame draw-order buffers. Opaque/MASK remain in
     // scene order; BLEND classic-material batches are sorted back-to-front.
     std::vector<std::size_t> classicDrawOrder_;
-    std::vector<std::size_t> transparentDrawOrder_;
+    std::vector<horizon::TransparentDrawKeyV1> transparentDrawOrder_;
     std::uint64_t renderedSceneIdentity_ = 0;
     std::uint64_t renderedSceneRevision = 0;
     std::uint64_t renderedStructureRevision = 0;
@@ -3514,11 +3514,16 @@ void main() {
         // rule, so MASK/BLEND, single-sided culling and gl_FrontFacing stay
         // consistent across backends. Raw-RHI pipeline winding is unchanged.
         desc.frontFaceV1=render::SceneFrontFace(device->Api(), rasterReflected);
-        if (blend) {
-            desc.blendModeV1=rhi::GraphicsBlendModeV1::Alpha;
-            desc.depthTest=true;
-            desc.depthWrite=false;
-        }
+        // Opaque and cutout share the raster state; the material shader
+        // discards cutout fragments. Blended radiance never manufactures an
+        // opaque-depth marker in the independent HDR coverage lane.
+        const auto coverage=horizon::CoverageRasterPolicyV1(
+            blend?horizon::SceneCoverageV1::Translucent:horizon::SceneCoverageV1::Opaque,
+            weatherHdrEnabled_);
+        desc.blendModeV1=coverage.blend?rhi::GraphicsBlendModeV1::Alpha:rhi::GraphicsBlendModeV1::Opaque;
+        desc.depthTest=coverage.depthTest;
+        desc.depthWrite=coverage.depthWrite;
+        desc.colorWriteMaskV1=coverage.colorWriteMask;
 
         const auto created=device->CreatePipeline(desc);
         if (!created) {
@@ -4993,7 +4998,7 @@ void main() {
             // leaves the Scene HDR alpha coverage marker untouched at zero.
             // Opaque scene geometry uses the normal RGBA write mask.
             if (weatherHdrEnabled_ && pixel==atmosphereGpu_.backgroundPixel)
-                desc.colorWriteMaskV1=0x7u;
+                desc.colorWriteMaskV1=horizon::CoverageRasterPolicyV1(horizon::SceneCoverageV1::Sky,true).colorWriteMask;
             return device->CreatePipeline(desc);
         };
         atmosphereGpu_.transmittancePipeline=makePipeline(
@@ -5099,7 +5104,7 @@ void main() {
             desc.pixelShader=state.bakedPixel;desc.graphicsResourceLayoutV1=&layout;
             desc.sampledColorTextureV1=false;
             desc.depthTest=false;desc.depthWrite=false;
-            if(weatherHdrEnabled_)desc.colorWriteMaskV1=0x7u;
+            if(weatherHdrEnabled_)desc.colorWriteMaskV1=horizon::CoverageRasterPolicyV1(horizon::SceneCoverageV1::Sky,true).colorWriteMask;
             state.bakedPipeline=device->CreatePipeline(desc);
             if(!state.bakedPipeline)return Fail("Baked sky pipeline: "+device->LastError());
         }
@@ -7839,6 +7844,11 @@ void main() {
                 batch.emissiveNormalMappedMaterialReady =
                     batch.normalMappedMaterialReady && batch.materialEmissive &&
                     both(batch.materialEmissiveNormalMappedPipelines);
+                if(blendMaterial&&(!batch.texturedMaterialReady||!blackHorizonClassicEnabled||
+                    (!nativeHorizonProfile_&&scene.IsBlackMeshLodEnabled(entity.handle)))){
+                    rollbackCreatedMeshes();
+                    return Fail("Blended material requires the ordinary textured HDR material path");
+                }
             }
             if (const auto preprocessed = preprocessedHierarchies_.find(owner);
                 preprocessed != preprocessedHierarchies_.end())
@@ -10966,36 +10976,18 @@ void main() {
                     candidate.materialAlphaMode==horizon::AlphaModeV1::Blend &&
                     candidate.sourceMesh && candidate.sourceMesh->material &&
                     !candidate.atlasDriven && !candidate.blackMeshLodEnabled;
-                if (transparentClassicMaterial)
-                    transparentDrawOrder_.push_back(batchIndex);
-                else
-                    classicDrawOrder_.push_back(batchIndex);
+                if(transparentClassicMaterial){
+                    const auto worldCenter=math::TransformPoint(candidate.materialSortCenterLocal,candidate.world);
+                    transparentDrawOrder_.push_back({batchIndex,math::TransformPoint(worldCenter,view).z});
+                }else if(candidate.materialAlphaMode==horizon::AlphaModeV1::Blend)
+                    return Fail("Blended material cannot use an opaque atlas or LOD fallback");
+                else classicDrawOrder_.push_back(batchIndex);
             }
-            const auto viewDepth=[&](std::size_t batchIndex) {
-                const auto& candidate=geometryBatches[batchIndex];
-                const auto worldCenter=math::TransformPoint(
-                    candidate.materialSortCenterLocal,candidate.world);
-                return math::TransformPoint(worldCenter,view).z;
-            };
-            std::stable_sort(
-                transparentDrawOrder_.begin(),transparentDrawOrder_.end(),
-                [&](std::size_t left,std::size_t right) {
-                    const float leftZ=viewDepth(left);
-                    const float rightZ=viewDepth(right);
-                    const bool leftFinite=std::isfinite(leftZ);
-                    const bool rightFinite=std::isfinite(rightZ);
-                    if (leftFinite!=rightFinite) return leftFinite;
-                    // Exact finite comparison is a strict weak ordering.
-                    // An epsilon comparator can violate transitivity.
-                    if (leftFinite && rightFinite && leftZ!=rightZ)
-                        // Right-handed view: farther objects have a more
-                        // negative view-space Z. Draw them first.
-                        return leftZ<rightZ;
-                    return left<right;
-                });
-            classicDrawOrder_.insert(
-                classicDrawOrder_.end(),transparentDrawOrder_.begin(),
-                transparentDrawOrder_.end());
+            // Compute each depth once; finite exact comparisons avoid the
+            // non-transitive epsilon ordering trap. Stable tie by batch index.
+            std::sort(transparentDrawOrder_.begin(),transparentDrawOrder_.end(),
+                      horizon::TransparentBackToFrontV1);
+            for(const auto& key:transparentDrawOrder_)classicDrawOrder_.push_back(key.index);
 
             for (const std::size_t batchIndex : classicDrawOrder_) {
                 const auto& batch=geometryBatches[batchIndex];
@@ -11040,6 +11032,9 @@ void main() {
                 const bool texturedDraw = litDraw && texturedPipeline &&
                     batch.texturedMaterialReady && batch.activeMesh.texcoords0 &&
                     !batch.blackMeshLodEnabled;
+                const bool translucent=horizon::MaterialCoverageV1(batch.materialAlphaMode)==horizon::SceneCoverageV1::Translucent;
+                if(translucent&&!texturedDraw)
+                    return Fail("Blended material has no valid textured draw or transform");
                 if (emissiveNormalMappedDraw) {
                     horizon::GpuTangentFrameV1 gpuFrame{};
                     if (horizon::PackTangentFrameV1(batch.world,gpuFrame)) {
@@ -11081,6 +11076,7 @@ void main() {
                                 "Black-Horizon emissive normal-map draw binding: " +
                                 device->LastError());
                     } else {
+                        if(translucent)return Fail("Blended material transform cannot be packed");
                         device->SetPipeline(commandList,pipeline);
                         device->SetPushConstants(
                             commandList,worldViewProjection.values.data(),64);
@@ -11120,6 +11116,7 @@ void main() {
                                 "Black-Horizon emissive textured draw binding: " +
                                 device->LastError());
                     } else {
+                        if(translucent)return Fail("Blended material transform cannot be packed");
                         device->SetPipeline(commandList,pipeline);
                         device->SetPushConstants(
                             commandList,worldViewProjection.values.data(),64);
@@ -11161,6 +11158,7 @@ void main() {
                                 "Black-Horizon normal-mapped draw binding: " +
                                 device->LastError());
                     } else {
+                        if(translucent)return Fail("Blended material transform cannot be packed");
                         device->SetPipeline(commandList,pipeline);
                         device->SetPushConstants(
                             commandList,worldViewProjection.values.data(),64);
@@ -11197,6 +11195,7 @@ void main() {
                             return Fail("Black-Horizon textured draw binding: " +
                                         device->LastError());
                     } else {
+                        if(translucent)return Fail("Blended material transform cannot be packed");
                         device->SetPipeline(commandList, pipeline);
                         device->SetPushConstants(
                             commandList, worldViewProjection.values.data(), 64);

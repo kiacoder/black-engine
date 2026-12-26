@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "94226871ebc7e4b3fdc558b760c6a6af81678747",
-      "bytes": 788903,
-      "reason": "Existing large handwritten renderer; reviewed material upload grouping and diagnostic counts. Future content changes require explicit review."
+      "oid": "f336406cf7cef897fcfce057499aab0a27093ef7",
+      "bytes": 789865,
+      "reason": "Existing large handwritten renderer; reviewed transparent draw-order and independent HDR coverage policy. Future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",
