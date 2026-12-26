@@ -228,13 +228,61 @@ int main() {
     options.targetTriangleCount=180;
     auto extended=grid;
     extended.jointIndices.assign(grid.vertices.size(),{0,1,2,3});
-    extended.jointWeights.assign(grid.vertices.size(),{.25f,.25f,0,0});
+    extended.jointWeights.assign(grid.vertices.size(),{.125f,.125f,.125f,.125f});
     extended.jointIndices1.assign(grid.vertices.size(),{4,5,6,7});
-    extended.jointWeights1.assign(grid.vertices.size(),{.25f,.25f,0,0});
-    auto rejectedOutput=grid;
-    Check(black::ValidateMeshAttributeStreams(extended)&&
-          SimplifyMeshQem(extended,rejectedOutput,options).error==SimplificationError::invalidAttributeData&&
-          rejectedOutput.indices==grid.indices,"legacy simplifier protects eight-influence asset");
+    extended.jointWeights1.assign(grid.vertices.size(),{.125f,.125f,.125f,.125f});
+    extended.dualQuaternionSkinning=true;
+    MeshData extendedOut,extendedRepeat;
+    const auto extendedResult=SimplifyMeshQem(extended,extendedOut,options);
+    const auto extendedAgain=SimplifyMeshQem(extended,extendedRepeat,options);
+    Check(black::ValidateMeshAttributeStreams(extended)&&extendedResult&&extendedAgain&&
+          extendedResult.stats.collapsedVertices>0&&extendedResult.stats.targetReached&&
+          black::ValidateMeshAttributeStreams(extendedOut)&&extendedOut.dualQuaternionSkinning&&
+          SameMesh(extendedOut,extendedRepeat)&&
+          extendedOut.jointIndices==extendedRepeat.jointIndices&&
+          extendedOut.jointWeights==extendedRepeat.jointWeights&&
+          extendedOut.jointIndices1==extendedRepeat.jointIndices1&&
+          extendedOut.jointWeights1==extendedRepeat.jointWeights1,
+          "eight-influence QEM reduces topology, preserves skinning policy and is deterministic");
+    Check(extendedOut.jointIndices1.size()==extendedOut.vertices.size()&&
+          std::all_of(extendedOut.jointWeights1.begin(),extendedOut.jointWeights1.end(),
+            [](const auto& w){return w==black::MeshJointWeights{.125f,.125f,.125f,.125f};})&&
+          std::all_of(extendedOut.jointIndices1.begin(),extendedOut.jointIndices1.end(),
+            [](const auto& j){return j==black::MeshJointIndices{4,5,6,7};}),
+          "all eight positive influences survive homogeneous edge collapses");
+    auto inverseTranspose=extended;
+    inverseTranspose.dualQuaternionSkinning=false;
+    inverseTranspose.jointInverseTransposeNormals=true;
+    inverseTranspose.normals.assign(grid.vertices.size(),{0.f,1.f,0.f});
+    auto noCollapse=options;
+    noCollapse.targetTriangleCount=static_cast<std::uint32_t>(grid.indices.size()/3);
+    MeshData untouchedSkin;
+    const auto unchangedSkin=SimplifyMeshQem(inverseTranspose,untouchedSkin,noCollapse);
+    Check(unchangedSkin&&unchangedSkin.stats.collapsedVertices==0&&
+          black::ValidateMeshAttributeStreams(untouchedSkin)&&untouchedSkin.jointInverseTransposeNormals&&
+          !untouchedSkin.dualQuaternionSkinning&&
+          untouchedSkin.jointIndices1.size()==untouchedSkin.vertices.size()&&
+          std::all_of(untouchedSkin.jointIndices1.begin(),untouchedSkin.jointIndices1.end(),
+            [](const auto& j){return j==black::MeshJointIndices{4,5,6,7};}),
+          "no-collapse compaction preserves eight-slot inverse-transpose normal policy");
+    auto legacy=extended;
+    legacy.dualQuaternionSkinning=false;
+    legacy.jointIndices1.clear();legacy.jointWeights1.clear();
+    legacy.jointWeights.assign(grid.vertices.size(),{.25f,.25f,.25f,.25f});
+    MeshData legacyOut;
+    const auto legacyResult=SimplifyMeshQem(legacy,legacyOut,options);
+    Check(legacyResult&&legacyResult.stats.targetReached&&black::ValidateMeshAttributeStreams(legacyOut)&&
+          legacyOut.jointIndices1.empty()&&legacyOut.jointWeights1.empty()&&
+          std::all_of(legacyOut.jointWeights.begin(),legacyOut.jointWeights.end(),
+            [](const auto& w){return w==black::MeshJointWeights{.25f,.25f,.25f,.25f};}),
+          "legacy four-influence contract preserved without creating secondary streams");
+    auto malformed=extended;
+    malformed.jointWeights1.pop_back();
+    auto rejectedOutput=extendedOut;
+    Check(SimplifyMeshQem(malformed,rejectedOutput,options).error==SimplificationError::invalidAttributeData&&
+          SameMesh(rejectedOutput,extendedOut)&&rejectedOutput.jointWeights1==extendedOut.jointWeights1&&
+          rejectedOutput.jointIndices1==extendedOut.jointIndices1,
+          "malformed secondary stream rejected without changing output");
     auto r=SimplifyMeshQem(grid,simplified,options);
     Check(static_cast<bool>(r),"QEM simplifier accepts a regular manifold grid");
     Check(r.stats.inputTriangles==288,"input triangle count reported");
@@ -283,6 +331,59 @@ int main() {
     r=SimplifyMeshQem(octa,octaOut,options);
     Check(static_cast<bool>(r) && r.stats.outputTriangles==6 && r.stats.targetReached,
           "closed octahedron simplifies by one valid manifold collapse");
+    // A single collapse with disjoint secondary joints and shared primary
+    // joints exercises the independent top-eight reduction and tie ordering.
+    auto varied=octa;
+    varied.jointIndices.assign(varied.vertices.size(),{0,1,2,3});
+    varied.jointWeights.assign(varied.vertices.size(),{.125f,.125f,.125f,.125f});
+    for(std::size_t i=0;i<varied.vertices.size();++i) {
+        const auto first=static_cast<std::uint16_t>(4+4*i);
+        varied.jointIndices1.push_back({first,static_cast<std::uint16_t>(first+1),
+            static_cast<std::uint16_t>(first+2),static_cast<std::uint16_t>(first+3)});
+        varied.jointWeights1.push_back({.125f,.125f,.125f,.125f});
+    }
+    MeshData variedOut;
+    const auto variedResult=SimplifyMeshQem(varied,variedOut,options);
+    Check(variedResult&&variedResult.stats.collapsedVertices==1&&
+          black::ValidateMeshAttributeStreams(variedOut),"varied eight-influence rig collapses once");
+    std::set<std::size_t> surviving;
+    std::size_t changed=0,changedSource=varied.vertices.size();
+    if(variedOut.jointIndices.size()==variedOut.vertices.size()&&
+       variedOut.jointWeights.size()==variedOut.vertices.size()&&
+       variedOut.jointWeights1.size()==variedOut.vertices.size()&&
+       variedOut.jointIndices1.size()==variedOut.vertices.size()) {
+        for(std::size_t i=0;i<variedOut.vertices.size();++i) {
+            std::size_t old=varied.vertices.size();
+            for(std::size_t j=0;j<varied.vertices.size();++j)
+                if(std::equal(std::begin(variedOut.vertices[i].position),std::end(variedOut.vertices[i].position),
+                    std::begin(varied.vertices[j].position))) {old=j;break;}
+            Check(old<varied.vertices.size(),"endpoint position maps to original vertex");
+            if(old==varied.vertices.size()) continue;
+            surviving.insert(old);
+            if(variedOut.jointWeights[i]!=varied.jointWeights[old]||
+               variedOut.jointWeights1[i]!=varied.jointWeights1[old]) {
+                ++changed;changedSource=old;
+                for(std::size_t k=0;k<4;++k) {
+                    Check(variedOut.jointIndices[i][k]==k&&
+                          std::abs(variedOut.jointWeights[i][k]-1.f/6.f)<1e-6f&&
+                          std::abs(variedOut.jointWeights1[i][k]-1.f/12.f)<1e-6f,
+                          "shared and disjoint influences normalized jointly to independent oracle");
+                }
+            } else Check(variedOut.jointIndices1[i]==varied.jointIndices1[old],
+                         "uncollapsed secondary joint IDs remain exact");
+        }
+    }
+    std::size_t removed=varied.vertices.size();
+    for(std::size_t i=0;i<varied.vertices.size();++i) if(!surviving.count(i)) removed=i;
+    Check(changed==1&&changedSource<varied.vertices.size()&&removed<varied.vertices.size(),
+          "exactly one endpoint's skinning changed");
+    if(changed==1&&changedSource<varied.vertices.size()&&removed<varied.vertices.size()) {
+        const auto& expected=varied.jointIndices1[(std::min)(changedSource,removed)];
+        for(std::size_t i=0;i<variedOut.vertices.size();++i)
+            if(std::equal(std::begin(variedOut.vertices[i].position),std::end(variedOut.vertices[i].position),
+                          std::begin(varied.vertices[changedSource].position)))
+                Check(variedOut.jointIndices1[i]==expected,"ties retain smaller joint IDs deterministically");
+    }
     auto sphere=MakeSubdividedOctahedron(2);
     MeshData sphereOut;
     options.targetTriangleCount=64;

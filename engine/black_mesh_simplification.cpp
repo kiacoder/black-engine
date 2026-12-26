@@ -103,11 +103,21 @@ void BlendDirection3(std::array<float,3>& kept,const std::array<float,3>& remove
 
 void BlendSkinning(MeshJointIndices& keptJoints,MeshJointWeights& keptWeights,
                   const MeshJointIndices& removedJoints,
-                  const MeshJointWeights& removedWeights) {
+                  const MeshJointWeights& removedWeights,
+                  MeshJointIndices* keptJoints1=nullptr,MeshJointWeights* keptWeights1=nullptr,
+                  const MeshJointIndices* removedJoints1=nullptr,
+                  const MeshJointWeights* removedWeights1=nullptr) {
+    const bool extended=keptJoints1 && keptWeights1 && removedJoints1 && removedWeights1;
     std::map<std::uint16_t,double> accumulated;
     for(int i=0;i<4;++i) {
         if(keptWeights[i]>0.0f) accumulated[keptJoints[i]]+=0.5*keptWeights[i];
         if(removedWeights[i]>0.0f) accumulated[removedJoints[i]]+=0.5*removedWeights[i];
+    }
+    if(extended) {
+        for(int i=0;i<4;++i) {
+            if((*keptWeights1)[i]>0.0f) accumulated[(*keptJoints1)[i]]+=0.5*(*keptWeights1)[i];
+            if((*removedWeights1)[i]>0.0f) accumulated[(*removedJoints1)[i]]+=0.5*(*removedWeights1)[i];
+        }
     }
     std::vector<std::pair<std::uint16_t,double>> influences(
         accumulated.begin(),accumulated.end());
@@ -117,7 +127,11 @@ void BlendSkinning(MeshJointIndices& keptJoints,MeshJointWeights& keptWeights,
     });
     keptJoints={0,0,0,0};
     keptWeights={0.0f,0.0f,0.0f,0.0f};
-    const auto count=(std::min<std::size_t>)(4,influences.size());
+    if(extended) {
+        *keptJoints1={0,0,0,0};
+        *keptWeights1={0.0f,0.0f,0.0f,0.0f};
+    }
+    const auto count=(std::min<std::size_t>)(extended?8:4,influences.size());
     double sum=0.0;
     for(std::size_t i=0;i<count;++i) sum+=influences[i].second;
     if(sum<=0.0 || !std::isfinite(sum)) {
@@ -126,8 +140,13 @@ void BlendSkinning(MeshJointIndices& keptJoints,MeshJointWeights& keptWeights,
         return;
     }
     for(std::size_t i=0;i<count;++i) {
-        keptJoints[i]=influences[i].first;
-        keptWeights[i]=static_cast<float>(influences[i].second/sum);
+        if(i<4) {
+            keptJoints[i]=influences[i].first;
+            keptWeights[i]=static_cast<float>(influences[i].second/sum);
+        } else {
+            (*keptJoints1)[i-4]=influences[i].first;
+            (*keptWeights1)[i-4]=static_cast<float>(influences[i].second/sum);
+        }
     }
 }
 
@@ -364,9 +383,8 @@ SimplificationResult SimplifyMeshQem(
         result.error=SimplificationError::incompleteTriangleList;
         return result;
     }
-    // Legacy four-influence simplification must not truncate an extended rig.
-    if(!source.jointIndices1.empty() || !source.jointWeights1.empty() ||
-       !ValidateMeshAttributeStreams(source)) {
+    // The common validator requires both aligned pairs and joint normalization.
+    if(!ValidateMeshAttributeStreams(source)) {
         result.error=SimplificationError::invalidAttributeData;
         return result;
     }
@@ -557,11 +575,17 @@ SimplificationResult SimplifyMeshQem(
             if(!working.tangents.empty())
                 BlendTangent(working.tangents[candidate.keep],
                              working.tangents[candidate.remove]);
-            if(!working.jointIndices.empty())
+            if(!working.jointIndices.empty()) {
+                const bool extended=!working.jointIndices1.empty();
                 BlendSkinning(working.jointIndices[candidate.keep],
                               working.jointWeights[candidate.keep],
                               working.jointIndices[candidate.remove],
-                              working.jointWeights[candidate.remove]);
+                              working.jointWeights[candidate.remove],
+                              extended?&working.jointIndices1[candidate.keep]:nullptr,
+                              extended?&working.jointWeights1[candidate.keep]:nullptr,
+                              extended?&working.jointIndices1[candidate.remove]:nullptr,
+                              extended?&working.jointWeights1[candidate.remove]:nullptr);
+            }
             // This is an endpoint collapse: the kept vertex position does
             // not move. UVs therefore evaluate at interpolation weight 0 on
             // the kept endpoint and must remain unchanged. Averaging them
@@ -641,6 +665,8 @@ SimplificationResult SimplifyMeshQem(
     const auto finalPackStart = std::chrono::steady_clock::now();
     std::vector<std::uint32_t> remap(working.vertices.size(),std::numeric_limits<std::uint32_t>::max());
     MeshData compact;
+    compact.jointInverseTransposeNormals=working.jointInverseTransposeNormals;
+    compact.dualQuaternionSkinning=working.dualQuaternionSkinning;
     compact.indices.reserve(working.indices.size());
     for(const auto oldIndex:working.indices) {
         if(remap[oldIndex]==std::numeric_limits<std::uint32_t>::max()) {
@@ -652,12 +678,20 @@ SimplificationResult SimplifyMeshQem(
             if(!working.jointIndices.empty()) {
                 compact.jointIndices.push_back(working.jointIndices[oldIndex]);
                 compact.jointWeights.push_back(working.jointWeights[oldIndex]);
+                if(!working.jointIndices1.empty()) {
+                    compact.jointIndices1.push_back(working.jointIndices1[oldIndex]);
+                    compact.jointWeights1.push_back(working.jointWeights1[oldIndex]);
+                }
             }
         }
         compact.indices.push_back(remap[oldIndex]);
     }
     if(!working.triangleMaterialIds.empty())
         compact.triangleMaterialIds=working.triangleMaterialIds;
+    if(!ValidateMeshAttributeStreams(compact)) {
+        result.error=SimplificationError::numericFailure;
+        return result;
+    }
     result.stats.outputTriangles=static_cast<std::uint32_t>(compact.indices.size()/3);
     result.stats.targetReached=result.stats.outputTriangles<=options.targetTriangleCount;
     finalPackMs = std::chrono::duration_cast<std::chrono::milliseconds>(
