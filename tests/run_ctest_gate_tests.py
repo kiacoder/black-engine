@@ -59,7 +59,13 @@ class GateTests(unittest.TestCase):
     def test_software_qualification_wiring(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github" / "workflows" / "software-graphics.yml").read_text(encoding="utf-8")
-        self.assertIn("VK_DRIVER_FILES=$lvp", workflow)
+        self.assertIn("VK_DRIVER_FILES=$icd", workflow)
+        self.assertIn("driver: [lavapipe, swiftshader]", workflow)
+        self.assertIn("vk_swiftshader_icd.json", workflow)
+        self.assertIn("dpkg-query -L google-chrome-stable", workflow)
+        self.assertIn("VK_PHYSICAL_DEVICE_TYPE_CPU", workflow)
+        self.assertIn("110592 exact offsets", workflow)
+        self.assertIn("Required software adapter identity not proven", workflow)
         self.assertIn("--names black_bvg_software_vulkan_prefix --receipt", workflow)
         self.assertIn("--names rhi_d3d12_warp_placed_buffers --receipt", workflow)
         self.assertIn("rhi_d3d12_tests --warp-placed-buffers-only",

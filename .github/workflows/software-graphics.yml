@@ -14,10 +14,16 @@ permissions:
   contents: read
 
 jobs:
-  lavapipe-bvg:
-    name: CPU Vulkan / BVG shader prefix oracle
+  software-vulkan-bvg:
+    name: CPU Vulkan / ${{ matrix.driver }} BVG shader prefix oracle
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: [lavapipe, swiftshader]
+    env:
+      SOFTWARE_DRIVER: ${{ matrix.driver }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -26,10 +32,28 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers
-          lvp="$(find /usr/share/vulkan/icd.d -maxdepth 1 -type f -name 'lvp_icd*.json' -print -quit)"
-          test -n "$lvp" && test -f "$lvp"
-          echo "VK_DRIVER_FILES=$lvp" >> "$GITHUB_ENV"
-          echo "Explicit Mesa software Vulkan ICD: $lvp"
+          if [ "$SOFTWARE_DRIVER" = lavapipe ]; then
+            mapfile -t icds < <(find /usr/share/vulkan/icd.d -maxdepth 1 -type f -name 'lvp_icd*.json')
+            test "${#icds[@]}" -eq 1
+            icd="${icds[0]}"
+            dpkg-query -W mesa-vulkan-drivers
+          elif [ "$SOFTWARE_DRIVER" = swiftshader ]; then
+            # The official Ubuntu runner image ships Google Chrome. Use only its
+            # packaged Vulkan ICD; no third-party binary download or browser flags.
+            icd=/opt/google/chrome/vk_swiftshader_icd.json
+            library=/opt/google/chrome/libvk_swiftshader.so
+            dpkg-query -L google-chrome-stable | grep -Fx "$icd"
+            dpkg-query -L google-chrome-stable | grep -Fx "$library"
+            test -f "$library"
+            google-chrome --version
+            sha256sum "$library"
+          else
+            exit 1
+          fi
+          test -f "$icd"
+          sha256sum "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          echo "Explicit software Vulkan ICD: $icd"
       - name: Build isolated software-only BVG compute proof
         run: |
           cmake -S . -B build-software -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -38,13 +62,31 @@ jobs:
             -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
           cmake --build build-software --parallel 2 --target black_linux_bvg_compute_probe
       - name: Require actual CPU Vulkan dispatch, validation and exact readback
-        run: python3 tools/run_ctest_gate.py --build-dir build-software --names black_bvg_software_vulkan_prefix --receipt "$RUNNER_TEMP/lavapipe-bvg.xml"
+        run: |
+          receipt="$RUNNER_TEMP/$SOFTWARE_DRIVER-bvg.xml"
+          python3 tools/run_ctest_gate.py --build-dir build-software --names black_bvg_software_vulkan_prefix --receipt "$receipt"
+          python3 - "$receipt" "$SOFTWARE_DRIVER" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          case, = root.findall("testcase")
+          output = (case.findtext("system-out") or "") + (case.findtext("system-err") or "")
+          adapters = [line for line in output.splitlines() if line.startswith("Adapter: ")]
+          expected = {"lavapipe": "llvmpipe", "swiftshader": "swiftshader"}[sys.argv[2]]
+          if len(adapters) != 1 or expected not in adapters[0].lower() or "VK_PHYSICAL_DEVICE_TYPE_CPU" not in adapters[0]:
+              raise SystemExit("Required software adapter identity not proven")
+          proof = "PASS software Vulkan BVG prefix: 48 cases, 110592 exact offsets, queue/header and indirect arguments, zero validation errors."
+          if proof not in output:
+              raise SystemExit("Exact software readback proof absent from receipt")
+          print(adapters[0])
+          print(proof)
+          PY
       - name: Retain software Vulkan receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: software-vulkan-bvg-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/lavapipe-bvg.xml
+          name: software-vulkan-${{ matrix.driver }}-bvg-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/${{ matrix.driver }}-bvg.xml
           if-no-files-found: warn
           retention-days: 7
 
