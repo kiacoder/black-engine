@@ -1,4 +1,5 @@
 #pragma once
+#include "black_horizon_gi_diagnostics.h"
 #include "black_horizon_gi_region_page_reader.h"
 #include "black_math.h"
 namespace black::horizon {
@@ -29,7 +30,7 @@ inline bool BuildGiPageChartBoundsV1(unsigned id,std::span<const unsigned> table
             next.charts.push_back(b);
         }
         out=std::move(next);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("camera_demand", __func__);return false;}
 }
 inline bool GiChartIntersectsFrustumV1(const GiPageBoundsV1& b,const math::Mat4& vp,
     double guard=1.) noexcept{
@@ -78,7 +79,7 @@ inline bool ComputeGiCameraDemandV1(std::span<const GiPageChartBoundsV1> pages,c
         std::sort(ids.begin(),ids.end());if(std::adjacent_find(ids.begin(),ids.end())!=ids.end())return false;
         std::sort(next.required.begin(),next.required.end());std::sort(next.prefetch.begin(),next.prefetch.end());
         out=std::move(next);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("camera_demand", __func__);return false;}
 }
 // A bounded camera policy. Add prefetch pages immediately; evict only after
 // stable demand, and only when mandatory coverage remains. The application

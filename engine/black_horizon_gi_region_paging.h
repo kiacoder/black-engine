@@ -1,4 +1,5 @@
 #pragma once
+#include "black_horizon_gi_diagnostics.h"
 #include "black_horizon_gi_region_atlas.h"
 namespace black::horizon {
 // Caller supplies a conservative set of required world volumes (e.g. visible
@@ -64,7 +65,7 @@ inline bool PlanGiRegionPagesV1(std::span<const GiRegionPageMetaV1> catalog,
         for(auto c:optional)add(c);
         std::sort(next.resident.begin(),next.resident.end());
         out=std::move(next);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("region_paging", __func__);return false;}
 }
 // Double-resident page-set replacement. GPU resource creation is synchronous;
 // candidate transport is amortized, publication is atomic, and retired atlas

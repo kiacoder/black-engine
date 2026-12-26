@@ -1,4 +1,5 @@
 #include "black_horizon_gi_probes.h"
+#include "black_horizon_gi_diagnostics.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -50,7 +51,7 @@ bool PackGiGpuProbeReceiversV1(const GiProbeGridDescV1& d,
             put(p+4,scale(q.normal,1/len(q.normal)));words[p+7]=bits(r.metallic);put(p+8,r.baseColor);
         }
         out=std::move(words);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("probes", __func__);return false;}
 }
 bool GiProbeFieldV1::Bake(const GiProbeGridDescV1& d,std::span<const GiTriangleV1> triangles,
     std::span<const GiPointLightV1> lights,GiProbeBakeStatsV1& out) noexcept{
@@ -88,7 +89,7 @@ bool GiProbeFieldV1::Bake(const GiProbeGridDescV1& d,std::span<const GiTriangleV
             }
         }
         *this=std::move(next);out=stats;return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("probes", __func__);return false;}
 }
 bool GiProbeFieldV1::Sample(const GiProbeQueryV1& q,GiProbeSampleV1& out) const noexcept{
     if(probes_.empty()||!finite(q.position)||!finite(q.normal)||len(q.normal)<1e-12||

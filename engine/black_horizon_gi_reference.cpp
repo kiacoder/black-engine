@@ -1,4 +1,5 @@
 #include "black_horizon_gi_reference.h"
+#include "black_horizon_gi_diagnostics.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -63,7 +64,7 @@ bool GiBvhV1::BuildImpl(std::span<const GiTriangleV1> input,bool precompute) noe
         }
         next.buildCost_=SurfaceCost(next.nodes_);
         *this=std::move(next);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("reference", __func__);return false;}
 }
 double GiBvhV1::SurfaceCost(std::span<const Node> nodes) noexcept{
     double sum=0;
@@ -107,7 +108,7 @@ bool GiBvhV1::Refit(std::span<const GiTriangleV1> input,double maxRatio) noexcep
         std::vector<GiTriangleV1> replacement(input.begin(),input.end());
         nodes_=std::move(next);triangles_=std::move(replacement);refitCostRatio_=ratio;
         return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("reference", __func__);return false;}
 }
 std::uint32_t GiBvhV1::BuildNode(std::uint32_t first,std::uint32_t count){
     Node node{};node.first=first;node.count=count;
@@ -193,7 +194,7 @@ bool GiBvhV1::PackGpuTraceV1(std::vector<std::uint32_t>& out) const noexcept{
             words[p+3]=id;
         }
         out=std::move(words);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("reference", __func__);return false;}
 }
 bool GiBvhV1::Trace(const GiRayV1& ray,std::uint64_t maxTriangles,std::uint64_t maxNodes,
     GiRayWorkV1& work,GiRayHitV1& out) const noexcept{
@@ -408,7 +409,7 @@ bool PackGiGpuTransportV1(const GiBvhV1& bvh,std::span<const GiPointLightV1> lig
             words[p+3]=std::bit_cast<std::uint32_t>(float(q.rayBias));words[p+7]=std::bit_cast<std::uint32_t>(float(q.maxDistance));
         }
         out=std::move(words);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("reference", __func__);return false;}
 }
 bool EvaluateGiReferenceWithBvhV1(const GiReferenceDescV1& d,const GiBvhV1& bvh,
     std::span<const GiPointLightV1> lights,GiReferenceResultV1& out) noexcept{

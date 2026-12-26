@@ -7,6 +7,46 @@
 #include <random>
 #include <chrono>
 #include <limits>
+#include "black_horizon_gi_diagnostics.h"
+#include <cstdlib>
+#include <new>
+
+// Test-only deterministic next-allocation failure; no engine/global config
+// changes, no actual system memory exhaustion.
+namespace { thread_local bool failNextAllocation = false; }
+void* operator new(std::size_t n) {
+    if (failNextAllocation) {
+        failNextAllocation = false;
+        throw std::bad_alloc{};
+    }
+    if (auto* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc{};
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
+static unsigned exceptionOracle() {
+    using namespace black::horizon;
+    const GiTriangleV1 triangle{{0,0,0},{1,0,0},{0,1,0},{.5,.5,.5},{}};
+    GiBvhV1 bvh;
+    if (!bvh.Build(std::span(&triangle,1))) return 1;
+    const std::array<GiTriangleV1,2> replacement{triangle,triangle};
+    failNextAllocation = true;
+    const bool rejected = !bvh.Build(replacement);
+    const bool consumed = !failNextAllocation;
+    failNextAllocation = false;
+    if (!rejected || !consumed || bvh.TriangleCount() != 1 || bvh.NodeCount() != 1) return 1;
+    std::vector<std::uint32_t> words{0xdeadbeefu};
+    failNextAllocation = true;
+    const bool packRejected = !bvh.PackGpuTraceV1(words);
+    const bool packConsumed = !failNextAllocation;
+    failNextAllocation = false;
+    if (!packRejected || !packConsumed || words.size()!=1 || words.front()!=0xdeadbeefu) return 1;
+    try { throw 7; } catch (...) { ReportGiCaughtExceptionV1("test", "unknown exception oracle"); }
+    if (!bvh.Build(replacement) || !bvh.PackGpuTraceV1(words)) return 1;
+    std::cout << "GI exception oracle: allocation rejection, preserved state, recovery passed" << std::endl;
+    return 0;
+}
 using namespace black::horizon;
 static unsigned bvhOracle(){
     unsigned errors=0;auto check=[&](bool v,const char* label){if(!v){++errors;std::cerr<<"FAIL "<<label<<"\n";}};
@@ -213,7 +253,7 @@ static unsigned multiBounceOracle(){
     return errors;
 }
 int main(){
-    unsigned errors=bvhOracle()+spatialOracle()+refitOracle()+precomputedOracle()+multiBounceOracle();
+    unsigned errors=exceptionOracle()+bvhOracle()+spatialOracle()+refitOracle()+precomputedOracle()+multiBounceOracle();
     auto check=[&](bool b,const char* label){if(!b){++errors;std::cerr<<"FAIL "<<label<<"\n";}};
     auto near=[](double a,double b,double tol=1e-10){return std::abs(a-b)<=tol;};
     GiReferenceDescV1 d;d.samples=4096;d.maxDistance=1000;d.environmentRadiance={.2,.4,.8};

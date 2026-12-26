@@ -1,4 +1,5 @@
 #include "black_horizon_gi_scene.h"
+#include "black_horizon_gi_diagnostics.h"
 #include <algorithm>
 #include <cmath>
 #include <bit>
@@ -90,7 +91,7 @@ bool ExtractGiSceneV1(const Scene& scene,const GiSceneExtractDescV1& d,GiSceneEx
             light.radius=l.radius;next.lights.push_back(light);
         }
         out=std::move(next);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("scene", __func__);return false;}
 }
 namespace {
 bool ValidTemplate(std::span<const std::uint32_t> t){
@@ -126,14 +127,14 @@ bool RebuildGiGeometryV1(const Scene& scene,const GiSceneExtractDescV1& region,
         GiBvhV1 bvh;GiGeometrySnapshotV1 next;
         if(!bvh.Build(extract.triangles)||!PackGeometry(bvh,t,extract.stats,next))return false;
         out=std::move(next);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("scene", __func__);return false;}
 }
 bool GiGeometryCacheV1::Update(const Scene& scene,const GiSceneExtractDescV1& region,
     std::span<const std::uint32_t> t,GiGeometrySnapshotV1& out) noexcept{
     try{
         const auto entities=scene.Enumerate();
         return UpdateSnapshot(entities,{scene.IdentityV1(),scene.StructureRevision(),scene.MeshRevision()},region,t,out);
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("scene", __func__);return false;}
 }
 bool GiGeometryCacheV1::UpdateSnapshot(std::span<const SceneEntity> entities,
     std::array<std::uint64_t,3> key,const GiSceneExtractDescV1& region,
@@ -201,7 +202,7 @@ bool GiGeometryCacheV1::UpdateSnapshot(std::span<const SceneEntity> entities,
         next.refitted=refit;next.precomputed=!refit&&precomputed_;next.refitCostRatio=candidate.RefitCostRatio();
         entries_=std::move(entries);bvh_=std::move(candidate);key_=key;region_=region;
         out=std::move(next);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("scene", __func__);return false;}
 }
 bool GiGeometryWorkerV1::Initialize(const Scene& scene,const GiSceneExtractDescV1& region,
     std::span<const std::uint32_t> t,GiGeometrySnapshotV1& out) noexcept{
@@ -227,7 +228,7 @@ bool GiGeometryWorkerV1::Start(const Scene& scene,const GiSceneExtractDescV1& re
             return result;
         });
         return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("scene", __func__);return false;}
 }
 int GiGeometryWorkerV1::Poll(GiGeometryWorkerResultV1& out) noexcept{
     if(!Busy()||pending_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return 0;
@@ -235,6 +236,6 @@ int GiGeometryWorkerV1::Poll(GiGeometryWorkerResultV1& out) noexcept{
         auto result=pending_.get();
         if(!result.ok)return -1;
         out=std::move(result);return 1;
-    }catch(...){return -1;}
+    }catch(...){ReportGiCaughtExceptionV1("scene", __func__);return -1;}
 }
 }

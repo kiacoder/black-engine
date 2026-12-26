@@ -1,4 +1,5 @@
 #pragma once
+#include "black_horizon_gi_diagnostics.h"
 #include "black_horizon_gi_region_layout.h"
 #include <bit>
 #include <cmath>
@@ -335,7 +336,7 @@ inline bool PackGiWorldFieldV1(std::span<const unsigned> snapshot,std::span<cons
             t[maskStart+(z*dim[1]+y)*dim[0]+x]=mask;
         }
         out=std::move(t);stats=next;return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("world_field", __func__);return false;}
 }
 // GIW5 uses the world-only transport kernel, which writes reflected+emissive
 // into the first float4 of each lobe and leaves the second float4 zero. The

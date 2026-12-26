@@ -1,4 +1,5 @@
 #pragma once
+#include "black_horizon_gi_diagnostics.h"
 #include "black_horizon_gi_surface_table.h"
 #include <algorithm>
 #include <limits>
@@ -116,6 +117,6 @@ inline bool BuildGiRegionAtlasV1(std::span<const GiRegionAssetV1> regions,unsign
         }
         if(!ValidateGiSurfaceTableV1(next.table,groups,sparseGroups))return false;
         out=std::move(next);return true;
-    }catch(...){return false;}
+    }catch(...){ReportGiCaughtExceptionV1("region_layout", __func__);return false;}
 }
 }

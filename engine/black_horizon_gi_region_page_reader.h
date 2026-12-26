@@ -1,4 +1,5 @@
 #pragma once
+#include "black_horizon_gi_diagnostics.h"
 #include "black_horizon_gi_region_paging.h"
 #include <filesystem>
 #include <fstream>
@@ -62,16 +63,16 @@ public:
                     GiRegionAtlasLayoutV1 atlas;
                     if(!BuildGiRegionAtlasV1(result.assets,groups,atlas,true))return result;
                     result.bytes=bytes;result.readMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();result.ok=true;
-                }catch(...){}
+                }catch(...){ReportGiCaughtExceptionV1("region_page_reader", "read worker");}
                 return result;
             });
             return true;
-        }catch(...){return false;}
+        }catch(...){ReportGiCaughtExceptionV1("region_page_reader", __func__);return false;}
     }
     // -1 rejected, 0 not ready, 1 complete; failure leaves output unchanged.
     int Poll(GiRegionPageReadV1& out) noexcept{
         if(!Busy()||pending_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return 0;
-        try{auto next=pending_.get();if(!next.ok)return -1;out=std::move(next);return 1;}catch(...){return -1;}
+        try{auto next=pending_.get();if(!next.ok)return -1;out=std::move(next);return 1;}catch(...){ReportGiCaughtExceptionV1("region_page_reader", __func__);return -1;}
     }
 };
 }
