@@ -81,7 +81,7 @@ def metric(summary, key):
             "percent": round(100.0 * covered / count, 4) if count else None}
 
 
-def scoped_summary(export, root=ROOT):
+def scoped_summary(export, root=ROOT, *, allow_empty=False):
     if export["type"] != "llvm.coverage.json.export" or len(export["data"]) != 1:
         raise ValueError("unexpected LLVM coverage export shape")
     records = {}
@@ -92,16 +92,16 @@ def scoped_summary(export, root=ROOT):
         if path in records:
             raise ValueError(f"duplicate scoped coverage file: {path}")
         records[path] = {key: metric(file["summary"], key) for key in ("lines", "branches")}
-    if not records:
+    if not records and not allow_empty:
         raise ValueError("no scoped first-party CPU files in LLVM coverage export")
     totals = {}
     for key in ("lines", "branches"):
         count = sum(record[key]["count"] for record in records.values())
         covered = sum(record[key]["covered"] for record in records.values())
         totals[key] = metric({key: {"count": count, "covered": covered}}, key)
-        if count == 0:
+        if count == 0 and not allow_empty:
             raise ValueError(f"LLVM exported no scoped {key}")
-    if totals["lines"]["covered"] == 0:
+    if totals["lines"]["covered"] == 0 and not allow_empty:
         raise ValueError("no first-party CPU execution evidence in coverage export")
     return {"scope": SCOPE, "totals": totals, "files": dict(sorted(records.items()))}
 
@@ -115,12 +115,9 @@ def report(args):
     if len(raw) < len(objects) or any(not item.is_file() or not item.stat().st_size for item in raw):
         raise ValueError("missing or empty raw LLVM profiles for portable tests")
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    merged = args.output_dir / "portable-core.profdata"
-    capture([args.llvm_profdata, "merge", "--failure-mode=any", "-sparse", *map(str, raw),
-             "-o", str(merged)])
-
-    # Require a SHA-1 ELF build ID from every binary, and actual profile evidence
-    # for every one. A successful CTest exit alone does not establish coverage.
+    # Do not merge unrelated executable profiles: identical inline function names
+    # can have different instrumentation mappings across independent programs.
+    # Each raw file is first indexed and tied to its exact ELF build ID.
     binary_ids = {}
     for obj in objects:
         notes = capture([args.llvm_readelf, "-n", str(obj)])
@@ -128,34 +125,61 @@ def report(args):
         if not match:
             raise ValueError(f"missing SHA-1 ELF build ID: {obj.name}")
         binary_ids[obj.name] = match.group(1).lower()
-    profile_info = capture([args.llvm_profdata, "show", "--binary-ids", str(merged)])
-    profiled = {value.lower() for value in re.findall(r"(?<![0-9a-zA-Z])[0-9a-fA-F]{40}(?![0-9a-zA-Z])",
-                                                     profile_info)}
-    if profiled != set(binary_ids.values()) or len(profiled) != len(objects):
-        raise ValueError("LLVM profile/build ID mismatch; required test executable evidence incomplete")
-    args.output_dir.joinpath("profile-binary-ids.txt").write_text(profile_info, encoding="utf-8")
-
-    command = [args.llvm_cov, "export", "-summary-only", "-check-binary-ids",
-               "-instr-profile=" + str(merged), str(objects[0])]
-    for obj in objects[1:]:
-        command.extend(["-object", str(obj)])
-    result = scoped_summary(json.loads(capture(command, timeout=300)))
-    result.update(suite=SUITE, required_tests=names, executable_build_ids=binary_ids,
-                  raw_profile_files=len(raw))
-    result_path = args.output_dir / "cpu-coverage.json"
-    result_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-
+    if len(set(binary_ids.values())) != len(objects):
+        raise ValueError("duplicate executable build ID")
+    def profile_ids(profile):
+        info = capture([args.llvm_profdata, "show", "--binary-ids", str(profile)])
+        return {value.lower() for value in re.findall(
+            r"(?<![0-9a-zA-Z])[0-9a-fA-F]{40}(?![0-9a-zA-Z])", info)}
+    groups = {identity: [] for identity in binary_ids.values()}
+    for index, item in enumerate(raw):
+        indexed = args.output_dir / f"raw-{index}.profdata"
+        capture([args.llvm_profdata, "merge", "--failure-mode=any", str(item),
+                 "-o", str(indexed)])
+        ids = profile_ids(indexed)
+        if len(ids) != 1 or next(iter(ids)) not in groups:
+            raise ValueError(f"unexpected profile identity: {item.name}")
+        groups[next(iter(ids))].append(indexed)
+    if any(not items for items in groups.values()):
+        raise ValueError("missing profile for a required executable")
+    profiles = {}
+    result = {"scope": SCOPE + " Metrics are separate per test executable; "
+              "shared source may repeat across executables and is not summed.",
+              "suite": SUITE, "required_tests": names,
+              "executable_build_ids": binary_ids, "raw_profile_files": len(raw),
+              "executables": profiles}
     def format_metric(value):
         percent = f"{value['percent']:.2f}%" if value["percent"] is not None else "n/a"
         return f"{value['covered']}/{value['count']} ({percent})"
-
-    lines = [SCOPE, f"Exact passing tests: {len(names)}; verified executable profiles: {len(objects)}.",
-             f"Lines: {format_metric(result['totals']['lines'])}",
-             f"Branches: {format_metric(result['totals']['branches'])}", "",
-             "File | Executable lines covered | Branch outcomes covered"]
-    for path, metrics in result["files"].items():
-        lines.append(f"{path} | {format_metric(metrics['lines'])} | {format_metric(metrics['branches'])}")
-    args.output_dir.joinpath("cpu-coverage.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    lines = [result["scope"],
+             f"Exact passing tests: {len(names)}; verified executable profiles: {len(objects)}.",
+             "No cross-executable coverage percentage is asserted.",
+             "Executable | Executable lines covered | Branch outcomes covered"]
+    for obj in objects:
+        identity = binary_ids[obj.name]
+        merged = args.output_dir / (obj.name + ".profdata")
+        capture([args.llvm_profdata, "merge", "--failure-mode=any",
+                 *map(str, groups[identity]), "-o", str(merged)])
+        if profile_ids(merged) != {identity}:
+            raise ValueError(f"merged profile identity mismatch: {obj.name}")
+        command = [args.llvm_cov, "export", "-summary-only", "-check-binary-ids",
+                   "-instr-profile=" + str(merged), str(obj)]
+        summary = scoped_summary(json.loads(capture(command, timeout=300)), allow_empty=True)
+        profiles[obj.name] = summary
+        lines.append(f"{obj.name} | {format_metric(summary['totals']['lines'])} | "
+                     f"{format_metric(summary['totals']['branches'])}")
+        for path, metrics in summary["files"].items():
+            lines.append(f"  {path} | {format_metric(metrics['lines'])} | "
+                         f"{format_metric(metrics['branches'])}")
+    if not any(record["totals"]["lines"]["covered"] for record in profiles.values()):
+        raise ValueError("no first-party CPU execution evidence in any verified executable")
+    args.output_dir.joinpath("profile-binary-ids.txt").write_text(
+        "\n".join(f"{name}: {identity}" for name, identity in binary_ids.items()) + "\n",
+        encoding="utf-8")
+    args.output_dir.joinpath("cpu-coverage.json").write_text(
+        json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    args.output_dir.joinpath("cpu-coverage.txt").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:4]))
 
 
@@ -187,7 +211,10 @@ def self_test():
         pass
     else:
         raise ValueError("coverage self-test: duplicate file was accepted")
-    print("PASS: coverage scope, weighted totals and duplicate rejection.")
+    empty = scoped_summary({"type": "llvm.coverage.json.export", "data": [{"files": []}]}, allow_empty=True)
+    if empty["totals"]["lines"]["percent"] is not None or empty["files"]:
+        raise ValueError("coverage self-test: empty per-executable scope must be n/a")
+    print("PASS: coverage scope, weighted totals, empty scope and duplicate rejection.")
 
 
 def main():
