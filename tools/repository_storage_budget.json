@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "63145aa91663416b067c7db2bc7a698445fcde77",
-      "bytes": 796841,
-      "reason": "Existing large handwritten renderer; reviewed explicit animated streamed Scene lane, capacity/fence preflight and posed culling. Future content changes require explicit review."
+      "oid": "cc46dc113a8999920def5e8445925c70568b2d01",
+      "bytes": 803156,
+      "reason": "Existing large handwritten renderer; reviewed bounded multi-actor streamed Scene registrations, complete-frame validation, posed culling and fence-held deformation outputs. Future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

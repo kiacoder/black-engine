@@ -900,9 +900,12 @@ struct Renderer::Impl {
         std::unique_ptr<mesh::BlackMeshVirtualGeometryRuntime> runtime;
         std::unique_ptr<mesh::BlackMeshPageSkinDeformerV1> deformer;
         std::vector<std::uint32_t> lossless,coarse;
+        // Hold submitted posed buffers until the frame fence is proven.
+        std::vector<std::unique_ptr<mesh::BlackMeshDeformedResidentBatch>> inFlight;
+        std::size_t requiredJoints=0;
         std::uint64_t cpuBudget=0,gpuBudget=0,requestSerial=0,lastFence=0;
     };
-    std::unique_ptr<StreamedSkinBindingV1> streamedSkin_;
+    std::vector<std::unique_ptr<StreamedSkinBindingV1>> streamedSkins_;
     Renderer::StreamedSkinFrameStatsV1 streamedSkinStats_{};
     std::vector<MeshCacheEntry> meshCache;
     // Index by shared ownership (not raw address), permitting multiple
@@ -2358,6 +2361,7 @@ void main() {
 
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api,
               const RendererOptionsV1& options={}) {
+        if(!streamedSkins_.empty())return Fail("Retire streamed skin registrations before renderer reinitialization");
         // Reject bad input before profile mutation or native device/allocation calls.
         if (!render::IsValidExtent({w,h})) {
             lastError = "Renderer extent outside supported nonzero surface range";
@@ -6445,7 +6449,7 @@ void main() {
     bool SetBlackMeshPreprocessedHierarchy(
         const std::shared_ptr<const MeshData>& meshOwner,
         std::shared_ptr<const mesh::GpuLodHierarchy> hierarchy) {
-        if(streamedSkin_)return Fail("Unbind animated streamed Scene before static hierarchy registration");
+        if(!streamedSkins_.empty())return Fail("Unbind animated streamed Scene before static hierarchy registration");
         if (!meshOwner || !Scene::ValidateMeshData(*meshOwner))
             return Fail("Black-Mesh preprocessed registration requires a valid mesh owner");
         if (hierarchy) {
@@ -6807,7 +6811,7 @@ void main() {
         std::vector<mesh::BlackMeshPageFileRange> ranges,
         std::uint64_t cpuBudgetBytes,
         std::uint64_t gpuBudgetBytes) {
-        if(streamedSkin_)return Fail("Unbind animated streamed Scene before static streaming registration");
+        if(!streamedSkins_.empty())return Fail("Unbind animated streamed Scene before static streaming registration");
         if (!initialized || !device)
             return Fail("Black-Mesh streaming source requires an initialized renderer");
         if(nativeHorizonProfile_)return Fail("Native Horizon does not yet support streamed Black Mesh geometry");
@@ -8637,7 +8641,7 @@ void main() {
         return nullptr;
     }
     bool GpuSkinProfileSupported() const noexcept {
-        return !streamedSkin_&&nativeHorizonProfile_&&blackHorizonClassicEnabled&&!gpuDrivenSupported&&
+        return streamedSkins_.empty()&&nativeHorizonProfile_&&blackHorizonClassicEnabled&&!gpuDrivenSupported&&
             !temporalResolveEnabled_&&!aerialCacheEnabled_&&!giFloorMaterial_&&giSurfaceGroups_.empty()&&
             giWorldField_.empty()&&giLiveSnapshot_.empty()&&!giRegionEnabled_&&
             !nativeBlackMeshClusterRaster_&&!nativeBlackMeshShadowSourceRanges_&&
@@ -8773,17 +8777,28 @@ void main() {
         return initialized&&device&&!encoderRecoveryRequired_&&!nativeHorizonProfile_&&
             !blackHorizonClassicEnabled&&!offscreenReplay_&&
             gpuSkinBindings_.empty()&&streamingBindings_.empty()&&
+            (device->Api()==rhi::Api::Vulkan||
+             (device->Api()==rhi::Api::Direct3D&&d3dGeneration.major==12))&&
             device->SupportsCompute()&&device->SupportsCompletionWait()&&
             device->SupportsVertexIndexBufferRangesV1();
     }
     bool StreamedSkinOwnerValid(const Scene& scene,EntityHandle entity) const {
-        return scene.Size()==1&&scene.IsAlive(entity)&&scene.IsBlackMeshLodEnabled(entity);
+        return scene.IsAlive(entity)&&scene.IsBlackMeshLodEnabled(entity);
     }
     bool BindGpuStreamedSkinMeshV1(const Scene& scene,EntityHandle entity,
         const std::wstring& path,std::uint64_t cpuBudget,std::uint64_t gpuBudget) {
-        if(streamedSkin_||!StreamedSkinProfileSupported()||!StreamedSkinOwnerValid(scene,entity)||
-           !cpuBudget||!gpuBudget||path.empty())
-            return Fail("Streamed skin requires unbound single-entity LOD Scene and flat native renderer");
+        if(!StreamedSkinProfileSupported()||!StreamedSkinOwnerValid(scene,entity)||
+           !cpuBudget||!gpuBudget||path.empty()||
+           streamedSkins_.size()>=Renderer::kMaxStreamedSkinBindingsV1)
+            return Fail("Streamed skin requires a bounded LOD Scene registration and flat native renderer");
+        std::uint64_t totalCpu=cpuBudget,totalGpu=gpuBudget;
+        for(const auto& registered:streamedSkins_) {
+            if(registered->sceneId!=scene.IdentityV1()||registered->entity.index==entity.index)
+                return Fail("Streamed skin duplicate/stale slot or different Scene; retire registration first");
+            if(registered->cpuBudget>UINT64_MAX-totalCpu||registered->gpuBudget>UINT64_MAX-totalGpu)
+                return Fail("Streamed skin aggregate capacity overflow");
+            totalCpu+=registered->cpuBudget;totalGpu+=registered->gpuBudget;
+        }
         try {
             auto owner=scene.GetMesh(entity);
             if(!owner||owner->material||!Scene::ValidateMeshData(*owner)||owner->jointIndices1.empty()||
@@ -8807,6 +8822,14 @@ void main() {
             next->sceneId=scene.IdentityV1();next->entity=entity;next->owner=owner;
             next->hierarchy=asset.hierarchy;next->layout=asset.pageLayout;
             next->cpuBudget=cpuBudget;next->gpuBudget=gpuBudget;
+            // CPU skinning checks every joint ID, including zero-weight
+            // slots. Match that contract before starting any actor's work.
+            for(const auto* pair:{&owner->jointIndices,&owner->jointIndices1})
+                for(const auto& joints:*pair)for(auto j:joints)
+                    next->requiredJoints=std::max(next->requiredJoints,std::size_t(j)+1u);
+            const auto maxJoints=owner->dualQuaternionSkinning?kRigidDqsMaxJointsV1:kSkinGpuMaxJointsV1;
+            if(next->requiredJoints==0||next->requiredJoints>maxJoints)
+                return Fail("Streamed skin owner exceeds joint palette capacity");
             if(!mesh::BuildBlackMeshPinnedFallbackClusterSet(*next->hierarchy,*next->layout,next->coarse,true)||
                next->coarse.empty())return Fail("Streamed skin lacks proven pinned fallback");
             next->lossless.resize(next->hierarchy->baseClusterCount);
@@ -8820,87 +8843,158 @@ void main() {
             next->runtime=std::make_unique<mesh::BlackMeshVirtualGeometryRuntime>();
             next->deformer=std::make_unique<mesh::BlackMeshPageSkinDeformerV1>(*device);
             if(!next->runtime->Initialize(*device,path,*next->layout,std::move(ranges),opts,lastError))return false;
-            streamedSkin_=std::move(next);streamedSkinStats_={};lastError.clear();return true;
+            streamedSkins_.push_back(std::move(next));streamedSkinStats_={};lastError.clear();return true;
         }catch(const std::exception&){return Fail("Streamed skin binding exception");}
     }
     bool UnbindGpuStreamedSkinMeshV1(const Scene& scene,EntityHandle entity) {
-        if(!streamedSkin_||streamedSkin_->sceneId!=scene.IdentityV1()||streamedSkin_->entity!=entity)
-            return Fail("Streamed skin unbind handle/scene mismatch");
-        if(streamedSkin_->lastFence&&!device->WaitForValue(streamedSkin_->lastFence))
+        const auto it=std::find_if(streamedSkins_.begin(),streamedSkins_.end(),
+            [&](const auto& b){return b->sceneId==scene.IdentityV1()&&b->entity==entity;});
+        if(it==streamedSkins_.end())return Fail("Streamed skin unbind handle/scene mismatch");
+        auto& b=**it;
+        if(b.lastFence&&!device->WaitForValue(b.lastFence))
             return Fail("Streamed skin retire fence failed");
-        streamedSkin_->runtime->Stop();streamedSkin_.reset();streamedSkinStats_={};
+        b.inFlight.clear();b.runtime->Stop();streamedSkins_.erase(it);streamedSkinStats_={};
         renderedSceneIdentity_=0;InvalidateGpuSkinGeometry();lastError.clear();return true;
     }
     Renderer::StreamedSkinFrameResultV1 RenderGpuStreamedSkinV1(const Scene& scene,EntityHandle entity,
         std::span<const math::Mat4> palette,Renderer::StreamedSkinLodModeV1 mode) {
+        const Renderer::StreamedSkinPoseV1 pose{entity,palette,mode};
+        return RenderGpuStreamedSkinSceneV1(scene,{&pose,1});
+    }
+    Renderer::StreamedSkinFrameResultV1 RenderGpuStreamedSkinSceneV1(const Scene& scene,
+        std::span<const Renderer::StreamedSkinPoseV1> poses) {
         using Result=Renderer::StreamedSkinFrameResultV1;
+        using Mode=Renderer::StreamedSkinLodModeV1;
         const auto invalid=[&](const char* msg){lastError=msg;return Result::invalid;};
         const auto backend=[&](const char* msg){
             lastError=msg;
             if(device&&!device->LastError().empty())lastError+=": "+device->LastError();
             return Result::backendFailure;
         };
-        if(!streamedSkin_||!StreamedSkinProfileSupported()||!StreamedSkinOwnerValid(scene,entity)||
-           streamedSkin_->sceneId!=scene.IdentityV1()||streamedSkin_->entity!=entity||
-           scene.GetMesh(entity)!=streamedSkin_->owner||palette.empty()||
-           (mode!=Renderer::StreamedSkinLodModeV1::lossless&&mode!=Renderer::StreamedSkinLodModeV1::coarsePreview))
-            return invalid("Streamed skin binding, entity, pose or selection mode invalid");
+        if(streamedSkins_.empty()||!StreamedSkinProfileSupported()||
+           poses.size()!=streamedSkins_.size()||scene.Size()!=poses.size())
+            return invalid("Streamed skin requires every live Scene entity to have exactly one registered pose");
         if(!render::IsValidExtent({width,height}))return invalid("Streamed skin requires nonzero render extent");
-        auto& b=*streamedSkin_;
-        if(b.lastFence&&!device->WaitForValue(b.lastFence))return backend("Streamed skin prior draw fence failed");
-        math::Mat4 world;
-        if(!scene.GetTransform(entity,world))return invalid("Streamed skin transform unavailable");
-        const auto wvp=math::Multiply(world,render::SceneViewProjection(device->Api(),view,projection));
-        for(auto v:wvp.values)if(!std::isfinite(v))return invalid("Streamed skin nonfinite camera/transform");
-        const bool coarse=mode==Renderer::StreamedSkinLodModeV1::coarsePreview;
-        const auto& selected=coarse?b.coarse:b.lossless;
-        try {
+        struct Plan {
+            StreamedSkinBindingV1* binding=nullptr;
+            const Renderer::StreamedSkinPoseV1* pose=nullptr;
+            const std::vector<std::uint32_t>* selected=nullptr;
+            math::Mat4 wvp{};
             std::vector<std::uint32_t> pages;
-            std::vector<bool> charged(b.layout->pages.size(),false);
-            for(const auto c:selected) {
-                if(c>=b.layout->clusterToPage.size())return invalid("Streamed skin invalid selected cluster");
-                pages.push_back(b.layout->clusterToPage[c]);
-            }
-            std::sort(pages.begin(),pages.end());pages.erase(std::unique(pages.begin(),pages.end()),pages.end());
-            // Pinned fallback never evicts. Include it plus the full requested
-            // frontier in a conservative capacity preflight (R32 + padding).
-            std::uint64_t cpuNeeded=0,gpuUpper=0;
-            for(auto page:pages)charged[page]=true;
-            for(std::size_t page=0;page<charged.size();++page) {
-                if(!charged[page]&&!b.layout->pages[page].pinned)continue;
-                const auto& p=b.layout->pages[page];
-                std::uint64_t indexExtra=0;
-                for(std::uint32_t i=0;i<p.clusterRefCount;++i) {
-                    const auto extra=2ull*b.hierarchy->geometry.clusters[b.layout->pageClusterIds[p.firstClusterRef+i]].indexCount;
-                    if(extra>UINT64_MAX-indexExtra)return invalid("Streamed skin frontier index capacity overflow");
-                    indexExtra+=extra;
-                }
-                if(indexExtra>UINT64_MAX-2550u||p.payloadBytes>UINT64_MAX-cpuNeeded||
-                   p.payloadBytes>UINT64_MAX-indexExtra-2550u||
-                   p.payloadBytes+indexExtra+2550u>UINT64_MAX-gpuUpper)
-                    return invalid("Streamed skin frontier capacity overflow");
-                cpuNeeded+=p.payloadBytes;gpuUpper+=p.payloadBytes+indexExtra+2550u;
-            }
-            if(cpuNeeded>b.cpuBudget||gpuUpper>b.gpuBudget)
-                return invalid("Streamed skin frontier exceeds conservative CPU/GPU budget");
-            const auto serial=++b.requestSerial;
-            if(!b.runtime->SetActivePages(pages,serial))return invalid("Streamed skin could not protect selected pages");
-            for(auto page:pages) {
-                const auto requested=b.runtime->RequestPage(page,serial,false);
-                if(requested==mesh::BlackMeshVirtualGeometryRuntime::RequestResult::failed||
-                   requested==mesh::BlackMeshVirtualGeometryRuntime::RequestResult::invalidPage)
-                    return backend("Streamed skin page request failed");
-            }
-            b.runtime->Pump(serial);
-            if(b.runtime->FailureCount()!=0)return backend("Streamed skin page load/upload failed");
-            for(auto page:pages)if(!b.runtime->IsPageReady(page)){lastError="Streamed skin pages loading";return Result::streaming;}
+            std::uint64_t serial=0;
             std::vector<std::unique_ptr<mesh::BlackMeshDeformedResidentBatch>> posed;
-            if(!b.runtime->BuildDeformedResidentDrawPlan(selected,serial,palette,*b.deformer,posed,lastError))
-                return Result::backendFailure;
+        };
+        try {
+            std::vector<Plan> plans(streamedSkins_.size());
+            const auto vp=render::SceneViewProjection(device->Api(),view,projection);
+            // Validate every actor and capacity before requesting pages or
+            // computing any pose; partial registration is never rendered.
+            for(const auto& pose:poses) {
+                std::size_t bindingIndex=0;
+                for(;bindingIndex<streamedSkins_.size();++bindingIndex)
+                    if(streamedSkins_[bindingIndex]->entity==pose.entity)break;
+                if(bindingIndex==streamedSkins_.size()||plans[bindingIndex].binding)
+                    return invalid("Streamed skin duplicate or stale pose handle");
+                auto& b=*streamedSkins_[bindingIndex];
+                if(b.sceneId!=scene.IdentityV1()||!StreamedSkinOwnerValid(scene,pose.entity)||
+                   scene.GetMesh(pose.entity)!=b.owner||
+                   pose.objectLocalPalette.size()<b.requiredJoints||
+                   pose.objectLocalPalette.size()>(b.owner->dualQuaternionSkinning?kRigidDqsMaxJointsV1:kSkinGpuMaxJointsV1)||
+                   (pose.mode!=Mode::lossless&&pose.mode!=Mode::coarsePreview))
+                    return invalid("Streamed skin Scene owner, pose or selection mode invalid");
+                auto& plan=plans[bindingIndex];plan.binding=&b;plan.pose=&pose;
+                math::Mat4 world;
+                if(!scene.GetTransform(pose.entity,world))return invalid("Streamed skin transform unavailable");
+                plan.wvp=math::Multiply(world,vp);
+                for(auto v:plan.wvp.values)if(!std::isfinite(v))
+                    return invalid("Streamed skin nonfinite camera/transform");
+                const auto& selected=pose.mode==Mode::coarsePreview?b.coarse:b.lossless;
+                plan.selected=&selected;
+                auto& pages=plan.pages;
+                std::vector<bool> charged(b.layout->pages.size(),false);
+                for(const auto c:selected) {
+                    if(c>=b.layout->clusterToPage.size())return invalid("Streamed skin invalid selected cluster");
+                    pages.push_back(b.layout->clusterToPage[c]);
+                }
+                std::sort(pages.begin(),pages.end());pages.erase(std::unique(pages.begin(),pages.end()),pages.end());
+                // Pinned fallback never evicts. Include it plus the full requested
+                // frontier in a conservative capacity preflight (R32 + padding).
+                std::uint64_t cpuNeeded=0,gpuUpper=0;
+                for(auto page:pages)charged[page]=true;
+                for(std::size_t page=0;page<charged.size();++page) {
+                    if(!charged[page]&&!b.layout->pages[page].pinned)continue;
+                    const auto& p=b.layout->pages[page];
+                    std::uint64_t indexExtra=0;
+                    for(std::uint32_t i=0;i<p.clusterRefCount;++i) {
+                        const auto extra=2ull*b.hierarchy->geometry.clusters[b.layout->pageClusterIds[p.firstClusterRef+i]].indexCount;
+                        if(extra>UINT64_MAX-indexExtra)return invalid("Streamed skin frontier index capacity overflow");
+                        indexExtra+=extra;
+                    }
+                    if(indexExtra>UINT64_MAX-2550u||p.payloadBytes>UINT64_MAX-cpuNeeded||
+                       p.payloadBytes>UINT64_MAX-indexExtra-2550u||
+                       p.payloadBytes+indexExtra+2550u>UINT64_MAX-gpuUpper)
+                        return invalid("Streamed skin frontier capacity overflow");
+                    cpuNeeded+=p.payloadBytes;gpuUpper+=p.payloadBytes+indexExtra+2550u;
+                }
+                if(cpuNeeded>b.cpuBudget||gpuUpper>b.gpuBudget)
+                    return invalid("Streamed skin frontier exceeds conservative CPU/GPU budget");
+
+                if(b.requestSerial==UINT64_MAX)return invalid("Streamed skin request serial exhausted");
+            }
+            // Stable Scene slot order, independent of registration and pose
+            // input order, including equal-depth fragments.
+            std::sort(plans.begin(),plans.end(),[](const auto& a,const auto& b){
+                return a.binding->entity.index<b.binding->entity.index;
+            });
+            bool ready=true;
+            for(auto& plan:plans) {
+                auto& b=*plan.binding;
+                if(b.lastFence&&!device->WaitForValue(b.lastFence))
+                    return backend("Streamed skin prior draw fence failed");
+                b.inFlight.clear();
+                plan.serial=++b.requestSerial;
+                if(!b.runtime->SetActivePages(plan.pages,plan.serial))
+                    return invalid("Streamed skin could not protect selected pages");
+                for(auto page:plan.pages) {
+                    const auto requested=b.runtime->RequestPage(page,plan.serial,false);
+                    if(requested==mesh::BlackMeshVirtualGeometryRuntime::RequestResult::failed||
+                       requested==mesh::BlackMeshVirtualGeometryRuntime::RequestResult::invalidPage)
+                        return backend("Streamed skin page request failed");
+                }
+                b.runtime->Pump(plan.serial);
+                if(b.runtime->FailureCount()!=0)return backend("Streamed skin page load/upload failed");
+                for(auto page:plan.pages)if(!b.runtime->IsPageReady(page))ready=false;
+            }
+            if(!ready){lastError="Streamed skin pages loading";return Result::streaming;}
             Renderer::StreamedSkinFrameStatsV1 stats;
-            stats.coarsePreview=coarse;stats.selectedPages=static_cast<std::uint32_t>(posed.size());
-            for(const auto& batch:posed)for(const auto& arg:batch->source.arguments)
-                stats.selectedTriangles+=arg.indexCountPerInstance/3u;
+            stats.entities=static_cast<std::uint32_t>(plans.size());
+            std::uint64_t allClusters=0,allSourceTriangles=0,allDraws=0;
+            // Each actor owns its own residency and deformation, even when it
+            // shares immutable source data with another Scene instance.
+            for(auto& plan:plans) {
+                auto& b=*plan.binding;
+                if(!b.runtime->BuildDeformedResidentDrawPlan(*plan.selected,plan.serial,
+                    plan.pose->objectLocalPalette,*b.deformer,plan.posed,lastError))
+                    return Result::backendFailure;
+                stats.coarseEntities+=plan.pose->mode==Mode::coarsePreview;
+                if(plan.posed.size()>UINT32_MAX-stats.selectedPages||
+                   plan.selected->size()>UINT32_MAX-allClusters||
+                   b.hierarchy->sourceTriangleCount>UINT64_MAX-allSourceTriangles)
+                    return invalid("Streamed skin frame diagnostic capacity overflow");
+                stats.selectedPages+=static_cast<std::uint32_t>(plan.posed.size());
+                allClusters+=plan.selected->size();allSourceTriangles+=b.hierarchy->sourceTriangleCount;
+                for(const auto& batch:plan.posed) {
+                    if(batch->source.arguments.size()>UINT32_MAX-allDraws)
+                        return invalid("Streamed skin draw count overflow");
+                    allDraws+=batch->source.arguments.size();
+                    for(const auto& arg:batch->source.arguments) {
+                        if(arg.indexCountPerInstance/3u>UINT64_MAX-stats.selectedTriangles)
+                            return invalid("Streamed skin triangle count overflow");
+                        stats.selectedTriangles+=arg.indexCountPerInstance/3u;
+                    }
+                }
+            }
+            stats.coarsePreview=stats.coarseEntities!=0;
             const auto command=device->BeginCommandList();
             if(!command)return backend("Streamed skin render encoder unavailable");
             render::RecordingGuardV1 guard{device.get(),command,encoderRecoveryRequired_,true};
@@ -8909,23 +9003,27 @@ void main() {
                !device->BeginRenderPass(command,swapChain,depth,clear))return backend("Streamed skin render pass failed");
             device->SetViewport(command,width,height);device->SetPipeline(command,pipeline);
             device->BindInstanceBuffer(command,{},0);
-            device->SetPushConstants(command,wvp.values.data(),64);
-            for(const auto& batch:posed) {
-                // Critically: never feed bind-pose atlas cluster bounds or
-                // stale HZB decisions into animated culling.
-                if(render::AnimatedPageOutsideFrustumV1(batch->posedMin,batch->posedMax,wvp)){
-                    ++stats.culledPages;continue;
+            for(const auto& plan:plans) {
+                device->SetPushConstants(command,plan.wvp.values.data(),64);
+                for(const auto& batch:plan.posed) {
+                    if(render::AnimatedPageOutsideFrustumV1(batch->posedMin,batch->posedMax,plan.wvp)){
+                        ++stats.culledPages;continue;
+                    }
+                    if(!batch->RecordDraws(command,false))return backend("Streamed skin indirect draw failed");
+                    stats.draws+=static_cast<std::uint32_t>(batch->source.arguments.size());
+                    for(const auto& arg:batch->source.arguments)stats.drawnTriangles+=arg.indexCountPerInstance/3u;
                 }
-                if(!batch->RecordDraws(command,false))return backend("Streamed skin indirect draw failed");
-                stats.draws+=static_cast<std::uint32_t>(batch->source.arguments.size());
-                for(const auto& arg:batch->source.arguments)stats.drawnTriangles+=arg.indexCountPerInstance/3u;
             }
             device->EndRenderPass(command);device->EndCommandList(command);
             const auto fence=device->Submit(command);guard.Submitted(fence);
             if(!fence)return backend("Streamed skin frame submission failed");
-            b.lastFence=fence;
-            // Do not strand an acquired swapchain image on readback failure.
+            for(auto& plan:plans) {
+                plan.binding->lastFence=fence;
+                plan.binding->inFlight=std::move(plan.posed);
+            }
+            // Keep buffers and source pages protected on uncertain completion.
             const bool waited=device->WaitForValue(fence);
+            if(waited)for(auto& plan:plans)plan.binding->inFlight.clear();
             bool captured=true;
             std::vector<std::uint8_t> pixels;
             if(waited&&verificationReadbackEnabled)captured=device->ReadSwapChainPixels(swapChain,0,0,width,height,pixels);
@@ -8936,10 +9034,10 @@ void main() {
             streamedSkinStats_=stats;++frameSerial_;
             frameDiagnostics_={};
             frameDiagnostics_.frameSerial=frameSerial_;
-            frameDiagnostics_.blackMeshLodEntities=1;
-            frameDiagnostics_.blackMeshLodSourceTriangles=b.hierarchy->sourceTriangleCount;
+            frameDiagnostics_.blackMeshLodEntities=stats.entities;
+            frameDiagnostics_.blackMeshLodSourceTriangles=allSourceTriangles;
             frameDiagnostics_.blackMeshLodSelectedTriangles=stats.selectedTriangles;
-            frameDiagnostics_.blackMeshLodSelectedClusters=static_cast<std::uint32_t>(selected.size());
+            frameDiagnostics_.blackMeshLodSelectedClusters=static_cast<std::uint32_t>(allClusters);
             lastError.clear();return Result::presented;
         }catch(const std::exception&){return backend("Streamed skin frame exception");}
     }
@@ -8953,7 +9051,7 @@ void main() {
             lastError = "Renderer frame has no valid surface extent";
             return false;
         }
-        if(streamedSkin_)return Fail("RenderGpuStreamedSkinV1 required while a streamed skin binding exists");
+        if(!streamedSkins_.empty())return Fail("RenderGpuStreamedSkinV1 required while a streamed skin binding exists");
         if(!gpuSkinBindings_.empty()&&!gpuSkinFrame_)return Fail("RenderGpuSkinV1 required while GPU skin bindings exist");
         bool gpuSkinStatusInvalid=false;
         std::string gpuSkinStatusError;
@@ -12634,6 +12732,10 @@ bool Renderer::BindGpuStreamedSkinMeshV1(const Scene& scene,EntityHandle entity,
 Renderer::StreamedSkinFrameResultV1 Renderer::RenderGpuStreamedSkinV1(const Scene& scene,
     EntityHandle entity,std::span<const math::Mat4> palette,StreamedSkinLodModeV1 mode) {
     return impl_->RenderGpuStreamedSkinV1(scene,entity,palette,mode);
+}
+Renderer::StreamedSkinFrameResultV1 Renderer::RenderGpuStreamedSkinSceneV1(
+    const Scene& scene,std::span<const StreamedSkinPoseV1> poses) {
+    return impl_->RenderGpuStreamedSkinSceneV1(scene,poses);
 }
 bool Renderer::UnbindGpuStreamedSkinMeshV1(const Scene& scene,EntityHandle entity) {
     return impl_->UnbindGpuStreamedSkinMeshV1(scene,entity);

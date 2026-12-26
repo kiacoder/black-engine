@@ -4,6 +4,10 @@ Verification snapshot: **25 December 2026**, [f8fb86a](https://github.com/kiacod
 
 This is the concise, current cross-system status. Detailed dated evidence belongs in its own report, not another copy of a handoff. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/CURRENT_STATUS.md) preserves all earlier status detail, measurements and unresolved observations.
 
+## 26 December 2026 scoped engineering follow-up
+
+Eight-influence Black-Mesh assets now have an explicit, end-to-end CPU clustering/QEM/BSX/streamed GPU deformation path and a bounded multi-actor Legacy flat-color Scene API. Verified local software WARP raster comparisons: 24 paired frames, 221,184/221,184 exact pixels across ordinary LBS, inverse-transpose LBS and DQS. Per-actor LOD/culling and independent shared-owner generation reuse are qualified. This is not a full native Horizon/physical GPU parity claim; latest hosted qualification is tracked separately. [Detailed implementation, limits and evidence](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md#streamed-animated-multi-instance-scene-batch-33-2026-12-26).
+
 ## Published verification
 
 At [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8), all five applicable workflows passed **10/10 jobs**: [Linux](https://github.com/kiacoder/black-engine/actions/runs/51829483581) 2/2, [repository integrity](https://github.com/kiacoder/black-engine/actions/runs/51829483503) 2/2, [sanitizers](https://github.com/kiacoder/black-engine/actions/runs/51829483527) 1/1, [Windows](https://github.com/kiacoder/black-engine/actions/runs/51829483526) 2/2 and [interchange](https://github.com/kiacoder/black-engine/actions/runs/51829483528) 3/3. The final accessibility-only push did not trigger browser CI; [73c9780 browser workflow](https://github.com/kiacoder/black-engine/actions/runs/51828742129) passed 7/7. Hosted capability skips are not physical graphics passes.

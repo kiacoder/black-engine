@@ -84,6 +84,115 @@ bool MakeRootMesh(const GpuLodHierarchy& atlas,MeshData& root){
     }
     return !root.indices.empty()&&Scene::ValidateMeshData(root);
 }
+int VerifyMultiple(Renderer& renderer,const char* policy,
+    const MeshData& source,const MeshData& coarseSource,const std::shared_ptr<const MeshData>& owner,
+    const std::wstring& bsxPath){
+    using Mode=Renderer::StreamedSkinLodModeV1;
+    using Result=Renderer::StreamedSkinFrameResultV1;
+    using Pose=Renderer::StreamedSkinPoseV1;
+    Scene scene;
+    auto worldA=math::Identity(),worldB=math::Identity();
+    worldA.at(3,0)=-.15f;worldA.at(3,2)=.1f;
+    worldB.at(3,0)=.15f;worldB.at(3,2)=-.1f;
+    const auto a=scene.Add({owner,worldA}),b=scene.Add({owner,worldB});
+    if(!a||!b||!scene.SetBlackMeshLodEnabled(a,true)||!scene.SetBlackMeshLodEnabled(b,true))
+        return fail("multi-instance Scene source");
+    std::vector<math::Mat4> paletteA(8,math::Identity()),paletteB(8,math::Identity());
+    for(unsigned j=4;j<8;++j){paletteA[j].at(3,0)=-.4f;paletteB[j].at(3,0)=.4f;}
+    // Reverse registration and pose order intentionally. The two actors
+    // share one immutable BSX owner, but not residency, palette or output.
+    constexpr auto budget=2u*1024u*1024u;
+    std::array<Pose,2> poses{{{b,paletteB,Mode::coarsePreview},{a,paletteA,Mode::lossless}}};
+    if(!renderer.BindGpuStreamedSkinMeshV1(scene,b,bsxPath,budget,budget))
+        return fail("first shared-owner registration: "+renderer.LastError());
+    if(renderer.RenderGpuStreamedSkinSceneV1(scene,std::span(poses).first(1))!=Result::invalid||
+       renderer.Render(scene))return fail("partial registration must not render");
+    if(!renderer.BindGpuStreamedSkinMeshV1(scene,a,bsxPath,budget,budget))
+        return fail("second shared-owner registration: "+renderer.LastError());
+    if(renderer.BindGpuStreamedSkinMeshV1(scene,a,bsxPath,budget,budget))
+        return fail("duplicate slot registration accepted");
+    auto duplicate=poses;duplicate[1]=duplicate[0];
+    if(renderer.RenderGpuStreamedSkinSceneV1(scene,duplicate)!=Result::invalid||
+       renderer.RenderGpuStreamedSkinV1(scene,a,paletteA)!=Result::invalid)
+        return fail("duplicate or incomplete pose list accepted");
+    const auto present=[&](){
+        for(unsigned i=0;i<2000;++i){
+            const auto result=renderer.RenderGpuStreamedSkinSceneV1(scene,poses);
+            if(result==Result::presented)return true;
+            if(result!=Result::streaming){std::cerr<<renderer.LastError()<<'\n';return false;}
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return false;
+    };
+    Pixels overlap,oneVisible;
+    if(!present()||!renderer.LastVerificationFramePixels(overlap)||overlap.size()!=extent*extent*4u)
+        return fail("two independently posed actors shared depth framebuffer");
+    const auto combined=renderer.LastGpuStreamedSkinFrameStatsV1();
+    auto shortPose=poses;
+    shortPose[0].objectLocalPalette=std::span(paletteB).first(7);
+    Pixels unchanged;
+    if(renderer.RenderGpuStreamedSkinSceneV1(scene,shortPose)!=Result::invalid||
+       !renderer.LastVerificationFramePixels(unchanged)||unchanged!=overlap)
+        return fail("invalid secondary palette must not present a partial frame");
+    if(combined.entities!=2||combined.coarseEntities!=1||
+       combined.selectedTriangles!=source.indices.size()/3u+coarseSource.indices.size()/3u||
+       combined.drawnTriangles!=combined.selectedTriangles)
+        return fail("multi-instance independent selection and draw totals");
+    const auto overlapWorldB=worldB;worldB.at(3,0)=20.f;
+    if(!scene.UpdateTransform(b,worldB)||!present()||
+       !renderer.LastVerificationFramePixels(oneVisible)||oneVisible.size()!=overlap.size())
+        return fail("independent posed actor culling framebuffer");
+    const auto culled=renderer.LastGpuStreamedSkinFrameStatsV1();
+    if(culled.entities!=2||culled.coarseEntities!=1||!culled.culledPages||
+       culled.drawnTriangles!=source.indices.size()/3u||overlap==oneVisible)
+        return fail("culling one actor must not affect its shared-owner neighbor");
+    // A reused Scene slot cannot adopt the retired actor's palette or pages.
+    if(!scene.Remove(b))return fail("remove streamed actor");
+    const auto replacement=scene.Add({owner,worldB});
+    if(!replacement||replacement.index!=b.index||replacement.generation==b.generation||
+       !scene.SetBlackMeshLodEnabled(replacement,true))
+        return fail("reused Scene slot fixture");
+    if(renderer.BindGpuStreamedSkinMeshV1(scene,replacement,bsxPath,budget,budget)||
+       renderer.RenderGpuStreamedSkinSceneV1(scene,poses)!=Result::invalid)
+        return fail("stale registration inherited by new entity generation");
+    if(!renderer.UnbindGpuStreamedSkinMeshV1(scene,b)||
+       !renderer.BindGpuStreamedSkinMeshV1(scene,replacement,bsxPath,budget,budget))
+        return fail("retire original generation and bind new one");
+    poses[0].entity=replacement;
+    Pixels replaced;
+    if(!present()||!renderer.LastVerificationFramePixels(replaced)||replaced!=oneVisible)
+        return fail("new generation independent residency or unchanged neighbor");
+    if(!renderer.UnbindGpuStreamedSkinMeshV1(scene,replacement)||
+       !renderer.UnbindGpuStreamedSkinMeshV1(scene,a))
+        return fail("multi-instance fence-gated retirement");
+    MeshData cpuA,cpuB;std::string error;
+    if(!DeformSkinMeshWorldV1(source,paletteA,cpuA,error)||
+       !DeformSkinMeshWorldV1(coarseSource,paletteB,cpuB,error))
+        return fail("multi-instance CPU oracle: "+error);
+    const auto staticA=std::make_shared<MeshData>(std::move(cpuA));
+    const auto staticB=std::make_shared<MeshData>(std::move(cpuB));
+    unsigned exact=0,total=0,maxDelta=0;
+    for(bool hideB:{false,true}){
+        Scene cpuScene;
+        if(!cpuScene.Add({staticA,worldA})||!cpuScene.Add({staticB,hideB?worldB:overlapWorldB}))
+            return fail("independent two-actor CPU Scene");
+        Pixels cpu;
+        const auto& gpu=hideB?oneVisible:overlap;
+        if(!renderer.Render(cpuScene)||!renderer.LastVerificationFramePixels(cpu)||cpu.size()!=gpu.size())
+            return fail("multi-instance CPU framebuffer");
+        for(std::size_t i=0;i<cpu.size();i+=4){
+            unsigned delta=0;
+            for(unsigned k=0;k<4;++k)delta=std::max(delta,unsigned(std::abs(int(cpu[i+k])-int(gpu[i+k]))));
+            exact+=delta==0;++total;maxDelta=std::max(maxDelta,delta);
+            if(delta>1)return fail(std::string("multi-instance framebuffer mismatch: ")+policy);
+        }
+    }
+    std::cout<<"PASS: MULTI "<<policy<<" shared BSX owner, 2 independently posed actors, "
+             <<combined.selectedTriangles<<" selected triangles, "<<culled.culledPages
+             <<" culled pages for hidden actor, "<<exact<<"/"<<total
+             <<" exact pixels, max delta "<<maxDelta<<", duplicate/stale/partial/short-palette rejected, generation reuse exact\n";
+    return 0;
+}
 int VerifyMode(Renderer& renderer,const char* policy,bool dqs,bool inverseTranspose){
     const auto source=MakeGrid(dqs,inverseTranspose);
     RecursiveSpatialLodOptions options;
@@ -230,11 +339,14 @@ int VerifyMode(Renderer& renderer,const char* policy,bool dqs,bool inverseTransp
              <<", secondary motion visible, posed outside pages "<<outside.culledPages<<" culled; "
              <<exact<<"/"<<compared<<" exact pixels, "<<withinOne<<" within 1, max delta "<<maxDelta
              <<", centroid shift "<<moved.centerX-initial.centerX<<" px, "<<colors.size()<<" foreground colors\n";
+    if(VerifyMultiple(renderer,policy,source,coarseSource,loaded.sourceMesh,temp.path.wstring()))return 1;
     return 0;
 }
 
 }
 int main(){
+    // Preserve all per-policy framebuffer evidence in the hosted CTest XML.
+    std::cout<<"CTEST_FULL_OUTPUT\n";
     HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh streamed skin WARP Scene",
         WS_POPUP,0,0,extent,extent,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr)};
     if(!window.value)return fail("hidden window");

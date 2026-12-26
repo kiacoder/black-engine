@@ -488,22 +488,34 @@ public:
     bool RenderGpuSkinV1(const Scene& scene,std::span<const SceneGpuSkinPoseV1> poses,
                          bool verifyStatus=false);
 
-    // Explicit first Scene streaming-skin lane: one LOD-enabled, flat-color
-    // Scene entity, an exact extended paged BSX owner, object-local palette.
+    // Explicit bounded Scene streaming-skin lane: every live Scene entity
+    // must be registered with an exact extended paged BSX, flat-color
+    // Legacy rendering and one object-local palette per entity.
     // Lossless is the conservative default; coarse preview is an explicit
     // approximation choice, never selected using bind-pose error.
     enum class StreamedSkinLodModeV1 : std::uint8_t { lossless, coarsePreview };
     enum class StreamedSkinFrameResultV1 : std::uint8_t { presented, streaming, invalid, backendFailure };
+    struct StreamedSkinPoseV1 {
+        EntityHandle entity{};
+        std::span<const math::Mat4> objectLocalPalette;
+        StreamedSkinLodModeV1 mode=StreamedSkinLodModeV1::lossless;
+    };
+    static constexpr std::size_t kMaxStreamedSkinBindingsV1=16;
     struct StreamedSkinFrameStatsV1 {
         std::uint32_t selectedPages=0,culledPages=0,draws=0;
         std::uint64_t selectedTriangles=0,drawnTriangles=0;
-        bool coarsePreview=false;
+        bool coarsePreview=false; // At least one actor selected coarse.
+        std::uint32_t entities=0,coarseEntities=0;
     };
     bool BindGpuStreamedSkinMeshV1(const Scene& scene,EntityHandle entity,
         const std::wstring& bsxPath,std::uint64_t cpuBudgetBytes,std::uint64_t gpuBudgetBytes);
     StreamedSkinFrameResultV1 RenderGpuStreamedSkinV1(const Scene& scene,EntityHandle entity,
         std::span<const math::Mat4> objectLocalPalette,
         StreamedSkinLodModeV1 mode=StreamedSkinLodModeV1::lossless);
+    // Every live entity must have exactly one matching pose. No partial
+    // presentation while any registered actor's selected pages are loading.
+    StreamedSkinFrameResultV1 RenderGpuStreamedSkinSceneV1(const Scene& scene,
+        std::span<const StreamedSkinPoseV1> poses);
     bool UnbindGpuStreamedSkinMeshV1(const Scene& scene,EntityHandle entity);
     StreamedSkinFrameStatsV1 LastGpuStreamedSkinFrameStatsV1() const noexcept;
     bool IsVerifiedSoftwareAdapterV1() const noexcept;
