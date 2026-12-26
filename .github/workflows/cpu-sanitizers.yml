@@ -39,7 +39,8 @@ jobs:
             asset_parser_negative_tests png_image_tests jpeg_image_tests \
             gltf_import_tests fbx_import_tests obj_mtl_import_tests \
             black_math_tests geometry_validation_tests bsx_asset_tests black_mesh_hzb_tests frame_arena_tests \
-            camera_tests scene_tests material_asset_tests black_horizon_rgbe_tests
+            camera_tests scene_tests material_asset_tests black_horizon_rgbe_tests \
+            black_mesh_lod_selection_tests black_mesh_simplification_tests black_mesh_page_residency_tests black_mesh_page_reader_tests
       - name: Require actual instrumented regressions to pass
         run: |
           python3 tools/run_ctest_gate.py --build-dir build-cpu-sanitize --suite sanitizer-cpu

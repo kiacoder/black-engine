@@ -100,6 +100,48 @@ int main() {
     Check(decision.status==ProjectedErrorStatus::invalidInput,
           "inverted hysteresis thresholds rejected");
 
+    // Deterministic metamorphic projection and hysteresis oracle across
+    // ordinary scene scales. The three invariants do not depend on a GPU.
+    std::uint32_t seed=0x9beef125u;
+    auto uniform=[&]() {
+        seed=1664525u*seed+1013904223u;
+        return double(seed>>8u)/16777215.0;
+    };
+    bool projectionOracle=true,hysteresisOracle=true;
+    for(unsigned i=0;i<512;++i) {
+        ProjectedErrorInput candidate;
+        candidate.worldSpaceError=.001+5*uniform();
+        candidate.boundsRadius=10*uniform();
+        candidate.nearPlane=.01+uniform();
+        candidate.cameraDistanceToBoundsCenter=candidate.boundsRadius+candidate.nearPlane+1+200*uniform();
+        candidate.verticalFovRadians=.3+1.6*uniform();
+        candidate.viewportHeightPixels=240+static_cast<std::uint32_t>(2160*uniform());
+        auto scaled=candidate;
+        scaled.worldSpaceError*=4;scaled.boundsRadius*=4;
+        scaled.nearPlane*=4;scaled.cameraDistanceToBoundsCenter*=4;
+        auto taller=candidate;taller.viewportHeightPixels*=2;
+        auto farther=candidate;farther.cameraDistanceToBoundsCenter+=10;
+        auto wider=candidate;wider.verticalFovRadians+=.2;
+        auto zero=candidate;zero.worldSpaceError=0;
+        const auto a=EstimateProjectedErrorPixels(candidate), b=EstimateProjectedErrorPixels(scaled),
+            c=EstimateProjectedErrorPixels(taller), d=EstimateProjectedErrorPixels(farther),
+            e=EstimateProjectedErrorPixels(wider), z=EstimateProjectedErrorPixels(zero);
+        auto nearValue=[](double x,double y){return std::abs(x-y)<=1e-10*(1+std::abs(x));};
+        projectionOracle=projectionOracle&&a&&b&&c&&d&&e&&z&&a.pixelError>0&&
+            nearValue(a.pixelError,b.pixelError)&&nearValue(2*a.pixelError,c.pixelError)&&
+            d.pixelError<a.pixelError&&e.pixelError<a.pixelError&&z.pixelError==0;
+        const double upper=.1+10*uniform(),lower=.5*upper;
+        const auto atRefine=DecideLodTransition(upper,upper,lower,RepresentationState::parent);
+        const auto aboveRefine=DecideLodTransition(std::nextafter(upper,std::numeric_limits<double>::infinity()),upper,lower,RepresentationState::parent);
+        const auto atCoarsen=DecideLodTransition(lower,upper,lower,RepresentationState::children);
+        const auto belowCoarsen=DecideLodTransition(std::nextafter(lower,0.0),upper,lower,RepresentationState::children);
+        hysteresisOracle=hysteresisOracle&&atRefine&&aboveRefine&&atCoarsen&&belowCoarsen&&
+            atRefine.transition==LodTransition::keepCurrent&&aboveRefine.transition==LodTransition::refineToChildren&&
+            atCoarsen.transition==LodTransition::keepCurrent&&belowCoarsen.transition==LodTransition::coarsenToParent;
+    }
+    Check(projectionOracle,"512 ordinary LOD inputs retain projection scale, distance and FOV invariants");
+    Check(hysteresisOracle,"512 threshold pairs transition strictly outside hysteresis bounds");
+
     std::cout<<(failures?"Black-Mesh LOD selection tests FAILED\n":
                           "Black-Mesh LOD selection tests passed\n");
     return failures?EXIT_FAILURE:EXIT_SUCCESS;

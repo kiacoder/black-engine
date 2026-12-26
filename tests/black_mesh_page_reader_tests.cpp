@@ -126,6 +126,27 @@ bool Run() {
     reader.Stop();
     if (!Check(reader.Request(0) == Reader::RequestResult::stopped, "stopped")) return false;
 
+    // Repeatedly replace a queued/in-flight generation with fresh work.
+    // Two charged slots let native in-flight work finish without dropping
+    // its reservation. Cooperative WASM uses the same bounded contract.
+    auto churnLimits=limits;
+    churnLimits.maxPending=2;
+    if (!Check(reader.Start(path,layout,ranges,churnLimits,error),"generation churn start")) return false;
+    for(unsigned i=0;i<16;++i) {
+        if (!Check(reader.Request(0)==Reader::RequestResult::accepted,"churn old request")) return false;
+        const auto previous=reader.Generation();
+        reader.Cancel();
+        const auto current=reader.Generation();
+        if (!Check(current!=previous,"churn generation advanced") ||
+            !Check(reader.Request(1)==Reader::RequestResult::accepted,"churn fresh request") ||
+            !Check(Await(reader,result)&&result.success&&result.pageId==1&&
+                   result.generation==current&&result.payload.clusterIds==std::vector<std::uint32_t>{1},
+                   "churn only current generation published") ||
+            !Check(!reader.Poll(result),"churn no extra stale completion")) return false;
+    }
+    if (!Check(reader.FileOpenCount()==1,"16 generation changes retain one file handle")) return false;
+    reader.Stop();
+
     auto bad = ranges;
     bad[0].offset = UINT64_MAX - bad[0].sizeBytes;
     if (!Check(reader.Start(path, layout, bad, limits, error), "restart") ||

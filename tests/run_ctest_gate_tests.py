@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for the CI gate's discovery and completion receipts."""
 import sys
+import re
 from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET
@@ -20,12 +21,13 @@ def receipt(cases, **fields):
 
 class GateTests(unittest.TestCase):
     def test_reviewed_required_coverage(self):
-        for suite, count in (("windows-cpu", 71), ("portable-core", 14),
-                             ("sanitizer-cpu", 15)):
+        for suite, count in (("windows-cpu", 80), ("portable-core", 27),
+                             ("sanitizer-cpu", 19)):
             self.assertEqual(len(gate.names_of(gate.SUITES[suite])), count)
         for suite in gate.SUITES.values():
             self.assertTrue({"black_mesh_hzb", "frame_arena", "camera", "scene",
-                             "material_asset", "black_horizon_rgbe"}.issubset(suite))
+                             "material_asset", "black_horizon_rgbe", "black_mesh_simplification",
+                             "black_mesh_page_residency", "black_mesh_page_reader"}.issubset(suite))
         self.assertTrue({"renderer_runtime_capability_cpu", "rhi_capabilities",
                          "material_asset", "black_mesh_page_reader", "scene",
                          "black_horizon_rgbe"}.issubset(gate.SUITES["windows-cpu"]))
@@ -52,6 +54,21 @@ class GateTests(unittest.TestCase):
                  if line.strip().startswith("engine/")]
         self.assertEqual(len(paths), 13)
         self.assertEqual(len(set(paths)), len(paths))
+        for path in paths:
+            self.assertTrue((root / path).is_file(), path)
+
+    def test_shared_mesh_cpu_graph(self):
+        root = Path(__file__).resolve().parents[1]
+        native = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+        portable = (root / "cmake" / "PortableResearch.cmake").read_text(encoding="utf-8")
+        module = (root / "cmake" / "BlackMeshCpuTargets.cmake").read_text(encoding="utf-8")
+        for build in (native, portable):
+            self.assertIn("include(cmake/BlackMeshCpuTargets.cmake)", build)
+        paths = re.findall(r"engine/black_mesh_[a-z_]+\.cpp", module)
+        self.assertEqual(len(paths), 18)
+        self.assertEqual(len(set(paths)), 18)
+        self.assertNotIn("black_mesh_gpu_page_cache.cpp", module)
+        self.assertNotIn("black_mesh_hzb_gpu.cpp", module)
         for path in paths:
             self.assertTrue((root / path).is_file(), path)
 
