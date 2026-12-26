@@ -66,7 +66,13 @@ class GateTests(unittest.TestCase):
         self.assertIn("VK_PHYSICAL_DEVICE_TYPE_CPU", workflow)
         self.assertIn("110592 exact offsets", workflow)
         self.assertIn("Required software adapter identity not proven", workflow)
-        self.assertIn("--names black_bvg_software_vulkan_prefix --receipt", workflow)
+        for name in ("black_bvg_software_vulkan_prefix", "black_bvg_software_vulkan_scatter",
+                     "black_bvg_software_vulkan_compact_scatter"):
+            self.assertIn(name, workflow)
+            self.assertIn("add_test(NAME " + name,
+                          (root / "cmake" / "PortableResearch.cmake").read_text(encoding="utf-8"))
+        self.assertIn("16416 pixel slots, 73728 histogram cursors", workflow)
+        self.assertIn("Required software BVG receipt test set mismatch", workflow)
         self.assertIn("--names rhi_d3d12_warp_placed_buffers --receipt", workflow)
         self.assertIn("rhi_d3d12_tests --warp-placed-buffers-only",
                       (root / "CMakeLists.txt").read_text(encoding="utf-8"))

@@ -116,7 +116,14 @@ if(BLACK_ENGINE_SOFTWARE_BVG_PROBE)
         add_test(NAME black_bvg_software_vulkan_prefix
             COMMAND black_linux_bvg_compute_probe
                 "${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders/black_bvg_live_queue_parallel_prefix_comp.spv")
-        set_tests_properties(black_bvg_software_vulkan_prefix PROPERTIES TIMEOUT 90 LABELS "software-graphics;bvg")
+        add_test(NAME black_bvg_software_vulkan_scatter
+            COMMAND black_linux_bvg_compute_probe --scatter
+                "${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders/black_bvg_live_queue_scatter_comp.spv")
+        add_test(NAME black_bvg_software_vulkan_compact_scatter
+            COMMAND black_linux_bvg_compute_probe --compact-scatter
+                "${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders/black_bvg_live_queue_compact_scatter_comp.spv")
+        set_tests_properties(black_bvg_software_vulkan_prefix black_bvg_software_vulkan_scatter
+            black_bvg_software_vulkan_compact_scatter PROPERTIES TIMEOUT 90 LABELS "software-graphics;bvg")
     endif()
 endif()
 

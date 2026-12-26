@@ -1,4 +1,4 @@
-// Narrow headless software-Vulkan qualification of the checked-in BVG prefix shader.
+// Narrow headless software-Vulkan qualification of checked-in BVG prefix and scatter shaders.
 // This is not a native renderer, physical GPU, or performance qualification.
 #include <vulkan/vulkan.h>
 
@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -20,6 +21,10 @@ namespace {
 constexpr std::uint32_t count = 2304;
 constexpr std::uint32_t capacity = 518400;
 constexpr std::uint32_t cases = 48;
+constexpr std::uint32_t scatterCases = 32;
+constexpr std::uint32_t scatterPixels = 513;
+constexpr std::uint32_t scatterCapacity = 257;
+constexpr std::uint32_t poison = 0xffffffffu;
 constexpr std::uint64_t fenceBudgetNs = 10'000'000'000ull;
 
 void check(VkResult result, const char* operation) {
@@ -235,15 +240,15 @@ struct Probe {
         check(vkMapMemory(device, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped), "map storage memory");
     }
 
-    void configure(const std::vector<std::uint32_t>& words) {
+    void configure(const std::vector<std::uint32_t>& words,
+                   const std::array<VkDeviceSize, 3>& sizes, std::uint32_t groups) {
         auto shaderInfo = info<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
         shaderInfo.codeSize = words.size() * sizeof(words.front());
         shaderInfo.pCode = words.data();
         check(vkCreateShaderModule(device, &shaderInfo, nullptr, &shader), "create SPIR-V shader");
 
-        allocate(buffers[0], count * sizeof(std::uint32_t));
-        allocate(buffers[1], (capacity + 2) * sizeof(std::uint32_t));
-        allocate(buffers[2], 3 * sizeof(std::uint32_t));
+        for (std::size_t i = 0; i < buffers.size(); ++i)
+            allocate(buffers[i], sizes[i]);
 
         std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
         for (std::uint32_t i = 0; i < bindings.size(); ++i) {
@@ -304,12 +309,31 @@ struct Probe {
             1, &barrier, 0, nullptr, 0, nullptr);
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, nullptr);
-        vkCmdDispatch(command, 1, 1, 1);
+        vkCmdDispatch(command, groups, 1, 1);
         barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
             1, &barrier, 0, nullptr, 0, nullptr);
         check(vkEndCommandBuffer(command), "end compute command");
+    }
+
+    void submitAndWait(std::uint32_t test) {
+        check(vkResetFences(device, 1, &fence), "reset fence");
+        auto submit = info<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &command;
+        workPending = true;
+        const auto submitResult = vkQueueSubmit(queue, 1, &submit, fence);
+        if (submitResult != VK_SUCCESS) {
+            std::cerr << "Submit result=" << submitResult << " in case " << test << '\n';
+            check(submitResult, "submit BVG dispatch");
+        }
+        const auto waitResult = vkWaitForFences(device, 1, &fence, VK_TRUE, fenceBudgetNs);
+        if (waitResult != VK_SUCCESS) {
+            std::cerr << "Fence result=" << waitResult << " in case " << test << '\n';
+            check(waitResult, "wait for BVG dispatch (10s budget)");
+        }
+        workPending = false;
     }
 
     void verify() {
@@ -333,22 +357,7 @@ struct Probe {
             std::memset(buffers[1].mapped, 0xff, static_cast<std::size_t>(buffers[1].size));
             std::memset(buffers[2].mapped, 0xff, static_cast<std::size_t>(buffers[2].size));
 
-            check(vkResetFences(device, 1, &fence), "reset fence");
-            auto submit = info<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
-            submit.commandBufferCount = 1;
-            submit.pCommandBuffers = &command;
-            workPending = true;
-            const auto submitResult = vkQueueSubmit(queue, 1, &submit, fence);
-            if (submitResult != VK_SUCCESS) {
-                std::cerr << "Submit result=" << submitResult << " in case " << test << '\n';
-                check(submitResult, "submit BVG dispatch");
-            }
-            const auto waitResult = vkWaitForFences(device, 1, &fence, VK_TRUE, fenceBudgetNs);
-            if (waitResult != VK_SUCCESS) {
-                std::cerr << "Fence result=" << waitResult << " in case " << test << '\n';
-                check(waitResult, "wait for BVG dispatch (10s budget)");
-            }
-            workPending = false;
+            submitAndWait(test);
 
             std::array<std::uint32_t, 4> head{};
             std::array<std::uint32_t, 3> indirect{};
@@ -363,28 +372,118 @@ struct Probe {
                 throw std::runtime_error("Vulkan validation found errors");
         }
     }
+
+    // Feed the real scatter shader the CPU reference's bucket offsets and
+    // accepted-count header. Atomics deliberately do not promise within-bin
+    // ordering; compare exact membership, histogram cursors and untouched
+    // storage instead of accidentally requiring a particular scheduler.
+    void verifyScatter(bool compact) {
+        const auto keyWords = scatterPixels + (compact ? 8 * scatterCapacity : 0u);
+        std::mt19937 rng(390041u);
+        for (std::uint32_t test = 0; test < scatterCases; ++test) {
+            std::vector<std::uint32_t> input(keyWords, poison);
+            std::array<std::uint32_t, count> counts{}, offsets{}, actualHist{};
+            std::vector<std::vector<std::uint32_t>> bins(count);
+            for (std::uint32_t id = 0; id < scatterPixels; ++id) {
+                std::uint32_t key = poison;
+                switch (test) {
+                case 0: break; // all invalid
+                case 1: if (id == 0) key = 0; else if (id == scatterPixels-1) key = count-1; break;
+                case 2: key = id % count; break; // overflowing capacity
+                case 3: if (id < scatterCapacity) key = id % count; break; // exact capacity
+                case 4: if (id <= scatterCapacity) key = id % count; break; // one too many
+                case 5: if (id < scatterCapacity) key = 8; break; // single contended atomics bin
+                case 6: if (id % 4 == 0) key = (id % 8 == 0) ? 8u : 9u; break;
+                default: if (rng() % 4 == 0) key = static_cast<std::uint32_t>(rng() % count); break;
+                }
+                if (key < count) {
+                    ++counts[key];
+                    bins[key].push_back(id);
+                    input[id] = compact ? key + 1u : key;
+                } else {
+                    // Both shader-specific invalid encodings, including one
+                    // just beyond the legal range and the all-ones sentinel.
+                    input[id] = compact ? (id % 2 == 0 ? 0u : count + 1u)
+                                        : (id % 2 == 0 ? count : poison);
+                }
+            }
+            std::exclusive_scan(counts.begin(), counts.end(), offsets.begin(), 0u);
+            const auto total = std::accumulate(counts.begin(), counts.end(), 0u);
+            const auto accepted = total <= scatterCapacity ? total : 0u;
+            std::vector<std::uint32_t> queueData(scatterCapacity + 2, poison);
+            queueData[0] = accepted;
+            queueData[1] = total;
+            std::memcpy(buffers[0].mapped, input.data(), input.size() * sizeof(input.front()));
+            std::memcpy(buffers[1].mapped, offsets.data(), sizeof(offsets));
+            std::memcpy(buffers[2].mapped, queueData.data(), queueData.size() * sizeof(queueData.front()));
+            submitAndWait(test);
+
+            std::vector<std::uint32_t> actualInput(input.size());
+            std::memcpy(actualInput.data(), buffers[0].mapped, actualInput.size() * sizeof(actualInput.front()));
+            std::memcpy(actualHist.data(), buffers[1].mapped, sizeof(actualHist));
+            std::memcpy(queueData.data(), buffers[2].mapped, queueData.size() * sizeof(queueData.front()));
+            if (compact) std::fill_n(input.begin(), scatterPixels, 0u);
+            if (actualInput != input || queueData[0] != accepted || queueData[1] != total)
+                throw std::runtime_error("BVG scatter input/header mismatch in case " + std::to_string(test));
+            for (std::size_t k = 0; k < count; ++k) {
+                const auto expectedCursor = offsets[k] + (accepted ? counts[k] : 0u);
+                if (actualHist[k] != expectedCursor)
+                    throw std::runtime_error("BVG scatter histogram mismatch in case " + std::to_string(test));
+                if (!accepted) continue;
+                auto first = queueData.begin() + static_cast<std::ptrdiff_t>(2u + offsets[k]);
+                auto last = first + static_cast<std::ptrdiff_t>(counts[k]);
+                std::sort(first, last);
+                if (!std::equal(first, last, bins[k].begin(), bins[k].end()))
+                    throw std::runtime_error("BVG scatter queue membership mismatch in case " + std::to_string(test));
+            }
+            if (!std::all_of(queueData.begin() + static_cast<std::ptrdiff_t>(accepted + 2u), queueData.end(),
+                    [](std::uint32_t v) { return v == poison; }))
+                throw std::runtime_error("BVG scatter overwrote unused queue in case " + std::to_string(test));
+            if (validationErrors.load(std::memory_order_relaxed))
+                throw std::runtime_error("Vulkan validation found errors");
+        }
+    }
+
 };
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::cerr << "Usage: black_linux_bvg_compute_probe <BVG parallel-prefix SPIR-V path>\n";
+    const bool prefix = argc == 2;
+    const bool scatter = argc == 3 && std::string(argv[1]) == "--scatter";
+    const bool compact = argc == 3 && std::string(argv[1]) == "--compact-scatter";
+    if (!prefix && !scatter && !compact) {
+        std::cerr << "Usage: black_linux_bvg_compute_probe [--scatter|--compact-scatter] <BVG SPIR-V path>\n";
         return EXIT_FAILURE;
     }
     try {
-        const auto words = readShader(argv[1]);
+        const auto words = readShader(argv[prefix ? 1 : 2]);
         {
             Probe probe;
             probe.open();
-            probe.configure(words);
-            probe.verify();
+            if (prefix) {
+                probe.configure(words, {count * sizeof(std::uint32_t),
+                    (capacity + 2) * sizeof(std::uint32_t), 3 * sizeof(std::uint32_t)}, 1);
+                probe.verify();
+            } else {
+                const auto keyWords = scatterPixels + (compact ? 8 * scatterCapacity : 0u);
+                probe.configure(words, {keyWords * sizeof(std::uint32_t),
+                    count * sizeof(std::uint32_t), (scatterCapacity + 2) * sizeof(std::uint32_t)},
+                    (scatterPixels + 63u) / 64u);
+                probe.verifyScatter(compact);
+            }
         }
-        std::cout << "PASS software Vulkan BVG prefix: " << cases << " cases, " << cases * count
-                  << " exact offsets, queue/header and indirect arguments, zero validation errors.\n"
-                  << "CPU-type Vulkan adapter only; no physical GPU or performance claim.\n";
+        if (prefix)
+            std::cout << "PASS software Vulkan BVG prefix: " << cases << " cases, " << cases * count
+                      << " exact offsets, queue/header and indirect arguments, zero validation errors.\n";
+        else
+            std::cout << "PASS software Vulkan BVG " << (compact ? "compact scatter" : "scatter") << ": "
+                      << scatterCases << " cases, " << scatterCases * scatterPixels
+                      << " pixel slots, " << scatterCases * count
+                      << " histogram cursors, exact bucket membership, header and untouched storage, zero validation errors.\n";
+        std::cout << "CPU-type Vulkan adapter only; no physical GPU or performance claim.\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& e) {
-        std::cerr << "FAIL software Vulkan BVG prefix: " << e.what() << '\n';
+        std::cerr << "FAIL software Vulkan BVG compute: " << e.what() << '\n';
         return EXIT_FAILURE;
     }
 }

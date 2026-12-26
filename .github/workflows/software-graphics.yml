@@ -3,9 +3,9 @@ name: Software graphics qualification (not physical GPU)
 on:
   push:
     branches: [main]
-    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
+    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/shaders/black_bvg_live_queue_scatter*', 'engine/shaders/black_bvg_live_queue_compact_scatter*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
   pull_request:
-    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
+    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/shaders/black_bvg_live_queue_scatter*', 'engine/shaders/black_bvg_live_queue_compact_scatter*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
   workflow_dispatch:
   schedule:
     - cron: '11 4 * * 2,5'
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   software-vulkan-bvg:
-    name: CPU Vulkan / ${{ matrix.driver }} BVG shader prefix oracle
+    name: CPU Vulkan / ${{ matrix.driver }} BVG prefix and scatter oracle
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
@@ -64,22 +64,30 @@ jobs:
       - name: Require actual CPU Vulkan dispatch, validation and exact readback
         run: |
           receipt="$RUNNER_TEMP/$SOFTWARE_DRIVER-bvg.xml"
-          python3 tools/run_ctest_gate.py --build-dir build-software --names black_bvg_software_vulkan_prefix --receipt "$receipt"
+          python3 tools/run_ctest_gate.py --build-dir build-software --names "black_bvg_software_vulkan_prefix|black_bvg_software_vulkan_scatter|black_bvg_software_vulkan_compact_scatter" --receipt "$receipt"
           python3 - "$receipt" "$SOFTWARE_DRIVER" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
-          case, = root.findall("testcase")
-          output = (case.findtext("system-out") or "") + (case.findtext("system-err") or "")
-          adapters = [line for line in output.splitlines() if line.startswith("Adapter: ")]
           expected = {"lavapipe": "llvmpipe", "swiftshader": "swiftshader"}[sys.argv[2]]
-          if len(adapters) != 1 or expected not in adapters[0].lower() or "VK_PHYSICAL_DEVICE_TYPE_CPU" not in adapters[0]:
-              raise SystemExit("Required software adapter identity not proven")
-          proof = "PASS software Vulkan BVG prefix: 48 cases, 110592 exact offsets, queue/header and indirect arguments, zero validation errors."
-          if proof not in output:
-              raise SystemExit("Exact software readback proof absent from receipt")
-          print(adapters[0])
-          print(proof)
+          proofs = {
+              "black_bvg_software_vulkan_prefix": "PASS software Vulkan BVG prefix: 48 cases, 110592 exact offsets, queue/header and indirect arguments, zero validation errors.",
+              "black_bvg_software_vulkan_scatter": "PASS software Vulkan BVG scatter: 32 cases, 16416 pixel slots, 73728 histogram cursors, exact bucket membership, header and untouched storage, zero validation errors.",
+              "black_bvg_software_vulkan_compact_scatter": "PASS software Vulkan BVG compact scatter: 32 cases, 16416 pixel slots, 73728 histogram cursors, exact bucket membership, header and untouched storage, zero validation errors."
+          }
+          cases = root.findall("testcase")
+          if len(cases) != len(proofs) or {case.attrib["name"] for case in cases} != set(proofs):
+              raise SystemExit("Required software BVG receipt test set mismatch")
+          for case in cases:
+              output = (case.findtext("system-out") or "") + (case.findtext("system-err") or "")
+              adapters = [line for line in output.splitlines() if line.startswith("Adapter: ")]
+              if len(adapters) != 1 or expected not in adapters[0].lower() or "VK_PHYSICAL_DEVICE_TYPE_CPU" not in adapters[0]:
+                  raise SystemExit("Required software adapter identity not proven")
+              proof = proofs[case.attrib["name"]]
+              if proof not in output:
+                  raise SystemExit("Exact software readback proof absent from receipt")
+              print(adapters[0])
+              print(proof)
           PY
       - name: Retain software Vulkan receipt
         if: always()
