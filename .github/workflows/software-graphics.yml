@@ -91,7 +91,7 @@ jobs:
           PY
       - name: Retain software Vulkan receipt
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: software-vulkan-${{ matrix.driver }}-bvg-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/${{ matrix.driver }}-bvg.xml
@@ -125,7 +125,7 @@ jobs:
         run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names "rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown|black_mesh_extended_page_warp|black_mesh_streamed_scene_warp" --receipt "${{ runner.temp }}/warp-d3d12.xml"
       - name: Retain WARP software receipt
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: software-warp-d3d12-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/warp-d3d12.xml
