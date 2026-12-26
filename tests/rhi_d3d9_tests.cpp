@@ -126,6 +126,8 @@ int main(int argc, char** argv) {
     }());
     check(indexBuffer.operator bool(), "index buffer created");
     check(!device->SupportsBufferUpdates(), "D3D9 reports UpdateBuffer unsupported");
+    const auto report=device->RuntimeCapabilities();
+    check(report.devicePresent&&report.features==0,"D3D9 actual runtime capability report does not infer modern features");
     check(!device->SupportsInstanceStream(), "D3D9 reports instance stream unsupported");
     check(!device->UpdateBuffer(vertexBuffer, 0, indices, sizeof(std::uint32_t)),
           "D3D9 refuses UpdateBuffer explicitly");

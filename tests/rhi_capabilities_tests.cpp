@@ -1,12 +1,20 @@
 #include "rhi/rhi_capabilities.h"
 #include "rhi/rhi_device.h"
 #include "rhi/rhi_slot_table.h"
+#include "render_material_pipeline.h"
 #include <cstdlib>
 #include <iostream>
 #include <type_traits>
 #include <utility>
 
 using namespace black::rhi;
+static_assert(!RuntimeCapabilitiesV1{}.Has(RuntimeFeatureV1::Compute));
+constexpr RuntimeCapabilitiesV1 runtimeOnly{true,Api::Direct3D,Tier::Crown,
+    std::uint64_t(1)<<static_cast<unsigned>(RuntimeFeatureV1::CompletionWait)};
+static_assert(runtimeOnly.Has(RuntimeFeatureV1::CompletionWait)&&
+              !runtimeOnly.Has(RuntimeFeatureV1::Compute)&&
+              !runtimeOnly.Has(static_cast<RuntimeFeatureV1>(255))&&
+              RuntimeFeatureNameV1(RuntimeFeatureV1::Compute)=="compute");
 
 // All nine typed handle families reject implicit raw/other-resource conversion.
 template<class T, class... Other>
@@ -29,6 +37,26 @@ constexpr TextureHandle failedTexture = detail::InvalidSlotHandle{};
 static_assert(!failedBuffer &&
               !failedTexture);
 
+constexpr bool MaterialPlanOracle(){
+    using namespace black::render;
+    using F=MaterialPipelineFamilyV1;
+    for(auto family:{F::Textured,F::NormalMapped,F::Emissive,F::EmissiveNormalMapped}){
+        auto base=MakeMaterialRasterKeyV1(family,255,true,false,false,4);
+        auto reflected=MakeMaterialRasterKeyV1(family,255,true,true,false,4);
+        if(base.key!=reflected.key)return false;
+        if(MakeMaterialRasterKeyV1(family,255,false,false,false).key==
+           MakeMaterialRasterKeyV1(family,255,false,true,false).key)return false;
+        if(base.key==MakeMaterialRasterKeyV1(family,255,true,false,true,4).key)return false;
+        auto bindings=BuildMaterialBindingPlanV1(base,true,true,true,4);
+        if(!ValidateGraphicsResourceLayoutV1(bindings.Layout())||bindings.bindings[0].binding!=3||
+           bindings.bindings[0].maxAnisotropy!=4||bindings.bindings[0].addressU!=GraphicsTextureAddressV1::Repeat||
+           bindings.bindings[bindings.count-1].binding!=15)return false;
+    }
+    const auto emissive=MakeMaterialRasterKeyV1(F::Emissive,0xc0,false,false,false);
+    const auto normal=MakeMaterialRasterKeyV1(F::NormalMapped,0xc0,false,false,false);
+    return emissive.samplerMode==0x30&&normal.samplerMode==0;
+}
+static_assert(MaterialPlanOracle());
 static bool slotTableOracle() {
     TestSlots table;
     table.PrepareRollback();

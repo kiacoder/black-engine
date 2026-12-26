@@ -24,6 +24,7 @@ COMMON_SOURCES = (
     'engine/bsx_asset.cpp',
     'engine/geometry_validation.cpp',
     'engine/renderer.cpp',
+    'engine/render_material_upload.cpp',
     'engine/frame_graph.cpp',
     'engine/skin_deform.cpp',
     'engine/rhi/rhi_capabilities.cpp',

@@ -4,8 +4,9 @@
 //
 // The normative mapping of every supported API family and version range to a
 // capability tier lives in rhi_capabilities.cpp and is covered by CPU tests.
-// Backends do not self-report features; the registry is the single source of
-// truth so that "what runs where" is a data question, not a marketing claim.
+// This registry describes tier contracts and API-family ambitions. Actual
+// instanced-device paths are reported independently by IDevice::RuntimeCapabilities().
+// Do not infer implemented backend features from theoretical version tiers.
 
 #include "rhi_types.h"
 

@@ -208,6 +208,11 @@ int main(int argc, char** argv) {
     check(indexBuffer.operator bool(), "index buffer created");
 
     check(device->SupportsBufferUpdates(), "D3D11 advertises dynamic buffer updates");
+    const auto report=device->RuntimeCapabilities();
+    check(report.devicePresent&&report.Has(RuntimeFeatureV1::BufferUpdates)&&report.Has(RuntimeFeatureV1::InstanceStream)&&
+          !report.Has(RuntimeFeatureV1::Compute)&&!report.Has(RuntimeFeatureV1::StorageBuffers)&&
+          !report.Has(RuntimeFeatureV1::IndirectDraw)&&!report.Has(RuntimeFeatureV1::CompletionWait),
+          "D3D11 actual report distinguishes exposed lanes from theoretical tier");
     check(device->SupportsInstanceStream(), "D3D11 advertises instance-stream support");
     std::uint32_t updateWords[4] = {1, 2, 3, 4};
     BufferDesc updateDesc;

@@ -61,6 +61,7 @@ struct RendererDiagnostics {
     bool gpuSkinSceneStatusVerifiedV1=false,gpuSkinSceneStatusRejectedV1=false;
     std::wstring adapterName;
     std::string backendName;
+    rhi::RuntimeCapabilitiesV1 runtimeCapabilities{};
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::uint64_t frameSerial = 0;
@@ -449,6 +450,8 @@ struct SceneGpuSkinPoseV1 {
     std::span<const math::Mat4> palette;
     std::span<const float> morphWeights;
 };
+class RendererDeviceViewV1;
+class RendererHorizonViewV1;
 class Renderer {
 public:
     static constexpr std::size_t kMaxAdditionalLodViews = 3;
@@ -659,6 +662,11 @@ public:
         std::shared_ptr<const mesh::GpuLodHierarchy> hierarchy);
 
     RendererDiagnostics Diagnostics() const;
+    rhi::RuntimeCapabilitiesV1 RuntimeCapabilities() const noexcept;
+    // Non-owning, narrow views. Existing methods remain source-compatible;
+    // new callers need not depend on the 100+ method legacy surface.
+    RendererDeviceViewV1 DeviceV1() noexcept;
+    RendererHorizonViewV1 HorizonV1() noexcept;
 
     // Last initialization/render failure diagnostic (errors are data —
     // contract: consumed by BlackEngine_Diagnose and the future MCP server).
@@ -671,3 +679,5 @@ private:
 };
 
 } // namespace black
+
+#include "renderer_views.h"

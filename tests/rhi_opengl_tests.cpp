@@ -165,6 +165,10 @@ int main() {
     check(indexBuffer.operator bool(), "index buffer created");
 
     check(device->SupportsBufferUpdates(), "OpenGL advertises buffer update support");
+    const auto report=device->RuntimeCapabilities();
+    check(report.devicePresent&&report.Has(RuntimeFeatureV1::BufferUpdates)&&report.Has(RuntimeFeatureV1::CompletionWait)&&
+          !report.Has(RuntimeFeatureV1::InstanceStream)&&!report.Has(RuntimeFeatureV1::Compute)&&
+          !report.Has(RuntimeFeatureV1::IndirectDraw),"OpenGL actual report excludes unimplemented modern paths");
     check(!device->SupportsInstanceStream(), "OpenGL v1 excludes multi-run base-instance mismatch");
     std::uint32_t updateWords[4] = {1, 2, 3, 4};
     BufferDesc updateDesc;

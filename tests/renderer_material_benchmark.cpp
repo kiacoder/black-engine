@@ -35,6 +35,19 @@ std::shared_ptr<MeshData> Tile(bool alternate){
 }
 int main(int argc,char** argv){
     std::cout<<std::unitbuf;
+    if(argc==2&&std::string(argv[1])=="capability-cpu"){
+        RendererOptionsV1 options{};
+        options.profile=RendererProfileV1::NativeHorizonV1;
+        for(auto version:{rhi::ApiVersion{9,0},rhi::ApiVersion{11,0}}){
+            Renderer r;auto device=r.DeviceV1();device.SetDirect3DGeneration(version);
+            if(device.Initialize(nullptr,64,64,rhi::Api::Direct3D,options)||
+               device.Capabilities().devicePresent||device.LastError().find("legacy backends")==std::string::npos)return 1;
+        }
+        Renderer r;auto device=r.DeviceV1();
+        if(device.Initialize(nullptr,64,64,rhi::Api::OpenGL,options)||device.Capabilities().devicePresent||
+           device.LastError().find("legacy backends")==std::string::npos)return 1;
+        std::cout<<"Explicit native profile rejects D3D9/11/OpenGL before GPU creation PASS\n";return 0;
+    }
     // Exercise exact identity, generations, collisions, eviction and reset.
     rhi::MaterialSnapshotCacheV1<unsigned> cache;
     rhi::MaterialSnapshotKeyV1 k{},other{},third{};
@@ -73,10 +86,14 @@ int main(int argc,char** argv){
     }
     HWND hwnd=rhi_test::CreateHiddenWindow(L"BlackMaterialSnapshotBenchmark");if(!hwnd)return 1;
     struct Guard{HWND h;~Guard(){DestroyWindow(h);}} guard{hwnd};
-    Renderer r;r.SetGpuHint("nvidia");r.SetVsync(false);
+    Renderer r;auto deviceView=r.DeviceV1();deviceView.SetGpuHint("nvidia");deviceView.SetVsync(false);
     auto initStart=Clock::now();
     RendererOptionsV1 options{};options.verifyLinearHdr=coverage;
-    if(!r.Initialize(hwnd,w,h,vk?rhi::Api::Vulkan:rhi::Api::Direct3D,options)){std::cerr<<r.LastError();return 1;}
+    if(!deviceView.Initialize(hwnd,w,h,vk?rhi::Api::Vulkan:rhi::Api::Direct3D,options)){std::cerr<<deviceView.LastError();return 1;}
+    const auto caps=deviceView.Capabilities();
+    if(!caps.devicePresent||!caps.Has(rhi::RuntimeFeatureV1::Compute)||!caps.Has(rhi::RuntimeFeatureV1::StorageBuffers)||
+       !caps.Has(rhi::RuntimeFeatureV1::VertexIndexBufferRanges)||!r.HorizonV1().SetTime(0))return 1;
+    std::cout<<"Native runtime feature bits="<<caps.features<<"\n";
     if(r.Diagnostics().materialPipelineVariants!=0){std::cerr<<"Material PSOs unexpectedly eager\n";return 1;}
     if(contract)std::cout<<"Initialization material PSOs=0 init_ms="
         <<std::chrono::duration<double,std::milli>(Clock::now()-initStart).count()<<"\n";

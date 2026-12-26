@@ -1,5 +1,25 @@
 # BLACK ENGINE — RHI CONTRACT
 
+
+## Runtime capabilities and supported profile boundaries (2026-12-26)
+
+The API-family/version tier registry is a compatibility contract and roadmap, **not an implementation parity claim**. Ask an instantiated device with `IDevice::RuntimeCapabilities()`, or `Renderer::DeviceV1().Capabilities()` / `RendererDiagnostics::runtimeCapabilities`. The report has a device-present flag, family, tier, and named optional feature bits; an unknown bit is false. No device means no advertised optional features.
+
+| Implemented backend | Buffer updates | Instance stream | Prove completion | Compute | Storage buffers | Indirect draws |
+|---|---|---|---|---|---|---|
+| D3D9 Windows | No | No | No | No | No | No |
+| D3D11 Windows | Yes | Yes | No | No | No | No |
+| OpenGL Windows | Yes | No | Yes (finish) | No | No | No |
+| Vulkan Windows | Yes | Yes | Yes | Yes | Yes | Yes |
+| D3D12 Windows | Yes | Yes | Yes | Yes | Yes | Yes |
+| WebGL 1 / 2 preview | No | No | Yes (finish) | No | No | No |
+| WebGPU preview | No | No | No | No | No | No |
+
+This is the currently exposed RHI path, not every feature the platform API can theoretically implement. The browser rows describe compiled preview implementation queries, not new physical browser hardware qualification. Actual availability also depends on creating the requested device successfully. Indexed baseline triangles/present are separate from these optional bits. GPU timestamps, sampled D32, MRT counts, depth-only regions, ordered updates, sampled compute, indirect count/dispatch and packed ranges have their own runtime bits. Native Vulkan timeline activation is separately reported by submission statistics; completion-wait support does not by itself imply a native timeline semaphore. On THINKCOCO, the 26 Dec RTX 4060 native material verification reported D3D12 bitmask 128575 (MRT2/3/4 and sampled-compute support not exposed by the queried interface) and Vulkan 131071. Intel UHD D3D9, D3D11 and OpenGL actual smoke tests verified the legacy rows. These snapshots are evidence of the tested device, not promises for every driver.
+
+`RendererProfileV1::NativeHorizonV1` rejects D3D9, D3D11 and OpenGL before device creation, and validates sampled D32, compute, storage and completion-wait support on an allowed actual D3D12/Vulkan device. Legacy backends keep their ordinary preview; no silent cross-generation fallback or newly promised mobile/Linux capability. Feature-specific RHI calls retain their explicit unsupported behavior.
+
+
 ## External research pointer (2026-12-21, non-normative)
 
 See the [Unreal PSO case studies](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) for cold-start, descriptor equality and packaged re-register test proposals. No RHI contract changed.

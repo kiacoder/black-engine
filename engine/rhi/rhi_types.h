@@ -10,6 +10,9 @@
 // See docs/RHI_CONTRACT.md for the normative contract document.
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <string_view>
 #include <cstdint>
 namespace black::rhi {
 
@@ -253,6 +256,36 @@ struct MaterialSnapshotStatsV1 {
     std::uint64_t descriptorSetOrTableBinds=0; // actual native multi-resource binding calls
     std::uint64_t samplerCreates=0,samplerCacheHits=0; // Vulkan device-lifetime sampler acquisitions
 };
+// Actual instantiated backend feature paths, independent of the family/version
+// tier registry. False means not exposed by this device implementation.
+enum class RuntimeFeatureV1 : std::uint8_t {
+    BufferUpdates, InstanceStream, CompletionWait, GpuTimestamps,
+    OrderedBufferUpdates, SampledDepth32, TextureMrt2, TextureMrt3,
+    TextureMrt4, DepthOnlyRegionPass, Compute, ComputeSampledTexture,
+    StorageBuffers, IndirectDraw, IndirectDrawCount, IndirectDispatch,
+    VertexIndexBufferRanges, Count
+};
+struct RuntimeCapabilitiesV1 {
+    bool devicePresent=false;
+    Api api{};
+    Tier tier=Tier::Minimal;
+    std::uint64_t features=0;
+    constexpr bool Has(RuntimeFeatureV1 feature) const noexcept {
+        const auto i=static_cast<unsigned>(feature);
+        return devicePresent&&i<static_cast<unsigned>(RuntimeFeatureV1::Count)&&
+            (features&(std::uint64_t(1)<<i))!=0;
+    }
+};
+inline constexpr std::string_view RuntimeFeatureNameV1(RuntimeFeatureV1 feature) noexcept {
+    constexpr std::array<std::string_view,static_cast<std::size_t>(RuntimeFeatureV1::Count)> names{
+        "buffer updates","instance stream","completion wait","GPU timestamps",
+        "ordered buffer updates","sampled D32","texture MRT2","texture MRT3",
+        "texture MRT4","depth-only region pass","compute","compute sampled texture",
+        "storage buffers","indirect draw","indirect draw count","indirect dispatch",
+        "vertex/index buffer ranges"};
+    const auto i=static_cast<std::size_t>(feature);
+    return i<names.size()?names[i]:"unknown runtime feature";
+}
 struct SubmissionStatsV1 {
     bool timelineActive=false;
     std::uint64_t timelineSignals=0,standaloneFenceCreates=0,indexedRetirements=0;

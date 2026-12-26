@@ -2,6 +2,9 @@
 #include "shaders/skin_preview_graphics_sources.h"
 #include "shaders/generated/horizon_baked_sky.h"
 #include "renderer.h"
+#include "render_material_upload.h"
+#include "render_material_pipeline.h"
+#include "render_recording_guard.h"
 #include "render_extent.h"
 #include "render_scene_orientation.h"
 #include "frame_graph.h"
@@ -112,30 +115,7 @@ namespace black {
 // the revision check are renderer policy; resource lifetime and GPU sync are
 // device contract (fence-safe deferred destruction).
 struct Renderer::Impl {
-    // Every successful Begin owns an unsubmitted encoder until its queue
-    // serial is proven. Early exits discard, never execute partial commands.
-    // Main-render CPU caches may have been mutated, so conservatively require
-    // renderer recreation on an aborted main frame, even when RHI recovered.
-    struct RecordingGuard {
-        rhi::IDevice* device;
-        rhi::CommandListHandle command;
-        bool& recoveryRequired;
-        bool fullFrame = false;
-        void Submitted(std::uint64_t serial) noexcept {
-            if (serial != 0) command = {};
-        }
-        bool AbortNow() noexcept {
-            if (!command) return true;
-            const auto abandoned = command;
-            command = {};
-            bool recovered = false;
-            try { recovered = device && device->AbortCommandList(abandoned); }
-            catch (...) { recovered = false; }
-            if (!recovered || fullFrame) recoveryRequired = true;
-            return recovered;
-        }
-        ~RecordingGuard() { (void)AbortNow(); }
-    };
+    using RecordingGuard=render::RecordingGuardV1;
     struct MeshGpu {
         rhi::BufferHandle vertices{};
         rhi::BufferHandle indices{};
@@ -737,12 +717,7 @@ struct Renderer::Impl {
     std::unordered_map<std::uint32_t,rhi::PipelineHandle>
         horizonMaterialRasterPipelines_;
     rhi::PipelineDesc horizonMaterialPipelineBaseDesc{};
-    enum class HorizonMaterialPipelineFamily : std::uint8_t {
-        Textured,
-        NormalMapped,
-        Emissive,
-        EmissiveNormalMapped,
-    };
+    using HorizonMaterialPipelineFamily=render::MaterialPipelineFamilyV1;
     rhi::TextureHandle blackHorizonFallbackEnvironment{};
     bool blackHorizonClassicEnabled = false;
     // H3.5B local aerial-perspective *preview*. Zero preserves the original
@@ -2521,8 +2496,8 @@ void main() {
         nativeBlackMeshShadowSourceBatchGaps_=options.nativeBlackMeshShadowSourceBatchGaps;
         if(options.verifyWeatherHdr&&!options.verifyLinearHdr)
             return Fail("Weather HDR verification requires linear HDR verification");
-        if(native&&api!=rhi::Api::Direct3D&&api!=rhi::Api::Vulkan)
-            return Fail("NativeHorizonV1 requires D3D12 or Vulkan");
+        if(native&&(api!=rhi::Api::Vulkan&&(api!=rhi::Api::Direct3D||d3dGeneration.major!=12)))
+            return Fail("NativeHorizonV1 requires D3D12 or Vulkan; legacy backends retain the Legacy profile");
         const auto legacyFlag=[&](const char* key){return !native&&EnvAnsi(key)=="1";};
         frameGraphCacheEnabled_=EnvAnsi("BLACK_ENGINE_FRAME_GRAPH_CACHE")=="1";
         adaptiveGeometrySubmission_=EnvAnsi("BLACK_ENGINE_ADAPTIVE_GEOMETRY_SUBMISSION")=="1";
@@ -2545,6 +2520,13 @@ void main() {
         device = rhi::CreateDevice(api, desc, error);
         if (!device) return Fail(error);
         adapterName = device->AdapterName();
+        if(native){
+            using F=rhi::RuntimeFeatureV1;
+            const auto capabilities=device->RuntimeCapabilities();
+            for(auto feature:{F::SampledDepth32,F::Compute,F::StorageBuffers,F::CompletionWait})
+                if(!capabilities.Has(feature))
+                    return Fail("NativeHorizonV1 requires runtime "+std::string(rhi::RuntimeFeatureNameV1(feature)));
+        }
 
         swapChain = device->CreateSwapChain(desc);
         if (!swapChain) return Fail(device->LastError());
@@ -3264,136 +3246,19 @@ void main() {
         }
     }
 
-    struct PendingMaterialImageUpload {
-        rhi::TextureHandle texture{};
-        rhi::BufferHandle staging{};
-        std::vector<std::uint64_t> offsets;
-        std::vector<std::uint32_t> rowPitches;
-    };
+    using PendingMaterialImageUpload=render::PendingMaterialImageUploadV1;
     void DiscardMaterialImageUploads(std::span<PendingMaterialImageUpload> batch) {
-        for(auto& image:batch){
-            if(image.staging)device->Destroy(image.staging);
-            if(image.texture)device->Destroy(image.texture);
-            image.staging={};image.texture={};
-        }
+        render::DiscardMaterialImageUploadsV1(*device,batch);
     }
-    bool PrepareMaterialImageGpu(
-        const horizon::MaterialImageRgba8V1& image,
-        PendingMaterialImageUpload& pending,
-        bool generateColorMips = true,
-        bool normalVectorMips = false) {
-        if (!image.width || !horizon::ValidateMaterialImageRgba8V1(image))
-            return Fail("Black-Horizon material image upload received invalid image");
-
-        // Single-mip images with an aligned tight row pitch already satisfy
-        // the native copy footprint (offset zero, 256-byte row alignment).
-        // Borrow the immutable source until CreateBuffer copies initialData.
-        const bool directSource=!generateColorMips && (image.width%64u)==0;
-        std::vector<horizon::MaterialMipLevelRgba8V1> mipChain;
-        std::vector<std::uint64_t> mipOffsets;
-        std::vector<std::uint32_t> mipRowPitches;
-        std::vector<std::uint8_t> uploadBytes;
-        try {
-            if (directSource) {
-                mipOffsets.push_back(0);
-                mipRowPitches.push_back(image.width*4u);
-            } else {
-                if (generateColorMips) {
-                    const bool built = normalVectorMips
-                        ? horizon::BuildNormalMapMipChainRgba8V1(image,mipChain)
-                        : horizon::BuildMaterialMipChainRgba8V1(image,mipChain);
-                    if (!built || mipChain.empty())
-                        return Fail(normalVectorMips
-                            ? "Black-Horizon normal-map mip generation failed"
-                            : "Black-Horizon material mip generation failed");
-                } else {
-                    mipChain.push_back({image.width,image.height,image.rgba});
-                }
-                mipOffsets.resize(mipChain.size());
-                mipRowPitches.resize(mipChain.size());
-                std::uint64_t totalBytes=0;
-                for (std::size_t mip=0;mip<mipChain.size();++mip) {
-                    const auto& level=mipChain[mip];
-                    const std::uint32_t tightPitch=level.width*4u;
-                    const std::uint32_t rowPitch=(tightPitch+255u)&~255u;
-                    totalBytes=(totalBytes+511ull)&~511ull;
-                    mipOffsets[mip]=totalBytes;
-                    mipRowPitches[mip]=rowPitch;
-                    totalBytes+=static_cast<std::uint64_t>(rowPitch)*level.height;
-                }
-                uploadBytes.resize(static_cast<std::size_t>(totalBytes));
-                for (std::size_t mip=0;mip<mipChain.size();++mip) {
-                    const auto& level=mipChain[mip];
-                    const std::uint32_t tightPitch=level.width*4u;
-                    for (std::uint32_t y=0;y<level.height;++y) {
-                        std::memcpy(uploadBytes.data()+mipOffsets[mip]+
-                                        static_cast<std::size_t>(y)*mipRowPitches[mip],
-                                    level.rgba.data()+static_cast<std::size_t>(y)*tightPitch,
-                                    tightPitch);
-                    }
-                }
-            }
-        } catch (const std::bad_alloc&) {
-            return Fail("Black-Horizon material mip/staging allocation failed");
-        }
-
-        rhi::TextureDesc textureDesc{};
-        textureDesc.width = image.width;
-        textureDesc.height = image.height;
-        textureDesc.mipLevels=static_cast<std::uint8_t>(mipOffsets.size());
-        textureDesc.format = image.encoding == horizon::ColorEncodingV1::SRGB
-            ? rhi::TextureFormat::RGBA8_SRGB
-            : rhi::TextureFormat::RGBA8_Unorm;
-        textureDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
-                            static_cast<std::uint16_t>(rhi::TextureUsage::Sampled) |
-                            static_cast<std::uint16_t>(rhi::TextureUsage::CopyDestination);
-        rhi::TextureHandle texture = device->CreateTexture(textureDesc);
-        if (!texture)
-            return Fail("Black-Horizon material texture: " + device->LastError());
-
-        rhi::BufferDesc uploadDesc{};
-        uploadDesc.sizeBytes = directSource?image.rgba.size():uploadBytes.size();
-        uploadDesc.usage = static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
-        uploadDesc.residency = rhi::MemoryResidency::HostVisible;
-        uploadDesc.initialData = directSource?image.rgba.data():uploadBytes.data();
-        rhi::BufferHandle upload = device->CreateBuffer(uploadDesc);
-        if (!upload) {
-            const std::string uploadError = device->LastError();
-            device->Destroy(texture);
-            return Fail("Black-Horizon material staging buffer: " + uploadError);
-        }
-
-        pending.texture=texture;
-        pending.staging=upload;
-        pending.offsets=std::move(mipOffsets);
-        pending.rowPitches=std::move(mipRowPitches);
+    bool PrepareMaterialImageGpu(const horizon::MaterialImageRgba8V1& image,
+        PendingMaterialImageUpload& pending,bool generateColorMips=true,bool normalVectorMips=false) {
+        std::string error;
+        if(!render::PrepareMaterialImageGpuV1(*device,image,pending,generateColorMips,normalVectorMips,error))return Fail(error);
         return true;
     }
-
     bool SubmitMaterialImageUploadsGpu(std::span<PendingMaterialImageUpload> batch) {
-        auto copy = device->BeginCommandList();
-        RecordingGuard copyGuard{device.get(), copy, encoderRecoveryRequired_};
-        bool copied=static_cast<bool>(copy);
-        for(const auto& image:batch){
-            if(!image.texture)continue;
-            copied=copied && device->TransitionTexture(copy,image.texture,rhi::TextureState::CopyDestination);
-            for(std::uint32_t mip=0;copied && mip<image.offsets.size();++mip)
-                copied=device->CopyBufferToTexture2DMipV1(
-                    copy,image.staging,image.offsets[mip],image.rowPitches[mip],image.texture,mip);
-            copied=copied && device->TransitionTexture(copy,image.texture,rhi::TextureState::ShaderRead);
-        }
-        if(copied)device->EndCommandList(copy);
-        const auto fence=copied?device->Submit(copy):0u;
-        copyGuard.Submitted(fence);
-        if(!copied||!fence){
-            const auto error=device->LastError();
-            (void)copyGuard.AbortNow();
-            DiscardMaterialImageUploads(batch);
-            return Fail("Black-Horizon material GPU upload: "+error);
-        }
-        for(auto& image:batch)if(image.staging){
-            device->Destroy(image.staging);image.staging={};
-        }
+        std::string error;
+        if(!render::SubmitMaterialImageUploadsGpuV1(*device,batch,encoderRecoveryRequired_,error))return Fail(error);
         return true;
     }
 
@@ -3412,85 +3277,16 @@ void main() {
     rhi::PipelineHandle ResolveMaterialRasterPipeline(
         HorizonMaterialPipelineFamily family,std::uint8_t samplerMode,
         bool doubleSided,bool reflected,bool blend,std::uint32_t anisotropy=1) {
-        const bool normalMapped =
-            family==HorizonMaterialPipelineFamily::NormalMapped ||
-            family==HorizonMaterialPipelineFamily::EmissiveNormalMapped;
-        const bool emissive =
-            family==HorizonMaterialPipelineFamily::Emissive ||
-            family==HorizonMaterialPipelineFamily::EmissiveNormalMapped;
-
-        if (family==HorizonMaterialPipelineFamily::Textured)
-            samplerMode&=15u;
-        else if (family==HorizonMaterialPipelineFamily::NormalMapped)
-            samplerMode&=63u;
-        else if (family==HorizonMaterialPipelineFamily::Emissive)
-            samplerMode=static_cast<std::uint8_t>(
-                (samplerMode & 0x0fu) | ((samplerMode >> 2u) & 0x30u));
-
-        // Double-sided materials never need transform-parity PSOs:
-        // culling is disabled, and the rasterizer's actual front/back result
-        // must reach SV_IsFrontFace/gl_FrontFacing unchanged so the shader can
-        // flip only true back-face shading normals. Transform parity only
-        // compensates single-sided culling.
-        const bool rasterReflected=!doubleSided && reflected;
-        const std::uint32_t key=
-            std::uint32_t(samplerMode) |
-            (std::uint32_t(family) << 8u) |
-            (doubleSided ? (1u << 10u) : 0u) |
-            (rasterReflected ? (1u << 11u) : 0u) |
-            (blend ? (1u << 12u) : 0u) | (anisotropy << 13u);
+        const auto plan=render::MakeMaterialRasterKeyV1(family,samplerMode,doubleSided,reflected,blend,anisotropy);
+        const auto key=plan.key;
+        const bool normalMapped=plan.normalMapped,emissive=plan.emissive,rasterReflected=plan.rasterReflected;
         if (const auto found=horizonMaterialRasterPipelines_.find(key);
             found!=horizonMaterialRasterPipelines_.end())
             return found->second;
 
-        const auto address=[](std::uint32_t mode,std::uint32_t bit) {
-            return (mode & bit)
-                ? rhi::GraphicsTextureAddressV1::Repeat
-                : rhi::GraphicsTextureAddressV1::Clamp;
-        };
-        const std::uint32_t baseMode=samplerMode & 3u;
-        const std::uint32_t mrMode=(samplerMode >> 2u) & 3u;
-        const std::uint32_t normalMode=normalMapped
-            ? ((samplerMode >> 4u) & 3u) : 0u;
-        const std::uint32_t emissiveMode=emissive
-            ? ((samplerMode >> (normalMapped ? 6u : 4u)) & 3u) : 0u;
-
-        std::array<rhi::GraphicsResourceBindingV1,13> bindings{};
-        std::uint32_t count=0;
-        bindings[count++]={3,rhi::GraphicsResourceKindV1::SampledTexture2D,
-            rhi::GraphicsResourceStageV1::Fragment,
-            address(baseMode,1u),address(baseMode,2u)};
-        bindings[count++]={4,rhi::GraphicsResourceKindV1::SampledTexture2D,
-            rhi::GraphicsResourceStageV1::Fragment,
-            address(mrMode,1u),address(mrMode,2u)};
-        bindings[count++]={5,rhi::GraphicsResourceKindV1::UniformBuffer,
-            rhi::GraphicsResourceStageV1::Fragment};
-        if (normalMapped) {
-            bindings[count++]={6,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                rhi::GraphicsResourceStageV1::Fragment,
-                address(normalMode,1u),address(normalMode,2u)};
-        }
-        bindings[count++]={7,rhi::GraphicsResourceKindV1::SampledTextureCube,
-            rhi::GraphicsResourceStageV1::Fragment};
-        if (emissive) {
-            bindings[count++]={8,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                rhi::GraphicsResourceStageV1::Fragment,
-                address(emissiveMode,1u),address(emissiveMode,2u)};
-        }
-        bindings[count++]={9,rhi::GraphicsResourceKindV1::UniformBuffer,
-            rhi::GraphicsResourceStageV1::Fragment};
-        if(localLightMode_){
-            bindings[count++]={10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer};
-            bindings[count++]={11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer};
-        }
-        if(sunShadowMode_){
-            bindings[count++]={12,rhi::GraphicsResourceKindV1::SampledTexture2D};
-            bindings[count++]={13,rhi::GraphicsResourceKindV1::UniformBuffer};
-        }
-        if(pointShadowLightIndex_!=UINT32_MAX){bindings[count++]={14,rhi::GraphicsResourceKindV1::SampledTexture2D};bindings[count++]={15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer};}
-        for(std::uint32_t i=0;i<count;++i){auto& b=bindings[i];if(b.binding==3||b.binding==4||b.binding==6||b.binding==8)b.maxAnisotropy=anisotropy;}
-        const rhi::GraphicsResourceLayoutV1 layout{1,bindings.data(),count};
-
+        const auto bindings=render::BuildMaterialBindingPlanV1(plan,localLightMode_!=0,sunShadowMode_!=0,
+                                                               pointShadowLightIndex_!=UINT32_MAX,anisotropy);
+        const auto layout=bindings.Layout();
         rhi::PipelineDesc desc=horizonMaterialPipelineBaseDesc;
         desc.vertexShader=normalMapped
             ? normalMappedVertexShader : texturedVertexShader;
@@ -12906,6 +12702,10 @@ bool Renderer::StageNativeGiRegionPagesV1(std::span<const horizon::GiRegionAsset
     if(!impl_->giAtlasPaging_||!impl_->giPager_.Ready())return false;
     return impl_->giPager_.Stage(assets,unsigned(impl_->giSurfaceGroups_.size()),impl_->giAtlasBaselineLights_,impl_->giAtlasTwoBounce_);
 }
+rhi::RuntimeCapabilitiesV1 Renderer::RuntimeCapabilities() const noexcept {
+    return impl_&&impl_->device?impl_->device->RuntimeCapabilities():rhi::RuntimeCapabilitiesV1{};
+}
+
 RendererDiagnostics Renderer::Diagnostics() const {
     RendererDiagnostics diagnostics = impl_->frameDiagnostics_;
     diagnostics.materialPipelineVariants=static_cast<std::uint32_t>(impl_->horizonMaterialRasterPipelines_.size());
@@ -12990,6 +12790,7 @@ RendererDiagnostics Renderer::Diagnostics() const {
     diagnostics.width = impl_->width;
     diagnostics.height = impl_->height;
     diagnostics.backendName = impl_->device ? std::string(impl_->device->BackendName()) : "none";
+    if(impl_->device)diagnostics.runtimeCapabilities=impl_->device->RuntimeCapabilities();
     const std::string& narrow = impl_->adapterName;
 #if defined(BLACK_PLATFORM_WASM)
     for (unsigned char c : narrow) diagnostics.adapterName.push_back(static_cast<wchar_t>(c));

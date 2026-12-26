@@ -380,6 +380,26 @@ public:
     // offscreen submission without acquiring or presenting a WSI image.
     virtual bool FinishOffscreenReplayFrameV1(std::uint64_t) { return false; }
 
+    // Snapshot the actually exposed paths; never derive capabilities from the
+    // aspirational family tier. The snapshot is cheap, immutable and portable.
+    RuntimeCapabilitiesV1 RuntimeCapabilities() const noexcept {
+        RuntimeCapabilitiesV1 result{true,Api(),CapabilityTier(),0};
+        auto set=[&](RuntimeFeatureV1 f,bool yes){
+            if(yes)result.features|=std::uint64_t(1)<<static_cast<unsigned>(f);
+        };
+        using F=RuntimeFeatureV1;
+        set(F::BufferUpdates,SupportsBufferUpdates());set(F::InstanceStream,SupportsInstanceStream());
+        set(F::CompletionWait,SupportsCompletionWait());set(F::GpuTimestamps,SupportsGpuTimestamps());
+        set(F::OrderedBufferUpdates,SupportsOrderedBufferUpdatesV1());
+        set(F::SampledDepth32,SupportsSampledDepth32V1());set(F::TextureMrt2,SupportsTextureMrtV1());
+        set(F::TextureMrt3,SupportsTextureMrt3V1());set(F::TextureMrt4,SupportsTextureMrt4V1());
+        set(F::DepthOnlyRegionPass,SupportsDepthOnlyRegionPassV1());set(F::Compute,SupportsCompute());
+        set(F::ComputeSampledTexture,SupportsComputeSampledTexture2D());set(F::StorageBuffers,SupportsStorageBuffers());
+        set(F::IndirectDraw,SupportsIndirectDraw());set(F::IndirectDrawCount,SupportsIndirectDrawCount());
+        set(F::IndirectDispatch,SupportsIndirectDispatch());set(F::VertexIndexBufferRanges,SupportsVertexIndexBufferRangesV1());
+        return result;
+    }
+
     // --- verification readback (v1.4) ----------------------------------------
     // Copies a region of the swap chain's current image to host memory as
     // 8-bit RGBA (top-left origin, tightly packed, w*h*4 bytes). Call after
