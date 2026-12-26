@@ -304,6 +304,21 @@ try {
   })) {
     throw new Error("draw page marker or draw-count proof missing");
   }
+  if (expectedBackend === "WebGL 1.0" || expectedBackend === "WebGL 2.0") {
+    // Instrument only this isolated test task: actual WASM calls must issue
+    // frames without a synchronous finish. WebGL2 must create and poll real
+    // GPU sync markers; WebGL1 must not attempt unsupported sync calls.
+    const response = await send("Runtime.evaluate", {
+      expression: '(() => {const two=' + JSON.stringify(expectedBackend === "WebGL 2.0") + ';const p=(two?WebGL2RenderingContext:WebGLRenderingContext).prototype;const counts={finish:0,fenceSync:0,clientWaitSync:0};const installed=[];try{for(const name of Object.keys(counts)){if(typeof p[name]!=="function")continue;const own=Object.getOwnPropertyDescriptor(p,name),original=p[name];Object.defineProperty(p,name,{configurable:true,writable:true,value:function(...args){counts[name]++;return original.apply(this,args);}});installed.push([name,own]);}const m=window.__be;const frame=()=>Number(/(\\d+) frames rendered/.exec(m.UTF8ToString(m._BE_Status()))?.[1]);const before=frame();m._BE_Frame(0);m._BE_Frame(0);m._BE_Frame(0);return {counts,before,after:frame(),error:m._BE_GlError()};}finally{for(const [name,own] of installed){if(own)Object.defineProperty(p,name,own);else delete p[name];}}})()',
+      returnByValue:true
+    });
+    const checked=response.result?.value;
+    if (!checked || !Number.isInteger(checked.before) || checked.after!==checked.before+3 || checked.error!==0 || checked.counts.finish!==0 ||
+        (expectedBackend==="WebGL 2.0" && (checked.counts.fenceSync<3 || checked.counts.clientWaitSync<1)) ||
+        (expectedBackend==="WebGL 1.0" && (checked.counts.fenceSync!==0 || checked.counts.clientWaitSync!==0)))
+      throw new Error("GL completion instrumentation failed: "+JSON.stringify(response));
+    results.push("BE_VERIFY: PASS | three real GL frames, zero glFinish calls, sync markers="+checked.counts.fenceSync+", nonblocking polls="+checked.counts.clientWaitSync);
+  }
   if (expectedBackend === "WebGPU") {
     const start = await send("Runtime.evaluate", {
       expression: "window.__be._BE_VerifyQueueSignalStart()", returnByValue:true

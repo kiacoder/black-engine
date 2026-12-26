@@ -18,6 +18,7 @@
 #include <emscripten/html5_webgl.h>
 
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,7 @@ public:
             lastError_ = "WebGL 1.0 context unavailable (v1 targets WebGL1 only)";
             return false;
         }
+        context_ = context;
         initialized_ = true;
         return true;
     }
@@ -239,7 +241,6 @@ public:
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
         if (buffers_.Take(handle, entry)) {
-            glFinish(); // blocking completion drain; WebGL1 has no native fence
             glDeleteBuffers(1, &entry.buffer);
         }
     }
@@ -247,14 +248,12 @@ public:
     void Destroy(ShaderHandle handle) override {
         ShaderEntry entry;
         if (shaders_.Take(handle, entry)) {
-            glFinish();
             glDeleteShader(entry.shader);
         }
     }
     void Destroy(PipelineHandle handle) override {
         PipelineEntry entry;
         if (pipelines_.Take(handle, entry)) {
-            glFinish();
             glDeleteProgram(entry.program);
         }
     }
@@ -349,25 +348,35 @@ public:
 
     void EndCommandList(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
-        glFlush();
+        // Submit flushes the immediate-mode commands.
     }
 
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
+        return Signal();
+    }
+    std::uint64_t Signal() override {
+        if (!ContextUsable() || submittedFrames_ == (std::numeric_limits<std::uint64_t>::max)()) {
+            FailText("Signal: WebGL1 context unavailable, lost or serial exhausted");
+            return 0;
+        }
+        glFlush();
         return ++submittedFrames_;
     }
-    std::uint64_t Signal() override { return ++submittedFrames_; }
     std::uint64_t CompletedValue() const override {
-        // WebGL1 has no native timeline query. Drain the context before
-        // reporting a submitted value as complete; never equate submit with GPU completion.
-        glFinish();
-        return submittedFrames_;
+        // WebGL1 provides no fence API. Report only the last explicit proof.
+        return completedFrames_;
     }
     bool WaitForValue(std::uint64_t fenceValue) override {
         if (fenceValue > submittedFrames_)
             return FailText("WaitForValue: requested fence has not been submitted");
-        glFinish(); // blocking completion proof for the submitted context work
+        if (fenceValue <= completedFrames_) return true;
+        if (!ContextUsable()) return FailText("WaitForValue: WebGL1 context unavailable or lost");
+        glFinish(); // only an explicit wait requires synchronous completion
+        if (!ContextUsable() || glGetError() != GL_NO_ERROR)
+            return FailText("WaitForValue: WebGL1 completion drain failed");
+        completedFrames_ = submittedFrames_;
         return true;
     }
 
@@ -388,6 +397,10 @@ public:
     }
 
 private:
+    bool ContextUsable() const {
+        return initialized_ && emscripten_webgl_get_current_context() == context_ &&
+               !emscripten_is_webgl_context_lost(context_);
+    }
     struct BufferEntry {
         GLuint buffer = 0;
         bool isIndex = false;
@@ -407,7 +420,8 @@ private:
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
     bool initialized_ = false;
-    std::uint64_t submittedFrames_ = 0;
+    EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context_ = 0;
+    std::uint64_t submittedFrames_ = 0, completedFrames_ = 0;
     GLuint program_ = 0;
     std::string lastError_;
 

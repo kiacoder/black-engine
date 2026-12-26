@@ -66,6 +66,11 @@ jobs:
         run: node tools/browser/verify_browser_input.mjs
       - name: Verify browser response dispatch
         run: node tools/browser/verify_webgpu.mjs --self-test-dispatch
+      - name: Verify bounded GL completion tracking
+        if: matrix.target == 'webgl2'
+        run: |
+          g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -Iengine tools/browser/verify_gl_completion.cpp -o "$RUNNER_TEMP/gl-completion-contract"
+          "$RUNNER_TEMP/gl-completion-contract"
       - name: Verify WebGPU shim lifetime and readback contracts
         if: matrix.target == 'webgpu'
         run: node tools/browser/verify_webgpu_shim.mjs

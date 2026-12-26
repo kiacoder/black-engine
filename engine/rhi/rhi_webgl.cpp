@@ -12,6 +12,7 @@
 
 #include "rhi_device.h"
 #include "rhi_slot_table.h"
+#include "rhi_gl_completion.h"
 
 #include "rhi_capabilities.h"
 
@@ -62,6 +63,7 @@ class WebGLDevice final : public IDevice {
 public:
     ~WebGLDevice() override {
         if (!initialized_) return;
+        if (ContextUsable()) completion_.Clear([](GLsync sync) { glDeleteSync(sync); });
         glDeleteVertexArrays(1, &vao_);
         glDeleteBuffers(1, &ubo_);
     }
@@ -78,6 +80,7 @@ public:
             lastError_ = "WebGL 2.0 context unavailable (v1 targets WebGL2 only)";
             return false;
         }
+        context_ = context;
         glGenVertexArrays(1, &vao_);
         glBindVertexArray(vao_);
         // The renderer's canonical ESSL shader includes optional instance
@@ -240,19 +243,19 @@ public:
     }
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
-        if (buffers_.Take(handle, entry)) { glFinish(); glDeleteBuffers(1, &entry.buffer); }
+        if (buffers_.Take(handle, entry)) glDeleteBuffers(1, &entry.buffer);
     }
     void Destroy(TextureHandle handle) override {
         TextureEntry entry;
-        if (textures_.Take(handle, entry)) { glFinish(); glDeleteRenderbuffers(1, &entry.renderbuffer); }
+        if (textures_.Take(handle, entry)) glDeleteRenderbuffers(1, &entry.renderbuffer);
     }
     void Destroy(ShaderHandle handle) override {
         ShaderEntry entry;
-        if (shaders_.Take(handle, entry)) { glFinish(); glDeleteShader(entry.shader); }
+        if (shaders_.Take(handle, entry)) glDeleteShader(entry.shader);
     }
     void Destroy(PipelineHandle handle) override {
         PipelineEntry entry;
-        if (pipelines_.Take(handle, entry)) { glFinish(); glDeleteProgram(entry.program); }
+        if (pipelines_.Take(handle, entry)) glDeleteProgram(entry.program);
     }
 
     // --- IDevice: command encoding ------------------------------------------
@@ -356,26 +359,41 @@ public:
 
     void EndCommandList(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
-        glFlush();
-        encoderOpen_ = false;
+        encoderOpen_ = false; // Submit queues and flushes the completion marker.
     }
 
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
-        return ++submittedFrames_;
+        return Signal();
     }
-    std::uint64_t Signal() override { return ++submittedFrames_; }
+    std::uint64_t Signal() override {
+        if (!ContextUsable()) {
+            FailText("Signal: WebGL2 context unavailable or lost");
+            return 0;
+        }
+        const auto serial = completion_.Issue(
+            [] { return glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0); },
+            PollSync, [](GLsync sync) { glDeleteSync(sync); });
+        glFlush();
+        if (!serial) FailText("Signal: submission serial exhausted");
+        return serial;
+    }
     std::uint64_t CompletedValue() const override {
-        // WebGL has no native timeline query. Drain the context before
-        // reporting a submitted value as complete; never equate submit with GPU completion.
-        glFinish();
-        return submittedFrames_;
+        if (!ContextUsable()) return completion_.Known();
+        return completion_.PollCompleted(PollSync, [](GLsync sync) { glDeleteSync(sync); });
     }
     bool WaitForValue(std::uint64_t fenceValue) override {
-        if (fenceValue > submittedFrames_)
+        if (fenceValue > completion_.Submitted())
             return FailText("WaitForValue: requested fence has not been submitted");
-        glFinish(); // blocking completion proof for the submitted context work
+        if (fenceValue <= CompletedValue()) return true;
+        if (!ContextUsable()) return FailText("WaitForValue: WebGL2 context unavailable or lost");
+        // Browser clientWaitSync uses a zero timeout on the main thread.
+        // An explicitly requested synchronous proof may still need finish.
+        glFinish();
+        if (!ContextUsable() || glGetError() != GL_NO_ERROR)
+            return FailText("WaitForValue: WebGL2 completion drain failed");
+        completion_.ProveAll([](GLsync sync) { glDeleteSync(sync); });
         return true;
     }
 
@@ -396,6 +414,16 @@ public:
     }
 
 private:
+    bool ContextUsable() const {
+        return initialized_ && emscripten_webgl_get_current_context() == context_ &&
+               !emscripten_is_webgl_context_lost(context_);
+    }
+    static detail::GlFencePoll PollSync(GLsync sync) {
+        const auto result = glClientWaitSync(sync, 0, 0);
+        if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED)
+            return detail::GlFencePoll::Complete;
+        return result == GL_TIMEOUT_EXPIRED ? detail::GlFencePoll::Pending : detail::GlFencePoll::Failed;
+    }
     struct BufferEntry { GLuint buffer = 0; GLenum target = 0; };
     struct TextureEntry { GLuint renderbuffer = 0; };
     struct ShaderEntry { GLuint shader = 0; };
@@ -411,7 +439,8 @@ private:
     std::uint32_t height_ = 0;
     bool initialized_ = false;
     bool encoderOpen_ = false;
-    std::uint64_t submittedFrames_ = 0;
+    EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context_ = 0;
+    mutable detail::GlCompletion<GLsync> completion_;
     GLuint vao_ = 0;
     GLuint ubo_ = 0;
     GLuint boundProgram_ = 0;

@@ -112,7 +112,7 @@ int main() {
     check(device->Api() == Api::OpenGL, "device reports its family");
     check(device->SupportsBufferUpdates(), "OpenGL supports buffer subrange updates");
     check(!device->SupportsInstanceStream(), "OpenGL v1 disables runs needing unsupported base-instance offsets");
-    check(device->SupportsCompletionWait(), "OpenGL glFinish wait drains submitted work");
+    check(device->SupportsCompletionWait(), "OpenGL supports explicit bounded fence waits");
     check(device->ShaderLanguage() == "glsl-gl", "OpenGL ingests the glsl-gl dialect");
 
     check(!device->CreateTextureHeap({}) && !device->CreateComputePipeline({}),
@@ -280,9 +280,11 @@ int main() {
         ++renderedFrames;
     }
     check(renderedFrames == 30, "30 frames rendered through the OpenGL backend");
-    check(lastSubmittedFence != 0 && device->CompletedValue() >= lastSubmittedFence,
-          "OpenGL completion query drains the driver before reporting the fence complete");
+    check(lastSubmittedFence != 0 && device->CompletedValue() <= lastSubmittedFence,
+          "OpenGL polling never reports an unsubmitted fence");
     check(device->WaitForValue(lastSubmittedFence), "OpenGL wait accepts a submitted fence");
+    check(device->CompletedValue() == lastSubmittedFence,
+          "OpenGL completion remains proven after explicit wait");
     check(!device->WaitForValue(lastSubmittedFence + 1),
           "OpenGL wait rejects a fence value that was never submitted");
     std::cout << "frames rendered through OpenGL: " << renderedFrames << "\n";

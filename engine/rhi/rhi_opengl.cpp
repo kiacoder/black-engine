@@ -14,6 +14,7 @@
 
 #include "rhi_opengl.h"
 #include "rhi_slot_table.h"
+#include "rhi_gl_completion.h"
 
 #include "rhi_capabilities.h"
 
@@ -51,6 +52,11 @@ constexpr GLenum kGlDepthBufferBit = 0x0100;
 using GLsizeiptrT = ptrdiff_t;
 using GLintptrT = ptrdiff_t;
 using GLchar = char;
+using GLsyncT = void*;
+constexpr GLenum kGlSyncGpuCommandsComplete = 0x9117;
+constexpr GLenum kGlAlreadySignaled = 0x911A;
+constexpr GLenum kGlTimeoutExpired = 0x911B;
+constexpr GLenum kGlConditionSatisfied = 0x911C;
 
 #define BLACK_GL_APIENTRY APIENTRY
 
@@ -104,6 +110,7 @@ public:
         // GL objects may not exist yet, and making a context current can fail.
         if (context_ && wglDeleteContext_) {
             if (dc_ && wglMakeCurrent_ && wglMakeCurrent_(dc_, context_)) {
+                if (glDeleteSync_) completion_.Clear([this](GLsyncT sync) { glDeleteSync_(sync); });
                 if (vao_ && glDeleteVertexArrays_) glDeleteVertexArrays_(1, &vao_);
                 if (ubo_ && glDeleteBuffers_) glDeleteBuffers_(1, &ubo_);
                 wglMakeCurrent_(nullptr, nullptr);
@@ -447,33 +454,52 @@ public:
 
     void EndCommandList(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
-        glFlush_();
-        encoderOpen_ = false;
+        encoderOpen_ = false; // Submit queues and flushes the completion marker.
     }
 
     // --- IDevice: submission & synchronization -------------------------------
     std::uint64_t Submit(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) { lastError_ = "Submit: invalid command list"; return 0; }
-        // GL presents through the window system; there is no separate queue
-        // submit. Fence values advance monotonically for retirement callers.
-        return ++submittedFrames_;
+        return Signal();
     }
 
-    std::uint64_t Signal() override { return ++submittedFrames_; }
+    std::uint64_t Signal() override {
+        if (!initialized_ || wglGetCurrentContext() != context_) {
+            FailText("Signal: OpenGL context is not current");
+            return 0;
+        }
+        const auto serial = completion_.Issue(
+            [this] { return glFenceSync_(kGlSyncGpuCommandsComplete, 0); },
+            [this](GLsyncT sync) { return PollSync(sync, 0); },
+            [this](GLsyncT sync) { glDeleteSync_(sync); });
+        glFlush_(); // submit the marker without blocking
+        if (!serial) FailText("Signal: submission serial exhausted");
+        return serial;
+    }
 
     std::uint64_t CompletedValue() const override {
-        // GL has no nonblocking timeline query in this backend. A conservative
-        // completion query must drain the driver rather than equate submission
-        // with completion; this is intentionally a blocking fallback.
-        glFinish();
-        return submittedFrames_;
+        if (!initialized_ || wglGetCurrentContext() != context_) return completion_.Known();
+        return completion_.PollCompleted(
+            [this](GLsyncT sync) { return PollSync(sync, 0); },
+            [this](GLsyncT sync) { glDeleteSync_(sync); });
     }
 
     bool WaitForValue(std::uint64_t fenceValue) override {
-        if (fenceValue > submittedFrames_)
+        if (fenceValue > completion_.Submitted())
             return FailText("WaitForValue: requested fence has not been submitted");
-        // GL commands are ordered on this context; glFinish proves completion.
-        glFinish();
+        if (fenceValue <= CompletedValue()) return true;
+        if (!initialized_ || wglGetCurrentContext() != context_)
+            return FailText("WaitForValue: OpenGL context is not current");
+        // A missing marker (e.g. transient allocation failure) is not
+        // completion. Retry tracking the submitted tail before a bounded wait.
+        completion_.TrackLatest(
+            [this] { return glFenceSync_(kGlSyncGpuCommandsComplete, 0); },
+            [this](GLsyncT sync) { glDeleteSync_(sync); });
+        glFlush_();
+        if (!completion_.WaitThrough(fenceValue,
+            [this](GLsyncT sync) { return PollSync(sync, 10000000000ull); },
+            [this](GLsyncT sync) { glDeleteSync_(sync); }))
+            return FailText("WaitForValue: OpenGL fence timed out or failed");
         return true;
     }
 
@@ -486,7 +512,6 @@ public:
         if (!ValidSwap(handle)) return FailText("ReadSwapChainPixels: invalid swap chain");
         if (!width || !height) return FailText("ReadSwapChainPixels: empty region");
         outRgba.assign(static_cast<std::size_t>(width) * height * 4, 0);
-        glFinish(); // ensure the frame's commands reached the framebuffer
         while (glGetError() != GL_NO_ERROR) {} // drain stale flags: the check below reports only readback errors
         glReadBuffer(GL_BACK);
         // GL origin is bottom-left; the swap-chain contract is top-left. The
@@ -516,6 +541,13 @@ public:
     }
 
 private:
+    detail::GlFencePoll PollSync(GLsyncT sync, std::uint64_t timeout) const {
+        const auto result = glClientWaitSync_(sync, 0, timeout);
+        if (result == kGlAlreadySignaled || result == kGlConditionSatisfied)
+            return detail::GlFencePoll::Complete;
+        return result == kGlTimeoutExpired ? detail::GlFencePoll::Pending : detail::GlFencePoll::Failed;
+    }
+
     struct BufferEntry {
         GLuint buffer = 0;
         GLenum target = 0;
@@ -693,7 +725,9 @@ private:
             LoadProc(glRenderbufferStorage_, "glRenderbufferStorage") && LoadProc(glEnable_, "glEnable") &&
             LoadProc(glDepthFunc_, "glDepthFunc") && LoadProc(glViewport_, "glViewport") &&
             LoadProc(glClear_, "glClear") && LoadProc(glClearColor_, "glClearColor") &&
-            LoadProc(glDrawElements_, "glDrawElements") && LoadProc(glFlush_, "glFlush");
+            LoadProc(glDrawElements_, "glDrawElements") && LoadProc(glFlush_, "glFlush") &&
+            LoadProc(glFenceSync_, "glFenceSync") && LoadProc(glClientWaitSync_, "glClientWaitSync") &&
+            LoadProc(glDeleteSync_, "glDeleteSync");
         return ok; // LoadProc retained the exact missing entry-point diagnostic.
     }
 
@@ -708,7 +742,7 @@ private:
     std::uint32_t height_ = 0;
     bool initialized_ = false;
     bool encoderOpen_ = false;
-    std::uint64_t submittedFrames_ = 0;
+    mutable detail::GlCompletion<GLsyncT> completion_;
     GLuint vao_ = 0;
     GLuint ubo_ = 0;
     GLuint boundProgram_ = 0;
@@ -769,6 +803,9 @@ private:
     using PFN_glClearColor = void(BLACK_GL_APIENTRY*)(GLfloat, GLfloat, GLfloat, GLfloat);
     using PFN_glDrawElements = void(BLACK_GL_APIENTRY*)(GLenum, GLsizei, GLenum, const void*);
     using PFN_glFlush = void(BLACK_GL_APIENTRY*)(void);
+    using PFN_glFenceSync = GLsyncT(BLACK_GL_APIENTRY*)(GLenum, GLbitfield);
+    using PFN_glClientWaitSync = GLenum(BLACK_GL_APIENTRY*)(GLsyncT, GLbitfield, std::uint64_t);
+    using PFN_glDeleteSync = void(BLACK_GL_APIENTRY*)(GLsyncT);
 
     PFN_glDeleteVertexArrays glDeleteVertexArrays_ = nullptr;
     PFN_glGenBuffers glGenBuffers_ = nullptr;
@@ -811,6 +848,9 @@ private:
     PFN_glClearColor glClearColor_ = nullptr;
     PFN_glDrawElements glDrawElements_ = nullptr;
     PFN_glFlush glFlush_ = nullptr;
+    PFN_glFenceSync glFenceSync_ = nullptr;
+    PFN_glClientWaitSync glClientWaitSync_ = nullptr;
+    PFN_glDeleteSync glDeleteSync_ = nullptr;
 
     SlotTable<BufferEntry, BufferHandle> buffers_;
     SlotTable<TextureEntry, TextureHandle> textures_;
