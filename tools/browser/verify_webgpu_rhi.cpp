@@ -13,7 +13,9 @@ using namespace black::rhi;
 namespace {
 int issued=11,completed=10,nextId=1,aborts=0,surfaceReleases=0,retireCalls=0,lastVertex=0,lastFragment=0;
 std::uint32_t lastVertexBytes=0,lastFragmentBytes=0;
-bool recording=false,failSignal=false,failSubmit=false;
+bool recording=false,failSignal=false,failSubmit=false,failUpdate=false;
+std::uint32_t dynamicCapacity=0,writeOffset=0,writeBytes=0;
+int updateCalls=0,updateId=0;
 std::vector<int> freed;
 struct Retirement {int kind,id,fence;};
 std::vector<Retirement> retirements;
@@ -36,6 +38,10 @@ int BE_WGPU_CopyLastError(char*,int){return 0;}
 int BE_WGPU_DeviceErrorCount(){return 0;}
 int BE_WGPU_CreateBuffer(std::uint32_t,int){return nextId++;}
 int BE_WGPU_WriteBuffer(int,std::uint32_t,std::uint32_t){return 1;}
+int BE_WGPU_CreateUpdateableBuffer(std::uint32_t bytes,int){dynamicCapacity=bytes;return nextId++;}
+int BE_WGPU_UpdateBufferRange(int id,std::uint32_t offset,std::uint32_t,std::uint32_t bytes){
+    ++updateCalls;updateId=id;writeOffset=offset;writeBytes=bytes;return failUpdate?0:1;
+}
 int BE_WGPU_CreateShaderModule(std::uint32_t,std::uint32_t){return nextId++;}
 int BE_WGPU_ShaderValidationState(int){return 1;}
 int BE_WGPU_CreatePipeline(int){return nextId++;}
@@ -149,5 +155,48 @@ int main(){
     flushRetirements();
     if(retireCalls!=finalCalls+5||surfaceReleases!=1||freed.size()!=4)
         return error("live buffer/depth and surface not retired at device teardown");
-    std::cout<<"PASS: actual C++ backend shared baseline/Signal/Submit, deferred retirement, failed submit recovery, recording/abort live surface teardown and independent shader stages; signed extents and four invalid dt values\n";
+    auto updateDevice=CreateWebGPUDevice(desc,err);
+    if(!updateDevice||!updateDevice->SupportsBufferUpdates()||updateDevice->SupportsCompletionWait()||
+       updateDevice->SupportsInstanceStream())return error("update-only capability truth");
+    BufferDesc dynamic=bd;dynamic.sizeBytes=15;dynamic.persistentMap=true;
+    const std::uint8_t payload[15]={};
+    dynamic.initialData=payload;
+    if(updateDevice->CreateBuffer(dynamic))return error("DeviceLocal persistentMap accepted");
+    dynamic.residency=MemoryResidency::Sparse;
+    if(updateDevice->CreateBuffer(dynamic))return error("sparse updates accepted");
+    dynamic.residency=MemoryResidency::Readback;
+    if(updateDevice->CreateBuffer(dynamic))return error("readback updates accepted");
+    dynamic.residency=MemoryResidency::HostVisible;
+    dynamic.usage=static_cast<std::uint16_t>(BufferUsage::Storage);
+    if(updateDevice->CreateBuffer(dynamic))return error("GPU-writable shadow accepted");
+    dynamic.usage=bd.usage;
+    const auto update=updateDevice->CreateBuffer(dynamic);
+    if(!update||dynamicCapacity!=15||updateCalls!=1||writeOffset!=0||writeBytes!=15)
+        return error("odd-sized initial data did not use update transport");
+    const int id=updateId;
+    if(!updateDevice->UpdateBuffer(update,3,payload,7)||updateId!=id||
+        writeOffset!=3||writeBytes!=7||updateCalls!=2)
+        return error("byte offset and size were not transported");
+    if(updateDevice->UpdateBuffer(update,14,payload,2)||updateDevice->UpdateBuffer(update,0,nullptr,1)||
+       updateDevice->UpdateBuffer(update,0,payload,0)||
+       updateDevice->UpdateBuffer(update,std::numeric_limits<std::uint64_t>::max(),payload,1)||
+       updateCalls!=2)return error("invalid span reached upload transport");
+    failUpdate=true;
+    if(updateDevice->UpdateBuffer(update,0,payload,4)||updateCalls!=3)
+        return error("failed upload did not propagate");
+    failUpdate=false;
+    const auto staticBuffer=updateDevice->CreateBuffer(bd);
+    if(!staticBuffer||updateDevice->UpdateBuffer(staticBuffer,0,payload,4))
+        return error("non-updateable buffer accepted");
+    const auto updateSwap=updateDevice->CreateSwapChain(desc);
+    const auto updateCmd=updateDevice->BeginCommandList();
+    if(!updateSwap||!updateCmd||updateDevice->UpdateBuffer(update,0,payload,4)||
+       updateCalls!=3||!updateDevice->AbortCommandList(updateCmd))
+        return error("pending encoder did not prohibit update");
+    if(!updateDevice->UpdateBuffer(update,14,payload,1)||updateCalls!=4)
+        return error("tail byte update after abort refused");
+    updateDevice->Destroy(update);
+    if(updateDevice->UpdateBuffer(update,0,payload,4)||updateCalls!=4)
+        return error("stale handle accepted");
+    std::cout<<"PASS: actual C++ backend shared baseline/Signal/Submit, deferred retirement, failed submit recovery, recording/abort live surface teardown, independent shader stages and byte-range update transport/refusal; signed extents and four invalid dt values\n";
 }

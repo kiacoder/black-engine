@@ -65,6 +65,16 @@ int BE_WGPU_DeviceErrorCount();
 // Creates a GPUBuffer for the given usage bitmask. Returns buffer id (>0) or 0.
 // The shim translates usage flags and refuses Modern-tier-impossible ones.
 int BE_WGPU_CreateBuffer(std::uint32_t sizeBytes, int usageFlags);
+// CPU-owned HostVisible preview buffers: logical byte sizes are padded for
+// WebGPU's four-byte write alignment. The shim retains a bounded CPU shadow.
+int BE_WGPU_CreateUpdateableBuffer(std::uint32_t logicalBytes, int usageFlags);
+int BE_WGPU_UpdateBufferRange(int bufferId, std::uint32_t offsetBytes,
+                             std::uint32_t ptr, std::uint32_t sizeBytes);
+// Verification only: compare a tiny real COPY_SRC buffer, including padding,
+// with an independently supplied byte sequence after asynchronous mapAsync.
+int BE_WGPU_VerifyBufferUpdateStart(int bufferId, std::uint32_t expectedPtr,
+                                   std::uint32_t expectedBytes);
+int BE_WGPU_VerifyBufferUpdatePoll();
 
 // queue.writeBuffer(buffer, 0, HEAPU8[ptr .. ptr+sizeBytes)). Ordered before
 // the next submit; the engine calls this for initialData and push constants.

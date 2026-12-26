@@ -341,7 +341,7 @@ try {
     }
     const error=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
     if(!completed || !retired || error.result?.value!==0) throw new Error("WebGPU Signal did not complete cleanly");
-    results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with queue-ordered upload, zero surviving probe resources and validated independent WGSL stage pipeline");
+    results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with exact 16-byte real GPU readback after aligned, unaligned and overlapping updates, zero surviving probe resources and validated independent WGSL stage pipeline");
     const capture = await send("Runtime.evaluate", {
       expression: '(() => {const m=window.__be, format=m._BE_WGPU_GetCanvasFormat(), preferred=navigator.gpu.getPreferredCanvasFormat();const before=m._BE_VerificationSnapshotCopies();const off=m._BE_SetVerificationCapture(0);m._BE_Frame(0);m._BE_Frame(0);const disabled=m._BE_VerificationSnapshotCopies();const noRead=m._BE_ReadPixel(0,0);const on=m._BE_SetVerificationCapture(1);m._BE_Frame(0);return {format,preferred,before,disabled,after:m._BE_VerificationSnapshotCopies(),off,on,noRead};})()',
       returnByValue:true

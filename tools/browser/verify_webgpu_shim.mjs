@@ -9,7 +9,7 @@ const host = {
   LibraryManager: { library: lib },
   mergeInto: (dst, src) => Object.assign(dst, src),
   GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2 },
-  GPUBufferUsage: { COPY_DST: 1, MAP_READ: 2 },
+  GPUBufferUsage: { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128 },
   GPUMapMode: { READ: 1 },
   Uint8Array, Promise, Math, TextEncoder, TextDecoder,
   HEAPU8: new Uint8Array(64), HEAPF32: new Float32Array(16),
@@ -318,3 +318,83 @@ assert.equal(readDestroyed,1);assert.equal(state.readBuf,null);assert.equal(stat
 assert.equal(state.snapshot,null);
 console.log("PASS: batched queue-tail retirement, all resource kinds, preferred BGRA exact RGBA readback, snapshot-free play frames and safe surface teardown");
 console.log("PASS: checked unsigned wasm32 spans, buffer/error-copy bounds, shader retirement, unsigned readback, deferred resize, 33 paged draws, and shader diagnostics");
+
+// CPU-owned updateable buffer test with byte-addressable, API-shaped storage.
+// This proves shadow neighbor preservation and exact writeBuffer transport;
+// the browser probe separately copies the real GPU buffer and maps it.
+let updateWrites=[], rejectWrite=false, stagingDestroyed=0;
+state.device.limits.maxBufferSize=1024;
+state.device.createBuffer=desc=>{
+  const data=new Uint8Array(desc.size);
+  return {size:desc.size,usage:desc.usage,data,
+    destroy(){if(this.usage & host.GPUBufferUsage.MAP_READ)++stagingDestroyed;},
+    mapAsync(){return Promise.resolve();},
+    getMappedRange(){return data.buffer;},unmap(){}};
+};
+state.device.queue.writeBuffer=(buffer,offset,data)=>{
+  assert.equal(offset%4,0);assert.equal(data.byteLength%4,0);
+  if(rejectWrite)throw Error("controlled write failure");
+  buffer.data.set(data,offset);
+  updateWrites.push([offset,Array.from(data)]);
+};
+state.device.createCommandEncoder=()=>{
+  const commands=[];
+  return {copyBufferToBuffer(source,sourceOffset,destination,destinationOffset,count){
+    commands.push(()=>destination.data.set(source.data.subarray(sourceOffset,sourceOffset+count),destinationOffset));
+  },finish(){return commands;}};
+};
+state.device.queue.submit=commands=>commands.forEach(list=>list.forEach(command=>command()));
+state.device.queue.onSubmittedWorkDone=()=>Promise.resolve();
+assert.equal(lib.BE_WGPU_CreateUpdateableBuffer(15,8),0);
+assert.equal(lib.BE_WGPU_CreateUpdateableBuffer(0,1),0);
+assert.equal(lib.BE_WGPU_CreateUpdateableBuffer(65*1024*1024,1),0);
+const previousBudget=state.updateShadowBytes;
+state.updateShadowBytes=128*1024*1024-2;
+assert.equal(lib.BE_WGPU_CreateUpdateableBuffer(3,1),0);
+state.updateShadowBytes=previousBudget;
+const dynamicId=lib.BE_WGPU_CreateUpdateableBuffer(15,1|32);
+assert.ok(dynamicId);assert.equal(state.buffers[dynamicId].size,16);
+assert.equal(state.updateShadowBytes,previousBudget+16);
+host.HEAPU8.set(Array.from({length:15},(_,i)=>i),1);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,0,1,15),1);
+assert.deepEqual(updateWrites[0],[0,[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,0]]);
+host.HEAPU8.set([0xa1,0xa2,0xa3,0xa4,0xa5],20);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,1,20,5),1);
+assert.deepEqual(updateWrites[1],[0,[0,0xa1,0xa2,0xa3,0xa4,0xa5,6,7]]);
+host.HEAPU8.set([0xb4,0xb5,0xb6,0xb7],20);
+rejectWrite=true;
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,4,20,4),0);
+rejectWrite=false;
+host.HEAPU8.set([0xb5,0xb6,0xb7],20);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,5,20,3),1);
+assert.deepEqual(updateWrites[2],[4,[0xa4,0xb5,0xb6,0xb7]]); // failed write left byte 4 intact
+host.HEAPU8.set([0xb4,0xb5,0xb6,0xb7],20);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,4,20,4),1);
+host.HEAPU8.set([0xc8,0xc9,0xca,0xcb],20);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,8,20,4),1);
+host.HEAPU8[20]=0xce;
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,14,20,1),1);
+assert.deepEqual(updateWrites.at(-1),[12,[12,13,0xce,0]]);
+const beforeRejected=updateWrites.length;
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,14,20,2),0);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,-1,20,1),0);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,0,63,2),0);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,0,20,0),0);
+assert.equal(lib.BE_WGPU_WriteBuffer(dynamicId,20,4),0);
+assert.equal(updateWrites.length,beforeRejected);
+const expectedUpdate=[0,0xa1,0xa2,0xa3,0xb4,0xb5,0xb6,0xb7,0xc8,0xc9,0xca,0xcb,12,13,0xce,0];
+assert.deepEqual(Array.from(state.buffers[dynamicId].data),expectedUpdate);
+host.HEAPU8.set(expectedUpdate,24);
+assert.equal(lib.BE_WGPU_VerifyBufferUpdateStart(dynamicId,24,16),1);
+assert.equal(lib.BE_WGPU_VerifyBufferUpdatePoll(),0);
+assert.equal(lib.BE_WGPU_VerifyBufferUpdateStart(dynamicId,24,16),0);
+await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_VerifyBufferUpdatePoll(),1);assert.equal(stagingDestroyed,1);
+host.HEAPU8[24]=255;
+assert.equal(lib.BE_WGPU_VerifyBufferUpdateStart(dynamicId,24,16),1);
+await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_VerifyBufferUpdatePoll(),-1);assert.equal(stagingDestroyed,2);
+lib.BE_WGPU_DestroyBuffer(dynamicId);
+assert.equal(state.updateShadowBytes,previousBudget);assert.equal(state.updateableBuffers[dynamicId],undefined);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,0,20,1),0);
+console.log("PASS: byte-range updates preserve neighbors and zero padding, reject invalid spans/usage/budget, preserve shadow on failure, exact copy verification and shadow retirement");

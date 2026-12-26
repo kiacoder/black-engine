@@ -317,13 +317,33 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalStart() {
     if(!pipeline)return 0;
     const int pipelineId=BE_WGPU_LastPipelineId();
     if(pipelineId<=0)return 0;
-    const std::uint32_t words[4]={1,2,3,4};
+    // Independent expected bytes: odd logical size, unaligned/overlapping
+    // writes, aligned middle write and final-byte write across padded tail.
+    const std::uint8_t initial[15]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14};
+    const std::uint8_t first[5]={0xa1,0xa2,0xa3,0xa4,0xa5};
+    const std::uint8_t overlap[4]={0xb4,0xb5,0xb6,0xb7};
+    const std::uint8_t middle[4]={0xc8,0xc9,0xca,0xcb};
+    const std::uint8_t tail=0xce;
+    const std::uint8_t expected[16]={0,0xa1,0xa2,0xa3,0xb4,0xb5,0xb6,0xb7,
+                                    0xc8,0xc9,0xca,0xcb,12,13,0xce,0};
     black::rhi::BufferDesc bufferDesc{};
-    bufferDesc.sizeBytes=sizeof(words);
-    bufferDesc.usage=static_cast<std::uint16_t>(black::rhi::BufferUsage::Vertex);
-    bufferDesc.initialData=words;
+    bufferDesc.sizeBytes=sizeof(initial);
+    bufferDesc.usage=static_cast<std::uint16_t>(black::rhi::BufferUsage::Vertex) |
+                     static_cast<std::uint16_t>(black::rhi::BufferUsage::CopySource);
+    bufferDesc.residency=black::rhi::MemoryResidency::HostVisible;
+    bufferDesc.persistentMap=true;
+    bufferDesc.initialData=initial;
     const auto buffer=device->CreateBuffer(bufferDesc);
-    if(!buffer)return 0;
+    const int bufferId=BE_WGPU_LastResourceId();
+    if(!buffer||!device->SupportsBufferUpdates()||
+       !device->UpdateBuffer(buffer,1,first,sizeof(first))||
+       !device->UpdateBuffer(buffer,4,overlap,sizeof(overlap))||
+       !device->UpdateBuffer(buffer,8,middle,sizeof(middle))||
+       !device->UpdateBuffer(buffer,14,&tail,1)||
+       device->UpdateBuffer(buffer,14,first,2)||
+       !BE_WGPU_VerifyBufferUpdateStart(bufferId,
+          static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(expected)),sizeof(expected)))
+        return 0;
     const int before=BE_WGPU_SubmittedFrames();
     const auto fence=device->Signal();
     if(!fence||before<0||fence!=static_cast<std::uint64_t>(before)+1u){
@@ -337,8 +357,9 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalStart() {
 EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalPoll() {
     if(!gQueueProbeDevice||!gQueueProbeFence||!gQueueProbePipeline)return -1;
     const int pipelineState=BE_WGPU_PipelineValidationState(gQueueProbePipeline);
-    if(pipelineState<0){gQueueProbeDevice.reset();gQueueProbeFence=0;gQueueProbePipeline=0;return -1;}
-    if(pipelineState==0||gQueueProbeDevice->CompletedValue()<gQueueProbeFence)return 0;
+    const int bufferState=BE_WGPU_VerifyBufferUpdatePoll();
+    if(pipelineState<0||bufferState<0){gQueueProbeDevice.reset();gQueueProbeFence=0;gQueueProbePipeline=0;return -1;}
+    if(pipelineState==0||bufferState==0||gQueueProbeDevice->CompletedValue()<gQueueProbeFence)return 0;
     if(!gQueueProbeDevice->WaitForValue(gQueueProbeFence))return -1;
     gQueueProbeDevice.reset();gQueueProbeFence=0;gQueueProbePipeline=0;return 1;
 }

@@ -43,6 +43,9 @@ mergeInto(LibraryManager.library, {
     unprovenRetirements: [],
     readRetireRequested: false,
     buffers: {},
+    updateableBuffers: {},
+    updateShadowBytes: 0,
+    bufferVerificationState: -2,
     shaders: {},
     shaderStates: {},
     pipelines: {},
@@ -378,11 +381,102 @@ mergeInto(LibraryManager.library, {
     return id;
   },
 
+  BE_WGPU_CreateUpdateableBuffer__deps: ['$BE_WGPU', 'BE_WGPU_CreateBuffer'],
+  BE_WGPU_CreateUpdateableBuffer: function(logicalBytes, usageFlags) {
+    var s = BE_WGPU;
+    logicalBytes = s.u32(logicalBytes);
+    // Read-only GPU consumers; copies *from* this buffer are permitted.
+    // No GPU write path may bypass the CPU shadow in this preview profile.
+    var consumers = 1 | 2 | 4, allowed = consumers | 32 | 64;
+    var padded = Math.ceil(logicalBytes / 4) * 4;
+    // Explicit memory budget: 64 MiB per buffer, 128 MiB across live shadows.
+    if (!logicalBytes || !(usageFlags & consumers) || (usageFlags & ~allowed) ||
+        padded > 64*1024*1024 || padded > 128*1024*1024-s.updateShadowBytes ||
+        s.ready !== 1 || !s.device || padded > s.device.limits.maxBufferSize) {
+      s.lastError = 'CreateUpdateableBuffer: unsupported usage or shadow/device budget'; return 0;
+    }
+    var shadow;
+    try { shadow = new Uint8Array(padded); }
+    catch (error) { s.lastError = 'CreateUpdateableBuffer: shadow allocation failed'; return 0; }
+    var id = _BE_WGPU_CreateBuffer(padded, usageFlags);
+    if (!id) return 0;
+    s.updateableBuffers[id] = {buffer:s.buffers[id], logicalBytes:logicalBytes, shadow:shadow};
+    s.updateShadowBytes += padded;
+    return id;
+  },
+
+  BE_WGPU_UpdateBufferRange__deps: ['$BE_WGPU'],
+  BE_WGPU_UpdateBufferRange: function(bufferId, offsetBytes, ptr, sizeBytes) {
+    var s = BE_WGPU, entry = s.updateableBuffers[bufferId];
+    offsetBytes = s.u32(offsetBytes);
+    var span = s.checkedRange(ptr,sizeBytes,HEAPU8.byteLength,1);
+    if (s.ready !== 1 || !s.device || !entry || s.buffers[bufferId] !== entry.buffer ||
+        !span || offsetBytes > entry.logicalBytes || span.size > entry.logicalBytes-offsetBytes) {
+      s.lastError = 'UpdateBufferRange: invalid handle or byte range'; return 0;
+    }
+    var start = Math.floor(offsetBytes/4)*4, end = Math.ceil((offsetBytes+span.size)/4)*4;
+    var bytes = HEAPU8.subarray(span.start,span.end);
+    try {
+      // Aligned updates need no extra staging. Unaligned updates preserve
+      // both neighboring words from the last successful CPU-owned contents.
+      var aligned = bytes;
+      if (start !== offsetBytes || end-start !== span.size) {
+        aligned = entry.shadow.slice(start,end);
+        aligned.set(bytes,offsetBytes-start);
+      }
+      s.device.queue.writeBuffer(entry.buffer,start,aligned);
+      entry.shadow.set(aligned,start);
+      return 1;
+    } catch (error) {
+      s.lastError = 'UpdateBufferRange: '+String(error && error.message ? error.message : error);
+      return 0;
+    }
+  },
+
+  // Verification only, restricted to a tiny CPU-owned COPY_SRC fixture.
+  // Read actual GPU bytes after queue ordering, not the CPU shadow.
+  BE_WGPU_VerifyBufferUpdateStart__deps: ['$BE_WGPU'],
+  BE_WGPU_VerifyBufferUpdateStart: function(bufferId, expectedPtr, expectedBytes) {
+    var s = BE_WGPU, entry = s.updateableBuffers[bufferId], device = s.device;
+    var span = s.checkedRange(expectedPtr,expectedBytes,HEAPU8.byteLength,1);
+    if (s.bufferVerificationState === 0 || s.ready !== 1 || !device || !entry ||
+        entry.buffer !== s.buffers[bufferId] || !(entry.buffer.usage & GPUBufferUsage.COPY_SRC) ||
+        !span || span.size !== entry.shadow.byteLength || span.size > 64 || s.encoder || s.pass)
+      return 0;
+    var expected = HEAPU8.slice(span.start,span.end), staging = null;
+    s.bufferVerificationState = 0;
+    function fail(error) {
+      s.bufferVerificationState = -1;
+      s.lastError = 'buffer update verification failed: '+String(error);
+      if (staging) s.retireDetached(staging,'buffer verification staging');
+    }
+    try {
+      staging = device.createBuffer({size:span.size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      var encoder = device.createCommandEncoder();
+      encoder.copyBufferToBuffer(entry.buffer,0,staging,0,span.size);
+      device.queue.submit([encoder.finish()]);
+      staging.mapAsync(GPUMapMode.READ).then(function() {
+        var actual = new Uint8Array(staging.getMappedRange());
+        var matches = s.device === device && actual.byteLength === expected.byteLength;
+        for (var i=0;matches && i<expected.byteLength;++i) matches = actual[i] === expected[i];
+        staging.unmap();
+        staging.destroy();
+        staging = null;
+        s.bufferVerificationState = matches ? 1 : -1;
+        if (!matches) s.lastError = 'buffer update verification bytes did not match';
+      }).catch(fail);
+      return 1;
+    } catch (error) { fail(error); return 0; }
+  },
+
+  BE_WGPU_VerifyBufferUpdatePoll__deps: ['$BE_WGPU'],
+  BE_WGPU_VerifyBufferUpdatePoll: function() { return BE_WGPU.bufferVerificationState; },
+
   BE_WGPU_WriteBuffer__deps: ['$BE_WGPU'],
   BE_WGPU_WriteBuffer: function(bufferId, ptr, sizeBytes) {
     var s = BE_WGPU;
     var buffer = s.buffers[bufferId];
-    if (!buffer || !s.device) { s.lastError = 'BE_WGPU_WriteBuffer: invalid buffer'; return 0; }
+    if (!buffer || !s.device || s.updateableBuffers[bufferId]) { s.lastError = 'BE_WGPU_WriteBuffer: invalid or CPU-shadowed buffer'; return 0; }
     var span = s.checkedRange(ptr, sizeBytes, HEAPU8.byteLength, 1);
     if (!span || span.size > buffer.size || span.size % 4 !== 0) {
       s.lastError = 'BE_WGPU_WriteBuffer: invalid source span or destination size'; return 0;
@@ -577,6 +671,11 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_DestroyBuffer: function(bufferId) {
     var buffer = BE_WGPU.buffers[bufferId];
     if (buffer) { buffer.destroy(); delete BE_WGPU.buffers[bufferId]; }
+    var entry = BE_WGPU.updateableBuffers[bufferId];
+    if (entry) {
+      BE_WGPU.updateShadowBytes -= entry.shadow.byteLength;
+      delete BE_WGPU.updateableBuffers[bufferId];
+    }
     delete BE_WGPU.uniformBindGroups[bufferId];
   },
 

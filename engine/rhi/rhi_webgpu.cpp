@@ -90,7 +90,7 @@ public:
     }
     std::string_view ShaderLanguage() const noexcept override { return "wgsl"; }
     std::string LastError() const override { return lastError_; }
-    bool SupportsBufferUpdates() const noexcept override { return false; }
+    bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return false; }
     bool SupportsCompletionWait() const noexcept override { return false; }
 
@@ -124,28 +124,68 @@ public:
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
         if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
-        if (desc.persistentMap)
-            return FailHandle("CreateBuffer: WebGPU UpdateBuffer path is not implemented");
+        if (desc.residency != MemoryResidency::DeviceLocal &&
+            desc.residency != MemoryResidency::HostVisible)
+            return FailHandle("CreateBuffer: WebGPU sparse/readback residency unsupported");
+        if (desc.persistentMap && desc.residency != MemoryResidency::HostVisible)
+            return FailHandle("CreateBuffer: updateable buffers require HostVisible residency");
+        if (desc.persistentMap) {
+            constexpr auto consumers = static_cast<std::uint16_t>(BufferUsage::Vertex) |
+                static_cast<std::uint16_t>(BufferUsage::Index) |
+                static_cast<std::uint16_t>(BufferUsage::Uniform);
+            constexpr auto allowed = consumers | static_cast<std::uint16_t>(BufferUsage::CopySource) |
+                static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+            if (!(desc.usage & consumers) || (desc.usage & ~allowed))
+                return FailHandle("CreateBuffer: updateable WebGPU buffers require CPU-owned preview usage");
+        }
         if (desc.sizeBytes > (std::numeric_limits<std::uint32_t>::max)())
             return FailHandle("CreateBuffer: size exceeds wasm32 ABI");
         const int flags = static_cast<int>(desc.usage);
-        const int id = BE_WGPU_CreateBuffer(static_cast<std::uint32_t>(desc.sizeBytes), flags);
+        const auto size = static_cast<std::uint32_t>(desc.sizeBytes);
+        const int id = desc.persistentMap ? BE_WGPU_CreateUpdateableBuffer(size,flags)
+                                          : BE_WGPU_CreateBuffer(size,flags);
         if (!id) {
             CopyShimError();
             return {};
         }
-        if (desc.initialData &&
-            !BE_WGPU_WriteBuffer(id, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(desc.initialData)),
-                                 static_cast<std::uint32_t>(desc.sizeBytes))) {
-            CopyShimError();
-            BE_WGPU_DestroyBuffer(id);
-            return {};
+        if (desc.initialData) {
+            const auto ptr = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(desc.initialData));
+            const bool uploaded = desc.persistentMap ? BE_WGPU_UpdateBufferRange(id,0,ptr,size)
+                                                     : BE_WGPU_WriteBuffer(id,ptr,size);
+            if (!uploaded) {
+                CopyShimError();
+                Retire(Kind::Buffer,static_cast<std::uint32_t>(id));
+                return {};
+            }
         }
-        return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id)});
+        try {
+            return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id),size,desc.persistentMap});
+        } catch (const std::exception&) {
+            Retire(Kind::Buffer,static_cast<std::uint32_t>(id));
+            return FailHandle("CreateBuffer: unable to retain WebGPU buffer handle");
+        }
     }
 
-    bool UpdateBuffer(BufferHandle, std::uint64_t, const void*, std::uint64_t) override {
-        return FailText("UpdateBuffer: not wired on WebGPU");
+    bool UpdateBuffer(BufferHandle handle, std::uint64_t offset, const void* data,
+                      std::uint64_t bytes) override {
+        const auto* entry = buffers_.Get(handle);
+        if (!entry || !entry->updateable)
+            return FailText("UpdateBuffer: invalid or non-updateable WebGPU buffer");
+        if (commandPending_)
+            return FailText("UpdateBuffer: complete or abort the pending recording first");
+        if (!data || !bytes || offset > entry->logicalBytes ||
+            bytes > entry->logicalBytes - offset)
+            return FailText("UpdateBuffer: invalid byte range");
+        // Writes enter this device's queue after prior submitted draws and
+        // before any future recording. Browser proof remains asynchronous.
+        if (!BE_WGPU_UpdateBufferRange(static_cast<int>(entry->shimId),
+            static_cast<std::uint32_t>(offset),
+            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(data)),
+            static_cast<std::uint32_t>(bytes))) {
+            CopyShimError();
+            return false;
+        }
+        return true;
     }
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
@@ -469,7 +509,7 @@ private:
     enum class Kind { Buffer, Depth, Shader, Pipeline };
     struct PendingDestroy { Kind kind; std::uint32_t shimId; };
 
-    struct BufferEntry { std::uint32_t shimId = 0; };
+    struct BufferEntry { std::uint32_t shimId = 0, logicalBytes = 0; bool updateable = false; };
     struct TextureEntry { std::uint32_t shimId = 0; };
     struct ShaderEntry {
         std::uint32_t shimId=0,entryBytes=0;
