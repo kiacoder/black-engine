@@ -10,7 +10,7 @@ namespace {
 
 bool ValidMesh(const MeshData& mesh) noexcept {
     if(mesh.indices.empty() || mesh.indices.size()%3!=0 ||
-       !mesh.jointIndices1.empty() || !mesh.jointWeights1.empty()) return false;
+       !ValidateMeshAttributeStreams(mesh)) return false;
     for(const auto& vertex:mesh.vertices) {
         for(float value:vertex.position) if(!std::isfinite(value)) return false;
         for(float value:vertex.color) if(!std::isfinite(value)) return false;
@@ -19,8 +19,29 @@ bool ValidMesh(const MeshData& mesh) noexcept {
     return true;
 }
 
-bool BuildIdentityCoverage(const ClusteredMesh& geometry,std::uint32_t triangleCount,
-                           std::vector<std::uint32_t>& ids) {
+bool SameSkinningLayout(const MeshData& a,const MeshData& b) noexcept {
+    return a.jointIndices.empty()==b.jointIndices.empty() &&
+           a.jointIndices1.empty()==b.jointIndices1.empty() &&
+           a.jointInverseTransposeNormals==b.jointInverseTransposeNormals &&
+           a.dualQuaternionSkinning==b.dualQuaternionSkinning;
+}
+
+bool BuildIdentityCoverage(const MeshData& source,const ClusteredMesh& geometry,
+                          std::uint32_t triangleCount,bool preserveExtended,
+                          std::vector<std::uint32_t>& ids) {
+    if(preserveExtended) {
+        const auto aligned=[&](std::size_t count,bool present) {
+            return count==(present?geometry.vertices.size():0u);
+        };
+        if(!aligned(geometry.jointIndices.size(),!source.jointIndices.empty()) ||
+           !aligned(geometry.jointWeights.size(),!source.jointWeights.empty()) ||
+           !aligned(geometry.jointIndices1.size(),!source.jointIndices1.empty()) ||
+           !aligned(geometry.jointWeights1.size(),!source.jointWeights1.empty()) ||
+           geometry.jointInverseTransposeNormals!=source.jointInverseTransposeNormals ||
+           geometry.dualQuaternionSkinning!=source.dualQuaternionSkinning) return false;
+    } else if(geometry.RequiresExtendedSkinning() || !source.jointIndices1.empty()) {
+        return false;
+    }
     ids.clear();
     ids.reserve(triangleCount);
     for(const auto& cluster:geometry.clusters) {
@@ -42,8 +63,23 @@ bool BuildIdentityCoverage(const ClusteredMesh& geometry,std::uint32_t triangleC
             return false;
         for(std::uint32_t i=0;i<cluster.indexCount;++i)
             if(geometry.indices[cluster.indexOffset+i]>=cluster.vertexCount) return false;
-        for(std::uint32_t i=0;i<cluster.triangleCount;++i)
-            ids.push_back(geometry.sourceTriangleIds[cluster.sourceTriangleOffset+i]);
+        for(std::uint32_t i=0;i<cluster.triangleCount;++i) {
+            const auto triangle=geometry.sourceTriangleIds[cluster.sourceTriangleOffset+i];
+            if(triangle>=triangleCount) return false;
+            if(preserveExtended && !source.jointIndices.empty()) {
+                for(std::size_t corner=0;corner<3;++corner) {
+                    const auto src=source.indices[static_cast<std::size_t>(triangle)*3+corner];
+                    const auto dst=static_cast<std::size_t>(cluster.vertexOffset)+
+                        geometry.indices[static_cast<std::size_t>(cluster.indexOffset)+3u*i+corner];
+                    if(geometry.jointIndices[dst]!=source.jointIndices[src] ||
+                       geometry.jointWeights[dst]!=source.jointWeights[src] ||
+                       (!source.jointIndices1.empty() &&
+                        (geometry.jointIndices1[dst]!=source.jointIndices1[src] ||
+                         geometry.jointWeights1[dst]!=source.jointWeights1[src]))) return false;
+                }
+            }
+            ids.push_back(triangle);
+        }
     }
     std::sort(ids.begin(),ids.end());
     if(ids.size()!=triangleCount) return false;
@@ -79,12 +115,14 @@ bool SameSourceOwnership(const std::vector<std::uint32_t>& a,
 bool ValidateRecursiveLodChain(const MeshData& source,
                                const ClusteredMesh& losslessLeaves,
                                const RecursiveLodChain& chain) {
-    if(!ValidMesh(source) || losslessLeaves.RequiresExtendedSkinning() || losslessLeaves.clusters.empty() || chain.levels.empty() ||
+    const bool preserveExtended=losslessLeaves.RequiresExtendedSkinning() ||
+        !source.jointIndices1.empty();
+    if(!ValidMesh(source) || losslessLeaves.clusters.empty() || chain.levels.empty() ||
        chain.levels.size()>8 || source.indices.size()/3>UINT32_MAX ||
        chain.baseTriangleCount!=source.indices.size()/3 ||
        chain.baseClusterCount!=losslessLeaves.clusters.size()) return false;
     std::vector<std::uint32_t> expected;
-    if(!BuildIdentityCoverage(losslessLeaves,chain.baseTriangleCount,expected) ||
+    if(!BuildIdentityCoverage(source,losslessLeaves,chain.baseTriangleCount,preserveExtended,expected) ||
        !SameSourceOwnership(expected,chain.representedSourceTriangleIds)) return false;
 
     const ClusteredMesh* previousGeometry=&losslessLeaves;
@@ -94,7 +132,8 @@ bool ValidateRecursiveLodChain(const MeshData& source,
         const auto& level=chain.levels[levelIndex];
         const auto& rep=level.representation;
         if(level.level!=levelIndex+1 ||
-           !ValidMesh(rep.parentMesh) || rep.parentMesh.indices.size()%3!=0 ||
+           !ValidMesh(rep.parentMesh) ||
+           (preserveExtended && !SameSkinningLayout(source,rep.parentMesh)) ||
            rep.parentMesh.indices.size()/3>=previousTriangles ||
            rep.simplification.inputTriangles!=previousTriangles ||
            rep.simplification.outputTriangles!=rep.parentMesh.indices.size()/3 ||
@@ -113,9 +152,9 @@ bool ValidateRecursiveLodChain(const MeshData& source,
         for(std::uint32_t i=0;i<previousTriangles;++i)
             if(rep.representedSourceTriangleIds[i]!=i) return false;
         std::vector<std::uint32_t> parentCoverage;
-        if(rep.parentGeometry.RequiresExtendedSkinning() || rep.parentGeometry.clusters.empty() ||
-           !BuildIdentityCoverage(rep.parentGeometry,
-               static_cast<std::uint32_t>(rep.parentMesh.indices.size()/3),parentCoverage))
+        if(rep.parentGeometry.clusters.empty() ||
+           !BuildIdentityCoverage(rep.parentMesh,rep.parentGeometry,
+               static_cast<std::uint32_t>(rep.parentMesh.indices.size()/3),preserveExtended,parentCoverage))
             return false;
         for(const auto& cluster:rep.parentGeometry.clusters)
             if(static_cast<double>(cluster.bounds.geometricError)<
@@ -140,8 +179,10 @@ RecursiveLodResult BuildRecursiveLodChain(
         result.error=RecursiveLodError::invalidOptions;
         return result;
     }
+    const bool preserveExtended=options.parent.parentClustering.preserveSecondarySkinning;
     if(!ValidMesh(source) || source.indices.size()/3>UINT32_MAX ||
-       losslessLeaves.RequiresExtendedSkinning() || losslessLeaves.clusters.empty()) {
+       (!preserveExtended && (losslessLeaves.RequiresExtendedSkinning() ||
+                              !source.jointIndices1.empty())) || losslessLeaves.clusters.empty()) {
         result.error=RecursiveLodError::invalidBaseMesh;
         return result;
     }
@@ -149,7 +190,7 @@ RecursiveLodResult BuildRecursiveLodChain(
     RecursiveLodChain candidate;
     candidate.baseTriangleCount=static_cast<std::uint32_t>(source.indices.size()/3);
     candidate.baseClusterCount=static_cast<std::uint32_t>(losslessLeaves.clusters.size());
-    if(!BuildIdentityCoverage(losslessLeaves,candidate.baseTriangleCount,
+    if(!BuildIdentityCoverage(source,losslessLeaves,candidate.baseTriangleCount,preserveExtended,
                               candidate.representedSourceTriangleIds)) {
         result.error=RecursiveLodError::incompleteBaseCoverage;
         return result;

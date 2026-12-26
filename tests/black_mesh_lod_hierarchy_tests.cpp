@@ -139,6 +139,58 @@ int main() {
     Check(!ValidateRecursiveLodChain(source,extendedLeaves,chain),
           "legacy recursive chain validator rejects extended base sidecars");
 
+    auto skinned=source;
+    skinned.jointIndices.assign(skinned.vertices.size(),{0,1,2,3});
+    skinned.jointWeights.assign(skinned.vertices.size(),{0.125f,0.125f,0.125f,0.125f});
+    skinned.jointIndices1.assign(skinned.vertices.size(),{4,5,6,7});
+    skinned.jointWeights1.assign(skinned.vertices.size(),{0.125f,0.125f,0.125f,0.125f});
+    skinned.dualQuaternionSkinning=true;
+    auto skinOptions=options;
+    skinOptions.parent.parentClustering.preserveSecondarySkinning=true;
+    ClusteredMesh skinnedLeaves;
+    Check(static_cast<bool>(BuildClusters(skinned,skinnedLeaves,skinOptions.parent.parentClustering)),
+          "build exact eight-influence base clusters");
+    RecursiveLodChain skinnedChain;
+    skinnedChain.baseTriangleCount=777;
+    Check(!BuildRecursiveLodChain(skinned,skinnedLeaves,skinnedChain,options) &&
+          skinnedChain.baseTriangleCount==777,"default chain rejects extended skinning transactionally");
+    Check(static_cast<bool>(BuildRecursiveLodChain(skinned,skinnedLeaves,skinnedChain,skinOptions)) &&
+          skinnedChain.levels.size()==2,"opt-in recursive skinning builds two parent levels");
+    Check(ValidateRecursiveLodChain(skinned,skinnedLeaves,skinnedChain),
+          "independent validation accepts exact extended chain");
+    if(skinnedChain.levels.size()==2) {
+        Check(skinnedChain.levels[0].representation.parentMesh.indices.size()/3==64 &&
+              skinnedChain.levels[1].representation.parentMesh.indices.size()/3==32,
+              "extended hierarchy actually reduces 128 -> 64 -> 32");
+        for(const auto& level:skinnedChain.levels) {
+            const auto& mesh=level.representation.parentMesh;
+            const auto& geo=level.representation.parentGeometry;
+            Check(mesh.dualQuaternionSkinning && geo.dualQuaternionSkinning &&
+                  mesh.jointIndices1.size()==mesh.vertices.size() &&
+                  geo.jointIndices1.size()==geo.vertices.size() &&
+                  black::ValidateMeshAttributeStreams(mesh),"both parent skin streams and policy survive");
+            for(std::size_t i=0;i<mesh.vertices.size();++i)
+                Check(mesh.jointIndices[i]==skinned.jointIndices[0] &&
+                      mesh.jointWeights[i]==skinned.jointWeights[0] &&
+                      mesh.jointIndices1[i]==skinned.jointIndices1[0] &&
+                      mesh.jointWeights1[i]==skinned.jointWeights1[0],
+                      "all eight equal influences survive each reduction");
+        }
+        auto bad=skinnedChain;
+        bad.levels[1].representation.parentGeometry.jointIndices1[0][0]=42;
+        Check(!ValidateRecursiveLodChain(skinned,skinnedLeaves,bad),
+              "validator detects altered secondary parent corner");
+        bad=skinnedChain;
+        bad.levels[1].representation.parentMesh.dualQuaternionSkinning=false;
+        Check(!ValidateRecursiveLodChain(skinned,skinnedLeaves,bad),
+              "validator detects dropped deformation policy");
+        auto badLeaves=skinnedLeaves;
+        badLeaves.jointIndices1[0][0]=42;
+        Check(!BuildRecursiveLodChain(skinned,badLeaves,bad,skinOptions) &&
+              bad.levels.size()==2 && !bad.levels[1].representation.parentMesh.dualQuaternionSkinning,
+              "invalid extended base leaves output unchanged");
+    }
+
     RecursiveLodChain repeated;
     result=BuildRecursiveLodChain(source,leaves,repeated,options);
     bool deterministic=static_cast<bool>(result) && repeated.levels.size()==chain.levels.size();
