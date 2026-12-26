@@ -1,6 +1,8 @@
 #include "black_mesh_gpu_lod.h"
 #include "black_mesh_asset.h"
 #include "black_mesh_page_residency.h"
+#include "render_animated_page_culling.h"
+#include <limits>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -65,6 +67,18 @@ bool Contains(const black::mesh::ClusterBounds& outer,
 
 int main() {
     using namespace black::mesh;
+    const std::array<float,3> movedLo{-2.4f,-.2f,.3f},movedHi{-1.6f,.2f,.6f};
+    const std::array<float,3> bindLo{-.4f,-.2f,.3f},bindHi{.4f,.2f,.6f};
+    auto world=black::math::Identity();world.at(3,0)=2.f;
+    Check(black::render::AnimatedPageOutsideFrustumV1(bindLo,bindHi,world) &&
+          !black::render::AnimatedPageOutsideFrustumV1(movedLo,movedHi,world),
+          "posed page moves into view where bind-pose bounds would wrongly cull");
+    world.at(3,0)=20.f;
+    Check(black::render::AnimatedPageOutsideFrustumV1(movedLo,movedHi,world),
+          "posed page wholly outside clip plane is conservatively culled");
+    world.at(3,0)=std::numeric_limits<float>::quiet_NaN();
+    Check(!black::render::AnimatedPageOutsideFrustumV1(movedLo,movedHi,world),
+          "nonfinite transform fails open in bounds classifier");
     const black::MeshData source = MakeGrid(16, 8);
     RecursiveSpatialLodOptions options;
     options.maximumLevels = 2;

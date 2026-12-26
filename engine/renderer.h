@@ -487,6 +487,26 @@ public:
     // Optional status verification waits and reads status only, not mesh data.
     bool RenderGpuSkinV1(const Scene& scene,std::span<const SceneGpuSkinPoseV1> poses,
                          bool verifyStatus=false);
+
+    // Explicit first Scene streaming-skin lane: one LOD-enabled, flat-color
+    // Scene entity, an exact extended paged BSX owner, object-local palette.
+    // Lossless is the conservative default; coarse preview is an explicit
+    // approximation choice, never selected using bind-pose error.
+    enum class StreamedSkinLodModeV1 : std::uint8_t { lossless, coarsePreview };
+    enum class StreamedSkinFrameResultV1 : std::uint8_t { presented, streaming, invalid, backendFailure };
+    struct StreamedSkinFrameStatsV1 {
+        std::uint32_t selectedPages=0,culledPages=0,draws=0;
+        std::uint64_t selectedTriangles=0,drawnTriangles=0;
+        bool coarsePreview=false;
+    };
+    bool BindGpuStreamedSkinMeshV1(const Scene& scene,EntityHandle entity,
+        const std::wstring& bsxPath,std::uint64_t cpuBudgetBytes,std::uint64_t gpuBudgetBytes);
+    StreamedSkinFrameResultV1 RenderGpuStreamedSkinV1(const Scene& scene,EntityHandle entity,
+        std::span<const math::Mat4> objectLocalPalette,
+        StreamedSkinLodModeV1 mode=StreamedSkinLodModeV1::lossless);
+    bool UnbindGpuStreamedSkinMeshV1(const Scene& scene,EntityHandle entity);
+    StreamedSkinFrameStatsV1 LastGpuStreamedSkinFrameStatsV1() const noexcept;
+    bool IsVerifiedSoftwareAdapterV1() const noexcept;
     // Retire one registration fence-safely. A removed/stale entity is
     // unbound using its original exact handle; new generations stay distinct.
     // Other animated instances (even sharing the same mesh owner) are untouched.
