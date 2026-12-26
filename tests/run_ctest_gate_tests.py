@@ -20,11 +20,12 @@ def receipt(cases, **fields):
 
 class GateTests(unittest.TestCase):
     def test_reviewed_required_coverage(self):
-        for suite, count in (("windows-cpu", 68), ("portable-core", 5),
-                             ("sanitizer-cpu", 11)):
+        for suite, count in (("windows-cpu", 71), ("portable-core", 14),
+                             ("sanitizer-cpu", 15)):
             self.assertEqual(len(gate.names_of(gate.SUITES[suite])), count)
         for suite in gate.SUITES.values():
-            self.assertTrue({"black_mesh_hzb", "frame_arena"}.issubset(suite))
+            self.assertTrue({"black_mesh_hzb", "frame_arena", "camera", "scene",
+                             "material_asset", "black_horizon_rgbe"}.issubset(suite))
         self.assertTrue({"renderer_runtime_capability_cpu", "rhi_capabilities",
                          "material_asset", "black_mesh_page_reader", "scene",
                          "black_horizon_rgbe"}.issubset(gate.SUITES["windows-cpu"]))
@@ -38,6 +39,21 @@ class GateTests(unittest.TestCase):
         ):
             lines = (root / ".github" / "workflows" / workflow).read_text(encoding="utf-8").splitlines()
             self.assertIn(command, [line.strip() for line in lines])
+
+    def test_canonical_cpu_source_wiring(self):
+        root = Path(__file__).resolve().parents[1]
+        native = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+        portable = (root / "cmake" / "PortableResearch.cmake").read_text(encoding="utf-8")
+        source_list = (root / "cmake" / "BlackHorizonCpuSources.cmake").read_text(encoding="utf-8")
+        self.assertIn("include(cmake/BlackHorizonCpuSources.cmake)", native)
+        self.assertIn("add_library(black_horizon STATIC ${BLACK_HORIZON_CPU_SOURCES})", native)
+        self.assertIn("black_cpu_library(black_horizon ${BLACK_HORIZON_CPU_SOURCES})", portable)
+        paths = [line.strip() for line in source_list.splitlines()
+                 if line.strip().startswith("engine/")]
+        self.assertEqual(len(paths), 13)
+        self.assertEqual(len(set(paths)), len(paths))
+        for path in paths:
+            self.assertTrue((root / path).is_file(), path)
 
     def test_exact_discovery(self):
         gate.check_discovery(["a", "b"], {"tests": [

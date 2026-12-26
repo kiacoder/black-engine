@@ -16,6 +16,7 @@ endif()
 
 include(CTest)
 include(cmake/BlackAssetImport.cmake)
+include(cmake/BlackHorizonCpuSources.cmake)
 if(NOT WIN32 OR BLACK_ENGINE_CPU_ONLY)
     message(STATUS "Black Engine: CPU research subset only; native graphics application currently requires Windows")
     if(BLACK_ENGINE_CHECK_VULKAN_HEADERS)
@@ -34,21 +35,7 @@ target_compile_features(black_geometry_validation PUBLIC cxx_std_23)
 target_include_directories(black_geometry_validation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_geometry_validation PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(black_horizon STATIC
-    engine/black_horizon.cpp
-    engine/black_horizon_clustered_lighting.cpp
-    engine/black_horizon_shadow_pages.cpp
-    engine/black_horizon_local_shadow.cpp
-    engine/black_horizon_gi_reference.cpp
-    engine/black_horizon_gi_probes.cpp
-    engine/black_horizon_weather_environment.cpp
-    engine/black_horizon_weather_composition.cpp
-    engine/black_horizon_atmosphere.cpp
-    engine/black_horizon_normal.cpp
-    engine/black_horizon_environment_asset.cpp
-    engine/black_horizon_rgbe.cpp
-    engine/black_horizon_textured_pbr.cpp
-)
+add_library(black_horizon STATIC ${BLACK_HORIZON_CPU_SOURCES})
 target_compile_features(black_horizon PUBLIC cxx_std_23)
 target_include_directories(black_horizon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_horizon PROPERTIES CXX_EXTENSIONS OFF)

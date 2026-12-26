@@ -33,15 +33,19 @@ SUITES = {
         "black_horizon_environment_asset", "material_asset", "black_horizon_rgbe", "black_horizon_normal",
         "scene", "black_mesh_page_reader", "black_mesh_hzb", "frame_arena",
         "black_mesh_culling", "black_mesh_lod_runtime", "rhi_capabilities", "renderer_runtime_capability_cpu",
+        "black_horizon_clustered_lighting", "black_horizon_textured_pbr", "black_horizon_gi_scene",
     ),
     "portable-core": (
         "black_mesh_hzb", "frame_arena", "frame_graph", "rhi_selection",
-        "surface_selection",
+        "surface_selection", "camera", "mesh_ownership", "scene",
+        "material_asset", "black_horizon_rgbe", "black_horizon_normal", "black_horizon_clustered_lighting",
+        "black_horizon_textured_pbr", "black_horizon_gi_scene",
     ),
     "sanitizer-cpu": (
         "asset_parser_negative", "png_image", "jpeg_image", "gltf_import",
         "fbx_import", "obj_mtl_import", "black_math", "geometry_validation",
-        "bsx_asset", "black_mesh_hzb", "frame_arena",
+        "bsx_asset", "black_mesh_hzb", "frame_arena", "camera",
+        "scene", "material_asset", "black_horizon_rgbe",
     ),
 }
 

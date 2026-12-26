@@ -245,14 +245,16 @@ bool DecodeRadianceHdr(std::span<const std::uint8_t> bytes,
             }
         }
         for (std::uint32_t col=0;col<minor;++col) {
-            const std::uint32_t majorPosition =
-                majorSign=='-' && majorAxis=='Y' ||
-                majorSign=='+' && majorAxis=='X'
-                    ? lineIndex : major-1u-lineIndex;
-            const std::uint32_t minorPosition =
-                minorSign=='-' && minorAxis=='Y' ||
-                minorSign=='+' && minorAxis=='X'
-                    ? col : minor-1u-col;
+            // Make the two forward-orientation cases explicit for strict
+            // compilers. The original precedence and mapping are unchanged.
+            const bool majorForward = (majorSign=='-' && majorAxis=='Y') ||
+                                      (majorSign=='+' && majorAxis=='X');
+            const bool minorForward = (minorSign=='-' && minorAxis=='Y') ||
+                                      (minorSign=='+' && minorAxis=='X');
+            const std::uint32_t majorPosition = majorForward
+                ? lineIndex : major-1u-lineIndex;
+            const std::uint32_t minorPosition = minorForward
+                ? col : minor-1u-col;
             const std::uint32_t x=majorAxis=='X'?majorPosition:minorPosition;
             const std::uint32_t y=majorAxis=='Y'?majorPosition:minorPosition;
             const auto& rgbe=scanline[col];

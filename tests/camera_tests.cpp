@@ -1,5 +1,6 @@
 #include "camera.h"
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <cstdlib>
 #include <iostream>
@@ -73,6 +74,34 @@ int main() {
         rigid=rigid&&near(dot,i==j?1.0f:0.0f);
     }
     check(rigid&&near(south.at(1,2),1.0f),"direct negative pole view retains a valid camera basis");
+    // Independent geometric oracle with bounded, reproducible camera poses.
+    // Forward points must lie on negative view Z; the eye must be the origin,
+    // and the rotated basis must remain orthonormal throughout the pitch range.
+    std::uint32_t seed=0x9ca5e123u;
+    auto uniform=[&]() {
+        seed=1664525u*seed+1013904223u;
+        return static_cast<float>(seed>>8u)/16777215.0f;
+    };
+    bool poses=true;
+    for(unsigned i=0;i<512;++i) {
+        black::Camera pose;
+        pose.position={2000.f*uniform()-1000.f,2000.f*uniform()-1000.f,2000.f*uniform()-1000.f};
+        pose.Look(6.2831853f*uniform()-3.14159265f,3.14159265f*uniform()-1.5707963f);
+        const auto f=pose.Forward();
+        const auto view=pose.View();
+        const auto eye=black::math::TransformPoint(pose.position,view);
+        const auto ahead=black::math::TransformPoint(
+            {pose.position.x+f.x*13.f,pose.position.y+f.y*13.f,pose.position.z+f.z*13.f},view);
+        auto closePose=[](float a,float b){return std::isfinite(a)&&std::abs(a-b)<0.001f;};
+        poses=poses&&closePose(eye.x,0)&&closePose(eye.y,0)&&closePose(eye.z,0)&&
+            closePose(ahead.x,0)&&closePose(ahead.y,0)&&closePose(ahead.z,-13.f)&&
+            closePose(f.x*f.x+f.y*f.y+f.z*f.z,1);
+        for(int a=0;a<3;++a)for(int b=0;b<3;++b) {
+            float dot=0;for(int k=0;k<3;++k)dot+=view.at(k,a)*view.at(k,b);
+            poses=poses&&closePose(dot,a==b?1.f:0.f);
+        }
+    }
+    check(poses,"512 bounded camera poses map eye/forward correctly and retain an orthonormal view basis");
     if (failures) return EXIT_FAILURE;
     std::cout << "All camera checks passed\n";
     return EXIT_SUCCESS;

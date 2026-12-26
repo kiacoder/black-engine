@@ -56,7 +56,8 @@ bool Scene::PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32
         math::Vec3 p{};
         if(!math::TryTransformPoint({l.position[0],l.position[1],l.position[2]},view,p))return false;
         put(p.x);put(p.y);put(-p.z);put(l.radius);
-        for(float c:l.color)put(c);put(l.intensityCandela);
+        for (float c : l.color) put(c);
+        put(l.intensityCandela);
         float axis[3]{};
         if(!packSpotAxis(l,view,axis))return false;
         for(float x:axis)put(x);
