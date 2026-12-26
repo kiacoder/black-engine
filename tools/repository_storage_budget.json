@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "f336406cf7cef897fcfce057499aab0a27093ef7",
-      "bytes": 789865,
-      "reason": "Existing large handwritten renderer; reviewed transparent draw-order and independent HDR coverage policy. Future content changes require explicit review."
+      "oid": "7f2d361ea88c71e6d6d91dba41a39bb124fa86ef",
+      "bytes": 791396,
+      "reason": "Existing large handwritten renderer; reviewed native packed page range binding and conservative opaque bounds culling. Future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

@@ -571,6 +571,11 @@ add_executable(scene_tests tests/scene_tests.cpp)
     set_tests_properties(black_mesh_hzb_gpu_d3d12_1080p_production PROPERTIES ENVIRONMENT
         "BLACK_MESH_HZB_TEST_WIDTH=1920;BLACK_MESH_HZB_TEST_HEIGHT=1080;BLACK_MESH_HZB_TEST_NO_CAPTURE=1;BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
     add_test(NAME black_mesh_hzb_gpu_vulkan COMMAND black_mesh_hzb_gpu_tests vulkan)
+    add_test(NAME black_mesh_hzb_gpu_d3d12_odd_production COMMAND black_mesh_hzb_gpu_tests d3d12)
+    set_tests_properties(black_mesh_hzb_gpu_d3d12_odd_production PROPERTIES ENVIRONMENT
+        "BLACK_MESH_HZB_TEST_WIDTH=641;BLACK_MESH_HZB_TEST_HEIGHT=361;BLACK_MESH_HZB_TEST_NO_READBACK=1;BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
+    set_tests_properties(black_mesh_hzb_gpu_d3d12 black_mesh_hzb_gpu_vulkan
+        black_mesh_hzb_gpu_d3d12_1080p_production black_mesh_hzb_gpu_d3d12_odd_production PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 45)
 
     if(WIN32)
         add_executable(black_mesh_hierarchy_spike tools/benchmark/black_mesh_hierarchy_spike.cpp)
@@ -1080,6 +1085,9 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_material_coverage_d3d12 COMMAND renderer_material_benchmark d3d12 coverage)
         add_test(NAME renderer_material_coverage_vulkan COMMAND renderer_material_benchmark vulkan coverage)
         set_tests_properties(renderer_material_coverage_d3d12 renderer_material_coverage_vulkan PROPERTIES TIMEOUT 45 LABELS "gpu;material;contract")
+        add_test(NAME renderer_material_cull_d3d12 COMMAND renderer_material_benchmark d3d12 cull)
+        add_test(NAME renderer_material_cull_vulkan COMMAND renderer_material_benchmark vulkan cull)
+        set_tests_properties(renderer_material_cull_d3d12 renderer_material_cull_vulkan PROPERTIES TIMEOUT 45 LABELS "gpu;material;contract")
         add_executable(project_horizon_grounding_tests tests/project_horizon_grounding_tests.cpp)
         target_compile_features(project_horizon_grounding_tests PRIVATE cxx_std_23)
         target_compile_definitions(project_horizon_grounding_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

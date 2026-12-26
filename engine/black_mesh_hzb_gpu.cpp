@@ -1,4 +1,5 @@
 #include "black_mesh_hzb_gpu.h"
+#include "engine_limits.h"
 
 #include "shaders/black_mesh_topdown_sources.h"
 
@@ -44,7 +45,8 @@ bool BlackMeshGpuHzb::Initialize(
     bool enableReadback,
     std::string& error) {
     Reset();
-    if (!width || !height || !device.SupportsCompute() ||
+    if (!width || !height || !limits::Within(limits::Kind::SurfaceDimension,width) ||
+        !limits::Within(limits::Kind::SurfaceDimension,height) || !device.SupportsCompute() ||
         !device.SupportsStorageBuffers()) {
         error = "GPU HZB requires nonzero extent and native compute/storage support";
         return false;
@@ -139,7 +141,8 @@ bool BlackMeshGpuHzb::Initialize(
     depthDesc.sizeBytes = depthBytes;
     depthDesc.usage =
         static_cast<std::uint16_t>(rhi::BufferUsage::StorageReadOnly) |
-        static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination) |
+        static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
     depthDesc.residency = rhi::MemoryResidency::DeviceLocal;
     depthDesc.debugName = L"BlackMeshHzbDepthCopy";
     depthBuffer_ = device.CreateBuffer(depthDesc);
@@ -395,63 +398,37 @@ bool BlackMeshGpuHzb::RecordBuild(
         return false;
     }
 
-    // On D3D12, standard render widths (multiples of 64 pixels) already have
-    // a tight texture-copy row pitch. Copy D32 bits directly into HZB level 0
-    // and begin compute reduction at level 1. This avoids the NVIDIA driver
-    // hang observed when a root-SRV compute dispatch reads the copied-depth
-    // buffer at 1080p+ while preserving the generic padded-row path for odd
-    // widths and Vulkan.
-    const bool directBaseCopy =
-        device_->Api() == rhi::Api::Direct3D &&
-        static_cast<std::uint64_t>(rowPitchBytes_) ==
-            static_cast<std::uint64_t>(width_) * sizeof(float);
-
-    if (directBaseCopy) {
-        if (!device_->TransitionTexture(
-                commandList, depth, rhi::TextureState::CopySource) ||
-            !device_->TransitionBuffer(
-                commandList, pyramidBuffer_,
-                rhi::BufferState::CopyDestination) ||
-            !device_->CopyTextureToBuffer(
-                commandList, depth, pyramidBuffer_, 0u, rowPitchBytes_) ||
-            !device_->TransitionTexture(
-                commandList, depth, rhi::TextureState::DepthAttachment) ||
-            // The compute root signature still declares t0 even though every
-            // dispatched level uses the pyramid as its source. Bind a valid
-            // read-only buffer so the generic RHI binding contract remains
-            // satisfied without reading it.
-            !device_->TransitionBuffer(
-                commandList, depthBuffer_,
-                rhi::BufferState::StorageRead) ||
-            !device_->TransitionBuffer(
-                commandList, paramsBuffer_,
-                rhi::BufferState::StorageRead) ||
-            !device_->TransitionBuffer(
-                commandList, pyramidBuffer_,
-                rhi::BufferState::StorageReadWrite)) {
-            error = device_->LastError();
-            return false;
+    // D3D12 never dispatches the historically unstable copied-depth SRV
+    // reduction. Tight footprints copy directly to level zero; padded
+    // footprints compact exact D32 rows with ordinary copy commands before
+    // compute. Vulkan retains its qualified shader compaction path.
+    const bool directBaseCopy=device_->Api()==rhi::Api::Direct3D;
+    const auto tightBytes=std::uint64_t(width_)*sizeof(float);
+    const bool tight=std::uint64_t(rowPitchBytes_)==tightBytes;
+    const auto copyTarget=directBaseCopy&&tight?pyramidBuffer_:depthBuffer_;
+    if(!device_->TransitionTexture(commandList,depth,rhi::TextureState::CopySource)||
+       !device_->TransitionBuffer(commandList,copyTarget,rhi::BufferState::CopyDestination)||
+       !device_->CopyTextureToBuffer(commandList,depth,copyTarget,0,rowPitchBytes_)||
+       !device_->TransitionTexture(commandList,depth,rhi::TextureState::DepthAttachment)){
+        error=device_->LastError();return false;
+    }
+    if(directBaseCopy&&!tight){
+        if(!device_->TransitionBuffer(commandList,depthBuffer_,rhi::BufferState::CopySource)||
+           !device_->TransitionBuffer(commandList,pyramidBuffer_,rhi::BufferState::CopyDestination)){
+            error=device_->LastError();return false;
         }
-    } else if (!device_->TransitionTexture(
-                   commandList, depth, rhi::TextureState::CopySource) ||
-               !device_->TransitionBuffer(
-                   commandList, depthBuffer_,
-                   rhi::BufferState::CopyDestination) ||
-               !device_->CopyTextureToBuffer(
-                   commandList, depth, depthBuffer_, 0u, rowPitchBytes_) ||
-               !device_->TransitionTexture(
-                   commandList, depth, rhi::TextureState::DepthAttachment) ||
-               !device_->TransitionBuffer(
-                   commandList, depthBuffer_,
-                   rhi::BufferState::StorageRead) ||
-               !device_->TransitionBuffer(
-                   commandList, paramsBuffer_,
-                   rhi::BufferState::StorageRead) ||
-               !device_->TransitionBuffer(
-                   commandList, pyramidBuffer_,
-                   rhi::BufferState::StorageReadWrite)) {
-        error = device_->LastError();
-        return false;
+        for(std::uint32_t row=0;row<height_;++row)
+            if(!device_->CopyBuffer(commandList,depthBuffer_,std::uint64_t(row)*rowPitchBytes_,
+                                    pyramidBuffer_,std::uint64_t(row)*tightBytes,tightBytes)){
+                error=device_->LastError();return false;
+            }
+    }
+    // A valid t0 is still bound for the generic reduction shader layout,
+    // but no D3D12 dispatch uses mode zero or reads the copied-depth source.
+    if(!device_->TransitionBuffer(commandList,depthBuffer_,rhi::BufferState::StorageRead)||
+       !device_->TransitionBuffer(commandList,paramsBuffer_,rhi::BufferState::StorageRead)||
+       !device_->TransitionBuffer(commandList,pyramidBuffer_,rhi::BufferState::StorageReadWrite)){
+        error=device_->LastError();return false;
     }
 
     const std::size_t firstDispatch = directBaseCopy ? 1u : 0u;

@@ -2637,6 +2637,26 @@ public:
         commandList_->IASetVertexBuffers(0, 1, &view);
     }
 
+    bool SupportsVertexIndexBufferRangesV1() const noexcept override {return true;}
+    bool BindVertexBufferRangeV1(CommandListHandle handle,BufferHandle buffer,std::uint64_t offset,
+                                 std::uint64_t bytes,std::uint32_t stride) override {
+        const auto* entry=buffers_.Get(buffer);
+        if(!ValidCommandList(handle)||!entry||!stride||!bytes||bytes%stride||(offset&3u)||
+           !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))||
+           offset>entry->sizeBytes||bytes>entry->sizeBytes-offset||bytes>UINT32_MAX)
+            return FailText("BindVertexBufferRangeV1: invalid range or usage");
+        const D3D12_VERTEX_BUFFER_VIEW view{entry->gpuAddress+offset,static_cast<UINT>(bytes),stride};
+        commandList_->IASetVertexBuffers(0,1,&view);return true;
+    }
+    bool BindIndexBufferRangeV1(CommandListHandle handle,BufferHandle buffer,std::uint64_t offset,std::uint64_t bytes) override {
+        const auto* entry=buffers_.Get(buffer);
+        if(!ValidCommandList(handle)||!entry||!bytes||(offset&3u)||(bytes&3u)||
+           !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Index))||
+           offset>entry->sizeBytes||bytes>entry->sizeBytes-offset||bytes>UINT32_MAX)
+            return FailText("BindIndexBufferRangeV1: invalid range or usage");
+        const D3D12_INDEX_BUFFER_VIEW view{entry->gpuAddress+offset,static_cast<UINT>(bytes),DXGI_FORMAT_R32_UINT};
+        commandList_->IASetIndexBuffer(&view);return true;
+    }
     bool SetNormalMatrixV1(CommandListHandle handle, const void* data,
                            std::uint32_t byteSize) override {
         if (!ValidCommandList(handle) || !renderPassActive_ ||

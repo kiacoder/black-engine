@@ -5537,6 +5537,26 @@ public:
         vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_], 0, 1, &entry->buffer, &offset);
     }
 
+    bool SupportsVertexIndexBufferRangesV1() const noexcept override {return true;}
+    bool BindVertexBufferRangeV1(CommandListHandle handle,BufferHandle buffer,std::uint64_t offset,
+                                 std::uint64_t bytes,std::uint32_t stride) override {
+        const auto* entry=buffers_.Get(buffer);
+        if(!ValidCommandList(handle)||skipFrame_||!entry||!stride||!bytes||bytes%stride||(offset&3u)||
+           !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))||
+           offset>entry->sizeBytes||bytes>entry->sizeBytes-offset)
+            return FailText("BindVertexBufferRangeV1: invalid range or usage");
+        const VkDeviceSize physical=(entry->slab>=0?entry->slabOffset:0)+offset;
+        vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_],0,1,&entry->buffer,&physical);return true;
+    }
+    bool BindIndexBufferRangeV1(CommandListHandle handle,BufferHandle buffer,std::uint64_t offset,std::uint64_t bytes) override {
+        const auto* entry=buffers_.Get(buffer);
+        if(!ValidCommandList(handle)||skipFrame_||!entry||!bytes||(offset&3u)||(bytes&3u)||
+           !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Index))||
+           offset>entry->sizeBytes||bytes>entry->sizeBytes-offset)
+            return FailText("BindIndexBufferRangeV1: invalid range or usage");
+        const VkDeviceSize physical=(entry->slab>=0?entry->slabOffset:0)+offset;
+        vkCmdBindIndexBuffer_(commandBuffers_[encoderSlot_],entry->buffer,physical,VK_INDEX_TYPE_UINT32);return true;
+    }
     bool SetNormalMatrixV1(CommandListHandle handle, const void* data,
                            std::uint32_t byteSize) override {
         if (!ValidCommandList(handle) || skipFrame_ || !data || byteSize != 48) {

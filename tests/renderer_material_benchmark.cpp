@@ -58,7 +58,8 @@ int main(int argc,char** argv){
     const bool vk=argc>1&&std::string(argv[1])=="vulkan";
     const bool contract=argc>2&&std::string(argv[2])=="contract";
     const bool coverage=argc>2&&std::string(argv[2])=="coverage";
-    const bool smoke=coverage||contract||(argc>2&&std::string(argv[2])=="smoke");
+    const bool cull=argc>2&&std::string(argv[2])=="cull";
+    const bool smoke=cull||coverage||contract||(argc>2&&std::string(argv[2])=="smoke");
     const unsigned w=smoke?640:1920,h=smoke?360:1080,side=contract?2:(smoke?8:32);
     for(auto name:{"BLACK_ENGINE_BLACK_HORIZON","BLACK_ENGINE_HDR_SCENE","BLACK_ENGINE_FRAME_GRAPH","BLACK_ENGINE_CPU_PROFILE","BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS","BLACK_ENGINE_D3D12_OFFLINE_SHADERS"})
         _putenv_s(name,"1");
@@ -81,6 +82,31 @@ int main(int argc,char** argv){
         <<std::chrono::duration<double,std::milli>(Clock::now()-initStart).count()<<"\n";
     r.SetProjection(math::PerspectiveFovRH(.78f,float(w)/h,.1f,200.f));
     auto view=[&](int f){const float x=.15f*std::sin(float(f)*.1f);r.SetView(math::LookAtRH({x,0,float(side)*1.4f},{x,0,0},{0,1,0}));};
+    if(cull){
+        r.SetView(math::LookAtRH({0,0,3},{0,0,0},{0,1,0}));
+        r.SetVerificationReadbackEnabled(true);
+        Scene scene;auto mesh=Tile(false);
+        if(!scene.Add(MeshInstance{mesh}))return 1;
+        std::vector<std::uint8_t> reference,actual;
+        if(!r.Render(scene)||!r.LastVerificationFramePixels(reference)||r.Diagnostics().blackHorizonLitDrawCalls!=1)return 1;
+        std::array<EntityHandle,3> outside{};
+        for(unsigned i=0;i<outside.size();++i){
+            MeshInstance inst{mesh};inst.world=math::Identity();
+            inst.world.at(3,0)=i==0?-100.f:i==1?100.f:0.f;
+            inst.world.at(3,1)=i==2?100.f:0.f;
+            outside[i]=scene.Add(inst);if(!outside[i])return 1;
+        }
+        if(!r.Render(scene)||!r.LastVerificationFramePixels(actual)||actual!=reference||
+            r.Diagnostics().classicBoundsCulled!=3||r.Diagnostics().blackHorizonLitDrawCalls!=1){
+            std::cerr<<"conservative cull exact framebuffer failed: "<<r.LastError()<<" culled "<<r.Diagnostics().classicBoundsCulled<<"\n";return 1;
+        }
+        auto moved=math::Identity();moved.at(3,0)=.7f;moved.at(3,2)=.1f;
+        if(!scene.UpdateTransform(outside[0],moved)||!r.Render(scene)||!r.LastVerificationFramePixels(actual)||
+           actual==reference||r.Diagnostics().classicBoundsCulled!=2||r.Diagnostics().blackHorizonLitDrawCalls!=2){
+            std::cerr<<"transform-only visible-bound reentry failed\n";return 1;
+        }
+        std::cout<<"Classic opaque bounds: 3 culled / 1 visible exact RGBA; transform-only reentry 2 culled / 2 visible PASS\n";return 0;
+    }
     if(coverage){
         r.SetView(math::LookAtRH({0,0,3},{0,0,0},{0,1,0}));
         r.SetVerificationReadbackEnabled(true);

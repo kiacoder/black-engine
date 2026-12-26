@@ -731,6 +731,64 @@ int main() {
                               batched.ResidentBytes()==gpuBytesFor(a)+gpuBytesFor(b),
                               "two ready pages share one submission with exact bytes accounting");
                         batched.Reset();
+                        // Opt-in packed streams leave the legacy whole-buffer
+                        // cache unchanged but read back every stream from one
+                        // actual resource with exact aligned offsets.
+                        BlackMeshGpuPageCache packedCache;
+                        Check(bool(packedCache.Initialize(device,loadedPageLayout,gpuBytesFor(a)+2048,true)),
+                              "packed page cache initializes");
+                        Check(bool(packedCache.UploadPage(gpuPayloads[a],1))&&packedCache.WaitPageReady(a),
+                              "packed rich page fence ready");
+                        const auto packed=packedCache.PageView(a);
+                        Check(packed.packedBuffer&&packed.vertices==packed.packedBuffer&&packed.indices==packed.packedBuffer&&
+                              packed.normals==packed.packedBuffer&&packed.tangents==packed.packedBuffer&&
+                              packed.texcoords0==packed.packedBuffer&&packed.jointIndices==packed.packedBuffer&&
+                              packed.jointWeights==packed.packedBuffer&&packed.triangleMaterialIds==packed.packedBuffer&&
+                              packed.gpuBytes==packed.packedLayout.bytes&&packed.gpuBytes>=gpuBytesFor(a)&&
+                              packedCache.ResidentBytes()==packed.gpuBytes,"one packed buffer and exact padded budget accounting");
+                        const auto& geom=gpuPayloads[a].geometry;
+                        std::vector<std::uint32_t> indices32(geom.indices.begin(),geom.indices.end());
+                        const std::array<const void*,8> streamData{geom.vertices.data(),indices32.data(),geom.normals.data(),
+                            geom.tangents.data(),geom.texcoords0.data(),geom.jointIndices.data(),geom.jointWeights.data(),
+                            geom.triangleMaterialIds.data()};
+                        const std::array<std::uint64_t,8> sizes{
+                            geom.vertices.size()*sizeof(black::MeshVertex),indices32.size()*4ull,
+                            geom.normals.size()*sizeof(black::MeshNormal),geom.tangents.size()*sizeof(black::MeshTangent),
+                            geom.texcoords0.size()*sizeof(black::MeshTexcoord),geom.jointIndices.size()*sizeof(black::MeshJointIndices),
+                            geom.jointWeights.size()*sizeof(black::MeshJointWeights),geom.triangleMaterialIds.size()*4ull};
+                        black::rhi::BufferDesc readDesc{};
+                        readDesc.sizeBytes=packed.gpuBytes;
+                        readDesc.usage=static_cast<std::uint16_t>(black::rhi::BufferUsage::CopyDestination);
+                        readDesc.residency=black::rhi::MemoryResidency::Readback;
+                        const auto readback=device.CreateBuffer(readDesc);
+                        const auto copy=device.BeginCommandList();
+                        bool copied=readback&&copy&&device.TransitionBuffer(copy,packed.packedBuffer,black::rhi::BufferState::CopySource)&&
+                            device.TransitionBuffer(copy,readback,black::rhi::BufferState::CopyDestination)&&
+                            device.CopyBuffer(copy,packed.packedBuffer,0,readback,0,packed.gpuBytes)&&
+                            device.TransitionBuffer(copy,readback,black::rhi::BufferState::HostRead);
+                        if(copied)device.EndCommandList(copy);
+                        const auto serial=copied?device.Submit(copy):0;
+                        std::vector<std::uint8_t> actual(static_cast<std::size_t>(packed.gpuBytes));
+                        bool exact=serial&&device.WaitForValue(serial)&&device.ReadBuffer(readback,0,actual.data(),actual.size());
+                        std::uint64_t previousEnd=0;
+                        for(std::size_t i=0;exact&&i<sizes.size();++i){
+                            const auto& span=packed.packedLayout.streams[i];
+                            exact=span.bytes==sizes[i]&&span.offset%256==0&&span.offset>=previousEnd&&
+                                span.offset<=actual.size()&&span.bytes<=actual.size()-span.offset&&
+                                std::memcmp(actual.data()+span.offset,streamData[i],static_cast<std::size_t>(span.bytes))==0;
+                            if(exact)for(auto byte=previousEnd;byte<span.offset;++byte)exact&=actual[byte]==0;
+                            previousEnd=span.offset+span.bytes;
+                        }
+                        Check(exact&&previousEnd==packed.gpuBytes,"all eight physical page streams and padding byte-exact");
+                        std::cout<<"Packed page streams 8 in one buffer bytes="<<packed.gpuBytes<<" exact="<<exact<<"\n";
+                        if(readback)device.Destroy(readback);
+                        packedCache.Reset();
+                        BlackMeshGpuPageCache tightCache;
+                        Check(bool(tightCache.Initialize(device,loadedPageLayout,gpuBytesFor(a),true))&&
+                              bool(tightCache.UploadPage(gpuPayloads[a],1))&&tightCache.WaitPageReady(a)&&
+                              !tightCache.PageView(a).packedBuffer&&tightCache.ResidentBytes()==gpuBytesFor(a),
+                              "tight preexisting budget preserves separate-stream fallback");
+                        tightCache.Reset();
                         BlackMeshGpuPageCache cache;
                         const auto cacheInit = cache.Initialize(
                             device, loadedPageLayout, gpuBudget);
@@ -886,7 +944,8 @@ int main() {
                                 loadedPageLayout.pages[a].payloadBytes +
                                 loadedPageLayout.pages[b].payloadBytes;
                             prefetchOptions.gpuBudgetBytes =
-                                pinnedGpuBytes + gpuBytesFor(a) + gpuBytesFor(b);
+                                pinnedGpuBytes + gpuBytesFor(a) + gpuBytesFor(b)+2048ull*loadedPageLayout.pages.size();
+                            prefetchOptions.packGpuPageStreams=true;
                             prefetchOptions.readerLimits = limits;
                             prefetchOptions.maxUploadsPerPump = 2u;
                             prefetchOptions.prefetchRadiusPages = 1u;
@@ -939,6 +998,13 @@ int main() {
                                   drawPlan[1].clusterIds[0] == clusterB,
                                   "resident draw planner de-duplicates logical cluster demand");
                             if (drawPlan.size() == 2u) {
+                                for(const auto& batch:drawPlan){
+                                    const auto view=prefetchRuntime.PageView(batch.pageId);
+                                    Check(batch.packedBuffer&&batch.vertices==batch.packedBuffer&&batch.indices==batch.packedBuffer&&
+                                          batch.packedBuffer==view.packedBuffer&&batch.packedLayout.streams[1].offset==
+                                          view.packedLayout.streams[1].offset&&batch.packedLayout.streams[1].bytes>0,
+                                          "packed page range metadata survives runtime draw planning");
+                                }
                                 const auto* drawA =
                                     prefetchRuntime.ClusterDraw(clusterA);
                                 const auto* drawB =

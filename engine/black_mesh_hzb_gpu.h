@@ -16,7 +16,7 @@ struct BlackMeshGpuHzbQueryResult {
 };
 
 // Hardware forward-Z HZB builder. Raster depth is copied into a padded GPU
-// buffer, then compute compacts level 0 and max-reduces every later level into
+// buffer, then D3D12 copy-compacts or Vulkan compute-compacts level 0 and max-reduces later levels into
 // one tight DeviceLocal pyramid buffer matching BlackMeshHzbPyramid layout.
 class BlackMeshGpuHzb {
 public:
@@ -89,7 +89,8 @@ private:
     // D3D12 driver-stability guard. A tiny readback allocation prevents a
     // reproducible device hang observed when the first depth-copy SRV HZB
     // dispatch follows several atlas instances on some drivers. It is never
-    // bound or read; 4 KiB is sufficient and keeps the workaround explicit.
+    // bound or read; the historical pyramid-sized reserve is retained until
+    // large production workloads establish that it is unnecessary.
     rhi::BufferHandle d3d12StabilityGuardBuffer_{};
     rhi::BufferHandle levelMetadataBuffer_{};
     rhi::BufferHandle queryUploadBuffer_{};

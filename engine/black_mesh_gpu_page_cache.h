@@ -4,6 +4,7 @@
 #include "rhi/rhi_device.h"
 
 #include <cstdint>
+#include <array>
 #include <span>
 #include <string>
 #include <vector>
@@ -17,6 +18,16 @@ struct BlackMeshGpuClusterDraw {
     std::int32_t vertexOffset = 0;
 };
 
+// Streams: vertex, R32 index, normal, tangent, UV0, joints, weights,
+// triangle material. Empty streams reserve no space. Physical bytes include
+// 256-byte alignment padding for portable storage-view offsets.
+struct BlackMeshPageStreamRangeV1 {std::uint64_t offset=0,bytes=0;};
+struct BlackMeshPackedPageLayoutV1 {
+    std::array<BlackMeshPageStreamRangeV1,8> streams{};
+    std::uint64_t bytes=0;
+};
+bool BuildBlackMeshPackedPageLayoutV1(const std::array<std::uint64_t,8>& sizes,
+                                    BlackMeshPackedPageLayoutV1& output) noexcept;
 struct BlackMeshGpuPageView {
     rhi::BufferHandle vertices{};
     rhi::BufferHandle indices{};
@@ -30,6 +41,10 @@ struct BlackMeshGpuPageView {
     std::uint32_t drawCount = 0;
     std::uint64_t gpuBytes = 0;
     bool pinned = false;
+    // Opt-in packed mode: nonempty stream handles alias this single resource;
+    // consumers must honor the corresponding logical offset/size.
+    rhi::BufferHandle packedBuffer{};
+    BlackMeshPackedPageLayoutV1 packedLayout{};
 };
 
 enum class BlackMeshGpuPageError : std::uint8_t {
@@ -65,7 +80,7 @@ public:
     BlackMeshGpuPageResult Initialize(
         rhi::IDevice& device,
         BlackMeshPageLayout layout,
-        std::uint64_t budgetBytes);
+        std::uint64_t budgetBytes,bool packStreams=false);
     void Reset();
 
     BlackMeshGpuPageResult UploadPage(
@@ -110,6 +125,8 @@ private:
         rhi::BufferHandle jointIndices{};
         rhi::BufferHandle jointWeights{};
         rhi::BufferHandle triangleMaterialIds{};
+        rhi::BufferHandle packedBuffer{};
+        BlackMeshPackedPageLayoutV1 packedLayout{};
         std::vector<BlackMeshGpuClusterDraw> draws;
         std::uint64_t gpuBytes = 0;
         std::uint64_t lastTouch = 0;
@@ -126,7 +143,7 @@ private:
     std::vector<bool> batchEvictionMask_;
     std::uint64_t batchProjectedBytes_=0,uploadSubmissionCount_=0;
     std::uint32_t batchLimit_=0;
-    bool batchActive_=false;
+    bool batchActive_=false,packStreams_=false;
 
     rhi::IDevice* device_ = nullptr;
     BlackMeshPageLayout layout_;

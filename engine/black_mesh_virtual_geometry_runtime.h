@@ -19,6 +19,8 @@ struct BlackMeshResidentDrawBatch {
     rhi::BufferHandle jointIndices{};
     rhi::BufferHandle jointWeights{};
     rhi::BufferHandle triangleMaterialIds{};
+    rhi::BufferHandle packedBuffer{};
+    BlackMeshPackedPageLayoutV1 packedLayout{};
     std::vector<std::uint32_t> clusterIds;
     std::vector<rhi::DrawIndexedIndirectArgs> arguments;
 };
@@ -37,6 +39,7 @@ public:
         std::uint64_t gpuBudgetBytes = 64ull * 1024 * 1024;
         BlackMeshPageReader::Limits readerLimits{};
         std::uint32_t maxUploadsPerPump = 2;
+        bool packGpuPageStreams=false;
         std::uint32_t prefetchRadiusPages = 1;
         // Recently visible pages stay warm (but not protected) for a short
         // grace window. They are never reloaded solely for warmth.

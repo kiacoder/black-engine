@@ -33,7 +33,7 @@ bool BlackMeshVirtualGeometryRuntime::Initialize(
         return false;
     }
 
-    auto gpuResult = gpu_.Initialize(device, layout, options.gpuBudgetBytes);
+    auto gpuResult = gpu_.Initialize(device, layout, options.gpuBudgetBytes,options.packGpuPageStreams);
     if (!gpuResult) {
         error = BlackMeshGpuPageErrorMessage(gpuResult.error);
         Stop();
@@ -449,6 +449,7 @@ BlackMeshDrawPlanResult BlackMeshVirtualGeometryRuntime::BuildResidentDrawPlan(
                 batch.jointIndices = view.jointIndices;
                 batch.jointWeights = view.jointWeights;
                 batch.triangleMaterialIds = view.triangleMaterialIds;
+                batch.packedBuffer=view.packedBuffer;batch.packedLayout=view.packedLayout;
                 output.push_back(std::move(batch));
             }
 

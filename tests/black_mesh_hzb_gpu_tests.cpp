@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
         std::cout << "note: requested backend unavailable (" << error
                   << "); GPU HZB suite skipped\n";
         if (hwnd) DestroyWindow(hwnd);
-        return EXIT_SUCCESS;
+        return 77;
     }
     check(device->CapabilityTier() >= Tier::Modern,
           "GPU HZB backend exposes compute/storage tier");
@@ -180,22 +180,21 @@ int main(int argc, char** argv) {
     const TextureHandle depth = device->CreateTexture(depthDesc);
     check(color && depth, "odd-sized color/depth HZB targets created");
 
-    BufferDesc vertexDesc;
-    vertexDesc.sizeBytes = sizeof(rhi_test::ReferenceTriangle::vertices);
-    vertexDesc.usage = static_cast<std::uint16_t>(BufferUsage::Vertex);
-    vertexDesc.residency = MemoryResidency::HostVisible;
-    vertexDesc.initialData = rhi_test::ReferenceTriangle::vertices;
-    const BufferHandle vertexBuffer = device->CreateBuffer(vertexDesc);
-
-    constexpr std::uint32_t indices[3] = {0u, 1u, 2u};
-    BufferDesc indexDesc;
-    indexDesc.sizeBytes = sizeof(indices);
-    indexDesc.usage = static_cast<std::uint16_t>(BufferUsage::Index);
-    indexDesc.residency = MemoryResidency::HostVisible;
-    indexDesc.initialData = indices;
-    const BufferHandle indexBuffer = device->CreateBuffer(indexDesc);
-    check(vertexBuffer && indexBuffer,
-          "hardware-HZB triangle buffers created");
+    // Bind actual nonzero subranges of one packed vertex/index buffer.
+    // The zero prefix would produce degenerate geometry if either offset
+    // were accidentally ignored by the backend.
+    constexpr std::uint32_t indices[3]={0,1,2};
+    constexpr std::uint64_t vertexOffset=256,indexOffset=512;
+    std::vector<std::uint8_t> packedGeometry(indexOffset+sizeof(indices),0);
+    std::memcpy(packedGeometry.data()+vertexOffset,rhi_test::ReferenceTriangle::vertices,sizeof(rhi_test::ReferenceTriangle::vertices));
+    std::memcpy(packedGeometry.data()+indexOffset,indices,sizeof(indices));
+    BufferDesc geometryDesc{};
+    geometryDesc.sizeBytes=packedGeometry.size();
+    geometryDesc.usage=static_cast<std::uint16_t>(BufferUsage::Vertex)|static_cast<std::uint16_t>(BufferUsage::Index);
+    geometryDesc.residency=MemoryResidency::HostVisible;geometryDesc.initialData=packedGeometry.data();
+    const auto vertexBuffer=device->CreateBuffer(geometryDesc);
+    const auto indexBuffer=vertexBuffer;
+    check(vertexBuffer&&device->SupportsVertexIndexBufferRangesV1(),"packed native range triangle buffer");
 
     std::vector<BufferHandle> dummyStorageBuffers;
     if (const char* value = std::getenv("BLACK_MESH_HZB_TEST_DUMMY_STORAGE")) {
@@ -235,10 +234,20 @@ int main(int argc, char** argv) {
               "dummy readback sentinel created");
     }
 
+    std::cout<<"Adapter: "<<device->AdapterName()<<"\n";
     const bool enableHzbReadback =
         std::getenv("BLACK_MESH_HZB_TEST_NO_READBACK") == nullptr;
     const bool captureHzbReadback = enableHzbReadback &&
         std::getenv("BLACK_MESH_HZB_TEST_NO_CAPTURE") == nullptr;
+    const std::uint32_t independentPitch=static_cast<std::uint32_t>(((std::uint64_t(width)*4+255)/256)*256);
+    BufferHandle independentDepth{};
+    if(captureHzbReadback){
+        BufferDesc desc{};desc.sizeBytes=std::uint64_t(independentPitch)*height;
+        desc.usage=static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+        desc.residency=MemoryResidency::Readback;
+        independentDepth=device->CreateBuffer(desc);
+        check(bool(independentDepth),"independent padded raster depth readback");
+    }
     black::mesh::BlackMeshGpuHzb gpuHzb;
     check(gpuHzb.Initialize(
               *device, width, height, enableHzbReadback, error),
@@ -274,12 +283,18 @@ int main(int argc, char** argv) {
         device->SetViewport(command, width, height);
         device->SetPipeline(command, pipeline);
         device->SetPushConstants(command, identity, sizeof(identity));
-        device->BindVertexBuffer(
-            command, vertexBuffer,
-            sizeof(rhi_test::ReferenceTriangle::Vertex));
-        device->BindIndexBuffer(command, indexBuffer);
+        recorded &= device->BindVertexBufferRangeV1(command,vertexBuffer,vertexOffset,
+            sizeof(rhi_test::ReferenceTriangle::vertices),sizeof(rhi_test::ReferenceTriangle::Vertex))&&
+            device->BindIndexBufferRangeV1(command,indexBuffer,indexOffset,sizeof(indices));
         device->DrawIndexed(command, 3u);
         device->EndRenderPass(command);
+        if(captureHzbReadback){
+            recorded &= independentDepth&&device->TransitionTexture(command,depth,TextureState::CopySource)&&
+                device->TransitionBuffer(command,independentDepth,BufferState::CopyDestination)&&
+                device->CopyTextureToBuffer(command,depth,independentDepth,0,independentPitch)&&
+                device->TransitionBuffer(command,independentDepth,BufferState::HostRead)&&
+                device->TransitionTexture(command,depth,TextureState::DepthAttachment);
+        }
         recorded &= gpuHzb.RecordBuild(
             command, depth, captureHzbReadback, error);
     }
@@ -298,7 +313,6 @@ int main(int argc, char** argv) {
                   << " GPU HZB production-mode build fence completed at "
                   << width << 'x' << height << '\n';
         gpuHzb.Reset();
-        device->Destroy(indexBuffer);
         device->Destroy(vertexBuffer);
         device->Destroy(depth);
         device->Destroy(color);
@@ -320,6 +334,16 @@ int main(int argc, char** argv) {
     check(gpuDepths.size() >= basePixels,
           "GPU HZB readback contains full base level");
 
+    std::vector<std::uint8_t> independent(std::size_t(independentPitch)*height);
+    bool exactBase=independentDepth&&gpuDepths.size()>=basePixels&&
+        device->ReadBuffer(independentDepth,0,independent.data(),independent.size());
+    if(exactBase)for(std::uint32_t y=0;y<height;++y)
+        exactBase &= std::memcmp(independent.data()+std::size_t(y)*independentPitch,
+            gpuDepths.data()+std::size_t(y)*width,std::size_t(width)*4)==0;
+    check(exactBase,"pyramid base equals independent raw D32 raster bytes on every row");
+    if(independentDepth)device->Destroy(independentDepth);
+    std::cout<<"HZB independent base bytes="<<basePixels*4<<" tight row="<<width*4
+             <<" native pitch="<<independentPitch<<" exact="<<exactBase<<"\n";
     std::uint64_t written = 0u;
     std::uint64_t clear = 0u;
     if (gpuDepths.size() >= basePixels) {
@@ -488,7 +512,6 @@ int main(int argc, char** argv) {
         << clear << " clear texels\n";
 
     gpuHzb.Reset();
-    device->Destroy(indexBuffer);
     device->Destroy(vertexBuffer);
     device->Destroy(depth);
     device->Destroy(color);

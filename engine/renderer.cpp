@@ -350,7 +350,8 @@ struct Renderer::Impl {
         horizon::AlphaModeV1 materialAlphaMode =
             horizon::AlphaModeV1::Opaque;
         horizon::ShadowMaskCoverageV1 shadowMaskCoverage=horizon::ShadowMaskCoverageV1::Full;
-        math::Vec3 materialSortCenterLocal{};
+        math::Vec3 materialSortCenterLocal{},boundsMinLocal{},boundsMaxLocal{};
+        bool boundsValid=false;
         // [0] positive determinant, [1] reflected/negative determinant.
         std::array<rhi::PipelineHandle,2> materialTexturedPipelines{};
         std::array<rhi::PipelineHandle,2> materialNormalMappedPipelines{};
@@ -961,6 +962,7 @@ struct Renderer::Impl {
     std::uint64_t frameSerial_ = 0;
     RendererDiagnostics frameDiagnostics_{};
     std::uint32_t directDrawCalls_ = 0;
+    std::uint32_t classicBoundsCulled_=0;
     std::uint32_t blackHorizonLitDrawCalls_ = 0;
     bool pbrWorkSkipActive_=false;
     std::uint32_t pbrWorkSkipDraws_=0;
@@ -7024,6 +7026,7 @@ void main() {
         mesh::BlackMeshVirtualGeometryRuntime::Options options;
         options.cpuBudgetBytes = cpuBudgetBytes;
         options.gpuBudgetBytes = gpuBudgetBytes;
+        options.packGpuPageStreams=device->SupportsVertexIndexBufferRangesV1();
         options.maxUploadsPerPump = 2u;
         // Production prediction follows actual LOD hierarchy topology instead
         // of treating stable page IDs as if they were spatial coordinates.
@@ -7699,6 +7702,22 @@ void main() {
             batch.activeMesh = gpuMesh;
             batch.sourceMesh = owner;
             batch.activeCpuMesh = owner;
+            if(!owner->vertices.empty()){
+                const auto& p=owner->vertices.front().position;
+                batch.boundsMinLocal=batch.boundsMaxLocal={p[0],p[1],p[2]};
+                batch.boundsValid=true;
+                for(const auto& vertex:owner->vertices){
+                    const auto& v=vertex.position;
+                    if(!std::isfinite(v[0])||!std::isfinite(v[1])||!std::isfinite(v[2])){
+                        batch.boundsValid=false;break;
+                    }
+                    auto& lo=batch.boundsMinLocal;auto& hi=batch.boundsMaxLocal;
+                    lo={ (std::min)(lo.x,v[0]),(std::min)(lo.y,v[1]),(std::min)(lo.z,v[2]) };
+                    hi={ (std::max)(hi.x,v[0]),(std::max)(hi.y,v[1]),(std::max)(hi.z,v[2]) };
+                }
+                const auto& lo=batch.boundsMinLocal;const auto& hi=batch.boundsMaxLocal;
+                batch.materialSortCenterLocal={lo.x*.5f+hi.x*.5f,lo.y*.5f+hi.y*.5f,lo.z*.5f+hi.z*.5f};
+            }
             const bool ordinaryRanges=nativeOrdinaryShadowRangesV1_&&!scene.IsBlackMeshLodEnabled(entity.handle)&&owner->material&&owner->material->alphaMode==horizon::AlphaModeV1::Opaque&&owner->indices.size()>=12288;
             if(ordinaryRanges||(nativeBlackMeshShadowSourceRanges_&&scene.IsBlackMeshLodEnabled(entity.handle))){
                 auto it=sourceRanges.find(owner);
@@ -7750,23 +7769,6 @@ void main() {
                 if(owner->material->nativeThinGlassV1&&(!nativeHorizonProfile_||!nativeAtmosphereReflectionV1_||!nativePerspectiveMaterialViewV1_||batch.blackMeshLodEnabled||batch.atlasDriven)){rollbackCreatedMeshes();return Fail("Thin glass requires ordinary native perspective atmosphere-reflection draws");}
                 if(nativeHorizonProfile_&&batch.materialAlphaMode!=horizon::AlphaModeV1::Opaque)
                     batch.shadowMaskCoverage=owner->material->nativeThinGlassV1?horizon::ShadowMaskCoverageV1::Empty:horizon::ClassifyShadowMaskCoverageV1(*owner->material);
-                if (!owner->vertices.empty()) {
-                    float minX=owner->vertices[0].position[0];
-                    float minY=owner->vertices[0].position[1];
-                    float minZ=owner->vertices[0].position[2];
-                    float maxX=minX, maxY=minY, maxZ=minZ;
-                    for (const auto& vertex : owner->vertices) {
-                        minX=(std::min)(minX,vertex.position[0]);
-                        minY=(std::min)(minY,vertex.position[1]);
-                        minZ=(std::min)(minZ,vertex.position[2]);
-                        maxX=(std::max)(maxX,vertex.position[0]);
-                        maxY=(std::max)(maxY,vertex.position[1]);
-                        maxZ=(std::max)(maxZ,vertex.position[2]);
-                    }
-                    batch.materialSortCenterLocal={
-                        (minX+maxX)*0.5f,(minY+maxY)*0.5f,
-                        (minZ+maxZ)*0.5f};
-                }
                 const bool blendMaterial=
                     batch.materialAlphaMode==horizon::AlphaModeV1::Blend;
 
@@ -9009,6 +9011,7 @@ void main() {
             std::cerr << "RTRACE start sceneRev=" << scene.Revision()
                       << " renderedRev=" << renderedSceneRevision << std::endl;
         directDrawCalls_ = 0;
+        classicBoundsCulled_=0;
         blackHorizonLitDrawCalls_ = 0;pbrWorkSkipDraws_=0;localLightDraws_=0;localLightBuilds_=0;
         localLightAllocations_=localLightUploadRanges_=localLightTransforms_=0;localLightUploadBytes_=localLightPrepareNs_=0;
         instancedDrawCalls_ = 0;
@@ -10667,11 +10670,15 @@ void main() {
                         const auto count = static_cast<std::uint32_t>(
                             page.arguments.size());
                         if (count == 0u) continue;
-                        device->BindVertexBuffer(
-                            commandList, page.vertices,
-                            sizeof(MeshVertex));
-                        device->BindIndexBuffer(
-                            commandList, page.indices);
+                        if(page.packedBuffer){
+                            const auto& v=page.packedLayout.streams[0];
+                            const auto& i=page.packedLayout.streams[1];
+                            if(!device->BindVertexBufferRangeV1(commandList,page.packedBuffer,v.offset,v.bytes,sizeof(MeshVertex))||
+                               !device->BindIndexBufferRangeV1(commandList,page.packedBuffer,i.offset,i.bytes))return false;
+                        }else{
+                            device->BindVertexBuffer(commandList,page.vertices,sizeof(MeshVertex));
+                            device->BindIndexBuffer(commandList,page.indices);
+                        }
                         if (!device->DrawIndexedIndirect(
                                 commandList,
                                 atlas->streamedArgsBuffer,
@@ -10972,6 +10979,16 @@ void main() {
                  batchIndex<geometryBatches.size();++batchIndex) {
                 const auto& candidate=geometryBatches[batchIndex];
                 if (!candidate.activeMesh.vertices) continue;
+                // Bounds refer to immutable source vertices only. LOD/atlas,
+                // GPU-deformed instances and uncertain transforms stay on
+                // their existing paths instead of risking disappearing draws.
+                if(candidate.boundsValid&&!candidate.blackMeshLodEnabled&&!candidate.atlasDriven&&
+                   candidate.materialAlphaMode==horizon::AlphaModeV1::Opaque&&
+                   candidate.activeCpuMesh==candidate.sourceMesh&&candidate.activeMesh.vertices==candidate.mesh.vertices&&
+                   render::OutsideSceneClipBoundsV1(candidate.boundsMinLocal,candidate.boundsMaxLocal,
+                         math::Multiply(candidate.world,viewProjection))){
+                    ++classicBoundsCulled_;continue;
+                }
                 const bool transparentClassicMaterial=
                     candidate.materialAlphaMode==horizon::AlphaModeV1::Blend &&
                     candidate.sourceMesh && candidate.sourceMesh->material &&
@@ -12892,6 +12909,7 @@ bool Renderer::StageNativeGiRegionPagesV1(std::span<const horizon::GiRegionAsset
 RendererDiagnostics Renderer::Diagnostics() const {
     RendererDiagnostics diagnostics = impl_->frameDiagnostics_;
     diagnostics.materialPipelineVariants=static_cast<std::uint32_t>(impl_->horizonMaterialRasterPipelines_.size());
+    diagnostics.classicBoundsCulled=impl_->classicBoundsCulled_;
     diagnostics.materialImagesUploaded=impl_->materialImagesUploaded_;
     diagnostics.materialUploadBatches=impl_->materialUploadBatches_;
     if(impl_->device){diagnostics.shaderStartup=impl_->device->ShaderStartupStats();

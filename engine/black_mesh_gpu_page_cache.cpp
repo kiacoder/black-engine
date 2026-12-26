@@ -1,6 +1,7 @@
 #include "black_mesh_gpu_page_cache.h"
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <unordered_set>
@@ -40,17 +41,31 @@ bool ValidLayout(const BlackMeshPageLayout& layout) {
 
 } // namespace
 
+bool BuildBlackMeshPackedPageLayoutV1(const std::array<std::uint64_t,8>& sizes,
+                                    BlackMeshPackedPageLayoutV1& output) noexcept {
+    BlackMeshPackedPageLayoutV1 next{};
+    if(!sizes[0]||!sizes[1])return false;
+    for(std::size_t i=0;i<sizes.size();++i){
+        if(!sizes[i])continue;
+        if(next.bytes>UINT64_MAX-255u)return false;
+        const auto offset=(next.bytes+255u)&~255ull;
+        if(!CheckedAdd(offset,sizes[i],next.bytes))return false;
+        next.streams[i]={offset,sizes[i]};
+    }
+    output=next;return true;
+}
 BlackMeshGpuPageCache::~BlackMeshGpuPageCache() { Reset(); }
 
 BlackMeshGpuPageResult BlackMeshGpuPageCache::Initialize(
     rhi::IDevice& device,
     BlackMeshPageLayout layout,
-    std::uint64_t budgetBytes) {
+    std::uint64_t budgetBytes,bool packStreams) {
     Reset();
     BlackMeshGpuPageResult result;
     if ((device.Api() != rhi::Api::Direct3D &&
          device.Api() != rhi::Api::Vulkan) ||
-        device.CapabilityTier() < rhi::Tier::Modern) {
+        device.CapabilityTier() < rhi::Tier::Modern ||
+        (packStreams&&!device.SupportsVertexIndexBufferRangesV1())) {
         result.error = BlackMeshGpuPageError::unsupportedBackend;
         return result;
     }
@@ -68,6 +83,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::Initialize(
     layout_ = std::move(layout);
     device_ = &device;
     budgetBytes_ = budgetBytes;
+    packStreams_=packStreams;
     return result;
 }
 
@@ -80,6 +96,7 @@ void BlackMeshGpuPageCache::Reset() {
     entries_.clear();
     batchEvictionMask_.clear();
     uploadSubmissionCount_=0;
+    packStreams_=false;
     layout_ = {};
     device_ = nullptr;
     budgetBytes_ = 0;
@@ -215,10 +232,27 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
         !addGpuBytes(normalBytes) || !addGpuBytes(tangentBytes) ||
         !addGpuBytes(texcoordBytes) || !addGpuBytes(jointIndexBytes) ||
         !addGpuBytes(jointWeightBytes) || !addGpuBytes(materialBytes) ||
-        !gpuBytes || gpuBytes > budgetBytes_) {
+        !gpuBytes) {
         result.error = BlackMeshGpuPageError::budgetExceeded;
         return result;
     }
+
+    BlackMeshPackedPageLayoutV1 packedLayout;
+    const auto unpaddedBytes=gpuBytes;
+    bool usePackedPage=packStreams_;
+    if(usePackedPage){
+        if(!BuildBlackMeshPackedPageLayoutV1({vertexBytes,indexBytes,normalBytes,tangentBytes,texcoordBytes,
+                    jointIndexBytes,jointWeightBytes,materialBytes},packedLayout))
+            return {BlackMeshGpuPageError::budgetExceeded};
+        // Alignment overhead is real GPU residency. If the original whole
+        // streams fit a tight budget but packing would evict/refuse them,
+        // preserve the existing separate-stream fallback.
+        if(packedLayout.bytes>budgetBytes_||packedLayout.bytes>SIZE_MAX||
+           (batchProjectedBytes_<=budgetBytes_&&unpaddedBytes<=budgetBytes_-batchProjectedBytes_&&
+            packedLayout.bytes>budgetBytes_-batchProjectedBytes_))usePackedPage=false;
+        if(usePackedPage)gpuBytes=packedLayout.bytes;
+    }
+    if(gpuBytes>budgetBytes_||gpuBytes>SIZE_MAX)return {BlackMeshGpuPageError::budgetExceeded};
 
     std::vector<std::uint32_t> expandedIndices;
     std::vector<BlackMeshGpuClusterDraw> draws;
@@ -239,9 +273,10 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
             });
         }
 
-        if (!CheckedAdd(batchProjectedBytes_, gpuBytes, candidate)) {
-            result.error = BlackMeshGpuPageError::budgetExceeded;
-            return result;
+        if(!CheckedAdd(batchProjectedBytes_,gpuBytes,candidate)){
+            if(!usePackedPage||!CheckedAdd(batchProjectedBytes_,unpaddedBytes,candidate))
+                return {BlackMeshGpuPageError::budgetExceeded};
+            usePackedPage=false;gpuBytes=unpaddedBytes;
         }
         if (candidate > budgetBytes_) {
             const std::unordered_set<std::uint32_t> protectedSet(
@@ -263,16 +298,61 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
                 candidate -= entries_[evict[count]].gpuBytes;
                 ++count;
             }
-            if (candidate > budgetBytes_) {
-                result.error = BlackMeshGpuPageError::budgetExceeded;
-                return result;
+            if(candidate>budgetBytes_&&usePackedPage){
+                usePackedPage=false;
+                gpuBytes=unpaddedBytes;
+                if(!CheckedAdd(batchProjectedBytes_,gpuBytes,candidate))
+                    return {BlackMeshGpuPageError::budgetExceeded};
+                count=0;
+                while(candidate>budgetBytes_&&count<evict.size())candidate-=entries_[evict[count++]].gpuBytes;
             }
+            if(candidate>budgetBytes_)return {BlackMeshGpuPageError::budgetExceeded};
             evict.resize(count);
         }
         batchEvictions_.reserve(batchEvictions_.size()+evict.size());
     } catch (const std::bad_alloc&) {
         result.error = BlackMeshGpuPageError::allocationFailed;
         return result;
+    }
+
+    if(usePackedPage){
+        std::vector<std::uint8_t> bytes;
+        try{bytes.resize(static_cast<std::size_t>(gpuBytes));}
+        catch(const std::bad_alloc&){return {BlackMeshGpuPageError::allocationFailed};}
+        const std::array<const void*,8> data{
+            payload.geometry.vertices.data(),expandedIndices.data(),payload.geometry.normals.data(),
+            payload.geometry.tangents.data(),payload.geometry.texcoords0.data(),
+            payload.geometry.jointIndices.data(),payload.geometry.jointWeights.data(),
+            payload.geometry.triangleMaterialIds.data()};
+        for(std::size_t i=0;i<data.size();++i){
+            const auto& range=packedLayout.streams[i];
+            if(range.bytes)std::memcpy(bytes.data()+static_cast<std::size_t>(range.offset),data[i],static_cast<std::size_t>(range.bytes));
+        }
+        rhi::BufferDesc desc{};
+        desc.sizeBytes=gpuBytes;
+        desc.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Vertex)|
+                   static_cast<std::uint16_t>(rhi::BufferUsage::Index)|
+                   static_cast<std::uint16_t>(rhi::BufferUsage::StorageReadOnly)|
+                   static_cast<std::uint16_t>(rhi::BufferUsage::CopySource)|
+                   static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+        desc.residency=rhi::MemoryResidency::DeviceLocal;
+        desc.initialData=bytes.data();desc.debugName=L"BlackMeshPackedPage";
+        const auto buffer=device_->CreateBuffer(desc);
+        if(!buffer)return {BlackMeshGpuPageError::allocationFailed};
+        PendingPage pending;pending.id=pageId;
+        auto& e=pending.entry;e.packedBuffer=buffer;e.packedLayout=packedLayout;
+        e.vertices=e.indices=buffer;
+        if(normalBytes)e.normals=buffer;
+        if(tangentBytes)e.tangents=buffer;
+        if(texcoordBytes)e.texcoords0=buffer;
+        if(jointIndexBytes)e.jointIndices=buffer;
+        if(jointWeightBytes)e.jointWeights=buffer;
+        if(materialBytes)e.triangleMaterialIds=buffer;
+        e.draws=std::move(draws);e.gpuBytes=gpuBytes;e.lastTouch=frameSerial;e.pinned=page.pinned;
+        batchPages_.push_back(std::move(pending));
+        for(auto id:evict){batchEvictionMask_[id]=true;batchEvictions_.push_back(id);}
+        batchProjectedBytes_=candidate;
+        return {};
     }
 
     rhi::BufferDesc vertexDesc;
@@ -422,6 +502,7 @@ bool BlackMeshGpuPageCache::EvictPage(std::uint32_t pageId) {
 }
 
 void BlackMeshGpuPageCache::DestroyHandles(Entry& entry) {
+    if(entry.packedBuffer){device_->Destroy(entry.packedBuffer);return;}
     if (entry.vertices) device_->Destroy(entry.vertices);
     if (entry.indices) device_->Destroy(entry.indices);
     if (entry.normals) device_->Destroy(entry.normals);
@@ -494,7 +575,7 @@ BlackMeshGpuPageView BlackMeshGpuPageCache::PageView(
         e.triangleMaterialIds,
         e.draws.empty() ? nullptr : e.draws.data(),
         static_cast<std::uint32_t>(e.draws.size()),
-        e.gpuBytes, e.pinned
+        e.gpuBytes, e.pinned,e.packedBuffer,e.packedLayout
     };
 }
 

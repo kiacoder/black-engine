@@ -50,6 +50,19 @@ int main(int argc, char** argv) {
                     "scene winding combines camera and world reflection");
         }
         Check(Multiply(v,p).values==canonical.values,"canonical raw matrix remains unchanged");
+        const Vec3 lo{-.5f,-.5f,.2f},hi{.5f,.5f,.8f};
+        Check(!OutsideSceneClipBoundsV1(lo,hi,Identity()),"inside bound stays visible");
+        auto outside=Identity();outside.at(3,0)=3;
+        Check(OutsideSceneClipBoundsV1(lo,hi,outside),"entire off-right bounds rejected");
+        outside.at(3,0)=-3;
+        Check(OutsideSceneClipBoundsV1(lo,hi,outside),"entire off-left bounds rejected");
+        outside.at(3,0)=1.2f;
+        Check(!OutsideSceneClipBoundsV1(lo,hi,outside),"partially visible bounds retained");
+        outside.at(3,0)=1.5f;
+        Check(!OutsideSceneClipBoundsV1(lo,hi,outside),"touching clip edge retained");
+        outside.at(3,0)=std::numeric_limits<float>::quiet_NaN();
+        Check(!OutsideSceneClipBoundsV1(lo,hi,outside),"nonfinite clip transform retained conservatively");
+
         std::cout<<"Scene orientation oracle: six API families, exact matrix/sky/winding checks\n";
     }
 

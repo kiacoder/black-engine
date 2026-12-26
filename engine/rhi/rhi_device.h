@@ -298,6 +298,11 @@ public:
                                           std::uint32_t) { return false; }
     virtual void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer,
                                   std::uint32_t stride) = 0;
+    // Explicit native subranges for packed geometry. Offsets and sizes are
+    // logical-buffer-relative; the backend also adds any physical slab base.
+    virtual bool SupportsVertexIndexBufferRangesV1() const noexcept {return false;}
+    virtual bool BindVertexBufferRangeV1(CommandListHandle,BufferHandle,std::uint64_t,std::uint64_t,std::uint32_t){return false;}
+    virtual bool BindIndexBufferRangeV1(CommandListHandle,BufferHandle,std::uint64_t,std::uint64_t){return false;}
     // BH-001C.3: per-vertex float3 normals, separate from 24-byte position/color ABI.
     virtual bool BindNormalBuffer(CommandListHandle, BufferHandle, std::uint32_t) { return false; }
     // H1.0B.1: optional per-vertex float2 UV0 in separate slot 3.
