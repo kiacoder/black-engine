@@ -1,23 +1,30 @@
 // Explicit software-only Scene renderer integration. No physical adapter.
 #include "renderer.h"
+#include "skin_deform.h"
 #include "black_mesh_asset.h"
 #include "black_mesh_page_residency.h"
 #include "render_animated_page_culling.h"
 #define NOMINMAX
 #include <windows.h>
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <set>
 #include <thread>
 
 using namespace black;
 using namespace black::mesh;
 namespace {
 int fail(const std::string& msg){std::cerr<<"FAIL: "<<msg<<'\n';return 1;}
-MeshData MakeGrid(){
+MeshData MakeGrid(bool dqs,bool inverseTranspose){
     MeshData mesh;
+    mesh.dualQuaternionSkinning=dqs;
+    mesh.jointInverseTransposeNormals=inverseTranspose;
     for(std::uint32_t y=0;y<=8;++y)for(std::uint32_t x=0;x<=8;++x) {
-        mesh.vertices.push_back({{-.4f+x*.1f,-.4f+y*.1f,.5f},{.9f,.3f,.1f}});
+        mesh.vertices.push_back({{-.4f+x*.1f,-.4f+y*.1f,.5f},{.55f+x*.04f,.18f+y*.04f,.1f}});
         mesh.normals.push_back({0.f,0.f,1.f});
         mesh.tangents.push_back({1.f,0.f,0.f,1.f});
         mesh.texcoords0.push_back({float(x)/8,float(y)/8});
@@ -35,8 +42,50 @@ MeshData MakeGrid(){
 struct TempFile {std::filesystem::path path;~TempFile(){std::error_code e;std::filesystem::remove(path,e);}};
 struct HiddenWindow {HWND value{};~HiddenWindow(){if(value)DestroyWindow(value);}};
 }
-int main(){
-    const auto source=MakeGrid();
+namespace {
+using Pixels=std::vector<std::uint8_t>;
+constexpr unsigned extent=96;
+struct Capture {
+    const char* label;
+    math::Mat4 world;
+    std::vector<math::Mat4> palette;
+    bool coarse;
+    Pixels pixels;
+};
+struct Coverage {unsigned count{};double centerX{};};
+Coverage Foreground(const Pixels& image,const std::array<std::uint8_t,4>& clear){
+    Coverage result;
+    for(unsigned y=0;y<extent;++y)for(unsigned x=0;x<extent;++x){
+        const auto i=(y*extent+x)*4u;
+        if(!std::equal(clear.begin(),clear.end(),image.begin()+i)){
+            ++result.count;result.centerX+=x;
+        }
+    }
+    if(result.count)result.centerX/=result.count;
+    return result;
+}
+// Independently assemble the same explicit root frontier from the canonical
+// atlas, without using GPU residency, draw arguments, or page byte decoding.
+bool MakeRootMesh(const GpuLodHierarchy& atlas,MeshData& root){
+    const auto& g=atlas.geometry;
+    root.vertices=g.vertices;root.normals=g.normals;root.tangents=g.tangents;
+    root.texcoords0=g.texcoords0;root.jointIndices=g.jointIndices;
+    root.jointWeights=g.jointWeights;root.jointIndices1=g.jointIndices1;
+    root.jointWeights1=g.jointWeights1;root.dualQuaternionSkinning=g.dualQuaternionSkinning;
+    root.jointInverseTransposeNormals=g.jointInverseTransposeNormals;
+    for(auto id:atlas.rootNodes){
+        if(id>=atlas.nodes.size())return false;
+        for(auto c:atlas.nodes[id].coarseClusterIds){
+            if(c>=g.clusters.size())return false;
+            const auto& cluster=g.clusters[c];
+            for(std::uint32_t i=0;i<cluster.indexCount;++i)
+                root.indices.push_back(cluster.vertexOffset+g.indices[cluster.indexOffset+i]);
+        }
+    }
+    return !root.indices.empty()&&Scene::ValidateMeshData(root);
+}
+int VerifyMode(Renderer& renderer,const char* policy,bool dqs,bool inverseTranspose){
+    const auto source=MakeGrid(dqs,inverseTranspose);
     RecursiveSpatialLodOptions options;
     options.maximumLevels=2;options.minimumTriangles=8;
     options.mergedClustering.maxTrianglesPerCluster=16;
@@ -65,20 +114,20 @@ int main(){
     Scene scene;
     const auto actor=scene.Add({loaded.sourceMesh,math::Identity()});
     if(!scene.SetBlackMeshLodEnabled(actor,true))return fail("Scene LOD flag");
-    HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh streamed skin WARP Scene",
-        WS_POPUP,0,0,96,96,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr)};
-    if(!window.value)return fail("hidden window");
-    Renderer renderer;
-    renderer.SetGpuHint("warp");renderer.SetVsync(false);
-    if(!renderer.Initialize(window.value,96,96,rhi::Api::Direct3D)||
-       !renderer.IsVerifiedSoftwareAdapterV1())return fail("verified WARP only: "+renderer.LastError());
-    renderer.SetView(math::Identity());renderer.SetProjection(math::Identity());
     if(!renderer.BindGpuStreamedSkinMeshV1(scene,actor,temp.path.wstring(),2u*1024u*1024u,2u*1024u*1024u))
         return fail(renderer.LastError());
     if(renderer.Render(scene))return fail("legacy renderer drew bind pose despite animated binding");
     using Mode=Renderer::StreamedSkinLodModeV1;
     using Result=Renderer::StreamedSkinFrameResultV1;
     std::vector<math::Mat4> palette(8,math::Identity());
+    auto world=math::Identity();
+    std::vector<Capture> captures;
+    const auto capture=[&](const char* label,bool coarse){
+        Capture c{label,world,palette,coarse,{}};
+        if(!renderer.LastVerificationFramePixels(c.pixels)||c.pixels.size()!=extent*extent*4u)
+            return false;
+        captures.push_back(std::move(c));return true;
+    };
     const auto present=[&](Mode mode){
         for(unsigned i=0;i<2000;++i){
             const auto result=renderer.RenderGpuStreamedSkinV1(scene,actor,palette,mode);
@@ -88,31 +137,114 @@ int main(){
         }
         return false;
     };
-    if(!present(Mode::lossless))return fail("lossless animated frame");
+    if(!present(Mode::lossless)||!capture("bind",false))return fail("lossless animated pixels");
     const auto full=renderer.LastGpuStreamedSkinFrameStatsV1();
     if(full.selectedTriangles!=source.indices.size()/3u||full.drawnTriangles!=full.selectedTriangles||
        !full.draws||full.coarsePreview)return fail("lossless frontier and actual submitted draws");
-    if(!present(Mode::coarsePreview))return fail("explicit coarse animated frame");
+    if(!present(Mode::coarsePreview)||!capture("coarse-bind",true))return fail("explicit coarse animated pixels");
     const auto coarse=renderer.LastGpuStreamedSkinFrameStatsV1();
     if(!coarse.coarsePreview||!coarse.draws||coarse.selectedTriangles>=full.selectedTriangles)
         return fail("explicit coarse preview actually reduces selected triangles");
     // All bind positions are outside clip space after the Scene entity moves
     // +2, but the second four joints move the posed geometry back into view.
-    auto world=math::Identity();world.at(3,0)=2.f;
+    world.at(3,0)=2.f;
     if(!scene.UpdateTransform(actor,world))return fail("Scene transform update");
-    for(std::size_t j=4;j<8;++j)palette[j].at(3,0)=-4.f;
-    if(!present(Mode::lossless))return fail("secondary-only motion into view");
+    for(std::size_t j=4;j<8;++j)palette[j].at(3,0)=-3.25f;
+    if(!present(Mode::lossless)||!capture("secondary-motion",false))return fail("secondary-only motion into view");
     const auto moving=renderer.LastGpuStreamedSkinFrameStatsV1();
     if(!moving.draws||moving.drawnTriangles!=full.drawnTriangles)
         return fail("stale bind pose must not cull animated geometry in view");
+    if(!present(Mode::coarsePreview)||!capture("coarse-motion",true))return fail("coarse posed pixels");
+    // A genuinely non-translation pose: rigid rotation for DQS, anisotropic
+    // scaling for the ordinary and inverse-transpose LBS profiles.
+    world=math::Identity();
+    if(!scene.UpdateTransform(actor,world))return fail("pose world reset");
+    palette.assign(8,math::Identity());
+    for(std::size_t j=4;j<8;++j){
+        if(dqs){
+            const float c=std::cos(.42f),v=std::sin(.42f);
+            palette[j].at(0,0)=c;palette[j].at(0,1)=v;
+            palette[j].at(1,0)=-v;palette[j].at(1,1)=c;
+        }else{
+            palette[j].at(0,0)=1.2f;palette[j].at(1,1)=.8f;
+        }
+        palette[j].at(3,1)=.25f;
+    }
+    if(!present(Mode::lossless)||!capture("rotation-or-scale",false))return fail("non-translation posed pixels");
     world.at(3,0)=20.f;
-    if(!scene.UpdateTransform(actor,world)||!present(Mode::lossless))return fail("posed page outside frustum frame");
+    if(!scene.UpdateTransform(actor,world)||!present(Mode::lossless)||!capture("outside",false))return fail("posed page outside frustum frame");
     const auto outside=renderer.LastGpuStreamedSkinFrameStatsV1();
     if(outside.draws!=0||outside.culledPages!=outside.selectedPages)
         return fail("posed page conservative culling");
     if(!renderer.UnbindGpuStreamedSkinMeshV1(scene,actor))return fail(renderer.LastError());
-    std::cout<<"PASS: verified software WARP Scene animated draws, lossless "<<full.selectedTriangles
+    MeshData coarseSource;
+    if(!MakeRootMesh(atlas,coarseSource)||coarseSource.indices.size()/3u!=coarse.selectedTriangles)
+        return fail("independent CPU coarse frontier");
+    const auto& blank=captures.back().pixels;
+    std::array<std::uint8_t,4> clear{};
+    std::copy_n(blank.begin(),4,clear.begin());
+    if(Foreground(blank,clear).count!=0)return fail("culled frame not uniformly clear");
+    // The test must actually exercise interpolated vertex colors, not just
+    // silhouette coverage of a uniformly colored rectangle.
+    std::set<std::array<std::uint8_t,4>> colors;
+    const auto& basePixels=captures.front().pixels;
+    for(std::size_t i=0;i<basePixels.size();i+=4){
+        std::array<std::uint8_t,4> rgba{};
+        std::copy_n(basePixels.begin()+i,4,rgba.begin());
+        if(rgba!=clear)colors.insert(rgba);
+    }
+    if(colors.size()<32)return fail("vertex color gradient absent from actual framebuffer");
+    const auto initial=Foreground(captures.front().pixels,clear);
+    const auto moved=Foreground(captures[2].pixels,clear);
+    if(initial.count<900||moved.count<900||moved.centerX-initial.centerX<12.)
+        return fail("secondary animation did not actually move visible pixels");
+    if(Foreground(captures[4].pixels,clear).count<700||
+       captures[4].pixels==captures.front().pixels)
+        return fail("non-translation pose did not change framebuffer");
+    unsigned compared=0,exact=0,withinOne=0,maxDelta=0;
+    for(const auto& c:captures){
+        MeshData deformed;
+        if(!DeformSkinMeshWorldV1(c.coarse?coarseSource:source,c.palette,deformed,error))
+            return fail("CPU deformation oracle: "+error);
+        Scene cpuScene;
+        cpuScene.Add({std::make_shared<MeshData>(std::move(deformed)),c.world});
+        Pixels cpu;
+        if(!renderer.Render(cpuScene)||!renderer.LastVerificationFramePixels(cpu)||
+           cpu.size()!=c.pixels.size())return fail("ordinary CPU mesh framebuffer: "+renderer.LastError());
+        unsigned frameExact=0,frameNear=0,frameMax=0;
+        for(std::size_t i=0;i<cpu.size();i+=4){
+            unsigned delta=0;
+            for(unsigned k=0;k<4;++k)delta=std::max(delta,unsigned(std::abs(int(cpu[i+k])-int(c.pixels[i+k]))));
+            frameMax=std::max(frameMax,delta);
+            frameExact+=delta==0;frameNear+=delta<=1;
+        }
+        const unsigned total=extent*extent;
+        std::cout<<"PIXELS "<<policy<<" "<<c.label<<": exact "<<frameExact<<"/"<<total
+                 <<", within 1 "<<frameNear<<"/"<<total<<", max channel delta "<<frameMax
+                 <<", foreground CPU/GPU "<<Foreground(cpu,clear).count<<"/"<<Foreground(c.pixels,clear).count<<"\n";
+        if(frameNear!=total)return fail(std::string("CPU/GPU framebuffer mismatch: ")+policy+" "+c.label);
+        compared+=total;exact+=frameExact;withinOne+=frameNear;maxDelta=std::max(maxDelta,frameMax);
+    }
+    std::cout<<"PASS: verified software WARP Scene animated draws "<<policy<<", lossless "<<full.selectedTriangles
              <<" triangles, explicit coarse "<<coarse.selectedTriangles
-             <<", secondary motion visible, posed outside pages "<<outside.culledPages<<" culled\n";
+             <<", secondary motion visible, posed outside pages "<<outside.culledPages<<" culled; "
+             <<exact<<"/"<<compared<<" exact pixels, "<<withinOne<<" within 1, max delta "<<maxDelta
+             <<", centroid shift "<<moved.centerX-initial.centerX<<" px, "<<colors.size()<<" foreground colors\n";
+    return 0;
+}
+
+}
+int main(){
+    HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh streamed skin WARP Scene",
+        WS_POPUP,0,0,extent,extent,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr)};
+    if(!window.value)return fail("hidden window");
+    Renderer renderer;
+    renderer.SetGpuHint("warp");renderer.SetVsync(false);
+    if(!renderer.Initialize(window.value,extent,extent,rhi::Api::Direct3D)||
+       !renderer.IsVerifiedSoftwareAdapterV1())return fail("verified WARP only: "+renderer.LastError());
+    renderer.SetView(math::Identity());renderer.SetProjection(math::Identity());
+    renderer.SetVerificationReadbackEnabled(true);
+    if(VerifyMode(renderer,"LBS",false,false)||VerifyMode(renderer,"inverse-transpose",false,true)||
+       VerifyMode(renderer,"DQS",true,false))return 1;
     return 0;
 }

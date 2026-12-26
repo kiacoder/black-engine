@@ -59,6 +59,7 @@ COMMON_SOURCES = (
     'engine/black_mesh_lod_transition.cpp',
     'engine/black_mesh_page_reader.cpp',
     'engine/black_mesh_page_residency.cpp',
+    'engine/black_mesh_page_skin.cpp',
     'engine/black_mesh_parent_representation.cpp',
     'engine/black_mesh_recursive_spatial_lod.cpp',
     'engine/black_mesh_simplification.cpp',

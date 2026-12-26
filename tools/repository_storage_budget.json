@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "91125801b0e092c8c9e1dca4d43e2ac1736dc96b",
-      "bytes": 781732,
-      "reason": "Existing large handwritten renderer; reviewed extraction of material upload, pipeline planning and actual capability reporting. Future content changes require explicit review."
+      "oid": "63145aa91663416b067c7db2bc7a698445fcde77",
+      "bytes": 796841,
+      "reason": "Existing large handwritten renderer; reviewed explicit animated streamed Scene lane, capacity/fence preflight and posed culling. Future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",
