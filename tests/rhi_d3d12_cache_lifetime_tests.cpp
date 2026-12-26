@@ -208,7 +208,8 @@ static bool VerifyMixedTeardown(IDevice& device, bool abandonEncoder) {
 }
 
 int main(int argc, char** argv) {
-    const bool orderedOnly = argc == 2 && std::string(argv[1]) == "--ordered-teardown-only";
+    const bool warpOnly = argc == 2 && std::string(argv[1]) == "--warp-ordered-teardown-only";
+    const bool orderedOnly = warpOnly || (argc == 2 && std::string(argv[1]) == "--ordered-teardown-only");
     const bool arenaOnly = argc == 2 && std::string(argv[1]) == "--arena-recovery-only";
     const bool stagingOnly = argc == 2 && std::string(argv[1]) == "--staging-only";
     if (argc != 1 && !orderedOnly && !arenaOnly && !stagingOnly) return 1;
@@ -249,7 +250,7 @@ int main(int argc, char** argv) {
     if (!fs::create_directory(testRoot)) return 1;
     if (!SetEnvironmentVariableW(L"LOCALAPPDATA", testRoot.c_str())) return 1;
     DeviceDesc desc{};
-    desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+    desc.gpuHint = warpOnly ? "warp" : std::getenv("BLACK_ENGINE_GPU");
     const unsigned loops = orderedOnly ? 4u : 12u;
     unsigned hits = 0;
     fs::path cacheFile;
@@ -258,10 +259,16 @@ int main(int argc, char** argv) {
         auto device = CreateDevice(Api::Direct3D, desc, error);
         if (!device) {
             std::cerr << "D3D12 unavailable: " << error << '\n';
-            return i == 0 ? 77 : 1;
+            return (!warpOnly && i == 0) ? 77 : 1;
+        }
+        if (warpOnly && !device->IsVerifiedSoftwareAdapterV1()) {
+            std::cerr << "FAIL: ordered teardown requires verified WARP adapter; no hardware fallback\n";
+            return 1;
         }
         if (!i) {
-            std::cout << "Adapter: " << device->AdapterName() << '\n';
+            std::cout << "Adapter: " << device->AdapterName();
+            if (warpOnly) std::cout << " (software verified=yes)";
+            std::cout << '\n';
             if (!orderedOnly && !VerifyStaging(*device)) {
                 std::cerr << "D3D12 staging readback failed: " << device->LastError() << '\n';
                 return 1;
@@ -318,7 +325,7 @@ int main(int argc, char** argv) {
                     cacheFile=entry.path();
                 }
             }
-            if(cacheFile.empty()){std::cerr<<"Pipeline library not persisted by this adapter\n";return 77;}
+            if(cacheFile.empty()){std::cerr<<"Pipeline library not persisted by this adapter\n";return warpOnly?1:77;}
         }
     }
     if (hits != loops-1) return 1;
@@ -326,6 +333,8 @@ int main(int argc, char** argv) {
         std::cout << "Ordered teardown PASS: " << loops
                   << " live-resource device lifetimes, " << hits
                   << " warm hits; open/closed abort, staged copy replay, exact readback, completed-wait error seam\n";
+        if (warpOnly)
+            std::cout << "PASS: WARP software-only ordered teardown; historical physical-adapter crash attribution remains open\n";
         return 0;
     }
     // A real replacement refusal must leave the previous known-good cache

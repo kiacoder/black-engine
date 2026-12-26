@@ -3,9 +3,9 @@ name: Software graphics qualification (not physical GPU)
 on:
   push:
     branches: [main]
-    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/shaders/black_bvg_live_queue_scatter*', 'engine/shaders/black_bvg_live_queue_compact_scatter*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
+    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/shaders/black_bvg_live_queue_scatter*', 'engine/shaders/black_bvg_live_queue_compact_scatter*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'tests/rhi_d3d12_cache_lifetime_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
   pull_request:
-    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/shaders/black_bvg_live_queue_scatter*', 'engine/shaders/black_bvg_live_queue_compact_scatter*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
+    paths: ['apps/engine/linux_bvg_compute_probe.cpp', 'engine/shaders/black_bvg_live_queue_parallel_prefix*', 'engine/shaders/black_bvg_live_queue_scatter*', 'engine/shaders/black_bvg_live_queue_compact_scatter*', 'engine/rhi/rhi_d3d12.cpp', 'engine/rhi/rhi_device.h', 'tests/rhi_d3d12_tests.cpp', 'tests/rhi_d3d12_cache_lifetime_tests.cpp', 'cmake/PortableResearch.cmake', '.github/workflows/software-graphics.yml']
   workflow_dispatch:
   schedule:
     - cron: '11 4 * * 2,5'
@@ -99,7 +99,7 @@ jobs:
           retention-days: 7
 
   warp-d3d12:
-    name: CPU Direct3D 12 WARP / placed-buffer readback
+    name: CPU Direct3D 12 WARP / placed-buffer and ordered teardown
     runs-on: windows-2025-vs2026
     timeout-minutes: 18
     steps:
@@ -117,12 +117,12 @@ jobs:
         run: |
           cmake -S . -B build-software -G "Visual Studio 18 2026" -A x64 -DCMAKE_BUILD_TYPE=Release "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build-software --config Release --parallel 2 --target rhi_d3d12_tests
+          cmake --build build-software --config Release --parallel 2 --target rhi_d3d12_tests rhi_d3d12_cache_lifetime_tests
           exit $LASTEXITCODE
-      - name: Require verified WARP adapter and exact buffer readback
+      - name: Require verified WARP adapter, exact buffer readback and ordered teardown
         # The test explicitly selects the software adapter. Missing support
         # appears as NOT RUN / skipped and the strict gate rejects it.
-        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names rhi_d3d12_warp_placed_buffers --receipt "${{ runner.temp }}/warp-d3d12.xml"
+        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names "rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown" --receipt "${{ runner.temp }}/warp-d3d12.xml"
       - name: Retain WARP software receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

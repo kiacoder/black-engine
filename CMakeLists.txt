@@ -1159,6 +1159,10 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     set_tests_properties(rhi_d3d12_staging PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
     add_test(NAME rhi_d3d12_ordered_teardown COMMAND rhi_d3d12_cache_lifetime_tests --ordered-teardown-only)
     set_tests_properties(rhi_d3d12_ordered_teardown PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+    add_test(NAME rhi_d3d12_warp_ordered_teardown COMMAND rhi_d3d12_cache_lifetime_tests --warp-ordered-teardown-only)
+    set_tests_properties(rhi_d3d12_warp_ordered_teardown PROPERTIES
+        TIMEOUT 90 RUN_SERIAL TRUE LABELS "software-graphics"
+        ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
     add_test(NAME rhi_d3d12_arena_recovery COMMAND rhi_d3d12_cache_lifetime_tests --arena-recovery-only)
     set_tests_properties(rhi_d3d12_arena_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
     add_executable(rhi_d3d12_tests tests/rhi_d3d12_tests.cpp)

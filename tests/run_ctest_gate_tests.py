@@ -73,7 +73,9 @@ class GateTests(unittest.TestCase):
                           (root / "cmake" / "PortableResearch.cmake").read_text(encoding="utf-8"))
         self.assertIn("16416 pixel slots, 73728 histogram cursors", workflow)
         self.assertIn("Required software BVG receipt test set mismatch", workflow)
-        self.assertIn("--names rhi_d3d12_warp_placed_buffers --receipt", workflow)
+        self.assertIn('rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown', workflow)
+        self.assertIn("rhi_d3d12_cache_lifetime_tests --warp-ordered-teardown-only",
+                      (root / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("rhi_d3d12_tests --warp-placed-buffers-only",
                       (root / "CMakeLists.txt").read_text(encoding="utf-8"))
 
