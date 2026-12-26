@@ -1,4 +1,5 @@
 #include "jpeg_image.h"
+#include "engine_limits.h"
 #include <turbojpeg.h>
 #include <memory>
 #include <algorithm>
@@ -24,10 +25,8 @@ bool DecodeAssetImageRgba8V1(std::span<const std::uint8_t> bytes,
 
 bool DecodeJpegRgba8V1(std::span<const std::uint8_t> jpeg,
                       DecodedImageRgba8V1& output,std::string& error) {
-    constexpr std::size_t MaxEncoded=32u*1024u*1024u;
-    constexpr int MaxPixels=16*1024*1024;
-    constexpr int MaxDimension=8192;
-    if(jpeg.size()<4||jpeg.size()>MaxEncoded||jpeg[0]!=0xff||jpeg[1]!=0xd8) {
+    constexpr int MaxPixels=static_cast<int>(limits::Maximum(limits::Kind::JpegPixels));
+    if(jpeg.size()<4||!limits::Within(limits::Kind::JpegEncodedBytes,jpeg.size())||jpeg[0]!=0xff||jpeg[1]!=0xd8) {
         error="Invalid or excessive JPEG input"; return false;
     }
     try {
@@ -42,7 +41,8 @@ bool DecodeJpegRgba8V1(std::span<const std::uint8_t> jpeg,
             return fail();
         const int w=tj3Get(handle.get(),TJPARAM_JPEGWIDTH), h=tj3Get(handle.get(),TJPARAM_JPEGHEIGHT);
         const int colorspace=tj3Get(handle.get(),TJPARAM_COLORSPACE);
-        if(w<=0||h<=0||w>MaxDimension||h>MaxDimension||std::int64_t(w)*h>MaxPixels||
+        if(w<=0||h<=0||!limits::Within(limits::Kind::JpegDimension,static_cast<std::uint64_t>((std::max)(w,h)))||
+           !limits::Within(limits::Kind::JpegPixels,std::uint64_t(w)*h)||
            tj3Get(handle.get(),TJPARAM_PRECISION)!=8||
            (colorspace!=TJCS_RGB&&colorspace!=TJCS_YCbCr&&colorspace!=TJCS_GRAY)) {
             error="Unsupported JPEG dimensions, precision, or color space"; return false;

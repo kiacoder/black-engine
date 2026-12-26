@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include "engine_limits.h"
 
 namespace black::render {
 
@@ -10,7 +11,7 @@ namespace black::render {
 // texture this large. Native/browser APIs may enforce smaller device limits.
 // Keep 8K and normal 16K viewports representable, but reject invalid extents
 // before allocation, graph arithmetic, or command recording.
-inline constexpr std::uint32_t kMaxSurfaceDimension = 16384;
+inline constexpr std::uint32_t kMaxSurfaceDimension = static_cast<std::uint32_t>(limits::Maximum(limits::Kind::SurfaceDimension));
 inline constexpr std::uint32_t kAerialCacheMaxBaseWidth = 4096;
 inline constexpr std::uint64_t kAerialCacheMaxBasePixels = 1920ull * 1080ull;
 static_assert(kAerialCacheMaxBaseWidth <= kMaxSurfaceDimension / 2);
@@ -23,7 +24,7 @@ struct Extent {
 
 constexpr bool IsValidExtent(Extent extent) noexcept {
     return extent.width > 0 && extent.height > 0 &&
-           extent.width <= kMaxSurfaceDimension && extent.height <= kMaxSurfaceDimension;
+           limits::Within(limits::Kind::SurfaceDimension, extent.width>extent.height?extent.width:extent.height);
 }
 
 // Optional FP32 aerial cache packs two transports horizontally. Use the

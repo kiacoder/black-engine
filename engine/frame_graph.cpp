@@ -64,12 +64,20 @@ FrameGraphResource FrameGraph::CreateResource(std::string name, const FrameGraph
 }
 
 FrameGraphPass FrameGraph::AddPass(std::string name, std::vector<FrameGraphUse> uses,
-                                   std::vector<FrameGraphPass> dependsOn) {
-    if (name.empty()) return {};
+                                   std::vector<FrameGraphPass> dependsOn, FrameGraphPassMode mode) {
+    if (name.empty() || (mode != FrameGraphPassMode::Required &&
+        mode != FrameGraphPassMode::OptionalEnabled && mode != FrameGraphPassMode::OptionalDisabled)) return {};
     for (const auto& pass : passes_) if (pass.name == name) return {};
     const auto index = static_cast<std::uint32_t>(passes_.size());
-    passes_.push_back({std::move(name), std::move(uses), std::move(dependsOn)});
+    passes_.push_back({std::move(name), std::move(uses), std::move(dependsOn), mode});
     return {index};
+}
+
+bool FrameGraph::SetOptionalPassEnabled(FrameGraphPass pass, bool enabled) noexcept {
+    if (!pass || pass.index >= passes_.size() || passes_[pass.index].mode == FrameGraphPassMode::Required)
+        return false;
+    passes_[pass.index].mode = enabled ? FrameGraphPassMode::OptionalEnabled : FrameGraphPassMode::OptionalDisabled;
+    return true;
 }
 
 bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
@@ -82,6 +90,23 @@ bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
         return false;
     }
 
+    const auto enabled = [&](std::uint32_t p) {
+        return passes_[p].mode != FrameGraphPassMode::OptionalDisabled;
+    };
+    std::size_t activeCount=0;
+    out.passNames.reserve(passCount);
+    out.passModes.reserve(passCount);
+    out.canSkipBody.resize(passCount,false);
+    for (std::uint32_t p=0; p<passCount; ++p) {
+        const auto& pass=passes_[p];
+        out.passNames.push_back(pass.name);
+        out.passModes.push_back(pass.mode);
+        if (enabled(p)) ++activeCount;
+        out.canSkipBody[p]=pass.mode==FrameGraphPassMode::OptionalEnabled &&
+            std::none_of(pass.uses.begin(),pass.uses.end(),[](const auto& use) {
+                return Writes(use.usage) || use.usage==FrameGraphUsage::Present;
+            });
+    }
     std::vector<std::vector<std::uint32_t>> edges(passCount);
     std::vector<std::uint32_t> indegree(passCount, 0);
     auto addEdge = [&](std::uint32_t from, std::uint32_t to) {
@@ -98,6 +123,13 @@ bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
                 error = "FrameGraph pass has an invalid/self dependency";
                 return false;
             }
+            if (!enabled(p)) continue;
+            if (!enabled(dependency.index)) {
+                error = "FrameGraph active pass '" + passes_[p].name +
+                    "' explicitly depends on disabled pass '" + passes_[dependency.index].name + "'";
+                return false;
+            }
+            out.canSkipBody[dependency.index]=false; // explicit dependency may imply non-resource side effects
             addEdge(dependency.index, p);
         }
     }
@@ -135,9 +167,13 @@ bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
                 error = "FrameGraph resource description does not support the declared usage";
                 return false;
             }
+            // Still validate the declaration of a disabled optional pass,
+            // but do not infer hazards or initialize resources from its body.
+            if (!enabled(p)) continue;
             History& h = history[use.resource.index];
             if (Reads(use.usage) && !h.initialized) {
-                error = "FrameGraph reads a transient resource before its first write";
+                error = "FrameGraph pass '" + pass.name + "' reads transient resource '" +
+                    resources_[use.resource.index].name + "' before its first write";
                 return false;
             }
             if (h.writer != UINT32_MAX) addEdge(h.writer, p);
@@ -155,7 +191,7 @@ bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
     // Stable Kahn sort: independent passes retain declaration order.
     std::priority_queue<std::uint32_t, std::vector<std::uint32_t>, std::greater<>> ready;
     for (std::uint32_t p = 0; p < passCount; ++p)
-        if (indegree[p] == 0) ready.push(p);
+        if (enabled(p) && indegree[p] == 0) ready.push(p);
     std::vector<std::uint32_t> order;
     order.reserve(passCount);
     while (!ready.empty()) {
@@ -165,7 +201,7 @@ bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
         for (const auto next : edges[p])
             if (--indegree[next] == 0) ready.push(next);
     }
-    if (order.size() != passCount) {
+    if (order.size() != activeCount) {
         error = "FrameGraph contains a dependency cycle";
         return false;
     }
@@ -183,6 +219,7 @@ bool FrameGraph::Compile(CompiledFrameGraph& out, std::string& error) const {
     for (std::uint32_t r = 0; r < resourceCount; ++r)
         out.resources[r].imported = resources_[r].desc.imported;
     for (std::uint32_t p = 0; p < passCount; ++p) {
+        if (!enabled(p)) continue;
         const auto at = position[p];
         for (const auto& use : passes_[p].uses) {
             auto& plan = out.resources[use.resource.index];
@@ -278,7 +315,7 @@ bool FrameGraph::SameSchedule(const FrameGraph& other) const noexcept {
     }
     for(std::size_t i=0;i<passes_.size();++i){
         const auto& a=passes_[i];const auto& b=other.passes_[i];
-        if(a.name!=b.name||a.dependsOn!=b.dependsOn||a.uses.size()!=b.uses.size())return false;
+        if(a.name!=b.name||a.mode!=b.mode||a.dependsOn!=b.dependsOn||a.uses.size()!=b.uses.size())return false;
         for(std::size_t j=0;j<a.uses.size();++j)
             if(a.uses[j].resource!=b.uses[j].resource||a.uses[j].usage!=b.uses[j].usage)return false;
     }
@@ -334,17 +371,26 @@ FrameGraphExecution::FrameGraphExecution(
     : device_(&device), command_(command), graph_(&graph), resources_(std::move(resources)) {}
 
 bool FrameGraphExecution::EnablePassTiming(FrameGraphPass pass,rhi::GpuTimestampScope scope,bool gpu) {
-    if(!graph_||nextPass_||activePass_||!pass||pass.index>=graph_->executionOrder.size()||
+    if(!graph_||nextPass_||activePass_||!pass||
+       std::find(graph_->executionOrder.begin(),graph_->executionOrder.end(),pass)==graph_->executionOrder.end()||
        scope==rhi::GpuTimestampScope::Frame||scope>=rhi::GpuTimestampScope::Count)return false;
     for(const auto& t:timings_)if(t.pass==pass||t.scope==scope)return false;
     timings_.push_back({pass,scope,0});timingGpu_.push_back(gpu&&device_->SupportsGpuTimestamps());return true;
 }
 bool FrameGraphExecution::BeginPass(FrameGraphPass pass, std::string& error) {
+    return BeginPassInternal(pass,error,true);
+}
+
+bool FrameGraphExecution::BeginPassInternal(FrameGraphPass pass, std::string& error, bool recordTiming) {
     error.clear();
     if (!device_ || !graph_ || !command_ || activePass_ ||
         nextPass_ >= graph_->executionOrder.size() ||
         graph_->executionOrder[nextPass_] != pass) {
         error = "FrameGraphExecution: pass is invalid, nested, or out of compiled order";
+        if (graph_ && nextPass_ < graph_->executionOrder.size()) {
+            const auto expected=graph_->executionOrder[nextPass_].index;
+            if (expected<graph_->passNames.size()) error += "; expected '" + graph_->passNames[expected] + "'";
+        }
         return false;
     }
     if (!ValidateFrameGraphResourceBindings(*graph_, resources_, error)) return false;
@@ -366,7 +412,7 @@ bool FrameGraphExecution::BeginPass(FrameGraphPass pass, std::string& error) {
         return rhi::TextureState::Undefined;
     };
     activeTiming_=SIZE_MAX;
-    for(std::size_t i=0;i<timings_.size();++i)if(timings_[i].pass==pass){
+    for(std::size_t i=0;recordTiming&&i<timings_.size();++i)if(timings_[i].pass==pass){
         activeTiming_=i;timingStart_=std::chrono::steady_clock::now();
         if(timingGpu_[i]&&!device_->BeginGpuTimestamp(command_,timings_[i].scope)){
             error="FrameGraphExecution: begin timestamp failed: "+device_->LastError();return false;
@@ -421,10 +467,31 @@ bool FrameGraphExecution::EndPass(FrameGraphPass pass, std::string& error) {
     return true;
 }
 
+bool FrameGraphExecution::SkipPass(FrameGraphPass pass, std::string& error) {
+    error.clear();
+    if (!graph_ || !pass || pass.index>=graph_->passModes.size() || activePass_) {
+        error="FrameGraphExecution: invalid or nested skip"; return false;
+    }
+    if (graph_->passModes[pass.index]==FrameGraphPassMode::OptionalDisabled)
+        return true; // absent from compiled scheduling and barriers
+    if (pass.index>=graph_->canSkipBody.size() || !graph_->canSkipBody[pass.index]) {
+        error="FrameGraphExecution: pass '"+graph_->passNames[pass.index]+
+            "' must execute or be disabled before compilation"; return false;
+    }
+    // Preserve compiled barriers and alias lifetimes even when a read-only
+    // body is omitted. Do not start a GPU/CPU timing scope for skipped work.
+    return BeginPassInternal(pass,error,false) && EndPass(pass,error);
+}
+
 bool FrameGraphExecution::Complete(std::string& error) const {
     error.clear();
     if (activePass_ || !graph_ || nextPass_ != graph_->executionOrder.size()) {
         error = "FrameGraphExecution: not every compiled pass was executed";
+        if (graph_) {
+            const auto missing=activePass_ ? activePass_.index :
+                nextPass_<graph_->executionOrder.size() ? graph_->executionOrder[nextPass_].index : UINT32_MAX;
+            if (missing<graph_->passNames.size()) error += "; unfinished pass '" + graph_->passNames[missing] + "'";
+        }
         return false;
     }
     return true;

@@ -1,5 +1,11 @@
 # Black Engine Frame-Graph Contract — v0.3
 
+## Optional pass scheduling (BE-039, 2026-12-26)
+
+Passes remain required by default. Declare a conditional pass as OptionalEnabled or OptionalDisabled; SetOptionalPassEnabled changes the graph before compilation, so the compiler recomputes dependencies, alias lifetimes, allocations and barriers using only active passes. Declaration handles and diagnostic names remain stable; toggle state participates in schedule cache equality. Disabled passes do not initialize outputs. An active consumer without another producer, or an active explicit dependency on a disabled pass, is rejected with a named diagnostic.
+
+FrameGraphExecution::SkipPass acknowledges a compiled-disabled pass without GPU work. An explicitly optional enabled pass may skip its body at runtime only if it is read-only/non-present and has no active explicit dependents. It still executes the compiled barriers so subsequent resource state and alias lifetimes stay valid; it does not start a GPU/CPU timing scope. Optional writes must instead be disabled before compilation. Complete and out-of-order errors identify the expected or unfinished pass by name; required work cannot silently vanish. Existing renderer conditional pass construction remains supported and no native barrier or submission semantics are relaxed.
+
 ## External research pointer (2026-12-21, non-normative)
 
 The [RDG/Frostbite comparison](research/UNREAL_59_ENGINE_LESSONS_2026-12-21.md) proposes graph evidence and an aliasing-off reference case, not a change to this contract or an async-compute support claim.

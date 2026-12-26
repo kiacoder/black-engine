@@ -1,4 +1,5 @@
 #include "mesh_obj_import.h"
+#include "engine_limits.h"
 #include "png_image.h"
 #include "jpeg_image.h"
 
@@ -116,7 +117,6 @@ constexpr std::size_t kMaxMtlBytes = 2u * 1024u * 1024u;
 constexpr std::size_t kMaxTextureBytes = 32u * 1024u * 1024u;
 constexpr std::size_t kMaxDecodedTextureBytes = 128u * 1024u * 1024u;
 constexpr std::size_t kMaxLineBytes = 256u * 1024u;
-constexpr std::size_t kMaxGeometryEntries = 2'000'000u;
 constexpr std::size_t kMaxMaterialLibraries = 32u;
 constexpr std::size_t kMaxMaterialSlots = 4096u;
 constexpr std::size_t kMaxFaceCorners = 4096u;
@@ -544,7 +544,7 @@ bool BakeMtlUv(MeshData& mesh,const std::vector<MtlUvTransform>& transforms,std:
             const auto [it,inserted]=seams.try_emplace(key,static_cast<std::uint32_t>(mesh.vertices.size()));
             target=it->second;
             if (inserted) {
-                if (mesh.vertices.size()>=kMaxGeometryEntries) {
+                if (!limits::Within(limits::Kind::ObjGeometryEntries,mesh.vertices.size()+1ull)) {
                     error="MTL UV seam exceeds vertex budget";return false;
                 }
                 const auto vertex=mesh.vertices[original];
@@ -747,7 +747,7 @@ bool GenerateNormalMapTangents(MeshData& mesh,
                 if (domains[original][1u-domain]==unset) {
                     target=original;
                 } else {
-                    if (mesh.vertices.size()>=kMaxGeometryEntries)
+                    if (!limits::Within(limits::Kind::ObjGeometryEntries,mesh.vertices.size()+1ull))
                         return fail(tri,"mirrored tangent split exceeds vertex budget");
                     target=static_cast<std::uint32_t>(mesh.vertices.size());
                     const auto v=mesh.vertices[original];
@@ -1024,9 +1024,9 @@ ObjImportResult ImportObjMesh(
         while (std::getline(input, line)) {
             ++lineNumber;
             if (line.size() > kMaxLineBytes || line.find('\0') != std::string::npos ||
-                positions.size() >= kMaxGeometryEntries ||
-                sourceNormals.size() >= kMaxGeometryEntries ||
-                sourceTexcoords.size() >= kMaxGeometryEntries) {
+                !limits::Within(limits::Kind::ObjGeometryEntries,positions.size()+1ull) ||
+                !limits::Within(limits::Kind::ObjGeometryEntries,sourceNormals.size()+1ull) ||
+                !limits::Within(limits::Kind::ObjGeometryEntries,sourceTexcoords.size()+1ull)) {
                 result.error = ObjImportError::malformed;
                 result.line = lineNumber;
                 error = "ImportObjMesh: invalid line or OBJ input budget exceeded";
@@ -1186,7 +1186,7 @@ ObjImportResult ImportObjMesh(
                     } else {
                         std::string object;
                         if (!DecodeName(names,object) ||
-                            (objectNames.size()>=kMaxGeometryEntries && !objectIds.contains(object))) {
+                            (objectNames.size()>=limits::Maximum(limits::Kind::ObjGeometryEntries) && !objectIds.contains(object) && !limits::Within(limits::Kind::ObjGeometryEntries,objectNames.size()+1ull))) {
                             result.error=ObjImportError::malformed;
                             result.line=lineNumber;
                             error="ImportObjMesh: invalid object name or object limit exceeded";
@@ -1202,7 +1202,7 @@ ObjImportResult ImportObjMesh(
                 } else {
                     std::vector<std::string> groups;
                     if (!SplitNames(names,groups) ||
-                        (groupSets.size()>=kMaxGeometryEntries && !groupSetIds.contains(groups))) {
+                        (groupSets.size()>=limits::Maximum(limits::Kind::ObjGeometryEntries) && !groupSetIds.contains(groups) && !limits::Within(limits::Kind::ObjGeometryEntries,groupSets.size()+1ull))) {
                         result.error=ObjImportError::malformed;
                         result.line=lineNumber;
                         error="ImportObjMesh: invalid group list or group-set limit exceeded";
@@ -1228,8 +1228,7 @@ ObjImportResult ImportObjMesh(
                     smoothingGroup = 0;
                 } else {
                     if (name=="on") name="1";
-                    if (smoothingGroups.size()>=kMaxGeometryEntries &&
-                        !smoothingGroups.contains(name)) {
+                    if (smoothingGroups.size()>=limits::Maximum(limits::Kind::ObjGeometryEntries) && !smoothingGroups.contains(name) && !limits::Within(limits::Kind::ObjGeometryEntries,smoothingGroups.size()+1ull)) {
                         result.error = ObjImportError::malformed;
                         result.line = lineNumber;
                         error = "ImportObjMesh: too many smoothing groups";
@@ -1267,7 +1266,7 @@ ObjImportResult ImportObjMesh(
                 face.push_back(ref);
             }
             if (face.size() < 3u ||
-                face.size() - 2u > kMaxGeometryEntries - candidate.triangleMaterialIds.size()) {
+                !limits::Within(limits::Kind::ObjGeometryEntries,limits::SaturatingAdd(candidate.triangleMaterialIds.size(),face.size()-2u))) {
                 result.error = ObjImportError::malformed;
                 result.line = lineNumber;
                 error = "ImportObjMesh: face has fewer than three vertices or exceeds triangle budget";
@@ -1344,7 +1343,7 @@ ObjImportResult ImportObjMesh(
                     positionIndex, keyTexcoord, keyNormal, normalDomain);
                 auto vertexIt = vertexMap.find(key);
                 if (vertexIt == vertexMap.end()) {
-                    if (candidate.vertices.size() >= kMaxGeometryEntries) {
+                    if (!limits::Within(limits::Kind::ObjGeometryEntries,candidate.vertices.size()+1ull)) {
                         result.error = ObjImportError::malformed;
                         result.line = lineNumber;
                         error = "ImportObjMesh: too many unique vertices";

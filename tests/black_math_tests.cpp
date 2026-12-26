@@ -1,5 +1,7 @@
 #include "black_math.h"
 #include "render_extent.h"
+#include "render_scene_orientation.h"
+#include <bit>
 
 #include <cmath>
 #include <cstdlib>
@@ -23,6 +25,59 @@ bool Near(float a, float b, float epsilon = 1e-4f) { return std::fabs(a - b) <= 
 
 int main(int argc, char** argv) {
     using namespace black::math;
+
+    {
+        using black::rhi::Api;
+        using black::rhi::GraphicsFrontFaceV1;
+        using namespace black::render;
+        const auto v=LookAtRH({1,3,7},{0,0,0},{0,1,0});
+        const auto p=PerspectiveFovRH(1.0f,1.3f,.1f,100.f);
+        const auto canonical=Multiply(v,p);
+        for (const auto api:{Api::Direct3D,Api::Vulkan,Api::OpenGL,Api::OpenGL_ES,Api::WebGL,Api::WebGPU}) {
+            const bool vk=api==Api::Vulkan;
+            const auto actual=SceneViewProjection(api,v,p);
+            for (int row=0;row<4;++row) for(int col=0;col<4;++col) {
+                const auto expected=(vk&&col==1)?-canonical.at(row,col):canonical.at(row,col);
+                Check(std::bit_cast<std::uint32_t>(actual.at(row,col))==
+                      std::bit_cast<std::uint32_t>(expected),"scene clip policy changes exactly Y column");
+            }
+            Check(SceneSkyRayClipY(api,.75f)==(vk?-.75f:.75f),"scene sky ray Y policy");
+            Check(SceneSkyRayClipY(api,0.f)==0.f && std::signbit(SceneSkyRayClipY(api,0.f))==vk,
+                  "sky ray zero sign follows exact prior behavior");
+            for (bool reflected:{false,true})
+                Check(SceneFrontFace(api,reflected)==((vk!=reflected)?
+                    GraphicsFrontFaceV1::Clockwise:GraphicsFrontFaceV1::CounterClockwise),
+                    "scene winding combines camera and world reflection");
+        }
+        Check(Multiply(v,p).values==canonical.values,"canonical raw matrix remains unchanged");
+        std::cout<<"Scene orientation oracle: six API families, exact matrix/sky/winding checks\n";
+    }
+
+    {
+        using namespace black::limits;
+        const auto limit=Maximum(Kind::SurfaceDimension);
+        const auto prior=Snapshot(Kind::SurfaceDimension);
+        Check(black::render::IsValidExtent({static_cast<std::uint32_t>(limit),1}),"surface ceiling is inclusive");
+        Check(!black::render::IsValidExtent({static_cast<std::uint32_t>(limit+1),1}),"surface ceiling rejection");
+        const auto after=Snapshot(Kind::SurfaceDimension);
+        Check(after.rejections==prior.rejections+1&&after.largestRejected.observed>=limit+1&&
+              after.largestRejected.maximum==limit,"surface structured rejection telemetry");
+        for (std::size_t i=0;i<static_cast<std::size_t>(Kind::Count);++i) {
+            const auto kind=static_cast<Kind>(i);
+            const auto spec=Describe(kind);const auto before=Snapshot(kind);
+            Check(!spec.name.empty()&&spec.maximum>0&&Within(kind,spec.maximum),"named limit inclusive");
+            Check(!Within(kind,spec.maximum+1),"named limit rejects cap plus one");
+            const auto observed=Snapshot(kind);
+            const auto exact=ConsumeLastExceeded();
+            Check(exact&&exact->kind==kind&&exact->observed==spec.maximum+1&&
+                  exact->maximum==spec.maximum&&!ConsumeLastExceeded(),"exact structured rejection is consumable");
+            Check(observed.rejections==before.rejections+1&&observed.largestRejected.kind==kind&&
+                observed.largestRejected.maximum==spec.maximum&&observed.largestRejected.observed>=spec.maximum+1,
+                "every structured limit kind reports exact boundary and rejection");
+        }
+        Check(SaturatingAdd(UINT64_MAX,1)==UINT64_MAX,"limit attempted value saturates instead of wrapping");
+        std::cout<<"Named limit telemetry boundary oracle: ten kinds\n";
+    }
     static_assert(sizeof(Mat4) == 16 * sizeof(float));
     static_assert(std::is_aggregate_v<Mat4> && std::is_trivially_copyable_v<Mat4>);
     static_assert(noexcept(std::declval<Mat4&>().at(0, 0)));

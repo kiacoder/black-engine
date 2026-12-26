@@ -46,6 +46,10 @@ struct FrameGraphResourceDesc {
     FrameGraphUsage initialUsage = FrameGraphUsage::Present;
 };
 
+// Required passes cannot be omitted. Optional writes must be disabled before
+// compilation, allowing resource dependencies/lifetimes to be replanned.
+enum class FrameGraphPassMode : std::uint8_t { Required, OptionalEnabled, OptionalDisabled };
+
 struct FrameGraphUse {
     FrameGraphResource resource{};
     FrameGraphUsage usage = FrameGraphUsage::ShaderRead;
@@ -77,6 +81,9 @@ struct FrameGraphPassTimingV1 {
 };
 struct CompiledFrameGraph {
     std::vector<FrameGraphPass> executionOrder;
+    std::vector<std::string> passNames; // stable declaration handle index
+    std::vector<FrameGraphPassMode> passModes;
+    std::vector<bool> canSkipBody; // optional read-only, no explicit dependents
     std::vector<FrameGraphBarrier> barriers;
     std::vector<FrameGraphDependency> dependencies;
     std::vector<FrameGraphBarrierSpan> barrierSpans; // indexed by pass handle
@@ -105,9 +112,13 @@ public:
     const std::vector<FrameGraphPassTimingV1>& Timings() const noexcept {return timings_;}
     bool BeginPass(FrameGraphPass pass, std::string& error);
     bool EndPass(FrameGraphPass pass, std::string& error);
+    // Disabled optional pass is absent from the compiled plan. An enabled,
+    // explicitly skippable read-only pass retains barriers but runs no body.
+    bool SkipPass(FrameGraphPass pass, std::string& error);
     bool Complete(std::string& error) const;
 
 private:
+    bool BeginPassInternal(FrameGraphPass pass, std::string& error, bool recordTiming);
     rhi::IDevice* device_ = nullptr;
     rhi::CommandListHandle command_{};
     const CompiledFrameGraph* graph_ = nullptr;
@@ -124,7 +135,9 @@ class FrameGraph {
 public:
     FrameGraphResource CreateResource(std::string name, const FrameGraphResourceDesc& desc);
     FrameGraphPass AddPass(std::string name, std::vector<FrameGraphUse> uses,
-                           std::vector<FrameGraphPass> dependsOn = {});
+                           std::vector<FrameGraphPass> dependsOn = {},
+                           FrameGraphPassMode mode = FrameGraphPassMode::Required);
+    bool SetOptionalPassEnabled(FrameGraphPass pass, bool enabled) noexcept;
     bool Compile(CompiledFrameGraph& out, std::string& error) const;
     bool SameSchedule(const FrameGraph& other) const noexcept;
     void DropDebugNames() noexcept {for(auto& r:resources_)r.desc.texture.debugName=nullptr;}
@@ -138,6 +151,7 @@ private:
         std::string name;
         std::vector<FrameGraphUse> uses;
         std::vector<FrameGraphPass> dependsOn;
+        FrameGraphPassMode mode = FrameGraphPassMode::Required;
     };
     std::vector<ResourceRecord> resources_;
     std::vector<PassRecord> passes_;

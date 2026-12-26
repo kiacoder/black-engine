@@ -1,4 +1,5 @@
 #include "black_horizon_clustered_lighting.h"
+#include "engine_limits.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -100,7 +101,7 @@ bool BuildLightClusterGridV1(const LightClusterDescV1& d,std::span<const LocalLi
     if(!d.tilesX||!d.tilesY||!d.slices||cells>262144||cells*d.slices>262144||
         !std::isfinite(d.nearZ)||!std::isfinite(d.farZ)||d.nearZ<=0||d.farZ<=d.nearZ||
         !std::isfinite(d.tanHalfX)||!std::isfinite(d.tanHalfY)||d.tanHalfX<=0||d.tanHalfY<=0||
-        !d.maxReferences||d.maxReferences>32u*1024u*1024u||lights.size()>65536)return false;
+        !d.maxReferences||d.maxReferences>32u*1024u*1024u||!limits::Within(limits::Kind::LocalLights,lights.size()))return false;
     for(const auto& l:lights)if(!Validate(l))return false;
     LightClusterGridV1 g;g.desc=d;
     g.xEdges.resize(d.tilesX+1);g.yEdges.resize(d.tilesY+1);g.zEdges.resize(d.slices+1);
@@ -137,7 +138,7 @@ bool BuildLightAxisLayoutV1(const LightClusterDescV1& d,std::uint32_t lights,
     std::uint32_t samples,std::vector<std::uint32_t>& header,std::uint32_t& totalWords){
     const std::uint64_t xy=std::uint64_t(d.tilesX)*d.tilesY;
     if(!d.tilesX||!d.tilesY||!d.slices||xy>262144||xy*d.slices>262144||
-        !lights||lights>65536||!samples||samples>65535u*64u||
+        !lights||!limits::Within(limits::Kind::LocalLights,lights)||!samples||samples>65535u*64u||
         !std::isfinite(d.nearZ)||!std::isfinite(d.farZ)||d.nearZ<=0||d.farZ<=d.nearZ||
         !std::isfinite(d.tanHalfX)||!std::isfinite(d.tanHalfY)||d.tanHalfX<=0||d.tanHalfY<=0)return false;
     const std::uint64_t axes=std::uint64_t(d.tilesX)+d.tilesY+d.slices;

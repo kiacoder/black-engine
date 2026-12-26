@@ -1,4 +1,5 @@
 #include "asset_import.h"
+#include "engine_limits.h"
 #include "fbx_import.h"
 #include "gltf_import.h"
 #include "mesh_obj_import.h"
@@ -70,8 +71,8 @@ bool ImportObjParts(const std::wstring& path,
             const PartKey key{span.objectIndex,span.groupSetIndex,slot};
             auto keyIt=keys.find(key);
             if(keyIt==keys.end()) {
-                if(builds.size()>=4096u) {
-                    error="OBJ object/group/material partition count exceeds 4096"; return false;
+                if(!limits::Within(limits::Kind::ObjPartitions,builds.size()+1ull)) {
+                    error="OBJ object/group/material partition count exceeds "+std::to_string(limits::Maximum(limits::Kind::ObjPartitions)); return false;
                 }
                 PartBuilder build;
                 const auto& sourceSlot=imported.materialSlots[slot];
@@ -215,15 +216,14 @@ bool ImportStaticAssetParts(const std::wstring& path, std::vector<ImportedStatic
         default: error="Unsupported static asset extension; MTL is loaded through OBJ"; return false;
         }
         if (!ok) return false;
-        constexpr std::size_t maxParts=4096, maxIndices=12'000'000, maxVertices=12'000'000;
-        if (candidate.empty() || candidate.size()>maxParts) {
+        if (candidate.empty() || !limits::Within(limits::Kind::StaticParts,candidate.size())) {
             error="Static part count invalid or exceeds limit"; return false;
         }
         std::size_t vertices=0, indices=0;
         for (const auto& part:candidate) {
             if (!ValidateImportedMesh(part.mesh,error)) return false;
-            if (part.mesh.vertices.size()>maxVertices-vertices ||
-                part.mesh.indices.size()>maxIndices-indices) {
+            if (!limits::Within(limits::Kind::StaticVertices, limits::SaturatingAdd(vertices,part.mesh.vertices.size())) ||
+                !limits::Within(limits::Kind::StaticIndices, limits::SaturatingAdd(indices,part.mesh.indices.size()))) {
                 error="Aggregate static scene geometry exceeds limit"; return false;
             }
             vertices+=part.mesh.vertices.size();

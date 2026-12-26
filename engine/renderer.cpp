@@ -3,6 +3,7 @@
 #include "shaders/generated/horizon_baked_sky.h"
 #include "renderer.h"
 #include "render_extent.h"
+#include "render_scene_orientation.h"
 #include "frame_graph.h"
 #include "transient_texture_allocator.h"
 #include "black_mesh_clusters.h"
@@ -2883,9 +2884,7 @@ void main() {
                     texturedDesc.graphicsResourceLayoutV1 = &materialLayout;
                     // glTF triangle fronts are counter-clockwise. These
                     // no-cull variants are the double-sided material family.
-                    texturedDesc.frontFaceV1 = device->Api() == rhi::Api::Vulkan
-                        ? rhi::GraphicsFrontFaceV1::Clockwise
-                        : rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    texturedDesc.frontFaceV1 = render::SceneFrontFace(device->Api());
                     texturedPipelines[samplerMode] = device->CreatePipeline(texturedDesc);
                     if (!texturedPipelines[samplerMode])
                         return Fail("Black-Horizon textured sampler pipeline creation: " +
@@ -2957,9 +2956,7 @@ void main() {
                     normalMappedDesc.tangentFrameV1=true;
                     normalMappedDesc.materialV1=false;
                     normalMappedDesc.graphicsResourceLayoutV1=&materialLayout;
-                    normalMappedDesc.frontFaceV1=device->Api() == rhi::Api::Vulkan
-                        ? rhi::GraphicsFrontFaceV1::Clockwise
-                        : rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    normalMappedDesc.frontFaceV1=render::SceneFrontFace(device->Api());
                     normalMappedPipelines[samplerMode]=
                         device->CreatePipeline(normalMappedDesc);
                     if (!normalMappedPipelines[samplerMode])
@@ -3033,9 +3030,7 @@ void main() {
                     desc.normalMatrixV1=true;
                     desc.materialV1=false;
                     desc.graphicsResourceLayoutV1=&layout;
-                    desc.frontFaceV1=device->Api() == rhi::Api::Vulkan
-                        ? rhi::GraphicsFrontFaceV1::Clockwise
-                        : rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    desc.frontFaceV1=render::SceneFrontFace(device->Api());
                     emissivePipelines[samplerMode]=device->CreatePipeline(desc);
                     if (!emissivePipelines[samplerMode])
                         return Fail(
@@ -3091,9 +3086,7 @@ void main() {
                     desc.tangentFrameV1=true;
                     desc.materialV1=false;
                     desc.graphicsResourceLayoutV1=&layout;
-                    desc.frontFaceV1=device->Api() == rhi::Api::Vulkan
-                        ? rhi::GraphicsFrontFaceV1::Clockwise
-                        : rhi::GraphicsFrontFaceV1::CounterClockwise;
+                    desc.frontFaceV1=render::SceneFrontFace(device->Api());
                     emissiveNormalMappedPipelines[samplerMode]=
                         device->CreatePipeline(desc);
                     if (!emissiveNormalMappedPipelines[samplerMode])
@@ -3710,11 +3703,7 @@ void main() {
         // together with the existing negative-determinant world transform
         // rule, so MASK/BLEND, single-sided culling and gl_FrontFacing stay
         // consistent across backends. Raw-RHI pipeline winding is unchanged.
-        const bool windingReflected = rasterReflected ^
-            (device->Api() == rhi::Api::Vulkan);
-        desc.frontFaceV1=windingReflected
-            ? rhi::GraphicsFrontFaceV1::Clockwise
-            : rhi::GraphicsFrontFaceV1::CounterClockwise;
+        desc.frontFaceV1=render::SceneFrontFace(device->Api(), rasterReflected);
         if (blend) {
             desc.blendModeV1=rhi::GraphicsBlendModeV1::Alpha;
             desc.depthTest=true;
@@ -5256,8 +5245,8 @@ void main() {
             // shaders derive coordinates from SV_Position/gl_FragCoord).
             // Negate the interpolated sky ray's vertical component on Vulkan
             // without changing the fullscreen triangle or the LUT UVs.
-            const float clipY=(device && device->Api()==rhi::Api::Vulkan)
-                ? -y : y;
+            const float clipY=render::SceneSkyRayClipY(
+                device ? device->Api() : rhi::Api::Direct3D, y);
             const float vy=clipY/yScale;
             output[i].color[0]=
                 right.x*vx+up.x*vy-backward.x;
@@ -9481,10 +9470,7 @@ void main() {
         // passes) so identical world-space cameras produce upright images on
         // both APIs. This is a post-projection sign change: it does not alter
         // depth, the view matrix, or physical light and material parameters.
-        math::Mat4 viewProjection = math::Multiply(view, projection);
-        if (device->Api() == rhi::Api::Vulkan)
-            for (int row = 0; row < 4; ++row)
-                viewProjection.at(row, 1) = -viewProjection.at(row, 1);
+        math::Mat4 viewProjection = render::SceneViewProjection(device->Api(), view, projection);
         const bool viewProjectionChanged =
             std::memcmp(viewProjection.values.data(), cachedViewProj_.values.data(), sizeof(math::Mat4)) != 0;
         if (viewProjectionChanged ||

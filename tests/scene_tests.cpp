@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "engine_limits.h"
 #include <algorithm>
 #include <cmath>
 #include <bit>
@@ -273,6 +274,18 @@ int main() {
  auto invalidView=view;invalidView.at(0,0)=2;
  auto saved=packed;
  check(!localScene.PackLocalLightsViewV1(invalidView,packed)&&packed==saved,"BEP015 nonrigid view rejected transactionally");
+
+ {
+     using namespace black::limits;
+     const auto old=Snapshot(Kind::LocalLights);
+     std::vector<black::horizon::LocalLightV1> excessive(Maximum(Kind::LocalLights)+1,local);
+     check(!localScene.SetLocalLightsV1(excessive)&&localScene.LocalLightsV1().size()==1&&
+           localScene.LocalLightsRevisionV1()==1,"local light ceiling refuses transactionally");
+     const auto after=Snapshot(Kind::LocalLights);
+     check(after.rejections==old.rejections+1&&after.largestRejected.observed>=excessive.size()&&
+           after.largestRejected.maximum==Maximum(Kind::LocalLights),
+           "local light structured limit telemetry");
+ }
  local.radius=-1;
  check(!localScene.SetLocalLightsV1(std::span(&local,1))&&localScene.LocalLightsRevisionV1()==1&&
        localScene.LocalLightsV1()[0].radius==5,"BEP015 invalid local light transactional");

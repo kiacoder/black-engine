@@ -1,4 +1,5 @@
 #include "frame_graph.h"
+#include "rhi/rhi_device.h"
 
 #include <algorithm>
 #include <chrono>
@@ -8,6 +9,57 @@
 #include <string>
 
 namespace {
+
+// CPU-only schedule oracle. No draw or submission is claimed; only actual
+// calls issued by FrameGraphExecution to the recording interface are counted.
+using namespace black::rhi;
+struct ScheduleDevice final : IDevice {
+    unsigned transitions=0, aliases=0;
+    black::rhi::Api Api() const noexcept override {return black::rhi::Api::Direct3D;}
+    std::string_view BackendName() const noexcept override{return "schedule-oracle";}
+    Tier CapabilityTier() const noexcept override{return Tier::Minimal;}
+    std::string AdapterName() const override{return {};}
+    std::string_view ShaderLanguage() const noexcept override{return {};}
+    std::string LastError() const override{return {};}
+    BufferHandle CreateBuffer(const BufferDesc&) override{return {};}
+    bool SupportsBufferUpdates() const noexcept override{return false;}
+    bool SupportsInstanceStream() const noexcept override{return false;}
+    bool SupportsCompletionWait() const noexcept override{return false;}
+    bool UpdateBuffer(BufferHandle,std::uint64_t,const void*,std::uint64_t) override{return false;}
+    TextureHandle CreateTexture(const TextureDesc&) override{return {};}
+    ShaderHandle CreateShader(ShaderStage,const void*,std::uint64_t,const char*,const char*) override{return {};}
+    PipelineHandle CreatePipeline(const PipelineDesc&) override{return {};}
+    void Destroy(BufferHandle) override{}
+    void Destroy(TextureHandle) override{}
+    void Destroy(TextureHeapHandle) override{}
+    void Destroy(ShaderHandle) override{}
+    void Destroy(PipelineHandle) override{}
+    void Destroy(ComputePipelineHandle) override{}
+    SwapChainHandle CreateSwapChain(const DeviceDesc&) override{return {};}
+    bool ResizeSwapChain(std::uint32_t,std::uint32_t) override{return false;}
+    CommandListHandle BeginCommandList() override{return {};}
+    bool BeginRenderPass(CommandListHandle,SwapChainHandle,TextureHandle,const float[4]) override{return false;}
+    void SetViewport(CommandListHandle,std::uint32_t,std::uint32_t) override{}
+    void SetPipeline(CommandListHandle,PipelineHandle) override{}
+    void SetPushConstants(CommandListHandle,const void*,std::uint32_t) override{}
+    void BindVertexBuffer(CommandListHandle,BufferHandle,std::uint32_t) override{}
+    void BindIndexBuffer(CommandListHandle,BufferHandle) override{}
+    void DrawIndexed(CommandListHandle,std::uint32_t) override{}
+    void BindInstanceBuffer(CommandListHandle,BufferHandle,std::uint32_t) override{}
+    void DrawIndexedInstanced(CommandListHandle,std::uint32_t,std::uint32_t,std::uint32_t) override{}
+    void EndRenderPass(CommandListHandle) override{}
+    void EndCommandList(CommandListHandle) override{}
+    std::uint64_t Submit(CommandListHandle) override{return 0;}
+    std::uint64_t Signal() override{return 0;}
+    std::uint64_t CompletedValue() const override{return 0;}
+    bool WaitForValue(std::uint64_t) override{return false;}
+    bool Present(SwapChainHandle) override{return false;}
+    bool ReadSwapChainPixels(SwapChainHandle,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,
+                             std::vector<std::uint8_t>&) override{return false;}
+    bool TransitionTexture(CommandListHandle,TextureHandle,TextureState) override{++transitions;return true;}
+    bool AliasingBarrier(CommandListHandle,TextureHandle,TextureHandle) override{++aliases;return true;}
+};
+
 black::FrameGraphResourceDesc Texture(bool imported = false, bool transient = true) {
     black::FrameGraphResourceDesc desc;
     desc.texture.width = 1280;
@@ -199,6 +251,59 @@ int main() {
     missingInitial.initialUsage = static_cast<black::FrameGraphUsage>(255);
     check(!invalidImport.CreateResource("invalid-state", missingInitial),
           "imported resource with an invalid initial state is rejected");
+
+
+    // Optional passes are explicit and resource-safe. A disabled writer is
+    // removed from compilation, not merely ignored at execution.
+    {
+        using namespace black;
+        FrameGraph optional;
+        const auto color=optional.CreateResource("color",Texture());
+        const auto unused=optional.CreateResource("optional-output",Texture());
+        const auto write=optional.AddPass("required-write",{{color,FrameGraphUsage::ColorAttachmentWrite}});
+        const auto inspect=optional.AddPass("optional-inspect",{{color,FrameGraphUsage::ShaderRead}},
+            {},FrameGraphPassMode::OptionalEnabled);
+        const auto disabled=optional.AddPass("disabled-write",{{unused,FrameGraphUsage::ColorAttachmentWrite}},
+            {},FrameGraphPassMode::OptionalDisabled);
+        const auto consume=optional.AddPass("required-consume",{{color,FrameGraphUsage::ShaderRead}});
+        check(optional.Compile(compiled,error) && compiled.executionOrder.size()==3 &&
+              compiled.resources[unused.index].firstUse==UINT32_MAX && compiled.canSkipBody[inspect.index],
+              "disabled pass loses all lifetime/barrier work; optional read is skippable");
+        ScheduleDevice device;
+        FrameGraphExecution run(device,CommandListHandle{Handle{1,1}},compiled,
+            {TextureHandle{Handle{1,1}},TextureHandle{}});
+        check(!run.Complete(error)&&error.find("required-write")!=std::string::npos,"missing pass is named");
+        check(!run.SkipPass(write,error)&&error.find("required-write")!=std::string::npos,"required pass cannot skip");
+        check(run.BeginPass(write,error)&&run.EndPass(write,error),"required writer executes");
+        const auto prior=device.transitions;
+        check(run.SkipPass(inspect,error)&&device.transitions==prior+1,
+              "optional read body skips but compiled resource transition executes");
+        check(run.SkipPass(disabled,error)&&device.transitions==prior+1,"disabled write emits no barrier");
+        check(run.BeginPass(consume,error)&&run.EndPass(consume,error)&&run.Complete(error),"conditional graph completes");
+        FrameGraphCacheV1 toggleCache;const CompiledFrameGraph* plan=nullptr;
+        check(toggleCache.Resolve(optional,plan,error)&&plan->executionOrder.size()==3,"cache first optional state");
+        check(!optional.SetOptionalPassEnabled(write,false),"required pass cannot be disabled");
+        check(optional.SetOptionalPassEnabled(disabled,true)&&toggleCache.Resolve(optional,plan,error)&&
+              plan->executionOrder.size()==4&&toggleCache.Stats().compiles==2,
+              "optional toggle creates new cache plan");
+        check(optional.Compile(compiled,error)&&!compiled.canSkipBody[disabled.index],
+              "enabled optional writer may not skip its body");
+        FrameGraph dependent;
+        const auto z=dependent.CreateResource("needs-writer",Texture());
+        const auto p=dependent.AddPass("disabled-producer",{{z,FrameGraphUsage::ColorAttachmentWrite}},
+            {},FrameGraphPassMode::OptionalDisabled);
+        dependent.AddPass("active-consumer",{{z,FrameGraphUsage::ShaderRead}});
+        check(!dependent.Compile(compiled,error)&&error.find("active-consumer")!=std::string::npos,
+              "disabled only writer cannot initialize consumer");
+        FrameGraph explicitDep;
+        const auto q=explicitDep.AddPass("disabled-side-effect",{}, {},FrameGraphPassMode::OptionalDisabled);
+        explicitDep.AddPass("requires-side-effect",{}, {q});
+        check(!explicitDep.Compile(compiled,error)&&error.find("disabled-side-effect")!=std::string::npos,
+              "explicit dependency on disabled optional pass rejected");
+        check(explicitDep.SetOptionalPassEnabled(q,true)&&explicitDep.Compile(compiled,error)&&
+              !compiled.canSkipBody[q.index],"explicit dependent forbids runtime optional body skip");
+        std::cout<<"Optional frame graph pass toggles, skips and required dependency refusal: PASS\n";
+    }
 
     // BEP002: exact topology equality and bounded cache lifecycle.
     using namespace black;

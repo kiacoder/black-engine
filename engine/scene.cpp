@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "engine_limits.h"
 #include "geometry_validation.h"
 #include <algorithm>
 #include <bit>
@@ -28,7 +29,7 @@ bool packSpotAxis(const horizon::LocalLightV1& l,const math::Mat4& view,float (&
 } // namespace
 
 bool Scene::SetLocalLightsV1(std::span<const horizon::LocalLightV1> lights){
-    if(lights.size()>65536)return false;
+    if(!limits::Within(limits::Kind::LocalLights,lights.size()))return false;
     for(const auto& l:lights)if(!horizon::Validate(l))return false;
     if(std::equal(lights.begin(),lights.end(),localLights_.begin(),localLights_.end()))return true;
     std::vector<horizon::LocalLightV1> next(lights.begin(),lights.end());

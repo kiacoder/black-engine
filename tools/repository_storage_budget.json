@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "ccb612362b5fa7c15d6683bbb35cae33e6870e31",
-      "bytes": 802746,
-      "reason": "Existing large handwritten renderer translation unit; reviewed APP-032 removal of modal library errors, source shrank; future content changes require explicit review."
+      "oid": "f0e4026b64cb0e865f1c16a2bf3cda6af115d290",
+      "bytes": 801986,
+      "reason": "Existing large handwritten renderer; reviewed BE-058 seven equivalent camera, sky and winding helper substitutions; source shrank; future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

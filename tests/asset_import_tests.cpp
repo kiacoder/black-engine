@@ -1,4 +1,7 @@
 #include "asset_import.h"
+#include "engine_limits.h"
+#include <chrono>
+#include <fstream>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -11,6 +14,30 @@ int main() {
     namespace fs = std::filesystem;
     const auto root = fs::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_quad";
     int failures = 0;
+
+    {
+        // Small generated OBJ: 4097 unique groups share one triangle/material.
+        // Unique temp file, no new repository tree, deterministic cleanup.
+        const auto path=fs::temp_directory_path()/("black-limit-parts-"+std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count())+".obj");
+        struct Cleanup {fs::path p;~Cleanup(){std::error_code ec;fs::remove(p,ec);}} cleanup{path};
+        std::ofstream out(path);
+        out<<"v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl shared\n";
+        const auto maximum=black::limits::Maximum(black::limits::Kind::ObjPartitions);
+        for(std::uint64_t i=0;i<=maximum;++i)out<<"g limit_"<<i<<"\nf 1 2 3\n";
+        out.close();
+        std::vector<black::ImportedStaticPart> preserved(1);
+        preserved.front().name="sentinel";
+        std::string error;
+        const auto before=black::limits::Snapshot(black::limits::Kind::ObjPartitions);
+        const bool imported=black::ImportStaticAssetParts(path.wstring(),preserved,error);
+        const auto after=black::limits::Snapshot(black::limits::Kind::ObjPartitions);
+        if(imported||preserved.size()!=1||preserved.front().name!="sentinel"||
+           after.rejections!=before.rejections+1||after.largestRejected.observed<maximum+1) {
+            std::cerr<<"OBJ partition limit fixture failed: "<<error<<'\n';++failures;
+        } else std::cout<<"OBJ 4097 partitions refused transactionally with telemetry\n";
+    }
+
     for (const auto* name : {"quad.glb","quad.gltf","quad.obj","quad.fbx"}) {
         black::MeshData mesh;
         std::string error;
