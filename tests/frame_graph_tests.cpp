@@ -14,7 +14,11 @@ namespace {
 // calls issued by FrameGraphExecution to the recording interface are counted.
 using namespace black::rhi;
 struct ScheduleDevice final : IDevice {
-    unsigned transitions=0, aliases=0;
+    unsigned transitions=0, aliases=0, timestampBegins=0, timestampEnds=0;
+    bool rejectTransition=false, rejectAlias=false, timestamps=false;
+    bool rejectTimestampBegin=false, rejectTimestampEnd=false;
+    std::vector<TextureState> states;
+    std::vector<GpuTimestampScope> timestampScopes;
     black::rhi::Api Api() const noexcept override {return black::rhi::Api::Direct3D;}
     std::string_view BackendName() const noexcept override{return "schedule-oracle";}
     Tier CapabilityTier() const noexcept override{return Tier::Minimal;}
@@ -56,8 +60,19 @@ struct ScheduleDevice final : IDevice {
     bool Present(SwapChainHandle) override{return false;}
     bool ReadSwapChainPixels(SwapChainHandle,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,
                              std::vector<std::uint8_t>&) override{return false;}
-    bool TransitionTexture(CommandListHandle,TextureHandle,TextureState) override{++transitions;return true;}
-    bool AliasingBarrier(CommandListHandle,TextureHandle,TextureHandle) override{++aliases;return true;}
+    bool TransitionTexture(CommandListHandle,TextureHandle,TextureState state) override {
+        ++transitions; states.push_back(state); return !rejectTransition;
+    }
+    bool AliasingBarrier(CommandListHandle,TextureHandle,TextureHandle) override {
+        ++aliases; return !rejectAlias;
+    }
+    bool SupportsGpuTimestamps() const noexcept override {return timestamps;}
+    bool BeginGpuTimestamp(CommandListHandle,GpuTimestampScope scope) override {
+        ++timestampBegins; timestampScopes.push_back(scope); return !rejectTimestampBegin;
+    }
+    bool EndGpuTimestamp(CommandListHandle,GpuTimestampScope scope) override {
+        ++timestampEnds; timestampScopes.push_back(scope); return !rejectTimestampEnd;
+    }
 };
 
 black::FrameGraphResourceDesc Texture(bool imported = false, bool transient = true) {
@@ -303,6 +318,126 @@ int main() {
         check(explicitDep.SetOptionalPassEnabled(q,true)&&explicitDep.Compile(compiled,error)&&
               !compiled.canSkipBody[q.index],"explicit dependent forbids runtime optional body skip");
         std::cout<<"Optional frame graph pass toggles, skips and required dependency refusal: PASS\n";
+    }
+
+    // Coverage-guided CPU executor contract: exact state translation, error
+    // propagation and timestamp recording interface. No native GPU is used.
+    {
+        using namespace black;
+        using U = FrameGraphUsage;
+        using T = TextureState;
+        FrameGraph statesGraph;
+        auto colorDesc=Texture(false,false);
+        colorDesc.texture.usage |= static_cast<std::uint16_t>(TextureUsage::Storage) |
+            static_cast<std::uint16_t>(TextureUsage::CopySource) |
+            static_cast<std::uint16_t>(TextureUsage::CopyDestination);
+        auto depthDesc=Texture(false,false);
+        depthDesc.texture.format=TextureFormat::Depth32_Float;
+        depthDesc.texture.usage=static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+        const auto color=statesGraph.CreateResource("all-states",colorDesc);
+        const auto depth=statesGraph.CreateResource("depth",depthDesc);
+        const std::vector<U> uses={U::ColorAttachmentWrite,U::ShaderRead,U::StorageWrite,
+            U::StorageRead,U::CopyDestination,U::CopySource,U::Present};
+        const std::vector<T> expected={T::ColorAttachment,T::ShaderRead,T::Storage,T::Storage,
+            T::CopyDestination,T::CopySource,T::Present,T::DepthAttachment};
+        for(std::size_t i=0;i<uses.size();++i)
+            statesGraph.AddPass("state-"+std::to_string(i),{{color,uses[i]}});
+        statesGraph.AddPass("depth-write",{{depth,U::DepthAttachmentWrite}});
+        CompiledFrameGraph plan;
+        if(color&&depth&&statesGraph.Compile(plan,error)&&plan.executionOrder.size()==expected.size()){
+            const auto command=CommandListHandle{Handle{1,1}};
+            const std::vector<TextureHandle> bindings={TextureHandle{Handle{1,1}},TextureHandle{Handle{2,1}}};
+            const auto first=plan.executionOrder.front(), second=plan.executionOrder[1];
+            ScheduleDevice device;
+            device.timestamps=true;
+            FrameGraphExecution run(device,command,plan,bindings);
+            check(!run.EnablePassTiming({},GpuTimestampScope::Compute,true) &&
+                  !run.EnablePassTiming(first,GpuTimestampScope::Frame,true) &&
+                  !run.EnablePassTiming(first,GpuTimestampScope::Count,true),
+                  "invalid timestamp configurations refused");
+            check(run.EnablePassTiming(first,GpuTimestampScope::Compute,true) &&
+                  !run.EnablePassTiming(first,GpuTimestampScope::IndirectDraw,true) &&
+                  !run.EnablePassTiming(second,GpuTimestampScope::Compute,true),
+                  "a timestamp pass and scope must each be unique");
+            check(!run.BeginPass(second,error)&&error.find("expected")!=std::string::npos,
+                  "out-of-order begin identifies expected pass");
+            check(!run.EndPass(first,error)&&error.find("not active")!=std::string::npos,
+                  "inactive pass cannot end");
+            check(run.BeginPass(first,error),"first pass begins");
+            check(!run.BeginPass(second,error)&&!run.EndPass(second,error)&&
+                  !run.SkipPass(second,error)&&!run.Complete(error),
+                  "nested begin, wrong end, nested skip and unfinished execution refused");
+            check(!run.EnablePassTiming(second,GpuTimestampScope::IndirectDraw,true),
+                  "timing cannot be modified during execution");
+            check(run.EndPass(first,error),"first pass ends");
+            for(std::size_t i=1;i<plan.executionOrder.size();++i){
+                const auto pass=plan.executionOrder[i];
+                check(run.BeginPass(pass,error)&&run.EndPass(pass,error),"record each state transition");
+            }
+            check(run.Complete(error)&&device.states==expected&&device.transitions==expected.size(),
+                  "all eight usage transitions match independent exact state oracle");
+            check(device.timestampBegins==1&&device.timestampEnds==1&&
+                  device.timestampScopes==std::vector<GpuTimestampScope>{GpuTimestampScope::Compute,GpuTimestampScope::Compute},
+                  "recording interface receives precisely one matching timestamp pair");
+            check(!run.BeginPass(first,error),"completed executor cannot resume");
+
+            ScheduleDevice noTiming;
+            FrameGraphExecution cpuOnly(noTiming,command,plan,bindings);
+            check(cpuOnly.EnablePassTiming(first,GpuTimestampScope::Compute,true)&&
+                  cpuOnly.BeginPass(first,error)&&cpuOnly.EndPass(first,error)&&
+                  noTiming.timestampBegins==0&&noTiming.timestampEnds==0,
+                  "unsupported GPU timestamp uses CPU measurement without native timestamp calls");
+
+            ScheduleDevice failed;
+            failed.rejectTransition=true;
+            FrameGraphExecution failedTransition(failed,command,plan,bindings);
+            check(!failedTransition.BeginPass(first,error)&&error.find("transition failed")!=std::string::npos&&
+                  failed.transitions==1&&!failedTransition.Complete(error),
+                  "recording transition refusal does not execute pass");
+            ScheduleDevice failedBegin;
+            failedBegin.timestamps=true;failedBegin.rejectTimestampBegin=true;
+            FrameGraphExecution beginRefusal(failedBegin,command,plan,bindings);
+            check(beginRefusal.EnablePassTiming(first,GpuTimestampScope::Compute,true)&&
+                  !beginRefusal.BeginPass(first,error)&&error.find("begin timestamp failed")!=std::string::npos&&
+                  failedBegin.transitions==0&&!beginRefusal.Complete(error),
+                  "timestamp begin refusal prevents resource recording");
+            ScheduleDevice failedEnd;
+            failedEnd.timestamps=true;failedEnd.rejectTimestampEnd=true;
+            FrameGraphExecution endRefusal(failedEnd,command,plan,bindings);
+            check(endRefusal.EnablePassTiming(first,GpuTimestampScope::Compute,true)&&
+                  endRefusal.BeginPass(first,error)&&!endRefusal.EndPass(first,error)&&
+                  error.find("end timestamp failed")!=std::string::npos&&!endRefusal.Complete(error),
+                  "timestamp end refusal leaves pass unfinished");
+            ScheduleDevice corruptDevice;
+            auto badSpan=plan;badSpan.barrierSpans.clear();
+            FrameGraphExecution missingSpan(corruptDevice,command,badSpan,bindings);
+            check(!missingSpan.BeginPass(first,error)&&error.find("missing barrier span")!=std::string::npos,
+                  "missing compiled barrier span rejected");
+            badSpan=plan;badSpan.barrierSpans[first.index].offset=badSpan.barriers.size()+1;
+            FrameGraphExecution outsideSpan(corruptDevice,command,badSpan,bindings);
+            check(!outsideSpan.BeginPass(first,error)&&error.find("invalid barrier span")!=std::string::npos,
+                  "out-of-range compiled barrier span rejected");
+            badSpan=plan;badSpan.barriers[badSpan.barrierSpans[first.index].offset].beforePass=second;
+            FrameGraphExecution wrongSpan(corruptDevice,command,badSpan,bindings);
+            check(!wrongSpan.BeginPass(first,error)&&error.find("mismatched barrier span")!=std::string::npos&&
+                  corruptDevice.transitions==0,"mismatched span never records transition");
+        }else check(false,"all-state fixture compiles");
+        CompiledFrameGraph aliasPlan;
+        if(aliasGraph.Compile(aliasPlan,error)&&aliasPlan.executionOrder.size()==4){
+            ScheduleDevice device;device.rejectAlias=true;
+            FrameGraphExecution run(device,CommandListHandle{Handle{1,1}},aliasPlan,
+                {TextureHandle{Handle{1,1}},TextureHandle{Handle{2,1}}});
+            for(std::size_t i=0;i<2;++i){
+                const auto pass=aliasPlan.executionOrder[i];
+                check(run.BeginPass(pass,error)&&run.EndPass(pass,error),"alias predecessor executes");
+            }
+            const auto before=device.transitions;
+            check(!run.BeginPass(aliasPlan.executionOrder[2],error)&&
+                  error.find("alias barrier failed")!=std::string::npos&&device.aliases==1&&
+                  device.transitions==before&&!run.Complete(error),
+                  "alias refusal prevents new occupant transition");
+        }else check(false,"alias refusal fixture compiles");
+        std::cout<<"Frame graph executor coverage: eight texture states, timing and barrier refusals.\n";
     }
 
     // BEP002: exact topology equality and bounded cache lifecycle.
