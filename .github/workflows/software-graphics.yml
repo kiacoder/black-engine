@@ -50,7 +50,7 @@ jobs:
 
   warp-d3d12:
     name: CPU Direct3D 12 WARP / placed-buffer readback
-    runs-on: windows-2025
+    runs-on: windows-2025-vs2026
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -65,7 +65,7 @@ jobs:
       - name: Build the native D3D12 test executable
         shell: pwsh
         run: |
-          cmake -S . -B build-software -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake -S . -B build-software -G "Visual Studio 18 2026" -A x64 -DCMAKE_BUILD_TYPE=Release "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-software --config Release --parallel 2 --target rhi_d3d12_tests
           exit $LASTEXITCODE

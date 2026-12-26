@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04, windows-2025-vs2026]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -49,7 +49,7 @@ jobs:
         shell: pwsh
         run: |
           $python = (Get-Command python).Source
-          cmake -S . -B build-bvg -G "Visual Studio 17 2022" -A x64 -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_REQUIRE_BVG_CPU_TESTS=ON "-DPython3_EXECUTABLE=$python"
+          cmake -S . -B build-bvg -G "Visual Studio 18 2026" -A x64 -DBLACK_ENGINE_CPU_ONLY=ON -DBUILD_TESTING=ON -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_REQUIRE_BVG_CPU_TESTS=ON "-DPython3_EXECUTABLE=$python"
           exit $LASTEXITCODE
       - name: Build C++ reference checks
         run: cmake --build build-bvg --config Release --parallel 2 --target black_bvg_frustum_tests black_bvg_surface_transport_tests
